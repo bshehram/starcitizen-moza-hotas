@@ -37,7 +37,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-18
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
-8. [The rig reference](#8-the-rig-reference): RG-1 to RG-7
+8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
 10. [Telemetry](#10-telemetry): TM-1 to TM-18
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
@@ -898,6 +898,20 @@ change its arrangement, or a row would leave sight. *Who:* the user, Dec 6, abou
 recommended (14 cuts found by survey T389: long control names and the jobs of gray rows). *Turned
 down:* building first and choosing from before and after captures; leaving the cut texts whole only in
 the tooltip and an opened row. *Source:* plan T395 (the lead's notes, `.claude/scbot/notes/T395/`).
+
+**RG-8. Whole words, and the list scrolls where they leave a row out (Dec 7).** RG-7's build came back
+to the user as it says: with every name and job whole, Grip front keeps a row or two fewer in sight in
+five layouts (four at 1920x1080 with the terminal on under Mining or Salvage, one at 1080x1920 with the
+terminal and the band on and a 48 px alert under Salvage, 22 to 21 rows), no arrangement changed and no
+drawing more than 10 % smaller (4.2 % at most for Grip front). The user chose "Whole words, list
+scrolls": land it as built, no name or job ever cut, the list scrolling by a row or two there. The
+review then found two more states of the same kind with an 80 px alert at 1080x1920 (Grip front under
+Salvage 21 to 20 of 22, under All 13 to 12), which the lead ruled covered by this answer; and Dials 8.2 %
+smaller with a 120 px alert or the pick bar beside a 48 px alert, under the 10 % line. *Who:* the user,
+Dec 7, from the before and after table and captures (`dashboard/data/design/rig/t395/`); the 80 px
+states, the lead. *Turned down:* shrinking the drawing below its floor so every row stays in sight;
+keeping the cut words. *Source:* the build T407 (`.claude/scbot/notes/T407/before_after.md`), its
+review (`.claude/scbot/notes/T407-review/`).
 
 ## 9. The game's actions list
 

@@ -1075,6 +1075,53 @@ Array.from(document.querySelectorAll('.rig .rig__body .rr.rr--quiet')).map((li) 
            cut: f.scrollWidth > f.clientWidth };
 })
 """
+# Every text of a row (`%s`: the rows to read; never Find's actions, `.ar`), as painted (plan T395,
+# RC-R1 to RC-R3): `empty` not drawn at all; `spill` the text painted past its own box (a Range over
+# it); `out` its box past its line (`.rr__l` for the job, the tag and the name; `.rr__v` for a mode's
+# line) or under its row; `hidden` what its own overflow clips; `lines` the lines it takes.
+ROW_TEXTS = r"""
+Array.from(document.querySelectorAll(%s)).flatMap((li) => {
+  const row = li.getBoundingClientRect();
+  return Array.from(li.querySelectorAll('.rr__f, .rr__h, .rr__tag, .rr__t, .rr__vt, .rr__off')).map((n) => {
+    const box = n.getBoundingClientRect(), line = n.parentElement.getBoundingClientRect(), r = document.createRange();
+    r.selectNodeContents(n);
+    const ink = r.getBoundingClientRect(), cs = getComputedStyle(n);
+    return { k: li.dataset.key, cls: n.className, text: n.textContent,
+             empty: !(box.width > 0 && box.height > 0),
+             spill: Math.max(box.left - ink.left, ink.right - box.right, 0),
+             out: Math.max(line.left - box.left, box.right - line.right, box.bottom - row.bottom, 0),
+             hidden: cs.overflowX === 'visible' ? 0 : Math.max(n.scrollWidth - n.clientWidth, 0),
+             lines: new Set(Array.from(r.getClientRects()).map((x) => Math.round(x.top))).size };
+  });
+})
+"""
+PART_ROWS = "'.rig .rig__body .rows .rr:not(.ar)'"
+FIND_ROWS = "'.rig .find .rows .rr:not(.ar)'"
+
+
+def not_whole(t):
+    """A text of ROW_TEXTS that is not painted whole (1 px for rounding)."""
+    return t["empty"] or t["spill"] > 1 or t["out"] > 1 or t["hidden"] > 1
+
+
+# The gray rows of the page shown (`.rr--line`, under Mining or Salvage), with what their job needs
+# on one line (the Range's width over a copy of the job held on one line, out of the flow, removed
+# again: the job itself is not touched, since a style written through `f.style` and then removed
+# left a `style` attribute on it in Edge, seen 2026-12-07) and what its line has (`.rr__l`'s width, unrounded); `one`: the row is one line tall.
+GRAY_FIT = r"""
+Array.from(document.querySelectorAll('.rig .rig__body .rr.rr--line')).map((li) => {
+  const l = li.querySelector('.rr__l'), f = li.querySelector('.rr__f'), r = document.createRange(), c = f.cloneNode(true);
+  c.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
+  l.appendChild(c);
+  r.selectNodeContents(c);
+  const need = r.getBoundingClientRect().width;
+  c.remove();
+  const bh = parseFloat(getComputedStyle(li).getPropertyValue('--bh'));
+  return { k: li.dataset.key, need: need, has: l.getBoundingClientRect().width, h: l.offsetHeight, bh: bh,
+           one: l.offsetHeight <= bh + 1, hint: !!l.querySelector('.rr__h'), tag: !!l.querySelector('.rr__tag'),
+           title: f.title, text: f.textContent };
+})
+"""
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
@@ -1292,7 +1339,11 @@ class RigLayoutWithTheBand(unittest.TestCase):
         """Review T148: on the side monitor with the band on and 48 px less height (an alert, or a band
         on three lines), Grip front's rows were narrowed to 410 px with 114 to 188 px of them out of
         sight. Its rows column grows past the floor instead, down to p.least, so every row is in
-        sight under Flight, Mining and Salvage, the numbers at least RIG_DISC_GAP_LEAST apart."""
+        sight under Flight, Mining and Salvage, the numbers at least RIG_DISC_GAP_LEAST apart.
+        Since T395 (names and gray jobs never cut, a second line instead) Salvage leaves 16 px of
+        one row out of sight here, 21 of 22 rows in sight, the drawing at 1.128: the user chose
+        whole words with the list scrolling by a row or two (Dec 7, "Whole words, list scrolls"; the
+        lead records it as DECISIONS RG-8). Anything past that still fails."""
         self.alert(48)
         try:
             problems = []
@@ -1300,7 +1351,9 @@ class RigLayoutWithTheBand(unittest.TestCase):
                 self.mode(f)
                 m = self.show("grip_front")
                 close = min(g for _, kind, g in m["pairs"] if kind == "round")
-                if m["rows_over"] > 1 or m["scale"] < m["least"] - 0.005 or close < GAP_LEAST - 0.5 or not m["gave"]:
+                over, sight = (17, m["rows_n"] - 1) if f == "salvage" else (1, m["rows_n"])   # T395: 16 px, 1 px rounding
+                if (m["rows_over"] > over or m["in_sight"] < sight or m["scale"] < m["least"] - 0.005 or close < GAP_LEAST - 0.5
+                        or not m["gave"]):
                     problems.append("%s: %s, gave %s, %.3f (least %.3f), %d px of rows out, closest %.1f px"
                                     % (f, m["arr"], m["gave"], m["scale"], m["least"], m["rows_over"], close))
             self.assertEqual(problems, [])
@@ -1513,10 +1566,12 @@ class RigLayoutWithTheBand(unittest.TestCase):
         self.assertGreater(scrolled, 0, "no page scrolled at 1600x900")
         self.assertEqual(problems, [])
 
-    def test_rows_that_do_nothing_take_one_line_and_open_whole(self):
-        """The user's Q2 yes: on the side monitor with the terminal and the band on, under Mining (and
-        Salvage), every gray row of Grip front is one line tall, its job whole in its title, with no
-        place and no mode's name; opened, its place shows again. Grip front's rows are all in sight."""
+    def test_rows_that_do_nothing_take_one_line_where_the_job_fits_and_open_whole(self):
+        """The user's Q2 yes, as DECISIONS RG-7 amends it: on the side monitor with the terminal and the
+        band on, under Mining (and Salvage), every gray row of Grip front has no place and no mode's
+        name, its job not cut and its title the job (one line where the job fits, a second where it
+        does not: RC-R2's test, which knows which jobs fit); opened, its place shows again. Grip
+        front's rows are all in sight."""
         p = self.page
         for f in ("mining", "salvage"):
             self.mode(f)
@@ -1526,7 +1581,7 @@ class RigLayoutWithTheBand(unittest.TestCase):
             # 10 under Mining, 1 under Salvage (js1 18): js1 2 and js1 5 act in Salvage since the tractor-beam
             # trial (rig.json of 2026-12-05, reference/ISSUES.md item 33; 3 under Salvage before)
             self.assertGreater(len(rows), 2 if f == "mining" else 0, f)
-            bad = [r for r in rows if not (r["line"] and r["lines"] == 1 and r["h"] <= r["bh"] + 1 and not r["hint"]
+            bad = [r for r in rows if not (r["line"] and not r["cut"] and not r["hint"]
                                            and not r["tag"] and r["title"] == r["text"])]
             self.assertEqual(bad, [], f)
             self.assertTrue(any(ROWS[r["k"]]["where"] for r in rows), "no gray row with a place to drop")
@@ -1539,6 +1594,135 @@ class RigLayoutWithTheBand(unittest.TestCase):
         time.sleep(T.SETTLE)
         p.click('.rig .rig__body .rr[data-key="%s"]' % rid)
         self.assertTrue(p.wait("!document.querySelector('.rig .rr--sel')", 5))
+
+    # ---- plan T395 (DECISIONS RG-7): a control's name and a row's job are painted whole, never cut
+
+    PORTRAIT_FIRST = SHAPES[2:] + SHAPES[:2]
+    swept = None                                  # the one sweep RC-R1 and RC-R3 share, made by the first
+
+    def find_query(self, text):
+        """`text` typed into Find's box (cleared first with Escape, as a user does)."""
+        p = self.page
+        p.js("(() => { const i = document.querySelector('.rig .find__in'); i.focus(); i.select(); })()")
+        p.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+        p.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+        if text:
+            p.type_text(text)
+        self.assertTrue(p.wait("window.scdash.rig().state.q === %s" % json.dumps(text), 5), text)
+        time.sleep(T.SETTLE)
+
+    def sweep(self):
+        """Every row text (ROW_TEXTS) of the eight pages under the four filters, with the band on in
+        the four main shapes (portrait first) and the four small tabs, and with it off in the four main
+        shapes; then Find's control list, band on, in the four main shapes under the four filters,
+        with nothing typed, "button" and "mode knob". Made once for RC-R1 and RC-R3; kept: each state's
+        name, its count of names and of texts, and the texts not whole or of a name on two lines."""
+        cls = type(self)
+        if cls.swept is not None:
+            return cls.swept
+        p, states = self.page, []
+
+        def keep(at, texts, rows_n=None):
+            states.append({"at": at, "texts": len(texts), "names": sum("rr__h" in t["cls"] for t in texts), "rows_n": rows_n,
+                           "bad": [t for t in texts if not_whole(t)],
+                           "two": [t for t in texts if "rr__h" in t["cls"] and t["lines"] > 1]})
+        try:
+            for band, shapes in (("on", self.PORTRAIT_FIRST + SMALL_TABS), ("off", self.PORTRAIT_FIRST)):
+                self.band(band)
+                for w, h, term in shapes:
+                    self.shape(w, h, term)
+                    for f in FILTERS:
+                        self.mode(f)
+                        for v in RIG["views"]:
+                            self.show(v["id"])
+                            keep("band %s, %dx%d %s, %s, %s" % (band, w, h, term, f, v["id"]), p.js(ROW_TEXTS % PART_ROWS))
+            self.band("on")
+            p.js("document.querySelector('.rig .tab[data-page=\"find\"]').click()")
+            self.assertTrue(p.wait("window.scdash.rig().state.page === 'find'", 5))
+            time.sleep(T.SETTLE)
+            for w, h, term in self.PORTRAIT_FIRST:
+                self.shape(w, h, term)
+                for f in FILTERS:
+                    self.mode(f)
+                    for q in ("", "button", "mode knob"):
+                        self.find_query(q)
+                        keep("Find %r, %dx%d %s, %s" % (q, w, h, term, f), p.js(ROW_TEXTS % FIND_ROWS),
+                             p.js("document.querySelectorAll(%s).length" % FIND_ROWS))
+                self.find_query("")
+        finally:
+            self.band("on")
+            self.mode("all")
+        cls.swept = states
+        return states
+
+    @staticmethod
+    def said(at, t):
+        return "%s: %s %s %r (empty %s, spill %.1f, out %.1f, hidden %.1f, %d lines)" % (
+            at, t["k"], t["cls"], t["text"], t["empty"], t["spill"], t["out"], t["hidden"], t["lines"])
+
+    def test_no_control_s_name_is_cut_on_any_page_under_any_filter(self):
+        """RC-R1 (plan T395, DECISIONS RG-7): a control's name (`.rr__h`) is painted whole in every
+        page and in Find's control list, in every state of the sweep: beside its job when it is whole
+        there, else on a line of its own; never cut with an ellipsis, clipped, or painted outside its
+        line. Until T395 a name stayed beside its job while 7em were free there and was cut when it
+        was wider (Grip front at 1080x1920 off under Flight: js1-2 and js1-29). A name wider than the
+        row's whole line wraps onto a second line, whole: Levers' js2-31-43 on the main screen with the
+        terminal on (its rows 460 px wide, a 374 px line)."""
+        states = self.sweep()
+        bad = [self.said(s["at"], t) for s in states for t in s["bad"] if "rr__h" in t["cls"]]
+        self.assertEqual(bad[:20], [], "%d names not whole" % len(bad))
+        self.assertGreater(sum(s["names"] for s in states), 1000, "the sweep read too few names")
+        # a name wider than its whole line: on two lines, whole (a name not whole is in `bad` above)
+        two = {(st["at"], t["k"]) for st in states for t in st["two"]}
+        self.assertIn(("band on, 1920x1080 on, flight, levers", "js2-31-43"), two)
+
+    def test_a_gray_row_s_job_is_whole_and_takes_a_second_line_only_when_it_must(self):
+        """RC-R2 (plan T395, DECISIONS RG-7): under Mining and Salvage a row of a part's page that
+        does nothing there (`.rr--line`) shows no place and no mode's name, its title is its job, and
+        its job is painted whole: on one line when it fits its line (GRAY_FIT, 1 px either way for
+        rounding), on a second line only when it does not. The four main shapes, band on, every page.
+        Until T395 such a job was held on one line and cut: js1-17 under Mining at 1080x1920 off."""
+        problems, seen, js17 = [], 0, None
+        for w, h, term in self.PORTRAIT_FIRST:
+            self.shape(w, h, term)
+            for f in ("mining", "salvage"):
+                self.mode(f)
+                for v in RIG["views"]:
+                    self.show(v["id"])
+                    jobs = {t["k"]: t for t in self.page.js(ROW_TEXTS % "'.rig .rig__body .rows .rr.rr--line'") if t["cls"] == "rr__f"}
+                    for g in self.page.js(GRAY_FIT):
+                        seen += 1
+                        at = "%dx%d %s, %s, %s, %s" % (w, h, term, f, v["id"], g["k"])
+                        t = jobs.get(g["k"])
+                        if g["hint"] or g["tag"] or g["title"] != g["text"]:
+                            problems.append("%s: a place %s, a mode's name %s, title %r" % (at, g["hint"], g["tag"], g["title"]))
+                        if t is None or not_whole(t):
+                            problems.append(self.said(at, t) if t else "%s: no job" % at)
+                        if g["need"] < g["has"] - 1 and not g["one"] or g["need"] > g["has"] + 1 and g["one"]:
+                            problems.append("%s: the job needs %.1f px of %.1f, the row %s line(s) tall (%d px, --bh %s)"
+                                            % (at, g["need"], g["has"], "one" if g["one"] else "two or more", g["h"], g["bh"]))
+                        if (w, h, term, f, g["k"]) == (1080, 1920, "off", "mining", "js1-17"):
+                            js17 = g
+                    left = self.page.js("document.querySelectorAll('.rig .rr [style]').length")
+                    if left:
+                        problems.append("%dx%d %s, %s, %s: %d inline styles left in the rows" % (w, h, term, f, v["id"], left))
+        self.assertEqual(problems[:20], [], "%d problems" % len(problems))
+        self.assertGreater(seen, 20, "too few gray rows seen")
+        self.assertIsNotNone(js17, "js1-17 is not a gray row under Mining at 1080x1920 off")
+        self.assertFalse(js17["one"], js17)
+
+    def test_no_row_text_is_cut_in_parts_or_in_find(self):
+        """RC-R3 (plan T395): the net over every text of a row (`.rr__f`, `.rr__h`, `.rr__tag`,
+        `.rr__t`, `.rr__vt`, `.rr__off`) in the sweep RC-R1 reads (every page, filter and shape, and
+        Find's control list with nothing typed, "button" and "mode knob"): none cut, clipped, empty
+        or painted outside its line. Find with nothing typed lists every control."""
+        states = self.sweep()
+        bad = [self.said(s["at"], t) for s in states for t in s["bad"]]
+        self.assertEqual(bad[:20], [], "%d texts not whole" % len(bad))
+        every = [s for s in states if s["at"].startswith("Find ''")]
+        self.assertEqual(len(every), 16)
+        self.assertEqual({s["rows_n"] for s in every}, {len(RIG["rows"])})
+        self.assertTrue(all(s["texts"] for s in states), [s["at"] for s in states if not s["texts"]])
 
 
 # ---- the game's actions in Find (design/actions/ACTIONS.md §6, §10 "The page, the lists": stage C1)
@@ -2501,6 +2685,24 @@ class ActionsInTheBrowser(unittest.TestCase):
         self.query("")
         self.list("actions")
         self.assertEqual(problems, [])
+
+    def test_the_actions_list_keeps_its_one_line_hints(self):
+        """RC-K5 (plan T395): a control's name in a part's page is never cut since T395, and an
+        action's hint (`.ar .rr__h`), which took its one-line rule from the same base rule, keeps it:
+        closed, on one line, clipped with an ellipsis, flex 1 1 6em; opened, as it was before T395
+        (the values read on the tree before the change)."""
+        p = self.page
+        read = ("(() => { const n = document.querySelector(%s); if (!n) return null; const c = getComputedStyle(n);"
+                " return [c.whiteSpace, c.overflowX, c.textOverflow, c.flexGrow, c.flexShrink, c.flexBasis, c.minWidth,"
+                " c.maxWidth, c.fontSize, c.lineHeight, c.overflowWrap]; })()")
+        first = ".rig .act__list .ar:not(.rr--sel) .rr__h"
+        closed = p.js(read % json.dumps(first))
+        gid, aid = p.js("document.querySelector(%s).closest('.ar').dataset.act" % json.dumps(first)).split("/", 1)
+        self.open(gid, aid)
+        opened = p.js(read % json.dumps(act_sel(gid, aid) + ".rr--sel .rr__h"))
+        self.assertEqual((closed, opened),
+                         (["nowrap", "hidden", "ellipsis", "1", "1", "108px", "108px", "max-content", "18px", "20px", "normal"],
+                          ["normal", "hidden", "ellipsis", "1", "1", "108px", "0px", "max-content", "18px", "20px", "anywhere"]))
 
     def test_names_from_the_file_are_names_never_keys_of_an_object(self):
         """F4: a group, an action, a key, a mode or an activation named like a property every

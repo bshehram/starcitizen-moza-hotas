@@ -2125,10 +2125,33 @@ and nothing in the section runs on the tick.
   and Left module stack (Base 1.61x), Grip front gives way at 1.18x with every row in sight
   (T150's probe, 2026-12-01: 1.128x with a 48 px alert, every row; with 80 or 120 px, 20 to 22 of 22;
   in a 1080x1700 window 19 to 22; on the main screen 1.278x as before, and 1.170x beside, `gave`,
-  with a 120 px alert).
-- Under Mining or Salvage a part page's row that does nothing there (gray, `rr--quiet`) takes one
-  line (`rr--line`): its job cut short, whole in its title, with no place and no mode's name;
-  opened, it is whole. Find's rows keep their place (a typed word may match it).
+  with a 120 px alert). Since T395 (names and gray jobs never cut, below) Grip front there gives way at
+  1.128x (rows 470 px) with every row in sight, and with a 48 px alert Salvage leaves 16 px of its last
+  row out (21 of 22), as the user chose on Dec 7 ("Whole words, list scrolls").
+- Under Mining or Salvage a part page's row that does nothing there (gray, `rr--quiet`) shows no
+  place and no mode's name (`rr--line`); its job takes one line where it fits and more lines where it
+  does not, never cut, and its title is its job; opened, it is drawn with them. Before T395
+  (DECISIONS RG-7) the job was held on one line and cut (js1-17 and js1-19 under Mining, in every
+  shape). Find's rows keep their place (a typed word may match it).
+- A control's name (`.rr__h`) sits on its job's line when it is whole there, else on a line of its
+  own; a name wider than the row's whole line wraps (Levers' js2-31-43 on the main screen with the
+  terminal on). It is never cut since T395 (DECISIONS RG-7): before, it stayed beside its job while
+  7em were free there and was cut when it was wider, 5 to 30 names a shape over the eight pages and
+  four filters, and 54 to 61 in Find's control list. The layout search was not changed: it measures
+  the rows as drawn, so a name on a line of its own is a row 20 px taller to it. What moved, measured
+  on 336 states before and after: Grip front drawn 2.7 to 4.2 % smaller in portrait, Dials 4.1 % on the main
+  screen with the terminal on and the band off, no arrangement changed, and on the main screen with
+  the terminal on Grip front's list scrolls by one or two more rows under Mining and Salvage (the
+  user's choice, Dec 7). Dials is drawn 8.2 % smaller (1.742x to 1.599x) on the side monitor with the
+  terminal and the band on and a 120 px alert, or the pick bar with a 48 px alert; and there, with an
+  80 px alert, Grip front keeps 20 of 22 rows in sight under Salvage (21 before) and 12 under All (13
+  before), covered by the user's \"Whole words, list scrolls\" (Dec 7) by the lead's ruling. Find's list of the game's actions keeps its one-line hints (`.ar .rr__h`).
+  Held by `test_page_rig.RigLayoutWithTheBand`'s `test_no_control_s_name_is_cut_on_any_page_under_any_filter`,
+  `test_a_gray_row_s_job_is_whole_and_takes_a_second_line_only_when_it_must` and
+  `test_no_row_text_is_cut_in_parts_or_in_find` (one sweep: every page and filter in eight shapes with
+  the band on and four with it off, and Find's control list with nothing typed, "button" and "mode
+  knob"; `ROW_TEXTS` is the measure of "whole"), and
+  `ActionsInTheBrowser.test_the_actions_list_keeps_its_one_line_hints`.
 - Under 1500 px the head takes two rows.
 - The head's key and filter travel together in `.rig__tools` (`display: contents` in the grid
   shapes, so nothing changes there). In landscape with the terminal off and a region 1500 px wide

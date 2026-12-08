@@ -110,6 +110,17 @@ as now. Rows that act in the mode, and every row under Flight and All, are uncha
   wording (it is the generator's `Screen`, worded after the game's labels); splitting Grip front
   into two pages (a tenth tab in a row that already holds nine in 1,060 px).
 
+*As built since T395 (2026-12-07):* the job of a row that does nothing in the mode is no longer held
+on one line and cut (DECISIONS RG-7): it takes one line where it fits and more lines where it does not,
+whole; the row still leaves out its hint and its mode tag, and its title is its job. Under Mining
+js1-17 and js1-19 now take two lines in the four main shapes, one line at 1280x720 and 820x1000
+with the terminal on, and three at 820x1000 with it off. The layout search was not changed: it measures
+the taller rows as they are. On the side monitor with the terminal and the band on Grip front keeps
+every row in sight under Mining and Salvage (drawn at 1.128x, was 1.177x); on the main screen with
+the terminal on its list scrolls by one or two more rows under Mining and Salvage, and with a 48 px
+alert on the side monitor Salvage leaves 16 px of a row out: the user chose whole words with the
+list scrolling (Dec 7). Measured on 336 states before and after (T407).
+
 ### D2. Each page in the arrangement that draws its diagram largest (waits on Q1)
 
 In the terminal-on arrangement (either orientation; the only one where it was measured), `fit()`
@@ -133,6 +144,17 @@ filter and no smaller under its worst; the stacked diagram is drawn at its worst
 - **Stacked rows:** a hint is never cut with an ellipsis; one that does not fit beside its job goes
   on a line of its own, whole (as `.rr__h--dir` does). The page's notes go under the rows where they
   fit (as `.rnote--rows`), never under the diagram.
+
+  *As built since T395 (2026-12-07):* this is now every row's rule, beside or above, in a part's page
+  and in Find's control list (DECISIONS RG-7): a name sits on its job's line when it is whole there,
+  else on a line of its own, and a name wider than the row's whole line wraps; none is cut (before,
+  one stayed beside its job while 7em were free there and was cut when it was wider). The layout
+  search was not changed and sees the rows as drawn: no page changed its arrangement; Grip front is
+  drawn 2.7 to 4.2 % smaller in portrait and Dials 4.1 % on the main screen with the terminal on and
+  the band off. With a 120 px alert on the side monitor (terminal and band on), or the pick bar with a
+  48 px alert, Dials is drawn 8.2 % smaller (1.742x to 1.599x), under the 10 % line; with an 80 px
+  alert there Grip front keeps 20 of 22 rows in sight under Salvage (21 before) and 12 under All (13
+  before), covered by the user's \"Whole words, list scrolls\" (Dec 7) by the lead's ruling.
 - **The choice holds while the page is looked at:** it is made when the page is drawn for a region
   size and a filter, and kept in the section's state for that page, filter and size. Opening a row,
   pointing, or a message from the service never changes it; only a new region size or filter does.

@@ -2564,8 +2564,9 @@
 
   /* One row: the number as the diagram prints it, the job, where the control is, a mark; then
      more lines (other modes, every mode when opened). `line` (a part's page, PASS.md D1): under
-     Mining or Salvage a row that does nothing there takes one line, its job cut short (whole in its
-     title), without its place and its mode's name; opened, it is whole again. */
+     Mining or Salvage a row that does nothing there leaves out its place and its mode's name, its
+     job on one line where it fits and on more lines where it does not, never cut (plan T395,
+     DECISIONS RG-7), its title the job; opened, it shows them again. */
   function rigRow(r, f, M, opened, every, line) {
     const o = rigJob(r, f, M);
     const kind = o.kind === "change" || o.kind === "own" ? " rr--em" : o.kind === "none" ? " rr--quiet" : "";
@@ -2575,8 +2576,8 @@
     li.dataset.key = r.id;
     li.appendChild(h("b", "rr__n" + (/^\d{1,2}$/.test(r.label) ? "" : " rr__n--wide"), rigDashes(r.label)));
     const shown = rigWhere(r.where);
-    const where = r.where && !short ? h("span", "rr__h" + (/[↑↓←→]$/.test(shown) ? " rr__h--dir" : ""), shown) : null;   // a direction is never cut off
-    if (where) where.title = r.where;                  // whole, when the row cuts it short
+    const where = r.where && !short ? h("span", "rr__h" + (/[↑↓←→]$/.test(shown) ? " rr__h--dir" : ""), shown) : null;   // never cut; a direction never breaks
+    if (where) where.title = r.where;                  // the place in words, under the pointer
     const job = h("span", "rr__f", o.text);
     if (short) job.title = o.text;
     li.appendChild(h("div", "rr__l", job, o.tag && !short ? h("span", "rr__tag", o.tag) : null, where));

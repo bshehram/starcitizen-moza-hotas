@@ -1465,12 +1465,12 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rr__l { grid-column: 2; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px;
          min-height: var(--bh); line-height: var(--bh); }
 .rr__f { min-width: 0; font-size: var(--rr-f); font-stretch: var(--w-semi); color: var(--c-text); }
-/* where the control is: on the job's line while 7em are left there (cut with an ellipsis when it
-   is longer), else on a line of its own; whole in an opened row */
-.rr__h { flex: 1 1 7em; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-         font-size: var(--rr-h); line-height: 20px; font-stretch: var(--w-cond); letter-spacing: .02em; color: var(--c-text-3); white-space: nowrap; }
+/* where the control is: on the job's line when it is whole there, else on a line of its own, never
+   cut (plan T395, DECISIONS RG-7; design/rig/PASS.md D2's rule for stacked rows, now every row's). A
+   name wider than the row's whole line wraps onto a second line. */
+.rr__h { flex: 0 1 auto; max-width: 100%; min-width: 0; overflow-wrap: break-word;
+         font-size: var(--rr-h); line-height: 20px; font-stretch: var(--w-cond); letter-spacing: .02em; color: var(--c-text-3); }
 .rr__h--dir { flex: 0 0 auto; max-width: 100%; }                  /* ends in a direction: whole, on the next line if need be */
-.rr--sel .rr__h { flex: 0 1 auto; white-space: normal; }
 .rr__tag { flex: none; }
 .rr__tag { padding: 0 6px; border: var(--hair-2); color: var(--c-text-2); font: 600 var(--t-cap)/22px var(--f-ui);
            font-stretch: var(--w-cond); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
@@ -1498,9 +1498,9 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rr--sel, .rr--sel.is-hot { background: var(--c-pane-2); outline: 1px solid var(--c-accent); outline-offset: -1px; }
 .rr--sel .rr__f { color: var(--c-text); }
 .rr--sel .rr__n { box-shadow: 0 0 0 2px var(--c-accent); }
-/* under Mining or Salvage, a row that does nothing there on one line: its job cut short (whole in its
-   title), no place and no mode's name (design/rig/PASS.md, D1); opened, it is drawn whole */
-.rr--line .rr__f { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* under Mining or Salvage, a row that does nothing there (rr--line) shows no place and no mode's name
+   (design/rig/PASS.md, D1); its job takes one line where it fits and more lines where it does not,
+   never cut (plan T395, DECISIONS RG-7); opened, it is drawn with them */
 
 /* a page's notes: under the diagram in the near-square shapes, under the rows in the two roomy
    ones; left out wherever they do not fit */
@@ -1540,7 +1540,6 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
    diagram's row at its art (--dg-h) and gives the rows the rest (--rows-h). A hint is never cut: it
    takes a line of its own. The page's notes go under the rows, where they fit. */
 .rig__body--stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--dg-h, minmax(0, 1fr)) var(--rows-h, auto); }
-.rig__body--stack .rr__h { flex: 0 1 auto; max-width: 100%; overflow: visible; white-space: normal; }
 .rig__body--stack .rnote--dg { display: none; }
 .rig__body--stack .rnote--rows { display: grid; }
 @container view (width >= 900px) {                                     /* the rows in two columns */
@@ -1723,7 +1722,8 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .ar:not(.rr--sel) .rr__l { max-height: var(--bh); overflow: hidden; }
 .ar__nm { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 0 10px; }
 .ar__nm .rr__f { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar .rr__h { flex: 1 1 6em; min-width: 6em; max-width: max-content; }
+.ar .rr__h { flex: 1 1 6em; min-width: 6em; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+              overflow-wrap: normal; }
 .ar.rr--sel .rr__l { max-height: none; }
 .ar.rr--sel .ar__nm { flex-wrap: wrap; }
 .ar.rr--sel .rr__f { white-space: normal; overflow-wrap: anywhere; }
