@@ -579,7 +579,7 @@ class Ships(unittest.TestCase):
         text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
-        self.assertEqual(len(names), 11)
+        self.assertEqual(len(names), 5)            # the fleet of 2026-12-07
         self.assertEqual(names, {fold(f['name']) for f in self.fleet.values()})
         for cls in self.fleet:
             self.assertIn(cls, self.ships)
@@ -587,9 +587,9 @@ class Ships(unittest.TestCase):
     def test_fleet_jobs(self):
         jobs = {cls: f['job'] for cls, f in self.fleet.items()}
         self.assertEqual({c: j for c, j in jobs.items() if j},
-                         {'DRAK_Golem': 'mining', 'RSI_Salvation': 'salvage', 'DRAK_Golem_OX': 'cargo',
-                          'ORIG_m80': 'combat'})
-        self.assertIsNone(jobs['GAMA_Hyun'], 'a ship with two jobs decides no view')
+                         {'DRAK_Golem_Teach': 'mining', 'DRAK_Golem_OX': 'cargo', 'ORIG_m80': 'combat'})
+        self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces'})
+        self.assertNotIn('DRAK_Golem', jobs, "the Teach's Special is its own class, not the plain Golem")
         for f in self.fleet.values():
             self.assertEqual(f['src'], 'user')
         self.assertEqual({c: f.get('job') for c, f in self.hand['fleet'].items()}, jobs)
@@ -626,9 +626,12 @@ class Ships(unittest.TestCase):
                           'NAV': {'default': 'QTM', 'modes': ['GUN', 'MSL', 'SCN', 'MINE', 'QTM', 'SALV']}}},
         'OperatorModeAvailability_CombatSeat': COMBAT,
     }
-    # Each fleet ship's (record, seat item). The Ironclad Assault's pilot-named seat item sits on
-    # hardpoint_seat_remote_turret_left (fix round T252, review T235 item 2); the Ursa is a ground vehicle.
+    # Each fleet ship's (record, seat item), and those of the ships that left the fleet on 2026-12-07 (root
+    # CLAUDE.md §11), whose records stay checked. The Ironclad Assault's pilot-named seat item sits on
+    # hardpoint_seat_remote_turret_left (fix round T252, review T235 item 2); the Ursa, which left too, is a
+    # ground vehicle and has none. The Teach's Special has the Golem's seat and record [game].
     SEATS = {
+        'DRAK_Golem_Teach': ('OperatorModeAvailability_DRAK_Golem_MiningSeat', 'DRAK_Golem_SCItem_Seat_Pilot'),
         'DRAK_Golem': ('OperatorModeAvailability_DRAK_Golem_MiningSeat', 'DRAK_Golem_SCItem_Seat_Pilot'),
         'DRAK_Golem_OX': ('OperatorModeAvailability_SalvageSeat_Missiles', 'DRAK_Golem_OX_SCItem_Seat_Pilot'),
         'RSI_Salvation': ('OperatorModeAvailability_SalvageSeat_onlyguns', 'RSI_Salvation_SCItem_SeatDashboard'),
@@ -642,17 +645,17 @@ class Ships(unittest.TestCase):
     }
 
     def test_the_fleet_s_pilot_seats(self):
-        """Every fleet ship but the Ursa (a ground vehicle) names its pilot seat's record, whose lists
-        equal the literal."""
+        """Every fleet ship, and every ship of SEATS, names its pilot seat's record, whose lists equal the
+        literal; the Ursa (a ground vehicle) names none."""
         recs = self.doc['operator_records']
-        for cls in self.fleet:
+        for cls in sorted(set(self.fleet) | set(self.SEATS) | {'RSI_Ursa_Medivac'}):
             with self.subTest(cls=cls):
                 e = self.ships[cls]
                 got = (e.get('operator_modes'), e.get('pilot_seat'))
                 self.assertEqual(got, self.SEATS.get(cls, (None, None)))
                 if got[0] is not None:
                     self.assertEqual(recs[got[0]], self.RECORDS[got[0]])
-        self.assertEqual(set(self.fleet) - set(self.SEATS), {'RSI_Ursa_Medivac'})
+        self.assertLessEqual(set(self.fleet), set(self.SEATS))
 
     def test_a_seat_named_for_the_pilot_off_the_pilot_port(self):
         """Fix round T252 (review T235 item 2): with no pilot port, the seat item named for the pilot [game]."""
