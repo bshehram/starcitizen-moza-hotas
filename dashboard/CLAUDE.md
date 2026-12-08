@@ -1,19 +1,18 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-07, 11:14 AM).** On `main` since the morning of Dec 6: T277's P4a and P4b (the Mining cards, the ore
-picker, the place chooser); the font plan built whole, W1 to W3 (DECISIONS PG-15: main words step down,
-then wrap, never cut; Combat's ship name a lead of role `cell`); UPDATES.md phase 1 complete with its
-follow-up FW2d-b (`fb13df4`: the stock fit's turrets, law's `lifetime`); phase 2's TR1, the contract
-tracker's model with the view still off (`6d98497`); the tracker's design chosen by the user (DECISIONS
-VW-19, VW-20; filed in `design/updates/tracker/`); the name scrubber matching across gap characters
-(`11fc091`, limits L2 to L5 under "Known limits"); the rig reference's rule RG-7 (its build waits). The
-page chain builds next, in order: the rig
-reference's cut rows (queue T407, brief `.claude/scbot/notes/T395/briefs/T395.brief.md`), then TR2 (brief
-`.claude/scbot/notes/UPD2/briefs/TR2.brief.md`, which turns the tracker on). On Dec 7: T432 + T423 landed
-(`96f4f7c`), and T416, a name written with gap characters learned or withheld (`a189ad1`; DESIGN in
-`.claude/scbot/notes/T416/`, limits L6 to L9 under "Known limits"); T277's last two stages were built that day, P5 (`dc7fef3`, the
-other views' new blocks, queue T435) and P6 (its docs, queue T439), each with its review. Also queued: T434, T368, T436 and T416's follow-up T438. `python tools/scbot.py queue list`
-has each with its brief.
+**Next (2026-12-07, 7:34 PM).** On `main` from Dec 7: T432 + T423 (`96f4f7c`); T416, a name written
+with gap characters learned or withheld (`a189ad1`; limits L6 to L9 under "Known limits"); T277's P5
+(`dc7fef3`) and P6 (`95989ba`), so the dashboard without a game plan is built whole; T436, two timing tests
+that hold under load (`2a99a5a`); plan T442 stage A, ships known by the game's own name and a fixed test
+fleet (`3fee28a`, DECISIONS VW-32 to VW-35, BP-14); the user's fleet of Dec 7 (`6fde241`: the Golem Teach's
+Special is the mining ship); the rig reference's cut rows (`340b2a7`, DECISIONS RG-8: whole words, the list
+scrolls); the window closing with the RSI Launcher, terminal in use or not (`997be6b`, DECISIONS TL-12). Still
+built on before Dec 6: the font plan W1 to W3, UPDATES phase 1 and TR1 (the tracker's model, view off).
+**Next, in order:** T452, the window closing with the launcher whoever opened it (a restarted service, the
+shortcut: on Dec 7 a mid-game restart left the window unowned and it stayed open; Architect first); TR2
+(brief `.claude/scbot/notes/UPD2/briefs/TR2.brief.md`, which turns the tracker on); T450 (the recording checks
+U12 and item 27 after TL-12); T448 (settle NAV/? from a HUD capture); T438, T444, T368, T434; T436's load
+runs with the game closed. `python tools/scbot.py queue list` has each with its brief.
 
 **Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts

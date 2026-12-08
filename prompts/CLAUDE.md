@@ -198,6 +198,16 @@ role prompts.
   with a temporary index, leaving the tree and the real index alone, and pushes it to the branch
   `wip-dashboard`, only after the scan finds nothing. Delete the branch again each time everything
   on it is on `main`.
+- **Files that do not overlap are not the only clash.** A task that loads the PC on purpose (a CPU
+  load generator, many copies of a test at once) runs alone, never beside a crew member's browser
+  tests: on 2026-12-07 T436's burners held the CPU at 100 % and T407's browser set-up timed out twice
+  until the lead paused them. Say in such a brief when its load may run, and hold it while the user
+  plays.
+- **A restart of the live service while the game runs leaves the dashboard window without an owner.**
+  The new instance did not open the window, so it closes it neither at the game's exit nor at the
+  RSI Launcher's (seen 2026-12-07, 7:31 PM: "the service has no window of its own open, so nothing is
+  closed"). Until queue T452 lands, restart it with the game closed, or tell the user the window
+  stays open after this run.
 - **What the tenth session did with unreviewed work at its close:** `T145`'s fix was built but not
   yet reviewed, so the lead kept it only on the branch `wip-dashboard` and put the main tree back to
   `main`, so that a restart of the dashboard's live service (which runs the code on disk) would never
