@@ -303,7 +303,11 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   and the MTQ's COM hat press resets the held object's rotation. The game's stock tractor-beam
   distance defaults on the stick's pinky and upper thumb buttons were cleared at the same time.
   This change was loaded that afternoon and the game accepted it; whether these actions reach a
-  ship's tractor beam at all is untried.
+  ship's tractor beam at all is untried. On December 8 the MTQ's NAV and SPD keys were set to fire
+  the moment they are pressed: the NAV key's master-mode switch no longer waits for a release
+  within a quarter second, which a normal press often missed, and a quick tap of SPD now engages
+  the quantum drive, which used to need a hold. That change is written but not yet loaded in the
+  game.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

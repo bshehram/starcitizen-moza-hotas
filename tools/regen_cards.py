@@ -522,8 +522,8 @@ MTQ_L = [
      'Screen': 'Master mode: SCM / NAV', 'Where': 'NAV key', 'Group': 'keypad', 'Actions': ['v_master_mode_cycle']},
     {'Label': '6', 'Primary': 'Starmap', 'Hint': 'HDG key',
      'Screen': 'Star map', 'Where': 'HDG key', 'Group': 'keypad', 'Actions': ['v_starmap']},
-    {'Label': '7', 'Primary': 'Engage quantum drive (hold)', 'Hint': 'SPD key',
-     'Screen': 'Engage the quantum drive (hold)', 'Where': 'SPD key', 'Group': 'keypad', 'Actions': ['v_toggle_qdrive_engagement']},
+    {'Label': '7', 'Primary': 'Engage quantum drive', 'Hint': 'SPD key',
+     'Screen': 'Engage the quantum drive (tap or hold)', 'Where': 'SPD key', 'Group': 'keypad', 'Actions': ['v_toggle_qdrive_engagement']},
     {'Label': '8', 'Primary': 'Landing req / hold: cargo', 'Hint': 'ALT key',
      'Screen': 'Request landing (tap); request cargo loading (hold)', 'Where': 'ALT key', 'Group': 'keypad', 'Actions': ['v_atc_request', 'v_atc_loading_area_request'],
      'Jobs': [{'Press': 'tap', 'Screen': 'Request landing', 'Actions': ['v_atc_request']},
@@ -901,6 +901,12 @@ STATUS = [
                                      'left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right '
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
+    {'Control': 'js2 5', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§4 Flight & movement', 'Text': "The NAV key's press mode is written, not yet loaded or flown."},
+        {'In': 'reference/ISSUES.md item 34', 'Text': 'Both press modes are written in MOZA.xml, not yet loaded in the game or flown.'}]},
+    {'Control': 'js2 7', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§4 Quantum travel, navigation & docking', 'Text': "The SPD key's press mode is written, not yet loaded or flown."},
+        {'In': 'reference/ISSUES.md item 34', 'Text': 'Both press modes are written in MOZA.xml, not yet loaded in the game or flown.'}]},
     {'Control': 'js2 10', 'Part': None, 'Press': 'tap', 'Status': 'unverified', 'Quote': [
         {'In': '§4 Quantum travel, navigation & docking', 'Text': 'Not yet tried in a ship.'},
         {'In': '§4 Quantum travel, navigation & docking',

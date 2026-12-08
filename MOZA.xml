@@ -135,7 +135,7 @@
 
     <!-- Master Mode (NAV vs SCM) -->
     <action name="v_master_mode_cycle">
-      <rebind input="js2_button5"/>  <!-- MTQ keypad "NAV" - cycle master mode: SCM (combat, weapons/shields) <-> NAV (travel, quantum, higher speed, weapons offline) -->
+      <rebind input="js2_button5" activationMode="press"/>  <!-- MTQ keypad "NAV" - cycle master mode: SCM (combat, weapons/shields) <-> NAV (travel, quantum, higher speed, weapons offline). activationMode is the user's choice (2026-12-08): the stock mode is "tap", which fires only on a release within 0.25 s, and the user's usual press of about 0.24 s often missed it; "press" fires at once on the press. Alone on this key in every actionmap. Written 2026-12-08, not yet loaded or flown (reference/ISSUES.md item 34). -->
     </action>
 
     <!-- Speed limiter on the MTQ UPPER encoder - self-contained dial: turn 11/12 to set the cap, push 13 to engage/release it. -->
@@ -201,7 +201,7 @@
   <!-- ================================================================ -->
   <actionmap name="spaceship_quantum">
     <action name="v_toggle_qdrive_engagement">
-      <rebind input="js2_button7"/>  <!-- MTQ keypad "SPD", HOLD (~0.25 s; the action's stock mode is delayed_press, label "Engage Quantum Drive (Hold)") - engage/disengage quantum drive for IN-SYSTEM travel (needs NAV mode + an aligned marker). "SPD"/speed label = loose quantum match. -->
+      <rebind input="js2_button7" activationMode="press"/>  <!-- MTQ keypad "SPD" - engage/disengage quantum drive for IN-SYSTEM travel (needs NAV mode + an aligned marker). "SPD"/speed label = loose quantum match. activationMode is the user's choice (2026-12-08): the stock mode is "delayed_press" (fires only after a ~0.25 s hold; label "Engage Quantum Drive (Hold)"), and the user wanted a quick tap to engage too; "press" fires at once on the press, so a tap and a hold both do. Alone on this key in every actionmap. Written 2026-12-08, not yet loaded or flown (reference/ISSUES.md item 34). -->
     </action>
   </actionmap>
 

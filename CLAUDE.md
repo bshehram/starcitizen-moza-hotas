@@ -165,10 +165,15 @@ Format: **`<device><axis|button>`**
 
 - **`hold`** - the action is active only while the control is held. **No binding sets it explicitly** - `v_view_look_behind` (MHG pinky button) already behaves this way natively (rear view while held, snaps back on release), so its binding is left bare. Add `activationMode="hold"` only if a control's default ever proves wrong.
 - **`delayed_press`** - fires once the control has been held ~0.25 s. **Two bindings set it explicitly:** `v_atc_loading_area_request` on the MTQ "ALT" key (`js2_button8`) - its stock mode is `tap`, the same as `v_atc_request` on that key, so without the override one press would fire both requests - and, since 2026-11-26, `v_jettison_volatile_cargo` on MTQ A1 (`js2_button1`), where the user wanted a hold so a brush of the key can't dump cargo. (LAMP on A4 carried one briefly on 2026-11-26 and was put back.)
+- **`press`** - fires once, at once, on the press: no hold, no release and no time limit **[game]**. **Two bindings set it explicitly, since 2026-12-08, each the user's choice** (`reference/ISSUES.md` item 34):
+  - `v_master_mode_cycle` on the MTQ "NAV" key (`js2_button5`). Its stock mode is `tap`, which fires only on a release within 0.25 s, and the user's usual press of the key is about that long: in the dashboard's recordings of 2026-12-04 to 12-07, presses of 0.20 to 0.27 s flipped the master mode 73 times in 111, against 11 in 11 for presses of 0.10 to 0.14 s.
+  - `v_toggle_qdrive_engagement` on the MTQ "SPD" key (`js2_button7`). Its stock mode is `delayed_press`, a ~0.25 s hold, and the user wanted a quick tap to engage the quantum drive too.
+
+  Nothing else is on either key in any actionmap. Both are written, not yet loaded or flown.
 
 Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (`reference/ISSUES.md` item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, `reference/ISSUES.md` item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carries *dock* (tap) and *autoland* (hold).
 
-Other modes the game supports (not all used here): `press` (fire once on press), `tap`, `double_tap`, `hold_toggle`, `smart_toggle`. A `<rebind>` can also carry `multiTap="2"` (require N taps) and other attributes - only add these if you know you need them.
+Other modes the game supports (not all used here): `tap`, `double_tap`, `hold_toggle`, `smart_toggle`. A `<rebind>` can also carry `multiTap="2"` (require N taps) and other attributes - only add these if you know you need them.
 
 ### 2.4 Same button in multiple action maps
 
@@ -328,7 +333,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js2_button51` | MTQ Right Module switch - **momentary back** | `v_space_brake` → *Spacebrake* | Active full-stop on all axes (the "handbrake"). Hold to brake; springs back to rest (49) = `v_vtol_off`, an idempotent SET that's harmless to re-fire on every brake release. Rest (49) = VTOL off, forward-latch (50) = VTOL on (see VTOL rows below). |
 | `js2_button65` | MTQ Left Module face button | `v_afterburner` → *Boost* | Boost - burst of extra acceleration from a depletable pool; also overrides proximity assist while held. |
 | `js2_button9` | MTQ keypad **"FD"** (mid-bottom) | `v_toggle_jump_request` → *Jump Drive - Request Jump* | Engages **inter-system jump-point** travel (e.g. Stanton↔Pyro) - distinct from in-system quantum. Sits **directly below the quantum key** (7) → travel column. Moved off `js1_button56` (AB6 right wing 4, now free). |
-| `js2_button5` | MTQ keypad **"NAV"** (mid-top) | `v_master_mode_cycle` → *Cycle Master Mode (Short Press)* | Toggles **SCM** (combat: weapons/shields) ↔ **NAV** (travel: quantum, higher speed, weapons offline). Physical "NAV" label matches. |
+| `js2_button5` | MTQ keypad **"NAV"** (mid-top) | `v_master_mode_cycle` → *Cycle Master Mode (Short Press)* | Toggles **SCM** (combat: weapons/shields) ↔ **NAV** (travel: quantum, higher speed, weapons offline). Physical "NAV" label matches. **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3): the stock `tap` fires only on a release within 0.25 s, and the user's usual press often ran past that and did nothing (`reference/ISSUES.md` item 34). The NAV key's press mode is written, not yet loaded or flown. The game also has *Set Master Mode to Nav* / *to SCM* (`v_master_mode_set_nav` / `_set_scm`, stock mode `press`, unbound), which set one mode instead of flipping. |
 | `js2_button12` | MTQ upper encoder CW | `v_ifcs_speed_limiter_increment` → *Speed Limiter - Step Up (tap)* | Raises the SCM speed cap. |
 | `js2_button11` | MTQ upper encoder CCW | `v_ifcs_speed_limiter_decrement` → *Speed Limiter - Step Down (tap)* | Lowers the speed cap - fly slow/precise; tighter turns. |
 | `js2_button13` | MTQ upper encoder **center press** | `v_ifcs_speed_limiter_toggle` → *Speed Limiter - Enable / Disable* | Switches the speed cap on/off. Self-contained dial: turn 11/12 to set the cap, push 13 to engage/release it (instant full-speed sprint or back to capped). |
@@ -336,7 +341,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js2_button14` | MTQ lower encoder CCW | `v_accel_range_decrement` → *Acceleration Limiter - Step Down (tap)* | Lowers the G-force cap - smoother, safer from blackout. |
 | `js2_button16` | MTQ lower encoder **center press** | `v_ifcs_toggle_gforce_safety` → *G-Force Safety On/Off (Toggle / Hold)* | G-Safe - caps maneuvers to stop the pilot blacking out; off = full performance, blackout risk. Self-contained dial: turn 14/15 to set the accel/G cap, push 16 to toggle the safety that governs it. **Moved here from `js1_button51`.** |
 | `js2_button8` | MTQ keypad **"ALT"** (right-mid) - **tap** | `v_atc_request` → *Request Landing* | Hails ATC for a pad/hangar; opens doors/forcefields when in range. **Swapped onto "ALT" from "AP"/10.** Moved off `js1_button53` (now free). Stock mode `tap`, so a quick press. |
-| `js2_button8` | MTQ keypad **"ALT"** - **hold** (~0.25 s) | `v_atc_loading_area_request` → *Request Cargo Loading* | Hails for a cargo-loading slot (Golem OX hauling). **Re-added 2026-11** for the cargo fleet (it had been removed in June as never used). Carries `activationMode="delayed_press"` - the one explicit activation mode in the file - because its stock mode is also `tap`. |
+| `js2_button8` | MTQ keypad **"ALT"** - **hold** (~0.25 s) | `v_atc_loading_area_request` → *Request Cargo Loading* | Hails for a cargo-loading slot (Golem OX hauling). **Re-added 2026-11** for the cargo fleet (it had been removed in June as never used). Carries `activationMode="delayed_press"` - one of the file's four explicit activation modes (§2.3) - because its stock mode is also `tap`. |
 | `js2_button29` | MTQ **toggle C** up (gear lever) | `v_retract_landing_system` → *Landing System (Retract)* | Gear **up**. Gear-shaped plastic lever - its position mirrors gear state. |
 | `js2_button30` | MTQ **toggle C** down (gear lever) | `v_deploy_landing_system` → *Landing System (Deploy)* | Gear **down**. Lever down = gear down (aircraft convention). |
 | `js2_button10` | MTQ keypad **"AP"** (right-bottom) - **hold** (~0.25 s) | `v_autoland` → *Autoland* | Autopilot lands on an ATC-assigned pad when gear is down and you're close. **Swapped onto "AP" from "ALT"/8.** Stock mode is `delayed_press`, so it needs a short **hold** - a quick tap is the docking action (see *Quantum travel, navigation & docking*). Gear toggle is now **only** on the gear lever (29/30); the stock `js1_button12` gear toggle is cleared (see *Cleared game defaults*). This one rebind also replaces the stock Autoland on `js1_button12` (the right hat UP), because an action has a single joystick binding. A `js1_ ` clear added beside it on 2026-11-26 wiped the binding (the last rebind wins) and was removed the same day (§2.5). **Confirmed in flight by the user** (2026-11-28: Autoland worked on the Golem runs of 2026-11-27). |
@@ -347,7 +352,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js2_button7` | MTQ keypad **"SPD"** (mid-middle) - **hold** | `v_toggle_qdrive_engagement` → *Engage Quantum Drive (Hold)* | Spools & engages the quantum drive for **in-system** travel (needs NAV mode + an aligned marker). Stock mode is `delayed_press` - **hold** ~0.25 s. Press again to drop out. (Physical "SPD"/speed label - loose quantum match.) |
+| `js2_button7` | MTQ keypad **"SPD"** (mid-middle) - **tap or hold** | `v_toggle_qdrive_engagement` → *Engage Quantum Drive (Hold)* | Spools & engages the quantum drive for **in-system** travel (needs NAV mode + an aligned marker). **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3), so a quick tap engages as a hold does; the stock mode, `delayed_press`, fires only after a ~0.25 s hold, as the game's label says (`reference/ISSUES.md` item 34). Press again to drop out, so a brush of the key in a jump now drops out too **[verify]**. The SPD key's press mode is written, not yet loaded or flown. (Physical "SPD"/speed label - loose quantum match.) |
 | `js2_button6` | MTQ keypad **"HDG"** (right-top) | `v_starmap` → *Map* | Opens the 3D star map (mobiGlas) to pick a quantum destination. (Physical "HDG"/heading label - loose nav match.) |
 | `js2_button10` | MTQ keypad **"AP"** - **tap** | `v_toggle_docking_request` → *Docking (Initiate)* | Starts / cancels docking at a docking port, and undocks (the label changes with state). **Added 2026-11 for the Liberator**'s docking collar; the Wiki API also lists docking collars on the Perseus, Ironclad Assault and Corsair (in the fleet from 2026-11-23 to 2026-12-07, §11). Shares the key with *Autoland* purely by stock activation modes (`tap` here, `delayed_press` there). Does nothing on ships that can't dock. Replaces the 4.8-era `v_invoke_docking` / `v_toggle_docking_mode`, which no longer exist. **Not yet tried in a ship.** On 2026-11-28 the user confirmed the hold on this key (*Autoland*) and reported nothing about the tap. |
 
@@ -569,7 +574,7 @@ This is normal and intended - only one of these action maps is "live" at a time.
 
 ## 6. Issues & recommendations found in `MOZA.xml`
 
-The dated issue log, items 1 to 33 (every finding and change to the profile since June 2026, with
+The dated issue log, items 1 to 34 (every finding and change to the profile since June 2026, with
 its reason, what was tried and dropped, and how each thing is known), is
 [`reference/ISSUES.md`](reference/ISSUES.md); items 1 to 31 were this section until 2026-11-30.
 "`reference/ISSUES.md` item N" in this file is item N there. **New items go there, numbered on**,
@@ -610,6 +615,10 @@ Open or waiting on the user (the item has the detail):
   reaches a vehicle beam at all is untried.
 - **Item 32:** MTQ toggle A's doors and ports worked in flight (the user, 2026-12-02). Left open: on
   the 5.0 PTU build the door and port actions sit in `seat_general`, a LIVE-day check.
+- **Item 34:** the "NAV" key (`js2_button5`, *Cycle Master Mode*) and the "SPD" key (`js2_button7`,
+  *Engage Quantum Drive*) fire on the press (`activationMode="press"`, 2026-12-08): written, not yet
+  loaded or flown. After the next load and quit, `validate_actionmaps.py` should list both `OK`;
+  until then each is an `INPUT-DIFF`.
 
 ---
 
@@ -1021,6 +1030,13 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > joystick 0 and the MTQ as 1, and no Razer keyboard; that morning's sessions and the 3:55 PM one
 > listed the keyboard first, as before. The export gives instance 1 = AB6, 2 = MTQ, and instance 3
 > with no device (§1) **[seen]**. Why the keyboard no longer appears is not shown.
+>
+> **State on 2026-12-08:** `MOZA.xml` changed after the last load: the MTQ "NAV" key (`js2_button5`,
+> `v_master_mode_cycle`) and "SPD" key (`js2_button7`, `v_toggle_qdrive_engagement`) carry
+> `activationMode="press"` (`reference/ISSUES.md` item 34). Step 1 passes (138 OK, 0 unknown, 0 wrong-map,
+> 0 multi-bind, the same ghost list). Step 2, against the saved profile of 6:21 PM on 2026-12-07, before any
+> load: 131 OK, 0 mismatch, 2 input-diff (the two actions, which the game holds with no mode), 0 leftover, and the usual 5 `NOT-IN-EXPORT`.
+> After the next load both should be `OK`.
 
 ---
 

@@ -55,7 +55,7 @@ names the source.
 | `catalog` | string | The catalog file read, relative to the repo (`reference/SC_KEYBINDS_DATABASE_v4.10.md`). |
 | `status` | object | The meaning of each status, and `missing`: what a row or variant without `status` means. |
 | `hash` | object | 12 hex digits each. `tables`: the script's literals the files are made from (its `SOURCES`: the card tables, `CARDS`, `MODES`, `LIVE_MODES`, `MAPS`, `STATUS`, `CARD_ART`, `VIEWS`, `READINGS`, `DISCS`, `DISC_FINDER`, `RIG_ART`, `FINGERPRINTS`), as values. `code`: the script's rig code as Python parses it: `jnum` and every statement between the "dashboard rig reference" heading and `main`, written out by `canon()` (node types and fields; no positions, comments, blank lines or docstrings), so only a change to the code itself moves it. `diagrams`: each source PNG's bytes. `profile`: the bindings of `MOZA.xml`, as parsed. `catalog`: the catalog rows of the actionmaps used, as parsed. Line endings move none of them. |
-| `counts` | object | `rows` (96), `views` (8), `discs` (103: the numbered marks), `status` (rows' and variants' statuses counted together: flown 19, unverified 27, trial 5, none 72). |
+| `counts` | object | `rows` (96), `views` (8), `discs` (103: the numbered marks), `status` (rows' and variants' statuses counted together: flown 19, unverified 29, trial 5, none 70). |
 
 ## `modes[]`
 

@@ -1,6 +1,6 @@
 {
  "_meta": {
-  "commit": "fb13df42262da40d7c845b9516b4c2b69dcac2e3",
+  "commit": "8ac7522be6eac7daf2ac8585096694bbc455e190",
   "events": {
    "body_nearby.log": 25,
    "built_bounty.log": 27,
@@ -60,7 +60,7 @@
    "refinery": "19016fd3887fac11cbc4033a6935948f32790dec841a9e46a57e027570670083",
    "salvage": "efdcbff93b5988a31a75ff403296bdc4e10bd21079b2ddb1ac86a8824fd8ea7d",
    "selling": "2504d67dddbea2bfd82556d906979232e79574849001a860564f9d4bad371eaf",
-   "travel": "cf4a6fa623a0c4235acedd7ea7c4c05ce3a76d967ed5698af64b88e3cc80d4dd"
+   "travel": "55120c8e6ceacf087a74c73b19cb772322c4eb459ac86b5355dbfc7af4a32a53"
   },
   "built_bounty.log": {
    "cargo": "79a10ffee364a6cad4abec6d39d556cab691221154d24f07ad1f2d3c9b7fa98c",
@@ -73,7 +73,7 @@
    "refinery": "8495e8e7ef1dca38b4568689f920e81c042104237535ee0c8ce69063f265745c",
    "salvage": "e213b1ad468ad8ac607ea4e58ca0bbf083b5d59dded44ac7921a61b510a8f694",
    "selling": "e858819f7e4e268203b26d86b2494234677da1ffba92651fae4e0374b4a68588",
-   "travel": "3b5136f48b32017d637127a14ccac46809882e10a034736c06b4986286bb4f4a"
+   "travel": "b1fde6bf584d7f59c29f1bc2d84fee6b85125b2b0e774bc5e69427de4b94616b"
   },
   "built_failed.log": {
    "cargo": "46b79edb1493945c128cc18c9ad93a3ea1790bee0777abf0f7ff6f446be7f2cb",
@@ -86,7 +86,7 @@
    "refinery": "3a33f92c5e5c3754df04671b37156e044908cce3bac9d26d9965439e446fc8e9",
    "salvage": "ba4c75b5dac872e4d4b29f38c131aab1c9b5f0a5f904d75d4327ce6d106940cc",
    "selling": "73c7f60f1083cf29bc36b33ec18d8597687f65239752aefbe3b44bb9565d55a2",
-   "travel": "5a3f3c5670bf2fd4793f19ec3dbc2394ddb98932ed39fbea67a2e614b1f2a85f"
+   "travel": "d0d28d28821b56a5cdb36715445eaa9898585bbd630d9ec41a9d5afb9c1609ac"
   },
   "built_hauling.log": {
    "cargo": "2c5c6bc4b07c9e2e2be94cf5c6d57cd6eebbcf11d2ed5fc7128b9ed300e74e09",
@@ -99,7 +99,7 @@
    "refinery": "68c5f4e3ea92ab705ca2fbe93d15c873609dab8e781577eb12e6f311bd65e6e1",
    "salvage": "93b36e8a38d7a334fc42720e90350b547041adf26a3ebc49e348b3b3124be702",
    "selling": "bda56b909a80e2ade3b41510f25955f3a7684c6424a03b76a2a0e279b01cfbf7",
-   "travel": "06ccc2cd10bd74d91a7a23dea3c0669de0873b9bce3d648832b0c697afd53927"
+   "travel": "5c6d33e1799e403a40838a9e3c2190c56dc7afb647287ad9e97b9184553b0b30"
   },
   "built_law.log": {
    "cargo": "830e19909ec7b8332ff244ac944b7449eee1f7820e0babf3da77d329a03ef245",
@@ -112,7 +112,7 @@
    "refinery": "9174b50be4e9ece2a5f6c5cc33a43f001788ddd345428f8aad3a3af8a9c98ef8",
    "salvage": "62e4aa97151cc872ffd74dab925e6944ea7ce1f83e983a262a0293f9212299ac",
    "selling": "b6ed4df924995d7b8af285182ac2e847f633af51906ff1a2312399cc2aef83c9",
-   "travel": "fbc4b82beb375532f1ea9fd6f699a3121ceda5cfe4b1ceeaa5ec86bd6bf3c0d6"
+   "travel": "10869f99e341605252cfe4b27bed3edaab5f099c2dd449170817a5862c2189d9"
   },
   "built_onfoot.log": {
    "cargo": "fa1dd29652113ae90ecef491e6c8b054d7d0a0f2a62f0d5c193109a85377acda",
@@ -125,7 +125,7 @@
    "refinery": "7b8a162f916daf28b2a32cf931e95d818aeaef0bf633d4925fbf4f5bd2a3dde8",
    "salvage": "c3bbf6733433b672b9d5a1cfba0b068f49a2b3615e2134c923fd56bd7fb7db21",
    "selling": "3e64c1067263fd61b1a3d5f1902d39dc5c467608fdebb9f2edcc95a9f078a783",
-   "travel": "3ee2fbabf2b9da30202fe7e33cf493be122c4f8618e6d580dad808dece2169c5"
+   "travel": "f42224fd3a4eceedcbf54dfa2d4e74fcc925a97d5ba573fea691b9a2a12c2904"
   },
   "built_pushes.log": {
    "cargo": "dd168dce3cb674b2f2425a52867aa82d29e73739374edcc29c99938239bf94e8",
@@ -138,7 +138,7 @@
    "refinery": "41c13dd4b3afc317126593b164757842121daea9fa03364a645b0e55c34d3e65",
    "salvage": "45812840b17787b19a4fe29d95e13e3dae0b6530b9f54744ddb5974b8b46b497",
    "selling": "3bc96fe0822309240127de26f7f94a81f54de4b95f36c1cf9be7a571322b99c5",
-   "travel": "693e82b2a8dedd332deb0e15faeee8fffd2d74fab1a67631e0c87cab3a1e4dfa"
+   "travel": "3d94ae8afc28b41049a5b7b200eecee0b8bcba44696a9e5b65999502500b3da3"
   },
   "built_unknown.log": {
    "cargo": "d0a0df1bf6d5847ac8890d1719a6b5ae95faa7b1d6fd180dd229729edf31508b",
@@ -151,7 +151,7 @@
    "refinery": "e91ff8d7f3ed1b625257f52c1ef0da01d54f07ae5b124d99eb3ea21bf644fd68",
    "salvage": "2908b092b98eaae6d8d2f9c312cbb5b0de5edc62ac0224149ca66abcdd5341d9",
    "selling": "10eae79f281b0a175e815649338a718c135606d3316b1a8caea3565f9c628582",
-   "travel": "383ab53e99fad52d2d238ddcabb483584012b781c169abb879842774a9a95f95"
+   "travel": "fa012b516b641b14e16c19556155aef651e617309fa640b45d6ef75cde7be952"
   },
   "carried_ship.log": {
    "cargo": "e113c2ecf25fb2686ce3e2843b18857153a94bd7247a9e5a6896bdb315e5773c",
@@ -164,7 +164,7 @@
    "refinery": "ab52917bdc6e038565f57043c50331904aa0bc2231496ec220c94e6b7cc71e12",
    "salvage": "173cb183535060f4b83f60fe37b51b22350948964ff37bdf5a2caa1e6d4c3de9",
    "selling": "ce9609b22fa6d9ec9290cdf363dcc50203a54ec2542ed992b0e0d1217354dda2",
-   "travel": "b189cf4f8c16b6a79aeff7f2b0dea0e63b5579b4fae41b71e84ad96ed389b47a"
+   "travel": "345eeb31ce16a5a42031173ba93d5b87ee54aad15711faec82968c55b099cb87"
   },
   "courier.log": {
    "cargo": "f30df7b3d02efb792cdaa04f9b5a086b2288668fe0a0f3b875c717b37fd4a66a",
@@ -177,7 +177,7 @@
    "refinery": "c83ecacd8d99d5e974236282751a41f6bc753e8f1f2191fb4061913292c9a9ab",
    "salvage": "7f72733ae8c8919f5b52c7ab18e89de47dce576ef81d523213f6dfd15067a9c7",
    "selling": "80deaf2e0d6d497472ebb7e17da8d27f8d78373dbec37d17575021b3359d8eeb",
-   "travel": "90d3fa33e9594495ce737a549ea334f6c588d288837b0bced0e5533862cc1b8f"
+   "travel": "11db2277ba6d2fa7c08abd8f979d3f5f75f80b7c94c29166f57b123d2a57e485"
   },
   "invented_reward_session": {
    "cargo": "94fd04564398f20d7ff045cc190047c27bfd0afa7a8bcbc4fc44e2a5c9783b4f",
@@ -190,7 +190,7 @@
    "refinery": "4d120ea69d4164f38aed408e7f67fbe8eee2b11b0a22e52f85a82e470c2ab2f9",
    "salvage": "9f38db93a319f7049041739e5487cc4af38f0369ed8119089e036ecdee70bc5a",
    "selling": "16eb9966c4a59effd875e78ab81a2f86fabb0579eaefd29ca2bc12f90f896e42",
-   "travel": "bef8198dd41846e58ff0ee87d2c42ca5fd800d4618fc83c51aaa32b8a87e68e6"
+   "travel": "4d5f5cf714b4a0bec7a7e7c7f2a0f026ce02797dc757df38dda0693416ce2947"
   },
   "kiosk_marker.log": {
    "cargo": "3d56cf2d3f266f37dc40142ffc4ff251eabc5625158424890d0487519533c3c9",
@@ -203,7 +203,7 @@
    "refinery": "7ea11d6ab92f5ac52b35f3942b1041045d2d0f2d9150fd71ce90dcd47f269201",
    "salvage": "ebd0060c32c449c364f029da675d45c56aa6c903bf397fcdef80ff30b973dae8",
    "selling": "752eee49364d67f852f1361d3e5d8cec32052e422cf5d1ea7d2c499ccfb45b77",
-   "travel": "fe6b2e667574092181fd86d9b97d5c93b12e9f0d3716a7c3069a71f7a48e8ed1"
+   "travel": "4fafb5155dbd47aa5ed1521bafada51c201ff5da71c7e0337f3ea1052ed1bf76"
   },
   "markers.log": {
    "cargo": "daf738290eac6771220e2b00a9ad810f1aec58a860038b59a779f936208ba882",
@@ -216,7 +216,7 @@
    "refinery": "e26845b81aaa996ac258f6d346a5eb6447f8c0a37a6cff35c02a418933d51003",
    "salvage": "c444b07299d2e6fcd8929a10ff93a4dd9aab6a84e7a7a2ac01baec7f4d41ee16",
    "selling": "8b65d0955c3da49c14b4ccce70c5417f90af8a308ecbaed811beebce65a75cfd",
-   "travel": "236679af4d0c3094d7c972d5427b652c8150ac427c7e8f78ad2b2fff02c6b4d4"
+   "travel": "8286b5dfcd38bbde79737cf10d16f0a185caab26cca5bf385cd612416553651b"
   },
   "menu_return.log": {
    "cargo": "a22f81b4c428c51d355e19cdde81f909e1e9da4a3e823175b3b8e0daaf290590",
@@ -229,7 +229,7 @@
    "refinery": "c28b7289091dfb3d3d5ebe63250e58e423652001074e73a7a0299560581ed554",
    "salvage": "cfc8b8fc3698ff6a870cb6de1409d7ce7baf02b1b2625b2234e1809f4ad8d541",
    "selling": "fd90663d2c231517790e94d375266d5d6851154fef1b4240d76730c60442c52c",
-   "travel": "9809a5002c99a3d5445b35578096c95b9a8f6a02ef5f960cef88058011cb87f6"
+   "travel": "74fefd93bfdfb556680451986bac0de98cdcf3ba00827ed2a0675b4fda25393e"
   },
   "preflight_fail.log": {
    "cargo": "f48fa9f0541dd535c791ff3df29e46ed9a3773920a5b0fa64781c3155e1913af",
@@ -242,7 +242,7 @@
    "refinery": "f60c0fc0cd4ff20110a3f0e7175bb5f33d8ea46ad4be590be09a1813373810f9",
    "salvage": "a457e4fb2bc274c59e58db0ff0eb8ccc3d2be33be234b3c40b3a880325d7c1cb",
    "selling": "27758953bd0a182f045417ca5b9fb5565091af120e4f187ed87e4fe0da52fbb9",
-   "travel": "f5357dcd297e948b3d4619b89978048423f3cfbc747116d01ae6026ff774fe5a"
+   "travel": "cdf3cf6224bf147d2b5e4e28f436c8e01a227a4230a1764a1893304f9bcdee07"
   },
   "preflight_no_mtq.log": {
    "cargo": "fd8d1405e90b4c209272ab2938122bf4a34ce8427ff9696cb6db8e935fce035c",
@@ -255,7 +255,7 @@
    "refinery": "065cb19c1bfe5c553ec7e997c5e463218d7040c9ef15d44e2a2482d3e7d3afa6",
    "salvage": "1b102d26ba304543fa4ba751ad8db04e80955103ec4c62a27256a70509d75fae",
    "selling": "ff6b8a0a49df33d5abe3987d78c67ca3bfd3862e85f19ceb8ef328852a9b68b2",
-   "travel": "69c16b89e00679cd6b2494d8249246a17e6b0d1a051ca7db9dfe8e855523b90d"
+   "travel": "d7528ff856a4a2a3f1f5f3d7057b738312f4b7f1d4e37065ebbe6040e9a1a25b"
   },
   "preflight_reordered.log": {
    "cargo": "6b4fe0b023d51fe8a40729370952f21f524cf2fc4230087ba9febf472773141a",
@@ -268,7 +268,7 @@
    "refinery": "e7e9f193416fffcc07040d5e584b5a4ea26665704d84063f064dec892dcbce62",
    "salvage": "bc981060f7f3576a85428e01fc220661a822427b0c3571d09a1ce321ad114880",
    "selling": "7a7c5815845227034440df54949843da3f77ff6d0d836edaacb51a3a917c66cb",
-   "travel": "89480893756a6f48cb85f0709365043e7c310f3e0386ce383f0a6875afcb5bcf"
+   "travel": "522a0ef3f94891f298ce2df204fd382edef566f098f82a332bdfd418be774b83"
   },
   "records.log": {
    "cargo": "28d15a9e72ecefa02401db36b7a3665e9f4141a9865ddc6d8c56efd5b79ca00f",
@@ -281,7 +281,7 @@
    "refinery": "27c2c2b4d1d742f7eb5c780a4fbf5924a6255e9d88c6d11fae5472d6e0513096",
    "salvage": "50aa32dfc86d3e140e267d9a393c72855fd22f91c855b13f60257fa6d19b6d4e",
    "selling": "d3dec30dd59e720991e169d11e13cb717ca658a77c05165372480692d1e248d9",
-   "travel": "ef5e6bed12d7274642d633a9ef8f95467cd555133275524a30567a59356ede69"
+   "travel": "64683a4e6a24aad153430758ffc3a923c89704fe0bd5a2d8f357a9e52863ca6d"
   },
   "run_a.log": {
    "cargo": "c33d00c314f684f0eaf70a31f5b353f2b58348a0fec2845e5c59984ddf2ad721",
@@ -294,7 +294,7 @@
    "refinery": "dcb2f0882854d60b219f8c0a9e140ad83936b9865801f93da569f1893fffb92d",
    "salvage": "6098c6c700497badf08a2aa29dc9cb964df1ba62f92820e2c5295e03610361c8",
    "selling": "acd78e62785568e68222e8d4338c3688cf19ee4263101143b04ab5b4dd7ec4b0",
-   "travel": "394e83e0009539cfd4666e6682e483f6b09c8fd38b850c5df771fed49abd7f2d"
+   "travel": "49da13345169328c6ab9cb3d12a08f4601dc8fdf50235c3d99dc686eca8ceb69"
   },
   "ship_death.log": {
    "cargo": "4ca9c4364b03914f0965bf6d201a35551abca00413a3717dce97e995888e8215",
@@ -307,7 +307,7 @@
    "refinery": "0dfba574b318e4b6d822f1343ae8f0e8db64774ecb1b7cc9f31a42041c42b2a4",
    "salvage": "b4dab2d4482127b0a80d7667ac52bae2683f5ed733bed828e31c82485a476f1a",
    "selling": "1f71a0509bbc31062cd061effaeefa5845ada36b81188aaeaa2164d7e0335f51",
-   "travel": "f4d8740256be23b009d3aec02d7b73cef73cd4f1eb1a8a580cf17e3d9a9d9b29"
+   "travel": "671833e46a00967aaff006e39b3f037661dc9466b2466d4356ed88461067728c"
   }
  }
 }
