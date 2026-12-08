@@ -1,6 +1,6 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-08, 8:53 AM).** On `main` from Dec 7 evening and Dec 8: T438, a tip with a gap
+**Next (2026-12-08, 1:08 PM).** On `main` from Dec 7 evening and Dec 8: T438, a tip with a gap
 character after its colon still a tip, and the beacon guard at every depth (`8ac7522`, LR16, LR17); the
 MTQ NAV and SPD keys fire on the press (`769190f`, the root `CLAUDE.md` and `reference/ISSUES.md` item 34;
 loaded and flown: not yet); the VTOL row only for a reading that changes within one stay (`ec8c911`,
@@ -8,17 +8,20 @@ DECISIONS TM-19); T452 with T450, the window closes with the RSI Launcher whoeve
 profile folder, about 0.1 s after the launcher's last process ends, and the recording checks U12 and item
 27 read the marks it writes (`4368b02`, DECISIONS TL-13); TR2, the contract tracker's page with its view
 turned on, the model keys it draws (`obj_n`, `obj_of`, `progress`, a waiting pin's title, `pinnable`) and
-the pin route's refusal without the contract id (`add1a93`; UPDATES phase 2 is built whole). Before that,
+the pin route's refusal without the contract id (`add1a93`; UPDATES phase 2 is built whole); T444, a refusal sent before the body is read reaches the client whole (`6fae96c`); T368 with T465, tests that do not depend on the checkout (`42ddb8d`: the price fixture, `test_privacy` from a worktree, the runner repeats `***` lines). Before that,
 on Dec 7: T432 + T423 (`96f4f7c`), T416 (`a189ad1`), T277's P5 and P6 (`dc7fef3`, `95989ba`), T436
 (`2a99a5a`), T442 stage A (`3fee28a`), the fleet of Dec 7 (`6fde241`), the rig reference's cut rows
 (`340b2a7`), the window with the launcher, terminal in use or not (`997be6b`, TL-12).
-**Next, in order:** at the first real quit with T452 live, read `service.log` for line E and the close
-("Closing with the RSI Launcher", "Still to see"); T448 (settle NAV/? from a HUD capture; none taken yet);
-T368 with T465 (the browser scenes' prices, test_privacy from a worktree, Selling's hero; a row without
-`pinnable` keeps its Pin); T444; T434 (README captures, the Contracts view and the twelve views among
-them) after T368; T436's load runs alone, with the game closed; T459 (lowest). UPDATES phase 3 (combat:
-CB1 and CB-D side by side, then CB2) when the user asks for it. `python tools/scbot.py queue list` has each
-with its brief.
+**Next, in order:** UPDATES phase 3, Combat: its briefs are written, reviewed and confirmed
+(`.claude/scbot/notes/UPD3/`: `ORDER.md`, `RULINGS.md` U82 to U96 with the user's cautions answer and
+the lead's rulings, `briefs/`); start CB1 (queue T469, parts L and M) and CB-D (T470, the Designer) side
+by side, then CB-D's review and the user's choice from captures, then an Architect fills CB2's "THE
+DESIGN", then CB2 parts A, B1, B2. At the first real quit with T452 live, read `service.log` for line E
+and the close ("Closing with the RSI Launcher", "Still to see"). T448 (NAV/? from a HUD capture; none
+taken yet); T466 (a mixed price case in the tall shape, from T368); T468 (outdoor sites in
+`briefs.hand.json`, research); T434 (README captures, the Contracts view and the twelve views; captures
+now show the test fixture's prices); T436's load runs alone, with the game closed; T459 (lowest).
+`python tools/scbot.py queue list` has each with its brief.
 
 **Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
