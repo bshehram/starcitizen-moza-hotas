@@ -169,7 +169,7 @@ Format: **`<device><axis|button>`**
   - `v_master_mode_cycle` on the MTQ "NAV" key (`js2_button5`). Its stock mode is `tap`, which fires only on a release within 0.25 s, and the user's usual press of the key is about that long: in the dashboard's recordings of 2026-12-04 to 12-07, presses of 0.20 to 0.27 s flipped the master mode 73 times in 111, against 11 in 11 for presses of 0.10 to 0.14 s.
   - `v_toggle_qdrive_engagement` on the MTQ "SPD" key (`js2_button7`). Its stock mode is `delayed_press`, a ~0.25 s hold, and the user wanted a quick tap to engage the quantum drive too.
 
-  Nothing else is on either key in any actionmap. Both are written, not yet loaded or flown.
+  Nothing else is on either key in any actionmap. Both are loaded and accepted by the game (2026-12-08), not yet confirmed in a ship (`reference/ISSUES.md` item 34).
 
 Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (`reference/ISSUES.md` item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, `reference/ISSUES.md` item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carries *dock* (tap) and *autoland* (hold).
 
@@ -333,7 +333,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js2_button51` | MTQ Right Module switch - **momentary back** | `v_space_brake` → *Spacebrake* | Active full-stop on all axes (the "handbrake"). Hold to brake; springs back to rest (49) = `v_vtol_off`, an idempotent SET that's harmless to re-fire on every brake release. Rest (49) = VTOL off, forward-latch (50) = VTOL on (see VTOL rows below). |
 | `js2_button65` | MTQ Left Module face button | `v_afterburner` → *Boost* | Boost - burst of extra acceleration from a depletable pool; also overrides proximity assist while held. |
 | `js2_button9` | MTQ keypad **"FD"** (mid-bottom) | `v_toggle_jump_request` → *Jump Drive - Request Jump* | Engages **inter-system jump-point** travel (e.g. Stanton↔Pyro) - distinct from in-system quantum. Sits **directly below the quantum key** (7) → travel column. Moved off `js1_button56` (AB6 right wing 4, now free). |
-| `js2_button5` | MTQ keypad **"NAV"** (mid-top) | `v_master_mode_cycle` → *Cycle Master Mode (Short Press)* | Toggles **SCM** (combat: weapons/shields) ↔ **NAV** (travel: quantum, higher speed, weapons offline). Physical "NAV" label matches. **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3): the stock `tap` fires only on a release within 0.25 s, and the user's usual press often ran past that and did nothing (`reference/ISSUES.md` item 34). The NAV key's press mode is written, not yet loaded or flown. The game also has *Set Master Mode to Nav* / *to SCM* (`v_master_mode_set_nav` / `_set_scm`, stock mode `press`, unbound), which set one mode instead of flipping. |
+| `js2_button5` | MTQ keypad **"NAV"** (mid-top) | `v_master_mode_cycle` → *Cycle Master Mode (Short Press)* | Toggles **SCM** (combat: weapons/shields) ↔ **NAV** (travel: quantum, higher speed, weapons offline). Physical "NAV" label matches. **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3): the stock `tap` fires only on a release within 0.25 s, and the user's usual press often ran past that and did nothing (`reference/ISSUES.md` item 34). The NAV key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship. In the dashboard's recording of that afternoon its five presses each changed the master mode, and the recording checks agree one way only, from NAV to SCM. The game also has *Set Master Mode to Nav* / *to SCM* (`v_master_mode_set_nav` / `_set_scm`, stock mode `press`, unbound), which set one mode instead of flipping. |
 | `js2_button12` | MTQ upper encoder CW | `v_ifcs_speed_limiter_increment` → *Speed Limiter - Step Up (tap)* | Raises the SCM speed cap. |
 | `js2_button11` | MTQ upper encoder CCW | `v_ifcs_speed_limiter_decrement` → *Speed Limiter - Step Down (tap)* | Lowers the speed cap - fly slow/precise; tighter turns. |
 | `js2_button13` | MTQ upper encoder **center press** | `v_ifcs_speed_limiter_toggle` → *Speed Limiter - Enable / Disable* | Switches the speed cap on/off. Self-contained dial: turn 11/12 to set the cap, push 13 to engage/release it (instant full-speed sprint or back to capped). |
@@ -352,7 +352,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js2_button7` | MTQ keypad **"SPD"** (mid-middle) - **tap or hold** | `v_toggle_qdrive_engagement` → *Engage Quantum Drive (Hold)* | Spools & engages the quantum drive for **in-system** travel (needs NAV mode + an aligned marker). **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3), so a quick tap engages as a hold does; the stock mode, `delayed_press`, fires only after a ~0.25 s hold, as the game's label says (`reference/ISSUES.md` item 34). Press again to drop out, so a brush of the key in a jump now drops out too **[verify]**. The SPD key's press mode is written, not yet loaded or flown. (Physical "SPD"/speed label - loose quantum match.) |
+| `js2_button7` | MTQ keypad **"SPD"** (mid-middle) - **tap or hold** | `v_toggle_qdrive_engagement` → *Engage Quantum Drive (Hold)* | Spools & engages the quantum drive for **in-system** travel (needs NAV mode + an aligned marker). **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3), so a quick tap engages as a hold does; the stock mode, `delayed_press`, fires only after a ~0.25 s hold, as the game's label says (`reference/ISSUES.md` item 34). Press again to drop out, so a brush of the key in a jump now drops out too **[verify]**. The SPD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship. Its one press since, in the Liberator that afternoon, was held 458 ms and a quantum jump began with it: long enough for the old hold, so a quick tap is still to be seen. (Physical "SPD"/speed label - loose quantum match.) |
 | `js2_button6` | MTQ keypad **"HDG"** (right-top) | `v_starmap` → *Map* | Opens the 3D star map (mobiGlas) to pick a quantum destination. (Physical "HDG"/heading label - loose nav match.) |
 | `js2_button10` | MTQ keypad **"AP"** - **tap** | `v_toggle_docking_request` → *Docking (Initiate)* | Starts / cancels docking at a docking port, and undocks (the label changes with state). **Added 2026-11 for the Liberator**'s docking collar; the Wiki API also lists docking collars on the Perseus, Ironclad Assault and Corsair (in the fleet from 2026-11-23 to 2026-12-07, §11). Shares the key with *Autoland* purely by stock activation modes (`tap` here, `delayed_press` there). Does nothing on ships that can't dock. Replaces the 4.8-era `v_invoke_docking` / `v_toggle_docking_mode`, which no longer exist. **Not yet tried in a ship.** On 2026-11-28 the user confirmed the hold on this key (*Autoland*) and reported nothing about the tap. |
 
@@ -616,9 +616,12 @@ Open or waiting on the user (the item has the detail):
 - **Item 32:** MTQ toggle A's doors and ports worked in flight (the user, 2026-12-02). Left open: on
   the 5.0 PTU build the door and port actions sit in `seat_general`, a LIVE-day check.
 - **Item 34:** the "NAV" key (`js2_button5`, *Cycle Master Mode*) and the "SPD" key (`js2_button7`,
-  *Engage Quantum Drive*) fire on the press (`activationMode="press"`, 2026-12-08): written, not yet
-  loaded or flown. After the next load and quit, `validate_actionmaps.py` should list both `OK`;
-  until then each is an `INPUT-DIFF`.
+  *Engage Quantum Drive*) fire on the press (`activationMode="press"`, 2026-12-08): loaded and
+  accepted by the game the same day, not yet confirmed in a ship. Open: the flight evidence both
+  ways. The dashboard's recording of 2026-12-08 agrees for the NAV key from NAV to SCM only, and
+  shows one SPD engage by a press long enough for the old hold; still to see are the NAV key
+  agreeing from SCM to NAV, a quick tap of SPD engaging the drive, and a press dropping out of a
+  jump.
 
 ---
 
@@ -1037,6 +1040,20 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > 0 multi-bind, the same ghost list). Step 2, against the saved profile of 6:21 PM on 2026-12-07, before any
 > load: 131 OK, 0 mismatch, 2 input-diff (the two actions, which the game holds with no mode), 0 leftover, and the usual 5 `NOT-IN-EXPORT`.
 > After the next load both should be `OK`.
+>
+> **State after the user's 2:43 PM quit on 2026-12-08:** both steps pass. Step 1: 138 OK, 0 unknown,
+> 0 wrong-map, 0 multi-bind, the same ghost list. Step 2, run at about 2:44 PM and again at 3:10 PM:
+> 133 OK, 0 mismatch, 0 input-diff, 0 leftover, and the usual 5 `NOT-IN-EXPORT` (3 stock-equal, the
+> two clears of `reference/ISSUES.md` item 30) **[seen]**. The export holds `js2_button5` and
+> `js2_button7` with `activationMode="press"` **[seen]**, so the press modes of
+> `reference/ISSUES.md` item 34 are loaded and accepted, not yet confirmed in a ship. This time the
+> export was not written at the quit: it carries the time 1:50:13 PM, between the session's start
+> (1:49 PM) and its entry into the world (1:50:52 PM), and the 2:43:30 PM quit left it as it was
+> **[seen]**. So the profile was loaded at the main menu just before 1:50:13 PM (inferred); the log
+> has no `MOZA.xml loaded` or `pp_RebindKeys` line, so it does not show the load. The log lists two
+> joysticks, the AB6 as joystick 0 and the MTQ as 1, and no Razer keyboard, as every log has since
+> the 4:51 PM session of 2026-12-05; the export gives instance 1 = AB6, 2 = MTQ, and instance 3 with
+> no device (§1) **[seen]**.
 
 ---
 

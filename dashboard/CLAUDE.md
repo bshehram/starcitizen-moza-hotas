@@ -3,7 +3,7 @@
 **Next (2026-12-08, 1:08 PM).** On `main` from Dec 7 evening and Dec 8: T438, a tip with a gap
 character after its colon still a tip, and the beacon guard at every depth (`8ac7522`, LR16, LR17); the
 MTQ NAV and SPD keys fire on the press (`769190f`, the root `CLAUDE.md` and `reference/ISSUES.md` item 34;
-loaded and flown: not yet); the VTOL row only for a reading that changes within one stay (`ec8c911`,
+loaded and accepted by the game Dec 8, 1:50 PM; not yet confirmed in a ship); the VTOL row only for a reading that changes within one stay (`ec8c911`,
 DECISIONS TM-19); T452 with T450, the window closes with the RSI Launcher whoever opened it, found by its
 profile folder, about 0.1 s after the launcher's last process ends, and the recording checks U12 and item
 27 read the marks it writes (`4368b02`, DECISIONS TL-13); TR2, the contract tracker's page with its view

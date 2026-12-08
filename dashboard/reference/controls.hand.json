@@ -74,9 +74,9 @@
    "variant": null,
    "items": [
     {"where": "Rocker right", "controls": ["js2 24"]},
-    {"where": "NAV key", "controls": ["js2 5"], "status": "unverified", "note": "Fires on the press since 2026-12-08 (the stock mode fires only on a release within 0.25 s); written, not yet loaded or flown (reference/ISSUES.md item 34)."},
+    {"where": "NAV key", "controls": ["js2 5"], "status": "unverified", "note": "Fires on the press since 2026-12-08 (the stock mode fires only on a release within 0.25 s); loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship (reference/ISSUES.md item 34)."},
     {"where": "HDG key", "controls": ["js2 6"]},
-    {"where": "SPD key", "controls": ["js2 7"], "status": "unverified", "note": "Engages on a tap or a hold since 2026-12-08 (the stock mode needs a 0.25 s hold); written, not yet loaded or flown (reference/ISSUES.md item 34)."},
+    {"where": "SPD key", "controls": ["js2 7"], "status": "unverified", "note": "Engages on a tap or a hold since 2026-12-08 (the stock mode needs a 0.25 s hold); loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship (reference/ISSUES.md item 34)."},
     {"where": "FD key", "controls": ["js2 9"]},
     {"where": "Upper encoder turn / press", "controls": ["js2 11", "js2 12", "js2 13"]},
     {"where": "Left Module button", "controls": ["js2 65"]},

@@ -902,11 +902,15 @@ STATUS = [
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
     {'Control': 'js2 5', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Flight & movement', 'Text': "The NAV key's press mode is written, not yet loaded or flown."},
-        {'In': 'reference/ISSUES.md item 34', 'Text': 'Both press modes are written in MOZA.xml, not yet loaded in the game or flown.'}]},
+        {'In': '§4 Flight & movement',
+         'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+        {'In': 'reference/ISSUES.md item 34',
+         'Text': 'Loaded (2026-12-08, before 1:50 PM) and accepted by the game, both keys; not yet confirmed in a ship.'}]},
     {'Control': 'js2 7', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Quantum travel, navigation & docking', 'Text': "The SPD key's press mode is written, not yet loaded or flown."},
-        {'In': 'reference/ISSUES.md item 34', 'Text': 'Both press modes are written in MOZA.xml, not yet loaded in the game or flown.'}]},
+        {'In': '§4 Quantum travel, navigation & docking',
+         'Text': "The SPD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+        {'In': 'reference/ISSUES.md item 34',
+         'Text': 'Loaded (2026-12-08, before 1:50 PM) and accepted by the game, both keys; not yet confirmed in a ship.'}]},
     {'Control': 'js2 10', 'Part': None, 'Press': 'tap', 'Status': 'unverified', 'Quote': [
         {'In': '§4 Quantum travel, navigation & docking', 'Text': 'Not yet tried in a ship.'},
         {'In': '§4 Quantum travel, navigation & docking',

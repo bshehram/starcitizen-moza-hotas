@@ -306,8 +306,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   ship's tractor beam at all is untried. On December 8 the MTQ's NAV and SPD keys were set to fire
   the moment they are pressed: the NAV key's master-mode switch no longer waits for a release
   within a quarter second, which a normal press often missed, and a quick tap of SPD now engages
-  the quantum drive, which used to need a hold. That change is written but not yet loaded in the
-  game.
+  the quantum drive, which used to need a hold. That change was loaded the same afternoon and the
+  game accepted it; it has not been confirmed in a ship yet.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data
