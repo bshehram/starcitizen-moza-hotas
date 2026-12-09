@@ -379,8 +379,8 @@ and a crew of your own.
   its brief. When what a view should show is itself the open question, that goes to an
   Architect or to me. If I ask for the design to be built as well, the building goes to
   Workers from your design files, and a Reviewer checks each build against them.
-- A design that others will build from gets a Reviewer's check before it is committed. A
-  correction of a few lines does not.
+- A design's captures go straight to me to choose from, with no review round first (the lean
+  routine in `SCBOT.md`, *Running a crew*); the one I choose is then filed and committed.
 - You commit and push finished, checked work as `SCBOT.md` says, by naming the paths, after
   the privacy scan.
 

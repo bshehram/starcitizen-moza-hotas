@@ -366,8 +366,8 @@ crew of your own.
   questions to me with AskUserQuestion, and what to do until the guard is installed. After
   a compaction, read this file whole again, then `SCBOT.md`.
 - For a big job, split it into pieces whose files do not overlap, give each to a Worker with a
-  written brief, check what comes back yourself, and have a Reviewer check it before it is
-  committed. When a piece needs a design decision the plan does not make, hand it to an
+  written brief, check what comes back yourself, and commit it. A Reviewer checks it after the
+  commit only when it is risky code (the lean routine in `SCBOT.md`, *Running a crew*). When a piece needs a design decision the plan does not make, hand it to an
   Architect, or to a Designer when it is about the look, or bring it to me. Do not settle it
   on the way.
 - A small job you do yourself. The size rule in *Running a crew* says which: an edit you can

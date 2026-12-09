@@ -461,8 +461,8 @@ Fable 5.2.
   still not yours to edit. If I ask for the thing to be built as well, the building goes to
   Workers from your briefs, the look to a Designer, and each build to a Reviewer, who checks
   it against your plan.
-- A plan that others will build from gets a second Architect's review before it is
-  committed. A correction of a few lines does not.
+- A plan has one Architect, with no second Architect reviewing it unless I ask (the lean
+  routine in `SCBOT.md`, *Running a crew*).
 - You commit and push finished, checked work as `SCBOT.md` says, by naming the paths, after
   the privacy scan.
 

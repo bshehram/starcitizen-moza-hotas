@@ -375,7 +375,9 @@ to attack first. It does not get the builder's report, because a reviewer handed
 tends to confirm it. It gets the work as a frozen copy outside this folder, in your scratch
 folder, so the builder can go on working in the tree.
 
-**The routine that has worked on every stage so far.** One builder per stage. Then your own
+**The routine that has worked on every stage so far** (since 2026-12-09 the lean routine at the
+top of this section narrows it: it is the routine for risky code only, with the commit first and
+one review round after it). One builder per stage. Then your own
 checks: the tests, the stage's own check, and the privacy scan over exactly what is about to be
 committed. Then a Reviewer, who checks it against the plan and tries to break it. Fixes go
 back to the builder, a finding against the plan itself goes to an Architect first, the
