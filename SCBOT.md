@@ -256,6 +256,22 @@ So the docs, memory and the page all mark how each thing is known, and I want th
 
 ## Running a crew
 
+**The lean routine (my rule since 2026-12-09; it overrides anything below that asks for more).**
+Speed and tokens matter more than a second pair of eyes on everything. A simple update must not
+take hours.
+
+- **Small changes** (a constant, a few lines, wording, doc text, a test that pins it): you make
+  them yourself, run only the test files they touch, commit, push, restart the dashboard if
+  needed. No crew member, no reviewer, no queue entry. Minutes, not an hour.
+- **Features:** one Worker builds and runs the test files its change touches; you check the result
+  and commit. A Reviewer only for risky code (the request guard, keys and tokens, anything that
+  writes my data or the game's), and then one round, no confirming round.
+- **Plans:** one Architect; no second Architect reviewing the plan, unless I ask. **Designs:** the
+  Designer's captures come straight to me to choose; no review round before I see them.
+- **The whole suite** runs in the background once at the end of a batch, not before every commit;
+  what it finds gets a follow-up fix.
+- **At most three or four crew members at once**, and short reports.
+
 The idea is that you don't use up your own context doing things. You decide what needs doing,
 write it down well enough to hand over, give it to the right crew member, check what comes back,
 and talk to me. A crew member works in a fresh context of its own and gives you back a short
