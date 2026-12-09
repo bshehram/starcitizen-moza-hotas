@@ -5084,7 +5084,7 @@ class ChecksAreNotDrawn(unittest.TestCase):
     # lines (plan T277 stage P4a: the page then draws the cards as before the stage).
     OLDER_MINING = ("(p) => { window.__seen = p; const b = p.board, m = b && b.model;"
                     " if (m && m.view === 'mining') { delete b.picks; delete m.ores_line;"
-                    " for (const o of m.ores || []) for (const k of ['sell', 'crafts', 'found', 'found_more']) delete o[k]; }"
+                    " for (const o of m.ores || []) for (const k of ['sell', 'crafts', 'found', 'found_more', 'best_spots']) delete o[k]; }"
                     " return p; }")
 
     def test_every_control_and_idle_figure_drawn_whole(self):
@@ -6151,7 +6151,7 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
         # give way before the controls (2.15, their text stepped down first), the list (2) and the row
         # (2.2) (DECISIONS PG-13, PG-14; PICKS.md S1, the levels). Before PG-13 the controls went first.
         self.assertNotIn("ctl", i["anyCut"], "the tall shape keeps the controls: %s" % i)
-        self.assertEqual(set(i["anyCut"]) - {"ofact", "scan__foot clamp2"}, set(),
+        self.assertEqual(set(i["anyCut"]) - {"ofact", "bsl", "scan__foot clamp2"}, set(),   # bsl: a card's spot list (T536)
                          "only the cards' lines and the list's foot give way in the tall shape: %s" % i)
         self.assertTrue(i["shown"], i)
         self.assertFalse(i["mainEmpty"], i)
@@ -6716,7 +6716,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
         i = self.info(1080, 1920, "on")
         self.assertEqual({k for c in i["cards"] for k in c["has"]} & {"crafts", "quality", "most", "sell"}, set(), i)
         # a card with none of the new keys: the built card
-        self.edit("(p) => { for (const o of p.board.model.ores) { delete o.crafts; delete o.sell; delete o.found; delete o.found_more; delete o.mode; } return p; }",
+        self.edit("(p) => { for (const o of p.board.model.ores) { delete o.crafts; delete o.sell; delete o.found; delete o.found_more; delete o.mode; delete o.best_spots; } return p; }",
                   "!document.querySelector('.ores__cards .ofacts')", "no new keys")
         i = self.info(1080, 1920, "on")
         self.assertFalse(any(c["ofacts"] for c in i["cards"]), i)

@@ -11,7 +11,7 @@ NAV/QTM instead of NAV/? (`f4f0844`, DECISIONS TM-20), phase 4's CG1a (Cargo's m
 DECISIONS VW-41), plan DX: the service side (`8403657`), the settings pop-up's Rig controls switch
 (`511969a`, ST-11) and the dismiss x on alerts, the plan note and pop-ups (`84b3dea`, PG-20), and the fit giving the freed room back when the controls are hidden (`15bafb4`).
 **Next, in order:** the ore best spots the user asked for (queue T525: top 3 spots, share, quality,
-refinery and sale, in the ore picker and on Mining's cards), the UEX price refresh (T526); UPDATES phase 3's CB2 parts B1 then B2 (the contract table; briefs
+refinery and sale, in the ore picker and on Mining's cards) (the model on `main`, `f605685`; the page, T536), the UEX price refresh (T526); UPDATES phase 3's CB2 parts B1 then B2 (the contract table; briefs
 `.claude/scbot/notes/UPD3/briefs/CB2.brief.md`); phase 4's CG1b DK2/DK3 and part M (T520), then CG2
 parts A1, A2, B1, B2 after CB2 is whole (`.claude/scbot/notes/UPD4/`); then phases 5 and 6. Lower: T487,
 T459, T434 (README captures), T436. `python tools/scbot.py queue list` has each with its brief.
@@ -584,6 +584,14 @@ entries before committing `reference/site_places.json`.
 | Prices | `data/reference/prices.json`, git-ignored because prices age by the day: built from UEX's tables saved on 2026-11-27. A copied snapshot file gets a new date, and `--check` then says the prices would change. |
 | Controls per mode | The choice of controls is in `controls.hand.json`, each marked flown, unverified or trial as root [`../CLAUDE.md`](../CLAUDE.md) has it. The wording is read from `tools/regen_cards.py` without running it. |
 | What an ore crafts (`crafting.json`, plan T277 stage PC) | Written by `python tools/gameplan_catalog.py dashboard` from the game's blueprint records (`Data\Game2.dcb` and `global.ini` in `Data.p4k`), never with the SCMDB extract, so it is game data alone and the same on a clone with no `gameplan/` folder. Per ore, over the player blueprints that take it: how many, of which kinds (the dashboard's words for the category records: armor, personal weapons, ship weapons, ship components; a category with no word keeps its record name and is listed in `_meta.unmapped_kinds`), up to four stats its quality moves, and up to three items that take the most of it (`top`); an ore no player blueprint takes has no entry. An item with no name, or with a name made from its record, is never in `top`. 18,433 bytes for build 4.10.201.48085 (36 ores, 4,341 uses; the Yormandi eye is listed as no ore) [game, written 2026-12-05]. `--check` answers 0 when the table is current and 1 when it would change, and writes nothing; `_meta.generator` is the hash of the whole tool, so **any edit to `tools/gameplan_catalog.py` makes `dashboard --check` answer 1 until the table is written again with the game closed**. `RefData.crafts` reads it at the service's start and words it; a missing or damaged table only leaves the crafts lines out. `tests/test_reference.py` checks it. |
+
+**Positions and nearest refineries (T534).** `locations.json` `pos` (meters, system coordinates [game]) is
+read by `RefData` once, for distances only (`place_pos`, `spot_pos`, `refinery_places`): 166 places have
+one. A spot's position is its one place's; a spot that lists several places (the asteroid-base groups) has
+none, nor have belts and clusters (8 of 79 spots). `refinery_places` is refineries.json's `places` with a
+position, less the nine PYAM-FARSTAT stations (DECISIONS VW-42); in 4.10.3 that is exactly the 20 places with
+`refinery_shop` true. The bonus per station is never in the game's files (T532): an ore with no report has
+an unknown bonus, not 0 (Aslarite, Ouratite, Riccite and Stileron have none anywhere).
 
 ## Running
 
@@ -1616,6 +1624,16 @@ bases" last, per system (Stanton, Pyro, Nyx; DECISIONS PG-18), from each spot's 
 system's planets and moons that `reference/build_reference.py` writes into `ores.json` from the game's
 star map (stage PG; no new command after a patch). A failure answers 503 with why; the hint stays null.
 
+**Each ore's best spots** (T525; the model by T534, `scdash/bestspots.py`; DECISIONS PG-21, VW-42, VW-43).
+One function, `bestspots.block(ref, ore, floor, system)`, gives an ore's top three spots, ranked by rule A
+(share times the low end of the odds at the floor; ties by the nearest refinery's distance, then the name),
+the place's system first; each spot with its share, odds (a range), grade, and nearest refinery in its system
+with distance and bonus. Three places carry it, all named `best_spots`: the catalog's rows (at 800, under
+`""` and each system), the picks block's `ores` (at the pick's floor) and Mining's cards (at the card's
+floor). Shapes: STATE.md, "Best spots". Tests: `tests/test_bestspots.py` (34 tests, invented tables, and the
+committed tables against T525's worked examples). The page draws it (T536, "The page", the ore table's and
+the cards' best spots).
+
 **What each view says with no plan** (stage P3 and its fix round; `scdash/views.py`; the page's part is
 stage P5's, below). The views read the price table only through `RefData`'s lookups, and a price is
 dated by its own row (DECISIONS DP-13); a view names its spot by one rule (VW-29).
@@ -1967,6 +1985,29 @@ older service) draws every view as before ("No plan loaded" on Now).
   fetched the first time a home is on screen, with a loading state and, after a failure, "Try again"
   (NP-R48), and again once per revision a message names (`catEnsure`, `pk.asked`; T533). A send refused
   or unanswered sets the send button's words back ("Show N ores"; T533, as the contract table's). Only the rows scroll.
+- **Each ore's best spots** (T536, the page's part of T525; design option B, `design/bestspots/DESIGN.md`;
+  DECISIONS PG-21; the shapes in STATE.md, "Best spots"). One element, the spot list `.bsl` (`spotList`): a
+  head (BEST SPOTS, the model's `count`, GRADE with its range, and a spot's own range beside it where a
+  location changes it), "Not in <system>: the best spots elsewhere" when `in_system` is false, then one row
+  per spot on seven subgrid columns: the spot and its body (two lines at most, never cut by width, whole in
+  its title), the system, the share, the floor and the odds, the nearest refinery (the one cell that
+  truncates, whole in its title), its distance, its bonus with its date (`.pos` / `.neg` by `bonus_value`).
+  A null refinery is "?" (its title says why) with the distance and the bonus empty, a null bonus "no
+  report", a null odds an empty cell, fewer spots fewer rows: never another figure in their place. The page
+  ranks and words nothing but its labels. The list is a `div` holding a `dt` and a `dd`, so it stands in a
+  card's `dl`. On Mining's full cards it takes FOUND's place under the two columns, a kind
+  (`data-group="spots"`) at FOUND's level, 2.7 (`FACT_CUT`); a half card has the design's compact BEST line
+  there instead (`bestLine`, kind `best`, 2.7, two lines, whole in its title). `bsOf` judges the block: a
+  null, a missing key or no spot leaves the card as it was (FOUND), so a payload from before T534 draws as
+  before. In the ore table a chevron (`.ochev`) after an ore's name marks a row with a list; a click on the
+  name (`oreToggle`) opens it under the row's second line and above LOWEST (the component's `under` hook),
+  one row at a time (`pk.open`, page state like the draft), and a second click closes it; the open row is
+  `.orow--open`. The list a row opens is a stored pick's own (`picks.ores[i].best_spots`, at its lowest
+  quality), else the row's `best_spots` for the place's system, else its `""` entry (`oreSpots`); a new place
+  with a list open draws the rows afresh. Tests: `tests/test_page_bestspots.py` (skips without Edge): the
+  lists against their models on one and three cards, each unknown, a null list and an older payload, the
+  half cards' BEST line, the order of giving way in the four frames with one to four picks (no text under 18
+  px, nothing cut or scrolling), and the table's one open row; `T536_CAPTURES=<folder>` saves the frames.
 - **The contract table** (stage CB2 part B1; `design/updates/combat/COMBAT.md`, "Layout"; UP-R44, U93, U95). The ore
   table's component over a second spec (`CONTRACT_TABLE`, `CONTRACT_COLUMNS`), with the contract catalog's own state
   `ct` beside the ores' `pk`: the catalog held, its fetch, the draft, the sort, the filters and the send are per catalog,

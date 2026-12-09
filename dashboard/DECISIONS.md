@@ -715,6 +715,42 @@ stages CG1a (on `main` Dec 9, `512361f`) and CG1b. *Source:* the design's review
 review, task T500; the rulings U97 to U116 and "THE DESIGN filled (T513)"
 (`.claude/scbot/notes/UPD4/`, git-ignored).
 
+**VW-42. How the best spots are chosen (the user, Dec 9, about 11:32 AM).**
+- **Rule A:** a spot's weight is its share of the rocks times the chance a lot there reaches the pick's
+  lowest quality (800 when the pick is left on Any; in the ore table, 800 for an ore not picked); the higher
+  first. Ties go to the spot nearest a refinery, then to the name. Rule B (share first, then the spread) was
+  offered and not chosen: it hides Bexalite's four times better 800+ odds in Pyro whenever a Stanton share is
+  higher.
+- **The current system first** when a place is known; with no known place, spots from anywhere. (Ranked
+  anywhere, Pyro takes the first place for 24 of 33 ores, T525.)
+- **The nine Pyro PYAM-FARSTAT stations are not refineries** until the user has seen a refinery terminal at
+  one. The game's files agree: no object container places any of them in the world (T532), and they have
+  no position.
+
+*Built:* the model, T534 (on `main` Dec 9, `f605685`, `scdash/bestspots.py`). *Source:* task T525's notes
+(`.claude/scbot/notes/T525/`, git-ignored); [`STATE.md`][state], "Best spots".
+
+**VW-43. The model's own choices behind VW-42 (T534, Dec 9; open to change).**
+- Two readings of the quality model are kept (a draw under the record's `min` clamped to it, or drawn
+  again; T525 §3 could not tell which the game does), so the odds are shown as a range ("3-6%"), and rule A
+  weighs the **low end** (the clamp reading, the one T525's ranking used).
+- A lot reaches the floor when its **snapped** value does (`quality.bands`): the odds are counted from the
+  lowest band whose snap value is at least the floor. In 4.10.3 every snap value sits inside its band, so
+  this equals the plain draw against the floor.
+- GRADE is the range of snap values a lot can read ("553-1000"), per system; a spot under a location
+  override has its own (QV Breaker: Torite "661-1000").
+- "Nearest" is the straight-line distance between `locations.json` positions, within the spot's system
+  (travel time is not known; quantum routes bend). A spot with no position (a group of asteroid bases, a
+  belt, a cluster: 8 of 79) has no nearest refinery: shown as unknown, never the system's best bonus in its
+  place. A bonus is the nearest refinery's newest report for the ore (UEX or a terminal screenshot), with
+  its date and source, or none.
+- The catalog stays built once per run: each row carries the lists at 800 with no place and with each
+  system first (four lists); a picked ore's list at its own floor rides in the picks block. The catalog grew
+  from 45 KB to 164 KB.
+
+*Built:* T534 (on `main` Dec 9, `f605685`). *Source:* T534's notes (`.claude/scbot/notes/T534/`,
+git-ignored); [`STATE.md`][state], "Best spots".
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -915,6 +951,25 @@ note's key, `POST /api/dismiss`, the user block's `dismissed`); the page's x, st
 yet. *Source:* plan DX (`.claude/scbot/notes/DX/PLAN.md` §4 and §5, and its `RULINGS.md`,
 git-ignored); the design, `data/design/dx/DISMISS.md` (git-ignored); VW-6 (the alert band);
 [`STATE.md`][state], `POST /api/dismiss`.
+
+**PG-21. Best spots per ore: the spot list (design option B), and the word GRADE (Dec 9).** The user asked
+(about 10:46 AM) for each ore's top three spots in the ore table and on Mining's picked-ore cards, each spot
+with its share, its quality odds, the nearest refinery with its bonus, and where the ore sells best; at about
+1:10 PM they chose option B of the design (`design/bestspots/DESIGN.md`): one new element, a three-row list
+(spot, system, share, odds, nearest refinery, distance, bonus) under a head "BEST SPOTS · 3 of 12 · GRADE
+553-1000"; on a card it stands under the facts in FOUND's place and gives way at FOUND's level (2.7); in the
+table it opens under one row at a time, by a click on the ore's name. Option A (three lines on every card and
+table row) was not chosen: only B gives each spot its own refinery and odds, and the table keeps two more rows
+in sight. The quality line is called **GRADE**: QUALITY is taken by the crafting line ("moves Integrity,
+Cooling"). "Sells best" is the SELL line and the table's Best price as built; no second one. A half card (four
+to six picks) has the design's compact BEST line in FOUND's place instead of the list. *As built (T536):* the
+list is drawn whether or not the ore is in the place's mix (the design's recommendation); with no list to draw
+(a null block, no spot, or a payload from before T534) a card keeps FOUND as before, and a table row has no
+chevron. In the table the list stands under the row's second line and above LOWEST, as the design draws it (a
+hook of its own, `under`; the contract table's `lines` stand before the second line). *Built:* the model by
+T534 (`scdash/bestspots.py`, VW-42, VW-43), the page by T536 (`web/app.js`, `web/style.css`, tests
+`tests/test_page_bestspots.py`). Not yet seen on the side monitor. *Source:* the design and its captures,
+`design/bestspots/`; [`STATE.md`][state], "Best spots".
 
 ## 6. Settings: color, light look, layout
 

@@ -1894,7 +1894,80 @@
      (`data-group`) that fit() drops from every card at once and puts back on every card at once,
      at its level. A line whose key is null or missing is not drawn; with none, nothing is. Every
      figure, date and name is the model's: the page lays them out with its fixed words. */
-  const FACT_CUT = { most: 2.9, quality: 2.8, found: 2.7, crafts: 2.6, sell: 2.5 };
+  const FACT_CUT = { most: 2.9, quality: 2.8, found: 2.7, best: 2.7, spots: 2.7, crafts: 2.6, sell: 2.5 };
+
+  /* An ore's best spots (T525, T536; DECISIONS PG-21; design/bestspots/DESIGN.md, option B), as the
+     model sends them (`best_spots`, STATE.md "Best spots"): ranked by the model, the page ranks
+     nothing and words only its fixed labels. bsOf(x): the block with its spots (three at most), or
+     null when it has none to draw (a null, a missing key, no spot), and then the card keeps FOUND as
+     it was. */
+  function bsOf(x) {
+    const b = x && typeof x === "object" && !Array.isArray(x) ? x : null;
+    if (!b || !Array.isArray(b.spots)) return null;
+    const spots = b.spots.filter((s) => s && typeof s === "object" && typeof s.name === "string" && s.name).slice(0, 3);
+    return spots.length ? Object.assign({}, b, { spots: spots }) : null;
+  }
+  const BS_NO_REF = "The nearest refinery is not known: the spot has no position, or its system has no refinery with one";
+  /* The spot list: a head (BEST SPOTS, "3 of 12", GRADE and its range, a spot's own range beside it
+     where a location changes it), "Not in <system>: the best spots elsewhere" when none of the spots
+     is in the place's system, then one row per spot on the list's seven columns (spot with its body,
+     system, share, the odds at the floor, the nearest refinery, its distance, its bonus with its
+     date). An unknown is "?" (no nearest refinery: its distance and bonus empty) or "no report" (no
+     bonus), never another figure in its place. A `div` holding a `dt` and a `dd`, so that it may
+     stand in a card's `dl`. */
+  function spotList(bs) {
+    const str = (x) => (typeof x === "string" && x ? x : null);
+    const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
+    const head = h("dt", "bsl__head", h("span", "cap", "Best spots"), str(bs.count) ? h("span", "bsl__n num", bs.count) : null);
+    if (str(bs.grade)) {
+      const own = bs.spots.filter((s) => str(s.grade) && s.grade !== bs.grade).map((s) => s.grade + " at " + s.name);
+      head.appendChild(h("span", "bsl__grade", h("span", "cap", "Grade"), h("b", "num", bs.grade),
+                         own.length ? h("span", "bq", "(" + own.join(", ") + ")") : null));
+    }
+    const note = bs.in_system === false && str(bs.system) ? h("p", "bsl__note", "Not in " + bs.system + ": the best spots elsewhere") : null;
+    const rows = bs.spots.map((s) => {
+      const body = str(s.body) && s.body !== s.name ? s.body : null;
+      const name = h("span", "bsl__name", h("b", "", s.name), body ? [" ", h("span", "bsl__body", body)] : null);
+      name.title = name.textContent;
+      const odds = h("span", "bsl__odds", str(s.odds) ? [str(bs.floor_text) ? [h("span", "bsl__t num", bs.floor_text), " "] : null,
+                                                         h("span", "num", s.odds)] : null);
+      const r = obj(s.refinery);
+      let ref, dist, bonus;
+      if (r && str(r.name)) {
+        ref = h("span", "bsl__ref", r.name);
+        ref.title = r.name;
+        dist = h("span", "bsl__d num", str(r.distance));
+        const tone = num(r.bonus_value) ? (r.bonus_value > 0 ? " pos" : r.bonus_value < 0 ? " neg" : "") : "";
+        bonus = h("span", "bsl__bonus", str(r.bonus)
+          ? [h("b", "num" + tone, r.bonus), str(r.date) ? [" ", h("span", "fdate", "(" + r.date + ")")] : null]
+          : h("span", "rfn__nob", "no report"));
+      } else {
+        ref = h("span", "bsl__ref", "?");
+        ref.title = BS_NO_REF;
+        dist = h("span", "bsl__d num");
+        bonus = h("span", "bsl__bonus");
+      }
+      return h("li", "bsl__row", name, h("span", "bsl__sys", str(s.system)), h("span", "bsl__share num", str(s.share)), odds, ref, dist, bonus);
+    });
+    return h("div", "bsl", head, h("dd", "", note, h("ol", "bsl__list", rows)));
+  }
+  /* A half card's BEST line, in FOUND's place (the design's compact line, both options): each spot
+     with its body and, outside the place's system, its system in brackets and its share, then "+N
+     more"; "Not in <system>:" first, quiet, when none is in the place's system. Two lines at most,
+     the whole line in the title. */
+  function bestLine(bs) {
+    const str = (x) => (typeof x === "string" && x ? x : null);
+    const parts = bs.spots.map((s) => {
+      const bits = [str(s.body) && s.body !== s.name ? s.body : null, str(s.system) && s.system !== bs.system ? s.system : null].filter(Boolean);
+      return s.name + (bits.length ? " (" + bits.join(", ") + ")" : "") + (str(s.share) ? " " + s.share : "");
+    });
+    if (num(bs.total) && bs.total > bs.spots.length) parts.push("+" + Math.floor(bs.total - bs.spots.length) + " more");
+    const lead = bs.in_system === false && str(bs.system) ? "Not in " + bs.system + ": " : "";
+    const text = parts.join(" · ");
+    const v = h("span", "clamp2", lead ? h("span", "bq", lead) : null, text);
+    v.title = lead + text;
+    return v;
+  }
   function oreFacts(o, half) {
     const fact = (kind, label, value) => {
       const n = h("div", "ofact", h("dt", "", label), h("dd", "", value));
@@ -1911,8 +1984,17 @@
       v.title = v.textContent;
       sell = fact("sell", "Sell", v);
     }
-    let found = null;
-    const fl = Array.isArray(o.found) ? o.found.filter((x) => x && words(x.name)) : [];
+    // the best spots take FOUND's place (T536): a half card's BEST line, a full card's spot list
+    // across the card under the two columns; with no spot to draw, FOUND as before
+    const bs = bsOf(o.best_spots);
+    let found = null, list = null;
+    if (bs && half) found = fact("best", "Best", bestLine(bs));
+    else if (bs) {
+      list = spotList(bs);
+      list.dataset.group = "spots";
+      cut(list, FACT_CUT.spots);
+    }
+    const fl = !bs && Array.isArray(o.found) ? o.found.filter((x) => x && words(x.name)) : [];
     if (fl.length) {
       const parts = fl.map((x) => x.name + (words(x.share) ? " " + x.share : ""));
       if (num(o.found_more) && o.found_more >= 1) parts.push("+" + Math.floor(o.found_more) + " more");
@@ -1923,8 +2005,8 @@
     const one = [sell, found].filter(Boolean);
     const two = c ? [line("crafts", "Crafts", c.line, 2), half ? null : line("quality", "Quality", c.quality, 1),
                      half ? null : line("most", "Most", c.most, 1)].filter(Boolean) : [];
-    if (!one.length && !two.length) return null;
-    return h("dl", "ofacts", one.length ? h("div", "ofacts__col", one) : null, two.length ? h("div", "ofacts__col", two) : null);
+    if (!one.length && !two.length && !list) return null;
+    return h("dl", "ofacts", one.length ? h("div", "ofacts__col", one) : null, two.length ? h("div", "ofacts__col", two) : null, list);
   }
 
   /* With no place: the note where the readings list would stand, and the look-alike sentence with
@@ -4452,6 +4534,7 @@
     sort: null,              // {key, dir}: a head chosen; null: the opening order
     here: false, mode: "all",   // the filters; with the sort, kept for the page load
     sys: null,               // the chooser's system
+    open: null,              // the ore whose spot list is open in the table, or null: one at a time (T536)
     gen: 0,                  // a full redraw is due when a home's gen differs (a user's action, the catalog)
     scrollReset: false,      // the next full redraw starts the rows at the top (a sort or a filter)
     homes: { view: null, layer: null },
@@ -4545,8 +4628,9 @@
      second line only, whose row draws no field there), and `head` null for a column with no first-line
      head or cell. A spec may add `choice(row, q, on)` (a ticked row's choice instead of the lowest
      quality: the contract table's tier), `lines(row, ctx)` (lines of the row's own right under its first
-     line, before the second: the contract table's site lines; a row's extra lines go here) and
-     `rowCls(row)` (one more class for the row). The tick, the refused
+     line, before the second: the contract table's site lines; a row's extra lines go here),
+     `under(row, ctx)` (a block of the row's own under its second line and above the lowest quality:
+     the ore table's open spot list, T536) and `rowCls(row, ctx)` (one more class for the row). The tick, the refused
      seventh and the lowest-quality choice belong to the component: `st` is {sort, draft [{id, q}],
      refused, keep(row)}, and `on` hears {tick(id, name, e), quality(id, q), sort(column, e)}. A ticked
      row is never hidden by `keep`. Rows with no value in the sorted column stand after the rows with
@@ -4629,7 +4713,7 @@
     // the label takes the click (the box is the page's state, never the browser's): a click from the
     // pointer or the keyboard is one change of the draft, or none when it is not taken
     tick.addEventListener("click", (e) => { e.preventDefault(); if (can) on.tick(id, spec.name(r), e); });
-    const more = spec.rowCls ? spec.rowCls(r) : "";
+    const more = spec.rowCls ? spec.rowCls(r, ctx) : "";
     const row = h("div", "orow" + (at >= 0 ? " orow--picked" : "") + (can ? "" : " orow--nopick") + (refused ? " orow--refused" : "")
                   + (more ? " " + more : ""), tick, otabFirst(cols).map((c) => otabCell(c, r, ctx)));
     row.dataset.id = id;
@@ -4642,6 +4726,8 @@
       return h("span", "orow__f" + (c.line2.fcls ? " " + c.line2.fcls : ""), h("b", "", c.line2.label), v);
     }).filter(Boolean);
     if (fields.length) row.appendChild(h("p", "orow__line2", fields));
+    const under = spec.under ? spec.under(r, ctx) : null;
+    if (under) row.appendChild(under);
     if (at >= 0) row.appendChild(spec.choice ? spec.choice(r, st.draft[at].q, on) : otabQuality(id, st.draft[at].q, ctx.steps || [], on));
     if (refused) row.appendChild(h("p", "orow__refuse", icon("warn"), "Six at most: untick one to pick " + spec.name(r) + "."));
     return row;
@@ -4694,7 +4780,8 @@
   const ORE_MODES = { Ship: 0, ROC: 1, Hand: 2 };
   const anyCrafts = (rows) => rows.some((r) => pkObj(r.crafts));
   const ORE_COLUMNS = [
-    { key: "ore", head: "Ore", dir: 1, from: 0, hcls: "", ccls: "orow__ore clamp1", sort: (r) => r.ore, cell: (r) => r.ore },
+    { key: "ore", head: "Ore", dir: 1, from: 0, hcls: "", ccls: "orow__ore clamp1", sort: (r) => r.ore,
+      cell: (r, ctx) => (oreSpots(r, ctx) ? [r.ore, icon("down", "ochev")] : r.ore) },
     { key: "mode", head: "Mode", dir: 1, from: 1700, hcls: "colhw", ccls: "orow__wide clamp1",
       sort: (r) => (Object.prototype.hasOwnProperty.call(ORE_MODES, r.mode) ? ORE_MODES[r.mode] : null), cell: (r) => pkStr(r.mode) },
     { key: "tier", head: "Tier", dir: -1, from: 0, hcls: "", ccls: "orow__tier clamp1",
@@ -4730,12 +4817,44 @@
     return rows.map((r) => [r, run(r)]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1] || pkCmp(a[0].ore, b[0].ore))
       .map((x) => x[0]);
   }
+  /* The spot list a row opens (T536; STATE.md "Best spots"): a stored pick's own (`picks.ores[i]`, at
+     its lowest quality), else the row's for the place's system, else the row's with no place (`""`);
+     null when there is none to draw (no chevron then, and the name opens nothing). One row is open at
+     a time (`pk.open`, page state like the draft): a click on its name opens it, a second closes it. */
+  function oreSpots(r, ctx) {
+    if (ctx.picked && ctx.picked.has(r.ore)) {
+      const own = bsOf(ctx.picked.get(r.ore));
+      if (own) return own;
+    }
+    const all = pkObj(r.best_spots);
+    if (!all) return null;
+    const key = ctx.system && Object.prototype.hasOwnProperty.call(all, ctx.system) ? ctx.system : "";
+    return Object.prototype.hasOwnProperty.call(all, key) ? bsOf(all[key]) : null;
+  }
+  function orePicked(xs) {             // the stored picks' own best spots by ore (`picks.ores[i].best_spots`)
+    const m = new Map();
+    for (const x of Array.isArray(xs) ? xs : []) if (pkObj(x) && pkStr(x.ore) && "best_spots" in x) m.set(x.ore, x.best_spots);
+    return m;
+  }
+  const oreIsOpen = (r, ctx) => ctx.open === r.ore && !!oreSpots(r, ctx);
   const ORE_TABLE = { columns: ORE_COLUMNS, id: (r) => r.ore, name: (r) => r.ore, can: (r) => r.pickable === true,
                       open: oreOpen, marked: (ctx) => (ctx.spot ? "here" : "tier"),
-                      here: (r, ctx) => !!oreHere(r, ctx), mode: (r) => r.mode };
+                      here: (r, ctx) => !!oreHere(r, ctx), mode: (r) => r.mode,
+                      under: (r, ctx) => (oreIsOpen(r, ctx) ? spotList(oreSpots(r, ctx)) : null),
+                      rowCls: (r, ctx) => (oreIsOpen(r, ctx) ? "orow--open" : "") };
+  function oreToggle(e) {              // a click on an ore's name: its list opens, or closes; one open at a time
+    const cell = e.target && e.target.closest ? e.target.closest(".orow__ore") : null;
+    const row = cell ? cell.closest(".orow") : null;
+    if (!row || !cell.querySelector(".ochev") || notTaken(e, pk.rowsAt)) return;
+    pk.open = pk.open === row.dataset.id ? null : row.dataset.id;
+    pkDraw();
+  }
 
   // ---- a home of the table: the top (title, place, suggestion, filters, count, send, Back), the heads, the rows
-  function pkCtx() { return { spot: pkSpot(), steps: pkSteps() }; }
+  function pkCtx() {
+    const pl = pkPlace();
+    return { spot: pkSpot(), steps: pkSteps(), system: pl && pkStr(pl.system), picked: orePicked(pk.p && pk.p.ores), open: pk.open };
+  }
   function pkButton(cls, ic, words, onClick) {
     const b = h("button", "pbtn" + (cls ? " " + cls : ""), ic ? icon(ic) : null, words);
     b.type = "button";
@@ -4865,6 +4984,7 @@
     const st = { sort: pk.sort, draft: pk.draft || [], refused: pk.refused,
                  keep: (r) => (!pk.here || !ctx.spot || ORE_TABLE.here(r, ctx)) && (pk.mode === "all" || ORE_TABLE.mode(r) === pk.mode) };
     hm.tb = otabTable(ORE_TABLE, pk.cat.ores, st, ctx, pkOn);
+    hm.tb.rows.addEventListener("click", oreToggle);
     root.appendChild(hm.tb.heads);
     if (!pk.cat.prices) root.appendChild(h("p", "otab__why", "Best price: no price table on this PC yet."));
     root.appendChild(hm.tb.rows);
@@ -4882,6 +5002,8 @@
       hm.topKey = key;
     }
     const spot = pkSpot();
+    // another place with a spot list open: the list is the place's system's, so the rows are drawn afresh
+    if (hm.tb && spot !== hm.spot && pk.open) { homeDraw(root, which); return; }
     if (hm.tb && spot !== hm.spot) {   // another place: the Here cells and the heads, the rows where they are
       hm.spot = spot;
       const ctx = pkCtx();
