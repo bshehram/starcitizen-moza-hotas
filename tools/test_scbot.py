@@ -75,9 +75,14 @@ class Sandbox(unittest.TestCase):
         scbot.now = lambda: time.time() + self.shift
         scbot.LOCK_WAIT = 0.3
         self.errors_ok = False
+        # The handoff check at a final report (plan T529, R14) is taken as met, since most tests
+        # stop members that wrote no note; a test of the check turns it on (handoff_check).
+        self.real_found = scbot.handoff_found
+        scbot.handoff_found = lambda *args: Path("HANDOFF.md")
 
     def tearDown(self):
         scbot.now, scbot.LOCK_WAIT = self.real_now, self.real_wait
+        scbot.handoff_found = self.real_found
         os.environ.clear()
         os.environ.update(self.saved_env)
         scbot.configure(scbot.find_root())
@@ -89,6 +94,9 @@ class Sandbox(unittest.TestCase):
             except OSError:
                 pass
         self.tmp.cleanup()
+
+    def handoff_check(self):
+        scbot.handoff_found = self.real_found
 
     def closing(self):
         """Closing mode (plan T529, R2): the hook's environment, and a child's, says the session
@@ -2121,9 +2129,17 @@ class Sessions(Sandbox):
         self.assertIn("SCBOT-1", self.context(result))
         self.assertIn("lock file", self.told_user(result))
 
-    def test_automatic_compaction_is_blocked_and_manual_is_left_alone(self):
-        self.assertEqual(self.hook("PreCompact", trigger="auto")["decision"], "block")
-        self.assertIsNone(self.hook("PreCompact", trigger="manual"))
+    def test_R7_a_lead_s_compaction_is_never_blocked_in_either_mode(self):
+        """Rewritten for plan T529 (R7, R8): until then every automatic compaction was blocked.
+        Now a lead's own is allowed, by either trigger, in compact and in closing mode."""
+        self.transcript("s1", pct(30))
+        for closing in (False, True):
+            if closing:
+                self.closing()
+            for trigger in ("auto", "manual"):
+                result = self.hook("PreCompact", trigger=trigger)
+                self.assertNotIn("decision", result, (closing, trigger))
+                self.assertIn("Instructions for this summary", result["_plain"])
 
 
 # ============================================================================================
@@ -2206,7 +2222,8 @@ class Dashboard(Sandbox):
 
     def test_without_the_variable_nothing_changes(self):
         start_keys = {"id", "label", "label_t", "started", "seen_t", "transcript", "model",
-                      "mode", "mode_why"}               # the mode: plan T529, R20
+                      "mode", "mode_why",               # the mode: plan T529, R20
+                      "compactions"}                    # G2, R9
         one = self.begin("s1", False)
         self.assertIn("this top-level session is SCBOT-1.", one)
         self.assertIn("No other live SCBOT session is registered in this repo.", one)
@@ -2223,7 +2240,8 @@ class Dashboard(Sandbox):
             self.assertNotIn("dashboard", text.lower())
             self.assertNotIn("Live in this repo as well", text)
         self.assertEqual(set(self.session("s1")), start_keys)
-        self.assertEqual(set(self.session("s2")), start_keys | {"prompt_checked", "prompt_file"})
+        self.assertEqual(set(self.session("s2")), start_keys | {"prompt_checked", "prompt_file",
+                                                              "prompt_t"})  # G2, R5
         self.assertEqual(self.session("s2")["prompt_file"], "")
         self.assertFalse(self.session("s1").get("closed"))
         self.begin("s1", False, source="resume")
@@ -3617,7 +3635,10 @@ class Compact(Sandbox):
         self.assertEqual(m["boundary"]["pre"], 897_412)
         self.assertEqual(m["boundary"]["trigger"], "auto")
         self.assertEqual(scbot.last_usage(path, True), (16_298, FABLE))
-        self.assertIsNone(self.tool("Agent", subagent_type="scbot-worker", prompt="p"))
+        # The meter met a boundary nobody recorded (G2, R9). Nothing it would need read again
+        # exists here, so crew starts stay open.
+        self.assertFalse(self.denied(self.tool("Agent", subagent_type="scbot-worker", prompt="p")))
+        self.assertEqual(self.session()["compactions"][0]["seen"], ["meter"])
         # The boundary is the file's last line, and the model comes from the record.
         path = self.write("s1", boundary(post=20_000))
         m = scbot.measure(str(path), fallback=FABLE)
@@ -3675,6 +3696,10 @@ class Compact(Sandbox):
             "Read", file_path=str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"))))
         self.assertIn("/compact", self.context(self.hook("UserPromptSubmit", prompt="hi")))
         self.transcript("s1", pct(94))
+        state = self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"     # under the hold (G2, R5)
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text("# SCBOT-1 state\n", encoding="utf-8")
+        os.utime(state, (time.time() + 5, time.time() + 5))     # newer than the hold's moment
         self.assertFalse(self.denied(self.tool("Read", file_path="dashboard/x.py")))
 
     def test_R17_status_prints_the_mode_the_compactions_recover_and_the_state_file(self):
@@ -3762,6 +3787,450 @@ class Compact(Sandbox):
         finally:
             del os.environ["SCBOT_SESSION_KIND"]
         self.assertNotIn("one SCBOT session", dash)
+
+
+class Recovery(Sandbox):
+    """Compaction and recovery (plan T529, G2): the hold, PreCompact, the record of a
+    compaction, the recovery text, the gate, a state file from an earlier session."""
+
+    def state(self, text="# SCBOT-1 state\nSession: s1\n", age=0, label="SCBOT-1"):
+        path = self.root / ".claude/scbot/lead" / label / "STATE.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        if age:
+            os.utime(path, (time.time() - age, time.time() - age))
+        return path
+
+    def compacted(self, sid="s1", uuid="b-1", pre=897_412):
+        """The transcript as it stands after a compaction: a reply, the boundary, the summary."""
+        path = self.proj / ("%s.jsonl" % sid)
+        path.write_text("\n".join((entry(pct(89)), boundary(pre=pre, uuid=uuid), SUMMARY)) + "\n",
+                        encoding="utf-8")
+        return path
+
+    def task(self, tid, state="claimed", title="a task", **more):
+        folder = self.root / ".claude/scbot/queue"
+        folder.mkdir(parents=True, exist_ok=True)
+        data = dict(id=tid, state=state, role="worker", owner="SCBOT-1", title=title, **more)
+        (folder / ("%s.json" % tid)).write_text(json.dumps(data), encoding="utf-8")
+
+    def read_x(self, sid="s1"):
+        return self.tool("Read", sid, file_path="dashboard/x.py")
+
+    def test_R5_the_hold_from_85_until_the_state_file_is_fresh(self):
+        self.hook("SessionStart", source="startup")
+        self.transcript("s1", pct(84))
+        self.assertFalse(self.denied(self.read_x()))
+        self.transcript("s1", pct(85))
+        result = self.read_x()
+        self.assertTrue(self.denied(result))
+        self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md is missing", self.reason(result))
+        self.assertIn("Write what changed, then carry on", self.reason(result))
+        self.assertIn("`Session: s1 · written ", self.reason(result))
+        for name, ti in (("Grep", {"pattern": "x"}), ("Agent", {"subagent_type": "scbot-worker"})):
+            self.assertTrue(self.denied(self.tool(name, **ti)), name)
+        state = str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md")
+        for name, ti in (("Bash", {"command": "ls"}), ("AskUserQuestion", {}),
+                         ("Read", {"file_path": state})):
+            self.assertFalse(self.denied(self.tool(name, **ti)), name)
+        self.state(text="")
+        self.assertIn("is empty", self.reason(self.read_x()))
+        path = self.state()
+        self.assertFalse(self.denied(self.read_x()))
+        os.utime(path, (time.time() - 60, time.time() - 60))
+        self.start("a1")
+        self.assertIn("older than the newest start, stop or report of a crew member",
+                      self.reason(self.read_x()))
+        self.state()
+        self.assertFalse(self.denied(self.read_x()))
+        os.utime(path, (time.time() - 60, time.time() - 60))
+        self.hook("UserPromptSubmit", prompt="next")
+        self.assertIn("older than the user's newest prompt", self.reason(self.read_x()))
+        self.state()
+        self.assertFalse(self.denied(self.read_x()))
+        for event in (lambda: self.stop("a1"),
+                      lambda: self.tool("SubagentHandback", agent="a1", message="done")):
+            now = time.time() + self.shift                  # newer than every earlier event
+            os.utime(path, (now, now))
+            self.shift += 5
+            event()
+            self.assertIn("older than the newest start, stop or report of a crew member",
+                          self.reason(self.read_x()))
+            self.state()
+        self.transcript("s1", pct(50))                       # under the line: the moment goes
+        self.assertFalse(self.denied(self.read_x()))
+        self.assertNotIn("hold_t", self.session())
+        self.shift += 120
+        self.transcript("s1", pct(86))
+        self.assertIn("older than the moment this session reached 85%",
+                      self.reason(self.read_x()))
+        self.closing()                                       # no hold in closing mode
+        self.assertFalse(self.denied(self.read_x()))
+
+    def test_R5_a_write_of_the_state_file_is_open_and_one_that_does_not_land_lifts_it(self):
+        self.hook("SessionStart", source="startup")
+        self.transcript("s1", pct(88))
+        self.assertTrue(self.denied(self.tool("Grep", pattern="x")))
+        state = str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md")
+        for name in ("Edit", "MultiEdit", "Write"):
+            self.assertFalse(self.denied(self.tool(name, file_path=state)), name)
+        result = self.tool("Grep", pattern="x")              # the write did not land
+        self.assertFalse(self.denied(result))
+        self.assertIn("hold is lifted", self.told_user(result))
+        self.hook("UserPromptSubmit", prompt="next")         # a newer moment: held again
+        self.assertTrue(self.denied(self.tool("Grep", pattern="x")))
+
+    def test_R7_the_lead_s_compaction_writes_the_snapshot_and_keeps_the_state_file(self):
+        self.transcript("s1", pct(89))
+        self.hook("SessionStart", source="startup")
+        self.start("a1")
+        scbot.update_meta("s1", "a1", lambda m: m.update(name="T530-worker"))
+        self.start("a2")
+        scbot.update_meta("s1", "a2", lambda m: m.update(desc="T531 review"))
+        self.stop("a2")
+        self.task("T530", title="The ore card's best spots")
+        self.task("T540", state="open", handover="left at close")
+        self.task("T541", state="done")
+        state = self.state(text="# SCBOT-1 state\nSession: s1 · written x\n", age=300)
+        result = self.hook("PreCompact", trigger="auto")
+        self.assertNotIn("decision", result)
+        text = result["_plain"]
+        self.assertLess(len(text), 2000)
+        for word in ("label SCBOT-1", "lead/SCBOT-1/STATE.md", "lead/SCBOT-1/SNAPSHOT.md",
+                     "T530 a1 T530-worker", "in their own words", "waiting on the user"):
+            self.assertIn(word, text)
+        snap = state.with_name("SNAPSHOT.md")
+        body = snap.read_text(encoding="utf-8")
+        self.assertIn("# SCBOT-1 snapshot (written by the guard at a compaction)", body)
+        self.assertIn("trigger auto · context 890,000 of 1,000,000 (89.0%)", body)
+        self.assertIn("State file: .claude/scbot/lead/SCBOT-1/STATE.md, written 5 min before", body)
+        self.assertIn("| T530 | scbot-worker | a1 | T530-worker | running |", body)
+        self.assertIn("| T531 | scbot-worker | a2 | T531 review | done ", body)
+        self.assertIn("T530  claimed", body)
+        self.assertIn("T540  handed-over", body)
+        self.assertNotIn("T541", body)
+        copies = list((state.parent / "history").glob("STATE-*.md"))
+        self.assertEqual([c.read_bytes() for c in copies], [state.read_bytes()])
+        self.hook("PreCompact", trigger="manual")            # the same bytes: kept once
+        self.assertEqual(len(list((state.parent / "history").glob("STATE-*.md"))), 1)
+        # Through the real script: plain text on stdout, not JSON.
+        payload = json.dumps({"hook_event_name": "PreCompact", "session_id": "s1",
+                              "trigger": "auto", "cwd": str(self.root),
+                              "transcript_path": str(self.proj / "s1.jsonl")}).encode()
+        code, out, _ = self.run_script([str(SCRIPT), "hook"], data=payload)
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith(b"Instructions for this summary"), out[:80])
+        # A fault here is logged, never printed.
+        snap.unlink()
+        snap.mkdir()
+        result = self.hook("PreCompact", trigger="manual")
+        self.assertNotIn("systemMessage", result)
+        self.assertIn("(PreCompact, not said)", self.log())
+
+    def test_R8_a_sub_agent_s_early_automatic_compaction_is_blocked_and_said_once(self):
+        self.transcript("s1", pct(30))
+        self.hook("SessionStart", source="startup")
+        self.start("a1")
+        path = self.transcript("s1", pct(30), agent="a1")
+        first = self.hook("PreCompact", agent_id="a1", trigger="auto")
+        self.assertEqual(first["decision"], "block")
+        self.assertIn("python tools/scbot.py check", first["reason"])
+        self.assertIn("sub-agent a1", self.told_user(first))
+        again = self.hook("PreCompact", agent_id="a1", trigger="auto")
+        self.assertEqual(again["decision"], "block")
+        self.assertEqual(self.told_user(again), "")
+        self.assertIn("blocked an automatic compaction of sub-agent a1", self.log())
+        only_path = self.hook("PreCompact", transcript_path=str(path), trigger="auto")
+        self.assertEqual(only_path["decision"], "block")
+        self.assertIsNone(self.hook("PreCompact", agent_id="a1", trigger="manual"))
+        self.transcript("s1", pct(59, 9_000), agent="a1")
+        self.assertEqual(self.hook("PreCompact", agent_id="a1", trigger="auto")["decision"], "block")
+        self.transcript("s1", pct(60), agent="a1")
+        self.assertIsNone(self.hook("PreCompact", agent_id="a1", trigger="auto"))
+        self.transcript("s1", None, agent="a1")
+        self.assertIsNone(self.hook("PreCompact", agent_id="a1", trigger="auto"))
+        # The lead's own at 30%: allowed, logged, and said once as early at its next call.
+        self.assertNotIn("decision", self.hook("PreCompact", trigger="auto"))
+        self.assertIn("came early", self.log())
+        self.assertIn("under 80%: early", self.context(self.tool("Read", file_path="x")))
+        self.assertNotIn("early", self.context(self.tool("Read", file_path="y")))
+
+    def test_R9_one_compaction_however_many_signals_report_it(self):
+        self.transcript("s1", pct(89))
+        self.hook("SessionStart", source="startup")
+        self.hook("PreCompact", trigger="auto")
+        path = self.compacted()
+        self.edit_session("s1", hold_t=1.0)
+        self.assertIsNone(self.hook("PostCompact", trigger="auto"))
+        self.assertNotIn("hold_t", self.session())          # a compaction ends the hold's moment
+        self.hook("SessionStart", source="compact")
+        self.tool("Read", file_path="x")
+        found = self.session()["compactions"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["seen"], ["PreCompact", "PostCompact", "SessionStart", "meter"])
+        self.assertEqual((found[0]["trigger"], found[0]["pre"], found[0]["post"], found[0]["key"]),
+                         ("auto", 897_412, 16_298, "b-1"))
+        self.assertTrue(self.session()["recover"])
+        self.edit_session("s1", recover=None)
+        with open(path, "a", encoding="utf-8") as f:          # one only the meter sees
+            f.write("\n".join((entry(pct(88)), boundary(pre=880_000, uuid="b-2"), SUMMARY)) + "\n")
+        self.tool("Read", file_path="x")
+        found = self.session()["compactions"]
+        self.assertEqual([c["key"] for c in found], ["b-1", "b-2"])
+        self.assertEqual((found[1]["seen"], found[1]["pre"]), (["meter"], 880_000))
+        self.assertTrue(self.session()["recover"])
+        self.transcript("s1", pct(20))                        # hooks that read no boundary
+        self.hook("PostCompact", trigger="manual")
+        self.hook("SessionStart", source="compact")
+        found = self.session()["compactions"]
+        self.assertEqual(len(found), 3)
+        self.assertEqual((found[2]["seen"], found[2]["trigger"]),
+                         (["PostCompact", "SessionStart"], "manual"))
+        # A session from before this plan: the boundary already in its transcript is known.
+        self.compacted("s9")
+        self.hook("SessionStart", "s9", source="startup")
+        record = self.session("s9")
+        self.assertEqual((record["compactions"], record["known_boundary"]), ([], "b-1"))
+        del record["compactions"], record["known_boundary"]
+        self.session_file("s9").write_text(json.dumps(record), encoding="utf-8")
+        self.tool("Read", "s9", file_path="x")
+        record = self.session("s9")
+        self.assertEqual((record["compactions"], record["known_boundary"]), ([], "b-1"))
+        self.assertNotIn("recover", record)
+
+    def test_R10_the_recovery_text_is_short_whatever_the_crew_and_the_queue(self):
+        self.transcript("s1", pct(20))
+        self.hook("SessionStart", source="startup")
+        self.hook("UserPromptSubmit", prompt="@SCBOT.md")
+        for n in range(40):
+            bare = "a%02d" % n
+            self.start(bare)
+            scbot.update_meta("s1", bare, lambda m, n=n: m.update(
+                name="T6%02d-worker-%s" % (n, "x" * 60), desc="y" * 200))
+            if n % 2:
+                self.stop(bare)
+        for n in range(200):
+            self.task("T7%03d" % n, title="z" * 300)
+        running = self.running()
+        self.compacted()
+        result = self.hook("SessionStart", source="compact")
+        text = self.context(result)
+        self.assertLess(len(text), 6000)
+        self.assertIn("compaction 1 of this session, at 897,412 tokens", text)
+        self.assertIn("read SCBOT.md whole", text)
+        self.assertIn("28 more: `python tools/scbot.py status --session SCBOT-1`", text)
+        self.assertIn("188 more: `python tools/scbot.py queue list`", text)
+        lines = text.splitlines()
+        self.assertEqual(sum(1 for line in lines if line.startswith("T7")), 12)
+        self.assertEqual(sum(1 for line in lines if line.startswith("| T6")), 12)
+        self.assertEqual(self.told_user(result), "SCBOT-1 compacted (the 1st time in this "
+                         "session) at 897,412 tokens. State: .claude/scbot/lead/SCBOT-1/STATE.md")
+        self.assertEqual(self.running(), running)            # the crew is left as it is
+
+    def test_R10_what_each_kind_of_session_is_told_to_read(self):
+        self.transcript("s1", pct(20))
+        self.hook("SessionStart", source="startup")
+        self.hook("UserPromptSubmit", prompt="@prompts/SCBOT-WORKER.md go")
+        self.compacted()
+        text = self.context(self.hook("SessionStart", source="compact"))
+        self.assertIn("read prompts/SCBOT-WORKER.md whole; read SCBOT.md whole", text)
+        os.environ["SCBOT_SESSION_KIND"] = "dashboard"
+        try:
+            self.transcript("s2", pct(20))
+            self.hook("SessionStart", "s2", source="startup")
+            self.hook("UserPromptSubmit", "s2", prompt="what is my fuel")
+            self.compacted("s2")
+            text = self.context(self.hook("SessionStart", "s2", source="compact"))
+        finally:
+            del os.environ["SCBOT_SESSION_KIND"]
+        self.assertIn(".claude/scbot/lead/DASH-1/STATE.md", text)
+        self.assertIn("play-notes.md", text)
+        self.assertNotIn("SCBOT.md whole", text)
+        self.assertEqual(self.session("s2")["recover"]["need"],        # R11: the state only
+                         [".claude/scbot/lead/DASH-1/SNAPSHOT.md"])
+
+    def test_R11_crew_starts_wait_for_the_two_reads_in_either_mode(self):
+        (self.root / "SCBOT.md").write_text("the brief", encoding="utf-8")
+        for closing in (False, True):
+            sid, member = "c%d" % closing, "m%d" % closing
+            if closing:
+                self.closing()
+            self.transcript(sid, pct(20))
+            self.hook("SessionStart", sid, source="startup")
+            self.hook("UserPromptSubmit", sid, prompt="@SCBOT.md")
+            label = self.session(sid)["label"]
+            state = self.state(label=label)
+            self.start(member, sid)
+            self.stop(member, sid)
+            self.compacted(sid)
+            self.hook("SessionStart", sid, source="compact")
+            refused = self.tool("Agent", sid, subagent_type="scbot-worker")
+            self.assertIn("SCBOT.md; .claude/scbot/lead/%s/STATE.md" % label, self.reason(refused))
+            self.assertTrue(self.denied(self.tool("SendMessage", sid, to=member, message="x")))
+            self.assertTrue(self.denied(self.tool("Workflow", sid)))
+            self.assertFalse(self.denied(self.tool("Grep", sid, pattern="x")))
+            self.tool("Read", sid, file_path=str(self.root / "SCBOT.md"), limit=10)
+            self.tool("Read", sid, file_path=str(state))
+            reason = self.reason(self.tool("Agent", sid, subagent_type="scbot-worker"))
+            self.assertIn("with the Read tool: SCBOT.md (", reason)
+            self.assertNotIn("STATE.md", reason)
+            done = self.tool("Read", sid, file_path="SCBOT.md")
+            self.assertIn("re-read done: crew starts are open", self.context(done))
+            self.assertFalse(self.denied(self.tool("Agent", sid, subagent_type="scbot-worker")))
+            self.assertNotIn("recover", self.session(sid))
+
+    def test_R11_what_the_gate_needs_and_a_missing_file_is_never_needed(self):
+        self.transcript("s1", pct(20))
+        self.hook("SessionStart", source="startup")
+        self.hook("UserPromptSubmit", prompt="@prompts/SCBOT-REVIEWER.md")
+        old = self.state(age=7200)                           # older than this session's start
+        (self.root / "prompts").mkdir()
+        (self.root / "prompts/SCBOT-REVIEWER.md").write_text("role", encoding="utf-8")
+        (self.root / "SCBOT.md").write_text("the brief", encoding="utf-8")
+        self.hook("PreCompact", trigger="manual")            # writes the snapshot
+        self.compacted()
+        self.hook("PostCompact", trigger="manual")
+        self.assertEqual(self.session()["recover"]["need"], [
+            "prompts/SCBOT-REVIEWER.md", "SCBOT.md", ".claude/scbot/lead/SCBOT-1/SNAPSHOT.md"])
+        self.tool("Read", file_path=str(old))                # the old state file does not count
+        self.tool("Read", file_path="prompts/SCBOT-REVIEWER.md", offset=5)
+        self.assertIn("prompts/SCBOT-REVIEWER.md",
+                      self.reason(self.tool("Agent", subagent_type="scbot-worker")))
+        self.tool("Read", file_path="prompts/SCBOT-REVIEWER.md")
+        self.tool("Read", file_path=str(old.with_name("SNAPSHOT.md")), offset=3)
+        self.assertEqual(self.session()["recover"]["need"], ["SCBOT.md"])
+        (self.root / "SCBOT.md").unlink()                    # gone: never needed
+        self.assertIn("re-read done", self.context(self.tool("Bash", command="ls")))
+
+    def test_R12_a_state_file_left_by_an_earlier_session(self):
+        self.transcript("s0", pct(20))
+        self.hook("SessionStart", "s0", source="startup")
+        state = self.state(text="# SCBOT-1 state\nSession: s0 · written 2026-12-08 9:00 PM\n")
+        code, out = self.cli("close", "--session", "s0", "--note", "bye")
+        self.assertIn("state file kept as .claude/scbot/lead/SCBOT-1/history/STATE-", out)
+        text = self.context(self.hook("SessionStart", "s1", source="startup"))
+        self.assertIn("the state file .claude/scbot/lead/SCBOT-1/STATE.md was written by session "
+                      "s0 (SCBOT-1, closed)", text)
+        self.assertIn("read it before anything else", text)
+        history = state.parent / "history"
+        self.assertEqual(len(list(history.glob("STATE-*.md"))), 1)   # the same bytes: once
+        self.state(text="# SCBOT-1 state\nSession: s1 · written x\n")
+        self.assertNotIn("was written by", self.context(self.hook("SessionStart", "s1",
+                                                                   source="resume")))
+        self.state(text="# notes\n", age=7200)
+        self.assertIn("an earlier session (its second line names none)",
+                      self.context(self.hook("SessionStart", "s1", source="resume")))
+        self.assertEqual(len(list(history.glob("STATE-*.md"))), 2)
+
+
+class Handoff(Sandbox):
+    """The crew's handoff (plan T529, R13, R14): a member's task bound at its start, the notices
+    that name its note and its queue command, and the check at its final report."""
+
+    def setUp(self):
+        super().setUp()
+        self.transcript("s1", pct(20))
+        self.hook("SessionStart", source="startup")
+
+    def agent(self, tool_use_id, **tool_input):
+        return self.hook("PreToolUse", tool_name="Agent", tool_input=tool_input,
+                         tool_use_id=tool_use_id)
+
+    def note(self, folder, age=0):
+        path = self.root / ".claude/scbot/notes" / folder / "HANDOFF.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# handoff\nAgent: x\nState: working\n", encoding="utf-8")
+        t = time.time() + self.shift - age                  # on the guard's clock
+        os.utime(path, (t, t))
+        return path
+
+    def test_R13_a_member_s_name_and_task_are_bound_at_its_start(self):
+        self.agent(subagent_type="scbot-worker", name="T530-worker",
+                  description="the ore card", tool_use_id="u1")
+        self.start("a1")
+        meta = scbot.member_meta("s1", "a1")
+        self.assertEqual((meta["name"], meta["desc"], scbot.member_task(meta)),
+                         ("T530-worker", "the ore card", "T530"))
+        self.agent(subagent_type="scbot-worker", name="T531-worker", tool_use_id="u2")
+        self.agent(subagent_type="scbot-worker", name="T532-worker", tool_use_id="u3")
+        self.start("a2")                                    # two waiting: which is not known
+        self.assertNotIn("name", scbot.member_meta("s1", "a2"))
+        self.agent(subagent_type="scbot-reviewer", name="T533-reviewer", tool_use_id="u4")
+        self.start("a3", kind="scbot-reviewer")             # the only one of its type
+        self.assertEqual(scbot.member_meta("s1", "a3")["name"], "T533-reviewer")
+        self.hook("PostToolUse", tool_name="Agent", tool_use_id="u2", tool_input={},
+                  tool_response={})                         # its PostToolUse: the kept start goes
+        self.start("a4")
+        self.assertEqual(scbot.member_meta("s1", "a4")["name"], "T532-worker")
+        self.hook("SubagentStart", agent_id="a5", agent_type="scbot-architect",
+                  name="T534-architect")                    # the input's own name wins
+        self.assertEqual(scbot.member_task(scbot.member_meta("s1", "a5")), "T534")
+        self.assertIn("SubagentStart carried a name", self.log())
+        brief = self.root / ".claude/scbot/queue/T530.brief.md"
+        brief.parent.mkdir(parents=True, exist_ok=True)
+        brief.write_text("brief", encoding="utf-8")
+        self.assertIn("task T530  brief .claude/scbot/queue/T530.brief.md  handoff",
+                      self.cli("status", "--session", "SCBOT-1")[1])
+
+    def test_R14_the_notices_name_the_handoff_note_and_the_queue_command(self):
+        self.agent(subagent_type="scbot-worker", name="T530-worker", tool_use_id="u1")
+        text = self.context(self.start("a1b2c3d4"))
+        self.assertIn("Your handoff note: .claude/scbot/notes/T530/HANDOFF.md; a status line: "
+                      "`python tools/scbot.py queue note T530 --session worker-a1b2c3 "
+                      "\"<text>\"`", text)
+        self.assertIn("`Agent:` line and a `State:` line, with the headings Asked; Done; Files "
+                      "touched; Tests; Left; Next step; Questions; Tried, did not work", text)
+        text = self.context(self.start("b2", kind="scbot-reviewer"))
+        self.assertIn("HANDOFF.md in your task's notes folder, or .claude/scbot/notes/agent-b2/",
+                      text)
+        self.assertIn("queue note <task id> --session reviewer-b2 ", text)
+        for percent, read in ((26, self.context), (41, self.context), (46, self.reason)):
+            self.transcript("s1", pct(percent), agent="a1b2c3d4")
+            result = self.tool("Grep", agent="a1b2c3d4", pattern="x")
+            self.assertIn(".claude/scbot/notes/T530/HANDOFF.md", read(result), percent)
+
+    def test_R14_a_final_report_is_sent_back_once_when_no_handoff_note_is_found(self):
+        self.handoff_check()
+        self.start("a1")
+        result = self.tool("SubagentHandback", agent="a1", message="my report")
+        self.assertIn("Write or refresh it first: .claude/scbot/notes/agent-a1/HANDOFF.md",
+                      self.reason(result))
+        self.assertIn("Asked; Done; Files touched", self.reason(result))
+        report = self.root / ".claude/scbot/reports/SCBOT-1/a1.md"
+        self.assertEqual(report.read_text(encoding="utf-8"), "my report")   # saved either way
+        self.assertIsNone(self.tool("SubagentHandback", agent="a1", message="again"))  # once
+        self.shift += 5
+        self.start("a1")                                    # a new run: sent back again
+        self.assertTrue(self.denied(self.tool("SubagentHandback", agent="a1", message="x")))
+        self.note("agent-a1", age=3600)                     # older than its first start
+        self.shift += 5
+        self.start("a1")
+        self.assertTrue(self.denied(self.tool("SubagentHandback", agent="a1", message="x")))
+        self.note("agent-a1")                               # its own folder, fresh: counts
+        self.shift += 5
+        self.start("a1")
+        self.assertIsNone(self.tool("SubagentHandback", agent="a1", message="x"))
+        # In its task's folder, or among the files it wrote itself.
+        self.agent(subagent_type="scbot-worker", name="T540-worker", tool_use_id="u1")
+        self.start("a2")
+        self.note("T540")
+        self.assertIsNone(self.tool("SubagentHandback", agent="a2", message="x"))
+        self.start("a3")
+        elsewhere = self.note("T541/guard")
+        self.tool("Write", agent="a3", file_path=str(elsewhere))
+        self.assertIsNone(self.tool("SubagentHandback", agent="a3", message="x"))
+        # Without the hand-back tool: the stop is sent back once, the report saved.
+        self.start("a4")
+        result = self.stop("a4", message="final words")
+        self.assertEqual(result["decision"], "block")
+        self.assertIn("agent-a4/HANDOFF.md", result["reason"])
+        self.assertEqual((self.root / ".claude/scbot/reports/SCBOT-1/a4.md").read_text(
+            encoding="utf-8"), "final words")
+        self.assertIsNone(self.stop("a4", message="final words"))
+        # Not a crew role: no check.
+        self.start("a5", kind="general-purpose")
+        self.assertIsNone(self.tool("SubagentHandback", agent="a5", agent_type="general-purpose",
+                                    message="x"))
 
 
 if __name__ == "__main__":

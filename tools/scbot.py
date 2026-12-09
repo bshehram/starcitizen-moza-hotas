@@ -1198,6 +1198,547 @@ def mode_notice(record):
 
 
 # --------------------------------------------------------------------------------------------
+# Compaction and recovery (plan T529, G2)
+#
+# Under .claude/scbot/lead/<label>/: STATE.md (the lead writes it; the guard reads only its time,
+# and its second line for R12), SNAPSHOT.md (the guard writes it at each PreCompact of the lead)
+# and history/STATE-<yyyymmdd-hhmmss>.md (the guard's copies). The moments the hold compares the
+# state file with: record["hold_t"] (a reading first at LEAD_HOLD; cleared under it and at each
+# compaction), record["prompt_t"] (each prompt) and the marker state/<sid>/crew.t (each start,
+# stop and hand-back of a crew member: a marker, because those events come from the sub-agents'
+# hooks, which run beside the lead's and would race its record).
+#
+# record["compactions"]: one entry {"t", "trigger", "pre", "post", "seen", "key"} per compaction
+# however many of its signals report it (R9): PostCompact, SessionStart with source "compact",
+# the meter meeting a boundary not recorded yet, and PreCompact (left as record["precompact"]
+# and folded into the next entry). "key" is the boundary's uuid (or its place in the file), read
+# from the transcript at each signal; a signal that cannot read it joins the newest entry that
+# lacks it. A new entry sets record["recover"] = {"t", "need": [repo-relative paths]} (R11).
+
+MERGE_S = 600            # seconds within which two hook signals without a key are one compaction
+ROW_MAX = 12             # crew rows and queue lines in the recovery text (R10)
+CONTEXT_MAX = 5900       # the recovery text's length; a hook's context is capped at 10,000
+
+
+def snapshot_file(record):
+    return lead_dir(record) / "SNAPSHOT.md"
+
+
+def note_crew_event(session_id):
+    set_marker(session_dir(session_id) / "crew.t", now())
+
+
+def clock(t):
+    """A moment as 2:14:07 PM."""
+    return time.strftime("%I:%M:%S %p", time.localtime(t)).lstrip("0")
+
+
+def clip(text, limit):
+    text = re.sub(r"[\r\n|]+", " ", str(text or "")).strip()
+    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+
+
+def started_t(record):
+    try:
+        return time.mktime(time.strptime(str(record.get("started") or ""), "%Y-%m-%d %H:%M:%S"))
+    except (ValueError, OverflowError):
+        return 0.0
+
+
+def keep_in_history(path, why):
+    """Copy a state file to history/STATE-<yyyymmdd-hhmmss>.md beside it, unless the newest copy
+    there holds the same bytes. Returns the copy's path, or None when there is nothing to keep."""
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return None
+    if not data:
+        return None
+    folder = Path(path).parent / "history"
+    try:
+        copies = sorted(folder.glob("STATE-*.md"), key=lambda p: (mtime(p), p.name))
+    except OSError:
+        copies = []
+    try:
+        if copies and copies[-1].read_bytes() == data:
+            return copies[-1]
+    except OSError:
+        pass
+    name = time.strftime("STATE-%Y%m%d-%H%M%S", time.localtime(now()))
+    target, n = folder / (name + ".md"), 2
+    while target.exists():
+        target, n = folder / ("%s-%d.md" % (name, n)), n + 1
+    if write_bytes(target, data):
+        log("kept %s as %s (%s)" % (rel(path), rel(target), why))
+        return target
+    return None
+
+
+def is_state_file(record, raw, cwd=None):
+    found = repo_path(raw, cwd, strip_worktree=False)
+    return found is not None and found == repo_path(str(state_file(record)),
+                                                    strip_worktree=False)
+
+
+CLOCK_SLACK = 1.0        # seconds: a file's time on Windows can trail time.time() a little
+
+
+def state_stale(record):
+    """Why the state file is not fresh (plan T529, section 2), or "": missing, empty, or older
+    than the hold moment, the newest crew event or the user's newest prompt (the newest of
+    those it is older than is named)."""
+    try:
+        info = os.stat(state_file(record))
+    except OSError:
+        return "missing"
+    if info.st_size == 0:
+        return "empty"
+    older = [(t, what) for what, t in (
+        ("the moment this session reached %d%%" % LEAD_HOLD, record.get("hold_t")),
+        ("the newest start, stop or report of a crew member",
+         mtime(session_dir(record["id"]) / "crew.t")),
+        ("the user's newest prompt", record.get("prompt_t")))
+        if isinstance(t, (int, float)) and t and info.st_mtime + CLOCK_SLACK < t]
+    if not older:
+        return ""
+    t, what = max(older)
+    return "older than %s (%s)" % (what, clock(t))
+
+
+def newest_moment(record):
+    return max([t for t in (record.get("hold_t"), record.get("prompt_t"),
+                            mtime(session_dir(record["id"]) / "crew.t"))
+                if isinstance(t, (int, float))] or [0.0])
+
+
+def hold_moment(record, m):
+    """Keep record["hold_t"]: set when a reading first reaches LEAD_HOLD, cleared under it.
+    True when the reading is at or past the line; False without a reading (fail open)."""
+    if not m or "pct" not in m:
+        return False
+    if m["pct"] < LEAD_HOLD:
+        if record.get("hold_t"):
+            record.pop("hold_t", None)
+            save_session(record)
+        return False
+    if not record.get("hold_t"):
+        record["hold_t"] = now()
+        save_session(record)
+    return True
+
+
+def hold_refusal(inp, record, tool, tool_input, m):
+    """The hold (R5): from LEAD_HOLD in compact mode, while the state file is not fresh, every
+    call that lead-reserve does not leave open (and a resume of a finished member) is refused.
+    A write of the state file is always open. Its way out needs no reading: write the file. When
+    a write call of it was made after the newest moment and the file is still not fresh (a path
+    that cannot be written), the hold fails open, with a fault said."""
+    if not hold_moment(record, m):
+        return None
+    cwd = inp.get("cwd")
+    if tool in WRITE_TOOLS and is_state_file(record, written_path(tool, tool_input), cwd):
+        record["state_try_t"] = now()
+        save_session(record)
+        return None
+    resumes = tool == "SendMessage" and finished_member(record, tool_input.get("to"))
+    if not resumes and open_in("lead-reserve", tool, tool_input, cwd):
+        return None
+    why = state_stale(record)
+    if not why:
+        return None
+    tried = record.get("state_try_t")
+    if isinstance(tried, (int, float)) and tried >= newest_moment(record):
+        fault("state", "the state file %s is still %s after a write of it, so the hold is lifted "
+              "until the next prompt or crew event" % (rel(state_file(record)), why))
+        return None
+    return out_deny(
+        "SCBOT guard: this session's context is at %s, past its %d%% hold line, and its state "
+        "file %s is %s. Until it is fresh, reading beyond .claude/scbot/ and memory, searching, "
+        "and starting or resuming crew members are held. Write what changed, then carry on. Its "
+        "second line, ready to paste: `%s`. Still open: %s." % (
+            figure(m), LEAD_HOLD, rel(state_file(record)), why, header_line(record),
+            open_list("lead-reserve")))
+
+
+def boundary_key(b):
+    return str(b.get("uuid") or "at:%s" % b.get("at")) if isinstance(b, dict) else ""
+
+
+def newest_boundary(record, inp=None):
+    """The newest main-chain boundary at the end of the lead's transcript, as the meter keeps it,
+    or None. Reads no window (so it learns none)."""
+    path = record.get("transcript") or lead_transcript_of(inp or {})
+    if not path:
+        return None
+    marks = []
+    try:
+        read_usage(Path(os.path.expanduser(str(path))), True, marks=marks)
+    except OSError:
+        return None
+    return marks[0] if marks else None
+
+
+def recover_need(record):
+    """What a lead reads again after a compaction before crew starts open (R11): SCBOT.md, and
+    a stand-alone lead's role prompt, unless it is the dashboard's session (whose prompt file is
+    not SCBOT.md); and the state file when one newer than the session's start exists, else the
+    snapshot."""
+    prompt = record.get("prompt_file") or ""
+    need = []
+    if not (is_dashboard(record) and prompt != "SCBOT.md"):
+        if PROMPT_FILES.get(prompt):
+            need.append("prompts/" + prompt)
+        need.append("SCBOT.md")
+    state = state_file(record)
+    fresh = mtime(state) and mtime(state) >= started_t(record)
+    need.append(rel(state if fresh else snapshot_file(record)))
+    return need
+
+
+def note_compaction(record, signal, trigger="", boundary=None):
+    """Record one compaction however many of its signals report it, and set recover (and clear
+    the hold's moment) for a new one (R9). Returns the entry."""
+    key = boundary_key(boundary) if boundary else ""
+    entries = compactions_of(record)
+    entry = next((e for e in entries if key and e.get("key") == key), None)
+    if entry is not None and signal in (entry.get("seen") or []):
+        return entry
+    if entry is None and entries:
+        last = entries[-1]
+        seen = last.get("seen") or []
+        # The meter sees a compaction only after its hooks, so a hook never joins an entry the
+        # meter has seen; the meter joins the newest one it has not, whatever its age.
+        joins = signal == "meter" or ("meter" not in seen and
+                                      now() - float(last.get("t") or 0) <= MERGE_S)
+        if (not last.get("key") or not key) and signal not in seen and joins:
+            entry = last
+    new = entry is None
+    if new:
+        entry = {"t": now(), "trigger": "", "pre": None, "post": None, "seen": []}
+        entries.append(entry)
+    seen = [s for s in entry.get("seen") or [] if isinstance(s, str)]
+    before = record.pop("precompact", None)
+    if isinstance(before, dict):
+        if "PreCompact" not in seen:
+            seen.insert(0, "PreCompact")
+        entry["trigger"] = entry.get("trigger") or str(before.get("trigger") or "")
+    if signal not in seen:
+        seen.append(signal)
+    entry["seen"] = seen
+    if key:
+        entry["key"] = key
+    entry["trigger"] = entry.get("trigger") or str(trigger or (boundary or {}).get("trigger")
+                                                   or "")
+    for name in ("pre", "post"):
+        if not isinstance(entry.get(name), int) and isinstance((boundary or {}).get(name), int):
+            entry[name] = boundary[name]
+    record["compactions"] = entries
+    if new:
+        record["recover"] = {"t": now(), "need": recover_need(record)}
+        for name in ("hold_t", "state_try_t"):
+            record.pop(name, None)
+        log("compaction %d of session %s seen by %s (trigger %s)" % (
+            len(entries), record.get("id"), signal, entry["trigger"] or "?"))
+    save_session(record)
+    return entry
+
+
+def note_meter_boundary(record, m):
+    """A boundary the meter met and nobody recorded (R9). A record from before this plan has no
+    "compactions": its newest boundary is taken as known, not as a new compaction."""
+    boundary = (m or {}).get("boundary")
+    if not boundary:
+        return
+    if "compactions" not in record:
+        record["compactions"], record["known_boundary"] = [], boundary_key(boundary)
+        save_session(record)
+    elif record.get("known_boundary") != boundary_key(boundary):
+        note_compaction(record, "meter", boundary=boundary)
+
+
+def gate_step(record, tool, tool_input, cwd=None):
+    """The re-read after a compaction (R11): (what is still to read, or None when nothing is,
+    and whether this call finished it). A Read of a needed file counts (SCBOT.md and a role
+    prompt only whole: no offset, no limit); a file that does not exist is never needed."""
+    recover = record.get("recover")
+    if not recover:
+        return None, False
+    need = recover.get("need") if isinstance(recover, dict) else None
+    need = [n for n in need or [] if isinstance(n, str) and (ROOT / n).exists()]
+    if tool == "Read":
+        read = repo_path(tool_input.get("file_path"), cwd, strip_worktree=False)
+        whole = tool_input.get("offset") in (None, "", 0, 1) and not tool_input.get("limit")
+        need = [n for n in need if not (read == n.lower() and (
+            whole or not (n == "SCBOT.md" or n.startswith("prompts/"))))]
+    if not need:
+        record.pop("recover", None)
+        save_session(record)
+        return None, True
+    if need != recover.get("need"):
+        recover["need"] = need
+        save_session(record)
+    return need, False
+
+
+def gate_text(need):
+    return ("SCBOT guard: this session was compacted, and starting or resuming crew members waits "
+            "until it has read again, with the Read tool: %s (SCBOT.md and a role prompt whole, "
+            "with no offset and no limit). Reading, searching, commands and answering the user "
+            "are open." % "; ".join(need))
+
+
+def with_context(result, event, text):
+    """Add a line to a hook result: to a refusal's reason, or to the context."""
+    if not text:
+        return result
+    spec = (result or {}).get("hookSpecificOutput") or {}
+    if spec.get("permissionDecision") == "deny":
+        spec["permissionDecisionReason"] += " " + text
+        return result
+    result = dict(result or {})
+    spec = result.setdefault("hookSpecificOutput", {"hookEventName": event})
+    spec["additionalContext"] = (spec.get("additionalContext", "") + "\n" + text).strip()
+    return result
+
+
+def crew_since(record):
+    """Members running (or silent), and those stopped since the state file was written (every
+    member when there is none): the snapshot's and the recovery text's crew."""
+    rows, _ = member_rows(record)
+    written = mtime(state_file(record))
+    return [r for r in rows if r["state"] != "done" or not written or r["last"] >= written]
+
+
+CREW_HEAD = ("| Task | Type | Agent id | Name | State | Last active | Report | Handoff |\n"
+             "| --- | --- | --- | --- | --- | --- | --- | --- |")
+
+
+def crew_row(row):
+    meta = row["meta"]
+    handoff = handoff_path(row["id"], meta)
+    state = handoff_state(handoff)
+    last = clock(row["last"]) if row["last"] else "?"
+    return "| %s |" % " | ".join(clip(cell, width) for cell, width in (
+        (member_task(meta) or "-", 10), (meta.get("type") or "agent", 16), (row["id"][:12], 12),
+        (meta.get("name") or meta.get("desc") or "-", 30),
+        ("done %s" % last if row["state"] == "done" else row["state"], 16), (last, 11),
+        (meta.get("report") or "-", 60),
+        ("%s: %s" % (rel(handoff), state) if state else "%s (none yet)" % rel(handoff), 90)))
+
+
+def queue_lines():
+    """The queue's claimed and handed-over tasks, one line each, as `queue list` prints them."""
+    out = []
+    for task in queue_tasks():
+        state = task["state"]
+        if state == "open" and task.get("handover"):
+            state = "handed-over"
+        elif state != "claimed":
+            continue
+        out.append("%s  %-11s %-9s %-8s %s" % (task.get("id"), state, task.get("role") or "-",
+                                               task.get("owner") or "-",
+                                               clip(task.get("title"), 80)))
+    return out
+
+
+def reading_text(m):
+    if m and "pct" in m:
+        return "%s of %s (%.1f%%)" % (format(m["tokens"], ","), format(m["window"], ","), m["pct"])
+    return shown(m)
+
+
+def snapshot_text(record, m, trigger):
+    """SNAPSHOT.md, from the guard's records only (plan T529, section 3)."""
+    state = state_file(record)
+    written = mtime(state)
+    lines = ["# %s snapshot (written by the guard at a compaction)" % record["label"],
+             "Session: %s · %s %s · trigger %s · context %s" % (
+                 record["id"], time.strftime("%Y-%m-%d", time.localtime(now())), clock(now()),
+                 trigger, reading_text(m)),
+             "State file: %s" % ("%s, written %s before this" % (
+                 rel(state), age_text(max(0, now() - written))) if written else
+                 "none (%s)" % rel(state)), "", "## Crew"]
+    rows = crew_since(record)
+    lines += [CREW_HEAD] + [crew_row(r) for r in rows] if rows else \
+        ["No crew member is running or has stopped since the state file was written."]
+    lines += ["", "## Queue"] + (queue_lines() or ["Nothing is claimed or handed over."])
+    return "\n".join(lines) + "\n"
+
+
+def summary_text(record):
+    """The summary's instructions, plain text, under 2,000 characters (R7)."""
+    written = mtime(state_file(record))
+    running, _ = crew_count(record)
+    crew = "; ".join("%s %s %s" % (member_task(member_meta(record["id"], b)) or "no task", b,
+                                    member_meta(record["id"], b).get("name") or "no name")
+                     for b in running[:CREW_MAX]) or "none is running"
+    text = ("Instructions for this summary, from the SCBOT guard: this conversation is %s "
+            "(session %s). Keep the label %s. Keep what the user asked and decided since %s, in "
+            "their own words. Keep each running crew member's task id, agent id and name (%s). "
+            "Keep every question still waiting on the user. The rest is in two files the session "
+            "reads after the compaction: %s (its state file) and %s (the guard's snapshot of its "
+            "crew and the queue)." % (
+                record["label"], record["id"], record["label"],
+                local_time(written) if written else "the session's start (it has no state file)",
+                clip(crew, 900), rel(state_file(record)), rel(snapshot_file(record))))
+    return text[:1990]
+
+
+def member_compaction(inp):
+    """(bare id, transcript path) of the sub-agent a compaction hook is for (an agent_id in the
+    input, or a transcript under subagents/), or (None, None) for the lead's own."""
+    raw = str(inp.get("transcript_path") or "")
+    bare = bare_id(inp.get("agent_id"))
+    under = bool(raw) and Path(raw).parent.name == "subagents"
+    if not bare and under:
+        bare = bare_id(Path(raw).stem)
+    if not bare:
+        return None, None
+    if under:
+        return bare, Path(os.path.expanduser(raw))
+    return bare, agent_transcript(Path(os.path.expanduser(raw)), bare) if raw else None
+
+
+def on_pre_compact(inp):
+    """R7, R8: a sub-agent's automatic compaction under CREW_COMPACT_BLOCK is blocked (a window
+    is set too low: a crew member is held at CREW_LIMIT). The lead's own is never blocked: the
+    snapshot is written, the state file kept in history/, and the summary's instructions printed
+    as plain text ({"_plain": ...}; see run_hook and cmd_hook)."""
+    trigger = str(inp.get("trigger") or "auto")
+    bare, path = member_compaction(inp)
+    if bare:
+        if trigger != "auto" or path is None:
+            return None
+        m = measure_path(path, main_only=False)
+        if not m or "pct" not in m or m["pct"] >= CREW_COMPACT_BLOCK:
+            return None
+        log("blocked an automatic compaction of sub-agent %s in session %s at %s: a window is "
+            "set too low" % (bare, inp.get("session_id"), figure(m)))
+        result = out_block(
+            "SCBOT guard: an automatic compaction of this sub-agent came at %s, under %d%%, so a "
+            "compaction window is set too low (a crew member is held at %d%% and never needs "
+            "one). It was blocked. `python tools/scbot.py check` finds where the window is set."
+            % (figure(m), CREW_COMPACT_BLOCK, CREW_LIMIT))
+        record = load_session(inp, create=False)
+        marker = (crew_dir(record["id"]) if record else STATE) / ("%s.early" % bare)
+        if not marker.exists() and set_marker(marker, now()):
+            result["systemMessage"] = (
+                "SCBOT guard: blocked an automatic compaction of sub-agent %s at %s: a "
+                "compaction window is set too low. `python tools/scbot.py check` finds where."
+                % (bare, figure(m)))
+        return result
+    record = load_session(inp)
+    m = measure(record.get("transcript") or lead_transcript_of(inp),
+                fallback=record.get("model") or "")
+    record["precompact"] = {"t": now(), "trigger": trigger}
+    if trigger == "auto" and m and "pct" in m and m["pct"] < LEAD_COMPACT_MIN:
+        log("an automatic compaction of %s came early, at %s" % (record["label"], figure(m)))
+        record["early"] = (
+            "SCBOT guard: the automatic compaction of %s came at %s, under %d%%: early. Claude "
+            "Code should compact this session at about 90%%; a window set too low makes it come "
+            "early. `python tools/scbot.py check` finds where. Tell the user." % (
+                record["label"], figure(m), LEAD_COMPACT_MIN))
+    save_session(record)
+    keep_in_history(state_file(record), "compaction")
+    write_text(snapshot_file(record), snapshot_text(record, m, trigger))
+    return {"_plain": summary_text(record)}
+
+
+def on_post_compact(inp):
+    """R9: record the lead's compaction. It says nothing (PostCompact decides nothing)."""
+    if member_compaction(inp)[0]:
+        return None
+    record = load_session(inp)
+    note_compaction(record, "PostCompact", str(inp.get("trigger") or ""),
+                    newest_boundary(record, inp))
+    return None
+
+
+def ordinal(n):
+    return "%d%s" % (n, "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(
+        n % 10, "th"))
+
+
+def recovery_text(record, entry):
+    """SessionStart with source compact (R10): what to read, the crew, the queue, the gate. Under
+    CONTEXT_MAX characters whatever the crew's and the queue's size."""
+    n, pre = len(compactions_of(record)), entry.get("pre")
+    at = "at %s tokens" % format(pre, ",") if isinstance(pre, int) else \
+        "at a token count the guard did not see"
+    state, snap, label = rel(state_file(record)), rel(snapshot_file(record)), record["label"]
+    prompt = record.get("prompt_file") or ""
+    if is_dashboard(record) and prompt != "SCBOT.md":
+        steps = ("read %s (or %s, when the state file is older than this conversation) and the "
+                 "last 20 lines of .claude/scbot/notes/dashboard/play-notes.md" % (state, snap))
+    else:
+        steps = ("read prompts/%s whole; " % prompt) if PROMPT_FILES.get(prompt) else ""
+        steps += ("read SCBOT.md whole; read %s and %s; run `python tools/scbot.py status "
+                  "--session %s` and `python tools/scbot.py queue list`; read each report listed "
+                  "below that your state file does not show as handled; for each task in flight, "
+                  "read its HANDOFF.md" % (state, snap, label))
+    lines = ["SCBOT guard: your conversation was just compacted (compaction %d of this session, "
+             "%s). What you remember is a summary. Before any other work, in this order: %s. "
+             "Then tell the user in one line that you compacted and where things stand." % (
+                 n, at, steps)]
+    need = (record.get("recover") or {}).get("need") if isinstance(
+        record.get("recover"), dict) else None
+    need = [n for n in need or [] if isinstance(n, str) and (ROOT / n).exists()]
+    if need:
+        lines.append("Starting or resuming crew members is refused until you have read, with the "
+                     "Read tool: %s (SCBOT.md and a role prompt whole, no offset or limit)."
+                     % "; ".join(need))
+    rows = crew_since(record)
+    if rows:
+        lines += ["Crew, running or stopped since your state file was written:", CREW_HEAD]
+        lines += [crew_row(r) for r in rows[:ROW_MAX]]
+        if len(rows) > ROW_MAX:
+            lines.append("%d more: `python tools/scbot.py status --session %s` shows them."
+                         % (len(rows) - ROW_MAX, label))
+    else:
+        lines.append("Crew: none running, and none stopped since your state file was written.")
+    queue = queue_lines()
+    if queue:
+        lines += ["Queue, claimed and handed over:"] + queue[:ROW_MAX]
+        if len(queue) > ROW_MAX:
+            lines.append("%d more: `python tools/scbot.py queue list` shows them."
+                         % (len(queue) - ROW_MAX))
+    text = "\n".join(lines)
+    while len(text) > CONTEXT_MAX and len(lines) > 1:
+        lines.pop(-2 if len(lines) > 2 else -1)
+        text = "\n".join(lines)
+    return text[:CONTEXT_MAX]
+
+
+def earlier_state_notice(record):
+    """R12: the label's state file was written by another session. Said at a start, and the
+    file kept in history/ then, so the new session's first write loses nothing. None when the
+    file is this session's or there is none."""
+    path = state_file(record)
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            second = (f.readline(), f.readline())[1]
+    except OSError:
+        return None
+    found = re.match(r"\s*Session:\s*([^\s·]+)", second)
+    owner, written = (found.group(1) if found else ""), mtime(path)
+    if owner == record["id"] or (not owner and written >= started_t(record)):
+        return None
+    other = read_record(session_dir(clean(owner)) / "session.json")[0] if clean(owner) else None
+    if isinstance(other, dict):
+        whose = "session %s (%s, %s)" % (owner, other.get("label") or "no label",
+                                         session_state(other))
+    elif owner:
+        whose = "session %s (no record of it is left)" % owner
+    else:
+        whose = "an earlier session (its second line names none)"
+    kept = keep_in_history(path, "written by an earlier session")
+    return ("SCBOT guard: the state file %s was written by %s, last at %s. It is that session's "
+            "handover: read it before anything else. Your first write replaces it%s." % (
+                rel(path), whose, local_time(written),
+                "; the guard has kept it as %s" % rel(kept) if kept else ""))
+
+
+# --------------------------------------------------------------------------------------------
 # A crew member's task and handoff note (plan T529, section 7)
 
 TASK_IN = re.compile(r"\bT\d{3,6}\b")
@@ -1216,6 +1757,99 @@ def handoff_path(bare, meta):
     """Where a member's handoff note is expected: its task's notes folder, else its own."""
     task = member_task(meta)
     return NOTES / (task if task else "agent-%s" % bare) / "HANDOFF.md"
+
+
+HANDOFF_HEADINGS = ("Asked", "Done", "Files touched", "Tests", "Left", "Next step", "Questions",
+                    "Tried, did not work")
+
+
+def keep_ask(record, token, tool_input):
+    """R13: a crew start's name and description, kept beside its reservation for SubagentStart
+    to bind: PostToolUse brings them only after a foreground member has ended."""
+    ask = {"type": str(tool_input.get("subagent_type") or "general-purpose"),
+           "name": str(tool_input.get("name") or ""),
+           "desc": str(tool_input.get("description") or "")}
+    if not (ask["name"] or ask["desc"]):
+        return
+    path = crew_dir(record["id"]) / ("%s.ask" % (clean(token) or "a%d" % int(now() * 1e6)))
+    if write_json(path, ask):
+        try:
+            os.utime(path, (now(), now()))
+        except OSError:
+            pass
+
+
+def bind_ask(record, kind, inp):
+    """(name, description) for a member at its start: the SubagentStart input's own when it
+    carries them (logged once), else the one kept start of its type that is waiting; with none,
+    or several (which is which is not known), ("", "")."""
+    if inp.get("name") or inp.get("description"):
+        marker = BASE / "subagentstart-name.seen"
+        if not marker.exists() and set_marker(marker, now()):
+            log("SubagentStart carried a name or a description (%r, %r): used instead of the "
+                "kept start" % (str(inp.get("name") or "")[:40],
+                                str(inp.get("description") or "")[:40]))
+        return str(inp.get("name") or ""), str(inp.get("description") or "")
+    waiting = []
+    for path in crew_dir(record["id"]).glob("*.ask"):
+        if now() - mtime(path) > RESERVE_TTL:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            continue
+        ask = read_json(path, {})
+        if isinstance(ask, dict) and ask.get("type") == kind:
+            waiting.append((path, ask))
+    if len(waiting) != 1:
+        return "", ""
+    try:
+        os.unlink(waiting[0][0])
+    except OSError:
+        pass
+    return str(waiting[0][1].get("name") or ""), str(waiting[0][1].get("desc") or "")
+
+
+def handoff_hint(bare, meta, kind):
+    """R14: where the member's handoff note goes, and its queue command, with the values known."""
+    task = member_task(meta)
+    where = rel(handoff_path(bare, meta)) if task else (
+        "HANDOFF.md in your task's notes folder, or %s" % (rel(NOTES / ("agent-%s" % bare)) + "/"))
+    role = kind[len("scbot-"):] if kind.startswith("scbot-") else (kind or "agent")
+    return ("Your handoff note: %s; a status line: `python tools/scbot.py queue note %s --session "
+            "%s-%s \"<text>\"`." % (where, task or "<task id>", role, bare[:6]))
+
+
+def handoff_found(record, bare, meta):
+    """R14: a HANDOFF.md not older than the member's first start, in its task's notes folder,
+    its agent-<id> folder, or among the files it wrote itself (a brief may name another
+    folder). The path found, or None."""
+    first = started_t({"started": meta.get("started")})
+    places = [NOTES / ("agent-%s" % bare) / "HANDOFF.md"]
+    if member_task(meta):
+        places.insert(0, handoff_path(bare, meta))
+    try:
+        places += [Path(name) for name, _ in wrote_records(crew_dir(record["id"]) / (
+            "%s.wrote" % bare)) if name.endswith("/handoff.md")]
+    except OSError:
+        pass
+    for place in places:
+        if mtime(place) and mtime(place) + CLOCK_SLACK >= first:
+            return place
+    return None
+
+
+def handoff_back(record, bare, meta, run):
+    """R14: the text that sends a final report back for its handoff note, at most once per run
+    (counted apart from the length check), or None."""
+    if handoff_found(record, bare, meta) or meta.get("handoff_back") == run:
+        return None
+    update_meta(record["id"], bare, lambda m: m.update(handoff_back=run))
+    where = handoff_path(bare, meta)
+    return ("Your report is saved, but no HANDOFF.md of yours was found newer than your start. "
+            "Write or refresh it first: %s (or the notes folder your brief names), with an "
+            "`Agent:` line, a `State:` line and the headings %s. Then hand back your report "
+            "again." % (rel(where), "; ".join(HANDOFF_HEADINGS)))
 
 
 def handoff_state(path):
@@ -1652,6 +2286,25 @@ def on_session_start(inp):
     renamed = keep_label_unique(record) if not record.get("_volatile") else None
     save_session(record)
     note_mode(record)
+    if str(inp.get("source") or "") == "compact":
+        # R10: the crew's records stay as they are; the compaction is recorded (R9) and the
+        # session told what to read again.
+        entry = note_compaction(record, "SessionStart", boundary=newest_boundary(record, inp))
+        result = out_context("SessionStart", recovery_text(record, entry))
+        pre = entry.get("pre")
+        result["systemMessage"] = "%s compacted (the %s time in this session) at %s tokens. " \
+            "State: %s" % (record["label"], ordinal(len(compactions_of(record))),
+                           format(pre, ",") if isinstance(pre, int) else "?",
+                           rel(state_file(record)))
+        return result
+    if "compactions" not in record:
+        # A boundary already in the transcript (a resumed session) is not a new compaction.
+        found = newest_boundary(record, inp)
+        record["compactions"] = []
+        if found:
+            record["known_boundary"] = boundary_key(found)
+        save_session(record)
+    earlier = earlier_state_notice(record) if not record.get("_volatile") else None
     others = [r for r in live_sessions() if r.get("id") != record["id"]]
     sessions = [r for r in others if not is_dashboard(r)]
     panels = [r for r in others if is_dashboard(r)]
@@ -1704,6 +2357,8 @@ def on_session_start(inp):
     if record.get("closed"):
         lines.append("This session closed itself on %s. Its closing note: %s." % (
             record["closed"], record.get("note") or "none recorded"))
+    if earlier:
+        lines.append(earlier)
     result = out_context("SessionStart", "\n".join(lines))
     if os.environ.get("SCBOT_TITLE") == "1" and not inp.get("session_title"):
         result["hookSpecificOutput"]["sessionTitle"] = record["label"]
@@ -1772,6 +2427,12 @@ def on_user_prompt(inp):
     m = measure(record.get("transcript") or lead_transcript_of(inp),
                 fallback=record.get("model") or "")
     note_measure_fault(m, missing_ok=True)          # a new session may have no file yet
+    note_meter_boundary(record, m)                  # R9
+    record["prompt_t"] = now()                      # the hold's newest prompt (R5)
+    early = record.pop("early", None)
+    save_session(record)
+    if early:
+        lines.append(early)
     if not record.get("prompt_checked"):
         record["prompt_checked"] = True
         typed = prompt_file_of(str(inp.get("prompt") or ""))
@@ -2134,13 +2795,14 @@ def crew_pre_tool(inp, record, bare, tool, tool_input):
     if not m or "pct" not in m:
         return None
     pct = m["pct"]
+    hint = handoff_hint(bare, member_meta(record["id"], bare), kind)       # R14
     if pct >= CREW_LIMIT:
         text = ("SCBOT guard: your context is at %s, at the %d%% cap for a sub-agent (the "
                 "user's rule). Reading and searching are closed. Bring your work to a clean "
                 "boundary, write your handoff note (what is done, what is left, where "
                 "everything is, what you would do next) in your notes folder, then hand "
-                "back your report. Still open: %s." % (figure(m), CREW_LIMIT, open_list(
-                    "crew-cap")))
+                "back your report. Still open: %s. %s" % (figure(m), CREW_LIMIT, open_list(
+                    "crew-cap"), hint))
         if not open_in("crew-cap", tool, tool_input, inp.get("cwd"),
                        own=lambda raw, cwd: is_own_path(record, bare, raw, cwd)):
             return out_deny(text)
@@ -2151,12 +2813,13 @@ def crew_pre_tool(inp, record, bare, tool, tool_input):
         return out_context("PreToolUse", (
             "SCBOT guard: your context is at %s. Your cap is %d%%. Finish the step in hand "
             "and bring the work to a clean boundary now, then write your handoff note and "
-            "report. Open nothing large." % (figure(m), CREW_LIMIT)))
+            "report. Open nothing large. %s" % (figure(m), CREW_LIMIT, hint)))
     if CREW_HEADS_UP <= pct < CREW_WRAP and step_notice(record["id"], bare, pct, "heads-up"):
         return out_context("PreToolUse", (
             "SCBOT guard: your context is at %s. Your cap is %d%%: at %d%% you are asked to "
             "wrap up, and at the cap reading and searching close. Plan to finish or to hand "
-            "over before then, and keep detail in files." % (figure(m), CREW_LIMIT, CREW_WRAP)))
+            "over before then, and keep detail in files. %s" % (figure(m), CREW_LIMIT, CREW_WRAP,
+                                                                 hint)))
     return None
 
 
@@ -2182,8 +2845,26 @@ def lead_pre_tool(inp, record, tool, tool_input):
     m = held_to_grace(m, session_dir(record["id"]) / "lead.noreply",
                       Path(os.path.expanduser(str(transcript))) if transcript else None)
     note_measure_fault(m)
+    note_meter_boundary(record, m)                          # R9
+    need, done = gate_step(record, tool, tool_input, inp.get("cwd"))
+    if need and (tool in AGENT_TOOLS or tool == "SendMessage" and finished_member(
+            record, tool_input.get("to"))):
+        return out_deny(gate_text(need))                    # R11, in both modes
+    early = record.pop("early", None)
+    if early:
+        save_session(record)
     if note_mode(record):
-        return compact_pre_tool(inp, record, tool, tool_input, m)
+        result = compact_pre_tool(inp, record, tool, tool_input, m)
+    else:
+        result = closing_pre_tool(inp, record, tool, tool_input, m)
+    if done:
+        result = with_context(result, "PreToolUse", "SCBOT guard: re-read done: crew starts are "
+                              "open.")
+    return with_context(result, "PreToolUse", early)
+
+
+def closing_pre_tool(inp, record, tool, tool_input, m):
+    """A tool call of a lead that cannot compact: the closing rule of 2026-12-06 (R2)."""
     pct, pending, change = lead_line(record, m)
 
     if tool in AGENT_TOOLS:
@@ -2245,6 +2926,8 @@ def start_refusal(inp, record, tool, tool_input, pct):
             "user's rule): %s. Start the next one when one of them has finished. %s"
             % (len(running) + len(reserved), running_list(record, running, reserved),
                clear_hint(record)))
+    if tool != "Workflow":
+        keep_ask(record, token, tool_input)                # R13
     return None
 
 
@@ -2278,6 +2961,9 @@ def compact_pre_tool(inp, record, tool, tool_input, m):
             return None
         return tell_user_once(record, out_context("PreToolUse", ceiling_text(record, m)),
                               "ceiling", ceiling_user_text(record, m))
+    held = hold_refusal(inp, record, tool, tool_input, m)          # R5
+    if held:
+        return held
     if tool in AGENT_TOOLS:
         refused = start_refusal(inp, record, tool, tool_input, pct)
         if refused:
@@ -2315,7 +3001,13 @@ def handback(record, inp, bare, message):
     def change(meta):
         meta["report"] = rel(path)
         meta["handback_t"] = now()
-    update_meta(record["id"], bare, change)
+    meta = update_meta(record["id"], bare, change) or {}
+    note_crew_event(record["id"])                    # the hold's newest crew event (R5)
+    if crew_role:
+        back = handoff_back(record, bare, meta, mtime(crew_dir(record["id"]) / (
+            "%s.start" % bare)))                     # R14
+        if back:
+            return out_deny(back)
     return None
 
 
@@ -2329,9 +3021,9 @@ def on_post_tool(inp):
     if not record:
         return None
     token = clean(inp.get("tool_use_id"))
-    if token:
+    for kind in ("res", "ask") if token else ():
         try:
-            os.unlink(crew_dir(record["id"]) / ("%s.res" % token))
+            os.unlink(crew_dir(record["id"]) / ("%s.%s" % (token, kind)))
         except OSError:
             pass
     response = inp.get("tool_response")
@@ -2360,6 +3052,8 @@ def on_subagent_start(inp):
     kind = str(inp.get("agent_type") or "")
     t = now()
     record_start(record, bare, t)
+    note_crew_event(record["id"])                    # the hold's newest crew event (R5)
+    name, desc = bind_ask(record, kind, inp)         # R13
 
     def change(meta):
         meta["runs"] = int(meta.get("runs", 0) or 0) + 1
@@ -2367,7 +3061,11 @@ def on_subagent_start(inp):
         meta.setdefault("started", stamp(t))
         if inp.get("agent_transcript_path"):
             meta["transcript"] = str(inp["agent_transcript_path"])
-    update_meta(record["id"], bare, change)
+        if name and not meta.get("name"):
+            meta["name"] = name
+        if desc and not meta.get("desc"):
+            meta["desc"] = desc
+    meta = update_meta(record["id"], bare, change) or {}
     text = (
         "SCBOT guard (installed by the user): you are a sub-agent, a crew member of session %s "
         "in the repo at %s. Your agent id is %s. What holds for every sub-agent here: you "
@@ -2383,6 +3081,11 @@ def on_subagent_start(inp):
                  "so keep detail in files and report their paths." % format(REPORT_MAX, ","))
     text += (" Unless your brief names a notes folder, use %s. Your final report is also saved "
              "at %s." % (rel(NOTES / ("agent-%s" % bare)) + "/", rel(report_path(record, bare))))
+    if kind in CREW_ROLES:
+        text += (" Keep HANDOFF.md current from your first step, under an `Agent:` line and a "
+                 "`State:` line, with the headings %s; a final report is sent back once when "
+                 "none newer than your start is found. Leave a status line in the queue at each "
+                 "step. %s" % ("; ".join(HANDOFF_HEADINGS), handoff_hint(bare, meta, kind)))
     return out_context("SubagentStart", text)
 
 
@@ -2417,7 +3120,15 @@ def on_subagent_stop(inp):
                                                  format(REPORT_MAX, ","), rel(full)))
         if write_text(target, final):
             saved = rel(target)
+        if str(inp.get("agent_type") or meta.get("type") or "") in CREW_ROLES and \
+                not inp.get("stop_hook_active"):
+            back = handoff_back(record, bare, meta, start)          # R14, with no hand-back tool
+            if back:
+                if saved:
+                    update_meta(record["id"], bare, lambda m: m.update(report=saved))
+                return out_block(back)
     set_marker(folder / ("%s.stop" % bare), now(), "stopped")
+    note_crew_event(record["id"])                    # the hold's newest crew event (R5)
 
     def change(m):
         if saved:
@@ -2427,15 +3138,6 @@ def on_subagent_stop(inp):
             m["transcript"] = str(inp["agent_transcript_path"])
     update_meta(record["id"], bare, change)
     return None
-
-
-def on_pre_compact(inp):
-    if str(inp.get("trigger") or "auto") != "auto":
-        return None
-    log("blocked an automatic compaction in session %s" % inp.get("session_id"))
-    return out_block("Automatic compaction is switched off in this setup (the user's rule): a "
-                     "session closes itself at its limit instead. A settings file has turned "
-                     "it back on. Run `python tools/scbot.py check` to find which.")
 
 
 def on_session_end(inp):
@@ -2450,7 +3152,8 @@ def on_session_end(inp):
 HOOKS = {"SessionStart": on_session_start, "UserPromptSubmit": on_user_prompt,
          "PreToolUse": on_pre_tool, "PostToolUse": on_post_tool,
          "SubagentStart": on_subagent_start, "SubagentStop": on_subagent_stop,
-         "PreCompact": on_pre_compact, "SessionEnd": on_session_end}
+         "PreCompact": on_pre_compact, "PostCompact": on_post_compact,
+         "SessionEnd": on_session_end}
 
 
 def run_hook(inp):
@@ -2469,6 +3172,13 @@ def run_hook(inp):
         fault("error", "%s: %s, at line %d" % (error.__class__.__name__, error, where.lineno))
         result = None
     try:
+        if event == "PreCompact" and not (result or {}).get("decision"):
+            # An allowed PreCompact's stdout is the summary's instructions (plan T529, F7):
+            # its faults go to the log only.
+            for cause, detail in CALL.faults.items():
+                log("fault %s in session %s (PreCompact, not said): %s" % (
+                    cause, CALL.session_id, detail))
+            return result
         return add_faults(event, result)
     except Exception as error:
         log("could not say a fault: %r" % (error,))
@@ -2493,7 +3203,10 @@ def cmd_hook(_args):
             result = None if warned_recently("", "input") else {
                 "systemMessage": "SCBOT guard: " + FAULT_TEXT["input"].format(
                     detail="not a JSON object") + "."}
-        if result:
+        if result and "_plain" in result:          # an allowed PreCompact: plain text
+            sys.stdout.buffer.write(str(result["_plain"]).encode("utf-8"))
+            sys.stdout.flush()
+        elif result:
             sys.stdout.buffer.write(json.dumps(result).encode("ascii"))
             sys.stdout.flush()
     except Exception as error:          # fail open
@@ -2649,9 +3362,11 @@ def print_crew(record):
             row["id"][:12], meta.get("type") or "agent", row["state"],
             stamp(row["last"]) if row["last"] else "?", shown(mm),
             meta.get("report") or meta.get("desc") or row["why"] or ""))
-        handoff = handoff_path(row["id"], meta)
-        print("  %12s task %s  handoff %s%s" % (
-            "", member_task(meta) or "-", rel(handoff),
+        handoff, task = handoff_path(row["id"], meta), member_task(meta)
+        brief = QUEUE / ("%s.brief.md" % task) if task else None
+        print("  %12s task %s%s  handoff %s%s" % (
+            "", task or "-", "  brief %s" % rel(brief) if brief and brief.exists() else "",
+            rel(handoff),
             ": " + handoff_state(handoff) if handoff_state(handoff) else " (none yet)"))
     if reserved:
         print("  %d start(s) let through and not seen yet (each holds a slot for at most %d s)"
@@ -2809,6 +3524,9 @@ def cmd_close(args):
               % (rel(REPORTS / record["label"]), clear_hint(record)))
         return 1
     note = option(args, "--note") or ""
+    kept = keep_in_history(state_file(record), "close")      # plan T529, section 4
+    if kept:
+        print("state file kept as %s" % rel(kept))
     handed, busy = hand_over_claims(record, note or "closed without a note")
     if busy:
         print("the queue is locked (%s); its tasks were not handed over" % busy)

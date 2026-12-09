@@ -185,6 +185,82 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   (a Claude Code settings change: the user's OK first). It must keep two properties: it
   fails open, and it only ever refuses a new tool call, never ends an agent.
   `test_scbot.py` runs entirely in temporary folders.
+  **The lead compacts instead of closing** (plan T529, `.claude/scbot/notes/T529/PLAN.md`, the
+  user's choice of 2026-12-09; built as T535, R1 to R20 in the plan):
+  - **Two modes, from the hook's own environment** (`compact_mode`): with `DISABLE_AUTO_COMPACT`
+    or `DISABLE_COMPACT` set to a true value (anything but empty, `0`, `false`, `no`, `off`) a
+    lead is in closing mode and keeps the closing rule of 2026-12-06 unchanged
+    (`closing_pre_tool`: 60, 80, 90); otherwise it compacts (`compact_pre_tool`): nothing is
+    pending, the state notice at 75 and 80 once per compaction cycle, the hold from 85, reading
+    closed at 95 with the user told to type `/compact`. Each hook keeps the mode in the record
+    (`note_mode`), and `status`, `crew` and `meter` print it from there ("mode compacts", "mode
+    cannot compact"), never from the shell's environment. The start notice carries "this session
+    compacts" or "this session cannot compact", the words `SCBOT.md` tells a session to look for.
+    The tests clear both variables in `Sandbox` and a closing-mode test calls `closing()`.
+  - **Files** under `.claude/scbot/lead/<label>/`: `STATE.md` (the lead's; the guard reads its
+    time, and its second line for R12), `SNAPSHOT.md` (the guard's, rewritten at each `PreCompact`
+    of the lead: the crew running or stopped since the state file was written, the queue's
+    claimed and handed-over lines) and `history/STATE-<yyyymmdd-hhmmss>.md` (copies, at a
+    compaction, at `close` and when a start finds another session's file; a copy is skipped when
+    the newest one holds the same bytes).
+  - **The meter across a compaction** (`read_usage`, `boundary_of`): a main-chain
+    `compact_boundary` met before any reply ends the search, so a figure from before it is never
+    used; its `postTokens` is the reading, and without one there is none (and no fault) until the
+    next reply. A sub-agent's boundary counts only in its own transcript.
+  - **Three hooks and the meter record one compaction** (`note_compaction`): `PreCompact` (left as
+    `record["precompact"]`), `PostCompact`, `SessionStart` with source `compact`, and the meter
+    meeting a boundary not recorded yet. Entries are keyed by the boundary's uuid, read from the
+    transcript at each signal; a hook that reads none joins the newest entry the meter has not
+    seen within `MERGE_S`. A record with no `compactions` key (a session live before this) takes
+    the boundary already in its transcript as known. A new entry sets `record["recover"]` and
+    ends the hold's moment.
+  - **`PreCompact`** never blocks a lead's own compaction, in either mode or trigger: it writes the
+    snapshot, keeps the state file, and prints the summary's instructions as **plain text**
+    (`{"_plain": ...}`, which `cmd_hook` writes as it is; on an allowed `PreCompact` a fault goes
+    to the log only, since stdout is read as instructions). A lead's automatic one under
+    `SCBOT_LEAD_COMPACT_MIN` is logged and said once at its next call as early. A sub-agent's
+    automatic one (an `agent_id`, or a transcript under `subagents/`) under
+    `SCBOT_CREW_COMPACT_BLOCK` is blocked (a window set too low) and said once per sub-agent.
+  - **`SessionStart` with source `compact`** ends no crew record and returns the recovery text
+    (`recovery_text`: what to read in order, the gate's list, at most 12 crew rows and 12 queue
+    lines, under 5,900 characters whatever their sizes) and a one-line `systemMessage`. The
+    dashboard's session is told its state file and the play notes; a stand-alone lead its role
+    prompt first.
+  - **The hold** (`hold_refusal`, compact mode, from `SCBOT_LEAD_HOLD`): while the state file is
+    missing, empty, or older than the moment the session reached the line (`hold_t`), its newest
+    crew event (the marker `state/<sid>/crew.t`, touched at each start, stop and hand-back) or the
+    user's newest prompt (`prompt_t`), what `lead-reserve` does not leave open is refused, and a
+    resume. A write of the state file is always open; a write call of it after the newest moment
+    that leaves the file stale (a path that cannot be written) lifts the hold with a fault said.
+    File times are compared with one second of slack (`CLOCK_SLACK`).
+  - **The gate** (`gate_step`, both modes): while `recover` is set, `Agent`, `Task`, `Workflow`
+    and a `SendMessage` to a finished member are refused until the lead has read, with the Read
+    tool, `SCBOT.md` and a role prompt whole (no offset, no limit) and the state file (the
+    snapshot when no state file newer than the session's start exists); the dashboard's session
+    only the state file or the snapshot. A file that does not exist is never needed.
+  - **A state file from an earlier session** (`earlier_state_notice`): said in the start notice
+    with that session's state and the file's time, and the file kept in `history/` then.
+  - **The crew's handoff** (R13, R14): a member's task is the first `T<digits>` in its name, else
+    its description. The `Agent` call's name and description are kept beside the reservation
+    (`<token>.ask`) and bound at `SubagentStart` when exactly one of that type is waiting
+    (`bind_ask`; a name in the `SubagentStart` input itself wins). The start text and the 25, 40
+    and 45 notices name the handoff note and the `queue note` command (`handoff_hint`). At a crew
+    role's final report (the hand-back, or the stop for one without it) the report is saved and
+    sent back once per run when no `HANDOFF.md` newer than the first start is in the task's notes
+    folder, the `agent-<id>` folder or among the files the member wrote (`handoff_back`; counted
+    apart from the length check). `Sandbox` takes that check as met unless a test calls
+    `handoff_check()`, since most tests stop members that wrote no note.
+  - **`install` retires** what an earlier install set and the fragment dropped (`retire`: the
+    value from before the first install put back, one line printed each, `--dry-run` too), so the
+    old `DISABLE_AUTO_COMPACT` leaves both settings files. **`check`** fails on that variable or
+    `DISABLE_COMPACT` set true in any of the three settings files, the project's
+    `autoCompactEnabled` not true or `idleCompaction` not false, the local file switching either
+    back, a compaction window under 900,000 (`WINDOW_MIN`) anywhere, `PostCompact` not hooked, and
+    a `PreCompact` hook of ours still matching `auto`; it notes a shell started before the switch.
+  - Tests: the classes `Compact` (G1), `Recovery` (G2) and `Handoff` (R13, R14), and the R15 and
+    R16 tests in `Install`; 207 tests in about 18 s (2026-12-09). Each rule was taken out of a
+    copy: G1 18 of 18, G3's install and check 11 of 11, G2 51 of 51, R13 and R14 16 of 16 caught
+    (the scripts are in the builders' scratchpads; their lists in `.claude/scbot/notes/T535/`).
   **The queue's overlap rule** (`cmd_queue`, since T267, 2026-12-04, with review T269's fix
   round): a claim is refused while another session that counts as live holds an overlapping
   file. One exception is by assertion: `--take` on a holder that still counts as live
