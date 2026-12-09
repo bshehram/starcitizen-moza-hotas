@@ -79,7 +79,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   clears are listed apart, as information. Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. Before that date it
   compared actionmaps only and reported a clean result while two bindings were lost. Reads local
   files only. It can only be as fresh as the last time the profile was loaded in-game: the game
-  writes the export when it quits, so load, quit, then run.
+  writes the export when it quits, so load, quit, then run. Tests: `python tools/test_validate_actionmaps.py`
+  (14 tests, about 1 s, since T493: invented profiles and exports in a temporary folder, never
+  `MOZA.xml` or the game's files; a clear held with a leftover mode or multiTap, a clear not taken, a
+  binding's mode differing both ways, and the counts line as the dashboard's `parse_validator` reads
+  it; `VALIDATE_TOOL` names another copy of the script, so the tests of the 2026-12-08 rule can be
+  seen failing on the one of `72beb83`).
 - **`regen_cards.py` rebuilds [`../cards/`](../cards/CLAUDE.md)** from the art in
   [`../diagrams/`](../diagrams/CLAUDE.md) plus binding tables embedded in the script. Key rules:
   - The cards are **not auto-derived from [`../MOZA.xml`](../MOZA.xml)**. When a binding changes,

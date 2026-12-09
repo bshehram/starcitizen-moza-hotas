@@ -1335,11 +1335,28 @@ def _capture_item(ctx, presses, text, ask):
              ask=ask % ctx.at(p["m"]), at=p["m"])
 
 
+# U4's presses (review T488 N5). The ALT key's Request Landing is what docks the Liberator at a station
+# (it reserves a docking tube); the AP tap's docking request is off the rig (root reference/ISSUES.md
+# item 35). It fires on the press since the load of 6:33:27 PM on 2026-12-08 (Game.log's
+# `MOZA.xml loaded` at 2026-12-09T02:33:27.184Z [seen]). Before that load the key held it on the stock
+# tap, which fires only on a release inside 0.25 s, beside Request Cargo Loading on a 0.25 s hold (root
+# CLAUDE.md §2.3): a press of 0.25 s or longer then was the cargo request, and one with no release
+# recorded cannot be told. The load is a moment of the PC's clock, as Game.log's times are, so it is
+# compared with the press's wall time (`rec.wall`), not the recording's own clock.
+ALT_ON_PRESS_MS = 1796783607184      # 2026-12-09T02:33:27.184Z, the load
+ALT_TAP_MS = 250                     # before the load, a press this long or longer was the cargo hold
+
+
+def _alt_landed(ctx, p):
+    """True when this press of ALT fired Request Landing: any press since the load, and before it a
+    press released inside the stock tap's 0.25 s."""
+    if ctx.rec.wall(p["m"]) >= ALT_ON_PRESS_MS:
+        return True
+    return p["hold"] is not None and p["hold"] < ALT_TAP_MS
+
+
 def u4(ctx):
-    # Since 2026-12-08 the ALT key's Request Landing, on the press, is what docks the Liberator at a
-    # station (it reserves a docking tube); the AP tap's docking request is off the rig (root
-    # reference/ISSUES.md item 35). So any press of ALT in the Liberator, of any length.
-    ps = [p for p in ctx.presses("MTQ", 8) if "Liberator" in _cls(ctx, p["m"])]
+    ps = [p for p in ctx.presses("MTQ", 8) if "Liberator" in _cls(ctx, p["m"]) and _alt_landed(ctx, p)]
     return _capture_item(ctx, ps, "a press of ALT", "At %s you pressed ALT in the Liberator: did it get a docking tube and dock?")
 
 

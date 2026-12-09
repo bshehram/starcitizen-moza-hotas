@@ -537,7 +537,7 @@ def items():
         "U1": (B(tel={"in_vehicle": False}).tel(1000, in_vehicle=True, vehicle_class="ORIG_M80", vtol="DEPLOYED"), {}, "consistent"),
         "U2": (B().tel(1000, crew_role="GUNNER"), {}, "noted"),
         "U3": (B().tel(1000, vehicle_type="GROUND").page(1200, mode=None), {}, "consistent"),
-        "U4": (B(tel=lib).press("MTQ", 8, PRESS, hold=600), {}, "seen"),          # ALT, any length (item 35)
+        "U4": (B(tel=lib).press("MTQ", 8, PRESS, hold=100), {}, "seen"),          # ALT tapped (item 35; Items.test_u4_*)
         "U5": (B().press("AB6", 2, PRESS, hold=900), {}, "seen"),
         "U6": (B().press("MTQ", 21, 1000, hold=None).press("AB6", 1, PRESS), {}, "seen"),
         "U7": (B(tel={"vehicle_class": "GAMA_Hyun"}).press("MTQ", 21, 1000, hold=None).press("AB6", 24, PRESS), {}, "seen"),
@@ -589,6 +589,42 @@ class Items(Case):
         for cid in res:
             with self.subTest(item=cid):
                 self.assertEqual(res[cid], {"2": "agreed", "28": "seen"}.get(cid, "not yet"))
+
+    def test_u4_counts_only_the_presses_that_fired_request_landing(self):
+        # Review T488 N5: before the load of 6:33 PM on 2026-12-08 a press of ALT of 0.25 s or longer
+        # fired the cargo-loading hold, not Request Landing; since that load any press fires it. The
+        # recordings start on Dec 3 (T0); `load_at` steps the PC's clock so the moment `m` is the load.
+        # The load's moment itself, as Game.log gives it (`MOZA.xml loaded`, review T494 F1):
+        self.assertEqual(recordcheck.ALT_ON_PRESS_MS,
+                         int(datetime(2026, 12, 9, 2, 33, 27, 184000, tzinfo=timezone.utc).timestamp() * 1000))
+
+        def lib():
+            return Build(tel={"vehicle_class": "ANVL_Liberator"})
+
+        def load_at(b, m):
+            return b.add(m - 5000, "sync", t=recordcheck.ALT_ON_PRESS_MS - 5000)
+
+        hold_then_tap = lib().press("MTQ", 8, PRESS, hold=600).press("MTQ", 8, PRESS + 5000, hold=100)
+        rows = (
+            ("before the load, 249 ms", lib().press("MTQ", 8, PRESS, hold=249), "seen", PRESS),
+            ("before the load, 250 ms", lib().press("MTQ", 8, PRESS, hold=250), "not yet", None),
+            ("before the load, 600 ms", lib().press("MTQ", 8, PRESS, hold=600), "not yet", None),
+            ("before the load, no release", lib().press("MTQ", 8, PRESS, hold=None), "not yet", None),
+            ("1 ms before the load, 600 ms", load_at(lib(), PRESS + 1).press("MTQ", 8, PRESS, hold=600), "not yet", None),
+            ("at the load, 600 ms", load_at(lib(), PRESS).press("MTQ", 8, PRESS, hold=600), "seen", PRESS),
+            ("after the load, no release", load_at(lib(), PRESS - 1000).press("MTQ", 8, PRESS, hold=None), "seen", PRESS),
+            ("a hold, then a tap", hold_then_tap, "seen", PRESS + 5000),
+            ("another ship, a tap", Build().press("MTQ", 8, PRESS, hold=100), "not yet", None),
+        )
+        for name, b, want, at in rows:
+            with self.subTest(row=name):
+                ctx = self.ctx(b)
+                got = [r for r in recordcheck.run_checks([ctx]) if r["id"] == "U4"][0]
+                self.assertEqual(got["verdict"], want, got)
+                if at is not None:                # the press the line and the ask name
+                    self.assertEqual(recordcheck.u4(ctx)["at"], at)
+                    self.assertIn(ctx.at(at), got["evidence"][0])
+                    self.assertIn("At %s you pressed ALT" % ctx.at(at), got["ask"])
 
     def test_mode_11_and_12(self):
         skip = Build().press("MTQ", 17, 1000, hold=None).press("MTQ", 19, 3000, hold=None)
