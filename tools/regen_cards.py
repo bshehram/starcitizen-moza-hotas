@@ -919,10 +919,13 @@ STATUS = [
         {'In': 'reference/ISSUES.md item 35',
          'Text': ("The ALT key is confirmed working in a ship by the dashboard's recording and the log of that evening, "
                   'on presses short enough that the old tap may also have fired.')}]},
-    {'Control': 'js2 9', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Flight & movement', 'Text': "The FD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+    {'Control': 'js2 9', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': '§4 Flight & movement',
+         'Text': ("The FD key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by "
+                  "the dashboard's recording and the log of the morning of 2026-12-09.")},
         {'In': 'reference/ISSUES.md item 35',
-         'Text': 'The FD key is not yet confirmed in a ship with the press mode; it worked under the old tap (the user, 2026-12-09).'}]},
+         'Text': ("The FD key is confirmed working in a ship by the dashboard's recording and the log of 2026-12-09, "
+                  'on a press short enough that the old tap may also have fired.')}]},
     {'Control': 'js2 10', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Flight & movement',
          'Text': "The AP key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the user's report of 2026-12-09."},

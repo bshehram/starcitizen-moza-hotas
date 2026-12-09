@@ -3,7 +3,7 @@
 **Next (2026-12-09, about 10:15 AM).** The user's routine changed on Dec 9: commit first, tests and
 reviews only after and only if needed, small changes done by the lead directly (`../SCBOT.md`, "The
 lean routine"). On `main` from Dec 9: the MTQ keypad's press modes and their flight evidence (root
-`../reference/ISSUES.md` items 34 closed and 35 open for FD only; `7bef78c`, `06d1f4c`), MIX and BUILD
+`../reference/ISSUES.md` items 34 closed and 35 open only for a press of 0.25 s or longer on FD or ALT; `7bef78c`, `06d1f4c`), MIX and BUILD
 (on-foot sites read "In the open", "Partly indoors", "Indoors" or "?": `2dff1ad`, `3b00a05`, the place
 reader `reference/site_places.py`), CB2 part A (Combat's blocks on the page, `e3baf56`), the band's
 NAV/QTM instead of NAV/? (`f4f0844`, DECISIONS TM-20), phase 4's CG1a (Cargo's model for contracts,

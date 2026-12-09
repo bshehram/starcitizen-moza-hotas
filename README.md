@@ -316,8 +316,9 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   shared those keys left the rig: requesting cargo loading, which serves only the Hull series'
   cargo spindles, and requesting ship-to-ship docking; both stay on the keyboard. That change is
   loaded in the game (2026-12-08). ALT and AP were confirmed in flight the same evening (ALT only on
-  presses short enough that they may have worked before the change); FD, which worked before the
-  change, is not yet confirmed with it.
+  presses short enough that they may have worked before the change), and FD on the morning of
+  December 9, when a press took the Golem OX through a jump point (again a press short enough that
+  it may have worked before the change). A longer press firing on FD or ALT is still to be seen.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

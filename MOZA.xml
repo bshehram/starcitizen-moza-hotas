@@ -130,7 +130,7 @@
       <rebind input="js2_button65"/>  <!-- MTQ Left Module face button - afterburner / boost (depletable pool; also overrides proximity assist while held) -->
     </action>
     <action name="v_toggle_jump_request">
-      <rebind input="js2_button9" activationMode="press"/>  <!-- MTQ keypad "FD" - engage inter-system JUMP-POINT travel (e.g. Stanton<->Pyro), NOT in-system quantum (that's "SPD"/7). Sits directly below the quantum key to form a travel column. Moved off js1_button56 (now part of the AB6 power panel). activationMode is the user's choice (2026-12-08): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Alone on this key in every actionmap. Written 2026-12-08; loaded and accepted by the game the same day, not yet confirmed in a ship with the press mode; under the old tap the key worked (the user, 2026-12-09; reference/ISSUES.md item 35). -->
+      <rebind input="js2_button9" activationMode="press"/>  <!-- MTQ keypad "FD" - engage inter-system JUMP-POINT travel (e.g. Stanton<->Pyro), NOT in-system quantum (that's "SPD"/7). Sits directly below the quantum key to form a travel column. Moved off js1_button56 (now part of the AB6 power panel). activationMode is the user's choice (2026-12-08): the stock mode is "tap", which fires only on a release within 0.25 s; "press" fires at once on the press, however long it is held. Alone on this key in every actionmap. Written 2026-12-08; loaded and accepted by the game the same day, and confirmed in a ship on the morning of 2026-12-09, on a press short enough that the old tap may also have fired (the dashboard's recording and the log; reference/ISSUES.md item 35). -->
     </action>
 
     <!-- Master Mode (NAV vs SCM) -->
