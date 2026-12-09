@@ -26,12 +26,12 @@ from . import readouts as readoutslib
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .catalogs import LAW_WORDS, SETTING_WORDS
 from .names import is_marker, norm
-from .refdata import rarest_key
+from .refdata import _day_ok, _figure_ok, rarest_key
 from .rules import SHIP_SEATS, leading, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
 from .state import CRIPPLED, DESTROYED              # stage CB1: a tally row's level (ruling U90)
-from .words import hours_minutes, money, number, parse_time, scu, ship_class, signed_percent, week_day
+from .words import hours_minutes, money, number, parse_time, scu, ship_class, short_day, signed_percent, week_day
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
 MAX_OTHERS = 4
@@ -726,7 +726,9 @@ def travel_view(ctx):
             "timer": soonest_timer(ctx),
             "controls": controls(ctx, "travel"),
             # stage CG1a (ruling U104): the held cargo stops at the destination, its own guard
-            "stops_there": _guard(lambda: _stops_there(ctx, q), [])}
+            "stops_there": _guard(lambda: _stops_there(ctx, q), []),
+            # stage CG1b (ruling U109): what the destination pays and charges for the bought and picked goods
+            "goods_there": _guard(lambda: _goods_there(ctx, q), [])}
 
 
 def _targets(ctx):
@@ -2068,7 +2070,10 @@ def cargo_view(ctx):
             # stage CG1a (rulings U98 to U103, U115): new keys only, each in a guard of its own
             "manifest": _guard(lambda: _manifest(ctx)),
             "brief": _guard(lambda: _cargo_brief(ctx, c)),
-            "pickup": _guard(lambda: _pickup(ctx, c))}
+            "pickup": _guard(lambda: _pickup(ctx, c)),
+            # stage CG1b (rulings U98, U106 to U108; the addendum's DK1, DK4): new keys only, each in
+            # a guard of its own
+            **_cargo_trade(ctx)}
 
 
 # Stage CG1a, Cargo's model for contracts (UPDATES §7.3, §7.4, §7.11; rulings U98 to U104, U115).
@@ -2469,6 +2474,302 @@ def _signed_money(x):
     return ("+" if x >= 0 else "-") + money(abs(x))
 
 
+# Stage CG1b, Cargo's model for trade (UPDATES §7.5, §7.8, §7.11; rulings U98, U106 to U109; the
+# addendum's DK1 and DK4). Every price is a dated crowd report (UEX) through `RefData`'s lookups, each
+# dated by its own row (DECISIONS DP-13), and counted only as the goods table counts one (a finite
+# figure above 0 with a day 'YYYY-MM-DD'); every sum of prices is an estimate, worded "est.". Nothing
+# says what is aboard: a buy is "bought, no sale logged", and a sale's bare number is "as logged".
+
+MAX_GOODS = 6               # Cargo's `goods` cards (the goods group's most)
+MAX_BUY_HERE = 8            # `buy_here.rows`; `buy_here.more` counts the rest
+MAX_TRADE_ROWS = 6          # `trades.rows`; `trades.more` counts the rest
+MAX_OPEN = 3                # `trades.open`
+MAX_GOODS_THERE = 6         # Travel's `goods_there` lines
+MAX_SELL_GOODS = 7          # Selling's `goods` rows
+COUNTED = (None, "Success")  # a trade row's result that counts: a refused one is no trade
+
+
+def _goods_group(ctx):
+    g = _picks(ctx).get("goods")
+    return g if isinstance(g, dict) else {}
+
+
+def _goods_showing(ctx):
+    """The picked goods the payload shows (`picks.goods.showing` "picks"), their keys in the picked
+    order, at most MAX_GOODS; [] otherwise (`ctx.picks` None included)."""
+    g = _goods_group(ctx)
+    if g.get("showing") != "picks":
+        return []
+    out = []
+    for x in g.get("items") or []:
+        k = x.get("key") if isinstance(x, dict) else None
+        if isinstance(k, str) and k and k not in out:
+            out.append(k)
+    return out[:MAX_GOODS]
+
+
+def _grid_scu(ctx):
+    """The grid of the ship the log has the user in, as Cargo's `grid` reads it: a number above 0, else None."""
+    info = ctx.f.ship_info
+    g = info.get("cargo_scu") if isinstance(info, dict) else None
+    return g if _figure_ok(g) else None
+
+
+def _for_ship(ctx, margin):
+    """"est. +147,200 for 64 SCU": the margin a SCU times the grid; None with no grid, or a margin of 0
+    or less."""
+    grid = _grid_scu(ctx)
+    if grid is None or not _figure_ok(margin):
+        return None
+    return _cut("est. %s for %s SCU" % (_signed_money(margin * grid), scu(grid)), MAX_LINE)
+
+
+def _place_prices(ctx, what, place):
+    """What a terminal at `place` charges (`buy`) and pays (`sell`) for `what`, as the goods table
+    counts a figure: `RefData.goods_prices`' `at[place]` (the addendum's DK2: the place's lowest buy
+    and highest sell, each with its own row's day). {"buy", "sell"}, each (figure, raw day) or None;
+    None when no row there counts. `what` goes through `commodity_name` (a log's or a plan's name)."""
+    if not isinstance(place, str) or not place:
+        return None
+    name = ctx.ref.commodity_name(what)
+    p = ctx.ref.goods_prices(name) if name else None
+    v = p.get("at", {}).get(place) if isinstance(p, dict) else None
+    if not isinstance(v, dict):
+        return None
+    out = {side: (v.get(side), v.get(side + "_date")) for side in ("buy", "sell")}
+    out = {side: f if _figure_ok(f[0]) and _day_ok(f[1]) else None for side, f in out.items()}
+    return out if out["buy"] or out["sell"] else None
+
+
+def _at_here(ctx, key, days):
+    """A card's `at_here`: what a terminal where the user stands charges and pays, {"buy", "sell"},
+    each {"price", "date"} or None; None with no place or no counted row there. Adds the raw days
+    shown to `days`."""
+    pp = _place_prices(ctx, key, ctx.f.here)
+    if pp is None:
+        return None
+    out = {}
+    for side in ("buy", "sell"):
+        f = pp[side]
+        out[side] = {"price": money(f[0]), "date": _day(f[1])} if f else None
+        if f:
+            days.append(f[1])
+    return out
+
+
+def _goods_card(ctx, key, days):
+    """One picked good's card (ruling U106): `catalogs.goods_card`'s key, buy, sell and margin (its
+    `days` taken off and added to `days`), `for_ship` and `at_here`; a good with no counted price is
+    the empty card."""
+    mine = []
+    card = catalogs.goods_card(ctx.ref, ctx.names, key, ctx.f.here)
+    if card is None:
+        card = {"key": key, "buy": None, "sell": None, "margin": None}
+    else:
+        mine += card.pop("days", None) or []
+    margin = card["margin"]["value"] if isinstance(card.get("margin"), dict) else None
+    card["for_ship"] = _for_ship(ctx, margin) if card["margin"] else None
+    card["at_here"] = _at_here(ctx, key, mine)
+    days += mine
+    return card
+
+
+def _goods(ctx):
+    """Cargo's `goods` and `goods_from` (ruling U106): a card per picked good showing, in the picked
+    order; a card that raises costs that card only. `goods_from` names the source and the newest day
+    shown (`catalogs.prices_from`), None with none."""
+    cards, days = [], []
+    for key in _goods_showing(ctx):
+        card = _guard(lambda: _goods_card(ctx, key, days))
+        if card is not None:
+            cards.append(card)
+    return cards, catalogs.prices_from(days)
+
+
+def _goods_line(ctx, goods):
+    """The line over the cards (the addendum's DK1), as Mining's `ores_line` for picked ores: "Your
+    picks · 4:11 PM" with the time the goods group was picked, "Your picks" with none; None with no card."""
+    if not goods:
+        return None
+    t = _picked_time(_goods_group(ctx).get("text"))
+    return "Your picks · %s" % t if t else "Your picks"
+
+
+def _buy_here(ctx, goods):
+    """`buy_here` (ruling U107): what the terminal where the user stands sells that pays more at
+    another place, while no goods card shows and the plan does not speak; None otherwise or with no
+    row. A row: the good's lowest dated buy here (`RefData.sells`), the best dated sell at another
+    place (the first entry of `best_prices` with a day 'YYYY-MM-DD' whose place is not here), the
+    margin above 0, `for_ship`. The highest margin first, ties by name; at most MAX_BUY_HERE."""
+    here = ctx.f.here
+    if not isinstance(here, str) or not here or goods or _goods_showing(ctx) or _goods_group(ctx).get("showing") == "plan":
+        return None
+    found = []
+    for e in ctx.ref.sells(here):
+        what = e["commodity"]
+        s = next((x for x in ctx.ref.best_prices(what) if x["place"] != here and _day_ok(x.get("date"))), None)
+        if s is None or not s["sell"] - e["buy"] > 0:
+            continue
+        found.append((s["sell"] - e["buy"], what, e, s))
+    if not found:
+        return None
+    found.sort(key=lambda r: (-r[0], str(r[1]).casefold(), str(r[1])))
+    rows, days = [], []
+    for m, what, e, s in found[:MAX_BUY_HERE]:
+        days += [e["date"], s["date"]]
+        rows.append({"what": _cut(what, MAX_NAME_TEXT), "buy": money(e["buy"]), "date": _day(e["date"]),
+                     "sell": {"price": money(s["sell"]), "at": _place_short(ctx, s["place"]),
+                              "system": catalog.cut(s.get("system"), MAX_NAME_TEXT), "date": _day(s["date"])},
+                     "margin": "%s a SCU" % _signed_money(m), "for_ship": _for_ship(ctx, m)})
+    where = ctx.names.place_name(here)
+    return {"where": _cut(where, MAX_LINE) if isinstance(where, str) and where else None, "rows": rows,
+            "more": len(found) - len(rows), "from": catalogs.prices_from(days)}
+
+
+def _trade_what(r):
+    c = r.get("commodity")
+    return _cut(c, MAX_NAME_TEXT) if isinstance(c, str) and c.strip() else "a commodity"
+
+
+def _trade_row(ctx, r):
+    """One `trades` row: a counted commodity buy or sale in words. A buy's quantity is SCU (its line
+    gives the unit); a sale's only when its line gave cSCU (`scu_verified`), else its bare number is
+    `logged`, "8 as logged", the words `selling_view` uses (T183, T186)."""
+    buy = r["kind"] == "commodity_buy"
+    n = _num(r.get("scu"))
+    logged = None
+    if buy or r.get("scu_verified") is True:
+        amount = scu(n) if n is not None else None
+    else:
+        amount = None
+        if n is not None:
+            unit = _quantity(r["quantity"] if isinstance(r.get("quantity"), str) else None)[1]
+            logged = "%s%s as logged" % (scu(n), " " + unit if unit else "")
+    place = ctx.state.shop_info(r).get("place_name")
+    price = _num(r.get("price"))
+    return {"did": "Bought" if buy else "Sold", "what": _trade_what(r), "scu": amount, "logged": logged,
+            "amount": money(price) if price is not None else None,
+            "at": _cut(place, MAX_NAME_TEXT) if isinstance(place, str) and place else None,
+            "text": ctx.when(r["t"])}
+
+
+def _last_session(ctx):
+    """`trades.last_session` (ruling U108; the addendum's DK4): the ledger hint's `bought`, the buy the
+    last session ended on with no sale logged, as one line that names the commodity; None with none.
+    The hint's `t` is an ISO time (`ledger._bought`), worded as its local day, "Dec 7"."""
+    b = ctx.ledger.get("bought") if isinstance(ctx.ledger, dict) else None
+    if not isinstance(b, dict):
+        return None
+    c = b.get("commodity")
+    what = _cut(c, MAX_NAME_TEXT) if isinstance(c, str) and c.strip() else "a commodity"
+    n = _num(b.get("scu"))
+    place = b.get("place") if isinstance(b.get("place"), str) and b["place"].strip() else None
+    t = parse_time(b.get("t"))
+    d = _guard(lambda: short_day(t, ctx.tz)) if t is not None else None
+    text = "Last session: bought %s%s%s, no sale logged" % (
+        "%s SCU of %s" % (scu(n), what) if n is not None else what,
+        " at %s" % _cut(place, MAX_NAME_TEXT) if place else "", ", %s" % d if d else "")
+    return {"what": what, "text": _cut(text, MAX_LINE)}
+
+
+def _trades(ctx):
+    """`trades` (ruling U108): this session's counted commodity buys and sales (result None or
+    "Success"), the newest first, at most MAX_TRADE_ROWS; the sums over all of them, null when the
+    state's trade list is at its cap (`config.MAX_TRADES`: no sum is whole); per resource its newest
+    buy with no counted sale of it after (`open`, `State._bought_now`'s rule for every resource);
+    `last_session` from the ledger hint. None with no row and no `last_session`."""
+    st = ctx.state
+    rows = [r for r in st.trade if r.get("kind") in ("commodity_buy", "commodity_sell") and r.get("result") in COUNTED]
+    last = _guard(lambda: _last_session(ctx))
+    if not rows and last is None:
+        return None
+    newest = rows[::-1]
+    shown = [x for x in (_guard(lambda: _trade_row(ctx, r)) for r in newest[:MAX_TRADE_ROWS]) if x is not None]
+    whole = len(st.trade) < config.MAX_TRADES
+    spent = [_num(r.get("price")) for r in rows if r["kind"] == "commodity_buy"]
+    earned = [_num(r.get("price")) for r in rows if r["kind"] == "commodity_sell"]
+    spent = sum(x for x in spent if x is not None) if spent and whole else None
+    earned = sum(x for x in earned if x is not None) if earned and whole else None
+    net = (earned or 0) - (spent or 0) if whole and (spent is not None or earned is not None) else None
+    opens, sold, seen = [], set(), set()
+    for r in newest:
+        if r["kind"] == "commodity_sell":
+            sold.add(r.get("item"))
+        elif r.get("item") not in sold and r.get("item") not in seen:
+            seen.add(r.get("item"))
+            opens.append({"what": _trade_what(r), "text": _cut("Bought %s, no sale logged since" % ctx.when(r["t"]), MAX_LINE)})
+    return {"rows": shown, "more": max(0, len(rows) - MAX_TRADE_ROWS),
+            "spent": money(spent) if spent is not None else None,
+            "earned": money(earned) if earned is not None else None,
+            "net": _signed_money(net) if net is not None else None,
+            "open": opens[:MAX_OPEN], "last_session": last}
+
+
+def _cargo_trade(ctx):
+    """Cargo's keys of stage CG1b, each in a guard of its own."""
+    goods, goods_from = _guard(lambda: _goods(ctx), ([], None))
+    return {"goods": goods, "goods_from": goods_from,
+            "goods_line": _guard(lambda: _goods_line(ctx, goods)),
+            "buy_here": _guard(lambda: _buy_here(ctx, goods)),
+            "trades": _guard(lambda: _trades(ctx))}
+
+
+def _there_line(kind, what, why, text):
+    return {"kind": kind, "what": _cut(what, MAX_NAME_TEXT), "why": why, "text": _cut(text, MAX_LINE)}
+
+
+def _goods_there(ctx, q):
+    """Travel's `goods_there` (ruling U109): at the destination's place (`names.place` of the target),
+    for the open buy's commodity what a terminal there pays ("Buys Titanium at 9,400 (Nov 26)", T277's
+    words), then per picked good showing what one pays and what one charges ("Sells Titanium at 7,100
+    (Dec 2)"), each figure dated by its own row and counted as the goods table counts one; the bought
+    good is not repeated. At most MAX_GOODS_THERE; [] with none."""
+    dest = ctx.names.place(q["target"]) if q and q.get("target") else None
+    if not dest:
+        return []
+    out, seen = [], set()
+    b = ctx.state.bought
+    bought = b.get("commodity") if isinstance(b, dict) else None
+    goods = ([(bought, "bought")] if isinstance(bought, str) and bought.strip() else []) + \
+        [(k, "picked") for k in _goods_showing(ctx)]
+    for what, why in goods:
+        same = ctx.ref.commodity_name(what) or what
+        if same in seen:
+            continue
+        seen.add(same)
+        pp = _place_prices(ctx, what, dest) or {}
+        if pp.get("sell"):
+            out.append(_there_line("buys", what, why, "Buys %s at %s (%s)" % (
+                _cut(what, MAX_NAME_TEXT), money(pp["sell"][0]), _day(pp["sell"][1]))))
+        if why == "picked" and pp.get("buy"):
+            out.append(_there_line("sells", what, why, "Sells %s at %s (%s)" % (
+                _cut(what, MAX_NAME_TEXT), money(pp["buy"][0]), _day(pp["buy"][1]))))
+    return out[:MAX_GOODS_THERE]
+
+
+def _sell_goods(ctx, rows, rows_from):
+    """Selling's `goods` (ruling U109): rows in `_sell_row`'s shape (`note` never set) with `why`: the
+    open buy's commodity ("bought"), then the picked goods showing ("picked"), each commodity once
+    (two names are one when `commodity_name` gives both the same), leaving out one `rows` lists when
+    `rows_from` is "plan" or "picks". At most MAX_SELL_GOODS; [] with none."""
+    here = ctx.f.here
+    system = (effective_place(ctx) or {}).get("system")
+    seen = set()
+    if rows_from in ("plan", "picks"):
+        seen.update(ctx.ref.commodity_name(r["what"]) or r["what"] for r in rows if isinstance(r.get("what"), str))
+    b = ctx.state.bought
+    bought = b.get("commodity") if isinstance(b, dict) else None
+    out = []
+    for what, why in ([(bought, "bought")] if isinstance(bought, str) and bought.strip() else []) + \
+            [(k, "picked") for k in _goods_showing(ctx)]:
+        same = ctx.ref.commodity_name(what) or what
+        if same in seen:
+            continue
+        seen.add(same)
+        out.append(dict(_sell_row(ctx, what, here, system, note=False), why=why))
+    return out[:MAX_SELL_GOODS]
+
+
 def mission_view(ctx):
     cs = ctx.state.current_contracts()
     c = leading_contract(ctx)                 # stage TR1 (ruling U69): `others` are the rest
@@ -2624,7 +2925,9 @@ def selling_view(ctx):
             "sold": sold[-6:],
             "prices_from": "UEX, %s" % _date_words(max(dates)) if dates else None,
             # the note only with a line shown that gives its number as logged
-            "unverified": [UNVERIFIED["sell_scu"]] if any(as_logged[-6:]) else []}
+            "unverified": [UNVERIFIED["sell_scu"]] if any(as_logged[-6:]) else [],
+            # stage CG1b (ruling U109): the bought and the picked goods, its own guard
+            "goods": _guard(lambda: _sell_goods(ctx, rows, rows_from), [])}
 
 
 def _has_quality(ctx, what):

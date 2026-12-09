@@ -34,7 +34,7 @@ from unittest import mock
 
 import scdash_testlib as lib
 import test_service_helpers as h
-from scdash import catalogs, config, refdata, service
+from scdash import catalog, catalogs, config, refdata, service
 from scdash.refdata import RefData
 from scdash.server import READ
 from scdash.words import number
@@ -1011,9 +1011,10 @@ class GoodsCatalog(TablesCase):
         self.assertEqual(ti["sell"], {"price": "9,400", "at": "example-city", "system": "Stanton", "date": "Nov 26",
                                       "value": 9400})
         self.assertEqual(ti["margin"], {"text": "+2,300 a SCU", "value": 2300})
-        self.assertEqual(ti["at"], {"example-city": {"buy": None, "sell": "9,400"},
-                                    "example-outpost": {"buy": "7,100", "sell": None},
-                                    "example-yard": {"buy": "7,100", "sell": "9,000"}})
+        self.assertEqual(ti["at"], {"example-city": {"buy": None, "sell": "9,400", "sell_date": "Nov 26"},
+                                    "example-outpost": {"buy": "7,100", "sell": None, "buy_date": "Dec 2"},
+                                    "example-yard": {"buy": "7,100", "sell": "9,000", "buy_date": "Nov 20",
+                                                     "sell_date": "Nov 20"}})
         self.assertEqual((ti["pickable"], ti["legal"]), (True, None))
         self.assertNotIn("margin", rows["Gold"])
         self.assertIsNone(rows["Gold"]["buy"])
@@ -1102,12 +1103,16 @@ SELLS = {"terminals": {"1": {"terminal": "T1", "type": "commodity", "place": "ex
              "Iron": {"rows": [_price("example-city", 100, None, "2026-12-01", 2)]},      # only elsewhere
              "Quartz": {"rows": [_price(5, 100, None, "2026-12-01")]}}}                  # a place that is no text
 
-# Each pinned from an export of `main` at 2dff1ad (the commit before stage CG1b): the sha256 of
-# `catalogs.build_goods`' bytes, which `goods_doc` making its rows through `goods_row` must not move.
-GOODS_BYTES_MAIN = {("fixture", "none"): "77b95a35aeed87ef601b3698f548f51d5c6b35dff3c8e09318e6f570f666441d",
-                    ("fixture", "lib"): "62916109e52b08e556a4c674bf05884e3ece24ec83d315705979927ab3698ca7",
-                    ("prices", "none"): "394487d4e181fe5c4e4cb9211ed817db611550c489e46dc147279f06a314e6aa",
-                    ("prices", "stub"): "7f496846416de457a23430078d40a007857271163c528541af1cb43e8bf60f83"}
+# Each pinned from `main` at f605685 (stage CG1b part L landed, before the addendum's DK2 and DK3): the
+# sha256 of `catalogs.goods_doc`'s answer (`rev` "") in the served form (`catalog._bytes`) with
+# `prices_from` taken out. The build's answer, with `prices_from`, `goods_text` and every `at` entry's
+# `buy_date` and `sell_date` taken out (the keys DK2 and DK3 add, and the one whose day DK2 widens),
+# must give the same: `goods_doc` making its rows through `goods_row` moves nothing else. (Part L pinned
+# `build_goods`' whole bytes from 2dff1ad; the addendum moves those on purpose, once.)
+GOODS_BYTES_MAIN = {("fixture", "none"): "5c2769ad7102d99f2bb03aef3cd92460056a9d5f93619eea244345ebb2e58bcf",
+                    ("fixture", "lib"): "0e832e93867449e8a0f7c154d3dbf48a7a62c1ff43c1759a6f01a420f97d7dc4",
+                    ("prices", "none"): "fe61bd3dd3f7c80535ac3df21c1d8eed2b121b12c46c2e88cb01d6755653d3cf",
+                    ("prices", "stub"): "d9b9e795f2d3b84c56342eddc4d1253155fe4aa8ff42dec8f0e1a41643a5c052"}
 FIXTURE = Path(__file__).resolve().parent / "prices_fixture.json"
 
 
@@ -1206,11 +1211,20 @@ class TradesAt(TablesCase):
 
 class GoodsRow(TablesCase):
     def goods_bytes(self, ref, names):
-        return hashlib.sha256(catalogs.build_goods(ref, names)[0]).hexdigest()
+        """The sha256 of the goods catalog's answer with the addendum's keys taken out (GOODS_BYTES_MAIN)."""
+        doc = catalogs.goods_doc(ref, names)
+        for key in ("prices_from", "goods_text"):
+            doc.pop(key, None)
+        for row in doc["rows"]:
+            for entry in row["at"].values():
+                entry.pop("buy_date", None)
+                entry.pop("sell_date", None)
+        return hashlib.sha256(catalog._bytes(doc)).hexdigest()
 
     def test_the_catalogs_bytes_are_mains(self):
         """Guard: the goods catalog's answer over the tracked test table and an invented one, with and
-        without place names, is `main`'s to the byte (GOODS_BYTES_MAIN)."""
+        without place names, is `main`'s to the byte (GOODS_BYTES_MAIN) once the keys the addendum's DK2
+        and DK3 add, and `prices_from`, are taken out of both sides."""
         got = {("fixture", "none"): self.goods_bytes(RefData(prices=FIXTURE), None),
                ("fixture", "lib"): self.goods_bytes(RefData(prices=FIXTURE), lib.NAMES),
                ("prices", "none"): self.goods_bytes(self.ref(prices=PRICES), None),
@@ -1326,6 +1340,108 @@ class PricesFrom(TablesCase):
     def test_a_day_that_is_not_one_is_not_the_newest(self):
         self.assertEqual(catalogs.prices_from(["2026-11-30", "2026-13-01", "2027-1-01", "2026-12-32", None]),
                          "UEX, newest Nov 30")
+
+
+# ---------------------------------------------------------------------------- stage CG1b, the addendum (T513)
+
+# DK2: each `at` entry names the day of its own figures' rows (DECISIONS DP-13), and the catalog's
+# `prices_from` counts those days too. DK3: `goods_text`.
+
+class AtDays(TablesCase):
+    def at(self, rows, place="a"):
+        """(the catalog's `at[place]`, `goods_prices`' `at[place]`) for a commodity "Iron" over `rows`."""
+        ref = self.ref(prices={"commodities": {"Iron": {"rows": rows}}})
+        return catalogs.goods_row(ref, None, "Iron")["at"][place], ref.goods_prices("Iron")["at"][place]
+
+    def test_the_lowest_buy_with_its_own_day_not_the_newest(self):
+        """A buy of 7,300 on Dec 1 and one of 7,100 on Nov 20 at one place: the lowest, with its own day."""
+        for rows in ([_price("a", 7300, None, "2026-12-01"), _price("a", 7100, None, "2026-11-20")],
+                     [_price("a", 7100, None, "2026-11-20"), _price("a", 7300, None, "2026-12-01")]):
+            with self.subTest(first=rows[0]["buy"]):
+                cat, raw = self.at(rows)
+                self.assertEqual(cat, {"buy": "7,100", "sell": None, "buy_date": "Nov 20"})
+                self.assertEqual(raw, {"buy": 7100, "sell": None, "buy_date": "2026-11-20", "sell_date": None})
+
+    def test_one_buy_figure_on_two_days_gives_the_newer(self):
+        for rows in ([_price("a", 7100, None, "2026-11-20"), _price("a", 7100, None, "2026-12-01")],
+                     [_price("a", 7100, None, "2026-12-01"), _price("a", 7100, None, "2026-11-20")]):
+            with self.subTest(first=rows[0]["date"]):
+                cat, raw = self.at(rows)
+                self.assertEqual(cat, {"buy": "7,100", "sell": None, "buy_date": "Dec 1"})
+                self.assertEqual(raw["buy_date"], "2026-12-01")
+
+    def test_the_highest_sell_with_its_own_day_not_the_newest(self):
+        for rows in ([_price("a", None, 9000, "2026-12-01"), _price("a", None, 9400, "2026-11-20")],
+                     [_price("a", None, 9400, "2026-11-20"), _price("a", None, 9000, "2026-12-01")]):
+            with self.subTest(first=rows[0]["sell"]):
+                cat, raw = self.at(rows)
+                self.assertEqual(cat, {"buy": None, "sell": "9,400", "sell_date": "Nov 20"})
+                self.assertEqual(raw, {"buy": None, "sell": 9400, "buy_date": None, "sell_date": "2026-11-20"})
+
+    def test_one_sell_figure_on_two_days_gives_the_newer(self):
+        for rows in ([_price("a", None, 9400, "2026-11-20"), _price("a", None, 9400, "2026-12-01")],
+                     [_price("a", None, 9400, "2026-12-01"), _price("a", None, 9400, "2026-11-20")]):
+            with self.subTest(first=rows[0]["date"]):
+                cat, raw = self.at(rows)
+                self.assertEqual(cat, {"buy": None, "sell": "9,400", "sell_date": "Dec 1"})
+                self.assertEqual(raw["sell_date"], "2026-12-01")
+
+    def test_both_sides_each_with_the_day_of_its_own_row(self):
+        cat, raw = self.at([_price("a", 7100, None, "2026-11-20"), _price("a", None, 9400, "2026-12-01")])
+        self.assertEqual(cat, {"buy": "7,100", "sell": "9,400", "buy_date": "Nov 20", "sell_date": "Dec 1"})
+        self.assertEqual(list(cat), ["buy", "sell", "buy_date", "sell_date"])
+        self.assertEqual(raw, {"buy": 7100, "sell": 9400, "buy_date": "2026-11-20", "sell_date": "2026-12-01"})
+
+    def test_a_null_figure_has_no_day_key_in_the_catalog_and_none_in_goods_prices(self):
+        cat, raw = self.at([_price("a", 7100, None, "2026-12-01")])
+        self.assertNotIn("sell_date", cat)
+        self.assertIsNone(raw["sell_date"])
+        cat, raw = self.at([_price("a", None, 9400, "2026-12-01")])
+        self.assertNotIn("buy_date", cat)
+        self.assertIsNone(raw["buy_date"])
+
+    def test_a_row_whose_day_does_not_count_gives_neither_figure_nor_day(self):
+        """As before DK2: an undated row, or one whose day is not one, is not counted at its place,
+        on either side; a place with only such rows is not in `at`."""
+        rows = [_price("a", 7100, 9000, "2026-11-20"), _price("a", 5000, 9900, None), _price("a", 5000, 9900, "2026-13-01"),
+                _price("b", 4000, 9800, "not a day")]
+        cat, raw = self.at(rows)
+        self.assertEqual(cat, {"buy": "7,100", "sell": "9,000", "buy_date": "Nov 20", "sell_date": "Nov 20"})
+        self.assertNotIn("b", catalogs.goods_row(self.ref(prices={"commodities": {"Iron": {"rows": rows}}}), None, "Iron")["at"])
+
+    def test_prices_from_names_a_day_only_an_at_figure_has(self):
+        """The newest day of the table is a figure that is neither the lowest buy nor the highest sell
+        (place b's buy of 900 on Dec 5): the catalog's `prices_from` names it; a card's `days` is still
+        its buy's and its sell's two."""
+        prices = {"commodities": {"Iron": {"rows": [_price("a", 700, None, "2026-11-20"), _price("b", 900, None, "2026-12-05"),
+                                                    _price("a", None, 1000, "2026-11-21")]}}}
+        ref = self.ref(prices=prices)
+        doc = catalogs.goods_doc(ref)
+        self.assertEqual(doc["prices_from"], "UEX, newest Dec 5")
+        self.assertEqual(doc["rows"][0]["at"]["b"], {"buy": "900", "sell": None, "buy_date": "Dec 5"})
+        self.assertEqual(catalogs.goods_card(ref, None, "Iron")["days"], ["2026-11-20", "2026-11-21"])
+        self.assertEqual(catalogs.prices_from(catalogs.goods_card(ref, None, "Iron")["days"]), "UEX, newest Nov 21")
+
+    def test_a_cards_days_are_unchanged_for_the_test_table(self):
+        ref = self.ref(prices=PRICES)
+        self.assertEqual(catalogs.goods_card(ref, None, "Titanium")["days"], ["2026-12-02", "2026-11-26"])
+        self.assertNotIn("at", catalogs.goods_card(ref, None, "Titanium"))
+
+
+class GoodsText(TablesCase):
+    def test_how_many_rows_the_catalog_sends(self):
+        three = {"commodities": {n: {"rows": [_price("a", 100, None, "2026-12-01")]} for n in ("Agricium", "Beryl", "Copper")}}
+        one = {"commodities": {"Beryl": {"rows": [_price("a", 100, None, "2026-12-01")]},
+                               "Copper": {"rows": [_price("a", 100, None, None)]}}}      # an undated row: no row
+        none = {"commodities": {"Copper": {"rows": [_price("a", 0, None, "2026-12-01")]}}}
+        for prices, words in ((three, "3 goods with a price"), (one, "1 good with a price"), (none, None),
+                              (None, None), (b"{", None)):
+            with self.subTest(words=words, prices=prices):
+                doc = catalogs.goods_doc(self.ref(prices=prices))
+                self.assertEqual(doc["goods_text"], words)
+                self.assertEqual(list(doc), ["schema", "rev", "prices_from", "goods_text", "rows"])
+        self.assertEqual(catalogs.goods_text(1240), "1,240 goods with a price")
+        self.assertEqual(goods_answer(self.ref(prices=PRICES))[0]["goods_text"], "3 goods with a price")
 
 
 # ---------------------------------------------------------------------------- the real tables

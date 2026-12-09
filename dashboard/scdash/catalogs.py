@@ -19,7 +19,8 @@ nothing here knows or compares the user's rank.
 
 A brief table that judges nothing (missing, not JSON, or with no `families` object:
 `RefData.has_briefs()` false) raises `catalog.TableError`, and the service answers 503 naming it. A
-missing price table is no error: the goods answer has no rows and `prices_from` null. The answers'
+missing price table is no error: the goods answer has no rows, and `prices_from` and `goods_text`
+null. The answers'
 shapes are in STATE.md ("The endpoints", "The contract catalog", "The goods catalog").
 
 A picked family's card on Combat (stage CB1, ruling U89) is made here too: `family_card(ref, key,
@@ -660,15 +661,41 @@ def _goods_row(ref, names, key):
     if buy and sell:
         m = sell["value"] - buy["value"]
         row["margin"] = {"text": "%s a SCU" % _signed(m), "value": m}
-    row["at"] = {place: {"buy": _money(v["buy"]) if v["buy"] is not None else None,
-                         "sell": _money(v["sell"]) if v["sell"] is not None else None}
-                 for place, v in sorted(p["at"].items())}
+    row["at"] = {place: _at_entry(v) for place, v in sorted(p["at"].items())}
     return row, p
+
+
+def _at_entry(v):
+    """One place's prices in a row's `at`: {"buy", "sell"} in words, each null where the place has
+    none, and the day of each figure's own row in words (`buy_date`, `sell_date`: stage CG1b, the
+    addendum's DK2; DECISIONS DP-13), each present exactly where its figure is not null."""
+    out = {"buy": _money(v["buy"]) if v["buy"] is not None else None,
+           "sell": _money(v["sell"]) if v["sell"] is not None else None}
+    for side in ("buy", "sell"):
+        if v[side] is not None:
+            out[side + "_date"] = day(v.get(side + "_date"))
+    return out
 
 
 def _raw_days(p):
     """The raw days ('YYYY-MM-DD') of a `goods_prices` answer's buy and sell entries, buy first."""
     return [e["date"] for e in (p["buy"], p["sell"]) if e]
+
+
+def _figure_days(p):
+    """The raw days of every figure a row of the catalog holds: its buy and sell entries' and each
+    `at` figure's (stage CG1b, the addendum's DK2), for the catalog's `prices_from`: the newest day a
+    reader of the table can meet. A card's `days` stays `_raw_days`."""
+    return _raw_days(p) + [d for v in p["at"].values() for d in (v.get("buy_date"), v.get("sell_date")) if d]
+
+
+def goods_text(n):
+    """The words for how many rows the goods catalog sends (stage CG1b, the addendum's DK3), as the
+    contract catalog's `families_text`: "124 goods with a price", "1 good with a price"; None with no
+    row."""
+    if not n:
+        return None
+    return "1 good with a price" if n == 1 else "%s goods with a price" % number(n)
 
 
 def goods_row(ref, names, key):
@@ -720,18 +747,21 @@ def goods_doc(ref, names=None):
     `margin` is absent when either is; `at` gives each place key its own prices; `legal` is null on
     every row: the price table's builder carries neither stock nor a legal flag (§14 T7). With no
     price table: no rows and `prices_from` null. Each row is `goods_row`'s (made by `_goods_row`, as a
-    card's is), and `prices_from` is `prices_from`'s words over the rows' days (stage CG1b)."""
+    card's is), and `prices_from` is `prices_from`'s words over the days of every figure the rows
+    hold, the `at` entries' with the rest (stage CG1b, the addendum's DK2). `goods_text` words how
+    many rows there are (DK3), null with none."""
     rows, days = [], []
     for name in ref.price_commodities():
         made = _goods_row(ref, names, name)
         if made is None:
             continue
         rows.append(made[0])
-        days += _raw_days(made[1])
+        days += _figure_days(made[1])
     return {"schema": SCHEMA, "rev": "",
             # "<where the figures come from>, newest <the newest day among the figures shown>", as the
             # ore catalog's `prices_from` (plan T277 §4.4, round 5b)
             "prices_from": prices_from(days),
+            "goods_text": goods_text(len(rows)),
             "rows": rows}
 
 

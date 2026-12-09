@@ -1975,8 +1975,11 @@ class RefData:
         """A commodity's prices over the rows that count (a place text, a day 'YYYY-MM-DD', the
         figure a finite number above 0): {"buy": the lowest buy, "sell": the highest sell, each
         {"place", "system", "price", "date"} or None (ties: the newer day, then the place A to Z),
-        "at": {place: {"buy": that place's lowest, "sell": its highest}}}; None when no row counts.
-        `commodity` is the table's own name (no alias)."""
+        "at": {place: {"buy": that place's lowest, "sell": its highest, "buy_date", "sell_date"}}};
+        None when no row counts. `buy_date` and `sell_date` (stage CG1b, the addendum's DK2) are the
+        raw day ('YYYY-MM-DD') of the row the place's `buy` and `sell` came from, among rows with the
+        same figure the newer day (`sells`' rule), None where the figure is None; all four keys are
+        always there. `commodity` is the table's own name (no alias)."""
         rows = self._price_table().get(commodity) if isinstance(commodity, str) else None
         systems = self._price_systems or {}
         buy = sell = None
@@ -1988,13 +1991,15 @@ class RefData:
             s = r[3] if _figure_ok(r[3]) else None
             if b is None and s is None:
                 continue
-            here = at.setdefault(r[1], {"buy": None, "sell": None})
+            here = at.setdefault(r[1], {"buy": None, "sell": None, "buy_date": None, "sell_date": None})
             if b is not None:
-                here["buy"] = b if here["buy"] is None else min(here["buy"], b)
+                if here["buy"] is None or (b, _neg_day(r[4])) < (here["buy"], _neg_day(here["buy_date"])):
+                    here["buy"], here["buy_date"] = b, r[4]
                 if buy is None or (b, _neg_day(r[4]), r[1]) < (buy[2], _neg_day(buy[4]), buy[1]):
                     buy = r
             if s is not None:
-                here["sell"] = s if here["sell"] is None else max(here["sell"], s)
+                if here["sell"] is None or (-s, _neg_day(r[4])) < (-here["sell"], _neg_day(here["sell_date"])):
+                    here["sell"], here["sell_date"] = s, r[4]
                 if sell is None or (-s, _neg_day(r[4]), r[1]) < (-sell[3], _neg_day(sell[4]), sell[1]):
                     sell = r
         if not at:

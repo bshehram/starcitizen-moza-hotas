@@ -148,7 +148,8 @@ def one_haul(ref):
 
 
 def old_keys(model):
-    return {k: v for k, v in model.items() if k not in NEW_CARGO}
+    # Stage CG1b's five keys (UPDATES phase 4, U98; `views_baseline.CG1B_CARGO_PATHS`) are new too.
+    return {k: v for k, v in model.items() if k not in NEW_CARGO + ("goods", "goods_from", "goods_line", "buy_here", "trades")}
 
 
 # Cargo's model of `one_haul` less the three new keys, made on `main` (2dff1ad) from an export

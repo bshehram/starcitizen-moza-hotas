@@ -101,6 +101,14 @@ CG1A_CARGO_PATHS = ("manifest", "brief", "pickup")
 CG1A_TRAVEL_PATHS = ("stops_there",)
 STRIP_TABLE["cargo"] += list(CG1A_CARGO_PATHS)
 STRIP_TABLE["travel"] = list(CG1A_TRAVEL_PATHS)
+# Stage CG1b's new keys of Cargo's, Travel's and Selling's models (UPDATES §7.5, §7.8, §7.11; rulings U98,
+# U106 to U109; the addendum's DK1).
+CG1B_CARGO_PATHS = ("goods", "goods_from", "goods_line", "buy_here", "trades")
+CG1B_TRAVEL_PATHS = ("goods_there",)
+CG1B_SELLING_PATHS = ("goods",)
+STRIP_TABLE["cargo"] += list(CG1B_CARGO_PATHS)
+STRIP_TABLE["travel"] += list(CG1B_TRAVEL_PATHS)
+STRIP_TABLE["selling"] = list(CG1B_SELLING_PATHS)
 
 
 def sample_names():
