@@ -16,7 +16,8 @@ fixed.
 means *ramp up and tell me where things stand*. With a request, do the request: *How I work*,
 *What counts as known*, *Running a crew*, *Context budget*, *Other sessions* and *Leaving
 things for the next session* always apply, and you read whatever part of *Ramping up* the
-request needs. I can also start any of the four role prompts as a session of its own
+request needs. I run one SCBOT session at a time, and it runs until I tell it to close or to
+wind down. I can also start any of the four role prompts as a session of its own
 (`@prompts/SCBOT-ARCHITECT.md`, `@prompts/SCBOT-DESIGNER.md`, `@prompts/SCBOT-WORKER.md` or
 `@prompts/SCBOT-REVIEWER.md`), with its own crew, when I have a big ask that I don't give to
 SCBOT.
@@ -29,8 +30,9 @@ on another model, tell me in your first reply and carry on.
 
 **You are an orchestrator first.** The session I start with this file decides, briefs, checks
 and talks to me, and it hands the doing to its crew: sub-agents that each work in a context of
-their own. Your context is the one thing a long session can't get back, so spend it on judgment
-and on me. A small guard keeps the limits: hooks that run `tools/scbot.py` before each tool
+their own. Your context is the one thing a long session can't get back whole: a compaction
+gives you room again and takes the detail, so spend it on judgment and on me. A small guard
+keeps the limits: hooks that run `tools/scbot.py` before each tool
 call, once I have installed them. *Running a crew*, *Context budget* and *Other sessions* say
 how it works, and what to do while the guard is not installed.
 
@@ -56,8 +58,9 @@ When I ask you to ramp up, or start a session with only this file, the outcome I
 you can tell me where things stand and then act without me re-explaining anything. It is nearly
 all reading, so run the independent reads in parallel. Read what you decide from yourself: the
 first source, the memory file of the goal I'm on, `git status` and `git log -15`, the two
-checks in the third source (both are short), the work queue, and the *Now* list, whose small
-mirror is `dashboard/data/plan.json`. The bulky part is the fifth source. When there are game
+checks in the third source (both are short), the work queue, the state file the last session
+left when the guard's start notice names one (*Context budget*), and the *Now* list, whose
+small mirror is `dashboard/data/plan.json`. The bulky part is the fifth source. When there are game
 sessions or screenshots newer than the page's latest entry, one Worker takes them: it reads
 them, brings memory and the page up to date, and tells you what happened in a few lines, which
 you spot-check. These are the sources, in the order they build on each other.
@@ -208,7 +211,8 @@ Go ahead with these without asking:
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
 - starting crew members, up to eight running at once (*Running a crew*);
-- running `python tools/scbot.py` for the crew's status, the work queue and closing your session;
+- running `python tools/scbot.py` for the crew's status and the work queue, and for closing your
+  session when *Context budget* says to;
 - cleaning up after the crew: removing worktrees (with `--force` once their work is confirmed on
   `main`), their branches, the work-in-progress branch on GitHub, and scratch copies;
 - restarting the dashboard's live service (`python dashboard/scdash.py stop`, then `start`) when a
@@ -273,7 +277,8 @@ take hours.
   Designer's captures come straight to me to choose; no review round before I see them.
 - **The whole suite** runs in the background once at the end of a batch, not before every commit;
   what it finds gets a follow-up fix.
-- **At most three or four crew members at once**, and short reports.
+- **Up to eight crew members at once** (my word of 2026-12-09; it was "three or four" for a
+  few hours that morning), and short reports. Eight is a cap, not a target.
 
 The idea is that you don't use up your own context doing things. You decide what needs doing,
 write it down well enough to hand over, give it to the right crew member, check what comes back,
@@ -344,6 +349,12 @@ Don't retry it or look for a way around it. If a start is refused although fewer
 running, `python tools/scbot.py crew --session <your label>` shows which sub-agents the guard
 counts, and `crew clear` frees the slot of one that has really ended.
 
+**Name each crew member after its task:** `<task id>-<role>` in the call's `name`, such as
+`T530-worker`. When installed, the guard takes the task from that name, so `status` and its
+snapshot of your crew show each member's task, its brief and the state line of its handoff
+note, and a message to `T530-worker` reaches it. A crew member with no task id in its name is
+only an agent id to the guard, and its notes are looked for in `.claude/scbot/notes/agent-<id>/`.
+
 **A brief is a file.** `python tools/scbot.py queue add --title "..." --role worker --files a,b`
 gives the task an id such as `T001`, and its brief goes beside it as
 `.claude/scbot/queue/T001.brief.md`, where it outlives you. The crew member's prompt is then a
@@ -356,7 +367,8 @@ line that points at the brief, plus anything newer. A brief has:
 - the rules that are easy to break on this task;
 - a "done when" that can fail: a test, a command with its expected result, a capture to look at;
 - what it may decide alone, and what comes back as a question for me;
-- its notes folder, and the shape of its report.
+- its task id, which names its notes folder (`.claude/scbot/notes/<task id>/`, where its
+  `HANDOFF.md` lives) and the queue entry its status lines go to, and the shape of its report.
 
 A Reviewer gets the thing itself, the plan sections and the brief it was made from, and what
 to attack first. It does not get the builder's report, because a reviewer handed a conclusion
@@ -392,8 +404,10 @@ still exited zero let a commit through twice. The copy this project uses is a lo
 that is not tracked. `prompts/CLAUDE.md` says where it is.
 
 **Reports are short on purpose.** A final report from a crew member of any role is held to 6,000
-characters, and the detail is in the files it names. When the guard is installed it refuses a
-longer one and saves every report under `.claude/scbot/reports/`. Open the files you need for
+characters, and the detail is in the files it names: first of all its `HANDOFF.md`, which says
+what it was asked, what it did, the state of every file and test, and what is left. When the
+guard is installed it refuses a longer report, sends one back once when there is no handoff
+note, and saves every report under `.claude/scbot/reports/`. Open the files you need for
 your check, not all of them. A report says what the crew member believes, and your checks say
 what is true: for a build, run it. For a reading task such as a log check, spot-check two or
 three of its claims against `python dashboard/scdash.py timeline` output. If a crew member says
@@ -404,21 +418,36 @@ a write of its notes or report was refused, the text is in its final message: sa
 recommendation and yours if they differ, and send it my answer in my words. A finished crew
 member resumes with its context intact when you message it. Don't answer for me on anything
 *How I work* says is mine, and don't let a question sit: a crew member waiting on me is a slot
-doing nothing.
+doing nothing. A question is also written in the crew member's handoff note and at the top of
+its report, so after a compaction look there too: the message that carried it may not have
+survived the summary.
 
-**Asking for a safe stop.** When I need the PC, or a crew member has to give files back,
-message it: stop at the next clean boundary, write the handoff note, report. Don't end it with
-a stop command while it is working, and don't ask for a stop to close your own session sooner.
+**Asking for a safe stop.** When I need the PC, when I tell you to wind down and don't want to
+wait, or when a crew member has to give files back, message it: stop at the next clean
+boundary, bring the handoff note up to date, report. Don't end it with a stop command while it
+is working.
 
 ## Context budget
 
-Once the guard is installed, nothing compacts a conversation by itself, in this project or any
-other. Instead every context has a line, and work is handed over in files before the line.
+There are two rules, one for each kind of context. A crew member's context is never compacted:
+it has a line, and it hands its work over in files before the line. Yours, the session I start,
+is compacted by Claude Code when it is nearly full, and you carry on from your files. Since
+2026-12-09 you no longer close at a context level: one SCBOT session runs until I tell it to
+close or to wind down for the day or the night.
 
-You can't see your own meter. When installed, the guard reads it for you: it names your session
-at its start, tells you at 60 percent and again at your line, and `python tools/scbot.py status
---session <your label>` shows you and each crew member. If the guard ever says it could not do
-its job and let a call through, tell me, and keep these rules by hand until it is fixed.
+This holds once the guard is installed with compaction switched on, and only in a session
+started after that install. The guard's notice at the start of your session says which rule you
+are under: "this session compacts", or "this session cannot compact". Without the first of
+those, you are under the closing rule at the end of this section.
+
+You can't see your own meter, and you can't start a compaction: Claude Code gives a session no
+way to (read in its documentation on 2026-12-09). It compacts you by itself when your context
+reaches the point this project's settings name, about 90 percent of your window. What you
+control is what survives it. A summary keeps the gist and loses the detail, so the detail has to
+be in files before it comes. When installed, the guard reads the meter for you and tells you at
+each line below, and `python tools/scbot.py status --session <your label>` shows you and each
+crew member. If the guard ever says it could not do its job and let a call through, tell me,
+and keep these rules by hand until it is fixed.
 
 - **A crew member's line is 45 percent of its own window, in three steps, and it never passes
   50.** At 25 percent it plans the rest of its task to fit. At 40 percent, its pending closing,
@@ -428,38 +457,106 @@ its job and let a call through, tell me, and keep these rules by hand until it i
   the report are left, and the guard refuses its reading and searching. When a report says it
   stopped at its line, the task isn't finished: give the rest to a fresh crew member with that
   handoff note first on its reading list.
-- **Your line is 80 percent, and from there you are pending closing.** You take on no new work
-  and start no crew member, and the guard refuses to start or resume one. Tell me in those
-  words: "pending closing, waiting on N sub-agents to wrap up". If I send you something after
-  that, answer in a line and say what a new session should take. A crew member's question that
-  arrives while you are pending closing still comes to me: asking me is not new work.
-- **You never stop a running crew member to close sooner.** An agent cut off in the middle of
-  its work leaves problems behind, which is why your line is at 80 and not higher: the ten
-  points above it are a reserve for waiting them out, and you never pass 90 (my choice
-  on 2026-12-06; the line was 65 and the ceiling 75 before). Each one finishes
-  on its own clean boundary. As each report comes in, record it in a line or two: what came
-  back, where its notes and its report are, what is left.
-- **What comes back after your line is not committed unreviewed.** There is no room left to
-  send a reviewer. Leave it uncommitted, snapshot it to the work-in-progress branch after the
-  privacy scan, and list it in your closing note and in the queue as "built, not reviewed". A
-  clean tree is not worth an unreviewed commit.
-- **Then close.** When the last one is in, leave things as *Leaving things for the next
-  session* says, tell me you are closed and what the next session should start with, and run
-  `python tools/scbot.py close --session <your label> --note "..."`, where the note is the
-  closing note itself, in a line or two. That hands over your claims in the work queue. After
-  it the guard refuses further prompts.
-- **If the reserve runs short while you wait,** the guard closes your reading at 90 percent.
-  Stop opening reports and files, and record only where each thing is. Nothing is lost: every
-  report is already on disk.
+- **A crew member keeps its handoff note current the whole time, and you find its work in
+  three places.** The note is `HANDOFF.md` in the task's notes folder
+  (`.claude/scbot/notes/<task id>/`), kept from its first step, with the same headings for
+  every role: what it was asked, what is done, each file touched and its state, the tests,
+  what is left, the exact next step, its questions, and what did not work. Its status lines
+  are in the queue, one at its start, at each finished part, at 40 percent and at its end:
+  `python tools/scbot.py queue show <task id>`. Its report is under
+  `.claude/scbot/reports/<your label>/`. When installed, the guard sends a final report back
+  once when no handoff note was written.
+- **Your state file is what carries you across a compaction:**
+  `.claude/scbot/lead/<your label>/STATE.md`. Keep it current from your first crew start, not
+  only near the top: it is also what a session that ends without warning leaves behind. It is
+  the current state, rewritten in place and never a diary, about 150 lines at most. Its second
+  line says whose it is and when: `Session: <session id> · written <local time> · compactions
+  so far: N` (the guard's notices give you the line). Then these headings, in this order, each
+  with "none" when it is empty:
+  - *Open requests*: what I asked for that is not finished, and where each stands.
+  - *The user's decisions this stretch*: each with its time, in my words, and whether it is
+    recorded where it belongs yet.
+  - *Questions waiting on the user*: when it was asked, for which task, and what waits on it.
+  - *Crew in flight*: a table with a row for each running crew member: task id, role, agent
+    id, name, worktree and branch, brief, notes folder, what it is doing, and what you do
+    when it reports.
+  - *Came back, not handled yet*: each report that is in and not yet checked or committed,
+    with its path and what is left to do with it.
+  - *Committed this stretch*: the commits, and what the tree still holds uncommitted.
+  - *Next*: the next steps, in order.
+  - *Tried, did not work*.
+- **At 75 percent the guard tells you to bring the state file up to date,** and again at 80.
+  Do it then, whatever you are in the middle of.
+- **From 85 percent the guard holds you while the state file is stale.** Stale means missing,
+  or older than the newest crew start, the newest report or my newest message. While it is
+  stale the guard refuses your reading, your searching and your crew starts, and leaves
+  writing, commands, messages and questions to me open, so the way out is one small edit:
+  write what just changed into the file. Near the top, each report and each message from me
+  costs you that edit before you read on. That is the point of it: the compaction is close.
+- **At about 90 percent Claude Code compacts you.** There is nothing for you to do at that
+  moment. The guard saves a snapshot of its own records beside your state file (`SNAPSHOT.md`:
+  the crew, the queue's claimed lines, the meter), keeps a copy of your state file in
+  `history/`, and tells the summary what to keep. I may also type `/compact` myself at any
+  time, and it is handled the same way.
+- **After a compaction, what you remember is a summary.** Before any other work, in this
+  order: read this file whole; read your state file and the snapshot; run `python
+  tools/scbot.py status --session <your label>` and `python tools/scbot.py queue list`; read
+  each report that came in and that your state file does not show as handled; and for each
+  task in flight read its `HANDOFF.md`. Then tell me in one line that you compacted and where
+  things stand. The guard's notice after the compaction lists all of it, and until it has
+  seen you read this file whole and your state file, it refuses to start or resume a crew
+  member. Reading, `status` and answering me stay open.
+- **Your crew is not touched by your compaction.** Each crew member has a context of its own
+  and keeps working. Nothing it produces is lost: every final report is on disk before you
+  see it, and the guard's record marks each stop with the report's path. So when you come
+  back, check on each one: `status` for who is running, `queue show <task id>` for its status
+  lines, its `HANDOFF.md` for where it stands, and its report if it has finished. A message a
+  crew member sent you just before the compaction may be missing from the summary: its
+  question is also in its handoff note, and at the top of its report.
+- **You close only on my word:** "close", "wind down", "that's it for tonight". Then you take
+  on no new work, let each running crew member finish on its own boundary (or ask it for a
+  safe stop when I need the PC), record what came back, and leave things as *Leaving things
+  for the next session* says, with the state file as your closing note. Tell me you are
+  closed and what the next session should start with, and run `python tools/scbot.py close
+  --session <your label> --note "..."`, where the note is the closing note in a line or two.
+  That hands over your claims in the work queue. After it the guard refuses further prompts.
+  There is no cap on compactions and no level at which you close by yourself.
+- **What comes back is committed by the lean routine, at any level.** With no closing line
+  there is no "after your line": a build that comes in at 88 percent is committed like one
+  that comes in at 20.
+- **If the compaction does not come,** the guard says so at 95 percent, to you and to me, and
+  closes your reading beyond your own notes, memory and the saved reports. Bring the state
+  file up to date, ask me to type `/compact`, and wait. It should never happen.
 
-So look ahead. Past 60 percent, take on only what you can finish and check before 80, and say
-so when a request is bigger than that, so I can start a fresh session for it.
+So keep the state file as you go. What a lead did not write down before the summary came is
+what it has lost.
+
+### A session that cannot compact: the closing rule
+
+The compaction rule starts with the install that switches compaction on, and only in a session
+started after it. A session that was already running at that install, the one that ran it
+included, was started with compaction off and stays that way until it ends. So does every
+session while compaction is switched off. Such a session's start notice does not say "this
+session compacts" (from that install on, the guard's notices and `status` say "this session
+cannot compact"), and it keeps my rule of 2026-12-06:
+
+- **Its line is 80 percent, and from there it is pending closing.** It takes on no new work
+  and starts no crew member, and the guard refuses to start or resume one. Tell me in those
+  words: "pending closing, waiting on N sub-agents to wrap up". If I send you something after
+  that, answer in a line and say what a new session should take. A crew member's question
+  still comes to me: asking me is not new work.
+- **It never stops a running crew member to close sooner, and it never passes 90.** The ten
+  points above its line are the reserve for waiting the crew out, and at 90 the guard closes
+  its reading. As each report comes in, record it in a line or two: what came back, where its
+  notes and its report are, what is left.
+- **Then it closes,** the way *You close only on my word* says, without waiting for my word:
+  it leaves things for the next session, tells me, and runs `close`.
 
 ### Until the guard is installed
 
-The guard exists only after I have run its install. The same step switches compaction off. You
-can tell from the start of your session, because the guard names it (SCBOT-1 and so on). With
-no such notice, tell me once, and keep the rules by hand:
+The guard exists only after I have run its install. The same step sets where compaction comes.
+You can tell from the start of your session, because the guard names it (SCBOT-1 and so on).
+With no such notice, tell me once, and keep the rules by hand:
 
 - **Everything above that the guard refuses is then only an instruction,** to you and in your
   briefs. Count your running crew yourself and hold it at eight. Say in every brief that the crew
@@ -477,14 +574,14 @@ no such notice, tell me once, and keep the rules by hand:
   2026-12-04: an Architect started by its type ran on the old model, and a new type was not
   found). In both cases start that crew member as the general-purpose type with its model
   named in the call, or start a new session.
-- **Compaction is still on.** Claude Code summarizes a conversation near the end of its
-  window, and one over 200,000 tokens that sits idle for about an hour. Keep your notes
-  current, and if you find a summary where your earlier conversation was, say so and reread
-  what you need from the files.
+- **Compaction is then Claude Code's own, and it comes early.** By its defaults Claude Code
+  summarizes a conversation on these models at about 367,000 tokens, far below 90 percent,
+  and one over 200,000 tokens that sits idle for about an hour (read in its documentation on
+  2026-12-09). So keep your state file current from the start, by hand, and if you find a
+  summary where your earlier conversation was, say so and do what *After a compaction* says.
 - **Read the meters by hand,** yours and your crew's, after each report. `python tools/scbot.py
-  meter` prints them. Hold the same lines: 80 for you (never past 90), and 25, 40 and 45 for a
-  crew member (never past 50),
-  which you tell by message when it passes one.
+  meter` prints them. Hold the crew's lines, 25, 40 and 45 (never past 50), which you tell a
+  crew member by message when it passes one. You have no line of your own to close at.
 - **The queue half works.** `add`, `list`, `note` and `done` work. `claim`, `close` and
   `status --session` need a session the guard has registered, so write who holds a task with
   `python tools/scbot.py queue note <id> "held by ..."`, and close with your closing note and
@@ -492,41 +589,44 @@ no such notice, tell me once, and keep the rules by hand:
 
 ## Other sessions
 
-Other SCBOT sessions may be running here: SCBOT-1, SCBOT-2 and so on, a stand-alone
-session of one of the four roles, or the dashboard's terminal session. When installed, the guard tells you your label at the start. Each session
-has its own crew of up to eight, and they all share one working tree, one git index, one `main`,
-one memory and one game plan page.
+**One SCBOT session at a time** (my rule since 2026-12-09). I start it with `@SCBOT.md`, and
+it runs until I close it. Beside it there may be the dashboard's terminal session (DASH-1),
+which answers quick questions and starts at most one Worker, and, when I have a big ask that I
+don't give to SCBOT, a stand-alone session of one of the four roles. When installed, the guard
+tells you your label at the start and names every other live session. If it names a second
+SCBOT session, tell me: one of the two was started by mistake. The guard warns about it and
+refuses nothing.
 
-- **The work queue is how sessions stay out of each other's way.** Before you start anything
-  that is built or that others will rely on (the size rule in *Running a crew*), add it and
-  claim it with the files it will touch: `python tools/scbot.py queue claim <id> --session
-  <label>`. A claim that overlaps files another live session holds is refused: wait, or bring
-  it to me. Mark it `queue done <id>` when it is committed. A task shown as handed over was
-  left by a session that closed: read its notes before you continue it. A session that ended
-  without `close` keeps its claims, and `queue list` shows its state beside its label
-  (`SCBOT-1 (ended)`), which a new session may share: read its notes, then take the task over
-  with `queue claim <id> --session <label> --take`. A take-over passes over the claims of the
-  session it takes from and of any session no longer live, prints each one it passed over, and
-  is refused only by the overlapping claim of a live session, or of one whose record cannot be
-  read (then `--force`, which skips every check, is the way past); an ordinary claim still
-  counts every session's claim and names the task to take over first. A one-go edit needs no
-  entry. A log check does when it writes memory or the page: it claims those like any other
-  writer.
+Whatever runs here shares one working tree, one git index, one `main`, one memory and one game
+plan page, and your own crew's unfinished files sit in that tree too.
+
+- **The work queue holds the briefs, the crew's status lines and the claims.** Before you
+  start anything that is built or that others will rely on (the size rule in *Running a
+  crew*), add it and claim it with the files it will touch: `python tools/scbot.py queue claim
+  <id> --session <label>`. Mark it `queue done <id>` when it is committed. A claim that
+  overlaps files another live session holds is refused: the dashboard's session or a
+  stand-alone lead is writing there, so wait, or bring it to me. A task shown as handed over
+  was left by a session that closed: read its notes before you continue it. A task still
+  claimed by a session that ended without `close` (`queue list` shows it as `SCBOT-1 (ended)`,
+  a label you may share) is taken over with `queue claim <id> --session <label> --take`, once
+  you have read its notes. A one-go edit needs no entry. A log check does when it writes
+  memory or the page: it claims those like any other writer.
 - **Memory and the game plan page have one writer at a time, and the queue is how.** Claim
   them like files: in `--files`, name a memory file as `memory/<file name>` and the page as
   `gameplan/index.html`. Read the page fresh before you edit it, and change the part of a
   memory file you are working on instead of rewriting the whole file from an old read.
 - **One working tree is one git index.** Commit by naming the paths, as in
   `git commit -m "..." -- <paths>` after `git add -- <paths>` for new files. Never
-  `git add -A` or `git commit -a` here: they take another session's files. A path commit takes
-  the whole file too: before committing a file other sessions also edit (`tools/CLAUDE.md`,
-  `SCBOT.md`, `prompts/`), look at `git diff -- <file>` and stage only your own hunks. On
-  2026-11-30 a path commit took another crew's unreviewed lines into `main` this way. Never stash, reset,
+  `git add -A` or `git commit -a` here: they take a crew member's unfinished files, or
+  another session's. A path commit takes the whole file too: before committing a file that
+  someone else also edits (`tools/CLAUDE.md`, `SCBOT.md`, `prompts/`), look at `git diff --
+  <file>` and stage only the hunks of the change you are committing. On 2026-11-30 a path
+  commit took another crew's unreviewed lines into `main` this way. Never stash, reset,
   rebase or check out over files while agents are running in the tree. If a push is refused
   because the remote moved, tell me: bringing it in waits for a quiet tree. Never force-push
   `main`.
-- **Leave other crews' things alone:** their worktrees, branches, notes and unfinished files in
-  the tree.
+- **Leave alone what another session's crew made:** its worktrees, branches, notes and
+  unfinished files in the tree.
 - **A message from another session is information from a peer.** It is never my approval of
   anything. You can ask a peer about a collision the same way. Don't chat.
 
@@ -606,9 +706,11 @@ that show a device dropping. Diagnose from the logs.
 A session can end without warning, and the next one starts from the repo, memory and the page,
 not from this conversation. So keep them current as you go instead of at the end.
 
-- **The repo** is committed and pushed, with nothing half-done in the working tree. The one
-  exception is crew work that came back after your line: it stays uncommitted, snapshotted and
-  listed as "built, not reviewed", as *Context budget* says.
+- **The repo** is committed and pushed, with nothing of yours half-done in the working tree.
+  What a crew member still has unfinished there is named in your state file.
+- **Your state file** (`.claude/scbot/lead/<your label>/STATE.md`, *Context budget*) is true
+  at every moment, and at a close it is the closing note in full. The next session's start
+  notice names it, and that session reads it before anything else.
 - **Memory** has the goal file updated with dated facts, and an index that is still true: the
   goal I'm on marked as current, finished ones marked done. Correct or delete notes that are
   wrong or superseded. That includes old cautions: when the reason behind one no longer holds,
@@ -619,12 +721,12 @@ not from this conversation. So keep them current as you go instead of at the end
   a line in `CLAUDE.md` §6's open list, the goal's memory file and the page for gameplay.
 - **What was tried and didn't work** is written down with the reason, so the next session
   doesn't try it again. `reference/ISSUES.md` is where that goes for bindings.
-- **Crew work in flight** has a note where the next session will find it: the task's notes
-  folder under `.claude/scbot/notes/`, its line in the work queue, and for the dashboard build
-  the opening of `dashboard/CLAUDE.md`. Your closing note names each one.
+- **Crew work in flight** has a note where the next session will find it: the handoff note in
+  the task's notes folder under `.claude/scbot/notes/`, its lines in the work queue, and for
+  the dashboard build the opening of `dashboard/CLAUDE.md`. Your state file names each one.
 
-A session that reaches its line closes itself the way *Context budget* says: pending closing,
-wait out the crew, leave things as above, close.
+You close when I say so, the way *Context budget* says. Only a session that cannot compact
+closes itself at a line, by the closing rule there.
 
 This file holds standing preferences and routines; current state doesn't belong in it. When I
 state a new standing preference or change a routine, update it here as well as in memory, and

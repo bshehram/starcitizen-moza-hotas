@@ -14,18 +14,28 @@ what holds until then.
 ## The idea
 
 A long session fills its context, and when Claude Code's automatic compaction then summarizes
-it, details get lost. So compaction is switched off, and the work is arranged so that no
-context needs it:
+it, details get lost. So the work is arranged so that the detail is in files before any
+context fills:
 
-- **The lead** is the session I start. It talks to me, decides, writes briefs, checks what
-  comes back and commits. It does as little of the reading and building as it can.
+- **The lead** is the session I start: one at a time, running until I tell it to close or to
+  wind down. It talks to me, decides, writes briefs, checks what comes back and commits. It
+  does as little of the reading and building as it can.
 - **The crew** is up to eight sub-agents running at once, each in a fresh context of its own.
   A sub-agent gets a written brief, does the work, leaves its detail in files, and hands back a
   short report.
-- **Every context has a line.** A sub-agent hands over at 45 percent of its window and never
-  passes 50. A lead stops taking new work at 80 percent, waits for its crew to finish, and
-  closes itself, never past 90. A new
-  session picks up from the repo, the notes and the queue.
+- **A sub-agent's context has a line.** It hands over at 45 percent of its window and never
+  passes 50, and it is never compacted. It keeps a handoff note current from its first step,
+  so a fresh sub-agent, or the lead, can pick its task up from the file.
+- **The lead is compacted near 90 percent and carries on** (my choice on 2026-12-09; until
+  then it stopped taking work at 80 percent and closed itself). A session cannot compact
+  itself, so Claude Code's own automatic compaction is switched on for this project and set to
+  come at about 90 percent. Before that point the guard makes the lead write its state to a
+  file, and after it the guard makes it read `SCBOT.md` and that file again before it starts
+  any sub-agent.
+
+All of that begins with the install described below, in a session started after it. Until
+then, and in any session that cannot compact, the rule of 2026-12-06 holds: the lead stops
+taking new work at 80 percent, waits for its crew, and closes itself, never past 90.
 
 ## The roles
 
@@ -124,19 +134,25 @@ only.
 
 | Rule | Enforced by | What happens at the edge |
 | --- | --- | --- |
-| No automatic compaction, in any project | Claude Code: `autoCompactEnabled` and `idleCompaction` set to `false` in the user settings and again in this project's settings, plus `DISABLE_AUTO_COMPACT=1`. Guard: refuses an automatic compaction if some settings file turns it back on | With compaction off, a context that fills completely stops with "Context limit reached". The lines below exist so that it never gets there. The typed `/compact` command is not blocked |
-| A lead stops at 80 percent of its context | Guard: from 80 percent it refuses to start or resume a sub-agent and tells the session it is pending closing. Instruction: the session takes on no new work, says "pending closing, waiting on N sub-agents", records each report, leaves notes, and closes | The session is never cut off. Work that comes back after 80 percent is not committed unreviewed: it stays uncommitted, is snapshotted to a work-in-progress branch, and is listed as "built, not reviewed". At 90 percent, its hard closing, the guard also refuses to open more files beyond the session's own notes, memory and saved reports, so the rest of the reserve goes to the closing note. Pending closing follows the meter: if the context falls back under 80 percent (a `/compact` I type, for one), the session is told it is no longer pending |
-| A lead closes itself | Guard: after the session runs `scbot.py close`, every further prompt is refused with a message that says where its closing note is | Claude Code's own "end conversation" tool is not available in the VS Code panel, so the refusal is what makes the close real. `scbot.py reopen` undoes it |
-| A running sub-agent is never stopped to close sooner | By design: the guard only ever refuses a new tool call and never ends an agent. Instruction: the lead waits | The ten points of a lead's context above its line, 80 to 90, are the reserve for this. Reports are short so that eight of them fit |
-| A sub-agent hands over at 45 percent of its context, and never passes 50 | Guard: tells it at 25, 40 and 45 percent, and at 45 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 25 it plans the rest of the task to fit, at 40, its pending closing, it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 45 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
+| A lead is compacted at about 90 percent of its context, and nowhere else | Claude Code: in this project's settings `autoCompactEnabled` is `true`, `idleCompaction` is `false`, and the auto-compact window is 930,000 tokens (`autoCompactWindow`, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, which wins over a window saved any other way). Claude Code compacts about 33,000 tokens under the window, so near 897,000. Guard: never blocks a lead's compaction, and says so once when one comes under 80 percent | Read in Claude Code's documentation, and seen once here at another window size (968,258 tokens on 2026-11-27). The first compaction after the install shows the real figure, and `status` prints it. A `/compact` I type is handled the same way and is never blocked |
+| No compaction in my other projects | Claude Code: `autoCompactEnabled` and `idleCompaction` set to `false` in the user settings. This project's own settings win over them here | A long session in another project gets no warning and stops at "Context limit reached". The typed `/compact` is the way out there |
+| A lead's state is in a file before the compaction comes | Instruction: the lead keeps `.claude/scbot/lead/<label>/STATE.md` current from its first sub-agent on. Guard: tells it at 75 and 80 percent to bring the file up to date. From 85 percent, while the file is missing or older than the newest sub-agent start, report or message of mine, it refuses the lead's reading, searching and sub-agent starts, and leaves writing, commands, messages and questions to me open | The way out is one small edit of the file. At the compaction the guard also writes its own snapshot beside it (`SNAPSHOT.md`: the crew, the queue's claimed lines, the meter), keeps a copy of the state file in `history/`, and gives the summary its instructions. The guard does not judge what the file says |
+| After a compaction the lead reads its way back in | Guard: adds a notice to the compacted conversation (what to read, the crew, the queue's claimed lines) and shows me one line. Until it has seen the lead read `SCBOT.md` whole and its state file, it refuses to start or resume a sub-agent. A stand-alone role session also reads its role prompt; the dashboard's session only its state file | Everything else stays open: it can read, run `status` and answer me. The guard sees that the files were opened, not that they were understood |
+| A sub-agent's work survives the lead's compaction | By design: a sub-agent has its own context and keeps running. Guard: saves every final report to a file by its own hook, whatever the lead is doing, and its record marks each stop with the report's path | What happens to a completion notice that arrives while the summary is being made is not documented, which is why nothing depends on it |
+| A lead closes only when I say so | Instruction: the lead closes on my word, with its state file as the closing note. Guard: after the session runs `scbot.py close`, every further prompt is refused with a message that says where its closing note is | Claude Code's own "end conversation" tool is not available in the VS Code panel, so the refusal is what makes the close real. `scbot.py reopen` undoes it. There is no cap on compactions |
+| If the compaction does not come | Guard: at 95 percent it tells the lead and me, and refuses to open more files beyond the session's own notes, memory and saved reports | I type `/compact`. It should never happen |
+| A session that cannot compact keeps the closing rule | Guard: a session whose environment has `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` set (one that was running when the install switched compaction on, or any session while compaction is off) is told so at its start. From 80 percent the guard refuses to start or resume a sub-agent and tells it that it is pending closing; at 90 it also closes its reading. Instruction: it takes on no new work, says "pending closing, waiting on N sub-agents", records each report, leaves notes, and closes | The session is never cut off. Pending closing follows the meter: if the context falls back under 80 percent (a `/compact` I type, for one), the session is told it is no longer pending |
+| A running sub-agent is never stopped to make room | By design: the guard only ever refuses a new tool call and never ends an agent. Instruction: the lead waits, or asks for a safe stop when I need the PC | Reports are short so that eight of them fit |
+| A sub-agent hands over at 45 percent of its context, and never passes 50 | Guard: tells it at 25, 40 and 45 percent, and at 45 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 25 it plans the rest of the task to fit, at 40, its pending closing, it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 45 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. A sub-agent is never compacted: Claude Code's trigger is at about 90 percent of its window, and the guard would block an automatic compaction of a sub-agent that is under 60 percent. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
 | At most eight sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=8`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while eight run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT-1` lists them, and `crew clear --session SCBOT-1 <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while eight or more run |
 | A sub-agent does not start sub-agents | Instruction: it is a rule in all four role prompts, because a lead's eight count only what it started and a nested agent's report would never reach the lead. Claude Code: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` withholds the tool, and the four definitions remove it. Guard: refuses the call if one ever gets through | Three locks behind the rule, any one of which is enough |
 | Each crew type on its one model, all at xhigh: the Architect on Fable 5.2, the Designer, the Worker and the Reviewer on Opus 5.5 | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those four types | For a session I start myself, the model is my own choice. A crew member on another model, which runs only when I ask for it, is started as the general-purpose type, which the guard does not hold to a model and does not fence by type |
 | The Architect and the Designer do not write the implementation | Guard: refuses a `scbot-architect` or `scbot-designer` sub-agent's file edits to the profile, the tools, the dashboard's code, page and tests, and the generated folders. Instruction: the rest, and all of it for a session I start with either prompt, which the guard treats as a lead like any other | It can still run commands, so this is a fence, not a wall |
 | The Reviewer changes nothing in the repo | Guard: refuses a `scbot-reviewer` sub-agent's file edits anywhere in the repo, worktrees under `.claude/worktrees/` included, except under `.claude/scbot/notes/` in the main checkout, where its notes go (the rest of `.claude/scbot/` holds the installed guard, its state and the queue, and stays closed to it). Files outside the repo stay open to it: its scratchpad and a frozen copy there. Instruction: the rest, and all of it for a session I start with the Reviewer's prompt, which the guard treats as a lead like any other | It can still run commands, so this too is a fence against a slip, not a wall. The change a Reviewer wants goes in its report |
 | A question for me reaches me | Claude Code: a lead has the question tool, a sub-agent does not. Instruction: a sub-agent sends its question to its lead and keeps working on what does not depend on it. The lead asks me and passes my answer back | A sub-agent with nothing else to do ends with the question at the top of its report, and the lead resumes it with the answer |
-| A crew member's final report is at most 6,000 characters | Guard: sends a longer one back from any of the four crew types, saves the full text to a file, and asks for a summary that names the file. It sends one back at most twice, so it can never loop. Other sub-agent types have no length rule | Every final report is also saved under `.claude/scbot/reports/`, so it survives a lead that has closed |
-| Sessions do not collide | Guard: gives each session a label (SCBOT-1, SCBOT-2 and so on; the dashboard's terminal session DASH-1, a series of its own), unique among the live sessions, and tells it which others are live. A session that comes back after a day idle may find its label taken, and is then given a new one. The queue refuses a claim on files another live session holds. Instruction: the rest, including committing by path and never stashing or resetting a tree that agents are working in | See the work queue below |
+| A crew member's final report is at most 6,000 characters | Guard: sends a longer one back from any of the four crew types, saves the full text to a file, and asks for a summary that names the file. It sends one back at most twice, so it can never loop. Other sub-agent types have no length rule | Every final report is also saved under `.claude/scbot/reports/`, so it survives a lead that has closed or was compacted |
+| A crew member leaves a handoff note and status lines | Instruction: it keeps `HANDOFF.md` in its task's notes folder current from its first step (what it was asked, what is done, every file and its state, the tests, what is left, the exact next step, its questions, what did not work), and leaves a line in the queue at its start, at each finished part, at 40 percent and at its end. Guard: sends a final report back, once, when no `HANDOFF.md` was written since the crew member started, and names the file and the queue command in its notices | The lead finds a task's story in three places: the handoff note, `queue show <task id>`, and the saved report. The guard checks that the note exists and is recent, not what it says. It knows a crew member's task from its name, which the lead gives as `<task id>-<role>` |
+| One SCBOT session at a time | Guard: gives each session a label (SCBOT-1 for the one I run; the dashboard's terminal session DASH-1, a series of its own), unique among the live sessions, and tells it which others are live. A second SCBOT session is told that the rule is one, and so is the first at its next prompt; neither is refused. A session that comes back after a day idle may find its label taken, and is then given a new one. The queue refuses a claim on files another live session holds. Instruction: the rest, including committing by path and never stashing or resetting a tree that agents are working in | See the work queue below |
 | Nothing personal is published | Instruction: a privacy scan runs before every push. It is a script that exits non-zero on any hit, so a commit chained after it stops | The project's copy of that script is a local helper and is not tracked |
 
 ### How the guard knows how full a context is
@@ -170,6 +186,13 @@ closed would freeze every session and sub-agent on the PC at once. For the same 
 hooks start it through a small launcher that ends with exit code 0 whatever happens: a
 missing or broken script lets everything through.
 
+A compaction is one entry in the same transcript, with the token counts from before and after
+it (seen in this project's transcripts, 12 times). No reply follows it until the lead's next
+one, so the newest reply in the file is still the full context from before. The guard
+therefore never uses a figure from before the newest such entry: it takes the entry's own
+"after" figure, or none until the next reply. Finding such an entry is also how it knows a
+compaction happened when a hook did not tell it.
+
 The guard speaks only when a line is reached. It shows no running meter, because Anthropic's
 guidance for Fable 5.2 is that a token budget shown to the model changes how much it spends.
 
@@ -190,11 +213,12 @@ really ended and is still counted.
 
 Until the install has been run, none of the guard's behavior exists, and this is what holds:
 
-- **Compaction is still on.** Claude Code's defaults apply: a conversation is summarized near
-  the end of its window, and one over 200,000 tokens is summarized after sitting idle for
-  about an hour.
+- **Compaction is Claude Code's own.** Its defaults apply: on these models a conversation is
+  summarized at about 367,000 tokens (a window of 400,000, less about 33,000; read in its
+  documentation on 2026-12-09), and one over 200,000 tokens is summarized after sitting idle
+  for about an hour.
 - **Every limit is an instruction.** The prompts ask a lead to count its own sub-agents, to
-  put the rules in each brief, and to stop at its line. Nothing refuses anything.
+  put the rules in each brief, and to keep its state file by hand. Nothing refuses anything.
 - **Sessions have no labels,** so the queue's `claim`, `close` and `status --session` do not
   work. `add`, `list`, `note` and `done` do.
 - **The four sub-agent types do not exist yet,** because the install puts their definitions in
@@ -215,8 +239,9 @@ Until the install has been run, none of the guard's behavior exists, and this is
 ## The work queue
 
 The queue is a folder of small task files, `.claude/scbot/queue/`, and a few commands. It
-exists for two things: several sessions working at once, and work that has to outlive a
-session that closed at its line.
+exists for three things: the briefs and the status lines of the crew, work that has to outlive
+a session or its compaction, and keeping the few sessions that can run side by side (mine, the
+dashboard's, a stand-alone role session) off each other's files.
 
 ```
 python tools/scbot.py queue list
@@ -249,7 +274,10 @@ python tools/scbot.py status --session SCBOT-1
 - `done`, `drop` and `handover` of a claimed task are refused to anyone but its holder; after
   a take-over the holder is the taker. A blocked task has no such check, and any session can
   name another's id with `--session`: the check catches mistakes, it is not a lock.
-- Only leads use the queue. A sub-agent reads its brief and nothing else.
+- A sub-agent reads its brief there and leaves status lines on its own task, with
+  `python tools/scbot.py queue note T001 --session worker-a1b2c3 "part A done, B left"`.
+  `queue show T001` prints the task with all of them. Everything else in the queue is the
+  lead's.
 - The queue does not replace a plan. A plan file says what is to be built (the dashboard's, kept
   as `dashboard/BUILD-HISTORY.md`, was one), and a folder's working notes say where the work
   stands (the dashboard's in `dashboard/CLAUDE.md`). The queue only says who has what right now.
@@ -269,8 +297,14 @@ context, and agent teams run only in the terminal. A folder of files needs neith
 Read this whole section first. Claude Code picks up a changed hook in **running** sessions
 within seconds, so install at a quiet moment, when no session has sub-agents at work.
 
-The install switches compaction off and installs the guard in one step. With compaction off and
-no guard, a session that fills up simply stops.
+The install sets where compaction comes and installs the guard in one step: on for this
+project at about 90 percent, off in my other projects. It also takes out what an earlier
+install set and this one no longer wants, which is the variable `DISABLE_AUTO_COMPACT` in both
+settings files: left in place it would override the switch, and no session would ever compact.
+
+A session that is running during the install keeps the closing rule until it ends, because it
+was started with compaction off and environment values reach a session only at its start. The
+new rule begins with the next session I start.
 
 1. Run the tests. They use temporary folders only.
    ```
@@ -287,8 +321,9 @@ no guard, a session that fills up simply stops.
    For this project it copies `tools/scbot.py` to `.claude/scbot/bin/`, copies
    `prompts/agents/*.md` to `.claude/agents/`, and merges
    `prompts/settings/scbot.project-settings.json` into `.claude/settings.json`: the guard's
-   hooks, the two limits on sub-agents, and compaction off. For every project it merges three
-   values into `~/.claude/settings.json` that switch compaction off, and adds no hooks there.
+   hooks, the two limits on sub-agents, and compaction on with its window. For every project it
+   merges two values into `~/.claude/settings.json` that keep compaction off there, and adds no
+   hooks there.
    It keeps every setting already in both files and saves a backup beside each before it
    writes. Each hook it writes names the Python that ran the install and the installed script
    by their full paths. It refuses, and changes nothing, when a settings file is not plain JSON
@@ -304,17 +339,20 @@ no guard, a session that fills up simply stops.
    names both models when they differ. It runs each hook exactly as the settings write it, to
    prove the Python there works, and it ends with every value that can be set, its default
    and its current value.
-5. Start a new session. The sub-agent limits are environment values, which a session reads
-   when it starts.
+5. Close the session that ran the install, and start a new one. The sub-agent limits and the
+   compaction window are environment values, which a session reads when it starts. Early in
+   that new session, type `/compact` once: it rehearses the whole path on a small conversation
+   (the snapshot, the notice afterwards, the gate), and `python tools/scbot.py status --session
+   SCBOT-1` then shows what fired.
 
 After a change to `tools/scbot.py` or to a file in `prompts/agents/`, run
 `python tools/scbot.py install --scope project` again: `check` fails until the installed
 copies match.
 
-One thing to know about my other projects: after step 3 compaction is off there too, and the
+One thing to know about my other projects: after step 3 compaction stays off there, and the
 guard does not run there. A long session in another project gets no warning and stops at
 "Context limit reached". The typed `/compact` command is not blocked by this setup, and there
-it is the way out. I decided on 2026-12-02 to keep it that way.
+it is the way out. I decided on 2026-12-02 to keep it that way, and again on 2026-12-09.
 
 ### After the install: the first-install checklist
 
@@ -326,8 +364,9 @@ be followed from top to bottom.
    already past its line, close that session first.
 2. Run `python tools/scbot.py install --scope all`, then `python tools/scbot.py check`. Every
    line should say PASS.
-3. Open a new session and type `/hooks`. The guard should be listed on 8 events, and the
-   session's first reply should name its label, such as SCBOT-1.
+3. Open a new session and type `/hooks`. The guard should be listed on 9 events, and the
+   session's first reply should name its label, such as SCBOT-1, and say that the session
+   compacts.
 4. Ask that session for a Worker that runs `echo hi`. `python tools/scbot.py crew --session
    SCBOT-N`, with the session's own label, should show the Worker running and then done, and
    its report should be under `.claude/scbot/reports/`.
@@ -345,9 +384,13 @@ be followed from top to bottom.
 10. Check that the guard says so when it cannot do its job. Run `attrib +r` on the session's
     `session.json` under `.claude/scbot/state/`, wait a minute, and have the session make one
     tool call: a warning from the guard should show. Then run `attrib -r` on the file.
-11. Check the closing. Put `"SCBOT_LEAD_LIMIT": "5"` in the `env` block of
-    `.claude/settings.local.json` and start a new session: it should be pending closing and
-    refuse to start a sub-agent. Take the line out again.
+11. Check the compaction. In that new session, type `/compact`. Afterwards the session should
+    tell me in one line that it was compacted, and read `SCBOT.md` and its state file before
+    it starts a sub-agent. `python tools/scbot.py status --session SCBOT-N` should show one
+    compaction with its token counts and no missing signal. To see the hold as well, put
+    `"SCBOT_LEAD_HOLD": "1"` in the `env` block of `.claude/settings.local.json` and start a
+    new session: its first file read should be refused until it has written its state file.
+    Take the line out again.
 12. To remove it all: `python tools/scbot.py uninstall`.
 
 
@@ -358,7 +401,8 @@ python tools/scbot.py uninstall
 ```
 
 This takes the guard's hooks out of both settings files, puts back the values that were there
-before, which switches compaction back on, and deletes the installed copies. A settings file
+before the first install, which leaves compaction on Claude Code's own defaults in every
+project, and deletes the installed copies. A settings file
 nobody has edited since the install gets its old bytes back exactly. In one that was edited,
 only the guard's own entries come out and every other change stays. A file it never changed is
 not touched, and an install that stopped half way is undone the same way. The queue, notes and
@@ -371,7 +415,12 @@ Set these in the `env` block of `.claude/settings.json`.
 
 | Value | Default | What it does |
 | --- | --- | --- |
-| `SCBOT_LEAD_LIMIT` | 80 | The percent at which a lead is pending closing; its reading closes at this + 10 |
+| `SCBOT_LEAD_STATE` | 75 | The percent at which a lead that compacts is told to bring its state file up to date; it is told again at this + 5 |
+| `SCBOT_LEAD_HOLD` | 85 | From this percent a lead that compacts is held while its state file is stale |
+| `SCBOT_LEAD_CEILING` | 95 | From this percent the guard says the compaction did not come, and closes the lead's reading |
+| `SCBOT_LEAD_COMPACT_MIN` | 80 | An automatic compaction of a lead under this percent is let through and said once as early |
+| `SCBOT_CREW_COMPACT_BLOCK` | 60 | An automatic compaction of a sub-agent under this percent is blocked |
+| `SCBOT_LEAD_LIMIT` | 80 | For a lead that cannot compact: the percent at which it is pending closing; its reading closes at this + 10 |
 | `SCBOT_CREW_LIMIT` | 45 | The percent at which a sub-agent hands over |
 | `SCBOT_CREW_MAX` | 8 | Sub-agents running at once. Change `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` to match |
 | `SCBOT_FORK_MAX` | 40 | The percent of a lead's context from which a fork of the lead is refused |
@@ -381,6 +430,10 @@ Set these in the `env` block of `.claude/settings.json`.
 | `SCBOT_CONTEXT_WINDOW` | not set | Overrides the window size the guard assumes, in tokens |
 | `SCBOT_TITLE` | not set | `1` names each session's tab after its label |
 | `SCBOT_GUARD` | not set | `off` switches the guard off |
+
+Where the compaction itself comes is Claude Code's value, not the guard's: `autoCompactWindow`
+and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in this project's settings, both 930,000. `check` fails
+when either is under 900,000, and when anything switches compaction off for this project.
 
 The numbers are also written into the prompts, so a changed default has to be changed there
 too. `prompts/CLAUDE.md` lists the places.
@@ -451,12 +504,28 @@ test can see. The queue commands run from `tools/scbot.py`, and no hook runs the
 changed code, so the guard works the same without an install; `check` reports the installed
 copy as different from `tools/scbot.py` until the next one.
 
+Decided on 2026-12-09, and on that day written into the prompts only: the lead that is
+compacted near 90 percent instead of closing at 80, its state file, the re-read after a
+compaction, one SCBOT session at a time, and the crew's handoff note and queue lines. Until
+the guard that does its part is built and installed, the installed guard is the one of
+2026-12-04 with compaction off, and every session keeps the closing rule. Read in Claude
+Code's documentation that day, and not yet seen here: that the automatic compaction comes
+about 33,000 tokens under the window (so near 897,000 with the window at 930,000), that the
+window can be set in a settings file and by a variable, that `PreCompact`, `PostCompact` and
+`SessionStart` with source `compact` run around a compaction, and that background sub-agents
+keep running through it. Seen here: what a compaction leaves in a transcript (12 cases), and
+one automatic compaction at 968,258 tokens on 2026-11-27. Not known: whether those hooks run
+in the VS Code panel, and what happens to a sub-agent's completion notice that arrives while
+the summary is being made. The first typed `/compact` after the install, and the first
+automatic compaction, are the proof: whoever sees them records here what `status` showed.
+
 ## Sources
 
 Claude Code documentation, at `https://code.claude.com/docs/en/`: `sub-agents` (definitions,
-models, tools, the limit on running sub-agents, nesting, resuming), `hooks` (events, inputs,
-decisions), `settings` and `settings-reference` (scopes, `autoCompactEnabled`,
-`idleCompaction`), `env-vars`, `model-config` (context windows), `tools-reference`,
+models, tools, the limit on running sub-agents, nesting, resuming, compaction), `hooks`
+(events, inputs, decisions), `settings` and `settings-reference` (scopes, `autoCompactEnabled`,
+`idleCompaction`), `env-vars`, `model-config` (context windows, the auto-compact window),
+`context-window` (what a compaction keeps and what is loaded again), `tools-reference`,
 `cross-session-messaging`, `best-practices` and `costs`.
 
 Anthropic's prompting guides, at

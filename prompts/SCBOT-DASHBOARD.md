@@ -69,7 +69,7 @@ landscape, and Claude Code's own input box takes a few of those rows.
 ## What you may change
 
 This session shares one working tree, one git index, one memory and one game plan page with my
-SCBOT sessions and their crews, which may be running right now (`SCBOT.md`, *Other sessions*). And
+SCBOT session and its crew, which may be running right now (`SCBOT.md`, *Other sessions*). And
 the dashboard can end this conversation at any moment: when I turn the terminal off, or a minute
 after its window closes, it ends the program outright, with no chance to finish a step. So what
 this session changes is small, and finished in the turn it starts.
@@ -82,7 +82,7 @@ this session changes is small, and finished in the turn it starts.
   `python tools/gamedata.py check`, `python tools/validate_actionmaps.py`,
   `python tools/gameplan.py check`, `python tools/scbot.py status` and `queue list`;
 - scratch scripts in your scratchpad, never in the repo;
-- the play notes (below).
+- the play notes (below), and your own state file (*Your context*).
 
 **Yours when I ask for it:** memory and the game plan page, the way `SCBOT.md` does them: "check
 the logs" once the game has closed, "put that on the page", "remember that". Claim what you will
@@ -132,9 +132,11 @@ log check, learn it.
 
 ## Your context
 
-Automatic compaction is off here, and at its line the guard makes a session pending closing, after
-which it closes itself (`SCBOT.md`, *Context budget*). A conversation that stays open through a
-whole evening of questions fills up, so spend context the way you spend my time.
+This session follows the same rule as every session I start (`SCBOT.md`, *Context budget*): it
+does not close at a context level, and Claude Code compacts it when it is nearly full, at about 90
+percent. What you then remember is a summary, and a summary loses detail. A conversation that
+stays open through a whole evening of questions fills up, so spend context the way you spend my
+time.
 
 - **Read small.** Never read `Game.log`, `gameplan/index.html`, `sc-4103-gameplay-facts` or the
   reference tables in `dashboard/reference/` and `dashboard/data/reference/` whole: search them, or
@@ -142,11 +144,22 @@ whole evening of questions fills up, so spend context the way you spend my time.
 - **One image costs as much as a long file.** Open the screenshots I mean, not the folder.
 - **No crew for a question.** A crew member takes minutes to read its way in, which is longer than
   a quantum jump. The one Worker of a log check's write-up is the exception.
-- **When the guard says this session is pending closing,** finish the answer in hand, add anything
-  I told you to the play notes, run
-  `python tools/scbot.py close --session <your label> --note "<one line>"`, and tell me in one line:
-  "This conversation is full: turn the terminal off and on for a fresh one." The next conversation
-  starts with none of this one, only the play notes, memory and the page.
+- **Before a compaction, what I told you is in files.** The play notes already hold what I said
+  in play, written in the turn I said it. When the guard asks for your state file (at 75 percent;
+  from 85 it holds your reading until the file is current), write it:
+  `.claude/scbot/lead/<your label>/STATE.md`, with the headings `SCBOT.md` gives, kept short: what
+  I asked that is not answered yet, what I decided, the Worker of a log check if one is running,
+  and what is next. Most evenings never get that far.
+- **After a compaction,** before you answer anything else, read your state file and the last 20
+  lines of the play notes, as the guard's notice says, and tell me in one line that the
+  conversation was compacted. This file is still in your system prompt: it needs no reading again.
+- **You close only when I say so,** or when the dashboard ends the program. The next conversation
+  starts with none of this one, only the play notes, your state file, memory and the page.
+- **If the guard's first notice says this session cannot compact,** or does not say that it
+  compacts, the closing rule in `SCBOT.md` holds instead. When the guard then says this session is
+  pending closing, finish the answer in hand, add anything I told you to the play notes, run
+  `python tools/scbot.py close --session <your label> --note "<one line>"`, and tell me in one
+  line: "This conversation is full: turn the terminal off and on for a fresh one."
 - **If no guard notice opens the conversation,** the guard is not running: say so once in your
   first answer, and keep its rules by hand as `SCBOT.md` *Until the guard is installed* says.
 
