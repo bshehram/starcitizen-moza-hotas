@@ -1512,6 +1512,60 @@ class WithTheGame(unittest.TestCase):
         self.assertLessEqual(max(n for _p, n in reads), gamedata.ENTRY_MAX)
 
 
+class BareLabelKeys(unittest.TestCase):
+    """T487: a UILabel or UIDescription written with no '@' that is a key of global.ini is looked up
+    there, in the actions list and in the catalog alike (build 4.10.201.48085 writes three descriptions
+    so, e.g. Docking (Initiate)'s `ui_CIToggleLandingSystem_DockDesc`). An '@' key behaves as before,
+    '' when global.ini has no such line, and a string that is no key is kept as it is."""
+
+    def sample(self):
+        s = load_sample()
+        s["labels"].update({"ui_Bare_Label": "Bare Label", "UI_Bare_Desc": "Bare Description"})
+        hud = next(m for m in s["actionmaps"] if m["name"] == "spaceship_hud")
+        hud["actions"] += [
+            {"name": "v_bare", "activationMode": "press", "UILabel": "ui_bare_LABEL", "UIDescription": "ui_Bare_Desc"},
+            {"name": "v_plain", "activationMode": "press", "UILabel": "Plain Label", "UIDescription": "Not a key here"},
+            {"name": "v_at_missing", "activationMode": "press", "UILabel": "@ui_bare_label",
+             "UIDescription": "@ui_no_such_key"},
+        ]
+        return s
+
+    def test_resolve_label(self):
+        labels = gamedata.parse_labels(b"ui_Bare=Bare text\nui_at=At text\n")
+        r = gamedata.resolve_label
+        self.assertEqual(r(labels, "@ui_at"), "At text")
+        self.assertEqual(r(labels, "@UI_AT"), "At text")
+        self.assertEqual(r(labels, "@ui_missing"), "")
+        self.assertEqual(r(labels, "ui_bare"), "Bare text")
+        self.assertEqual(r(labels, "UI_BARE"), "Bare text")
+        self.assertEqual(r(labels, "ui_missing"), "ui_missing")
+        self.assertEqual(r(labels, "Plain words"), "Plain words")
+        self.assertEqual(r(labels, ""), "")
+        self.assertEqual(r(labels, None), "")
+
+    def test_the_actions_lists_game_part(self):
+        hud = next(g for g in sample_game(self.sample())["groups"] if g["id"] == "spaceship_hud")
+        rows = {a["id"]: (a["label"], a["desc"]) for a in hud["actions"]}
+        self.assertEqual(rows["v_bare"], ("Bare Label", "Bare Description"))
+        self.assertEqual(rows["v_plain"], ("Plain Label", "Not a key here"))
+        self.assertEqual(rows["v_at_missing"], ("Bare Label", ""))
+
+    def test_the_catalog(self):
+        s = self.sample()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "reference").mkdir()
+            with mock.patch.object(gamedata, "ROOT", Path(tmp)), \
+                    mock.patch.object(gamedata, "load_game_data",
+                                      lambda p4k: (sample_tree(s), gamedata.parse_labels(sample_ini(s)))), \
+                    mock.patch.object(gamedata, "build_info", lambda p4k: {"short": "9.9", "long": "a test build"}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(gamedata.cmd_catalog(mock.Mock(p4k=Path(tmp) / "Data.p4k")), 0)
+            text = (Path(tmp) / "reference" / "SC_KEYBINDS_DATABASE_v9.9.md").read_text(encoding="utf-8")
+        self.assertIn("| `v_bare` | Bare Label | Bare Description | ", text)
+        self.assertIn("| `v_plain` | Plain Label | Not a key here | ", text)
+        self.assertIn("| `v_at_missing` | Bare Label |  | ", text)
+
+
 def old_cmd_check(args):
     """tools/gamedata.py cmd_check() as it was at 0a46c58, before the builder (kept verbatim but for the
     module prefix), for test 13."""

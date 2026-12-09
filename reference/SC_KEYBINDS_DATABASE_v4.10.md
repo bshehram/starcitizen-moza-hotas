@@ -169,7 +169,7 @@
 | `v_mfd_soft_select_mfd_9_long` | MFD - Select - MFD 9 (Long Press) |  |  |  |  | delayed_press |
 | `v_mfd_soft_select_mfd_10_short` | MFD - Select - MFD 10 (Short Press) |  |  |  |  | tap |
 | `v_mfd_soft_select_mfd_10_long` | MFD - Select - MDF 10 (Long Press) |  |  |  |  | delayed_press |
-| `v_mfd_quick_action_repair_all` | MFD - Quick Action - Self Repair All | ui_CIMFD_Quick_Action_Repair_All_Desc |  |  |  | tap |
+| `v_mfd_quick_action_repair_all` | MFD - Quick Action - Self Repair All | MFD - Activate self repair for all destroyed items where available |  |  |  | tap |
 | `v_mfd_select_view_self_status_short` | MFD - Set Page - Self Status (Short Press) |  |  |  |  | tap |
 | `v_mfd_select_view_self_status_long` | MFD - Set Page - Self Status (Long Press) |  |  |  |  | delayed_press |
 | `v_mfd_select_view_target_status_short` | MFD - Set Page - Target Status (Short Press) |  |  |  |  | tap |
@@ -346,7 +346,7 @@
 
 | Action | In-Game Label | Description | Keyboard / Mouse | Joystick | Gamepad | Activation |
 | --- | --- | --- | --- | --- | --- | --- |
-| `v_toggle_docking_request` | Docking (Initiate) | ui_CIToggleLandingSystem_DockDesc | ralt+n |  |  | tap |
+| `v_toggle_docking_request` | Docking (Initiate) | Activate Docking Mode | ralt+n |  |  | tap |
 | `v_dock_toggle_view` | Toggle Docking Camera | Toggles the docking camera. | 0 |  |  | delayed_press |
 
 ## spaceship_targeting
@@ -833,7 +833,7 @@
 | `inspect` | Inspect Item | Inspect Item |  |  | dpad_left | tap |
 | `customize` | Customize Weapon | Customize Weapon | j |  | shoulderl+x | tap |
 | `stabilize` | Hold Breath (ADS) |  | lshift |  | thumbl | hold |
-| `weapon_auxiliary_action` | FPS Underbarrel Attachment Action | ui_CIFPSAuxiliaryWeaponActionDesc | u |  | shoulderl+dpad_left | press |
+| `weapon_auxiliary_action` | FPS Underbarrel Attachment Action | FPS Underbarrel Attachment Action | u |  | shoulderl+dpad_left | press |
 | `weapon_change_firemode` | Change Fire Mode |  | b |  | shoulderl+dpad_up | press |
 | `weapon_zeroing_decrease` | Weapon Zeroing Decrease | Adjust the weapon scope to accommodate a closer target distance into sighting. | pgdn |  |  | press |
 | `weapon_zeroing_increase` | Weapon Zeroing Increase / Auto | Adjust the weapon scope to accommodate a farther target distance into sighting. | pgup |  |  | press |

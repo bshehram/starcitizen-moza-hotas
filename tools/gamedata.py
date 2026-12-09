@@ -417,6 +417,20 @@ def parse_labels(labels_raw):
     return labels
 
 
+def resolve_label(labels, key):
+    """An action's or actionmap's UILabel / UIDescription as text, from parse_labels()'s dict. An
+    `@key` is looked up in global.ini ('' when global.ini has no such line). A bare string that is a
+    key of global.ini is looked up too: build 4.10.201.48085 writes three descriptions with no `@`,
+    e.g. Docking (Initiate)'s `ui_CIToggleLandingSystem_DockDesc` = "Activate Docking Mode" [game].
+    Any other string is returned as it is. Whether the game's own menu resolves a bare key is not
+    known [verify]."""
+    if not key:
+        return ''
+    if key.startswith('@'):
+        return labels.get(key[1:].lower(), '')
+    return labels.get(key.lower(), key)
+
+
 def read_game_entries(f):
     """The two entries' bytes (defaultProfile.xml, global.ini), read with every bound."""
     found = find_entries(f, (PROFILE_ENTRY, LABELS_ENTRY))
@@ -606,9 +620,7 @@ def cmd_catalog(args):
     info = build_info(args.p4k)
 
     def loc(key):
-        if not key:
-            return ''
-        return labels.get(key[1:].lower(), '') if key.startswith('@') else key
+        return resolve_label(labels, key)
 
     def cell(text):
         return re.sub(r'\s+', ' ', (text or '').replace('\\n', ' ')).replace('|', '\\|').strip()
@@ -897,9 +909,7 @@ def game_part(profile, labels, manifest):
     every action of every actionmap ('' for a missing name). An archive that yields no actionmap or
     no action is an error, never an empty list."""
     def loc(key):
-        if not key:
-            return ''
-        return _text(labels.get(key[1:].lower(), '') if key.startswith('@') else key)
+        return _text(resolve_label(labels, key))
 
     groups = []
     for name, am, actions in game_maps(profile):
