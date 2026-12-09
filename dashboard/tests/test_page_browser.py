@@ -5527,7 +5527,7 @@ class NoLogInTheBrowser(unittest.TestCase):
         note = "plan.json is not valid JSON (line 3); showing the last good copy"
         note_js = "(() => { const n = document.getElementById('plan-note'); return n.hidden ? null : [n.textContent, n.title]; })()"
         try:
-            p.js("window.__edit = (p) => { p.board.plan.notice = %s; return p; }" % json.dumps(note))
+            p.js("window.__edit = (p) => { p.board.plan.notice = %s; p.board.plan.notice_shown = true; return p; }" % json.dumps(note))   # the service says notice_shown false with no notice (plan DX)
             p.js("window.scdash.post('/api/view', {view: 'idle'})")
             self.assertTrue(p.wait("((r) => !!r && r[0] === %s && r[1] === %s)(%s)" % (json.dumps(note), json.dumps(note), note_js), 10), p.js(note_js))
             p.js("window.__edit = (p) => { p.board.plan.notice = null; return p; }")

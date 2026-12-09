@@ -1236,7 +1236,8 @@ class TheFrame(unittest.TestCase):
             ("", ":root", "--term-w"), ("", ":root", "--term-h"),
             ("@container page (orientation: landscape)", ".app", "grid-template-columns"),
             ("@container page (orientation: portrait)", ".app", "grid-template-rows"),
-            ("", ".panel", "width"), ("", ".panel", "max-height"), ("", ".toast", "max-width")])
+            ("", ".panel", "width"), ("", ".panel", "max-height"), ("", ".toast", "max-width"),
+            ("", ".toast:has(> .dismiss)", "max-width")])          # the toast with its x (plan DX, stage DX-P2): 20 px wider
 
     def test_the_note_is_written_at_the_start_on_a_resize_and_on_a_change_never_on_the_tick(self):
         """writeFitNote() runs once at the start, on `resize` and from applyPage() (a change of the

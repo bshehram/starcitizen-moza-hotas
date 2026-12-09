@@ -533,15 +533,16 @@ drawn at the main menu, on foot, or with no game running.
 
 ### The settings pop-up
 
-<a href="screenshots/settings-portrait.png"><img src="screenshots/settings-portrait.png" width="380" alt="The settings pop-up with its four settings"></a>
+<a href="screenshots/settings-portrait.png"><img src="screenshots/settings-portrait.png" width="380" alt="The settings pop-up with its five settings"></a>
 
 The **gear** at the end of the status strip (and the Settings button of the note beside a layout
-drawn smaller) opens a pop-up with four settings: the base color (type it and press Apply or
-Enter), Dark, Light or System, Follow the window, Landscape or Portrait, and the Claude terminal Off
-or On. Each choice goes to the dashboard's service, which writes that one key into
+drawn smaller) opens a pop-up with five settings: the base color (type it and press Apply or
+Enter), Dark, Light or System, Follow the window, Landscape or Portrait, Rig controls Hide or Show
+(Hide leaves the stick and throttle controls off Travel, Mining, Salvage, Combat and Cargo, and their
+other blocks get the room; the rig reference keeps them all), and the Claude terminal Off or On. Each choice goes to the dashboard's service, which writes that one key into
 `data/config.json` (making the file if there is none) and reads it back; every open dashboard
 window then follows. Nothing on the page changes until the service has it, and a choice it refuses
-is put back, with the reason under it. These four are taken while the service runs; every other
+is put back, with the reason under it. These five are taken while the service runs; every other
 setting is read when it starts, so run `stop` and `start` after changing one by hand.
 
 ### The base color
@@ -679,6 +680,7 @@ player usually changes:
 | `window.browser`, `window.profile` | `null` | The window's browser and its profile folder ([The window](#the-window)). |
 | `theme.base`, `theme.appearance` | `"0,0,255"`, `"dark"` | The colors (above; also in the pop-up). |
 | `page.orientation` | `"auto"` | The layout (above; also in the pop-up). |
+| `page.controls` | `"show"` | `"hide"` leaves the controls off the activity views (also in the pop-up). |
 | `telemetry.enabled` | `true` | `false` leaves the game's telemetry stream alone ([Telemetry](#optional-the-telemetry-stream)). |
 | `rig_input.enabled` | `false` | `true` reads the MOZA rig's mode buttons ([Rig reader](#optional-the-rig-reader-moza-only)). |
 | `record.enabled` | `false` | `true` keeps a recording of each run of the game ([Session recorder](#optional-the-session-recorder)). |

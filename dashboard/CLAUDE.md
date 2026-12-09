@@ -1897,6 +1897,18 @@ Combat's "Destroyed" all went; the payload keeps every one of those fields
 Selling's `unverified` note (how to read a sale's quantity) is still drawn. The rig reference is
 not fitted: it scrolls its own rows.
 
+**Rig controls (plan DX, stage DX-P1).** `service.page.controls` hides the controls block on Travel,
+Mining, Salvage, Combat and Cargo. `applyPage(pg)` keeps the word in one variable, `ctlWord`, set
+there before the layout's early returns (only the text `"hide"` hides: a message without
+`service.page` or without `controls` shows the block), and `controlsBlock()` returns null while it is
+`"hide"`, so no call site changes and a renderer added later follows by itself: `drawBlocks` drops the
+block and `fit()` gives its room to the view in the render of the message that carries the word (no
+reload; `applyPage` runs before `renderView`). Cargo's "At a stop" line (`m.keys`) is its own block and
+stays; the rig reference is not touched. Tests: `tests/test_page_controls.py` (`Static`: DX-R33 and the
+part's markup; `SwitchInTheBrowser`: DX-R30 to R32 and R34 to R36, one real service, a hook that
+writes the word into each message). Run alone with
+`python -m unittest discover -s dashboard/tests -p "test_page_controls.py"` (about 110 s).
+
 **Combat's records (stage CB2 part A, Dec 8 and 9; `design/updates/combat/COMBAT.md`, DECISIONS VW-36 and VW-40, rulings U85 to U90):** the section "Combat's records" of `app.js` draws CB1's keys and words nothing: a line is toned exactly when its `tone` key is "warn" (or "bad"), never by its words. Toned lines stand in the caution band (`ul.cwarn`) under the contract card and never give way; the same lines untoned stand in the records pane (`section.ref.cbr`, "From the game's records"), beside the contract in a ship and first in the reference row on foot, which gives way at 2.7, unless it holds an untoned site line: then it is held and its other lines go one by one, the last first, counted on its "+N more" with `expect_more` as the base. Past the third `expect` line a line goes at 6.5, the partial-pay line at 6.6; FIT 6.4, RECENT rows 6.3 (the oldest first), `law.crime` in the law pane, which a crime alone draws too (`lawShown()`: a jurisdiction, a mark or a crime; the lead's ruling on review T489, fix round T499). On foot with the cards drawn, the block beside them is drawn only when it holds something (`ship_left`, `health` or a law pane); without the cards a `law` object keeps main's "No contract" block. The cards (`.fams`, with no contract) take a kind of fact off every card at once (OFFERED 6.9 to PAY 6.0), then the untoned card lines (5.5 to 5.3), then the cards after the first (2.9, counted); the estimates' source (`after_est_from`) is in sight only while a drawn card's PAY estimate is drawn (`style.css`, `.fams:not(:has(.fam:not(.is-cut) [data-est]:not(.is-cut)))`); a card with its eight fact keys null carries the held line "?: solo, risk, rep, pay, marked". PG-15's cap is built in `fit()` (`uncap()` first, `capBelow()` after `fitText()` and again after `growLeads()`, Combat only): a tally figure, the ship's name, the contract title or Health's and Your ship's big line as large as the current objective drops to the largest type token below it, never under 18 px, and carries `data-capped`. Combat's contract card's counted objective lines ("2 more above", "+ 1 more") give way at 1.9, one level after the rows they count (`cbCounted()`, the lead's ruling of Dec 8: "Objective N of M" already says where the player stands); every other view's card keeps them. While they stood, an on-foot contract in L-on with the hand-pick bar overflowed by 5 to 51 px; with them gone the spare is 12 px (f2, f3), 28 px (f3-open) and 16 px (f5) [seen, Dec 8]. With a contract at 1920 x 1080, the terminal and the readings band on, the tally (4) gives way and the records pane (2.7) stays, the design's order (`test_page_browser.ReadoutsOnCombat`; DECISIONS VW-40). A model without CB1's keys draws Combat as before (`OldAndNewMeetInTheBrowser`).
 
 **The dashboard without a game plan on the page** (plan T277 stages P4a, P4b and P5, 2026-12-06 to
@@ -5048,7 +5060,10 @@ All of it is one block of `service.py` (`_setup_record` to `_rec_status`, `page_
     None), the reader's dict never changed, so the VTOL rules and the no-VTOL item can read it.
   - `page`: DESIGN §4.6's projection (`page_projection`) at each publish whose message changed and at
     each open, the scan figures under `scan`, `band.power` a list of 1/0, `balance` a bool, alerts
-    `kind:level`; `page` `{"clients": n}` when the page streams change.
+    `kind:level`; `page` `{"clients": n}` when the page streams change. Since plan DX the line's
+    `alerts` are the alerts that hold, dismissed on the page or not: the service writes the
+    `kind:level` of the alerts it sent, then those of `alerts_dismissed` not in the list yet, so check
+    C5 still sees a failed preflight the user dismissed.
   - `log` `{"what": "session", "first": <the session's first line time, UTC ms>, "change": <the
     build number when it is digits>}` at each new log session. After "game appeared" only a session
     the follower starts from then on (`follower.sessions` past `_rec_log_base`, taken in
@@ -5884,13 +5899,14 @@ takes `tan(` for the color tan.
 Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "The gear", "The pop-up",
 "The endpoint" and stage S3: a gear at the end of the status strip opens a modal pop-up with the
 three settings of `config.json` (`theme.base`, `theme.appearance`, `page.orientation`; a fourth,
-`terminal.enabled`, since stage S4-B: "Stage S4-B" at the end of this section), and the
+`terminal.enabled`, since stage S4-B: "Stage S4-B" at the end of this section; and a fifth,
+`page.controls` (plan DX, stage DX-P1)), and the
 service writes each through one `CHANGE` route, `POST /api/settings` ([`STATE.md`](STATE.md), "The
 settings write", has its answers). The user has seen none of it.
 A fifth key, `page.controls` ("show", the default, or "hide": the controls block on each activity
 view; DECISIONS ST-11), is taken by `POST /api/settings` since plan DX's stage DX-S (Dec 9), read
 live as `page.orientation` is and sent as `service.page.controls`; its part in the pop-up and the
-views without the block are stage DX-P1, not built yet. Tests: `tests/test_controls_setting.py`
+views without the block are stage DX-P1's (the fifth part, below, and "Rig controls" in "The page"). Tests: `tests/test_controls_setting.py`
 (DX-R20 to R23).
 
 - **The gear** is the strip's last thing, 10 px after the switcher: the cell stays `.sw` (a `<div>`
@@ -5979,6 +5995,19 @@ page" and "The brief for S4-B", in a worktree (T107) from `main` at `fcc5d2a`; t
   is left out), and the help line. A choice goes out on the click or the arrow key, with no
   confirmation (the user's answer), through `sendSetting` like the other groups: the group disabled
   and the cell busy until a message carries it. In a replay both cells are disabled.
+- **The fifth part**, "Rig controls" (plan DX, stage DX-P1), between Layout and Claude terminal:
+  two joined cells, Hide then Show (radios named `controls`), a refusal line `#set-ctl-err` and a
+  help line `#set-ctl-help`, built as the Claude terminal's part. `SET_GROUPS` has
+  `controls: "page.controls"`, `SET_NAMES` "Rig controls"; `settingsOf` reads `svc.page.controls`
+  (anything but `"hide"`, no key included, reads as Show); a click goes through `sendSetting` like
+  the other groups, so the clicked cell is busy while the choice is on its way and the cells show
+  what a message carries. Help with Show in force: "The stick and throttle controls for the mode
+  are listed on Travel, Mining, Salvage, Combat and Cargo."; with Hide: "Not listed on the views;
+  their other blocks get the room. The rig reference still has every control."
+- **At 1920 x 1080 the pop-up now scrolls inside itself** by 22 px (content 1,068 px in a 1,046 px
+  box, the terminal's longest help line shown), with the connection and with the "No connection"
+  notice; at 1080 x 1920 everything is in sight (1,226 px). The spacing was left as it was (a new
+  spacing is a Designer's).
 - **`settingsOf`** needs `service.terminal` as a boolean (else the message is not used, as for a bad
   theme) and reads `service.mode`; `setGoing` holds the choice on its way, from the click until its
   control is free, for the help line and for `fillSettings`, which counts a group as on its way from
@@ -6010,9 +6039,10 @@ fragment before it) and `SwitchReload` (15, three tests: a page served off told 
 page told its served value for 10 s never reloads; a page served stale at every load, its document
 rewritten with the Fetch domain, reloads every 3 s or more), `SwitchInThePopUp` (17 to 20: On then
 Off with real pointer events in the window, the stand-in up, then gone within 6 s; an arrow key held
-with the Fetch domain is one post and a second key sends nothing; the four help lines; twelve Tabs
-and one stop each way) and `SwitchRoom` (21: the floor at three sizes with and without the notice,
-16 px parts at 1080 and 24 px above 1200, no scroll at 1920 x 1080 with the notice). In
+with the Fetch domain is one post and a second key sends nothing; the four help lines; fourteen Tabs
+(the Rig controls group one more stop) and one stop each way) and `SwitchRoom` (21: the floor at three
+sizes with and without the notice, 16 px parts at 1080 and 24 px above 1200, the box inside the window
+at 1920 x 1080 with the notice (it scrolls by 22 px since stage DX-P1)). In
 `test_terminal_switch.py`, S4-A's review leftover: off clears the kept output (mutant X3).
 
 **Captures** (54: off, on, tab, busy, busy off, refused, saved, replay, no connection; both looks;

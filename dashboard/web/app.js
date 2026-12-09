@@ -816,6 +816,32 @@
 
   // ---------------------------------------------------------------- alerts (board.alerts only)
 
+  /* The x of a box (plan DX §5.8, DECISIONS PG-20; the look: design/dismiss/DISMISS.md, option A): the
+     page's #i-x in a 44 px hit area, the last child of the box it closes. The toast's x hides the toast
+     (the page's own box). An alert's and the plan note's x ask the service to dismiss the box by the key
+     it was sent with (dismissX): the box goes when a message without it arrives, so the page hides
+     nothing by itself, keeps no list and makes no key. */
+  function dismissButton(label, onClick) {
+    const b = h("button", "dismiss", icon("x"));
+    b.type = "button";
+    b.setAttribute("aria-label", label);
+    b.title = "Dismiss";
+    b.addEventListener("click", onClick);
+    return b;
+  }
+  /* One request per click, through change() (one change at a time, the second click of a double click
+     ignored, a refusal said in the toast). A pointer click (`detail` above 0) less than MOVED_MS after
+     the box was drawn anew (`drawnAt()`) sends nothing and says nothing: the box moved there under the
+     pointer, and there is no undo (PG-20). A key press (`detail` 0) is taken. */
+  function dismissX(label, key, what, drawnAt) {
+    const b = dismissButton(label, (e) => {
+      if (e.detail > 0 && moved(drawnAt())) return;
+      change("/api/dismiss", { key: key() }, b, what, null, e);
+    });
+    return b;
+  }
+  let alertsAt = 0;                    // when renderAlerts last rebuilt the band (Date.now()): the x's guard
+
   function renderAlerts(b) {
     let items = (b && b.alerts) || [];
     if (HIDE_ALERT_THE_VIEW_SHOWS && b && b.view.name === "preflight" && b.model && b.model.verdict === "fail") {
@@ -826,6 +852,7 @@
     const key = JSON.stringify(items);
     if (ui.alerts.dataset.key === key) return;
     ui.alerts.dataset.key = key;
+    alertsAt = Date.now();             // past the return above: an unchanged band does not start the guard again
     ui.alerts.textContent = "";
     lives.alerts = [];
     // The band is capped (the board sends the most severe first): past ALERTS_SHOWN the rest are
@@ -833,12 +860,16 @@
     const rest = items.length > ALERTS_SHOWN ? items.slice(ALERTS_SHOWN - 1) : [];
     if (rest.length) items = items.slice(0, ALERTS_SHOWN - 1);
     const kind = (a) => h("span", "alert__kind", a.kind || "", num(a.t_ms) ? h("span", "alert__at num", timeText(a.t_ms)) : null);
+    // each drawn alert the service sent a key with has its x; "+N more" never has one (PG-20)
+    const xOf = (a) => typeof a.key === "string" && a.key
+      ? dismissX("Dismiss: " + (a.title === null || a.title === undefined ? "" : String(a.title)), () => a.key, "The alert", () => alertsAt)
+      : null;
     items.forEach((a, i) => {
       const tone = a.level === "bad" ? "bad" : a.level === "ok" ? "ok" : "warn";
       const ic = tone === "bad" ? "stop" : tone === "ok" ? "ok" : "warn";
       if (i >= FULL_ALERTS) {
         const line = h("div", "alert alert--" + tone + " alert--line",
-                       icon(ic, "alert__icon"), kind(a), t("b", "alert__title", a.title));
+                       icon(ic, "alert__icon"), kind(a), t("b", "alert__title", a.title), xOf(a));
         line.setAttribute("role", "alert");
         line.dataset.id = a.id;
         ui.alerts.appendChild(line);
@@ -855,7 +886,7 @@
       } else if (a.text) {
         body.appendChild(text);
       }
-      const box = h("div", "alert alert--" + tone, icon(ic, "alert__icon"), body, a.do ? t("p", "alert__do", a.do, 3) : null);
+      const box = h("div", "alert alert--" + tone, icon(ic, "alert__icon"), body, a.do ? t("p", "alert__do", a.do, 3) : null, xOf(a));
       box.setAttribute("role", "alert");
       box.dataset.id = a.id;
       ui.alerts.appendChild(box);
@@ -5276,13 +5307,25 @@
     show(ui.feedEmpty, want.length === 0);
   }
 
+  /* The plan note: drawn when the plan's notice is a text and the service does not say it is dismissed
+     (`notice_shown` false); with a `notice_key` it has the x. Drawn anew (the x's guard starts again)
+     when it goes from not drawn to drawn or its key changes; a message that leaves it as it is does not. */
+  let noteAt = 0, noteKey = null, noteDrawn = false;
   function renderPlanNote(b) {
-    const note = b && b.plan && b.plan.notice;
+    const p = b && b.plan;
+    const note = p && typeof p.notice === "string" && p.notice && p.notice_shown !== false ? p.notice : "";
+    const key = note && typeof p.notice_key === "string" && p.notice_key ? p.notice_key : null;
+    if (note && (!noteDrawn || key !== noteKey)) noteAt = Date.now();
+    noteDrawn = !!note;
+    noteKey = key;
     show(ui.planNote, !!note);
     if (note) {
       setText(ui.planNoteT, note);
       ui.planNote.title = note;
     }
+    const x = ui.planNote.querySelector(".dismiss");
+    if (noteKey && !x) ui.planNote.appendChild(dismissX("Dismiss: the plan's note", () => noteKey, "The note", () => noteAt));
+    else if (!noteKey && x) x.remove();
   }
 
   // ---------------------------------------------------------------- the desk panel
@@ -5373,7 +5416,7 @@
     const r = ui.swMore.getBoundingClientRect(), f = ui.frame.getBoundingClientRect(), k = drawnScale();
     ui.toast.style.setProperty("--right", Math.max(8, Math.round((f.right - r.right) / k)) + "px");
     ui.toast.textContent = "";
-    ui.toast.append(icon("warn"), h("span", "", text));
+    ui.toast.append(icon("warn"), h("span", "", text), dismissButton("Dismiss the message", hideToast));   // shown again whatever was hidden
     show(ui.toast, true);
     toastUntil = Date.now() + TOAST_SECONDS * 1000;
   }
