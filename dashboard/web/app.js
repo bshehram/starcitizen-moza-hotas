@@ -417,7 +417,14 @@
      (when it starts, on a resize of the window and when the setting changes), and divides what it
      measures on the screen by drawnScale(). Nothing here runs on the tick. */
   const ORIENTS = new Set(["auto", "landscape", "portrait"]);
+  /* page.controls (plan DX §5.8, stage DX-P1): the controls block on Travel, Mining, Salvage, Combat
+     and Cargo hidden or shown. The page's one copy of the word: set only in applyPage, read only in
+     controlsBlock, which returns no block while it is "hide", so the views' other blocks get the room
+     in the render that carries the change (applyPage runs before renderView; no reload). Fail open:
+     only the text "hide" hides; a message without `service.page` or without the key shows it. */
+  let ctlWord = "show";
   function applyPage(pg) {
+    ctlWord = pg && typeof pg === "object" && pg.controls === "hide" ? "hide" : "show";   // before the layout's early returns
     const want = pg && typeof pg === "object" ? pg.orientation : null;
     if (typeof want !== "string" || !ORIENTS.has(want)) return;
     if (document.documentElement.dataset.orient === want) return;
@@ -1346,6 +1353,7 @@
      portrait). What they do, never whether they were checked in a ship: the rows' `status` is not
      drawn (T221, DECISIONS VW-10). */
   function controlsBlock(c, prio, rowAt) {
+    if (ctlWord === "hide") return null;   // page.controls (DX-P1): drawBlocks skips it, and fit() gives its room to the view
     return B("ctl", "ctl frame", c, (d) => {
       const n = h("div", "",
                   h("h2", "ctl__title cap", icon("stick"), h("span", "", d.title),
@@ -5390,7 +5398,7 @@
      are written when it opens, with each message, when the window is resized or the layout changes
      (writeFitNote hands on the frame's percentage) and when the browser's scheme changes. */
   const SET_HOLD_MS = 15000;           // a choice saved and not picked up yet keeps its control busy at most this long
-  const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", terminal: "terminal.enabled" };   // radio name -> key
+  const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", controls: "page.controls", terminal: "terminal.enabled" };   // radio name -> key
   // The Claude terminal's help line (stage S4, "What the user sees"): the user's to change. Both "on"
   // wordings say that Off ends Claude's conversation at once, and where it is kept: there is no other
   // warning (no confirmation, the user's answer).
@@ -5399,6 +5407,11 @@
     window: "Claude runs in this window's panel. Off ends Claude's conversation at once; it stays in Claude Code's own /resume list. Changing it reloads every open dashboard page.",
     tab: "Claude runs in the dashboard's own window, not in this tab. Off ends Claude's conversation at once; it stays in Claude Code's own /resume list. Changing it reloads every open dashboard page.",
     replay: "No terminal in a replay.",
+  };
+  // The Rig controls' help line (plan DX §5.8), by the word in force.
+  const SET_CTL_HELP = {
+    show: "The stick and throttle controls for the mode are listed on Travel, Mining, Salvage, Combat and Cargo.",
+    hide: "Not listed on the views; their other blocks get the room. The rig reference still has every control.",
   };
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
@@ -5413,6 +5426,7 @@
     baseMsg: $("set-base-msg"), baseHelp: $("set-base-help"), baseFixed: $("set-base-fixed"), madeT: $("set-made-t"),
     appMsg: $("set-app-msg"), appHelp: $("set-app-help"),
     layErr: $("set-lay-err"), layMsg: $("set-lay-msg"), layMsgT: $("set-lay-msg-t"), layHelp: $("set-lay-help"),
+    ctlErr: $("set-ctl-err"), ctlHelp: $("set-ctl-help"),
     termErr: $("set-term-err"), termHelp: $("set-term-help"),
   };
   let setNow = null;                  // what the last message says the service runs with (settingsOf), or null
@@ -5426,18 +5440,20 @@
   let setHeldLines = [];              // the lines saying a choice was not sent because another was on its way
   let setGoing = null;                // {key, value}: the choice on its way, from the click until its control is free
   const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout",
-                      "terminal.enabled": "Claude terminal" };   // in the toast
+                      "page.controls": "Rig controls", "terminal.enabled": "Claude terminal" };   // in the toast
 
-  /* The four settings and what the service made of the base, from a message; its mode (a replay has
+  /* The five settings and what the service made of the base, from a message; its mode (a replay has
      no terminal). The terminal's switch is `service.terminal`, a boolean (stage S4): a message without
-     one is not used. */
+     one is not used. The Rig controls' word is `service.page.controls`: only "hide" reads as Hide, a
+     message without it reads as Show (plan DX §5.8; the page's own copy is ctlWord, set in applyPage). */
   function settingsOf(svc) {
     const th = svc && svc.theme, pg = svc && svc.page;
     if (!th || typeof th !== "object" || !pg || typeof pg !== "object") return null;
     if (typeof th.base !== "string" || !SET_BASE.test(th.base)) return null;
     if (!["dark", "light", "system"].includes(th.appearance) || !ORIENTS.has(pg.orientation)) return null;
     if (typeof svc.terminal !== "boolean") return null;
-    return { base: th.base, appearance: th.appearance, orientation: pg.orientation, fixed: th.fixed === true,
+    return { base: th.base, appearance: th.appearance, orientation: pg.orientation, controls: pg.controls === "hide" ? "hide" : "show",
+             fixed: th.fixed === true,
              look: th.accent === "look", pale: num(th.pale) ? th.pale : 0, paleLight: num(th.pale_light) ? th.pale_light : 0,
              terminal: svc.terminal ? "on" : "off", live: svc.mode === "live" };
   }
@@ -5458,11 +5474,12 @@
     show(el, true);
   }
   function lineOf(key) {
-    return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : key === "terminal.enabled" ? sp.termErr : sp.layErr;
+    return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : key === "terminal.enabled" ? sp.termErr
+      : key === "page.controls" ? sp.ctlErr : sp.layErr;
   }
   function settingNow(key) {
     return !setNow ? null : key === "theme.base" ? setNow.base : key === "theme.appearance" ? setNow.appearance
-      : key === "terminal.enabled" ? setNow.terminal : setNow.orientation;
+      : key === "terminal.enabled" ? setNow.terminal : key === "page.controls" ? setNow.controls : setNow.orientation;
   }
   function radios(name) {
     return Array.from(sp.dlg.querySelectorAll('input[type="radio"][name="' + name + '"]'));
@@ -5537,6 +5554,7 @@
         " now. By default that is Windows' app mode.");
     }
     writeSetLayout();
+    if (setNow) setText(sp.ctlHelp, SET_CTL_HELP[setNow.controls]);   // the word in force, not the click
     writeSetTerm();
   }
   function writeSetLayout() {         // the layout's help line, and the amber note when the frame is drawn to fit
@@ -5576,7 +5594,7 @@
     setOpener = e && e.currentTarget ? e.currentTarget : sp.gear;
     setTyped = false;
     sp.field.removeAttribute("aria-invalid");
-    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.termErr]) if (!setSaved || el !== setSaved.line) say(el, null);
+    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr]) if (!setSaved || el !== setSaved.line) say(el, null);
     fillSettings();
     sp.dlg.showModal();
     sp.gear.setAttribute("aria-expanded", "true");

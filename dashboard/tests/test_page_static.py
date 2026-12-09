@@ -1737,7 +1737,7 @@ class TerminalSwitch(unittest.TestCase):
         dlg = self.html[self.html.index('<dialog class="set"'):self.html.index("</dialog>")]
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
         self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
-                                 ("set-term-h", "Claude terminal")])
+                                 ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal")])   # Rig controls: plan DX, stage DX-P1
         part = dlg[dlg.index('aria-labelledby="set-term-h"'):dlg.index('<footer class="set__foot">')]
         self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-term-h">', part)
         self.assertEqual(re.findall(r'<input type="radio" name="terminal" value="(\w+)"><span>(\w+)</span>', part),

@@ -217,6 +217,18 @@
       <p class="set__msg set__msg--warn" id="set-lay-msg" hidden><svg class="i"><use href="#i-warn"/></svg><span id="set-lay-msg-t"></span></p>
       <p class="set__help" id="set-lay-help"></p>
     </section>
+    <!-- Plan DX, stage DX-P1: the controls block on Travel, Mining, Salvage, Combat and Cargo hidden or
+         shown, applied on the click as the Claude terminal's switch is; every open page follows with the
+         message that carries it, with no reload. -->
+    <section class="set__part" aria-labelledby="set-ctl-h">
+      <h3 class="cap" id="set-ctl-h">Rig controls</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-ctl-h">
+        <label class="seg__b"><input type="radio" name="controls" value="hide"><span>Hide</span></label>
+        <label class="seg__b"><input type="radio" name="controls" value="show"><span>Show</span></label>
+      </div>
+      <p class="set__msg" id="set-ctl-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-ctl-err-t"></span></p>
+      <p class="set__help" id="set-ctl-help"></p>
+    </section>
     <!-- Stage S4 (design/settings/S4-terminal-switch.md): the Claude terminal on or off, applied on the
          click with no confirmation (the user's answer); every open dashboard page reloads when the
          message carries it. One line for what comes back, restyled amber as the layout's is. -->

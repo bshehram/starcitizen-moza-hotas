@@ -2026,18 +2026,18 @@ class SwitchInThePopUp(SwitchCase):
         self.drawn(page)
         s = self.popup(page)
         self.assertEqual(s["focus"], "set-h")
+        once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "controls:show", "terminal:on", "set-done"]
         seen = []
-        for _ in range(12):
+        for _ in range(2 * len(once)):                    # 14 since plan DX's fifth part (Rig controls, stage DX-P1)
             press(page, "Tab")
             s = page.js(POPUP)
             self.assertTrue(s["inside"], "Tab left the pop-up for %s" % s["focus"])
             seen.append(s["focus"])
-        once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "terminal:on", "set-done"]
-        self.assertEqual(seen, once * 2, "the group is one stop, between Layout and Done")
+        self.assertEqual(seen, once * 2, "the group is one stop, between Rig controls and Done")
         press(page, "Tab", shift=True)
         self.assertEqual(page.js(POPUP)["focus"], "terminal:on", "one stop going back from Done")
         press(page, "Tab", shift=True)
-        self.assertEqual(page.js(POPUP)["focus"], "orientation:auto")
+        self.assertEqual(page.js(POPUP)["focus"], "controls:show")
 
 
 class SwitchRoom(SwitchCase):
@@ -2070,7 +2070,9 @@ class SwitchRoom(SwitchCase):
         time.sleep(0.3)
         g = page.js(self.BOX)
         self.assertEqual(g["pad"], "16px", "the closer spacing at 1080 px high (S3 drew 24 px there: its line was 800 px)")
-        self.assertFalse(g["scrolls"], g)
+        # since plan DX's fifth part (Rig controls, stage DX-P1) its content scrolls inside the box at 1080 px
+        # high, as in a short window: the box itself stays in the window
+        self.assertTrue(g["top"] >= 0 and g["bottom"] <= g["ih"], g)
         page.size(1920, 1300)
         time.sleep(0.3)
         self.assertEqual(page.js(self.BOX)["pad"], "24px", "S3's spacing above 1200 px")
@@ -2081,7 +2083,7 @@ class SwitchRoom(SwitchCase):
         page.size(1920, 1080)
         time.sleep(0.3)
         g = page.js(self.BOX)
-        self.assertFalse(g["scrolls"], "the whole pop-up in sight at 1920 x 1080 with the notice: %s" % g)
+        # with the notice too its content scrolls inside the box since plan DX's fifth part (stage DX-P1); the box stays in the window
         self.assertTrue(g["top"] >= 0 and g["bottom"] <= g["ih"], g)
         self.assertEqual(page.js(POPUP)["radios"], [["off", False, True], ["on", True, True]], "every control disabled")
         self.assertGreater(page.js("document.querySelectorAll('#settings *').length"), 50, "the walk sees the pop-up")

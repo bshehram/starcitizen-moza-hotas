@@ -3765,6 +3765,9 @@ class SettingsWithoutTheService(unittest.TestCase):
         self.assertTrue(s["fieldOff"] and s["applyOff"])
         self.assertEqual({r[2] for r in s["app"] + s["lay"]}, {True}, "every radio disabled")
         self.assertTrue(s["open"])
+        # at 1920 x 1080 with the notice the pop-up scrolls inside itself since plan DX's fifth part (stage
+        # DX-P1): Done is scrolled to, as a user would, before the click
+        page.js("document.getElementById('set-done').scrollIntoView({block: 'nearest'})")
         page.click("#set-done")
         self.assertFalse(page.js("document.getElementById('settings').open"), "Done still closes it")
 
