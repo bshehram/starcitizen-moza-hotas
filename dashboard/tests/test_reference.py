@@ -3606,8 +3606,11 @@ class CardTablesInTheHash(unittest.TestCase):
         self.assertNotEqual(self.hash_of(text), self.br.inputs_hash())
 
     def test_a_changed_job_moves_it(self):
-        """A key's job wording is what its press rows in controls.json say (T221): the AP key's hold."""
-        text = self.edit_in('MTQ_L', r"\{'Press': 'hold', 'Screen': '([^'\\]+)'", lambda s: s + ' (edited)')
+        """A key's job wording is what its press rows in controls.json say (T221). No row has a job
+        since 2026-12-08 (root reference/ISSUES.md item 35), so a hold job is added to the AP key's row."""
+        text = self.edit_in('MTQ_L', r"'Actions': \['v_autoland'\]()",
+                            lambda s: ", 'Jobs': [{'Press': 'hold', 'Screen': 'Autoland', 'Actions': ['v_autoland']}]")
+        self.assertIn("'Jobs': [{'Press': 'hold'", text)
         self.assertNotEqual(self.hash_of(text), self.br.inputs_hash())
 
     def test_fields_controls_json_does_not_read_do_not_move_it(self):

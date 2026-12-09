@@ -160,7 +160,7 @@ whole throttle panel: the cards' `cards/*.svg` hold it.
 | `status` | string or absent | The primary function's status: `flown`, `unverified` or `trial` (`_meta.status` says what each means). Absent = the docs record neither a flight report nor a doubt about how that binding behaves (doubts about which physical control carries a number, and about the game defaults the profile clears, are not statuses). On a row with `jobs`, the more doubtful of its jobs' statuses (flown < absent < unverified < trial). | `STATUS` in the script, each entry quoting whole sentences of root `CLAUDE.md`. |
 | `status_ref` | string or absent | Where the status's sentences sit: places in root `CLAUDE.md` ("§4 Mining; §11.1") or items of its issue log ("reference/ISSUES.md item 24"); present with `status`, except on a row whose jobs carry their own (read the jobs'). | The quotes' places in `STATUS`. |
 | `status_when` | string or absent | When a `flown` confirmation was made, where the docs say: a date ("2026-11-26") or a month and build ("June 2026, Alpha 4.8"). Absent = the docs give no date (one exception, toggle A's two rows: "Status values" below). So a page can say how old a confirmation is. | `STATUS` (`When`), checked to sit beside a quote. |
-| `jobs` | list or absent | Only where a tap and a hold on one press do different things (js2 8, js2 10): `[{press: "tap" or "hold", text, actions: [action], modes: {mode: "live" / "none" / "unknown"}, status?, status_ref?, status_when?}]`. | Table (`Jobs`), checked against the actions' activation modes. |
+| `jobs` | list or absent | Only where a tap and a hold on one press do different things (no row since 2026-12-08, when the ALT and AP keys, js2 8 and 10, became one action each on the press: root `reference/ISSUES.md` item 35; until then those two): `[{press: "tap" or "hold", text, actions: [action], modes: {mode: "live" / "none" / "unknown"}, status?, status_ref?, status_when?}]`. | Table (`Jobs`), checked against the actions' activation modes. |
 | `variants` | list or absent | The other operator modes' jobs on the same press: `[{mode, text, card, status?, status_ref?, status_when?}]`, in card order. `text` is the screen wording ("Salvage beam spacing wider (step)"), `card` the printed one ("gap +"). | Table (`ScreenVariants`, `Variants`, `VariantActions`), `STATUS`. |
 | `card` | object | The printed card's wording: `{primary, hint?}` (hint absent when the card prints none). The card's variants are `variants[].card`. | Table. |
 | `modes` | object | For each mode id: what the press does there (below). | `MOZA.xml` actionmaps and `maps`. |
@@ -190,27 +190,28 @@ when it is `"none"` in all of them.
 
 So under a Mining filter: `variant` = changes job, `primary` with `modes.combat == "primary"` =
 keeps its job, `primary` with `modes.combat != "primary"` = a job of this mode, `none` = does
-nothing, `unknown` = say nothing. A tap / hold row's `jobs[].modes` tell which half acts (js2 10
-in Mining: the hold, Autoland, is live; for the tap, docking, the docs do not say).
+nothing, `unknown` = say nothing. A tap / hold row's `jobs[].modes` tell which half acts (no row
+has jobs since 2026-12-08; until then js2 10 in Mining: the hold, Autoland, was live, and for the
+tap, docking, the docs did not say).
 
 Counts (2026-11-28): combat 78 primary / 15 none / 3 unknown; missile 60 / 2 variant / 18 / 16;
 scan 62 / 0 / 18 / 16; mining 61 / 7 / 25 / 3; salvage 62 / 15 / 16 / 3. Under the Flight filter:
 82 rows live, 11 do nothing, 3 unknown (the star map, the quantum drive, the radar ping).
 
-## Status values (counted on 96 rows and 24 variants, 2026-11-28)
+## Status values (counted on 96 rows and 27 variants, 2026-12-08)
 
 | Status | Rows | Variants | Meaning |
 | --- | --- | --- | --- |
-| `flown` | 14 | 3 | Confirmed in a ship: root `CLAUDE.md` says it worked in flight. |
-| `unverified` | 20 | 7 | Bound, not yet confirmed in a ship. Most are loaded in the game; a binding changed since the last load is unverified too, and its quote says so (none on 2026-11-28, after the 2:09 PM load). |
-| `trial` | 0 | 2 | The docs call the binding a trial. |
-| absent | 62 | 12 | The docs record neither a flight report nor a doubt about the binding. |
+| `flown` | 16 | 3 | Confirmed in a ship: root `CLAUDE.md` says it worked in flight. |
+| `unverified` | 24 | 7 | Bound, not yet confirmed in a ship. Most are loaded in the game; a binding changed since the last load is unverified too, and its quote says so (none after the load of 6:37 PM on 2026-12-08). |
+| `trial` | 0 | 5 | The docs call the binding a trial. |
+| absent | 56 | 12 | The docs record neither a flight report nor a doubt about the binding. |
 
-js2 10 also carries per-job statuses (tap = Docking, unverified; hold = Autoland, flown). Thirteen
-rows carry `status_when`: js1 17 and 19, the scan-angle buttons (2026-11-28), js1 29 and the AB6 wing buttons 52 and 56 (2026-11-26), js2 RY (2026-11-27),
+No row carries per-job statuses since 2026-12-08 (until then js2 10's: tap = Docking, unverified;
+hold = Autoland, flown, 2026-11-27). Thirteen rows carry `status_when`: js1 17 and 19, the scan-angle buttons (2026-11-28), js1 29 and the AB6 wing buttons 52 and 56 (2026-11-26), js2 RY (2026-11-27),
 the five WPN-hat shield-face buttons js2 52 to 56 (2026-11-28),
 js2 Slider and Dial ("June 2026, Alpha 4.8"); so do three variants (the Mining jobs of js1 12, 13
-and 24, 2026-11-27) and one job (the js2 10 hold, 2026-11-27). js1 3's confirmation has no date in
+and 24, 2026-11-27). js1 3's confirmation has no date in
 the docs. One exception to "absent = no date": toggle A's two rows, js2 25 and 26 (flown since
 2026-12-02), carry no `status_when` although the docs date their confirmation, because "Dec 2" beside
 the mark put 23 px of the dials page's rows out of sight at 1920x1080 with the terminal and the ship

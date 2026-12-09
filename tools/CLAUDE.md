@@ -74,7 +74,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `INPUT-DIFF` = the game holds a different input for that action (a lost or replaced binding, or
   the profile not loaded since an edit), and `LEFTOVER` = a joystick binding the game holds that
   `MOZA.xml` does not declare (loading is an overlay, so a binding removed from the file lingers
-  in the game). Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. Before that date it
+  in the game). A clear the game holds counts as the clear whatever `activationMode` it keeps on
+  it (since 2026-12-08, when a load kept the old mode on a clear: root `CLAUDE.md` §2.5), and such
+  clears are listed apart, as information. Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. Before that date it
   compared actionmaps only and reported a clean result while two bindings were lost. Reads local
   files only. It can only be as fresh as the last time the profile was loaded in-game: the game
   writes the export when it quits, so load, quit, then run.

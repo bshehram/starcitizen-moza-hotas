@@ -3,7 +3,7 @@
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-124_%2B_14_clears-informational)](MOZA.xml)
+[![Bindings](https://img.shields.io/badge/bindings-122_%2B_16_clears-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
@@ -257,8 +257,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  138 actions, each with one `<rebind>`, across 22 action maps — 124 bindings plus 14 clears
-  (12 of game defaults, and 2 that empty slots an earlier version of the profile filled). The
+  138 actions, each with one `<rebind>`, across 22 action maps — 122 bindings plus 16 clears
+  (12 of game defaults, and 4 that empty slots an earlier version of the profile filled). The
   game keeps a single joystick input per action, so no action carries two.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
   **operator-mode reuse** — only one of those maps is live at a time, depending on whether the
@@ -273,7 +273,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   Salvation. The November 2026 changes — the 10 cleared defaults, *Docking* on the AP key,
   *Request Cargo Loading* on the ALT key and proportional reverse — were loaded in Alpha 4.10.3 and
   the game accepted every entry; proportional reverse was flown in an Avenger Titan. Docking and
-  cargo loading have not been exercised yet. On November 26 the decoupled toggle moved back to the
+  cargo loading were never exercised on those keys, and came off the rig on December 8. On November 26 the decoupled toggle moved back to the
   MTQ's COM hat press (a hold there pins the target), the AB6 wings became the power panel, the
   mining and salvage banks moved to the stick's right hat, and shield faces went on the MTQ's WPN
   hat as a trial. That version was loaded the same day and the wing power panel worked. The load
@@ -308,6 +308,12 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   within a quarter second, which a normal press often missed, and a quick tap of SPD now engages
   the quantum drive, which used to need a hold. That change was loaded the same afternoon and the
   game accepted it; it has not been confirmed in a ship yet.
+  That evening the FD, ALT and AP keys were set to fire on the press as well, one function each:
+  FD requests an inter-system jump, ALT requests landing (at a station that also reserves a
+  docking tube, which is how the Liberator docks) and AP starts Autoland. The two functions that
+  shared those keys left the rig: requesting cargo loading, which serves only the Hull series'
+  cargo spindles, and requesting ship-to-ship docking; both stay on the keyboard. That change is
+  loaded in the game (2026-12-08) and not yet confirmed in flight.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

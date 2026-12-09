@@ -537,7 +537,7 @@ def items():
         "U1": (B(tel={"in_vehicle": False}).tel(1000, in_vehicle=True, vehicle_class="ORIG_M80", vtol="DEPLOYED"), {}, "consistent"),
         "U2": (B().tel(1000, crew_role="GUNNER"), {}, "noted"),
         "U3": (B().tel(1000, vehicle_type="GROUND").page(1200, mode=None), {}, "consistent"),
-        "U4": (B(tel=lib).press("MTQ", 10, PRESS, hold=100), {}, "seen"),
+        "U4": (B(tel=lib).press("MTQ", 8, PRESS, hold=600), {}, "seen"),          # ALT, any length (item 35)
         "U5": (B().press("AB6", 2, PRESS, hold=900), {}, "seen"),
         "U6": (B().press("MTQ", 21, 1000, hold=None).press("AB6", 1, PRESS), {}, "seen"),
         "U7": (B(tel={"vehicle_class": "GAMA_Hyun"}).press("MTQ", 21, 1000, hold=None).press("AB6", 24, PRESS), {}, "seen"),

@@ -1815,6 +1815,74 @@ def act_sel(gid, aid):
     return '.rig .ar[data-act="%s/%s"]' % (gid, aid)
 
 
+def _jobs_row():
+    """The AP key's row (js2 10) with a tap and a hold, as it was until 2026-12-08 (root
+    reference/ISSUES.md item 35). No row of rig.json has jobs since, so the tests of the page's job
+    path use this one, served to the page in place of the real row (jobs_page). The statuses are the
+    fixture's own: the hold's (trial) draws a mark and the row's (unverified) draws none, so a page that
+    gives the hold's action the row's mark, or draws no job at all, fails."""
+    row = copy.deepcopy(ROWS["js2-10"])
+    row.pop("status_when", None)
+    row.update(text="Docking (tap); autoland (hold)", status="unverified")
+    every = [m["id"] for m in RIG["modes"]]
+    row["jobs"] = [{"press": "tap", "text": "Docking: initiate, cancel or undock", "actions": ["v_toggle_docking_request"],
+                    "modes": dict.fromkeys(every, "unknown"), "status": "unverified"},
+                   {"press": "hold", "text": "Autoland", "actions": ["v_autoland"],
+                    "modes": dict.fromkeys(every, "live"), "status": "trial"}]
+    row["actions"] = [a for a in row["actions"] if a["action"] != "v_toggle_docking_request"] + [
+        {"part": "primary", "map": "spaceship_docking", "action": "v_toggle_docking_request", "label": "Docking (Initiate)",
+         "activation": "tap"}]
+    return row
+
+
+JOBS_ROW = _jobs_row()
+
+# Installed before the page's script: the page's rig.json with JOBS_ROW in place of the row of its id
+# (counted in window.__jobsRow).
+JOBS_STUB = r"""
+(() => {
+  const row = %s, f = window.fetch;
+  window.__jobsRow = 0;
+  window.fetch = function (u) {
+    const r = f.apply(this, arguments);
+    if (!String(u).endsWith("/rig/rig.json")) return r;
+    return r.then((x) => x.json()).then((j) => {
+      j.rows = j.rows.map((o) => (o.id === row.id ? (window.__jobsRow += 1, row) : o));
+      return new Response(JSON.stringify(j), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+  };
+})();
+""" % json.dumps(JOBS_ROW)
+
+# the opened row's tap and hold lines: [tag, text, whether a trial mark follows]
+JOB_LINES = r"""
+Array.from(document.querySelectorAll('.rig .rr--sel[data-key=%s] .rr__v')).map((v) => [v.querySelector('.rr__t').textContent,
+  v.querySelector('.rr__vt').textContent, !!(v.nextElementSibling && v.nextElementSibling.matches('.rmk--trial'))])
+  .filter((x) => x[0] === "tap" || x[0] === "hold")
+"""
+
+
+@contextlib.contextmanager
+def jobs_page(case):
+    """For an ActionsInTheBrowser test: `case.page` is, for the block's length, a page of the class's
+    scene whose rig.json holds JOBS_ROW, left as setUp leaves the shared page, and ROWS holds JOBS_ROW
+    for the test's own expectations."""
+    p = case.edge.new_page(case.scene.url, before=(JOBS_STUB,))
+    case.page = p
+    try:
+        case.assertTrue(p.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+        p.click("#sw-rig")
+        case.assertTrue(p.wait("window.scdash.rig() !== null", 20))
+        case.assertEqual(p.js("window.__jobsRow"), 1, "the fixture row was not served")
+        case.setUp()
+        with mock.patch.dict(ROWS, {JOBS_ROW["id"]: JOBS_ROW}):
+            yield p
+    finally:
+        del case.page
+        p.close()
+        case.edge.browser.call("Target.closeTarget", {"targetId": p.target_id})
+
+
 class TheLayoutHelpersInOrder(unittest.TestCase):
     """Review T148's second round: rigChoose and its comment were put between rigApart's comment and
     rigApart. Each of the floor's helpers has its own comment straight above it (app.js read as text)."""
@@ -1862,8 +1930,11 @@ class TheListAsThePageReadsIt(unittest.TestCase):
         self.assertEqual(drive, {"cleared", "stock", "unbound"})          # an `off` group's three sections
         off = [a for g in LIST["groups"] if g["scope"] == "off" for a in g["actions"]]
         self.assertNotEqual(sum(a["state"] == "stock" for a in off), sum(a["state"] == "cleared" for a in off))
-        # a bound action whose mark is its job's, and one whose mark is its variant's, each unlike its row's
-        self.assertNotEqual(ROWS["js2-10"].get("status"), next(j for j in ROWS["js2-10"]["jobs"] if "v_autoland" in j["actions"]).get("status"))
+        # a bound action whose mark is its job's (on JOBS_ROW, the fixture: the job's draws a mark, the
+        # row's none), and one whose mark is its variant's, each unlike its row's
+        self.assertEqual(act("spaceship_movement", "v_autoland")["row"], JOBS_ROW["id"])
+        hold = next(j for j in JOBS_ROW["jobs"] if "v_autoland" in j["actions"])
+        self.assertNotEqual(JOBS_ROW.get("status") in MARKS, hold.get("status") in MARKS)
         self.assertNotEqual(ROWS["js1-12"].get("status"), next(v for v in ROWS["js1-12"]["variants"] if v["mode"] == "mining").get("status"))
 
 
@@ -2338,28 +2409,32 @@ class ActionsInTheBrowser(unittest.TestCase):
         self.entry("ship")
 
     def test_a_bound_action_s_badge_is_its_row_s_label_and_its_chip_opens_the_row(self):
-        p = self.page
-        a = act("spaceship_movement", "v_autoland")
-        row = ROWS[a["row"]]
-        sel = act_sel("spaceship_movement", "v_autoland")
-        self.assertEqual(p.js("document.querySelector(%s).textContent" % json.dumps(sel + " .rr__n")), row["label"])
-        self.assertIn("Throttle · ", p.js("document.querySelector(%s).textContent" % json.dumps(sel + " .rr__h")))
-        tags = p.js("Array.from(document.querySelectorAll(%s)).map((n) => n.textContent)" % json.dumps(sel + " .rr__tag"))
-        self.assertEqual(tags, ["hold"])                               # its job on the AP key is the hold
-        # its job (the AP key's hold, Autoland) is flown in rig.json: no mark since T221
-        self.assertEqual(row["jobs"][[j["press"] for j in row["jobs"]].index("hold")]["status"], "flown")
-        self.assertFalse(p.js("!!document.querySelector(%s)" % json.dumps(sel + " .rmk")), "no mark for a flown job")
-        text = self.open("spaceship_movement", "v_autoland")
-        self.assertIn("spaceship_movement / v_autoland", text)
-        p.click(sel + " .rchip")
-        self.assertTrue(p.wait("window.scdash.rig().state.page === %s" % json.dumps(row["view"]), 5))
-        self.assertEqual(self.state()["sel"], row["id"])
-        self.assertTrue(p.js("!!document.querySelector('.rig .rr--sel[data-key=%s]')" % json.dumps(row["id"])))
-        self.settle()
-        self.go_find()
-        self.assertEqual(self.state()["list"], "actions")              # the choice is kept
-        p.js("document.querySelector(%s).click()" % json.dumps(sel))  # closed again
-        self.settle()
+        with jobs_page(self) as p:                                     # the AP key with a tap and a hold (JOBS_ROW)
+            a = act("spaceship_movement", "v_autoland")
+            row = ROWS[a["row"]]
+            sel = act_sel("spaceship_movement", "v_autoland")
+            self.assertEqual(p.js("document.querySelector(%s).textContent" % json.dumps(sel + " .rr__n")), row["label"])
+            self.assertIn("Throttle · ", p.js("document.querySelector(%s).textContent" % json.dumps(sel + " .rr__h")))
+            tags = p.js("Array.from(document.querySelectorAll(%s)).map((n) => n.textContent)" % json.dumps(sel + " .rr__tag"))
+            self.assertEqual(tags, ["hold"])                           # its job on the AP key is the hold
+            # its job (the hold, Autoland) is a trial in the fixture and the row is not: the job's mark
+            self.assertEqual(row["jobs"][[j["press"] for j in row["jobs"]].index("hold")]["status"], "trial")
+            self.assertNotIn(row["status"], MARKS)
+            self.assertTrue(p.js("!!document.querySelector(%s)" % json.dumps(sel + " .rmk--trial")), "no mark for a trial job")
+            text = self.open("spaceship_movement", "v_autoland")
+            self.assertIn("spaceship_movement / v_autoland", text)
+            p.click(sel + " .rchip")
+            self.assertTrue(p.wait("window.scdash.rig().state.page === %s" % json.dumps(row["view"]), 5))
+            self.assertEqual(self.state()["sel"], row["id"])
+            self.assertTrue(p.js("!!document.querySelector('.rig .rr--sel[data-key=%s]')" % json.dumps(row["id"])))
+            # opened, the row says each half of the key, the hold with its mark
+            self.assertEqual(p.js(JOB_LINES % json.dumps(row["id"])),
+                             [[j["press"], j["text"], j["status"] == "trial"] for j in row["jobs"]])
+            self.settle()
+            self.go_find()
+            self.assertEqual(self.state()["list"], "actions")          # the choice is kept
+            p.js("document.querySelector(%s).click()" % json.dumps(sel))   # closed again
+            self.settle()
 
     def test_room_of_an_always_live_action_and_a_maybe_row(self):
         p = self.page
@@ -2936,14 +3011,16 @@ class ActionsInTheBrowser(unittest.TestCase):
         self.list("actions")
 
     def test_every_bound_action_shows_its_own_job_s_mark(self):
-        """A bound action's mark is its own job's (the AP key's hold), else its variant's (the right
-        hat's mining module), else its row's (§6.3)."""
-        marks = dict(self.page.js("Array.from(document.querySelectorAll('.rig .act__list .ar--bound')).map((n) => [n.dataset.act,"
-                                  " ((n.querySelector('.rmk') || {}).className || '').split(' ').filter((c) => /^rmk--/.test(c) && c !== 'rmk--bare').map((c) => c.slice(5))[0] || null])"))
-        bound = [(g, a) for g in LIST["groups"] if g["scope"] == "ship" for a in g["actions"] if a["state"] == "bound"]
-        self.assertTrue(bound)
-        for g, a in bound:
-            self.assertEqual(marks["%s/%s" % (g["id"], a["id"])], act_mark(g, a), a["id"])
+        """A bound action's mark is its own job's (the AP key's hold in JOBS_ROW, a trial on a row whose
+        own status draws none), else its variant's (the right hat's mining module), else its row's (§6.3)."""
+        with jobs_page(self) as p:
+            marks = dict(p.js("Array.from(document.querySelectorAll('.rig .act__list .ar--bound')).map((n) => [n.dataset.act,"
+                              " ((n.querySelector('.rmk') || {}).className || '').split(' ').filter((c) => /^rmk--/.test(c) && c !== 'rmk--bare').map((c) => c.slice(5))[0] || null])"))
+            bound = [(g, a) for g in LIST["groups"] if g["scope"] == "ship" for a in g["actions"] if a["state"] == "bound"]
+            self.assertTrue(bound)
+            self.assertEqual(marks["spaceship_movement/v_autoland"], "trial")     # the job's case is there
+            for g, a in bound:
+                self.assertEqual(marks["%s/%s" % (g["id"], a["id"])], act_mark(g, a), a["id"])
 
     def test_typed_text_finds_by_every_field_in_every_part_and_the_keys_count_it(self):
         """Every word in the label, internal name, description, group, or a bound control's label,

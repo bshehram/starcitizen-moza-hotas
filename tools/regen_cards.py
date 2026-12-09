@@ -524,16 +524,12 @@ MTQ_L = [
      'Screen': 'Star map', 'Where': 'HDG key', 'Group': 'keypad', 'Actions': ['v_starmap']},
     {'Label': '7', 'Primary': 'Engage quantum drive', 'Hint': 'SPD key',
      'Screen': 'Engage the quantum drive (tap or hold)', 'Where': 'SPD key', 'Group': 'keypad', 'Actions': ['v_toggle_qdrive_engagement']},
-    {'Label': '8', 'Primary': 'Landing req / hold: cargo', 'Hint': 'ALT key',
-     'Screen': 'Request landing (tap); request cargo loading (hold)', 'Where': 'ALT key', 'Group': 'keypad', 'Actions': ['v_atc_request', 'v_atc_loading_area_request'],
-     'Jobs': [{'Press': 'tap', 'Screen': 'Request landing', 'Actions': ['v_atc_request']},
-              {'Press': 'hold', 'Screen': 'Request cargo loading', 'Actions': ['v_atc_loading_area_request']}]},
+    {'Label': '8', 'Primary': 'Request landing', 'Hint': 'ALT key',
+     'Screen': 'Request landing (a pad, a hangar or a docking tube)', 'Where': 'ALT key', 'Group': 'keypad', 'Actions': ['v_atc_request']},
     {'Label': '9', 'Primary': 'Jump - inter-system', 'Hint': 'FD key',
      'Screen': 'Jump drive: request an inter-system jump', 'Where': 'FD key', 'Group': 'keypad', 'Actions': ['v_toggle_jump_request']},
-    {'Label': '10', 'Primary': 'Dock (tap) / autoland (hold)', 'Hint': 'AP key',
-     'Screen': 'Docking (tap); autoland (hold)', 'Where': 'AP key', 'Group': 'keypad', 'Actions': ['v_autoland', 'v_toggle_docking_request'],
-     'Jobs': [{'Press': 'tap', 'Screen': 'Docking: initiate, cancel or undock', 'Actions': ['v_toggle_docking_request']},
-              {'Press': 'hold', 'Screen': 'Autoland', 'Actions': ['v_autoland']}]},
+    {'Label': '10', 'Primary': 'Autoland', 'Hint': 'AP key',
+     'Screen': 'Autoland', 'Where': 'AP key', 'Group': 'keypad', 'Actions': ['v_autoland']},
     {'Label': '11', 'Primary': 'Speed limiter -', 'Hint': 'upper enc CCW',
      'Screen': 'Speed limiter down (step)', 'Where': 'Upper encoder, turn left', 'Group': 'upper encoder', 'Actions': ['v_ifcs_speed_limiter_decrement']},
     {'Label': '12', 'Primary': 'Speed limiter +', 'Hint': 'upper enc CW',
@@ -704,7 +700,7 @@ _ALWAYS = {'File': _C, 'In': '§5', 'Text': ("Always-active maps (power, defensi
 _XML_ALWAYS = {'File': _X, 'In': 'DUPE/REUSE POLICY', 'Text': (
     'spaceship_power/defensive/movement/view/general, seat_general and lights are ALWAYS active, so their controls '
     '(AB6-wing power panel, WPN-hat shield faces, left-hat countermeasures, MTQ throttle/strafe/encoders) carry nothing '
-    'else, except a stock tap/hold split ("AP" key, "ALT" key).')}
+    'else (the "AP" and "ALT" keys\' stock tap/hold splits ended on 2026-12-08: one action each, on the press).')}
 _XML_GATED = {'File': _X, 'In': 'DUPE/REUSE POLICY', 'Text': (
     'DUPE/REUSE POLICY: a physical button carrying several actions is fine ONLY when they sit in operator-gated maps '
     'that are never simultaneously active - guns/missiles/mining/salvage/targeting/scanning are gated by operator mode, '
@@ -911,14 +907,15 @@ STATUS = [
          'Text': "The SPD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
         {'In': 'reference/ISSUES.md item 34',
          'Text': 'Loaded (2026-12-08, before 1:50 PM) and accepted by the game, both keys; not yet confirmed in a ship.'}]},
-    {'Control': 'js2 10', 'Part': None, 'Press': 'tap', 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Quantum travel, navigation & docking', 'Text': 'Not yet tried in a ship.'},
-        {'In': '§4 Quantum travel, navigation & docking',
-         'Text': 'On 2026-11-28 the user confirmed the hold on this key (Autoland) and reported nothing about the tap.'}]},
-    {'Control': 'js2 10', 'Part': None, 'Press': 'hold', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
-        {'In': '§4 Flight & movement',
-         'Text': 'Confirmed in flight by the user (2026-11-28: Autoland worked on the Golem runs of 2026-11-27).'},
-        {'In': 'reference/ISSUES.md item 23', 'Text': 'Autoland on the "AP" hold works (the user, 2026-11-28, after the Golem runs of 2026-11-27).'}]},
+    {'Control': 'js2 8', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§4 Flight & movement', 'Text': "The ALT key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+        {'In': 'reference/ISSUES.md item 35', 'Text': 'Loaded and accepted by the game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship, all three keys.'}]},
+    {'Control': 'js2 9', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§4 Flight & movement', 'Text': "The FD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+        {'In': 'reference/ISSUES.md item 35', 'Text': 'Loaded and accepted by the game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship, all three keys.'}]},
+    {'Control': 'js2 10', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§4 Flight & movement', 'Text': "The AP key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+        {'In': 'reference/ISSUES.md item 35', 'Text': 'Loaded and accepted by the game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship, all three keys.'}]},
     # js2 25 / 26: flown on 2026-12-02 (the quotes say so) and left without a When on purpose, as the user
     # kept it that day: why, and what showing the date would take, is dashboard/DECISIONS.md RG-3.
     {'Control': 'js2 25', 'Part': None, 'Status': 'flown', 'Quote': [

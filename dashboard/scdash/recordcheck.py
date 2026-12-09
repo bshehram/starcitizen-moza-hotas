@@ -51,7 +51,6 @@ COVER_MS = CAPTURE_PRESSES_S * 1000  # a capture named from the moment to 10 s a
                                     # its name is to the second, so one named before the moment does not
 QUIET_MS = 1000                     # the before-state held, and no other control, from 1 s before
 FOLLOW_MS = 2000                    # the page follows its inputs within 2 s (items 8, 12, 25)
-TAP_MS = 250                        # a press shorter than this is a tap (the game's tap)
 DEV = {"js1": "AB6", "js2": "MTQ"}
 KNOB = {17: "GUN", 18: "MSL", 19: "SCN", 20: "MINE", 21: "SALV"}
 WPN_HAT = (52, 53, 54, 55, 56)
@@ -1337,8 +1336,11 @@ def _capture_item(ctx, presses, text, ask):
 
 
 def u4(ctx):
-    ps = [p for p in ctx.presses("MTQ", 10) if (p["hold"] or 0) < TAP_MS and "Liberator" in _cls(ctx, p["m"])]
-    return _capture_item(ctx, ps, "a tap of AP", "At %s you tapped AP in the Liberator: did it dock?")
+    # Since 2026-12-08 the ALT key's Request Landing, on the press, is what docks the Liberator at a
+    # station (it reserves a docking tube); the AP tap's docking request is off the rig (root
+    # reference/ISSUES.md item 35). So any press of ALT in the Liberator, of any length.
+    ps = [p for p in ctx.presses("MTQ", 8) if "Liberator" in _cls(ctx, p["m"])]
+    return _capture_item(ctx, ps, "a press of ALT", "At %s you pressed ALT in the Liberator: did it get a docking tube and dock?")
 
 
 def u5(ctx):
@@ -1658,7 +1660,7 @@ CHECKS = (
     _c("27", "Quit: launcher and window close", "Auto", c27), _c("28", "Claude reads the logs", "Auto", c28),
     _c("U1", "A ship without VTOL: no VTOL row", "Auto", u1), _c("U2", "A turret seat: the band", "Auto", u2),
     _c("U3", "A ground vehicle: MODE dash, the stick drives nothing", "Auto", u3),
-    _c("U4", "Liberator at a port: AP tap docks", "Capture", u4), _c("U5", "Missile button held", "Ask", u5),
+    _c("U4", "Liberator at a port: ALT docks", "Capture", u4), _c("U5", "Missile button held", "Ask", u5),
     _c("U6", "A salvage session", "Capture", u6), _c("U7", "Hyun: rocker center in Salvage", "Capture", u7),
     _c("U8", "Golem OX: lower hat moves the load", "Capture", u8), _c("U9", "A1: a brush dumps nothing", "Ask", u9),
     _c("U10", "Perseus, Ironclad, Corsair: WPN hat faces", "Capture", u10),

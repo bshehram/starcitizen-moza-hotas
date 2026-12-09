@@ -14,6 +14,11 @@ WHY THIS EXISTS
     2. The game keeps ONE joystick binding per action. If a profile lists two, the last wins.
     3. Loading a profile is an OVERLAY: an action the file does not mention keeps whatever binding
        the game already had, including one from an earlier version of the profile.
+    4. The overlay reaches a rebind's activationMode too (seen once, 2026-12-08): a clear loaded
+       over a binding that had a mode was kept as the clear WITH the old mode
+       (`<rebind input="js1_ " activationMode="delayed_press"/>`). A clear has no input to press,
+       so a clear the game holds counts as the clear, whatever mode or multiTap it keeps; the
+       ones held with a leftover mode are listed apart, as information.
   So: load your profile in-game (Options > Keybindings, or `pp_rebindkeys MOZA.xml`), then run this.
     - MISMATCH      = the action is in the export under a DIFFERENT map -> MOZA.xml is wrong, fix it.
     - INPUT-DIFF    = right map, but the game holds a different input than MOZA.xml asks for (the
@@ -23,7 +28,8 @@ WHY THIS EXISTS
                       in the Keybindings menu, or add a temporary clear to MOZA.xml.
     - NOT-IN-EXPORT = the export does not list this action. Either the binding equals an SC default
                       (benign: the export lists only what differs from stock) or it was DROPPED.
-    - OK            = same actionmap and same input as MOZA.xml.
+    - OK            = same actionmap and same input as MOZA.xml (for a clear: the clear, whatever
+                      mode the game keeps on it, fact 4).
 
 USAGE (from the project root; any OS with Python 3.8+, no extra packages):
     python tools/validate_actionmaps.py
@@ -55,6 +61,17 @@ def bindings(path):
                        for r in a.findall('rebind') if JOYSTICK.match(r.get('input') or '')]
             out.setdefault((m.get('name'), a.get('name')), []).extend(rebinds)
     return out
+
+
+def is_clear(inp):
+    """A joystick clear: the device prefix and nothing after it (`js1_ `)."""
+    return JOYSTICK.match(inp or '') is not None and not inp[inp.index('_') + 1:].strip()
+
+
+def as_compared(rebinds):
+    """The rebinds as they are compared: a clear without the mode and taps the game may keep on it
+    (fact 4 above); any other rebind whole."""
+    return [(inp.strip(), None, None) if is_clear(inp) else (inp, mode, taps) for inp, mode, taps in rebinds]
 
 
 def show(rebinds):
@@ -94,14 +111,16 @@ def main():
     for amap, action in game:
         filed.setdefault(action, []).append(amap)
 
-    ok, mismatch, input_diff, not_in_export = 0, [], [], []
+    ok, mismatch, input_diff, not_in_export, moded_clears = 0, [], [], [], []
     for (amap, action), wanted in moza.items():
         if action not in filed:
             not_in_export.append((action, amap))
         elif amap in filed[action]:
             held = game[(amap, action)]
-            if held == wanted:
+            if as_compared(held) == as_compared(wanted):
                 ok += 1
+                if held != wanted:
+                    moded_clears.append((action, amap, show(held)))
             else:
                 input_diff.append((action, amap, show(wanted), show(held)))
         else:
@@ -134,6 +153,10 @@ def main():
     if leftover:
         print('\n=== LEFTOVER (bound in the game, not in MOZA.xml - still fires) ===')
         for action, amap, held in sorted(leftover, key=lambda x: (x[1], x[0])):
+            print('  %s / %s: GAME=[%s]' % (amap, action, held))
+    if moded_clears:
+        print('\n=== CLEARS HELD WITH A LEFTOVER MODE (counted OK: a clear has no input to press) ===')
+        for action, amap, held in moded_clears:
             print('  %s / %s: GAME=[%s]' % (amap, action, held))
     if not_in_export:
         print('\n=== NOT-IN-EXPORT (game default OR dropped - verify the ones that matter) ===')

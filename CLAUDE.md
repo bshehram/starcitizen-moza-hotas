@@ -164,14 +164,17 @@ Format: **`<device><axis|button>`**
 `activationMode` controls how the press is interpreted. Used in this profile:
 
 - **`hold`** - the action is active only while the control is held. **No binding sets it explicitly** - `v_view_look_behind` (MHG pinky button) already behaves this way natively (rear view while held, snaps back on release), so its binding is left bare. Add `activationMode="hold"` only if a control's default ever proves wrong.
-- **`delayed_press`** - fires once the control has been held ~0.25 s. **Two bindings set it explicitly:** `v_atc_loading_area_request` on the MTQ "ALT" key (`js2_button8`) - its stock mode is `tap`, the same as `v_atc_request` on that key, so without the override one press would fire both requests - and, since 2026-11-26, `v_jettison_volatile_cargo` on MTQ A1 (`js2_button1`), where the user wanted a hold so a brush of the key can't dump cargo. (LAMP on A4 carried one briefly on 2026-11-26 and was put back.)
-- **`press`** - fires once, at once, on the press: no hold, no release and no time limit **[game]**. **Two bindings set it explicitly, since 2026-12-08, each the user's choice** (`reference/ISSUES.md` item 34):
+- **`delayed_press`** - fires once the control has been held ~0.25 s. **One binding sets it explicitly:** since 2026-11-26, `v_jettison_volatile_cargo` on MTQ A1 (`js2_button1`), where the user wanted a hold so a brush of the key can't dump cargo. (LAMP on A4 carried one briefly on 2026-11-26 and was put back. *Request Cargo Loading* carried one as a hold on the MTQ "ALT" key (`js2_button8`) beside the request-landing tap until 2026-12-08, when it came off the rig: `reference/ISSUES.md` item 35.)
+- **`press`** - fires once, at once, on the press: no hold, no release and no time limit **[game]**. **Five bindings set it explicitly, since 2026-12-08, each the user's choice** (`reference/ISSUES.md` items 34 and 35): the user wants each key of the MTQ keypad's right block to do one thing and fire on a quick click, whatever the server lag.
   - `v_master_mode_cycle` on the MTQ "NAV" key (`js2_button5`). Its stock mode is `tap`, which fires only on a release within 0.25 s, and the user's usual press of the key is about that long: in the dashboard's recordings of 2026-12-04 to 12-07, presses of 0.20 to 0.27 s flipped the master mode 73 times in 111, against 11 in 11 for presses of 0.10 to 0.14 s.
   - `v_toggle_qdrive_engagement` on the MTQ "SPD" key (`js2_button7`). Its stock mode is `delayed_press`, a ~0.25 s hold, and the user wanted a quick tap to engage the quantum drive too.
+  - `v_toggle_jump_request` on the MTQ "FD" key (`js2_button9`). Its stock mode is `tap`, as on the NAV key.
+  - `v_atc_request` on the MTQ "ALT" key (`js2_button8`). Its stock mode is `tap`; the hold beside it, *Request Cargo Loading*, is off the rig.
+  - `v_autoland` on the MTQ "AP" key (`js2_button10`). Its stock mode is `delayed_press`; the tap beside it, *Docking (Initiate)*, is off the rig.
 
-  Nothing else is on either key in any actionmap. Both are loaded and accepted by the game (2026-12-08), not yet confirmed in a ship (`reference/ISSUES.md` item 34).
+  Nothing else is on any of the five keys in any actionmap (HDG, the sixth key of the block, is *Map*, alone and `press` by stock). The NAV and SPD keys' press modes are loaded and accepted by the game (2026-12-08), not yet confirmed in a ship (`reference/ISSUES.md` item 34); the FD, ALT and AP keys' are loaded and accepted by the game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship (`reference/ISSUES.md` item 35).
 
-Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (`reference/ISSUES.md` item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, `reference/ISSUES.md` item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carries *dock* (tap) and *autoland* (hold).
+Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (`reference/ISSUES.md` item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, `reference/ISSUES.md` item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carried *dock* (tap) and *autoland* (hold) until 2026-12-08 (`reference/ISSUES.md` item 35). No key of this profile uses such a pair now.
 
 Other modes the game supports (not all used here): `tap`, `double_tap`, `hold_toggle`, `smart_toggle`. A `<rebind>` can also carry `multiTap="2"` (require N taps) and other attributes - only add these if you know you need them.
 
@@ -190,6 +193,7 @@ Loading `MOZA.xml` does **not** start from a blank slate. The game first applies
   - So a clear next to a rebind is never needed, and is harmful if it comes second. `gamedata.py check` reports any action with more than one rebind as `MULTI-BIND`.
   - Each **device type** has its own slot (keyboard, mouse, gamepad, joystick). The stock keyboard binding of an action (`S` on `v_strafe_back`) stays live beside the joystick one.
 - **Loading a profile is an overlay on what the game already holds, not a reset.** An action the file does not mention keeps its current binding, and that includes bindings from an *earlier version of this profile*. After the 2026-11-26 rework was loaded, the export still held nine bindings the new file had dropped: the old tap *Pin Selected Target* on `js2_button57` and the eight wing target-cycle actions on `js1_button49–56`, each double-firing with a new binding. `validate_actionmaps.py` lists these as `LEFTOVER`. To remove one, clear it in the game's Keybindings menu, or delete its `<action>` block from `…\Profiles\default\actionmaps.xml` with the game closed (how the nine were removed on 2026-11-26; a backup sits next to the file).
+- **The overlay reaches a rebind's `activationMode` too [seen, one case].** The load of 2026-12-08 put in the clear of *Request Cargo Loading* (`v_atc_loading_area_request`, until then `js2_button8` with `delayed_press`), and the game then held `<rebind input="js1_ " activationMode="delayed_press"/>`: the clear went in, and the old mode stayed, though the file's `<rebind>` has no mode (`reference/ISSUES.md` item 35). A clear has no input to press, so the mode left on it is taken to change nothing **[verify]**. `validate_actionmaps.py` counts such a clear as the clear and lists it apart (§10.3).
 - An action this file never mentions keeps the stock one. The export in `Profiles\default\actionmaps.xml` can't show you these: it lists only what *differs* from stock, which is also why a binding identical to stock (`v_pitch` = `js1_y`, the trigger = mining-laser fire) is missing from it.
 - `python tools/gamedata.py check` lists every un-overridden stock joystick binding as a `GHOST` and flags the ones sitting on an input this profile also binds.
 
@@ -280,7 +284,7 @@ Button indices come directly from the MOZA configurator diagrams (`diagrams/MOZA
 
 ## 4. Complete binding reference
 
-Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **124 bindings + 14 clears across 22 actionmaps** (12 clears of game defaults, and 2 that empty slots an earlier version of this profile filled), one `<rebind>` per action (the clears have their own tables at the end of this section).
+Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **122 bindings + 16 clears across 22 actionmaps** (12 clears of game defaults, and 4 that empty slots an earlier version of this profile filled), one `<rebind>` per action (the clears have their own tables at the end of this section).
 
 > **Labels are the exact strings the 4.10 Keybindings menu shows** (from `global.ini`), so you can find an action in-game by searching for it. Two are worth knowing because the game's wording is unhelpful: `v_starmap` is listed simply as *Map*, and the game labels **both** `v_lights_on` and `v_lights_off` *Headlights (Enable)* - a CIG label slip; the tables below keep "Off" for the second one.
 
@@ -332,7 +336,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js1_button29` | MHG top mini-stick - **press** | `v_strafe_back` → *Throttle - Decrease* | **Hold for full reverse.** The user's choice on the evening of 2026-11-26: the throttle lever rests in its idle detent and the press reverses when needed, so the lever never has to be pulled through the detent lock. A button on this action is all-or-nothing. It reversed fine in this form on the first 2026-11-26 load (`reference/ISSUES.md` item 23); loaded again that evening and **confirmed in flight by the user** (`reference/ISSUES.md` item 24). **Must stay the only rebind on this action:** the game keeps one joystick input per action (§2.5), so the MTQ's reverse axis `js2_rotz`, which made reverse proportional from 2026-11-20, is unbound (`reference/ISSUES.md` item 24). Clicking the stick in while strafing (25–28) also fires it - push the directions without pressing. Needs the mini-stick in Button Mapping mode (§1.1). |
 | `js2_button51` | MTQ Right Module switch - **momentary back** | `v_space_brake` → *Spacebrake* | Active full-stop on all axes (the "handbrake"). Hold to brake; springs back to rest (49) = `v_vtol_off`, an idempotent SET that's harmless to re-fire on every brake release. Rest (49) = VTOL off, forward-latch (50) = VTOL on (see VTOL rows below). |
 | `js2_button65` | MTQ Left Module face button | `v_afterburner` → *Boost* | Boost - burst of extra acceleration from a depletable pool; also overrides proximity assist while held. |
-| `js2_button9` | MTQ keypad **"FD"** (mid-bottom) | `v_toggle_jump_request` → *Jump Drive - Request Jump* | Engages **inter-system jump-point** travel (e.g. Stanton↔Pyro) - distinct from in-system quantum. Sits **directly below the quantum key** (7) → travel column. Moved off `js1_button56` (AB6 right wing 4, now free). |
+| `js2_button9` | MTQ keypad **"FD"** (mid-bottom) | `v_toggle_jump_request` → *Jump Drive - Request Jump* | Engages **inter-system jump-point** travel (e.g. Stanton↔Pyro) - distinct from in-system quantum. Sits **directly below the quantum key** (7) → travel column. Moved off `js1_button56` (AB6 right wing 4, now free). **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3): the stock `tap` fires only on a release within 0.25 s (`reference/ISSUES.md` item 35). The FD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship. |
 | `js2_button5` | MTQ keypad **"NAV"** (mid-top) | `v_master_mode_cycle` → *Cycle Master Mode (Short Press)* | Toggles **SCM** (combat: weapons/shields) ↔ **NAV** (travel: quantum, higher speed, weapons offline). Physical "NAV" label matches. **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3): the stock `tap` fires only on a release within 0.25 s, and the user's usual press often ran past that and did nothing (`reference/ISSUES.md` item 34). The NAV key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship. In the dashboard's recording of that afternoon its five presses each changed the master mode, and the recording checks agree one way only, from NAV to SCM. The game also has *Set Master Mode to Nav* / *to SCM* (`v_master_mode_set_nav` / `_set_scm`, stock mode `press`, unbound), which set one mode instead of flipping. |
 | `js2_button12` | MTQ upper encoder CW | `v_ifcs_speed_limiter_increment` → *Speed Limiter - Step Up (tap)* | Raises the SCM speed cap. |
 | `js2_button11` | MTQ upper encoder CCW | `v_ifcs_speed_limiter_decrement` → *Speed Limiter - Step Down (tap)* | Lowers the speed cap - fly slow/precise; tighter turns. |
@@ -340,11 +344,10 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js2_button15` | MTQ lower encoder CW | `v_accel_range_increment` → *Acceleration Limiter - Step Up (tap)* | Raises the acceleration (G-force) cap - snappier, harsher Gs. |
 | `js2_button14` | MTQ lower encoder CCW | `v_accel_range_decrement` → *Acceleration Limiter - Step Down (tap)* | Lowers the G-force cap - smoother, safer from blackout. |
 | `js2_button16` | MTQ lower encoder **center press** | `v_ifcs_toggle_gforce_safety` → *G-Force Safety On/Off (Toggle / Hold)* | G-Safe - caps maneuvers to stop the pilot blacking out; off = full performance, blackout risk. Self-contained dial: turn 14/15 to set the accel/G cap, push 16 to toggle the safety that governs it. **Moved here from `js1_button51`.** |
-| `js2_button8` | MTQ keypad **"ALT"** (right-mid) - **tap** | `v_atc_request` → *Request Landing* | Hails ATC for a pad/hangar; opens doors/forcefields when in range. **Swapped onto "ALT" from "AP"/10.** Moved off `js1_button53` (now free). Stock mode `tap`, so a quick press. |
-| `js2_button8` | MTQ keypad **"ALT"** - **hold** (~0.25 s) | `v_atc_loading_area_request` → *Request Cargo Loading* | Hails for a cargo-loading slot (Golem OX hauling). **Re-added 2026-11** for the cargo fleet (it had been removed in June as never used). Carries `activationMode="delayed_press"` - one of the file's four explicit activation modes (§2.3) - because its stock mode is also `tap`. |
+| `js2_button8` | MTQ keypad **"ALT"** (right-mid) | `v_atc_request` → *Request Landing* | Hails ATC for a pad/hangar; opens doors/forcefields when in range. At a station it also reserves a docking tube for the Liberator's collar: the Liberator docked and undocked on this request alone on 2026-12-07 (`reference/ISSUES.md` item 35). **Swapped onto "ALT" from "AP"/10.** Moved off `js1_button53` (now free). **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3): the stock `tap` fires only on a release within 0.25 s. **Alone on the key since then:** the hold beside it, *Request Cargo Loading*, is off the rig (see *Cleared game defaults and old bindings*). The ALT key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship. |
 | `js2_button29` | MTQ **toggle C** up (gear lever) | `v_retract_landing_system` → *Landing System (Retract)* | Gear **up**. Gear-shaped plastic lever - its position mirrors gear state. |
 | `js2_button30` | MTQ **toggle C** down (gear lever) | `v_deploy_landing_system` → *Landing System (Deploy)* | Gear **down**. Lever down = gear down (aircraft convention). |
-| `js2_button10` | MTQ keypad **"AP"** (right-bottom) - **hold** (~0.25 s) | `v_autoland` → *Autoland* | Autopilot lands on an ATC-assigned pad when gear is down and you're close. **Swapped onto "AP" from "ALT"/8.** Stock mode is `delayed_press`, so it needs a short **hold** - a quick tap is the docking action (see *Quantum travel, navigation & docking*). Gear toggle is now **only** on the gear lever (29/30); the stock `js1_button12` gear toggle is cleared (see *Cleared game defaults*). This one rebind also replaces the stock Autoland on `js1_button12` (the right hat UP), because an action has a single joystick binding. A `js1_ ` clear added beside it on 2026-11-26 wiped the binding (the last rebind wins) and was removed the same day (§2.5). **Confirmed in flight by the user** (2026-11-28: Autoland worked on the Golem runs of 2026-11-27). |
+| `js2_button10` | MTQ keypad **"AP"** (right-bottom) | `v_autoland` → *Autoland* | Autopilot lands on an ATC-assigned pad when gear is down and you're close. **Swapped onto "AP" from "ALT"/8.** **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3): the stock `delayed_press` fires only after a ~0.25 s hold. **Alone on the key since then:** the tap beside it, *Docking (Initiate)*, is off the rig (see *Cleared game defaults and old bindings*). The AP key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship. Gear toggle is now **only** on the gear lever (29/30); the stock `js1_button12` gear toggle is cleared (see *Cleared game defaults*). This one rebind also replaces the stock Autoland on `js1_button12` (the right hat UP), because an action has a single joystick binding. A `js1_ ` clear added beside it on 2026-11-26 wiped the binding (the last rebind wins) and was removed the same day (§2.5). Autoland as a hold on this key was confirmed in flight by the user (2026-11-28, after the Golem runs of 2026-11-27). |
 | `js2_button50` | MTQ Right Module switch - **forward-latch** | `v_vtol_on` → *Enable VTOL* | Engages VTOL thrust mode (rotates/redirects thrusters for vertical lift) on VTOL-capable ships. Flick the switch forward; it stays latched. |
 | `js2_button49` | MTQ Right Module switch - **rest/default** | `v_vtol_off` → *Disable VTOL* | Disengages VTOL. As a discrete idempotent SET it re-fires on every space-brake release (51 springs back through 49) with no ill effect, so the switch position always reflects true VTOL state. Moved here off the COM-hat press (`js2_button57`; since 2026-11-28 a **tap** there is *Pin Selected Target*). |
 
@@ -354,7 +357,8 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | --- | --- | --- | --- |
 | `js2_button7` | MTQ keypad **"SPD"** (mid-middle) - **tap or hold** | `v_toggle_qdrive_engagement` → *Engage Quantum Drive (Hold)* | Spools & engages the quantum drive for **in-system** travel (needs NAV mode + an aligned marker). **Fires on the press since 2026-12-08** (`activationMode="press"`, the user's choice, §2.3), so a quick tap engages as a hold does; the stock mode, `delayed_press`, fires only after a ~0.25 s hold, as the game's label says (`reference/ISSUES.md` item 34). Press again to drop out, so a brush of the key in a jump now drops out too **[verify]**. The SPD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship. Its one press since, in the Liberator that afternoon, was held 458 ms and a quantum jump began with it: long enough for the old hold, so a quick tap is still to be seen. (Physical "SPD"/speed label - loose quantum match.) |
 | `js2_button6` | MTQ keypad **"HDG"** (right-top) | `v_starmap` → *Map* | Opens the 3D star map (mobiGlas) to pick a quantum destination. (Physical "HDG"/heading label - loose nav match.) |
-| `js2_button10` | MTQ keypad **"AP"** - **tap** | `v_toggle_docking_request` → *Docking (Initiate)* | Starts / cancels docking at a docking port, and undocks (the label changes with state). **Added 2026-11 for the Liberator**'s docking collar; the Wiki API also lists docking collars on the Perseus, Ironclad Assault and Corsair (in the fleet from 2026-11-23 to 2026-12-07, §11). Shares the key with *Autoland* purely by stock activation modes (`tap` here, `delayed_press` there). Does nothing on ships that can't dock. Replaces the 4.8-era `v_invoke_docking` / `v_toggle_docking_mode`, which no longer exist. **Not yet tried in a ship.** On 2026-11-28 the user confirmed the hold on this key (*Autoland*) and reported nothing about the tap. |
+
+> **Docking is off the rig since 2026-12-08.** *Docking (Initiate)* (`v_toggle_docking_request`, `spaceship_docking`) was a tap of "AP" from 2026-11 and was never tried in a ship. By the game files it is the request for docking with another ship, a refueling ship or a carrier **[game]**; at a station the Liberator docked and undocked on *Request Landing* ("ALT") alone (`reference/ISSUES.md` item 35). Its map now holds only its clear (*Cleared game defaults and old bindings* below); the keyboard keeps the stock Right Alt + N.
 
 ### Mode switching & LAMP - `seat_general`
 
@@ -511,7 +515,7 @@ The game files this map as *On Foot - All*: it is the hand-held tractor beam's. 
 
 > In the OX's pilot seat a vehicle tractor beam runs only in Salvage operator mode, by the game files (a strong inference, `reference/ISSUES.md` item 33), so these three can act only there. Each of the three buttons otherwise carries only an operator-gated action that is not live in Salvage mode, and no salvage action (§5). Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all is not known, and the game's control hints for Salvage mode name none of them. All three are loaded (2026-12-05, 4:58 PM) and the game accepted them: the export it wrote at the 8:32 PM quit that day holds each on its button (§10.3) **[seen]**. None of the three has a menu name in 4.10, so the game's Keybindings menu does not list them. The beam's distance in a vehicle is the separate trial on the MHG lower hat (see *Salvage*); rotating the held object stays on R and the mouse, and the turret's camera on the cockpit interaction *Enter Remote Turret*. The same map's stock distance pair on js1 3 / 4 is cleared (next table).
 
-### Cleared game defaults and old bindings - `spaceship_movement`, `spaceship_targeting`, `player_choice`, `vehicle_general`, `vehicle_driver`, `tractor_beam`
+### Cleared game defaults and old bindings - `spaceship_movement`, `spaceship_targeting`, `spaceship_docking`, `player_choice`, `vehicle_general`, `vehicle_driver`, `tractor_beam`
 
 These twelve entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which removes a stock joystick binding that would otherwise stay live on `js1` underneath this profile (the mechanism is in §2.5). The first ten were identified from the 4.10 `defaultProfile.xml` with `tools/gamedata.py check` on 2026-11-20; the game accepted all ten on the first 4.10.3 load (each is listed as `js1_ ` in its export, §10.3). The last two, the tractor beam's distance pair, were cleared on 2026-12-05 (`reference/ISSUES.md` item 33), loaded that afternoon and accepted by the game (its export lists both as `js1_ `, §10.3). Their in-flight effect has not been checked one by one. A clear only belongs on an action the profile does **not** bind: another, placed beside the *Autoland* binding on 2026-11-26, replaced that binding and was removed (§2.5).
 
@@ -530,11 +534,13 @@ These twelve entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which 
 | `tractor_beam_increase_distance` → *Tractor Beam - Increase Distance* | `tractor_beam` | `js1_button3` | MHG pinky = *Look behind* (`seat_general`, live in every mode) | If the map is live in the seat, a look behind would also push out whatever the Golem OX's tractor beam holds. On foot the Xbox controller is used. Cleared 2026-12-05 (`reference/ISSUES.md` item 33). |
 | `tractor_beam_decrease_distance` → *Tractor Beam - Decrease Distance* | `tractor_beam` | `js1_button4` | MHG upper thumb = *Toggle Missile Operator Mode* (`seat_general`) | Same, pulling the held object in. |
 
-**Two more clears empty slots this profile filled before** (2026-11-28, `reference/ISSUES.md` item 30). Neither action has a stock joystick binding **[game]**, so nothing stock comes back: each clear only empties the one joystick slot, which the game still held from the 2026-11-26 load (loading is an overlay, §2.5). They stay in the file so that any load leaves the slot empty.
+**Four more clears empty slots this profile filled before** (two since 2026-11-28, `reference/ISSUES.md` item 30, and two since 2026-12-08, item 35). None of the four actions has a stock joystick binding **[game]**, so nothing stock comes back: each clear only empties the one joystick slot, which the game still held from an earlier load (loading is an overlay, §2.5). They stay in the file so that any load leaves the slot empty.
 
 | Cleared action → In-game label | Actionmap | What the game held | Why it is cleared |
 | --- | --- | --- | --- |
 | `v_ifcs_vector_decoupling_toggle` → *Enable / Disable decoupled mode* | `spaceship_movement` | `js2_button57` (COM hat press, tap) | Off the rig at the user's request: on the press it could be hit by mistake while pinning a target in combat. The keyboard's stock key (`C`) still toggles it. |
+| `v_atc_loading_area_request` → *Request Cargo Loading* | `spaceship_movement` | `js2_button8` ("ALT" key, hold, `delayed_press`) | Off the rig at the user's request (2026-12-08): the "ALT" key does one thing, *Request Landing*, on the press. By the game files the cargo request serves only ships that take cargo on an external cargo deck with their spindles out (the Hull series); the Liberator's and the Golem OX's records do not **[game]**. The keyboard keeps the stock Right Alt + N. |
+| `v_toggle_docking_request` → *Docking (Initiate)* | `spaceship_docking` | `js2_button10` ("AP" key, tap) | Off the rig at the user's request (2026-12-08): the "AP" key does one thing, *Autoland*, on the press. Docking with another ship is all it adds; station docking runs on *Request Landing* (above, *Quantum travel, navigation & docking*). The keyboard keeps the stock Right Alt + N. |
 | `v_target_pin_selected_hold` → *Pin Selected Target (Hold)* | `spaceship_targeting` | `js2_button57` (COM hat press, hold) | Pin is back on a tap (`v_target_pin_selected`); the hold version would otherwise stay live on the same press. |
 
 **Stock joystick defaults deliberately left in place** (still reported as `GHOST` by the check - that is expected):
@@ -584,7 +590,6 @@ Open or waiting on the user (the item has the detail):
 
 - **Item 11:** the ten cleared game defaults are accepted by the game, not checked in flight one by
   one.
-- **Item 12:** *Docking (Initiate)* on a tap of "AP" has not been tried in a ship (§4).
 - **Item 14:** shield faces work in the Corsair; whether the pilot seat owns them on the crewed
   Liberator, Perseus and Ironclad Assault is open. Also asked, not answered: which seat the Corsair
   test was flown from (the docs take it to be the pilot's). The Corsair, Perseus and Ironclad
@@ -622,6 +627,14 @@ Open or waiting on the user (the item has the detail):
   shows one SPD engage by a press long enough for the old hold; still to see are the NAV key
   agreeing from SCM to NAV, a quick tap of SPD engaging the drive, and a press dropping out of a
   jump.
+- **Item 35:** the "FD", "ALT" and "AP" keys (`js2_button9` *Jump Drive - Request Jump*,
+  `js2_button8` *Request Landing*, `js2_button10` *Autoland*) fire on the press
+  (`activationMode="press"`, 2026-12-08), one action each: *Request Cargo Loading* (the ALT hold)
+  and *Docking (Initiate)* (the AP tap) are off the rig, each with a clear. Loaded and accepted by the
+  game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship: `validate_actionmaps.py` lists
+  the three bindings `OK`, the docking clear `NOT-IN-EXPORT`, and the cargo clear `OK` (the game
+  kept the old hold's `delayed_press` on it, §2.5). This also ends item
+  12's open question (docking was never tried on the AP tap).
 
 ---
 
@@ -743,7 +756,7 @@ It writes the four card files into `cards/` - `MOZA_MHG_AB6_ref.png/.svg` and `M
 | `'Actions'` | The `MOZA.xml` actions the primary wording describes (`[]` when unbound). The run stops when the profile binds others on the row's input. | `['v_view_dynamic_zoom_rel_in']` |
 | `'VariantActions'` | *(with Variants)* the same per card variant, keyed by mode. | `{'mining': ['v_mining_use_consumable1']}` |
 | `'Inputs'` | *(axis rows only)* the profile inputs the row is. | `['js2_roty']` |
-| `'Jobs'` | *(only where a tap and a hold do different things)* one entry per press, naming its `MOZA.xml` actions. | the AP key: dock / autoland |
+| `'Jobs'` | *(only where a tap and a hold do different things)* one entry per press, naming its `MOZA.xml` actions. | none since 2026-12-08 (until then the AP key: dock / autoland, and the ALT key) |
 
 3. If the docs say something new about whether the binding works (flown, not yet tried, a trial), change its entry in `STATUS` in the same script, quoting the whole sentences of this file or of the issue log it rests on with the place each sits (`{'In': '§4 Mining', 'Text': '...'}`, or `'In': 'reference/ISSUES.md item 24'` for an item of the issue log); and `dashboard/reference/controls.hand.json` if the activity strips show that control (the test makes the two agree). A sentence a status or `MAPS` quotes must stay unique in this file and `reference/ISSUES.md` together.
 4. Re-run the rebuild command (§8.1; the full one, so the cards follow), then `python -m unittest discover -s dashboard/tests -p "test_rig.py"`, and commit `dashboard/web/rig/` with the cards. When a row's `Label`, `Primary`, `Hint` or `Unbound`, or a variant's tag or text, changed (what the dashboard's `reference/controls.json` is made from), also run `python dashboard/reference/build_reference.py` and then its `--check` (about a minute; it reads `Data.p4k`), and commit `dashboard/reference/` with them: `dashboard/tests/test_reference.py` fails until then.
@@ -945,7 +958,10 @@ python tools/validate_actionmaps.py
   `NOT-IN-EXPORT` means the game did not take the clear. The two clears of old bindings (`reference/ISSUES.md` item
   30) are different: their actions have no stock joystick binding, so an emptied slot equals stock
   and go unlisted (`NOT-IN-EXPORT` is then fine; both did after the 2026-11-28 load), while a clear
-  the game did not take shows as `INPUT-DIFF`, with the old input still held.
+  the game did not take shows as `INPUT-DIFF`, with the old input still held. Since 2026-12-08 a
+  clear the game holds counts as the clear whatever `activationMode` or `multiTap` it keeps on it:
+  that day's load kept the old `delayed_press` on the cleared *Request Cargo Loading* (§2.5). Such
+  a clear is counted `OK` and listed apart, under *Clears held with a leftover mode*.
 
 Workflow when adding/moving a binding: look the action up in the catalog (its section heading is the
 actionmap) → edit `MOZA.xml` → `gamedata.py check` → load it in-game → quit → `validate_actionmaps.py`.
@@ -1054,6 +1070,30 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > joysticks, the AB6 as joystick 0 and the MTQ as 1, and no Razer keyboard, as every log has since
 > the 4:51 PM session of 2026-12-05; the export gives instance 1 = AB6, 2 = MTQ, and instance 3 with
 > no device (§1) **[seen]**.
+>
+> **State on 2026-12-08, evening:** `MOZA.xml` changed after the last load: the MTQ "FD", "ALT" and
+> "AP" keys (`v_toggle_jump_request` on `js2_button9`, `v_atc_request` on `js2_button8`, `v_autoland`
+> on `js2_button10`) carry `activationMode="press"`, and *Request Cargo Loading*
+> (`v_atc_loading_area_request`) and *Docking (Initiate)* (`v_toggle_docking_request`) are cleared
+> (`reference/ISSUES.md` item 35): 122 bindings + 16 clears. Step 1 passes (138 OK, 0 unknown,
+> 0 wrong-map, 0 multi-bind, the same ghost list). Step 2, against the saved profile of 1:50:13 PM
+> that day, before any load: 128 OK, 0 mismatch, 5 input-diff (the three bindings, which the game holds
+> with no mode, and the two cleared actions, which it still holds on `js2_button8` with
+> `delayed_press` and on `js2_button10`), 0 leftover, and the usual 5 `NOT-IN-EXPORT`. After the next
+> load the three bindings should be `OK`, and the two clears `NOT-IN-EXPORT` (neither action has a
+> stock joystick binding, so an emptied slot equals stock, as with the clears of
+> `reference/ISSUES.md` item 30).
+>
+> **State after the 6:37 PM load on 2026-12-08:** the user loaded `MOZA.xml` at 6:33:27 PM and again
+> at 6:37:18 PM (two `MOZA.xml loaded` lines in the game's log), and the game wrote its saved
+> profile at the second load, while it kept running **[seen]**. Both steps pass. Step 1: 138 OK,
+> 0 unknown, 0 wrong-map, 0 multi-bind, the same ghost list. Step 2: 132 OK, 0 mismatch,
+> 0 input-diff, 0 leftover, and 6 `NOT-IN-EXPORT`: the usual 5, and the docking clear, whose emptied
+> slot equals stock. The three press modes are held on their keys. The cargo clear is held as
+> `<rebind input="js1_ " activationMode="delayed_press"/>`: the clear went in and the old hold's
+> mode stayed (§2.5). Until the validator counted a clear as the clear whatever mode it keeps (a
+> change of the same day), that was step 2's one `INPUT-DIFF`, beside 131 OK. So
+> `reference/ISSUES.md` item 35 is loaded and accepted, not yet confirmed in a ship.
 
 ---
 
@@ -1095,8 +1135,8 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 One row per ship (the table was turned on its side on 2026-11-23, when the fleet grew to eleven).
 Columns: **VTOL** = the MTQ VTOL switch (`js2` 49 / 50) · **Trigger** = guns on `js1` 1 / 6 ·
 **Missiles** = knob detent 2 + `js1` 2 / 4 / 22 / 23 · **Mining** = knob 4, FLAPS axis, right-hat modules ·
-**Salvage** = knob 5, SPEEDBRAKE axis, right-hat bank + A2/A3 fire · **Dock** = "AP" tap · **Cargo** = the cargo grid
-that "ALT" hold (*Request Cargo Loading*) serves · **S3 faces** = Size 3 *Quadrant* shields, the only
+**Salvage** = knob 5, SPEEDBRAKE axis, right-hat bank + A2/A3 fire · **Dock** = a docking collar (at a station
+a tap of "ALT", *Request Landing*, reserves a tube for it) · **Cargo** = the size of the cargo grid · **S3 faces** = Size 3 *Quadrant* shields, the only
 kind `v_shield_raise_level_*` acts on (on the "WPN" hat since 2026-11-26, working in the Corsair by the
 user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 
@@ -1139,7 +1179,10 @@ Per-ship notes:
 - **Golem Teach's Special - modules.** Only slots 1 and 2 exist on its laser **[ref]**; right hat ↓
   (slot 3) does nothing.
 - **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all loaded and accepted by the game (§10.3), all untried: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference); whether the on-foot actions reach it is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33.
-- **Golem OX - cargo.** *Request Cargo Loading* is a hold on "ALT"; a tap is still *Request Landing*.
+- **Golem OX - cargo.** *Request Cargo Loading* is off the rig since 2026-12-08: by the game files it
+  serves only ships that take cargo on an external cargo deck with their spindles out (the Hull
+  series), and the OX's record does not **[game]** (`reference/ISSUES.md` item 35). "ALT" is
+  *Request Landing* alone.
 
 **The ships that left on 2026-12-07,** kept for the evidence flown in them and for when one comes
 back. Their rows of both tables above, with every **[game]** and **[ref]** fact read for them, are in
