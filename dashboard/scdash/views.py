@@ -1460,6 +1460,20 @@ def _contract_of_view(ctx, view):
     return contract_block(ctx, own_contract(ctx, view))
 
 
+def _salvage_hold(ctx, to_go):
+    """Salvage's `hold`: the seated ship's grid and how many full holds the goal's SCU to go makes. None
+    when `ship_info.cargo_scu` is not a finite number above 0 (`_grid_scu`, as Cargo's `grid` reads it):
+    a bad figure costs the hold only, not Salvage (T537)."""
+    grid = _grid_scu(ctx)
+    if grid is None:
+        return None
+    sub = None
+    if to_go:
+        n = -(-to_go // grid)
+        sub = "About %d full hold%s to go" % (n, "s" if n != 1 else "")
+    return {"title": "%s hold" % ctx.f.ship_info["name"], "scu": scu(grid), "sub": sub}
+
+
 def salvage_view(ctx):
     run = ctx.run if ctx.run and ctx.run.get("salvage") else None
     sv = (run or {}).get("salvage") or {}
@@ -1479,14 +1493,7 @@ def salvage_view(ctx):
              "held": scu(held), "need": scu(need), "unit": "SCU",
              "fill": round(min(1.0, held / need), 3) if need and held is not None else None,
              "sub": " · ".join(sub) or None, "_to_go": to_go}
-    info = ctx.f.ship_info or {}
-    hold = None
-    if info.get("cargo_scu"):
-        sub = None
-        if g and g["_to_go"]:
-            n = -(-g["_to_go"] // info["cargo_scu"])
-            sub = "About %d full hold%s to go" % (n, "s" if n != 1 else "")
-        hold = {"title": "%s hold" % info["name"], "scu": scu(info["cargo_scu"]), "sub": sub}
+    hold = _guard(lambda: _salvage_hold(ctx, g["_to_go"] if g else None))    # T537: in a guard of its own
     if g:
         del g["_to_go"]
     sell = None
@@ -2028,17 +2035,7 @@ def cargo_view(ctx):
         total = {"big": str(len(stops)), "unit": "stops",
                  "sub": ", ".join(x for x in ("%d pickup%s" % (pk, "s" if pk != 1 else "") if pk else None,
                                               "%d drop-off%s" % (dp, "s" if dp != 1 else "") if dp else None) if x)}
-    info = ctx.f.ship_info or {}
-    grid = None
-    if info.get("cargo_scu"):
-        need = sum(scus) if scus else None
-        if need is None:
-            sub = "cargo grid"
-        elif need <= info["cargo_scu"]:
-            sub = "room to spare" if need < info["cargo_scu"] else "exactly full"
-        else:
-            sub = "%s SCU more than the grid" % scu(need - info["cargo_scu"])
-        grid = {"title": "%s grid" % info["name"], "big": scu(info["cargo_scu"]), "unit": "SCU", "sub": sub}
+    grid = _guard(lambda: _cargo_grid(ctx, sum(scus) if scus else None))    # T537: in a guard of its own
     keys = None
     cc = ctx.ref.controls("cargo")
     if cc and cc["items"]:
@@ -2074,6 +2071,23 @@ def cargo_view(ctx):
             # stage CG1b (rulings U98, U106 to U108; the addendum's DK1, DK4): new keys only, each in
             # a guard of its own
             **_cargo_trade(ctx)}
+
+
+def _cargo_grid(ctx, need):
+    """Cargo's `grid`: the seated ship's grid against the shown contract's drop-off SCU (`need`, None
+    when no drop-off's SCU is logged). None when `ship_info.cargo_scu` is not a finite number above 0
+    (`_grid_scu`, as the trade keys read it): a text, NaN, negative or missing figure is unknown, and
+    the rest of Cargo still draws (T537)."""
+    g = _grid_scu(ctx)
+    if g is None:
+        return None
+    if need is None:
+        sub = "cargo grid"
+    elif need <= g:
+        sub = "room to spare" if need < g else "exactly full"
+    else:
+        sub = "%s SCU more than the grid" % scu(need - g)
+    return {"title": "%s grid" % ctx.f.ship_info["name"], "big": scu(g), "unit": "SCU", "sub": sub}
 
 
 # Stage CG1a, Cargo's model for contracts (UPDATES §7.3, §7.4, §7.11; rulings U98 to U104, U115).
@@ -2232,22 +2246,7 @@ def _manifest(ctx):
         total = {"scu": None, "at_least": True, "text": "?"}
         left = {"scu": None, "at_least": True, "text": "?"}
     # the seated ship's grid against what is still to deliver (U115), as `cargo_view` reads the grid
-    info = ctx.f.ship_info or {}
-    grid = None
-    if info.get("cargo_scu"):
-        g = info["cargo_scu"]
-        if need is not None and need > g:
-            more = scu(need - g)
-            sub, fits = ("at least %s SCU more than the grid" % more if at_least
-                         else "%s SCU more than the grid" % more), False
-        elif at_least:
-            sub, fits = "?", None
-        elif need is None:
-            sub, fits = "cargo grid", None
-        else:
-            sub, fits = ("room to spare" if need < g else "exactly full"), True
-        grid = {"title": "%s grid" % info["name"], "big": scu(g), "unit": "SCU", "sub": sub, "fits": fits,
-                "tone": _cargo_warn("grid") if fits is False else None}
+    grid = _guard(lambda: _manifest_grid(ctx, need, at_least))    # T537: a bad figure costs the grid only
     places, more = _manifest_places(ctx, every, now_obj)
     notes = []
     for kind, k, one, many in (
@@ -2263,6 +2262,27 @@ def _manifest(ctx):
     return {"contracts": len(held), "places": places, "total": total, "left": left, "grid": grid,
             "no_stops": no_stops, "short": short, "unsized": unsized, "no_pickup": no_pickup,
             "notes": notes, "more": more}
+
+
+def _manifest_grid(ctx, need, at_least):
+    """`manifest.grid` (U115): the seated ship's grid against what is still to deliver. None when
+    `ship_info.cargo_scu` is not a finite number above 0 (`_grid_scu`, as `cargo_view`'s `grid` reads
+    it, T537)."""
+    g = _grid_scu(ctx)
+    if g is None:
+        return None
+    if need is not None and need > g:
+        more = scu(need - g)
+        sub, fits = ("at least %s SCU more than the grid" % more if at_least
+                     else "%s SCU more than the grid" % more), False
+    elif at_least:
+        sub, fits = "?", None
+    elif need is None:
+        sub, fits = "cargo grid", None
+    else:
+        sub, fits = ("room to spare" if need < g else "exactly full"), True
+    return {"title": "%s grid" % ctx.f.ship_info["name"], "big": scu(g), "unit": "SCU", "sub": sub, "fits": fits,
+            "tone": _cargo_warn("grid") if fits is False else None}
 
 
 def _manifest_places(ctx, every, now_obj):

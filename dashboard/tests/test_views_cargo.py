@@ -897,5 +897,165 @@ class FailsAloneTest(Case):
             self.assertEqual(views.travel_view(ctx_of(p.st))["stops_there"], [])
 
 
+# ---------------------------------------------------------------------------- a bad grid figure (T537)
+
+class GridFigureTest(Case):
+    """`cargo_view`'s `grid` reads a `ship_info.cargo_scu` that is not a finite number above 0 as unknown
+    (null), as `_grid_scu` does for the trade keys, and the rest of Cargo still draws (T537; found by
+    T520: a text or NaN figure raised and took down the whole model)."""
+
+    def model(self, value):
+        p = self.play().haul(mid(1)).drop(mid(1), 0, 10, STATION)
+        ctx = ctx_of(p.st)
+        ctx.f.ship_info = {"name": "Drake Golem OX", "cargo_scu": value}
+        return views.cargo_view(ctx)
+
+    def unknown(self, value):
+        m = self.model(value)
+        self.assertIsNone(m["grid"])
+        self.assertEqual((m["view"], m["this_stop"]["big"], m["contract_total"]["big"]), ("cargo", "10", "10"))
+        self.assertEqual(len(m["stops"]), 1)
+
+    def test_a_text_figure(self):
+        self.unknown("64")
+
+    def test_a_nan_figure(self):
+        self.unknown(float("nan"))
+
+    def test_a_none_figure(self):
+        self.unknown(None)
+
+    def test_a_negative_figure(self):
+        self.unknown(-64)
+
+    def test_other_figures_that_are_no_grid(self):
+        for value in (0, True, float("inf"), [64], {"scu": 64}):
+            with self.subTest(value=value):
+                self.unknown(value)
+
+    def test_a_good_figure_still_draws(self):
+        for value, big, sub in ((64, "64", "room to spare"), (10, "10", "exactly full"), (2.5, "2.5", "7.5 SCU more than the grid")):
+            with self.subTest(value=value):
+                self.assertEqual(self.model(value)["grid"], {"title": "Drake Golem OX grid", "big": big, "unit": "SCU", "sub": sub})
+
+    def test_the_grid_in_its_guard(self):
+        p = self.play().haul(mid(1)).drop(mid(1), 0, 10, STATION)
+        with mock.patch.object(views, "_cargo_grid", side_effect=RuntimeError("x")):
+            m = views.cargo_view(ctx_of(p.st))
+        self.assertIsNone(m["grid"])
+        self.assertEqual(m["this_stop"]["big"], "10")
+        ctx = ctx_of(p.st)
+        ctx.f.ship_info = {"cargo_scu": 64}                    # no name: the grid only is lost
+        m = views.cargo_view(ctx)
+        self.assertIsNone(m["grid"])
+        self.assertEqual(m["this_stop"]["big"], "10")
+
+
+class ManifestGridFigureTest(Case):
+    """`manifest.grid` reads the figure as `cargo_view`'s `grid` does: a bad one costs `manifest.grid`
+    only, not the whole manifest (T537)."""
+
+    def manifest_of(self, value):
+        p = self.play().haul(mid(1)).drop(mid(1), 0, 10, STATION)
+        ctx = ctx_of(p.st)
+        ctx.f.ship_info = {"name": "Drake Golem OX", "cargo_scu": value}
+        return views.cargo_view(ctx)["manifest"]
+
+    def unknown(self, value):
+        man = self.manifest_of(value)
+        self.assertIsNotNone(man)
+        self.assertIsNone(man["grid"])
+        self.assertEqual((man["contracts"], man["total"]["text"], man["left"]["text"]),
+                         (1, "10 SCU", "10 SCU still to deliver"))
+
+    def test_a_text_figure(self):
+        self.unknown("64")
+
+    def test_a_nan_figure(self):
+        self.unknown(float("nan"))
+
+    def test_a_none_figure(self):
+        self.unknown(None)
+
+    def test_a_negative_figure(self):
+        self.unknown(-64)
+
+    def test_other_figures_that_are_no_grid(self):
+        for value in (0, True, float("inf"), [64], {"scu": 64}):
+            with self.subTest(value=value):
+                self.unknown(value)
+
+    def test_a_good_figure_still_draws(self):
+        for value, big, sub, fits in ((64, "64", "room to spare", True), (10, "10", "exactly full", True),
+                                      (2.5, "2.5", "7.5 SCU more than the grid", False)):
+            with self.subTest(value=value):
+                g = self.manifest_of(value)["grid"]
+                self.assertEqual((g["title"], g["big"], g["unit"], g["sub"], g["fits"]),
+                                 ("Drake Golem OX grid", big, "SCU", sub, fits))
+
+    def test_the_grid_in_its_guard(self):
+        p = self.play().haul(mid(1)).drop(mid(1), 0, 10, STATION)
+        ctx = ctx_of(p.st)
+        ctx.f.ship_info = {"cargo_scu": 64}                    # no name: the grid only is lost
+        man = views.cargo_view(ctx)["manifest"]
+        self.assertIsNone(man["grid"])
+        self.assertEqual(man["total"]["text"], "10 SCU")
+
+
+class SalvageHoldFigureTest(Case):
+    """Salvage's `hold` reads the seated ship's figure as Cargo's `grid` does: a bad one costs the hold
+    only, not Salvage (T537). Here beside Cargo's grid tests for the context they share."""
+
+    def salvage(self, value, goal=True):
+        p = self.play()
+        ctx = ctx_of(p.st)
+        ctx.f.ship_info = {"name": "Drake Golem OX", "cargo_scu": value}
+        if goal:
+            ctx.run = {"salvage": {"goal": {"name": "RMC", "need_scu": 100, "held_scu": 20}}}
+        return views.salvage_view(ctx)
+
+    def unknown(self, value):
+        for goal in (True, False):
+            with self.subTest(goal=goal):
+                m = self.salvage(value, goal)
+                self.assertEqual(m["view"], "salvage")
+                self.assertIsNone(m["hold"])
+                if goal:
+                    self.assertEqual((m["goal"]["title"], m["goal"]["need"]), ("RMC", "100"))
+
+    def test_a_text_figure(self):
+        self.unknown("64")
+
+    def test_a_nan_figure(self):
+        self.unknown(float("nan"))
+
+    def test_a_none_figure(self):
+        self.unknown(None)
+
+    def test_a_negative_figure(self):
+        self.unknown(-64)
+
+    def test_other_figures_that_are_no_grid(self):
+        for value in (0, True, float("inf"), [64], {"scu": 64}):
+            with self.subTest(value=value):
+                self.unknown(value)
+
+    def test_a_good_figure_still_draws(self):
+        for value, big, sub in ((64, "64", "About 2 full holds to go"), (80, "80", "About 1 full hold to go"),
+                                (2.5, "2.5", "About 32 full holds to go")):
+            with self.subTest(value=value):
+                self.assertEqual(self.salvage(value)["hold"], {"title": "Drake Golem OX hold", "scu": big, "sub": sub})
+        self.assertEqual(self.salvage(64, goal=False)["hold"], {"title": "Drake Golem OX hold", "scu": "64", "sub": None})
+
+    def test_the_hold_in_its_guard(self):
+        p = self.play()
+        ctx = ctx_of(p.st)
+        ctx.f.ship_info = {"cargo_scu": 64}                    # no name: the hold only is lost
+        ctx.run = {"salvage": {"goal": {"name": "RMC", "need_scu": 100, "held_scu": 20}}}
+        m = views.salvage_view(ctx)
+        self.assertIsNone(m["hold"])
+        self.assertEqual(m["goal"]["title"], "RMC")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -957,12 +957,12 @@ when it could not be built, and the page says so in the table's place.
 null when the table has none; `margin` is their difference, absent when either is missing; `at` maps
 each place key to that terminal's own prices (the page's "here" column), and beside each figure
 that is there the day of that figure's own row (`buy_date` beside a `buy`, `sell_date` beside a
-`sell`; DK2, stage CG1b). `legal` is true, false, or
+`sell`, in words such as "Dec 1", and neither beside a null figure; DK2, stage CG1b). `legal` is true, false, or
 null when the price table does not say; on this build it is null on every row, the price table's
 builder keeping neither stock nor a legal flag (T7). `prices_from` names the source and the newest
 day among the figures, as the ore catalog words it: over every figure the catalog holds, the `at`
-entries' with the rest. `goods_text` is the table's top line, "124 goods with a price" (DK3, stage
-CG1b). With `prices.json` missing: 200 with no rows, and `prices_from` and `goods_text` null. "Sold here" keeps a row whose `at[<here>].buy` is not null, "Bought
+entries' with the rest. `goods_text`, after `prices_from`, is the table's top line, "124 goods with a
+price" ("1 good with a price" for one row), null with no row (DK3, stage CG1b). With `prices.json` missing: 200 with no rows, and `prices_from` and `goods_text` null. "Sold here" keeps a row whose `at[<here>].buy` is not null, "Bought
 here" one whose `at[<here>].sell` is not null (ruling U111; `<here>` is the picks block's
 `goods.here`, §5.5).
 
@@ -1637,7 +1637,7 @@ encounter keep their kind from the contract table.
     +147,200 for 64 SCU": the margin times the grid of the ship the log has the user in, null without
     one or with a margin of 0 or less) and `at_here` (the price at the terminal the user stands at,
     each figure with its own row's day); `goods_from` names the source and the newest day once;
-    `goods_line` is the line over the cards, "Your picks · 4:11 PM", null with no card (as Mining's
+    `goods_line`, beside `goods_from`, is the line over the cards, "Your picks · 4:11 PM", null exactly when `goods` is `[]` (as Mining's
     `ores_line`; DK1, stage CG1b part M). `for_ship`
     is arithmetic on dated crowd prices, so it is worded "est." like every estimate (§11,
     Q6).
@@ -1648,9 +1648,9 @@ encounter keep their kind from the contract table.
     "amount": "454,400", "at": "Example Mining Outpost", "text": "4:12 PM"}], "spent": "454,400",
     "earned": "601,600", "net": "+147,200", "open": [{"what": "Titanium", "text": "Bought 4:12 PM, no
     sale logged since"}], "last_session": null}`: the log's own figures, added up. A sale's quantity
-    stays "as logged". `last_session`, when set, has a `text` naming what was bought: "Last session:
-    bought 64 SCU of Titanium at Example Mining Outpost, Dec 7, no sale logged" (DK4, stage CG1b
-    part M). (Named `trades`, not "ledger": the ledger is the cross-session module of §6.5.)
+    stays "as logged". `last_session`, when set, is `{"what", "text"}`, the `text` naming what was
+    bought: "Last session: bought 64 SCU of Titanium at Example Mining Outpost, Dec 7, no sale
+    logged", a piece left out where the ledger's hint has none (DK4, stage CG1b part M). (Named `trades`, not "ledger": the ledger is the cross-session module of §6.5.)
     The sums are over every counted trade of the session and are null when the state's list is at
     its cap; `rows` are the newest six with `more`; a sale's bare number is `logged` ("8 as logged")
     with `scu` null (ruling U108).
