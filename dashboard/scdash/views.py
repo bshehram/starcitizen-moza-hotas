@@ -723,7 +723,9 @@ def travel_view(ctx):
             "arrive_parts": arrive_parts,
             "arrive_from": arrive_from,
             "timer": soonest_timer(ctx),
-            "controls": controls(ctx, "travel")}
+            "controls": controls(ctx, "travel"),
+            # stage CG1a (ruling U104): the held cargo stops at the destination, its own guard
+            "stops_there": _guard(lambda: _stops_there(ctx, q), [])}
 
 
 def _targets(ctx):
@@ -2058,7 +2060,355 @@ def cargo_view(ctx):
             "trade": trade,
             "earned": {"big": "+%s" % money(e), "unit": "aUEC"} if e else None,
             "controls": controls(ctx, "cargo"),
-            "unverified": unverified}
+            "unverified": unverified,
+            # stage CG1a (rulings U98 to U103, U115): new keys only, each in a guard of its own
+            "manifest": _guard(lambda: _manifest(ctx)),
+            "brief": _guard(lambda: _cargo_brief(ctx, c)),
+            "pickup": _guard(lambda: _pickup(ctx, c))}
+
+
+# Stage CG1a, Cargo's model for contracts (UPDATES §7.3, §7.4, §7.11; rulings U98 to U104, U115).
+MAX_MANIFEST_STOPS = 16     # `manifest` stop rows over all its places; `manifest.more` counts the rest
+MAX_MANIFEST_PLACES = 8     # `manifest.places`
+MAX_STOPS_THERE = 3         # Travel's `stops_there` lines
+MAX_GRADE = 20              # a brief's grade word
+# Cargo's cautions (ruling U103; the user's answer of Dec 9: "over the grid only"), shaped as COMBAT_WARN:
+# a fact's key and the records' setting words it is toned on, None for any setting. A key taken out is
+# a fact never toned; "?" never carries a tone.
+CARGO_WARN = {
+    "grid": None,    # what is still to deliver is more than the seated ship's grid (`manifest.grid.fits` false, U115)
+}
+GRADE_WORDS = {"ExtraSmall": "Extra small"}     # a brief's grade: any other word as the record has it
+OPEN_STOP = ("now", "open")                     # a manifest stop still to do
+_NO_KEY = object()                              # no current stop: a place key nothing equals
+
+
+def _cargo_warn(key, setting=None):
+    """"warn" when `CARGO_WARN` tones the fact `key` (on `setting`, a records' setting word); else None."""
+    if key not in CARGO_WARN:
+        return None
+    on = CARGO_WARN[key]
+    return "warn" if on is None or setting in on else None
+
+
+def _cargo_line(kind, text):
+    """One line object of Cargo's `brief.lines`: no brief line is toned (CARGO_WARN has none)."""
+    return {"kind": kind, "text": text, "tone": None}
+
+
+def _whole_pieces(pieces, sep, n=MAX_LINE, more=0):
+    """`pieces` joined by `sep`, whole pieces only, at most `n` long with ", +N more" after them when
+    pieces were left out or `more` (counted elsewhere) is above 0; None with no piece and no `more`."""
+    pieces = [p for p in pieces if p]
+    for k in range(len(pieces), -1, -1):
+        rest = len(pieces) - k + more
+        text = sep.join(pieces[:k])
+        if rest:
+            text = "%s, +%d more" % (text, rest) if text else "+%d more" % rest
+        if len(text) <= n:
+            return text or None
+    return None
+
+
+def _cargo_held(ctx):
+    """[(n, contract)]: the held contracts of the cargo view, `n` the place in `_held_order` from 1."""
+    return [(i + 1, c) for i, c in enumerate(_held_order(ctx)) if c["view"] == "cargo"]
+
+
+def _stop_key(ctx, s):
+    """(group key, found): `names.find_place` of the stop's place text; else "text:" and the text's
+    `norm`; (None, False) for a stop with no place text (ruling U100)."""
+    text = s.get("place")
+    if not isinstance(text, str) or not text.strip():
+        return None, False
+    found = ctx.names.find_place(text)
+    return (found, True) if found else ("text:" + norm(text), False)
+
+
+def _stop_text(s, what):
+    """A manifest stop in words: "Titanium 0 of 12 SCU", "0 of 12 boxes", or a courier's item."""
+    total, amount = _num(s.get("total")), _num(s.get("amount"))
+    if s.get("unit") in ("SCU", "boxes") and total is not None:
+        unit = "SCU" if s["unit"] == "SCU" else ("box" if total == 1 else "boxes")
+        fig = "%s of %s %s" % (scu(amount), scu(total), unit) if amount is not None else "%s %s" % (scu(total), unit)
+        return _cut("%s %s" % (what, fig) if what else fig, MAX_LINE)
+    return what
+
+
+def _cargo_stops(ctx, n, c, now_obj):
+    """The manifest stops of one held cargo contract, in `_objective_order`: one per objective with a
+    stop that is not withdrawn, never merged. Each is (row, key, found, place text, the stop)."""
+    out = []
+    for i, o in enumerate(_objective_order(c["objectives"])):
+        s = o.get("stop")
+        if not s or o["state"] == "withdrawn":
+            continue
+        what = next((x for x in (s.get("commodity"), s.get("item")) if isinstance(x, str) and x.strip()), None)
+        what = _cut(what, MAX_NAME_TEXT) if what else None
+        is_scu = s.get("unit") == "SCU"
+        state = ("now" if o is now_obj else "done" if o["state"] == "complete"
+                 else "failed" if o["state"] == "failed" else "open")
+        row = {"kind": s.get("kind"), "what": what,
+               "scu": scu(_num(s.get("total"))) if is_scu else None,
+               "done": scu(_num(s.get("amount"))) if is_scu else None,
+               "text": _stop_text(s, what), "contract": n, "state": state}
+        key, found = _stop_key(ctx, s)
+        out.append({"row": row, "key": key, "found": found, "place": s.get("place"), "stop": s, "i": i})
+    return out
+
+
+def _to_deliver(s):
+    """A drop-off stop's SCU still to deliver: its total less its amount, never under 0; None with no figure."""
+    total = _num(s.get("total"))
+    if s.get("unit") != "SCU" or total is None:
+        return None
+    return max(0, total - (_num(s.get("amount")) or 0))
+
+
+def _unsized(x):
+    """Is the manifest stop `x` an open drop-off whose size in SCU nobody knows: counted in boxes
+    (finding 4), or with no unit and no item (the lead's ruling on review T501 F-A: an objective text that
+    matched none of `state._stop`'s shapes, so only its id says drop-off)? A courier's item stop is not one
+    [verify: that a courier's box needs no grid room worth counting]."""
+    s = x["stop"]
+    return (x["row"]["kind"] == "dropoff" and x["row"]["state"] in OPEN_STOP
+            and (s.get("unit") == "boxes" or (s.get("unit") != "SCU" and x["row"]["what"] is None)))
+
+
+def _record_drops(ctx, c):
+    """The drops the contract's record gives (`haul.drops`, a whole number), or None."""
+    if not isinstance(c.get("internal"), str):
+        return None
+    b = ctx.ref.brief(c["internal"])
+    row = b.get("contract") if isinstance(b, dict) else None
+    haul = row.get("haul") if isinstance(row, dict) else None
+    return _whole(haul.get("drops")) if isinstance(haul, dict) else None
+
+
+def _manifest(ctx):
+    """Cargo's `manifest` (ruling U100, with U115's `left`): the stops of every held cargo contract by
+    place, their total, what is still to deliver, the seated ship's grid against it, and the counts."""
+    held = _cargo_held(ctx)
+    if not held:
+        return None
+    shown = own_contract(ctx, "cargo")
+    cur = current_objective(shown) if shown else None
+    now_obj = cur if cur is not None and cur.get("stop") else None
+    every, by_contract = [], []
+    for n, c in held:
+        stops = _cargo_stops(ctx, n, c, now_obj)
+        every += stops
+        by_contract.append((n, c, stops))
+    # the counts, over every stop (ruling U100, finding 4)
+    no_stops = sum(1 for _, _, stops in by_contract if not stops)
+
+    def is_short(c, stops):
+        drops = _guard(lambda: _record_drops(ctx, c))     # a record that raises costs `short` only
+        return drops is not None and drops > sum(1 for x in stops if x["row"]["kind"] == "dropoff")
+    short = sum(1 for _, c, stops in by_contract if is_short(c, stops))
+    unsized = sum(1 for _, _, stops in by_contract if any(_unsized(x) for x in stops))
+    no_pickup = sum(1 for _, _, stops in by_contract if not any(x["row"]["kind"] == "pickup" for x in stops))
+    at_least = no_stops > 0 or short > 0 or unsized > 0
+    drops = [x for x in every if x["row"]["kind"] == "dropoff" and x["stop"].get("unit") == "SCU"
+             and _num(x["stop"].get("total")) is not None]
+    total = left = None
+    need = None
+    if drops:
+        whole = sum(_num(x["stop"]["total"]) for x in drops)
+        need = sum(_to_deliver(x["stop"]) for x in drops if x["row"]["state"] in OPEN_STOP)
+        lead = "at least " if at_least else ""
+        total = {"scu": scu(whole), "at_least": at_least, "text": "%s%s SCU" % (lead, scu(whole))}
+        left = {"scu": scu(need), "at_least": at_least, "text": "%s%s SCU still to deliver" % (lead, scu(need))}
+    elif at_least:
+        total = {"scu": None, "at_least": True, "text": "?"}
+        left = {"scu": None, "at_least": True, "text": "?"}
+    # the seated ship's grid against what is still to deliver (U115), as `cargo_view` reads the grid
+    info = ctx.f.ship_info or {}
+    grid = None
+    if info.get("cargo_scu"):
+        g = info["cargo_scu"]
+        if need is not None and need > g:
+            more = scu(need - g)
+            sub, fits = ("at least %s SCU more than the grid" % more if at_least
+                         else "%s SCU more than the grid" % more), False
+        elif at_least:
+            sub, fits = "?", None
+        elif need is None:
+            sub, fits = "cargo grid", None
+        else:
+            sub, fits = ("room to spare" if need < g else "exactly full"), True
+        grid = {"title": "%s grid" % info["name"], "big": scu(g), "unit": "SCU", "sub": sub, "fits": fits,
+                "tone": _cargo_warn("grid") if fits is False else None}
+    places, more = _manifest_places(ctx, every, now_obj)
+    notes = []
+    for kind, k, one, many in (
+            ("no_stops", no_stops, "1 contract has no stop in the log yet",
+             "%d contracts have no stop in the log yet"),
+            ("short", short, "1 contract shows fewer drops in the log than its record gives",
+             "%d contracts show fewer drops in the log than their records give"),
+            ("unsized", unsized, "1 contract has a drop-off whose SCU is not known",
+             "%d contracts have drop-offs whose SCU is not known"),
+            ("no_pickup", no_pickup, "1 contract has no pickup in the log", "%d contracts have no pickup in the log")):
+        if k > 0:
+            notes.append({"kind": kind, "text": one if k == 1 else many % k})
+    return {"contracts": len(held), "places": places, "total": total, "left": left, "grid": grid,
+            "no_stops": no_stops, "short": short, "unsized": unsized, "no_pickup": no_pickup,
+            "notes": notes, "more": more}
+
+
+def _manifest_places(ctx, every, now_obj):
+    """(places, more): the stops grouped by place in U100's order, bounded by MAX_MANIFEST_STOPS and
+    MAX_MANIFEST_PLACES (done stops leave first, the last in the order first; then stops from the end;
+    a place left with no stop leaves); `more` counts the stops left out."""
+    groups = {}
+    for x in every:                         # contracts in order, each one's objectives in order
+        groups.setdefault(x["key"], []).append(x)
+    here = ctx.f.here
+    now_key = _stop_key(ctx, now_obj["stop"])[0] if now_obj else _NO_KEY
+    first = {k: i for i, k in enumerate(groups)}
+
+    def place_rank(k):
+        xs = groups[k]
+        is_here = bool(xs[0]["found"]) and here is not None and k == here
+        has_open = any(x["row"]["state"] in OPEN_STOP for x in xs)
+        lead = 0 if is_here else 1 if k == now_key else 2
+        return (0 if has_open else 1, lead, first[k])
+    ordered = []
+    for k in sorted(groups, key=place_rank):
+        xs = sorted(groups[k], key=lambda x: (0 if x["row"]["kind"] == "pickup" else 1, x["row"]["contract"], x["i"]))
+        ordered.append((k, xs))
+    flat = [x for _, xs in ordered for x in xs]
+    keep = list(flat)
+
+    def n_places():
+        return len({x["key"] for x in keep})
+    while len(keep) > MAX_MANIFEST_STOPS or n_places() > MAX_MANIFEST_PLACES:
+        done = [x for x in keep if x["row"]["state"] == "done"]
+        keep.remove(done[-1] if done else keep[-1])
+    kept = {id(x) for x in keep}
+    places = []
+    for k, xs in ordered:
+        rows = [x["row"] for x in xs if id(x) in kept]
+        if not rows:
+            continue
+        text = xs[0]["place"]
+        places.append({"place": _cut(text, MAX_NAME_TEXT) if isinstance(text, str) and text.strip() else None,
+                       "here": bool(xs[0]["found"]) and here is not None and k == here,
+                       "stops": rows})
+    return places, len(flat) - len(keep)
+
+
+def _order_words(o):
+    """One order of a brief's `haul.orders` as {"what", "text", "box"}, or None (ruling U101, finding 6)."""
+    if not isinstance(o, dict):
+        return None
+    what = o.get("what")
+    what = _cut(what, MAX_NAME_TEXT) if isinstance(what, str) and what.strip() else None
+    text = box = None
+    if "min_scu" in o or "max_scu" in o:
+        lo, hi, b = _num(o.get("min_scu")), _num(o.get("max_scu")), _num(o.get("max_box_scu"))
+        if lo is not None and lo >= 0:
+            if hi is None:
+                text = "%s SCU or more" % scu(lo)
+            elif hi == lo:
+                text = "%s SCU" % scu(lo)
+            elif hi > lo:
+                text = "%s to %s SCU" % (scu(lo), scu(hi))
+        box = "boxes up to %s SCU" % scu(b) if b is not None and b > 0 else None
+    elif "min_count" in o or "max_count" in o:
+        lo, hi = _whole(o.get("min_count")), _whole(o.get("max_count"))
+        if lo is not None and lo >= 0:
+            if hi is None or hi == lo:
+                text = "%s item%s" % (number(lo), "" if lo == 1 else "s")
+            elif hi > lo:
+                text = "%s to %s items" % (number(lo), number(hi))
+    if what is None and text is None:
+        return None
+    return {"what": what, "text": text, "box": box}
+
+
+def _cargo_brief(ctx, c):
+    """Cargo's `brief` (ruling U101): the shown contract's haul from its record, beside the block's own
+    `brief`; null with no contract, no row, or a row that gives none of its parts. Nothing is read from
+    a contract's name, and nothing about time (the block's `time` says "Delivery window: ?")."""
+    if c is None or not isinstance(c.get("internal"), str):
+        return None
+    b = ctx.ref.brief(c["internal"])
+    row = b.get("contract") if isinstance(b, dict) else None
+    if not isinstance(row, dict):
+        return None
+    haul = row.get("haul") if isinstance(row.get("haul"), dict) else {}
+    lines = []
+    route, grade = haul.get("route"), haul.get("grade")
+    if isinstance(route, str) and route.strip():
+        lines.append(_cargo_line("route", _cut(route, MAX_NAME_TEXT)))
+    if isinstance(grade, str) and grade.strip():
+        lines.append(_cargo_line("grade", _cut(GRADE_WORDS.get(grade, grade), MAX_GRADE)))
+    box = _num(haul.get("max_box_scu"))
+    if box is not None and box > 0:
+        lines.append(_cargo_line("box", "boxes up to %s SCU" % scu(box)))
+    drops = _whole(haul.get("drops"))
+    if drops is not None and drops >= 1:
+        lines.append(_cargo_line("drops", "%d drop%s" % (drops, "" if drops == 1 else "s")))
+    pickups = _whole(haul.get("pickups"))
+    if pickups is not None and pickups >= 2:
+        lines.append(_cargo_line("pickups", "%d pickups" % pickups))
+    froms = [round(p[0]) for p in (row.get("partial_pay") if isinstance(row.get("partial_pay"), list) else [])
+             if isinstance(p, list) and len(p) == 3 and None not in [_num(x) for x in p]]
+    if froms:
+        lines.append(_cargo_line("partial", "partial pay from %d%%" % min(froms)))
+    orders = [w for w in (_order_words(o) for o in (haul.get("orders") if isinstance(haul.get("orders"), list) else []))
+              if w is not None]
+    more = _whole(haul.get("orders_more"))
+    more = more if more is not None and more >= 0 else None
+    if not lines and not orders:
+        return None
+    return {"caption": BRIEF_CAPTION,
+            "lines": lines,
+            "line": _whole_pieces([x["text"] for x in lines], " · ") if lines else None,
+            "orders": orders, "orders_more": more,
+            "orders_line": _whole_pieces([" ".join(x for x in (o["what"], o["text"]) if x) for o in orders],
+                                         ", ", more=more or 0) if orders else None}
+
+
+def _pickup(ctx, c):
+    """Cargo's `pickup` (ruling U102): "Pickup: ?" when the shown contract has no pickup stop logged
+    (withdrawn ones apart); null otherwise."""
+    if c is None:
+        return None
+    logged = any((o.get("stop") or {}).get("kind") == "pickup" and o["state"] != "withdrawn" for o in c["objectives"])
+    return None if logged else {"text": "Pickup: ?"}
+
+
+def _stops_there(ctx, q):
+    """Travel's `stops_there` (ruling U104): the open stops of the held cargo contracts at the
+    destination's place (`names.place` of the target), by U100's rule; `[]` with none."""
+    dest = ctx.names.place(q["target"]) if q and q.get("target") else None
+    if not dest:
+        return []
+    drops, picks = [], []
+    for n, c in _cargo_held(ctx):
+        for x in _cargo_stops(ctx, n, c, None):
+            if x["row"]["state"] not in OPEN_STOP or not x["found"] or x["key"] != dest:
+                continue
+            (picks if x["row"]["kind"] == "pickup" else drops if x["row"]["kind"] == "dropoff" else []).append(x)
+    out = []
+    if drops:
+        figs = [f for f in (_to_deliver(x["stop"]) for x in drops) if f is not None]
+        head = "%d drop-off%s here" % (len(drops), "" if len(drops) == 1 else "s")
+        # "at least" when a drop-off there has a size nobody knows (the lead's ruling on review T501 F-C)
+        lead = "at least " if any(_unsized(x) for x in drops) else ""
+        out.append(_line_of("dropoff", "%s: %s%s SCU" % (head, lead, scu(sum(figs))) if figs else head))
+    if picks:
+        what = picks[0]["row"]["what"] if len(picks) == 1 else None
+        head = "%d pickup%s here" % (len(picks), "" if len(picks) == 1 else "s")
+        out.append(_line_of("pickup", "%s: %s" % (head, what) if what else head))
+    return out[:MAX_STOPS_THERE]
+
+
+def _line_of(kind, text):
+    """A `stops_there` line: {"kind", "text"}, at most MAX_LINE."""
+    return {"kind": kind, "text": _cut(text, MAX_LINE)}
 
 
 def _trade_block(ctx):

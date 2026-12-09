@@ -96,6 +96,11 @@ STRIP_TABLE = {
 # Stage CB1's new keys of Combat's model (UPDATES §7.1, §7.2; rulings U85 to U91): taken out, never hashed.
 CB1_COMBAT_PATHS = ("brief", "after", "after_more", "after_est_from", "tally.recent", "ship.fit", "law.crime")
 STRIP_TABLE["combat"] += list(CB1_COMBAT_PATHS)
+# Stage CG1a's new keys of Cargo's and Travel's models (UPDATES §7.3, §7.4, §7.11; rulings U98 to U104).
+CG1A_CARGO_PATHS = ("manifest", "brief", "pickup")
+CG1A_TRAVEL_PATHS = ("stops_there",)
+STRIP_TABLE["cargo"] += list(CG1A_CARGO_PATHS)
+STRIP_TABLE["travel"] = list(CG1A_TRAVEL_PATHS)
 
 
 def sample_names():

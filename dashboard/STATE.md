@@ -758,6 +758,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | `run` | The current run's name, or null. |
 | `legs` | `{"place", "why", "state", "gm"}` for every leg of the run; `gm` the distance in Gm, worded, or null. |
 | `arrive` | What to do on arrival: the leg's own list, else what its view needs first. |
+| `stops_there` | Since stage CG1a (ruling U104): `[{"kind", "text"}]`, at most 3 (`views.MAX_STOPS_THERE`), `[]` with none, made in a guard of its own. Over the open stops of the held cargo contracts whose place (grouped as Cargo's `manifest` groups them, by `names.find_place`) is the destination's place (`names.place` of the target): one line for the drop-offs, "1 drop-off here" or "2 drop-offs here: 20 SCU" (the SCU still to deliver there, each stop's total less its amount, never under 0, summed over the stops that have a figure, "at least" before it when a drop-off there is one `unsized` counts, "2 drop-offs here: at least 10 SCU"; no figure when none has one); one for the pickups, "2 pickups here", or "1 pickup here: Data Probe" for a single pickup with an item. Drop-offs first. A stop whose place text names no known place makes no line. |
 | `timer` | The soonest running timer, or null (the mockup's timer line). |
 | `controls` | The travel controls. |
 
@@ -949,8 +950,116 @@ on-foot families come first. A card of an on-foot family (invented values):
 | `earned` | `{"big": "+46,250", "unit": "aUEC"}`: sales and pay the log shows this session, or null when none. |
 | `controls` | Landing and loading. |
 | `unverified` | Sentences for a view that leans on a shape no log has shown yet (a haul). Not drawn on Cargo since T221 (`DECISIONS.md` VW-10); Selling's (`selling`, below) is. |
+| `manifest` | Since stage CG1a (ruling U100): the stops of every held cargo contract by place, their total, what is still to deliver, the seated ship's grid against it, and the counts the log leaves open. Null when no active contract has the view `cargo`. Described below. |
+| `brief` | Since stage CG1a (ruling U101): the shown contract's haul from its record, `{"caption", "lines", "line", "orders", "orders_more", "orders_line"}`, or null. A key of its own beside `contract`: the block's `brief` (stage TR1) is not this one. Described below. |
+| `pickup` | Since stage CG1a (ruling U102): `{"text": "Pickup: ?"}` when Cargo shows a contract none of whose logged stops (withdrawn ones apart) is a pickup; null with no contract or a pickup logged. |
 
-No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
+No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3). No key of stage CG1a says what
+is aboard, and none of its words is "aboard", "loaded" or "held". Every key before the stage keeps its
+value in every state (ruling U98): `grid`, `stops`, `contract_total` and `this_stop` are the shown
+contract's, as before; the manifest carries its own `grid`.
+
+**`manifest`** (`views._manifest`, made in a guard of its own: a fault costs this key only):
+
+- `contracts`: the number of held cargo contracts (`_held_order`, those whose `view` is `cargo`).
+- `places`: `[{"place", "here", "stops"}]`. A stop is one objective with a stop whose state is not
+  withdrawn, never merged: two drop-offs of one haul at one place are two rows. A place is grouped by
+  `names.find_place` of the stop's place text, else by the text's `norm`; a stop with no place text is
+  in one group whose `place` is null. `place` is the group's first stop's own text (at most 60
+  characters); `here` is true exactly when the group is a found place equal to the user's place. Order:
+  the place the user is at; the place of the stop `this_stop` is made from; the others as first met
+  going through the contracts in order; a place with no open stop goes after every place that has one.
+  Inside a place: pickups, then drop-offs, each by contract, then by the objective order.
+- A stop row: `{"kind", "what", "scu", "done", "text", "contract", "state"}`. `what` is the stop's
+  commodity, else its item, else null. `scu` and `done` are its total and its amount in words when it
+  is counted in SCU, else null. `text`: "Titanium 0 of 12 SCU", "0 of 12 boxes" ("0 of 1 box"), or a
+  courier's item ("Data Probe"); null with none. `contract` is the contract's place in the tracker's
+  order from 1 (its block's `n`). `state` is one of four words: "now" (the stop `this_stop` is made
+  from), "open" (any other stop still to do), "done", "failed".
+- Bounds: `views.MAX_MANIFEST_STOPS` (16) rows over all places and `views.MAX_MANIFEST_PLACES` (8)
+  places. Past either, done stops leave first, the last in the order first; then stops from the end;
+  a place left with no stop leaves. `more` counts the stops left out. Every count, `total` and `left`
+  are over all stops, cut or not.
+- The counts: `no_stops` (held cargo contracts with no stop logged), `short` (those whose record's
+  `haul.drops` is above the number of their drop-off stops; 0 with no record, and 0 when the record
+  lookup fails), `unsized` (those with an open drop-off whose size in SCU nobody knows: one counted in
+  boxes, or one with no unit and no item, whose objective text matched none of the state's stop shapes
+  so that only its id says drop-off; a courier's item stop is not one),
+  `no_pickup` (those with no pickup stop). `notes`: one line `{"kind", "text"}` for each count above 0,
+  in that order, `[]` with none: "1 contract has no stop in the log yet", "2 contracts show fewer drops
+  in the log than their records give", "1 contract has a drop-off whose SCU is not known" ("2 contracts
+  have drop-offs whose SCU is not known"),
+  "2 contracts have no pickup in the log". The page prints these and words no count.
+- `total`: the sum over every drop-off stop counted in SCU, the hauls' whole size:
+  `{"scu": "58", "at_least": false, "text": "58 SCU"}`. `at_least` is true exactly when `no_stops`,
+  `short` or `unsized` is above 0 ("at least 58 SCU"). With no SCU figure at all: `{"scu": null,
+  "at_least": true, "text": "?"}` when `at_least`, null otherwise.
+- `left` (ruling U115): what is still to deliver, the sum over the drop-off stops counted in SCU whose
+  `state` is "now" or "open" of the total less the amount, never under 0: `{"scu": "46", "at_least":
+  false, "text": "46 SCU still to deliver"}`, "at least ..." exactly when the total is; `scu` null and
+  `text` "?" where the total's are; null where `total` is. At the accept it equals `total`.
+- `grid`: null when the seated ship has no grid figure (as the top-level `grid`). Else
+  `{"title": "Drake Golem OX grid", "big": "64", "unit": "SCU", "sub", "fits", "tone"}`, comparing the
+  grid `g` with `need`, `left`'s sum (none when `left` is null or has no figure):
+
+  | `need` | `at_least` | `sub` | `fits` |
+  | --- | --- | --- | --- |
+  | none | false | "cargo grid" | null |
+  | none, or not above `g` | true | "?" | null |
+  | above `g` | true | "at least N SCU more than the grid" | false |
+  | under `g` | false | "room to spare" | true |
+  | equal to `g` | false | "exactly full" | true |
+  | above `g` | false | "N SCU more than the grid" | false |
+
+  `tone` is "warn" exactly when `fits` is false and `"grid"` is a key of `views.CARGO_WARN`, else null.
+- **`views.CARGO_WARN`** (ruling U103; the user's answer of Dec 9, "over the grid only"): Cargo's
+  table of tones, shaped as `COMBAT_WARN` (a fact's key and the records' setting words it is toned on,
+  None for any setting), read through `views._cargo_warn`. It holds one key, `"grid"` (None): what is
+  still to deliver is more than the grid. A key taken out is a fact never toned; "?" never carries a
+  tone.
+
+**`brief`** (`views._cargo_brief`, its own guard): for the contract Cargo shows, from its record
+(`RefData.brief`'s `contract` row); null with no contract, a contract whose `internal` is not a text,
+no row, or a row that gives no line and no order. Nothing is read from a contract's name, and
+nothing about time: no `window` key (the block's `time` says "Delivery window: ?"), and neither
+`deadline` nor `expected` reaches a text.
+
+- `caption`: `views.BRIEF_CAPTION`.
+- `lines`, each `{"kind", "text", "tone": null}`, in this order, each left out when its source is
+  null or of another type: `route` (the record's word), `grade` (the record's word, "ExtraSmall" read
+  "Extra small", at most 20 characters), `box` ("boxes up to 32 SCU", from `haul.max_box_scu` above
+  0), `drops` ("1 drop", "2 drops"), `pickups` ("3 pickups", only from 2), `partial` ("partial pay
+  from 26%": the least first figure of the row's `partial_pay` rows).
+- `line`: the lines' texts joined by " · ", whole pieces only, at most 160 characters; null with no line.
+- `orders`: `[{"what", "text", "box"}]`, one per order of `haul.orders` in the record's order. An SCU
+  order reads "48 SCU or more" (no most), "24 SCU" (least and most equal), "8 to 24 SCU", with `box`
+  "boxes up to 16 SCU" or null. An item order reads "1 item", "3 items" (least and most equal, or no
+  most) or "1 to 3 items", `box` null. An order with a `what` and no usable figure keeps `text` null;
+  one with neither is left out. `orders_more`: the record's count of orders it did not keep.
+- `orders_line`: "Titanium 48 SCU or more, Hydrogen 8 to 24 SCU" (an order with no `what` gives its
+  text alone, one with no `text` its `what` alone), whole pieces, at most 160 characters, then
+  ", +N more" counting what was left out and `orders_more`; null with no order.
+
+```json
+"manifest": {"contracts": 2,
+  "places": [{"place": "Example Station", "here": true,
+              "stops": [{"kind": "dropoff", "what": "Titanium", "scu": "12", "done": "0",
+                         "text": "Titanium 0 of 12 SCU", "contract": 1, "state": "now"}]},
+             {"place": "Example Mining Outpost", "here": false,
+              "stops": [{"kind": "pickup", "what": "Data Probe", "scu": null, "done": null,
+                         "text": "Data Probe", "contract": 2, "state": "done"}]}],
+  "total": {"scu": "12", "at_least": false, "text": "12 SCU"},
+  "left": {"scu": "12", "at_least": false, "text": "12 SCU still to deliver"},
+  "grid": {"title": "Drake Golem OX grid", "big": "64", "unit": "SCU", "sub": "room to spare", "fits": true, "tone": null},
+  "no_stops": 0, "short": 0, "unsized": 0, "no_pickup": 1,
+  "notes": [{"kind": "no_pickup", "text": "1 contract has no pickup in the log"}], "more": 0},
+"brief": {"caption": "From the game's records",
+  "lines": [{"kind": "route", "text": "Interstellar", "tone": null}, {"kind": "drops", "text": "1 drop", "tone": null}],
+  "line": "Interstellar · 1 drop",
+  "orders": [{"what": "Titanium", "text": "12 SCU", "box": "boxes up to 4 SCU"}], "orders_more": 0,
+  "orders_line": "Titanium 12 SCU"},
+"pickup": {"text": "Pickup: ?"}
+```
 
 ```json
 {"view": "cargo", "head": "Hauling Quartz · 2 stops",
