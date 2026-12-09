@@ -2186,7 +2186,9 @@ buy and highest sell, among rows with the same figure the newer day). `legal` is
 `reference/build_reference.py`) keeps only each row's terminal, place, buy, sell and day, and each
 terminal's name, kind, place, system and shop, so there is neither stock nor a legal flag to read (UPDATES
 §14 T7). With no price table: 200, no rows, `prices_from` null. Measured on 2026-12-06 with this PC's
-prices.json of 2026-11-27: 145,795 bytes, 124 rows, about 27 ms (before stage CG1b's day keys).
+prices.json of 2026-11-27: 145,795 bytes, 124 rows, about 27 ms (before stage CG1b's day keys). Measured again
+on 2026-12-09 with that day's prices.json, with the day keys: 196,970 bytes, 124 rows, 50 to 90 ms; the same
+file gives 145,697 bytes without them (`test_catalogs.RealTable` bounds it at 240,000, UP-R15).
 
 Since stage CG1b: `{"schema": 1, "rev", "prices_from", "goods_text", "rows"}`. `prices_from` is over the
 days of every figure the catalog holds, the `at` entries' with the rows' buy and sell (DK2), so it names

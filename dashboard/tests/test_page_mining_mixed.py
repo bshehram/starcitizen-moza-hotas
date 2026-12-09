@@ -52,8 +52,11 @@ SCENES = {
 # design/picks/PICKS.md S1, "What gives way first". "steps" is the controls block's type steps
 # (`data-shrink`, CTL_SHRINK), the rest are `data-cut`. Not every unit is in every frame. A control
 # past the sixth ("control") at 2.45, after every card line: the user's answer of Dec 8 (it was 7).
+# A full card's best-spots list ("spots", `.bsl`) and a half card's BEST line ("best") stand in FOUND's
+# place and give way at its level, 2.7, as kinds of card line (T536; DECISIONS PG-21, design/bestspots
+# DESIGN.md "What gives way").
 ORDER = {"steps": 8, "chip": 6, "foot": 5, "refine": 4,
-         "most": 2.9, "quality": 2.8, "found": 2.7, "crafts": 2.6, "sell": 2.5, "control": 2.45,
+         "most": 2.9, "quality": 2.8, "found": 2.7, "spots": 2.7, "best": 2.7, "crafts": 2.6, "sell": 2.5, "control": 2.45,
          "contract": 2.4, "goal": 2.3, "row": 2.2, "controls": 2.15, "list": 2, "ore": 1}
 TYPE_STEPS = ["18", "16", "14", "12"]        # app.js CTL_STEPS, PG-14 (12 px the floor)
 KEEP = 6                                      # app.js CTL_KEEP: the controls never dropped one by one
@@ -77,6 +80,7 @@ ORDER_CHECK = r"""
     if (n.classList.contains("scan__foot")) return "foot";
     if (n.classList.contains("act__ref")) return "refine";
     if (n.classList.contains("ofact")) return n.dataset.group || "?ofact";
+    if (n.classList.contains("bsl")) return n.dataset.group || "?bsl";
     if (n.classList.contains("goal")) return "goal";
     if (n.classList.contains("contract")) return "contract";
     if (n.dataset.key === "main") return "row";
@@ -106,7 +110,7 @@ ORDER_CHECK = r"""
     if (KIND(r)) { if (!groups.has(r)) { groups.set(r, []); units.push({ role: r, kind: true, nodes: groups.get(r) }); } groups.get(r).push(n); }
     else units.push({ role: r, kind: false, nodes: [n] });
   }
-  function KIND(r) { return ["most", "quality", "found", "crafts", "sell"].includes(r); }
+  function KIND(r) { return ["most", "quality", "found", "spots", "best", "crafts", "sell"].includes(r); }
   const lvl = (u) => +u.nodes[0].dataset.cut;
   const pos = (u) => Math.max(...u.nodes.map((n) => at.get(n)));
   units.sort((a, b) => (lvl(b) - lvl(a)) || (pos(b) - pos(a)));
@@ -127,7 +131,7 @@ ORDER_CHECK = r"""
                       firstShown: items.slice(0, keep).every(shown) } : null,
     cards: Array.from(host.querySelectorAll(".ores .ore")).map((c) => ({
       name: (c.querySelector(".ore__name") || {}).textContent || null, cut: c.classList.contains("is-cut"),
-      lines: Array.from(c.querySelectorAll(".ofact")).map((f) => [f.dataset.group, shown(f)]) })),
+      lines: Array.from(c.querySelectorAll(".ofact, .bsl")).map((f) => [f.dataset.group, shown(f)]) })),
     dropped: units.filter(isCut).map((u) => u.role),
     tried: [], larger: null,
   };
@@ -135,7 +139,7 @@ ORDER_CHECK = r"""
   // smallest step: the order keeps it out only if it still does not fit. A run is tried by the unit
   // nearest the drawn ones, the last of the run to go: the controls past the sixth (a row taken back
   // leaves no gap above a cut one), the kinds of line (the cards show a leading part of SELL, CRAFTS,
-  // FOUND, QUALITY, MOST: NP-R46).
+  // FOUND or what stands in its place (the spot list, BEST), QUALITY, MOST: NP-R46).
   units.forEach((u, i) => {
     if (!isCut(u)) return;
     const later = units.slice(i + 1).filter(isCut);

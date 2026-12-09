@@ -1573,15 +1573,19 @@ class RealTable(unittest.TestCase):
         self.assertEqual(site_cell_disagreements(doc["rows"], self.raw["families"]), [])
 
     def test_the_goods_catalog_on_this_pcs_price_table(self):
-        """UP-R15's bound for the goods catalog (T6, measured 2026-12-06: 145,795 bytes, 124 rows, from
-        this PC's git-ignored data/reference/prices.json of 2026-11-27; the bound is that plus a fifth,
-        rounded up). Skipped where that file is absent (a fresh clone, a worktree)."""
+        """UP-R15's bound for the goods catalog, which the stage sets from its measurement: that plus a
+        fifth, rounded up. T6 measured 145,795 bytes, 124 rows (2026-12-06, from this PC's git-ignored
+        data/reference/prices.json of 2026-11-27), so 180,000. Stage CG1b gave every figure of a row's
+        `at` its day (DK2, `buy_date` / `sell_date`) and the catalog `goods_text` (DK3): measured again
+        on 2026-12-09 (T545), 196,970 bytes, 124 rows, from the prices.json of that day (145,697 bytes
+        before CG1b on the same file), so 240,000. Skipped where that file is absent (a fresh clone, a
+        worktree)."""
         path = config.DATA_DIR / "reference" / "prices.json"
         if not path.is_file():
             self.skipTest("no data/reference/prices.json on this checkout")
         data, _rev = catalogs.build_goods(RefData(prices=path))
         doc = json.loads(data.decode("utf-8"))
-        self.assertLess(len(data), 180000)
+        self.assertLess(len(data), 240000)
         self.assertEqual(loose_numbers(doc["rows"]), [])
         self.assertTrue(all(r["legal"] is None for r in doc["rows"]))
 

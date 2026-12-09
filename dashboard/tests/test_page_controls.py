@@ -130,11 +130,12 @@ class Static(unittest.TestCase):
 
 
 # What each state message left drawn, logged right after the page's own handler ran (so in the render
-# of that message), with the word written into it first.
+# of that message), with the word written into it first. With `older` set, the Mining model's picked
+# ores lose their `best_spots`, as a service from before T534 sends them: each card keeps FOUND (PG-21).
 CTL_HOOK = r"""
 (() => {
   const Real = window.EventSource;
-  const c = window.__ctl = { word: null, keys: null, n: 0, log: [] };
+  const c = window.__ctl = { word: null, keys: null, older: false, n: 0, log: [] };
   const W = function (url) {
     const es = new Real(url);
     const add = es.addEventListener.bind(es);
@@ -150,6 +151,7 @@ CTL_HOOK = r"""
       }
       if (bd && bd.view) bd.view.picked = false;          // drawn as if the view came by itself: no hand-pick bar
       if (c.keys && m && m.view === "cargo") m.keys = JSON.parse(JSON.stringify(c.keys));
+      if (c.older && m && Array.isArray(m.ores)) for (const o of m.ores) if (o && typeof o === "object") delete o.best_spots;
       fn({ data: JSON.stringify(p) });
       const host = document.getElementById("view-host");
       c.n++;
@@ -290,7 +292,7 @@ class SwitchInTheBrowser(unittest.TestCase):
     def tearDown(self):
         self.page.call("Fetch.disable")
         self.page.js("(() => { const d = document.getElementById('settings'); if (d.open) d.close(); })()")
-        self.page.js("window.__ctl.word = null; window.__ctl.keys = null")
+        self.page.js("window.__ctl.word = null; window.__ctl.keys = null; window.__ctl.older = false")
         self.shape(1920, 1080, "on")
         self.assertEqual(self.page.js("window.__loaded"), self.loaded, "the page was never loaded again")
 
@@ -408,11 +410,37 @@ class SwitchInTheBrowser(unittest.TestCase):
     # --- T524
     def test_t524_mining_portrait_band_on_hide_uses_the_room(self):
         """The brief's frame: the row of panes, its one pane (Refine) dropped, takes no room, and the
-        bottom padding gives what MOST on both cards needs (2 px short without it), no more."""
+        bottom padding gives what MOST on both cards needs (2 px short without it), no more. That case is
+        the cards as T524 measured them, each with its FOUND line: here a payload without best spots, as
+        a service from before T534 sends it (PG-21: no list to draw, the card keeps FOUND).
+
+        With the best-spots lists in FOUND's place (T536, PG-21) the cards are taller, and in this frame
+        each list gives way at FOUND's level (2.7) after QUALITY and MOST: no unit still dropped fits back
+        even with the 8 px the padding may give, so the padding stays whole (T545, Dec 9: this test held
+        MOST drawn on both cards, which the lists' height ended)."""
         self.view("mining")
         self.shape(1080, 1920, "on")
         self.message("hide")
         u, room = self.units(), self.page.js(ROOM)
+        for kind in ("ores|bsl|Best spots", "ores|ofact|Quality", "ores|ofact|Most"):
+            self.assertEqual(len([x for x in u["cut"] if x.startswith(kind)]), 2, "%s gives way on both cards: %s" % (kind, u))
+        self.assertEqual(room["pad"], room["base"], "the padding gives nothing for nothing: %s" % room)
+        snug = self.page.js("(() => { const v = document.getElementById('view'), was = v.style.paddingBottom;"
+                            " v.style.paddingBottom = '%dpx'; try { return %s; } finally { v.style.paddingBottom = was; } })()"
+                            % (room["base"] - 8, ROOM.strip()))
+        self.assertEqual(snug["pad"], room["base"] - 8, snug)
+        self.assertEqual(fits_whole(snug), [], "with the 8 px the padding may give, still no unit comes back whole")
+        self.assertTrue(room["emptyBlocks"], "a block with every child dropped (the row of panes): %s" % room)
+        self.assertEqual([b for b in room["emptyBlocks"] if b[1]], [], "a block with every child dropped draws no box")
+        self.assertEqual(fits_whole(room), [], "no unit still dropped fits back whole")
+        self.assertEqual((u["over"], room["isOver"]), ([], False), "nothing leaves the view region")
+
+        # the case T524 measured: the cards with FOUND
+        self.page.js("window.__ctl.older = true")
+        self.message("hide")
+        u, room = self.units(), self.page.js(ROOM)
+        self.assertEqual([x for x in u["drawn"] + u["cut"] if x.startswith("ores|bsl")], [], "no list without best spots: %s" % u)
+        self.assertEqual(len([x for x in u["drawn"] + u["cut"] if x.startswith("ores|ofact|Found")]), 2, "each card keeps FOUND: %s" % u)
         most = [x for x in u["drawn"] if x.startswith("ores|ofact|Most")]
         self.assertEqual(len(most), 2, "MOST is drawn on both cards: %s" % u)
         self.assertTrue(room["emptyBlocks"], "a block with every child dropped (the row of panes): %s" % room)
@@ -427,7 +455,8 @@ class SwitchInTheBrowser(unittest.TestCase):
     def test_t524_the_padding_never_gives_for_nothing(self):
         """Frames where units stay dropped and none would come back with the 8 px: the padding stays at
         24 px (portrait, band off, Hide: the Readings foot needs 17 more; portrait, band on, Show: the
-        cards' FOUND line needs more). In every frame of both words no block with every child dropped
+        cards' CRAFTS lines need more, the first to come back since the best-spots lists stand in FOUND's
+        place, T536). In every frame of both words no block with every child dropped
         draws a box, and no unit still dropped fits back whole."""
         self.view("mining")
         problems = []
