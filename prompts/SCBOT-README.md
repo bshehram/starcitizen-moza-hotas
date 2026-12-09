@@ -340,9 +340,9 @@ new rule begins with the next session I start.
    prove the Python there works, and it ends with every value that can be set, its default
    and its current value.
 5. Close the session that ran the install, and start a new one. The sub-agent limits and the
-   compaction window are environment values, which a session reads when it starts. Early in
-   that new session, type `/compact` once: it rehearses the whole path on a small conversation
-   (the snapshot, the notice afterwards, the gate), and `python tools/scbot.py status --session
+   compaction window are environment values, which a session reads when it starts. No
+   rehearsal with a typed `/compact` is needed (my choice of 2026-12-09): the first real
+   compaction near 90 percent proves the path, and `python tools/scbot.py status --session
    SCBOT-1` then shows what fired.
 
 After a change to `tools/scbot.py` or to a file in `prompts/agents/`, run
