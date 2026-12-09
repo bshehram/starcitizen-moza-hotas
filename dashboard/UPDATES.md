@@ -68,7 +68,13 @@ of its own: the user plays alone.
   `contracts` is in `plan.VIEWS` and `rules.TRACKER_ON` is true. By the lead's rulings TR2 also
   carries model keys (T456's `obj_n`, `obj_of`, `progress` and the waiting pin's title; a held
   row's `pinnable`) and the pin route's 400 words without the contract id (review T453): §9's
-  TR2 row lists its files.
+  TR2 row lists its files. Phase 3's stage briefs (CB1, CB-D, CB2) are written and reviewed
+  (`.claude/scbot/notes/UPD3/`: rulings U82 to U96, `briefs/`); CB1, Combat's model, is on `main`
+  (`72beb83`), and the user chose CB-D's design (`6b3a961`; `DECISIONS.md` VW-36); their answer on
+   Combat's cautions is VW-37.
+- **2026-12-09:** phase 4's stage briefs (CG1a, CG1b, CG-D, CG2) are written
+  (`.claude/scbot/notes/UPD4/`: `ORDER.md`, `RULINGS.md` U97 to U115, `briefs/`) and reviewed (T492;
+  revised the same day, `RULINGS.md` "Revision 1"). Nothing of phase 4 is on `main`.
 - **T277 is built** and this plan stands on it: P1 (the picks in the service, `428d3ef`), PC (the
   crafting table, `e6ccf96`), PR, P2, PG, P3, P4a and P4b (`5e2e79e`) are on `main`, with the design
   the user chose on 2026-12-05 and amended on 2026-12-06 (`DECISIONS.md` PG-10 to PG-12, then PG-13
@@ -79,9 +85,10 @@ of its own: the user plays alone.
 - **The reads are in.** What the first version called PENDING-1 to PENDING-3 is settled as far as
   the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
   by FW2d (§5.3.10). What is still open is in §14: none of it blocks a stage.
-- **Next:** phase 3 (§9), combat; phase 2 is complete. CB1 (the service chain; it waits on TR1,
-  FW3b and FW2d-b, all on `main`) and CB-D (the design chain; it waits on TR-D's chosen design)
-  can run side by side; CB2 follows them (it also waits on TR2 and T277 P4, both on `main`).
+- **Next:** phase 3's CB2 (§9), in three parts, A, then B1, then B2 (ruling U94); phase 2 is
+  complete. Phase 4 (§9), cargo and trade, runs beside it where no file is shared: CG-D (the
+  design), CG1a and CG1b's lookups (part L) can start (CG1a and part L waited on task T484, on
+  `main` since `2dff1ad`); CG2 follows CB2 whole.
 
 ## 3. The facts it rests on
 
@@ -815,7 +822,8 @@ second step of the builder that goes online, and only with that flag:
   `family(key)`, `family_span(key, up_to)`, `family_group(key, up_to)`, `ladder(key)`,
   `site_for(internal, text)`,
   `families_awarding(blueprint_key)` (§7.9), `pay_estimate(internal)`, `infraction(name)`,
-  `has_briefs()`. Each answers None for what the tables lack and never raises. A contract the brief
+  `has_briefs()`, and from stage CB1 `stock_fit(cls)` (the class's `fit` as `ships.json` has it, a
+  copy, or None; ruling U83). Each answers None for what the tables lack and never raises. A contract the brief
   table lacks has no brief; nothing is inferred from its name.
 
 ### 5.4 The catalogs
@@ -829,6 +837,7 @@ when it could not be built, and the page says so in the table's place.
 
 ```json
 {"schema": 1, "rev": "a41c07", "est_from": "SCMDB, Dec 5",
+ "families_text": "170 families in this build's table",
  "rows": [{"key": "bounty-hunters-guild/ship-bounty/ship/lawful", "pickable": true,
            "giver": "Bounty Hunters Guild", "shape": "Ship bounty", "view": "combat",
            "setting": "Ship", "law": "Lawful", "contracts": "76", "systems": "Pyro, Stanton",
@@ -836,11 +845,11 @@ when it could not be built, and the page says so in the table's place.
            "tiers": [{"tier": "VeryEasy", "word": "Very easy", "contracts": "12", "group": "none"},
                      {"tier": "Hard", "word": "Hard", "contracts": "16", "group": "none"}],
            "solo": {"text": "Manageable alone", "worst": 4},
-           "group": "none", "group_text": null,
+           "group": "none", "group_text": null, "group_tone": null,
            "risk": {"text": "Ship could be lost", "worst": 6},
            "site": null, "marks": "From the start", "window": null,
            "rep": "+25 to +250", "pay": "est. 12,000 to 45,000 aUEC", "pay_from": "estimate",
-           "blueprints": "2 pools, 25 to 100%"}],
+           "blueprints": "2 pools, 25 to 100%", "harm": null}],
  "filters": {"view": ["combat", "cargo", "mission", "mining", "salvage"],
              "setting": ["Ship", "On foot", "Vehicle"], "law": ["Lawful", "Unlawful"],
              "system": ["Nyx", "Pyro", "Stanton"]}}
@@ -886,7 +895,8 @@ when it could not be built, and the page says so in the table's place.
   and a contract with no site list are members whose fact is unknown: one of them keeps "all" and
   "none" from being said.
 - `site`, on a family with on-foot contracts: `{"sites": "37", "indoors": "some", "mixed": "none",
-  "open": "none", "own_not_hostile": "all", "no_list": null, "text": "Indoors at 5 of 37 sites"}`
+  "open": "none", "own_not_hostile": "all", "no_list": null, "text": "Indoors at 5 of 37 sites",
+  "own_text": "The site's own people are not hostile by default at all 37 sites"}`
   (§5.3.7): the four words by the flag rule over the different sites its contracts' lists name,
   worked out from
   those lists and the sites table (the family's own `site` counts do not hold the unknowns; a test
@@ -896,7 +906,17 @@ when it could not be built, and the page says so in the table's place.
   contract that is not on foot has a null list too. A family whose on-foot contracts all lack a
   list still has a cell (`sites` "0", the four words "?", `text` "Site: ?"); `site` is null only
   for a family whose `site` in the table is null (no on-foot contract). (Stage FW3b; FW3's cell has
-  no `no_list` and passes the unlisted contracts over.)
+  no `no_list` and passes the unlisted contracts over.) `own_text` words `own_not_hostile` over the
+  listed sites ("... at all 37 sites", "... at 22 of 43 sites", "The site's own people: ?"), null for
+  "none" (stage CB1, ruling U89).
+- `harm` is the family's do-not-harm flags in words ("Allies: do not harm", "Civilians: do not harm
+  on some", allies first, joined by "; "), null with neither (stage CB1, ruling U89). `group_tone`
+  is "warn" where `group` is "all" or "some" on a family whose setting is on foot
+  (`catalogs.GROUP_WARN`; the user's choice of the Combat design, `DECISIONS.md` VW-36), else null:
+  on this build no on-foot family is group content, so no row is toned [seen 2026-12-08]. The
+  catalog's `families_text` says its size ("170 families in this build's table"). A Combat card
+  (§7.1) is this row's wording over a part of the family, with its `contracts_text` ("41
+  contracts", "1 contract").
 - `window` is "Delivery window" where every contract of the family has a deadline, "Delivery window
   on some" where some do, null where none does. No figure (§5.6).
 - `pay` and `pay_from` ("record", "estimate" or null) are §5.3.9's; `est_from` names the estimates'
@@ -919,7 +939,9 @@ each place key to that terminal's own prices (the page's "here" column). `legal`
 null when the price table does not say; on this build it is null on every row, the price table's
 builder keeping neither stock nor a legal flag (T7). `prices_from` names the source and the newest
 day among the figures shown, as the ore catalog words it. With `prices.json` missing: 200 with no
-rows and `prices_from` null.
+rows and `prices_from` null. "Sold here" keeps a row whose `at[<here>].buy` is not null, "Bought
+here" one whose `at[<here>].sell` is not null (ruling U111; `<here>` is the picks block's
+`goods.here`, §5.5).
 
 **`GET /api/catalog/blueprints`**: one row per player blueprint, from `reference/blueprints.json`
 (§7.9): `{"key", "name", "kind": "Ship component", "slot", "time": "28 min", "needs": "Agricium
@@ -940,13 +962,18 @@ three list groups, **never null** (an empty group is the shape below with `items
                            "up_to": "Hard", "up_to_word": "up to Hard"}],
                 "text": "Picked 4:10 PM", "left_out": 0, "max": 6},
   "goods":     {"items": [{"key": "Titanium"}], "text": "Picked 4:11 PM", "left_out": 0, "max": 6,
-                "showing": "picks", "plan_goods": [], "can_switch": false},
+                "showing": "picks", "plan_goods": [], "can_switch": false,
+                "here": "examplecity", "here_name": "Example City"},
   "crafts":    {"items": [{"key": "qdrv-s03-example-drive", "name": "Example Drive"}],
                 "text": "Picked 4:12 PM", "left_out": 0, "max": 4},
   "pin":       {"mission": "0f3a9c1e-0000-4000-8000-00000000c0de", "title": "Verified Bounty: Example Target",
                 "text": "Pinned 4:20 PM", "waiting": false, "dropped": false},
   "catalog_revs": {"contracts": "a41c07", "goods": "77b2e0", "blueprints": "c9d310"}}
 ```
+
+`goods.here` is the user's place as the goods catalog's `at` keys it (the price table's place key),
+null where the user is at no place the price table trades at; `here_name` its name. The goods
+table's "here" columns and its two "here" filters read it (stage CG1b; ruling U111).
 
 `pin.waiting` is true while the pinned contract is not held in this session and is still a carried
 row (§6.4): it then leads nothing. A pick's `up_to` the family's tiers lack is dropped from the item
@@ -1383,26 +1410,54 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
   with an optional hardest tier, and the pin. With a combat run current in the plan, its ship note
   stays on top.
 - **View: Combat, in a ship.** New model keys:
-  - `brief`, for the leading combat contract: the row's one-line brief in full, plus `expect`, a list
-    of at most 4 lines the record supports: "1 to 3 waves", "The target can escape", "Partial pay for
-    partial work", and one line per encounter group, in the records' own words: "Target: 1 ship,
-    Criminal, Very easy to Easy, pilot 40 to 60" (§5.3.8; **no ship class is named**). `caption`:
-    "From the game's records".
+  - `brief`, for the combat contract the view shows: a key of Combat's model beside the contract
+    block, null without a brief row (ruling U85). The block's own `brief` (TR1's) is the one-line
+    brief; this one adds `caption` ("From the game's records"), `group` (`{"text": "Not soloable",
+    "tone": "warn"}` or null: the block's word on a line that never gives way; toned on an on-foot
+    contract only, plain in a ship, the user's choice of the Combat design, `DECISIONS.md` VW-36),
+    `expect` (ruling U86), and on foot `site`, `marks` and `harm` (§7.2, ruling U88). Every line is
+    an object with its `tone`, null or "warn", set from the record's fact through one table,
+    `views.COMBAT_WARN` (ruling U87, `DECISIONS.md` VW-37); a "?" is never toned, but for the on-foot
+    site line's (§7.2).
+  - `expect`, the lines the record supports, each `{"kind", "name", "text", "tone"}`: the wave line
+    ("3 waves"), the escape line ("The target can escape"), one line per kept encounter group in the
+    records' order ("Target: 1 ship, Criminal, Very easy to Easy, pilot 40 to 60", §5.3.8; **no ship
+    class is named**), on foot the people line, the partial-pay line last ("Partial pay for partial
+    work"); at most 10 (`views.MAX_EXPECT`), `expect_more` the groups the table did not keep. The
+    page's fit counts what a region cannot hold. A group's own name is the record's, in the tag's
+    words; a faction reads by the game's own name where its text has one ("XenoThreat",
+    "Headhunters"), in the tag's words where it has none (`catalogs.faction_words`, `DECISIONS.md`
+    VW-36). An `expect` line is never toned.
   - `after`, with no combat contract and families picked: up to 3 cards `{"key", "giver", "shape",
-    "up_to", "law", "needs", "solo", "group", "group_text", "risk", "rep", "pay", "blueprints",
-    "offered", "marks", "encounter"}` and `after_more`, each figure over the part of the family the
-    pick's `up_to` leaves (§5.3.5), but `offered`, which is the whole family's. `needs` is that
-    part's lowest rank ("Needs Tracker"): the requirement, with nothing about the user's own rank
-    (§11, Q4). `group` and `group_text` are §5.4's two over that part, from
+    "setting", "up_to", "law", "unlawful", "contracts", "contracts_text", "needs", "solo", "group",
+    "group_text", "risk", "rep", "pay", "pay_from", "blueprints", "systems", "offered", "marks",
+    "encounter", "site", "harm"}` with four tone keys (`group_tone`, `site_tone`, `site_own_tone`,
+    `harm_tone`), and `after_more`, each figure over the part of the family the pick's `up_to`
+    leaves (§5.3.5), but `offered`, which is the whole family's. `catalogs.family_card` makes a card
+    with the catalog row's own wording functions, so a card and its row never differ in a word, and
+    sets no tone; Combat's model adds `up_to` and the tones (ruling U89). `needs` is "Needs <rank>",
+    that part's lowest rank ("Needs Tracker"), null at the ladder's first step: the requirement,
+    with nothing about the user's own rank (§11, Q4). `group` and `group_text` are §5.4's two over that part, from
     `RefData.family_group(key, up_to)` and the catalog's own two wording functions: the word ("all",
     "some", "none" or "?") and the share ("5 of 41 not soloable"; null when none of the part is so
     rated). Beside `solo`, the part's worst word, they keep a family that is mostly soloable from
-    reading only "NOT soloable".
-  - `tally.recent`: the last 3 of `{"what": "Destroyed", "ship": "Cutlass Black", "text": "4:41 PM"}`
-    (Destroyed, Crippled, Lost), from the log's vehicle lines and the ship table.
+    reading only "NOT soloable". `offered` is whole pieces joined by "; ", at most 160 characters,
+    then "; +N more". `encounter` is one line over the part: the factions and the classes' span for
+    ships, the largest count and the factions for people, never a count of ships; a count of the
+    part that is unknown is said ("People: up to 20, some ?", "People: ?"). `site` and `harm` are
+    the catalog row's (§5.4). A card is toned only on a family whose `setting` is on foot:
+    `site_tone` where its site cell's `indoors` is "all" or "some", `site_own_tone` where its
+    `own_not_hostile` is, `harm_tone` where `harm` is not null, `group_tone` where `group` is (ruling
+    U87, `DECISIONS.md` VW-36 and VW-37); a card's `marks` and a "Partly indoors" site are never
+    toned.
+  - `after_est_from`: the estimates' source and day ("SCMDB, Dec 5") when a card shows an
+    estimate, else null.
+  - `tally.recent`: the last 3 of `{"what": "Destroyed", "ship": "Cutlass Black", "text": "4:41 PM",
+    "tone": null}` (Destroyed, Crippled, Lost; `tone` "bad" on "Lost"), from the log's vehicle lines
+    and the ship table (`State.tally_recent`, ruling U90).
   - `ship.fit`: the class's stock fit, from `ships.json`'s `fit` (§5.3.10): `{"guns": "2x S5, 2x
     S4", "missiles": "4 racks", "shields": "2x S2", "from": "stock, from the game's records"}`;
-    absent for a vehicle whose row has no `fit`. `guns` and `missiles` word the row's `guns` and
+    **null** for a vehicle whose row has no `fit` (the key is always there in a ship; ruling U90). `guns` and `missiles` word the row's `guns` and
     `racks`, the mounts outside turrets. An empty `guns` reads **"none"** when the class's turrets
     hold no guns either (`turrets.guns` empty and `turrets.unlisted` 0) and **"turrets only"** when
     they do, with no figures: the user's answer (§11, Q8), on the Liberator and on a Tumbril Storm
@@ -1412,8 +1467,9 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
     reads "none" for an empty list, and a size is worded as the record gives it: a ground vehicle's
     shield generator of size 0 reads "1x S0" (the Ursa Medivac). What is fitted now is not known:
     the stream names only the weapon preset.
-  - `law.crime`, after a crime notice: `{"name": "Homicide", "text": "Felony"}` from `law.json`
-    [game], found by `RefData.infraction` with the name the notice prints. `text` is "Felony" where
+  - `law.crime`, after a crime notice, on Combat's `law` only (ruling U90; every other view's `law`
+    is unchanged): `{"name": "Homicide", "text": "Felony", "felony": true, "when": "4:41 PM"}`, from
+    the newest crime row of the state's law list and `law.json` [game], found by `RefData.infraction` with the name the notice prints. `text` is "Felony" where
     the record sets the flag, "Misdemeanor" where it clears it ("Operating a Stolen Vehicle"), and
     null where the record leaves it unset ("Battery (First Degree)"; 13 of the 40 names) or the
     table lacks the crime. How long a crime stays is not shown: the records give a `lifetime` of 168
@@ -1422,8 +1478,9 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
   guns make it a combat ship too, but its table job is null, so Combat comes there by contract or by
   hand. The pilot seats of the Liberator, Perseus and Ironclad Assault have no guns (root `CLAUDE.md`
   §11).
-- **Alerts.** Today's law alerts stand. New: entering hostile territory, amber, 2 minutes (the
-  game's own notice text [game], never seen in a log). **Not built: alerts from the stream's hit,
+- **Alerts.** Today's law alerts stand, and so does the one for entering hostile territory (amber,
+  2 minutes; built with the first build's stage 3, the game's own notice text [game], never seen in
+  a log; ruling U82). **Not built: alerts from the stream's hit,
   missile and shield lights** (the user's decision, §11 (b)). **Timers:** none.
 - **Shows "?" or nothing.** Pay where no source has it; kills inside a contract; the targets' ship
   classes; hull and shields (no reading on 4.10; the cells stay absent until 5.0's are read on
@@ -1437,27 +1494,38 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
 - **Hand choices.** Families with setting On foot. The table's columns answer what the user asked to
   know before taking one [user]: **in the open or indoors**, **when enemies are marked**, and **who
   stands at the site**. Each is read from the records by site (§5.3.7) and shown for a family as
-  all, some or none of its sites: "Indoors at 5 of 37 sites", "In the open: ?", "The site's own
-  people are not hostile by default at all 37", "Enemies marked when 34% are left", "Allies: do not
-  harm". A fact no record or cited source gives is "?". The site cell's `text` (§5.4) joins the
+  all, some or none of its sites: "Indoors at 5 of 37 sites", "Site: ? (18 sites)", "The site's own
+  people are not hostile by default at all 37 sites", "Enemies marked when 34% are left", "Allies: do
+  not harm", the catalog's own words (the site cell's `text` and `own_text`, the row's `harm`, ruling
+  U89). A fact no record or cited source gives is "?". The site cell's `text` (§5.4) joins the
   counts that are not 0, in the order indoors, partly indoors, open, and says them seven ways:
   "Indoors at 5 of 37 sites", "Partly indoors at 3 of 37 sites", "Open at 4 of 37 sites", "Indoors
   at 5, partly at 3 of 37 sites", "Indoors at 5, open at 12 of 37 sites", "Partly indoors at 3, open
   at 12 of 37 sites", "Indoors at 6, partly at 13, open at 33 of 54 sites"; with no listed site's
   word known it is "Site: ? (37 sites)", and with no listed site "Site: ?".
 - **View: Combat, on foot.** `brief` as in 7.1, with the held contract's own site lines, from
-  `RefData.site_for` with the place its objective names:
+  `RefData.site_for` with the place its objective names (the same lookup and words as the block's
+  `brief.site`; `where_tone` and `own_tone` beside them, read from the lookup and not from the words,
+  ruling U87):
   - `site.where`: "Indoors", "Partly indoors", "In the open" or "?" (only when every site the
     contract can be at agrees). "Partly indoors" is never toned, on the held contract, a card or the
-    table (the user's choice of the Combat design, DECISIONS VW-36);
+    table (the user's choice of the Combat design, DECISIONS VW-36). `where_tone` is "warn" on an
+    on-foot contract for "Indoors" (the user's answer, VW-37) and for "?" (their choice of the
+    design, VW-36: this line's "?" is the one toned "?");
   - `site.own`, from the lookup's `own_people` and `own_not_hostile` (§5.3.7): "The site's own
     people are hostile by default", "The site's own people are not hostile by default", "No people
     of the site's own" (no candidate has any), "The site's own people, if any, are hostile by
-    default" (some candidates have none, and at none is anyone of its own not hostile), or "?";
+    default" (some candidates have none, and at none is anyone of its own not hostile), or "?".
+    `own_tone` is "warn" on an on-foot contract when the lookup's `own_people` and `own_not_hostile`
+    are both true ("not hostile by default"); its "?" is plain;
   - `site.candidates`: how many sites it can still be at ("1 site" once the objective names it and
     one fits);
-  - from the contract's own flags [game]: "Enemies are marked when 34% are left" or "Targets are
-    marked from the start"; "Allies at the site: do not harm"; "Civilians at the site: do not harm".
+  - `marks` (`{"text", "tone"}`) and `harm` (a list of such lines) from the contract's own flags
+    [game], by ruling U88's table: "Enemies are marked when 34% are left", "Targets are marked from
+    the start" or "Targets are not marked from the start"; "Allies at the site: do not harm";
+    "Civilians at the site: do not harm". Toned only on a contract whose setting is on foot (the
+    user's answer of 2026-12-08, ruling U87, VW-37): `marks` where the record does not mark from the
+    start, each `harm` line. A ship contract's lines, when its record has them, are plain.
   - `expect` gains the people line, "Up to 18 people: Example Gang" (§5.3.8). ", 12 at once" follows
     the count only when `at_once` is a figure below `most` (no contract of this build has one). With
     `most` null the count reads "?" ("? people: Example Gang"), and a known `at_once` still follows
@@ -1475,20 +1543,36 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
 
 - **Hand choices.** Families (view Cargo: route and side of the law as filters), and the pin.
 - **View: Cargo.** Today it reads only the first cargo contract. New model keys:
-  - `manifest`: the stops of **every** active cargo contract, by place: `{"contracts": 3,
-    "places": [{"place": "Example Station", "here": true, "stops": [{"kind": "dropoff", "what":
-    "Titanium", "scu": "12", "done": "0", "contract": 2, "state": "now"}]}], "total": {"scu": "58",
-    "at_least": true, "text": "at least 58 SCU"}, "no_stops": 1, "more": 0}`. `stops` and
-    `this_stop` stay as they are, for the leading contract.
+  - `manifest`: the stops of **every** active cargo contract, by place (ruling U100): `{"contracts":
+    3, "places": [{"place": "Example Station", "here": true, "stops": [{"kind": "dropoff", "what":
+    "Titanium", "scu": "12", "done": "0", "text": "Titanium 0 of 12 SCU", "contract": 2, "state":
+    "now"}]}], "total": {"scu": "58", "at_least": true, "text": "at least 58 SCU"}, "left": {"scu":
+    "46", "at_least": true, "text": "at least 46 SCU still to deliver"}, "grid": {"title", "big",
+    "unit", "sub": "?", "fits": null, "tone": null}, "no_stops": 1, "short": 0, "unsized": 0,
+    "no_pickup": 2, "notes": [{"kind": "no_stops", "text": "1 contract has no stop in the log yet"}],
+    "more": 0}`. A place is told by the names table, else by its own text; a stop's `contract` is
+    its contract's place in the tracker's order and its `state` one of "now" (the stop under way),
+    "open", "done", "failed"; at most 16 stops over 8 places, `more` counting the rest; `notes` are
+    the counts in words. **Every key Cargo had keeps its value** (ruling U98): `stops`, `this_stop`,
+    `contract_total` and the top-level `grid` stay the shown contract's. Whether the page shows the
+    manifest by place, as here, or by contract waits on the user's choice of the Cargo design
+    (CG-D).
   - **The total is only as whole as the log.** Drop-offs are logged on about half the hauls [ref].
-    `no_stops` counts the held cargo contracts with no stop logged yet; while it is above 0 the total
-    is worded "at least", and `grid` (the seated ship's cargo grid against the manifest's total) says
-    "?" instead of "fits". With every held haul's stops logged, `grid` compares as today.
-  - `brief`, for the leading haul, from its record [game]: "Interstellar · Bulk · boxes up to 32 SCU
-    · 2 drops · partial pay from 26%", the orders line "Titanium 48 SCU or more, Hydrogen 8 to 24
-    SCU" (§5.3.2), and "Delivery window: ?" where the record has a deadline (§5.6).
-  - `pickup`: for a haul the log names no pickup [ref] and the record's place is filled by the
-    server, so the stop reads "Pickup: ?".
+    `no_stops` counts the held cargo contracts with no stop logged yet, `short` those whose record
+    gives more drops than the log shows, and `unsized` those with an open drop-off counted in
+    boxes. While any is above 0 the total is worded "at least", and the manifest's `grid` says "?"
+    and never "fits", or "at least N SCU more than the grid" where that much is already certain.
+  - **The grid answers to what is still to deliver** (ruling U115, the lead's): `total` is the
+    hauls' whole size, `left` the SCU of the open drop-offs not yet delivered, and the manifest's
+    `grid` compares the seated ship's grid with `left`. More than the grid is the one fact Cargo
+    tones (`views.CARGO_WARN`; the user, Dec 9: over the grid only, `DECISIONS.md` VW-38), and it
+    goes once the load it warns about is delivered.
+  - `brief`, a key of Cargo's model beside the contract block (ruling U101), for the shown haul,
+    from its record [game]: `caption`, `lines` and `line` ("Interstellar · Bulk · boxes up to 32 SCU
+    · 2 drops · partial pay from 26%"), and `orders` with `orders_line` ("Titanium 48 SCU or more,
+    Hydrogen 8 to 24 SCU"). The delivery window stays the contract block's own line (§5.6).
+  - `pickup`: `{"text": "Pickup: ?"}` whenever the shown contract has no pickup stop logged (ruling
+    U102): for a haul the log names no pickup [ref] and the record's place is filled by the server.
 - **Rules.** `contract` and `ship` (the Golem OX has the job). The larger holds (Corsair 72, Perseus
   96, Liberator 400, Ironclad Assault 1,440 SCU) have no table job; Cargo comes there by contract.
 - **Alerts.** The cargo deck's notices, from the game's own text [game], none seen: "Cargo Transfer
@@ -1502,8 +1586,11 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
 
 ### 7.4 Delivery, courier and item recovery
 
-As 7.3. Courier pickups and drop-offs are in the log [seen], so the manifest has both ends. The
-brief adds the box count the template's name gives ("3 boxes"). Recover-item contracts with a combat
+As 7.3. Courier pickups and drop-offs are in the log [seen], so the manifest has both ends. A
+count of boxes is the record's item order ("3 items": the least, where the record gives no most);
+nothing is read from a template's name (ruling U101: `RefData.brief_row`'s own rule), so the 50
+cargo contracts whose record has no `haul` show none (46 of them carry a box count in their name).
+Recover-item contracts with a combat
 encounter keep their kind from the contract table.
 
 ### 7.5 Commodity trading runs
@@ -1514,21 +1601,28 @@ encounter keep their kind from the contract table.
   "resource", "scu", "price", "per_scu", "at", "t"}`, or None. Reset with the session. The ledger
   carries the last session's open buy as a line, not as the fact.
 - **View: Cargo.** New model keys:
-  - `goods`, the picked goods as cards: `{"key": "Titanium", "buy": {"price": "7,100", "at": "Example
-    Mining Outpost", "date": "Dec 2", "here": false}, "sell": {"price": "9,400", "at": "Example City",
-    "date": "Nov 26", "here": false}, "margin": "+2,300 a SCU", "for_ship": "est. +147,200 for 64
-    SCU"}`; `for_ship` is the margin times the grid of the ship the log has the user in, null without
-    one. It is arithmetic on dated crowd prices, so it is worded "est." like every estimate (§11,
+  - `goods`, the picked goods as cards (ruling U106; how the page draws them, as half cards or
+     as rows, waits on the user's choice of the Cargo design, CG-D): the goods catalog's row for each
+    (`catalogs.goods_card`: `buy`, `sell`, `margin`, each entry with `here`), plus `for_ship` ("est.
+    +147,200 for 64 SCU": the margin times the grid of the ship the log has the user in, null without
+    one or with a margin of 0 or less) and `at_here` (the price at the terminal the user stands at,
+    each figure with its own row's day); `goods_from` names the source and the newest day once. `for_ship`
+    is arithmetic on dated crowd prices, so it is worded "est." like every estimate (§11,
     Q6).
   - `buy_here`, at a commodity terminal with nothing picked: up to 8 rows of what this terminal sells
-    with the best margin elsewhere.
+    with the best margin elsewhere (ruling U107: `{"where", "rows", "more", "from"}`; a row's best
+    sell is at another place; the lookup is `RefData.sells(place)`).
   - `trades`: the session's trades, `{"rows": [{"did": "Bought", "what": "Titanium", "scu": "64",
     "amount": "454,400", "at": "Example Mining Outpost", "text": "4:12 PM"}], "spent": "454,400",
     "earned": "601,600", "net": "+147,200", "open": [{"what": "Titanium", "text": "Bought 4:12 PM, no
     sale logged since"}], "last_session": null}`: the log's own figures, added up. A sale's quantity
     stays "as logged". (Named `trades`, not "ledger": the ledger is the cross-session module of §6.5.)
-  - T277's `trade.best` stays. Travel's arrival lines and Selling's rows gain the bought commodity
-    and the picked goods, in T277's shapes (`rows_from` gains `"goods"`).
+    The sums are over every counted trade of the session and are null when the state's list is at
+    its cap; `rows` are the newest six with `more`; a sale's bare number is `logged` ("8 as logged")
+    with `scu` null (ruling U108).
+  - T277's `trade.best` stays. Travel gains `goods_there` and Selling gains `goods`, keys of their
+    own beside `arrive` and `rows` (rulings U98, U109): the bought commodity and the picked goods in
+    T277's words and row shape. `rows_from` keeps its three words.
 - **Rule.** `bought` (§5.7): after a buy with no contract, Cargo shows where Now would, until the
   sale, the session's end or two hours (§11, Q3).
 - **Shows "?" or nothing.** What is aboard (the trades say "bought, no sale logged", never
@@ -1549,7 +1643,8 @@ notice would clear; it is dropped, §13.)
 
 ### 7.8 Selling
 
-T277's rows, plus the goods rows of 7.5. Nothing else.
+T277's rows, plus `goods` (§7.5, ruling U109): the bought commodity's row and the picked goods'
+rows, in T277's row shape with `why`, beside `rows`. Nothing else.
 
 ### 7.9 Crafting and the fabricator
 
@@ -1600,8 +1695,9 @@ T277's rows, plus the goods rows of 7.5. Nothing else.
 
 ### 7.11 Travel and quantum
 
-Arrival lines gain, for the destination: the stops held contracts have there ("2 drop-offs here: 20
-SCU") and the goods lines of 7.5. Nothing else changes.
+Two new keys beside `arrive`, for the destination: `stops_there`, the stops held cargo contracts
+have there ("2 drop-offs here: 20 SCU"; ruling U104), and `goods_there`, the goods lines of 7.5
+(ruling U109). `arrive` itself does not change.
 
 ### 7.12 Carrier play
 
@@ -1642,12 +1738,14 @@ Each new block follows its view's own stale and catching-up marks and adds no st
 
 | Block | Empty | Its table missing | Unknown | The longest it gets |
 | --- | --- | --- | --- | --- |
-| Combat's `brief` | absent | absent; the tracker says why | a line with no source is absent | 4 `expect` lines over the brief's one line; a giver of 32 characters; "Extremely hard to manage alone"; an encounter line of 70 characters |
+| Combat's `brief` | absent | absent; the tracker says why | a line with no source is absent | 10 `expect` lines over the brief's one line; a giver of 32 characters; "Extremely hard to manage alone"; an encounter line of 70 characters |
 | Combat's on-foot site lines | absent with no brief | absent | "?" per line | "The site's own people are not hostile by default"; "37 sites" |
 | Combat's `after` (picked families) | absent | absent | "?" per figure | 3 cards; a shape word of 26 characters ("Courier with a ship fight"); "up to Very hard" |
-| Cargo's `manifest` | absent; today's stops stand | - | "Pickup: ?"; "at least 58 SCU"; the grid's "?" | 3 contracts, 8 stops over 5 places, a place of 40 characters, "1,440 SCU" |
-| Cargo's `goods` | absent | absent | a card shows the side of the price it has | 6 cards; "Recycled Material Composite"; "est. +1,234,500 for 1,440 SCU" |
-| Cargo's `trades` | absent | - | a sale's quantity "as logged" | 6 rows; amounts of 9 digits |
+| Cargo's `manifest` | absent (null with no cargo contract); today's stops stand | - | "Pickup: ?"; "at least 58 SCU"; the total's, `left`'s and the grid's "?"; the `notes` lines | 16 stops over 8 places and "+4 more" (the usual fullest: 3 contracts, 8 stops over 5 places), a place of 40 characters, "1,440 SCU", "at least 1,376 SCU more than the grid" |
+| Cargo's `brief` | absent | absent | a line with no source is absent | six lines; 8 orders and "+2 more"; "Recycled Material Composite 2,816 to 4,608 SCU" |
+| Cargo's `goods` | absent | cards without figures | a card shows the side of the price it has | 6 cards; "Recycled Material Composite"; "est. +1,234,500 for 1,440 SCU" |
+| Cargo's `buy_here` | absent | absent | - | 8 rows and "+N more" |
+| Cargo's `trades` | absent | - | a sale's quantity "as logged"; the sums absent at the list's cap | 6 rows and "+N more"; amounts of 9 digits |
 | Crafting's cards | the blueprint table in the view's place | one line | `from` absent | 4 cards of 5 materials; a name of 40 characters; 3 `from` rows |
 | Idle's fleet block | absent | - | never "aboard" | 6 rows |
 | The contract line on every block | absent with one contract | - | - | "Contract 12 of 30"; "Contract 1 of 30 · pinned" |
@@ -1883,13 +1981,16 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 - **UP-R36.** On foot, each site line comes only from `RefData.site_for` and the contract's own
   flags; a fact on which the candidates differ gives "?", and `site.own` words only what they
   agree on (§7.2); a null stays a present key with null, never a default word.
-- **UP-R37.** Cargo's `manifest` holds the stops of every active cargo contract by place; `stops` and
-  `this_stop` are unchanged for the leading contract; while any held cargo contract has no stop
-  logged, `total.at_least` is true and `grid` gives no "fits".
+- **UP-R37.** Cargo's `manifest` holds the stops of every active cargo contract by place; every
+  key Cargo's model had is unchanged; while any held cargo contract has no stop logged, fewer
+  drop-offs logged than its record gives, or an open drop-off counted in boxes, `total.at_least` is
+  true and the manifest's `grid` gives no "fits"; the grid is compared with what is still to deliver
+  (`left`), not with the hauls' whole size.
 - **UP-R38.** Cargo's `goods`, `buy_here` and `trades` are worked only from logged figures and dated
   prices; `for_ship` is null without a ship's grid and is worded "est."; no line says what is aboard.
-- **UP-R39.** Travel's arrival lines and Selling's rows carry the bought commodity and the picked
-  goods in T277's shapes.
+  A goods card's `buy`, `sell` and `margin` equal the goods catalog's row for that commodity.
+- **UP-R39.** Travel's `goods_there` and Selling's `goods` carry the bought commodity and the
+  picked goods in T277's words and row shape; `arrive`, `rows` and `rows_from` are unchanged.
 - **UP-R40.** `blueprints.json` equals the tool's source for five blueprints worked by hand, each
   with its `pools`, and its `--check` answers 0 after a build.
 - **UP-R56.** `RefData.families_awarding(key)` gives the families whose contracts hand out a pool
@@ -1955,7 +2056,8 @@ its browser runs and its reads of `Data.p4k` run beside the game** (the user's r
 in place of the rule this plan was written under); no stage opens a visible window, and none starts
 or stops the game. The stages marked **reads the game** read `Data.p4k`, about a minute a build. A
 stage brief is written by an Architect when its phase is next: phase 1's are in
-`.claude/scbot/notes/UPD1/briefs/`, phase 2's in `UPD2/briefs/`.
+`.claude/scbot/notes/UPD1/briefs/`, phase 2's in `UPD2/briefs/`, phase 3's in `UPD3/briefs/`,
+phase 4's in `UPD4/briefs/`.
 
 **No two stages that share a file run side by side.** The stages form four chains. Inside a chain
 each stage starts when the one before it is on `main`; the chains run beside each other, and a wait
@@ -1966,10 +2068,11 @@ across chains is in the stage's row.
 | **Builder** | `dashboard/reference/build_reference.py`, the tables it writes, `tests/test_reference.py`, the reference folder's two docs | FW2a, FW2e, FW2b, FW2c, FW2c-b, FW2d, FW2d-b |
 | **Service** | everything under `dashboard/scdash/`, the tests of those modules, `STATE.md` | FW4, FW1, FW3, FW3b, FW5, FW6, TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b, RC1, RC2 |
 | **Design** | drafts under `dashboard/data/design/updates/`, then `dashboard/design/updates/` once chosen | TR-D, CB-D, CG-D, AC-D, each after the user's choice of the one before |
-| **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py`; for TR2 and AC3 also the one name in `scdash/plan.py`, for TR2 the one constant in `scdash/rules.py` (and, by the lead's rulings in T453, that file's docstrings that said the view was off, the tracker's model keys in `scdash/views.py` and `scdash/pickgroups.py`, and the pin route's 400 words in `scdash/service.py`, all named in TR2's row), and the tests that hold a view off as committed (`tests/test_wiring.py`, `tests/test_view_rules.py`): no service stage edits those lines | TR2, CB2, CG2, AC3 |
+| **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py`; for TR2 and AC3 also the one name in `scdash/plan.py`, for TR2 the one constant in `scdash/rules.py` (and, by the lead's rulings in T453, that file's docstrings that said the view was off, the tracker's model keys in `scdash/views.py` and `scdash/pickgroups.py`, and the pin route's 400 words in `scdash/service.py`, all named in TR2's row), and the tests that hold a view off as committed (`tests/test_wiring.py`, `tests/test_view_rules.py`): no service stage edits those lines; each part of CB2 and CG2 adds a browser test file of its own (rulings U94, U112) | TR2, CB2, CG2, AC3 |
 
 `STATE.md` is the service chain's, edited by each of its stages in turn for its own keys. DOC comes
-last, after all four.
+last, after all four. CG1b's part L (the lookups) shares no file with CG1a and may run beside it
+(ruling U105).
 
 **Phase 0: T277** (built: P1 to P4b on `main` by 2026-12-06, P5 and P6 built on 2026-12-07). P1 and
 PC with their fix rounds, PR, P2, PG, P3, then D1's choice, P4a, P4b, P5, P6. This plan's chains touch T277's files, so each waits for T277 to leave them: the builder chain
@@ -2006,18 +2109,18 @@ chain for P5.
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **CB1** | Combat's model in a ship and on foot (§7.1, §7.2) | `scdash/views.py` (Combat's parts), `tests/test_views.py`, `STATE.md` | TR1; FW3b; FW2d-b on `main` (the builder chain whole) | UP-R35, R36 |
+| **CB1** | Combat's model in a ship and on foot (§7.1, §7.2). Two parts, L and M, one commit (ruling U84): L the lookups (`RefData.stock_fit`, `family_contracts`' `up_to`; the catalogs' card and its wording functions; `State.tally_recent`), M the model | `scdash/views.py` (Combat's parts), `scdash/refdata.py` (`stock_fit`, `family_contracts`' `up_to`), `scdash/catalogs.py` (`pay_cell`'s `up_to`, `family_card`, `tag_words`, `faction_words`, `own_text`, `harm_text`, `offered_text`; the row's `harm` and `group_tone`, the site cell's `own_text`, the catalog's `families_text`, the card's `contracts_text`), `scdash/state.py` (`tally_recent`), `tests/test_views.py`, `tests/test_views_combat.py` (new), `tests/test_catalogs.py`, `tests/test_state.py`, `tests/views_baseline.py` (the strip table), `tests/test_views_tracker.py` (the strip table's assertion), `STATE.md` (ruling U83) | TR1; FW3b; FW2d-b on `main` (the builder chain whole) | UP-R35, R36 |
 | **CB-D** | The design: Combat with a brief, with picked families, on foot with the site lines; the contract table with its tier choice | as TR-D | TR-D chosen | as TR-D, against §7.1, §7.2 and §5.4 |
-| **CB2** | The page: Combat's blocks; the contract table as the catalog component's second use; the way from the tracker's empty state to the contract table; the contract families' row of "Picked" | the page chain's files | CB1, CB-D, TR2, T277 P4 | UP-R44 for the contract table, UP-R45 for Combat; captures in the four frames |
+| **CB2** | The page: Combat's blocks; the contract table as the catalog component's second use; the way from the tracker's empty state to the contract table; the contract families' row of "Picked". Three parts, A, then B1, then B2, each reviewed (ruling U94): A Combat's blocks; B1 the contract table as a layer, with one door in "Picked"; B2 "Picked"'s CONTRACTS group and the other ways in | the page chain's files; a new test file a part: `tests/test_page_combat.py`, `tests/test_page_contracts_table.py`, `tests/test_page_contracts_ways.py` | CB1, CB-D, TR2, T277 P4 | UP-R44 for the contract table, UP-R45 for Combat; captures in the four frames |
 
 **Phase 4: cargo and trade.**
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **CG1a** | Cargo's model for contracts: the manifest with its total and grid, the haul brief, the pickup line; Travel's line of stops at the destination (§7.3, §7.4, §7.11) | `scdash/views.py` (Cargo, Travel's one line), `tests/test_views.py`, `STATE.md` | CB1 | UP-R37 |
-| **CG1b** | Cargo's model for trade: the goods cards, buy-here, the trades; Travel's and Selling's goods lines (§7.5, §7.8, §7.11) | `scdash/views.py` (Cargo, Travel, Selling), `tests/test_views.py`, `STATE.md` | CG1a | UP-R38, R39 |
-| **CG-D** | The design: Cargo with several hauls, with goods cards, the trades; the goods table | as TR-D | CB-D chosen | as TR-D, against §7.3 to §7.5 |
-| **CG2** | The page: Cargo's blocks and the goods table | the page chain's files | CG1b, CG-D, CB2 | UP-R44 for the goods table, UP-R45 for Cargo |
+| **CG1a** | Cargo's model for contracts: the manifest with its total and its own grid, Cargo's own `brief` for the haul, the pickup line; Travel's `stops_there` (§7.3, §7.4, §7.11). One Worker | `scdash/views.py` (Cargo's contract part, Travel's one key), `tests/test_views_cargo.py` (new), `tests/views_baseline.py` (the strip table), `tests/test_views_tracker.py` (the strip table's assertion), `STATE.md` | CB1; task T484 | UP-R37 |
+| **CG1b** | Cargo's model for trade, two parts, L and M, one commit: L the lookups (`RefData.sells`, `trades_at`; `catalogs.goods_row`, `goods_card`, `prices_from`) and the picks block's `goods.here` with its name; M the goods cards, buy-here, the trades, Travel's `goods_there`, Selling's `goods` (§7.5, §7.8, §7.11) | L: `scdash/refdata.py`, `scdash/catalogs.py`, `scdash/pickgroups.py` (two keys), `tests/test_catalogs.py`, `tests/test_pickgroups.py`. M: `scdash/views.py`, `tests/test_views_trade.py` (new), `tests/views_baseline.py` (the strip table), `tests/test_views_tracker.py` (the strip table's assertion), `STATE.md` | CG1a (part M; part L may run beside CG1a) | UP-R38, R39; the goods catalog's bytes unchanged |
+| **CG-D** | The design: Cargo with several hauls, with goods cards, buy-here and the trades; Travel's and Selling's new lines; the goods table; "Picked"'s goods group | as TR-D | CB-D chosen | as TR-D, against §7.3 to §7.5, §7.8, §7.11 |
+| **CG2** | The page, four parts, A1, A2, B1, then B2, each reviewed: A1 Cargo with contracts and Travel's stops; A2 Cargo with trade, the plan-or-picks switch, Travel's and Selling's goods; B1 the goods table as a layer; B2 "Picked"'s goods group and the ways in | the page chain's files; a new test file a part: `tests/test_page_cargo.py`, `tests/test_page_cargo_trade.py`, `tests/test_page_goods_table.py`, `tests/test_page_goods_ways.py` | A1: CG1a, CG-D, CB2. A2: CG1b, A1. B1: A2. B2: B1 | UP-R44 for the goods table, UP-R45 for Cargo, Travel and Selling |
 
 **Phase 5: the other activities.**
 
@@ -2325,6 +2428,7 @@ step, a self-check that gathers its evidence, or shows as "?" until then.
 | S5 | `ACCEPT_BURST_S` (60 s) | K13's notes |
 | S6 | which ship classes answer a spawn option's tags | K14's notes |
 | S7 | what a hauling order's `max_scu` of 0 means | K5's notes: the SCU a recorded haul asked for beside its record's least |
+| S8 | how a haul prints its stops: every drop at the accept, or one at a time | K5's notes; until then the manifest's `short` keeps a total from reading whole (ruling U100) |
 | W2 | whether "You have joined channel '<ship>'" marks walking aboard | K15's notes; if it does, an Architect adds it as evidence of boarding (T277's mining evidence and the fleet block would both gain) |
 | W3 | the med bed's surgery line [ref] | the first log of the user's that holds one; nothing is built before |
 | W4 | what a race logs | a recording of one race, if the user ever flies one |

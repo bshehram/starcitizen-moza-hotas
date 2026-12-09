@@ -268,7 +268,7 @@ the game [user]; task T216).
   | Constant | The question (T216 test step) | Settled by |
   | --- | --- | --- |
   | `LIST` | which of the record's two arrays the game uses: `masterModes` (agrees with CIG's Master Modes guide [ref]) or `operatorModeByMasterMode` (its NAV list adds GUN and MSL, lacks FLT) (step 8) | a knob 1 or 2, or the toggle, in NAV, with the HUD captured |
-  | `KEEP_ON_SWITCH` | does a mode the new master allows stay on a master switch (step 9) | a switch from SCN or MINE, captured |
+  | `KEEP_ON_SWITCH` | does a mode the new master allows stay on a master switch (step 9) | a switch from SCN or MINE, captured or reported by the user, before any quantum target or engage (a QT seen during a jump does not settle it: T448) |
   | `TOGGLE_BACK` | the toggle from Missile goes to the default or to the mode before (steps 3, 5) | knob Scan, knob Missile, toggle, captured |
   | `SCM_RETURN` | back in SCM: the default or the mode before NAV (step 10) | knob Missile, NAV, SCM, captured |
   | `TOGGLE_ENTERS` | the toggle from Scan, Mining or Salvage enters Missile (steps 2, 4) | knob Scan, toggle, captured |

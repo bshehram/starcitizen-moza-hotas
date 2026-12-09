@@ -33,7 +33,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-35
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-39
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-18
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
@@ -596,6 +596,68 @@ ran over in two landscape frames) and in a ship (the tally first: none of the co
 lines kept); the three calls as first drawn. *Source:* the design's review and confirming review, task
 T470, and the rulings U82 to U96 (`.claude/scbot/notes/UPD3/`, git-ignored).
 
+**VW-37. Combat's cautions on an on-foot contract: the four facts the user named (Dec 8).** On an
+on-foot contract Combat tones four facts from the game's records, and never drops them when room is
+short: "Indoors"; "The site's own people are not hostile by default"; "Allies / Civilians at the
+site: do not harm"; enemies not marked from the start. In a ship nothing new is toned. "An on-foot
+contract" is a fact, not a word: the contract's `setting` is "foot"; a contract of any other setting
+sends the same lines plain (a ship contract's "Targets are not marked from the start" among them). A
+family's card carries the same facts as its family has them, toned on an on-foot family only, and a
+family indoors at some but not all of its sites is toned too; a card's `marks` line is never toned.
+The model sets each tone from the fact through `views.COMBAT_WARN` and the flag constants beside it (`WHERE_WARN`,
+`CARD_INDOORS_WARN`, `CARD_PARTLY_WARN`), and the page makes no
+class from a word; an `expect` line is never toned. VW-36 then changed three points: "Not soloable"
+is toned on foot only (the lead had ruled it toned on every setting), "Partly indoors" is never
+toned, and the on-foot site line's "?" is toned. *Why:* the user avoids indoor runs and sites where
+friend or foe is not clear at range, and plays alone. *Who:* the four facts and nothing new in a
+ship, the user, Dec 8, by 12:17 PM, through the lead ("Those four", the recommended set); "on foot"
+read as the contract's setting, the lead, Dec 8, 12:22 PM ("the user's answer to the letter"); a
+family indoors at some of its sites toned, the lead, Dec 8, from the user's standing preference for
+the outdoors (not their words); a card's `marks` plain, the lead, Dec 8, 12:40 PM. *Turned down:*
+toning a card's `marks` (on foot every record of this build that marks gives a percent only, so
+every on-foot card would be toned). *Source:* [`UPDATES.md`][updates] §7.1, §7.2; the rulings U87
+and U88 (`.claude/scbot/notes/UPD3/`, git-ignored).
+
+**VW-38. Cargo's one caution: more still to deliver than the ship's grid (Dec 9).** Cargo tones one
+fact: the cargo the held hauls still have to deliver is more than the seated ship's grid. The
+manifest's grid compares the grid with what is still to deliver (`left`: the open drop-offs not yet
+delivered), not with the hauls' whole size (`total`, which stays a fact about the hauls), so the
+caution goes once the load it warns about is delivered. "?" is never toned; an unlawful haul is
+marked by the block's own `brief.unlawful`, as on every view. The plan puts it in one table,
+`views.CARGO_WARN` (stage CG1a), shaped as `COMBAT_WARN`. *Why:* three hauls of 72 SCU in a 64 SCU
+grid are flown in two trips; against the whole size the caution would stay on after the first trip's
+drops until a contract ended. *Who:* over the grid only, the user, Dec 9, about 6:15 AM, through the
+lead (the recommended option); the grid against what is still to deliver, the lead's ruling the
+same morning, on the plan review's finding 5. *Turned down:* the grid against the hauls' whole size
+(the plan's first ruling). *Source:* [`UPDATES.md`][updates] §7.3, UP-R37; the rulings U103 and U115
+(`.claude/scbot/notes/UPD4/`, git-ignored).
+
+**VW-39. A site that is both open ground and an enclosed part reads "Partly indoors", and is not
+toned (Dec 8).** An on-foot contract's site used to read "Indoors", "In the open" or "?". Asked what a
+place should read that has open ground and an enclosed part of its own (a cellar under an outpost's
+building, a cave inside a ruin, a data center's lab building), the user chose a third reading,
+**"Partly indoors"**. In the data it is the word `"mixed"`: the reference table's site entries
+may say it (the hand file's `where`), `RefData.site_facts` passes it beside "indoors" and "open"
+(`refdata.SITE_WORDS`) and answers None for any other word, so a table from a later build reads "?"
+in an older service, never an error; `views.SITE_WHERE` words it "Partly indoors" on the tracker's
+and Combat's held contract; and the contract catalog's site cell counts it (`mixed`, worded all,
+some, none or "?" as `indoors` is) and names it in its `text` ("Indoors at 5, partly at 3 of 37
+sites"; "Partly indoors at 3, open at 12 of 37 sites"). A held contract whose candidate sites read
+"open" and "mixed" still reads "?": `site_for`'s rule, one word only when every candidate agrees, is
+unchanged, and no rule merges two words. The lead first ruled it a caution toned like "Indoors" on
+foot; the user's choice of CB-D's design (VW-36) overruled that: "Partly indoors" is **never toned**,
+on a held contract, a family card or the contract table. Which words and flags tone are two
+constants beside `CARD_INDOORS_WARN` in `scdash/views.py`: `WHERE_WARN = ("indoors",)` (a held
+contract's lookup words that `site.where` tones) and `CARD_PARTLY_WARN = ()` (a card's `site.mixed`
+flags that tone `card.site`), so another ruling is one line and one test. No site reads "mixed" until
+stage BUILD writes the entries. *Who:* the user, Dec 8: the word about 2:10 PM, through the lead's
+question (the recommended option, "Partly indoors"); no tone about 4:23 PM, through AskUserQuestion
+on the Combat design. *Turned down:* "Indoors" and "?" for such a site (Q1's other options); toning
+it on foot (the lead's ruling, overruled). *Source:* T468's plan, sections 3, 4 and 8 ("The code stage
+MIX"), and UPD3's rulings, "The user's choice of CB-D's design" (`.claude/scbot/notes/`, git-ignored);
+stage MIX, task T484 (on `main` Dec 9, `2dff1ad`; stage BUILD, the
+entries themselves, is still to come).
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -1086,8 +1148,14 @@ list of operator modes per master mode with a default [game]; the rule works eve
 master switch out under each value of the points the files leave open (`LIST`, `KEEP_ON_SWITCH`,
 `TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS` in `operatormode.py`, each None until settled) and shows
 a word only when all agree. NAV's quantum mode reads `NAV/QTM`, but only once `LIST` and
-`KEEP_ON_SWITCH` are settled; until then every switch into NAV reads `NAV/?`. The session recorder
-and the user's captures settle each "?", one constant at a time. *Why:* the user's rule that unknown
+`KEEP_ON_SWITCH` are settled; until then every switch into NAV reads `NAV/?`. Most switches come
+straight after a seat entry with no operator press seen, and those read `NAV/?` because of
+`KEEP_ON_SWITCH` alone (an unknown mode kept, or QTM): `KEEP_ON_SWITCH` False would make them
+`NAV/QTM` in every fleet seat whatever `LIST` is (T448, Dec 8). The user's word that evening, "regular
+NAV QT mode" in the Liberator [told], came after the quantum drive was engaged, and the game shows its
+QT engage and exit hints only in the quantum operator mode [game: display conditions], so it settles
+neither constant. The session recorder and the user's captures settle each "?", one constant at a
+time. *Why:* the user's rule that unknown
 shows "?", not a guess; built without the in-game test T216 had planned. *Turned down:* picking
 `masterModes` because CIG's Master Modes guide [ref] agrees with it (which list the seat uses is open
 until seen); waiting for the in-game test before building. *Who:* the words, the user (NAV/QTM, Dec
