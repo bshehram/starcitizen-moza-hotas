@@ -93,6 +93,9 @@ STRIP_TABLE = {
     view: ["contract." + k for k in TR1_BLOCK_KEYS + TR2_BLOCK_KEYS]
     for view in ("now", "mining", "salvage", "combat", "cargo", "mission")
 }
+# Stage CB1's new keys of Combat's model (UPDATES §7.1, §7.2; rulings U85 to U91): taken out, never hashed.
+CB1_COMBAT_PATHS = ("brief", "after", "after_more", "after_est_from", "tally.recent", "ship.fit", "law.crime")
+STRIP_TABLE["combat"] += list(CB1_COMBAT_PATHS)
 
 
 def sample_names():

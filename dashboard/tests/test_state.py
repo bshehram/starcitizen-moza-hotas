@@ -567,5 +567,79 @@ class KioskMarkerTest(unittest.TestCase):
             self.assertIsNone(marker_vehicle(code), code)
 
 
+
+class TallyRecentTest(unittest.TestCase):
+    """Stage CB1 (ruling U83): `State.tally_recent(n)`, copies of the tally's rows at crippled or more,
+    the newest first, at most `n`; `to_dict()` unchanged. Invented events; the player id and the
+    vehicle ids are made up."""
+
+    S = "s"
+    PID = "900000000003"
+    # State.to_dict()'s keys on main at 2e0c937, before stage CB1 (a guard: tally_recent adds none)
+    TO_DICT_KEYS = ["alerts", "blueprints", "body", "bought", "contracts", "deaths", "feed", "hangar", "health",
+                    "joysticks", "jumps", "law", "left_server", "location", "mined_t", "notable", "places", "plan",
+                    "preflight", "profile", "quantum", "recoveries", "refinery", "rewards", "schema", "screenshots",
+                    "server", "session", "ship", "ship_left", "ships_lost", "stay", "storage", "stream", "tally",
+                    "timers", "trade", "unknown_states", "unmapped", "unmapped_contracts", "vehicles", "view", "zone"]
+
+    def run_events(self, *evs):
+        head = [E.SessionStart(self.S, 0, 0.0, self.S, None, None), E.Character(self.S, 1, 0.5, self.PID, True),
+                E.Login(self.S, 2, 1.0, "Pilot_Example"), E.JoinServer(self.S, 3, 2.0, "x"), E.Spawned(self.S, 4, 3.0)]
+        return build_state(head + list(evs), lib.NAMES)
+
+    def hit(self, offset, t, cls, vid, level_to, owner="77", reason="Combat", killer_id=None, level_from=0):
+        return E.VehicleDestroyed(self.S, offset, float(t), cls, vid, owner, reason, level_from, level_to,
+                                  "PU_Example_Pilot", self.PID if killer_id is None else killer_id)
+
+    def test_crippled_then_destroyed_is_one_row(self):
+        st = self.run_events(self.hit(10, 10, "AEGS_Gladius", "5", 1),
+                             self.hit(11, 20, "AEGS_Gladius", "5", 2, level_from=1))
+        self.assertEqual(st.tally_recent(), [{"t": 20.0, "class": "AEGS_Gladius", "level": 2, "side": "kill"}])
+        self.assertEqual((st.tally["destroyed"], st.tally["crippled"]), (1, 0))
+        st = self.run_events(self.hit(10, 10, "AEGS_Gladius", "5", 1))
+        self.assertEqual(st.tally_recent(), [{"t": 10.0, "class": "AEGS_Gladius", "level": 1, "side": "kill"}])
+
+    def test_the_users_ship_lost_is_side_lost(self):
+        st = self.run_events(self.hit(10, 10, "ORIG_m80", "9", 2, owner=self.PID, killer_id="88"))
+        self.assertEqual(st.tally_recent(), [{"t": 10.0, "class": "ORIG_m80", "level": 2, "side": "lost"}])
+
+    def test_what_the_tally_does_not_count_gives_no_row(self):
+        st = self.run_events(self.hit(10, 10, "AEGS_Sabre", "6", 2, reason="GameRules"),       # removed by the game's rules
+                             self.hit(11, 11, "AEGS_Gladius", "7", 2, reason="SelfDestruct"),  # never trusted
+                             self.hit(12, 12, "AEGS_Gladius", "8", 2, killer_id="88"),          # someone else's kill
+                             self.hit(13, 13, "Orbital_Sentry_Example", "10", 2))              # not a vehicle class
+        self.assertEqual(st.tally_recent(), [])
+        st = self.run_events(self.hit(10, 10, "ORIG_m80", "9", 2, owner=self.PID, reason="GameRules"))
+        self.assertEqual(st.tally_recent(), [])
+
+    def test_the_newest_first_and_at_most_n(self):
+        st = self.run_events(self.hit(10, 10, "AEGS_Gladius", "5", 2), self.hit(11, 30, "DRAK_Buccaneer", "6", 2),
+                             self.hit(12, 20, "ORIG_m80", "9", 2, owner=self.PID, killer_id="88"),
+                             self.hit(13, 40, "AEGS_Sabre", "11", 1))
+        self.assertEqual([r["t"] for r in st.tally_recent()], [40.0, 30.0, 20.0])
+        self.assertEqual([r["t"] for r in st.tally_recent(10)], [40.0, 30.0, 20.0, 10.0])
+        self.assertEqual([r["class"] for r in st.tally_recent(2)], ["AEGS_Sabre", "DRAK_Buccaneer"])
+        self.assertEqual(st.tally_recent(0), [])
+        for bad in (-1, True, 2.0, "3", None, [3]):
+            with self.subTest(n=bad):
+                self.assertEqual(st.tally_recent(bad), [])
+        # two rows of one time: the one met later first
+        st = self.run_events(self.hit(10, 10, "AEGS_Gladius", "5", 2), self.hit(11, 10, "DRAK_Buccaneer", "6", 2))
+        self.assertEqual([r["class"] for r in st.tally_recent()], ["DRAK_Buccaneer", "AEGS_Gladius"])
+
+    def test_answers_are_copies_and_the_snapshot_is_unchanged(self):
+        st = self.run_events(self.hit(10, 10, "AEGS_Gladius", "5", 2))
+        first = st.tally_recent()
+        first[0]["level"] = 99
+        first.append({"t": 1})
+        self.assertEqual(st.tally_recent(), [{"t": 10.0, "class": "AEGS_Gladius", "level": 2, "side": "kill"}])
+        # a row below crippled is never answered (`_tally_level` writes none today: planted by hand)
+        st._tally["planted"] = {"level": 0, "side": "kill", "class": "AEGS_Sabre", "t": 99.0}
+        self.assertEqual([r["class"] for r in st.tally_recent()], ["AEGS_Gladius"])
+        # (guard) the serialized state's keys are as on main, and nothing of the new method is in it
+        self.assertEqual(sorted(st.to_dict()), self.TO_DICT_KEYS)
+        self.assertNotIn("tally_recent", json.dumps(st.to_dict()))
+
+
 if __name__ == "__main__":
     unittest.main()

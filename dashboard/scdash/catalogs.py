@@ -21,6 +21,12 @@ A brief table that judges nothing (missing, not JSON, or with no `families` obje
 `RefData.has_briefs()` false) raises `catalog.TableError`, and the service answers 503 naming it. A
 missing price table is no error: the goods answer has no rows and `prices_from` null. The answers'
 shapes are in STATE.md ("The endpoints", "The contract catalog", "The goods catalog").
+
+A picked family's card on Combat (stage CB1, ruling U89) is made here too: `family_card(ref, key,
+up_to)` words every figure over `RefData.family_span(key, up_to)` with the functions the row uses, so
+a card and the table's row never differ in a word; Combat's model adds the card's tones and `up_to`.
+`tag_words` (ruling U86), `own_text`, `harm_text` and `offered_text` (U89) are the wording functions
+the card, the row and Combat's held contract share.
 """
 from .catalog import TEXT_CHARS, TableError, cut, day, encode, place_text
 from .pickgroups import TIER_WORDS, TIERS, valid_key
@@ -33,6 +39,13 @@ SETTING_WORDS = {"ship": "Ship", "foot": "On foot", "vehicle": "Vehicle"}
 LAW_WORDS = {True: "Lawful", False: "Unlawful"}
 VIEW_ORDER = ("combat", "cargo", "mission", "mining", "salvage")   # §5.4's filters; any other after, A to Z
 VIEW_CHARS = 20                       # a family's view word (the board's view names)
+CARD_CHARS = 160                      # a card's long texts (`needs`, `encounter`, `offered`, `harm`, the site
+                                      # cell's `own_text`): equal to views.MAX_LINE, by a test of the views
+                                      # (ruling U89; this module cannot import views)
+TAG_CHARS = 40                        # a group's name or a faction in words (`tag_words`, ruling U86)
+CARD_NAMES = 3                        # factions named on a line before ", +N more" (ruling U86)
+CLASS_ORDER = TIERS + ("EndGame",)    # an encounter's combat classes in the scale's order (§5.3.8)
+OWN_WORDS = "The site's own people are not hostile by default"
 
 
 def _num(x):
@@ -123,6 +136,8 @@ def group_text(of, at, unrated):
 
 
 NO_GROUP = {"of": 0, "at": 0, "unrated": 0, "tiers": {}}
+GROUP_WARN = ("foot",)   # the records' setting words on which a family's group mark is toned (the user's
+                         # choice, Dec 8; T481's K2): a row's `group_tone`, and views.COMBAT_WARN["card.group"]
 
 
 def tiers_cell(fam, group):
@@ -192,10 +207,218 @@ def site_cell(fam, ref):
     else:
         text = "Site: ? (%s sites)" % number(n)
     members = n + unlisted
+    own = _flag_word(nh.count(True), sum(1 for v in nh if v is None) + unlisted, members)
     return {"sites": number(n), "indoors": _flag_word(indoors, unknown_where + unlisted, members),
             "open": _flag_word(open_, unknown_where + unlisted, members),
-            "own_not_hostile": _flag_word(nh.count(True), sum(1 for v in nh if v is None) + unlisted, members),
-            "no_list": unlisted_words, "text": cut(text, TEXT_CHARS)}
+            "own_not_hostile": own, "no_list": unlisted_words, "text": cut(text, TEXT_CHARS),
+            "own_text": own_text(own, nh.count(True), n)}
+
+
+def own_text(flag, has, n):
+    """Who stands at a family's sites, in words (ruling U89): `flag` the site cell's `own_not_hostile`
+    word, `has` the listed sites whose own people are not hostile by default, `n` the listed sites.
+    "all": "The site's own people are not hostile by default at all 37 sites" ("at its 1 site" for one);
+    "some": "... at 22 of 43 sites"; "?": "The site's own people: ?" (unknown is worded: on a card an
+    absent line would read as nobody to worry about); "none" and anything else: None, as are "all" and
+    "some" with a count that is not a whole number (`n` from 1 up, `has` from 0 up). The counts are of
+    the listed sites only, as the cell's `text` counts them, through `words.number`; within CARD_CHARS."""
+    if flag == "?":
+        return "The site's own people: ?"
+    if flag == "all":
+        if _int(n) is None or n < 1:
+            return None
+        text = "%s at its 1 site" % OWN_WORDS if n == 1 else "%s at all %s sites" % (OWN_WORDS, number(n))
+    elif flag == "some":
+        if _int(n) is None or _int(has) is None or n < 1 or has < 0:
+            return None
+        text = "%s at %s of %s sites" % (OWN_WORDS, number(has), number(n))
+    else:
+        return None
+    return cut(text, CARD_CHARS)
+
+
+def harm_text(fam):
+    """The family's do-not-harm flags in words (ruling U89; `do_not_harm`, the whole family's on a
+    row, the part's on a card): "Allies: do not harm" for `allies` "all", "Allies: do not harm on some"
+    for "some", the same for `civilians` with "Civilians", allies first, joined by "; "; None with
+    neither, with "none", and with an object that is null or not an object. Within CARD_CHARS."""
+    d = fam.get("do_not_harm") if isinstance(fam, dict) else None
+    if not isinstance(d, dict):
+        return None
+    parts = []
+    for flag, word in (("allies", "Allies"), ("civilians", "Civilians")):
+        if d.get(flag) == "all":
+            parts.append("%s: do not harm" % word)
+        elif d.get(flag) == "some":
+            parts.append("%s: do not harm on some" % word)
+    return cut("; ".join(parts), CARD_CHARS) if parts else None
+
+
+def offered_text(fam):
+    """Where a family is offered (ruling U89, the whole family's `offered`), in whole pieces: each
+    piece that is a text, cut as the catalog cuts a text (TEXT_CHARS), in the table's order, joined by
+    "; " (a piece has commas of its own). The longest run of the first pieces whose text, with ";
+    +N more" when N pieces are left out, is within CARD_CHARS; the first piece is always in. None
+    with no piece."""
+    offered = fam.get("offered") if isinstance(fam, dict) else None
+    if not isinstance(offered, list):
+        return None
+    pieces = [p for p in (cut(x, TEXT_CHARS) for x in offered if isinstance(x, str)) if p]
+    for k in range(len(pieces), 0, -1):
+        text = "; ".join(pieces[:k])
+        if k < len(pieces):
+            text += "; +%s more" % number(len(pieces) - k)
+        if len(text) <= CARD_CHARS or k == 1:
+            return cut(text, CARD_CHARS)
+    return None
+
+
+def tag_words(text):
+    """A record's tag in words, for a group's name and a faction (ruling U86): underscores become
+    spaces, a space goes before a capital letter that follows a lower-case letter, spaces at the two
+    ends are taken off, and nothing else changes ("PrivateSecurity" -> "Private Security", "UEE_Navy"
+    -> "UEE Navy", "Wave1" and "Ninetails" stay, "First Wave " -> "First Wave"); proper names split
+    too ("XenoThreat" -> "Xeno Threat"), as ruled. Cut to TAG_CHARS with the catalog's `cut`. None
+    for a non-text and a text that is empty once stripped."""
+    if not isinstance(text, str):
+        return None
+    t = text.replace("_", " ")
+    out = []
+    for i, c in enumerate(t):
+        if i and c.isupper() and t[i - 1].islower():
+            out.append(" ")
+        out.append(c)
+    return cut("".join(out).strip(), TAG_CHARS)
+
+
+# An encounter's faction tag -> the name drawn (the user's choice of CB-D's design, Dec 8; T481's K1,
+# CB1 fix 2): the game's own where it has one, its global.ini key beside it [game, build 4.10.201.48085,
+# read Dec 8], else the tag's words. By hand: the encounter tags name no Faction record. Every tag of
+# the tracked briefs.json is a key (a test says so); a tag a later build adds reads in tag words.
+FACTION_NAMES = {
+    "Advocacy": "Advocacy",                              # factions_advocacy_displayname
+    "AssociatedScienceandDevelopment": "ASD",            # factions_asd_displayname
+    "CitizensForProsperity": "Citizens For Prosperity",  # citizensforpyro_repui_name
+    "Civilians": "Civilians",                            # vehicle_factioncivilians
+    "ContestedZone": "Contested Zone",                   # contestedzone
+    "Criminal": "Criminal",                              # vehicle_factioncriminal
+    "FrontierFighters": "Frontier Fighters",             # ff_phase1_a_from
+    "HeadHunters": "Headhunters",                        # headhunters_repui_name
+    "KaboosEnemy": "Kaboos Enemy",                       # no game text: the tag's words
+    "Ninetails": "Nine Tails",                           # factions_ninetail_displayname
+    "PeopleAlliance": "People's Alliance",               # peoplesalliance_repui_name (the tag lacks the s) [verify]
+    "Pirates": "Pirates",                                # vehicle_factionpirates
+    "PrivateSecurity": "Private Security",               # vehicle_factionprivate_security
+    "Pyro_Outlaw": "Pyro Outlaw",                        # no game text: the tag's words
+    "Salamanders": "Salamanders",                        # no game text of that name: the tag's words
+    "UEE_Navy": "UEE Navy",                              # factions_navy_displayname
+    "Vanduul": "Vanduul",                                # vanduul_repui_name
+    "XenoThreat": "XenoThreat",                          # factions_xenothreat_displayname
+}
+
+
+def faction_words(tag):
+    """The name a faction tag is drawn by: FACTION_NAMES' where the tag is a key, else `tag_words(tag)`
+    (None for a non-text or an empty one). A group's own name keeps `tag_words` (ruling U86)."""
+    if isinstance(tag, str) and tag in FACTION_NAMES:
+        return FACTION_NAMES[tag]
+    return tag_words(tag)
+
+
+def _names_text(tags):
+    """Faction tags in words (`faction_words`, CB1 fix 2), the different ones A to Z, the first
+    CARD_NAMES and ", +N more"; None with none."""
+    words = sorted({w for w in (faction_words(t) for t in tags) if w}, key=lambda w: (w.casefold(), w))
+    if not words:
+        return None
+    shown = words[:CARD_NAMES]
+    more = len(words) - len(shown)
+    return ", ".join(shown) + (", +%s more" % number(more) if more else "")
+
+
+def _classes_text(classes):
+    """An encounter's combat classes as a span (ruling U86): the lowest and the highest in the scale's
+    order (CLASS_ORDER; a class it lacks after them, A to Z), each in `pickgroups.TIER_WORDS`' word,
+    else in tag words: "Very easy to Hard", one word when it is one; None with none. Never a ship
+    class: these are the record's difficulty tags."""
+    found = sorted({c for c in classes if isinstance(c, str) and tag_words(c)},
+                   key=lambda c: (0, CLASS_ORDER.index(c), "") if c in CLASS_ORDER else (1, 0, c.casefold()))
+    if not found:
+        return None
+    lo, hi = (TIER_WORDS.get(c) or tag_words(c) for c in (found[0], found[-1]))
+    return lo if lo == hi else "%s to %s" % (lo, hi)
+
+
+def _tags(v):
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def _no_ships(g):
+    """True for an encounter group whose `ships` is [0, 0]: the record says it has no ship, so it gives
+    a card no "Ships" and Combat's held contract no line (the lead's ruling, CB1 fix 1)."""
+    s = g.get("ships")
+    return isinstance(s, list) and len(s) == 2 and _int(s[0]) == 0 and _int(s[1]) == 0
+
+
+def _encounter_text(ref, key, up_to=None):
+    """A card's `encounter` (ruling U89): one line over the contracts `RefData.family_contracts(key,
+    up_to)` names (each different encounter once), None when none has one. Ships: "Ships: " and,
+    joined by ", ", the factions over every kept group (`_names_text`) and the classes' span
+    (`_classes_text`); "Ships" alone with neither; a group whose ships are [0, 0] is no group here
+    (`_no_ships`). People: "People: up to 18" (the largest `most` over the part), with ", some ?" after
+    it when another people count of the part is unknown (a `most` that is not a whole number from 0
+    up), "People: ?" when none is known (the lead's ruling, CB1 fix 1: what the record does not know
+    shows as unknown), then ", " and the factions the same way. Both: joined by "; ". Never a count of
+    ships (whether a contract's groups come together is not in the record) and never a ship class
+    (`RefData.brief` drops the encounter's `classes`). Within CARD_CHARS."""
+    seen, encs = set(), []
+    for internal in ref.family_contracts(key, up_to):
+        k = (ref.brief_row(internal) or {}).get("encounter")
+        if isinstance(k, str) and k not in seen:
+            seen.add(k)
+            e = ((ref.brief(internal) or {}).get("contract") or {}).get("encounter")
+            if isinstance(e, dict):
+                encs.append(e)
+    ships = people = unknown = False
+    factions, classes, people_factions, most = [], [], [], None
+    for e in encs:
+        groups = ([g for g in e.get("groups") or () if isinstance(g, dict) and not _no_ships(g)]
+                  if isinstance(e.get("groups"), list) else [])
+        if groups:
+            ships = True
+            for g in groups:
+                factions += _tags(g.get("faction"))
+                classes += _tags(g.get("class"))
+        p = e.get("people")
+        if isinstance(p, dict):
+            people = True
+            m = _int(p.get("most"))
+            if m is not None and m >= 0:
+                most = m if most is None else max(most, m)
+            else:
+                unknown = True
+            people_factions += _tags(p.get("factions"))
+    parts = []
+    if ships:
+        bits = [b for b in (_names_text(factions), _classes_text(classes)) if b]
+        parts.append("Ships: " + ", ".join(bits) if bits else "Ships")
+    if people:
+        named = _names_text(people_factions)
+        head = "People: ?" if most is None else "People: up to %s%s" % (number(most), ", some ?" if unknown else "")
+        parts.append(head + (", " + named if named else ""))
+    return cut("; ".join(parts), CARD_CHARS) if parts else None
+
+
+def _needs_text(fam, ref):
+    """A card's `needs` (ruling U89): "Needs " and the ladder's word for the family's (the part's)
+    lowest rank step (`rank_text`'s second answer) when that step is 1 or more; None at step 0, with
+    no ladder, no band, or a step the ladder lacks. The record's requirement only: nothing here knows
+    the user's rank. Within CARD_CHARS."""
+    _band, lo = rank_text(fam, ref)
+    if not lo:
+        return None
+    ranks = (ref.ladder(fam.get("ladder")) or {}).get("ranks") or []
+    return cut("Needs " + ranks[lo], CARD_CHARS) if lo < len(ranks) else None
 
 
 def marks_text(fam):
@@ -220,14 +443,17 @@ def window_text(fam):
     return {"all": "Delivery window", "some": "Delivery window on some"}.get(fam.get("has_deadline"))
 
 
-def pay_cell(fam, ref):
+def pay_cell(fam, ref, up_to=None):
     """(text, pay_from) by §5.3.9's order without the log, per contract of the family: the record's
     figure (`pay`), else SCMDB's estimate (`RefData.pay_estimate`), else nothing. The span over the
     figures: '50,250 aUEC', '33,250 to 711,750 aUEC', 'est. 12,000 to 45,000 aUEC' when any figure in
-    it is an estimate (pay_from "estimate"), else pay_from "record"; (None, None) with no figure."""
+    it is an estimate (pay_from "estimate"), else pay_from "record"; (None, None) with no figure. With
+    `up_to` (a tier's key, a card's part, ruling U83): over `RefData.family_contracts(key, up_to)`,
+    exactly the contracts `family_span(key, up_to)` covers."""
     lo = hi = None
     est = False
-    for internal in ref.family_contracts(fam.get("key")):
+    key = fam.get("key")
+    for internal in ref.family_contracts(key) if up_to is None else ref.family_contracts(key, up_to):
         row = ref.brief_row(internal) or {}
         x = _num(row.get("pay"))
         if x is None or x <= 0:
@@ -256,36 +482,89 @@ def blueprints_text(fam):
     return text
 
 
+def _family_words(fam):
+    """The words a row and a card give the same way, over whatever `fam` spans (the whole family on a
+    row, `family_span`'s part on a card)."""
+    systems = [s for s in fam.get("systems") or [] if isinstance(s, str)]
+    lawful = fam.get("lawful")
+    rep = _pair(fam.get("rep"))
+    return {"giver": cut(fam.get("giver"), TEXT_CHARS), "shape": cut(fam.get("shape_word"), TEXT_CHARS),
+            "setting": SETTING_WORDS.get(fam.get("setting")) if isinstance(fam.get("setting"), str) else None,
+            "law": LAW_WORDS.get(lawful) if isinstance(lawful, bool) else None,
+            "contracts": number(_int(fam.get("contracts"))) if _int(fam.get("contracts")) is not None else None,
+            "systems": cut(", ".join(sorted(set(systems), key=str.casefold)), TEXT_CHARS) if systems else None,
+            "rep": _between(rep[0], rep[1], _signed) if rep else None,
+            "marks": marks_text(fam), "blueprints": blueprints_text(fam)}
+
+
 def contract_row(fam, ref):
     """One family's row of the contract catalog (§5.4). `group` and `group_text` (ruling U38) are
-    worded from `RefData.family_group` over the whole family; group content is `group` "all"."""
+    worded from `RefData.family_group` over the whole family; group content is `group` "all". `harm`
+    (`harm_text`) and the site cell's `own_text` (`own_text`) since stage CB1 (ruling U89)."""
     key = fam["key"]
     group = ref.family_group(key) or NO_GROUP
     word = group_word(group["of"], group["at"], group["unrated"])
     rank, rank_min = rank_text(fam, ref)
     pay, pay_from = pay_cell(fam, ref)
-    systems = [s for s in fam.get("systems") or [] if isinstance(s, str)]
-    lawful = fam.get("lawful")
-    rep = _pair(fam.get("rep"))
+    w = _family_words(fam)
     view = fam.get("view")
     row = {"key": key, "pickable": (ref.family(key) or {}).get("key") == key,
-           "giver": cut(fam.get("giver"), TEXT_CHARS), "shape": cut(fam.get("shape_word"), TEXT_CHARS),
+           "giver": w["giver"], "shape": w["shape"],
            "view": cut(view, VIEW_CHARS) if isinstance(view, str) else None,
-           "setting": SETTING_WORDS.get(fam.get("setting")) if isinstance(fam.get("setting"), str) else None,
-           "law": LAW_WORDS.get(lawful) if isinstance(lawful, bool) else None,
-           "contracts": number(_int(fam.get("contracts"))) if _int(fam.get("contracts")) is not None else None,
-           "systems": cut(", ".join(sorted(set(systems), key=str.casefold)), TEXT_CHARS) if systems else None,
+           "setting": w["setting"], "law": w["law"], "contracts": w["contracts"], "systems": w["systems"],
            "rank": rank, "rank_min": rank_min,
            "tiers": tiers_cell(fam, group),
            "solo": scale_cell(fam, ref, "mental", "mental"),
            "group": word,
            "group_text": group_text(group["of"], group["at"], group["unrated"]) if word in ("all", "some") else None,
+           "group_tone": "warn" if word in ("all", "some") and fam.get("setting") in GROUP_WARN else None,
            "risk": scale_cell(fam, ref, "risk", "risk"),
-           "site": site_cell(fam, ref), "marks": marks_text(fam), "window": window_text(fam),
-           "rep": _between(rep[0], rep[1], _signed) if rep else None,
+           "site": site_cell(fam, ref), "marks": w["marks"], "window": window_text(fam),
+           "rep": w["rep"],
            "pay": cut(pay, TEXT_CHARS), "pay_from": pay_from,
-           "blueprints": blueprints_text(fam)}
+           "blueprints": w["blueprints"], "harm": harm_text(fam)}
     return row
+
+
+def _contracts_text(fam):
+    """A card's `contracts_text` (T481's K4, CB1 fix 2): "41 contracts", "1,234 contracts", "1 contract";
+    None where the span's `contracts` is not a whole number from 0 up."""
+    n = _int(fam.get("contracts"))
+    if n is None or n < 0:
+        return None
+    return "1 contract" if n == 1 else "%s contracts" % number(n)
+
+
+def family_card(ref, key, up_to=None):
+    """A picked family's card on Combat (ruling U89), or None where `RefData.family_span(key, up_to)`
+    is None (a family the table lacks, an `up_to` its tiers lack). `up_to` is a tier's key ("Hard") or
+    None. Every figure is over that span and worded by the function `contract_row` uses for the same
+    thing: {"key", "giver", "shape", "setting", "law", "unlawful", "contracts", "contracts_text", "needs", "solo",
+    "group", "group_text", "risk", "rep", "pay", "pay_from", "blueprints", "systems", "offered",
+    "marks", "encounter", "site", "harm"}. `unlawful` is True where the family's `lawful` is False,
+    False where True, None otherwise; `solo` and `risk` are `scale_cell`'s `text`; `group` and
+    `group_text` come from `family_group(key, up_to)`; `pay` from `pay_cell(fam, ref, up_to)`;
+    `offered` and `site` are the whole family's (§5.3.5). The card sets no tone and has no `up_to`:
+    Combat's model adds those (rulings U87, U89)."""
+    fam = ref.family_span(key, up_to)
+    if fam is None:
+        return None
+    k = fam["key"]
+    w = _family_words(fam)
+    group = ref.family_group(k, up_to) or NO_GROUP
+    word = group_word(group["of"], group["at"], group["unrated"])
+    pay, pay_from = pay_cell(fam, ref, up_to)
+    lawful = fam.get("lawful")
+    return {"key": k, "giver": w["giver"], "shape": w["shape"], "setting": w["setting"], "law": w["law"],
+            "unlawful": (not lawful) if isinstance(lawful, bool) else None,
+            "contracts": w["contracts"], "contracts_text": _contracts_text(fam), "needs": _needs_text(fam, ref),
+            "solo": (scale_cell(fam, ref, "mental", "mental") or {}).get("text"),
+            "group": word,
+            "group_text": group_text(group["of"], group["at"], group["unrated"]) if word in ("all", "some") else None,
+            "risk": (scale_cell(fam, ref, "risk", "risk") or {}).get("text"),
+            "rep": w["rep"], "pay": cut(pay, TEXT_CHARS), "pay_from": pay_from, "blueprints": w["blueprints"],
+            "systems": w["systems"], "offered": offered_text(fam), "marks": w["marks"],
+            "encounter": _encounter_text(ref, k, up_to), "site": site_cell(fam, ref), "harm": harm_text(fam)}
 
 
 def _row_order(row):
@@ -319,7 +598,10 @@ def contracts_doc(ref):
     settings = [w for w in ("Ship", "On foot", "Vehicle") if any(r["setting"] == w for r in rows)]
     laws = [w for w in ("Lawful", "Unlawful") if any(r["law"] == w for r in rows)]
     systems.discard(None)
-    return {"schema": SCHEMA, "rev": "", "est_from": est_from, "rows": rows,
+    families = "1 family" if len(rows) == 1 else "%s families" % number(len(rows))
+    return {"schema": SCHEMA, "rev": "", "est_from": est_from,
+            "families_text": families + " in this build's table",          # T481's K3, CB1 fix 2
+            "rows": rows,
             "filters": {"view": views, "setting": settings, "law": laws,
                         "system": sorted(systems, key=lambda s: (s.casefold(), s))}}
 

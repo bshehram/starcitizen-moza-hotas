@@ -1548,6 +1548,21 @@ class State:
             self.tally["crippled"] -= 1            # it was counted crippled; now it is destroyed
         return True
 
+    def tally_recent(self, n=3):
+        """The last vehicles of the tally (stage CB1, ruling U83): copies of the `_tally` rows whose
+        `level` is CRIPPLED or more, each {"t", "class", "level", "side"} ("kill" or "lost"), sorted by
+        `t`, the newest first (between two of one `t`, the one first met later), at most `n`. A row
+        holds a vehicle's highest level and the time of the line that raised it (`_tally_level`), so a
+        vehicle crippled and then destroyed is one row. `n` is a whole number from 0 up; anything else
+        answers []. Not in `to_dict()`: the state's serialized form does not change."""
+        if type(n) is not int or n < 0:
+            return []
+        rows = [(r.get("t"), i, r) for i, r in enumerate(self._tally.values())
+                if isinstance(r.get("level"), int) and r["level"] >= CRIPPLED]
+        rows.sort(key=lambda x: (x[0] if isinstance(x[0], (int, float)) else float("-inf"), x[1]), reverse=True)
+        return [{"t": r.get("t"), "class": r.get("class"), "level": r["level"], "side": r.get("side")}
+                for _t, _i, r in rows[:n]]
+
     def _count_kill(self, ev, pid):
         """A ship the user destroyed or crippled: the killer's id is the user's player id, and
         the ship is not the user's (SURVEY.md §4, CSR's rule) [unverified: no kill by the user is in

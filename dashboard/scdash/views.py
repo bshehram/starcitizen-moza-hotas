@@ -15,6 +15,7 @@ import re
 from itertools import islice
 
 from . import catalog
+from . import catalogs
 from . import config
 from . import ledger as ledgerlib
 from . import operatormode
@@ -28,6 +29,7 @@ from .refdata import rarest_key
 from .rules import SHIP_SEATS, leading, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
+from .state import CRIPPLED, DESTROYED              # stage CB1: a tally row's level (ruling U90)
 from .words import hours_minutes, money, number, parse_time, scu, ship_class, signed_percent, week_day
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
@@ -1571,6 +1573,346 @@ def _here_name(ctx):
     return None
 
 
+# ---------------------------------------------------------------------------- Combat (stage CB1)
+# UPDATES §7.1 and §7.2 as rulings U85 to U90 leave them: what the game's records hold about the combat
+# contract the view shows (`brief`), the picked families' cards while it shows none (`after`), the last
+# ships destroyed and lost (`tally.recent`), the ship's stock fit (`ship.fit`) and the last crime
+# (`law.crime`). Each is made in a guard of its own: a part that raises costs that part only.
+MAX_EXPECT = 10             # `brief.expect`: 3 flags, the table's 6 groups and the people line (U86)
+MAX_AFTER = 3               # `after` cards; `after_more` counts the rest (U89)
+MAX_RECENT = 3              # `tally.recent` rows (U90)
+MAX_FACTIONS = 3            # factions named on a line, A to Z, then "+N more" (U86)
+BRIEF_CAPTION = "From the game's records"
+FIT_FROM = "stock, from the game's records"
+TURRETS_ONLY = "turrets only"   # an empty `guns` or `missiles` whose class's turrets hold that kind (§11 Q8, M22)
+CRIME_STAND_IN = "a crime"      # the state's word for a crime its notice did not name (`State._on_crime`)
+SOME_OR_ALL = ("all", "some")   # a family's flag words that tone a card's group and own-people lines (U87)
+HARM_LINES = (("allies", "Allies at the site: do not harm"), ("civilians", "Civilians at the site: do not harm"))
+# Which facts carry "warn" (ruling U87): a key to the records' own setting words the fact is toned on
+# (the held contract's `setting`, or a card's family's; never the view's `on_foot`), or None for any
+# setting; a key taken out is a fact never toned. Read for the held contract's lines and the cards alike.
+# the user's answer, 2026-12-08; "some": the lead's ruling; `group`, `card.group` and `site.where_unknown`:
+# the user's choice of CB-D's design (Dec 8, about 4:23 PM; UPD3 RULINGS, CB1 fix 2)
+COMBAT_WARN = {
+    "site.where": ("foot",),     # the user's answer: "Indoors"
+    # the user's choice ("make site '?' louder"), the lead's reading: the on-foot site line reading "?" is
+    # a caution. The one "?" line toned: an exception to U87's "no '?' line is toned" (the own line's "?",
+    # an expect line and a card's site line stay untoned)
+    "site.where_unknown": ("foot",),
+    "site.own": ("foot",),       # the user's answer: the site's own people not hostile by default
+    "marks": ("foot",),          # the user's answer: enemies not marked from the start
+    "harm": ("foot",),           # the user's answer: allies / civilians, do not harm
+    "group": ("foot",),          # the user's choice: "Not soloable" on foot only, not in a ship (U87 had any setting)
+    "card.site": ("foot",),      # "all": the user's answer; "some": the lead's ruling (CARD_INDOORS_WARN)
+    "card.site_own": ("foot",),  # the user's answer, carried to a family
+    "card.harm": ("foot",),      # the same
+    "card.group": catalogs.GROUP_WARN,   # ("foot",): as "group", by the family's setting; the row's mark reads it too (K2)
+}
+CARD_INDOORS_WARN = ("all", "some")   # the lead's ruling: a family indoors at some of its sites is toned too
+
+
+def _warn(key, setting):
+    """"warn" when `COMBAT_WARN` tones the fact `key` on a contract or a family of the records' setting
+    word `setting`; None otherwise (a key taken out, another setting)."""
+    if key not in COMBAT_WARN:
+        return None
+    on = COMBAT_WARN[key]
+    return "warn" if on is None or setting in on else None
+
+
+def _line(kind, text, name=None):
+    """One `brief.expect` line; no expect line is toned (the user's answer, ruling U87)."""
+    return {"kind": kind, "name": name, "text": text, "tone": None}
+
+
+def _pair(v):
+    """[lo, hi] of whole numbers from 0 up with lo <= hi -> (lo, hi); else None."""
+    if not (isinstance(v, list) and len(v) == 2):
+        return None
+    lo, hi = _whole(v[0]), _whole(v[1])
+    return (lo, hi) if lo is not None and hi is not None and 0 <= lo <= hi else None
+
+
+def _factions(tags):
+    """Faction tags in words (`catalogs.faction_words`: the game's own name where it has one, else the
+    tag's words; CB1 fix 2), A to Z, at most MAX_FACTIONS, then "+N more"; None with none."""
+    if not isinstance(tags, list):
+        return None
+    names = list(dict.fromkeys(w for w in (catalogs.faction_words(x) for x in tags) if w))
+    if not names:
+        return None
+    names.sort(key=lambda w: (w.casefold(), w))
+    more = len(names) - MAX_FACTIONS
+    return ", ".join(names[:MAX_FACTIONS] + (["+%d more" % more] if more > 0 else []))
+
+
+def _classes(tags):
+    """A group's classes as the first and the last of its scale words ("Very easy to Easy", "Hard"):
+    `pickgroups.TIER_WORDS`, a word that table lacks in tag words; None with none. Never a ship class."""
+    if not isinstance(tags, list):
+        return None
+    words = [pickgroups.TIER_WORDS.get(x) or catalogs.tag_words(x) for x in tags if isinstance(x, str)]
+    words = [w for w in words if w]
+    if not words:
+        return None
+    return words[0] if words[0] == words[-1] else "%s to %s" % (words[0], words[-1])
+
+
+def _group_line(g):
+    """One kept encounter group (ruling U86): its name in tag words (the record's own, also where it
+    names a ship) and the parts that exist; None for a group with no part, and for one whose ships are
+    [0, 0] ("0 ships" says nothing; the lead's ruling, CB1 fix 1, as `catalogs._no_ships` on a card)."""
+    if not isinstance(g, dict):
+        return None
+    parts = []
+    ships = _pair(g.get("ships"))
+    if ships == (0, 0):
+        return None
+    if ships:
+        lo, hi = ships
+        parts.append("1 ship" if lo == hi == 1 else
+                     ("%s ships" % number(lo) if lo == hi else "%s to %s ships" % (number(lo), number(hi))))
+    parts += [_factions(g.get("faction")), _classes(g.get("class"))]
+    skill = _pair(g.get("skill"))
+    if skill:
+        parts.append("pilot %s" % number(skill[0]) if skill[0] == skill[1]
+                     else "pilot %s to %s" % (number(skill[0]), number(skill[1])))
+    parts = [p for p in parts if p]
+    if not parts:
+        return None
+    return _line("group", catalog.cut(", ".join(parts), MAX_LINE), name=catalogs.tag_words(g.get("name")))
+
+
+def _people_line(p):
+    """The people line (§7.2, ruling U86): "Up to 18 people: Example Gang", "Up to 1 person" (the
+    lead's ruling, Dec 8), "? people" with no `most`; ", 12 at once" after the count only when
+    `at_once` is a figure below `most` (or `most` is null); no ": ..." without factions."""
+    if not isinstance(p, dict):
+        return None
+    most, at_once = _whole(p.get("most")), _whole(p.get("at_once"))
+    most = most if most is not None and most >= 0 else None
+    at_once = at_once if at_once is not None and at_once >= 0 else None
+    text = "? people" if most is None else ("Up to 1 person" if most == 1 else "Up to %s people" % number(most))
+    if at_once is not None and (most is None or at_once < most):
+        text += ", %s at once" % number(at_once)
+    fac = _factions(p.get("factions"))
+    return _line("people", catalog.cut(text + (": " + fac if fac else ""), MAX_LINE))
+
+
+def _expect(row):
+    """(`brief.expect`, `brief.expect_more`) from a brief row (ruling U86): waves, escape, each kept
+    group in the records' order, the people line, partial pay; at most MAX_EXPECT lines. A group line
+    past the bound (no table of this build makes one: it keeps 6 groups) is counted with the
+    encounter's `groups_more`, so that nothing is dropped unsaid."""
+    enc = row.get("encounter") if isinstance(row.get("encounter"), dict) else {}
+    head, tail = [], []
+    waves = _whole(row.get("waves"))
+    if waves is not None and waves > 0:
+        head.append(_line("waves", "1 wave" if waves == 1 else "%s waves" % number(waves)))
+    escape = _num(row.get("escape"))
+    if escape is not None and escape > 0:
+        head.append(_line("escape", "The target can escape"))       # no figure: its unit is not in the record
+    people = _people_line(enc.get("people"))
+    if people:
+        tail.append(people)
+    if isinstance(row.get("partial_pay"), list) and row["partial_pay"]:
+        tail.append(_line("partial", "Partial pay for partial work"))
+    groups = enc.get("groups") if isinstance(enc.get("groups"), list) else []
+    lines = [x for x in (_group_line(g) for g in groups) if x is not None]
+    room = MAX_EXPECT - len(head) - len(tail)
+    more = _whole(enc.get("groups_more"))
+    more = more if more is not None and more >= 0 else 0
+    return head + lines[:room] + tail, more + max(0, len(lines) - room)
+
+
+def _combat_marks(row, setting):
+    """`brief.marks` (ruling U88's table): {"text", "tone"} or None. Toned where the record does not
+    mark the targets from the start, on a contract whose setting `COMBAT_WARN["marks"]` names."""
+    m = row.get("marks") if isinstance(row.get("marks"), dict) else {}
+    start = m.get("from_start") if isinstance(m.get("from_start"), bool) else None
+    left = _num(m.get("at_percent_left"))
+    if start is True:
+        return {"text": "Targets are marked from the start"
+                + ("; enemies when %d%% are left" % round(left) if left is not None else ""), "tone": None}
+    if left is not None:
+        return {"text": "Enemies are marked when %d%% are left" % round(left), "tone": _warn("marks", setting)}
+    if start is False:
+        return {"text": "Targets are not marked from the start", "tone": _warn("marks", setting)}
+    return None
+
+
+def _harm(row, setting):
+    """`brief.harm` (ruling U88): a line for each do-not-harm flag that is true, allies first; a false
+    or null flag words nothing."""
+    d = row.get("do_not_harm") if isinstance(row.get("do_not_harm"), dict) else {}
+    return [{"text": text, "tone": _warn("harm", setting)} for k, text in HARM_LINES if d.get(k) is True]
+
+
+def _combat_site(ctx, c):
+    """`brief.site` (ruling U88): the block's three words, from the same lookup and the same wording
+    (`_site_lookup`, `_site_words`, with the place `contract_row` hands over), with `where_tone` and
+    `own_tone` read from the lookup's answer, never from the words; None where the lookup is.
+    `own_tone` needs both facts true (`own_people` and `own_not_hostile`, SITE_OWN's only pair that
+    says so): with any other pair the `own` word is "?", and the own line's "?" is not toned (CB1 fix
+    1). `where_tone` is `site.where`'s for a lookup `where` of "indoors", and `site.where_unknown`'s
+    for one that is neither "indoors" nor "open" (the word "?": the user's choice, CB1 fix 2, the one
+    "?" line toned, an exception to U87)."""
+    _text, place = _where(c, current_objective(c))
+    s = _site_lookup(ctx, c, place)
+    if s is None:
+        return None
+    out = _site_words(s)
+    where = s.get("where")
+    out.update(where_tone=_warn("site.where", c["setting"]) if where == "indoors"
+               else _warn("site.where_unknown", c["setting"]) if where not in SITE_WHERE else None,
+               own_tone=_warn("site.own", c["setting"])
+               if s.get("own_people") is True and s.get("own_not_hostile") is True else None)
+    return out
+
+
+def _combat_brief(ctx, c, block):
+    """Combat's `brief` (rulings U85 to U88), beside the shown contract's block: null with no contract
+    or no brief row. `group` and `site` stand only where the block's own `brief` has them, and
+    `group`'s word is the block's, read from it."""
+    if c is None or not isinstance(c.get("internal"), str):
+        return None
+    b = ctx.ref.brief(c["internal"])
+    if not isinstance(b, dict):
+        return None
+    row = b.get("contract") if isinstance(b.get("contract"), dict) else {}
+    setting = c.get("setting")
+    blk = (block or {}).get("brief")
+    blk = blk if isinstance(blk, dict) else {}
+    expect, more = _expect(row)
+    return {"caption": BRIEF_CAPTION,
+            "group": {"text": blk["group"], "tone": _warn("group", setting)} if blk.get("group") is not None else None,
+            "expect": expect, "expect_more": more,
+            "site": _combat_site(ctx, c) if blk.get("site") is not None else None,
+            "marks": _combat_marks(row, setting),
+            "harm": _harm(row, setting)}
+
+
+def _card(ctx, item, setting):
+    """One `after` card (ruling U89): `catalogs.family_card` over the pick's part (its `up_to`, the
+    tier's key), with the pick's `up_to_word` and the four tones of `COMBAT_WARN` added, read from the
+    card's own facts and the family's record setting `setting`; None where the catalog has no card."""
+    card = catalogs.family_card(ctx.ref, item["key"], item.get("up_to"))
+    if not isinstance(card, dict):
+        return None
+    card = dict(card)
+    site = card.get("site") if isinstance(card.get("site"), dict) else None
+    card.update(
+        up_to=item.get("up_to_word"),
+        group_tone=_warn("card.group", setting) if card.get("group") in SOME_OR_ALL else None,
+        site_tone=_warn("card.site", setting) if site and site.get("indoors") in CARD_INDOORS_WARN else None,
+        site_own_tone=_warn("card.site_own", setting)
+        if site and site.get("own_not_hostile") in SOME_OR_ALL else None,
+        harm_tone=_warn("card.harm", setting) if card.get("harm") is not None else None)
+    return card
+
+
+def _after(ctx, c, on_foot):
+    """(`after`, `after_more`), ruling U89: while the view shows no contract, a card for each picked
+    family of view combat, those whose record setting fits the view first (foot while `on_foot`, else
+    ship), then the rest, each in the picked order; each card in a guard of its own, one that is None
+    passed over. ([], 0) with a contract, no picks block, or the brief table missing."""
+    if c is not None or not isinstance(ctx.picks, dict) or not ctx.ref.has_briefs():
+        return [], 0
+    grp = ctx.picks.get("contracts") if isinstance(ctx.picks.get("contracts"), dict) else {}
+    items = grp.get("items") if isinstance(grp.get("items"), list) else []
+    want = "foot" if on_foot else "ship"
+    fits, others = [], []
+    for item in items:
+        fam = _guard(lambda item=item: ctx.ref.family(item["key"]))
+        if isinstance(fam, dict) and fam.get("view") == "combat":
+            (fits if fam.get("setting") == want else others).append((item, fam.get("setting")))
+    cards = [x for x in (_guard(lambda i=i, s=s: _card(ctx, i, s)) for i, s in fits + others) if x is not None]
+    return cards[:MAX_AFTER], max(0, len(cards) - MAX_AFTER)
+
+
+def _recent(ctx):
+    """`tally.recent` (ruling U90): `State.tally_recent`'s newest rows, worded; [] with none."""
+    out = []
+    for r in ctx.state.tally_recent(MAX_RECENT)[:MAX_RECENT]:
+        side, level = r.get("side"), r.get("level")
+        if side == "lost":
+            what = "Lost"
+        elif side == "kill" and _whole(level) is not None and level >= DESTROYED:
+            what = "Destroyed"
+        elif side == "kill" and _whole(level) == CRIPPLED:
+            what = "Crippled"
+        else:
+            continue
+        out.append({"what": what, "ship": _cut(ctx.state._class_word(r.get("class")), MAX_NAME_TEXT),
+                    "text": ctx.when(r.get("t")), "tone": "bad" if what == "Lost" else None})
+    return out
+
+
+def _mounts(v):
+    """A list of {"size", "n"} -> [(size, n)]; ValueError for any other shape."""
+    if not isinstance(v, list):
+        raise ValueError("not a list of mounts")
+    out = []
+    for m in v:
+        size, n = (_whole(m.get("size")), _whole(m.get("n"))) if isinstance(m, dict) else (None, None)
+        if size is None or n is None or size < 0 or n < 1:
+            raise ValueError("not a mount")
+        out.append((size, n))
+    return out
+
+
+def _mount_words(mounts):
+    """[(5, 2), (4, 2)] -> "2x S5, 2x S4", in the table's order."""
+    return _cut(", ".join("%sx S%s" % (number(n), number(size)) for size, n in mounts), MAX_LINE)
+
+
+def _ship_fit(ctx):
+    """`ship.fit` (ruling U90): the stock fit of the vehicle `_ship_name` names (the class its
+    `ship_info` found, by class or by a fleet ship's name, else the state's), worded; None with no
+    class, a class the table lacks or keeps no fit for, or a fit of another shape."""
+    sh = ctx.state.ship if isinstance(ctx.state.ship, dict) else {}
+    info = ctx.f.ship_info if isinstance(ctx.f.ship_info, dict) else {}
+    cls = info.get("class") or sh.get("class")
+    if not isinstance(cls, str) or not cls:
+        return None
+    fit = ctx.ref.stock_fit(cls)
+    if not isinstance(fit, dict) or not isinstance(fit.get("turrets"), dict):
+        return None
+    tur = fit["turrets"]
+    try:
+        guns, racks, shields = _mounts(fit.get("guns")), _mounts(fit.get("racks")), _mounts(fit.get("shields"))
+        t_guns, t_racks = _mounts(tur.get("guns")), _mounts(tur.get("racks"))
+    except ValueError:
+        return None
+    unlisted = _whole(tur.get("unlisted"))
+    if unlisted is None or unlisted < 0:
+        return None
+    n_racks = sum(n for _, n in racks)
+    return {"guns": _mount_words(guns) if guns else (TURRETS_ONLY if t_guns or unlisted > 0 else "none"),
+            "missiles": ("1 rack" if n_racks == 1 else "%s racks" % number(n_racks)) if racks
+            else (TURRETS_ONLY if t_racks else "none"),
+            "shields": _mount_words(shields) if shields else "none",
+            "from": FIT_FROM}
+
+
+def _crime(ctx):
+    """`law.crime` (ruling U90), on Combat's `law` only: the newest row of `state.law` whose kind is
+    "crime" (the user's own; "attacked" rows are other people's), its felony flag from
+    `RefData.infraction`; None with none. The state's stand-in for a crime its notice did not name
+    reads "A crime" with no flag, and its time stays (the lead's ruling, Dec 8). No `lifetime` (M21)."""
+    row = next((r for r in reversed(ctx.state.law) if isinstance(r, dict) and r.get("kind") == "crime"), None)
+    if row is None:
+        return None
+    at = ctx.when(row.get("t"))
+    name = row.get("crime")
+    if not isinstance(name, str) or not name.strip() or name == CRIME_STAND_IN:
+        return {"name": "A crime", "text": None, "felony": None, "when": at}
+    info = ctx.ref.infraction(name)
+    felony = info.get("felony") if isinstance(info, dict) and isinstance(info.get("felony"), bool) else None
+    return {"name": catalog.cut(name, MAX_NAME_TEXT), "text": {True: "Felony", False: "Misdemeanor"}.get(felony),
+            "felony": felony, "when": at}
+
+
 def combat_view(ctx):
     st = ctx.state
     c = own_contract(ctx, "combat")           # stage TR1 (ruling U69): `on_foot` reads the shown contract
@@ -1590,6 +1932,8 @@ def combat_view(ctx):
         where = "Pilot seat" + (" · %s" % name if name else "")
     tally = dict(st.tally)
     tally["kills_verified"] = False
+    if not on_foot:
+        tally["recent"] = _guard(lambda: _recent(ctx))             # stage CB1 (ruling U90)
     left = st.ship_left
     ship_left = None
     if on_foot and left:
@@ -1602,13 +1946,23 @@ def combat_view(ctx):
         health = "%s injury: %s, tier %d" % (i["severity"], i["part"].lower(), i["tier"])
     elif st.health["status"] != "ok":
         health = {"downed": "Downed", "dead": "Dead"}.get(st.health["status"], st.health["status"])
+    block = contract_block(ctx, c) if c else None
+    after, after_more = _guard(lambda: _after(ctx, c, on_foot), ([], 0))
+    law = law_block(ctx)
+    law["crime"] = _guard(lambda: _crime(ctx))                     # stage CB1 (U90): Combat's `law` only
     return {"view": "combat",
             "on_foot": bool(on_foot), "downed": downed,
             "where": where,
-            "ship": None if on_foot else ({"name": name, "note": cb.get("ship_note")} if name else None),
+            "ship": None if on_foot else ({"name": name, "note": cb.get("ship_note"),
+                                           "fit": _guard(lambda: _ship_fit(ctx))} if name else None),
             "tally": None if on_foot else tally,
-            "contract": contract_block(ctx, c) if c else None,
-            "law": law_block(ctx),
+            "contract": block,
+            # stage CB1 (rulings U85 to U89): each in a guard of its own
+            "brief": _guard(lambda: _combat_brief(ctx, c, block)),
+            "after": after, "after_more": after_more,
+            "after_est_from": _guard(lambda: _est_from(ctx))
+            if any(x.get("pay_from") == "estimate" for x in after) else None,
+            "law": law,
             "ship_left": ship_left,
             "health": health,
             "controls": None if on_foot else controls(ctx, "combat"),
@@ -2316,14 +2670,24 @@ def _site(ctx, c, place):
     """`brief.site` (rulings U42, U67): `RefData.site_for` with the place the row's `where` was read
     from (before its cut), on an on-foot contract; when that fits none of the contract's sites, every
     site it lists; None when neither has a candidate, or the lookup is None."""
+    s = _site_lookup(ctx, c, place)
+    return _site_words(s) if s is not None else None
+
+
+def _site_lookup(ctx, c, place):
+    """The lookup `_site` words, kept apart so that Combat's `brief.site` (stage CB1, ruling U88) reads
+    the same answer for its tones: `RefData.site_for` as `_site` says, or None."""
     if c["setting"] != "foot":
         return None
     s = ctx.ref.site_for(c["internal"], place)
     if s is not None and s.get("candidates") == 0 and place is not None:
         s = ctx.ref.site_for(c["internal"], None)
-    n = _whole((s or {}).get("candidates"))
-    if not n:
-        return None
+    return s if _whole((s or {}).get("candidates")) else None
+
+
+def _site_words(s):
+    """The three words of a lookup `_site_lookup` answered: the block's `brief.site` and Combat's."""
+    n = _whole(s["candidates"])
     return {"where": SITE_WHERE.get(s.get("where"), "?"),
             "own": SITE_OWN.get((s.get("own_people"), s.get("own_not_hostile")), "?"),
             "candidates": "1 site" if n == 1 else "%s sites" % number(n)}

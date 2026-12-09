@@ -135,7 +135,14 @@ SUB_RE = re.compile(r"^(.+)_(\d{1,3})$")
 
 # ---------------------------------------------------------------------------- the other tables
 
-def _ships_hook(d):
+def _ships_hook(d, fits=None):
+    """The object hook of ships.json and of a fleet file: a fleet entry and a vehicle class each to a
+    tuple ("F", ...) / ("S", name, cargo_scu, kind, variant, maker_code, operator_modes, fit), cargo
+    grids dropped. `fit` (UPDATES §5.3.10, stage CB1) is kept frozen (`_fit_frozen`), and rows with
+    equal fits share one object through `fits`, a dict the caller keeps for one read (None: no sharing).
+    A mount of a fit (`{"size": 5, "n": 2}`, the only objects of the table with a `size` [seen
+    2026-12-08]) is kept as it is: its values are all numbers, and the cargo-grid rule below would
+    otherwise make it None."""
     if "job" in d and "name" in d:                                            # a fleet entry
         return ("F", _s(d.get("name")), _s(d.get("job")), d.get("note"))
     if "name" in d and ("cargo_how" in d or "maker" in d):                    # a vehicle class
@@ -143,10 +150,39 @@ def _ships_hook(d):
         om = d.get("operator_modes")              # the pilot seat's record, by name (T218, fix round T252)
         return ("S", _s(d.get("name")), scu if isinstance(scu, (int, float)) and not isinstance(scu, bool) else None,
                 _s(d.get("kind")), _s(d.get("variant")), _s(d.get("maker_code")),
-                sys.intern(om) if isinstance(om, str) and om else None)
+                sys.intern(om) if isinstance(om, str) and om else None, _fit_frozen(d.get("fit"), fits))
+    if "size" in d:                                                           # a mount of a `fit`
+        return d
     if d and all(isinstance(v, (int, float)) for v in d.values()):            # cargo grids
         return None
     return d
+
+
+def _fit_frozen(fit, fits):
+    """A class's `fit` as the ship table keeps it: an object frozen as the brief table freezes its
+    objects (`_Obj`, a list as a tuple), None for anything that is not an object. With `fits` (a dict
+    for one read), an equal fit already met is answered instead, so equal fits share one object: 169
+    different fits over the 1,008 rows that have one [seen 2026-12-08]. `RefData.stock_fit` thaws it."""
+    if not isinstance(fit, dict):
+        return None
+    frozen = _freeze(fit)
+    if fits is None:
+        return frozen
+    try:
+        key = json.dumps(fit, sort_keys=True)
+    except (TypeError, ValueError):
+        return frozen
+    return fits.setdefault(key, frozen)
+
+
+def _freeze(v):
+    """A JSON value frozen: an object as an `_Obj` (its keys, then its values), a list as a tuple, a
+    text interned."""
+    if isinstance(v, dict):
+        return _Obj((tuple(_I(k) for k in v),) + tuple(_freeze(x) for x in v.values()))
+    if isinstance(v, list):
+        return tuple(_freeze(x) for x in v)
+    return _I(v) if isinstance(v, str) else v
 
 
 def _shops_hook(d):
@@ -553,7 +589,8 @@ class RefData:
 
     def _ship_table(self):
         if self._ships is None:
-            data = _load(self.folder / "ships.json", _ships_hook)
+            fits = {}
+            data = _load(self.folder / "ships.json", lambda d: _ships_hook(d, fits))
             ok = isinstance(data, dict)
             ships = data.get("ships") if ok else None
             fleet = data.get("fleet") if ok else None
@@ -623,6 +660,27 @@ class RefData:
                "cargo_scu": s[2] if s else None, "kind": s[3] if s else None,
                "variant": s[4] if s else None}
         return _remember(self._cache["ship"], key, out)
+
+    def stock_fit(self, cls):
+        """Where a vehicle class's default loadout puts its stock weapons and shields: ships.json's
+        `fit` for the class (UPDATES §5.3.10, ruling U83), {"guns": [{"size", "n"}], "racks": [...],
+        "shields": [...], "turrets": {"guns": [...], "racks": [...], "unlisted": n}}, as the table has
+        it, in a new object each call (changing an answer changes no later one). The class is found as
+        `ship()` finds it (exact, then without regard to case; not by a ship channel's name). None for
+        a class the table lacks, a row with no `fit` or one that is not an object, and a `cls` that is
+        None or not a text. Kept out of `ship()`, whose dict reaches the state's snapshot. Not
+        `ship_fit`, the name rule."""
+        if not isinstance(cls, str) or not cls:
+            return None
+        ships = self._ship_table()
+        found = cls if cls in ships else None
+        if found is None:
+            if self._ships_lower is None:
+                self._ships_lower = {k.lower(): k for k in ships}
+            found = self._ships_lower.get(cls.lower())
+        s = ships.get(found) if found is not None else None
+        f = s[7] if s is not None and len(s) > 7 else None
+        return _thaw(f) if isinstance(f, _Obj) else None
 
     def operator_modes(self, cls):
         """The pilot's seat's record of operator modes for a vehicle class, or None: a class the table
@@ -1583,21 +1641,34 @@ class RefData:
         return fam
 
     def _span_rows(self, key, up_to):
-        """(the family's row, its frozen rows at or below `up_to`): the one selection `family_span`
-        and `family_group` read; None for a family the table lacks or an `up_to` its `tiers` lack."""
+        """(the family's row, its frozen rows at or below `up_to`): the rows of `_span_names`, which
+        `family_span`, `family_group` and `family_contracts` read; None for a family the table lacks
+        or an `up_to` its `tiers` lack."""
+        got = self._span_names(key, up_to)
+        if got is None:
+            return None
+        fam, names = got
+        t = self._brief_table()
+        return fam, [t.contracts[i] for i in names]
+
+    def _span_names(self, key, up_to):
+        """(the family's row, the internal names of its rows, sub rows included, at or below `up_to`
+        in `tiers`' order, in the table's order): the one selection of a part of a family. The rows
+        with no tier word are left out when `up_to` is given. None for a family the table lacks or an
+        `up_to` its `tiers` lack."""
         t = self._brief_table()
         k = self._family_key(key)
         if k is None:
             return None
         fam = self.family(k)
-        rows = [t.contracts[i] for i in t.members.get(k, ())]
+        names = t.members.get(k, ())
         if up_to is not None:
             tiers = fam.get("tiers") if isinstance(fam.get("tiers"), dict) else {}
             if not isinstance(up_to, str) or up_to not in tiers or up_to not in t.tiers:
                 return None
             allowed = set(t.tiers[:t.tiers.index(up_to) + 1])
-            rows = [r for r in rows if _field(r, "tier") in allowed]
-        return fam, rows
+            names = tuple(i for i in names if _field(t.contracts[i], "tier") in allowed)
+        return fam, tuple(names)
 
     def family_group(self, key, up_to=None):
         """How many of a family's contracts the record rates not soloable (ruling U38, UP-R16), over
@@ -1716,10 +1787,15 @@ class RefData:
         """The families' keys in the table's order; () with no table."""
         return tuple(self._brief_table().families)
 
-    def family_contracts(self, key):
-        """The internal names of a family's rows (sub rows included), in the table's order; ()."""
-        k = self._family_key(key)
-        return tuple(self._brief_table().members.get(k, ())) if k else ()
+    def family_contracts(self, key, up_to=None):
+        """The internal names of a family's rows (sub rows included), in the table's order; (). With
+        `up_to` (a tier's key, "Hard"): exactly the rows `family_span(key, up_to)` covers (stage CB1,
+        ruling U83), () where that answers None."""
+        if up_to is None:
+            k = self._family_key(key)
+            return tuple(self._brief_table().members.get(k, ())) if k else ()
+        got = self._span_names(key, up_to)
+        return got[1] if got is not None else ()
 
     def scale_word(self, scale, step):
         """The word of step `step` (counted from 1) of the table's scale `scale`, or None."""

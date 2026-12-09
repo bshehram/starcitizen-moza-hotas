@@ -592,7 +592,9 @@ VW-10: until then the last two had a ring, dimmer words and a key; kept for the 
 Null when the view has none.
 
 **Law** (`law`): `{"jurisdiction": "UEE jurisdiction" or null, "marks": [{"on", "icon", "text"}]}`;
-`icon` `eye` (monitored space) or `noshield` (armistice). `on` true draws `mark--on`.
+`icon` `eye` (monitored space) or `noshield` (armistice). `on` true draws `mark--on`. Combat's law
+block alone has one key more, `crime` (stage CB1; "`combat`, in a ship" below); every other view's is
+this one.
 
 **Materials** (`materials`, `goal` in Mining): `{"asof": "held as of Nov 26, 4:12 PM", "items":
 [{"name", "held", "need", "unit", "fill", "ok", "short", "note", "min_quality"}], "first"}`.
@@ -851,10 +853,13 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | `on_foot` | false here. |
 | `downed` | True when downed or dead (the red alert is on top; draw the mockup's `#downed`). |
 | `where` | `"Pilot seat · Origin M80"`, or `"No ship · Origin M80 destroyed 8:21 PM"` after a loss. |
-| `ship` | `{"name", "note"}`; `note` from the plan's combat block, such as `"Trigger: S5 pair · stage 2: S4 pair"`, or null. |
-| `tally` | `{"destroyed", "crippled", "lost", "downed", "kills_verified"}`: integers for this session. `kills_verified` is false: the user's kills are read from the killer's id, which no log has shown yet (not drawn since T221; until then a ring after "Destroyed"). |
+| `ship` | `{"name", "note", "fit"}`; `note` from the plan's combat block, such as `"Trigger: S5 pair · stage 2: S4 pair"`, or null. `fit` (stage CB1, ruling U90): the class's stock fit from `ships.json`'s `fit` (`RefData.stock_fit`), worded: `{"guns": "2x S5, 2x S4", "missiles": "4 racks", "shields": "2x S2", "from": "stock, from the game's records"}`, the mounts in the table's order. The class is the one the vehicle's `ship_info` found (by its class, or by a fleet ship's channel name), else the state's `ship.class`. An empty `guns` reads "turrets only" when the class's turrets hold guns or unlisted mounts, else "none"; `missiles` counts the racks together ("1 rack", "4 racks"), and an empty one reads "turrets only" when the turrets hold racks, else "none"; `shields` "none" for none, a size as the record gives it ("1x S0"). Null with no class, a class the table lacks or keeps no fit for, a fit of another shape, or a lookup that raised. What is fitted now is not known. |
+| `tally` | `{"destroyed", "crippled", "lost", "downed", "kills_verified", "recent"}`: integers for this session. `kills_verified` is false: the user's kills are read from the killer's id, which no log has shown yet (not drawn since T221; until then a ring after "Destroyed"). `recent` (stage CB1, ruling U90): at most 3 rows `{"what", "ship", "text", "tone"}`, the newest first, from `State.tally_recent(3)`: `what` "Destroyed" or "Crippled" (a vehicle the user destroyed or crippled, at the highest level it reached) or "Lost" (a ship of the user's), `ship` its class in the state's one name rule (`State._class_word`: the log's class, not an encounter's), `text` the time ("4:41 PM", or "Dec 7, 4:41 PM" on another day), `tone` "bad" for "Lost", else null; `[]` with none, null when the lookup raised. |
 | `contract` | A combat contract, or null: a fight needs no contract. |
-| `law` | A law block. |
+| `brief` | Stage CB1 (rulings U85 to U88): what the game's records hold about the contract the view shows, beside its block (the block's own `brief` is TR1's one-line brief and does not change); null with no contract, no brief row, or a lookup that raised. `{"caption": "From the game's records", "group", "expect", "expect_more", "site", "marks", "harm"}`. **`group`**: `{"text": "Not soloable", "tone": "warn"}` when the block's `brief.group` is not null (its word, read from it), else null. **`expect`**: lines `{"kind", "name", "text", "tone"}` in this order: `waves` ("1 wave", "3 waves"), `escape` ("The target can escape"; no figure: its unit is in no record), one `group` line per kept encounter group in the records' order (`name` the group's name in tag words, `catalogs.tag_words`, the record's own also where it names a ship, null when empty; `text` the parts that exist joined by ", ": "1 ship" / "4 ships" / "2 to 4 ships", up to 3 factions A to Z then "+N more", each by the game's own name where it has one, else in tag words (`catalogs.faction_words`, `FACTION_NAMES`: "XenoThreat", "Headhunters", "Nine Tails"; CB1 fix 2, the user's choice), the classes' span in `pickgroups.TIER_WORDS` ("Very easy to Easy", "Hard"; a class word that table lacks in tag words, "End Game"), "pilot 80" / "pilot 40 to 60"; a group with no part, or whose ships are [0, 0], is left out), `people` ("Up to 18 people: Example Gang"; ", 12 at once" after the count only when `at_once` is below `most`; "Up to 1 person"; "? people" with no `most`, a known `at_once` still after it; no ": ..." without factions), `partial` ("Partial pay for partial work"); at most 10 (`views.MAX_EXPECT`); `tone` null on every line. No ship class and no time figure is ever named. **`expect_more`**: the encounter's `groups_more` (0 with none), plus any group line past the bound (no table of this build makes one). **`site`** (on foot; null where the block's `brief.site` is null): the block's three words, from the same lookup and wording (`views._site_lookup`, `views._site_words`), with `where_tone` ("warn" when the lookup's `where` is "indoors", and since CB1 fix 2 also when it is neither "indoors" nor "open", the word "?": the user's choice of Dec 8, "make site '?' louder", the one "?" line toned, an exception to U87's "no '?' line is toned") and `own_tone` ("warn" when its `own_people` and its `own_not_hostile` are both true, the one pair not worded "?": the own line's "?" is not toned), read from the lookup's answer, never from the words. **`marks`**: `{"text", "tone"}` or null: "Targets are marked from the start", "Targets are marked from the start; enemies when 34% are left", "Targets are not marked from the start", "Enemies are marked when 34% are left" (a percent with no `from_start`, or with it false). **`harm`**: a list: "Allies at the site: do not harm", then "Civilians at the site: do not harm", one `{"text", "tone"}` for each do-not-harm flag that is true; a false or null flag words nothing. **Tones** (`views.COMBAT_WARN`, the user's answer of 2026-12-08 and the lead's rulings, ruling U87): on a contract whose `setting` is "foot", `site.where_tone`, `site.own_tone`, `marks` (its last two forms) and each `harm` line and `group` carry "warn" (`group` on foot only since CB1 fix 2, the user's choice of Dec 8; it was any contract). A contract of another setting sends the same lines with `tone` null. |
+| `after`, `after_more` | Stage CB1 (ruling U89): while Combat shows no contract, a card for each picked contract family (`picks.contracts.items`) whose family's `view` is combat, those whose record setting fits the view first ("foot" while `on_foot`, else "ship"), then the rest, each in the picked order; at most 3 (`views.MAX_AFTER`), `after_more` the rest. `[]` and 0 while a contract shows, with no picks block, or with the brief table missing. A card is `catalogs.family_card(ref, key, up_to)` called with the pick's tier key ("The brief table's lookups" below), with five keys added: `up_to`, the pick's `up_to_word` ("up to Hard") or null; and only on a family whose setting is "foot" (the group too since CB1 fix 2, the user's choice of Dec 8), `group_tone` ("warn" when `group` is "all" or "some"), `site_tone` ("warn" when `site.indoors` is "all" or "some"), `site_own_tone` (`site.own_not_hostile` "all" or "some") and `harm_tone` (a `harm` not null); else null, never on "?". A card that raises or is null is passed over and not counted. |
+| `after_est_from` | Stage CB1: "SCMDB, Dec 5", the estimates' source and day (the function the block's `est_from` uses), when a card in `after` has `pay_from` "estimate"; else null, and null when the source cannot be read. |
+| `law` | A law block, with one key more on Combat only (stage CB1, ruling U90): `crime`, the newest of the user's own crimes (a `state.law` row of kind "crime"; the list starts again at each game launch and keeps its newest 100 rows): `{"name": "Homicide", "text": "Felony", "felony": true, "when": "4:44 PM"}`. `felony` from `RefData.infraction` (true, false, or null where the record leaves it unset or lacks the crime), `text` "Felony", "Misdemeanor" or null by it. The state's stand-in for a crime its notice did not name reads `name` "A crime", `text` and `felony` null, `when` kept. Null with no crime row, or when the lookup raised. No `lifetime`: its unit is in no record. |
 | `health` | `"Severe injury: torso, tier 1"`, `"Downed"`, `"Dead"`, or null. |
 | `controls` | Combat (guns) mode. |
 | `telemetry` | `{"decoys": "31", "noise": "4"}`: the countermeasures left, from the stream, when its model is fresh and has a ship part (each null when not sent); null otherwise (no stream, a stale model, on foot), and then no countermeasure figures are drawn. |
@@ -862,13 +867,26 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 
 ```json
 {"view": "combat", "on_foot": false, "downed": false, "where": "Pilot seat · Origin M80",
- "ship": {"name": "Origin M80", "note": null},
- "tally": {"destroyed": 2, "crippled": 0, "lost": 0, "downed": 0, "kills_verified": false},
+ "ship": {"name": "Origin M80", "note": null,
+          "fit": {"guns": "2x S5, 2x S4", "missiles": "4 racks", "shields": "2x S2",
+                  "from": "stock, from the game's records"}},
+ "tally": {"destroyed": 2, "crippled": 0, "lost": 1, "downed": 0, "kills_verified": false,
+           "recent": [{"what": "Lost", "ship": "Origin M80", "text": "4:52 PM", "tone": "bad"},
+                      {"what": "Destroyed", "ship": "Example Fighter", "text": "4:41 PM", "tone": null}]},
  "contract": {"title": "Terrorist Rel Hosk to be Neutralized", "giver": "InterSec Defense Solutions",
               "kind": "combat", "kind_name": "Mercenary", "setting": "ship", "status": "active", "reward": null,
               "objectives": [{"text": "Neutralize Rel Hosk", "state": "now", "optional": false, "stop": null}],
               "count": null, "current": "Neutralize Rel Hosk", "…": "…"},
- "law": {"jurisdiction": "UEE jurisdiction", "marks": [{"on": true, "icon": "eye", "text": "Monitored space"}]},
+ "brief": {"caption": "From the game's records", "group": {"text": "Not soloable", "tone": "warn"},
+           "expect": [{"kind": "waves", "name": null, "text": "3 waves", "tone": null},
+                      {"kind": "group", "name": "Target",
+                       "text": "1 ship, Criminal, Very easy to Easy, pilot 40 to 60", "tone": null},
+                      {"kind": "partial", "name": null, "text": "Partial pay for partial work", "tone": null}],
+           "expect_more": 0, "site": null,
+           "marks": {"text": "Targets are not marked from the start", "tone": null}, "harm": []},
+ "after": [], "after_more": 0, "after_est_from": null,
+ "law": {"jurisdiction": "UEE jurisdiction", "marks": [{"on": true, "icon": "eye", "text": "Monitored space"}],
+         "crime": {"name": "Homicide", "text": "Felony", "felony": true, "when": "4:44 PM"}},
  "ship_left": null, "health": null,
  "controls": {"mode": "combat", "title": "Combat, guns mode · knob detent 1", "items": ["…"]}, "telemetry": null}
 ```
@@ -877,7 +895,23 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 
 The same model with `on_foot` true: `ship`, `tally` and `controls` are null (the rig is not in
 use on foot), and `ship_left` says where the ship was left: `{"name", "where", "when"}`, `where`
-null when the log named no place. The log records no kills on foot: show no tally.
+null when the log named no place. The log records no kills on foot: show no tally. `brief`, `after`,
+`after_more`, `after_est_from` and `law.crime` are as in a ship. On an on-foot contract `brief.site`
+is filled, `expect` holds the people line, and the cautions are toned; with no contract the cards of
+on-foot families come first. A card of an on-foot family (invented values):
+
+```json
+{"key": "example-security/eliminate-all/foot/lawful", "giver": "Example Security", "shape": "Eliminate all",
+ "setting": "On foot", "law": "Lawful", "unlawful": false, "up_to": "up to Hard", "contracts": "41",
+ "needs": "Needs Trainee", "solo": "Manageable alone", "group": "some", "group_text": "5 of 41 not soloable",
+ "group_tone": "warn", "risk": "Player could die", "rep": "+25 to +250", "pay": "est. 12,000 to 45,000 aUEC",
+ "pay_from": "estimate", "blueprints": "2 pools, 25 to 100%", "systems": "Nyx, Stanton",
+ "offered": "Nyx; Stanton 1 (Hurston)", "marks": "At 34% left", "encounter": "People: up to 18, Example Gang",
+ "site": {"sites": "37", "indoors": "some", "open": "?", "own_not_hostile": "some", "no_list": null,
+          "text": "Indoors at 5 of 37 sites",
+          "own_text": "The site's own people are not hostile by default at 22 of 37 sites"},
+ "site_tone": "warn", "site_own_tone": "warn", "harm": "Allies: do not harm on some", "harm_tone": "warn"}
+```
 
 ```json
 {"view": "combat", "on_foot": true, "downed": false, "where": "On foot", "ship": null, "tally": null,
@@ -885,7 +919,16 @@ null when the log named no place. The log records no kills on foot: show no tall
               "objectives": [{"text": "Draw out Kade Ross by eliminating enough hostile forces", "state": "done"},
                              {"text": "Neutralize Kade Ross", "state": "now"}],
               "count": "Objective 2 of 2", "…": "…"},
- "law": {"jurisdiction": null, "marks": [{"on": true, "icon": "eye", "text": "Monitored space"}]},
+ "brief": {"caption": "From the game's records", "group": null,
+           "expect": [{"kind": "people", "name": null, "text": "Up to 18 people: Example Gang", "tone": null}],
+           "expect_more": 0,
+           "site": {"where": "Indoors", "where_tone": "warn",
+                    "own": "The site's own people are not hostile by default", "own_tone": "warn",
+                    "candidates": "12 sites"},
+           "marks": {"text": "Enemies are marked when 34% are left", "tone": "warn"},
+           "harm": [{"text": "Allies at the site: do not harm", "tone": "warn"}]},
+ "after": [], "after_more": 0, "after_est_from": null,
+ "law": {"jurisdiction": null, "marks": [{"on": true, "icon": "eye", "text": "Monitored space"}], "crime": null},
  "ship_left": {"name": "Origin M80", "where": null, "when": "8:31 PM"},
  "health": "Moderate injury: left arm, tier 2", "controls": null, "telemetry": null}
 ```
@@ -1256,6 +1299,12 @@ contract name is not in the table (generator, title and rules steps), a ship's c
 from a cargo-grid record tied by name), refinery bonuses and prices (crowd-reported, dated).
 
 ## Additions to the state (`State.to_dict()`)
+
+`State.tally_recent(n=3)` (stage CB1, ruling U83; not in `to_dict()`): copies of the tally's vehicle rows
+whose level is crippled or more, `[{"t", "class", "level", "side"}]`, the newest first, at most `n` (a
+whole number from 0 up; anything else gives `[]`). A vehicle is one row, at the highest level it reached
+and that line's time; `side` "kill" (the user's) or "lost" (a ship of the user's). The rows start again at
+each game launch and keep the newest 100 vehicles. Combat's `tally.recent` words them.
 
 New keys, all scrubbed like the rest: `tally` (`destroyed`, `crippled`, `lost`, `downed`), `law`
 (`{"t", "kind", "text", ...}`: `crime`, `crimestat`, `attacked`, `fined`, `impounded`), `rewards`
@@ -1828,6 +1877,8 @@ or FW2c (no `sites`, `encounters` empty, null keys) is normal: those answers are
 | `site_for(internal, text)` | `{"candidates", "where", "own_people", "own_not_hostile"}` over the contract's `sites` whose `name` fits `text` (through `norm()`; each `~mission(...)` filler fits any text), all of them while `text` is None; each fact only when every candidate has the same non-null value. A site whose `own` is null (no own people) counts as `own_not_hostile` false, a faction not read as None (`site_facts(site)`). `own_people` (stage TR1, UP-R63): true for a site whose `own` is an object, false for one whose `own` is null, None for a row without `own` (or with one of another type); agreed over the candidates the same way. None for a contract whose `sites` is null and for a table with no `sites` object. |
 | `pay_estimate(internal)`, `pay_source()` | SCMDB's figure (a number above 0; a sub row without one takes its parent's) and `{"source", "fetched"}`, only when pay.json was read, is well formed (`_meta` with `change`, `source` and a `fetched` day, `pay` an object) and its `_meta.change` equals contracts.json's (read from the head of contracts.json); else None. Whoever words a figure writes "est." and names the source and day. |
 | `infraction(name)` | `{"name", "felony", "fine_x", "lifetime"}` from law.json by the name the log prints (through `norm()`); None. `lifetime` is the record's figure, in a unit neither the records nor the game's text name. |
+| `stock_fit(cls)` | Stage CB1 (ruling U83): the class's `fit` as `ships.json` has it, `{"guns": [{"size", "n"}], "racks": [...], "shields": [...], "turrets": {"guns": [...], "racks": [...], "unlisted": n}}`, a copy; found as `ship()` finds a class (exact, then without regard to case). None for a class the table lacks, a row with no `fit`, or a `cls` that is not a text. `ship()`'s own dict has no `fit`. |
+| `family_contracts(key, up_to)` | With `up_to` (stage CB1): the internal names of exactly the rows `family_span(key, up_to)` covers, in the table's order; `()` where that answers None. Without it, as below. |
 | `family_keys()`, `family_contracts(key)`, `scale_word(scale, step)`, `price_commodities()`, `goods_prices(name)` | What the two catalogs read: the families in the table's order, a family's rows, a scale's word (steps from 1), the price table's names A to Z, and a commodity's lowest dated buy, highest dated sell and each place's own prices over the rows that count (a place, a day, a figure above 0). |
 
 Measured on 2026-12-06 for the committed table (build 4.10.201.48085, 2,343 rows, 170 families) [seen]:
@@ -1841,12 +1892,36 @@ Measured on 2026-12-06 for the committed table (build 4.10.201.48085, 2,343 rows
 - **The brief table alone** (tracemalloc, in a process that read nothing else of it): the slim table holds
   2.13 MB where a plain `json.load` of briefs.json holds 5.22 MB; reading it takes about 80 ms.
 
+**The catalog's wording for one family (stage CB1, rulings U86, U89; `scdash/catalogs.py`).** Each is
+used by the catalog's row and by Combat's cards alike, so a card and the table never differ in a word:
+
+- `family_card(ref, key, up_to=None)`: one family's card over the part `family_span(key, up_to)` covers
+  (`up_to` a tier's key, "Hard"); None where that answers None. The keys of the catalog's row (`giver`,
+  `shape`, `setting`, `law`, `contracts`, `systems`, `rep`, `blueprints`, `marks`, `group`, `group_text`,
+  `pay`, `pay_from`, `site`, `harm`) worded by the same functions, and `key`, `unlawful` (true, false or
+  null), `contracts_text` (after `contracts`: "41 contracts", "1 contract", null where `contracts` is; CB1 fix 2), `needs` ("Needs " and the ladder's word for the part's lowest step from 1; null at step 0),
+  `solo` and `risk` (the scale cells' `text`), `offered` (`offered_text`, the whole family's) and
+  `encounter` ("Ships: Criminal, Very easy to Hard"; "People: up to 18, Example Gang", the largest count
+  of the part, with ", some ?" after it when another count of the part is unknown, "People: up to 20,
+  some ?, Pirates", and "People: ?" when none is known; both joined by "; "; never a count of ships or a
+  class code; a group whose ships are [0, 0] is no ship). No tone and no `up_to`: Combat adds them.
+  `site` is the whole family's cell. A held contract's own people line keeps its own count (`brief`).
+- `own_text(flag, has, n)`, `harm_text(fam)`: the site cell's `own_text` and the row's `harm` (below).
+- `offered_text(fam)`: where a family is offered, whole pieces in the table's order joined by "; ", the
+  longest run of the first pieces that fits `CARD_CHARS` with its tail "; +N more"; None with none.
+- `tag_words(text)`: a group's name or a faction in words ("PrivateSecurity" "Private Security",
+  "UEE_Navy" "UEE Navy", "Wave1" as it is), cut to 40; None for a non-text or an empty one.
+- `pay_cell(fam, ref, up_to=None)`: with `up_to`, over `family_contracts(fam["key"], up_to)`.
+- `CARD_CHARS = 160`: the bound of a card's `needs`, `encounter`, `offered`, `harm` and `own_text`; equal
+  to `views.MAX_LINE` (a test of Combat's).
+
 ### The contract catalog (`GET /api/catalog/contracts`)
 
 UPDATES §5.4, stage FW3 (`scdash/catalogs.py`, `build_contracts`). Built once per service run in
 `Service._build_catalogs`, called in `start_reading` right after the ore catalog, with the loop's lock
 free; kept as bytes and served as they are; it adds nothing to the message but `picks.catalog_revs.contracts`.
-Everything comes through the views' `RefData`. `{"schema": 1, "rev", "est_from", "rows", "filters"}`:
+Everything comes through the views' `RefData`. `{"schema": 1, "rev", "est_from", "families_text", "rows", "filters"}`
+(`families_text`: "170 families in this build's table", "1 family ..." for one; CB1 fix 2):
 `rev` is 12 hex characters of the SHA-256 of the answer with `rev` empty; `est_from` is `"SCMDB, Dec 5"`
 (the estimates' source and fetched day) only when some row's `pay_from` is "estimate", else null;
 `filters` lists the views (combat, cargo, mission, mining, salvage, any other A to Z), settings (Ship, On
@@ -1885,13 +1960,15 @@ bool, a text, 7.0, a 0 and an 8, the scales' eighth word "No content like this y
 | `rank`, `rank_min` | The band in the ladder's words ("Applicant to Hunter", one word when both ends are one step) and its lowest step: the record's requirement only, nothing about the user's rank; both null with no ladder or band. |
 | `tiers` | `[{"tier", "word", "contracts", "group"}]` in tier order, `word` from `pickgroups.TIER_WORDS`, `group` the flag word over that tier's own rows (`family_group(key)["tiers"][tier]`); empty with none. |
 | `solo`, `risk` | `{"text": the scale's word for the family's highest step, "worst": that step}`; null. `solo` is the worst step only: a family with one contract at step 7 has `worst` 7 and may be mostly soloable (`group`). |
-| `group`, `group_text` | Always present. `group`: the flag word above over the whole family (`RefData.family_group(key)`'s top figures); `solo.worst` decides nothing (on build 4.10.201.48085 the 9 rows whose `solo` is null are "?", the three scales being null together). `group_text`: `catalogs.group_text(of, at, unrated)`, "5 of 41 not soloable" ("12 of 12 not soloable" for "all"), and with unrated rows among them "1 of 12 not soloable, 3 not rated", every figure worded; null when `group` is "none" or "?". |
+| `group`, `group_text`, `group_tone` | Always present. `group_tone` (CB1 fix 2, the user's choice of Dec 8): "warn" where `group` is "all" or "some" and the family's record setting is in `catalogs.GROUP_WARN` (on foot; `views.COMBAT_WARN["card.group"]` is the same constant), else null; on build 4.10.201.48085 no on-foot family is group content, so no row is toned [seen 2026-12-08]. `group`: the flag word above over the whole family (`RefData.family_group(key)`'s top figures); `solo.worst` decides nothing (on build 4.10.201.48085 the 9 rows whose `solo` is null are "?", the three scales being null together). `group_text`: `catalogs.group_text(of, at, unrated)`, "5 of 41 not soloable" ("12 of 12 not soloable" for "all"), and with unrated rows among them "1 of 12 not soloable, 3 not rated", every figure worded; null when `group` is "none" or "?". |
 | `site` | For a family whose `site` is not null: `{"sites", "indoors", "open", "own_not_hostile", "no_list", "text"}` (UP-R62, stage FW3b). Each fact's members are the different sites its rows' lists name and the family's on-foot contracts whose search found no site, its own `site.no_list` (read from the family's record, never counted from the rows: a contract that is not on foot has a null list too; a `no_list` missing or not a whole number from 0 up counts as one), each of those an unknown member; each fact "all" (every member has it), "some", "none" (every member's fact known and none has it) or "?" (otherwise, which includes no member at all), the flag table's rule. `no_list` that count in words, "?" for a missing or malformed one, null for 0. `sites` and `text` count the listed sites only: `text` "Indoors at 5 of 37 sites", "Open at 3 of 37 sites", both, "Site: ? (37 sites)", or "Site: ?" with no listed site, when the cell is `{"sites": "0"`, the three facts "?", ...`}`. Null only for a family whose `site` is null (no on-foot contract). On build 4.10.201.48085 every family's `site` is null (the table is built before stage FW2b), so no row has a cell. |
 | `marks` | "From the start", "From the start on some", "Not from the start", with "at 34% left" / "at 34 to 50% left" where the record gives it; null when it gives neither. |
 | `window` | "Delivery window" (every row has a deadline), "Delivery window on some", null. No figure. |
 | `rep` | The span on the family's own ladder, signed: "+25 to +250"; null. |
 | `pay`, `pay_from` | Per row by UPDATES §5.3.9's order without the log (the record's `pay`, else `RefData.pay_estimate`), the span over the figures: "33,250 to 711,750 aUEC" (`pay_from` "record"), "est. 12,000 to 45,000 aUEC" when any figure in it is an estimate (`pay_from` "estimate"); both null with no figure. |
 | `blueprints` | "2 pools, 25 to 100%", "1 pool, 100%"; null. |
+| `harm` | Stage CB1 (`catalogs.harm_text`): the family's do-not-harm flags in words: "Allies: do not harm" ("all"), "Allies: do not harm on some" ("some"), the same with "Civilians", allies first, joined by "; "; null with neither, with "none", or with no flags. |
+| `site.own_text` | Stage CB1 (`catalogs.own_text`), in every site cell: who stands at the listed sites, in words: "The site's own people are not hostile by default at all 37 sites" ("at its 1 site" for one), "... at 22 of 43 sites" ("some"), "The site's own people: ?" ("?"), null for "none". Cut at `CARD_CHARS`, not 60. |
 
 ### The goods catalog (`GET /api/catalog/goods`)
 
