@@ -7803,7 +7803,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         # nothing picked, the place from the log
         self.panel()
         r = self.js(self.PANEL_READ)
-        self.assertEqual(r["groups"], [["Ores", "Nothing picked"], ["Place", "ARC L4 · from the log"], ["Contracts", "Contract table"]], r)
+        self.assertEqual(r["groups"], [["Ores", "Nothing picked"], ["Place", "ARC L4 · from the log"], ["Contracts", "Nothing pickedContract table"]], r)
         self.assertEqual(r["buttons"], [["Pick ores", False]], r)
         self.assertTrue(r["inside"])
         self.panel(False)
@@ -7813,7 +7813,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         text = self.picks_of()["place"]["text"]
         self.panel()
         r = self.js(self.PANEL_READ)
-        self.assertEqual(r["groups"], [["Ores", "Laranite 600+, Titanium"], ["Place", "Lyria · " + text], ["Contracts", "Contract table"]], r)
+        self.assertEqual(r["groups"], [["Ores", "Laranite 600+, Titanium"], ["Place", "Lyria · " + text], ["Contracts", "Nothing pickedContract table"]], r)
         self.assertEqual(r["bold"], "Lyria")
         self.assertEqual([b for b, _ in r["buttons"]], ["Ore table", "Clear"], r)
         # "Ore table" opens the layer and closes the panel

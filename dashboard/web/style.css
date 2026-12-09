@@ -2426,6 +2426,9 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .otab--fam .orow__q .seg { max-width: none; flex-wrap: wrap; }
 .otab--fam .orow__q .seg__b { gap: var(--s-1); }
 .seg__b .crow__mark { margin-left: 2px; }
+/* stage CB2 part B2: the table's line for picks it no longer has (COMBAT.md `t7`): the fixed caption and `left_out` */
+.otab__left { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); display: flex; align-items: center; gap: var(--s-2); }
+.otab__left .i { font-size: 20px; color: var(--c-text-3); }
 @container view (min-width: 1040px) {
   .otab--fam .otab__cols, .otab--fam .orow {
     grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, .6fr) 64px minmax(0, 1.3fr) minmax(0, 1.4fr); }

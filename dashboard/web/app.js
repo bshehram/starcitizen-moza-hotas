@@ -1294,13 +1294,16 @@
      view does not already show: `shown` holds those timers' ids). */
   function headBlock(name, where, b, shown, tools) {
     const tm = nextTimer(b, shown);
-    return B("head", "act__head", { name: name, where: where, tm: tm, tools: !!tools }, (d, live) => {
+    return B("head", "act__head", { name: name, where: where, tm: tm, tools: tools === "contracts" ? tools : !!tools }, (d, live) => {
       const n = h("header", "",
                   h("h1", "act__kind", icon(VIEW_ICON[d.name] || "dot"), VIEW_LABEL[d.name] || d.name),
                   d.where ? t("p", "act__where", d.where) : null);
       if (d.tm) n.appendChild(timerChip(d.tm, live));
-      // stage P4b: Mining's way to the ore table, only with a `picks` block (PICKS.md S1)
-      if (d.tools) n.appendChild(h("div", "act__tools", pkButton("pbtn--sm", "find", "Ores", (e) => { if (e.detail < 2) pkOpenTable(); })));
+      // stage P4b: Mining's way to the ore table, only with a `picks` block (PICKS.md S1); stage CB2 part B2:
+      // Combat's quiet way to the contract table in the same place (COMBAT.md `s4`), opening on the view filter Combat
+      if (d.tools === "contracts") {
+        n.appendChild(h("div", "act__tools", pkButton("pbtn--sm pbtn--quiet", "find", "Contract table", (e) => { if (e.detail < 2) ctOpenTable("combat"); })));
+      } else if (d.tools) n.appendChild(h("div", "act__tools", pkButton("pbtn--sm", "find", "Ores", (e) => { if (e.detail < 2) pkOpenTable(); })));
       return n;
     });
   }
@@ -2279,10 +2282,12 @@
   // ---- end of Combat's records -------------------------------------------------------------------
 
   function vCombat(m, b) {
-    const out = [headBlock("combat", m.where, b)];
     // stage CB2 part A: the records beside a contract; the picked families' cards without one
     const brief = m.contract ? cbObj(m.brief) : null;
     const cards = m.contract ? [] : cbList(m.after);
+    // stage CB2 part B2: with no contract and no card, the head's quiet way to the contract table (`s4`), only
+    // while the payload has a `contracts` picks group and the contract catalog a revision (`s6`: none)
+    const out = [headBlock("combat", m.where, b, undefined, !m.contract && !cards.length && ctCatalogNamed(b) ? "contracts" : null)];
     const est = cbStr(m.after_est_from) && cards.some((c) => c.pay_from === "estimate") ? m.after_est_from : null;
     const fams = cards.length ? famsBlock(cards, m.after_more, est) : null;
     if (m.on_foot) {
@@ -5371,7 +5376,24 @@
     return ct.sending ? "Showing " + fams + "…" : n ? "Show " + fams : "Show families";
   }
   function ctTopKey() {
-    return JSON.stringify([ct.cstate, ct.draft ? ct.draft.length : 0, !!ct.refused, ct.sending, ctStored().length === 0, ctMax()]);
+    return JSON.stringify([ct.cstate, ct.draft ? ct.draft.length : 0, !!ct.refused, ct.sending, ctStored().length === 0, ctMax(), ctLeftOut()]);
+  }
+  /* Picks the table does not have (stage CB2 part B2; COMBAT.md `t7`, TRACKER.md `c-full`): the fixed caption with the
+     group's `left_out` as its figure, only above 0, in the table and in "Picked" (the brief's ruling: the mockup's
+     sentence is false when `left_out` counts a tier a family no longer has). */
+  const CT_LEFT_OUT = "Not in this build's table";
+  function ctLeftOut() {
+    const n = ct.g ? ct.g.left_out : null;
+    return Number.isInteger(n) && n > 0 ? String(n) : null;
+  }
+  // a way to the contract table is drawn only with a `contracts` picks group in the payload (an older service: none)
+  function ctWay(b) {
+    const p = picksOf(b);
+    return !!(p && pkObj(p.contracts));
+  }
+  function ctCatalogNamed(b) {        // ... and Combat's only while the contract catalog has a revision (`s6`: the brief table missing)
+    const p = picksOf(b), revs = p ? pkObj(p.catalog_revs) : null;
+    return ctWay(b) && !!(revs && pkStr(revs.contracts));
   }
   function ctTop() {
     const held = ct.cstate === "held";
@@ -5414,6 +5436,8 @@
                       seg("law", F.law), seg("system", F.system), soloSeg,
                       h("p", "otab__count" + (ct.refused ? " otab__count--full" : ""), h("b", "num", String(n)), " of " + ctMax() + " picked"),
                       send));
+    const left = ctLeftOut();
+    if (left) top.appendChild(h("p", "otab__left", icon("dot"), h("span", "", CT_LEFT_OUT + ":"), h("span", "num", left)));
     if (!ctStored().length && !n) {
       top.appendChild(h("p", "otab__first", "Tick up to six families to see them as cards on Combat, each with a hardest tier if you want one."));
     }
@@ -5542,7 +5566,7 @@
     const ores = pkStored(), pl = pkPlace();
     const some = ores.length > 0 || !!(pl && pl.from === "pick");
     const pin = pkObj(pk.p.pin);
-    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, !!ct.g,
+    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out],
                                 pin && [pin.mission, pin.title, pin.text, pin.waiting === true]]);
     if (key === pk.panelKey) return;
     pk.panelKey = key;
@@ -5569,12 +5593,24 @@
   /* The pin's row (stage TR2, U70; TRACKER.md "C", screen c-pin-tr2): the pinned title, the model's
      "Pinned 4:20 PM", or while `waiting` is true the design's fixed caption in its place (U74); a button
      that picks the Contracts view by hand and one that clears the pin. */
-  /* The CONTRACTS group (TRACKER.md "C", `c-full`): in part B1 its one door, the button "Contract table";
-     part B2 draws the picked families, the group's `text`, the left-out line and Clear around it. Drawn only
-     with a `picks.contracts` group in the payload. */
+  /* The CONTRACTS group (TRACKER.md "C", `c-full`; stage CB2 parts B1 and B2): one line for each picked family, its
+     `giver`, `shape` and `up_to_word` joined by " · " (a null part left out), then the group's `text` ("Picked 4:10 PM")
+     and the left-out line in the pin row's muted `.ppick__when`, then "Contract table" and "Clear" (the group's whole
+     list sent as `[]`, through change()). Empty: "Nothing picked" and "Contract table" alone; Clear stays while
+     `left_out` counts stored picks the table lacks. Drawn only with a `picks.contracts` group in the payload. */
   function contractsGroup() {
+    const items = (Array.isArray(ct.g.items) ? ct.g.items : []).filter((x) => pkObj(x) && pkStr(x.key));
+    const left = ctLeftOut();
     const open = pkButton("pbtn--sm", "find", "Contract table", ctFromPanel);
-    const g = h("div", "ppick__grp", h("dt", "cap", "Contracts"), h("dd", "", h("div", "ppick__acts", open)));
+    const clear = items.length || left
+      ? pkButton("pbtn--sm pbtn--quiet", "x", "Clear", (e) => change("/api/picks/group", { group: "contracts", items: [] }, e.currentTarget, "The pick list", null, e))
+      : null;
+    const line = (x) => t("li", "", [x.giver, x.shape, x.up_to_word].filter((v) => pkStr(v)).join(" · ") || x.key, 1);
+    const g = h("div", "ppick__grp", h("dt", "cap", "Contracts"),
+                h("dd", "", items.length ? h("ul", "ppick__fams", items.map(line)) : h("span", "ppick__none", "Nothing picked"),
+                  pkStr(ct.g.text) ? h("span", "ppick__when", ct.g.text) : null,
+                  left ? h("span", "ppick__when", CT_LEFT_OUT + ": ", h("span", "num", left)) : null,
+                  h("div", "ppick__acts", open, clear)));
     g.dataset.group = "contracts";
     return g;
   }
@@ -5756,7 +5792,7 @@
     if (trkStr(m.note)) out.push(B("note", "trk__note", m.note, (d) => trkDrawn(h("p", "", icon("warn"), h("span", "", d)))));
     const held = (Array.isArray(m.held) ? m.held : []).filter((x) => x && typeof x === "object");
     const data = { held: held, more: m.more_held, carried: m.carried, last: m.last, ended: m.ended, history: m.history,
-                   waiting: !!(pin && pin.waiting === true) };
+                   waiting: !!(pin && pin.waiting === true), ways: ctWay(b) };
     out.push(B("cols", "trk__cols", data, (d) => {
       const rest = d.held.slice(1);
       const list = rest.length ? h("section", "trk__list frame",
@@ -5765,8 +5801,10 @@
       const last = d.last && typeof d.last === "object" ? trkGroup(d.last, false, "As the last session ended", false) : null;
       const ended = d.ended && typeof d.ended === "object" ? trkEnded(d.ended) : null;
       const hist = d.history && typeof d.history === "object" ? trkHistory(d.history) : null;
+      // the empty tracker's way to the contract table (TRACKER.md `a1-empty`, stage CB2 part B2): the view filter on all
       const empty = !d.held.length && !carried && !last && !ended
-        ? h("div", "trk__empty frame", h("p", "trk__sub", "Nothing held and nothing carried from the last session.")) : null;
+        ? h("div", "trk__empty frame", h("p", "trk__sub", "Nothing held and nothing carried from the last session."),
+            d.ways ? pkButton("", "find", "What I'm after", (e) => { if (e.detail < 2) ctOpenTable(null); }) : null) : null;
       return trkDrawn(h("div", "", h("div", "trk__col", d.held.length ? trkLead(d.held[0]) : null, empty),
                         h("div", "trk__col", list, carried, last, ended, hist)));
     }));
