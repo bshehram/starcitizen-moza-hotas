@@ -1,27 +1,20 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-08, 1:08 PM).** On `main` from Dec 7 evening and Dec 8: T438, a tip with a gap
-character after its colon still a tip, and the beacon guard at every depth (`8ac7522`, LR16, LR17); the
-MTQ NAV and SPD keys fire on the press (`769190f`, the root `CLAUDE.md` and `reference/ISSUES.md` item 34;
-loaded and accepted by the game Dec 8, 1:50 PM; not yet confirmed in a ship); the VTOL row only for a reading that changes within one stay (`ec8c911`,
-DECISIONS TM-19); T452 with T450, the window closes with the RSI Launcher whoever opened it, found by its
-profile folder, about 0.1 s after the launcher's last process ends, and the recording checks U12 and item
-27 read the marks it writes (`4368b02`, DECISIONS TL-13); TR2, the contract tracker's page with its view
-turned on, the model keys it draws (`obj_n`, `obj_of`, `progress`, a waiting pin's title, `pinnable`) and
-the pin route's refusal without the contract id (`add1a93`; UPDATES phase 2 is built whole); T444, a refusal sent before the body is read reaches the client whole (`6fae96c`); T368 with T465, tests that do not depend on the checkout (`42ddb8d`: the price fixture, `test_privacy` from a worktree, the runner repeats `***` lines). Before that,
-on Dec 7: T432 + T423 (`96f4f7c`), T416 (`a189ad1`), T277's P5 and P6 (`dc7fef3`, `95989ba`), T436
-(`2a99a5a`), T442 stage A (`3fee28a`), the fleet of Dec 7 (`6fde241`), the rig reference's cut rows
-(`340b2a7`), the window with the launcher, terminal in use or not (`997be6b`, TL-12).
-**Next, in order:** UPDATES phase 3, Combat: its briefs are written, reviewed and confirmed
-(`.claude/scbot/notes/UPD3/`: `ORDER.md`, `RULINGS.md` U82 to U96 with the user's cautions answer and
-the lead's rulings, `briefs/`); start CB1 (queue T469, parts L and M) and CB-D (T470, the Designer) side
-by side, then CB-D's review and the user's choice from captures, then an Architect fills CB2's "THE
-DESIGN", then CB2 parts A, B1, B2. At the first real quit with T452 live, read `service.log` for line E
-and the close ("Closing with the RSI Launcher", "Still to see"). T448 (NAV/? from a HUD capture; none
-taken yet); T466 (a mixed price case in the tall shape, from T368); T468 (outdoor sites in
-`briefs.hand.json`, research); T434 (README captures, the Contracts view and the twelve views; captures
-now show the test fixture's prices); T436's load runs alone, with the game closed; T459 (lowest).
-`python tools/scbot.py queue list` has each with its brief.
+**Next (2026-12-09, about 9:15 AM).** The user's routine changed on Dec 9: commit first, tests and
+reviews only after and only if needed, small changes done by the lead directly (`../SCBOT.md`, "The
+lean routine"). On `main` from Dec 9: the MTQ keypad's press modes and their flight evidence (root
+`../reference/ISSUES.md` items 34 closed and 35 open for FD only; `7bef78c`, `06d1f4c`), MIX and BUILD
+(on-foot sites read "In the open", "Partly indoors", "Indoors" or "?": `2dff1ad`, `3b00a05`, the place
+reader `reference/site_places.py`), CB2 part A (Combat's blocks on the page, `e3baf56`), the band's
+NAV/QTM instead of NAV/? (`f4f0844`, DECISIONS TM-20), phase 4's CG1a (Cargo's model for contracts,
+`512361f`), CG1b part L (the trade lookups, `88643b3`) and the chosen Cargo design (`ac9f95c`,
+DECISIONS VW-41), plan DX: the service side (`8403657`), the settings pop-up's Rig controls switch
+(`511969a`, ST-11) and the dismiss x on alerts, the plan note and pop-ups (`84b3dea`, PG-20).
+**Next, in order:** the fit giving back freed room when the controls block is hidden (queue T524, in
+work at the close); UPDATES phase 3's CB2 parts B1 then B2 (the contract table; briefs
+`.claude/scbot/notes/UPD3/briefs/CB2.brief.md`); phase 4's CG1b DK2/DK3 and part M (T520), then CG2
+parts A1, A2, B1, B2 after CB2 is whole (`.claude/scbot/notes/UPD4/`); then phases 5 and 6. Lower: T487,
+T459, T434 (README captures), T436. `python tools/scbot.py queue list` has each with its brief.
 
 **Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
