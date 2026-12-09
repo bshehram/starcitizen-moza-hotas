@@ -109,6 +109,10 @@ CG1B_SELLING_PATHS = ("goods",)
 STRIP_TABLE["cargo"] += list(CG1B_CARGO_PATHS)
 STRIP_TABLE["travel"] += list(CG1B_TRAVEL_PATHS)
 STRIP_TABLE["selling"] = list(CG1B_SELLING_PATHS)
+# T544 stage M's new key of each Mining card (`modules`, the ore's mining modules): taken out of every card
+# ("*" stands for each item of a list), never hashed.
+T544_MINING_PATHS = ("ores.*.modules",)
+STRIP_TABLE["mining"] += list(T544_MINING_PATHS)
 
 
 def sample_names():
@@ -117,8 +121,13 @@ def sample_names():
 
 
 def _strip(obj, path):
-    """`obj` with the key `path` (a list of keys) taken out, in place."""
-    for k in path[:-1]:
+    """`obj` with the key `path` (a list of keys) taken out, in place. A key "*" stands for each item of a
+    list (T544: `ores.*.modules`, every Mining card's `modules`)."""
+    for i, k in enumerate(path[:-1]):
+        if k == "*":
+            for item in obj if isinstance(obj, list) else ():
+                _strip(item, path[i + 1:])
+            return
         obj = obj.get(k) if isinstance(obj, dict) else None
         if obj is None:
             return

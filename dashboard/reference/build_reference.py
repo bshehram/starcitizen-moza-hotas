@@ -41,6 +41,10 @@ Writes these files next to this script:
                     fine multiplier, lifetime as the record gives it, unit not named (records sharing a
                     name kept in `same_name`); every
                     jurisdiction, by its name -> the crimes it enforces, its parent. No hand file
+  mining.json       the Golem's Pitman laser and every ship mining module as the records give them, and per ore
+                    the module pair to fit, the pairs to change to when a rock reads impossible (each with how
+                    much heavier a rock it breaks) and a gadget note, from the rule in mining.hand.json (plan
+                    T544); the reach in rock mass is computed and unproven (`mass_proven`)
 
 and one into dashboard/data/reference/ (git-ignored, see PRICES_WHY):
 
@@ -120,10 +124,11 @@ SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socp
                 'Data\\ObjectContainers\\PU\\system\\pyro\\pyrosystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'briefs', 'law', 'prices')
+           'briefs', 'law', 'prices', 'mining')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
-            'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities'}
+            'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities',
+            'mining': 'ores'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
             'Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) '
@@ -4400,6 +4405,374 @@ def build_controls(hand):
     return modes
 
 
+# =========================================================================== mining modules (plan T544)
+# mining.json: the Golem's laser, every mining module, and for each ore the module pair to fit by default and the
+# pairs to change to when a rock reads impossible. The figures are read from the records [game]; the formulas were
+# read in StarCitizen.exe for plan T544 [game: a reading of the code, not seen in play]; the rule's constants are
+# typed in mining.hand.json. The rule itself is pure (mining_rock, mining_setup, mining_rule, mining_table), so the
+# tests run it without Data.p4k.
+MINING_MODULE_RE = re.compile(r'^EntityClassDefinition\.Mining_Modules_(?:Active|Passive)_')   # the 29 ship modules
+MINING_GADGET_RE = re.compile(r'^EntityClassDefinition\.Mining_Gadget_')
+MINING_PARAMS = 'MiningGlobalParams.MiningGlobalParamsShip'
+MINING_PCT = (('resistance', 'resistanceModifier'), ('instability', 'laserInstability'),
+              ('window', 'optimalChargeWindowSizeModifier'), ('rate', 'optimalChargeWindowRateModifier'),
+              ('overcharge', 'catastrophicChargeWindowRateModifier'), ('shatter', 'shatterdamageModifier'))
+MINING_PARAM_FIELDS = (('power_capacity_per_mass', 'powerCapacityPerMass'), ('decay_per_mass', 'decayPerMass'),
+                       ('window_size', 'optimalWindowSize'), ('window_factor', 'optimalWindowFactor'),
+                       ('resistance_curve', 'resistanceCurveFactor'),
+                       ('thinness_curve', 'optimalWindowThinnessCurveFactor'),
+                       ('fill_rate', 'controlledBreakingFillRate'), ('default_mass', 'defaultMass'))
+# The break pool fills 0.05 a second in the window at x1.0 (20 s), times the optimal-rate modifiers [game: read in
+# StarCitizen.exe for plan T544; no record field was found to hold it, so it is a constant here, not a param].
+MINING_BREAK_FILL = 0.05
+MINING_LOOKUP = (
+    'ores.<ore> is keyed like ores.json. An ore with a ship rock (`mode` "ship") gives the figures of its ship rock '
+    'with the least bare reach (`rock`), at the middle of each composition part: `resistance` R, `instability`, '
+    '`window_pct` (the green window as a percent of the bar, the laser alone) and `bare_reach` (the laser with no '
+    'module). `setup` is the default pair of mining.hand.json; `harder` the pairs to change to when a rock reads '
+    'impossible, in order, each listed only if it reaches further than the default and every pair before it, with '
+    '`ratio` = its reach (fired, when `fire` names modules to fire) over the default\'s: how much heavier a rock '
+    'it breaks. `gadget` names the gadget and its ratio on the ores where the laser keeps under `rule.gadget.under` '
+    'of its power. `computed` is the first pair of the default and the hand file\'s rungs that reaches '
+    '`target_mass`. An ore mined by hand or with a ground vehicle has `mode` "hand" or "vehicle" and `setup` null. '
+    'The figures [game: the records; the formulas read in StarCitizen.exe for plan T544, not seen in play]: R walks '
+    'the parts in order, t = share^resistance_curve x the ore\'s resistance, t > 0 moves R toward 1 by t x (1 - R), '
+    't < 0 takes |t| x R off, clamped 0..1; Rmod = R x the laser\'s and every module\'s resistance factor '
+    '(1 + percent / 100), clamped 0..1; reach = power x (1 - Rmod) / decay_per_mass, power = the fracture beam x '
+    'every module\'s multiplier; window_pct = 100 x window_size x (1 - window_factor x thinness) x the window '
+    'factors; seconds in the window = 1 / (0.05 x the rate factors). An active module (`kind` "active", fired for '
+    '`seconds`, `charges` times) counts only in `reach_active`. The reach is a rock mass and is UNPROVEN while '
+    '`mass_proven` is false (the player met rocks that read impossible below it, plan T544 4.1): show the ratios, '
+    'not the masses. Module and laser percents are the records\' values.')
+
+
+MINING_HAND_KEYS = ('laser', 'default', 'harder', 'gadget', 'gadget_under', 'target_mass', 'mass_proven')
+
+
+class MiningError(ValueError):
+    """The records or the rock data do not hold what the mining table needs: the build stops."""
+
+
+class MiningHandError(MiningError):
+    """mining.hand.json names something the records do not have, or holds a value the rule cannot use."""
+
+
+def _pct(block, field):
+    """One percent modifier of a MiningLaserModifiers block (or a filter block); 0 when the record leaves it null."""
+    v = (block or {}).get(field)
+    return r3(v.get('value')) if isinstance(v, dict) and v.get('value') is not None else 0
+
+
+def mining_percents(block):
+    return {key: _pct(block, field) for key, field in MINING_PCT}
+
+
+def _attach_def(d):
+    return (_comp(d, 'SAttachableComponentParams') or {}).get('AttachDef') or {}
+
+
+def _menu_name(game, d):
+    return game.label(str((_attach_def(d).get('Localization') or {}).get('Name') or ''))
+
+
+def read_mining_params(game):
+    d = game.dc.record(MINING_PARAMS, 1)
+    if d is None:
+        raise MiningError('the record %s is missing' % MINING_PARAMS)
+    out = {'record': MINING_PARAMS}
+    for key, field in MINING_PARAM_FIELDS:
+        if not isinstance(d.get(field), (int, float)):
+            raise MiningError('%s has no number %s' % (MINING_PARAMS, field))
+        out[key] = r3(d[field])
+    return out
+
+
+def read_mining_laser(game, short):
+    """The laser's eleven figures: its record, menu name, the fracture and extraction beams' damage, the throttle's
+    minimum, its module slots, and its own modifiers (percents) and inert filter."""
+    d = game.dc.record('EntityClassDefinition.%s' % short, 8) if isinstance(short, str) else None
+    lp = _comp(d, 'SEntityComponentMiningLaserParams')
+    if lp is None:
+        raise MiningHandError('laser %r is no mining laser record (EntityClassDefinition.%s)' % (short, short))
+    fas = [fa for fa in (_comp(d, 'SCItemWeaponComponentParams') or {}).get('fireActions') or [] if fa]
+    if len(fas) < 2 or fas[1].get('hitType') != 'Extraction':
+        raise MiningError('%s: the second fire action is not the extraction beam; the reader expects the '
+                          'fracture beam first and the extraction beam second' % short)
+    beams = [((fa.get('damagePerSecond') or {}).get('DamageEnergy') or 0) for fa in fas[:2]]
+    if not beams[0] > 0:
+        raise MiningError('%s: the fracture beam has no energy damage' % short)
+    ports = (_comp(d, 'SItemPortContainerComponentParams') or {}).get('Ports') or []
+    slots = sum(1 for p in ports if p and any(t and t.get('Type') == 'MiningModifier' for t in p.get('Types') or []))
+    pcts = mining_percents(lp.get('miningLaserModifiers'))
+    return {'record': short, 'name': _menu_name(game, d), 'power': r3(beams[0]), 'extraction': r3(beams[1]),
+            'throttle_min': r3(lp.get('throttleMinimum')), 'slots': slots, 'resistance': pcts['resistance'],
+            'instability': pcts['instability'], 'window': pcts['window'], 'rate': pcts['rate'],
+            'filter': _pct(lp.get('filterParams'), 'filterModifier')}
+
+
+def mining_module_entry(short, mp):
+    """One module's figures from its EntityComponentAttachableModifierParams: kind (active when fired on demand,
+    passive while fitted), the seconds and charges of an active one, the fracture (fire action 0) and extraction
+    (fire action 1) damage multipliers, its percent modifiers and its inert filter."""
+    method = mp.get('activationMethod')
+    kinds = {'ActivateOnDemand': 'active', 'ActivateOnAttach': 'passive'}
+    if method not in kinds:
+        raise MiningError('%s: activationMethod %r is neither ActivateOnDemand nor ActivateOnAttach' % (short, method))
+    mods = [m for m in mp.get('modifiers') or [] if m]
+    damage = {}
+    for m in mods:
+        if m.get('_type') == 'ItemWeaponModifiersParams':
+            v = (((m.get('weaponModifier') or {}).get('weaponStats')) or {}).get('damageMultiplier')
+            damage[m.get('fireActionIndex')] = 1.0 if v is None else v
+    laser = next((m.get('MiningLaserModifier') for m in mods if m.get('MiningLaserModifier')), None)
+    filt = next((m.get('filterParams') for m in mods if m.get('filterParams')), None)
+    life = next((m['modifierLifetime'].get('lifetime') for m in mods if isinstance(m.get('modifierLifetime'), dict)
+                 and m['modifierLifetime'].get('lifetime') is not None), None)
+    active = kinds[method] == 'active'
+    out = {'record': short, 'kind': kinds[method], 'seconds': r3(life) if active else None,
+           'charges': mp.get('charges') if active else None,
+           'power': r3(damage.get(0, 1.0)), 'extraction': r3(damage.get(1, 1.0))}
+    out.update(mining_percents(laser))
+    out['filter'] = _pct(filt, 'filterModifier')
+    return out
+
+
+def read_mining_modules(game):
+    """{name: entry} for every ship mining module; the name is its menu name without " Module"."""
+    out, records = {}, {}
+    for r in game.dc.records:
+        if r['struct'] != 'EntityClassDefinition' or not MINING_MODULE_RE.match(r['name']):
+            continue
+        d = game.dc.record(r, 8)
+        if _attach_def(d).get('Type') != 'MiningModifier':
+            continue
+        short = short_record(r['name'])
+        name = re.sub(r' Module$', '', _menu_name(game, d)).strip()
+        if not valid_name(name):
+            raise MiningError('%s has no menu name in global.ini' % short)
+        if name in out:
+            raise MiningError('two module records share the name %r: %s and %s' % (name, records[name], short))
+        mp = _comp(d, 'EntityComponentAttachableModifierParams')
+        if mp is None:
+            raise MiningError('%s has no modifiers' % short)
+        out[name], records[name] = mining_module_entry(short, mp), short
+    return out
+
+
+def read_mining_gadgets(game):
+    """{name: {record, name, resistance}} for every mining gadget (attached to the rock)."""
+    out = {}
+    for r in game.dc.records:
+        if r['struct'] != 'EntityClassDefinition' or not MINING_GADGET_RE.match(r['name']):
+            continue
+        d = game.dc.record(r, 6)
+        if _attach_def(d).get('Type') != 'Gadget':
+            continue
+        name = _menu_name(game, d)
+        mods = [m for m in ((_comp(d, 'EntityComponentAttachableModifierParams') or {}).get('modifiers') or []) if m]
+        laser = next((m.get('MiningLaserModifier') for m in mods if m.get('MiningLaserModifier')), None)
+        if not valid_name(name) or name in out:
+            raise MiningError('%s: gadget name %r is missing or not unique' % (short_record(r['name']), name))
+        out[name] = {'record': short_record(r['name']), 'name': name, 'resistance': _pct(laser, 'resistanceModifier')}
+    return out
+
+
+def check_mining_hand(hand, modules, gadgets, slots):
+    """Raise MiningHandError naming each thing in mining.hand.json the rule cannot use: an unknown or missing key,
+    an empty `default`, a pair that is not `slots` module names, a name that is no module, an unknown gadget, or a
+    figure of the wrong kind."""
+    problems = []
+    extra = sorted(k for k in hand if k not in MINING_HAND_KEYS and not k.startswith('_'))
+    if extra:
+        problems.append('unknown key(s) %s' % ', '.join(extra))
+    missing = [k for k in MINING_HAND_KEYS if k not in hand]
+    if missing:
+        problems.append('missing key(s) %s' % ', '.join(missing))
+
+    def pair(label, p):
+        if not isinstance(p, list) or len(p) != slots or not all(isinstance(n, str) for n in p):
+            problems.append('%s %s is not %d module names (the laser has %d slots)'
+                            % (label, json.dumps(p, ensure_ascii=False), slots, slots))
+            return
+        for n in p:
+            if n not in modules:
+                problems.append('%s names %r, which is no mining module (a module is named by its menu name '
+                                'without " Module", as in "Rieger-C3")' % (label, n))
+
+    if 'default' in hand:
+        if not hand['default']:
+            problems.append('default is empty')
+        else:
+            pair('default', hand['default'])
+    if 'harder' in hand:
+        if not isinstance(hand['harder'], list):
+            problems.append('harder is not a list of pairs')
+        else:
+            for i, p in enumerate(hand['harder']):
+                pair('harder[%d]' % i, p)
+    g = hand.get('gadget')
+    if g is not None and g not in gadgets:
+        problems.append('gadget %r is no mining gadget (known: %s)' % (g, ', '.join(sorted(gadgets))))
+    for key, low, high in (('gadget_under', 0, 1), ('target_mass', 0, None)):
+        v = hand.get(key)
+        if key in hand and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < low
+                            or (high is not None and v > high) or (key == 'target_mass' and v <= 0)):
+            problems.append('%s %r is not a number in range' % (key, v))
+    if 'mass_proven' in hand and not isinstance(hand['mass_proven'], bool):
+        problems.append('mass_proven %r is not true or false' % (hand['mass_proven'],))
+    if problems:
+        raise MiningHandError('; '.join(problems))
+
+
+def mining_rock(composition, elements, params):
+    """(R, instability, thinness) of one rock at the middle of each composition part (share = (min + max) / 200).
+    The parts are walked in the record's order [game: the code, plan T544 3.2]: t = share^resistance_curve x the
+    ore's resistance; t above 0 moves R toward 1 by min(t, 1) x (1 - R), t below 0 takes max(t, -1) x R off, so a
+    negative part that comes first does nothing. R and thinness are clamped to 0..1 at the end, instability to 0
+    and up."""
+    R = inst = thin = 0.0
+    for p in composition:
+        el = elements.get(p.get('ore')) or {}
+        vals = [el.get(k) for k in ('resistance', 'instability', 'window_thinness')]
+        if any(not isinstance(v, (int, float)) for v in vals) or not isinstance(p.get('min'), (int, float)) \
+                or not isinstance(p.get('max'), (int, float)):
+            raise MiningError('a composition part of %r has no element figures or no range' % (p.get('ore'),))
+        res, ins, thn = vals
+        s = (p['min'] + p['max']) / 200.0
+        inst += s * ins
+        t = (s ** params['resistance_curve']) * res
+        R += (min(t, 1.0) * (1 - R)) if t > 0 else (max(t, -1.0) * R)
+        thin += (s ** params['thinness_curve']) * thn
+    return min(max(R, 0.0), 1.0), max(inst, 0.0), min(max(thin, 0.0), 1.0)
+
+
+def mining_reach(R, power, resistance_factor, params):
+    """The largest rock mass a beam of `power` can charge: power x (1 - Rmod) / decay_per_mass, Rmod = R x every
+    resistance factor, clamped to 0..1 [game: the code; unproven in mass, plan T544 4.1]."""
+    return int(round(power * (1 - min(1.0, max(0.0, R * resistance_factor))) / params['decay_per_mass']))
+
+
+def mining_setup(R, thin, names, laser, modules, params, gadget=1.0):
+    """The figures of one module set on a rock. A passive module counts always; an active one counts only in
+    `reach_active` (fired), and its window and rate percents would not move `seconds` or `window_pct` either.
+    `gadget` is a resistance factor on the rock (1.0: none)."""
+    lres = (1 + laser['resistance'] / 100.0) * gadget
+    power = fired_power = laser['power']
+    res = fired_res = lres
+    window = rate = 1.0
+    fire = []
+    for n in names:
+        m = modules[n]
+        fired_power *= m['power']
+        fired_res *= 1 + m['resistance'] / 100.0
+        if m['kind'] == 'active':
+            fire.append(n)
+            continue
+        power *= m['power']
+        res *= 1 + m['resistance'] / 100.0
+        window *= 1 + m['window'] / 100.0
+        rate *= 1 + m['rate'] / 100.0
+    lrate = (1 + laser['rate'] / 100.0) * rate
+    return {'modules': list(names), 'reach': mining_reach(R, power, res, params),
+            'reach_active': mining_reach(R, fired_power, fired_res, params) if fire else None,
+            'seconds': int(round(1 / (MINING_BREAK_FILL * lrate))) if lrate > 0 else None,
+            'window_pct': round(100 * params['window_size'] * (1 - params['window_factor'] * thin)
+                                * (1 + laser['window'] / 100.0) * window, 1),
+            'fire': fire or None}
+
+
+def _best(c):
+    return max(c['reach'], c['reach_active'] or 0)
+
+
+def mining_rule(R, thin, laser, modules, params, hand, gadget_resistance=None):
+    """(setup, harder, gadget, computed) for one rock, from the hand file alone (plan T544 6.3).
+
+    `setup` is the default pair. `harder` lists, in the hand file's order, each rung whose best reach (fired, if it
+    has an active module) is over the default's always-on reach and over every rung listed before it, with `ratio`
+    = that reach / the default's (null when the default's is 0). `gadget` is {name, ratio} (the default with the
+    gadget's resistance factor on the rock, over the default) when 1 - min(1, R x the laser's resistance factor) is
+    under `gadget_under`, else null. `computed` walks the default and then every rung of `harder` at `target_mass`:
+    the first whose always-on reach is the target or more, else the first whose fired reach is, else the one with
+    the most reach."""
+    base = mining_setup(R, thin, hand['default'], laser, modules, params)
+    ladder = [base] + [mining_setup(R, thin, p, laser, modules, params) for p in hand['harder']]
+    harder, top = [], base['reach']
+    for c in ladder[1:]:
+        if _best(c) > top:
+            top = _best(c)
+            harder.append({'modules': c['modules'], 'ratio': round(_best(c) / base['reach'], 2) if base['reach'] else None,
+                           'fire': c['fire']})
+    gadget = None
+    if hand['gadget'] is not None and gadget_resistance is not None:
+        kept = 1 - min(1.0, R * (1 + laser['resistance'] / 100.0))
+        if kept < hand['gadget_under']:
+            g = mining_setup(R, thin, hand['default'], laser, modules, params, 1 + gadget_resistance / 100.0)
+            gadget = {'name': hand['gadget'], 'ratio': round(g['reach'] / base['reach'], 2) if base['reach'] else None}
+    T = hand['target_mass']
+    pick = (next((c for c in ladder if c['reach'] >= T), None)
+            or next((c for c in ladder if (c['reach_active'] or 0) >= T), None)
+            or max(ladder, key=_best))
+    return base, harder, gadget, {'target_mass': T, 'modules': pick['modules']}
+
+
+def mining_table(ores, laser, modules, gadgets, params, hand):
+    """The body of mining.json (everything but _meta) from ores.json's `ores`, the records' figures and the hand
+    file. Every ore with a spawn row (`found`) is listed. An ore with a ship rock takes the figures of its ship rock
+    with the least bare reach (the first in name order on a tie); any other is "hand" or "vehicle" with no setup."""
+    check_mining_hand(hand, modules, gadgets, laser['slots'])
+    elements = {n: (o or {}).get('element') or {} for n, o in ores.items()}
+    g = gadgets[hand['gadget']] if hand['gadget'] is not None else None
+    out = {}
+    for name, o in ores.items():
+        if not (o or {}).get('found'):
+            continue
+        ship = {k: r for k, r in (o.get('rocks') or {}).items() if (r or {}).get('mode') == 'ship'}
+        if not ship:
+            out[name] = {'mode': sorted({str(f.get('mode')) for f in o['found']})[0], 'setup': None, 'gadget': None}
+            continue
+        worst = None
+        for rk in sorted(ship):
+            try:
+                R, inst, thin = mining_rock(ship[rk].get('composition') or [], elements, params)
+            except MiningError as e:
+                raise MiningError('%s, rock %s: %s' % (name, rk, e))
+            bare = mining_setup(R, thin, [], laser, modules, params)
+            if worst is None or bare['reach'] < worst[1]['reach']:
+                worst = (rk, bare, R, inst, thin)
+        rk, bare, R, inst, thin = worst
+        setup, harder, gadget, computed = mining_rule(R, thin, laser, modules, params, hand,
+                                                      g['resistance'] if g else None)
+        out[name] = {'mode': 'ship', 'rock': rk, 'resistance': round(R, 3), 'instability': int(round(inst)),
+                     'window_pct': bare['window_pct'], 'bare_reach': bare['reach'], 'setup': setup, 'harder': harder,
+                     'gadget': gadget, 'computed': computed}
+    return {'params': params, 'laser': laser, 'modules': sort_map(modules),
+            'rule': {'default': hand['default'], 'harder': hand['harder'],
+                     'gadget': dict(g, under=hand['gadget_under']) if g else None},
+            'target_mass': hand['target_mass'], 'mass_proven': hand['mass_proven'], 'ores': sort_map(out)}
+
+
+def build_mining(game, ores, hand):
+    """Read the laser, the modules, the gadgets and the ship mining params, then make the table."""
+    if not hand:
+        raise MiningHandError('the file is missing or empty')
+    laser = read_mining_laser(game, hand.get('laser'))
+    return mining_table(ores, laser, read_mining_modules(game), read_mining_gadgets(game), read_mining_params(game),
+                        hand)
+
+
+def mining_or_exit(game, ores, hand):
+    """build_mining, or stop the run (nothing written) with what is wrong."""
+    try:
+        return build_mining(game, ores, hand)
+    except MiningHandError as e:
+        game.close()
+        sys.exit('mining.hand.json: %s. Nothing written.' % e)
+    except MiningError as e:
+        game.close()
+        sys.exit('mining.json cannot be built: %s. Nothing written.' % e)
+
+
 # =========================================================================== writing
 ENTRY_ORDER = ('prefix', 'name', 'short', 'kind', 'body', 'planet', 'system', 'place', 'pos', 'candidates', 'record',
                'refined', 'src', 'source', 'date', 'note')
@@ -4721,6 +5094,13 @@ def main(argv=None):
         'counts': {'ores': len(ores), 'spots': len(spots)}}),
         'ores': sort_map(ores), 'spots': sort_map(spots), 'systems': systems}
 
+    # ---- mining modules per ore (plan T544): read and checked before anything is written
+    mining_doc = {'_meta': meta(game, 'mining', {'lookup': MINING_LOOKUP, 'counts': {}})}
+    mining_doc.update(mining_or_exit(game, ore_doc['ores'], hand['mining']))
+    mining_doc['_meta']['counts'] = {'modules': len(mining_doc['modules']), 'ores': len(mining_doc['ores']),
+                                     'ship_ores': sum(1 for v in mining_doc['ores'].values() if v['mode'] == 'ship')}
+    hand_keys['mining'] = set()
+
     # ---- salvage: what the same presets place for salvage, and its readings per spot
     salvage, unknown_groups, salvage_counts = build_salvage(game, ore_extra['salvage'], ore_extra['salvage_clusters'],
                                                             ore_doc['spots'])
@@ -5017,7 +5397,7 @@ def main(argv=None):
 
     docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
             'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc,
-            'law': law_doc}
+            'law': law_doc, 'mining': mining_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
     for name, doc in docs.items():

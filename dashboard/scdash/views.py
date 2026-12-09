@@ -19,6 +19,7 @@ from . import catalog
 from . import catalogs
 from . import config
 from . import ledger as ledgerlib
+from . import modules
 from . import operatormode
 from . import pickgroups
 from . import plan as planlib
@@ -1356,6 +1357,7 @@ def mining_view(ctx):
                      # T534: the best spots, at the card's own floor (800 with none), the place's
                      # system first; drawn whether or not the ore is in the place's mix.
                      "best_spots": _guard(lambda: bestspots.block(ctx.ref, o["ore"], t.get("min_quality"), system)),
+                     "modules": _guard(lambda: modules.block(ctx.ref, o["ore"])),       # T544: mining modules
                      "sell": _guard(lambda: _card_sell(ctx, o["ore"], system)),
                      "crafts": _guard(lambda: _card_crafts(ctx, o["ore"]))})
     ship_names = [c["name"] for c in ores if c["mode"] not in ("ROC", "Hand")]

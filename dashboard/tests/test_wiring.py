@@ -3420,7 +3420,8 @@ class PicksRoutes(WiringCase):
             self.assertEqual(svc.user_data["picks"]["ores"], [{"ore": "Laranite", "min_quality": 600},
                                                               {"ore": "Titanium", "min_quality": None}])
             got = board(svc)["picks"]
-            first = {k: v for k, v in got["ores"][0].items() if k != "best_spots"}       # T534's key: test_bestspots
+            first = {k: v for k, v in got["ores"][0].items()
+                     if k not in ("best_spots", "modules")}        # T534's and T544's keys: test_bestspots, test_modules
             self.assertEqual((first, got["showing"]), ({"ore": "Laranite", "min_quality": "600"}, "picks"))
             self.assertEqual(self.saved_user()["picks"]["ores"][0]["ore"], "Laranite", "saved at once")
             status, _, raw = self.post(port, "/api/picks/place", {"spot": "Lyria"}, token)
@@ -3499,7 +3500,7 @@ class PicksInService(WiringCase):
         self.assertFalse(svc._user_loaded)
         self.assertEqual(svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": 900}]}))[0], 200)
         got = board(svc)["picks"]["ores"]
-        self.assertEqual([{k: v for k, v in o.items() if k != "best_spots"} for o in got],
+        self.assertEqual([{k: v for k, v in o.items() if k not in ("best_spots", "modules")} for o in got],
                          [{"ore": "Gold", "min_quality": "900"}], "in the next message")
         self.assertEqual(got[0]["best_spots"]["floor"], 900, "T534: its best spots at its own floor")
         folder.rmdir()

@@ -241,8 +241,9 @@ class JudgedTest(unittest.TestCase):
         user = user_with([("Laranite", 600), ("Unobtainium", None), ("Jaclium", None), ("Titanium", None)])
         kept = copy.deepcopy(user)
         b = block(log, user)
-        self.assertEqual([{k: v for k, v in o.items() if k != "best_spots"} for o in b["ores"]],
+        self.assertEqual([{k: v for k, v in o.items() if k not in ("best_spots", "modules")} for o in b["ores"]],
                          [{"ore": "Laranite", "min_quality": "600"}, {"ore": "Titanium", "min_quality": None}])
+        self.assertTrue(all("modules" in o for o in b["ores"]), "T544: each picked ore's modules (test_modules)")
         # T534: each picked ore carries its best spots at its own floor (Any: 800); test_bestspots has the rest
         self.assertEqual([o["best_spots"]["floor"] for o in b["ores"]], [600, 800])
         self.assertEqual(b["left_out"], 2, "an ore the table lacks, and one with no spawn record")

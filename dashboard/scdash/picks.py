@@ -324,12 +324,13 @@ def block(ctx, picks, hints=None):
     out["place"] = place
     # T534: each picked ore's best spots for the picker's row: at the pick's own floor (800 for Any),
     # the place's system first. Made in a guard of its own: a fault costs that ore's list (null).
-    from . import bestspots
+    from . import bestspots, modules
     for o, q in zip(out["ores"], floors):
         try:
             o["best_spots"] = bestspots.block(ref, o["ore"], q, (place or {}).get("system"))
         except Exception:                          # noqa: BLE001 - a fault costs the list, not the block
             o["best_spots"] = None
+        o["modules"] = views._guard(lambda: modules.block(ref, o["ore"]))     # T544: the ore's mining modules
     key = plan_key(ctx.plan)
     if key is not None:
         out["plan_targets"] = [t["ore"] for t in views._targets(ctx) if isinstance(t.get("ore"), str)]

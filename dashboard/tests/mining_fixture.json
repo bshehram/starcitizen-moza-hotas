@@ -1,0 +1,35 @@
+{
+ "_meta": {"build": "4.10.201.48085", "lookup": "An invented table in the shape of reference/mining.json (T544 PLAN 6.3), for tests/test_modules.py. The figures are made up."},
+ "params": {"record": "MiningGlobalParams.MiningGlobalParamsShip", "power_capacity_per_mass": 10.0, "decay_per_mass": 0.2,
+            "window_size": 0.1, "window_factor": 0.75, "resistance_curve": 0.6, "thinness_curve": 0.7, "fill_rate": 0.5, "default_mass": 100.0},
+ "laser": {"record": "Mining_Laser_DRAK_Golem_S1", "name": "Pitman Mining Laser", "power": 3900.0, "extraction": 1295.0,
+           "throttle_min": 0.2, "slots": 2, "resistance": 25.0, "instability": 35.0, "window": 40.0, "rate": -40.0, "filter": 40.0},
+ "modules": {
+  "Surge": {"record": "Mining_Modules_Active_Surge", "kind": "active", "seconds": 15.0, "charges": 7, "power": 1.5,
+            "extraction": 1.0, "resistance": -15.5, "instability": 10.0, "window": 0, "rate": 0, "overcharge": 0, "shatter": 0, "filter": 0},
+  "Rieger-C3": {"record": "Mining_Modules_Passive_Rieger_C3", "kind": "passive", "seconds": null, "charges": null, "power": 1.25,
+                "extraction": 1.0, "resistance": 0, "instability": 0, "window": -1.0, "rate": 0, "overcharge": 0, "shatter": 0, "filter": 0},
+  "Overrun": {"record": "Mining_Modules_Passive_Overrun", "kind": "passive", "seconds": null, "charges": null, "power": 1.0,
+              "extraction": 1.0, "resistance": -10.0, "instability": 0, "window": 0, "rate": 0, "overcharge": 0, "shatter": 0, "filter": 0}
+ },
+ "target_mass": 12000,
+ "mass_proven": false,
+ "ores": {
+  "Ice": {"mode": "ship", "rock": "MineableRock_Ice", "resistance": 0.1, "instability": 100, "window_pct": 8.0,
+          "bare_reach": 19500,
+          "setup": {"modules": ["Rieger-C3", "Rieger-C3"], "reach": 30469, "reach_active": null, "seconds": 20, "window_pct": 7.5, "fire": null},
+          "harder": [{"modules": ["Rieger-C3", "Surge"], "ratio": 1.2, "fire": ["Surge"]},
+                     {"modules": ["Surge", "Surge"], "ratio": 1.44, "fire": ["Surge", "Surge"]}],
+          "gadget": null,
+          "computed": {"target_mass": 12000, "modules": ["Rieger-C3", "Rieger-C3"]}},
+  "Gold": {"mode": "ship", "rock": "MineableRock_Gold", "resistance": 0.8, "instability": 300, "window_pct": 2.0,
+           "bare_reach": 1300,
+           "setup": {"modules": ["Rieger-C3", "Rieger-C3"], "reach": 1325, "reach_active": null, "seconds": 40, "window_pct": 1.9, "fire": null},
+           "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 7.03, "fire": null},
+                      {"modules": ["Rieger-C3", "Surge"], "ratio": 8.1, "fire": ["Surge"]},
+                      {"modules": ["Surge", "Surge"], "ratio": 10.5, "fire": ["Surge", "Surge"]}],
+           "gadget": {"name": "Sabir", "ratio": 12.0},
+           "computed": {"target_mass": 12000, "modules": ["Surge", "Surge"]}},
+  "Hadanite": {"mode": "hand", "setup": null, "gadget": null}
+ }
+}

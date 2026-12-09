@@ -41,7 +41,8 @@ MINING_CUT = h.RUN_A.read_bytes()[:10756]
 # planet with its moons, 13 groups in place of 31): 45,295, and 43,050 with no price table. The bound is
 # that and a quarter more (PLAN §4.4, T7). T534 (Dec 9) added each pickable ore's `best_spots`, four
 # lists of three spots (none, Stanton, Pyro, Nyx first): 163,826 bytes, 161,613 with no price table, of
-# which the lists are 117,779.
+# which the lists are 117,779. T544 stage M (Dec 9) added each pickable ore's `modules`: 167,108 bytes with
+# stage R's first mining.json (this PC's prices), of which the 33 blocks are 5,042; the bound is unchanged.
 MEASURED_BYTES = 163826
 SIZE_BOUND = MEASURED_BYTES * 5 // 4
 
@@ -250,7 +251,7 @@ class Rows(TablesCase):
         lar = rows["Laranite"]
         self.assertEqual(list(lar), ["ore", "pickable", "mode", "tier", "tier_rank", "rock", "top", "top_rocks",
                                      "spots", "systems", "found_text", "at", "refine", "sell", "crafts",
-                                     "best_spots"])
+                                     "best_spots", "modules"])
         self.assertEqual((lar["mode"], lar["tier"], lar["tier_rank"]), ("Ship", "Uncommon", 2))
         self.assertEqual((lar["rock"], lar["top"], lar["top_rocks"]), ("3,825", "11,475", "×3"))
         self.assertEqual((lar["spots"], lar["systems"], lar["found_text"]), (3, "Pyro, Stanton", "3 spots · Pyro, Stanton"))

@@ -35,6 +35,7 @@ import hashlib
 import re
 
 from . import bestspots
+from . import modules
 from .names import norm
 from .refdata import ORE_KEY_CHARS, SPOT_KEY_CHARS
 from .server import json_text
@@ -294,6 +295,7 @@ def build(ref, names=None):
         # T534: the best spots at the picker's floor for an ore not picked (800), with no place ("")
         # and with each system first (`bestspots.catalog_lists`); null for an ore that cannot be picked.
         row["best_spots"] = bestspots.catalog_lists(ref, name, systems) if row["pickable"] else None
+        row["modules"] = modules.block(ref, name) if row["pickable"] else None   # T544: never raises
         ores.append(row)
         sell_days += [sold] if sold else []
         refine_days += [refined] if refined else []

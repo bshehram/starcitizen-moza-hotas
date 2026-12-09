@@ -116,12 +116,13 @@ class SamplesKeepTheirModels(unittest.TestCase):
         self.assertEqual(views_baseline.TR2_BLOCK_KEYS, TR2_KEYS)
         # ...and, since stage CB1 (ruling U91, the lead's word of Dec 8), Combat's seven new keys, written out;
         # since stage CG1a (ruling U98), Cargo's three and Travel's one; since stage CG1b (U98, DK1), Cargo's
-        # five, Travel's one and Selling's one.
+        # five, Travel's one and Selling's one; since T544 stage M, each Mining card's `modules`.
         want = {v: ["contract." + k for k in NEW_KEYS + TR2_KEYS]
                 + (["brief", "after", "after_more", "after_est_from", "tally.recent", "ship.fit",
                     "law.crime"] if v == "combat" else [])
                 + (["manifest", "brief", "pickup", "goods", "goods_from", "goods_line", "buy_here", "trades"]
-                   if v == "cargo" else []) for v in SIX}
+                   if v == "cargo" else [])
+                + (["ores.*.modules"] if v == "mining" else []) for v in SIX}
         want["travel"] = ["stops_there", "goods_there"]
         want["selling"] = ["goods"]
         self.assertEqual(views_baseline.STRIP_TABLE, want)

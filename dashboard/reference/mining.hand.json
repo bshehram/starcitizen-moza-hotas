@@ -1,0 +1,10 @@
+{
+ "_doc": "The rule behind mining.json (plan T544), typed by hand; build_reference.py reads it and writes the table. A module or gadget is named by its menu name without \" Module\" (\"Rieger-C3\", \"Surge\", \"Sabir\"). `laser`: the laser's record (EntityClassDefinition.<laser>), the Golem's Pitman. `default`: the pair every ship ore starts from: two Rieger-C3, the player's choice (Dec 9, 2026). `harder`: the pairs to change to when a rock reads impossible, in order (Overrun is crafted; the player holds the blueprint). `gadget`: named on the ores where the laser keeps under `gadget_under` of its power (null: none). `target_mass`: the mass `computed` aims at (the player's answer, 12,000). `mass_proven`: set to true only once a rock's scan panel has confirmed the reach formula's scale (plan T544 4.1). A name that is no module, a pair that is not two names or an empty `default` stops the build with the name.",
+ "laser": "Mining_Laser_DRAK_Golem_S1",
+ "default": ["Rieger-C3", "Rieger-C3"],
+ "harder": [["Overrun", "Overrun"], ["Rieger-C3", "Surge"], ["Surge", "Surge"]],
+ "gadget": "Sabir",
+ "gadget_under": 0.25,
+ "target_mass": 12000,
+ "mass_proven": false
+}

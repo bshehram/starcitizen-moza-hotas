@@ -1,0 +1,126 @@
+"""Each ore's mining modules (T544, stage M): the pair of mining modules to fit in the Golem's Pitman
+laser for an ore, and the pairs to change to when a rock reads impossible, read from
+`reference/mining.json` (T544 stage R, `reference/build_reference.py`; `RefData.mining_entry`). The
+model only: the page writes the line (the look is the Designer's, T544 PLAN 6.5).
+
+The user's rule (T544 PLAN 4.2, their answers of Dec 9, 2026): two Rieger-C3 on every ship ore, what
+they own; when a rock reads impossible, the harder rungs in the table's order. The builder works the
+rule out from `mining.hand.json`; this module only reads and cuts what the table says.
+
+`block(ref, ore)` gives the page's block for one ore (PLAN 6.4):
+
+    {"mode": "ship", "setup": ["Rieger-C3", "Rieger-C3"], "reach": null,
+     "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 1.38, "fire": null},
+                {"modules": ["Surge", "Surge"], "ratio": 2.46, "fire": ["Surge", "Surge"]}],
+     "gadget": null}
+
+- **A ship ore:** `setup` is the table's default pair. `harder` is the table's rungs cut to at most two
+  (`cut_harder`): the first rung that fires nothing (`fire` null: a pair that is always on), if there
+  is one, and the last rung (the most reach). `ratio` is how much heavier a rock the rung breaks than
+  the default pair; `fire` the active modules to fire for it. `reach` is the table's mass after the
+  default pair only when the table's `mass_proven` is true, else null: the scale of the masses is not
+  confirmed in play (PLAN 4.1). `gadget` is `{"name": "Sabir", "ratio": 12.0}` or null.
+- **A hand or vehicle ore:** `{"mode": "hand", "setup": null}` (or "vehicle"): no module applies.
+- **An ore the table does not have,** or whose entry cannot be read whole (a mode that is not one of
+  the three, a ship ore with no `setup` or a pair that is not two names, a rung or gadget of another
+  shape): null. A part is never shown alone: a block is the table's whole answer or nothing.
+- **The table missing, unreadable or of another build than ores.json** (`RefData.mining_why`): null
+  for every ore. The reason is noted once, by `RefData`, in `loaded` (which the service's status lists
+  as `reference_tables`), never per ore.
+
+How it is known: the pairs and the ratios are worked out by the builder from the game's records
+[game], with the formula for how a rock breaks read from the game's executable, not seen in play
+[verify, PLAN 3.2]; the default and the order of the rungs are the user's (PLAN 4.2).
+
+The block carries no words and no rounding: a module's name is the table's (cleaned and cut,
+`catalog.cut`), a figure the table's own number. Never raises: a fault gives null.
+"""
+import math
+
+from . import catalog
+
+MODES = ("ship", "hand", "vehicle")      # mining.json's `mode` words
+NO_MODULE = ("hand", "vehicle")          # the modes no module applies to
+NAME_CHARS = 40                          # a module's or a gadget's name ("Rieger-C3", "Focus III")
+_BAD = object()                          # "cannot be read", where None is an answer
+
+
+def _name(x):
+    return catalog.cut(x, NAME_CHARS) if isinstance(x, str) else None
+
+
+def _names(x, lo, hi):
+    """A list of `lo` to `hi` module names, each cleaned and cut; None when it is not one."""
+    if not isinstance(x, (list, tuple)) or not lo <= len(x) <= hi:
+        return None
+    out = [_name(n) for n in x]
+    return out if all(out) else None
+
+
+def _figure(x):
+    """A finite number above 0, as the table has it (an int stays an int); None for anything else."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0:
+        return None
+    return x
+
+
+def _rung(r):
+    """A harder rung: {"modules": [two names], "ratio": a number, "fire": null or [one or two names]};
+    _BAD when it is not one."""
+    if not isinstance(r, dict):
+        return _BAD
+    pair, ratio = _names(r.get("modules"), 2, 2), _figure(r.get("ratio"))
+    fire = None if r.get("fire") is None else _names(r.get("fire"), 1, 2)
+    if pair is None or ratio is None or (r.get("fire") is not None and fire is None):
+        return _BAD
+    return {"modules": pair, "ratio": ratio, "fire": fire}
+
+
+def _gadget(g):
+    """{"name", "ratio"}, None for no gadget, _BAD when it is neither."""
+    if g is None:
+        return None
+    if not isinstance(g, dict):
+        return _BAD
+    name, ratio = _name(g.get("name")), _figure(g.get("ratio"))
+    return {"name": name, "ratio": ratio} if name and ratio is not None else _BAD
+
+
+def cut_harder(rungs):
+    """The rungs the page shows, in the table's order: the first that fires nothing (`fire` null), if
+    there is one, and the last; one rung when they are the same; [] for none."""
+    if not rungs:
+        return []
+    first = next((i for i, r in enumerate(rungs) if r["fire"] is None), None)
+    last = len(rungs) - 1
+    return [rungs[i] for i in ((first, last) if first is not None and first != last else (last,))]
+
+
+def _block(ref, ore):
+    if ref.mining_why():
+        return None
+    key = (ref.ore_pick(ore) or {}).get("ore") or ore
+    entry = ref.mining_entry(key)
+    if not isinstance(entry, dict) or entry.get("mode") not in MODES:
+        return None
+    mode = entry["mode"]
+    if mode in NO_MODULE:
+        return {"mode": mode, "setup": None}
+    setup = entry.get("setup")
+    pair = _names(setup.get("modules"), 2, 2) if isinstance(setup, dict) else None
+    harder = entry.get("harder")
+    rungs = [_rung(r) for r in harder] if isinstance(harder, list) else [_BAD]
+    gadget = _gadget(entry.get("gadget"))
+    if pair is None or _BAD in rungs or gadget is _BAD:
+        return None
+    reach = _figure(setup.get("reach")) if ref.mining_mass_proven() else None
+    return {"mode": mode, "setup": pair, "reach": reach, "harder": cut_harder(rungs), "gadget": gadget}
+
+
+def block(ref, ore):
+    """An ore's modules block (the module's docstring has the shape and its four cases), or None.
+    Never raises."""
+    try:
+        return _block(ref, ore)
+    except Exception:                    # noqa: BLE001 - a fault costs the block (null), never the caller's
+        return None

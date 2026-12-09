@@ -15,6 +15,9 @@ here raises.
 
 crafting.json (what an ore crafts; tools/gameplan_catalog.py dashboard) is read at the first `crafts()`.
 
+mining.json (each ore's mining modules for the Golem's laser; T544, reference/build_reference.py) is
+read at the first `mining_entry()`, and set aside whole when it is of another build than ores.json.
+
 The fleet (which ships are the user's, and each one's job) is ships.json's own `fleet` block, except
 where a fleet file stands in for it: one given as `RefData(fleet=...)`, else the file named by the
 environment variable SCDASH_TEST_FLEET (`FLEET_ENV`), which the dashboard's tests set to their fixed
@@ -1663,6 +1666,68 @@ class RefData:
                 "stats": _cut_line("Quality moves " + ", ".join(stats)) if stats else None,
                 "top": most}
 
+    # -- the mining modules (T544): mining.json, read at the first lookup that needs it ---------
+    #
+    # mining.json (T544 stage R, written by reference/build_reference.py from mining.hand.json and
+    # the game's records) holds each ore's module setup for the Golem's laser: the default pair, the
+    # harder rungs, the gadget. Kept: `_meta.build`, `mass_proven`, and each ore's `mode`, `setup`,
+    # `harder` and `gadget` as the table has them (`MINING_KEEP`; `modules.block` reads and checks
+    # them). The table is set aside whole, judging no ore, when it is missing or not JSON
+    # ("missing"), has no `ores` object or no `_meta.build` ("unreadable"), or is of another build
+    # than ores.json's `_meta.build`, or ores.json's build cannot be read ("stale: ..."): its rungs
+    # were worked out from other records. The reason is noted once in `loaded` ("mining (stale: built
+    # for 4.10.1, ores.json for 4.10.2)"), which the service's status lists as `reference_tables`;
+    # never per ore. Nothing here raises.
+
+    MINING_KEEP = ("mode", "setup", "harder", "gadget")
+
+    def _mining_table(self):
+        t = getattr(self, "_mining", None)
+        if t is None:
+            data = _load(self.folder / "mining.json")
+            meta = data.get("_meta") if isinstance(data, dict) else None
+            build = meta.get("build") if isinstance(meta, dict) else None
+            ores = data.get("ores") if isinstance(data, dict) else None
+            if data is None:
+                why = "missing"
+            elif not isinstance(ores, dict) or not _text_ok(build):
+                why = "unreadable"
+            else:
+                theirs = _head_meta(self.folder / "ores.json").get("build")
+                if not _text_ok(theirs):
+                    why = "stale: ores.json's build unknown"
+                elif theirs != build:
+                    why = "stale: built for %s, ores.json for %s" % (_cut_line(clean_text(build), 40),
+                                                                    _cut_line(clean_text(theirs), 40))
+                else:
+                    why = None
+            rows = {} if why else {k: {f: v[f] for f in self.MINING_KEEP if f in v}
+                                   for k, v in ores.items() if isinstance(k, str) and isinstance(v, dict)}
+            t = self._mining = {"why": why, "mass_proven": not why and data.get("mass_proven") is True,
+                                "ores": rows, "norm": {norm(k): k for k in rows}}
+            self.loaded.append("mining (%s)" % why if why else "mining")
+        return t
+
+    def mining_why(self):
+        """Why mining.json judges no ore ("missing", "unreadable", "stale: ..."), or None when it was
+        read and is of ores.json's build."""
+        return self._mining_table()["why"]
+
+    def mining_mass_proven(self):
+        """True only when mining.json is in use and its `mass_proven` is exactly true: only then is a
+        mass from it shown (T544 PLAN 4.1: the scale of its masses is not yet confirmed in play)."""
+        return self._mining_table()["mass_proven"]
+
+    def mining_entry(self, ore):
+        """mining.json's entry for an ore (matched as `norm()` matches names): a dict of the
+        `MINING_KEEP` keys the table has, as it has them (the table's own: a caller copies before it
+        changes anything); None for an ore the table does not have, or with the table set aside."""
+        t = self._mining_table()
+        if not isinstance(ore, str) or not ore or len(ore) > MAX_LOOKUP:
+            return None
+        key = ore if ore in t["ores"] else t["norm"].get(norm(ore))
+        return t["ores"].get(key) if key is not None else None
+
     # -- the brief table, the pay estimates, the law table (UPDATES §5.3.10, stage FW3) ---------
     #
     # briefs.json is read once, at the first lookup that needs it, through `_briefs_hook` (each
@@ -2349,6 +2414,25 @@ def _head_change(path):
         return None
     change = meta.get("change") if isinstance(meta, dict) else None
     return change if _text_ok(change) else None
+
+
+def _head_meta(path):
+    """A table's `_meta` from the head of the file (the builder writes `_meta` first), without
+    reading the table: a dict, or {} (missing, unreadable, `_meta` not first or longer than the
+    head). (T544: ores.json's `_meta.build`, against which mining.json is judged stale.)"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            head = f.read(_HEAD)
+    except (OSError, ValueError):
+        return {}
+    m = _HEAD_RE.match(head)
+    if not m:
+        return {}
+    try:
+        meta = json.JSONDecoder().raw_decode(head, m.end())[0]
+    except (ValueError, RecursionError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
 
 
 _SHARED = None
