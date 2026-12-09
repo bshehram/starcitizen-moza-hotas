@@ -1,6 +1,6 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-09, about 9:15 AM).** The user's routine changed on Dec 9: commit first, tests and
+**Next (2026-12-09, about 10:15 AM).** The user's routine changed on Dec 9: commit first, tests and
 reviews only after and only if needed, small changes done by the lead directly (`../SCBOT.md`, "The
 lean routine"). On `main` from Dec 9: the MTQ keypad's press modes and their flight evidence (root
 `../reference/ISSUES.md` items 34 closed and 35 open for FD only; `7bef78c`, `06d1f4c`), MIX and BUILD
