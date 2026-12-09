@@ -1737,7 +1737,9 @@ class RefData:
 
     def site_facts(self, site):
         """{"where", "own_people", "own_not_hostile"} of one site of the table's `sites`, or None.
-        `where` is "indoors", "open" or None; `own_people` (stage TR1, UP-R63, ruling U42) is True
+        `where` is "indoors", "open" or "mixed" (stage MIX, MX-R3: open ground and an enclosed part of
+        the place's own, shown "Partly indoors"), None for any other word or none (a table from a later
+        build then reads "?", never an error); `own_people` (stage TR1, UP-R63, ruling U42) is True
         where the site's `own` is an object, False where it is null, None for a site row without
         `own` or with one of another type; `own_not_hostile` is the site's `own.not_hostile` (True,
         False, None), False for a site whose `own` is null (no own people: none of them is not
@@ -1756,7 +1758,7 @@ class RefData:
             people = True
             nh = _field(own, "not_hostile")
             nh = nh if isinstance(nh, bool) else None
-        return {"where": where if where in ("indoors", "open") else None, "own_people": people,
+        return {"where": where if where in SITE_WORDS else None, "own_people": people,
                 "own_not_hostile": nh}
 
     def site_for(self, internal, text=None):
@@ -1764,7 +1766,9 @@ class RefData:
         candidates are those whose `name` fits `text` (compared through `names.norm()`; the filler
         `~mission(...)` fits any text), or all of them while `text` is None. {"candidates": n,
         "where", "own_people", "own_not_hostile"}, each fact only when every candidate has the same
-        non-null value (`site_facts`), else None. None for a contract the table lacks, a contract
+        non-null value (`site_facts`), else None: `where` is one of `site_facts`' three words, "indoors",
+        "open" or "mixed", only when every candidate reads that word (candidates "open" and "mixed" read
+        None, and so "?"; no rule merges two words, MX-R3). None for a contract the table lacks, a contract
         whose `sites` is null, and a table built before stage FW2b (no `sites` object)."""
         t = self._brief_table()
         row = self.brief_row(internal)
@@ -1930,6 +1934,7 @@ _INDEX = {}                        # a keys tuple -> {key: its place}, made at a
 _FILLER = re.compile(r"~mission\([^)]*\)")
 _META_KEEP = ("build", "change", "units")
 _SITE_KEEP = ("name", "where", "own")
+SITE_WORDS = ("indoors", "open", "mixed")   # the `where` words `site_facts` passes (MX-R3); any other: None
 _SPAN_FIELDS = ("rank", "crimestat", "skill", "mental", "risk", "knowledge", "expected", "deadline", "buy_in",
                 "rep", "pay", "items", "waves")    # the builder's BRIEF_SPAN_FIELDS (§5.3.5)
 _HEAD = 65536                      # how much of contracts.json is read for its `_meta.change`

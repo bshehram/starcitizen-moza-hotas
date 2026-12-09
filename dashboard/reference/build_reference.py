@@ -29,14 +29,14 @@ Writes these files next to this script:
                     pay, and for a haul its route, grade, boxes and orders; `families` sums them per giver, shape,
                     setting and side of the law (spans and all / some / none flags). `sites`: each site an on-foot
                     contract can pick (its type tags, indoors from an interior type tag or a hand entry, in the open
-                    only from a hand entry with its source, its own people and whether their faction is hostile by
-                    default), each such contract's list of them and each family's count of them. `encounters`: who
-                    a contract brings, written once each and named by key from the rows: ship groups by the records'
-                    tags (count, faction, combat class, pilot skill), people (groups, counts, factions), and the ship
-                    classes the tags may select, an unverified method kept for a later check. Shapes and localities are
-                    words from briefs.hand.json, which also holds the counts this build must give (`expect`): on
-                    that build a run that gives other counts writes nothing and fails. A figure the record lacks
-                    is null, never 0. `_meta.lookup` says how each part is keyed
+                    or partly indoors only from a hand entry with its source, its own people and whether their
+                    faction is hostile by default), each such contract's list of them and each family's count of
+                    them. `encounters`: who a contract brings, written once each and named by key from the rows: ship
+                    groups by the records' tags (count, faction, combat class, pilot skill), people (groups, counts,
+                    factions), and the ship classes the tags may select, an unverified method kept for a later check.
+                    Shapes and localities are words from briefs.hand.json, which also holds the counts this build
+                    must give (`expect`): on that build a run that gives other counts writes nothing and fails. A
+                    figure the record lacks is null, never 0. `_meta.lookup` says how each part is keyed
   law.json          every crime the game defines, by the name a "Crime Committed" notice prints -> felony,
                     fine multiplier, lifetime as the record gives it, unit not named (records sharing a
                     name kept in `same_name`); every
@@ -2704,21 +2704,26 @@ def tag_search_hits(alts, tags):
                for pos, neg in alts)
 
 
+SITE_WORDS = ('open', 'indoors', 'mixed')   # a site's `where`: "mixed" is open ground and an enclosed part ("Partly indoors")
+
+
 def hand_where(hand_sites, key):
     """The first briefs.hand.json `sites` entry whose `match` expression matches the site key: (where, src), or
-    None. An entry without a src or with a word other than open or indoors stops the run (UP-R12)."""
+    None. An entry's `where` is one of three words, "open", "indoors" or "mixed" (open ground and an enclosed part
+    of the place's own); an entry without a src or with any other word stops the run (UP-R12)."""
     for e in hand_sites or []:
-        if not isinstance(e, dict) or e.get('where') not in ('open', 'indoors') or not str(e.get('src') or '').strip() \
+        if not isinstance(e, dict) or e.get('where') not in SITE_WORDS or not str(e.get('src') or '').strip() \
                 or not e.get('match'):
-            sys.exit('briefs.hand.json sites: every entry needs a `match`, a `where` of "open" or "indoors" and a '
-                     'non-empty `src` (UP-R12): %r' % (e,))
+            sys.exit('briefs.hand.json sites: every entry needs a `match`, a `where` of "open", "indoors" or "mixed" '
+                     'and a non-empty `src` (UP-R12): %r' % (e,))
         if re.search(e['match'], key):
             return e['where'], e['src']
     return None
 
 
 def site_where(types, interior, hand_sites, key):
-    """(where, where_src) of a site (UPDATES.md section 5.3.7): a hand entry that matches the key wins; else
+    """(where, where_src) of a site (UPDATES.md section 5.3.7), `where` one of three words or None: a hand entry
+    that matches the key wins ("open", "indoors" or "mixed"); else
     "indoors" from a type tag of the interior list (`interior`: paths under SITE_TYPE_ROOT, a tag below one
     counting); else (None, None). A surface site, or one with no interior tag, is not thereby open."""
     h = hand_where(hand_sites, key)
@@ -3599,12 +3604,30 @@ def site_counts(reader, sites):
         out[cell] = out.get(cell, 0) + 1
         nh['no own' if own is None else str(own['not_hostile']).lower().replace('none', 'null')] += 1
     out.update({'sites': len(sites), 'sites_indoors': sum(1 for s in sites.values() if s['where'] == 'indoors'),
+                'sites_mixed': sum(1 for s in sites.values() if s['where'] == 'mixed'),
                 'sites_open': sum(1 for s in sites.values() if s['where'] == 'open'),
                 'sites_hand': sum(1 for s in sites.values() if s['where_src'] == 'hand'),
                 'site_not_hostile': dict(sorted(nh.items())),
                 'sites_by_interior_tag': {t: sum(1 for s in sites.values() if tag_has(s['types'], t))
                                           for t in reader.interior}})
     return out
+
+
+def family_site(members, sites):
+    """A family's `site` (UPDATES.md section 5.3.7), None when none of its `members` (rows, sub rows included) is
+    on foot (`_foot`: spawns people and no ships): over the different sites its on-foot rows' lists name, how many
+    read each of the three words of `where` ("indoors", "mixed", "open"; a site with a null `where` is counted in
+    `sites` only) and how many have own people not hostile by default; `no_list` counts every row of the family
+    with a null list."""
+    foot = [m for m in members if m['_foot']]
+    if not foot:
+        return None
+    keys = sorted(set(k for m in foot for k in m['sites'] or []))
+    return {'sites': len(keys), 'indoors': sum(1 for k in keys if sites[k]['where'] == 'indoors'),
+            'mixed': sum(1 for k in keys if sites[k]['where'] == 'mixed'),
+            'open': sum(1 for k in keys if sites[k]['where'] == 'open'),
+            'own_not_hostile': sum(1 for k in keys if (sites[k]['own'] or {}).get('not_hostile') is True),
+            'no_list': sum(1 for m in members if m['sites'] is None)}   # every row of the family
 
 
 def build_briefs(game, hand, contracts, sources, resources, locations, ship_codes=()):
@@ -3676,15 +3699,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
         f['escape'] = flag(m['escape'] is not None for m in ms)
         f['partial_pay'] = flag(m['partial_pay'] is not None for m in ms)
         f['has_deadline'] = flag(m['deadline'] is not None for m in ms)
-        foot = [m for m in ms if m['_foot']]   # its contracts that spawn people and no ships, sub rows included
-        if foot:
-            keys = sorted(set(k for m in foot for k in m['sites'] or []))
-            f['site'] = {'sites': len(keys), 'indoors': sum(1 for k in keys if sites[k]['where'] == 'indoors'),
-                         'open': sum(1 for k in keys if sites[k]['where'] == 'open'),
-                         'own_not_hostile': sum(1 for k in keys if (sites[k]['own'] or {}).get('not_hostile') is True),
-                         'no_list': sum(1 for m in ms if m['sites'] is None)}   # every row of the family
-        else:
-            f['site'] = None
+        f['site'] = family_site(ms, sites)
         families[key] = f
     for b in rows.values():
         for k in ROW_ONLY + ('_foot',):
@@ -4927,14 +4942,15 @@ def main(argv=None):
                   'its mission-location searches pick (ruling U48) (a MissionLocationTemplate by its short record name), for a contract that '
                   'spawns people and no ships; null for every other contract and where the search picks none '
                   '(`_meta.counts.no_site_list` counts those among the top-level contracts). A site\'s `where` is '
-                  '"indoors" from a type tag of briefs.hand.json `interior_tags` (`where_src` "type tag") or "open" or '
-                  '"indoors" from a hand entry (`where_src` "hand"), else null: "surface" is not "in the open". Its `own` '
+                  '"indoors" from a type tag of briefs.hand.json `interior_tags` (`where_src` "type tag") or "open", '
+                  '"indoors" or "mixed" (open ground and an enclosed part of the place\'s own: shown "Partly indoors") '
+                  'from a hand entry (`where_src` "hand"), else null: "surface" is not "in the open". Its `own` '
                   'is null with no spawn groups of its own, else {groups, factions: {the Faction record\'s short name, '
                   'or "?" where a group\'s faction does not resolve: groups}, not_hostile: true when any group\'s '
                   'faction is not Hostile by default, false when every one is, else null}; a group\'s faction is its '
                   'factionOverride, else the one faction of every entity class its character tags pick. No site marks '
-                  'its people as allies. A family\'s `site` (null with no such contract): {sites, indoors, open, '
-                  'own_not_hostile, no_list} over the different sites of its contracts\' lists, no_list its rows '
+                  'its people as allies. A family\'s `site` (null with no such contract): {sites, indoors, mixed, '
+                  'open, own_not_hostile, no_list} over the different sites of its contracts\' lists, no_list its rows '
                   '(sub rows included) with a null list. `_meta.read` holds the counts over every released top-level contract (an unnamed '
                   'one and a name under two generators included) that briefs.hand.json `expect` is checked against, '
                   'among them what was left out: rep_other_ladder, rep_other_outcome and rep_other_calculated '

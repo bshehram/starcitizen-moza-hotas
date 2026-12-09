@@ -177,11 +177,13 @@ def _no_list(site):
 
 def site_cell(fam, ref):
     """§5.4's `site` for a family with on-foot contracts (its `site` not null), UP-R62:
-    {"sites", "indoors", "open", "own_not_hostile", "no_list", "text"}. The members of each fact are
-    the different sites its contracts' lists name and the family's unlisted on-foot contracts
-    (`_no_list`), each of those an unknown member; each fact worded all, some or none, or "?"
-    (`_flag_word`). `sites` and `text` count the listed sites only; with none, `sites` "0" and `text`
-    "Site: ?". None only for a family whose `site` is null."""
+    {"sites", "indoors", "mixed", "open", "own_not_hostile", "no_list", "text", "own_text"}. The members
+    of each fact are the different sites its contracts' lists name and the family's unlisted on-foot
+    contracts (`_no_list`), each of those an unknown member; each fact worded all, some or none, or "?"
+    (`_flag_word`); `mixed` (stage MIX, MX-R4) is the sites whose `where` is "mixed" (open ground and
+    an enclosed part of the place's own: "Partly indoors"). `sites` and `text` count the listed sites
+    only (`site_text`); with none, `sites` "0" and `text` "Site: ?". None only for a family whose `site`
+    is null."""
     if fam.get("site") is None:
         return None
     unlisted, unlisted_words = _no_list(fam.get("site"))
@@ -195,23 +197,33 @@ def site_cell(fam, ref):
     wheres = [f.get("where") for f in facts]
     nh = [f.get("own_not_hostile") for f in facts]
     n, unknown_where = len(keys), sum(1 for w in wheres if w is None)
-    indoors, open_ = wheres.count("indoors"), wheres.count("open")
-    if not n:
-        text = "Site: ?"
-    elif indoors and open_:
-        text = "Indoors at %s, open at %s of %s sites" % (number(indoors), number(open_), number(n))
-    elif indoors:
-        text = "Indoors at %s of %s sites" % (number(indoors), number(n))
-    elif open_:
-        text = "Open at %s of %s sites" % (number(open_), number(n))
-    else:
-        text = "Site: ? (%s sites)" % number(n)
+    indoors, mixed, open_ = wheres.count("indoors"), wheres.count("mixed"), wheres.count("open")
+    text = site_text(indoors, mixed, open_, n)
     members = n + unlisted
     own = _flag_word(nh.count(True), sum(1 for v in nh if v is None) + unlisted, members)
     return {"sites": number(n), "indoors": _flag_word(indoors, unknown_where + unlisted, members),
+            "mixed": _flag_word(mixed, unknown_where + unlisted, members),
             "open": _flag_word(open_, unknown_where + unlisted, members),
             "own_not_hostile": own, "no_list": unlisted_words, "text": cut(text, TEXT_CHARS),
             "own_text": own_text(own, nh.count(True), n)}
+
+
+def site_text(indoors, mixed, open_, n):
+    """The site cell's `text` (UP-R62; stage MIX, MX-R4) over `n` listed sites, `indoors`, `mixed`
+    and `open_` of them reading each word: the counts that are not 0, in that order, joined by ", ",
+    the first with a capital, then " of N sites", the mixed part "Partly indoors at N" when it comes
+    first and "partly at N" after "Indoors at N" ("Indoors at 6, partly at 13, open at 33 of 54 sites");
+    with no such count "Site: ? (N sites)", and with no listed site "Site: ?". Figures through
+    `words.number`; not cut (the cell cuts it at TEXT_CHARS)."""
+    if not n:
+        return "Site: ?"
+    parts = [p % number(c) for p, c in (("indoors at %s", indoors),
+                                         ("partly at %s" if indoors else "partly indoors at %s", mixed),
+                                         ("open at %s", open_)) if c]
+    if not parts:
+        return "Site: ? (%s sites)" % number(n)
+    text = ", ".join(parts) + " of %s sites" % number(n)
+    return text[0].upper() + text[1:]
 
 
 def own_text(flag, has, n):

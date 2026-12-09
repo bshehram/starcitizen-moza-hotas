@@ -1591,10 +1591,13 @@ HARM_LINES = (("allies", "Allies at the site: do not harm"), ("civilians", "Civi
 # Which facts carry "warn" (ruling U87): a key to the records' own setting words the fact is toned on
 # (the held contract's `setting`, or a card's family's; never the view's `on_foot`), or None for any
 # setting; a key taken out is a fact never toned. Read for the held contract's lines and the cards alike.
-# the user's answer, 2026-12-08; "some": the lead's ruling; `group`, `card.group` and `site.where_unknown`:
-# the user's choice of CB-D's design (Dec 8, about 4:23 PM; UPD3 RULINGS, CB1 fix 2)
+# The facts toned are the user's answers of 2026-12-08, `card.site`'s "some" the lead's ruling; `group`,
+# `card.group` and `site.where_unknown`: the user's choice of CB-D's design (Dec 8, about 4:23 PM; UPD3
+# RULINGS, CB1 fix 2). The same choice tones "Partly indoors" (a site's `where` "mixed") nowhere, on a held
+# contract or a card: the `where` words and card flags that tone are WHERE_WARN, CARD_INDOORS_WARN and
+# CARD_PARTLY_WARN below (stage MIX).
 COMBAT_WARN = {
-    "site.where": ("foot",),     # the user's answer: "Indoors"
+    "site.where": ("foot",),     # the user's answer: "Indoors"; "Partly indoors" not (the user's choice: WHERE_WARN)
     # the user's choice ("make site '?' louder"), the lead's reading: the on-foot site line reading "?" is
     # a caution. The one "?" line toned: an exception to U87's "no '?' line is toned" (the own line's "?",
     # an expect line and a card's site line stay untoned)
@@ -1603,12 +1606,16 @@ COMBAT_WARN = {
     "marks": ("foot",),          # the user's answer: enemies not marked from the start
     "harm": ("foot",),           # the user's answer: allies / civilians, do not harm
     "group": ("foot",),          # the user's choice: "Not soloable" on foot only, not in a ship (U87 had any setting)
-    "card.site": ("foot",),      # "all": the user's answer; "some": the lead's ruling (CARD_INDOORS_WARN)
+    "card.site": ("foot",),      # "all": the user's answer; "some": the lead's ruling (CARD_INDOORS_WARN); "Partly indoors": never
     "card.site_own": ("foot",),  # the user's answer, carried to a family
     "card.harm": ("foot",),      # the same
     "card.group": catalogs.GROUP_WARN,   # ("foot",): as "group", by the family's setting; the row's mark reads it too (K2)
 }
 CARD_INDOORS_WARN = ("all", "some")   # the lead's ruling: a family indoors at some of its sites is toned too
+# "Partly indoors" is never toned (the user's choice of CB-D's design, Dec 8; DECISIONS VW-36): kept as two
+# constants so that another ruling is one line and one test (stage MIX, MX-R6).
+WHERE_WARN = ("indoors",)             # a held contract's lookup `where` words "site.where" tones; "mixed" is not one
+CARD_PARTLY_WARN = ()                 # a card's `site.mixed` flags that tone "card.site": none
 
 
 def _warn(key, setting):
@@ -1754,16 +1761,17 @@ def _combat_site(ctx, c):
     `own_tone` read from the lookup's answer, never from the words; None where the lookup is.
     `own_tone` needs both facts true (`own_people` and `own_not_hostile`, SITE_OWN's only pair that
     says so): with any other pair the `own` word is "?", and the own line's "?" is not toned (CB1 fix
-    1). `where_tone` is `site.where`'s for a lookup `where` of "indoors", and `site.where_unknown`'s
-    for one that is neither "indoors" nor "open" (the word "?": the user's choice, CB1 fix 2, the one
-    "?" line toned, an exception to U87)."""
+    1). `where_tone` is `site.where`'s for a lookup `where` in WHERE_WARN ("indoors"; "mixed", the word
+    "Partly indoors", is not: the user's choice, stage MIX), and `site.where_unknown`'s for one that
+    SITE_WHERE does not word (the word "?": the user's choice, CB1 fix 2, the one "?" line toned, an
+    exception to U87)."""
     _text, place = _where(c, current_objective(c))
     s = _site_lookup(ctx, c, place)
     if s is None:
         return None
     out = _site_words(s)
     where = s.get("where")
-    out.update(where_tone=_warn("site.where", c["setting"]) if where == "indoors"
+    out.update(where_tone=_warn("site.where", c["setting"]) if where in WHERE_WARN
                else _warn("site.where_unknown", c["setting"]) if where not in SITE_WHERE else None,
                own_tone=_warn("site.own", c["setting"])
                if s.get("own_people") is True and s.get("own_not_hostile") is True else None)
@@ -1795,7 +1803,9 @@ def _combat_brief(ctx, c, block):
 def _card(ctx, item, setting):
     """One `after` card (ruling U89): `catalogs.family_card` over the pick's part (its `up_to`, the
     tier's key), with the pick's `up_to_word` and the four tones of `COMBAT_WARN` added, read from the
-    card's own facts and the family's record setting `setting`; None where the catalog has no card."""
+    card's own facts and the family's record setting `setting`; None where the catalog has no card.
+    `site_tone` reads the site cell's flags: `indoors` in CARD_INDOORS_WARN, or `mixed` in
+    CARD_PARTLY_WARN (empty: "Partly indoors" is not toned, stage MIX)."""
     card = catalogs.family_card(ctx.ref, item["key"], item.get("up_to"))
     if not isinstance(card, dict):
         return None
@@ -1804,7 +1814,8 @@ def _card(ctx, item, setting):
     card.update(
         up_to=item.get("up_to_word"),
         group_tone=_warn("card.group", setting) if card.get("group") in SOME_OR_ALL else None,
-        site_tone=_warn("card.site", setting) if site and site.get("indoors") in CARD_INDOORS_WARN else None,
+        site_tone=_warn("card.site", setting) if site and (site.get("indoors") in CARD_INDOORS_WARN
+                                                          or site.get("mixed") in CARD_PARTLY_WARN) else None,
         site_own_tone=_warn("card.site_own", setting)
         if site and site.get("own_not_hostile") in SOME_OR_ALL else None,
         harm_tone=_warn("card.harm", setting) if card.get("harm") is not None else None)
@@ -2481,7 +2492,7 @@ WINDOW_TEXT = "Delivery window: ?"
 MAX_POOL_NAME = 40          # a blueprint pool's name inside `payout.blueprints`
 NOT_SOLOABLE = "Not soloable"
 GROUP_STEP = 7              # a mental, risk or skill rating of 7 is "not soloable" (ruling U38's predicate)
-SITE_WHERE = {"indoors": "Indoors", "open": "In the open"}
+SITE_WHERE = {"indoors": "Indoors", "mixed": "Partly indoors", "open": "In the open"}   # "mixed": the user's, Dec 8
 SITE_OWN = {(False, False): "No people of the site's own",
             (True, True): "The site's own people are not hostile by default",
             (True, False): "The site's own people are hostile by default",

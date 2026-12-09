@@ -538,11 +538,16 @@ contract shows a fact only when every site it can still be at agrees.
   `Exterior_Wings` (20 sites; four are named "Exterior Zone 2") and `FOB` (3 sites, "Security
   Compound") [game]. Nor is a tag that only says a cave or bunker is near (`HasCaveNearBy`,
   `Outpost/HasMissionCaves`, `Outpost/HasXSBunkers`).
-  `where` is `"open"` or `"indoors"` from **`briefs.hand.json` `sites`** where an entry matches the
-  site's key (`{"match": "^Example_Outpost_", "where": "open", "src": "<the source, in words>"}`,
-  `"where_src": "hand"`), the hand entry winning. **Otherwise it is null, with a null `where_src`**,
-  and every reader treats null as unknown: a family counts the site neither as indoors nor as open,
-  a held contract that can be at it says "?", and the page shows "Site: ?". **"Surface" is not "in
+  `where` is `"open"`, `"indoors"` or `"mixed"` from **`briefs.hand.json` `sites`** where an entry
+  matches the site's key (`{"match": "^Example_Outpost_", "where": "open", "src": "<the source, in
+  words>"}`, `"where_src": "hand"`), the hand entry winning; any other word stops the run. So a
+  site's `where` is one of three words, or null. **`"mixed"`, shown "Partly indoors"** (the user's
+  word, 2026-12-08), is open ground and an enclosed part of the place's own, enclosed meaning cut off
+  from that ground (reached through a shaft, an elevator, an airlock or a cave mouth, or a building
+  complex); one enclosed container is enough, and the word does not say how much of the place is
+  enclosed (T468's plan, section 3). **Otherwise it is null, with a null `where_src`**, and every
+  reader treats null as unknown: a family counts the site under none of the three words, a held
+  contract that can be at it says "?", and the page shows "Site: ?". **"Surface" is not "in
   the open"** (a bunker is a surface site), a site with no interior tag is not thereby open, and
   neither is an exterior wing: its tag puts it outside the main building, which does not say the
   fight is under open sky. "Open" needs a source that says it of the place.
@@ -579,9 +584,10 @@ contract shows a fact only when every site it can still be at agrees.
   site and has no people of its own in the records; it adds nothing and is counted
   (`site_slots_no_search`) `[verify: what the server puts in it]`. By size the 109 lists are counted
   in the buckets 1, 2, 3, 4-9, 10-49 and 50+ (`site_lists`): 24, 4, 1, 25, 55 and none on this build.
-- **A family's `site`**: `{"sites": 37, "indoors": 5, "open": 0, "own_not_hostile": 37, "no_list":
-  4}`: over the different sites of all its contracts' lists, how many are indoors, how many open, how
-  many have own people who are not hostile. `no_list` counts **every contract of the family whose
+- **A family's `site`**: `{"sites": 37, "indoors": 5, "mixed": 3, "open": 0, "own_not_hostile": 37,
+  "no_list": 4}`: over the different sites of all its contracts' lists, how many are indoors, how
+  many partly indoors (`"mixed"`), how many open, how many have own people who are not hostile.
+  `no_list` counts **every contract of the family whose
   list is null, sub rows included** (as the family's `contracts` count includes them), whether or
   not the read considered it. It is null for a family none of whose contracts spawns people and no
   ships. The contract table words each as all, some or none, or "?" ("Indoors at 5 of 37 sites"), by
@@ -589,9 +595,10 @@ contract shows a fact only when every site it can still be at agrees.
 - **A held contract's site** is one lookup, `RefData.site_for(internal, text)`: of the contract's
   `sites`, those whose `name` fits the place the objective names (§6.2's `where.text`; the filler
   `~mission(...)` fits any text; compared through `names.norm()`), or all of them while no objective
-  has named a place. It answers `{"candidates": 12, "where": "indoors" or "open" or None,
+  has named a place. It answers `{"candidates": 12, "where": "indoors", "mixed", "open" or None,
   "own_people": True or False or None, "own_not_hostile": True or False or None}`, **each fact only
-  when every candidate has the same non-null value**. `own_people` is whether the site has people of
+  when every candidate has the same non-null value** (candidates "open" and "mixed" give None).
+  `own_people` is whether the site has people of
   its own (its `own` is not null); a site with none has nobody who is not hostile, so its
   `own_not_hostile` is False, a known fact, and `own_people` is what tells "nobody of its own" from
   "its own people are hostile". With a null `sites` it answers None.
@@ -873,20 +880,21 @@ when it could not be built, and the page says so in the table's place.
   None where that answers None. (Stage FW3 built all of this on `mental` alone; stage FW3b reads
   the three scales.)
 - **The flag rule**, for every three-word flag of this catalog (`group`, and the site cell's
-  three): over the members it is about, `"all"` when every member has the fact, `"some"` when at
+  four): over the members it is about, `"all"` when every member has the fact, `"some"` when at
   least one does and not all, `"none"` only when every member's fact is known and none has it, and
   `"?"` otherwise, which includes no member at all. An unrated contract, a site whose fact is null
   and a contract with no site list are members whose fact is unknown: one of them keeps "all" and
   "none" from being said.
-- `site`, on a family with on-foot contracts: `{"sites": "37", "indoors": "some", "open": "none",
-  "own_not_hostile": "all", "no_list": null, "text": "Indoors at 5 of 37 sites"}` (§5.3.7): the
-  three words by the flag rule over the different sites its contracts' lists name, worked out from
+- `site`, on a family with on-foot contracts: `{"sites": "37", "indoors": "some", "mixed": "none",
+  "open": "none", "own_not_hostile": "all", "no_list": null, "text": "Indoors at 5 of 37 sites"}`
+  (§5.3.7): the four words by the flag rule over the different sites its contracts' lists name,
+  worked out from
   those lists and the sites table (the family's own `site` counts do not hold the unknowns; a test
   on the real table makes the two agree). `no_list` is the family's own `site.no_list` in words
   ("4"; null for 0): its on-foot contracts whose search found no site, each an unknown member for
-  all three words. It is read from the family's record and never counted from the rows, because a
+  all four words. It is read from the family's record and never counted from the rows, because a
   contract that is not on foot has a null list too. A family whose on-foot contracts all lack a
-  list still has a cell (`sites` "0", the three words "?", `text` "Site: ?"); `site` is null only
+  list still has a cell (`sites` "0", the four words "?", `text` "Site: ?"); `site` is null only
   for a family whose `site` in the table is null (no on-foot contract). (Stage FW3b; FW3's cell has
   no `no_list` and passes the unlisted contracts over.)
 - `window` is "Delivery window" where every contract of the family has a deadline, "Delivery window
@@ -1431,11 +1439,17 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
   stands at the site**. Each is read from the records by site (§5.3.7) and shown for a family as
   all, some or none of its sites: "Indoors at 5 of 37 sites", "In the open: ?", "The site's own
   people are not hostile by default at all 37", "Enemies marked when 34% are left", "Allies: do not
-  harm". A fact no record or cited source gives is "?".
+  harm". A fact no record or cited source gives is "?". The site cell's `text` (§5.4) joins the
+  counts that are not 0, in the order indoors, partly indoors, open, and says them seven ways:
+  "Indoors at 5 of 37 sites", "Partly indoors at 3 of 37 sites", "Open at 4 of 37 sites", "Indoors
+  at 5, partly at 3 of 37 sites", "Indoors at 5, open at 12 of 37 sites", "Partly indoors at 3, open
+  at 12 of 37 sites", "Indoors at 6, partly at 13, open at 33 of 54 sites"; with no listed site's
+  word known it is "Site: ? (37 sites)", and with no listed site "Site: ?".
 - **View: Combat, on foot.** `brief` as in 7.1, with the held contract's own site lines, from
   `RefData.site_for` with the place its objective names:
-  - `site.where`: "Indoors", "In the open" or "?" (only when every site the contract can be at
-    agrees);
+  - `site.where`: "Indoors", "Partly indoors", "In the open" or "?" (only when every site the
+    contract can be at agrees). "Partly indoors" is never toned, on the held contract, a card or the
+    table (the user's choice of the Combat design, DECISIONS VW-36);
   - `site.own`, from the lookup's `own_people` and `own_not_hostile` (§5.3.7): "The site's own
     people are hostile by default", "The site's own people are not hostile by default", "No people
     of the site's own" (no candidate has any), "The site's own people, if any, are hostile by

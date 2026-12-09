@@ -451,6 +451,8 @@ class ToneTest(unittest.TestCase):
                                              "group": ("foot",), "card.site": ("foot",), "card.site_own": ("foot",),
                                              "card.harm": ("foot",), "card.group": ("foot",)})
         self.assertEqual(views.CARD_INDOORS_WARN, ("all", "some"))
+        # stage MIX: "Partly indoors" toned nowhere (the user's choice of CB-D's design, Dec 8)
+        self.assertEqual((views.WHERE_WARN, views.CARD_PARTLY_WARN), (("indoors",), ()))
 
 
 # ---------------------------------------------------------------------------- UP-R35, U89
@@ -496,9 +498,9 @@ class AfterTest(unittest.TestCase):
         self.assertEqual(([c["key"] for c in m["after"]], m["after_more"]), ([FAM_GROUP], 0))
 
 
-def card(group="none", indoors="none", own="none", harm=None, site=True):
+def card(group="none", indoors="none", own="none", harm=None, site=True, mixed="none"):
     c = {"key": "x", "group": group, "harm": harm, "pay_from": None,
-         "site": {"sites": "3", "indoors": indoors, "open": "?", "own_not_hostile": own, "no_list": None,
+         "site": {"sites": "3", "indoors": indoors, "mixed": mixed, "open": "?", "own_not_hostile": own, "no_list": None,
                   "text": "x", "own_text": None} if site else None}
     return c
 
@@ -521,6 +523,32 @@ class CardToneTest(unittest.TestCase):
         self.assertEqual(self.tones("foot", harm="Allies: do not harm")[3], "warn")
         self.assertEqual(self.tones("foot", harm=None), (None,) * 4, "review T469 F4: no harm, no tone")
         self.assertEqual(self.tones("foot", indoors="all", own="all", site=False)[1:3], (None, None))
+
+    def test_mx_r6_partly_indoors_is_not_toned_on_a_card(self):
+        """Stage MIX, the user's choice of CB-D's design (Dec 8): a card's `site.mixed` tones nothing
+        (CARD_PARTLY_WARN empty), while its `indoors` still does; CARD_PARTLY_WARN patched to ("all",
+        "some") tones a foot family partly indoors at all or some of its sites and changes no other tone;
+        a ship family is never toned; "card.site" taken out of COMBAT_WARN tones neither."""
+        for mixed in ("all", "some", "none", "?"):
+            for indoors in ("none", "?"):
+                with self.subTest(mixed=mixed, indoors=indoors):
+                    self.assertIsNone(self.tones("foot", indoors=indoors, mixed=mixed)[1])
+            with self.subTest(mixed=mixed, indoors="some"):
+                self.assertEqual(self.tones("foot", indoors="some", mixed=mixed)[1], "warn")
+        full = dict(group="some", own="some", harm="Allies: do not harm")
+        with mock.patch.object(views, "CARD_PARTLY_WARN", ("all", "some")):
+            for mixed, tone in (("all", "warn"), ("some", "warn"), ("none", None), ("?", None)):
+                with self.subTest(patched=mixed):
+                    self.assertEqual(self.tones("foot", indoors="none", mixed=mixed)[1], tone)
+                    self.assertEqual(self.tones("ship", indoors="none", mixed=mixed, **full), (None,) * 4)
+            self.assertEqual(self.tones("foot", indoors="some", mixed="none")[1], "warn")
+            patched = self.tones("foot", indoors="none", mixed="all", **full)
+            with mock.patch.dict(views.COMBAT_WARN, {k: v for k, v in views.COMBAT_WARN.items() if k != "card.site"},
+                                 clear=True):
+                self.assertEqual([self.tones("foot", indoors=i, mixed=m)[1] for i, m in (("some", "none"), ("none", "all"))],
+                                 [None, None])
+        self.assertEqual(self.tones("foot", indoors="none", mixed="all", **full), patched[:1] + (None,) + patched[2:],
+                         "the patch changes the site tone alone")
 
     def test_group_on_a_foot_family_only(self):
         """CB1 fix 2, the user's choice of Dec 8: a family's "not soloable" is toned on foot only."""
@@ -569,6 +597,99 @@ class CardToneByFamilyTest(unittest.TestCase):
         self.assertEqual(self.card(FAM_GROUP, False), card)
         self.assertEqual(combat(TVT.Play(tables(self, self.doc())).st, picks=[{"key": FAM_GROUP}],
                                 on_foot=True)["after"][0]["site"]["indoors"], "some")
+
+
+def paths(x, at=""):
+    """{path: value} of every leaf of a model (dicts and lists walked)."""
+    if isinstance(x, dict):
+        return {p: v for k, y in x.items() for p, v in paths(y, "%s.%s" % (at, k)).items()} or {at: x}
+    if isinstance(x, list):
+        return {p: v for i, y in enumerate(x) for p, v in paths(y, "%s[%d]" % (at, i)).items()} or {at: x}
+    return {at: x}
+
+
+class PartlyIndoorsTest(unittest.TestCase):
+    """Stage MIX (T468), MX-R5 and MX-R6 as the user chose (CB-D's design, Dec 8, about 4:23 PM):
+    "Partly indoors" (a site's `where` "mixed") is worded on a held contract and toned nowhere; the
+    tones are read from the lookup's answer through WHERE_WARN, never from the words."""
+
+    def model(self, where=None, d=None, setting="foot"):
+        d = d or doc()
+        if where:
+            for site in ("Example_Outpost_001", "Example_Cave_002"):
+                d["sites"][site]["where"] = where
+        return combat(held(tables(self, d), "Gang_Eliminate_Agree", setting).st)
+
+    def test_a_held_contract_whose_sites_are_partly_indoors(self):
+        """Through the tables: every candidate "mixed" words "Partly indoors", the block's word, untoned
+        on foot; changing only the sites' word from "indoors" changes only the site line's word and tone."""
+        m = self.model("mixed")
+        site = m["brief"]["site"]
+        self.assertEqual((site["where"], site["where_tone"], site["candidates"]), ("Partly indoors", None, "2 sites"))
+        self.assertEqual({k: site[k] for k in ("where", "own", "candidates")}, m["contract"]["brief"]["site"])
+        a, b = paths(self.model("indoors")["brief"]), paths(m["brief"])
+        self.assertEqual({p for p in a if a[p] != b.get(p)}, {".site.where", ".site.where_tone"})
+        d = doc()                                    # "mixed" beside "indoors": "?" (site_for's rule), toned as "?"
+        d["sites"]["Example_Outpost_001"]["where"] = "mixed"
+        site = self.model(d=d)["brief"]["site"]
+        self.assertEqual((site["where"], site["where_tone"]), ("?", "warn"))
+
+    def lookup(self, where, setting="foot"):
+        answer = {"where": where, "own_people": True, "own_not_hostile": True, "candidates": 2}
+        with mock.patch.object(views, "_site_lookup", return_value=answer):
+            if setting == "foot":
+                return self.model()["brief"]["site"]
+            return views._combat_site(ctx_of(held(tables(self), "Gang_Eliminate_Differ", "ship").st),
+                                      {"setting": "ship", "objectives": []})
+
+    def tones(self, setting="foot"):
+        return {w: (s["where"], s["where_tone"]) for w in ("mixed", "indoors", "open", None)
+                for s in (self.lookup(w, setting),)}
+
+    def test_the_lookup_s_word_and_tone(self):
+        """As ruled: "Partly indoors" and "In the open" untoned, "Indoors" and "?" toned on foot (the "?"
+        through `site.where_unknown`, CB1 fix 2, which "mixed" never reaches); nothing in a ship."""
+        self.assertEqual(self.tones(), {"mixed": ("Partly indoors", None), "indoors": ("Indoors", "warn"),
+                                        "open": ("In the open", None), None: ("?", "warn")})
+        self.assertEqual({w: t for w, (_word, t) in self.tones("ship").items()}, dict.fromkeys(("mixed", "indoors", "open", None)))
+
+    def test_where_warn_alone_decides_which_word_tones(self):
+        """Each patch changes exactly the lines it names: WHERE_WARN with "mixed" tones "Partly indoors"
+        (and no other line of the brief); WHERE_WARN empty un-tones "Indoors"; "site.where" taken out of
+        COMBAT_WARN tones neither word, whatever WHERE_WARN holds, and leaves the "?" line toned."""
+        base = self.tones()
+        with mock.patch.object(views, "WHERE_WARN", ("indoors", "mixed")):
+            self.assertEqual(self.tones(), dict(base, mixed=("Partly indoors", "warn")))
+            with mock.patch.object(views, "_site_lookup", return_value={"where": "mixed", "own_people": True,
+                                                                         "own_not_hostile": True, "candidates": 2}):
+                patched = paths(self.model()["brief"])
+            self.assertEqual({w: t for w, (_word, t) in self.tones("ship").items()}, dict.fromkeys(("mixed", "indoors", "open", None)))
+            with mock.patch.dict(views.COMBAT_WARN, {k: v for k, v in views.COMBAT_WARN.items() if k != "site.where"},
+                                 clear=True):
+                self.assertEqual(self.tones(), dict(base, indoors=("Indoors", None)))
+        with mock.patch.object(views, "_site_lookup", return_value={"where": "mixed", "own_people": True,
+                                                                     "own_not_hostile": True, "candidates": 2}):
+            unpatched = paths(self.model()["brief"])
+        self.assertEqual({p for p in patched if patched[p] != unpatched.get(p)}, {".site.where_tone"})
+        with mock.patch.object(views, "WHERE_WARN", ()):
+            self.assertEqual(self.tones(), dict(base, indoors=("Indoors", None)))
+
+    def test_a_foot_family_partly_indoors_has_an_untoned_card(self):
+        """Through `combat_view`: a foot family whose listed sites all read "mixed" has a card whose
+        `site.mixed` is "all" and whose site line is not toned; CARD_PARTLY_WARN patched to ("all",
+        "some") tones it."""
+        d = doc()
+        for site in ("Example_Outpost_001", "Example_Cave_002", "Example_Field_003"):
+            d["sites"][site]["where"] = "mixed"
+        d["families"][FAM_FOOT]["site"].update(indoors=0, mixed=3, open=0, no_list=0)
+
+        def card_of():
+            return combat(TVT.Play(tables(self, d)).st, picks=[{"key": FAM_FOOT}], on_foot=True)["after"][0]
+        c = card_of()
+        self.assertEqual((c["site"]["indoors"], c["site"]["mixed"], c["site"]["text"], c["site_tone"]),
+                         ("none", "all", "Partly indoors at 3 of 3 sites", None))
+        with mock.patch.object(views, "CARD_PARTLY_WARN", ("all", "some")):
+            self.assertEqual(card_of()["site_tone"], "warn")
 
 
 class GroupToneRowTest(unittest.TestCase):

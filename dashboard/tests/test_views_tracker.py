@@ -546,6 +546,25 @@ class SiteWordsTest(unittest.TestCase):
         p = Play(tables(self)).accept(B, VR.BOUNTY).set(B, internal="Gang_Eliminate_Agree", setting="ship")
         self.assertIsNone(tracker(p.st)["held"][0]["brief"]["site"], "a site only on an on-foot contract")
 
+    def test_mx_r5_partly_indoors(self):
+        """Stage MIX (MX-R5): every candidate "mixed" gives `brief.site.where` "Partly indoors"
+        (`views.SITE_WHERE`); "mixed" beside "open", and "mixed" beside "indoors", give "?" (`site_for`'s
+        rule: no word merges two); a place that picks the one mixed site gives its word."""
+        doc = TC.briefs_doc()
+        for k in ("Example_Outpost_001", "Example_Cave_002"):
+            doc["sites"][k]["where"] = "mixed"
+        self.assertEqual(self.site(doc), {"where": "Partly indoors", "own": "The site's own people are hostile by default",
+                                          "candidates": "2 sites"})
+        self.assertEqual(self.site(doc, internal="Gang_Eliminate_Differ")["where"], "?", "mixed and open")
+        self.assertEqual(self.site(doc, "Go to Example Field", internal="Gang_Eliminate_Differ")["where"], "In the open")
+        doc = TC.briefs_doc()
+        doc["sites"]["Example_Outpost_001"]["where"] = "mixed"
+        self.assertEqual(self.site(doc)["where"], "?", "mixed and indoors")
+        self.assertEqual(self.site(doc, "Go to Remote Outpost near Example Moon", internal="Gang_Eliminate_Differ")["where"],
+                         "Partly indoors")
+        self.assertEqual(self.site(doc, "Go to Example Cave")["where"], "Indoors")
+        self.assertEqual(views.SITE_WHERE, {"indoors": "Indoors", "mixed": "Partly indoors", "open": "In the open"})
+
     def test_no_candidate_for_the_place_gives_every_site_and_none_with_none(self):
         doc = TC.briefs_doc()
         self.assertEqual(self.site(doc, "Go to Nowhere Known")["candidates"], "2 sites")

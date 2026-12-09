@@ -115,7 +115,7 @@ def briefs_doc():
         FAM_MIXED: _family("Zed Haulers", "haul-a-b", None, True, None, {"Easy": 1, "Super": 1}, contracts=2, mental=[3, 7], risk=[3, 3],
                            pay=[33250, 33250], has_deadline="some", rank=None, view="cargo"),
         FAM_FOOT: _family("Example Gang", "eliminate-target", "foot", False, None, {}, contracts=3,
-                          site={"sites": 3, "indoors": 2, "open": 1, "own_not_hostile": 1, "no_list": 1},
+                          site={"sites": 3, "indoors": 2, "mixed": 0, "open": 1, "own_not_hostile": 1, "no_list": 1},
                           rank=None, mental=[3, 3], risk=[4, 4]),
         FAM_NONE: _family(None, "story", None, None, None, {}, contracts=1, rank=None, rep=None, risk=[4, 4], mental=None,
                           systems=["Pyro"], view="mission"),
@@ -444,6 +444,129 @@ class SiteFor(TablesCase):
                                  {"candidates": 1, "where": "indoors", "own_people": None, "own_not_hostile": None})
 
 
+def foot_table(words, no_list=0):
+    """briefs_doc() with the foot family's two listed contracts naming len(`words`) invented sites (the
+    fixture's own three stay, named by no contract), the i-th reading words[i] (None: unread), and the
+    family's own counts to match (stage MIX)."""
+    d = briefs_doc()
+    keys = ["Example_Site_%03d" % i for i in range(len(words))]
+    for k, w in zip(keys, words):
+        d["sites"][k] = {"name": "Example Site " + k[-3:], "system": "Stanton", "setting": "surface", "types": [],
+                         "where": w, "where_src": "hand" if w else None,
+                         "own": {"groups": 1, "factions": {"Example Gang": 1}, "not_hostile": False}}
+    d["contracts"]["Gang_Eliminate_Agree"]["sites"] = keys
+    d["contracts"]["Gang_Eliminate_Differ"]["sites"] = keys[:1]
+    d["families"][FAM_FOOT]["site"] = {"sites": len(words), "indoors": words.count("indoors"),
+                                       "mixed": words.count("mixed"), "open": words.count("open"),
+                                       "own_not_hostile": 0, "no_list": no_list}
+    return d
+
+
+def counted(indoors, mixed, open_, n):
+    """The words of `n` sites: so many indoors, mixed and open, the rest unread."""
+    return ["indoors"] * indoors + ["mixed"] * mixed + ["open"] * open_ + [None] * (n - indoors - mixed - open_)
+
+
+# The site cell's texts (MX-R4, MIX.brief.md Part S step 3): (indoors, mixed, open, listed sites, text).
+SITE_TEXTS = ((5, 0, 0, 37, "Indoors at 5 of 37 sites"),
+              (0, 3, 0, 37, "Partly indoors at 3 of 37 sites"),
+              (0, 0, 4, 37, "Open at 4 of 37 sites"),
+              (5, 3, 0, 37, "Indoors at 5, partly at 3 of 37 sites"),
+              (5, 0, 12, 37, "Indoors at 5, open at 12 of 37 sites"),
+              (0, 3, 12, 37, "Partly indoors at 3, open at 12 of 37 sites"),
+              (6, 13, 33, 54, "Indoors at 6, partly at 13, open at 33 of 54 sites"),
+              (0, 0, 0, 37, "Site: ? (37 sites)"),
+              (0, 0, 0, 0, "Site: ?"))
+
+
+class PartlyIndoors(TablesCase):
+    """Stage MIX (T468): a site's third word, "mixed" ("Partly indoors"): MX-R3 (`site_facts` passes it
+    and answers None for any other word; `site_for` keeps its rule) and MX-R4 (the site cell's `mixed`
+    flag and its seven texts, the four of before unchanged)."""
+
+    def cell(self, words, no_list=0):
+        doc = contracts_answer(self.ref(briefs=foot_table(words, no_list)))[0]
+        return {r["key"]: r for r in doc["rows"]}[FAM_FOOT]["site"]
+
+    def test_mx_r3_site_facts_passes_the_three_words_and_no_other(self):
+        for word, want in (("mixed", "mixed"), ("indoors", "indoors"), ("open", "open"), ("underwater", None),
+                           ("Mixed", None), ("partly", None), ("", None), (None, None), (3, None), (["mixed"], None)):
+            with self.subTest(word=word):
+                doc = briefs_doc()
+                doc["sites"]["Example_Cave_002"]["where"] = word
+                self.assertEqual(self.ref(briefs=doc).site_facts("Example_Cave_002"),
+                                 {"where": want, "own_people": True, "own_not_hostile": False})
+        self.assertEqual(refdata.SITE_WORDS, ("indoors", "open", "mixed"))
+
+    def test_mx_r3_site_for_reads_a_word_only_when_every_candidate_has_it(self):
+        """Agree lists Outpost_001 and Cave_002 (both indoors in the fixture), Differ Outpost_001 and
+        Field_003 (open): every candidate "mixed" gives "mixed"; "mixed" beside "open" or beside
+        "indoors" gives None (no rule merges two words); a text that picks the one mixed site gives it."""
+        doc = briefs_doc()
+        doc["sites"]["Example_Outpost_001"]["where"] = "mixed"
+        doc["sites"]["Example_Cave_002"]["where"] = "mixed"
+        ref = self.ref(briefs=doc)
+        self.assertEqual(ref.site_for("Gang_Eliminate_Agree", None)["where"], "mixed")
+        self.assertIsNone(ref.site_for("Gang_Eliminate_Differ", None)["where"], "mixed and open")
+        self.assertEqual(ref.site_for("Gang_Eliminate_Differ", "Remote Outpost near Example Moon")["where"], "mixed")
+        self.assertEqual(ref.site_for("Gang_Eliminate_Differ", "Example Field")["where"], "open")
+        doc = briefs_doc()
+        doc["sites"]["Example_Outpost_001"]["where"] = "mixed"
+        ref = self.ref(briefs=doc)
+        self.assertIsNone(ref.site_for("Gang_Eliminate_Agree", None)["where"], "mixed and indoors")
+        self.assertEqual(ref.site_for("Gang_Eliminate_Agree", "Example Cave")["where"], "indoors")
+
+    def test_mx_r4_the_nine_texts_to_the_character(self):
+        """`site_text` directly and through the cell (each row's sites invented, the rest unread); rows
+        1, 3, 5, 8 and 9 are the texts of before (stage FW3b), unchanged."""
+        for indoors, mixed, open_, n, text in SITE_TEXTS:
+            with self.subTest(text=text):
+                self.assertEqual(catalogs.site_text(indoors, mixed, open_, n), text)
+                got = self.cell(counted(indoors, mixed, open_, n))
+                self.assertEqual((got["text"], got["sites"]), (text, number(n)))
+
+    def test_mx_r4_the_mixed_flag(self):
+        """`mixed` is worded as `indoors` and `open` are (`_flag_word`): all, some, none, and "?" where a
+        member is unknown (an unlisted contract, an unread site, a word the service does not know) and no
+        site reads "mixed"."""
+        cases = ((["mixed", "mixed", "mixed"], 0, ("none", "all", "none"), "Partly indoors at 3 of 3 sites"),
+                 (["mixed", "open"], 0, ("none", "some", "some"), "Partly indoors at 1, open at 1 of 2 sites"),
+                 (["mixed", "mixed"], 1, ("?", "some", "?"), "Partly indoors at 2 of 2 sites"),
+                 (["indoors", "mixed"], 2, ("some", "some", "?"), "Indoors at 1, partly at 1 of 2 sites"),
+                 (["indoors", "open"], 0, ("some", "none", "some"), "Indoors at 1, open at 1 of 2 sites"),
+                 (["indoors", "open"], 1, ("some", "?", "some"), "Indoors at 1, open at 1 of 2 sites"),
+                 (["indoors", None], 0, ("some", "?", "?"), "Indoors at 1 of 2 sites"),
+                 (["underwater", "open"], 0, ("?", "?", "some"), "Open at 1 of 2 sites"),
+                 ([], 2, ("?", "?", "?"), "Site: ?"))
+        for words, no_list, flags, text in cases:
+            with self.subTest(words=words, no_list=no_list):
+                got = self.cell(words, no_list)
+                self.assertEqual((got["indoors"], got["mixed"], got["open"]), flags)
+                self.assertEqual(got["text"], text)
+                self.assertEqual(list(got), ["sites", "indoors", "mixed", "open", "own_not_hostile", "no_list", "text",
+                                             "own_text"])
+
+    def test_mx_r4_three_figure_counts_are_whole(self):
+        """The longest of the seven with three-figure counts fits TEXT_CHARS uncut: 199, 199 and 199 of
+        227 directly (the brief's case: a cell's counts never pass its sites), 333 of each of 999 through
+        the cell."""
+        text = catalogs.site_text(199, 199, 199, 227)
+        self.assertEqual(text, "Indoors at 199, partly at 199, open at 199 of 227 sites")
+        self.assertLessEqual(len(text), catalogs.TEXT_CHARS)
+        got = self.cell(counted(333, 333, 333, 999))["text"]
+        self.assertEqual(got, "Indoors at 333, partly at 333, open at 333 of 999 sites")
+        self.assertLessEqual(len(got), catalogs.TEXT_CHARS)
+
+    def test_mx_r4_a_card_carries_the_cell(self):
+        ref = self.ref(briefs=foot_table(["indoors", "mixed", "open"]))
+        card = catalogs.family_card(ref, FAM_FOOT)
+        row = {r["key"]: r for r in contracts_answer(ref)[0]["rows"]}[FAM_FOOT]
+        self.assertEqual(card["site"], row["site"])
+        self.assertEqual((card["site"]["mixed"], card["site"]["text"]),
+                         ("some", "Indoors at 1, partly at 1, open at 1 of 3 sites"))
+        self.assertEqual(site_cell_disagreements([row], foot_table(["indoors", "mixed", "open"])["families"]), [])
+
+
 class PayAndLaw(TablesCase):
     """UP-R54's lookup, and `infraction`."""
 
@@ -512,7 +635,8 @@ def site_cell_disagreements(doc_rows, families):
     number(site.sites); `no_list` the family's in words (null for 0, "?" when not a whole number from
     0 up); for each fact the word is "all" only if its count equals `sites` and `no_list` is 0,
     "some" exactly when the count is above 0 and the word is not "all", and "none" or "?" exactly
-    when the count is 0. [(family key, what disagrees)], empty when all agree."""
+    when the count is 0; a fact's count that is not a whole number disagrees (stage MIX: `mixed` is
+    checked as `indoors` and `open` are). [(family key, what disagrees)], empty when all agree."""
     cells = {r["key"]: r["site"] for r in doc_rows}
     out = []
     for key, fam in families.items():
@@ -529,9 +653,11 @@ def site_cell_disagreements(doc_rows, families):
             out.append((key, "sites"))
         if cell["no_list"] != ((number(nl) if nl else None) if whole else "?"):
             out.append((key, "no_list"))
-        for fact in ("indoors", "open", "own_not_hostile"):
+        for fact in ("indoors", "mixed", "open", "own_not_hostile"):
             count, word = site.get(fact), cell[fact]
-            if (word == "all" and not (count == site.get("sites") and whole and nl == 0)
+            if type(count) is not int:
+                out.append((key, fact))
+            elif (word == "all" and not (count == site.get("sites") and whole and nl == 0)
                     or (word == "some") != (count > 0 and word != "all")
                     or (word in ("none", "?")) != (count == 0)):
                 out.append((key, fact))
@@ -571,7 +697,7 @@ class ContractCatalog(TablesCase):
         self.assertEqual(mixed["solo"], {"text": "Not soloable", "worst": 7})
         self.assertEqual((none["giver"], none["law"], none["rep"], none["pay"], none["pay_from"], none["blueprints"]),
                          (None, None, None, None, None, None))
-        self.assertEqual(foot["site"], {"sites": "3", "indoors": "some", "open": "some", "own_not_hostile": "some",
+        self.assertEqual(foot["site"], {"sites": "3", "indoors": "some", "mixed": "?", "open": "some", "own_not_hostile": "some",
                                         "no_list": "1", "text": "Indoors at 2, open at 1 of 3 sites",
                                         "own_text": "The site's own people are not hostile by default at 1 of 3 sites"})
 
@@ -739,16 +865,16 @@ class ContractCatalog(TablesCase):
         one = {"Gang_Eliminate_Agree": ["Example_Cave_002"], "Gang_Eliminate_Differ": ["Example_Cave_002"]}
         field = {"Gang_Eliminate_Agree": ["Example_Field_003"], "Gang_Eliminate_Differ": None}
         none = {"Gang_Eliminate_Agree": None, "Gang_Eliminate_Differ": None}
-        cave_site = {"sites": 1, "indoors": 1, "open": 0, "own_not_hostile": 0}
+        cave_site = {"sites": 1, "indoors": 1, "mixed": 0, "open": 0, "own_not_hostile": 0}
         # one listed site, indoors, with no people of its own who are not hostile
         got = cell(dict(cave_site, no_list=1), one)[1][FAM_FOOT]["site"]
-        self.assertEqual(got, {"sites": "1", "indoors": "some", "open": "?", "own_not_hostile": "?", "no_list": "1",
+        self.assertEqual(got, {"sites": "1", "indoors": "some", "mixed": "?", "open": "?", "own_not_hostile": "?", "no_list": "1",
                                "text": "Indoors at 1 of 1 sites", "own_text": "The site's own people: ?"})
         got = cell(dict(cave_site, no_list=0), one)[1][FAM_FOOT]["site"]
-        self.assertEqual(got, {"sites": "1", "indoors": "all", "open": "none", "own_not_hostile": "none", "no_list": None,
+        self.assertEqual(got, {"sites": "1", "indoors": "all", "mixed": "none", "open": "none", "own_not_hostile": "none", "no_list": None,
                                "text": "Indoors at 1 of 1 sites", "own_text": None})
         # one listed site in the open whose people are not hostile
-        field_site = {"sites": 1, "indoors": 0, "open": 1, "own_not_hostile": 1}
+        field_site = {"sites": 1, "indoors": 0, "mixed": 0, "open": 1, "own_not_hostile": 1}
         got = cell(dict(field_site, no_list=0), field)[1][FAM_FOOT]["site"]
         self.assertEqual((got["indoors"], got["open"], got["own_not_hostile"], got["no_list"]), ("none", "all", "all", None))
         got = cell(dict(field_site, no_list=2), field)[1][FAM_FOOT]["site"]
@@ -759,13 +885,13 @@ class ContractCatalog(TablesCase):
         self.assertEqual((got[FAM_FOOT]["site"], got[FAM]["site"]), (None, None))
         # no listed site at all: a cell of three "?", unlisted contracts or none (no member is "?")
         self.assertEqual(cell({"sites": 0, "no_list": 3}, none)[1][FAM_FOOT]["site"],
-                         {"sites": "0", "indoors": "?", "open": "?", "own_not_hostile": "?", "no_list": "3", "text": "Site: ?",
+                         {"sites": "0", "indoors": "?", "mixed": "?", "open": "?", "own_not_hostile": "?", "no_list": "3", "text": "Site: ?",
                           "own_text": "The site's own people: ?"})
         self.assertEqual(cell({"sites": 0, "no_list": 0}, none)[1][FAM_FOOT]["site"],
-                         {"sites": "0", "indoors": "?", "open": "?", "own_not_hostile": "?", "no_list": None, "text": "Site: ?",
+                         {"sites": "0", "indoors": "?", "mixed": "?", "open": "?", "own_not_hostile": "?", "no_list": None, "text": "Site: ?",
                           "own_text": "The site's own people: ?"})
         # a no_list missing or malformed: one unknown member, worded "?": neither "all" nor "none"
-        missing = {"sites": "1", "indoors": "some", "open": "?", "own_not_hostile": "?", "no_list": "?",
+        missing = {"sites": "1", "indoors": "some", "mixed": "?", "open": "?", "own_not_hostile": "?", "no_list": "?",
                    "text": "Indoors at 1 of 1 sites", "own_text": "The site's own people: ?"}
         self.assertEqual(cell(dict(cave_site), one)[1][FAM_FOOT]["site"], missing)
         for bad in (None, -1, True, False, "2", 1.5, [1]):
@@ -784,7 +910,8 @@ class ContractCatalog(TablesCase):
         families = briefs_doc()["families"]
         self.assertEqual(site_cell_disagreements(doc["rows"], families), [])
         for change, want in ((("indoors", 0), "indoors"), (("open", 0), "open"), (("own_not_hostile", 0), "own_not_hostile"),
-                             (("sites", 4), "sites"), (("no_list", 0), "no_list")):
+                             (("sites", 4), "sites"), (("no_list", 0), "no_list"), (("mixed", 1), "mixed"),
+                             (("mixed", None), "mixed")):
             with self.subTest(change=change):
                 fams = copy.deepcopy(families)
                 fams[FAM_FOOT]["site"][change[0]] = change[1]
@@ -794,7 +921,7 @@ class ContractCatalog(TablesCase):
         self.assertIn((FAM, "no cell"), site_cell_disagreements(doc["rows"], fams))
         # "all" said where the family counts fewer sites with the fact than it has sites
         d = briefs_doc()
-        d["families"][FAM_FOOT]["site"] = {"sites": 1, "indoors": 1, "open": 0, "own_not_hostile": 0, "no_list": 0}
+        d["families"][FAM_FOOT]["site"] = {"sites": 1, "indoors": 1, "mixed": 0, "open": 0, "own_not_hostile": 0, "no_list": 0}
         d["contracts"]["Gang_Eliminate_Agree"]["sites"] = ["Example_Cave_002"]
         d["contracts"]["Gang_Eliminate_Differ"]["sites"] = None
         doc = contracts_answer(self.ref(briefs=d))[0]

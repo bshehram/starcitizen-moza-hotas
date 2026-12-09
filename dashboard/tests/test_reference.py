@@ -1631,8 +1631,8 @@ class Briefs(unittest.TestCase):
             with self.subTest(family=key):
                 self.assertEqual(f['contracts'], named.get(key, 0))
                 self.assertEqual(key.split('/')[1], f['shape'])
-                self.assertTrue(f['site'] is None or set(f['site']) == {'sites', 'indoors', 'open', 'own_not_hostile',
-                                                                         'no_list'})
+                self.assertTrue(f['site'] is None or set(f['site']) == {'sites', 'indoors', 'mixed', 'open',
+                                                                         'own_not_hostile', 'no_list'})
                 self.assertTrue(f['ladder'] is None or f['ladder'] in d['ladders'])
                 self.assertEqual(sum(f['tiers'].values()), sum(1 for b in self.rows.values()
                                                                if b['family'] == key and b['tier']))
@@ -1988,14 +1988,15 @@ class Sites(unittest.TestCase):
                                                                                         '4-9': 25, '10-49': 55}))
         self.assertEqual((r['sites_indoors'], r['site_slots_no_search'], r['site_search_partial'],
                           r['site_no_mission_location']), (34, 6, 0, 0))
+        self.assertEqual((r['sites_mixed'], r['sites_open'], r['sites_hand']), (0, 0, 0))   # MIX: no hand entry yet
         self.assertEqual(r['sites_by_interior_tag'], {'Bunker': 20, 'DrugBunker': 9, 'Cave': 0, 'Station': 0,
                                                       'DistributionCentres/Sublocations/Interior_SurfaceRooms': 9,
                                                       'RockcrackerDungeon/Sublocations': 5})
         self.assertEqual((r['factions'], r['factions_hostile']), (60, 15))
         self.assertEqual(len(self.sites), r['sites'])
         for k in ('site_contracts', 'no_site_list', 'site_lists', 'factions', 'factions_hostile', 'sites',
-                  'sites_interior_own', 'sites_own_no_interior', 'sites_no_own', 'sites_indoors',
-                  'sites_by_interior_tag', 'site_slots_no_search', 'site_search_partial', 'site_no_mission_location'):
+                  'sites_interior_own', 'sites_own_no_interior', 'sites_no_own', 'sites_indoors', 'sites_mixed',
+                  'sites_open', 'sites_hand', 'sites_by_interior_tag', 'site_slots_no_search', 'site_search_partial', 'site_no_mission_location'):
             self.assertIn(k, self.hand['expect']['counts'])           # held by --check, not only here
 
     def test_rows(self):
@@ -2019,15 +2020,15 @@ class Sites(unittest.TestCase):
         self.assertNotIn('allies', json.dumps(self.sites).lower())
 
     def test_open_only_from_a_hand_entry_with_its_src(self):
-        """UP-R12: every hand entry carries a non-empty src and a word of open or indoors; no site is "open"
-        unless a hand entry with a src matches its key. An entry without a src stops the run."""
+        """UP-R12: every hand entry carries a non-empty src and one of the three words; no site is "open" or
+        "mixed" unless a hand entry with a src matches its key. An entry without a src stops the run."""
         br = import_generator()
         for e in self.hand['sites']:
             with self.subTest(entry=e):
                 self.assertTrue(str(e.get('src') or '').strip())
-                self.assertIn(e['where'], ('open', 'indoors'))
+                self.assertIn(e['where'], ('open', 'indoors', 'mixed'))
         for key, s in self.sites.items():
-            if s['where'] == 'open':
+            if s['where'] in ('open', 'mixed'):
                 self.assertEqual(s['where_src'], 'hand')
                 self.assertTrue(any(re.search(e['match'], key) and e['src'].strip() for e in self.hand['sites']))
         for bad in ({'match': '^X', 'where': 'open', 'src': ''}, {'match': '^X', 'where': 'open'},
@@ -2046,6 +2047,63 @@ class Sites(unittest.TestCase):
         self.assertEqual(br.site_where(['Outpost', 'BunkerLike'], ['Bunker'], [], 'Other_Site'), (None, None))
         surface = [k for k, s in self.sites.items() if s['setting'] == 'surface' and s['where'] is None]
         self.assertTrue(surface)                     # surface sites with no interior tag and no hand entry: null
+
+    def test_three_words(self):
+        """MX-R1 (T468 stage MIX): a hand entry's `where` is "open", "indoors" or "mixed", each returned with its
+        src; any other word ("both", "partly", "Mixed", an empty one) stops the run with a message naming the three."""
+        br = import_generator()
+        self.assertEqual(br.SITE_WORDS, ('open', 'indoors', 'mixed'))
+        for word in ('open', 'indoors', 'mixed'):
+            with self.subTest(word=word):
+                hand = [{'match': '^Invented_', 'where': word, 'src': 'an invented source for the test'}]
+                self.assertEqual(br.hand_where(hand, 'Invented_Site_001'), (word, 'an invented source for the test'))
+                self.assertIsNone(br.hand_where(hand, 'Other_Site'))
+        for word in ('both', 'partly', 'Mixed', ''):
+            with self.subTest(word=word), self.assertRaises(SystemExit) as stop:
+                br.hand_where([{'match': '^Invented_', 'where': word, 'src': 'a page'}], 'Invented_Site_001')
+            self.assertIn('a `where` of "open", "indoors" or "mixed" and a non-empty `src` (UP-R12)', str(stop.exception.code))
+
+    def test_mixed_from_a_hand_entry_wins_over_the_type_tag(self):
+        """MX-R1: a hand entry "mixed" gives ("mixed", "hand"), also for a site with an interior tag; the first
+        entry that matches wins."""
+        br = import_generator()
+        hand = [{'match': '^Invented_Site_', 'where': 'mixed', 'src': 'an invented source for the test'},
+                {'match': '^Invented_', 'where': 'open', 'src': 'another invented source'}]
+        self.assertEqual(br.site_where(['Outpost'], ['Bunker'], hand, 'Invented_Site_001'), ('mixed', 'hand'))
+        self.assertEqual(br.site_where(['Bunker', 'Outpost'], ['Bunker'], hand, 'Invented_Site_001'), ('mixed', 'hand'))
+        self.assertEqual(br.site_where(['Bunker/Small'], ['Bunker'], hand, 'Invented_Site_001'), ('mixed', 'hand'))
+        self.assertEqual(br.site_where(['Bunker'], ['Bunker'], hand, 'Invented_Other'), ('open', 'hand'))
+        self.assertEqual(br.site_where(['Bunker'], ['Bunker'], hand, 'Other_Site'), ('indoors', 'type tag'))
+
+    def test_counts_over_an_invented_table(self):
+        """MX-R2: over an invented table with all three words, a family's `site.mixed` counts the different sites
+        of its on-foot rows' lists that read "mixed" (beside indoors and open; a null word counts in `sites` only),
+        and `_meta.read.sites_mixed` the sites that do."""
+        br = import_generator()
+
+        def site(where, nh=None):
+            return {'where': where, 'where_src': None if where is None else ('type tag' if where == 'indoors' else 'hand'),
+                    'types': [], 'own': None if nh is None else {'groups': 1, 'factions': {'A': 1}, 'not_hostile': nh}}
+        sites = {'I1': site('indoors', False), 'I2': site('indoors'), 'M1': site('mixed', True), 'M2': site('mixed'),
+                 'M3': site('mixed'), 'O1': site('open', True), 'N1': site(None)}
+        members = [{'_foot': True, 'sites': ['I1', 'M1', 'O1']}, {'_foot': True, 'sites': ['M1', 'M2', 'N1']},
+                   {'_foot': True, 'sites': None}, {'_foot': False, 'sites': ['M3', 'I2']}]
+        self.assertEqual(br.family_site(members, sites),
+                         {'sites': 5, 'indoors': 1, 'mixed': 2, 'open': 1, 'own_not_hostile': 2, 'no_list': 1})
+        self.assertEqual(list(br.family_site(members, sites)),
+                         ['sites', 'indoors', 'mixed', 'open', 'own_not_hostile', 'no_list'])
+        self.assertEqual(br.family_site([{'_foot': True, 'sites': ['M2', 'M3']}], sites)['mixed'], 2)
+        self.assertEqual(br.family_site([{'_foot': True, 'sites': ['I1', 'O1']}], sites)['mixed'], 0)
+        self.assertIsNone(br.family_site([{'_foot': False, 'sites': ['M1']}], sites))
+
+        class Reader:
+            interior = ['Bunker']
+
+            def counts(self):
+                return {}
+        got = br.site_counts(Reader(), sites)
+        self.assertEqual((got['sites'], got['sites_indoors'], got['sites_mixed'], got['sites_open'], got['sites_hand']),
+                         (7, 2, 3, 1, 4))
 
     def test_own_people_rule(self):
         """not_hostile: true when any group's faction is not Hostile by default, false when every one is, null
@@ -2153,6 +2211,7 @@ class Sites(unittest.TestCase):
                 st = f['site']
                 self.assertEqual(st['sites'], len(keys))
                 self.assertEqual(st['indoors'], sum(1 for k in keys if self.sites[k]['where'] == 'indoors'))
+                self.assertEqual(st['mixed'], sum(1 for k in keys if self.sites[k]['where'] == 'mixed'))
                 self.assertEqual(st['open'], sum(1 for k in keys if self.sites[k]['where'] == 'open'))
                 self.assertEqual(st['own_not_hostile'],
                                  sum(1 for k in keys if (self.sites[k]['own'] or {}).get('not_hostile') is True))
