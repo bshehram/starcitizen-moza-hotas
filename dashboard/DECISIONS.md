@@ -578,6 +578,24 @@ hold two spaces, 22 a straight apostrophe the game may print as a curly one). A 
 ship ("Drake Golem" for a "Drake Golem OX" record) still changes nothing. *Who:* Claude's design (the
 Architect of T442, after its review), open to change.
 
+**VW-36. Combat's look: the cautions in one band on foot, what the contract brings beside the objective
+in a ship (Dec 8).** The user chose from the CB-D captures (UPDATES phase 3; the filed design is
+`design/updates/combat/COMBAT.md`): on an on-foot contract the cautions sit in one band directly under
+the contract card (option A); in a ship, the contract's records (what it brings) stand beside the
+objective and the tally comes after (option A). They also changed the lead's three calls: "Not
+soloable" is a caution on foot only, a plain line in a ship; "Partly indoors" is never toned; an
+on-foot contract's site line reading "?" is toned as a caution (their "make it louder"; the lead's
+reading: that line only, "Site's people ?" and a family card's "Site: ?" stay plain). Faction names are
+the game's own where its text has one (XenoThreat, Headhunters, Nine Tails, ASD, People's Alliance),
+the tag's words only where it has none. The lead's ruling the same afternoon: on an on-foot contract
+the site line never gives way. The lead's readings, open to change: a ship row's group mark in the
+contract table is plain, and so is a ship family's card group line. *Who:* the user, Dec 8, about 4:22
+PM, through AskUserQuestion (the two layouts and the names as recommended; the three calls against the
+lead's drawing). *Turned down:* option B on foot (the cautions first inside the records pane: the view
+ran over in two landscape frames) and in a ship (the tally first: none of the contract's 12 record
+lines kept); the three calls as first drawn. *Source:* the design's review and confirming review, task
+T470, and the rulings U82 to U96 (`.claude/scbot/notes/UPD3/`, git-ignored).
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
