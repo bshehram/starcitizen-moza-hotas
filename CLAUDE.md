@@ -630,9 +630,10 @@ Open or waiting on the user (the item has the detail):
   12's open question (docking was never tried on the AP tap). All three keys are confirmed working
   in a ship: ALT that evening by the dashboard's recording and the log, AP by the user's report of
   2026-12-09, and FD on the morning of 2026-12-09 by the recording and the log (a press of 237 ms
-  in the Golem OX at the Pyro Gateway, followed by the jump). Open: a press of 0.25 s or longer
-  firing on FD or ALT, what the press mode adds over the old tap. Every FD and ALT press seen
-  working so far was shorter than that, short enough that the old tap may also have fired.
+  in the Golem OX at the Pyro Gateway, followed by the jump). Open: a press past 0.25 s firing
+  on FD or ALT, what the press mode adds over the old tap. Every FD and ALT press seen working so
+  far was 0.25 s or shorter (on 2026-12-09 FD at 236 ms, ALT twice at exactly 250 ms, the old tap's
+  limit), short enough that the old tap may also have fired.
 
 ---
 

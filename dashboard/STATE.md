@@ -883,7 +883,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | --- | --- |
 | `where` | The leg's place or the current place, or null. |
 | `goal` | `{"title": "RMC for repairs", "held", "need", "unit", "fill", "sub"}` from the run's salvage goal, or null. The log cannot see what is scraped: held is the plan's. |
-| `hold` | `{"title": "RSI Salvation hold", "scu", "sub"}` from the ship's cargo grid, or null (no ship, or no grid figure). |
+| `hold` | `{"title": "RSI Salvation hold", "scu", "sub"}` from the ship's cargo grid, or null (no ship, or no grid figure). The grid figure is `facts.ship_info`'s `cargo_scu` when it is a finite number above 0 (not a bool), as Cargo's `grid` reads it; any other value (a text, NaN, 0, a negative, an infinity) counts as no grid figure, and costs the hold only, not the view (T537, a guard of its own). |
 | `next` | The plan's next step for the salvage, or null. |
 | `scan` | The salvage readings list, in the Mining list's shape (`{"title", "groups", "more", "foot"}`, one group with a null label; `target` and `near` false on every row), from salvage.json at the spot found as Mining finds its own: `"Scan readings at ARC L4"` (or `"Scan readings here"` when the table gives the spot no name) with what the records place there, or `"Scan readings · any field"` with every preset's (no spot, or one with no salvage placed). Rows: `"Derelict · 890"` with no count; `"Hull piece"` `"×1"`; `"Hull pieces"` `"×2"`; `"6,000+"` `"Scrap field, up to 30,000"` `"×3 to ×15"`. Two rows of one number: the derelict first. `foot`: `"Every hull piece and scrap piece reads 2,000: reading ÷ 2,000 = pieces."` when they share one value, and `"A lone 1,700 can also be a cargo container."` when the table has the containers' value. Null when salvage.json is missing, not JSON, of another shape, or holds no reading. |
 | `contract` | A salvage contract, or null. |
@@ -1002,7 +1002,7 @@ on-foot families come first. A card of an on-foot family (invented values):
 | `head` | `"Hauling Quartz · 2 stops"`, `"Courier · 2 stops"`, `"Trade run"`, or null. |
 | `this_stop` | `{"big", "unit", "kind", "here", "sub", "verified"}`: the current stop, `big` the SCU left to move (`"8"` with `unit` `"SCU off"` or `"SCU on"`) or the item for a courier (`"Data Probe"` with `"to pick up"` or `"to drop off"`); `here` true when the user is at it; null with no stop. `verified` as a stop's (not drawn since T221). |
 | `contract_total` | `{"big": "24", "unit": "SCU", "sub": "in 2 stops"}`, or for a courier `{"big": "2", "unit": "stops", "sub": "1 pickup, 1 drop-off"}`, or null. |
-| `grid` | `{"title": "Drake Golem OX grid", "big": "64", "unit": "SCU", "sub"}` with `sub` `"room to spare"`, `"exactly full"`, `"8 SCU more than the grid"` or `"cargo grid"`; null without a grid figure. |
+| `grid` | `{"title": "Drake Golem OX grid", "big": "64", "unit": "SCU", "sub"}` with `sub` `"room to spare"`, `"exactly full"`, `"8 SCU more than the grid"` or `"cargo grid"`; null without a grid figure. The grid figure is `facts.ship_info`'s `cargo_scu` when it is a finite number above 0 (not a bool); any other value (a text, NaN, 0, a negative, an infinity) counts as no grid figure, and costs `grid` only, not the rest of Cargo (T537, a guard of its own). |
 | `next` | The plan's next step: the current leg's `do` (`"Haul the lots home"`), as Salvage sends it, or null (no plan, no current leg, or a leg with no `do`). The page leads with it when no stop is under way. |
 | `keys` | A list of one controls item, for landing and loading requests at a stop, or null. |
 | `contract` | A cargo contract, or null. |
@@ -1059,7 +1059,8 @@ contract's, as before; the manifest carries its own `grid`.
   `state` is "now" or "open" of the total less the amount, never under 0: `{"scu": "46", "at_least":
   false, "text": "46 SCU still to deliver"}`, "at least ..." exactly when the total is; `scu` null and
   `text` "?" where the total's are; null where `total` is. At the accept it equals `total`.
-- `grid`: null when the seated ship has no grid figure (as the top-level `grid`). Else
+- `grid`: null when the seated ship has no grid figure (as the top-level `grid`: a `cargo_scu` that
+  is not a finite number above 0 counts as none, and costs `manifest.grid` only, T537). Else
   `{"title": "Drake Golem OX grid", "big": "64", "unit": "SCU", "sub", "fits", "tone"}`, comparing the
   grid `g` with `need`, `left`'s sum (none when `left` is null or has no figure):
 
@@ -1147,7 +1148,7 @@ own row (DECISIONS DP-13); every sum of prices is an estimate and starts "est.";
 aboard ("bought, no sale logged"; a sale's bare number "as logged"). "Picked goods showing" means
 `picks.goods.showing` is "picks": the group's `items`, in order, at most 6 (`views.MAX_GOODS`); with
 `ctx.picks` None (a model made without the board) nothing shows. The grid is the one `grid` reads
-(`facts.ship_info`'s `cargo_scu`), a number above 0, else none.
+(`facts.ship_info`'s `cargo_scu`), a finite number above 0 (not a bool), else none.
 
 | Key | Notes |
 | --- | --- |
