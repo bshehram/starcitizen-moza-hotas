@@ -1,10 +1,10 @@
 {
-  "_about": "Proposed project settings for the SCBOT crew guard. Inert here: Claude Code reads settings only from .claude/. `python tools/scbot.py install` merges this into .claude/settings.json and writes each hook's command itself: the absolute path of the Python that ran install, and a launcher (-I -S -c, marked scbot-guard-hook) that runs the installed copy at the absolute path of .claude/scbot/bin/scbot.py and cannot exit with code 2, so a missing script blocks nothing. Automatic compaction is on in this project (plan T529, 2026-12-09): the window is 930,000 tokens, by the key and by the variable, so Claude Code compacts a conversation near 897,000 (about 90% of a 1M context); idle compaction stays off. An install retires what an earlier install set and this file no longer carries (DISABLE_AUTO_COMPACT). See prompts/SCBOT-README.md.",
+  "_about": "Proposed project settings for the SCBOT crew guard. Inert here: Claude Code reads settings only from .claude/. `python tools/scbot.py install` merges this into .claude/settings.json and writes each hook's command itself: the absolute path of the Python that ran install, and a launcher (-I -S -c, marked scbot-guard-hook) that runs the installed copy at the absolute path of .claude/scbot/bin/scbot.py and cannot exit with code 2, so a missing script blocks nothing. Automatic compaction is on in this project (plan T529, 2026-12-09): the window is 783,000 tokens, by the key and by the variable, so Claude Code compacts a conversation near 750,000 (about 75% of a 1M context; 930,000 and about 90% until the user moved it on 2026-12-09); idle compaction stays off. An install retires what an earlier install set and this file no longer carries (DISABLE_AUTO_COMPACT). See prompts/SCBOT-README.md.",
   "autoCompactEnabled": true,
   "idleCompaction": false,
-  "autoCompactWindow": 930000,
+  "autoCompactWindow": 783000,
   "env": {
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "930000",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "783000",
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "8",
     "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
   },

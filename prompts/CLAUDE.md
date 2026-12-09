@@ -1,6 +1,6 @@
 # `prompts/` — working notes for Claude
 
-The prompts and settings sources behind the SCBOT crew: one lead session that is compacted near 90
+The prompts and settings sources behind the SCBOT crew: one lead session that is compacted near 75
 percent and carries on from its state file, up to eight sub-agents, and a line on every crew
 member's context. The user's own guide is [`SCBOT-README.md`](SCBOT-README.md); it
 has the design, the table of what enforces each limit, and the install steps. This file is for
@@ -50,8 +50,10 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   suggest `claude --agent scbot-worker` for a stand-alone lead: it replaces the whole system
   prompt and, with `Agent` disallowed, such a session cannot run a crew.
 - **The numbers appear in several places and have to change together:** the lead's lines in compact
-  mode (75 and 80 the state notice, 85 the hold while its state file is stale, 95 the ceiling,
-  and between them Claude Code's own trigger: a window of 930,000, which compacts near 897,000),
+  mode (60 and 65 the state notice, 70 the hold while its state file is stale, 80 the ceiling,
+  65 the level under which a lead's automatic compaction is said as early, and between the hold
+  and the ceiling Claude Code's own trigger: a window of 783,000, which compacts near 750,000;
+  `WINDOW_MIN` in the script, 750,000, is the smallest window `check` passes),
   the lead's lines in closing mode (60, 80, 90: heads-up, pending closing, and reading closed at
   the line + 10, its hard closing), the
   crew's three steps (25 plan the rest to fit, 40 its pending closing and wrap up, 45 only the
@@ -69,7 +71,9 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   then; lead 80 (reading closed at 90) since 2026-12-06, the crew's unchanged, the user's
   choice. On 2026-12-09 the user chose compaction for the lead instead of a close at a line
   (the plan is `.claude/scbot/notes/T529/PLAN.md`): from that plan's install on, the 60, 80 and
-  90 are the lines of a session that cannot compact.
+  90 are the lines of a session that cannot compact. That plan put the compaction near 90
+  percent (a window of 930,000, the lines 75, 80, 85 and 95, early under 80, `WINDOW_MIN`
+  900,000); later the same day the user moved it to near 75 percent, with the lines above.
 - **Two modes, and the words for them.** In the guard a top-level session is in compact mode
   (Claude Code will compact it) or in closing mode (its hook environment has
   `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` set, so it keeps the closing rule of 2026-12-06).
@@ -128,7 +132,7 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
 - **The guard fails open and never ends an agent.** It only refuses a new tool call, with the
   reason. Keep both properties: the user's rule is that a sub-agent is never halted in the
   middle of its work, and a guard that failed closed would freeze every session at once. Every
-  refusal has a way out that needs no reading: the hold at 85 percent opens on a write of the
+  refusal has a way out that needs no reading: the hold at 70 percent opens on a write of the
   state file, and the gate after a compaction on two reads, which stay open.
 - **Labels.** A top-level session gets the lowest free `SCBOT-N` among the live sessions
   (`assign_label`). The dashboard's terminal session has a series of its own, `DASH-N`
@@ -354,7 +358,8 @@ role prompts.
   documented". **The way out if a hook ever blocks everything:** `python tools/scbot.py
   uninstall`, from a plain terminal in the repo root. Until the guard of
   plan T529 is installed, automatic compaction is off in every project of the user's (the
-  install of 2026-12-04). That plan's install turns it on in this project only, near 90 percent,
+  install of 2026-12-04). That plan's install turns it on in this project only, near 90 percent
+  (near 75 percent from the install after the user moved the point, later on 2026-12-09),
   and leaves it off in the others (the user's answer of 2026-12-09); the guard runs only in this
   one.
 - **The first compactions' record** (plan T529). Early in the first session started after that
@@ -363,7 +368,8 @@ role prompts.
   status --session SCBOT-1` then showed: which of the three hooks fired (`PreCompact`,
   `PostCompact`, `SessionStart` with source `compact`), the tokens before and after, and the
   gate opening after the two reads. Then the same for the first automatic one: the tokens it
-  came at, which the documentation implies is near 897,000.
+  came at, which the documentation implies is near 750,000 with the window at 783,000 (near
+  897,000 under the first install's 930,000).
 
 ## Questions waiting for the user
 

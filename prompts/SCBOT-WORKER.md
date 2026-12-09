@@ -362,7 +362,7 @@ crew of your own.
 - Read [`../SCBOT.md`](../SCBOT.md) whole. Its sections *Running a crew*, *Context budget*,
   *Other sessions* and *Leaving things for the next session* apply to you exactly as they do
   to the orchestrator: at most eight sub-agents running at once, a state file kept current,
-  a compaction near 90 percent instead of a close at a line, a close only on my word,
+  a compaction near 75 percent instead of a close at a line, a close only on my word,
   questions to me with AskUserQuestion, and what to do until the guard is installed. After
   a compaction, read this file whole again, then `SCBOT.md`.
 - For a big job, split it into pieces whose files do not overlap, give each to a Worker with a

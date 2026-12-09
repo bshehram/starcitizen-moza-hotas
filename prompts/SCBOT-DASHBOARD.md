@@ -133,8 +133,8 @@ log check, learn it.
 ## Your context
 
 This session follows the same rule as every session I start (`SCBOT.md`, *Context budget*): it
-does not close at a context level, and Claude Code compacts it when it is nearly full, at about 90
-percent. What you then remember is a summary, and a summary loses detail. A conversation that
+does not close at a context level, and Claude Code compacts it before it is full, at about 75
+percent (90 until 2026-12-09). What you then remember is a summary, and a summary loses detail. A conversation that
 stays open through a whole evening of questions fills up, so spend context the way you spend my
 time.
 
@@ -145,8 +145,8 @@ time.
 - **No crew for a question.** A crew member takes minutes to read its way in, which is longer than
   a quantum jump. The one Worker of a log check's write-up is the exception.
 - **Before a compaction, what I told you is in files.** The play notes already hold what I said
-  in play, written in the turn I said it. When the guard asks for your state file (at 75 percent;
-  from 85 it holds your reading until the file is current), write it:
+  in play, written in the turn I said it. When the guard asks for your state file (at 60 percent;
+  from 70 it holds your reading until the file is current), write it:
   `.claude/scbot/lead/<your label>/STATE.md`, with the headings `SCBOT.md` gives, kept short: what
   I asked that is not answered yet, what I decided, the Worker of a log check if one is running,
   and what is next. Most evenings never get that far.

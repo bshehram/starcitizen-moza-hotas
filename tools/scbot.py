@@ -163,11 +163,11 @@ def env_int(name, default):
 # values, so the guide's table can be held against the script.
 SETTINGS = (
     ("SCBOT_LEAD_LIMIT", 80, "a lead that cannot compact is pending closing at this percent"),
-    ("SCBOT_LEAD_STATE", 75, "a lead that compacts is told to bring its state file up to date"),
-    ("SCBOT_LEAD_HOLD", 85, "a lead that compacts is held from here while its state file is "
+    ("SCBOT_LEAD_STATE", 60, "a lead that compacts is told to bring its state file up to date"),
+    ("SCBOT_LEAD_HOLD", 70, "a lead that compacts is held from here while its state file is "
                             "stale"),
-    ("SCBOT_LEAD_CEILING", 95, "a lead that compacts and was not compacted: reading closes"),
-    ("SCBOT_LEAD_COMPACT_MIN", 80, "a lead's automatic compaction under this is said as early"),
+    ("SCBOT_LEAD_CEILING", 80, "a lead that compacts and was not compacted: reading closes"),
+    ("SCBOT_LEAD_COMPACT_MIN", 65, "a lead's automatic compaction under this is said as early"),
     ("SCBOT_CREW_COMPACT_BLOCK", 60, "a sub-agent's automatic compaction under this is blocked"),
     ("SCBOT_CREW_LIMIT", 45, "percent at which a sub-agent is at its cap"),
     ("SCBOT_CREW_MAX", 8, "sub-agents running at once per session"),
@@ -1149,7 +1149,7 @@ def header_line(record):
 def state_notice_text(record, m):
     return ("SCBOT guard: this session's context is at %s. Bring your state file up to date now, "
             "whatever you are in the middle of: %s. Its second line, ready to paste: `%s`. Its "
-            "headings, in order: %s. Claude Code compacts this session at about 90%% of its "
+            "headings, in order: %s. Claude Code compacts this session at about 75%% of its "
             "context, and from %d%% the guard holds your reading and crew starts while the file "
             "is older than your newest crew event or the user's newest prompt." % (
                 figure(m), rel(state_file(record)), header_line(record),
@@ -1177,7 +1177,7 @@ def state_notice(record, m):
 
 def ceiling_text(record, m):
     return ("SCBOT guard: this session's context is at %s, past %d%%. The compaction that should "
-            "have come at about 90%% did not. Reading beyond this session's own notes, memory "
+            "have come at about 75%% did not. Reading beyond this session's own notes, memory "
             "and the saved reports is closed, so that it does not run into the context limit. "
             "Bring your state file (%s) up to date, ask the user to type `/compact`, and wait. "
             "Still open: %s." % (figure(m), LEAD_CEILING, rel(state_file(record)),
@@ -1185,7 +1185,7 @@ def ceiling_text(record, m):
 
 
 def ceiling_user_text(record, m):
-    return ("SCBOT guard: %s is at %s and was not compacted at about 90%%. Type `/compact` in "
+    return ("SCBOT guard: %s is at %s and was not compacted at about 75%%. Type `/compact` in "
             "that session." % (record["label"], figure(m)))
 
 
@@ -1229,7 +1229,7 @@ def mode_notice(record):
     if record.get("mode") == "compact":
         window = window_for(record.get("model")) or ONE_M
         return ("Rules it enforces here: this session compacts: Claude Code compacts it at about "
-                "90%% of its context (window %s tokens), it does not close at a context level, "
+                "75%% of its context (window %s tokens), it does not close at a context level, "
                 "its state file is %s, header line `%s`; it closes only when the user says so. "
                 "The guard tells it to bring the state file up to date at %d%% and %d%%, holds its "
                 "reading and crew starts from %d%% while that file is stale, and after a "
@@ -1713,7 +1713,7 @@ def on_pre_compact(inp):
         log("an automatic compaction of %s came early, at %s" % (record["label"], figure(m)))
         record["early"] = (
             "SCBOT guard: the automatic compaction of %s came at %s, under %d%%: early. Claude "
-            "Code should compact this session at about 90%%; a window set too low makes it come "
+            "Code should compact this session at about 75%%; a window set too low makes it come "
             "early. `python tools/scbot.py check` finds where. Tell the user." % (
                 record["label"], figure(m), LEAD_COMPACT_MIN))
     save_session(record)
@@ -4487,7 +4487,8 @@ def model_line(path, shown):
     return True, "model of %s is %s, as CREW_ROLES gives type %s" % (shown, want, kind)
 
 
-WINDOW_MIN = 900_000      # a compaction window under this compacts a lead well before 90%
+WINDOW_MIN = 750_000      # a compaction window under this compacts a lead well before 75%
+#                           (900,000 and 90% until the user moved the point on 2026-12-09)
 
 
 def windows_set(obj, where=""):
@@ -4548,7 +4549,7 @@ def compaction_lines(settings, line):
                 good = False
             if not good:
                 line(False, "%s settings set the compaction window %s to %s, under %s: a lead "
-                     "would be compacted well before 90%%" % (label, where, value,
+                     "would be compacted well before 75%%" % (label, where, value,
                                                              format(WINDOW_MIN, ",")))
         for group in (obj.get("hooks") or {}).get("PreCompact", []) \
                 if isinstance(obj.get("hooks"), dict) else []:

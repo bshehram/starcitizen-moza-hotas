@@ -1075,6 +1075,13 @@ class Lead(Sandbox):
         self.assertEqual((DEFAULTS["SCBOT_CREW_MAX"], CREW, LEAD), (8, 45, 80))
         scbot.load_limits()
         self.assertEqual((scbot.CREW_WRAP, scbot.LEAD_HEADS_UP, scbot.LEAD_LOW), (40, 60, 90))
+        # A lead that compacts (plan T529): Claude Code compacts it near 75 percent, the user's
+        # point since 2026-12-09 (a window of 783,000; about 90 percent and 930,000 before). The
+        # state notice 15 and 10 under it, the hold 5 under, the ceiling 5 over, a compaction
+        # 10 under it said as early; 75, 80, 85, 95 and 80 with the point at 90.
+        self.assertEqual((scbot.LEAD_STATE, scbot.LEAD_STATE_AGAIN, scbot.LEAD_HOLD,
+                          scbot.LEAD_CEILING, scbot.LEAD_COMPACT_MIN), (60, 65, 70, 80, 65))
+        self.assertEqual((scbot.CREW_COMPACT_BLOCK, scbot.WINDOW_MIN), (60, 750_000))
 
     def test_limits_come_from_the_environment(self):
         self.transcript("s1", 520_000)
@@ -3078,8 +3085,8 @@ class Install(Sandbox):
         self.assertNotIn("FAIL", "\n".join(l for l in out.splitlines() if "compact" in l.lower()
                                            or "PostCompact" in l), out)
         self.assertIn("PASS  project settings autoCompactEnabled = true", out)
-        self.assertIn("PASS  project settings autoCompactWindow = 930000", out)
-        self.assertIn("PASS  project settings env CLAUDE_CODE_AUTO_COMPACT_WINDOW = 930000", out)
+        self.assertIn("PASS  project settings autoCompactWindow = 783000", out)
+        self.assertIn("PASS  project settings env CLAUDE_CODE_AUTO_COMPACT_WINDOW = 783000", out)
         self.assertIn("PASS  project settings run the guard on PostCompact", out)
         self.assertIn("PASS  user settings autoCompactEnabled = false", out)
         local = self.root / ".claude/settings.local.json"
@@ -3092,6 +3099,8 @@ class Install(Sandbox):
                                                    "autoCompactEnabled false"),
             (local, {"idleCompaction": True}, "project local settings turn idleCompaction on"),
             (local, {"autoCompactWindow": 400000}, "the compaction window autoCompactWindow"),
+            (local, {"autoCompactWindow": 749999}, "autoCompactWindow to 749999, under 750,000: "
+                                                   "a lead would be compacted well before 75%"),
             (local, {"modelSettings": {FABLE: {"autoCompactWindow": 500000}}},
              "modelSettings.%s.autoCompactWindow" % FABLE),
             (local, {"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"}},
@@ -3165,7 +3174,7 @@ class Install(Sandbox):
         retired = [l for l in out.splitlines() if l.startswith("retire:")]
         self.assertEqual(len(retired), 2, out)
         self.assertTrue(all("env DISABLE_AUTO_COMPACT: removed" in l for l in retired))
-        self.assertIn('"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "930000"', out)
+        self.assertIn('"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "783000"', out)
         self.assertIn('"autoCompactEnabled": true', out)
         self.assertIn("DISABLE_AUTO_COMPACT", json.dumps(json.loads(self.user.read_text())))
         self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
@@ -3174,7 +3183,7 @@ class Install(Sandbox):
         self.assertEqual(user["autoCompactEnabled"], False)
         self.assertNotIn("DISABLE_AUTO_COMPACT", project["env"])
         self.assertIs(project["autoCompactEnabled"], True)
-        self.assertEqual(project["autoCompactWindow"], 930000)
+        self.assertEqual(project["autoCompactWindow"], 783000)
         kept = json.loads(record_path.read_text())["targets"]
         self.assertNotIn("DISABLE_AUTO_COMPACT", kept[str(self.user)]["env"])
         self.assertNotIn("DISABLE_AUTO_COMPACT", kept[str(self.project)]["env"])
@@ -3672,7 +3681,7 @@ class Compact(Sandbox):
         self.assertTrue(scbot.compact_mode())
 
     def test_R1_a_lead_that_compacts_is_never_pending_and_starts_crew_at_any_level(self):
-        self.transcript("s1", pct(84))
+        self.transcript("s1", pct(69))                       # under the hold, at 70 since Dec 9
         self.hook("SessionStart", source="startup")
         self.edit_session("s1", pending="2026-12-09 10:00:00", pending_pct=81.0)
         self.assertFalse(self.denied(self.tool("Agent", subagent_type="scbot-worker", prompt="p")))
@@ -3686,25 +3695,27 @@ class Compact(Sandbox):
         code, out = self.cli("status", "--session", "SCBOT-1")
         self.assertIn("SCBOT-1  s1  live  this session compacts", out)
 
-    def test_R3_the_state_notice_at_75_and_80_once_each_per_compaction_cycle(self):
+    def test_R3_the_state_notice_at_60_and_65_once_each_per_compaction_cycle(self):
+        # 75 and 80 until the user moved the compaction point from 90 to 75 (2026-12-09).
         self.hook("SessionStart", source="startup")
-        self.transcript("s1", pct(74, 9_000))
+        self.transcript("s1", pct(59, 9_000))
         self.assertIsNone(self.tool("Read", file_path="x"))
-        self.transcript("s1", pct(75))
+        self.transcript("s1", pct(60))
         text = self.context(self.tool("Read", file_path="x"))
         self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md", text)
         self.assertIn("Session: s1 · written ", text)
         self.assertIn("compactions so far: 0", text)
         self.assertIn("Came back, not handled yet", text)
+        self.assertIn("compacts this session at about 75% of its context, and from 70%", text)
         self.assertIsNone(self.tool("Read", file_path="y"))
-        self.transcript("s1", pct(79))
+        self.transcript("s1", pct(64))
         self.assertEqual(self.context(self.hook("UserPromptSubmit", prompt="hi")), "")
-        self.transcript("s1", pct(80))
+        self.transcript("s1", pct(65))
         self.assertIn("STATE.md", self.context(self.hook("UserPromptSubmit", prompt="hi")))
         self.assertIsNone(self.tool("Read", file_path="y"))
-        self.edit_session("s1", compactions=[{"t": 1.0, "trigger": "auto", "pre": 897_000,
+        self.edit_session("s1", compactions=[{"t": 1.0, "trigger": "auto", "pre": 750_000,
                                               "post": 16_000, "seen": ["PostCompact"]}])
-        self.transcript("s1", pct(81))                       # a new cycle: said again, once
+        self.transcript("s1", pct(66))                       # a new cycle: said again, once
         text = self.context(self.tool("Read", file_path="z"))
         self.assertIn("compactions so far: 1", text)
         self.assertIsNone(self.tool("Read", file_path="z"))
@@ -3796,13 +3807,16 @@ class Compact(Sandbox):
                                     SUMMARY)) + "\n", encoding="utf-8")
         self.assertEqual(scbot.measure(str(self.proj / "s1.jsonl"), "a1")["tokens"], 16_298)
 
-    def test_R6_at_95_reading_closes_and_the_user_is_told_once(self):
+    def test_R6_at_80_reading_closes_and_the_user_is_told_once(self):
+        # 95 until the user moved the compaction point from 90 to 75 (2026-12-09).
         self.hook("SessionStart", source="startup")
-        self.transcript("s1", pct(95))
+        self.transcript("s1", pct(80))
         result = self.tool("Read", file_path="dashboard/x.py")
         self.assertTrue(self.denied(result))
         self.assertIn("/compact", self.reason(result))
-        self.assertIn("did not", self.reason(result))
+        self.assertIn("past 80%. The compaction that should have come at about 75% did not",
+                      self.reason(result))
+        self.assertIn("was not compacted at about 75%", self.told_user(result))
         self.assertIn("/compact", self.told_user(result))
         again = self.tool("Grep", pattern="x")
         self.assertTrue(self.denied(again))
@@ -3813,7 +3827,7 @@ class Compact(Sandbox):
         self.assertFalse(self.denied(self.tool(
             "Read", file_path=str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"))))
         self.assertIn("/compact", self.context(self.hook("UserPromptSubmit", prompt="hi")))
-        self.transcript("s1", pct(94))
+        self.transcript("s1", pct(79))
         state = self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"     # under the hold (G2, R5)
         state.parent.mkdir(parents=True, exist_ok=True)
         state.write_text("# SCBOT-1 state\n", encoding="utf-8")
@@ -3874,7 +3888,9 @@ class Compact(Sandbox):
         text = self.context(self.hook("SessionStart", source="startup", model=FABLE))
         self.assertIn("this session compacts", text)
         self.assertNotIn("cannot compact", text)
-        self.assertIn("at about 90% of its context (window 1,000,000 tokens)", text)
+        self.assertIn("at about 75% of its context (window 1,000,000 tokens)", text)
+        self.assertIn("up to date at 60% and 65%, holds its reading and crew starts from 70%",
+                      text)
         self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md", text)
         self.assertIn("header line `Session: s1 · written ", text)
         self.assertIn("closes only when the user says so", text)
@@ -3935,11 +3951,12 @@ class Recovery(Sandbox):
     def read_x(self, sid="s1"):
         return self.tool("Read", sid, file_path="dashboard/x.py")
 
-    def test_R5_the_hold_from_85_until_the_state_file_is_fresh(self):
+    def test_R5_the_hold_from_70_until_the_state_file_is_fresh(self):
+        # 85 until the user moved the compaction point from 90 to 75 (2026-12-09).
         self.hook("SessionStart", source="startup")
-        self.transcript("s1", pct(84))
+        self.transcript("s1", pct(69))
         self.assertFalse(self.denied(self.read_x()))
-        self.transcript("s1", pct(85))
+        self.transcript("s1", pct(70))
         result = self.read_x()
         self.assertTrue(self.denied(result))
         self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md is missing", self.reason(result))
@@ -3979,15 +3996,15 @@ class Recovery(Sandbox):
         self.assertFalse(self.denied(self.read_x()))
         self.assertNotIn("hold_t", self.session())
         self.shift += 120
-        self.transcript("s1", pct(86))
-        self.assertIn("older than the moment this session reached 85%",
+        self.transcript("s1", pct(71))
+        self.assertIn("older than the moment this session reached 70%",
                       self.reason(self.read_x()))
         self.closing()                                       # no hold in closing mode
         self.assertFalse(self.denied(self.read_x()))
 
     def test_R5_a_write_of_the_state_file_is_open_and_one_that_does_not_land_lifts_it(self):
         self.hook("SessionStart", source="startup")
-        self.transcript("s1", pct(88))
+        self.transcript("s1", pct(73))
         self.assertTrue(self.denied(self.tool("Grep", pattern="x")))
         state = str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md")
         for name in ("Edit", "MultiEdit", "Write"):
@@ -4005,7 +4022,7 @@ class Recovery(Sandbox):
         self.shift = HOUR                                     # the clock an hour ahead
         self.hook("UserPromptSubmit", prompt="next")          # prompt_t an hour ahead
         self.start("a1")                                      # crew.t an hour ahead
-        self.transcript("s1", pct(86))
+        self.transcript("s1", pct(71))
         self.assertTrue(self.denied(self.read_x()))           # hold_t an hour ahead
         self.shift = 0.0                                      # the clock steps back
         state = self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"
@@ -4107,7 +4124,8 @@ class Recovery(Sandbox):
         # The lead's own at 30%: allowed, logged, and said once as early at its next call.
         self.assertNotIn("decision", self.hook("PreCompact", trigger="auto"))
         self.assertIn("came early", self.log())
-        self.assertIn("under 80%: early", self.context(self.tool("Read", file_path="x")))
+        self.assertIn("under 65%: early. Claude Code should compact this session at about 75%",
+                      self.context(self.tool("Read", file_path="x")))
         self.assertNotIn("early", self.context(self.tool("Read", file_path="y")))
 
     def test_R9_one_compaction_however_many_signals_report_it(self):

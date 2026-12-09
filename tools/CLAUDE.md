@@ -191,8 +191,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     or `DISABLE_COMPACT` set to a true value (anything but empty, `0`, `false`, `no`, `off`) a
     lead is in closing mode and keeps the closing rule of 2026-12-06 unchanged
     (`closing_pre_tool`: 60, 80, 90); otherwise it compacts (`compact_pre_tool`): nothing is
-    pending, the state notice at 75 and 80 once per compaction cycle, the hold from 85, reading
-    closed at 95 with the user told to type `/compact`. Each hook keeps the mode in the record
+    pending, the state notice at 60 and 65 once per compaction cycle, the hold from 70, reading
+    closed at 80 with the user told to type `/compact`, around Claude Code's compaction near 75
+    (the user's point since 2026-12-09, a window of 783,000; until then near 90, with the lines
+    at 75, 80, 85 and 95). Each hook keeps the mode in the record
     (`note_mode`), and `status`, `crew` and `meter` print it from there ("this session compacts",
     "this session cannot compact (DISABLE_AUTO_COMPACT set)"), never from the shell's environment.
     The start notice carries the same two phrases, the words `SCBOT.md` tells a session to look
@@ -265,7 +267,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     old `DISABLE_AUTO_COMPACT` leaves both settings files. **`check`** fails on that variable or
     `DISABLE_COMPACT` set true in any of the three settings files, the project's
     `autoCompactEnabled` not true or `idleCompaction` not false, the local file switching either
-    back, a compaction window under 900,000 (`WINDOW_MIN`) anywhere, `PostCompact` not hooked, and
+    back, a compaction window under 750,000 (`WINDOW_MIN`; 900,000 until 2026-12-09) anywhere, `PostCompact` not hooked, and
     a `PreCompact` hook of ours still matching `auto`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in any
     file's env, and `autoCompactEnabled` written as a string (review T535 finding 6); it notes a
     shell started before the switch, or with that variable set. `install` prints a `warning:`

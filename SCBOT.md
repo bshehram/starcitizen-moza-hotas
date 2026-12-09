@@ -444,7 +444,8 @@ those, you are under the closing rule at the end of this section.
 
 You can't see your own meter, and you can't start a compaction: Claude Code gives a session no
 way to (read in its documentation on 2026-12-09). It compacts you by itself when your context
-reaches the point this project's settings name, about 90 percent of your window. What you
+reaches the point this project's settings name, about 75 percent of your window (I moved it
+there from about 90 percent on 2026-12-09). What you
 control is what survives it. A summary keeps the gist and loses the detail, so the detail has to
 be in files before it comes. When installed, the guard reads the meter for you and tells you at
 each line below, and `python tools/scbot.py status --session <your label>` shows you and each
@@ -487,15 +488,15 @@ and keep these rules by hand until it is fixed.
   - *Committed this stretch*: the commits, and what the tree still holds uncommitted.
   - *Next*: the next steps, in order.
   - *Tried, did not work*.
-- **At 75 percent the guard tells you to bring the state file up to date,** and again at 80.
+- **At 60 percent the guard tells you to bring the state file up to date,** and again at 65.
   Do it then, whatever you are in the middle of.
-- **From 85 percent the guard holds you while the state file is stale.** Stale means missing,
+- **From 70 percent the guard holds you while the state file is stale.** Stale means missing,
   or older than the newest crew start, the newest report or my newest message. While it is
   stale the guard refuses your reading, your searching and your crew starts, and leaves
   writing, commands, messages and questions to me open, so the way out is one small edit:
   write what just changed into the file. Near the top, each report and each message from me
   costs you that edit before you read on. That is the point of it: the compaction is close.
-- **At about 90 percent Claude Code compacts you.** There is nothing for you to do at that
+- **At about 75 percent Claude Code compacts you.** There is nothing for you to do at that
   moment. The guard saves a snapshot of its own records beside your state file (`SNAPSHOT.md`:
   the crew, the queue's claimed lines, the meter), keeps a copy of your state file in
   `history/`, and tells the summary what to keep. I may also type `/compact` myself at any
@@ -524,9 +525,9 @@ and keep these rules by hand until it is fixed.
   That hands over your claims in the work queue. After it the guard refuses further prompts.
   There is no cap on compactions and no level at which you close by yourself.
 - **What comes back is committed by the lean routine, at any level.** With no closing line
-  there is no "after your line": a build that comes in at 88 percent is committed like one
+  there is no "after your line": a build that comes in at 70 percent is committed like one
   that comes in at 20.
-- **If the compaction does not come,** the guard says so at 95 percent, to you and to me, and
+- **If the compaction does not come,** the guard says so at 80 percent, to you and to me, and
   closes your reading beyond your own notes, memory and the saved reports. Bring the state
   file up to date, ask me to type `/compact`, and wait. It should never happen.
 
@@ -577,7 +578,7 @@ With no such notice, tell me once, and keep the rules by hand:
   found). In both cases start that crew member as the general-purpose type with its model
   named in the call, or start a new session.
 - **Compaction is then Claude Code's own, and it comes early.** By its defaults Claude Code
-  summarizes a conversation on these models at about 367,000 tokens, far below 90 percent,
+  summarizes a conversation on these models at about 367,000 tokens, far below 75 percent,
   and one over 200,000 tokens that sits idle for about an hour (read in its documentation on
   2026-12-09). So keep your state file current from the start, by hand, and if you find a
   summary where your earlier conversation was, say so and do what *After a compaction* says.
