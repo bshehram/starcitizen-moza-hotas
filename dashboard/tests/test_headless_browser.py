@@ -13,11 +13,18 @@ off, the guard), then three checks:
   (a JSON string of microseconds since 1601-01-01 UTC) that is not in the future;
 - the account's bad-password count is the same before and after the browser.
 
-`HelperBrowser` is a real-browser class: skipped without Edge on Windows, and gated
-(browser_gate.real_browser), like every browser class; with the gate off it only imports and skips.
-`AnswerCheck` tests `answer_ok` on written files and starts nothing.
+`ProfileSingleton` (plan T452, T473) starts two more through the same helper, one with Windows'
+compatibility-layer variable unset and one with it set in the test's own environment (Edge starts
+itself again under it, but tools/headless.py leaves it out of the browser's: T475), and checks that
+`winutil.profile_browser(<profile folder>)` gives each one's browser process and no other, the browser
+process being the one the browser itself names over DevTools, and that it is the process started.
+
+`HelperBrowser` and `ProfileSingleton` are real-browser classes: skipped without Edge on Windows, and
+gated (browser_gate.real_browser), like every browser class; with the gate off they only import and
+skip. `AnswerCheck` tests `answer_ok` on written files and starts nothing.
 """
 import json
+import os
 import sys
 import tempfile
 import time
@@ -30,6 +37,8 @@ import test_page_browser as T
 UNIX_FROM_1601_S = 11644473600          # seconds from 1601-01-01 to 1970-01-01, UTC
 EARLIEST = 946684800                    # 2000-01-01 UTC: an earlier "last changed" is no real answer
 CLOCK_SLACK_S = 60
+COMPAT_ENV = "__COMPAT_LAYER"           # Windows' compatibility-layer variable: Edge starts itself again under it (T473)
+COMPAT_LAYER = "RunAsInvoker"           # its value in the processes of a VS Code started with it [seen 2026-12-08]
 
 
 def answer_ok(profile, now=None):
@@ -101,25 +110,75 @@ def _singletons(pid):
     return out
 
 
+def _browser_pids(edge):
+    """The ids the browser gives over DevTools for its browser process (`SystemInfo.getProcessInfo`,
+    the entries of type "browser"; one, when all is well): which process is the browser, as the browser
+    itself says, whichever process the harness started."""
+    info = edge.browser.call("SystemInfo.getProcessInfo")
+    return [p.get("id") for p in (info.get("processInfo") or []) if p.get("type") == "browser"]
+
+
+def _start_edge(layer):
+    """A test Edge through the harness (test_page_browser.Edge, so tools/headless.py), started with
+    COMPAT_ENV set to `layer`, or unset when `layer` is None. The variable is put back as it was before
+    this returns: a child process takes its environment at its start."""
+    old = os.environ.get(COMPAT_ENV)
+    try:
+        if layer is None:
+            os.environ.pop(COMPAT_ENV, None)
+        else:
+            os.environ[COMPAT_ENV] = layer
+        return T.Edge(T.find_edge())
+    finally:
+        if old is None:
+            os.environ.pop(COMPAT_ENV, None)
+        else:
+            os.environ[COMPAT_ENV] = old
+
+
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class ProfileSingleton(unittest.TestCase):
     """Plan T452 W-R19: a real test browser started through the harness (`tools/headless.py`) owns
     Chromium's process singleton, a message-only window of class Chrome_MessageWindow whose title is
     its profile folder as given to it, so `winutil.profile_browser(<its profile>)` gives its browser
-    process's id: the rule the RSI Launcher's close finds the dashboard's browser by (DECISIONS TL-13).
-    A temporary profile folder (the harness's own); nothing is sent to the browser's windows."""
+    process's id and no other: the rule the RSI Launcher's close finds the dashboard's browser by
+    (DECISIONS TL-13). A temporary profile folder (the harness's own); nothing is sent to the
+    browser's windows.
+
+    The browser process is the one the browser names over DevTools (`_browser_pids`), which was not
+    always the process the harness started (T473). Edge started with a Windows compatibility layer in
+    its environment (COMPAT_ENV; a VS Code started with RunAsInvoker hands it to every process under
+    it) starts itself again with `--edge-skip-compat-layer-relaunch` added, and the process started
+    ends with exit code 0 within about half a second; its child is the browser and owns the window
+    [seen 2026-12-08, Edge 158.0.4370.61]. tools/headless.py leaves the variable out of every browser's
+    environment (T475), so the test makes both starts, whatever environment it runs in, the variable
+    unset and then set in the test's own environment, and in each the process started must be the
+    browser DevTools names: with that removal taken out, the start with the variable set fails here."""
 
     def test_profile_browser_finds_the_test_browser_by_its_profile_folder(self):
         from scdash import winutil
-        edge = T.Edge(T.find_edge())
-        try:
-            found = winutil.profile_browser(edge.prof)
-            pid = edge.proc.pid
-            seen = _singletons(pid) if found != (pid,) else []
-        finally:
-            edge.close()
-        self.assertEqual(found, (pid,), "the browser's own singleton windows: %r" % (seen,))
+        # Unset first: on a first launch the harness's start is its canary, and only a browser that
+        # stays the process started holds the canary's watch and writes its proof (tools/headless.py).
+        for layer in (None, COMPAT_LAYER):
+            with self.subTest(compat_layer=layer):
+                edge = _start_edge(layer)
+                try:
+                    found = winutil.profile_browser(edge.prof)
+                    browser = _browser_pids(edge)
+                    started = edge.proc.pid
+                    seen = _singletons(browser[0]) if len(browser) == 1 and found != (browser[0],) else []
+                finally:
+                    edge.close()
+                    edge.browser.close()                 # the protocol's socket
+                self.assertEqual(len(browser), 1, "DevTools names %d browser processes" % len(browser))
+                self.assertEqual(found, (browser[0],), "the browser's own singleton windows: %r" % (seen,))
+                self.assertEqual(browser[0], started, "with %s %s the process started is not the browser "
+                                 "(tools/headless.py starts every browser without it, T475)"
+                                 % (COMPAT_ENV, "unset" if layer is None else "set to " + layer))
+
+
+class AnswerCheck(unittest.TestCase):
     NOW = 1796471643.0                                     # 2026-12-06, an invented "now"
 
     def check(self, pm, raw=None):

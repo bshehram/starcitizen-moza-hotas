@@ -39,6 +39,7 @@ H = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(H)
 
 ON_WINDOWS = sys.platform == "win32"
+COMPAT = "__COMPAT_LAYER"                       # Windows' compatibility layer: Edge relaunches under it (T475)
 SEED = b'{"password_manager":{"os_password_blank":false,"os_password_last_changed":"15746918400000000"}}'
 NOT_OBJECTS = {"not JSON": b"{not json", "a BOM before the seed": b"\xef\xbb\xbf" + SEED, "a list": b"[1]",
                "a string": b'"x"', "empty": b""}
@@ -108,7 +109,9 @@ class Base(unittest.TestCase):
         env = mock.patch.dict(os.environ, {H.STATE_ENV: str(self.state)})
         env.start()
         self.addCleanup(env.stop)
-        self.t = 1800000000.0                   # an invented time (2027-01-15 UTC)
+        for k in [k for k in os.environ if k.upper() == COMPAT]:
+            del os.environ[k]                   # the session's own (T475), if set: put back by env.stop
+        self.t = 1800000000.0                  # an invented time (2027-01-15 UTC)
         self.bad, self.locked, self.age = 0, False, 3600
         self.reads, self.sleeps, self.launches, self.procs = 0, [], [], []
         self.on_read = self.on_sleep = self.on_launch = None
@@ -417,7 +420,7 @@ class Launch(Base):
         surface = {"SEED_LAST_CHANGED", "SHARED_FLAGS", "ALWAYS_OFF", "CANARY_S", "PROOF_TTL_S", "OBSERVE_S",
                    "LOCK_WAIT_S", "STATE_ENV", "seed_profile", "new_profile", "seed_ok", "command", "start", "run",
                    "ended", "in_launch", "read_account", "status", "GuardTripped", "GuardUnavailable", "NotSeeded",
-                   "ACCOUNT_READER"}
+                   "CanaryEnded", "ACCOUNT_READER"}
         self.assertEqual(set(H.__all__), surface)
         defined = {n for n, v in vars(H).items() if not n.startswith("_")
                    and (inspect.isfunction(v) or inspect.isclass(v)) and v.__module__ == H.__name__}
@@ -852,13 +855,44 @@ class Canary(Base):
         self.assertEqual(json.loads(self.latch().read_text())["where"], "canary end")
         self.assertIsNone(self.proof())
 
-    def test_r10_a_browser_that_exits_in_the_hold_writes_no_proof(self):
+    def test_r10_a_started_process_that_ends_in_the_hold_is_watched_to_the_end_and_refused(self):
+        # T475: was "returned as it is" after a watch that stopped with it (a relaunching Edge's
+        # launcher ends at 0.5 s while its child, the browser, runs on): now the full hold, then refused.
         self.proc_life = 3.0
-        proc = H.start(self.browser, self.prof)
-        self.assertEqual(proc.poll(), 0)
-        self.assertEqual(self.sleeps, [0.5] * 6)
+        with self.assertRaises(H.CanaryEnded) as cm:
+            H.start(self.browser, self.prof)
+        self.assertIsInstance(cm.exception, H.GuardUnavailable)    # every caller that stops on one stops
+        self.assertIn("ended 3.0 s into its 10 s hold, with exit code 0", str(cm.exception))
+        self.assertEqual(self.sleeps, [0.5] * 20)          # the whole hold, not 6 reads
+        self.assertEqual(self.reads, 1 + 1 + 20 + 1)
+        self.assertEqual((self.procs[0].poll(), self.procs[0].killed, self.procs[0].waited), (0, False, True))
+        self.assertIsNone(self.proof())
+        self.assertFalse(self.latch().exists())
+        self.assertTrue(self.lock_free())
+        self.assertFalse(H.in_launch())
+
+    def test_r10_a_rise_after_the_started_process_ended_is_still_caught_in_the_hold(self):
+        self.proc_life = 0.5                               # a relaunching Edge's launcher (T473)
+        self.on_sleep = lambda n: setattr(self, "bad", 1) if n == 15 else None
+        with self.assertRaises(H.GuardTripped):
+            H.start(self.browser, self.prof)
+        self.assertEqual(len(self.sleeps), 15)
+        self.assertEqual(json.loads(self.latch().read_text())["where"], "canary hold")
         self.assertIsNone(self.proof())
         self.assertTrue(self.lock_free())
+
+    def test_r10_a_started_process_that_ends_just_before_the_end_check_is_refused(self):
+        real = self.fake_popen
+
+        def popen(cmd, **kw):
+            p = real(cmd, **kw)
+            p.poll = lambda: 0 if self.reads >= 23 else None          # ends during the end check
+            return p
+        self.patch(H, "_popen", popen)
+        with self.assertRaises(H.CanaryEnded) as cm:
+            H.start(self.browser, self.prof)
+        self.assertIn("ended 10.0 s into", str(cm.exception))
+        self.assertIsNone(self.proof())
 
     def test_r10_the_lock_is_dropped_when_the_hold_raises(self):
         self.on_read = lambda n: setattr(self, "ACCOUNT_FAILS", True) if n == 4 else None
@@ -949,6 +983,91 @@ class Canary(Base):
         held.clear()
         H.run(self.browser, self.prof)                     # proven: not under the lock
         self.assertEqual(held, [False])
+
+
+@unittest.skipUnless(ON_WINDOWS, "the guard exists only on Windows")
+class Relaunch(Base):
+    """T475: Edge with `__COMPAT_LAYER` in its environment relaunches itself (T473, seen 2026-12-08:
+    the started process exits with 0 within 0.5 s, its child is the browser). The stand-in does the
+    same, judged by the environment the launch gives it: `env=`, else this process's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.children = []
+        self.patch(H, "_popen", self.relaunching_popen)
+        self.patch(tempfile, "tempdir", str(self.tmp))     # prove's profile goes here
+
+    def relaunching_popen(self, cmd, **kw):
+        env = kw["env"] if "env" in kw else os.environ
+        layer = any(k.upper() == COMPAT for k in env)
+        self.launches.append(("popen", list(cmd), kw, layer))
+        if self.on_launch:
+            self.on_launch(cmd)
+        if layer:                                          # the browser runs on as the child
+            self.children.append(FakeProc(self, list(cmd) + ["--edge-skip-compat-layer-relaunch"], None))
+        self.procs.append(FakeProc(self, cmd, 0.5 if layer else None))
+        return self.procs[-1]
+
+    def test_t475_with_the_layer_set_the_canary_holds_the_real_browser_and_proves(self):
+        os.environ[COMPAT] = "RunAsInvoker"               # as in a VS Code session; put back by Base
+        proc = H.start(self.browser, self.prof)
+        self.assertEqual([x[3] for x in self.launches], [False], "the browser was given the layer")
+        self.assertEqual(self.children, [], "the browser relaunched itself")
+        self.assertIsNone(proc.poll(), "the process returned is not the browser")
+        self.assertEqual(self.sleeps, [0.5] * 20)
+        self.assertEqual(self.proof()["held_s"], 10.0)
+        self.assertEqual(os.environ[COMPAT], "RunAsInvoker", "this process's own environment is not changed")
+
+    def test_t475_the_layer_is_left_out_of_every_launch_in_any_case_and_from_a_callers_env(self):
+        self.on_launch = StatusAndProve.write_back(self)
+        for name in (COMPAT, "__compat_layer", "__Compat_Layer"):
+            with self.subTest(name):
+                self.launches = []
+                os.environ[name] = "RunAsInvoker"
+                given = {"PATH": "p", name: "RunAsInvoker", "KEEP": "1"}
+                H.start(self.browser, self.prof)                       # the canary
+                H.start(self.browser, self.prof, env=given)            # proven
+                H.run(self.browser, self.prof, env=given)
+                H.run(self.browser, self.prof)
+                self.assertEqual(H._main(["prove", str(self.browser), "--hold", "1"], lambda s: None), 0)
+                kws = [x[2] for x in self.launches]
+                self.assertEqual(len(kws), 5)
+                for kw in kws:
+                    self.assertFalse(any(k.upper() == COMPAT for k in kw["env"]), kw)
+                self.assertEqual(kws[1]["env"], {"PATH": "p", "KEEP": "1"})
+                self.assertEqual(kws[2]["env"], {"PATH": "p", "KEEP": "1"})
+                self.assertEqual(kws[0]["env"]["PATH"], os.environ["PATH"])  # the rest of its own
+                self.assertEqual(given[name], "RunAsInvoker", "the caller's env is not changed")
+                self.assertEqual(self.children, [])
+                del os.environ[name]
+                (self.state / "proof.json").unlink()
+
+    def test_t475_without_the_layer_a_launch_is_left_as_the_caller_made_it(self):
+        given = {"PATH": "p"}
+        H.start(self.browser, self.prof, stdout=subprocess.DEVNULL)
+        H.start(self.browser, self.prof, env=given)
+        self.assertEqual(self.launches[0][2], {"stdout": subprocess.DEVNULL})
+        self.assertIs(self.launches[1][2]["env"], given)
+
+    def test_t475_a_start_that_finds_a_proof_once_it_has_the_lock_leaves_the_layer_out_too(self):
+        # review GR, F2 (mutation H16): the launch after the lock, when another process proved it meanwhile
+        os.environ[COMPAT] = "RunAsInvoker"
+        fresh = iter([False, True])
+        self.patch(H, "_proof_fresh", lambda d, browser: next(fresh))
+        proc = H.start(self.browser, self.prof)
+        self.assertEqual(self.sleeps, [], "no canary hold: the proof was found once the lock was had")
+        self.assertEqual(len(self.launches), 1)
+        given = self.launches[0][2].get("env", os.environ)          # no env=: it inherits this process's
+        self.assertFalse(any(k.upper() == COMPAT for k in given), "the browser was given the layer")
+        self.assertEqual(self.children, [])
+        self.assertIsNone(proc.poll())
+
+    def test_t475_off_windows_the_layer_is_left_out_too(self):
+        self.patch(H, "_WINDOWS", False)
+        os.environ[COMPAT] = "RunAsInvoker"
+        H.start(self.browser, self.prof)
+        H.run(self.browser, self.prof, timeout=7)
+        self.assertEqual([any(k.upper() == COMPAT for k in x[2]["env"]) for x in self.launches], [False, False])
 
 
 # ---------------------------------------------------------------------------------------------------

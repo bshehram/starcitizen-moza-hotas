@@ -158,7 +158,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   bad-password count (`NetUserGetInfo`, never a sign-in): nothing starts unless it is 0, a move off 0
   writes the latch `TRIPPED.json` in `%LOCALAPPDATA%\scdash\testbrowser\` that stops every launch
   until a person removes it on the user's word, and a first start without a recent proof is a
-  ten-second canary under a machine-wide lock. `python tools/headless.py status` prints the guard's
+  ten-second canary under a machine-wide lock. Every launch leaves Windows' `__COMPAT_LAYER` out of the browser's environment (under it Edge
+  relaunches itself and the process started is not the browser: T473, T475), and a canary whose
+  started process ends inside its hold is still watched to the hold's end, then refused with
+  `CanaryEnded` (a `GuardUnavailable`; the count is 0, no latch, no proof). `python tools/headless.py status` prints the guard's
   state and starts and writes nothing; `prove` is run only by the stage that owns the proof (T350
   stage P). Its users: `regen_cards.render_png`, `gameplan.py shots`, and the dashboard's
   `test_page_browser.Edge`. Tests: `python tools/test_headless.py` (the helper, no real browser) and

@@ -1789,6 +1789,33 @@ class Browser(unittest.TestCase):
             if fail_first:
                 self.assertFalse(calls[1]["creationflags"] & subprocess.CREATE_BREAKAWAY_FROM_JOB)
 
+    def test_launch_leaves_the_compatibility_layer_out_of_the_browsers_environment(self):
+        # T475: with __COMPAT_LAYER set (seen 2026-12-08, inherited from VS Code) Edge relaunches itself
+        # and the process started is not the browser, so open_window would misjudge whose window it is.
+        calls = []
+
+        class Spy:
+            def __init__(self, cmd, **kw):
+                calls.append(kw)
+                self.pid = 1
+        cmd = window.command(Path("C:/b/msedge.exe"), Path("C:/p"), "http://127.0.0.1:1/", window.placement([]))
+        for name in ("__COMPAT_LAYER", "__compat_layer"):
+            calls.clear()
+            with mock.patch.dict(os.environ, {name: "RunAsInvoker", "SCDASH_T_KEEP": "1"}), \
+                    mock.patch.object(subprocess, "Popen", Spy):
+                window.launch(cmd)
+                self.assertTrue([k for k in os.environ if k.upper() == "__COMPAT_LAYER"], "this process keeps it")
+            env = calls[0]["env"]
+            self.assertEqual([k for k in env if k.upper() == "__COMPAT_LAYER"], [], name)
+            self.assertEqual(env.get("SCDASH_T_KEEP"), "1", "the rest of the environment is passed on")
+        clean = {k: v for k, v in os.environ.items() if k.upper() != "__COMPAT_LAYER"}
+        calls.clear()
+        with mock.patch.dict(os.environ, clean, clear=True), mock.patch.object(subprocess, "Popen", Spy):
+            window.launch(cmd)
+        self.assertNotIn("env", calls[0], "without the variable the launch inherits the environment as it is")
+        self.assertEqual(window.browser_env({"__Compat_Layer": "x", "A": "1"}), {"A": "1"})
+        self.assertIsNone(window.browser_env({"A": "1"}))
+
 
 # ---------------------------------------------------------------------------- no console
 

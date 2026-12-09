@@ -245,7 +245,11 @@ role prompts.
   - Every headless browser, in a test, a capture script or a tool, starts through
     `../tools/headless.py` (or `test_page_browser.Edge`, which does), never through a command line
     of your own. The helper prepares the profile so the browser tries no sign-in, and starts
-    nothing unless the account's bad-password count is 0.
+    nothing unless the account's bad-password count is 0. It starts every browser without Windows' `__COMPAT_LAYER`, under which Edge relaunches itself
+    (T475). `CanaryEnded` (a `GuardUnavailable`) comes with a count of 0 and no latch: it is not the
+    guard firing. The canary's started process ended inside its hold, so nothing was proven; the crew
+    member reports the error's text (pid, exit code, when it ended), and the lead looks for what made
+    the browser end or start itself again.
   - No older capture or probe script is run as it is: the old ones stop at their first line and say
     why, and one that is needed again is moved onto the helper first.
   - In a tree without `../tools/headless.py` (a branch, worktree or copy from before commit

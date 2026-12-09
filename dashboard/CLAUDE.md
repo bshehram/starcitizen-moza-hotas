@@ -668,7 +668,13 @@ writes the latch `TRIPPED.json` in `%LOCALAPPDATA%\scdash\testbrowser\` (`SCDASH
 moves it; tests point it at a temp folder), which stops every later launch from every process until
 a person removes it, on the user's word; and a browser started without a proof made in the last ten
 minutes is the canary: it runs alone under a machine-wide lock for ten seconds, the count read every
-half second, so the first browser class of a run waits ten seconds. `python tools/headless.py status`
+half second, so the first browser class of a run waits ten seconds. The helper starts every browser without Windows' `__COMPAT_LAYER`, under which Edge relaunches
+itself (T473, T475), so the process started is the browser; a canary whose started process ends
+inside its hold raises `CanaryEnded` after the full ten seconds (count 0, no latch, no proof).
+`Edge._end` waits up to 5 s after the kill for the profile's `lockfile` to go; one still there fails
+the test and leaves the folder. `test_headless_browser.py`'s `ProfileSingleton` starts the browser
+with the variable unset and set and asserts each time that the process started is the browser
+DevTools names. `python tools/headless.py status`
 prints the count, the latch, the last count read and the proof, and starts and writes nothing.
 `tools/headless.py prove` is run only by a task whose brief gives it the proof (T350 stage P did;
 after a latch is removed on the user's word, the first launch is a `prove`), never by a crew member

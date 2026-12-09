@@ -546,6 +546,24 @@ def batch_problem(cmd):
     return None
 
 
+# Windows' application-compatibility layer variable. With it set (seen 2026-12-08: `RunAsInvoker`,
+# inherited from VS Code down to every process started in its terminals), Edge relaunches itself: the
+# process started ends with exit code 0 within half a second and its child, the same command line plus
+# `--edge-skip-compat-layer-relaunch`, is the browser [seen, T473]. `open_window` judges whether the
+# window is its own (and the service later closes it) by the process started, so `launch` leaves the
+# variable out of the browser's environment, as tools/headless.py does for the test browsers (T475).
+COMPAT_ENV = "__COMPAT_LAYER"
+
+
+def browser_env(env=None):
+    """`env` (None: this process's environment, which a launch would inherit) without COMPAT_ENV, its
+    name matched in any case as Windows does; None when it holds no such variable."""
+    src = os.environ if env is None else env
+    if not any(isinstance(k, str) and k.upper() == COMPAT_ENV for k in src):
+        return None
+    return {k: v for k, v in src.items() if not (isinstance(k, str) and k.upper() == COMPAT_ENV)}
+
+
 def launch(cmd):
     """Start the browser and return at once (the Popen object; never waited on).
 
@@ -557,12 +575,16 @@ def launch(cmd):
     window: a GUI program has none, and `CREATE_NO_WINDOW` keeps a console program (a test's
     stand-in) from showing one. Its working folder is the home folder, not the repo inside the
     game's folder. A batch file with an argument cmd.exe would read as a command is refused
-    (`Refused`, `batch_problem`)."""
+    (`Refused`, `batch_problem`). `__COMPAT_LAYER` is left out of its environment (`browser_env`), so
+    the process started is the browser."""
     problem = batch_problem(cmd)
     if problem:
         raise Refused(problem)
     kw = dict(cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
               stderr=subprocess.DEVNULL, close_fds=True)
+    env = browser_env()
+    if env is not None:
+        kw["env"] = env
     if winutil.IS_WINDOWS:
         flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
                  | subprocess.BELOW_NORMAL_PRIORITY_CLASS)

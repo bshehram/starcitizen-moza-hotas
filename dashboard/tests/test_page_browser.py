@@ -306,15 +306,29 @@ class Edge:
 
     def _end(self):
         """Ends this Edge through the handle this test holds, removes its profile, and last reads
-        the account once more (headless.ended(), which raises if the guard finds a failed sign-in)."""
+        the account once more (headless.ended(), which raises if the guard finds a failed sign-in).
+        The handle is the browser's because tools/headless.py starts it without __COMPAT_LAYER, under
+        which Edge relaunches itself and the process started is not the browser (T473, T475). That is
+        checked here: on Windows the profile's `lockfile`, which a running browser holds open
+        delete-on-close, must be gone within LOCK_GONE seconds. One still there is a browser that
+        outlived its test: its profile is left for it, and the test fails, naming the folder."""
         try:
             if self.proc.poll() is None:
                 self.proc.kill()
             self.proc.wait(10)
         except Exception:                              # noqa: BLE001 - the profile goes either way
             pass
-        H.remove_tree(self.prof)
+        lock = self.prof / "lockfile"
+        left = os.name == "nt" and not H.wait_until(lambda: not lock.exists(), self.LOCK_GONE)
+        if not left:
+            H.remove_tree(self.prof)
         headless.ended()
+        if left:
+            raise RuntimeError("a headless Edge still runs from %s after its test ended the process it started "
+                               "(pid %s): that process was not the browser (T475). It is left running; end it by "
+                               "its profile folder." % (self.prof, getattr(self.proc, "pid", "?")))
+
+    LOCK_GONE = 5.0                                    # seconds for the lockfile to go after the kill
 
     def new_page(self, url, before=()):
         """A page at `url`; each script in `before` runs in it ahead of the page's own, on every
@@ -3047,6 +3061,21 @@ class EdgeHarness(unittest.TestCase):
         self.assertEqual(self.urls, ["ws://127.0.0.1:9333/devtools/browser/0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"])
         edge.close()
         self.assertNothingLeft()
+
+    @unittest.skipUnless(os.name == "nt", "the lockfile is delete-on-close on Windows only")
+    def test_a_browser_left_running_on_the_profile_fails_the_test_and_keeps_its_folder(self):
+        # T475: under __COMPAT_LAYER Edge relaunched itself: the process started ended and its child, the
+        # browser, kept the profile's lockfile open. Here the lockfile stays after the stand-in is killed.
+        self.write = PORT_TEXT
+        edge = Edge("msedge.exe")
+        (self.profs[0] / "lockfile").write_bytes(b"")
+        reads = len(self.reads)
+        with mock.patch.object(Edge, "LOCK_GONE", 0.3, create=True), self.assertRaises(RuntimeError) as cm:
+            edge._end()
+        self.assertIn(str(self.profs[0]), str(cm.exception))
+        self.assertIsNotNone(self.procs[0].poll(), "the process started was ended")
+        self.assertTrue(self.profs[0].exists(), "the folder is left to the browser still on it")
+        self.assertGreater(len(self.reads), reads, "the account was read once more all the same")
 
     def test_a_launch_that_writes_no_port_file_leaves_nothing_behind(self):
         with mock.patch.object(Edge, "PORT_WAIT", 0.5):

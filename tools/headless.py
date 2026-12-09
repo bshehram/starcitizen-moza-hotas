@@ -19,6 +19,15 @@ started without a fresh proof is a canary: it runs alone under a machine-wide lo
 with the count read every half second, and only after it may browsers start freely, for ten
 minutes. The worst case is one failed sign-in, nine short of a lockout.
 
+The guard holds, watches and ends the process it started, so that process has to be the browser.
+Every launch here (`start`, `run`, `prove`) therefore removes Windows' `__COMPAT_LAYER` from the
+browser's environment (`_browser_env`): with it set (`RunAsInvoker`, seen inherited from VS Code on
+2026-12-08, T473), Edge relaunches itself, and the process started exits with code 0 within half a
+second while its child, the same command line plus `--edge-skip-compat-layer-relaunch`, is the
+browser. A canary whose started process ends inside its hold, for that or any other reason, is no
+canary: the hold still runs its full ten seconds with the count read (a browser it handed over to
+may live on), then no proof is written and `CanaryEnded` is raised (T475).
+
     python tools/headless.py status
         The guard's state: count, lock flag, latch, proof. Starts nothing, writes nothing.
     python tools/headless.py prove <browser> [--hold 60] [--exit]
@@ -45,8 +54,8 @@ from pathlib import Path
 __all__ = [
     "SEED_LAST_CHANGED", "SHARED_FLAGS", "ALWAYS_OFF", "CANARY_S", "PROOF_TTL_S", "OBSERVE_S",
     "LOCK_WAIT_S", "STATE_ENV", "seed_profile", "new_profile", "seed_ok", "command", "start", "run",
-    "ended", "in_launch", "read_account", "status", "GuardTripped", "GuardUnavailable", "NotSeeded",
-    "ACCOUNT_READER",
+    "ended", "in_launch", "read_account", "status", "GuardTripped", "GuardUnavailable", "CanaryEnded",
+    "NotSeeded", "ACCOUNT_READER",
 ]
 
 SEED_LAST_CHANGED = "15746918400000000"     # 2100-01-01 UTC, microseconds since 1601-01-01 UTC, a JSON string
@@ -67,6 +76,8 @@ _UF_LOCKOUT = 0x10              # usri2_flags: the account is locked
 _FORBIDDEN = ("headless", "user-data-dir", "disable-features", "enable-gpu", "use-gl", "use-angle",
               "ignore-gpu-blocklist", "enable-gpu-rasterization")
 _O_BINARY = getattr(os, "O_BINARY", 0)
+# Windows' application-compatibility layer variable: Edge relaunches itself when it is set (T473, T475).
+_COMPAT_ENV = "__COMPAT_LAYER"
 
 # Seams. Tests replace them; nothing else should.
 _WINDOWS = sys.platform == "win32"
@@ -88,6 +99,12 @@ class GuardTripped(RuntimeError):
 
 class GuardUnavailable(RuntimeError):
     """The guard cannot do its job (count unreadable, or the canary lock not had): nothing starts."""
+
+
+class CanaryEnded(GuardUnavailable):
+    """The canary's started process ended inside its hold, so the guard held no browser to watch: the
+    hold ran its full time with the count read, no proof was written, and the started process was
+    reaped. A GuardUnavailable, so every caller that stops on one stops on this."""
 
 
 class NotSeeded(RuntimeError):
@@ -578,7 +595,24 @@ def in_launch():
     return getattr(_tls, "depth", 0) > 0
 
 
+def _browser_env(env=None):
+    """The environment for a browser: `env` (None: this process's own, which a launch would inherit)
+    without `__COMPAT_LAYER`, its name matched in any case (Windows ignores the case of a variable's
+    name). None when there is nothing to remove, so the launch is left exactly as the caller made it.
+    Why: with the variable set Edge relaunches itself, and the process started is not the browser
+    (the module's docstring)."""
+    src = os.environ if env is None else env
+    if not any(isinstance(k, str) and k.upper() == _COMPAT_ENV for k in src):
+        return None
+    return {k: v for k, v in src.items() if not (isinstance(k, str) and k.upper() == _COMPAT_ENV)}
+
+
 def _launch(fn, cmd, kw):
+    """Every launch of a browser goes through here: `__COMPAT_LAYER` is taken out of its environment
+    (`_browser_env`), and `in_launch()` is true for the call."""
+    env = _browser_env(kw.get("env"))
+    if env is not None:
+        kw = dict(kw, env=env)
     _tls.depth = getattr(_tls, "depth", 0) + 1
     try:
         return fn(cmd, **kw)
@@ -596,17 +630,26 @@ def _kill(proc):
 
 
 def _hold(proc, browser, seconds):
-    """Watch a just-started canary: the count every 0.5 s and once at the end. True when no check
-    raised and the browser still runs at the end."""
+    """Watch a just-started canary for `seconds`: the count every 0.5 s and once at the end, the whole
+    time even when the started process has ended (a browser it relaunched as, or handed over to, may
+    still run). Returns None when no check raised and the started process still runs at the end;
+    else (its exit code, seconds after the start it was first seen ended)."""
     t0 = _now()
-    while proc.poll() is None:
+    gone = None
+
+    def look():
+        code = proc.poll()
+        return None if code is None else (code, _now() - t0)
+
+    while True:
+        gone = gone or look()
         left = seconds - (_now() - t0)
         if left <= 0:
             break
         _sleep(min(_CHECK_EVERY_S, left))
         _check("canary hold", browser)
     _check("canary end", browser)
-    return proc.poll() is None
+    return gone or look()
 
 
 def start(browser, profile, args=(), disable_features=(), **popen_kw):
@@ -615,9 +658,11 @@ def start(browser, profile, args=(), disable_features=(), **popen_kw):
     back; without a fresh proof it is the canary: alone under the lock, held CANARY_S with the count read every 0.5 s, and the proof written only when
     every check passed and the browser still runs. Anything else inside the hold (a rise, an
     unreadable count, the latch, an interrupt, any error) kills the browser and waits for it, drops
-    the lock, writes no proof, and the error goes on. A browser that ends by itself inside the hold
-    writes no proof either, drops the lock, and is returned as it is. Call `ended()` after the
-    browser has exited."""
+    the lock, writes no proof, and the error goes on. A started process that ends by itself inside
+    the hold is no canary: the hold still runs its full time with the count read, then it is reaped,
+    the lock dropped, no proof written, and `CanaryEnded` raised with its exit code and when it
+    ended. Every launch leaves `__COMPAT_LAYER` out of the browser's environment (`_launch`). Call
+    `ended()` after the browser has exited."""
     cmd = command(browser, profile, args, disable_features)
     _no_override(popen_kw)
     if not _WINDOWS:
@@ -632,14 +677,18 @@ def start(browser, profile, args=(), disable_features=(), **popen_kw):
             return _launch(_popen, cmd, popen_kw)
         proc = _launch(_popen, cmd, popen_kw)
         try:
-            alive = _hold(proc, browser, CANARY_S)
-            if alive:                           # a failed replace is ignored; anything raised ends it
-                _write_proof(d, browser, CANARY_S)
+            gone = _hold(proc, browser, CANARY_S)
+            if gone is not None:                # ended by itself: _kill below only reaps it
+                raise CanaryEnded(
+                    "Test-browser guard: the canary's started process (pid %s) ended %.1f s into its %g s hold, "
+                    "with exit code %s, so the guard held no browser to watch. The count was read for the whole "
+                    "hold; no proof was written, and this start is refused. A browser that relaunched itself or "
+                    "handed its window to another running from the profile would run on unwatched. Tell your lead."
+                    % (getattr(proc, "pid", "?"), gone[1], CANARY_S, gone[0]))
+            _write_proof(d, browser, CANARY_S)  # a failed replace is ignored; anything raised ends it
         except BaseException:
             _kill(proc)
             raise
-        if not alive:
-            _kill(proc)                         # ended by itself: reaped, nothing to kill
         return proc
 
 
