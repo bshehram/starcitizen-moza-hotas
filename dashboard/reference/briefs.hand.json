@@ -343,7 +343,98 @@
   "DistributionCentres/Sublocations/Interior_SurfaceRooms",
   "RockcrackerDungeon/Sublocations"
  ],
- "sites": [],
+ "sites": [
+  {
+   "match": "^ASDFacility_Wing(A-Power|B-Labs)$",
+   "where": "indoors",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): the 5 places of the two wings are underground-facility containers (28 to 59 each), one also with a station-kit interior and two cave containers; no open container of their own (the facility that holds a wing is its parent and is left out)",
+   "n": 2
+  },
+  {
+   "match": "^MiningAsteroidBase_Nyx_Keeger_VanduulInc$",
+   "where": "indoors",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): one place in space of 39 containers, 34 of them station-kit interiors",
+   "n": 1
+  },
+  {
+   "match": "^Outpost_Col_XS_(Layout|Central)[0-9]{3}_(CFP|HH|XT)$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 68 places of the placed remote outposts and all 18 layout containers (every placed template holds the layout container its number names): open-air modules and ground-level habs, hubs and HQ modules (0 to 29 room containers, at most 5 HQ modules); no cave, bunker, cellar, underground-facility or station container. 17 keys read an owner variant's places; the 18 Central001-005 and 008 keys take the class's reading, and their own layout containers read open",
+   "n": 54
+  },
+  {
+   "match": "^Outpost_Col_S_Pyro_(CFP|HH|XT)_(frm|hmstd|mng|trdp|trdpst)_Pyro[0-9][a-c]?(_[A-Za-z]+)?$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 11 places of the 7 placed S-size outposts and their sublocations: open-air modules, at most one HQ module, 0 to 13 room containers; no cave, bunker, cellar, underground-facility or station container. 6 class templates read their named outpost's places",
+   "n": 13
+  },
+  {
+   "match": "^Outpost_Col_M_Pyro_(CFP_hmstd_Pyro3(_NarenasRest)?|CFP_hmstd_Pyro5c(_ProphetsPeak)?|CFP_scrp_Pyro2(_SunsetMesa(_Missions)?)?|CFP_trdp_Pyro2(_JacksonsSwap)?|CFP_trdp_Pyro4(_SacrensPlot)?|HH_scrp_Pyro5(b(_SeersCanyon)?)?|XT_hmstd_Pyro3_Shadowfall)$",
+   "where": "mixed",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): enclosed kind: a cellar under the HQ (an elevator shaft down to cellar rooms; 11 to 24 cellar containers) at each of the 7 placed M-size outposts this names, on open ground. Class templates and Sunset Mesa's mission template read those outposts' places; Outpost_Col_M_Pyro_HH_scrp_Pyro5 reads Seer's Canyon's (its location tags equal HH_scrp_Pyro5b's)",
+   "n": 15
+  },
+  {
+   "match": "^Outpost_Col_M_Pyro_(CFP_frm_Pyro3(_ShepherdsRest)?|CFP_mng_Pyro3(_BuenoRavine)?|CFP_scrp_Pyro4(_ChawlasBeach)?|CFP_trdp_Pyro6(_CanardView)?|HH_scrp_Pyro6(_LastLandings)?|HH_trdpst_Pyro3_TheGoldenRiviera|HH_trdpst_Pyro4(_FallowField)?|HH_trdpst_Pyro5(a(_Ashland)?)?|XT_frm_Pyro6(_ScrapersTurn)?|XT_mng_Pyro2_LastDitch)$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 73 places of the 10 placed M-size outposts with no cellar and their sublocations: open-air modules, ground-level rooms and HQ modules (up to 11; an HQ never counts); no cave, bunker, cellar, underground-facility or station container. Class templates read their outpost's places; Outpost_Col_M_Pyro_HH_trdpst_Pyro5 reads Ashland's (its location tags are HH_trdpst_Pyro5a's less the moon tag)",
+   "n": 19
+  },
+  {
+   "match": "^Outpost_Colonial_Ruin_Medium_Pyro_(Occupied_Pyro[24]|Unoccupied_Pyro1)$",
+   "where": "mixed",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): enclosed kind: a whole sand cave (14 cave containers: entrances, connectors, caps) inside the ruin's place, beside its open-air ruin modules; Occupied_Pyro2 has it at one of its three places",
+   "n": 3
+  },
+  {
+   "match": "^Outpost_Colonial_Ruin_Medium_Pyro_(Occupied_Pyro(1|5|5a|5b|6)|Unoccupied_Pyro2)$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 6 places of open-air ruin modules only (67 to 102 containers); Occupied_Pyro5 reads the Pyro5a and Pyro5b ruins' places (its location tags are theirs less the moon tag)",
+   "n": 6
+  },
+  {
+   "match": "^Outpost_Colonial_Ruin_Stanton1([a-d]?(_Occupied)?|_Small_[0-9]+)$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 13 places of the placed Hurston ruins: open-air ruin modules only (14 to 40 containers); 3 keys read a sibling's places and Stanton1_Occupied takes the class's reading",
+   "n": 16
+  },
+  {
+   "match": "^Inhabited_Derelict_Outlaw_Stanton1(_Drlct_Stmnt_0(0[1-9]|10))?$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 8 places of the settlements placed under one owner or the other: open ground and 0 to 3 shack interiors (104 to 190 containers); Drlct_Stmnt_009 and _010 have no place and take the class's reading",
+   "n": 11
+  },
+  {
+   "match": "^Outpost_ASD_(DF_Pyro4_FarroDataCenter_([1-9]|10)|DataFacility_Pyro4)$",
+   "where": "mixed",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): enclosed kind: the hi-tech lab building (Q2): each of the 10 placed data centers holds one on open ground, with data doors, scan doors and stairs to a second level; DataFacility_Pyro4 takes the class's reading",
+   "n": 11
+  },
+  {
+   "match": "^Outpost_ASD_MC_Pyro1_LazarusTransportHub_(Phoenix|Tithonus)_[1-3]$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 6 places: open ground with single-level hi-tech buildings (a shuttle building of 4 rooms, smaller buildings of 1 to 5 rooms), freight lifts and pads; ground-level buildings do not count (Q2); no below-ground or station container",
+   "n": 6
+  },
+  {
+   "match": "^Outpost_OLP_Stanton(1b(_Ruptura|_Vivere)?|2b(_Attritus|_Lamina)?)$",
+   "where": "mixed",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): enclosed kind: a station-kit interior: each of the 4 platforms has 7 outer-deck and shell containers (walkways, stairs, an airlock's outside) and 8 interior containers (the core room, reward rooms, vault gates); the two moon templates read both of their platforms",
+   "n": 6
+  },
+  {
+   "match": "^DC_Stan_[A-Za-z0-9_-]+_(CombinedMarkupWing|ShippingWing|RefineryWing)$",
+   "where": "mixed",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): enclosed kind: a distribution center's outer wing buildings (Q2): the 10 places of the 5 placed wing templates hold roofed and walled buildings in every wing type (cargo, hangar, refinery, security, shipping); the 15 wings named after a center take the class's reading",
+   "n": 20
+  },
+  {
+   "match": "^DC_Stan_[A-Za-z0-9_-]+_FOB$",
+   "where": "open",
+   "src": "[game] build 4.10.201.48085, read 2026-12-08 (T468 sweep): 6 places, each a compound of barriers and crates on an open base of floor, platforms and fences, with one one-room building (a 10 m and a 6 m door); no below-ground or station container",
+   "n": 3
+  }
+ ],
  "expect": {
   "build": "4.10.201.48085",
   "counts": {
@@ -516,10 +607,10 @@
    "sites_interior_own": 34,
    "sites_own_no_interior": 172,
    "sites_no_own": 21,
-   "sites_indoors": 34,
-   "sites_open": 0,
-   "sites_mixed": 0,
-   "sites_hand": 0,
+   "sites_indoors": 37,
+   "sites_open": 128,
+   "sites_mixed": 55,
+   "sites_hand": 186,
    "site_not_hostile": {
     "false": 74,
     "no own": 21,

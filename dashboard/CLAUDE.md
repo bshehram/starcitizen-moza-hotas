@@ -574,6 +574,11 @@ which writes `reference/crafting.json` and names each ore as the new `ores.json`
 `python tools/gameplan.py refresh` runs neither: it only stops when the dashboard's tables are from
 another build.
 
+Then `python dashboard/reference/site_places.py --check` (the place reader behind `briefs.hand.json`
+`sites`, about 30 s): when it fails, run it without `--check`, read what it says changed (a word, a new
+place, a new folder in `_meta.open_folders`), and correct its vocabulary or the hand file's `sites`
+entries before committing `reference/site_places.json`.
+
 | Table | The caveat |
 | --- | --- |
 | All of them | A generator run took about 80 s and 520 MB before 2026-11-28 (35 s that day). It goes online only with `--fetch` or `--fetch-pay`, never with `--check` or a plain run. `_meta.inputs` covers every hand file and the card tables of `tools/regen_cards.py` (as Python parses them, so a comment there moves nothing); `tests/test_reference.py` fails while it is stale. On 2026-11-28 a rebuild took 35 s and `--check` 37 s, game closed (memory not measured). |

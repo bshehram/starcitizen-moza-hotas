@@ -548,8 +548,13 @@ contract shows a fact only when every site it can still be at agrees.
   Compound") [game]. Nor is a tag that only says a cave or bunker is near (`HasCaveNearBy`,
   `Outpost/HasMissionCaves`, `Outpost/HasXSBunkers`).
   `where` is `"open"`, `"indoors"` or `"mixed"` from **`briefs.hand.json` `sites`** where an entry
-  matches the site's key (`{"match": "^Example_Outpost_", "where": "open", "src": "<the source, in
-  words>"}`, `"where_src": "hand"`), the hand entry winning; any other word stops the run. So a
+  matches the site's key (`{"match": "^Example_Outpost_XS_[0-9]{3}$", "where": "open", "src": "[game]
+  <the source, in words>", "n": 54}`, `"where_src": "hand"`), the hand entry winning; any other word
+  stops the run. Every `match` is closed (`^...$`), no two entries reach one key and none reaches a
+  site with an interior tag, so the order of the list never matters; `src` starts with `[game]`,
+  `[seen <date>]`, `[told <date>]` or `[ref <source>]`, an "open" entry's with `[game]` or `[seen
+  <date>]`; `n` is the number of keys the entry matches on the build it was read on (the builder
+  ignores it; the tests `SiteEntries` in `tests/test_reference.py` compare it and hold the rest). So a
   site's `where` is one of three words, or null. **`"mixed"`, shown "Partly indoors"** (the user's
   word, 2026-12-08), is open ground and an enclosed part of the place's own, enclosed meaning cut off
   from that ground (reached through a shaft, an elevator, an airlock or a cave mouth, or a building
@@ -614,8 +619,18 @@ contract shows a fact only when every site it can still be at agrees.
 
 The stage that builds this (FW2b) also **fills the hand file**: an entry only where a source the
 Worker reads and names says a site kind is in the open or indoors (the game's own location records,
-a wiki page read and cited, a note in this repo's docs); nothing from a guess at a name. The plan
-expects "?" on most surface sites at first, and the page says so ("Site: ?").
+a wiki page read and cited, a note in this repo's docs); nothing from a guess at a name. FW2b left
+`sites` empty, so every site without an interior tag read "?". **T468 filled it** (build
+4.10.201.48085, read 2026-12-08): 15 entries, each reading a class of sites from what the place is
+built of, the containers placed at the site's template in the level data (open-air modules,
+ground-level rooms and headquarters, a cellar, a cave, a bunker, an underground facility, a
+station-kit interior), read by `reference/site_places.py`. An outpost's headquarters and its other
+ground-level buildings never count as enclosed; a data center's lab building and a distribution
+center's outer wing buildings do [told 2026-12-08, the user's answer to the plan's Q2]. On this
+build `where` is "open" on 128 sites, "mixed" on 55, "indoors" on 37 (34 by type tag, 3 by hand)
+and null on 7 (templates with no placed place to read); 186 read by hand. The four counts are pinned
+(`expect.counts` `sites_open`, `sites_mixed`, `sites_indoors` and `sites_hand`). A held contract
+whose candidate sites disagree, or that can be at one of the 7, still reads "?" ("Site: ?").
 
 No site marks its own people as allies, so the brief never says "allies stand here" from a site. It
 says what the records hold: the site's own people and whether their faction is hostile by default,
@@ -2425,7 +2440,7 @@ step, a self-check that gathers its evidence, or shows as "?" until then.
 | T7 | stock and a legal flag in the price table | **Read by FW3:** the price table's builder keeps neither, so `legal` is null on every row; a later fetch may add them |
 | T8 | how many rows and cards fit the portrait page | each design stage measures, in the region the screen is met in |
 | S1 | the site of the 32 on-foot contracts whose search finds none (a parent location or produced tags) | a further read of the game's files, when a family the user picks is among them; "?" until then |
-| S2 | that an interior type tag means indoors, and that a group's faction is read as §5.3.7 says | **Narrowed by FW2b's review (2026-12-06):** six interior tags, the sites under each pinned; the distribution centers' exterior wings and security compounds read "?". Still a method: nobody has compared a site's tag with the place. The first comparison is a run the user reports or captures; an Architect reads `sites_by_interior_tag` before CB1's brief |
+| S2 | that an interior type tag means indoors, and that a group's faction is read as §5.3.7 says | **Narrowed by FW2b's review (2026-12-06):** six interior tags, the sites under each pinned; the distribution centers' exterior wings and security compounds read "?" (since T468 "mixed" and "open", by hand entries). **Narrowed again by T468 (2026-12-08):** each tagged site's tag was compared with its place's containers: 33 of the 34 read a place (30 their own, 3 through an owner variant or the instances of their tags; `UGF_Outlaw_Stanton1` none), all 81 of those places hold an enclosed container and none reads open; 35 of the places read "mixed" by the place reader (a bunker or facility beside its surface outpost) where the tag reads the site "indoors", and the tag still decides. Still a method that the tag says where the fight is: no run of the user's has been compared with a site's reading. The first comparison is a run the user reports or captures; an Architect reads `sites_by_interior_tag` before CB1's brief |
 | S3 | the shapes of SCMDB's files and the key that joins its contracts to the game's | **Settled by FW2e (2026-12-06):** the contract's internal name, and nothing else; 1,759 of 1,763 joined (§5.3.9) |
 | S4 | whether a timed-out contract's `<EndMission>` line prints the time-out text | the first such line in a log; if it prints a key instead, an Architect corrects K8's match |
 | S5 | `ACCEPT_BURST_S` (60 s) | K13's notes |

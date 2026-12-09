@@ -14,6 +14,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -1987,8 +1988,8 @@ class Sites(unittest.TestCase):
         self.assertEqual((r['site_contracts'], r['no_site_list'], r['site_lists']), (141, 32, {'1': 24, '2': 4, '3': 1,
                                                                                         '4-9': 25, '10-49': 55}))
         self.assertEqual((r['sites_indoors'], r['site_slots_no_search'], r['site_search_partial'],
-                          r['site_no_mission_location']), (34, 6, 0, 0))
-        self.assertEqual((r['sites_mixed'], r['sites_open'], r['sites_hand']), (0, 0, 0))   # MIX: no hand entry yet
+                          r['site_no_mission_location']), (37, 6, 0, 0))   # 34 by type tag, 3 by hand (T468)
+        self.assertEqual((r['sites_mixed'], r['sites_open'], r['sites_hand']), (55, 128, 186))   # T468: SiteEntries
         self.assertEqual(r['sites_by_interior_tag'], {'Bunker': 20, 'DrugBunker': 9, 'Cave': 0, 'Station': 0,
                                                       'DistributionCentres/Sublocations/Interior_SurfaceRooms': 9,
                                                       'RockcrackerDungeon/Sublocations': 5})
@@ -2158,10 +2159,10 @@ class Sites(unittest.TestCase):
         s = self.sites['DC_Stan_Greycat_S1_ComplexB_Lobby']
         self.assertEqual((s['where'], s['where_src']), ('indoors', 'type tag'))
         s = self.sites['DC_Stan_Covalex_S1_S1DC06_ShippingWing']
-        self.assertEqual((s['where'], s['where_src']), (None, None))
+        self.assertEqual((s['where'], s['where_src']), ('mixed', 'hand'))     # not by its tag; T468's hand entry
         self.assertIn('DistributionCentres/Sublocations/Exterior_Wings/ShippingWing', s['types'])
         s = self.sites['DC_Stan_SakuraSun_S1_Magnolia_FOB']
-        self.assertEqual((s['where'], s['where_src']), (None, None))
+        self.assertEqual((s['where'], s['where_src']), ('open', 'hand'))      # not by its tag; T468's hand entry
         for name, n, member in (('CFP_Pyro_RegionD_HHXSOutpost_Sabotage-EliminateSpecific', 18,
                                  'Outpost_Col_XS_Central001_HH'),
                                 ('CFP_Pyro_RegionA_H_CFPOutposts_MultiEliminateAllAndBoss', 22,
@@ -2218,6 +2219,112 @@ class Sites(unittest.TestCase):
                 self.assertEqual(st['no_list'], sum(1 for b in ms if b['sites'] is None))   # every row, sub rows too
                 self.assertTrue(keys or st['no_list'])
         self.assertTrue(any(f['site'] and f['site']['no_list'] for f in self.fams.values()))
+
+
+SITE_LABEL_RE = re.compile(r'^\[(?:game\]|(?:seen|told) \d{4}-\d{2}-\d{2}\]|ref [^\]]+\])')   # an entry's first label
+SITE_ENTRY_KEYS = {'match', 'where', 'src', 'n'}
+SITE_COUNTS = {'sites_open': 128, 'sites_mixed': 55, 'sites_hand': 186, 'sites_indoors': 37}   # on BUILD (T468)
+
+
+class SiteEntries(unittest.TestCase):
+    """T468 (UPDATES.md section 5.3.7; the plan's OS-R1 to OS-R4 and OS-R6): the hand file's `sites` entries, each
+    reading a class of sites "open", "mixed" or "indoors" from the place's containers in the level data
+    (reference/site_places.py), checked over the real hand file and briefs.json's sites. A hand entry wins over the
+    interior type tag, so a pattern one token too short reads a tagged bunker "open": these tests are what stop it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.hand = load('briefs.hand.json')
+        cls.doc = load('briefs.json')
+        cls.sites = cls.doc['sites']
+
+    def matched(self, e):
+        return [k for k in self.sites if re.search(e['match'], k)]
+
+    def test_os_r1_shape(self):
+        """OS-R1: every entry is an object of exactly `match`, `where`, `src` and a whole `n` of at least 1;
+        `match` is closed (starts with ^, ends with an unescaped $) and compiles; `where` is one of the three
+        words; `src` starts with a label ([game], [seen <date>], [told <date>], [ref <source>]); the builder's
+        hand_where accepts it."""
+        br = import_generator()
+        self.assertTrue(self.hand['sites'])
+        for i, e in enumerate(self.hand['sites']):
+            with self.subTest(entry=i):
+                self.assertIsInstance(e, dict)
+                self.assertEqual(set(e), SITE_ENTRY_KEYS)
+                self.assertTrue(type(e['n']) is int and e['n'] >= 1, 'n must be a whole number of at least 1')
+                m = e['match']
+                self.assertTrue(m.startswith('^') and m.endswith('$') and not m.endswith('\\$'), 'not closed: ' + m)
+                re.compile(m)
+                self.assertIn(e['where'], ('open', 'mixed', 'indoors'))
+                self.assertRegex(e['src'], SITE_LABEL_RE)
+                try:
+                    br.hand_where([e], '')
+                except SystemExit as stop:
+                    self.fail(stop.code)
+
+    def test_os_r2_one_entry_per_key_and_its_n(self):
+        """OS-R2: no site key is matched by two entries, and each entry matches exactly its `n` keys (the reader
+        ignores `n`; a patch that adds or renames sites fails here)."""
+        by_key = defaultdict(list)
+        for i, e in enumerate(self.hand['sites']):
+            keys = self.matched(e)
+            with self.subTest(entry=i, match=e['match']):
+                self.assertEqual(len(keys), e.get('n'), 'the entry matches %d keys' % len(keys))
+            for k in keys:
+                by_key[k].append(i)
+        self.assertEqual({k: v for k, v in by_key.items() if len(v) > 1}, {}, 'keys matched by two entries')
+
+    def test_os_r2_order_never_matters(self):
+        """OS-R2: every key's (where, where_src) is the same under 20 seeded shuffles of the list, so no word hangs
+        on which entry comes first."""
+        br = import_generator()
+        interior = self.hand['interior_tags']
+
+        def words(entries):
+            return {k: br.site_where(s['types'], interior, entries, k) for k, s in self.sites.items()}
+        base = words(self.hand['sites'])
+        for seed in range(20):
+            es = list(self.hand['sites'])
+            random.Random(seed).shuffle(es)
+            got = words(es)
+            with self.subTest(seed=seed):
+                self.assertEqual({k: (base[k], v) for k, v in got.items() if v != base[k]}, {})
+
+    def test_os_r3_no_tagged_site_matched(self):
+        """OS-R3: no site whose types carry an interior tag (`interior_tags`, a tag below one counting) is matched
+        by an entry."""
+        br = import_generator()
+        interior = self.hand['interior_tags']
+        tagged = [k for k, s in self.sites.items() if any(br.tag_has(s['types'], t) for t in interior)]
+        self.assertTrue(tagged)
+        self.assertEqual(sorted((k, e['match']) for k in tagged for e in self.hand['sites'] if re.search(e['match'], k)),
+                         [])
+
+    def test_os_r4_open_is_read_or_seen(self):
+        """OS-R4: an "open" entry's src starts with [game] or [seen <date>]; [ref ...] and [told ...] may follow
+        that label, never stand alone."""
+        for i, e in enumerate(self.hand['sites']):
+            if e.get('where') == 'open':
+                with self.subTest(entry=i, match=e['match']):
+                    self.assertRegex(e['src'], r'^\[(?:game\]|seen \d{4}-\d{2}-\d{2}\])')
+
+    def test_os_r6_counts_follow_from_the_entries(self):
+        """OS-R6: `_meta.read` and the hand file's `expect.counts` hold what the entries' `n` imply: sites_open,
+        sites_mixed and sites_hand their sums, sites_indoors the "indoors" entries' and the tagged sites'. On BUILD
+        pinned: 128, 55, 186 and 37 (3 by hand, 34 by type tag)."""
+        r, want = self.doc['_meta']['read'], self.hand['expect']['counts']
+        n = defaultdict(int)
+        for e in self.hand['sites']:
+            n[e.get('where')] += e.get('n') or 0
+        tagged = sum(1 for s in self.sites.values() if s['where_src'] == 'type tag')
+        implied = {'sites_open': n['open'], 'sites_mixed': n['mixed'], 'sites_hand': sum(n.values()),
+                   'sites_indoors': n['indoors'] + tagged}
+        self.assertEqual({k: r[k] for k in implied}, implied)
+        self.assertEqual({k: want[k] for k in implied}, implied)
+        if self.doc['_meta']['build'] == BUILD[0]:
+            self.assertEqual(implied, SITE_COUNTS)
+            self.assertEqual(tagged, 34)
 
 
 class Encounters(unittest.TestCase):
