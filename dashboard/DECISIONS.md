@@ -33,13 +33,13 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-40
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-18
-6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-41
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-20
+6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-19
+10. [Telemetry](#10-telemetry): TM-1 to TM-20
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-13
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-14
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -309,7 +309,8 @@ first: the first in full, the next as one line each, the rest as one "+N more" l
 landscape the side is the terminal's, and the mockups showed a full-width alert reads better.
 **Replaced:** a side rail. *Who:* Claude's design; the three alerts, a builder's choice kept by the
 user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§11][p11], [Questions
-waiting][pq]; [`CLAUDE.md`][claude], "The alerts".
+waiting][pq]; [`CLAUDE.md`][claude], "The alerts". A drawn alert can be dismissed (PG-20; the
+page's x, stage DX-P2, is not built yet); the next one then takes its place.
 
 **VW-7. Scan readings on Mining and Salvage, from the game's data.** Every reading the current spot
 can give, sorted. The idea came from a community app the user found (sc-signature, audited by T060):
@@ -687,6 +688,33 @@ the review brief's whole 300-character objective; the tally kept ahead of the re
 card's counted lines in Combat" and "CB2 part A, review T489" (`.claude/scbot/notes/UPD3/RULINGS.md`,
 git-ignored); [`CLAUDE.md`][claude], "The page", "Combat's records".
 
+VW-38 and VW-41, with PG-19 and PG-17's widening, are UPDATES phase 4 (Dec 9): Cargo's one caution
+and Cargo's look.
+
+**VW-41. Cargo's look: the stops by place, the picked goods as cards (Dec 9).** The user chose from
+the CG-D captures (UPDATES phase 4; the filed design is `design/updates/cargo/CARGO.md`). With cargo
+contracts held, every stop of every held haul stands in one list **by place**: a heading for each
+place, and each row tagged with its contract (option A). The picked goods stand as **cards**, half
+cards from four goods on (option A; PG-17, widened for it). The view's three large figures are the
+stop under way, what is still to deliver, with the hauls' whole size under it ("in all"), and the
+grid's answer, the one line Cargo tones (VW-38). The user was told that on Cargo the contract card's
+title is the last thing to give way (PG-19), and did not object. Their answer the same morning:
+Cargo's empty line no longer says "aboard". It reads "Stops come from contracts and trades from the
+log; the log cannot see the cargo grid." The Designer's choices, open to change: the list takes the
+place of the card's own stop list from one contract on; it stands beside the card, where Combat's
+records stand; a note that says why a figure reads "at least" or "?" outlasts a stop already done;
+while a haul is held, the goods cards and the trades stand under it and give way before the
+controls; a place the log does not name reads "?"; the note "no pickup in the log" is left out where
+"Pickup: ?" already says it. *Who:* the user, Dec 9, through AskUserQuestion: the two layouts at
+about 7:53 AM and the empty line at about 8:05 AM, each as recommended. *Turned down:* the same
+stops by contract (option B: the place on every row in the small type, clamped first, and the stops
+at the place the user is at split between groups); the six goods as rows of a small table (option B:
+a new kind of block on Cargo, with the places clamped harder); the empty line keeping "aboard" with
+its second half corrected. *Not built yet:* stage CG2 (UPDATES §9) draws it, from the model of
+stages CG1a (on `main` Dec 9, `512361f`) and CG1b. *Source:* the design's review and confirming
+review, task T500; the rulings U97 to U116 and "THE DESIGN filled (T513)"
+(`.claude/scbot/notes/UPD4/`, git-ignored).
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -807,7 +835,9 @@ controls block: the steps come first in each, and the block still gives way at i
 Mining 2.15, the others 3): the user spoke of "the controls section" in general; Claude's reading, on
 the Designer's and the design review's recommendation (tasks T384, T385), open to the user's change.
 The design is in [`design/picks/PICKS.md`](design/picks/PICKS.md) S1. *Confirmed by the user* (Dec 6, about 10 AM), told the feed lines are
-18 px and asked whether that should be the floor everywhere: keep 12 px, the controls block only.
+18 px and asked whether that should be the floor everywhere: keep 12 px, the controls block only. With
+`page.controls` on "hide" (ST-11; the page's side, stage DX-P1, is not built yet) the block is not
+drawn at all.
 
 **PG-15. A view's main words are never cut (Dec 6).** When a view's main words (Travel's destination,
 the refinery's station, Now's place, the next step, the current objective) do not fit their line, they
@@ -832,9 +862,15 @@ card at once, MOST first and SELL last, and put back as one run, so all the card
 *Who:* Claude's design (plan T277 round 5), open to change. *Source:* [`CLAUDE.md`][claude], "The page",
 its part on the dashboard without a game plan.
 
-**PG-17. Half cards are for picked ores only (Dec 5).** Only picked ores, four to six of them, are
-drawn as half cards, and a half card carries SELL, FOUND and CRAFTS; a plan's targets and a place's
-ores keep full cards. *Who:* Claude's design (plan T277 round 5), open to change.
+**PG-17. Half cards are for picks only: picked ores and picked goods (Dec 5; widened Dec 9).** Only
+picked ores, four to six of them, are drawn as half cards, and a half card carries SELL, FOUND and
+CRAFTS; a plan's targets and a place's ores keep full cards. *Who:* Claude's design (plan T277 round
+5), open to change. *Widened on Dec 9, by the user (VW-41):* picked goods on Cargo too. One to three
+picked goods are full cards; four to six are half cards, two to a row, and three to a row where the
+view is 1500 px wide or more. A goods card's lines are kinds, as PG-16 has them for ores: when room
+runs short BUY HERE and SELL HERE leave every card first, then the estimate for a full grid, then
+BUY AT, then SELL AT; the first card's name and margin stay. *Turned down:* the goods as rows of a
+small table.
 
 **PG-18. The place chooser groups by planet (Dec 5).** Per system, a planet with its moons in orbit
 order, then "Belts and bases" last, as the chosen capture draws it. It cost a stage, PG: each spot's
@@ -842,6 +878,43 @@ planet and each system's planets and moons are written into `ores.json` from the
 *Who:* Claude's design (plan T277 round 5b), open to change; the plan records it as a notice for
 the user, with the other option; no record shows it was given or answered. *Turned down:* a head for every moon, as the plan's older
 example had it.
+
+**PG-19. On Cargo the contract card's title is the last thing to give way (Dec 9).** Until now the
+contract card's title never gave way on any view. On Cargo it is a unit of the fit with the lowest
+level of the view (1.9): it goes after the card's other objectives, and only where nothing else is
+left. In the design's 432 measured frames that is one frame: the fullest haul (16 stops, an
+objective of 300 characters) in landscape with the terminal's band and the hand-pick bar. The
+current objective, the stop under way and the grid's answer stay, and so does the card's contract
+line, whose number the stop list's tags refer to. On every other view the card is unchanged. *Why:*
+at its fullest the built card was 38 px taller than that region, and the view scrolled. *Who:* the
+Designer's choice (D8 of the Cargo design, its fix round 1), told to the user with the design's two
+questions on Dec 9; no objection. *Turned down:* a view that scrolls (the first draft); taking the
+card's count line instead (the pay estimate's source would go with it). *Not built yet:* stage CG2.
+*Source:* `design/updates/cargo/CARGO.md`, "The order of giving way"; review T500.
+
+**PG-20. A box can be dismissed with an x, and stays hidden until it changes (Dec 9).** Alerts and
+warnings, the pop-up message (the toast) and the plan note each carry a small x. A dismissed box is
+hidden while the same thing still holds and shows again when it changes or comes back later; nothing
+new is ever hidden. "The same thing" is worked out by the service: for an alert its occurrence and
+what its one-line form shows (level, kind, title; for a missing device also which devices), for the
+plan note its text, unbroken. The dismissed boxes are kept by the service in `data/state.json`, so a
+reload, a restart and a second window all agree. The band's "+N more" line, the "No connection"
+banner and notes that belong to one screen have no x. At rest the x is a plain gray glyph, its cell
+drawn only under the mouse. *Why:* the user's request: "a small x or something in the upper right
+hand corner" of the boxes that appear on the page. *Who:* the user, Dec 9: about 7:18 AM, which
+boxes (all three kinds offered) and how long (until it changes, the recommendation); about 7:42 AM,
+no x on notes that belong to one screen, such as the Contracts screen's "The contract table is
+missing" and the rig reference's notices about its list (the recommendation); about 8:36 AM, the
+plain gray x at rest (option A of the design, stage DX-D, the Designer's pick). *Claude's design,
+open to the user's change:* no x on the "No connection" banner (it stands where stale figures would
+show), on "+N more" (it stands for alerts not read yet) or on the fit note; no undo. *Turned down:*
+the x in a 1 px frame at rest (the design's option B); the other answers the lead offered for how
+long (the plan's notes do not record them); by the design, the state kept in the page. *Built in
+part:* the service's side, stage DX-S (on `main` Dec 9, `8403657`: every alert's key, the plan
+note's key, `POST /api/dismiss`, the user block's `dismissed`); the page's x, stage DX-P2, not built
+yet. *Source:* plan DX (`.claude/scbot/notes/DX/PLAN.md` §4 and §5, and its `RULINGS.md`,
+git-ignored); the design, `data/design/dx/DISMISS.md` (git-ignored); VW-6 (the alert band);
+[`STATE.md`][state], `POST /api/dismiss`.
 
 ## 6. Settings: color, light look, layout
 
@@ -885,6 +958,8 @@ replaced the first design's repairs); not written means not applied. An editor's
 milliseconds of a click can be overwritten: accepted and documented (the user, Nov 29, asked shortly
 before 6:42 PM, from review T081's F5; turned down: a Windows-only locked rename). *Who:* the settings design (T005)
 and its review. *Source:* [SETTINGS.md, "Decided by the design"][setd]; BUILD-HISTORY [§15][p15].
+The dismissed boxes of PG-20 are not settings: they are in the user block of `data/state.json`, with
+the quick timers and the picks.
 
 **ST-7. A Layout setting: Follow the window, Landscape, Portrait.** Following the window stays the
 default (PG-4). *Who:* the user, Nov 28, about 12:05 PM (the recommendation). *Turned down:* the two
@@ -914,6 +989,24 @@ failed preflight and the "no connection" banner keep their exact colors on their
 *Who:* the user, Nov 28, about 2:15 PM. **Replaced:** the first design's 7.6:1 shades, changed by
 review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* BUILD-HISTORY [§15][p15];
 [SETTINGS.md, "Questions"][setq].
+
+**ST-11. A setting hides the controls block on the activity views (Dec 9).** `page.controls` in
+`config.json`, "show" (the default) or "hide", set from the settings pop-up by a two-cell part built
+as the Claude terminal's (TL-10). Hidden, the block of stick and throttle controls is not drawn on
+Travel, Mining, Salvage, Combat and Cargo, and each view's other blocks get its room; the rig
+reference section keeps every control. It acts at once on every open window, with no reload; a
+missing file or key and a wrong word show the controls, and a file that cannot be read for a moment
+changes nothing, as for the layout. *Why:* the user's request: a show/hide toggle for the rig
+controls, "similar to how we have the toggle for the claude terminal". *Who:* the user, Dec 9, about
+7:18 AM: the controls block on each activity view, not the rig reference. *Claude's design, open to
+the user's change:* Travel's block is hidden with the other four; Cargo's "At a stop" line stays;
+the part's words ("Rig controls", "Hide", "Show"). *Turned down:* hiding the rig reference section
+(the user's answer); by the design, a setting for each view, and hiding the block in the service's
+models. *Built in part:* the setting in the service, stage DX-S (on `main` Dec 9, `8403657`: read
+live, written by `POST /api/settings`, sent as `service.page.controls`); the pop-up's part and the
+views without the block, stage DX-P1, not built yet. *Source:* plan DX
+(`.claude/scbot/notes/DX/PLAN.md` §5.7 and §5.8, git-ignored); ST-6 (how settings are kept); PG-13
+and PG-14 (how the block gives way when shown).
 
 ## 7. The window, the side monitor and autostart
 
@@ -1176,14 +1269,16 @@ where the game's files leave the game open (Dec 3 and 4, T218, fix round T252).*
 list of operator modes per master mode with a default [game]; the rule works every press and every
 master switch out under each value of the points the files leave open (`LIST`, `KEEP_ON_SWITCH`,
 `TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS` in `operatormode.py`, each None until settled) and shows
-a word only when all agree. NAV's quantum mode reads `NAV/QTM`, but only once `LIST` and
-`KEEP_ON_SWITCH` are settled; until then every switch into NAV reads `NAV/?`. Most switches come
+a word only when all agree. NAV's quantum mode reads `NAV/QTM`; until Dec 9, with `LIST` and
+`KEEP_ON_SWITCH` open, every switch into NAV read `NAV/?`. Most switches come
 straight after a seat entry with no operator press seen, and those read `NAV/?` because of
 `KEEP_ON_SWITCH` alone (an unknown mode kept, or QTM): `KEEP_ON_SWITCH` False would make them
 `NAV/QTM` in every fleet seat whatever `LIST` is (T448, Dec 8). The user's word that evening, "regular
 NAV QT mode" in the Liberator [told], came after the quantum drive was engaged, and the game shows its
-QT engage and exit hints only in the quantum operator mode [game: display conditions], so it settles
-neither constant. The session recorder and the user's captures settle each "?", one constant at a
+QT engage and exit hints only in the quantum operator mode [game: display conditions], so by itself
+it settles neither constant. **Settled Dec 9 (TM-20):** `KEEP_ON_SWITCH` is False, on the user's
+capture of that morning with this word beside it; `LIST`, `TOGGLE_BACK`, `SCM_RETURN` and
+`TOGGLE_ENTERS` stay open. The session recorder and the user's captures settle each "?", one constant at a
 time. *Why:* the user's rule that unknown
 shows "?", not a guess; built without the in-game test T216 had planned. *Turned down:* picking
 `masterModes` because CIG's Master Modes guide [ref] agrees with it (which list the seat uses is open
@@ -1294,6 +1389,24 @@ in this run, draws no row until its VTOL moves. *Who:* the user, Dec 8, by 6:06 
 it", asked by the lead with T461's finding and that cost; that the settle second's word is not read
 (its first message can be partial, `SETTLE_S`) is Claude's design (T464). *Source:* T461's and
 T464's notes (git-ignored); [`CLAUDE.md`][claude], "The ship band and the balance".
+
+**TM-20. A switch into NAV goes to NAV's default: `KEEP_ON_SWITCH` is False (Dec 9).** On a master
+switch the seat takes the new master's default operator mode, not a mode it was in that the new
+master also allows. So a switch into NAV reads `NAV/QTM` in every seat of the fleet (the CombatSeat,
+SalvageSeat_Missiles and DRAK_Golem_MiningSeat records), from a seat entry with no press seen or
+from any SCM mode, under either `LIST`: both arrays give NAV the default QTM in each. Only a seat
+whose record the table does not know can still read `NAV/?`. `LIST` still decides a knob detent 17
+or 18 and the toggle in NAV, and `SCM_RETURN` a switch back to SCM; both stay open (TM-11). *Why:*
+the user's Game Bar capture of Dec 9, 8:26 AM, shows the Golem OX's HUD at "NAV QT" with a quantum
+target set while the band read `NAV/?` [seen]; their word of Dec 8, about 6:02 PM, "regular NAV QT
+mode" in the Liberator after a seat entry and the NAV key [told]; and the game shows its "QT ENGAGE"
+hint only in the quantum operator mode [game: display conditions]. Neither the capture nor the word
+comes from a switch made from Scan or Mining with no quantum target or jump between, so that the
+game never keeps a mode NAV allows is not seen [verify]. *Who:* the user's request, Dec 9, about
+8:27 AM, to remove the "?" ("please get rid of that question mark"); the constant settled by the
+lead's ruling on it (task T507). **Replaced:** `KEEP_ON_SWITCH` open (None), with every switch into
+NAV reading `NAV/?`. *Source:* `scdash/operatormode.py`, `KEEP_ON_SWITCH`'s comment;
+[`design/modes/MODES.md`][modesd] §2, "The open points"; task T507 (on `main` Dec 9, `f4f0844`).
 
 ## 11. The Claude terminal
 

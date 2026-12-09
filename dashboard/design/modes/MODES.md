@@ -151,7 +151,7 @@ the game [user]; task T216).
   | Master known, operator not (after a seat change, before a press) | `SCM`, `NAV` |
   | Operator known, master not (not flight ready; a stream gone stale keeps its last master word, dimmed, as "Marks" says) | `GUN`, `MSL`, `SCN` |
   | Neither | the band's dimmed dash |
-  | NAV's quantum mode (the user's choice, 2026-12-03); shown only once `LIST` and `KEEP_ON_SWITCH` are settled, until then NAV reads `NAV/?` | `NAV/QTM` |
+  | NAV's quantum mode (the user's choice, 2026-12-03); since 2026-12-09, `KEEP_ON_SWITCH` settled False ("The open points" below), every switch into NAV in a fleet seat reads it; until then every switch into NAV read `NAV/?` | `NAV/QTM` |
   | A press or a master switch whose result the game's files do not settle (T218) | `SCM/?`, `NAV/?`; `?` with no master word |
 
   Both unknown forms stay (the user, 2026-12-04, about 10:45 AM): the master alone (`SCM`, `NAV`)
@@ -263,21 +263,27 @@ the game [user]; task T216).
     every value is right.
 - **The open points**, each a constant in `operatormode.py`, None (open) until the session recorder
   and the user's captures settle it [verify each]. T218 was built without the in-game test, with "?"
-  where the files leave the game open (the user, 2026-12-03, about 11:57 AM).
+  where the files leave the game open (the user, 2026-12-03, about 11:57 AM). Four are open;
+  `KEEP_ON_SWITCH` is settled (2026-12-09, its row).
 
   | Constant | The question (T216 test step) | Settled by |
   | --- | --- | --- |
   | `LIST` | which of the record's two arrays the game uses: `masterModes` (agrees with CIG's Master Modes guide [ref]) or `operatorModeByMasterMode` (its NAV list adds GUN and MSL, lacks FLT) (step 8) | a knob 1 or 2, or the toggle, in NAV, with the HUD captured |
-  | `KEEP_ON_SWITCH` | does a mode the new master allows stay on a master switch (step 9) | a switch from SCN or MINE, captured or reported by the user, before any quantum target or engage (a QT seen during a jump does not settle it: T448) |
+  | `KEEP_ON_SWITCH` | does a mode the new master allows stay on a master switch (step 9) | **Settled False on 2026-12-09** (task T507, the lead's ruling on the user's request that morning to remove the "?"; `DECISIONS.md` TM-20): the user's Game Bar capture of 2026-12-09, 8:26 AM, shows the Golem OX's HUD at "NAV QT" with a quantum target set while the band read `NAV/?` [seen]; their word of 2026-12-08, about 6:02 PM, "regular NAV QT mode" in the Liberator after a seat entry and the NAV key [told]; the game shows its QT ENGAGE hint only in the quantum operator mode [game: display conditions]. Not seen: a switch from SCN or MINE before any quantum target or engage, the test this row first named (a QT seen during a jump alone does not settle it: T448) [verify] |
   | `TOGGLE_BACK` | the toggle from Missile goes to the default or to the mode before (steps 3, 5) | knob Scan, knob Missile, toggle, captured |
   | `SCM_RETURN` | back in SCM: the default or the mode before NAV (step 10) | knob Missile, NAV, SCM, captured |
   | `TOGGLE_ENTERS` | the toggle from Scan, Mining or Salvage enters Missile (steps 2, 4) | knob Scan, toggle, captured |
 
-  With all five open the everyday paths keep their word: GUN, toggle, toggle gives MSL then GUN; GUN,
-  NAV, SCM gives "NAV/?" then "SCM/GUN" (GUN in every world). Every switch into NAV reads "NAV/?",
-  from GUN, MSL, SCN or MINE, while `LIST` and `KEEP_ON_SWITCH` are open (review T235 note 5): NAV/QTM
-  shows only once both are settled (with `masterModes`, NAV after GUN is `NAV/QTM`, since that list
-  lacks GUN).
+  With all five open the everyday paths kept their word: GUN, toggle, toggle gave MSL then GUN; GUN,
+  NAV, SCM gave "NAV/?" then "SCM/GUN" (GUN in every world). Every switch into NAV read "NAV/?",
+  from GUN, MSL, SCN or MINE, while `LIST` and `KEEP_ON_SWITCH` were open (review T235 note 5).
+  Since 2026-12-09, `KEEP_ON_SWITCH` False, every switch into NAV in a fleet seat reads "NAV/QTM",
+  from a seat entry with no press seen or from any SCM mode, under either `LIST`: both arrays give
+  NAV the default QTM in the CombatSeat, SalvageSeat_Missiles and DRAK_Golem_MiningSeat records. So
+  GUN, NAV, SCM gives "NAV/QTM" then "SCM/GUN". A seat whose record the table does not know can
+  still read "NAV/?" (the table's CombatSeat_Missiles_Only record gives NAV the default MSL in its
+  second array, and GravLev GUN). `LIST` still decides a knob detent 17 or 18 and the toggle in
+  NAV, and `SCM_RETURN` a switch back to SCM.
 - **Fit** [inferred before M3; since measured, and the cell redesigned as AB, VTOL a row under Gear:
   `MODE-CELL.md`; this estimate is kept as history]: the VTOL cell with its short word, and a speed four
   digits longer, added 138 px to the band (measured), so `SCM/GUN` is perhaps 150 to 190 px. At 1920 wide, ships without VTOL stay

@@ -74,7 +74,10 @@ of its own: the user plays alone.
    Combat's cautions is VW-37.
 - **2026-12-09:** phase 4's stage briefs (CG1a, CG1b, CG-D, CG2) are written
   (`.claude/scbot/notes/UPD4/`: `ORDER.md`, `RULINGS.md` U97 to U115, `briefs/`) and reviewed (T492;
-  revised the same day, `RULINGS.md` "Revision 1"). Nothing of phase 4 is on `main`. Of phase 3,
+  revised the same day, `RULINGS.md` "Revision 1"). Of phase 4, CG1a, Cargo's model for contracts,
+  is on `main` (`512361f`; reviewed T501, rulings U116 and F-C in §7.3 and §7.11), and so is CG1b's
+  part L, the trade lookups (`88643b3`); the user chose CG-D's design (`DECISIONS.md` VW-41, with
+  PG-17 widened and PG-19), filed in `design/updates/cargo/` (`ac9f95c`). Of phase 3,
   CB2's part A, Combat's blocks (reviewed T489, fixed in round T499; the lead's rulings on it are
   `DECISIONS.md` VW-40), is on `main`; parts B1 and B2 are next.
 - **T277 is built** and this plan stands on it: P1 (the picks in the service, `428d3ef`), PC (the
@@ -88,9 +91,9 @@ of its own: the user plays alone.
   the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
   by FW2d (§5.3.10). What is still open is in §14: none of it blocks a stage.
 - **Next:** phase 3's CB2 (§9), parts B1, then B2 (ruling U94; part A is on `main`); phase 2 is
-  complete. Phase 4 (§9), cargo and trade, runs beside it where no file is shared: CG-D (the
-  design), CG1a and CG1b's lookups (part L) can start (CG1a and part L waited on task T484, on
-  `main` since `2dff1ad`); CG2 follows CB2 whole.
+  complete. Phase 4 (§9), cargo and trade, runs beside it where no file is shared: CG1a and CG1b's
+  part L are on `main` and CG-D is chosen; next are DK2 and DK3 in part L's files, then part M
+  (with DK1 and DK4); CG2 follows CB2 whole.
 
 ## 3. The facts it rests on
 
@@ -942,21 +945,24 @@ when it could not be built, and the page says so in the table's place.
 **`GET /api/catalog/goods`**: one row per commodity that has a price.
 
 ```json
-{"schema": 1, "rev": "77b2e0", "prices_from": "UEX, newest Dec 3",
+{"schema": 1, "rev": "77b2e0", "prices_from": "UEX, newest Dec 3", "goods_text": "124 goods with a price",
  "rows": [{"key": "Titanium", "pickable": true, "legal": null,
            "buy": {"price": "7,100", "at": "Example Mining Outpost", "system": "Stanton", "date": "Dec 2", "value": 7100},
            "sell": {"price": "9,400", "at": "Example City", "system": "Stanton", "date": "Nov 26", "value": 9400},
            "margin": {"text": "+2,300 a SCU", "value": 2300},
-           "at": {"examplecity": {"buy": null, "sell": "9,400"}}}]}
+           "at": {"examplecity": {"buy": null, "sell": "9,400", "sell_date": "Nov 26"}}}]}
 ```
 
 `buy` is the lowest dated buy price anywhere and `sell` the highest dated sell price anywhere, each
 null when the table has none; `margin` is their difference, absent when either is missing; `at` maps
-each place key to that terminal's own prices (the page's "here" column). `legal` is true, false, or
+each place key to that terminal's own prices (the page's "here" column), and beside each figure
+that is there the day of that figure's own row (`buy_date` beside a `buy`, `sell_date` beside a
+`sell`; DK2, stage CG1b). `legal` is true, false, or
 null when the price table does not say; on this build it is null on every row, the price table's
 builder keeping neither stock nor a legal flag (T7). `prices_from` names the source and the newest
-day among the figures shown, as the ore catalog words it. With `prices.json` missing: 200 with no
-rows and `prices_from` null. "Sold here" keeps a row whose `at[<here>].buy` is not null, "Bought
+day among the figures, as the ore catalog words it: over every figure the catalog holds, the `at`
+entries' with the rest. `goods_text` is the table's top line, "124 goods with a price" (DK3, stage
+CG1b). With `prices.json` missing: 200 with no rows, and `prices_from` and `goods_text` null. "Sold here" keeps a row whose `at[<here>].buy` is not null, "Bought
 here" one whose `at[<here>].sell` is not null (ruling U111; `<here>` is the picks block's
 `goods.here`, §5.5).
 
@@ -1571,13 +1577,16 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
     its contract's place in the tracker's order and its `state` one of "now" (the stop under way),
     "open", "done", "failed"; at most 16 stops over 8 places, `more` counting the rest; `notes` are
     the counts in words. **Every key Cargo had keeps its value** (ruling U98): `stops`, `this_stop`,
-    `contract_total` and the top-level `grid` stay the shown contract's. Whether the page shows the
-    manifest by place, as here, or by contract waits on the user's choice of the Cargo design
-    (CG-D).
+    `contract_total` and the top-level `grid` stay the shown contract's. The page shows the
+    manifest by place, as here (the user's choice of the Cargo design, `DECISIONS.md` VW-41; filed,
+    `design/updates/cargo/CARGO.md`): the stops by place in the pane beside the contract card, from
+    one contract on, in the card's stop list's place, under three figures (this stop, still to
+    deliver with "in all" under it, the grid's answer). Cargo's empty line reads as VW-41 has it.
   - **The total is only as whole as the log.** Drop-offs are logged on about half the hauls [ref].
     `no_stops` counts the held cargo contracts with no stop logged yet, `short` those whose record
-    gives more drops than the log shows, and `unsized` those with an open drop-off counted in
-    boxes. While any is above 0 the total is worded "at least", and the manifest's `grid` says "?"
+    gives more drops than the log shows, and `unsized` those with an open drop-off whose SCU is not
+    known: counted in boxes, or with no unit and no item (ruling U116, on review T501). While any is
+    above 0 the total is worded "at least", and the manifest's `grid` says "?"
     and never "fits", or "at least N SCU more than the grid" where that much is already certain.
   - **The grid answers to what is still to deliver** (ruling U115, the lead's): `total` is the
     hauls' whole size, `left` the SCU of the open drop-offs not yet delivered, and the manifest's
@@ -1612,18 +1621,24 @@ encounter keep their kind from the contract table.
 
 ### 7.5 Commodity trading runs
 
-- **Hand choices.** Up to 6 goods from the goods table (buy low, sell high, each price dated).
+- **Hand choices.** Up to 6 goods from the goods table (buy low, sell high, each price dated). In
+  the table (`design/updates/cargo/CARGO.md`) a place's own prices each carry their day; picks the
+  price table lacks read as the caption "Not in the price table" with the count; the top line is
+  the catalog's `goods_text` (§5.4).
 - **The state's `bought` fact** (stage FW4), for the rule and the view: the newest successful
   commodity buy of the session with no successful sale of the same resource after it, `{"commodity",
   "resource", "scu", "price", "per_scu", "at", "t"}`, or None. Reset with the session. The ledger
   carries the last session's open buy as a line, not as the fact.
 - **View: Cargo.** New model keys:
-  - `goods`, the picked goods as cards (ruling U106; how the page draws them, as half cards or
-     as rows, waits on the user's choice of the Cargo design, CG-D): the goods catalog's row for each
+  - `goods`, the picked goods as cards (ruling U106; the page draws one to three as full cards
+     and four to six as half cards, the user's choice of the Cargo design, `DECISIONS.md` VW-41 and
+     PG-17): the goods catalog's row for each
     (`catalogs.goods_card`: `buy`, `sell`, `margin`, each entry with `here`), plus `for_ship` ("est.
     +147,200 for 64 SCU": the margin times the grid of the ship the log has the user in, null without
     one or with a margin of 0 or less) and `at_here` (the price at the terminal the user stands at,
-    each figure with its own row's day); `goods_from` names the source and the newest day once. `for_ship`
+    each figure with its own row's day); `goods_from` names the source and the newest day once;
+    `goods_line` is the line over the cards, "Your picks · 4:11 PM", null with no card (as Mining's
+    `ores_line`; DK1, stage CG1b part M). `for_ship`
     is arithmetic on dated crowd prices, so it is worded "est." like every estimate (§11,
     Q6).
   - `buy_here`, at a commodity terminal with nothing picked: up to 8 rows of what this terminal sells
@@ -1633,7 +1648,9 @@ encounter keep their kind from the contract table.
     "amount": "454,400", "at": "Example Mining Outpost", "text": "4:12 PM"}], "spent": "454,400",
     "earned": "601,600", "net": "+147,200", "open": [{"what": "Titanium", "text": "Bought 4:12 PM, no
     sale logged since"}], "last_session": null}`: the log's own figures, added up. A sale's quantity
-    stays "as logged". (Named `trades`, not "ledger": the ledger is the cross-session module of §6.5.)
+    stays "as logged". `last_session`, when set, has a `text` naming what was bought: "Last session:
+    bought 64 SCU of Titanium at Example Mining Outpost, Dec 7, no sale logged" (DK4, stage CG1b
+    part M). (Named `trades`, not "ledger": the ledger is the cross-session module of §6.5.)
     The sums are over every counted trade of the session and are null when the state's list is at
     its cap; `rows` are the newest six with `more`; a sale's bare number is `logged` ("8 as logged")
     with `scu` null (ruling U108).
@@ -1713,7 +1730,9 @@ rows, in T277's row shape with `why`, beside `rows`. Nothing else.
 ### 7.11 Travel and quantum
 
 Two new keys beside `arrive`, for the destination: `stops_there`, the stops held cargo contracts
-have there ("2 drop-offs here: 20 SCU"; ruling U104), and `goods_there`, the goods lines of 7.5
+have there ("2 drop-offs here: 20 SCU"; ruling U104), whose figure never reads as the whole when a
+drop-off counted in boxes is among them ("2 drop-offs here: at least 10 SCU"; review T501, F-C), and
+`goods_there`, the goods lines of 7.5
 (ruling U109). `arrive` itself does not change.
 
 ### 7.12 Carrier play
@@ -1769,6 +1788,13 @@ Each new block follows its view's own stale and catching-up marks and adds no st
 | Pay, wherever shown | "?" | "?" | "?" | "est. 1,234,500 aUEC" and, once per block, "est.: SCMDB, Dec 5" |
 | The tracker's rows | §6.6 | §6.6 | §6.6 | 8 held rows, 6 ended, the carried group; §6.2's longest values |
 | The contract table's group mark (§5.4), on a row, a tier choice and a picked family's card | no mark (`group` "none") | the table's own line | "?": none rated not soloable and some contract unrated | "1,000 of 1,234 not soloable, 234 not rated" (today's longest: "30 of 102 not soloable"); a tier choice whose `group` is "all" or "some" |
+
+Cargo's design is chosen (`DECISIONS.md` VW-41) and filed, `design/updates/cargo/CARGO.md`: the
+stops by place in the pane beside the contract card, from one contract on, in the card's stop list's
+place; the three figures (this stop, still to deliver with "in all" under it, the grid's answer).
+Cargo's empty line reads "Stops come from contracts and trades from the log; the log cannot see the
+cargo grid." The page's one new giving-way rule is `DECISIONS.md` PG-19 (on Cargo the contract
+card's title gives way last); half cards for goods are PG-17 as widened. Stage CG2 draws it.
 
 ## 8. Requirements
 
@@ -2000,7 +2026,8 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
   agree on (§7.2); a null stays a present key with null, never a default word.
 - **UP-R37.** Cargo's `manifest` holds the stops of every active cargo contract by place; every
   key Cargo's model had is unchanged; while any held cargo contract has no stop logged, fewer
-  drop-offs logged than its record gives, or an open drop-off counted in boxes, `total.at_least` is
+  drop-offs logged than its record gives, or an open drop-off whose SCU is not known (counted in
+  boxes, or with no unit and no item: ruling U116), `total.at_least` is
   true and the manifest's `grid` gives no "fits"; the grid is compared with what is still to deliver
   (`left`), not with the hauls' whole size.
 - **UP-R38.** Cargo's `goods`, `buy_here` and `trades` are worked only from logged figures and dated
@@ -2131,14 +2158,15 @@ parts B1 and B2 next).
 | **CB-D** | The design: Combat with a brief, with picked families, on foot with the site lines; the contract table with its tier choice | as TR-D | TR-D chosen | as TR-D, against §7.1, §7.2 and §5.4 |
 | **CB2** | The page: Combat's blocks; the contract table as the catalog component's second use; the way from the tracker's empty state to the contract table; the contract families' row of "Picked". Three parts, A, then B1, then B2, each reviewed (ruling U94): A Combat's blocks; B1 the contract table as a layer, with one door in "Picked"; B2 "Picked"'s CONTRACTS group and the other ways in | the page chain's files; a new test file a part: `tests/test_page_combat.py`, `tests/test_page_contracts_table.py`, `tests/test_page_contracts_ways.py` | CB1, CB-D, TR2, T277 P4 | UP-R44 for the contract table, UP-R45 for Combat; captures in the four frames |
 
-**Phase 4: cargo and trade.**
+**Phase 4: cargo and trade** (CG1a and CG1b's part L on `main` and CG-D chosen, 2026-12-09; DK2
+and DK3 in part L's files next, then part M).
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **CG1a** | Cargo's model for contracts: the manifest with its total and its own grid, Cargo's own `brief` for the haul, the pickup line; Travel's `stops_there` (§7.3, §7.4, §7.11). One Worker | `scdash/views.py` (Cargo's contract part, Travel's one key), `tests/test_views_cargo.py` (new), `tests/views_baseline.py` (the strip table), `tests/test_views_tracker.py` (the strip table's assertion), `STATE.md` | CB1; task T484 | UP-R37 |
-| **CG1b** | Cargo's model for trade, two parts, L and M, one commit: L the lookups (`RefData.sells`, `trades_at`; `catalogs.goods_row`, `goods_card`, `prices_from`) and the picks block's `goods.here` with its name; M the goods cards, buy-here, the trades, Travel's `goods_there`, Selling's `goods` (§7.5, §7.8, §7.11) | L: `scdash/refdata.py`, `scdash/catalogs.py`, `scdash/pickgroups.py` (two keys), `tests/test_catalogs.py`, `tests/test_pickgroups.py`. M: `scdash/views.py`, `tests/test_views_trade.py` (new), `tests/views_baseline.py` (the strip table), `tests/test_views_tracker.py` (the strip table's assertion), `STATE.md` | CG1a (part M; part L may run beside CG1a) | UP-R38, R39; the goods catalog's bytes unchanged |
+| **CG1a** | Cargo's model for contracts: the manifest with its total and its own grid, Cargo's own `brief` for the haul, the pickup line; Travel's `stops_there` (§7.3, §7.4, §7.11). One Worker | `scdash/views.py` (Cargo's contract part, Travel's one key), `tests/test_views_cargo.py` (new), `tests/views_baseline.py` (the strip table), `tests/test_views_tracker.py` (the strip table's assertion), `STATE.md` | CB1; task T484 | UP-R37. **Built** (T497, review T501; on `main` 2026-12-09, `512361f`): the brief's "The model" as written, rulings U98 to U104, U115 and U116; Travel's `stops_there` reads "at least" with a drop-off in boxes (F-C). Not drawn (CG2) |
+| **CG1b** | Cargo's model for trade, two parts, L and M, one commit: L the lookups (`RefData.sells`, `trades_at`; `catalogs.goods_row`, `goods_card`, `prices_from`) and the picks block's `goods.here` with its name; M the goods cards, buy-here, the trades, Travel's `goods_there`, Selling's `goods` (§7.5, §7.8, §7.11) | L: `scdash/refdata.py`, `scdash/catalogs.py`, `scdash/pickgroups.py` (two keys), `tests/test_catalogs.py`, `tests/test_pickgroups.py`. M: `scdash/views.py`, `tests/test_views_trade.py` (new), `tests/views_baseline.py` (the strip table), `tests/test_views_tracker.py` (the strip table's assertion), `STATE.md` | CG1a (part M; part L may run beside CG1a) | UP-R38, R39; the goods catalog's bytes unchanged but for its `rev`, which moves once at this stage's landing, for DK2 and DK3 (the design's model keys, ruled in `.claude/scbot/notes/UPD4/RULINGS.md`, "THE DESIGN filled (T513)": DK1 `goods_line` and DK4 `last_session.text`, part M's; DK2 the `at` entries' days and DK3 `goods_text`, part L's files). Part L on `main` 2026-12-09 (`88643b3`), without DK2 and DK3 |
 | **CG-D** | The design: Cargo with several hauls, with goods cards, buy-here and the trades; Travel's and Selling's new lines; the goods table; "Picked"'s goods group | as TR-D | CB-D chosen | as TR-D, against §7.3 to §7.5, §7.8, §7.11 |
-| **CG2** | The page, four parts, A1, A2, B1, then B2, each reviewed: A1 Cargo with contracts and Travel's stops; A2 Cargo with trade, the plan-or-picks switch, Travel's and Selling's goods; B1 the goods table as a layer; B2 "Picked"'s goods group and the ways in | the page chain's files; a new test file a part: `tests/test_page_cargo.py`, `tests/test_page_cargo_trade.py`, `tests/test_page_goods_table.py`, `tests/test_page_goods_ways.py` | A1: CG1a, CG-D, CB2. A2: CG1b, A1. B1: A2. B2: B1 | UP-R44 for the goods table, UP-R45 for Cargo, Travel and Selling |
+| **CG2** | The page, four parts, A1, A2, B1, then B2, each reviewed: A1 Cargo with contracts and Travel's stops; A2 Cargo with trade, the plan-or-picks switch, Travel's and Selling's goods; B1 the goods table as a layer; B2 "Picked"'s goods group and the ways in. "THE DESIGN" is filled (`.claude/scbot/notes/UPD4/briefs/CG2.brief.md`); the page's one new giving-way rule is `DECISIONS.md` PG-19, and half cards for goods are PG-17 as widened | the page chain's files; a new test file a part: `tests/test_page_cargo.py`, `tests/test_page_cargo_trade.py`, `tests/test_page_goods_table.py`, `tests/test_page_goods_ways.py` | A1: CG1a, CG-D, CB2. A2: CG1b (with DK1 and DK4 on `main`), A1. B1: A2 (with DK2 and DK3 on `main`). B2: B1 | UP-R44 for the goods table, UP-R45 for Cargo, Travel and Selling |
 
 **Phase 5: the other activities.**
 
