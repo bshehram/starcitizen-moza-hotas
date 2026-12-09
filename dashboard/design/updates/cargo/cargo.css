@@ -1,0 +1,183 @@
+/* CG-D (T496): Cargo with contracts held, Cargo with trade, the goods table, Travel's and Selling's new lines.
+   Only what is new; everything else is the built stylesheet (web/style.css at 2dff1ad; the mockup links a copy, built.css)
+   and the Combat design's (dashboard/design/updates/combat/combat.css: .cln, .cbr, .fams).
+   Built tokens only: no new color, type size, line width or kind of container.
+   Filed (T512, Dec 9): the design the user chose, the stops by place (Q1 A) and the picked goods as half cards (Q2 A);
+   the rules of the two options turned down are cut out. */
+
+/* ---- the hero's two manifest figures (U100, U115) ---------------------------------------------------- */
+/* T504 (fix 2): "at least" on the figure's own line, before the number, in the text color and the unit's size: "at least 46 SCU".
+   The line wraps (the built line does not): where the column is too narrow for both, "at least" stands whole above the number
+   (H6, H8: "at least" over "2,456 SCU"). Never in the caption, which the built rule clamps to one line. */
+.fig__line--al { flex-wrap: wrap; row-gap: var(--s-1); }
+.fig__al { flex: none; white-space: nowrap; color: var(--c-text); font-size: var(--t-m); font-weight: 500; font-stretch: var(--w-semi); }
+.fig__nu { display: inline-flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; }
+/* the whole size under what is still to deliver: a caption word and the model's text, so the two never read as two totals */
+.fig__k { margin-right: var(--s-2); color: var(--c-text-3); }
+/* the grid's answer when the model tones it "warn": the records' toned line (combat.css .cln--warn) inside the figure */
+.fig__sub--warn { margin-top: var(--s-2); padding: 4px var(--s-3) 4px var(--s-2); font-size: var(--t-m); }
+.fig__sub--warn > .i { font-size: 22px; }
+.cg-hero > .fig--grid:has(.fig__sub--warn) .fig__num { color: var(--c-text); }
+
+/* ---- the row under the hero: the card, and beside it the manifest and the record ---------------------- */
+/* .cg-main keeps the built row's columns (1.25 : 1, 1.5 : 1 from aspect 1.7): equal columns ran H6 over in L-on with the bar */
+.cg-side { gap: var(--s-4); }
+.cg-side > .ref + .ref { padding-top: var(--s-4); border-top: var(--hair); }
+.cg-side:not(:has(> .ref:not(.is-cut))) { display: none; }
+
+/* ---- the manifest: places, each with its stops (built .stop rows) ------------------------------------- */
+.cman { display: grid; gap: var(--s-2); min-width: 0; }
+.cman__places { display: grid; gap: var(--s-3); min-width: 0; }
+.cman__place { display: grid; gap: 2px; min-width: 0; }
+.cman__place:not(:has(.cman__stop:not(.is-cut))) { display: none; }      /* every stop of a place gave way: the place goes */
+.cman__p { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; font-size: var(--t-m); font-stretch: var(--w-semi); }
+.cman__p > .i { flex: none; align-self: center; font-size: 20px; color: var(--c-text-3); }
+.cman__name { min-width: 0; font-weight: 600; color: var(--c-text); }
+.cman__name--q { color: var(--c-text-2); font-weight: 500; }
+.cman__here { flex: none; color: var(--c-accent); }
+.cman__place--here .cman__p > .i { color: var(--c-accent); }
+.cman__stops { margin-top: 0; gap: 0; }
+/* T504 (fix 1): three columns: the mark, the words (what; under it the kind and the contract tag), the figure.
+   The figure is the built `.stop__scu` and never shrinks; the words take the cut (the name, then the tag): never the figure. */
+.cman__stop { grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: var(--s-2); padding: 3px 0; font-size: var(--t-m); }
+.cman__stop .obj__n { display: flex; align-items: center; font-size: 20px; }
+.cman__stop .stop__what { font-stretch: var(--w-semi); }
+.cman__stop .stop__place { font-weight: 500; }
+/* the kind line: the kind, then the contract tag, whole: where both do not fit beside the figure the tag goes under the kind
+   (a third line), never cut ("CONTRAC...") */
+.cman__k { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); min-width: 0; }
+.cman__k > .stop__kind, .cman__k > .cman__c { flex: none; white-space: nowrap; }
+.cman__k > .cman__c::before { content: "· "; color: var(--c-text-3); }
+.cman__stop .stop__scu { font-size: var(--t-l); }
+.cman__stop .stop__scu small { color: var(--c-text-3); }
+.cman__stop--now .stop__scu { color: var(--c-accent); }
+.cman__stop--failed .stop__scu { color: var(--c-bad); text-decoration: line-through; text-decoration-thickness: 1px; }
+.cman__c { justify-self: end; white-space: nowrap; color: var(--c-text-3); font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond);
+           letter-spacing: .1em; text-transform: uppercase; }
+/* the four states, told apart by the mark, the color and (now) the accent bar; the model's `state` is the key */
+.cman__stop--now { box-shadow: inset 3px 0 0 var(--c-accent); background: var(--c-pane); }
+.cman__stop--now .obj__n { color: var(--c-accent); padding-left: 8px; }
+.cman__stop--now .stop__place { color: var(--c-text); font-weight: 600; }
+.cman__stop--now .stop__kind { color: var(--c-accent); }
+.cman__stop--open .obj__n { color: var(--c-text-3); }
+.cman__stop--open .stop__place { color: var(--c-text); }
+.cman__stop--done, .cman__stop--done .stop__place { color: var(--c-text-3); }
+.cman__stop--done .obj__n { color: var(--c-ok); }
+.cman__stop--failed .obj__n, .cman__stop--failed .stop__place { color: var(--c-bad); }
+.cman__stop--failed .stop__place { text-decoration: line-through; text-decoration-thickness: 1px; }
+.cman__stop--failed .stop__kind { color: var(--c-bad); }
+.cman__pickup { padding-left: 0; }
+.cman__notes { display: grid; gap: 2px; padding-top: var(--s-2); border-top: var(--hair); }
+.cman__notes:not(:has(> .cln:not(.is-cut))) { display: none; }
+.cman__notes .cln { padding-left: 0; border-left: 0; }
+.cman__more { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); padding-left: 32px; }
+.cman__more[hidden] { display: none; }
+.cg-rec .cbr__list .cln { padding-top: 3px; padding-bottom: 3px; }
+.cg-rec:not(:has(.cln:not(.is-cut))) { display: none; }
+
+/* ---- the goods cards (U106): the picks' card (.ore), a good's lines in .ofacts ------------------------- */
+.gcards { display: grid; gap: var(--s-3); align-content: start; }
+.gcards__cards { display: grid; gap: 0; min-width: 0; }
+.gcards__cards > .gcard + .gcard { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--hair); }
+.gcards--half { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); }
+.gcards--half > .gcard + .gcard { margin-top: 0; padding-top: 0; border-top: 0; }
+.gcards--half > .gcard:nth-child(n+3) { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--hair); }
+.gcard { display: grid; gap: var(--s-2); min-width: 0; align-content: start; }
+.gcard .ore__head { flex-wrap: nowrap; }
+.gcard .ore__name { flex: 1 1 auto; max-width: none; min-width: 0; }
+.gcard.ore--half .ore__name { font-size: var(--t-l); }
+.gc__m { flex: none; font: 500 var(--t-xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); white-space: nowrap; }
+.ore--half .gc__m { font-size: var(--t-l); }
+.gc__m--neg { color: var(--c-text-3); }
+.gc__est { color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.gc__at { color: var(--c-text-2); }
+.gc__here { color: var(--c-accent); margin-left: var(--s-1); }
+.gcard .ofacts { margin-top: 0; grid-template-columns: minmax(0, 1fr); }
+.gcard .ofact > dt { min-width: calc(5.2 * var(--t-cap)); }
+.gcard .ofact .num { color: var(--c-text); font-weight: 500; }
+@container view (min-width: 1500px) {
+  .gcards--half { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gcards--half > .gcard:nth-child(n+3) { margin-top: 0; padding-top: 0; border-top: 0; }
+  .gcards--half > .gcard:nth-child(n+4) { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--hair); }
+  .gcards__cards:not(.gcards--half) { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s-6); }
+  .gcards__cards:not(.gcards--half) > .gcard + .gcard { margin-top: 0; padding-top: 0; border-top: 0; }
+}
+
+/* ---- buy here (U107): the Selling rows' look with a margin column --------------------------------------- */
+.cg-bh .sr__from { display: flex; align-items: baseline; gap: var(--s-4); }
+.cg-bh .sr__from .pbtn { margin-left: auto; }
+.bhr { grid-template-columns: minmax(0, 1.2fr) minmax(max-content, .55fr) minmax(0, 1.45fr) 150px; }
+.bhr .sr__here { display: inline-flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; justify-self: end; }
+.bhr .sr__here .fdate, .bhr .sr__best { font-size: var(--t-s); }
+.bhr .sr__best .num { font-size: var(--t-m); color: var(--c-text); font-weight: 500; }
+/* a buy-here row's estimate for a full grid (the class name is the mockup's) */
+.gtr__est { color: var(--c-text-2); font-size: var(--t-s); }
+.bhr .gtr__est { display: block; }
+
+/* ---- the session's trades (U108) ----------------------------------------------------------------------- */
+.cg-trades { display: grid; gap: var(--s-2); }
+.trows2 { display: grid; min-width: 0; }
+/* T504 (fix 5): the fixed columns in em of the row's own size (--t-m), so they grow with the tall frame's type step: "8 as logged" and
+   "12:41 PM" stayed 96 and 76 px wide while P-off's type drew them 10 and 8 px past */
+.trow2 { display: grid; grid-template-columns: 4.4em minmax(0, 1.2fr) 5.2em 7.1em minmax(0, 1fr) 4.1em; column-gap: var(--s-3); align-items: baseline;
+         padding: 4px 0; border-top: var(--hair); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.trow2:first-child { border-top: 0; }
+.trow2__did { color: var(--c-text-3); }
+.trow2__what { font-weight: 500; min-width: 0; }
+.trow2__q, .trow2__amt, .trow2__t { text-align: right; white-space: nowrap; color: var(--c-text-2); }
+.trow2__amt { color: var(--c-text); }
+.trow2__at { color: var(--c-text-3); min-width: 0; font-size: var(--t-s); }
+.tsum { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); padding-top: var(--s-2); border-top: var(--hair-2); }
+.tsum__i { display: inline-flex; align-items: baseline; gap: var(--s-2); }
+.tsum__i b { font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); }
+.cg-open { display: grid; gap: 2px; }
+.cg-open:empty { display: none; }
+.cg-open .cln { padding-left: 0; border-left: 0; }
+@container view (width < 1100px) {
+  .trow2 { grid-template-columns: 4.2em minmax(0, 1fr) 5.2em 6.7em 4.1em; }
+  .trow2__at { grid-column: 2 / -1; grid-row: 2; }
+}
+
+/* ---- the plan's switch, alone on its row (G5) ------------------------------------------------------------ */
+.cg-sw { display: flex; align-items: center; gap: var(--s-4); min-width: 0; }
+.cg-sw .ores__from { flex: 1 1 auto; min-width: 0; }
+
+/* ---- Travel: the stops and prices there, side by side where the view is wide ------------------------------- */
+.cg-there { display: grid; gap: var(--s-4); min-width: 0; }
+@container view (min-width: 1000px) { .cg-there { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+.cg-there:not(:has(> .hblk:not(.is-cut))) { display: none; }
+
+/* ---- Selling: whose row a goods row is ------------------------------------------------------------------- */
+.sr__why { justify-self: start; color: var(--c-text-3); }
+.sr__why--bought { color: var(--c-accent); }
+
+/* ---- the goods table (U111): the ore table's component, other columns ---------------------------------------- */
+.otab--goods .otab__cols, .otab--goods .orow {
+  grid-template-columns: 40px minmax(0, 1.25fr) 132px minmax(0, 1.3fr) minmax(0, 1.3fr); }
+.grow__h { display: none; }
+.grow__what { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.grow__name { min-width: 0; font: 500 var(--t-m)/1.2 var(--f-ui); color: var(--c-text); }
+.grow__no { flex: none; color: var(--c-text-3); font-size: var(--t-s); }
+.orow--nopick .grow__name { color: var(--c-text-2); }
+.grow__m { text-align: right; white-space: nowrap; font-size: var(--t-m); color: var(--c-text); }
+.grow__p { min-width: 0; color: var(--c-text-2); font-size: var(--t-s); }
+.grow__p .num { color: var(--c-text); font-size: var(--t-m); font-weight: 500; }
+.tick--off { border-style: dashed; opacity: .6; }
+.otab--goods .colh--num { justify-self: end; }
+@container view (min-width: 1700px) {
+  .otab--goods .otab__cols, .otab--goods .orow {
+    grid-template-columns: 40px minmax(0, 1.2fr) 132px minmax(0, 1.25fr) minmax(0, 1.25fr) 150px 150px; }
+  .grow__h { display: block; text-align: right; white-space: nowrap; color: var(--c-text); font-size: var(--t-m); }
+  .orow__f.grow__n2, .colh.grow__n2 { display: none; }
+  .otab--goods .orow__line2, .otab--goods .otab__cols2 { display: flex; }
+}
+.otab--goods:not(.otab--here) .grow__h, .otab--goods:not(.otab--here) .grow__n2 { display: none; }
+@container view (min-width: 1700px) {
+  .otab--goods:not(.otab--here) .otab__cols, .otab--goods:not(.otab--here) .orow {
+    grid-template-columns: 40px minmax(0, 1.2fr) 132px minmax(0, 1.3fr) minmax(0, 1.3fr); }
+}
+.otab--goods .otab__bar > .pbtn--quiet { margin-left: auto; }
+
+/* T504 (suggestion 9): with no stop under way (H7) the two manifest figures stand in the lead's narrow column: their captions wrap to a
+   second line instead of the built one-line cut ("STILL TO DELIV...", "DRAKE GOLE...") */
+.cargo__figs .fig > .cap { white-space: normal; text-overflow: clip; }
