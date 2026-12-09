@@ -53,6 +53,17 @@ CAPTURE_SLACK_S = 120               # a capture's file time this far from its na
 CAPTURE_PRESSES_S = 10              # a capture shows the presses of the 10 s before it
 CAPTURE_LOG_S = 30                  # ... and the log entries within 30 s
 SPEED_SHOWN = 5.0                   # TEL shows a speed move of 5 m/s or more (or to or from 0) unless --all
+# The readings a TEL line shows without --all (plan T539 §5.6): the names the writer kept before that plan
+# (`recorder.TEL_KEPT` at f3ab418), fixed here, so that a timeline pasted as evidence holds no balance and
+# none of the stream's other numbers unless asked for. --all and --json show every name.
+TEL_SHOWN = frozenset((
+    "boost_critical", "boost_engaged", "boost_reserves_frac", "coupled", "crew_role", "decoys", "doors_locked",
+    "doors_open", "esp", "fuel_hydrogen_frac", "fuel_quantum_frac", "g_safe", "gear", "in_vehicle", "landed",
+    "light_amplification", "lights_on", "locomotion", "master_mode", "master_mode_spooled", "noise",
+    "power_engines", "power_powerplants", "power_shield_emitters", "power_shield_generators", "power_weapons",
+    "shield_faces", "shield_level", "speed_limiter", "speed_mps", "vehicle_class", "vehicle_type", "vtol",
+    "warn_cool", "warn_hit", "warn_misl", "warn_prox", "warn_pwr", "warn_qdrv", "warn_radr", "warn_shld",
+    "warn_thr", "warn_wpn", "weapon_preset"))
 TEXT_MAX = 120
 LOG_SLACK_MS = 60_000               # by time, a log session that ended this long before the recording still counts
 OPEN_FRESH_S = 2 * recorder.RECORD_SYNC_SECONDS + 30   # no end line, last line this recent: open (T278, fault C)
@@ -785,8 +796,9 @@ def _fields(x, skip=()):
     return ", ".join("%s %s" % (k, _txt(v)) for k, v in x.items() if k not in ("t", "m", "k") + tuple(skip))
 
 
-def entries(rec, log=None, caps=None, show_all=False):
-    """The merged timeline: a list of {"m", "t", "src", "text", "data"} in recording time."""
+def entries(rec, log=None, caps=None, show_all=False, all_names=None):
+    """The merged timeline: a list of {"m", "t", "src", "text", "data"} in recording time. `all_names`
+    (default: `show_all`): TEL shows every reading's name, not only TEL_SHOWN's."""
     out = []
 
     def add(m, src, text, data=None, t=None):
@@ -841,7 +853,7 @@ def entries(rec, log=None, caps=None, show_all=False):
         add(mu["m"], "RIG", "%s %s muted, %s" % (mu["d"], mu["b"], tail))
     for m, delta in rec.steps:
         add(m, "SVC", "the PC's clock stepped by %s: times re-based" % signed_span(delta))
-    _series_entries(rec, add, show_all)
+    _series_entries(rec, add, show_all, all_names)
     for e, m in zip(log or [], rec.place([e["t"] for e in log or []])):
         add(m, "LOG", _log_text(e), {kk: vv for kk, vv in e.items() if kk != "t"}, t=e["t"])
     for c in caps or []:
@@ -852,9 +864,11 @@ def entries(rec, log=None, caps=None, show_all=False):
     return out
 
 
-def _series_entries(rec, add, show_all):
+def _series_entries(rec, add, show_all, all_names=None):
     by_m = {}
     for name, series in rec.tel.items():
+        if not (show_all if all_names is None else all_names) and name not in TEL_SHOWN:
+            continue
         shown_speed = None
         for m, v in series:
             if name == recorder.TEL_SPEED and not show_all:
@@ -1129,7 +1143,7 @@ def command(data_dir, run=None, list_=False, json_=False, show_all=False, checks
     ctx = _context(path, data_dir, live, rows, caps, joysticks, tz, names, vtol_history(before))
     rec = ctx.rec
     ents = entries(rec, ctx.log_raw, [c for c in caps if rec.covers(c["t"])],
-                   show_all)
+                   show_all, all_names=show_all or json_)
     if json_:
         st = dict(stats(rec), **recordcheck.stats_extra(ctx))
         doc = as_json(rec, ents, capture_context(rec, caps, ents), recordcheck.run_checks([ctx], validator),

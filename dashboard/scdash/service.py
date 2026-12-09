@@ -3439,6 +3439,7 @@ class Service:
             self.recorder = recorderlib.Recorder(self.paths.data, self.log)
         head = {"rig": "on" if self.riginput is not None and self._rec_sinked else "off",   # the reader records here
                 "tel": "on" if self.readouts is not None else "off",
+                "keep": recorderlib.KEEP,                # T539: the readings kept as values, `o.` names
                 "tz": recorderlib.utc_offset(int(time.time() * 1000))}
         self.recorder.open(why, head)
         self._rec_asked = True
@@ -3540,12 +3541,17 @@ class Service:
             if not self._rec_asked:
                 return
             if self.game_running is True and self.readouts is not None:
-                r, vtol = self.readouts.readings()
+                r, vtol, other = self.readouts.readings()
                 if r is not self._rec_tel:             # a new snapshot: told by its readings dict alone
                     self._rec_tel = r
                     # T262's L1: the snapshot's withheld vtol beside its readings (a copy; the reader's
-                    # dict is never changed). A vtol of None is no reading, as an absent one.
-                    self._rec_emit("tel", {"r": r if r is None or vtol is None else dict(r, vtol=vtol)})
+                    # dict is never changed). A vtol of None is no reading, as an absent one. T539: the
+                    # snapshot's `other` tree as `o` (left out when empty or None), handed over read
+                    # only: the writer keeps its numbers and flags and drops every text.
+                    fields = {"r": r if r is None or vtol is None else dict(r, vtol=vtol)}
+                    if r is not None and other:
+                        fields["o"] = other
+                    self._rec_emit("tel", fields)
             n = self.hub.clients
             if n != self._rec_clients:
                 self._rec_clients = n
@@ -3679,14 +3685,18 @@ class Service:
             self._error("waiting for the recorder")
 
     def _rec_status(self):
-        """`status`'s `record` (DESIGN §6): the switch and the recorder's counts. No recorded value."""
+        """`status`'s `record` (DESIGN §6): the switch and the recorder's counts, and when the closing
+        state was last written (`closing_written`, an ISO time, T539). No recorded value."""
         out = {"enabled": self._rec_on, "why_off": self._rec_why_off, "open": False, "file": None, "lines": 0,
-               "bytes": 0, "dropped": 0, "errors": self._rec_events, "refused": self._rec_refused, "wakeups": 0}
+               "bytes": 0, "dropped": 0, "errors": self._rec_events, "refused": self._rec_refused, "wakeups": 0,
+               "closing_written": None}
         if self.recorder is not None:
             st = self.recorder.status()
+            cw = st.get("closing_written")
             out.update(open=st["open"], file=shown_path(st["file"]) if st["file"] else None, lines=st["lines"],
                        bytes=st["bytes"], dropped=st["dropped"], errors=st["errors"] + self._rec_events,
-                       refused=st["refused"] + self._rec_refused, wakeups=st["wakeups"])
+                       refused=st["refused"] + self._rec_refused, wakeups=st["wakeups"],
+                       closing_written=iso_ms(cw / 1000) if isinstance(cw, int) and not isinstance(cw, bool) else None)
         return out
 
     # ------------------------------------------------------------------ the loop

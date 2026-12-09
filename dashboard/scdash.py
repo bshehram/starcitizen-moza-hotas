@@ -94,6 +94,15 @@ def main(argv=None):
     rc.add_argument("--live", help="the game's LIVE folder, for the matching Game.log (%s)" % LIVE_DEFAULT)
     rc.add_argument("--data", help="the data folder holding record/ (default dashboard/data)")
 
+    la = sub.add_parser("last", help="the closing state: each value of the game's state last known, with its time "
+                                     "(for after the game)")
+    la.add_argument("run", nargs="?", help="a recording's name or a piece of it: that recording's own state "
+                                           "(default: last.json with the newest recording)")
+    la.add_argument("--list", action="store_true", help="every recording, newest first, with the balance at its close")
+    la.add_argument("--all", action="store_true", help="also every other item (the stream's other numbers and flags)")
+    la.add_argument("--json", action="store_true", help="the same as data: recording, items, summary, problems")
+    la.add_argument("--data", help="the data folder holding record/ and sessions/ (default dashboard/data)")
+
     run = sub.add_parser("run", help="run the service in the foreground until Ctrl+C (for development)")
     _instance_args(run)
     _base_args(run)
@@ -160,7 +169,7 @@ def main(argv=None):
     un.add_argument("--data", help="the instance's data folder (default dashboard/data)")
 
     args = ap.parse_args(argv)
-    return {"timeline": cmd_timeline, "record": cmd_record, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
+    return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
             "status": cmd_status, "replay": cmd_replay, "open": cmd_open,
             "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
@@ -1307,6 +1316,16 @@ def cmd_record(args):
     sys.stdout.write(recordread.command(data, args.run, args.list, args.json, args.all, args.checks,
                                         args.captures, live, joysticks, validator=validator))
     return 0
+
+
+def cmd_last(args):
+    """The closing state's reader (plan T539 §5.6, scdash/lastread.py): read only, prints to the console;
+    exit 1 when there is neither a recording nor a last.json."""
+    from scdash import lastread
+    data = Path(args.data) if args.data else config.DATA_DIR
+    text, code = lastread.command(data, args.run, args.list, args.json, args.all)
+    sys.stdout.write(text)
+    return code
 
 
 if __name__ == "__main__":

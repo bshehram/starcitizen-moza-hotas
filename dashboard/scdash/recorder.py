@@ -110,9 +110,19 @@ END_RESERVE = 256                    # bytes kept for the `end` line under RECOR
 INDEX_MAX_BYTES = 4 << 20            # a larger index.json is not read (it is made again)
 MAX_SESSIONS = 50                    # log sessions named in one recording's index entry
 MAX_NAME_TRIES = 1000                # names tried for one recording (-1 ... -999)
+# The closing state (T539 PLAN §5.5): last.json written again this often while a recording is open
+# and its state changed; a larger last.json is not read; closings.jsonl cut to its newest half past
+# CLOSINGS_MAX_BYTES; RECORD_CLOSINGS False keeps no closings.jsonl (PLAN Q2's answer B).
+RECORD_LAST_SECONDS = 30
+LAST_MAX_BYTES = 1 << 20
+CLOSINGS_MAX_BYTES = 32 << 20
+RECORD_CLOSINGS = True
 
 FOLDER = "record"
 INDEX = "index.json"
+LAST = "last.json"
+CLOSINGS = "closings.jsonl"
+KEEP = 2                             # the service's head field `keep`: these rules of what a `tel` line keeps (T539); none before
 NAME_RE = re.compile(r"run-([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2})-([0-9]{2})-([0-9]{2})-([0-9]{3})Z"
                      r"(?:-([1-9][0-9]{0,5}))?\.jsonl")
 VERSION = 1
@@ -120,6 +130,9 @@ VERSION = 1
 # os.open's flags for a recording: a new file only, appended, binary, not inherited by a child.
 OPEN_FLAGS = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | getattr(os, "O_BINARY", 0)
               | getattr(os, "O_NOINHERIT", 0))
+# ... and for closings.jsonl: the same, but the file may exist (appended to).
+APPEND_FLAGS = (os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
+                | getattr(os, "O_NOINHERIT", 0))
 
 # The writer's two calls to the disk that a test may hold up or fail (looked up at each call).
 _os_open = os.open
@@ -151,16 +164,44 @@ TEL_ENUMS.update({"warn_" + f: _ANNUNCIATOR
 TEL_BOOLS = ("in_vehicle", "speed_limiter", "esp", "coupled", "lights_on", "light_amplification",
              "power_powerplants", "power_engines", "power_weapons", "power_shield_generators",
              "power_shield_emitters", "master_mode_spooled", "landed", "g_safe", "boost_engaged",
-             "boost_critical")
+             "boost_critical", "power_coolers", "power_life_support", "power_gravity_generators",
+             "power_sensors")
 TEL_FRACTIONS = ("fuel_hydrogen_frac", "fuel_quantum_frac", "boost_reserves_frac")    # to 0.001
 TEL_COUNTS = ("decoys", "noise")
 TEL_SPEED = "speed_mps"              # to 0.1; a change alone counts from 1 m/s, or to or from 0
 TEL_CLASS = "vehicle_class"          # only as CLASS_RE, else "?"
 TEL_PRESET = "weapon_preset"         # only as a salted hash
 TEL_SHIELDS = ("shield_level", "shield_faces")    # 5.0: a number or up to 8, to 0.001
+TEL_BALANCE = "balance_auec"         # the wallet's whole aUEC, 0 to 2**53 (_count); written on any change
+# T539 PLAN §5.1: the stepped readings, {name: (digits, step, relative)}: rounded to `digits` (0: a
+# whole number, an int), written again only when the value moved by `step` from the value last
+# written, or by `relative` times that value when that is more; a move to or from 0, or to or from
+# null, always. A number not finite, or TEL_MAX or more in size, is no reading.
+TEL_STEPS = {
+    "health": (1, 1.0, 0.0), "hunger": (1, 1.0, 0.0), "thirst": (1, 1.0, 0.0),
+    "oxygen_frac": (3, 0.01, 0.0),
+    "body_temperature_c": (1, 0.5, 0.0),
+    "g_force": (2, 0.5, 0.0), "g_limit": (2, 0.5, 0.0),
+    "altitude_m": (0, 5.0, 0.02), "radar_altitude_m": (0, 5.0, 0.02),
+    "vertical_speed_mps": (1, 1.0, 0.0),
+    "heading_deg": (0, 5.0, 0.0),
+    "hull_health": (3, 0.01, 0.0),
+}
+TEL_CIRCLE = "heading_deg"           # its step is measured around the circle (359 to 2 is 3)
+TEL_MAX = 1e15
 TEL_KEPT = (frozenset(TEL_ENUMS) | frozenset(TEL_BOOLS) | frozenset(TEL_FRACTIONS) | frozenset(TEL_COUNTS)
-            | {TEL_SPEED, TEL_CLASS, TEL_PRESET} | frozenset(TEL_SHIELDS))
+            | {TEL_SPEED, TEL_CLASS, TEL_PRESET, TEL_BALANCE} | frozenset(TEL_SHIELDS) | frozenset(TEL_STEPS))
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
+# T539 PLAN §5.2: the snapshot's `other` tree, numbers and flags only, under OTHER_PREFIX names.
+OTHER_PREFIX = "o."
+OTHER_PART_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")    # the game's own field names [game]
+OTHER_MAX_PATH = 120                 # characters of a path, without the prefix
+OTHER_MAX_DEPTH = 8                  # steps from the tree's root to a leaf (a key or a list's index each)
+OTHER_MAX_LEAVES = 256               # leaves looked at (kept or not); the rest of the tree is left out
+OTHER_MAX_VISITS = 4096              # keys and list items looked at in all, whatever they hold
+OTHER_STEP = 0.05                    # a float written again when it moved by this share of the value last written
+OTHER_MIN_STEP = 0.01                # ... and at least by this
+TEL_OTHER_STEPS = {"o.actor.vitals.heart_rate": 10.0}  # an absolute step where the share floods (PLAN §4)
 
 KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
 WORD_RE = re.compile(r"[A-Za-z0-9 _.,:;/()+%#=?!'-]{0,80}")
@@ -422,6 +463,13 @@ def keep_readings(r, salt):
                 out[k] = round(float(v), 3)
             elif isinstance(v, (list, tuple)) and len(v) <= 8 and all(_number(x) for x in v):
                 out[k] = [round(float(x), 3) for x in v]
+        elif k == TEL_BALANCE:
+            if _count(v):
+                out[k] = v
+        elif k in TEL_STEPS:
+            if _number(v) and abs(v) < TEL_MAX:
+                digits = TEL_STEPS[k][0]
+                out[k] = int(round(v)) if digits == 0 else round(float(v), digits)
     return out
 
 
@@ -429,6 +477,83 @@ def _speed_moved(a, b):
     if a is None or b is None:
         return (a is None) != (b is None)
     return abs(a - b) >= 1.0 - 1e-6 or ((a == 0) != (b == 0))     # 1.4 - 0.4 is 0.9999999999999999
+
+
+def _stepped_moved(k, a, b):
+    """A stepped reading of TEL_STEPS (or a float of `other`) moved enough from `a`, the value last
+    written, to `b` to be written again."""
+    if a is None or b is None:
+        return (a is None) != (b is None)
+    if not (_number(a) and _number(b)):
+        return a != b or type(a) is not type(b)
+    if (a == 0) != (b == 0):
+        return True
+    if k in TEL_STEPS:
+        _, step, rel = TEL_STEPS[k]
+    else:
+        step, rel = TEL_OTHER_STEPS.get(k, OTHER_MIN_STEP), (0.0 if k in TEL_OTHER_STEPS else OTHER_STEP)
+    d = abs(b - a)
+    if k == TEL_CIRCLE:
+        d = d % 360.0
+        d = min(d, 360.0 - d)
+    return d >= max(step, rel * abs(a)) - 1e-9
+
+
+def _other_value(v):
+    """A leaf of `other` as kept, or _MISSING: a bool, an int under 2**53 in size, a finite float under
+    TEL_MAX in size to 4 significant digits. Every string (an enum's word too), null and anything else
+    is left out."""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, int):
+        return v if abs(v) < MAX_COUNT else _MISSING
+    if isinstance(v, float) and math.isfinite(v) and abs(v) < TEL_MAX:
+        return float("%.4g" % v)
+    return _MISSING
+
+
+def keep_other(o):
+    """T539 PLAN §5.2: the numbers and flags of a snapshot's `other` tree as flat names for the same
+    `r` dict of a `tel` line: `o.` and the path, its parts joined by `.`, a list of messages (a list
+    whose items are all dicts) as `name[0]`, `name[1]` (as `telemetry_readings.flatten` names them).
+    Each key must be OTHER_PART_RE; a path over OTHER_MAX_PATH characters, a leaf deeper than
+    OTHER_MAX_DEPTH, anything past OTHER_MAX_LEAVES leaves or OTHER_MAX_VISITS items looked at, every
+    string, every null, and any dict key or list that is not a list of messages is left out. The tree
+    is only read, never changed. Never raises for any tree of JSON's kinds or Python's containers."""
+    out = {}
+    if not isinstance(o, dict):
+        return out
+    leaves = visits = 0
+    stack = [(o, "", 0)]                              # (container, path so far, its depth)
+    while stack:
+        node, path, depth = stack.pop()
+        if isinstance(node, dict):
+            items = []
+            for k in list(node.keys()):
+                if not isinstance(k, str) or not OTHER_PART_RE.fullmatch(k):
+                    continue                          # a text as a key: never written
+                items.append(("%s.%s" % (path, k) if path else k, node[k]))
+        else:
+            items = [("%s[%d]" % (path, i), x) for i, x in enumerate(node)]
+        children = []
+        for p, v in items:
+            visits += 1
+            if visits > OTHER_MAX_VISITS or leaves >= OTHER_MAX_LEAVES:
+                return out
+            if len(p) > OTHER_MAX_PATH or depth + 1 > OTHER_MAX_DEPTH:
+                continue
+            if isinstance(v, dict):
+                children.append((v, p, depth + 1))
+            elif isinstance(v, (list, tuple)):
+                if v and all(isinstance(x, dict) for x in v):
+                    children.append((v, p, depth + 1))
+            else:
+                leaves += 1
+                kept = _other_value(v)
+                if kept is not _MISSING:
+                    out[OTHER_PREFIX + p] = kept
+        stack.extend(reversed(children))              # walk in the tree's own order
+    return out
 
 
 # ---------------------------------------------------------------------------- names and times
@@ -476,18 +601,21 @@ def _is_link(st):
 # ---------------------------------------------------------------------------- the writer's state
 
 class _Buf:
-    """The lines of one batch, encoded, and their bytes."""
-    __slots__ = ("items", "size")
+    """The lines of one batch, encoded, their bytes, and the dicts encoded (for the closing state)."""
+    __slots__ = ("items", "size", "lines")
 
     def __init__(self):
-        self.items, self.size = [], 0
+        self.items, self.size, self.lines = [], 0, []
 
 
 class _Rec:
-    """One open recording, the writer's own."""
+    """One open recording, the writer's own. `closing` its closing state (closing.Closing, fed each
+    line written), `last_at` when last.json was last due, `last_due` a write asked for at the next
+    beat (a "game gone" mark, or a write that failed), `kept` whether its closing was saved at its end."""
     __slots__ = ("fd", "path", "name", "gen", "start_ms", "anchor", "base_wall", "base_mono", "last_sync",
                  "lines", "bytes", "dropped", "fails", "salt", "tel_last", "tel_full_at", "page_last",
-                 "page_full_at", "sessions", "end_ms", "why", "failed")
+                 "page_full_at", "sessions", "end_ms", "why", "failed", "closing", "last_at", "last_due",
+                 "kept")
 
     def __init__(self, fd, path, gen, wall_ms, mono, salt):
         self.fd, self.path, self.name, self.gen = fd, path, path.name, gen
@@ -499,6 +627,7 @@ class _Rec:
         self.page_last, self.page_full_at = {}, None
         self.sessions = []
         self.end_ms, self.why, self.failed = None, None, False
+        self.closing, self.last_at, self.last_due, self.kept = None, mono, False, False
 
     def stamp(self, mono):
         return self.base_wall + (mono - self.base_mono) // 1_000_000, (mono - self.anchor) // 1_000_000
@@ -536,6 +665,9 @@ class Recorder:
         self._index = None                  # name -> entry, read at the first open
         self._said = set()
         self._join_said = False
+        self._base = None                   # the closing items a new recording starts from (None: last.json not read yet)
+        self._closing_obj = None            # the closing object as last written (under self._cv)
+        self._closing_written = None        # ... its `written`
 
     # -- the calls from any thread: each only enqueues ---------------------------------------------
 
@@ -631,13 +763,25 @@ class Recorder:
         (a call that raised, an open, a close or a command the queue refused, a failed open, write,
         fsync or index); `refused` the fields the filters refused (an emit of no known kind counts
         one), apart, so a steady mismatch between an emitter and the writer shows; each kind of either
-        is said once in the log; `wakeups` the writer's returns from its wait."""
+        is said once in the log; `wakeups` the writer's returns from its wait; `closing_written` the
+        `written` (UTC epoch ms) of the last closing state this recorder wrote to last.json, or None.
+        No value of the closing state is in it."""
         with self._cv:
             rec = self._rec if self._rec is not None else self._last
             return {"open": self._rec is not None, "file": str(rec.path) if rec is not None else None,
                     "lines": rec.lines if rec is not None else 0, "bytes": rec.bytes if rec is not None else 0,
                     "dropped": self._dropped, "errors": self._errors, "refused": self._refused,
-                    "wakeups": self._wakeups}
+                    "wakeups": self._wakeups, "closing_written": self._closing_written}
+
+    def closing(self):
+        """The closing state's object (closing.Closing.as_dict's, the content of last.json) as this
+        recorder last wrote it, or None. The writer makes a new object at each write and never changes
+        one it handed over, so this is a plain hand-over. Never blocks for long, never raises."""
+        try:
+            with self._cv:
+                return self._closing_obj
+        except Exception:                                  # noqa: BLE001
+            return None
 
     # -- the writer thread --------------------------------------------------------------------------
 
@@ -732,19 +876,26 @@ class Recorder:
         self._add(buf, {"t": t, "m": m, "k": "drop", "n": n, "why": "queue full"}, mono)
 
     def _beat(self):
-        """A `sync` line when one is due."""
+        """A `sync` line when one is due; then last.json when due (T539 PLAN §5.5): at the first beat
+        after a "game gone" mark, or every RECORD_LAST_SECONDS while the closing state changed (a
+        write that failed is tried again then)."""
         rec = self._rec
         if rec is None:
             return
         mono = self._mono_ns()
-        if mono - rec.last_sync < RECORD_SYNC_SECONDS * 1_000_000_000:
+        if mono - rec.last_sync >= RECORD_SYNC_SECONDS * 1_000_000_000:
+            wall_ms = int(round(self._clock() * 1000))
+            line = {"t": wall_ms, "m": (mono - rec.anchor) // 1_000_000, "k": "sync"}
+            buf = _Buf()
+            if self._add(buf, line, mono):
+                self._flush(buf)
+            rec.base_wall, rec.base_mono, rec.last_sync = wall_ms, mono, mono
+        rec = self._rec
+        if rec is None or rec.closing is None:
             return
-        wall_ms = int(round(self._clock() * 1000))
-        line = {"t": wall_ms, "m": (mono - rec.anchor) // 1_000_000, "k": "sync"}
-        buf = _Buf()
-        if self._add(buf, line, mono):
-            self._flush(buf)
-        rec.base_wall, rec.base_mono, rec.last_sync = wall_ms, mono, mono
+        if rec.last_due or (mono - rec.last_at >= RECORD_LAST_SECONDS * 1_000_000_000 and rec.closing.changed):
+            rec.last_at = mono
+            rec.last_due = not self._save_last(rec)
 
     # -- lines --------------------------------------------------------------------------------------
 
@@ -781,12 +932,19 @@ class Recorder:
         if not isinstance(fields, dict):
             faults[0] += 1
             return None
-        faults[0] += sum(1 for k in fields if k != "r")
+        faults[0] += sum(1 for k in fields if k not in ("r", "o"))
         r = fields.get("r")
         if r is not None and not isinstance(r, dict):
             faults[0] += 1
             r = None
+        o = fields.get("o")
+        if o is not None and not isinstance(o, dict):
+            faults[0] += 1
+            o = None
         kept = keep_readings(r, rec.salt) if r is not None else None
+        if kept is not None and o:
+            for k, v in keep_other(o).items():        # `o.` names: never one of the table's
+                kept[k] = v
         last = rec.tel_last
         if kept is None:
             if last is None:
@@ -804,6 +962,10 @@ class Recorder:
                 changed[k] = v
             elif k == TEL_SPEED:
                 if _speed_moved(last[k], v):
+                    changed[k] = v
+            elif k in TEL_STEPS or (k.startswith(OTHER_PREFIX) and isinstance(v, float)
+                                    and isinstance(last[k], float)):
+                if _stepped_moved(k, last[k], v):     # against the value last written (rec.tel_last)
                     changed[k] = v
             elif last[k] != v or type(last[k]) is not type(v):
                 changed[k] = v
@@ -866,11 +1028,28 @@ class Recorder:
             return False
         buf.items.append(data)
         buf.size += len(data)
+        buf.lines.append(line)
         return True
+
+    def _take(self, rec, lines):
+        """The closing state takes the lines written (the dicts that were encoded, after the filters):
+        nothing reaches it that is not in the recording. A fault here never touches the recording."""
+        if rec.closing is None:
+            return
+        try:
+            for line in lines:
+                rec.closing.take(line)
+                if line.get("k") == "svc" and line.get("what") == "game gone":
+                    rec.last_due = True                 # last.json at the next beat
+        except Exception as e:                          # noqa: BLE001
+            self._tally(errors=1)
+            self._say_once("closing:" + e.__class__.__name__, "the recorder: the closing state met a fault (%s)",
+                           (e.__class__.__name__,))
 
     def _flush(self, buf):
         rec = self._rec
         items, buf.items, buf.size = buf.items, [], 0
+        lines, buf.lines = buf.lines, []
         if rec is None or not items:
             return
         data = b"".join(items)
@@ -879,6 +1058,7 @@ class Recorder:
             rec.lines += n
             rec.bytes += len(data)
             rec.fails = 0
+            self._take(rec, lines)
             return
         rec.dropped += n
         self._tally(dropped=n)
@@ -938,6 +1118,7 @@ class Recorder:
             self._refuse(gen)
             return
         rec = self._rec = _Rec(fd, path, gen, wall_ms, mono, os.urandom(16))
+        self._start_closing(rec)
         faults = [0]
         head = {"t": wall_ms, "m": 0, "k": "head", "v": VERSION,
                 "why": why if _scalar(why)[0] and isinstance(why, str) else "?"}
@@ -988,7 +1169,8 @@ class Recorder:
         if not rec.failed:
             end = {"t": t, "m": m, "k": "end", "why": why if isinstance(why, str) and _scalar(why)[0] else "?",
                    "lines": rec.lines, "bytes": rec.bytes, "dropped": rec.dropped}
-            self._write(rec, self._encode(end))
+            if self._write(rec, self._encode(end)):
+                self._take(rec, (end,))
         try:
             os.fsync(rec.fd)
         except OSError as e:
@@ -1007,9 +1189,11 @@ class Recorder:
         self._refuse(rec.gen)
         self._index_put(rec)
         self._write_index(())
+        self._end_closing(rec)
 
     def _abandon(self):
-        """After a fault: the file closed as it is (no end line), the recording refused."""
+        """After a fault: the file closed as it is (no end line), the recording refused, its closing
+        state kept as it stands."""
         rec = self._rec
         if rec is None:
             return
@@ -1021,6 +1205,164 @@ class Recorder:
         with self._cv:
             self._rec, self._last = None, rec
         self._refuse(rec.gen)
+        try:
+            self._end_closing(rec)
+        except Exception:                                   # noqa: BLE001 - the writer goes on
+            self._tally(errors=1)
+
+    # -- the closing state (T539 PLAN §5.4, §5.5) ---------------------------------------------------
+
+    def _closing_path(self, name):
+        return self.folder / name
+
+    def _start_closing(self, rec):
+        """A new recording's closing state: from the items of last.json at the first open (the line
+        of a recording the service died in appended to closings.jsonl first), else from the items of
+        the recording before."""
+        try:
+            from . import closing as closinglib
+            if self._base is None:
+                items, recording, obj = self._read_last()
+                self._base = items
+                if RECORD_CLOSINGS and isinstance(recording, dict) and recording.get("end") is None \
+                        and recording.get("name") is not None:
+                    written = obj.get("written") if isinstance(obj, dict) else None
+                    self._append_closing({"v": closinglib.VERSION,
+                                          "written": written if _count(written) else None,
+                                          "recording": recording, "items": items})
+            rec.closing = closinglib.Closing(dict(self._base))
+            rec.closing.set_name(rec.name)
+        except Exception as e:                          # noqa: BLE001 - recorded without a closing state
+            rec.closing = None
+            self._tally(errors=1)
+            self._say_once("closing:" + e.__class__.__name__, "the recorder: the closing state met a fault (%s)",
+                           (e.__class__.__name__,))
+
+    def _end_closing(self, rec):
+        """At a recording's end (after its `end` line): its line in closings.jsonl, then last.json; its
+        items are what the next recording starts from."""
+        if rec.closing is None or rec.kept:
+            return
+        rec.kept = True
+        try:
+            self._base = rec.closing.items()
+        except Exception:                               # noqa: BLE001
+            self._tally(errors=1)
+        self._save_last(rec, closings=RECORD_CLOSINGS)
+
+    def _read_last(self):
+        """(items, recording, obj) of data/record/last.json as closing.load judges it: never through a
+        link, a plain file, at most LAST_MAX_BYTES; ({}, None, None) for anything else."""
+        from . import closing as closinglib
+        from .service import link_on_the_way
+        path = self._closing_path(LAST)
+        if link_on_the_way(self.data, path, include_self=True) is not None:
+            return {}, None, None
+        try:
+            if not os.path.lexists(path) or not server._plain(path):
+                return {}, None, None
+            with open(path, "rb") as f:
+                data = f.read(LAST_MAX_BYTES + 1)
+        except OSError:
+            return {}, None, None
+        if len(data) > LAST_MAX_BYTES:
+            return {}, None, None
+        try:
+            obj = json.loads(data.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return {}, None, None
+        items, recording = closinglib.load(obj)
+        return (items if isinstance(items, dict) else {}), recording, obj
+
+    def _save_last(self, rec, closings=False):
+        """last.json (and with `closings`, first, the recording's line in closings.jsonl) from `rec`'s
+        closing state. True when last.json was written. A failure is counted, said once, and closes
+        nothing."""
+        try:
+            wall_ms = int(round(self._clock() * 1000))
+            obj = rec.closing.as_dict(wall_ms)
+        except Exception as e:                          # noqa: BLE001
+            self._tally(errors=1)
+            self._say_once("closing:" + e.__class__.__name__, "the recorder: the closing state met a fault (%s)",
+                           (e.__class__.__name__,))
+            return False
+        if closings:
+            self._append_closing(obj)
+        from .service import atomic_write, link_on_the_way
+        path = self._closing_path(LAST)
+        if link_on_the_way(self.data, path, include_self=True) is not None:
+            self._tally(errors=1)
+            self._say_once("last-link", "the recorder: %s/%s is a junction or a link; the closing state is not written",
+                           ("data/" + FOLDER, LAST))
+            return False
+        try:
+            atomic_write(path, server.json_text(obj, separators=(",", ":")) + "\n")
+        except (OSError, ValueError, TypeError) as e:
+            self._tally(errors=1)
+            self._say_once("last:" + e.__class__.__name__, "the recorder: the closing state could not be written (%s)",
+                           (e.__class__.__name__,))
+            return False
+        with self._cv:
+            self._closing_obj = obj
+            self._closing_written = obj.get("written") if isinstance(obj, dict) else None
+        return True
+
+    def _append_closing(self, obj):
+        """One line in closings.jsonl: `obj` with its items cut to those at or after its recording's
+        start (what that recording itself saw). Opened as a recording is (O_APPEND, a plain file, the
+        same file as its name, never through a link); cut to its newest half (by lines) first when it
+        is over CLOSINGS_MAX_BYTES. A failure is counted and said once."""
+        from .service import link_on_the_way
+        path = self._closing_path(CLOSINGS)
+        try:
+            recording = obj.get("recording") if isinstance(obj.get("recording"), dict) else {}
+            start = recording.get("start")
+            items = obj.get("items") if isinstance(obj.get("items"), dict) else {}
+            if isinstance(start, int) and not isinstance(start, bool):
+                items = {k: e for k, e in items.items()
+                         if isinstance(e, dict) and isinstance(e.get("t"), int) and e["t"] >= start}
+            line = dict(obj, items=dict(sorted(items.items())))
+            data = (server.json_text(line, separators=(",", ":")) + "\n").encode("utf-8")
+            if link_on_the_way(self.data, path, include_self=True) is not None:
+                raise _Refused("is a junction or a link")
+            self._cut_closings(path)
+            fd = _os_open(str(path), APPEND_FLAGS, 0o644)
+            try:
+                if not (server._plain(path) and _same_file(os.fstat(fd), os.lstat(path))):
+                    raise _Refused("is not a plain file")
+                view = memoryview(data)
+                while view:
+                    n = _os_write(fd, view)
+                    if not n:
+                        raise OSError("nothing written")
+                    view = view[n:]
+            finally:
+                os.close(fd)
+        except _Refused as e:
+            self._tally(errors=1)
+            self._say_once("closings-refused", "the recorder: %s/%s %s; no closing line is kept",
+                           ("data/" + FOLDER, CLOSINGS, str(e)))
+        except Exception as e:                          # noqa: BLE001
+            self._tally(errors=1)
+            self._say_once("closings:" + e.__class__.__name__, "the recorder: a closing line could not be kept (%s)",
+                           (e.__class__.__name__,))
+
+    def _cut_closings(self, path):
+        """closings.jsonl over CLOSINGS_MAX_BYTES: its newest half (by lines) written back."""
+        from .service import atomic_write
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            return
+        if _is_link(st) or not stat.S_ISREG(st.st_mode):
+            raise _Refused("is not a plain file")
+        if st.st_size <= CLOSINGS_MAX_BYTES:
+            return
+        with open(path, "rb") as f:
+            lines = f.read(st.st_size).splitlines(keepends=True)
+        if lines and not lines[-1].endswith(b"\n"):
+            lines[-1] += b"\n"
+        atomic_write(path, b"".join(lines[len(lines) - len(lines) // 2:]))
 
     # -- the index and the rotation -----------------------------------------------------------------
 

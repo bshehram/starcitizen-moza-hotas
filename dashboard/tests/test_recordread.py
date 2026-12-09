@@ -1356,6 +1356,45 @@ class Survivors(Case):
         self.assertNotIn("CanaryX", text)
 
 
+
+# ---------------------------------------------------------------------------- plan T539 §5.6: TEL's names
+
+class TelShownNames(Case):
+    """`record`'s default text shows a TEL change only for the names it showed before plan T539
+    (`TEL_SHOWN`); every other name, the balance among them, only with --all; --json holds all."""
+
+    def data(self):
+        data = self.folder()
+        b = Build()
+        b.tel(PRESS, balance_auec=987654321, **{"o.actor.vitals.heart_rate": 71.5, "decoys": 47})
+        b.write(recordread.record_dir(data))
+        return data
+
+    def out(self, data, **kw):
+        return recordread.command(data, captures_folder=self.folder(), live=None, tz=TZ, **kw)
+
+    def test_the_default_text_shows_no_new_name(self):
+        text = self.out(self.data())
+        self.assertIn("decoys 47", text)
+        for word in ("balance_auec", "987654321", "heart_rate", "71.5"):
+            self.assertNotIn(word, text)
+
+    def test_all_and_json_show_every_name(self):
+        data = self.data()
+        text = self.out(data, show_all=True)
+        self.assertIn("balance_auec 987654321", text)
+        self.assertIn("o.actor.vitals.heart_rate 71.5", text)
+        doc = json.loads(self.out(data, json_=True))
+        tel = " ".join(e["text"] for e in doc["entries"] if e["src"] == "TEL")
+        self.assertIn("balance_auec 987654321", tel)
+        self.assertIn("o.actor.vitals.heart_rate 71.5", tel)
+
+    def test_the_shown_names_are_the_writers_names_before_the_plan(self):
+        self.assertEqual(len(recordread.TEL_SHOWN), 44)
+        self.assertTrue(recordread.TEL_SHOWN >= {"speed_mps", "vehicle_class", "weapon_preset", "warn_misl", "decoys"})
+        self.assertNotIn("balance_auec", recordread.TEL_SHOWN)
+
+
 if __name__ == "__main__":
     unittest.main()
 

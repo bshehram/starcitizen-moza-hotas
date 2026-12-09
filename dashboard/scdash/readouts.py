@@ -522,25 +522,28 @@ class Readouts:
         return self.model
 
     def readings(self):
-        """Stage R3, the session recorder (T220's DESIGN.md §4.5): `(readings, vtol)` from the newest
-        snapshot, both from the one `latest()`. `readings` is the snapshot's `readings` dict as the
+        """Stage R3, the session recorder (T220's DESIGN.md §4.5): `(readings, vtol, other)` from the
+        newest snapshot, all from the one `latest()`. `readings` is the snapshot's `readings` dict as the
         stream's reader holds it (the same object until a newer snapshot, so a caller can tell a new one
         by identity), or None: the gate shut, no snapshot, or one without readings. `vtol` is the
         snapshot's withheld `vtol` (T262's L1: the decoder files it under `withheld`, which the page
         never shows and the recording studies), or None when the snapshot has none or `readings` is
-        None. Read only, never changed; the recorder's writer keeps only the design's names and shapes.
-        Nothing of this object moves, and a reader that raises gives (None, None)."""
+        None. `other` (T539 PLAN §5.7) is the snapshot's `other` tree (every field the table does not
+        name), or None when it is not a dict or `readings` is None. Read only, never changed; the
+        recorder's writer keeps only the design's names and shapes, and of `other` only numbers and
+        flags. Nothing of this object moves, and a reader that raises gives (None, None, None)."""
         if not self._on:
-            return None, None
+            return None, None, None
         try:
             snap, _ = self._reader.latest()
         except Exception:                 # noqa: BLE001 - no readings rather than a fault in the loop's turn
-            return None, None
+            return None, None, None
         r = snap.get("readings") if isinstance(snap, dict) else None
         if not isinstance(r, dict):
-            return None, None
+            return None, None, None
         w = snap.get("withheld")
-        return r, (w.get("vtol") if isinstance(w, dict) else None)
+        o = snap.get("other")
+        return r, (w.get("vtol") if isinstance(w, dict) else None), (o if isinstance(o, dict) else None)
 
     def _from(self, snap, age, now):
         r = snap.get("readings") if isinstance(snap, dict) else None

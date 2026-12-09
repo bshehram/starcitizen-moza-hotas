@@ -1123,8 +1123,14 @@ python dashboard/scdash.py record                 # the newest recording: the me
 python dashboard/scdash.py record --list          # every recording: start, length, lines, dropped, how it ended, its log, captures
 python dashboard/scdash.py record --checks        # 54 checks of the rig and the dashboard against the game, each with its verdict and evidence
 python dashboard/scdash.py record --checks --no-validator   # the same without running tools/validate_actionmaps.py
+python dashboard/scdash.py last                   # the game's state when it was last known: balance, ship, fuel, place, each with its time
+python dashboard/scdash.py last --all             # the same with every other value the recording kept
+python dashboard/scdash.py last --list            # every recording, newest first, with the balance at its close
+python dashboard/scdash.py last 2026-12-09 --json # one recording's own closing state (a piece of its name) as data
 python dashboard/scdash.py record 2026-12-03 --json   # one recording (a piece of its name) as data
 ```
+
+`last` reads only what the recorder kept on this PC (`dashboard/data/record/`), so it answers with the game closed; it prints nothing anywhere else.
 
 `timeline`, `replay` and `record` find the game folder the way the service does: `--live` when you give
 it, else the `live` setting of `config.json` (step 4), else the `SCDASH_LIVE` variable, else

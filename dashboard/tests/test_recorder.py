@@ -845,18 +845,22 @@ class ThePrivacy(Case):
         self.done(r)
         return r
 
-    def test_no_text_field_no_balance_and_no_other_tree(self):
+    def test_no_text_field_and_the_numbers_as_values(self):
+        # T539 (K1-R5's exception): the balance and the vitals and instruments are kept as values now;
+        # the texts (entity, seat, manufacturer, preset, a text under `other` in `r`) still never are.
         r = self.recorded(extra={"other": {"z": "CANARY beside"}, "snapshot": "CANARY snap"})
         raw = (self.folder / NAME).read_bytes()
-        for piece in (CANARY.encode(), b"7654321", b"balance", b"entity", b"seat", b"manufacturer", b"other",
-                      b"health", b"1234.5", b"271.25"):
+        for piece in (CANARY.encode(), b"entity", b"seat", b"manufacturer", b"other", b"1234.5", b"271.25"):
             self.assertNotIn(piece, raw)
         tel = next(x for x in self.lines() if x["k"] == "tel")
         self.assertEqual(set(tel["r"]), {"weapon_preset", "vehicle_class", "gear", "locomotion", "crew_role",
-                                         "in_vehicle", "speed_mps"})
+                                         "in_vehicle", "speed_mps", "balance_auec", "health", "altitude_m",
+                                         "heading_deg", "g_force"})
         self.assertRegex(tel["r"]["weapon_preset"], r"^[0-9a-f]{8}$")
         self.assertEqual(tel["r"]["speed_mps"], 12.3)
-        self.assertEqual(r.status()["refused"], 2, "the two keys beside r")
+        self.assertEqual((tel["r"]["balance_auec"], tel["r"]["health"], tel["r"]["altitude_m"],
+                          tel["r"]["heading_deg"], tel["r"]["g_force"]), (7654321, 87.5, 1234, 271, 3.5))
+        self.assertEqual(r.status()["refused"], 2, "the two keys beside r and o")
 
     def test_the_preset_s_hash_changes_with_each_open_and_the_salt_is_not_written(self):
         r = self.make()
@@ -1229,6 +1233,354 @@ class TheSetting(unittest.TestCase):
         self.assertEqual(s["port"], 47999, "the rest of the file is taken")
         self.assertIs(s["record"]["enabled"], False)
         self.assertEqual(notes, [])
+
+
+# ---------------------------------------------------------------------------- T539: the values kept
+# Every figure here is invented.
+
+class TheValues(Case):
+    """K1-R1 to K1-R3: every reading of PLAN §5.1's table as a value, each written again by its step."""
+
+    def tel_lines(self, steps, name=NAME):
+        r = self.make()
+        r.open("game appeared", {})
+        for m, fields in steps:
+            r.emit("tel", self.at(m), fields)
+        self.done(r)
+        return [x for x in self.lines(name) if x["k"] == "tel"]
+
+    def test_the_balance_is_a_whole_number_and_nothing_else(self):
+        for bad in (True, 12.0, -1, (1 << 53) + 1, "12", None):
+            self.assertNotIn("balance_auec", recorder.keep_readings({"balance_auec": bad}, b"s") if bad is not None
+                             else {}, repr(bad))
+        self.assertEqual(recorder.keep_readings({"balance_auec": 0}, b"s"), {"balance_auec": 0})
+        self.assertEqual(recorder.keep_readings({"balance_auec": 1 << 53}, b"s"), {"balance_auec": 1 << 53})
+        self.assertEqual(recorder.keep_readings({"balance_auec": None}, b"s"), {"balance_auec": None})
+        tel = self.tel_lines([(0, {"r": {"balance_auec": 250000}}), (1000, {"r": {"balance_auec": 250000}}),
+                              (2000, {"r": {"balance_auec": 250001}}), (3000, {"r": {"balance_auec": 12.5}})])
+        self.assertEqual([x["r"] for x in tel], [{"balance_auec": 250000}, {"balance_auec": 250001},
+                                                 {"balance_auec": None}])
+
+    def test_every_name_of_the_table_in_its_shape(self):
+        r = {"power_coolers": True, "power_life_support": False, "power_gravity_generators": True,
+             "power_sensors": False, "health": 87.46, "hunger": 12.04, "thirst": 33.35, "oxygen_frac": 0.98765,
+             "body_temperature_c": 36.94, "g_force": 1.234, "g_limit": 9.876, "altitude_m": 1234.6,
+             "radar_altitude_m": 99.4, "vertical_speed_mps": -3.27, "heading_deg": 359.6, "hull_health": 0.12345}
+        kept = recorder.keep_readings(r, b"s")
+        self.assertEqual(kept, {"power_coolers": True, "power_life_support": False, "power_gravity_generators": True,
+                                "power_sensors": False, "health": 87.5, "hunger": 12.0, "thirst": 33.4,
+                                "oxygen_frac": 0.988, "body_temperature_c": 36.9, "g_force": 1.23, "g_limit": 9.88,
+                                "altitude_m": 1235, "radar_altitude_m": 99, "vertical_speed_mps": -3.3,
+                                "heading_deg": 360, "hull_health": 0.123})
+        self.assertIs(type(kept["altitude_m"]), int)
+        for bad in (float("nan"), float("inf"), 1e15, -2e15, True, "12", [1.0]):
+            self.assertEqual(recorder.keep_readings({"health": bad, "power_sensors": 1}, b"s"), {}, repr(bad))
+        self.assertEqual(recorder.keep_readings({"altitude_m": None}, b"s"), {"altitude_m": None})
+        for k in ("seat", "vehicle_entity", "vehicle_manufacturer"):
+            self.assertEqual(recorder.keep_readings({k: "x"}, b"s"), {}, k)
+
+    def test_a_stepped_reading_moves_against_the_value_last_written(self):
+        def tel(**kw):
+            return {"r": kw}
+        # altitude's step is 2 % of the value last written when that is more than 5 m: 20 m at 1000.
+        steps = [(0, tel(health=50.0, heading_deg=358.0, altitude_m=1000.0, oxygen_frac=0.5)),
+                 (1000, tel(health=50.6, heading_deg=1.0, altitude_m=1015.0, oxygen_frac=0.505)),   # all under
+                 (2000, tel(health=51.0, heading_deg=3.0, altitude_m=1019.0, oxygen_frac=0.51)),    # 3 a step
+                 (3000, tel(health=51.4, heading_deg=4.0, altitude_m=1030.0, oxygen_frac=0.515)),   # altitude
+                 (4000, tel(health=52.0, heading_deg=8.0, altitude_m=1040.0, oxygen_frac=0.52)),    # vs written
+                 (5000, tel(health=0.0, heading_deg=8.0, altitude_m=1040.0, oxygen_frac=0.52)),     # to 0
+                 (6000, tel(health=0.2, heading_deg=8.0, altitude_m=None, oxygen_frac=0.52)),       # from 0, null
+                 (7000, tel(health=0.2, heading_deg=8.0, altitude_m=1.0, oxygen_frac=0.52))]        # from null
+        tel_ = self.tel_lines(steps)
+        self.assertEqual([x["r"] for x in tel_], [
+            {"health": 50.0, "heading_deg": 358, "altitude_m": 1000, "oxygen_frac": 0.5},
+            {"health": 51.0, "heading_deg": 3, "oxygen_frac": 0.51},
+            {"altitude_m": 1030},
+            {"health": 52.0, "heading_deg": 8, "oxygen_frac": 0.52},
+            {"health": 0.0},
+            {"health": 0.2, "altitude_m": None},
+            {"altitude_m": 1},
+        ])
+
+    def test_today_s_names_keep_today_s_rules(self):
+        tel = self.tel_lines([(0, {"r": {"speed_mps": 0.4, "fuel_hydrogen_frac": 0.5}}),
+                              (1000, {"r": {"speed_mps": 1.3, "fuel_hydrogen_frac": 0.5004}}),
+                              (2000, {"r": {"speed_mps": 1.42, "fuel_hydrogen_frac": 0.501}})])
+        self.assertEqual([x["r"] for x in tel], [{"speed_mps": 0.4, "fuel_hydrogen_frac": 0.5},
+                                                 {"speed_mps": 1.4, "fuel_hydrogen_frac": 0.501}])
+
+
+class TheOtherTree(Case):
+    """K1-R4: keep_other's walk."""
+
+    def test_numbers_and_flags_under_o_names_and_never_a_string(self):
+        tree = {"actor": {"vitals": {"heart_rate": 72.456, "health": {"max": 100}}, "state": {"mode": "CANARY_WORD"},
+                          "environment": {"breathable_atmosphere": True, "note": "CANARY text"}},
+                "weapons": {"weapons": [{"name": "CANARY_W_123456789012", "is_powered": True, "ammo": 12},
+                                        {"name": "x", "is_powered": False}],
+                            "list_of_numbers": [1, 2, 3], "mixed": [{"a": 1}, 2], "empty": []},
+                "CANARY Key": {"x": 1}, "Upper": 1, "9lead": 2, "ok_key": None, "big": 1 << 53,
+                "huge_float": 1e15, "nan": float("nan"), "neg": -2.5e-7, "nested": {"bytes": b"CANARY"}}
+        before = json.dumps(tree, default=repr, sort_keys=True)
+        out = recorder.keep_other(tree)
+        self.assertEqual(json.dumps(tree, default=repr, sort_keys=True), before, "the tree is only read")
+        self.assertEqual(out, {"o.actor.vitals.heart_rate": 72.46, "o.actor.vitals.health.max": 100,
+                               "o.actor.environment.breathable_atmosphere": True,
+                               "o.weapons.weapons[0].is_powered": True, "o.weapons.weapons[0].ammo": 12,
+                               "o.weapons.weapons[1].is_powered": False, "o.neg": -2.5e-07})
+        self.assertNotIn(CANARY, json.dumps(out))
+
+    def test_the_bounds(self):
+        deep = {"a": {"b": {"c": {"d": {"e": {"f": {"g": {"h": 1, "i": {"j": 2}}}}}}}}}
+        self.assertEqual(recorder.keep_other(deep), {"o.a.b.c.d.e.f.g.h": 1}, "depth 8 kept, 9 not")
+        long_key = "k" * 48
+        self.assertEqual(recorder.keep_other({long_key: 1, "k" * 49: 2}), {"o." + long_key: 1})
+        path = {"a" * 40: {"b" * 40: {"c" * 38: 1, "d" * 39: 2}}}            # 120 characters, and 121
+        self.assertEqual(list(recorder.keep_other(path)), ["o." + "a" * 40 + "." + "b" * 40 + "." + "c" * 38])
+        many = {"n%d" % i: i for i in range(300)}
+        out = recorder.keep_other(many)
+        self.assertEqual(len(out), recorder.OTHER_MAX_LEAVES)
+        texts = dict({"s%d" % i: "x" for i in range(300)}, last=1)
+        self.assertEqual(recorder.keep_other(texts), {}, "a string counts as a leaf looked at")
+        wide = {"e%d" % i: {} for i in range(10000)}
+        wide["zz"] = 1
+        self.assertEqual(recorder.keep_other(wide), {}, "past OTHER_MAX_VISITS nothing more is looked at")
+        for odd in (None, [], "x", 1, [{"a": 1}]):
+            self.assertEqual(recorder.keep_other(odd), {})
+
+    def test_a_tree_of_every_kind_at_every_depth_never_writes_a_string(self):
+        def leaf(i):
+            return ("CANARY%d" % i, i, i + 0.5, True, None, ["CANARY%d" % i], {"CANARY-%d" % i: "CANARY"})[i % 7]
+        tree = node = {}
+        for depth in range(12):
+            node.update({"s": leaf(depth), "t": leaf(depth + 1), "l": [{"w": leaf(depth + 2)}, {"w": "CANARY"}]})
+            node["n"] = {}
+            node = node["n"]
+        out = recorder.keep_other(tree)
+        self.assertTrue(out)
+        for k, v in out.items():
+            self.assertTrue(k.startswith("o."))
+            self.assertIn(type(v), (bool, int, float), k)
+        self.assertNotIn(CANARY, json.dumps(out))
+
+    def test_a_float_of_other_moves_by_its_share_and_an_int_or_a_flag_on_any_change(self):
+        r = {"in_vehicle": True}
+
+        def o(hr, p, f, n):
+            return {"actor": {"vitals": {"heart_rate": hr}, "pressure": p}, "f": f, "n": n}
+        steps = [(0, {"r": r, "o": o(70.0, 100.0, True, 3)}),
+                 (1000, {"r": r, "o": o(79.0, 104.0, True, 3)}),     # under 10 and under 5 %: none
+                 (2000, {"r": r, "o": o(80.0, 105.0, False, 3)}),    # 10 and 5 %, and the flag
+                 (3000, {"r": r, "o": o(80.0, 105.0, False, 4)}),    # the int
+                 (4000, {"r": r, "o": o(80.0, 0.0, False, 4)}),      # to 0
+                 (5000, {"r": r})]                                   # the tree gone: each null
+        tel = TheValues.tel_lines(self, steps)
+        self.assertEqual([x["r"] for x in tel], [
+            {"in_vehicle": True, "o.actor.vitals.heart_rate": 70.0, "o.actor.pressure": 100.0, "o.f": True, "o.n": 3},
+            {"o.actor.vitals.heart_rate": 80.0, "o.actor.pressure": 105.0, "o.f": False},
+            {"o.n": 4},
+            {"o.actor.pressure": 0.0},
+            {"o.actor.vitals.heart_rate": None, "o.actor.pressure": None, "o.f": None, "o.n": None},
+        ])
+
+    def test_o_beside_r_is_taken_and_o_of_another_shape_refused(self):
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("tel", self.at(0), {"r": {"in_vehicle": True}, "o": "CANARY"})
+        r.emit("tel", self.at(1000), {"r": None, "o": {"a": 1}})
+        self.done(r)
+        tel = [x for x in self.lines() if x["k"] == "tel"]
+        self.assertEqual([x["r"] for x in tel], [{"in_vehicle": True}, None])
+        self.assertEqual(r.status()["refused"], 1)
+        self.assertNotIn(CANARY, (self.folder / NAME).read_text(encoding="utf-8"))
+
+
+class TheClosingState(Case):
+    """K1-R8 to K1-R13: the writer keeps the closing state in last.json and closings.jsonl."""
+
+    def last(self):
+        return json.loads((self.folder / "last.json").read_text(encoding="utf-8"))
+
+    def closings(self):
+        p = self.folder / "closings.jsonl"
+        return read_lines(p) if p.exists() else []
+
+    def test_the_file_read_back_folds_to_last_json(self):
+        from scdash import closing
+        r = self.make()
+        r.open("game appeared", {"rig": "on"})
+        a = {"in_vehicle": True, "vehicle_class": "DRAK_Golem", "balance_auec": 250000, "health": 90.0,
+             "fuel_hydrogen_frac": 0.8}
+        r.emit("tel", self.at(0), {"r": a, "o": {"actor": {"vitals": {"heart_rate": 70.0}}}})
+        r.emit("page", self.at(10), {"view": "travel", "where": "Levski", "ship": "Drake Golem", "state": "Flying",
+                                     "balance": True, "clients": 1})
+        r.emit("btn", self.at(20), {"d": "MTQ", "b": 18, "v": 1, "seq": 1, "fg": "game", "est": 1, "gap": 0})
+        r.emit("log", self.at(30), {"what": "session", "first": "2026-12-03T22:20:00.000Z", "change": 1})
+        r.emit("tel", self.at(1000), {"r": dict(a, balance_auec=249000)})       # o gone
+        self.assertTrue(wait_until(lambda: r.status()["lines"] >= 6))
+        self.clock.wall = WALL + 61
+        self.clock.mono = self.at(61_000)                                      # a sync line
+        self.assertTrue(wait_until(lambda: r.status()["lines"] >= 7))
+        r.emit("tel", self.at(61_000), {"r": None})                            # a null r
+        r.emit("tel", self.at(62_000), {"r": a})
+        r.emit("tel", self.at(400_000), {"r": {k: v for k, v in a.items() if k != "health"}})   # full, drops health
+        r.emit("svc", self.at(401_000), {"what": "game gone"})
+        r.emit("page", self.at(402_000), {"state": "No game running", "where": None})          # the tail
+        self.clock.mono = self.at(403_000)
+        self.done(r)
+        kinds = {x["k"] for x in self.lines()}
+        self.assertTrue({"head", "tel", "page", "btn", "log", "sync", "svc", "end"} <= kinds, kinds)
+        self.assertTrue(any(x["k"] == "tel" and x.get("full") and "health" not in x["r"] for x in self.lines()))
+        lines = [json.loads(x) for x in (self.folder / NAME).read_bytes().split(b"\n") if x]
+        folded = closing.fold(lines, name=NAME)
+        last = self.last()
+        self.assertEqual(folded.items(), last["items"])
+        self.assertEqual(folded.recording(), last["recording"])
+        self.assertEqual(last["recording"]["name"], NAME)
+        self.assertEqual(last["items"]["balance_auec"]["v"], 250000)
+        self.assertIsNotNone(last["recording"]["game_gone"])
+        self.assertEqual(r.status()["closing_written"], last["written"])
+        self.assertEqual(r.closing(), last)
+
+    def test_last_json_at_game_gone_every_thirty_seconds_and_at_the_close(self):
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("tel", self.at(0), {"r": {"balance_auec": 1000}})
+        self.assertTrue(wait_until(lambda: r.status()["lines"] >= 2))
+        time.sleep(0.1)
+        self.assertFalse((self.folder / "last.json").exists(), "not before 30 s")
+        self.clock.mono = self.at(31_000)
+        self.assertTrue(wait_until(lambda: (self.folder / "last.json").exists()), "30 s and changed")
+        self.assertEqual(self.last()["items"]["balance_auec"]["v"], 1000)
+        r.emit("tel", self.at(31_500), {"r": {"balance_auec": 2000}})
+        r.emit("svc", self.at(32_000), {"what": "game gone"})
+        self.assertTrue(wait_until(lambda: (self.folder / "last.json").exists()
+                                   and self.last()["recording"]["game_gone"] is not None), "the beat after the mark")
+        self.assertEqual(self.last()["items"]["balance_auec"]["v"], 2000)
+        self.assertIsNone(self.last()["recording"]["end"])
+        self.done(r)
+        self.assertEqual(self.last()["recording"]["why"], "test over")
+        self.assertEqual(len(self.closings()), 1)
+
+    def test_a_recording_carries_the_items_before_it_forward(self):
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("tel", self.at(0), {"r": {"balance_auec": 1000, "health": 80.0}})
+        r.close("game gone")
+        self.clock.mono, self.clock.wall = self.at(5000), WALL + 5
+        r.open("game appeared", {})
+        r.emit("tel", self.at(6000), {"r": {"health": 70.0}})
+        self.done(r)
+        last = self.last()
+        self.assertEqual(last["items"]["balance_auec"], {"v": 1000, "t": WALL_MS},
+                         "never seen by the second: its old value and time")
+        self.assertEqual(last["items"]["health"]["v"], 70.0)
+        self.assertEqual(len(self.closings()), 2)
+        self.assertNotIn("balance_auec", self.closings()[1]["items"], "a closing line holds its own items only")
+        # A new recorder (a restart of the service) starts from last.json.
+        r2 = self.make()
+        self.clock.mono, self.clock.wall = self.at(9000), WALL + 9
+        r2.open("game appeared", {})
+        self.done(r2)
+        self.assertEqual(self.last()["items"]["balance_auec"], {"v": 1000, "t": WALL_MS})
+
+    def test_the_recording_the_service_died_in_gets_its_closing_line_at_the_next_open(self):
+        self.folder.mkdir()
+        died = {"v": 1, "written": WALL_MS - 5000,
+                "recording": {"name": "run-2026-12-03T20-00-00-000Z.jsonl", "start": WALL_MS - 9000, "tz": "-08:00",
+                              "game_gone": None, "end": None, "why": None},
+                "items": {"balance_auec": {"v": 4242, "t": WALL_MS - 6000}, "old": {"v": 1, "t": WALL_MS - 99999}}}
+        (self.folder / "last.json").write_text(json.dumps(died), encoding="utf-8")
+        r = self.make()
+        r.open("game appeared", {})
+        self.done(r)
+        lines = self.closings()
+        self.assertEqual([x["recording"]["name"] for x in lines], [died["recording"]["name"], NAME])
+        self.assertEqual(lines[0]["items"], {"balance_auec": {"v": 4242, "t": WALL_MS - 6000}})
+        self.assertEqual(self.last()["items"]["balance_auec"]["v"], 4242, "carried forward")
+
+    def test_closings_is_cut_to_its_newest_half(self):
+        self.folder.mkdir()
+        old = b"".join(b'{"v":1,"n":%d}\n' % i for i in range(10))
+        (self.folder / "closings.jsonl").write_bytes(old)
+        with mock.patch.object(recorder, "CLOSINGS_MAX_BYTES", len(old) - 1):
+            r = self.make()
+            r.open("game appeared", {})
+            self.done(r)
+        lines = self.closings()
+        self.assertEqual([x.get("n") for x in lines], [5, 6, 7, 8, 9, None])
+
+    def test_no_closings_file_with_q2_s_answer_b(self):
+        with mock.patch.object(recorder, "RECORD_CLOSINGS", False):
+            r = self.make()
+            r.open("game appeared", {})
+            self.done(r)
+        self.assertFalse((self.folder / "closings.jsonl").exists())
+        self.assertTrue((self.folder / "last.json").exists())
+
+    def test_a_failed_write_is_counted_said_once_and_closes_nothing(self):
+        from scdash import service
+        r = self.make()
+        with mock.patch.object(service, "atomic_write", side_effect=OSError("CANARY disk")):
+            r.open("game appeared", {})
+            r.emit("tel", self.at(0), {"r": {"balance_auec": 987654321}})
+            r.emit("svc", self.at(1000), {"what": "game gone"})
+            self.assertTrue(wait_until(lambda: r.status()["errors"] >= 2))
+            self.clock.mono = self.at(40_000)
+            r.emit("tel", self.at(40_000), {"r": {"balance_auec": 5}})
+            self.assertTrue(wait_until(lambda: r.status()["errors"] >= 3), "tried again at the next due moment")
+            self.assertTrue(r.status()["open"], "the recording stays open")
+        self.assertEqual(self.log.count("the closing state could not be written (OSError)"), 1)
+        self.assertIsNone(r.status()["closing_written"])
+        self.done(r)
+        self.assertTrue((self.folder / "last.json").exists(), "written at the close once the disk works")
+        self.assertEqual(self.lines()[-1]["k"], "end")
+
+    def test_never_through_a_link(self):
+        if sys.platform != "win32":
+            self.skipTest("junctions are Windows'")
+        self.folder.mkdir()
+        target = self.root / "elsewhere"
+        target.mkdir()
+        junction(target, self.folder / "last.json")
+        junction(target, self.folder / "closings.jsonl")
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("tel", self.at(0), {"r": {"balance_auec": 1}})
+        self.done(r)
+        self.assertEqual(os.listdir(target), [])
+        self.assertEqual(self.log.count("last.json is a junction or a link"), 1)
+        self.assertEqual(self.log.count("closings.jsonl is a junction or a link"), 1)
+        self.assertGreaterEqual(r.status()["errors"], 2)
+
+    def test_no_value_in_status_or_the_log(self):
+        from scdash import service
+        r = self.make()
+        with mock.patch.object(service, "atomic_write", side_effect=OSError("x")):
+            r.open("game appeared", {})
+            r.emit("tel", self.at(0), {"r": {"balance_auec": 987654321}})
+            r.emit("svc", self.at(10), {"what": "game gone"})
+            self.assertTrue(wait_until(lambda: r.status()["errors"] >= 2))
+        self.done(r)
+        self.assertNotIn("987654321", json.dumps(r.status()))
+        self.assertNotIn("987654321", json.dumps(self.log.lines))
+
+    def test_no_text_of_the_stream_reaches_any_file(self):
+        r = self.make()
+        r.open("game appeared", {})
+        readings = {"seat": "CANARY seat", "vehicle_entity": "CANARY_entity_1", "vehicle_manufacturer": "CANARY m",
+                    "weapon_preset": "CANARY preset", "vehicle_class": "CANARY class", "balance_auec": 1}
+        other = {"actor": {"state": {"word": "CANARYWORD", "note": "a CANARY text"}},
+                 "comms": {"messages": [{"text": "CANARY in a list", "n": 1}]},
+                 "map": {"CANARY key": {"x": 1}, "canary_KEY": 2},
+                 "weapons": {"weapons": [{"name": "CANARY_123456789012", "is_powered": True}]}}
+        r.emit("tel", self.at(0), {"r": readings, "o": other})
+        r.emit("svc", self.at(10), {"what": "game gone"})
+        self.done(r)
+        for name in (NAME, "last.json", "closings.jsonl"):
+            raw = (self.folder / name).read_text(encoding="utf-8")
+            self.assertNotIn(CANARY, raw.upper(), name)
+        self.assertIn("o.weapons.weapons[0].is_powered", self.last()["items"])
 
 
 if __name__ == "__main__":

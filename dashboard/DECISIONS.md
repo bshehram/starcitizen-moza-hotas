@@ -227,8 +227,8 @@ shapes (enum words, bools, rounded numbers, the ship's class name, the weapon pr
 salted per recording), the page projection (the board's own words: place names, the ship's display
 name, the MODE word), alert kinds and levels, setting keys and values, counts. Never: the handle,
 account or player id, `Game.log` session ids, shard names, server addresses, process ids, window
-titles, HID interface paths, the wallet balance, alert ids, the stream's text fields and `other`
-tree, raw log lines, the terminal's text or keystroke timing (counts only), capture contents; the
+titles, HID interface paths, alert ids, the stream's text fields (the texts of its `other` tree
+too, an enum's word among them), raw log lines, the terminal's text or keystroke timing (counts only), capture contents; the
 file name holds only a UTC time. The writer judges every line, whatever its emitter sent, by shape,
 names and path-likeness; it cannot tell a place name from a handle written in the same shape, so for
 the page's texts and the service's kinds keeping such text out is the emitter's part (stage R3: the
@@ -236,7 +236,19 @@ board's scrubbed words, fixed words in `svc`, and the window's and terminal's ma
 null, bools, numbers and two fixed words).
 From a recording into a tracked file (`reference/ISSUES.md`, `dashboard/CLAUDE.md`) may go the date
 and local time, the control (button number and name), the reading's words, the verdict and the
-recording's file name; never a path, a window title, a process id or a balance. Recordings go after
+recording's file name; never a path, a window title, a process id or a balance. **Amended Dec 9
+(T539):** a recording may also hold the wallet balance as a whole number and every other number and
+flag of the stream (the readings of the table as values, the `other` tree's numbers and flags under
+`o.` names), and `data/record/last.json` and `closings.jsonl` may hold the closing state made from
+it. The user's request, Dec 9, about 2:12 PM: "Can we update the recorder so it captures as much
+detail and info as possible while the game is running? ... For example, I can ask you what my
+balance is, and you should be able to see the last recorder entry for the last session: what the
+closing balance was when I quit the game." The balance had been left out by review T223's finding
+5(b) ("no check reads it"), not by the user. Still never in a recording: the stream's texts (the
+entity, the seat, the weapons' names, every string of `other`), and the rest of the list above.
+What may leave a recording is unchanged, and widened: no value of the closing state (the balance
+among them) goes into a tracked file, `status`, `service.log` or a message; only that an item was or
+was not seen. Recordings go after
 30 days: settled evidence is copied first. The reader (`scdash.py record`, stage R4) prints a log
 entry's kind and time and a few fixed fields only, never its text (DESIGN §5); a capture's title
 only when it is the game's or the dashboard's. *Who:* T220's design, reviewed by T223 (finding 5).
@@ -1386,7 +1398,11 @@ the raw stream, axis values at the poll rate, rows in `service.log` or the summa
 far* (2026-12-04): the writer and the setting (stage R1), the rig reader's part (R2) and the
 service's part (R3), so a `config.json` with the switch on records each run of the game, and the
 reader (`scdash.py record`, R4); the MODES.md line holds everywhere but the recording. *Source:* T220's design (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder" and "The
-session recorder in the service".
+session recorder in the service". **Amended Dec 9 (T539):** the recording now also keeps the game's
+state for after the game (every reading as a value, and the closing state in `last.json` and
+`closings.jsonl`: TM-21), so it is the dashboard's memory of the last session; the user confirmed on
+Dec 9 (T539's question Q3, as recommended) that the recorder stays on for good, with its limits as
+they are (30 days of recordings, at most 512 MB).
 
 **TM-16. A recording may mark a binding flown (Dec 3).** When a direct control's reading follows it
 with every precondition of the design's §7.2 met (`agreed`), the recording's reader may say the
@@ -1462,6 +1478,23 @@ game never keeps a mode NAV allows is not seen [verify]. *Who:* the user's reque
 lead's ruling on it (task T507). **Replaced:** `KEEP_ON_SWITCH` open (None), with every switch into
 NAV reading `NAV/?`. *Source:* `scdash/operatormode.py`, `KEEP_ON_SWITCH`'s comment;
 [`design/modes/MODES.md`][modesd] §2, "The open points"; task T507 (on `main` Dec 9, `f4f0844`).
+
+**TM-21. The recorder keeps a closing state (Dec 9).** *What:* the last known value of each item (a
+`tel` reading under its name, the page line's state, place, ship, view and mode words as
+`page.<key>`) with the time it last held, folded from the recording's own lines by one module the
+writer and the readers share (`scdash/closing.py`), so the file on disk and a fold of the recording
+agree by construction. *Where:* `data/record/last.json` (written at the first beat after "game gone",
+at the close and every 30 s while open and changed, carrying earlier items forward across
+recordings) and `data/record/closings.jsonl` (one line a recording, kept for good, cut to its newest
+half past 32 MiB), both git-ignored; read by `python dashboard/scdash.py last`. *Who:* the user's
+request of Dec 9 (DP-10's amendment), and their answers that day to T539's questions, each as
+recommended: the idle view shows the last balance and the last ship's fuel with their times (Q1, a
+Designer's stage), each session's closing state is kept for good (Q2), the recorder stays on (Q3).
+The design is plan T539's (git-ignored notes). *Turned down:* a tracker of its own in the service (a
+second filter to keep honest), a `last` line in the recording every minute (120 to 240 KB an hour),
+the index (its entries go with the rotation), the figure in the `page` line (the checks read the
+flag). *Source:* [`CLAUDE.md`][claude], "The session recorder" ("The closing state") and "The closing
+state's reader".
 
 ## 11. The Claude terminal
 

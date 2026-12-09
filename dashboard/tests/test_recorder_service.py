@@ -68,10 +68,12 @@ class Stream(Scripted):
         super().__init__()
         self.r = None
         self.withheld = {}
+        self.other = None                          # T539: the snapshot's `other` tree
         self._reader = self
 
     def latest(self):
-        return ({"readings": self.r, "withheld": self.withheld} if self.r is not None else None), 0.0
+        return ({"readings": self.r, "withheld": self.withheld, "other": self.other}
+                if self.r is not None else None), 0.0
 
 
 def with_canaries(real):
@@ -198,6 +200,23 @@ class TheSwitch(RecCase):
         st = svc.status()["record"]
         self.assertEqual((st["enabled"], st["why_off"], st["open"], st["file"]),
                          (False, service.REC_OFF_WORDS, False, None))
+
+    def test_off_reads_and_writes_no_closing_state(self):
+        # T539 K1-R16: with the switch off, last.json is neither read nor written, whatever is on disk.
+        self.folder.mkdir(parents=True)
+        last = self.folder / "last.json"
+        last.write_text('{"v": 1, "items": {}}', encoding="utf-8")
+        before = last.stat().st_mtime_ns
+        reads = []
+        with mock.patch.object(recorderlib.Recorder, "_read_last", lambda s: reads.append(1) or ({}, None, None)):
+            svc = self.svc(record={"enabled": False})
+            self.stream.r = readings()
+            self.turn(svc, 3)
+        self.assertIsNone(svc.recorder)
+        self.assertEqual(reads, [])
+        self.assertEqual(sorted(os.listdir(self.folder)), ["last.json"])
+        self.assertEqual(last.stat().st_mtime_ns, before)
+        self.assertIsNone(svc.status()["record"]["closing_written"])
 
     def test_a_refused_block_is_off_with_its_words(self):
         words = "record.enabled in config.json is not true or false; a wrong value means off"
@@ -387,6 +406,11 @@ class Privacy(RecCase):
             svc = self.svc()
             self.stream.model = rd.model("pilot")
             self.stream.r = readings()
+            # T539: the `other` tree, a canary in each text shape: a text, an upper-case word, a text in
+            # a list of messages, a text as a key; its numbers and flags are kept.
+            self.stream.other = {"actor": {"note": C["other"], "word": C["handle"].upper(), "heart_rate": 71.5},
+                                 "comms": {"messages": [{"text": C["shard"], "n": 2}]},
+                                 "map": {C["vname"]: {"x": 1}}}
             self.settle_reader(svc)
             self.press(svc, 19)
             svc._rec_keys_in(C["term"])
@@ -404,8 +428,16 @@ class Privacy(RecCase):
             text_all += state.read_text(encoding="utf-8")
         for k, v in C.items():
             self.assertNotIn(v, text_all, k)
+        # T539 (K1-R5's exception): the figure is in the recording and in last.json now, as a value,
+        # and still never in `status`, the service's log or state.json.
+        not_recorded = text_all[len(text):]
         for v in (str(BALANCE_FIGURE), "{:,}".format(BALANCE_FIGURE)):
-            self.assertNotIn(v, text_all)
+            self.assertNotIn(v, not_recorded)
+        tel0 = next(x for x in list(lines_of(self.folder).values())[0] if x["k"] == "tel")
+        self.assertEqual(tel0["r"]["balance_auec"], BALANCE_FIGURE)
+        self.assertEqual((tel0["r"]["o.actor.heart_rate"], tel0["r"]["o.comms.messages[0].n"]), (71.5, 2))
+        self.assertEqual(json.loads((self.folder / "last.json").read_text(encoding="utf-8"))
+                         ["items"]["balance_auec"]["v"], BALANCE_FIGURE)
         self.assertIsNone(re.search(r"(?<![0-9])(%d|%d)(?![0-9])" % (GAME, OTHER), text), "no process id")
         a = list(lines_of(self.folder).values())[0]
         pages = [x for x in a if x["k"] == "page"]
@@ -422,7 +454,7 @@ class Privacy(RecCase):
         self.turn(svc)
         st = svc.status()["record"]
         self.assertEqual(set(st), {"enabled", "why_off", "open", "file", "lines", "bytes", "dropped", "errors",
-                                   "refused", "wakeups"})
+                                   "refused", "wakeups", "closing_written"})
         self.assertTrue(st["enabled"])
         self.assertTrue(st["open"])
         self.assertNotIn(os.path.expanduser("~"), json.dumps(st))
@@ -618,12 +650,16 @@ class Readings(RecCase):
 
     def test_readings_gives_none_with_the_gate_shut_or_no_snapshot(self):
         s = Stream()
-        self.assertEqual(s.readings(), (None, None), "no snapshot")
+        self.assertEqual(s.readings(), (None, None, None), "no snapshot")
         s.r, s.withheld = readings(), {"vtol": "DEPLOYED"}
-        self.assertEqual(s.readings(), (s.r, "DEPLOYED"))
+        self.assertEqual(s.readings(), (s.r, "DEPLOYED", None))
         self.assertIs(s.readings()[0], s.r, "the reader's own dict, so a new snapshot is told by identity")
+        s.other = {"a": {"b": 1}}
+        self.assertIs(s.readings()[2], s.other, "the snapshot's own `other`, handed over read only")
+        s.other = "x"
+        self.assertIsNone(s.readings()[2], "an `other` that is not a dict is none")
         s._on = False
-        self.assertEqual(s.readings(), (None, None), "the gate shut")
+        self.assertEqual(s.readings(), (None, None, None), "the gate shut")
 
 
 # ---------------------------------------------------------------------------- the other rules (review T259)
