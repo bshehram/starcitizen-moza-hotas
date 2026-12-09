@@ -9,9 +9,9 @@ reader `reference/site_places.py`), CB2 part A (Combat's blocks on the page, `e3
 NAV/QTM instead of NAV/? (`f4f0844`, DECISIONS TM-20), phase 4's CG1a (Cargo's model for contracts,
 `512361f`), CG1b part L (the trade lookups, `88643b3`) and the chosen Cargo design (`ac9f95c`,
 DECISIONS VW-41), plan DX: the service side (`8403657`), the settings pop-up's Rig controls switch
-(`511969a`, ST-11) and the dismiss x on alerts, the plan note and pop-ups (`84b3dea`, PG-20).
-**Next, in order:** the fit giving back freed room when the controls block is hidden (queue T524, in
-work at the close); UPDATES phase 3's CB2 parts B1 then B2 (the contract table; briefs
+(`511969a`, ST-11) and the dismiss x on alerts, the plan note and pop-ups (`84b3dea`, PG-20), and the fit giving the freed room back when the controls are hidden (`15bafb4`).
+**Next, in order:** the ore best spots the user asked for (queue T525: top 3 spots, share, quality,
+refinery and sale, in the ore picker and on Mining's cards), the UEX price refresh (T526); UPDATES phase 3's CB2 parts B1 then B2 (the contract table; briefs
 `.claude/scbot/notes/UPD3/briefs/CB2.brief.md`); phase 4's CG1b DK2/DK3 and part M (T520), then CG2
 parts A1, A2, B1, B2 after CB2 is whole (`.claude/scbot/notes/UPD4/`); then phases 5 and 6. Lower: T487,
 T459, T434 (README captures), T436. `python tools/scbot.py queue list` has each with its brief.
