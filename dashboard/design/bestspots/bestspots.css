@@ -1,0 +1,47 @@
+/* T531: best spots per ore, option B (chosen by the user, Dec 9): what is new against the built stylesheet (dashboard/web/style.css, linked in
+   place). No new color, type size or line width: every value is a token the stylesheet already has. */
+
+/* quiet words inside a value: a spot's body and system, "Not in Stanton:" (the label color, as .fdate) */
+.bq { color: var(--c-text-3); font-weight: 400; }
+
+/* a bonus inside the list: the built colors for a gain and a loss; "no report" in the label color */
+.bsl__bonus b.pos { color: var(--c-ok); }
+.bsl__bonus b.neg { color: var(--c-bad); }
+.rfn__nob { color: var(--c-text-3); }
+
+/* ---------- the spot list (option B, chosen Dec 9) ---------- */
+.ofacts:has(> .bsl:not(.is-cut)) { display: grid; }
+.bsl { grid-column: 1 / -1; display: grid; gap: var(--s-1); min-width: 0; padding-top: var(--s-2); border-top: var(--hair);
+         font-size: var(--t-s); line-height: 1.25; font-stretch: var(--w-semi); color: var(--c-text-2); }
+.ofacts > .bsl { margin-top: var(--s-1); }
+.bsl.is-cut { display: none; }
+.bsl__head { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; margin: 0; }
+.bsl__head .cap { letter-spacing: .16em; text-transform: uppercase; }
+.bsl__n { color: var(--c-text-3); }
+.bsl__grade { margin-left: auto; display: flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; min-width: 0; }
+.bsl__grade b { color: var(--c-text); font-weight: 500; }
+.bsl__note { margin: 0; color: var(--c-text-3); }
+/* one row per spot, its cells on the list's columns (subgrid, as the Selling grid): the spot (it may wrap to a second
+   line, never cut), the system, the share, the odds at the pick's floor, the nearest refinery (truncates), its
+   distance, its bonus and date (never cut) */
+.bsl__list { display: grid; margin: 0; padding: 0; list-style: none; column-gap: var(--s-4); row-gap: 2px;
+  grid-template-columns: minmax(8em, max-content) max-content max-content max-content minmax(4em, max-content) max-content max-content;
+  justify-content: start; }
+.bsl__row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; min-width: 0; }
+.bsl__row > * { min-width: 0; white-space: nowrap; }
+.bsl__name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bsl__name b { color: var(--c-text); font-weight: 500; }
+.bsl__body, .bsl__sys, .bsl__t { color: var(--c-text-3); }
+.bsl__share, .bsl__d { text-align: right; }
+.bsl__share { color: var(--c-text); }
+.bsl__ref { overflow: hidden; text-overflow: ellipsis; }
+.bsl__bonus .rfn__nob { color: var(--c-text-3); }
+
+/* the table, option B: a row opens its list under its second line (one row at a time); the chevron after the
+   name is the way in */
+html[data-bs-option="B"] .orow__ore { cursor: pointer; }
+.ochev { font-size: 18px; margin-left: var(--s-2); vertical-align: -3px; color: var(--c-text-3); }
+.orow--open .ochev { transform: rotate(180deg); color: var(--c-accent); }
+.orow > .bsl { grid-column: 2 / -1; margin-top: var(--s-2); justify-self: start; max-width: 100%; }
+.orow--open { background: var(--c-pane); }
+.orow--open.orow--picked { box-shadow: inset 3px 0 0 var(--c-accent); }
