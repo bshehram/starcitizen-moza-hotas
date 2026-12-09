@@ -1908,6 +1908,8 @@ PICKER_NAMES = {
     "top": "a home's top part (the title, the place, the filters, the send button)",
     "spots": "the chooser's groups list their spots",
     "at": "the component's own index of a ticked row in the draft",
+    "pickable": "the contract table's rows carry a pickable flag of their own (CB2 B1)",
+    "tier": "the contract table's tier choices each name their own tier key (CB2 B1)",
 }
 # Names only the ore catalog's rows carry: nowhere in app.js outside the ore table.
 CATALOG_ONLY = ("found_text", "tier_rank", "top_rocks")

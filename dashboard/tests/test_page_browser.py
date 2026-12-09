@@ -7781,7 +7781,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         # nothing picked, the place from the log
         self.panel()
         r = self.js(self.PANEL_READ)
-        self.assertEqual(r["groups"], [["Ores", "Nothing picked"], ["Place", "ARC L4 · from the log"]], r)
+        self.assertEqual(r["groups"], [["Ores", "Nothing picked"], ["Place", "ARC L4 · from the log"], ["Contracts", "Contract table"]], r)
         self.assertEqual(r["buttons"], [["Pick ores", False]], r)
         self.assertTrue(r["inside"])
         self.panel(False)
@@ -7791,7 +7791,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         text = self.picks_of()["place"]["text"]
         self.panel()
         r = self.js(self.PANEL_READ)
-        self.assertEqual(r["groups"], [["Ores", "Laranite 600+, Titanium"], ["Place", "Lyria · " + text]], r)
+        self.assertEqual(r["groups"], [["Ores", "Laranite 600+, Titanium"], ["Place", "Lyria · " + text], ["Contracts", "Contract table"]], r)
         self.assertEqual(r["bold"], "Lyria")
         self.assertEqual([b for b, _ in r["buttons"]], ["Ore table", "Clear"], r)
         # "Ore table" opens the layer and closes the panel
@@ -10392,7 +10392,7 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.assertEqual(self.text(grp + " .ppick__when"), "Pinned 4:20 PM")
         self.assertEqual(self.text(grp + " .ppick__acts .pbtn", True), ["Contracts", "Clear"])
         self.assertEqual(self.page.js("Array.from(document.querySelectorAll('#panel .ppick__grp')).map((g) => g.dataset.group)"),
-                         ["ores", "place", "pin"])
+                         ["ores", "place", "contracts", "pin"])
         self.assertEqual(self.click(grp + " .ppick__acts .pbtn:first-child"), [{"path": "/api/view", "body": {"view": "contracts"}}])
         self.show("contracts", self.two, {"pin": dict(pin, waiting=True, title="Invented Carried Haul")})
         self.assertEqual(self.text(grp + " .ppick__when"), "Waiting: not held in this session")

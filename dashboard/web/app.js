@@ -4493,7 +4493,7 @@
   }
 
   // ---- the catalog
-  function pkOnScreen() { return pk.layer !== null || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
   function catEnsure() {
     if (!pk.p || pk.cstate === "loading" || pk.cstate === "failed") return;
     if (pk.cstate === "held") {
@@ -4502,21 +4502,25 @@
     }
     catLoad();
   }
-  function catLoad() {
-    const n = ++pk.cseq;
-    pk.cstate = "loading";
-    pk.cerr = "";
-    pkDraw();
-    fetch("/api/catalog", { cache: "no-store" })
+  function catLoad() { catFetch(pk, "/api/catalog", catModel, "the answer was not an ore table", pkDraw); }
+  /* One catalog's fetch, for any catalog's state `S` ({cat, cstate, cerr, cseq}: the ores' `pk`, the
+     contracts' `ct`): loading, then held (`model(answer)` not null) or failed with the service's `error`;
+     an older answer is dropped. `draw` redraws the homes of that catalog. */
+  function catFetch(S, path, model, notWords, draw) {
+    const n = ++S.cseq;
+    S.cstate = "loading";
+    S.cerr = "";
+    draw();
+    fetch(path, { cache: "no-store" })
       .then((r) => r.json().catch(() => null).then((a) => ({ r: r, a: a })))
       .then((x) => {
-        if (n !== pk.cseq) return;
-        const cat = x.r.ok ? catModel(x.a) : null;
-        if (cat) { pk.cat = cat; pk.cstate = "held"; return; }
-        pk.cstate = "failed";
-        pk.cerr = x.a && pkStr(x.a.error) ? x.a.error : x.r.ok ? "the answer was not an ore table" : "the service answered " + x.r.status;
-      }, () => { if (n === pk.cseq) { pk.cstate = "failed"; pk.cerr = "no answer"; } })
-      .then(() => { if (n === pk.cseq) guarded("picker", pkDraw); });
+        if (n !== S.cseq) return;
+        const cat = x.r.ok ? model(x.a) : null;
+        if (cat) { S.cat = cat; S.cstate = "held"; return; }
+        S.cstate = "failed";
+        S.cerr = x.a && pkStr(x.a.error) ? x.a.error : x.r.ok ? notWords : "the service answered " + x.r.status;
+      }, () => { if (n === S.cseq) { S.cstate = "failed"; S.cerr = "no answer"; } })
+      .then(() => { if (n === S.cseq) guarded("picker", draw); });
   }
   function catModel(a) {
     if (!pkObj(a) || !Array.isArray(a.ores) || !Array.isArray(a.places)) return null;
@@ -4533,7 +4537,12 @@
      1700 px, which its classes `hcls` and `ccls` carry), `cell(row, ctx)` (the cell: text, a node or a
      list), and when needed `extra(row)` (more classes for the cell), `when(rows)` (drawn at all),
      `can(ctx)` (its head can be chosen) and, for a second-line field, `line2: {label, drop, fcls, hcls}`
-     (the field's label and its order of dropping: the lowest goes first). The tick, the refused
+     (the field's label and its order of dropping: the lowest goes first; `field: false`: a head on the
+     second line only, whose row draws no field there), and `head` null for a column with no first-line
+     head or cell. A spec may add `choice(row, q, on)` (a ticked row's choice instead of the lowest
+     quality: the contract table's tier), `lines(row, ctx)` (lines of the row's own right under its first
+     line, before the second: the contract table's site lines; a row's extra lines go here) and
+     `rowCls(row)` (one more class for the row). The tick, the refused
      seventh and the lowest-quality choice belong to the component: `st` is {sort, draft [{id, q}],
      refused, keep(row)}, and `on` hears {tick(id, name, e), quality(id, q), sort(column, e)}. A ticked
      row is never hidden by `keep`. Rows with no value in the sorted column stand after the rows with
@@ -4542,6 +4551,7 @@
   function otabCols(spec, rows) {
     return spec.columns.filter((c) => !c.when || c.when(rows));
   }
+  const otabFirst = (cols) => cols.filter((c) => c.head);   // the columns of the first line
   function otabMarked(spec, st, ctx) {
     if (st.sort) return st.sort;
     const k = spec.marked(ctx);
@@ -4578,7 +4588,7 @@
       else b.addEventListener("click", (e) => on.sort(c, e));
       return b;
     };
-    const n = h("div", "otab__cols", h("span", ""), cols.map((c) => head(c, c.head, c.hcls)));
+    const n = h("div", "otab__cols", h("span", ""), otabFirst(cols).map((c) => head(c, c.head, c.hcls)));
     const two = cols.filter((c) => c.line2).sort((a, b) => b.line2.drop - a.line2.drop);
     if (two.length) n.appendChild(h("div", "otab__cols2", two.map((c) => head(c, c.line2.label, "colh--quiet" + (c.line2.hcls ? " " + c.line2.hcls : "")))));
     return n;
@@ -4615,17 +4625,20 @@
     // the label takes the click (the box is the page's state, never the browser's): a click from the
     // pointer or the keyboard is one change of the draft, or none when it is not taken
     tick.addEventListener("click", (e) => { e.preventDefault(); if (can) on.tick(id, spec.name(r), e); });
-    const row = h("div", "orow" + (at >= 0 ? " orow--picked" : "") + (can ? "" : " orow--nopick") + (refused ? " orow--refused" : ""),
-                  tick, cols.map((c) => otabCell(c, r, ctx)));
+    const more = spec.rowCls ? spec.rowCls(r) : "";
+    const row = h("div", "orow" + (at >= 0 ? " orow--picked" : "") + (can ? "" : " orow--nopick") + (refused ? " orow--refused" : "")
+                  + (more ? " " + more : ""), tick, otabFirst(cols).map((c) => otabCell(c, r, ctx)));
     row.dataset.id = id;
-    const fields = cols.filter((c) => c.line2).sort((a, b) => b.line2.drop - a.line2.drop).map((c) => {
+    const own = spec.lines ? spec.lines(r, ctx) : null;
+    if (own) row.appendChild(own);
+    const fields = cols.filter((c) => c.line2 && c.line2.field !== false).sort((a, b) => b.line2.drop - a.line2.drop).map((c) => {
       const v = h("span", "", c.cell(r, ctx));
       if (!v.textContent) return null;
       v.title = v.textContent;
       return h("span", "orow__f" + (c.line2.fcls ? " " + c.line2.fcls : ""), h("b", "", c.line2.label), v);
     }).filter(Boolean);
     if (fields.length) row.appendChild(h("p", "orow__line2", fields));
-    if (at >= 0) row.appendChild(otabQuality(id, st.draft[at].q, ctx.steps || [], on));
+    if (at >= 0) row.appendChild(spec.choice ? spec.choice(r, st.draft[at].q, on) : otabQuality(id, st.draft[at].q, ctx.steps || [], on));
     if (refused) row.appendChild(h("p", "orow__refuse", icon("warn"), "Six at most: untick one to pick " + spec.name(r) + "."));
     return row;
   }
@@ -4643,7 +4656,7 @@
      changed); no row is added, taken away or moved. */
   function otabRefresh(spec, tb, ctx) {
     for (const it of tb.items) {
-      tb.cols.forEach((c, i) => {
+      otabFirst(tb.cols).forEach((c, i) => {
         const old = it.el.children[i + 1];
         const now = otabCell(c, it.r, ctx);
         if (old && (old.textContent !== now.textContent || old.className !== now.className)) old.replaceWith(now);
@@ -4797,12 +4810,13 @@
     }
     return top;
   }
-  function pkStateNode() {            // loading, or the reason it failed and one way to try again
-    if (pk.cstate === "failed") {
-      const again = pkButton("", null, "Try again", (e) => { if (e.detail < 2) catLoad(); });
-      return h("div", "otab__state vfail frame", h("p", "vfail__t", "The ore table could not be loaded"), t("p", "vfail__sub", pk.cerr, 3), again);
+  function pkStateNode() { return otabState(pk, "ore table", catLoad); }
+  function otabState(S, noun, load) { // loading, or the reason it failed and one way to try again
+    if (S.cstate === "failed") {
+      const again = pkButton("", null, "Try again", (e) => { if (e.detail < 2) load(); });
+      return h("div", "otab__state vfail frame", h("p", "vfail__t", "The " + noun + " could not be loaded"), t("p", "vfail__sub", S.cerr, 3), again);
     }
-    return h("div", "otab__state", h("p", "v__wait", "Loading the ore table…"));
+    return h("div", "otab__state", h("p", "v__wait", "Loading the " + noun + "…"));
   }
   const pkOn = {
     tick(id, name, e) {
@@ -5032,8 +5046,8 @@
       L.dataset.kind = kind || "";
       pk.homes.layer = null;
       pk.placesKey = "";
-      if (kind) L.appendChild(h("div", kind === "table" ? "otab" : "places"));
-      L.setAttribute("aria-label", kind === "places" ? "Pick a place" : "Ores");
+      if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : "places"));
+      L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : "Ores");
     }
     show(L, !!kind);
     return kind ? L.firstChild : null;
@@ -5046,9 +5060,11 @@
     else if (pk.draft && !pk.touched && !pkOnScreen()) pk.draft = null;
     const sc = pk.sort && ORE_COLUMNS.find((c) => c.key === pk.sort.key);
     if (sc && sc.can && !sc.can(pkCtx())) { pk.sort = null; pk.scrollReset = true; pk.gen++; }
+    ctRefresh();
     const lr = pkLayerRoot();
     if (lr && pk.layer === "table") homeSync(lr, "layer");
     else if (lr && pk.layer === "places" && (pk.placesKey !== placesKey() || pk.placesGen !== pk.gen)) placesDraw(lr);
+    else if (lr && pk.layer === "contracts") ctHome(lr);
     const vr = pk.viewRoot;
     if (vr && vr.isConnected) {
       if (pk.layer) {
@@ -5060,6 +5076,7 @@
     }
     pk.scrollReset = false;
     if (pkOnScreen()) catEnsure();
+    if (pk.layer === "contracts") ctEnsure();
   }
   function pkViewRoot() {              // the table in Mining's place: one node, kept across messages
     if (!pk.viewRoot) pk.viewRoot = h("div", "otab");
@@ -5073,6 +5090,7 @@
   function renderPicker(b) {
     pk.msgs++;
     pk.p = picksOf(b);
+    ctHear();
     if (!pk.p) {                       // an older service: no picker
       pk.layer = null;
       pkLayerRoot();
@@ -5085,6 +5103,309 @@
     renderPicked();
   }
 
+  // ---------------------------------------------------------------- the contract table (stage CB2 part B1)
+  /* design/updates/combat/COMBAT.md ("Layout", the contract table); UPDATES §5.4, §5.8, UP-R44; rulings
+     U93, U95. The ore table's component (`otabTable`) over a second spec, CONTRACT_TABLE, with the
+     contract catalog's own state `ct` beside the ores' `pk` (one state per catalog: the catalog held,
+     its fetch through `catFetch`, the draft, the sort, the filters, the send). A layer only, over the
+     view region (`#layer`, kind "contracts"), with Back; opened by `ctOpenTable(view)`, the one way in
+     (the desk panel's "Contract table" button; part B2's ways in call it too). The draft is
+     [{id: key, q: up_to or null}] in ticked order: page state that survives messages and a view changing
+     under the layer, dropped by Back and by a message that carries the list sent. The page places the
+     catalog's words and words nothing of a row: a cell is the row's own text; the one tone in the table is
+     the group mark's, by the row's `group_tone` alone. Not drawn at all against a payload with no
+     `picks.contracts` group (an older service). */
+  const ct = {
+    g: null,                 // the message's `picks.contracts` group, or null (an older service: no table)
+    rev: null,               // the message's `picks.catalog_revs.contracts`
+    cat: null,               // the catalog held: {rev, est_from, families_text, rows, filters}
+    cstate: "none", cerr: "", cseq: 0,
+    draft: null, touched: false, refused: null,
+    sort: null,              // {key, dir}: a head chosen; null: the opening order (the catalog's: by giver, group content last)
+    f: { view: null, setting: null, law: null, system: null }, solo: true,
+    first: new Set(),        // the rows ticked when the table opened: they stand first in the opening order
+    sent: null, sending: false, sendTimer: 0, sentMsg: 0,
+    gen: 0, home: null, scrollReset: false, rowsAt: 0,
+  };
+  function ctStored() {               // the message's picked families, as a draft's entries
+    const xs = ct.g && Array.isArray(ct.g.items) ? ct.g.items : [];
+    return xs.filter((x) => pkObj(x) && pkStr(x.key)).map((x) => ({ id: x.key, q: pkStr(x.up_to) }));
+  }
+  function ctMax() { return ct.g && num(ct.g.max) && ct.g.max >= 1 ? Math.floor(ct.g.max) : MAX_PICKS; }
+  function ctHear() {                 // a message: the contracts group and the catalog's revision
+    ct.g = pk.p ? pkObj(pk.p.contracts) : null;
+    const revs = pk.p ? pkObj(pk.p.catalog_revs) : null;
+    ct.rev = revs ? pkStr(revs.contracts) : null;
+    if (!ct.g && pk.layer === "contracts") pk.layer = null;
+    if (ctSentShown()) ctSentArrived();
+  }
+  function ctRefresh() {              // an untouched draft is the message's picks, and goes with the table off screen
+    if (ct.draft && !ct.touched && !pkSame(ct.draft, ctStored())) {
+      ct.draft = pk.layer === "contracts" ? ctStored() : null; ct.refused = null; ct.gen++;
+    } else if (ct.draft && !ct.touched && pk.layer !== "contracts") ct.draft = null;
+  }
+  function ctEnsure() {
+    if (!ct.g || ct.cstate === "loading" || ct.cstate === "failed") return;
+    if (ct.cstate === "held" && !(typeof ct.rev === "string" && ct.rev && ct.rev !== ct.cat.rev)) return;
+    ctLoad();
+  }
+  function ctLoad() { catFetch(ct, "/api/catalog/contracts", ctModel, "the answer was not a contract table", ctDraw); }
+  function ctModel(a) {
+    if (!pkObj(a) || !Array.isArray(a.rows)) return null;
+    const f = pkObj(a.filters) || {};
+    const list = (x) => (Array.isArray(x) ? x.filter((v) => pkStr(v)) : []);
+    return { rev: pkStr(a.rev), est_from: pkStr(a.est_from), families_text: pkStr(a.families_text),
+             rows: a.rows.filter((r) => pkObj(r) && pkStr(r.key)),
+             filters: { view: list(f.view), setting: list(f.setting), law: list(f.law), system: list(f.system) } };
+  }
+
+  // ---- its columns (the only code that reads a contract catalog row's cells)
+  const ctText = (k) => (r) => pkStr(r[k]);
+  function ctMark(r, words) {         // the group mark: toned by the row's `group_tone` alone
+    const warn = r.group_tone === "warn";
+    const m = h("span", "crow__mark" + (warn ? "" : " crow__mark--plain"), icon(warn ? "warn" : "dot"), words || null);
+    if (words) m.title = words;
+    return m;
+  }
+  function ctSolo(r) {                // the solo scale's word, then the group mark with `group_text`
+    const s = pkObj(r.solo), words = s ? pkStr(s.text) : null;
+    const mark = pkStr(r.group_text) ? ctMark(r, r.group_text) : null;
+    return words || mark ? [words, words && mark ? " " : null, mark] : null;
+  }
+  const ctFig = (x, k) => (pkObj(x) && num(x[k]) ? x[k] : null);
+  const CONTRACT_COLUMNS = [
+    { key: "giver", head: "Giver", dir: 1, hcls: "", ccls: "crow__giver clamp1", sort: ctText("giver"), cell: ctText("giver") },
+    { key: "shape", head: "Shape", dir: 1, hcls: "", ccls: "crow__shape clamp1", sort: ctText("shape"), cell: ctText("shape") },
+    { key: "setting", head: "Setting", dir: 1, hcls: "", ccls: "crow__set clamp1", sort: ctText("setting"), cell: ctText("setting") },
+    { key: "law", head: "Law", dir: 1, hcls: "crow__w2", ccls: "crow__set crow__w2 clamp1", sort: ctText("law"), cell: ctText("law") },
+    { key: "contracts", head: "Contracts", dir: -1, hcls: "colh--num", ccls: "crow__n num", sort: (r) => pkNum(r.contracts), cell: ctText("contracts") },
+    { key: "pay", head: "Pay", dir: 1, hcls: "", ccls: "crow__pay clamp1", sort: ctText("pay"), cell: ctText("pay") },
+    { key: "rank", head: "Rank", dir: 1, hcls: "crow__w1", ccls: "crow__set crow__w1 clamp1", sort: (r) => (num(r.rank_min) ? r.rank_min : null), cell: ctText("rank") },
+    { key: "marks", head: "Marked", dir: 1, hcls: "crow__w2", ccls: "crow__set crow__w2 clamp1", sort: ctText("marks"), cell: ctText("marks") },
+    { key: "rep", head: "Rep", dir: 1, hcls: "crow__w2", ccls: "crow__set crow__w2 clamp1", sort: ctText("rep"), cell: ctText("rep") },
+    // the second line: Site's head only (its lines stand under line 1), then the labelled fields
+    { key: "site", head: null, dir: 1, sort: (r) => { const s = pkObj(r.site); return s ? pkStr(s.text) : null; }, cell: () => null,
+      line2: { label: "Site", drop: 9, field: false } },
+    { key: "solo", head: null, dir: 1, sort: (r) => ctFig(r.solo, "worst"), cell: ctSolo, line2: { label: "Solo", drop: 8 } },
+    { key: "rank", head: null, dir: 1, sort: (r) => (num(r.rank_min) ? r.rank_min : null), cell: ctText("rank"),
+      line2: { label: "Rank", drop: 7, fcls: "crow__n1", hcls: "crow__n1" } },
+    { key: "law", head: null, dir: 1, sort: ctText("law"), cell: ctText("law"), line2: { label: "Law", drop: 6, fcls: "crow__n2", hcls: "crow__n2" } },
+    { key: "marks", head: null, dir: 1, sort: ctText("marks"), cell: ctText("marks"), line2: { label: "Marked", drop: 5, fcls: "crow__n2", hcls: "crow__n2" } },
+    { key: "rep", head: null, dir: 1, sort: ctText("rep"), cell: ctText("rep"), line2: { label: "Rep", drop: 4, fcls: "crow__n2", hcls: "crow__n2" } },
+    { key: "blueprints", head: null, dir: 1, sort: ctText("blueprints"), cell: ctText("blueprints"), line2: { label: "Blueprints", drop: 3 } },
+    { key: "systems", head: null, dir: 1, sort: ctText("systems"), cell: ctText("systems"), line2: { label: "Systems", drop: 2 } },
+  ];
+  function ctLines(r) {               // an on-foot row's site lines (the cell's `text`, `own_text`) and `harm`, plain
+    const s = pkObj(r.site);
+    const line = (ic, words) => (pkStr(words) ? h("span", "cln", icon(ic), t("span", "cln__t", words, 2)) : null);
+    const xs = [s ? line("pin", s.text) : null, s ? line("walk", s.own_text) : null, line("x", r.harm)].filter(Boolean);
+    return xs.length ? h("p", "crow__site", xs) : null;
+  }
+  function ctTiers(r, up, on) {       // "Up to": Any, then the row's own tiers, each with its count
+    const name = "u-" + (++otabSeq);
+    const tiers = Array.isArray(r.tiers) ? r.tiers.filter((x) => pkObj(x) && pkStr(x.tier)) : [];
+    const opt = (v, words, count, group) => {
+      const inp = h("input", "");
+      inp.type = "radio";
+      inp.name = name;
+      inp.checked = v === up;
+      inp.addEventListener("change", () => { if (inp.checked) on.quality(r.key, v); });
+      const b = h("label", "seg__b", inp, words, pkStr(count) ? h("span", "seg__n", "· " + count) : null,
+                  group === "all" || group === "some" ? ctMark(r, null) : null);
+      if (v) b.dataset.tier = v;
+      return b;
+    };
+    const seg = h("div", "seg", opt(null, "Any", r.contracts, null), tiers.map((x) => opt(x.tier, pkStr(x.word) || x.tier, x.contracts, x.group)));
+    seg.setAttribute("role", "radiogroup");
+    return h("div", "orow__q", h("span", "cap", "Up to"), seg);
+  }
+  function ctOpen(rows, ctx) {        // the catalog's order (by giver, group content last), the rows ticked at the opening first
+    const first = ctx.first || new Set();
+    return rows.filter((r) => first.has(r.key)).concat(rows.filter((r) => !first.has(r.key)));
+  }
+  const CONTRACT_TABLE = { columns: CONTRACT_COLUMNS, id: (r) => r.key,
+                           name: (r) => [pkStr(r.giver), pkStr(r.shape)].filter(Boolean).join(" · ") || r.key,
+                           can: (r) => r.pickable === true, open: ctOpen, marked: () => "giver",
+                           choice: ctTiers, lines: ctLines, rowCls: (r) => (r.group === "all" ? "orow--group" : "") };
+  function ctKeep(r) {                // the filters; "Solo" hides exactly the rows whose `group` is "all"
+    const f = ct.f;
+    if (f.view && r.view !== f.view) return false;
+    if (f.setting && r.setting !== f.setting) return false;
+    if (f.law && r.law !== f.law) return false;
+    if (f.system && !(pkStr(r.systems) && (", " + r.systems + ", ").includes(", " + f.system + ", "))) return false;
+    return !(ct.solo && r.group === "all");
+  }
+
+  // ---- its home in the layer: the top (title, the catalog's line, the filters, the count, the send, Back), heads, rows
+  function ctSendWords(n) {
+    const fams = n === 1 ? "1 family" : n + " families";
+    return ct.sending ? "Showing " + fams + "…" : n ? "Show " + fams : "Show families";
+  }
+  function ctTopKey() {
+    return JSON.stringify([ct.cstate, ct.draft ? ct.draft.length : 0, !!ct.refused, ct.sending, ctStored().length === 0, ctMax()]);
+  }
+  function ctTop() {
+    const held = ct.cstate === "held";
+    const title = h("div", "otab__title", h("h1", "act__kind", icon("flag"), "Contracts"));
+    const top = h("div", "otab__top", title);
+    const back = pkButton("pbtn--quiet" + (held ? "" : " pbtn--sm"), "x", "Back", (e) => { if (e.detail < 2) ctBack(); });
+    if (!held) { title.appendChild(back); return top; }
+    if (ct.cat.families_text) title.appendChild(h("p", "otab__place", h("span", "otab__src", ct.cat.families_text)));
+    if (ct.cat.est_from) title.appendChild(h("span", "asof", "est.: " + ct.cat.est_from));
+    const seg = (name, vals, word) => {
+      if (!vals.length) return null;
+      const s = h("div", "seg");
+      s.setAttribute("role", "radiogroup");
+      s.dataset.filter = name;
+      for (const v of vals.concat([null])) {
+        const inp = h("input", "");
+        inp.type = "radio";
+        inp.name = "c-" + name;
+        inp.checked = ct.f[name] === v;
+        inp.addEventListener("change", () => { if (inp.checked) ctFilter(name, v); });
+        const b = h("label", "seg__b", inp, v === null ? "All" : word ? word(v) : v);
+        if (v !== null) b.dataset.value = v;
+        s.appendChild(b);
+      }
+      return s;
+    };
+    const F = ct.cat.filters;
+    const solo = h("input", "");
+    solo.type = "checkbox";
+    solo.checked = ct.solo;
+    solo.addEventListener("change", () => ctFilter("solo", solo.checked));
+    const soloSeg = h("div", "seg", h("label", "seg__b", solo, "Solo"));
+    soloSeg.dataset.filter = "solo";
+    const n = ct.draft ? ct.draft.length : 0;
+    const send = pkButton("otab__send", "check", ctSendWords(n), (e) => ctSend(e.currentTarget, e));
+    send.disabled = n === 0 || ct.sending;
+    const brk = h("span", "otab__brk");
+    brk.setAttribute("aria-hidden", "true");
+    top.appendChild(h("div", "otab__bar", seg("view", F.view, (v) => VIEW_LABEL[v] || v), seg("setting", F.setting), back, brk,
+                      seg("law", F.law), seg("system", F.system), soloSeg,
+                      h("p", "otab__count" + (ct.refused ? " otab__count--full" : ""), h("b", "num", String(n)), " of " + ctMax() + " picked"),
+                      send));
+    if (!ctStored().length && !n) {
+      top.appendChild(h("p", "otab__first", "Tick up to six families to see them as cards on Combat, each with a hardest tier if you want one."));
+    }
+    return top;
+  }
+  const ctOn = {
+    tick(id, name, e) {
+      if (notTaken(e, ct.rowsAt) || !ct.draft) return;
+      const i = ct.draft.findIndex((d) => d.id === id);
+      if (i >= 0) { ct.draft.splice(i, 1); ct.refused = null; }
+      else if (ct.draft.length >= ctMax()) ct.refused = id;     // refused in place; the draft keeps its six
+      else { ct.draft.push({ id: id, q: null }); ct.refused = null; }
+      ct.touched = true;
+      ctDraw();
+    },
+    quality(id, q) {                  // the tier chosen: its key ("VeryHard"), or null for any
+      const d = ct.draft && ct.draft.find((x) => x.id === id);
+      if (!d) return;
+      d.q = q;
+      ct.touched = true;
+      const was = ct.refused;
+      ct.refused = null;
+      if (was) ctDraw();
+    },
+    sort(c, e) {
+      if (notTaken(e, ct.rowsAt)) return;
+      ct.sort = ct.sort && ct.sort.key === c.key ? { key: c.key, dir: -ct.sort.dir } : { key: c.key, dir: c.dir };
+      ct.scrollReset = true;
+      ctDraw();
+    },
+  };
+  function ctFilter(name, v) {
+    if (name === "solo") ct.solo = v; else ct.f[name] = v;
+    ct.scrollReset = true;
+    ctDraw();
+  }
+  function ctDraw() { ct.gen++; pkRefresh(); }
+  function ctHome(root) {
+    const old = ct.home;
+    if (old && old.root === root && old.gen === ct.gen && root.firstChild) {
+      const key = ctTopKey();         // a message: the top alone, when what it shows changed
+      if (key !== old.topKey) { const top = ctTop(); old.top.replaceWith(top); old.top = top; old.topKey = key; }
+      return;
+    }
+    const keep = old && old.root === root && old.tb && !ct.scrollReset ? old.tb.rows.scrollTop : 0;
+    root.textContent = "";
+    const hm = { root: root, gen: ct.gen, top: ctTop(), topKey: ctTopKey(), tb: null };
+    ct.home = hm;
+    root.appendChild(hm.top);
+    ct.scrollReset = false;
+    if (ct.cstate !== "held") { root.appendChild(otabState(ct, "contract table", ctLoad)); return; }
+    const st = { sort: ct.sort, draft: ct.draft || [], refused: ct.refused, keep: ctKeep };
+    hm.tb = otabTable(CONTRACT_TABLE, ct.cat.rows, st, { first: ct.first }, ctOn);
+    root.append(hm.tb.heads, hm.tb.rows);
+    hm.tb.rows.scrollTop = keep;
+    ct.rowsAt = Date.now();
+  }
+
+  // ---- opening, closing, the send
+  /* The one way in: the layer over the view region, the view filter on `view` ("combat" from Combat, null for
+     all from the desk panel and the tracker), the other filters on all, "Solo" on. */
+  function ctOpenTable(view) {
+    if (!ct.g) return;
+    if (!ct.draft) { ct.draft = ctStored(); ct.touched = false; }
+    ct.first = new Set(ct.draft.map((d) => d.id));
+    ct.f = { view: pkStr(view), setting: null, law: null, system: null };
+    ct.solo = true;
+    ct.refused = null;
+    ct.scrollReset = true;
+    pk.layer = "contracts";
+    ctDraw();
+  }
+  function ctFromPanel(e) {           // the desk panel's "Contract table"
+    if (e && e.detail > 1) return;
+    closePanel();
+    ctOpenTable(null);
+  }
+  function ctBack() {                 // Back: the draft is dropped; the sort stays
+    ct.draft = null;
+    ct.touched = false;
+    ct.refused = null;
+    pk.layer = null;
+    ctDraw();
+  }
+  function ctSentShown() {            // a message newer than the send carries the list sent
+    return !!(ct.sent && ct.g && pk.msgs > ct.sentMsg && pkSame(ctStored(), ct.sent));
+  }
+  function ctSentArrived() {
+    ct.sent = null;
+    ct.sending = false;
+    clearTimeout(ct.sendTimer);
+    ct.draft = null;
+    ct.touched = false;
+    ct.refused = null;
+    if (pk.layer === "contracts") pk.layer = null;
+    ct.gen++;
+  }
+  async function ctSend(btn, e) {
+    if (!ct.draft || !ct.draft.length || ct.sending || busy || (e && e.detail > 1)) return;
+    const list = ct.draft.map((d) => ({ id: d.id, q: d.q }));
+    ct.sent = list;
+    ct.sentMsg = pk.msgs;
+    ct.sending = true;
+    btn.lastChild.textContent = ctSendWords(list.length);
+    let took = false;
+    await change("/api/picks/group", { group: "contracts", items: list.map((d) => (d.q ? { key: d.id, up_to: d.q } : { key: d.id })) },
+                 btn, "The pick list", () => { took = true; }, e);
+    if (!took) {                       // refused, or no answer: the draft stays as it was
+      ct.sent = null;
+      ct.sending = false;
+      // the words were set by hand above, so the top's key (drawn before the send) still matches: set them back
+      btn.lastChild.textContent = ctSendWords(ct.draft ? ct.draft.length : 0);
+    } else if (ctSentShown()) {
+      ctSentArrived();                 // the message came before the answer
+    } else {
+      clearTimeout(ct.sendTimer);
+      ct.sendTimer = setTimeout(() => { ct.sending = false; guarded("picker", pkRefresh); }, CHANGE_HOLD_MS);
+    }
+    guarded("picker", pkRefresh);
+  }
+
   // ---- the desk panel's Picked part (S5): a list of pick groups, then the actions on all of them
   function renderPicked() {
     if (!pk.p) { show(ui.panelPicked, false); return; }
@@ -5092,7 +5413,7 @@
     const ores = pkStored(), pl = pkPlace();
     const some = ores.length > 0 || !!(pl && pl.from === "pick");
     const pin = pkObj(pk.p.pin);
-    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing,
+    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, !!ct.g,
                                 pin && [pin.mission, pin.title, pin.text, pin.waiting === true]]);
     if (key === pk.panelKey) return;
     pk.panelKey = key;
@@ -5108,6 +5429,7 @@
       grp("ores", "Ores", h("dd", "clamp2", ores.length ? h("span", "ppick__ores", words) : h("span", "ppick__none", "Nothing picked"))),
       grp("place", "Place", h("dd", "clamp1", pl ? [h("b", "", pkStr(pl.name) || pl.spot), src ? " · " + src : null]
                                                  : "None picked; the log names none")),
+      ct.g ? contractsGroup() : null,
       pin ? pinGroup(pin) : null);
     const open = pkButton("", "find", some ? "Ore table" : "Pick ores", pkFromPanel);
     const clear = some ? pkButton("pbtn--quiet", "x", "Clear", (e) => pkClear(e.currentTarget, e)) : null;
@@ -5118,6 +5440,15 @@
   /* The pin's row (stage TR2, U70; TRACKER.md "C", screen c-pin-tr2): the pinned title, the model's
      "Pinned 4:20 PM", or while `waiting` is true the design's fixed caption in its place (U74); a button
      that picks the Contracts view by hand and one that clears the pin. */
+  /* The CONTRACTS group (TRACKER.md "C", `c-full`): in part B1 its one door, the button "Contract table";
+     part B2 draws the picked families, the group's `text`, the left-out line and Clear around it. Drawn only
+     with a `picks.contracts` group in the payload. */
+  function contractsGroup() {
+    const open = pkButton("pbtn--sm", "find", "Contract table", ctFromPanel);
+    const g = h("div", "ppick__grp", h("dt", "cap", "Contracts"), h("dd", "", h("div", "ppick__acts", open)));
+    g.dataset.group = "contracts";
+    return g;
+  }
   const PIN_WAITING = "Waiting: not held in this session";
   function pinGroup(pin) {
     const when = pin.waiting === true ? PIN_WAITING : pkStr(pin.text);
@@ -6609,6 +6940,7 @@
                                   rig: () => (rig.api ? rig.api.summary() : null), term: termSummary,
                                   rigChoose: rigChoose,   // the rig layout's rule (pure), for its test
                                   leads: leadsSummary,    // plan T390 (TY-R10): every lead in the view, as fitText() left it
+                                  openContracts: ctOpenTable,   // CB2 B1: the contract table's one opening function, given a view filter (B2 calls it from Combat)
                                   // stage P4b (NP-R47): the table component drawn from a spec, detached from the page
                                   otab: (spec, rows, st) => { const tb = otabTable(spec, rows, Object.assign({ sort: null, draft: [], refused: null }, st), {},
                                     { tick() {}, quality() {}, sort() {} }); return h("div", "otab", tb.heads, tb.rows); } });

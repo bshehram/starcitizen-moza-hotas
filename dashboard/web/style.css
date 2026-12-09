@@ -2358,6 +2358,51 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 @container view (min-width: 1040px) { .colh1 { display: inline-flex; } .colh2-crafts { display: none; } }
 @container view (min-width: 1700px) { .colhw { display: inline-flex; } }
 
+/* ------------------------------------------------------------- the contract table (stage CB2 part B1;
+   design/updates/combat/COMBAT.md, "Layout"): the ore table's component (.otab, .orow, .colh, .tick, .seg)
+   with its own columns, as a layer over the view region only (U93) */
+.otab--fam .otab__bar { row-gap: var(--s-2); }
+.otab--fam .otab__cols, .otab--fam .orow {
+  grid-template-columns: 40px minmax(0, 1.5fr) minmax(0, 1.15fr) minmax(0, .65fr) 64px minmax(0, 1.45fr); }
+.crow__giver { font: 500 var(--t-m)/1.2 var(--f-ui); color: var(--c-text); }
+.crow__shape, .crow__set, .crow__pay { color: var(--c-text-2); font-size: var(--t-s); }
+.crow__n { font-size: var(--t-m); text-align: right; white-space: nowrap; }
+.crow__w1, .crow__w2, .colh.crow__w1, .colh.crow__w2 { display: none; }
+/* an on-foot row's site lines, right under line 1: each whole, wrapping (own_text takes two lines) */
+.crow__site { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px var(--s-5); min-width: 0; margin: 2px 0; }
+.crow__site .cln { padding: 0; border-left: 0; }
+.otab--fam .orow__line2 { flex-wrap: wrap; row-gap: 2px; }
+.otab--fam .orow__f { max-width: 100%; }
+/* the group mark: toned by the row's `group_tone` alone; plain otherwise (a --c-text-3 dot) */
+.crow__mark { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-warn); white-space: nowrap; }
+.crow__mark .i { font-size: 18px; stroke-linejoin: round; }
+.crow__mark--plain { color: var(--c-text-2); }
+.crow__mark--plain .i { color: var(--c-text-3); }
+.orow--group .crow__giver { color: var(--c-text-2); }
+.otab--fam .orow__q .seg { max-width: none; flex-wrap: wrap; }
+.otab--fam .orow__q .seg__b { gap: var(--s-1); }
+.seg__b .crow__mark { margin-left: 2px; }
+@container view (min-width: 1040px) {
+  .otab--fam .otab__cols, .otab--fam .orow {
+    grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, .6fr) 64px minmax(0, 1.3fr) minmax(0, 1.4fr); }
+  .crow__w1, .colh.crow__w1 { display: block; }
+  .orow__f.crow__n1, .colh.crow__n1 { display: none; }
+}
+@container view (min-width: 1700px) {
+  .otab--fam .otab__cols, .otab--fam .orow {
+    grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, .55fr) minmax(0, .55fr) 64px minmax(0, 1.25fr)
+                           minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.3fr); }
+  .crow__w2, .colh.crow__w2 { display: block; }
+  .orow__f.crow__n2, .colh.crow__n2 { display: none; }
+  /* the ore table's wide rule hides line 2; the family table keeps it: Solo with its group mark, Blueprints and
+     Systems have no column in line 1 (CB-D confirming review) */
+  .otab--fam .orow__line2, .otab--fam .otab__cols2 { display: flex; }
+}
+/* the bar: two rows in every frame (view and setting, Back at the first row's end; then law, system, Solo, the count
+   and the send button) */
+.otab__brk { flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--s-2)); }
+.otab--fam .otab__bar > .pbtn--quiet { margin-left: auto; }
+
 /* ------------------------------------------------------------- S3: the place chooser */
 .places { display: flex; flex-direction: column; gap: var(--s-3); min-height: 0; flex: 1 1 auto; }
 .places__bar { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
