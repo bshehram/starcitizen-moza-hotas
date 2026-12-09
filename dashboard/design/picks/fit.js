@@ -16,14 +16,14 @@
 //
 // MINING_LEVELS is the order of giving way of PICKS.md S1 (with PG-13, Dec 6: the cards' extra lines, the compact
 // contract, the goal pane and their row before the controls block; with PG-14: the controls' type steps before
-// everything), the numbers app.js writes as data-cut (and, for the steps, as data-shrink). On Mining the fit checks every
+// everything; Dec 8: a control past the sixth after every card line, at 2.45), the numbers app.js writes as data-cut
+// (and, for the steps, as data-shrink). On Mining the fit checks every
 // [data-cut] and [data-shrink] against it, and data-steps against CTL_STEPS, and leaves any mismatch on <html
 // data-fit-levels> (empty when all agree).
 (function () {
   const CTL_STEPS = "18 16 14 12";
   const MINING_LEVELS = [                                      // [what, selector, level, the attribute: cut unless named]
     ["the controls' type steps", '[data-key="ctl"]', 8, "shrink"],
-    ["a control past the first six", ".ctl__item", 7],
     ["the head's chip", ".chip", 6],
     ["the readings list's foot", ".scan__foot", 5],
     ["the refine pane", ".act__ref", 4],
@@ -32,6 +32,7 @@
     ["FOUND", '.ofact[data-group="found"]', 2.7],
     ["CRAFTS", '.ofact[data-group="crafts"]', 2.6],
     ["SELL", '.ofact[data-group="sell"]', 2.5],
+    ["a control past the first six", ".ctl__item", 2.45],
     ["the compact contract", ".act__main .contract--compact", 2.4],
     ["the goal pane", '[data-key="goal"]', 2.3],
     ["the row that held them", ".act__main", 2.2],

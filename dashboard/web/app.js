@@ -35,7 +35,7 @@
   const MAX_OTHER_TIMERS = 3;          // timers listed under the Now view's countdown
   const MAX_ORES = 3;                  // ores drawn on the Mining view (the rest are named)
   const MAX_PICKS = 6;                 // picked ores, all drawn: past MAX_ORES as half cards (PICKS.md S1)
-  const CTL_KEEP = 6;                  // controls kept in a crowded view (the table's order); the rest go first
+  const CTL_KEEP = 6;                  // controls kept in a crowded view (the table's order); the rest go first (Mining: after its cards' lines)
   // The controls block's type steps (DECISIONS PG-14, PICKS.md "The controls block's type steps"): before
   // anything else gives way the fit steps the block's text down through these sizes, the 12 px floor the
   // user's; each step is a unit of the fit at CTL_SHRINK, above every data-cut of a view with the block.
@@ -1319,15 +1319,16 @@
      name and job whole (they wrap: T221, the README review saw a third job and two names cut in
      portrait). What they do, never whether they were checked in a ship: the rows' `status` is not
      drawn (T221, DECISIONS VW-10). */
-  function controlsBlock(c, prio) {
+  function controlsBlock(c, prio, rowAt) {
     return B("ctl", "ctl frame", c, (d) => {
       const n = h("div", "",
                   h("h2", "ctl__title cap", icon("stick"), h("span", "", d.title),
                     moreLine("span", "ctl__more", "below", 0)),      // how many controls the fit dropped, in the head: no line of its own
                   h("dl", "ctl__list", d.items.map((x, i) => {
                     const item = h("div", "ctl__item", h("dt", "", x.where || ""), h("dd", "", x.what || ""));
-                    // past the first CTL_KEEP, a control is the first thing a crowded view drops
-                    return i >= CTL_KEEP ? countRow(item, 7) : item;
+                    // past the first CTL_KEEP, a control is the first thing a crowded view drops (7, after
+                    // the type steps), or at `rowAt` where the view sets one (Mining: DECISIONS PG-13, Dec 8)
+                    return i >= CTL_KEEP ? countRow(item, rowAt || 7) : item;
                   })));
       n.dataset.moreScope = "";
       // the text steps down first (the fit writes data-step="N"; the stylesheet re-scopes the type tokens)
@@ -1636,10 +1637,11 @@
      list (the plan's targets, the place's own ores): full cards, the first MAX_ORES, the rest named
      on "Also:". The line over the cards is the model's `ores_line`, with the switch between the picks
      and the plan beside it while `picks.can_switch` is true. What gives way, the first to go first
-     (`data-cut`): the controls' type steps (CTL_SHRINK, 8), a control past the first six 7, the head's
-     chip 6, the readings list's foot 5, the refine pane 4, the cards' new lines one kind at a time
-     (MOST 2.9, QUALITY 2.8, FOUND 2.7, CRAFTS 2.6, SELL 2.5: fit() drops and puts back a kind on every
-     card at once), the compact contract 2.4, the goal pane 2.3, the row that held them 2.2, the
+     (`data-cut`): the controls' type steps (CTL_SHRINK, 8), the head's chip 6, the readings list's
+     foot 5, the refine pane 4, the cards' new lines one kind at a time (MOST 2.9, QUALITY 2.8, FOUND
+     2.7, CRAFTS 2.6, SELL 2.5: fit() drops and puts back a kind on every card at once), a control past
+     the first six 2.45 (after every card line: DECISIONS PG-13, the user's answer of Dec 8; 7 in the
+     other views), the compact contract 2.4, the goal pane 2.3, the row that held them 2.2, the
      controls block 2.15 (DECISIONS PG-13), the readings list (or, with no place, its one line with
      the look-alike sentence) 2, the cards after the first 1, the last first. A model from an older
      service (no `ores_line`, no `picks`) is drawn as it was. */
@@ -1709,7 +1711,8 @@
         return cut(row, 2.2);
       }));
     }
-    if (m.controls) out.push(controlsBlock(m.controls, 2.15));      // PG-13: after the row, before the list
+    if (m.controls) out.push(controlsBlock(m.controls, 2.15, 2.45)); // PG-13: after the row, before the list;
+                                                                     // a control past the sixth after the cards' lines
     return out;
   }
 

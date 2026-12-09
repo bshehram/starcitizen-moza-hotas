@@ -220,8 +220,8 @@ card, the refine pane); the controls.
   Hadanite). The fit names the ones it drops on "Also:".
 
 **What gives way first** (`data-cut`, the highest first; at one level, later before earlier): **the controls
-block's type steps first (level 8: 18, 16, 14, 12 px; PG-14, below)**, then a control past the first six (7), the head's chip (6), the readings list's foot (5), the refine pane (4), the new card
-lines one kind at a time, MOST (2.9), QUALITY (2.8), FOUND (2.7), CRAFTS (2.6), SELL (2.5), the compact
+block's type steps first (level 8: 18, 16, 14, 12 px; PG-14, below)**, then the head's chip (6), the readings list's foot (5), the refine pane (4), the new card
+lines one kind at a time, MOST (2.9), QUALITY (2.8), FOUND (2.7), CRAFTS (2.6), SELL (2.5), a control past the first six (2.45: after every card line, the user's answer of Dec 8, DECISIONS PG-13; task T466), the compact
 contract (2.4), the goal pane (2.3), the empty row (2.2), then **the controls block (2.15)**, the readings list
 with, when there is no place, the "Place not known" line and the look-alike sentence (2), then the cards
 after the first, the last first (1), named on "Also:". **Never dropped**: the head with the way to the table
@@ -277,7 +277,7 @@ this block alone: no other text on any screen goes under 18 px.
   At 12 px the block is 38 px shorter than as built in P-on and L-on, 68 px in P-off, 31 px in L-off. No text at
   any step paints past the block or its own row's box.
 - **The order: the steps come first, in every view** (level 8, above every `data-cut`; no view with a controls block has a level
-  above 7, though Selling's rows, which have no controls block, reach 8 and up: `countRow(r, 3 + i)`). Then a control past the first six (7) and the rest of the view's order, unchanged. So the controls past
+  above 7, though Selling's rows, which have no controls block, reach 8 and up: `countRow(r, 3 + i)`). Then a control past the first six (7) and the rest of the view's order, unchanged, in every view but Mining; in Mining, since Dec 8 (PG-13), a control past the sixth gives way at 2.45, after every card line, and the rest of its order is S1's above. So the controls past
   the sixth stay until the text is at 12 px: the user's words put the controls' presence before their size, and
   PG-14 puts the shrink before any other line, the block's own rows included. Nothing of the levels 7 to 4 has a
   reason to go before the steps that PG-14 does not already answer: the head's chip, the readings list's foot and
@@ -294,7 +294,7 @@ this block alone: no other text on any screen goes under 18 px.
 
   | View | Order of giving way |
   | --- | --- |
-  | Mining | **the steps (8)**, a control past six (7), the head's chip (6), the readings list's foot (5), the refine pane (4), MOST to SELL (2.9 to 2.5), the compact contract (2.4), the goal pane (2.3), the row (2.2), the controls block (2.15), the readings list (2), the cards after the first (1) |
+  | Mining | **the steps (8)**, the head's chip (6), the readings list's foot (5), the refine pane (4), MOST to SELL (2.9 to 2.5), a control past six (2.45, since Dec 8), the compact contract (2.4), the goal pane (2.3), the row (2.2), the controls block (2.15), the readings list (2), the cards after the first (1) |
   | Travel | **the steps (8)**, a control past six (7), the controls block (5), the timer line (4), the legs (3), "On arrival" (2) |
   | Salvage | **the steps (8)**, a control past six (7), the readings list's foot (5), the sell pane (4), the controls block (3; later in the page than the readings, so first at 3), the salvage readings (3), the contract row (2) |
   | Combat, in a seat | **the steps (8)**, a control past six (7), the law pane and, under a contract, the tally (4), the controls block (3), the row (2); downed or on foot there is no controls block |

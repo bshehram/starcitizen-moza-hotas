@@ -673,6 +673,19 @@ Dec 6, about 8:05 AM (the recommendation, from the Designer's measurements, task
 the controls at 2.45, just after the cards' lines, which keeps them in portrait with the terminal on
 only.
 
+*Widened again on Dec 8:* in Mining a control past the sixth gives way at 2.45, after every card line
+and before the compact contract, so all eight controls outlast the cards' extra lines (before, 7: right
+after the type steps, as in the other views). Found by T368's Worker and measured by task T466: with
+one picked ore priced and one not, the tall shape with the terminal off kept six of eight controls at
+14 px and both cards' QUALITY lines; now eight at 18 px, the cards giving QUALITY and MOST way.
+Landscape changes in one case measured: at Terminus with two priced ores, 1920x1080 with the terminal
+off, eight of eight controls at 16 px with MOST dropped, where it was six of eight at 14 px (review
+T466, finding F1); the user accepted it (Dec 8, about 4:21 PM: "Accept it"). The other landscape frames
+measured keep six at 12 px with every card line gone. *Who:* the user, Dec 8, about 2:47 PM (the
+recommendation, through AskUserQuestion: "Yes, all 8 stay"). *Turned down:* 7 as before; 2.16 (just
+before the block), which in landscape with the terminal off kept all eight controls and every card line
+by dropping the goal and refine panes.
+
 **PG-14. Mining's controls shrink before anything gives way (Dec 6).** When the Mining view runs short
 of room, the controls block's text steps down from 18 px toward 12 px before any other line gives
 way; the block gives way (PG-13) only if it still does not fit at 12 px. The controls are a

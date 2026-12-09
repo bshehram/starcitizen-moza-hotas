@@ -425,8 +425,9 @@ class CtlSteps(unittest.TestCase):
     def test_mining_s_block_gives_way_at_2_15(self):
         name, text = function_at(self.js, self.js.index("function vMining("))
         self.assertEqual(name, "vMining")
-        self.assertEqual(re.findall(r"controlsBlock\(m\.controls,\s*([\d.]+)\)", text), ["2.15"],
-                         "Mining's controls block gives way at 2.15, after the row and before the readings list (PG-13)")
+        self.assertEqual(re.findall(r"controlsBlock\(m\.controls,\s*([\d.]+)(?:,\s*([\d.]+))?\)", text), [("2.15", "2.45")],
+                         "Mining's controls block gives way at 2.15, after the row and before the readings list (PG-13), "
+                         "and a control past the sixth at 2.45, after every card line (PG-13, Dec 8)")
 
     def test_the_title_s_icon_and_the_leader_dots_step_with_the_text(self):
         """PICKS.md "What steps with the text": under `.ctl[data-step]` the title's icon stands 2 px over
@@ -452,7 +453,7 @@ class CtlSteps(unittest.TestCase):
         self.assertEqual(name, "vMining")
         rows = re.findall(r"\bcut\(\s*row\s*,\s*([\d.]+)\s*\)", text)
         self.assertEqual(rows, ["2.2"], "Mining's row of cards gives way at 2.2: %s" % rows)
-        block = re.findall(r"controlsBlock\(m\.controls,\s*([\d.]+)\)", text)
+        block = re.findall(r"controlsBlock\(m\.controls,\s*([\d.]+)(?:,\s*[\d.]+)?\)", text)
         self.assertEqual(len(block), 1, "Mining draws one controls block: %s" % block)
         self.assertGreater(float(rows[0]), float(block[0]), "the empty row goes before the controls block")
 
