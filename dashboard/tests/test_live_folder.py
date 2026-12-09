@@ -441,7 +441,7 @@ class TheSameWordsAsRun(unittest.TestCase):
 # ---------------------------------------------------------------------------- one function (T248)
 
 # The dashboard's own code: every .py under dashboard/ but the tests and the git-ignored data folder.
-CODE_SKIP = ("tests", "data")
+CODE_SKIP = ("tests", "data", "design")  # design/: mockup scripts, not the dashboard's code
 
 # What the finder reports (`own_ways`): each a way of working the LIVE folder out without
 # `config.live_folder`, found wherever it stands (any method, subscript, comparison or name).
