@@ -74,7 +74,9 @@ of its own: the user plays alone.
    Combat's cautions is VW-37.
 - **2026-12-09:** phase 4's stage briefs (CG1a, CG1b, CG-D, CG2) are written
   (`.claude/scbot/notes/UPD4/`: `ORDER.md`, `RULINGS.md` U97 to U115, `briefs/`) and reviewed (T492;
-  revised the same day, `RULINGS.md` "Revision 1"). Nothing of phase 4 is on `main`.
+  revised the same day, `RULINGS.md` "Revision 1"). Nothing of phase 4 is on `main`. Of phase 3,
+  CB2's part A, Combat's blocks (reviewed T489, fixed in round T499; the lead's rulings on it are
+  `DECISIONS.md` VW-40), is on `main`; parts B1 and B2 are next.
 - **T277 is built** and this plan stands on it: P1 (the picks in the service, `428d3ef`), PC (the
   crafting table, `e6ccf96`), PR, P2, PG, P3, P4a and P4b (`5e2e79e`) are on `main`, with the design
   the user chose on 2026-12-05 and amended on 2026-12-06 (`DECISIONS.md` PG-10 to PG-12, then PG-13
@@ -85,7 +87,7 @@ of its own: the user plays alone.
 - **The reads are in.** What the first version called PENDING-1 to PENDING-3 is settled as far as
   the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
   by FW2d (§5.3.10). What is still open is in §14: none of it blocks a stage.
-- **Next:** phase 3's CB2 (§9), in three parts, A, then B1, then B2 (ruling U94); phase 2 is
+- **Next:** phase 3's CB2 (§9), parts B1, then B2 (ruling U94; part A is on `main`); phase 2 is
   complete. Phase 4 (§9), cargo and trade, runs beside it where no file is shared: CG-D (the
   design), CG1a and CG1b's lookups (part L) can start (CG1a and part L waited on task T484, on
   `main` since `2dff1ad`); CG2 follows CB2 whole.
@@ -2105,7 +2107,8 @@ chain for P5.
 | **TR-D** | The design: the tracker in every state of §6.6, the contract block's new line, pay with and without "est.", the desk panel's "Picked" groups. A Designer; portrait 1080x1920 first, with the terminal's band on and off, then landscape | the design chain's folders | T277 D1's chosen design (it sets the table's and the cards' look) | a Reviewer's check against §6 and §7.22, and the user's choice from captures. **Done 2026-12-06:** drawn (T410), reviewed (T413), fixed (T421), chosen by the user (`DECISIONS.md` VW-19, VW-20), filed in `design/updates/tracker/` (§6.10). |
 | **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view; of the desk panel's "Picked", the pin's row (the other groups come with their tables: CB2, CG2, AC3). **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant and the docstrings that said the view was off), `tests/test_wiring.py` (the turned-on case, and the pin route's 400 words); by the lead's rulings (T453): `scdash/views.py` and `scdash/pickgroups.py` (the keys `obj_n`, `obj_of`, `progress` and the waiting pin's title, T456; a held row's `pinnable`, review finding 5) and `scdash/service.py` (the pin route's 400 words, without the contract id: review T453), with `tests/test_views_tracker.py`, `tests/test_pickgroups.py`, `tests/views_baseline.py` and `STATE.md` | TR1 with §6.10's three keys; TR-D (chosen, §6.10); T277 P5; the page stages queued before it | UP-R43, R58's last sentence; captures of each state beside the chosen design's (`design/updates/tracker/`), in the four frames |
 
-**Phase 3: combat.**
+**Phase 3: combat** (CB1 on `main` and CB-D chosen, 2026-12-08; CB2's part A on `main`, 2026-12-09;
+parts B1 and B2 next).
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |

@@ -2536,3 +2536,116 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .ppick__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
 .ppick__when { color: var(--c-text-3); }
 .ppick__wait { color: var(--c-text-2); }
+
+/* ---- Combat with the game's records (UPDATES phase 3, stage CB2 part A; the design
+   dashboard/design/updates/combat/COMBAT.md and combat.css, DECISIONS VW-36): the records' lines, the caution
+   band, the records pane, the contract's column, the tally's FIT and RECENT rows, the crime line, the picked
+   families' cards. Toned by the model's `tone` keys only (the page's classes, never a word). */
+/* ---- a line of the records: one fact. Toned "warn" by the model's `tone` key, never by a word.
+   The toned look is the built .act__note's (pane fill, a 4 px --c-warn bar, the warn icon, --c-text);
+   an untoned line keeps the same geometry with no bar and a muted icon, so the two differ at a glance
+   and line up when they stand together. A "?" is an untoned line like any other, with one exception (the user's choice,
+   Dec 8): an on-foot contract's Site line reading "?" is toned "warn" by its key and stands in the band. */
+.cln { display: flex; align-items: flex-start; gap: var(--s-3); min-width: 0; padding: 5px var(--s-3) 5px var(--s-2);
+       border-left: 4px solid transparent; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi);
+       line-height: 1.3; }
+.cln > .i { flex: none; font-size: 20px; margin-top: 2px; color: var(--c-text-3); stroke-linejoin: round; }
+.cln > .cln__t { min-width: 0; flex: 1 1 auto; }
+.cln__k { font: 600 var(--t-cap)/1.3 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em; text-transform: uppercase;
+          color: var(--c-text-3); margin-right: var(--s-3); }
+.cln__n { color: var(--c-text); font-weight: 500; }
+.cln--warn { background: var(--c-pane); border-left-color: var(--c-warn); color: var(--c-text); font-weight: 500; }
+.cln--warn > .i { color: var(--c-warn); stroke-width: 2.2; }
+.cln--warn .cln__k { color: var(--c-warn); }
+.cln--bad { border-left-color: var(--c-bad); }
+/* an untoned site line on foot ("In the open", "Partly indoors", the site's people, "?" among them), and an all-"?" card's line:
+   never gives way, and reads at a glance as a toned line does, in the neutral tone: the band's geometry and size with a
+   --c-text-2 bar, never --c-warn */
+.cln--site, .cbr__list .cln.cln--site { border-left: 4px solid var(--c-text-2); padding-left: var(--s-2); color: var(--c-text); font-weight: 500;
+            font-size: var(--t-m); }
+.cln--site > .i { color: var(--c-text-2); }
+.cln--site .cln__k { color: var(--c-text-2); }
+.cln--bad > .i { color: var(--c-bad); }
+
+/* ---- the contract's column: the card, then the caution band directly under it (never dropped) */
+.combat__col { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.cwarn { display: grid; gap: 6px; min-width: 0; }
+.cwarn .cln { font-size: var(--t-m); padding: 8px var(--s-4) 8px var(--s-3); }
+.cwarn .cln > .i { font-size: 22px; margin-top: 3px; }
+.cwarn .cln__k { font-size: var(--t-cap); }
+
+/* ---- the side column of the ship's main row: the records pane over the law pane; each pane gives way
+   on its own, and the row takes one column when every pane is gone */
+.v--combat .act__main > .act__ref:not(:has(> .ref:not(.is-cut))) { display: none; }
+.v--combat .act__main:not(:has(> .act__ref > .ref:not(.is-cut))) { grid-template-columns: minmax(0, 1fr); }
+.v--combat .act__ref > .ref.is-cut + .ref { padding-top: 0; border-top: 0; }
+
+/* the records pane ("From the game's records"): its lines, "+N more" */
+.cbr { gap: var(--s-2); }
+.cbr__list { display: grid; gap: 2px; min-width: 0; }
+.cbr__list .cln { padding-left: 0; border-left-width: 0; }
+.cbr__more { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); padding-left: 32px; }
+.cbr__more[hidden] { display: none; }
+/* on foot the records pane is the ref row's first pane: as wide as two (auto-fit) */
+.act__main--foot > .act__ref > .cbr { grid-column: span 2; }
+
+/* ---- the tally: the stock fit and the last ships under the figures, across the whole pane */
+.tally:has(> .tally__x) { grid-template-rows: auto auto; row-gap: var(--s-3); }
+.tally:has(> .tally__x) > .fig { grid-row: 1; }
+.tally:has(> .tally__x):has(> .fig--ship):not(.tally--minor) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tally--minor:has(> .tally__x):has(> .fig--ship) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tally:has(> .tally__x):not(:has(> .fig--ship)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tally__x { grid-row: 2; grid-column: 1 / -1; display: grid; gap: var(--s-2); padding-top: var(--s-3); border-top: var(--hair);
+            min-width: 0; }
+.tally__x:not(:has(> .ofact:not(.is-cut))) { display: none; }
+.tally__x .ofact > dd { display: flex; flex-wrap: wrap; gap: 2px var(--s-5); color: var(--c-text-2); font-size: var(--t-s);
+                        font-stretch: var(--w-semi); }
+.tally__from { color: var(--c-text-3); }
+.trec { display: inline-flex; gap: var(--s-2); min-width: 0; white-space: nowrap; }
+.trec__w { color: var(--c-text); font-weight: 500; }
+.trec--bad .trec__w { color: var(--c-bad); }
+.tally__x .ofact:has(.trec) > dd { display: grid; }
+
+/* the law pane's crime line */
+.law__crime { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); margin-top: var(--s-2); font-size: var(--t-s);
+              color: var(--c-text-2); }
+.law__crime b { color: var(--c-text); font-weight: 500; }
+
+/* ---- the picked families' cards (no contract shown): above the tally, as the contract stands above it (VW-8) */
+.fams { display: grid; gap: var(--s-3); align-content: start; }
+.fams__top { display: flex; align-items: baseline; gap: var(--s-4); min-width: 0; }
+.fams__top .ores__from { flex: 1 1 auto; min-width: 0; }
+/* the source only with an "est." in sight: a drawn card's drawn PAY estimate (a cut card's is not: review T489, fix round T499) */
+.fams:not(:has(.fam:not(.is-cut) [data-est]:not(.is-cut))) .fams__top .asof { visibility: hidden; }
+.fams__cards { display: grid; gap: 0; min-width: 0; }
+.fams__cards > .fam + .fam { margin-top: var(--s-4); }
+.fam { display: grid; gap: var(--s-3); min-width: 0; align-content: start; }
+.fam .ore__head { row-gap: 4px; }
+.fam .ore__name { max-width: 100%; flex: 0 1 auto; }
+.fam .ore__tier { flex-basis: 100%; }
+.fam__up { margin-left: auto; align-self: center; }
+.fam__lines { display: grid; gap: 4px; min-width: 0; }
+.fam__lines:not(:has(> .cln:not(.is-cut))) { display: none; }
+.fam .ofacts { margin-top: 0; }
+.ofacts__col--wide { grid-column: 1 / -1; }
+.fams__more { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.fams__more[hidden] { display: none; }
+@container view (min-width: 1500px) {
+  .fams__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); }
+  .fams__cards > .fam + .fam { margin-top: 0; padding-top: 0; border-top: 0; }
+  .fams__cards > .fam:nth-child(n+3) { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--hair); }
+}
+
+/* the band two to a row from a view region of 1000 px when it holds four lines or more (measured: F1 and F5 in L-on with the
+   bar, and F5 in P-on with the bar, had no room for six lines one to a row) */
+@container view (min-width: 1000px) {
+  .cwarn:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* from a landscape region (1050 px of content: L-on's 1140 less its padding; portrait's is 1000) the band flows: each line as wide as its words, a row filled edge to edge, so short
+   lines share a row, a little tighter (F5 with the bar ran over by one row of the band in L-on and L-off, then by 2 px in L-on:
+   measured Dec 8) */
+@container view (min-width: 1050px) {
+  .cwarn:has(> :nth-child(4)) { display: flex; flex-wrap: wrap; }
+  .cwarn:has(> :nth-child(4)) { gap: 4px; }
+  .cwarn:has(> :nth-child(4)) > .cln { flex: 1 1 auto; max-width: 100%; padding-top: 6px; padding-bottom: 6px; }
+}

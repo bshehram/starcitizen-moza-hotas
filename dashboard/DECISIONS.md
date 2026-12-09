@@ -33,7 +33,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-39
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-40
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-18
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
@@ -657,6 +657,35 @@ it on foot (the lead's ruling, overruled). *Source:* T468's plan, sections 3, 4 
 MIX"), and UPD3's rulings, "The user's choice of CB-D's design" (`.claude/scbot/notes/`, git-ignored);
 stage MIX, task T484 (on `main` Dec 9, `2dff1ad`; stage BUILD, the
 entries themselves, is still to come).
+
+**VW-40. Combat's blocks as built: the counted objective lines give way, a crime alone is drawn, the
+tally gives way for the records (Dec 8 and 9).** Stage CB2 part A (UPDATES phase 3) draws Combat's
+records, cautions and picked families as VW-36 chose them; three rulings of the lead's settled the
+points its build and its review raised. **The counted objective lines:** in Combat only, the contract
+card's lines that count the objective rows the fit cut ("2 more above", "+ 1 more") give way at level
+1.9, one level after the rows they count (`cbCounted()` in `web/app.js`); every other view's card keeps
+them, and portrait is not affected. The mockup never drew them, and with them an on-foot contract in
+landscape with the terminal's band and the hand-pick bar (a region of 1140 x 752) ran over by 5 to 51
+px; with them gone it fits with 12 to 28 px to spare [seen, Dec 8]. **A crime alone is drawn:** a crime
+of the user's with no jurisdiction and no marks drew nothing, since the law pane was not built and its
+crime line went with it (review T489's finding 1, seen in a ship and on foot); the law pane now holds
+the crime line alone (`lawShown()`). **The 300-character objective stays cut** where PG-15 and the
+design's s2 capture cut it (it is whole only in landscape with the terminal off); the review brief's
+"whole at 300 characters" contradicted both and `main`, and is void. One consequence the lead told the
+user: with a contract at 1920 x 1080, the terminal and the readings band on, the tally now gives way
+(at 4) so the records pane (2.7) stays, as the chosen design's order of giving way says
+(`design/updates/combat/COMBAT.md`); T108's promise that the tally is kept there no longer holds in
+that one shape (`test_page_browser.ReadoutsOnCombat` accepts the tally cut only with the records pane
+drawn and the view fitting). *Why:* "Objective N of M" already says where the player stands, so the
+counted lines add nothing the card lacks; a crime is a fact the user needs; the cut is what PG-15, the
+design's s2 capture and `main` already had. *Who:* the lead: the counted lines Dec 8, 6:42 PM, open to
+the user's overrule; the crime and the objective Dec 9, about 7:00 AM, on review T489, built in fix
+round T499; the tally's change told to the user by the lead, Dec 9, about 7:05 AM, no objection
+received. *Turned down:* the counted lines drawn in Combat as on the other views (the view ran over);
+the review brief's whole 300-character objective; the tally kept ahead of the records pane at 1920 x
+1080 (T108's promise). *Source:* task T485 and its review T489; the rulings "CB2 part A: the objective
+card's counted lines in Combat" and "CB2 part A, review T489" (`.claude/scbot/notes/UPD3/RULINGS.md`,
+git-ignored); [`CLAUDE.md`][claude], "The page", "Combat's records".
 
 ## 5. The page and its look
 

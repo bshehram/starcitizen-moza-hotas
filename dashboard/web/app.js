@@ -957,10 +957,12 @@
     for (const n of cuts) n.classList.remove("is-cut");
     const shrinks = Array.from(ui.host.querySelectorAll("[data-shrink]"));
     for (const b of shrinks) delete b.dataset.step;                    // every fit measures from the block's own size
+    uncap();                                                           // PG-15's cap is worked out afresh (capBelow)
     // the figures are sized with every block drawn: a card the last fit dropped is measured too, so
     // it comes back stepped down with its row, not at the stylesheet's size past its column (T343 fix1)
     fitFigures();
     fitText();
+    capBelow();
     writeMore();
     ui.view.classList.remove("is-over");
     // a row's "+N more" line is written before each measure, so the room it takes is counted
@@ -1063,6 +1065,7 @@
       // a drop can widen a lead's line (a pane gone from beside the contract card): it takes back the
       // steps that now fit, once, with no height pass after it (plan T390 §5, "With the height pass")
       growLeads();
+      capBelow();                      // a lead grown back may stand as large as the objective again
       ui.view.classList.toggle("is-over", overflows());
     }
   }
@@ -1156,6 +1159,29 @@
     }
     const cs = getComputedStyle(n), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
     return n.scrollHeight - n.clientHeight < lh / 2;
+  }
+  /* Nothing as large as the current objective (DECISIONS PG-15; stage CB2 part A, the design
+     design/updates/combat/COMBAT.md, "Rules a build could get wrong"), on Combat: after the text fit,
+     and again after the leads grow back, a tally figure, the tally's ship name, the contract's title
+     and the big line of Health or Your ship that is as large as the objective drops to the largest
+     type token below the objective's size (read on the objective, so a region's tokens apply), never
+     under 18 px. With no objective drawn nothing is capped. A capped text carries `data-capped`. */
+  const CAP_BELOW = ".fig__num, .fig__name, .contract__title, .ref__big";
+  function uncap() {
+    for (const n of ui.host.querySelectorAll("[data-capped]")) { n.style.fontSize = ""; delete n.dataset.capped; }
+  }
+  function capBelow() {
+    if (host.name !== "combat") return;
+    const obj = ui.host.querySelector(".obj--now .obj__t");
+    if (!obj || !obj.offsetParent) return;
+    const cs = getComputedStyle(obj), size = parseFloat(cs.fontSize);
+    const toks = LEAD_TOKENS.map((k) => parseFloat(cs.getPropertyValue("--t-" + k))).filter((v) => v < size);
+    const below = Math.max(18, toks.length ? Math.max(...toks) : 18);
+    for (const n of ui.host.querySelectorAll(CAP_BELOW)) {
+      if (!n.offsetParent || parseFloat(getComputedStyle(n).fontSize) < size) continue;
+      n.style.fontSize = Math.max(18, below) + "px";
+      n.dataset.capped = "";
+    }
   }
   function overflows() {
     const v = ui.view;
@@ -1338,11 +1364,26 @@
     });
   }
 
+  /* The law pane is drawn when `law` has a jurisdiction, a mark or (Combat, stage CB2 part A) a crime:
+     a crime with neither stands in the pane alone (the lead's ruling on review T489, fix round T499). */
+  function lawShown(law) {
+    return !!law && !!(law.jurisdiction || (law.marks || []).length || crimeLine(law.crime));
+  }
   function lawPane(law) {
-    if (!law || (!law.jurisdiction && !(law.marks || []).length)) return null;
+    if (!lawShown(law)) return null;
     return h("div", "ref law", cap("Law here"),
              law.jurisdiction ? t("p", "law__j", law.jurisdiction) : null,
-             h("ul", "marks", (law.marks || []).map((mk) => h("li", "mark" + (mk.on ? " mark--on" : " mark--off"), icon(mk.icon === "noshield" ? "noshield" : "eye"), t("span", "", mk.text)))));
+             h("ul", "marks", (law.marks || []).map((mk) => h("li", "mark" + (mk.on ? " mark--on" : " mark--off"), icon(mk.icon === "noshield" ? "noshield" : "eye"), t("span", "", mk.text)))),
+             crimeLine(law.crime));
+  }
+  /* Combat's law pane (stage CB2 part A, ruling U90): the newest of the user's own crimes, its name,
+     "Felony" or "Misdemeanor" and its time, each the model's words; none with `crime` null (and on
+     every other view, whose `law` has no `crime`). */
+  function crimeLine(c) {
+    if (!c || typeof c !== "object" || typeof c.name !== "string" || !c.name) return null;
+    const str = (x) => (typeof x === "string" && x ? x : null);
+    return h("p", "law__crime", h("span", "cap", "Crime"), t("b", "", c.name),
+             str(c.text) ? h("span", "", c.text) : null, str(c.when) ? h("span", "fdate", c.when) : null);
   }
 
   function needRows(items) {
@@ -1886,15 +1927,202 @@
              s.foot ? t("p", "ref__foot", s.foot) : null);
   }
 
+  // ---- Combat's records (UPDATES phase 3, stage CB2 part A) ---------------------------------------
+  /* What the game's records say about the contract Combat shows, and the picked families' cards (the
+     design dashboard/design/updates/combat/COMBAT.md, DECISIONS VW-36; rulings U85 to U90). Every word
+     is the model's: the page places it, under the design's fixed captions ("Site", "Site's people",
+     "Can be at", "Fit", "Recent", the cards' fact names). A line is toned exactly when its `tone` key is
+     "warn" (or "bad"), never by its words (U87): a toned line stands in the caution band under the
+     contract card and never gives way; the same line untoned stands in the records pane, which gives
+     way at 2.7, unless it holds an untoned site line (then its other lines give way one by one, the
+     last first, counted on its "+N more" with `expect_more` as the base). A model without these keys
+     (a service from before stage CB1) draws Combat as it was. */
+  const cbObj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
+  const cbList = (x) => (Array.isArray(x) ? x.filter((y) => cbObj(y)) : []);
+  const cbStr = (x) => (typeof x === "string" && x ? x : null);
+  const cbToned = (tone) => tone === "warn" || tone === "bad";
+  // an `expect` line's icon by its `kind` (a key, not a word): any other kind the dot
+  const CB_KIND_ICON = new Map([["waves", "target"], ["escape", "jump"], ["group", "ship"], ["people", "walk"], ["partial", "coin"]]);
+  /* One line of facts: an icon, an optional caption (`k`), an optional group name, the text, two lines
+     at most with the whole in its title. Toned "warn": the warn icon and the band's look; "bad": the bad
+     bar. `extra` "cln--site": the held neutral line. */
+  function cbLine(text, tone, ic, k, name, extra) {
+    const body = h("span", "cln__t clamp2", k ? h("span", "cln__k", k) : null, name ? [h("b", "cln__n", name + ":"), " "] : null, text);
+    body.title = (k ? k + " " : "") + (name ? name + ": " : "") + text;
+    const cls = "cln" + (tone === "warn" ? " cln--warn" : tone === "bad" ? " cln--bad" : "") + (extra ? " " + extra : "");
+    return h("li", cls, icon(tone === "warn" ? "warn" : ic), body);
+  }
+  function cbExpectIcon(kind) {
+    return CB_KIND_ICON.has(kind) ? CB_KIND_ICON.get(kind) : "dot";
+  }
+  /* The caution band's lines: the toned ones, in the model's order (`group`, `site.where`, `site.own`,
+     `marks`, each `harm` line, then any toned `expect` line). The site's where line carries "Site"; the
+     own line no caption (its words say it). */
+  function cbWarns(br) {
+    const out = [];
+    const g = cbObj(br.group), s = cbObj(br.site), mk = cbObj(br.marks);
+    if (g && cbStr(g.text) && cbToned(g.tone)) out.push(cbLine(g.text, g.tone, "dot"));
+    if (s && cbStr(s.where) && cbToned(s.where_tone)) out.push(cbLine(s.where, s.where_tone, "pin", "Site"));
+    if (s && cbStr(s.own) && cbToned(s.own_tone)) out.push(cbLine(s.own, s.own_tone, "walk"));
+    if (mk && cbStr(mk.text) && cbToned(mk.tone)) out.push(cbLine(mk.text, mk.tone, "eye"));
+    for (const x of cbList(br.harm)) if (cbStr(x.text) && cbToned(x.tone)) out.push(cbLine(x.text, x.tone, "x"));
+    for (const e of cbList(br.expect)) {
+      if (cbStr(e.text) && cbToned(e.tone)) out.push(cbLine(e.text, e.tone, cbExpectIcon(e.kind), null, cbStr(e.name)));
+    }
+    return out;
+  }
+  /* The contract's column: the card, then the band directly under it. With no toned line there is no
+     band and the card stands alone, as before stage CB2 (in a ship nothing is toned). */
+  /* The contract card's counted lines ("2 more above", "+ 1 more") give way one level after the rows
+     they count (1.9, the rows' 2 being Combat's last level), in Combat only (the lead's ruling, Dec 8,
+     on stage CB2 part A: the card's "Objective N of M" already says where the player stands). They stay
+     wherever the room holds them, and go only where the band and the held records pane, which never
+     give way, leave no room for them (an on-foot contract in landscape with the hand-pick bar). Every
+     other view's card keeps them. */
+  function cbCounted(card) {
+    for (const n of card.querySelectorAll(".objs > .obj--cut")) cut(n, 1.9);
+    return card;
+  }
+  function cbColumn(card, br) {
+    const warns = br ? cbWarns(br) : [];
+    return warns.length ? h("div", "combat__col", card, h("ul", "cwarn", warns)) : card;
+  }
+  /* The records pane ("From the game's records"): the untoned lines of the same kinds, then `expect`.
+     Held while it holds an untoned site line (the lead's ruling, Dec 8: a site line that vanished
+     would read as all clear): then that line never gives way and each other line goes where the pane
+     would, at 2.7, counted. Past the third `expect` line a line goes at 6.5, the partial-pay line at
+     6.6 (COMBAT.md, "The order of giving way"). Null when it would hold no line. */
+  function cbRecords(br) {
+    const g = cbObj(br.group), s = cbObj(br.site), mk = cbObj(br.marks);
+    const where = s && cbStr(s.where) && !cbToned(s.where_tone) ? s.where : null;
+    const own = s && cbStr(s.own) && !cbToned(s.own_tone) ? s.own : null;
+    const held = !!(where || own);
+    const lc = held ? 2.7 : null;
+    const row = (n, c) => (c ? countRow(n, c) : n);
+    const L = [];
+    if (g && cbStr(g.text) && !cbToned(g.tone)) L.push(row(cbLine(g.text, null, "dot"), lc));
+    if (where) L.push(cbLine(where, null, "pin", "Site", null, "cln--site"));
+    if (own) L.push(cbLine(own, null, "walk", "Site's people", null, "cln--site"));
+    if (s && cbStr(s.candidates)) L.push(row(cbLine(s.candidates, null, "pin", "Can be at"), lc));
+    if (mk && cbStr(mk.text) && !cbToned(mk.tone)) L.push(row(cbLine(mk.text, null, "eye"), lc));
+    for (const x of cbList(br.harm)) if (cbStr(x.text) && !cbToned(x.tone)) L.push(row(cbLine(x.text, null, "x"), lc));
+    cbList(br.expect).forEach((e, i) => {
+      if (!cbStr(e.text) || cbToned(e.tone)) return;
+      const c = e.kind === "partial" ? 6.6 : i >= 3 ? 6.5 : lc;
+      L.push(row(cbLine(e.text, null, cbExpectIcon(e.kind), null, cbStr(e.name)), c));
+    });
+    if (!L.length) return null;
+    const more = moreLine("p", "cbr__more", "below", br.expect_more);
+    more.dataset.word = "";                    // the design's form: "+12 more"
+    writeMoreOne(more);
+    const pane = h("section", "ref cbr", cap(cbStr(br.caption) || ""), h("ul", "cbr__list", L), more);
+    return held ? pane : cut(pane, 2.7);
+  }
+  /* The tally's second row (ruling U90): FIT, the class's stock fit (`ship.fit`'s three words, then
+     where they are from, muted; none when null, and none while downed), and RECENT, the last ships
+     (`tally.recent`: what, the ship, its time; "bad" in the bad tone). FIT goes at 6.4, a RECENT row at
+     6.3, the oldest first. */
+  function cbTallyRows(ship, tally, downed) {
+    const rows = [];
+    const f = !downed && cbObj(ship) ? cbObj(ship.fit) : null;
+    const fit = f ? [f.guns, f.missiles, f.shields].filter(cbStr) : [];
+    if (fit.length) {
+      rows.push(cut(h("div", "ofact", h("dt", "", "Fit"),
+                      h("dd", "", h("span", "", fit.join(" · ")), cbStr(f.from) ? h("span", "tally__from", f.from) : null)), 6.4));
+    }
+    cbList(cbObj(tally) ? tally.recent : null).slice(0, 3).filter((r) => cbStr(r.what)).forEach((r, i) => {
+      const rec = h("span", "trec" + (r.tone === "bad" ? " trec--bad" : ""), h("b", "trec__w", r.what),
+                    cbStr(r.ship) ? h("span", "", r.ship) : null, cbStr(r.text) ? h("span", "fdate", r.text) : null);
+      rows.push(cut(h("div", "ofact", h("dt", "", i ? "" : "Recent"), h("dd", "", rec)), 6.3));
+    });
+    return rows.length ? h("dl", "tally__x", rows) : null;
+  }
+  /* A picked family's card (ruling U89; COMBAT.md, "a family card"): the head (giver, `up_to` as the
+     tracker's tag, shape · setting · law · `contracts_text`), the lines (`group_text`, the site's
+     `text` and `own_text`, `harm`, each toned by its own tone key), then the facts. SOLO, RISK, REP, PAY
+     and MARKED always, "?" for a null key; NEEDS, BLUEPRINTS, FACES, SYSTEMS and OFFERED only when not
+     null. A kind of fact or of untoned line is one `data-group`, which leaves every card at once
+     (PG-16); a toned line stays. With the eight fact keys all null, the card carries the fixed held
+     line "?: solo, risk, rep, pay, marked", so that it never reads as all clear. */
+  const FAM_FACTS = [   // [key, caption, level, lines, always]
+    [["needs", "Needs", 6.1, 1, false], ["solo", "Solo", 6.2, 1, true], ["risk", "Risk", 6.5, 1, true], ["pay", "Pay", 6.0, 1, true]],
+    [["rep", "Rep", 6.7, 1, true], ["blueprints", "Blueprints", 6.8, 1, false], ["marks", "Marked", 6.3, 1, true],
+     ["encounter", "Faces", 6.4, 2, false]],
+    [["systems", "Systems", 6.6, 1, false], ["offered", "Offered", 6.9, 2, false]]];
+  const FAM_UNKNOWN = ["needs", "solo", "risk", "rep", "pay", "blueprints", "marks", "encounter"];
+  const FAM_LINES = [   // [the text, its tone key, icon, level, kind]
+    [(c) => c.group_text, "group_tone", "dot", 5.5, "fam-l-group"],
+    [(c) => (cbObj(c.site) ? c.site.text : null), "site_tone", "pin", 5.5, "fam-l-site"],
+    [(c) => (cbObj(c.site) ? c.site.own_text : null), "site_own_tone", "walk", 5.4, "fam-l-own"],
+    [(c) => c.harm, "harm_tone", "x", 5.3, "fam-l-harm"]];
+  function famCard(c, first) {
+    const lines = [];
+    for (const [text, toneKey, ic, lvl, kind] of FAM_LINES) {
+      const v = cbStr(text(c));
+      if (!v) continue;
+      const tone = c[toneKey];
+      const n = cbLine(v, cbToned(tone) ? tone : null, ic);
+      if (!cbToned(tone)) { n.dataset.group = kind; cut(n, lvl); }
+      lines.push(n);
+    }
+    if (FAM_UNKNOWN.every((k) => c[k] === null || c[k] === undefined)) {
+      lines.push(cbLine("?: solo, risk, rep, pay, marked", null, "dot", null, null, "cln--site"));
+    }
+    const cols = FAM_FACTS.map((col, ci) => {
+      const facts = col.filter((f) => f[4] || cbStr(c[f[0]])).map(([k, label, lvl, n]) => {
+        const fact = h("div", "ofact", h("dt", "", label), h("dd", "", t("span", "", cbStr(c[k]) || "?", n)));
+        fact.dataset.group = "fam-" + k;
+        if (k === "pay" && c.pay_from === "estimate") fact.dataset.est = "";
+        return cut(fact, lvl);
+      });
+      return facts.length ? h("div", "ofacts__col" + (ci === 2 ? " ofacts__col--wide" : ""), facts) : null;
+    });
+    const what = [c.shape, c.setting, c.law, c.contracts_text].filter(cbStr).join(" · ");
+    const card = h("div", "ore fam",
+      h("div", "ore__head", t("h2", "ore__name", cbStr(c.giver) || ""), cbStr(c.up_to) ? h("span", "trk__tag fam__up", c.up_to) : null,
+        what ? t("p", "ore__tier", what) : null),
+      lines.length ? h("ul", "fam__lines", lines) : null,
+      h("dl", "ofacts", cols));
+    return first ? card : countRow(card, 2.9);
+  }
+  /* The cards block (no contract shown): "Picked contract families", the estimates' source once
+     (`after_est_from`, after the fixed caption "est.:", only while a card's PAY estimate is in sight),
+     the cards in the model's order (the cards after the first go at 2.9, the last first, counted with
+     `after_more` on "+N more picked"). */
+  function famsBlock(cards, more, est) {
+    return B("fams", "act__hero fams frame", { cards: cards, more: more, est: est }, (d) => {
+      const mo = moreLine("p", "fams__more", "below", d.more);
+      mo.dataset.word = "picked";
+      writeMoreOne(mo);
+      return h("div", "",
+        h("div", "fams__top", t("p", "ores__from", "Picked contract families"), d.est ? h("span", "asof", "est.: " + d.est) : null),
+        h("div", "fams__cards", d.cards.map((c, i) => famCard(c, i === 0))),
+        mo);
+    });
+  }
+  // ---- end of Combat's records -------------------------------------------------------------------
+
   function vCombat(m, b) {
     const out = [headBlock("combat", m.where, b)];
+    // stage CB2 part A: the records beside a contract; the picked families' cards without one
+    const brief = m.contract ? cbObj(m.brief) : null;
+    const cards = m.contract ? [] : cbList(m.after);
+    const est = cbStr(m.after_est_from) && cards.some((c) => c.pay_from === "estimate") ? m.after_est_from : null;
+    const fams = cards.length ? famsBlock(cards, m.after_more, est) : null;
     if (m.on_foot) {
-      const side = !!(m.ship_left || m.law || m.health);
+      // with the cards drawn, a `law` that draws no pane makes no block (an empty one took a gap: review
+      // T489, fix round T499); without them a `law` object keeps main's "No contract" block
+      const side = !!(m.ship_left || m.health || (fams ? lawShown(m.law) : m.law));
+      if (fams) out.push(fams);
       if (m.contract || side) {
-        out.push(B("main", "act__main act__main--foot", { contract: m.contract, ship_left: m.ship_left, law: m.law, health: m.health }, (d) => {
+        out.push(B("main", "act__main act__main--foot", { contract: m.contract, ship_left: m.ship_left, law: m.law, health: m.health,
+                                                         brief: brief, cards: !!fams }, (d) => {
           const row = h("div", "");
-          row.appendChild(d.contract ? contractCard(d.contract, "full") : h("div", "empty", h("p", "empty__t", "No contract"), h("p", "empty__sub", "The log records no kills on foot.")));
+          if (d.contract) row.appendChild(cbColumn(cbCounted(contractCard(d.contract, "full")), d.brief));
+          else if (!d.cards) row.appendChild(h("div", "empty", h("p", "empty__t", "No contract"), h("p", "empty__sub", "The log records no kills on foot.")));
           const ref = h("div", "act__ref frame");
+          const recs = d.contract && d.brief ? cbRecords(d.brief) : null;   // the ref row's first pane, two columns wide
+          if (recs) ref.appendChild(recs);
           if (d.health) ref.appendChild(h("div", "ref ref--health", cap("Health"), h("p", "ref__big ref__big--warn", icon("warn"), t("span", "", d.health, 2))));
           if (d.ship_left) {
             ref.appendChild(h("div", "ref ref--ship", cap("Your ship"), h("p", "ref__big", icon("ship"), t("span", "", d.ship_left.name || "Your ship")),
@@ -1909,15 +2137,18 @@
       return out;
     }
     // With a contract its objective leads (the largest type on the view), and the session's tally
-    // follows it in smaller figures; without one the tally is the view's hero.
+    // follows it in smaller figures; without one the tally is the view's hero, but under the picked
+    // families' cards, which stand above it as a contract does (COMBAT.md, "Layout").
     // (`contractLeads`, not `lead`: that name is the builder lead(), plan T390 stage W2)
     const contractLeads = !!m.contract;
+    const minor = contractLeads || !!fams;
     const tallyAt = out.length;
+    if (fams) out.push(fams);
     if (m.tally || m.ship) {
-      out.push(B("hero", "act__hero figs tally frame" + (contractLeads ? " tally--minor" : ""), { ship: m.ship, tally: m.tally, downed: m.downed }, (d) => {
+      out.push(B("hero", "act__hero figs tally frame" + (minor ? " tally--minor" : ""), { ship: m.ship, tally: m.tally, downed: m.downed, minor: minor }, (d) => {
         const n = h("div", "");
         if (d.downed) cut(n, 3);           // downed: the contract matters more than the tally
-        else if (contractLeads) cut(n, 4);          // under a contract: a crowded view drops the tally before the controls
+        else if (d.minor) cut(n, 4);       // under a contract or the cards: a crowded view drops the tally before the controls
         const tl = d.tally || {};
         if (d.ship && !d.downed) {
           n.appendChild(h("div", "fig fig--ship", cap("Ship"), lead("p", "fig__name", d.ship.name, "cell", 2), d.ship.note ? t("p", "fig__sub", d.ship.note, 2) : null));
@@ -1928,6 +2159,8 @@
           n.appendChild(fig("Lost", String(tl.lost || 0), null, "ships", { cls: tl.lost > 0 ? "fig--bad" : "" }));
           n.appendChild(fig("Downed", String(tl.downed || 0), null, "times", { cls: tl.downed > 0 ? "fig--bad" : "" }));
         }
+        const x = cbTallyRows(d.ship, d.tally, d.downed);
+        if (x) n.appendChild(x);
         return n;
       }));
     }
@@ -1935,14 +2168,23 @@
     if (m.health && !(m.downed && /^(Downed|Dead)$/.test(m.health))) {
       out.splice(tallyAt, 0, B("health", "act__next act__next--warn", m.health, (d) => h("p", "", icon("warn"), h("span", "cap", "Health"), t("span", "", d, 2))));
     }
-    const lp = m.law && (m.law.jurisdiction || (m.law.marks || []).length);
+    const lp = lawShown(m.law);
     const mainAt = out.length - (m.tally || m.ship ? 1 : 0);   // just before the tally
     if (m.contract || lp) {
-      const main = B("main", "act__main" + (contractLeads ? " combat__lead" : ""), { contract: m.contract, law: m.law }, (d) => {
+      const main = B("main", "act__main" + (contractLeads ? " combat__lead" : ""), { contract: m.contract, law: m.law, brief: brief }, (d) => {
         const row = h("div", "");
-        if (d.contract) row.appendChild(contractCard(d.contract, "normal"));
+        if (d.contract) row.appendChild(cbColumn(cbCounted(contractCard(d.contract, "normal")), d.brief));
         const law = lawPane(d.law);
-        if (law) row.appendChild(cut(h("div", "act__ref frame", law), 4));
+        const recs = d.contract && d.brief ? cbRecords(d.brief) : null;
+        if (recs) {
+          // the side column: the records pane over the law pane, each giving way on its own (the row takes
+          // one column when both are gone: style.css, `.v--combat .act__main`)
+          const side = h("div", "act__ref frame", recs);
+          if (law) side.appendChild(cut(law, 4));
+          row.appendChild(side);
+        } else if (law) {
+          row.appendChild(cut(h("div", "act__ref frame", law), 4));
+        }
         return contractLeads ? row : cut(row, 2);
       });
       if (contractLeads) out.splice(mainAt, 0, main);

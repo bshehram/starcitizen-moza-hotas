@@ -4915,10 +4915,16 @@ class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
         for w, h, term in FOUR_SHAPES:
             self.shape(w, h, term)
             got = self.page.js(self.HERO)
-            self.assertEqual(self.page.js("(() => { const n = document.querySelector('#view-host > .act__hero');"
-                                          " return [n.classList.contains('is-cut'), n.dataset.cut,"
-                                          " document.getElementById('view').classList.contains('is-over')]; })()"),
-                             [False, "4", False], "%dx%d %s: the tally is kept and the view fits" % (w, h, term))
+            st = self.page.js("(() => { const n = document.querySelector('#view-host > .act__hero');"
+                              " const r = document.querySelector('#view-host .cbr');"
+                              " return [n.classList.contains('is-cut'), n.dataset.cut,"
+                              " document.getElementById('view').classList.contains('is-over'), !!r && !r.closest('.is-cut')]; })()")
+            if st[0]:
+                # stage CB2 part A: beside a contract the game's records stand (2.7), and the design gives
+                # the tally way before them (4: COMBAT.md, "The order of giving way")
+                self.assertEqual(st[1:], ["4", False, True], "%dx%d %s: the tally gave way for the records pane" % (w, h, term))
+                continue
+            self.assertEqual(st[:3], [False, "4", False], "%dx%d %s: the tally is kept and the view fits" % (w, h, term))
             self.assertTrue(got, "%dx%d %s: no hero" % (w, h, term))
             self.assertEqual([g[:2] for g in got], [g[:2] for g in before[(w, h, term)]], "%dx%d %s" % (w, h, term))
             self.assertEqual([g[0] for g in got if g[2]], [], "%dx%d %s: captions cut" % (w, h, term))
@@ -8038,13 +8044,14 @@ LEAD_READ = r"""
 
 # TY-R4: each lead under its stylesheet size put on the next larger step of its ladder (the ladder read
 # here, not the page's `data-ladder`), on its built lines: [cls, size tried, whole, the view overflows];
-# then put back as the fit left it.
+# then put back as the fit left it. A lead PG-15 capped below the objective (Combat, stage CB2 part A:
+# `data-capped`) is under its size on purpose, not for want of room, and is not tried.
 LEAD_LARGER = r"""
 (() => {
   const whole = WHOLE;
   const v = document.getElementById("view"), out = [];
   for (const n of document.querySelectorAll("#view-host .lead")) {
-    if (!n.offsetParent || !n.style.fontSize) continue;
+    if (!n.offsetParent || !n.style.fontSize || n.dataset.capped !== undefined) continue;
     const was = n.style.fontSize, lines = n.dataset.lines, size = parseFloat(getComputedStyle(n).fontSize);
     n.style.fontSize = "";
     const cs = getComputedStyle(n), own = parseFloat(cs.fontSize);
