@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 import scdash_testlib as lib
-from scdash import operatormode as om, riginput as ri, service
+from scdash import operatormode as om, refdata, riginput as ri, service
 
 MTQ, AB6 = ri.MTQ, ri.AB6
 
@@ -221,9 +221,10 @@ CELLS = {
         "GUN":     (("GUN", "?", "SCN", "MINE", "GUN", "?")),
     },
 }
-# A master switch from each state: (from, state) -> the operator after it.
+# A master switch from each state: (from, state) -> the operator after it. Into NAV it is NAV's default,
+# QTM, whatever the state (KEEP_ON_SWITCH False since 2026-12-09, task T507).
 SWITCHES = {
-    ("SCM", "none"): "?", ("SCM", "GUN"): "?", ("SCM", "MSL<GUN"): "?", ("SCM", "SCN"): "?", ("SCM", "MINE"): "?",
+    ("SCM", "none"): "QTM", ("SCM", "GUN"): "QTM", ("SCM", "MSL<GUN"): "QTM", ("SCM", "SCN"): "QTM", ("SCM", "MINE"): "QTM",
     ("NAV", "QTM<GUN"): "GUN", ("NAV", "QTM<MSL"): "?", ("NAV", "QTM<-"): "?", ("NAV", "SCN"): "?",
     ("NAV", "MINE"): "?", ("NAV", "none"): "?",
 }
@@ -269,8 +270,9 @@ class TheSeatAwareRule(unittest.TestCase):
 
     def test_the_open_points_ship_open(self):
         # Each is settled only on evidence (the session recorder, the user's captures): until then None.
+        # KEEP_ON_SWITCH was settled False on 2026-12-09 (task T507: the user's capture and word).
         self.assertEqual((om.LIST, om.KEEP_ON_SWITCH, om.TOGGLE_BACK, om.SCM_RETURN, om.TOGGLE_ENTERS),
-                         (None, None, None, None, None))
+                         (None, False, None, None, None))
         self.assertEqual(om.WORDS, ("GUN", "MSL", "SCN", "MINE", "SALV", "QTM"))
         self.assertEqual(om.UNKNOWN, "?")
 
@@ -292,7 +294,7 @@ class TheSeatAwareRule(unittest.TestCase):
         self.assertEqual(play(["K17", "SCM"]), ["?", "GUN"], "the press read in the first word's master (review T235, 1)")
         self.assertEqual(play(["K17", "SCM"], None), ["GUN", "GUN"])
         self.assertEqual(play(["SCM", "K17", None, "SCM", None, "SCM"]), [None, "GUN", "GUN", "GUN", "GUN", "GUN"])
-        self.assertEqual(play(["SCM", "K17", None, "NAV"]), [None, "GUN", "GUN", "?"], "None between is one switch")
+        self.assertEqual(play(["SCM", "K17", None, "NAV"]), [None, "GUN", "GUN", "QTM"], "None between is one switch")
         st = om.master(om.EMPTY, "NAV", GOLEM)
         self.assertEqual((st["operator"], st["master"]), (None, "NAV"))
         for bad in ("SCM ", "nav", 1, "STEALTH"):
@@ -327,7 +329,7 @@ class TheSeatAwareRule(unittest.TestCase):
         both = (GOLEM, SALVATION)
         self.assertEqual(play(["SCM", "K20", "K19", "K21", "K17", "T"], both), [None, "?", "SCN", "?", "GUN", "?"])
         self.assertEqual(play(["K17", "SCM"], both), ["?", "GUN"])
-        self.assertEqual(play(["SCM", "K19", "NAV", "SCM"], both), [None, "SCN", "?", "?"])
+        self.assertEqual(play(["SCM", "K19", "NAV", "SCM"], both), [None, "SCN", "QTM", "?"])
         self.assertEqual(play(["SCM", "K21", "T"], (GOLEM, {}, "x")), play(["SCM", "K21", "T"], GOLEM),
                          "a malformed record is left out")
         self.assertEqual(play(["SCM", "K21", "T"], [GOLEM]), play(["SCM", "K21", "T"], GOLEM), "a list as a tuple")
@@ -343,17 +345,41 @@ class TheSeatAwareRule(unittest.TestCase):
         # T216's scripts/repro.py R1 to R6, now giving "?" or the game's word, never a wrong word.
         self.assertEqual(play(["SCM", "K19", "T", "T", "T"]), [None, "SCN", "?", "?", "?"], "R1")
         self.assertEqual(play(["SCM", "K20", "T"]), [None, "MINE", "?"], "R2")
-        self.assertEqual(play(["SCM", "K18", "NAV", "SCM"]), [None, "MSL", "?", "?"], "R3")
+        self.assertEqual(play(["SCM", "K18", "NAV", "SCM"]), [None, "MSL", "QTM", "?"], "R3")
         self.assertEqual(play(["NAV", "K17", "T"]), [None, "?", "?"], "R4")
         self.assertEqual(play(["SCM", "K17", "K21"]), [None, "GUN", "GUN"], "R5: the Golem has no Salvage")
         self.assertEqual(play(["SCM", "K19", "K18", "T"]), [None, "SCN", "MSL", "?"], "R6")
 
     def test_the_everyday_paths_keep_their_word(self):
         self.assertEqual(play(["SCM", "K17", "T", "T", "T"]), [None, "GUN", "MSL", "GUN", "MSL"])
-        self.assertEqual(play(["SCM", "K17", "NAV", "SCM"]), [None, "GUN", "?", "GUN"],
+        self.assertEqual(play(["SCM", "K17", "NAV", "SCM"]), [None, "GUN", "QTM", "GUN"],
                          "GUN, a quantum trip, back: GUN in every reading of the open points")
         self.assertEqual(play(["SCM", "K19", "T", "K17"]), [None, "SCN", "?", "GUN"], "a detent ends the \"?\"")
-        self.assertEqual(play(["SCM", "NAV", "K19", "SCM"]), [None, "?", "SCN", "?"])
+        self.assertEqual(play(["SCM", "NAV", "K19", "SCM"]), [None, "QTM", "SCN", "?"])
+
+    def test_a_switch_into_nav_reads_qtm_in_every_fleet_seat(self):
+        # Task T507 (KEEP_ON_SWITCH settled False, 2026-12-09): a switch into NAV reads NAV's default, QTM,
+        # after a seat entry with no press seen and after every SCM mode, in each fleet seat's record as
+        # the committed table has it, under either array (LIST) and with LIST open. Never "?".
+        ref = refdata.shared()
+        fleet = ("ANVL_C8R_Pisces", "ANVL_Liberator", "DRAK_Golem_OX", "DRAK_Golem_Teach", "ORIG_m80")
+        records = {c: ref.operator_modes(c) for c in fleet}
+        self.assertEqual({c: r["record"] for c, r in records.items()},
+                         {"ANVL_C8R_Pisces": "OperatorModeAvailability_CombatSeat",
+                          "ANVL_Liberator": "OperatorModeAvailability_CombatSeat",
+                          "DRAK_Golem_OX": "OperatorModeAvailability_SalvageSeat_Missiles",
+                          "DRAK_Golem_Teach": "OperatorModeAvailability_DRAK_Golem_MiningSeat",
+                          "ORIG_m80": "OperatorModeAvailability_CombatSeat"})
+        for which in (None,) + om.LISTS:
+            with mock.patch.object(om, "LIST", which):
+                for cls, seat in records.items():
+                    self.assertEqual(play(["SCM", "NAV"], seat), [None, "QTM"], (which, cls, "seat entry"))
+                    for k in sorted(om.KNOB):
+                        got = play(["SCM", "K%d" % k, "NAV"], seat)
+                        self.assertEqual(got[-1], "QTM", (which, cls, k, got))
+        # What is left: a seat whose record is not known follows every record of the table, and two of
+        # them give NAV another default (CombatSeat_Missiles_Only's second array MSL, GravLev GUN).
+        self.assertEqual(play(["SCM", "NAV"], ref.operator_records()), [None, "?"])
 
     def test_a_seat_without_missile_refuses_the_toggle(self):
         self.assertEqual(play(["SCM", "K17", "T", "K18", "K21", "T"], SALVATION), [None, "GUN", "GUN", "GUN", "SALV", "SALV"])
@@ -400,7 +426,7 @@ class TheSeatAwareRule(unittest.TestCase):
         self.assertTrue(t.press(MTQ, 17))
         before = t.model
         self.assertTrue(t.master("NAV"))
-        self.assertEqual(t.model, {"operator": "?", "laser": None})
+        self.assertEqual(t.model, {"operator": "QTM", "laser": None})
         self.assertEqual(before, {"operator": "GUN", "laser": None}, "replaced, never changed in place")
         self.assertEqual(t.state["master"], "NAV")
 

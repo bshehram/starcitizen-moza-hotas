@@ -119,18 +119,24 @@ LASER_TOGGLE = 24                             # AB6 (the MHG rocker's center), M
 # or 18, or a toggle, in NAV with the HUD captured.
 LIST = None
 LISTS = ("masterModes", "operatorModeByMasterMode")
-# KEEP_ON_SWITCH [verify, T216 step 9]: on a master switch, does an operator the new master allows stay
-# (True), or does the game go to the new master's default (False)? Settled by a switch from SCN or MINE.
-# Most switches into NAV in the recordings come straight after a seat entry, with no operator press seen
-# (the operator None): with this open they read "NAV/?" (None where the mode is kept, QTM where it is not),
-# and with it False they would read "NAV/QTM" in every fleet seat, whatever LIST is (both arrays give
-# NAV the default QTM there) (task T448). Not settled by the user's word of
-# 2026-12-08, about 6:02 PM, "regular NAV QT mode" in the Liberator, said after a seat entry, the NAV key
-# (6:01:00 PM) and the quantum drive engaged (the SPD key, 6:01:33 PM) [told; the presses seen in that
-# session's recording]: the game shows its "QT ENGAGE" and "EXIT QT" hints only in the QuantumNavigation
-# operator mode [game: ControlHintsConfig_PU_Vehicle, display conditions only], so a jump may need QTM or set
-# it, and QT during a jump says nothing about what the switch did [verify].
-KEEP_ON_SWITCH = None
+# KEEP_ON_SWITCH: on a master switch, does an operator the new master allows stay (True), or does the
+# game go to the new master's default (False)? Settled False on 2026-12-09 (task T507, the lead's ruling
+# on the user's ask of about 8:27 AM that day, "please get rid of that question mark"): the user's Game
+# Bar capture of 2026-12-09, 8:26:13 AM, shows the Golem OX's HUD at "NAV QT" with a quantum target set
+# while the band read "NAV/?" [seen]; the user's word of 2026-12-08, about 6:02 PM, "regular NAV QT mode"
+# in the Liberator after a seat entry and the NAV key [told]; and the game shows its "QT ENGAGE" hint only
+# in the QuantumNavigation operator mode [game: ControlHintsConfig_PU_Vehicle, display conditions only].
+# Neither the capture nor the word comes from a switch made from Scan or Mining with no quantum target
+# or jump between, so that the game never keeps a mode NAV allows is not seen [verify].
+# With it False a switch into NAV reads NAV's default, QTM (the band's "NAV/QTM"), in every seat of the
+# fleet (the CombatSeat, SalvageSeat_Missiles and DRAK_Golem_MiningSeat records), from a seat entry with
+# no press seen or from any SCM mode, under either LIST: both arrays give NAV the default QTM in each.
+# A seat whose record is not known still reads "NAV/?": the table's CombatSeat_Missiles_Only record
+# gives NAV the default MSL in its second array, and GravLev GUN. LIST still decides a knob detent 17 or
+# 18 and the toggle in NAV; SCM_RETURN still decides a switch back to SCM. Before (task T448): most
+# switches into NAV in the recordings came straight after a seat entry, with no operator press seen, and
+# read "NAV/?" (None in the worlds that kept the mode, QTM in the others).
+KEEP_ON_SWITCH = False
 # TOGGLE_BACK [verify, T216 steps 3 and 5]: the toggle from Missile goes to the master's default
 # ("default"; a community line read only as a search summary says so [ref, weak]) or to the mode before
 # Missile ("before"). The program's switchToCachedOperatorModeOnExit sits among turret fields [game: its

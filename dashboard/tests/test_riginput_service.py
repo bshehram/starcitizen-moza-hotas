@@ -409,11 +409,22 @@ class TheMasterAndTheSeat(TheResets):
         version = svc._rig_version
         ro.model = seated(master="NAV")
         self.turn(svc)
-        self.assertEqual(self.op(svc), "?", "NAV's two lists disagree on MSL: not known, never NAV/MSL")
+        self.assertEqual(self.op(svc), "QTM", "KEEP_ON_SWITCH False (T507): NAV's default, never NAV/MSL")
         self.assertGreater(svc._rig_version, version)
         self.assertEqual(svc.operator.state["master"], "NAV")
         mode = board(svc)["readouts"]["ship"]["mode"]
-        self.assertEqual(mode["text"], "NAV/?")
+        self.assertEqual(mode["text"], "NAV/QTM")
+
+    def test_a_seat_entry_then_the_nav_key_reads_nav_qtm(self):
+        # Task T507 (the user, 2026-12-09, about 8:27 AM: "please get rid of that question mark"): a seat
+        # entry, SCM with no operator press, then the NAV key. KEEP_ON_SWITCH False: NAV's default, never "?".
+        svc, stub, ro = self.started(seated(cls="DRAK_Golem_OX", entries=1))
+        self.assertIsNone(self.op(svc))
+        self.assertEqual(svc.operator.state["master"], "SCM")
+        ro.model = seated(cls="DRAK_Golem_OX", entries=1, master="NAV")
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "QTM")
+        self.assertEqual(board(svc)["readouts"]["ship"]["mode"]["text"], "NAV/QTM")
 
     def test_a_master_gone_and_back_is_no_switch_and_no_reset(self):
         svc, stub, ro = self.started(seated())
@@ -429,7 +440,7 @@ class TheMasterAndTheSeat(TheResets):
         stub.press((MTQ, 17), (MTQ, 21))
         self.turn(svc)
         self.assertEqual(self.op(svc), "GUN", "the Golem's pilot seat has no Salvage [game]")
-        for word, want in (("NAV", "?"), ("SCM", "GUN")):
+        for word, want in (("NAV", "QTM"), ("SCM", "GUN")):
             ro.model = seated(master=word)
             self.turn(svc)
             self.assertEqual(self.op(svc), want, word)
