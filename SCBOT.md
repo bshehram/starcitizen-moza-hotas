@@ -260,12 +260,15 @@ So the docs, memory and the page all mark how each thing is known, and I want th
 Speed and tokens matter more than a second pair of eyes on everything. A simple update must not
 take hours.
 
+- **Commit first.** Nothing sits uncommitted waiting for a review or a test run: a change is
+  committed and pushed as soon as it is built. Tests and a review come after the commit, and only
+  if needed; what they find is a follow-up commit. Git is the rollback point.
 - **Small changes** (a constant, a few lines, wording, doc text, a test that pins it): you make
-  them yourself, run only the test files they touch, commit, push, restart the dashboard if
-  needed. No crew member, no reviewer, no queue entry. Minutes, not an hour.
-- **Features:** one Worker builds and runs the test files its change touches; you check the result
-  and commit. A Reviewer only for risky code (the request guard, keys and tokens, anything that
-  writes my data or the game's), and then one round, no confirming round.
+  them yourself, commit, push, restart the dashboard if needed, then run the test files they touch.
+  No crew member, no reviewer, no queue entry. Minutes, not an hour.
+- **Features:** one Worker builds; you commit what it built; then the test files its change touches
+  run. A Reviewer only for risky code (the request guard, keys and tokens, anything that writes my
+  data or the game's), after the commit, one round, no confirming round.
 - **Plans:** one Architect; no second Architect reviewing the plan, unless I ask. **Designs:** the
   Designer's captures come straight to me to choose; no review round before I see them.
 - **The whole suite** runs in the background once at the end of a batch, not before every commit;
