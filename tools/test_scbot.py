@@ -3201,6 +3201,89 @@ class Install(Sandbox):
                       "install)", lines)
         self.assertIn("idleCompaction: put back to true", lines)
 
+    def test_R15_install_warns_when_a_switch_that_stops_compaction_stays_set(self):
+        # Review T535 finding 5: install exited 0 without a word while a DISABLE_AUTO_COMPACT it
+        # did not set (before the first install, no record, outside --scope) stayed in place.
+        def warnings(out):
+            return [l for l in out.splitlines() if l.startswith("warning: ")]
+        self.project.write_text(json.dumps({"env": {"DISABLE_AUTO_COMPACT": "1"}}))
+        code, out = self.cli("install", "--scope", "project", "--dry-run", *self.where)
+        self.assertEqual(code, 0)
+        found = warnings(out)
+        self.assertEqual(len(found), 1, out)
+        for words in (str(self.project), "DISABLE_AUTO_COMPACT=1", "no install record",
+                      "No session compacts", "restart the session"):
+            self.assertIn(words, found[0])
+        self.assertEqual(self.cli("install", "--scope", "project", *self.where)[0], 0)
+        # Installed, and the user's own value from before is still there: said at each install.
+        code, out = self.cli("install", "--scope", "project", *self.where)
+        found = warnings(out)
+        self.assertEqual(len(found), 1, out)
+        self.assertIn("there before the first install, or was set by hand", found[0])
+        # The user file, outside --scope, holding the 2026-12-04 install's value.
+        record_path = self.root / ".claude/scbot/installed.json"
+        record = json.loads(record_path.read_text())
+        record["targets"][str(self.user)] = {
+            "keys": {}, "env": {"DISABLE_COMPACT": {"had": False, "value": None, "set": "1"}},
+            "existed": False, "byte_restore": True, "backup": "", "before_sha": None,
+            "state": "installed", "after_sha": ""}
+        record_path.write_text(json.dumps(record))
+        self.user.write_text(json.dumps({"env": {"DISABLE_COMPACT": "1"}}))
+        project = json.loads(self.project.read_text())
+        del project["env"]["DISABLE_AUTO_COMPACT"]
+        self.project.write_text(json.dumps(project))
+        code, out = self.cli("install", "--scope", "project", *self.where)
+        found = warnings(out)
+        self.assertEqual(len(found), 1, out)
+        self.assertIn(str(self.user), found[0])
+        self.assertIn("outside this install's --scope", found[0])
+        # Retired by an install of both: no warning; a false value is none either.
+        code, out = self.cli("install", "--scope", "all", *self.where)
+        self.assertEqual(warnings(out), [], out)
+        self.user.write_text(json.dumps({"env": {"DISABLE_AUTO_COMPACT": "0"}}))
+        self.assertEqual(warnings(self.cli("install", "--scope", "all", *self.where)[1]), [])
+
+    def test_R16_check_fails_on_the_pct_override_and_a_string_auto_compact_enabled(self):
+        # Review T535 finding 6.
+        self.cli("install", "--scope", "all", *self.where)
+        self.assertEqual(self.cli("check", *self.where)[0], 0)
+        local = self.root / ".claude/settings.local.json"
+        user = json.loads(self.user.read_text())
+        project = json.loads(self.project.read_text())
+        cases = [
+            (local, {"env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "50"}},
+             "project local settings set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50"),
+            (self.user, dict(user, env={"claude_autocompact_pct_override": "95"}),
+             "user settings set claude_autocompact_pct_override=95"),
+            (self.project, dict(project, env=dict(project["env"],
+                                                  CLAUDE_AUTOCOMPACT_PCT_OVERRIDE="100")),
+             "project settings set CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=100"),
+            (local, {"autoCompactEnabled": "false"},
+             'project local settings write autoCompactEnabled as the string "false"'),
+            (self.user, dict(user, autoCompactEnabled="false"),
+             'user settings write autoCompactEnabled as the string "false"'),
+            (self.project, dict(project, autoCompactEnabled="true"),
+             'project settings write autoCompactEnabled as the string "true"'),
+        ]
+        for path, obj, want in cases:
+            before = path.read_bytes() if path.exists() else None
+            path.write_text(json.dumps(obj))
+            code, out = self.cli("check", *self.where)
+            self.assertEqual(code, 1, want)
+            self.assertIn("FAIL  " + want, out)
+            if before is None:
+                path.unlink()
+            else:
+                path.write_bytes(before)
+        self.assertEqual(self.cli("check", *self.where)[0], 0)
+        os.environ["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = "80"     # the shell's: a note only
+        try:
+            code, out = self.cli("check", *self.where)
+        finally:
+            del os.environ["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"]
+        self.assertEqual(code, 0)
+        self.assertIn("this shell has CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80 set", out)
+
     def test_check_reports_the_dashboards_variable_in_a_settings_file(self):
         # T105: SCBOT_SESSION_KIND is the dashboard's, for its own session only.
         self.cli("install", "--scope", "all", *self.where)
@@ -3601,7 +3684,7 @@ class Compact(Sandbox):
         self.assertNotIn("pending closing", prompt)
         self.assertEqual(self.session()["mode"], "compact")
         code, out = self.cli("status", "--session", "SCBOT-1")
-        self.assertIn("SCBOT-1  s1  live  mode compacts", out)
+        self.assertIn("SCBOT-1  s1  live  this session compacts", out)
 
     def test_R3_the_state_notice_at_75_and_80_once_each_per_compaction_cycle(self):
         self.hook("SessionStart", source="startup")
@@ -3669,6 +3752,41 @@ class Compact(Sandbox):
         code, out = self.cli("status", "--session", "SCBOT-1")
         self.assertIn("not measured since its compaction", out)
 
+    def test_R4_a_reply_after_the_boundary_with_no_usage_is_a_fault_not_the_boundary_s_figure(self):
+        # Review T535 finding 1: replies in a format the guard cannot read, after a boundary,
+        # were passed over and the reading stuck at postTokens (or at "no figure") for good.
+        self.hook("SessionStart", source="startup")
+        odd = json.dumps({"type": "assistant", "message": {"model": FABLE, "tokens": {"in": 5}}})
+        zero = json.dumps({"type": "assistant", "message": {"model": FABLE, "usage": {
+            "input_tokens": 0, "output_tokens": 0}}})
+        bad = json.dumps({"type": "assistant", "message": {"model": FABLE, "usage": "many"}})
+        result = json.dumps({"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": "x"}]}})
+        for post in (16_298, None):
+            for reply in (odd, zero, bad):
+                path = self.write("s1", entry(pct(60)), boundary(post=post), SUMMARY,
+                                  *([reply, result] * 3))
+                m = scbot.measure(str(path))
+                self.assertEqual(m.get("fault"), "unreadable", (post, reply, m))
+                self.assertIn("after the compaction", m["detail"])
+                self.assertEqual(m["boundary"]["uuid"], "b-1")      # still recorded (R9)
+                self.assertIsNone(scbot.last_usage(path, True))
+        self.tool("Read", file_path="x")
+        self.assertIn("no usage in a reply after the compaction", self.log())
+        self.assertEqual(self.session()["compactions"][0]["seen"], ["meter"])
+        # Not faults: a synthetic reply, a line still being written, another conversation's
+        # reply, and an unreadable reply from before the boundary.
+        synthetic = json.dumps({"type": "assistant", "message": {"model": "<synthetic>"}})
+        side = json.dumps({"type": "assistant", "isSidechain": True, "message": {"model": FABLE}})
+        for lines in ((synthetic,), ('{"type": "assistant", "message": {"mod',), (side,)):
+            path = self.write("s1", entry(pct(60)), boundary(), SUMMARY, *lines)
+            self.assertEqual(scbot.measure(str(path))["tokens"], 16_298, lines)
+        path = self.write("s1", odd, boundary(), SUMMARY)
+        self.assertEqual(scbot.measure(str(path))["tokens"], 16_298)
+        # A readable reply after the unreadable one is the reading, as before the boundary.
+        path = self.write("s1", entry(pct(60)), boundary(), SUMMARY, odd, entry(pct(4)))
+        self.assertEqual(scbot.measure(str(path))["tokens"], pct(4))
+
     def test_R4_a_sub_agent_s_boundary_counts_only_for_that_sub_agent(self):
         path = self.write("s1", entry(pct(60)), boundary(sidechain=True), SUMMARY)
         self.assertEqual(scbot.measure(str(path))["tokens"], pct(60))
@@ -3707,7 +3825,7 @@ class Compact(Sandbox):
         self.closing()
         self.hook("SessionStart", source="startup")
         code, out = self.cli("status", "--session", "SCBOT-1")
-        self.assertIn("mode cannot compact (DISABLE_AUTO_COMPACT set)", out)
+        self.assertIn("this session cannot compact (DISABLE_AUTO_COMPACT set)", out)
         self.assertIn("compactions 0", out)
         self.assertIn("state file: none (.claude/scbot/lead/SCBOT-1/STATE.md)", out)
         del os.environ["DISABLE_AUTO_COMPACT"]
@@ -3723,14 +3841,14 @@ class Compact(Sandbox):
         state.write_text("# SCBOT-1 state\n", encoding="utf-8")
         os.utime(state, (time.time() - 600, time.time() - 600))
         code, out = self.cli("status", "--session", "SCBOT-1")
-        self.assertIn("mode compacts", out)
+        self.assertIn("this session compacts", out)
         self.assertIn("compactions 2", out)
         self.assertIn("trigger manual  tokens 513,526 before, 16,298 after", out)
         self.assertIn("seen PostCompact, meter  missing: PreCompact, SessionStart", out)
         self.assertIn("recover: still to read SCBOT.md, .claude/scbot/lead/SCBOT-1/STATE.md", out)
         self.assertIn("state file: .claude/scbot/lead/SCBOT-1/STATE.md, written 10 min ago", out)
-        self.assertIn("mode compacts", self.cli("crew", "--session", "SCBOT-1")[1])
-        self.assertIn("mode compacts", self.cli("meter", "--session", "SCBOT-1")[1])
+        self.assertIn("this session compacts", self.cli("crew", "--session", "SCBOT-1")[1])
+        self.assertIn("this session compacts", self.cli("meter", "--session", "SCBOT-1")[1])
 
     def test_R13_status_shows_each_member_s_task_and_handoff_state(self):
         self.transcript("s1", pct(20))
@@ -3879,6 +3997,43 @@ class Recovery(Sandbox):
         self.assertIn("hold is lifted", self.told_user(result))
         self.hook("UserPromptSubmit", prompt="next")         # a newer moment: held again
         self.assertTrue(self.denied(self.tool("Grep", pattern="x")))
+
+    def test_R5_a_clock_that_steps_back_does_not_keep_the_hold_on(self):
+        # Review T535 finding 2: moments taken while the clock ran an hour ahead held the
+        # session after a fresh write of the state file, until the clock caught up.
+        self.hook("SessionStart", source="startup")
+        self.shift = HOUR                                     # the clock an hour ahead
+        self.hook("UserPromptSubmit", prompt="next")          # prompt_t an hour ahead
+        self.start("a1")                                      # crew.t an hour ahead
+        self.transcript("s1", pct(86))
+        self.assertTrue(self.denied(self.read_x()))           # hold_t an hour ahead
+        self.shift = 0.0                                      # the clock steps back
+        state = self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"
+        self.assertFalse(self.denied(self.tool("Write", file_path=str(state))))
+        self.state()                                          # the write lands
+        self.assertFalse(self.denied(self.read_x()))
+        self.shift = 5.0                                      # and stays enough, later too
+        result = self.read_x()
+        self.assertFalse(self.denied(result))
+        self.assertEqual(self.told_user(result), "")         # fresh, not the fail-open fault
+        record = self.session()
+        for key in ("hold_t", "prompt_t"):
+            self.assertLessEqual(record[key], time.time() + 1, key)
+        self.assertLessEqual(os.stat(scbot.session_dir("s1") / "crew.t").st_mtime,
+                             time.time() + 1)
+        self.assertIn("the clock stepped back", self.log())
+        # A crew event after the write still holds it again, as before.
+        self.state()
+        self.shift = 10.0
+        self.stop("a1")
+        self.assertIn("older than the newest start, stop or report of a crew member",
+                      self.reason(self.read_x()))
+        # The reading alone is capped too: a moment ahead never names a time to come.
+        self.shift = 20.0
+        self.edit_session("s1", prompt_t=time.time() + HOUR)
+        self.assertIn("older than the user's newest prompt",
+                      scbot.state_stale(self.session()))
+        self.assertLessEqual(scbot.newest_moment(self.session()), scbot.now())
 
     def test_R7_the_lead_s_compaction_writes_the_snapshot_and_keeps_the_state_file(self):
         self.transcript("s1", pct(89))

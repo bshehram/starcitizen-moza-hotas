@@ -193,9 +193,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     (`closing_pre_tool`: 60, 80, 90); otherwise it compacts (`compact_pre_tool`): nothing is
     pending, the state notice at 75 and 80 once per compaction cycle, the hold from 85, reading
     closed at 95 with the user told to type `/compact`. Each hook keeps the mode in the record
-    (`note_mode`), and `status`, `crew` and `meter` print it from there ("mode compacts", "mode
-    cannot compact"), never from the shell's environment. The start notice carries "this session
-    compacts" or "this session cannot compact", the words `SCBOT.md` tells a session to look for.
+    (`note_mode`), and `status`, `crew` and `meter` print it from there ("this session compacts",
+    "this session cannot compact (DISABLE_AUTO_COMPACT set)"), never from the shell's environment.
+    The start notice carries the same two phrases, the words `SCBOT.md` tells a session to look
+    for (`status` used "mode compacts" until review T535 finding 3).
     The tests clear both variables in `Sandbox` and a closing-mode test calls `closing()`.
   - **Files** under `.claude/scbot/lead/<label>/`: `STATE.md` (the lead's; the guard reads its
     time, and its second line for R12), `SNAPSHOT.md` (the guard's, rewritten at each `PreCompact`
@@ -206,7 +207,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **The meter across a compaction** (`read_usage`, `boundary_of`): a main-chain
     `compact_boundary` met before any reply ends the search, so a figure from before it is never
     used; its `postTokens` is the reading, and without one there is none (and no fault) until the
-    next reply. A sub-agent's boundary counts only in its own transcript.
+    next reply. A sub-agent's boundary counts only in its own transcript. A reply after the
+    boundary that holds no usage the guard can read (`unread_reply`: not synthetic, no positive
+    usage) is a fault, `unreadable`, with or without `postTokens`, and the fault carries the
+    boundary so the compaction is still recorded (review T535 finding 1; before, the reading
+    stuck at `postTokens`). Seen 2026-12-09: none of 24,181 replies in the 80 newest transcripts,
+    828 of them after a boundary, was without usage.
   - **Three hooks and the meter record one compaction** (`note_compaction`): `PreCompact` (left as
     `record["precompact"]`), `PostCompact`, `SessionStart` with source `compact`, and the meter
     meeting a boundary not recorded yet. Entries are keyed by the boundary's uuid, read from the
@@ -232,7 +238,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     user's newest prompt (`prompt_t`), what `lead-reserve` does not leave open is refused, and a
     resume. A write of the state file is always open; a write call of it after the newest moment
     that leaves the file stale (a path that cannot be written) lifts the hold with a fault said.
-    File times are compared with one second of slack (`CLOCK_SLACK`).
+    File times are compared with one second of slack (`CLOCK_SLACK`). Each moment is capped at
+    now (`hold_moments`), and under the hold a moment later than now (the clock stepped back) is
+    moved back to now in the record and the crew marker (`settle_moments`, logged), so a write
+    of the state file after it holds; a cap at the reading alone moves with the clock and would
+    hold again a second after the write (review T535 finding 2).
   - **The gate** (`gate_step`, both modes): while `recover` is set, `Agent`, `Task`, `Workflow`
     and a `SendMessage` to a finished member are refused until the lead has read, with the Read
     tool, `SCBOT.md` and a role prompt whole (no offset, no limit) and the state file (the
@@ -256,9 +266,15 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `DISABLE_COMPACT` set true in any of the three settings files, the project's
     `autoCompactEnabled` not true or `idleCompaction` not false, the local file switching either
     back, a compaction window under 900,000 (`WINDOW_MIN`) anywhere, `PostCompact` not hooked, and
-    a `PreCompact` hook of ours still matching `auto`; it notes a shell started before the switch.
+    a `PreCompact` hook of ours still matching `auto`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in any
+    file's env, and `autoCompactEnabled` written as a string (review T535 finding 6); it notes a
+    shell started before the switch, or with that variable set. `install` prints a `warning:`
+    line for each `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` still set true in the project or the
+    user file once it is done (`compact_off_left`: there before the first install, no install
+    record, set by hand, or outside `--scope`), and says the session must be restarted; it still
+    exits 0 (review T535 finding 5).
   - Tests: the classes `Compact` (G1), `Recovery` (G2) and `Handoff` (R13, R14), and the R15 and
-    R16 tests in `Install`; 207 tests in about 18 s (2026-12-09). Each rule was taken out of a
+    R16 tests in `Install`; 211 tests in about 18 s (2026-12-09, after the fix round T535F). Each rule was taken out of a
     copy: G1 18 of 18, G3's install and check 11 of 11, G2 51 of 51, R13 and R14 16 of 16 caught
     (the scripts are in the builders' scratchpads; their lists in `.claude/scbot/notes/T535/`).
   **The queue's overlap rule** (`cmd_queue`, since T267, 2026-12-04, with review T269's fix

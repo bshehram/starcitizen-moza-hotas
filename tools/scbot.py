@@ -529,7 +529,30 @@ def boundary_of(entry, offset):
             "pre": count("preTokens"), "post": count("postTokens")}
 
 
-def read_usage(path, main_only, size=None, marks=None):
+ASSISTANT_TYPE = re.compile(rb'"type"\s*:\s*"assistant"')   # an entry's own type, unescaped
+
+
+def unread_reply(line, main_only):
+    """Whether a transcript line is a reply from a model (as turn_written counts one: not
+    synthetic, its message an object) that holds no usage the guard can read."""
+    try:
+        entry = json.loads(line)
+    except ValueError:                       # a line still being written is not a reply yet
+        return False
+    if not isinstance(entry, dict) or entry.get("type") != "assistant" or \
+            (main_only and entry.get("isSidechain")):
+        return False
+    message = entry.get("message")
+    if not isinstance(message, dict) or str(message.get("model") or "").startswith("<"):
+        return False
+    usage = message.get("usage")
+    try:
+        return not sum(int(usage.get(k) or 0) for k in USAGE_KEYS) > 0
+    except (TypeError, ValueError, AttributeError):
+        return True
+
+
+def read_usage(path, main_only, size=None, marks=None, odd=None):
     """(tokens, model) from the newest assistant entry that carries usage, or None when there
     is none. Raises OSError when the file cannot be read. `size`, when given, is where the
     file ends for this reading (see measure_path); bytes past it are not read.
@@ -541,12 +564,18 @@ def read_usage(path, main_only, size=None, marks=None):
     boundaries included, does not count. `marks`, a list, gets the boundary when one ended
     the search.
 
+    A reply after that boundary with no usage the guard can read (unread_reply) means a format
+    it does not understand, not "no reply yet": the result is then None, whatever the boundary
+    holds, and `odd`, a list, gets the reply's place in the file, for measure_path to say as a
+    fault (review T535 finding 1: the reading stuck at postTokens through 50 such replies).
+
     The transcript format is internal to Claude Code and can change with a version. A
     synthetic entry (model '<synthetic>', written for an error) and one with no usage are
-    passed over."""
+    passed over. Seen on this PC (2026-12-09): none of 24,181 replies in the 80 newest
+    transcripts, 828 of them after a boundary, was without usage."""
     size = os.path.getsize(path) if size is None else size
     block, scanned, tail = 1 << 18, 0, b""
-    boundary = None
+    boundary = unread = None
     with open(path, "rb") as f:
         pos = size
         while pos > 0 and scanned < (96 << 20):
@@ -581,10 +610,19 @@ def read_usage(path, main_only, size=None, marks=None):
                     if boundary:
                         if isinstance(marks, list):
                             marks.append(boundary)
+                        if unread is not None:       # a reply after it the guard cannot read
+                            if isinstance(odd, list):
+                                odd.append(unread)
+                            return None
                         if not boundary["post"]:
                             return None
                         continue
-                if b'"usage"' not in line or b"assistant" not in line:
+                if b"assistant" not in line:
+                    continue
+                if b'"usage"' not in line:
+                    if boundary is None and unread is None and ASSISTANT_TYPE.search(line) \
+                            and unread_reply(line, main_only):
+                        unread = offset
                     continue
                 try:
                     entry = json.loads(line)
@@ -605,9 +643,11 @@ def read_usage(path, main_only, size=None, marks=None):
                 try:
                     total = sum(int(usage.get(k) or 0) for k in USAGE_KEYS)
                 except (TypeError, ValueError, AttributeError):
-                    continue
+                    total = 0
                 if total > 0:
                     return total, model
+                if unread is None:
+                    unread = offset
     if boundary:
         return boundary["post"], ""
     return None
@@ -794,16 +834,21 @@ def measure_path(path, main_only, fallback=""):
 
     After a compaction (read_usage) the result also carries the boundary ("boundary"), and a
     boundary with no postTokens gives {'after_compaction': True, 'boundary', 'path'}: no figure
-    until the next reply, and no fault (plan T529, R4). `fallback` stands in for the model of
+    until the next reply, and no fault (plan T529, R4). A reply after the boundary with no usage
+    the guard can read is a fault, with or without postTokens, carrying the boundary so the
+    compaction is still recorded (review T535 finding 1). `fallback` stands in for the model of
     a boundary's reading with no reply before it (the session record's model)."""
-    marks = []
+    marks, odd = [], []
     try:
         size = os.path.getsize(path)
-        found = read_usage(path, main_only, size, marks=marks)
+        found = read_usage(path, main_only, size, marks=marks, odd=odd)
     except FileNotFoundError:
         return {"fault": "missing", "detail": rel(path)}
     except OSError as error:
         return {"fault": "unreadable", "detail": "%s: %s" % (rel(path), error.__class__.__name__)}
+    if odd:
+        return {"fault": "unreadable", "detail": "no usage in a reply after the compaction in %s"
+                % rel(path), "boundary": marks[0]}
     if marks and not found:
         return {"after_compaction": True, "boundary": marks[0], "path": str(path)}
     if not found:
@@ -1063,12 +1108,15 @@ def note_mode(record):
 
 
 def mode_text(record):
-    """The mode in the words the prompts look for, from the record (not from this process)."""
+    """The mode in the words the prompts look for, from the record (not from this process):
+    SCBOT.md (*A session that cannot compact*) says `status` says "this session cannot
+    compact", and the start notice uses the same two phrases."""
     mode = record.get("mode")
     if mode == "compact":
-        return "mode compacts"
+        return "this session compacts"
     if mode == "closing":
-        return "mode cannot compact (%s set)" % (record.get("mode_why") or "compaction off")
+        return "this session cannot compact (%s set)" % (record.get("mode_why") or
+                                                         "compaction off")
     return "mode not recorded yet"
 
 
@@ -1283,22 +1331,53 @@ def is_state_file(record, raw, cwd=None):
 CLOCK_SLACK = 1.0        # seconds: a file's time on Windows can trail time.time() a little
 
 
+def hold_moments(record):
+    """[(what, t)]: the moments the hold compares the state file with, each capped at now(). A
+    moment later than now() means the clock stepped back since it was taken (review T535
+    finding 2), and it would hold the session until the clock caught up with it."""
+    found, at = [], now()
+    for what, t in (
+            ("the moment this session reached %d%%" % LEAD_HOLD, record.get("hold_t")),
+            ("the newest start, stop or report of a crew member",
+             mtime(session_dir(record["id"]) / "crew.t")),
+            ("the user's newest prompt", record.get("prompt_t"))):
+        if isinstance(t, (int, float)) and not isinstance(t, bool) and t:
+            found.append((what, min(t, at)))
+    return found
+
+
+def settle_moments(record):
+    """Bring a moment later than now() back to now(), in the record and in the crew marker, so
+    that a write of the state file after this call is newer than every moment. Capping at the
+    reading alone (hold_moments) is not enough: a capped moment moves with the clock, and the
+    hold would come back a second after the write. Returns whether anything moved."""
+    at, moved = now(), False
+    for key in ("hold_t", "prompt_t"):
+        t = record.get(key)
+        if isinstance(t, (int, float)) and not isinstance(t, bool) and t > at:
+            record[key], moved = at, True
+    marker = session_dir(record["id"]) / "crew.t"
+    if mtime(marker) > at:
+        set_marker(marker, at)
+        moved = True
+    if moved:
+        log("the clock stepped back: the hold's moments of session %s moved to now"
+            % record.get("id"))
+        save_session(record)
+    return moved
+
+
 def state_stale(record):
     """Why the state file is not fresh (plan T529, section 2), or "": missing, empty, or older
     than the hold moment, the newest crew event or the user's newest prompt (the newest of
-    those it is older than is named)."""
+    those it is older than is named), each capped at now() (hold_moments)."""
     try:
         info = os.stat(state_file(record))
     except OSError:
         return "missing"
     if info.st_size == 0:
         return "empty"
-    older = [(t, what) for what, t in (
-        ("the moment this session reached %d%%" % LEAD_HOLD, record.get("hold_t")),
-        ("the newest start, stop or report of a crew member",
-         mtime(session_dir(record["id"]) / "crew.t")),
-        ("the user's newest prompt", record.get("prompt_t")))
-        if isinstance(t, (int, float)) and t and info.st_mtime + CLOCK_SLACK < t]
+    older = [(t, what) for what, t in hold_moments(record) if info.st_mtime + CLOCK_SLACK < t]
     if not older:
         return ""
     t, what = max(older)
@@ -1306,9 +1385,7 @@ def state_stale(record):
 
 
 def newest_moment(record):
-    return max([t for t in (record.get("hold_t"), record.get("prompt_t"),
-                            mtime(session_dir(record["id"]) / "crew.t"))
-                if isinstance(t, (int, float))] or [0.0])
+    return max([t for _, t in hold_moments(record)] or [0.0])
 
 
 def hold_moment(record, m):
@@ -1335,6 +1412,7 @@ def hold_refusal(inp, record, tool, tool_input, m):
     that cannot be written), the hold fails open, with a fault said."""
     if not hold_moment(record, m):
         return None
+    settle_moments(record)
     cwd = inp.get("cwd")
     if tool in WRITE_TOOLS and is_state_file(record, written_path(tool, tool_input), cwd):
         record["state_try_t"] = now()
@@ -4066,6 +4144,35 @@ def retire(obj, fragment, memo):
     return lines
 
 
+def compact_off_left(root, home, work, targets):
+    """install's warning lines (review T535 finding 5): DISABLE_AUTO_COMPACT or DISABLE_COMPACT
+    still set true in the project or the user settings file once this install is done. retire
+    takes out only what an earlier install set, so a value there before the first install (put
+    back), one with no install record, one set by hand, or one in a file outside --scope stays,
+    and no session would compact. `work` holds the files this install writes, as they will be;
+    the other file is read as it is."""
+    files = {str(target): new for target, _, _, _, _, new, _ in work}
+    lines = []
+    for target in (root / ".claude" / "settings.json", home / ".claude" / "settings.json"):
+        obj = files.get(str(target))
+        outside = obj is None
+        if outside:
+            obj = read_settings(target)[0]
+        memo = (targets.get(str(target)) or {}).get("env") or {}
+        for name, value in compact_off_set(obj or {}):
+            if outside and name in memo:
+                why = "it is outside this install's --scope (install with --scope all to retire it)"
+            elif not targets.get(str(target)):
+                why = "there is no install record for this file, so install did not set it"
+            else:
+                why = "it was there before the first install, or was set by hand since"
+            lines.append("warning: %s still sets %s=%s after this install: %s. No session "
+                         "compacts while it is set. Remove it, then restart the session: an "
+                         "environment value reaches a session only at its start." % (
+                             target, name, value, why))
+    return lines
+
+
 def install_paths(args):
     root = Path(option(args, "--root") or ROOT)
     home = Path(option(args, "--home") or Path.home())
@@ -4151,6 +4258,8 @@ def cmd_install(args):
             print("retire: %s: %s (set by an earlier install, no longer in the fragment)"
                   % (target, text))
         work.append((target, label, current, style, raw, new, rec))
+    for text in compact_off_left(root, home, work, targets):
+        print(text)
     crossed = lines_crossed(root, home)
     if crossed:
         print("Installing would hold these at once:")
@@ -4400,17 +4509,38 @@ def windows_set(obj, where=""):
     return found
 
 
+def compact_off_set(obj):
+    """[(name, value)]: the variables of COMPACT_OFF that a settings object's env sets to a
+    true value (compact_off_by's rule)."""
+    env = obj.get("env") if isinstance(obj, dict) and isinstance(obj.get("env"), dict) else {}
+    return [(name, value) for name, value in env.items()
+            if str(name).upper() in COMPACT_OFF and str(value).strip().lower() not in NOT_TRUE]
+
+
+PCT_OVERRIDE = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
+
+
 def compaction_lines(settings, line):
     """`check`'s lines on compaction (plan T529, R16). The fragment's own lines (the project's
     autoCompactEnabled true, idleCompaction false, its window, PostCompact hooked) come from
-    the fragment loop; these catch what another file sets against them."""
+    the fragment loop; these catch what another file sets against them. Since review T535
+    finding 6 also: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in any file's env (it moves the trigger
+    away from the window the plan sets the lead's lines by, and only lower [read: env-vars,
+    2026-12-09]) and autoCompactEnabled written as a string (the setting is a boolean; what
+    Claude Code makes of "false" in quotes is not documented)."""
     for label, obj in settings.items():
         env = obj.get("env") if isinstance(obj.get("env"), dict) else {}
+        for name, value in compact_off_set(obj):
+            line(False, "%s settings set %s=%s, which keeps every session from compacting "
+                 "(the lead could then only close at a line)" % (label, name, value))
         for name, value in env.items():
-            if str(name).upper() in COMPACT_OFF and \
-                    str(value).strip().lower() not in NOT_TRUE:
-                line(False, "%s settings set %s=%s, which keeps every session from compacting "
-                     "(the lead could then only close at a line)" % (label, name, value))
+            if str(name).upper() == PCT_OVERRIDE:
+                line(False, "%s settings set %s=%s, which moves where a session compacts away "
+                     "from the compaction window the lead's lines are set by: remove it" % (
+                         label, name, value))
+        if isinstance(obj.get("autoCompactEnabled"), str):
+            line(False, "%s settings write autoCompactEnabled as the string %s: it takes true "
+                 "or false without quotes" % (label, json.dumps(obj["autoCompactEnabled"])))
         for where, value in windows_set(obj):
             try:
                 good = int(value) >= WINDOW_MIN
@@ -4437,6 +4567,9 @@ def compaction_lines(settings, line):
     if shell:
         print("note  this shell has %s set: this shell's session was started before the switch "
               "(it keeps the closing rule until it ends)" % shell)
+    if os.environ.get(PCT_OVERRIDE, "").strip():
+        print("note  this shell has %s=%s set: a session started with it compacts away from "
+              "the compaction window" % (PCT_OVERRIDE, os.environ[PCT_OVERRIDE]))
 
 
 def cmd_check(args):
