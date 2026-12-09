@@ -5162,6 +5162,13 @@ CTL_FIT = r"""
     return !nw ? "all" : n.compareDocumentPosition(nw) & Node.DOCUMENT_POSITION_FOLLOWING ? "above" : "below";
   };
   const dropped = all.filter((n) => n.classList.contains("is-cut") && !n.parentElement.closest(".is-cut"));
+  // a block of the view left with nothing drawn takes no room (app.js hollow(), T524): its mark is worked
+  // out again the same way after each try, and put back with the rest
+  const blocks = Array.from(host.children), hol = blocks.map((b) => b.classList.contains("is-hollow"));
+  const ownText = (n) => Array.from(n.childNodes).some((x) => x.nodeType === 3 && x.textContent.trim());
+  const emptied = (n) => n.classList.contains("is-cut") || (n.children.length > 0 && !ownText(n) && Array.from(n.children).every(emptied));
+  const rehollow = () => { for (const b of blocks) b.classList.toggle("is-hollow", b.children.length > 0 && !ownText(b) && Array.from(b.children).every(emptied)); };
+  const unhollow = () => blocks.forEach((b, i) => b.classList.toggle("is-hollow", hol[i]));
   if (out.kept && !out.isOver) {
     const kinds = dropped.filter((n) => n.dataset.group !== undefined);
     const minKind = kinds.length ? Math.min(...kinds.map(lvl)) : null;
@@ -5183,9 +5190,9 @@ CTL_FIT = r"""
       } else units.push([n]);
     }
     for (const u of units) {
-      setStep(least); u.forEach((n) => n.classList.remove("is-cut"));
+      setStep(least); u.forEach((n) => n.classList.remove("is-cut")); rehollow();
       const o = over();
-      u.forEach((n) => n.classList.add("is-cut")); setStep(now);
+      u.forEach((n) => n.classList.add("is-cut")); unhollow(); setStep(now);
       if (!o) out.problems.push("(a) fits back with the text at " + least + " px: " + name(u[0]) + " (step " + now + ")");
     }
     if (now !== "full") {
@@ -5196,9 +5203,9 @@ CTL_FIT = r"""
   }
   if (!out.kept && ctl.classList.contains("is-cut")) {
     const extra = all.filter((n) => lvl(n) > lvl(ctl) && !n.classList.contains("is-cut"));
-    extra.forEach((n) => n.classList.add("is-cut")); ctl.classList.remove("is-cut"); setStep(least);
+    extra.forEach((n) => n.classList.add("is-cut")); ctl.classList.remove("is-cut"); setStep(least); rehollow();
     const o = over();
-    setStep(now); ctl.classList.add("is-cut"); extra.forEach((n) => n.classList.remove("is-cut"));
+    setStep(now); ctl.classList.add("is-cut"); extra.forEach((n) => n.classList.remove("is-cut")); unhollow();
     if (!o) out.problems.push("(c) dropped, yet fits at " + least + " px with every unit above " + ctl.dataset.cut + " dropped");
   }
   // (vi) a view left over (review T343c S1): nothing with a data-cut still drawn, the block's text at its least step
@@ -6411,7 +6418,9 @@ PICKS_GOAL = r"""
   const drawn = (n) => !!n && !n.closest(".is-cut") && n.getClientRects().length > 0;
   const g = host.querySelector(".goal");
   return { goal: !!g, cut: g ? g.dataset.cut || null : null, drawn: drawn(g),
-           row: drawn(host.querySelector(":scope > .blk.act__main")), list: drawn(host.querySelector(":scope > .blk.scan")) };
+           // the row (2.2): not given way. A row whose panes are all dropped draws nothing (app.js hollow(), T524)
+           row: ((r) => !!r && !r.classList.contains("is-cut"))(host.querySelector(":scope > .blk.act__main")),
+           list: drawn(host.querySelector(":scope > .blk.scan")) };
 })()
 """
 # The switch on the line over the cards (review T343 M19): its width against the line's, whether its

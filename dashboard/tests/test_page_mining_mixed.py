@@ -62,7 +62,10 @@ KEEP = 6                                      # app.js CTL_KEEP: the controls ne
 # one synchronous call, and puts every mark back before it returns, so no fit runs in between (fit()
 # runs on a resize of the view or a new message, never on the tick). Its limits: the "+N more" lines
 # are not rewritten while units are tried (the controls' one is in their head, on a line of its own
-# text), and the leads fit() grows after its second pass keep the size they have.
+# text), and the leads fit() grows after its second pass keep the size they have. A block of the view
+# left with nothing drawn takes no room (app.js hollow(), T524): the marks are worked out again the same
+# way after each try, so a unit tried back in such a block is measured drawn; the view's bottom padding
+# is measured as fit() left it (its snug pass, T524, gives it only when that brings a unit back).
 ORDER_CHECK = r"""
 ((want, steps, keep) => {
   const host = document.getElementById("view-host"), view = document.getElementById("view");
@@ -108,9 +111,15 @@ ORDER_CHECK = r"""
   const pos = (u) => Math.max(...u.nodes.map((n) => at.get(n)));
   units.sort((a, b) => (lvl(b) - lvl(a)) || (pos(b) - pos(a)));
   const isCut = (u) => u.nodes[0].classList.contains("is-cut");
-  const snap = { cut: nodes.map((n) => n.classList.contains("is-cut")), step: ctl ? ctl.dataset.step : undefined };
+  const blocks = Array.from(host.children);
+  const snap = { cut: nodes.map((n) => n.classList.contains("is-cut")), step: ctl ? ctl.dataset.step : undefined,
+                 hollow: blocks.map((b) => b.classList.contains("is-hollow")) };
   const setStep = (s) => { if (!ctl) return; if (s === undefined || s === null) delete ctl.dataset.step; else ctl.dataset.step = s; };
-  const restore = () => { nodes.forEach((n, i) => n.classList.toggle("is-cut", snap.cut[i])); setStep(snap.step); };
+  const ownText = (n) => Array.from(n.childNodes).some((x) => x.nodeType === 3 && x.textContent.trim());
+  const emptied = (n) => n.classList.contains("is-cut") || (n.children.length > 0 && !ownText(n) && Array.from(n.children).every(emptied));
+  const rehollow = () => { for (const b of blocks) b.classList.toggle("is-hollow", b.children.length > 0 && !ownText(b) && Array.from(b.children).every(emptied)); };
+  const restore = () => { nodes.forEach((n, i) => n.classList.toggle("is-cut", snap.cut[i])); setStep(snap.step);
+                          blocks.forEach((b, i) => b.classList.toggle("is-hollow", snap.hollow[i])); };
   const shown = (n) => !n.closest(".is-cut") && n.getClientRects().length > 0;
   const out = {
     wrong: wrong, over: over(), step: snap.step || null,
@@ -136,6 +145,7 @@ ORDER_CHECK = r"""
     setStep(steps[steps.length - 1]);
     units.slice(0, i).forEach((v) => v.nodes.forEach((n) => n.classList.add("is-cut")));
     u.nodes.forEach((n) => n.classList.remove("is-cut"));
+    rehollow();
     out.tried.push({ role: u.role, level: lvl(u), fits: !over() });
   });
   // PG-14 the other way: the text is as large as fits, so one step larger overflows

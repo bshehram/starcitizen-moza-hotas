@@ -14,6 +14,10 @@ own (CTL_HOOK) writes the word into each message the page receives (`window.__ct
 or null for the service's own word) and logs, right after the page's handler ran, what that message
 left drawn. Skipped without Edge on Windows, like the other browser tests (set SCDASH_EDGE).
 
+Task T524 adds two tests on the same page: the room the hidden block frees is used (a block of the
+view the fit left with nothing to draw takes no room, and the view's bottom padding gives up to 8 px
+when that lets a dropped block or line come back whole), and the padding never gives for nothing.
+
 Run alone with `python -m unittest discover -s dashboard/tests -p "test_page_controls.py"`."""
 import json
 import re
@@ -207,6 +211,51 @@ CTL_STATE = r"""
 LABEL = '#settings label.seg__b:has(input[name="controls"][value="%s"])'
 
 
+def fits_whole(room):
+    """The units of ROOM's result still dropped that the fit should have put back: those that fit alone,
+    less a kind of card line held by a more important kind still dropped."""
+    return [f["name"] for f in room["fits"] if f["level"] is None or not any(k < f["level"] for k in room["kinds"])]
+
+# The fit's use of the room (T524), read without changing what is drawn (everything is put back in the
+# same call, so no frame passes): the view's bottom padding as drawn and as the stylesheet has it;
+# whether the view overflows with the stylesheet's padding, and with one pixel more than drawn; each block of the view whose element
+# children are all dropped, with how many boxes it draws; each unit still dropped (a kind of card line
+# with every line of its kind) that fits when put back alone, its block un-hollowed for the try; and the
+# levels of the kinds still dropped (`kinds`). A kind that fits alone stays dropped by design while a
+# more important kind (a lower level) stays dropped: the kinds are one run (NP-R46), see fits_whole().
+ROOM = r"""
+(() => {
+  const v = document.getElementById("view"), host = document.getElementById("view-host");
+  const over = () => v.scrollHeight > v.clientHeight + 1;
+  const pad = parseFloat(getComputedStyle(v).paddingBottom);
+  const given = v.style.paddingBottom;
+  v.style.paddingBottom = "";
+  const base = parseFloat(getComputedStyle(v).paddingBottom), overAtBase = over();
+  v.style.paddingBottom = (pad + 1) + "px";
+  const overAtMore = over();
+  v.style.paddingBottom = given;
+  const emptyBlocks = Array.from(host.children).filter((b) => b.children.length > 0
+    && Array.from(b.children).every((k) => k.classList.contains("is-cut"))).map((b) => [b.dataset.key, b.getClientRects().length]);
+  const fits = [], seen = new Set();
+  for (const n of host.querySelectorAll("[data-cut].is-cut")) {
+    if (seen.has(n)) continue;
+    const u = n.dataset.group ? Array.from(host.querySelectorAll("[data-cut].is-cut")).filter((g) => g.dataset.group === n.dataset.group) : [n];
+    for (const g of u) seen.add(g);
+    const blks = new Set(u.map((g) => g.closest(".blk")).filter((b) => b && b.classList.contains("is-hollow")));
+    for (const g of u) g.classList.remove("is-cut");
+    for (const b of blks) b.classList.remove("is-hollow");
+    if (!over()) fits.push({ name: n.className + ": " + n.textContent.replace(/\s+/g, " ").trim().slice(0, 40),
+                             level: n.dataset.group ? +n.dataset.cut : null });
+    for (const g of u) g.classList.add("is-cut");
+    for (const b of blks) b.classList.add("is-hollow");
+  }
+  const kinds = Array.from(host.querySelectorAll("[data-cut][data-group].is-cut")).map((g) => +g.dataset.cut);
+  return { pad: pad, base: base, overAtBase: overAtBase, overAtMore: overAtMore, emptyBlocks: emptyBlocks, fits: fits, kinds: kinds,
+           isOver: v.classList.contains("is-over") };
+})()
+"""
+
+
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class SwitchInTheBrowser(unittest.TestCase):
@@ -355,6 +404,53 @@ class SwitchInTheBrowser(unittest.TestCase):
         self.assertTrue(gained, "a block or row dropped with the controls shown is drawn with them hidden: shown %s, hidden %s"
                         % (shown, hidden))
         self.assertEqual((shown["over"], hidden["over"]), ([], []), "nothing leaves the view region")
+
+    # --- T524
+    def test_t524_mining_portrait_band_on_hide_uses_the_room(self):
+        """The brief's frame: the row of panes, its one pane (Refine) dropped, takes no room, and the
+        bottom padding gives what MOST on both cards needs (2 px short without it), no more."""
+        self.view("mining")
+        self.shape(1080, 1920, "on")
+        self.message("hide")
+        u, room = self.units(), self.page.js(ROOM)
+        most = [x for x in u["drawn"] if x.startswith("ores|ofact|Most")]
+        self.assertEqual(len(most), 2, "MOST is drawn on both cards: %s" % u)
+        self.assertTrue(room["emptyBlocks"], "a block with every child dropped (the row of panes): %s" % room)
+        self.assertEqual([b for b in room["emptyBlocks"] if b[1]], [], "a block with every child dropped draws no box")
+        self.assertEqual(room["base"], 24.0)
+        self.assertTrue(16 <= room["pad"] < room["base"], "the padding gave, at most 8 px: %s" % room)
+        self.assertTrue(room["overAtBase"], "and only for MOST: with all 24 px the view overflows")
+        self.assertTrue(room["overAtMore"], "and no more than it needs: with one pixel more the view overflows")
+        self.assertEqual(fits_whole(room), [], "no unit still dropped fits back whole")
+        self.assertEqual((u["over"], room["isOver"]), ([], False), "nothing leaves the view region")
+
+    def test_t524_the_padding_never_gives_for_nothing(self):
+        """Frames where units stay dropped and none would come back with the 8 px: the padding stays at
+        24 px (portrait, band off, Hide: the Readings foot needs 17 more; portrait, band on, Show: the
+        cards' FOUND line needs more). In every frame of both words no block with every child dropped
+        draws a box, and no unit still dropped fits back whole."""
+        self.view("mining")
+        problems = []
+        for word in ("show", "hide"):
+            self.message(word)
+            for w, h, term in T.FOUR_SHAPES:
+                self.shape(w, h, term)
+                u, room = self.units(), self.page.js(ROOM)
+                at = "%s %dx%d %s" % (word, w, h, term)
+                if [b for b in room["emptyBlocks"] if b[1]]:
+                    problems.append("%s: a block with every child dropped draws a box: %s" % (at, room["emptyBlocks"]))
+                if fits_whole(room):
+                    problems.append("%s: still dropped but fits whole: %s" % (at, fits_whole(room)))
+                if u["over"] or room["isOver"]:
+                    problems.append("%s: leaves the view region: %s" % (at, u["over"]))
+                if (word, w, h, term) in (("hide", 1080, 1920, "off"), ("show", 1080, 1920, "on")):
+                    if not u["cut"]:
+                        problems.append("%s: the scene drops nothing, so it tests nothing" % at)
+                    if room["pad"] != room["base"]:
+                        problems.append("%s: the padding gave %s px for nothing" % (at, room["base"] - room["pad"]))
+                elif room["pad"] != room["base"] and not room["overAtBase"]:
+                    problems.append("%s: the padding gave %s px though the view fits without it" % (at, room["base"] - room["pad"]))
+        self.assertEqual(problems, [])
 
     # --- DX-R34
     def test_dx_r34_a_click_sends_one_change_and_the_cell_follows_the_message(self):

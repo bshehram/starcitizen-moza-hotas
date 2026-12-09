@@ -793,6 +793,7 @@ body.is-offline .band { display: none; }
 .view.is-over { overflow-y: auto; }
 .blk { flex: none; min-width: 0; }
 .is-cut { display: none !important; }
+.is-hollow { display: none !important; }   /* a block the fit left with nothing to draw (hollow() in app.js) */
 .empty { padding: var(--s-5) 0; }
 .empty__t { font: 300 var(--t-2xl)/1.1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); }
 .empty__sub { margin-top: var(--s-3); color: var(--c-text-3); font-size: var(--t-m); font-stretch: var(--w-semi); max-width: 46em; }

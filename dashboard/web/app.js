@@ -989,10 +989,16 @@
      `data-shrink` (the controls block) has type steps (`data-steps`, CTL_STEPS), each a unit at the
      `data-shrink` level (CTL_SHRINK, above every `data-cut`): taking one writes `data-step="N"` on the
      block and the stylesheet re-scopes its type tokens; a block's steps are taken largest first and
-     are one run, tried back last in the second pass, the smallest first (PICKS.md, PG-14). */
+     are one run, tried back last in the second pass, the smallest first (PICKS.md, PG-14). A block of
+     the view left with nothing to draw takes no room (hollow()). When something stays dropped, the
+     view's bottom padding may give up to SNUG_PX so that a dropped block or line comes back whole, and
+     never gives for nothing (T524). */
+  const SNUG_PX = 8;                   // the most the view's bottom padding gives (24 px to 16; the lead, Dec 9)
   function fit() {
     const cuts = Array.from(ui.host.querySelectorAll("[data-cut]"));   // in the page's order
     for (const n of cuts) n.classList.remove("is-cut");
+    for (const b of ui.host.querySelectorAll(":scope > .is-hollow")) b.classList.remove("is-hollow");
+    ui.view.style.paddingBottom = "";                                  // the snug pass's, worked out afresh
     const shrinks = Array.from(ui.host.querySelectorAll("[data-shrink]"));
     for (const b of shrinks) delete b.dataset.step;                    // every fit measures from the block's own size
     uncap();                                                           // PG-15's cap is worked out afresh (capBelow)
@@ -1006,6 +1012,7 @@
     // a row's "+N more" line is written before each measure, so the room it takes is counted
     const mark = (n, on) => {
       n.classList.toggle("is-cut", on);
+      hollow(n.closest(".blk"));
       if (n.dataset.row !== undefined) writeMore();
     };
     if (host.name !== "reference" && overflows()) {            // the reference scrolls its own rows
@@ -1089,15 +1096,43 @@
         hold(u[0]);
         if (isKind(u)) kindHeld = true;
       };
+      const putBack = (from, gainsOnly) => {         // gainsOnly: the snug pass's (below)
+        for (let i = from; i >= 0; i--) {
+          const u = dropped[i];
+          if (gainsOnly && (isStep(u) || !u[0].classList.contains("is-cut"))) continue;
+          if (isStep(u) ? stepHeld.has(u[0].block) : isKind(u) ? kindHeld : isHeld(u[0])) continue;
+          if (isFresh(u) && anyHeld) continue;
+          markUnit(u, false);
+          if (overflows()) {
+            markUnit(u, true);
+            holdUnit(u);
+          }
+        }
+      };
       if (dropped.length) holdUnit(dropped[dropped.length - 1]);
-      for (let i = dropped.length - 2; i >= 0; i--) {
-        const u = dropped[i];
-        if (isStep(u) ? stepHeld.has(u[0].block) : isKind(u) ? kindHeld : isHeld(u[0])) continue;
-        if (isFresh(u) && anyHeld) continue;
-        markUnit(u, false);
-        if (overflows()) {
-          markUnit(u, true);
-          holdUnit(u);
+      putBack(dropped.length - 2);
+      // The snug pass (T524): with the view's bottom padding given up to SNUG_PX, the blocks and lines
+      // still dropped are tried back once more, the most important first, with the same runs (the last
+      // one dropped tried too). It only adds: nothing drawn is dropped and no type step is taken or
+      // given back, so the controls' text keeps the size the pass above left it at (PG-14). The padding
+      // stays given only when one comes back, and then gives no more than it must: it is raised again
+      // a pixel at a time while the view still fits. A view that overflows with everything dropped (a
+      // plain tab too small) is left alone.
+      if (dropped.length && !overflows()) {
+        const base = parseFloat(getComputedStyle(ui.view).paddingBottom) || 0;
+        const give = Math.min(SNUG_PX, base);
+        const wasCut = cuts.filter((n) => n.classList.contains("is-cut"));
+        if (give > 0 && wasCut.length) {
+          held.clear(); stepHeld.clear(); kindHeld = false; anyHeld = false;
+          ui.view.style.paddingBottom = (base - give) + "px";
+          putBack(dropped.length - 1, true);
+          if (wasCut.some((n) => !n.classList.contains("is-cut"))) {
+            for (let px = base - give + 1; px <= base; px++) {
+              ui.view.style.paddingBottom = px + "px";
+              if (overflows()) { ui.view.style.paddingBottom = (px - 1) + "px"; break; }
+            }
+            if (parseFloat(ui.view.style.paddingBottom) >= base) ui.view.style.paddingBottom = "";
+          } else ui.view.style.paddingBottom = "";
         }
       }
       // a drop can widen a lead's line (a pane gone from beside the contract card): it takes back the
@@ -1221,6 +1256,25 @@
       n.dataset.capped = "";
     }
   }
+  /* A block of the view the fit left with nothing to draw (T524): every element in it dropped
+     (`is-cut`) or itself left with nothing, and no text of its own. It takes no room (`is-hollow`),
+     so the gap before it and the height it grew to count as room for the units that gave way: in
+     Mining, portrait, band on, with the controls hidden, the row of panes with its one pane (Refine)
+     dropped still stood 21 px tall after a 16 px gap. */
+  function emptied(n) {
+    if (n.classList.contains("is-cut")) return true;
+    if (!n.children.length) return false;
+    for (const x of n.childNodes) if (x.nodeType === 3 && x.textContent.trim()) return false;
+    for (const k of n.children) if (!emptied(k)) return false;
+    return true;
+  }
+  function hollow(b) {
+    if (!b || b.parentNode !== ui.host) return;
+    let on = b.children.length > 0;
+    for (const x of b.childNodes) if (on && x.nodeType === 3 && x.textContent.trim()) on = false;
+    for (const k of b.children) if (on && !emptied(k)) on = false;
+    b.classList.toggle("is-hollow", on);
+  }
   function overflows() {
     const v = ui.view;
     return v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1;
@@ -1231,7 +1285,8 @@
     fitQueued = true;
     requestAnimationFrame(() => { fitQueued = false; fit(); });
   }
-  if (window.ResizeObserver) new ResizeObserver(queueFit).observe(ui.view);
+  // the border box: the padding the snug pass gives (fit()) is the fit's own, not a change of the region
+  if (window.ResizeObserver) new ResizeObserver(queueFit).observe(ui.view, { box: "border-box" });
 
   // ---------------------------------------------------------------- shared pieces
 

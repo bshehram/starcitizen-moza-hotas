@@ -1900,7 +1900,28 @@ reload; `applyPage` runs before `renderView`). Cargo's "At a stop" line (`m.keys
 stays; the rig reference is not touched. Tests: `tests/test_page_controls.py` (`Static`: DX-R33 and the
 part's markup; `SwitchInTheBrowser`: DX-R30 to R32 and R34 to R36, one real service, a hook that
 writes the word into each message). Run alone with
-`python -m unittest discover -s dashboard/tests -p "test_page_controls.py"` (about 110 s).
+`python -m unittest discover -s dashboard/tests -p "test_page_controls.py"` (about 125 s).
+
+**The room the fit uses (task T524, Dec 9).** Two rules in `fit()`, in every view. A block of the
+view the fit left with nothing to draw (every element in it dropped or itself left with nothing, and
+no text of its own: `hollow()`, class `is-hollow`) takes no room, so the gap before it and the height
+it grew to count as room. And when something stays dropped, the view's bottom padding may give up to
+`SNUG_PX` (8 px: 24 to 16) so that a dropped block or line comes back whole, never for nothing (a type
+step alone does not count) and no more than it must (the lead's ruling, Dec 9): the snug pass tries
+the blocks and lines still dropped back once more with the padding given, the most important first,
+with the same runs, the last one dropped tried too. It only adds: nothing drawn is dropped and no type
+step moves, so the controls' text keeps its size (a first version re-ran the whole second pass and, in
+`test_page_mining_mixed`'s tall shape, traded the controls' 18 px for a QUALITY line). It keeps the
+padding given only when one comes back, then raises it a pixel at a time while the view still fits;
+otherwise the padding is put back. The view's `ResizeObserver` watches
+its border box, so the padding given is not a change of the region. On the test scene (run_a,
+Laranite 600+ and Titanium) [seen, Dec 9]: Mining, 1080x1920, band on, Hide brings MOST back on both
+cards with the padding at 23 px (before, the row of panes with its Refine pane dropped stood 21 px
+tall after a 16 px gap, and MOST was 18 px short); with the controls shown in that frame SELL now
+stands on both cards and the Readings foot gives way, by the kinds' level; Show with the band off
+(1080x1920 and 1920x1080) brings the Readings foot back. Travel and Cargo with the block hidden drop
+nothing, so their spare room stays empty. Tests: `SwitchInTheBrowser.test_t524_*` in
+`tests/test_page_controls.py`.
 
 **Combat's records (stage CB2 part A, Dec 8 and 9; `design/updates/combat/COMBAT.md`, DECISIONS VW-36 and VW-40, rulings U85 to U90):** the section "Combat's records" of `app.js` draws CB1's keys and words nothing: a line is toned exactly when its `tone` key is "warn" (or "bad"), never by its words. Toned lines stand in the caution band (`ul.cwarn`) under the contract card and never give way; the same lines untoned stand in the records pane (`section.ref.cbr`, "From the game's records"), beside the contract in a ship and first in the reference row on foot, which gives way at 2.7, unless it holds an untoned site line: then it is held and its other lines go one by one, the last first, counted on its "+N more" with `expect_more` as the base. Past the third `expect` line a line goes at 6.5, the partial-pay line at 6.6; FIT 6.4, RECENT rows 6.3 (the oldest first), `law.crime` in the law pane, which a crime alone draws too (`lawShown()`: a jurisdiction, a mark or a crime; the lead's ruling on review T489, fix round T499). On foot with the cards drawn, the block beside them is drawn only when it holds something (`ship_left`, `health` or a law pane); without the cards a `law` object keeps main's "No contract" block. The cards (`.fams`, with no contract) take a kind of fact off every card at once (OFFERED 6.9 to PAY 6.0), then the untoned card lines (5.5 to 5.3), then the cards after the first (2.9, counted); the estimates' source (`after_est_from`) is in sight only while a drawn card's PAY estimate is drawn (`style.css`, `.fams:not(:has(.fam:not(.is-cut) [data-est]:not(.is-cut)))`); a card with its eight fact keys null carries the held line "?: solo, risk, rep, pay, marked". PG-15's cap is built in `fit()` (`uncap()` first, `capBelow()` after `fitText()` and again after `growLeads()`, Combat only): a tally figure, the ship's name, the contract title or Health's and Your ship's big line as large as the current objective drops to the largest type token below it, never under 18 px, and carries `data-capped`. Combat's contract card's counted objective lines ("2 more above", "+ 1 more") give way at 1.9, one level after the rows they count (`cbCounted()`, the lead's ruling of Dec 8: "Objective N of M" already says where the player stands); every other view's card keeps them. While they stood, an on-foot contract in L-on with the hand-pick bar overflowed by 5 to 51 px; with them gone the spare is 12 px (f2, f3), 28 px (f3-open) and 16 px (f5) [seen, Dec 8]. With a contract at 1920 x 1080, the terminal and the readings band on, the tally (4) gives way and the records pane (2.7) stays, the design's order (`test_page_browser.ReadoutsOnCombat`; DECISIONS VW-40). A model without CB1's keys draws Combat as before (`OldAndNewMeetInTheBrowser`).
 
