@@ -1493,8 +1493,14 @@ Designer's stage), each session's closing state is kept for good (Q2), the recor
 The design is plan T539's (git-ignored notes). *Turned down:* a tracker of its own in the service (a
 second filter to keep honest), a `last` line in the recording every minute (120 to 240 KB an hour),
 the index (its entries go with the rotation), the figure in the `page` line (the checks read the
-flag). *Source:* [`CLAUDE.md`][claude], "The session recorder" ("The closing state") and "The closing
-state's reader".
+flag). *On the page* (stage K2): the user chose, Dec 9 about 2:50 PM, from the Designer's captures
+(T543), variant 2, a "Last known" block in the idle view (the balance, the last ship and its fuel, each
+with its time), and the hand-over: the last known balance stays in the strip's aUEC cell while the game
+starts, until the live balance arrives. Turned down: variant 1 (a "Last ship" block and a strip cell
+with no game), and the first plan's rule that `last` reaches the page only while no game runs. The
+payload's key is `last`; the idle model's is `last_known` (its `last` was taken by the hello line: the
+lead's ruling, Dec 9). *Source:* [`CLAUDE.md`][claude], "The session recorder" ("The closing state"),
+"The closing state on the page" and "The closing state's reader".
 
 ## 11. The Claude terminal
 

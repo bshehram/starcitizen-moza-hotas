@@ -26,6 +26,10 @@
 - `hints["ledger"]` (stage FW5's hint) and `hints["caught_up"]` also go on the views' context, as
   `ctx.ledger` (the hint when it is an object, else None) and `ctx.caught_up` (True only when the
   hint is True), for the contract tracker's model (stage TR1).
+- `hints["last"]` (plan T539 §5.8): the closing state's few figures (`closing.glance`'s dict) or
+  None, as the service's `_last_turn` keeps it; on the views' context as `ctx.last` (the hint when it
+  is an object, else None). `views.last_known` words it into the payload's top-level `last` and the
+  idle model's `last_known`; the payload that failed to build has `last` None.
 
 A pure function of those: the same inputs give the same payload. It reads no clock and no
 file except the reference tables (loaded once, BUILD-HISTORY §9). The payload changes with `now` only at
@@ -84,7 +88,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
                    "plan": {"loaded": plan_obj is not None, "notice": notice, "updated": None,
                             "updated_text": None, "run": None, "run_kind": None},
                    "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
-                   "picks": pickslib.empty_block(),
+                   "picks": pickslib.empty_block(), "last": None,
                    "problems": problems + ["build: %s" % e.__class__.__name__]}
     return _clip(state.scrub(payload))
 
@@ -150,8 +154,12 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     led = hints.get("ledger") if isinstance(hints, dict) else None
     ctx.ledger = led if isinstance(led, dict) else None
     ctx.caught_up = isinstance(hints, dict) and hints.get("caught_up") is True
+    # Plan T539 §5.8: the closing state's hint, for the payload's `last` and the idle model's `last_known`.
+    lk = hints.get("last") if isinstance(hints, dict) else None
+    ctx.last = lk if isinstance(lk, dict) else None
     model = _guarded(problems, "model", lambda: views.model(ctx, view["name"], view),
                      {"view": view["name"], "unavailable": True})
+    last = _guarded(problems, "last", lambda: views.last_known(ctx), None)
     strip = _guarded(problems, "strip", lambda: views.strip(ctx, view["name"]), None)
     ro = _guarded(problems, "readouts", lambda: views.readouts(ctx), None)
     run = current_run(plan_obj)
@@ -180,6 +188,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
         "next_change_ms": int(round(min(nxt) * 1000)) if nxt else None,
         "readouts": ro,
         "picks": ctx.picks,
+        "last": last,
         "problems": problems,
     }
     return payload

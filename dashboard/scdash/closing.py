@@ -31,27 +31,43 @@ holds again replaces its `done` entry when it stops again.
 7. `end`: every item in `cur` stops at `t`; `end` is `t` and `why` its `why` when a text.
 8. Any other kind: nothing but `last_t`.
 
-`full` counts only as the int 1 (`True` is not 1 here). A new name past `MAX_ITEMS` names (held and
-stopped together) is ignored.
+`full` counts only as the int 1 (`True` is not 1 here). At most `MAX_ITEMS` names are kept (held and
+stopped together). A new name past it takes the place of the oldest name carried from `base` that this
+recording has not seen (the smallest `t`, then the first by name); with none left, it is ignored. So a
+recording's own names always reach its closing state, however full the state it carried forward was
+(review K1, finding F1: counting the carried names alone kept every new name out once the base was
+full, the balance included).
+
+**Since when** (stage K2, plan §5.8 part 1). An entry also carries `s`, the `t` of the line at which
+its value began to hold: kept while lines repeat the value (the same value of the same type: `True`
+is not `1`, and a `full` line every 300 s does not move it), and set anew when the value changes or
+holds again after it stopped. An entry from a `last.json` written before K2 has no `s`: `load` takes
+it as None, and drops an `s` that is not a time alone.
+
+**`glance(items, recording)`** gives the few things the dashboard shows of a closing state (plan
+§5.8 part 2): the balance, the ship's class, its hydrogen and quantum fuel when they were last sent
+during the ship's last stay, the time it stands for and whether the recording was cut short; None
+when there is neither a balance nor a ship.
 
 **Times.** `items(at=None)` gives `done` and each item still in `cur` with `t` = `at`, by default
 `last_t`: the "game gone" mark for what was current at the quit, the line that took it away for what
 went earlier, and the file's last line for a recording cut short.
 
-`take`, `load`, `merge` and `fold` never raise, whatever they are given.
+`take`, `load`, `merge`, `fold` and `glance` never raise, whatever they are given.
 """
 import math
 import re
 
 VERSION = 1
 PAGE_ITEMS = ("state", "where", "ship", "view", "mode", "master", "op")
-MAX_ITEMS = 1024            # names kept; a new name past it is ignored
+MAX_ITEMS = 1024            # names kept; a new name past it replaces the oldest carried one, or is ignored
 MAX_TEXT = 120              # a text value longer than this is ignored
 NAME_MAX = 160              # an item's name longer than this is ignored
 T_MAX = 1 << 53             # a time is an int from 0 to this
 NUM_MAX = 1 << 53           # an int value larger than this in size is ignored
 PAGE_PREFIX = "page."
 RUN_WORDS = ("game appeared", "service started")   # svc words that set `running` (rule 6)
+CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")        # a ship's class `glance` passes on (a key, never shown)
 
 # A recording's file name: a copy of `recorder.NAME_RE`'s pattern (this module imports nothing of the
 # service; `tests/test_closing.py` asserts the two patterns are equal).
@@ -96,13 +112,15 @@ def _tel_name(v):
 
 
 def _entry(e):
-    """An item's entry {"v", "t"} judged: a new dict, or None when it does not fit."""
+    """An item's entry {"v", "t", "s"} judged: a new dict, or None when `v` or `t` does not fit. An `s`
+    that is missing (a file from before K2) or not a time is None, the rest kept."""
     if type(e) is not dict:
         return None
     v, t = e.get("v", _ABSENT), e.get("t")
     if v is _ABSENT or not _value(v) or not _time(t):
         return None
-    return {"v": v, "t": t}
+    s = e.get("s")
+    return {"v": v, "t": t, "s": s if _time(s) else None}
 
 
 def _items_of(obj):
@@ -144,7 +162,9 @@ class Closing:
 
     def __init__(self, base=None):
         self._cur = {}                       # name -> value, holding now
-        self._done = dict(_items_of(base))   # name -> {"v", "t"}, stopped holding (or from an earlier recording)
+        self._since = {}                     # name -> the `t` at which its value in _cur began to hold
+        self._done = dict(_items_of(base))   # name -> {"v", "t", "s"}, stopped holding (or from an earlier recording)
+        self._carried = set(self._done)      # names from `base` this recording has not held yet
         self._names = len(self._done)        # distinct names in _cur and _done together
         self._last_t = None
         self._running = True
@@ -232,16 +252,28 @@ class Closing:
         if not _value(v):
             return
         if name not in self._cur and name not in self._done:
-            if self._names >= MAX_ITEMS:
+            if self._names < MAX_ITEMS:
+                self._names += 1
+            elif self._carried:
+                self._drop_oldest_carried()
+            else:
                 return
-            self._names += 1
+        self._carried.discard(name)
         old = self._cur.get(name, _ABSENT)
         if old is _ABSENT or old != v or type(old) is not type(v):
             self._cur[name] = v
+            self._since[name] = t            # a new value, or one holding again: since this line
             self.changed = True
 
     def _stop(self, name, t):
-        self._done[name] = {"v": self._cur.pop(name), "t": t}
+        self._done[name] = {"v": self._cur.pop(name), "t": t, "s": self._since.pop(name, None)}
+        self.changed = True
+
+    def _drop_oldest_carried(self):
+        """Make room for a new name: the carried entry with the smallest `t` (then the first by name) goes."""
+        victim = min(self._carried, key=lambda n: (self._done[n]["t"], n))
+        self._carried.discard(victim)
+        del self._done[victim]
         self.changed = True
 
     def _stop_all(self, t):
@@ -255,12 +287,13 @@ class Closing:
 
     # -- what it holds
     def items(self, at=None):
-        """{name: {"v": value, "t": ms}}: the stopped items with their stop time, and each held item
-        with `at` (default: the last line's `t`)."""
+        """{name: {"v": value, "t": ms, "s": ms}}: the stopped items with their stop time, and each held
+        item with `at` (default: the last line's `t`); `s` since when the value holds (None for an
+        entry carried from a file written before K2)."""
         when = at if at is not None else self._last_t
         out = {name: dict(e) for name, e in self._done.items()}
         for name, v in self._cur.items():
-            out[name] = {"v": v, "t": when}
+            out[name] = {"v": v, "t": when, "s": self._since.get(name)}
         return out
 
     def recording(self):
@@ -300,6 +333,55 @@ def merge(a, b):
         if old is None or e["t"] >= old["t"]:
             out[name] = e
     return out
+
+
+def _part(items, name, fits):
+    """The entry of `name` in a raw items dict as {"v", "t"} when it fits and `fits(v)`, else None."""
+    e = _entry(items.get(name)) if type(items) is dict else None
+    return {"v": e["v"], "t": e["t"]} if e is not None and fits(e["v"]) else None
+
+
+def _frac(v):
+    return type(v) in (int, float) and 0 < v <= 1
+
+
+def glance(items, recording):
+    """The few things the dashboard shows of a closing state (plan §5.8 part 2), or None:
+
+    {"when", "cut_short", "balance", "ship", "fuel", "qt"}, each part {"v", "t"} or None. `balance` is
+    `balance_auec` when a whole number from 0 up; `ship` is `vehicle_class` when it fits CLASS_RE;
+    `fuel` (`fuel_hydrogen_frac`) and `qt` (`fuel_quantum_frac`) only with a ship, a number over 0 and
+    at most 1, last sent at or after the ship's `s` (during its last stay). `when` is the recording's
+    `game_gone`, else its `end`, else the latest `t` of the parts. `cut_short`: a recording with
+    neither `game_gone` nor `end`. None when there is neither a balance nor a ship. Reads only those
+    four names; never raises."""
+    try:
+        return _glance(items, recording)
+    except Exception:
+        return None
+
+
+def _glance(items, recording):
+    balance = _part(items, "balance_auec", lambda v: type(v) is int and v >= 0)
+    ship = _part(items, "vehicle_class", lambda v: type(v) is str and CLASS_RE.fullmatch(v) is not None)
+    if balance is None and ship is None:
+        return None
+    fuel = qt = None
+    if ship is not None:
+        s = _entry(items.get("vehicle_class"))["s"]
+        if s is not None:
+            fuel = _part(items, "fuel_hydrogen_frac", _frac)
+            qt = _part(items, "fuel_quantum_frac", _frac)
+            fuel = fuel if fuel is not None and fuel["t"] >= s else None
+            qt = qt if qt is not None and qt["t"] >= s else None
+    rec = recording if type(recording) is dict else None
+    gone = rec.get("game_gone") if rec is not None and _time(rec.get("game_gone")) else None
+    end = rec.get("end") if rec is not None and _time(rec.get("end")) else None
+    when = gone if gone is not None else end
+    if when is None:
+        when = max(p["t"] for p in (balance, ship, fuel, qt) if p is not None)
+    return {"when": when, "cut_short": rec is not None and gone is None and end is None,
+            "balance": balance, "ship": ship, "fuel": fuel, "qt": qt}
 
 
 def fold(lines, base=None, name=None):

@@ -1359,6 +1359,39 @@ class Survivors(Case):
 
 # ---------------------------------------------------------------------------- plan T539 §5.6: TEL's names
 
+class ListReadings(Case):
+    """Review K1 finding F2: a `tel` line whose `r` holds a list of numbers (5.0's `shield_faces`, which
+    the writer keeps, `recorder.TEL_SHIELDS`) was skipped whole on read, its other readings with it, so
+    `record` and `last` lost them and said only "values of an unexpected type"."""
+
+    def data(self, faces):
+        data = self.folder()
+        Build().tel(PRESS, health=90.0, shield_faces=faces, balance_auec=5).write(recordread.record_dir(data))
+        return data
+
+    def test_a_list_of_numbers_is_read_with_its_line(self):
+        data = self.data([0.5, 0.6, 0.7, 0.9])
+        rec = recordread.Recording(recordread.record_dir(data) / RUN)
+        self.assertEqual(rec.problems, [])
+        self.assertEqual(recordread.value_at(rec.tel["shield_faces"], PRESS), [0.5, 0.6, 0.7, 0.9])
+        self.assertEqual(recordread.value_at(rec.tel["health"], PRESS), 90.0)
+        self.assertIn("shield_faces 0.5 0.6 0.7 0.9", recordread.command(data, captures_folder=self.folder(), live=None,
+                                                                            tz=TZ))
+        lines = recordread.load(recordread.record_dir(data) / RUN, data).lines
+        self.assertEqual(sum(1 for x in lines if x["k"] == "tel"), 2)
+        from scdash import closing
+        items = closing.fold(lines, name=RUN).items()
+        self.assertEqual(items["balance_auec"]["v"], 5)
+        self.assertNotIn("shield_faces", items)                 # a list is no item of the closing state
+
+    def test_a_list_holding_a_list_or_a_dict_is_still_skipped(self):
+        for faces in ([[0.5]], [{"a": 1}], {"a": 1}):
+            data = self.data(faces)
+            rec = recordread.Recording(recordread.record_dir(data) / RUN)
+            self.assertTrue(any("unexpected type" in x for x in rec.problems), faces)
+            self.assertNotIn("shield_faces", rec.tel)
+
+
 class TelShownNames(Case):
     """`record`'s default text shows a TEL change only for the names it showed before plan T539
     (`TEL_SHOWN`); every other name, the balance among them, only with --all; --json holds all."""

@@ -96,6 +96,7 @@ from . import readouts as readoutslib
 # Stage M2: the rig's own buttons (HID since stage H1, read only) and the operator mode made from them.
 from . import operatormode as operatorlib, riginput as riginputlib
 from . import recorder as recorderlib                       # stage R3: the session recorder
+from . import closing as closinglib                         # plan T539 §5.8: the closing state's glance
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -1093,7 +1094,7 @@ def fallback_board(plans, err):
             "plan": {"loaded": plans.plan is not None, "notice": plans.notice, "updated": None, "updated_text": None,
                      "run": None, "run_kind": None},
             "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
-            "picks": pickslib.empty_block(),
+            "picks": pickslib.empty_block(), "last": None,
             "problems": ["service: %s" % err.__class__.__name__]}
 
 
@@ -1499,7 +1500,12 @@ class Service:
         # (`pickgroups.pin_block`). None would match a state whose session id is None.
         self.board_hints = {"last_seen": None, "catalog_rev": None, "caught_up": False,
                             "catalog_revs": {"contracts": None, "goods": None, "blueprints": None},
-                            "carried_ids": [], "ledger": None, "carried_for": False}
+                            "carried_ids": [], "ledger": None, "carried_for": False,
+                            "last": None}                 # plan T539 §5.8: the closing state's glance (`_last_turn`)
+        self._last_read = False                   # last.json read since the recorder's switch went on
+        self._last_taken = None                   # the Recorder.closing() object last taken (by identity)
+        self._last_live = False                   # a build drew a live balance since the game appeared
+        self._last_said = set()                   # last.json's problems said in the log (once each)
         self._hint_session = _NOT_LOOKED          # the session `last_seen` was worked out for
         self._ledger_session = _NOT_LOOKED        # stage FW5: the session the ledger's walk was last started for
         self._ledger_for = False                  # the session of the walk whose digests are kept
@@ -3514,6 +3520,57 @@ class Service:
             self._rec_follow_reader()                  # ... and without it: no sink, no classify
             self.log.info("recorder: off (was on)%s", " (%s)" % refused if refused else "")
 
+    # -- plan T539 §5.8: the closing state on the page ---------------------------------------------
+
+    def _last_turn(self):
+        """Each turn, before the board is judged: the hint `board_hints["last"]`, the closing state's few
+        figures (`closing.glance`'s dict) or None (dashboard/CLAUDE.md, "The closing state on the page").
+        Off (`_rec_on` false: the switch off, a refused block, a replay): None, and nothing is read. Once
+        after the start and after each switch-on: last.json read (`lastread.read_last`), a problem other
+        than "missing" said once in the log, with no value. While no game runs: a `Recorder.closing()`
+        object not taken yet (by identity) whose recording has a "game gone" mark or an end. One of a
+        recording still open is never taken: its state is no closing state. While the game runs the hint
+        stays as it stood when the game appeared, until a build draws a live balance (`_last_after_build`)."""
+        if not self._rec_on:
+            self._last_read, self._last_taken, self._last_live = False, None, False
+            self.board_hints["last"] = None
+            return
+        if not self._last_read:
+            self._last_read = True
+            from . import lastread as lastreadlib
+            try:
+                items, rec, problem = lastreadlib.read_last(self.paths.data)
+            except Exception as e:                     # noqa: BLE001 - the page goes without it
+                items, rec, problem = {}, None, "last.json met a fault (%s)" % e.__class__.__name__
+            if problem and problem != "last.json is missing" and problem not in self._last_said:
+                self._last_said.add(problem)
+                self.log.warning("the closing state for the page: %s", problem)
+            self.board_hints["last"] = closinglib.glance(items, rec)   # `_last_live` is False here: reset with the switch
+        if self.game_running is True:
+            return
+        self._last_live = False
+        obj = self.recorder.closing() if self.recorder is not None else None
+        if obj is None or obj is self._last_taken:
+            return
+        rec = obj.get("recording") if isinstance(obj, dict) else None
+        if not isinstance(rec, dict) or (rec.get("game_gone") is None and rec.get("end") is None):
+            return
+        self._last_taken = obj
+        self.board_hints["last"] = closinglib.glance(*closinglib.load(obj))
+
+    def _last_after_build(self, payload):
+        """Plan T539 §5.8 part 3: after a build whose payload draws a live balance (the game running,
+        `readouts.balance` not null, a view rule other than "no_game" and "menu"), the hint is None
+        until the game is gone, whatever the stream does afterwards: an old figure never comes back in
+        the middle of a session."""
+        if self.game_running is not True or self.board_hints.get("last") is None and self._last_live:
+            return
+        ro = payload.get("readouts") if isinstance(payload, dict) else None
+        rule = (payload.get("view") or {}).get("rule") if isinstance(payload, dict) else None
+        if isinstance(ro, dict) and ro.get("balance") is not None and rule not in ("no_game", "menu"):
+            self._last_live = True
+            self.board_hints["last"] = None
+
     def _rec_turn(self):
         """Each turn of the loop, under its lock, after the rig's turn: the ids `classify` reads, the
         tail's end, and while a recording is asked for: the readings (one `tel` line a new snapshot,
@@ -4212,6 +4269,7 @@ class Service:
         self._readouts_turn()
         self._rec_turn()                               # stage R3: the recorder's emits and its tail (enqueues only; before the rig's turn, so a recording is asked for before the reader starts)
         self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
+        self._last_turn()                              # plan T539 §5.8: the closing state's hint, before the board is judged
         if busy:
             # Catching up on a large log (a restart mid-session): a half-read state is not sent,
             # or an alert that ended an hour ago (a downing) would flash up again for a moment.
@@ -4826,6 +4884,7 @@ class Service:
         # A payload with no next change is one that failed to build: tried again in a minute.
         self._board_next_ms = nxt if isinstance(nxt, (int, float)) else int(round((now + 60.0) * 1000))
         self._log_problems(payload.get("problems"))
+        self._last_after_build(payload)            # plan T539 §5.8: after the signature, so a dropped hint builds again
 
     def _build_board(self, now):
         """board.build, guarded: it is documented never to raise, but a fault there must not end

@@ -125,6 +125,7 @@ class SamplesKeepTheirModels(unittest.TestCase):
                 + (["ores.*.modules"] if v == "mining" else []) for v in SIX}
         want["travel"] = ["stops_there", "goods_there"]
         want["selling"] = ["goods"]
+        want["idle"] = ["last_known"]                   # plan T539 stage K2: the closing state's block
         self.assertEqual(views_baseline.STRIP_TABLE, want)
         # The eleven views of fb13df4's plan.VIEWS (less "reference"), written out, so that a view a later
         # stage adds (TR2, AC3) changes nothing here (review T429 F3).

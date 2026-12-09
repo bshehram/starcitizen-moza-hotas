@@ -488,11 +488,13 @@ def _plain(v, depth=0):
 
 def _flat(line):
     """A line whose values are scalars or lists of scalars, but for a `tel` line's `r` (a dict of
-    scalars: the readings) and a `page` line's values, which may also be dicts of those (the band; the
-    writer's `_page_value` allows one level)."""
+    scalars or lists of scalars: the readings, 5.0's `shield_faces` a list the writer keeps) and a
+    `page` line's values, which may also be dicts of those (the band; the writer's `_page_value` allows
+    one level). Until review K1's finding F2 a list in `r` skipped the whole line, its other readings
+    with it."""
     for key, v in line.items():
         if line["k"] == "tel" and key == "r":
-            if v is not None and not (isinstance(v, dict) and all(_scalar(x) for x in v.values())):
+            if v is not None and not (isinstance(v, dict) and all(_scalar(x) or _scalars(x) for x in v.values())):
                 return False
         elif line["k"] == "page" and isinstance(v, dict):
             if not all(_scalar(x) or _scalars(x) for x in v.values()):

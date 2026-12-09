@@ -1472,8 +1472,8 @@ class TheClosingState(Case):
         r.emit("tel", self.at(6000), {"r": {"health": 70.0}})
         self.done(r)
         last = self.last()
-        self.assertEqual(last["items"]["balance_auec"], {"v": 1000, "t": WALL_MS},
-                         "never seen by the second: its old value and time")
+        self.assertEqual(last["items"]["balance_auec"], {"v": 1000, "t": WALL_MS, "s": WALL_MS},
+                         "never seen by the second: its old value and times")
         self.assertEqual(last["items"]["health"]["v"], 70.0)
         self.assertEqual(len(self.closings()), 2)
         self.assertNotIn("balance_auec", self.closings()[1]["items"], "a closing line holds its own items only")
@@ -1482,7 +1482,7 @@ class TheClosingState(Case):
         self.clock.mono, self.clock.wall = self.at(9000), WALL + 9
         r2.open("game appeared", {})
         self.done(r2)
-        self.assertEqual(self.last()["items"]["balance_auec"], {"v": 1000, "t": WALL_MS})
+        self.assertEqual(self.last()["items"]["balance_auec"], {"v": 1000, "t": WALL_MS, "s": WALL_MS})
 
     def test_the_recording_the_service_died_in_gets_its_closing_line_at_the_next_open(self):
         self.folder.mkdir()
@@ -1496,19 +1496,134 @@ class TheClosingState(Case):
         self.done(r)
         lines = self.closings()
         self.assertEqual([x["recording"]["name"] for x in lines], [died["recording"]["name"], NAME])
-        self.assertEqual(lines[0]["items"], {"balance_auec": {"v": 4242, "t": WALL_MS - 6000}})
+        self.assertEqual(lines[0]["items"], {"balance_auec": {"v": 4242, "t": WALL_MS - 6000, "s": None}})
         self.assertEqual(self.last()["items"]["balance_auec"]["v"], 4242, "carried forward")
+
+    def test_the_line_of_the_recording_the_service_died_in_is_appended_once(self):
+        """Review K1 finding F5: a service that died again before last.json was written anew appended the
+        line of the recording it first died in again at every start."""
+        self.folder.mkdir()
+        died = {"v": 1, "written": WALL_MS - 5000,
+                "recording": {"name": "run-2026-12-03T20-00-00-000Z.jsonl", "start": WALL_MS - 9000, "tz": None,
+                              "game_gone": None, "end": None, "why": None},
+                "items": {"balance_auec": {"v": 4242, "t": WALL_MS - 6000}}}
+        (self.folder / "last.json").write_text(json.dumps(died), encoding="utf-8")
+        r1 = self.make()
+        r1.open("game appeared", {})
+        self.assertTrue(wait_until(lambda: len(self.closings()) == 1))
+        with mock.patch.object(recorder.Recorder, "_end_closing", lambda self_, rec: None):
+            self.finish(r1)                                  # dies: last.json is not written anew
+        self.assertEqual(json.loads((self.folder / "last.json").read_text(encoding="utf-8")), died)
+        self.clock.mono, self.clock.wall = self.at(5000), WALL + 5
+        r2 = self.make()
+        r2.open("game appeared", {})
+        self.done(r2)
+        names = [x["recording"]["name"] for x in self.closings()]
+        self.assertEqual(names, [died["recording"]["name"], recorder.recording_name(WALL_MS + 5000)])
+        # another recording that died is appended, as before
+        died2 = dict(died, written=WALL_MS + 6000, recording=dict(died["recording"], name="run-2026-12-03T21-00-00-000Z.jsonl"))
+        (self.folder / "last.json").write_text(json.dumps(died2), encoding="utf-8")
+        self.clock.mono, self.clock.wall = self.at(9000), WALL + 9
+        r3 = self.make()
+        r3.open("game appeared", {})
+        self.done(r3)
+        self.assertEqual([x["recording"]["name"] for x in self.closings()][2:],
+                         [died2["recording"]["name"], recorder.recording_name(WALL_MS + 9000)])
+
+    def test_a_full_last_json_never_keeps_this_recordings_names_out(self):
+        """Review K1 finding F1 (probe p_fold.py case_cap): with MAX_ITEMS names carried in last.json, a new
+        recording's balance reached neither last.json nor `last`'s check, which then reported a false
+        disagreement."""
+        from scdash import closing, lastread
+        self.folder.mkdir()
+        base = {"o.x.n%04d" % i: {"v": i, "t": 1000} for i in range(closing.MAX_ITEMS)}
+        (self.folder / "last.json").write_text(json.dumps({"v": 1, "written": 1000, "recording": None, "items": base}),
+                                               encoding="utf-8")
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("tel", self.at(0), {"r": {"health": 90.0, "balance_auec": 123}})
+        self.done(r)
+        last = self.last()
+        self.assertEqual((last["items"]["balance_auec"]["v"], last["items"]["health"]["v"]), (123, 90.0))
+        self.assertEqual(len(last["items"]), closing.MAX_ITEMS)
+        doc = lastread.gather(self.data)
+        self.assertEqual(doc["problems"], [])
+        self.assertEqual(doc["items"]["balance_auec"]["v"], 123)
+
+    def test_last_json_is_not_written_again_while_nothing_changed(self):
+        """Mutant R12 of review K1: last.json written every RECORD_LAST_SECONDS even when the closing state
+        had not changed."""
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("tel", self.at(0), {"r": {"balance_auec": 1000}})
+        r.emit("svc", self.at(1000), {"what": "game gone"})      # every item stops: nothing held moves with time
+        self.assertTrue(wait_until(lambda: r.status()["closing_written"] is not None))
+        first = r.status()["closing_written"]
+        for s in (31, 62, 95, 130):
+            self.clock.mono, self.clock.wall = self.at(s * 1000), WALL + s
+            woke = r.status()["wakeups"]
+            self.assertTrue(wait_until(lambda: r.status()["wakeups"] >= woke + 3))
+        self.assertTrue(any(x["k"] == "sync" for x in self.lines()), "the beats ran")
+        self.assertEqual(r.status()["closing_written"], first)
+        self.assertEqual(self.last()["written"], first)
+        r.emit("svc", self.at(130_500), {"what": "game appeared"})
+        r.emit("tel", self.at(130_600), {"r": {"balance_auec": 2000}})
+        self.clock.mono, self.clock.wall = self.at(161_000), WALL + 161
+        self.assertTrue(wait_until(lambda: r.status()["closing_written"] != first), "a change is written at 30 s")
+        self.done(r)
+
+    def test_a_last_json_over_its_limit_is_not_read(self):
+        """Mutant R21 of review K1: the first open read last.json whatever its size."""
+        self.folder.mkdir()
+        text = json.dumps({"v": 1, "written": 1, "recording": None, "items": {"balance_auec": {"v": 5, "t": 1}}})
+        for limit, carried in ((len(text) - 1, False), (len(text), True)):
+            (self.folder / "last.json").write_text(text, encoding="utf-8")
+            self.clock.wall += 10
+            with mock.patch.object(recorder, "LAST_MAX_BYTES", limit):
+                r = self.make()
+                r.open("game appeared", {})
+                self.done(r)
+            self.assertEqual("balance_auec" in self.last()["items"], carried, limit)
 
     def test_closings_is_cut_to_its_newest_half(self):
         self.folder.mkdir()
-        old = b"".join(b'{"v":1,"n":%d}\n' % i for i in range(10))
+        old = b"".join(b'{"v":1,"n":%d,"pad":"%s"}\n' % (i, b"x" * 980) for i in range(10))
         (self.folder / "closings.jsonl").write_bytes(old)
-        with mock.patch.object(recorder, "CLOSINGS_MAX_BYTES", len(old) - 1):
+        with mock.patch.object(recorder, "CLOSINGS_MAX_BYTES", len(old) + 100):
             r = self.make()
             r.open("game appeared", {})
             self.done(r)
         lines = self.closings()
         self.assertEqual([x.get("n") for x in lines], [5, 6, 7, 8, 9, None])
+
+    def test_closings_never_ends_over_its_limit(self):
+        """Review K1 finding F3: the file was cut only when already over the limit before an append, so it
+        could end over the readers' limit by one line, and `last --list` then read none of it."""
+        self.folder.mkdir()
+        old = b"".join(b'{"v":1,"n":%d,"pad":"%s"}\n' % (i, b"x" * 980) for i in range(10))
+        (self.folder / "closings.jsonl").write_bytes(old)
+        limit = 3000
+        with mock.patch.object(recorder, "CLOSINGS_MAX_BYTES", limit):
+            for i in range(8):
+                self.clock.mono, self.clock.wall = self.at(i * 10_000), WALL + i * 10
+                r = self.make()
+                r.open("game appeared", {})
+                r.emit("tel", self.at(i * 10_000 + 1), {"r": {"balance_auec": 1000 + i, "health": 90.0}})
+                self.done(r)
+                size = (self.folder / "closings.jsonl").stat().st_size
+                self.assertLessEqual(size, limit, i)
+                if i == 0:
+                    self.assertEqual([x.get("n") for x in self.closings()], [8, 9, None])
+        self.assertEqual(self.closings()[-1]["items"]["balance_auec"]["v"], 1007)
+
+    def test_a_closing_line_over_the_limit_alone_is_not_kept(self):
+        with mock.patch.object(recorder, "CLOSINGS_MAX_BYTES", 50):
+            r = self.make()
+            r.open("game appeared", {})
+            self.done(r)
+        self.assertFalse((self.folder / "closings.jsonl").exists())
+        self.assertTrue((self.folder / "last.json").exists())
+        self.assertEqual(self.log.count("a closing line could not be kept (ValueError)"), 1)
 
     def test_no_closings_file_with_q2_s_answer_b(self):
         with mock.patch.object(recorder, "RECORD_CLOSINGS", False):

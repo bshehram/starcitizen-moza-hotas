@@ -189,7 +189,7 @@ class Problems(Case):
         p.write_text(json.dumps(obj), encoding="utf-8")
         doc = lastread.gather(data)
         self.assertEqual(doc["problems"], [])
-        self.assertEqual(doc["items"]["thirst"], {"v": 40.0, "t": T0 - 5})
+        self.assertEqual(doc["items"]["thirst"], {"v": 40.0, "t": T0 - 5, "s": None})      # written before K2: no s
         self.assertEqual(doc["items"]["health"]["v"], 100.0)
 
 
@@ -211,7 +211,7 @@ class Exits(Case):
     def test_the_json_has_four_keys(self):
         doc = json.loads(self.text(self.data(), json_=True)[0])
         self.assertEqual(sorted(doc), ["items", "problems", "recording", "summary"])
-        self.assertEqual(doc["items"]["balance_auec"], {"v": BALANCE, "t": T0 + 3_000_000})
+        self.assertEqual(doc["items"]["balance_auec"], {"v": BALANCE, "t": T0 + 3_000_000, "s": T0 + 100})
         self.assertEqual(doc["recording"]["name"], RUN)
         self.assertEqual(doc["summary"]["contracts_open"], 1)
         r = subprocess.run([sys.executable, str(SCRIPT), "last", "--json", "--data", str(self.data())],
@@ -224,7 +224,7 @@ class Exits(Case):
                  {"t": T0 - 86_400_000 + 10, "m": 10, "k": "tel", "full": 1, "r": {"thirst": 55.0}},
                  {"t": T0 - 86_400_000 + 20, "m": 20, "k": "end", "why": "service stopped"}]
         doc = lastread.gather(self.data(older=older), run="2026-12-08")
-        self.assertEqual(doc["items"], {"thirst": {"v": 55.0, "t": T0 - 86_400_000 + 20}})
+        self.assertEqual(doc["items"], {"thirst": {"v": 55.0, "t": T0 - 86_400_000 + 20, "s": T0 - 86_400_000 + 10}})
         self.assertEqual(doc["recording"]["why"], "service stopped")
 
 

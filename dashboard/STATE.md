@@ -82,6 +82,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | `next_change_ms` | int or null | When the payload next changes without a new event: an alert expiring, a timer coming due, a quick timer dropping out, or the next local midnight. Null only when even midnight cannot be told (the payload that failed to build). |
 | `readouts` | object or null | The telemetry stream's readings, worded (below, "`readouts`"). Null with no stream model, and in the payload that failed to build. |
 | `picks` | object | The user's picks (PLAN T277 stage P1; below, "`picks`"). Never null: a payload that failed to build carries the empty block. |
+| `last` | object or null | Since plan T539 stage K2: the last known state, from the closing state the recorder keeps (below, "`last`"): the balance, the last ship and its fuel, each with its time. The page's strip shows its balance while the game starts, until the live one comes (the hand-over); the idle model's `last_known` is the same object. Null with no hint, when neither a balance nor a ship can be worded, and in the payload that failed to build. |
 | `problems` | list of strings | Parts that failed and were left empty, such as `"model: KeyError"`, `"now: not a usable time"`, or `"build: KeyError"` when the whole payload fell back to an empty Now view. Empty normally. The service logs them; the page can ignore them. |
 
 ### `view`
@@ -364,6 +365,34 @@ The station matches only when the two names are the same place after normalizing
 accents): "MIC-L1" does not match "MIC-L1 Shallow Frontier Station" unless the name table makes
 them one place. A quick timer drops out of the list 30 minutes after it is due.
 
+### `last`
+
+Plan T539 §5.8 part 4: the closing state's few figures, worded by `views.last_known` from the service's
+hint `hints["last"]` (`closing.glance`'s dict, below "`hints`"). The payload's top-level `last` and the
+idle model's `last_known` are this object. The idle model's own `last` is another thing: the hello's
+"Last session ..." line, kept as it was (the lead's ruling of Dec 9, when K2 found the name taken).
+
+| Key | Notes |
+| --- | --- |
+| `when_ms` | The time the state stands for (UTC epoch ms): the recording's "game gone" mark, else its end, else the latest time of its parts. |
+| `when_text` | `when_ms` worded as every time on the page is: "1:11 PM" today, "Dec 8, 8:03 PM" on another day. The page writes "As of" itself. |
+| `cut_short` | True when the recording that holds the state has neither a "game gone" mark nor an end: the dashboard stopped without closing it. |
+| `balance` | `{"text", "as_of"}` or null: the last balance worded as `readouts.balance` is ("250,000"), and its time. Null when there is none, or it is not a whole number from 0 to 10**15. |
+| `ship` | `{"name", "as_of", "fuel", "qt_fuel"}` or null: the last ship sat in, by the reference table's name for its class, else "Ship" (the class itself is never shown), and its time. `fuel` and `qt_fuel` are `{"text", "fill", "tone", "as_of"}` as the band words hydrogen and quantum fuel, each null when that fuel was not sent during the ship's last stay (the fuel of an earlier ship is never shown under the last one). |
+
+Null with no hint (the recorder's switch off, a replay, no `last.json` yet, an unreadable one, or after a
+live balance was drawn in this run of the game), and when neither a balance nor a ship can be worded.
+Nothing of it is in `state.json`, `status`, the service's log or the recording's `page` line (K2-R7).
+An invented example:
+
+```json
+"last": {"when_ms": 1796850711300, "when_text": "1:11 PM", "cut_short": false,
+         "balance": {"text": "250,000", "as_of": "1:11 PM"},
+         "ship": {"name": "Drake Golem", "as_of": "1:11 PM",
+                  "fuel": {"text": "97%", "fill": 0.974, "tone": null, "as_of": "1:06 PM"},
+                  "qt_fuel": null}}
+```
+
 ### `picks`
 
 What the user said with the mouse: up to six ores, each with an optional lowest quality, and a
@@ -441,9 +470,18 @@ does not know them. Nothing deletes a list but the user;
 the service removes only a dropped pin.
 
 **`hints`**: what the service works out beside the build and hands to `board.build(..., hints=)`:
-`{"last_seen": ..., "catalog_rev": ..., "caught_up": ..., "catalog_revs": ..., "carried_ids": ..., "ledger": ..., "carried_for": ...}`. It is part of the
+`{"last_seen": ..., "catalog_rev": ..., "caught_up": ..., "catalog_revs": ..., "carried_ids": ..., "ledger": ..., "carried_for": ..., "last": ...}`. It is part of the
 service's rebuild signature (`Service._board_inputs()`), so a changed hint is in the next message
-with no other change. **`caught_up`** (UPDATES stage FW1) is true when the log is not being caught
+with no other change. **`last`** (plan T539 §5.8, stage K2) is the closing state's glance,
+`{"when", "cut_short", "balance", "ship", "fuel", "qt"}` with each part `{"v", "t"}` or null
+(`closing.glance`), or null; `Service._last_turn` keeps it, each turn before the board is judged:
+null while the recorder's switch is off and in a replay (nothing read); `last.json` read once at the
+start and after each switch-on (a problem other than "missing" said once in the log, with no value);
+with no game running, the recorder's own closing object once it has a "game gone" mark or an end
+(never one of a recording still open); while the game runs, as it stood when the game appeared, until
+a build draws a live balance (`readouts.balance` not null under a rule other than `no_game` and
+`menu`), after which it is null until the game is gone (`Service._last_after_build`). The board words
+it into the payload's `last`. **`caught_up`** (UPDATES stage FW1) is true when the log is not being caught
 up (`_busy_since` none) and was read once; `Service._hints()` sets it each time the signature is
 read and a board is built, so both agree. With no game running, the last log is read whole at
 the start and the first read is marked done before the first board, so that board is caught up
@@ -1358,9 +1396,10 @@ then (review T210 N1).
 | `next` | The plan's next step, or null. |
 | `notes` | The plan's "before you fly" lines (draw them with the warning icon). |
 | `lists` | `{"label", "text", "ok"}`: Places, Ships, and Waiting (ready or done timers, `ok` true). |
+| `last_known` | Since plan T539 stage K2: the "Last known" block's object, the same as the payload's top-level `last` (above, "`last`"), or null. Named so because `last` is the hello line above. |
 
 ```json
-{"view": "idle", "title": "Nothing running", "last": "Last session Thu, Nov 26 · 3:11 PM to 4:37 PM",
+{"view": "idle", "title": "Nothing running", "last": "Last session Thu, Nov 26 · 3:11 PM to 4:37 PM", "last_known": null,
  "facts": [{"value": "1:26", "label": "played"}, {"value": "3", "label": "places"}, {"value": "0", "label": "contracts done"},
            {"value": "0", "label": "aUEC from sales"}, {"value": "0", "label": "deaths"}],
  "next": "Run A: Tungsten at ARC-L4", "notes": [],

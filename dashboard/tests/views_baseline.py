@@ -113,6 +113,10 @@ STRIP_TABLE["selling"] = list(CG1B_SELLING_PATHS)
 # ("*" stands for each item of a list), never hashed.
 T544_MINING_PATHS = ("ores.*.modules",)
 STRIP_TABLE["mining"] += list(T544_MINING_PATHS)
+# Plan T539 stage K2's new key of the idle model (`last_known`, the closing state's block; the samples hand
+# no hint, so it is None in each): never hashed.
+K2_IDLE_PATHS = ("last_known",)
+STRIP_TABLE.setdefault("idle", []).extend(K2_IDLE_PATHS)
 
 
 def sample_names():

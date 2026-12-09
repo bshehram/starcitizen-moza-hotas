@@ -77,6 +77,7 @@ class Ctx:
         self.picks = None             # PLAN T277 §4.5: the payload's `picks` block, set by board.build (picks.block)
         self.ledger = None            # stage TR1: the service's `ledger` hint (ledger.build), set by board.build
         self.caught_up = False        # stage TR1: the log is caught up (`hints["caught_up"] is True`), set by board.build
+        self.last = None              # plan T539 §5.8: the closing state's hint (`closing.glance`'s dict), set by board.build
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -499,6 +500,62 @@ def _fuel(v):
         pct = 1
     tone = "bad" if v < FUEL_BAD else ("warn" if v < FUEL_WARN else None)
     return {"text": "%d%%" % pct, "fill": round(float(v), 4), "tone": tone}
+
+
+# ---------------------------------------------------------------------------- the last known state
+
+LAST_T_MIN, LAST_T_MAX = 31_536_000_000, 4_102_444_800_000     # ms: board.MIN_NOW to MAX_NOW, a time every date function can word
+
+
+def _last_t(t):
+    return isinstance(t, int) and not isinstance(t, bool) and LAST_T_MIN <= t <= LAST_T_MAX
+
+
+def last_known(ctx):
+    """Plan T539 §5.8 part 4: the closing state's hint (`ctx.last`, the dict `closing.glance` gives, set
+    by board.build from `hints["last"]`) worded for the page, or None. The payload's top-level `last`
+    and the idle model's `last_known` are this object:
+
+    {"when_ms", "when_text", "cut_short", "balance": {"text", "as_of"} or None,
+     "ship": {"name", "as_of", "fuel": {"text", "fill", "tone", "as_of"} or None, "qt_fuel": the same} or None}
+
+    The balance worded as `readouts.balance` is (`_figure`, MAX_BALANCE); the ship by the reference
+    table's name for its class, else SEAT_SHIP_WORD (the class is only a key, never shown); the fuels
+    as the band words them (`_fuel`). Every `as_of` and `when_text` is `ctx.when` of the time in
+    seconds: "1:11 PM" today, "Dec 8, 8:03 PM" on another day. None with no hint, and when neither a
+    balance nor a ship can be worded. Reads no clock and no file."""
+    g = ctx.last
+    if not isinstance(g, dict) or not _last_t(g.get("when")):
+        return None
+    balance = None
+    b = g.get("balance")
+    if isinstance(b, dict) and _last_t(b.get("t")):
+        text = _figure(b.get("v"), MAX_BALANCE)
+        if text is not None:
+            balance = {"text": text, "as_of": ctx.when(b["t"] / 1000)}
+    ship = None
+    sh = g.get("ship")
+    if isinstance(sh, dict) and isinstance(sh.get("v"), str) and _last_t(sh.get("t")):
+        name = (ctx.ref.ship(sh["v"]) or {}).get("name") or SEAT_SHIP_WORD
+        ship = {"name": name, "as_of": ctx.when(sh["t"] / 1000),
+                "fuel": _last_fuel(ctx, g.get("fuel")), "qt_fuel": _last_fuel(ctx, g.get("qt"))}
+    if balance is None and ship is None:
+        return None
+    return {"when_ms": g["when"], "when_text": ctx.when(g["when"] / 1000), "cut_short": g.get("cut_short") is True,
+            "balance": balance, "ship": ship}
+
+
+def _last_fuel(ctx, part):
+    """A fuel part of the hint ({"v", "t"}) as the band words it, with its time; None when not there."""
+    if not isinstance(part, dict) or not _last_t(part.get("t")):
+        return None
+    v = part.get("v")
+    if not (isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 1):
+        return None
+    f = _fuel(v)
+    if f["text"] is None:
+        return None
+    return dict(f, as_of=ctx.when(part["t"] / 1000))
 
 
 def _state_words(v, table):
@@ -3132,6 +3189,9 @@ def idle_view(ctx):
     return {"view": "idle",
             "title": "Nothing running",
             "last": last,
+            # plan T539 §5.8: the closing state's block, the same object as the payload's top-level `last`
+            # (`last` here is the hello's "Last session ..." line, older than it: the lead's ruling, Dec 9)
+            "last_known": _guard(lambda: last_known(ctx)),
             "facts": facts,
             "next": nxt,
             "notes": list((ctx.plan or {}).get("preflight") or []),

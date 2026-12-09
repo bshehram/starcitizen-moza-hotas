@@ -1227,9 +1227,10 @@ class Recorder:
                 if RECORD_CLOSINGS and isinstance(recording, dict) and recording.get("end") is None \
                         and recording.get("name") is not None:
                     written = obj.get("written") if isinstance(obj, dict) else None
-                    self._append_closing({"v": closinglib.VERSION,
-                                          "written": written if _count(written) else None,
-                                          "recording": recording, "items": items})
+                    written = written if _count(written) else None
+                    if not self._closing_kept(recording["name"], written):
+                        self._append_closing({"v": closinglib.VERSION, "written": written,
+                                              "recording": recording, "items": items})
             rec.closing = closinglib.Closing(dict(self._base))
             rec.closing.set_name(rec.name)
         except Exception as e:                          # noqa: BLE001 - recorded without a closing state
@@ -1237,6 +1238,31 @@ class Recorder:
             self._tally(errors=1)
             self._say_once("closing:" + e.__class__.__name__, "the recorder: the closing state met a fault (%s)",
                            (e.__class__.__name__,))
+
+    def _closing_kept(self, name, written):
+        """True when closings.jsonl's last line is already the closing line of recording `name` as last
+        written at `written`: a service that died again before last.json was written anew appends the
+        line of the recording it died in once, not at every start (review K1, finding F5). Reads only
+        the file's tail (a closing line is never larger than last.json), never through a link."""
+        from .service import link_on_the_way
+        path = self._closing_path(CLOSINGS)
+        if link_on_the_way(self.data, path, include_self=True) is not None:
+            return False
+        try:
+            if not os.path.lexists(path) or not server._plain(path):
+                return False
+            with open(path, "rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                f.seek(max(0, size - (LAST_MAX_BYTES + 2)))
+                tail = f.read(LAST_MAX_BYTES + 2)
+        except OSError:
+            return False
+        try:
+            obj = json.loads(tail.rstrip(b"\n").rsplit(b"\n", 1)[-1].decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return False
+        recording = obj.get("recording") if isinstance(obj, dict) else None
+        return isinstance(recording, dict) and recording.get("name") == name and obj.get("written") == written
 
     def _end_closing(self, rec):
         """At a recording's end (after its `end` line): its line in closings.jsonl, then last.json; its
@@ -1310,8 +1336,10 @@ class Recorder:
     def _append_closing(self, obj):
         """One line in closings.jsonl: `obj` with its items cut to those at or after its recording's
         start (what that recording itself saw). Opened as a recording is (O_APPEND, a plain file, the
-        same file as its name, never through a link); cut to its newest half (by lines) first when it
-        is over CLOSINGS_MAX_BYTES. A failure is counted and said once."""
+        same file as its name, never through a link); cut first when the file and the line together
+        would be over CLOSINGS_MAX_BYTES (`_cut_closings`), so the file never ends over the readers'
+        limit (review K1, finding F3); a line that alone is over it is not kept. A failure is counted
+        and said once."""
         from .service import link_on_the_way
         path = self._closing_path(CLOSINGS)
         try:
@@ -1323,9 +1351,11 @@ class Recorder:
                          if isinstance(e, dict) and isinstance(e.get("t"), int) and e["t"] >= start}
             line = dict(obj, items=dict(sorted(items.items())))
             data = (server.json_text(line, separators=(",", ":")) + "\n").encode("utf-8")
+            if len(data) > CLOSINGS_MAX_BYTES:
+                raise ValueError("a closing line over the file's limit")
             if link_on_the_way(self.data, path, include_self=True) is not None:
                 raise _Refused("is a junction or a link")
-            self._cut_closings(path)
+            self._cut_closings(path, len(data))
             fd = _os_open(str(path), APPEND_FLAGS, 0o644)
             try:
                 if not (server._plain(path) and _same_file(os.fstat(fd), os.lstat(path))):
@@ -1347,8 +1377,9 @@ class Recorder:
             self._say_once("closings:" + e.__class__.__name__, "the recorder: a closing line could not be kept (%s)",
                            (e.__class__.__name__,))
 
-    def _cut_closings(self, path):
-        """closings.jsonl over CLOSINGS_MAX_BYTES: its newest half (by lines) written back."""
+    def _cut_closings(self, path, incoming=0):
+        """closings.jsonl that with `incoming` more bytes would be over CLOSINGS_MAX_BYTES: its newest
+        half (by lines) written back, less its oldest lines while the new line would still not fit."""
         from .service import atomic_write
         try:
             st = os.lstat(path)
@@ -1356,13 +1387,18 @@ class Recorder:
             return
         if _is_link(st) or not stat.S_ISREG(st.st_mode):
             raise _Refused("is not a plain file")
-        if st.st_size <= CLOSINGS_MAX_BYTES:
+        if st.st_size + incoming <= CLOSINGS_MAX_BYTES:
             return
         with open(path, "rb") as f:
             lines = f.read(st.st_size).splitlines(keepends=True)
         if lines and not lines[-1].endswith(b"\n"):
             lines[-1] += b"\n"
-        atomic_write(path, b"".join(lines[len(lines) - len(lines) // 2:]))
+        keep = lines[len(lines) - len(lines) // 2:]
+        size, first = sum(len(x) for x in keep), 0
+        while first < len(keep) and size + incoming > CLOSINGS_MAX_BYTES:
+            size -= len(keep[first])
+            first += 1
+        atomic_write(path, b"".join(keep[first:]))
 
     # -- the index and the rotation -----------------------------------------------------------------
 

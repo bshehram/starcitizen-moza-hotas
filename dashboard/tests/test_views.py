@@ -327,7 +327,8 @@ class PayloadTest(unittest.TestCase):
             p = board.build(r.state, RUN_A, {}, r.state.session["last_t"] + 5)
         self.assertEqual(set(p), {"schema", "view", "model", "strip", "alerts", "timers", "plan",
                                   "unmapped_contracts", "next_change_ms", "readouts", "problems",
-                                  "picks", "alerts_dismissed"})  # plan DX, stage DX-S                       # PLAN T277 stage P1
+                                  "picks", "alerts_dismissed",   # plan DX, stage DX-S
+                                  "last"})                       # plan T539 §5.8: the closing state (None: no hint)                       # PLAN T277 stage P1
         self.assertIsNone(p["readouts"])                 # no stream model given (stage 6b)
         self.assertEqual(p["problems"], [])
         text = json.dumps(p, allow_nan=False)
