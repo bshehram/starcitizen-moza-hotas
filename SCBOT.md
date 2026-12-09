@@ -219,7 +219,11 @@ Go ahead with these without asking:
   change needs it, even while it runs: tell me afterwards, since it ends the panel's Claude
   conversation (it comes back from the panel or `/resume`). It runs from the working tree, so restart
   it only when no crew member has unfinished changes in `dashboard/scdash/` or `dashboard/web/`: on
-  2026-12-03 a restart put three builds' unreviewed code live.
+  2026-12-03 a restart put three builds' unreviewed code live. Check whether the game is running
+  first (`Get-Process StarCitizen`): a restart while I play does not reopen the dashboard's window,
+  which the new service opens only at the next game start, so wait for my quit unless the change
+  can't wait, and then tell me to reopen it with the shortcut (a session restarted it at 3:10 PM on
+  2026-12-09 without looking, four minutes into my game).
 
 Ask me before these:
 
