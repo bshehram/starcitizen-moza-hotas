@@ -1,8 +1,5 @@
 {
-  "_about": "Proposed user settings: no automatic compaction in any project. Inert here. `python tools/scbot.py install --scope user` merges this into ~/.claude/settings.json. See prompts/SCBOT-README.md.",
+  "_about": "Proposed user settings: no automatic and no idle compaction in the user's other projects (this project's settings switch it on for this project only, plan T529). No env: DISABLE_AUTO_COMPACT would override this project's switch, so an install retires it where an earlier install set it. Inert here. `python tools/scbot.py install --scope user` merges this into ~/.claude/settings.json. See prompts/SCBOT-README.md.",
   "autoCompactEnabled": false,
-  "idleCompaction": false,
-  "env": {
-    "DISABLE_AUTO_COMPACT": "1"
-  }
+  "idleCompaction": false
 }

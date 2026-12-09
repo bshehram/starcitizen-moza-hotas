@@ -44,7 +44,7 @@ These hold from your first step, and the role file gives the reasons:
   At 25 percent, plan the rest of the task to fit. At 40 percent, your pending closing, wrap
   up: finish the step in hand and leave things at a clean boundary: no half-edited file, and
   the tests in a state you can describe exactly (which pass, which fail and why). At 45
-  percent, only the handoff note and the report are left. Keep notes in files from the start so that a handoff is always possible.
+  percent, only the handoff note and the report are left. Keep `HANDOFF.md` in your notes folder current from your first step, and leave a status line in the queue at each step.
 - Your report is your last step: delivered with the SubagentHandback tool when you have one,
   and as your final message when you don't. Keep it under 6,000 characters and
   self-contained, and name the files that hold the detail.

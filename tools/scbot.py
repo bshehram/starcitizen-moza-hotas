@@ -162,7 +162,13 @@ def env_int(name, default):
 # Every value a user can set, with its default: `check` prints them all with their current
 # values, so the guide's table can be held against the script.
 SETTINGS = (
-    ("SCBOT_LEAD_LIMIT", 80, "percent at which a lead is pending closing"),
+    ("SCBOT_LEAD_LIMIT", 80, "a lead that cannot compact is pending closing at this percent"),
+    ("SCBOT_LEAD_STATE", 75, "a lead that compacts is told to bring its state file up to date"),
+    ("SCBOT_LEAD_HOLD", 85, "a lead that compacts is held from here while its state file is "
+                            "stale"),
+    ("SCBOT_LEAD_CEILING", 95, "a lead that compacts and was not compacted: reading closes"),
+    ("SCBOT_LEAD_COMPACT_MIN", 80, "a lead's automatic compaction under this is said as early"),
+    ("SCBOT_CREW_COMPACT_BLOCK", 60, "a sub-agent's automatic compaction under this is blocked"),
     ("SCBOT_CREW_LIMIT", 45, "percent at which a sub-agent is at its cap"),
     ("SCBOT_CREW_MAX", 8, "sub-agents running at once per session"),
     ("SCBOT_REPORT_MAX_CHARS", 6000, "longest final report from a crew role"),
@@ -175,7 +181,8 @@ SETTINGS = (
     ("SCBOT_ROOT", "", "the repo root (for tests; found from the script's path otherwise)"),
     ("CLAUDE_CODE_DISABLE_1M_CONTEXT", "", "Claude Code's own: 1 makes every window 200,000"),
 )
-DERIVED = ("lead heads-up = lead limit - 20; lead reserve = lead limit + 10 (at most 98); "
+DERIVED = ("the state notice is repeated at the state line + 5; "
+           "lead heads-up = lead limit - 20; lead reserve = lead limit + 10 (at most 98); "
            "crew heads-up = crew limit - 20; crew wrap-up = crew limit - 5; a session is live "
            "for 24 h after its last call; a start that was let through holds a slot for 120 s "
            "until Claude Code reports it; `crew clear` needs --force for a sub-agent active in "
@@ -193,8 +200,18 @@ def load_limits():
     them; the defaults are in SETTINGS."""
     global LEAD_LIMIT, CREW_LIMIT, CREW_MAX, REPORT_MAX, FORK_MAX, SILENT, WARN_EVERY
     global LEAD_HEADS_UP, LEAD_LOW, CREW_HEADS_UP, CREW_WRAP
+    global LEAD_STATE, LEAD_STATE_AGAIN, LEAD_HOLD, LEAD_CEILING, LEAD_COMPACT_MIN
+    global CREW_COMPACT_BLOCK
     defaults = {name: value for name, value, _ in SETTINGS}
     LEAD_LIMIT = env_int("SCBOT_LEAD_LIMIT", defaults["SCBOT_LEAD_LIMIT"])
+    # A lead that compacts (compact_mode): the state notice, the hold while its state file is
+    # stale, and the ceiling, for a compaction that did not come (plan T529, section 1).
+    LEAD_STATE = env_int("SCBOT_LEAD_STATE", defaults["SCBOT_LEAD_STATE"])
+    LEAD_STATE_AGAIN = LEAD_STATE + 5
+    LEAD_HOLD = env_int("SCBOT_LEAD_HOLD", defaults["SCBOT_LEAD_HOLD"])
+    LEAD_CEILING = env_int("SCBOT_LEAD_CEILING", defaults["SCBOT_LEAD_CEILING"])
+    LEAD_COMPACT_MIN = env_int("SCBOT_LEAD_COMPACT_MIN", defaults["SCBOT_LEAD_COMPACT_MIN"])
+    CREW_COMPACT_BLOCK = env_int("SCBOT_CREW_COMPACT_BLOCK", defaults["SCBOT_CREW_COMPACT_BLOCK"])
     CREW_LIMIT = env_int("SCBOT_CREW_LIMIT", defaults["SCBOT_CREW_LIMIT"])
     CREW_MAX = env_int("SCBOT_CREW_MAX", defaults["SCBOT_CREW_MAX"])
     REPORT_MAX = env_int("SCBOT_REPORT_MAX_CHARS", defaults["SCBOT_REPORT_MAX_CHARS"])
@@ -214,6 +231,34 @@ def load_limits():
 
 
 load_limits()
+
+# The two modes of a top-level session (plan T529, 2026-12-09). Claude Code compacts a session
+# unless DISABLE_AUTO_COMPACT or DISABLE_COMPACT is set in its environment [read: env-vars,
+# 2026-12-09], and a hook inherits that environment [read: hooks]. So the guard reads its own
+# environment: with either set to a true value the session cannot compact and keeps the closing
+# rule of 2026-12-06 (closing mode, today's code path); otherwise it compacts (compact mode).
+# A session started before the install that switched compaction on still holds the variable,
+# and both Claude Code and the guard keep it on the closing rule until it ends.
+COMPACT_OFF = ("DISABLE_AUTO_COMPACT", "DISABLE_COMPACT")
+NOT_TRUE = ("", "0", "false", "no", "off")
+# The headings of a lead's state file (SCBOT.md, *Context budget*), in their order.
+STATE_HEADINGS = ("Open requests", "The user's decisions this stretch",
+                  "Questions waiting on the user", "Crew in flight",
+                  "Came back, not handled yet", "Committed this stretch", "Next",
+                  "Tried, did not work")
+
+
+def compact_off_by():
+    """The variable that keeps this hook's session from compacting, or "" when none does."""
+    for name in COMPACT_OFF:
+        if str(os.environ.get(name, "")).strip().lower() not in NOT_TRUE:
+            return name
+    return ""
+
+
+def compact_mode():
+    """True when Claude Code will compact this hook's session (compact mode)."""
+    return not compact_off_by()
 
 
 def now():
@@ -239,7 +284,7 @@ def find_root():
 
 
 def configure(root):
-    global ROOT, ROOT_REAL, BASE, STATE, QUEUE, REPORTS, NOTES
+    global ROOT, ROOT_REAL, BASE, STATE, QUEUE, REPORTS, NOTES, LEADS
     ROOT = Path(root)
     try:
         ROOT_REAL = ROOT.resolve()
@@ -250,6 +295,7 @@ def configure(root):
     QUEUE = BASE / "queue"
     REPORTS = BASE / "reports"
     NOTES = BASE / "notes"
+    LEADS = BASE / "lead"          # lead/<label>/STATE.md, SNAPSHOT.md, history/
 
 
 configure(find_root())
@@ -464,16 +510,43 @@ class Lock:
 # --------------------------------------------------------------------------------------------
 # Measuring a context from its transcript
 
-def read_usage(path, main_only, size=None):
+def boundary_of(entry, offset):
+    """A compaction's boundary entry as the guard keeps it, or None for any other entry. Seen
+    on this PC (12 cases, Claude Code 2.1.334, plan T529 F12): one entry
+    {"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": ...,
+    "preTokens": N, "postTokens": N}} in the same transcript, then the summary."""
+    if entry.get("type") != "system" or entry.get("subtype") != "compact_boundary":
+        return None
+    meta = entry.get("compactMetadata")
+    meta = meta if isinstance(meta, dict) else {}
+
+    def count(key):
+        value = meta.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 \
+            else None
+    return {"at": offset, "uuid": str(entry.get("uuid") or ""),
+            "time": str(entry.get("timestamp") or ""), "trigger": str(meta.get("trigger") or ""),
+            "pre": count("preTokens"), "post": count("postTokens")}
+
+
+def read_usage(path, main_only, size=None, marks=None):
     """(tokens, model) from the newest assistant entry that carries usage, or None when there
     is none. Raises OSError when the file cannot be read. `size`, when given, is where the
     file ends for this reading (see measure_path); bytes past it are not read.
+
+    A compaction's boundary (boundary_of) met before any such entry ends the search: a figure
+    from before a compaction is never used (plan T529, R4). The reading is then the boundary's
+    postTokens, with the model of the newest reply before it ("" when there is none), or None
+    when the boundary has no postTokens. In a main transcript (main_only) a sub-agent's entry,
+    boundaries included, does not count. `marks`, a list, gets the boundary when one ended
+    the search.
 
     The transcript format is internal to Claude Code and can change with a version. A
     synthetic entry (model '<synthetic>', written for an error) and one with no usage are
     passed over."""
     size = os.path.getsize(path) if size is None else size
     block, scanned, tail = 1 << 18, 0, b""
+    boundary = None
     with open(path, "rb") as f:
         pos = size
         while pos > 0 and scanned < (96 << 20):
@@ -487,11 +560,30 @@ def read_usage(path, main_only, size=None):
                 block = min(block * 2, 8 << 20)
                 continue
             lines = (chunk + tail).split(b"\n")
+            start = pos
             if pos > 0:
                 tail, lines = lines[0], lines[1:]
+                start += len(tail) + 1
             else:
                 tail = b""
-            for line in reversed(lines):
+            offsets = []
+            for line in lines:
+                offsets.append(start)
+                start += len(line) + 1
+            for line, offset in zip(reversed(lines), reversed(offsets)):
+                if boundary is None and b"compact_boundary" in line:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        entry = None
+                    if isinstance(entry, dict) and not (main_only and entry.get("isSidechain")):
+                        boundary = boundary_of(entry, offset)
+                    if boundary:
+                        if isinstance(marks, list):
+                            marks.append(boundary)
+                        if not boundary["post"]:
+                            return None
+                        continue
                 if b'"usage"' not in line or b"assistant" not in line:
                     continue
                 try:
@@ -507,6 +599,8 @@ def read_usage(path, main_only, size=None):
                 model = str(message.get("model") or "")
                 if model.startswith("<"):
                     continue
+                if boundary:                 # only its model: the figure is the boundary's
+                    return boundary["post"], model
                 usage = message.get("usage") or {}
                 try:
                     total = sum(int(usage.get(k) or 0) for k in USAGE_KEYS)
@@ -514,6 +608,8 @@ def read_usage(path, main_only, size=None):
                     continue
                 if total > 0:
                     return total, model
+    if boundary:
+        return boundary["post"], ""
     return None
 
 
@@ -682,7 +778,7 @@ def agent_transcript(main_transcript, agent_id):
     return folder / ("agent-%s.jsonl" % bare)
 
 
-def measure_path(path, main_only):
+def measure_path(path, main_only, fallback=""):
     """{'pct','tokens','window','model','path'}, or {'fault': cause, 'detail': ...}, or None
     when there is nothing to measure yet: a transcript with no usage in it and no finished turn
     (see turn_written), whatever its size. No usage after a finished turn is a fault: the
@@ -694,14 +790,22 @@ def measure_path(path, main_only):
     the guard reads well at every state the file can stand in. Inferred (strongly): the
     reply's entries landed between the two reads, so the usage read found nothing and the
     turn read found the reply. Within one size, no usage and a finished turn means a reply
-    with no usage the guard can read, which is a real fault."""
+    with no usage the guard can read, which is a real fault.
+
+    After a compaction (read_usage) the result also carries the boundary ("boundary"), and a
+    boundary with no postTokens gives {'after_compaction': True, 'boundary', 'path'}: no figure
+    until the next reply, and no fault (plan T529, R4). `fallback` stands in for the model of
+    a boundary's reading with no reply before it (the session record's model)."""
+    marks = []
     try:
         size = os.path.getsize(path)
-        found = read_usage(path, main_only, size)
+        found = read_usage(path, main_only, size, marks=marks)
     except FileNotFoundError:
         return {"fault": "missing", "detail": rel(path)}
     except OSError as error:
         return {"fault": "unreadable", "detail": "%s: %s" % (rel(path), error.__class__.__name__)}
+    if marks and not found:
+        return {"after_compaction": True, "boundary": marks[0], "path": str(path)}
     if not found:
         try:
             if turn_written(path, main_only, size):
@@ -710,6 +814,15 @@ def measure_path(path, main_only):
             pass
         return None
     tokens, model = found
+    model = model or str(fallback or "")
+    m = measured(path, tokens, model)
+    if marks:
+        m["boundary"] = marks[0]
+    return m
+
+
+def measured(path, tokens, model):
+    """measure_path's result for one reading."""
     largest = env_int("SCBOT_CONTEXT_WINDOW", 0) or ONE_M
     if tokens > largest and table_window(model) is not None:
         return {"fault": "reading", "detail": "%s tokens for model %s in %s, more than any "
@@ -745,7 +858,7 @@ def held_to_grace(m, marker, path):
             "tool call" % (rel(path), waited)}
 
 
-def measure(transcript, agent_id=None):
+def measure(transcript, agent_id=None, fallback=""):
     """Context use of a main conversation, or of one of its sub-agents when agent_id is given.
     See measure_path for what comes back; None also when no transcript is named."""
     if not transcript:
@@ -753,7 +866,7 @@ def measure(transcript, agent_id=None):
     path = Path(os.path.expanduser(str(transcript)))
     if agent_id:
         path = agent_transcript(path, agent_id)
-    return measure_path(path, main_only=not agent_id)
+    return measure_path(path, main_only=not agent_id, fallback=fallback)
 
 
 def figure(m):
@@ -766,7 +879,9 @@ def shown(m):
         return "not measured yet"
     if "pct" in m:
         return figure(m)
-    return "unknown (%s: %s)" % (m["fault"], m.get("detail", ""))
+    if m.get("after_compaction"):
+        return "not measured since its compaction (no reply yet)"
+    return "unknown (%s: %s)" % (m.get("fault"), m.get("detail", ""))
 
 
 # --------------------------------------------------------------------------------------------
@@ -930,6 +1045,189 @@ def renamed_text(record, old):
     return ("SCBOT guard: this session is now %s. Its label %s was given to another live "
             "session while this one was idle. Use %s from here on." % (
                 record["label"], old, record["label"]))
+
+
+# --------------------------------------------------------------------------------------------
+# A lead's mode and its state file (plan T529)
+
+def note_mode(record):
+    """Keep the session's mode in its record, as this hook call's environment gives it, so that
+    `status`, `crew` and `meter` (run from a shell, whose environment is not the session's) can
+    print it. Returns True in compact mode."""
+    compacts = compact_mode()
+    mode, why = ("compact", "") if compacts else ("closing", compact_off_by())
+    if record.get("mode") != mode or record.get("mode_why", "") != why:
+        record["mode"], record["mode_why"] = mode, why
+        save_session(record)
+    return compacts
+
+
+def mode_text(record):
+    """The mode in the words the prompts look for, from the record (not from this process)."""
+    mode = record.get("mode")
+    if mode == "compact":
+        return "mode compacts"
+    if mode == "closing":
+        return "mode cannot compact (%s set)" % (record.get("mode_why") or "compaction off")
+    return "mode not recorded yet"
+
+
+def lead_dir(record):
+    return LEADS / (clean(record.get("label")) or "unlabeled")
+
+
+def state_file(record):
+    """The lead's state file: .claude/scbot/lead/<label>/STATE.md (plan T529, section 2)."""
+    return lead_dir(record) / "STATE.md"
+
+
+def local_time(t=None):
+    """A time as the prompts write it: 2026-12-09 2:14 PM."""
+    text = time.strftime("%Y-%m-%d %I:%M %p", time.localtime(now() if t is None else t))
+    return re.sub(r" 0(\d:)", r" \1", text)
+
+
+def compactions_of(record):
+    found = record.get("compactions")
+    return [c for c in found if isinstance(c, dict)] if isinstance(found, list) else []
+
+
+def header_line(record):
+    """The state file's second line, ready to paste."""
+    return "Session: %s · written %s · compactions so far: %d" % (
+        record.get("id"), local_time(), len(compactions_of(record)))
+
+
+def state_notice_text(record, m):
+    return ("SCBOT guard: this session's context is at %s. Bring your state file up to date now, "
+            "whatever you are in the middle of: %s. Its second line, ready to paste: `%s`. Its "
+            "headings, in order: %s. Claude Code compacts this session at about 90%% of its "
+            "context, and from %d%% the guard holds your reading and crew starts while the file "
+            "is older than your newest crew event or the user's newest prompt." % (
+                figure(m), rel(state_file(record)), header_line(record),
+                "; ".join(STATE_HEADINGS), LEAD_HOLD))
+
+
+def state_notice(record, m):
+    """The state notice at LEAD_STATE and again at LEAD_STATE_AGAIN, once each per compaction
+    cycle (a compaction starts a new cycle), on a prompt or a tool call (R3). None when not
+    due."""
+    if not m or "pct" not in m or m["pct"] < LEAD_STATE:
+        return None
+    line = LEAD_STATE_AGAIN if m["pct"] >= LEAD_STATE_AGAIN else LEAD_STATE
+    cycle = len(compactions_of(record))
+    told = record.get("state_told")
+    told = told if isinstance(told, dict) and told.get("cycle") == cycle else \
+        {"cycle": cycle, "lines": []}
+    if line in told["lines"]:
+        return None
+    told["lines"] = sorted(set(told["lines"]) | {line, LEAD_STATE})
+    record["state_told"] = told
+    save_session(record)
+    return state_notice_text(record, m)
+
+
+def ceiling_text(record, m):
+    return ("SCBOT guard: this session's context is at %s, past %d%%. The compaction that should "
+            "have come at about 90%% did not. Reading beyond this session's own notes, memory "
+            "and the saved reports is closed, so that it does not run into the context limit. "
+            "Bring your state file (%s) up to date, ask the user to type `/compact`, and wait. "
+            "Still open: %s." % (figure(m), LEAD_CEILING, rel(state_file(record)),
+                                 open_list("lead-reserve")))
+
+
+def ceiling_user_text(record, m):
+    return ("SCBOT guard: %s is at %s and was not compacted at about 90%%. Type `/compact` in "
+            "that session." % (record["label"], figure(m)))
+
+
+def at_ceiling(m):
+    return bool(m) and "pct" in m and m["pct"] >= LEAD_CEILING
+
+
+def tell_user_once(record, result, cause, text):
+    """Add `text` for the user (systemMessage) to a hook result, at most once per WARN_EVERY."""
+    if warned_recently(record.get("id"), cause):
+        return result
+    result = dict(result or {})
+    result["systemMessage"] = (result.get("systemMessage", "") + " " + text).strip()
+    return result
+
+
+ONE_SESSION = ("SCBOT guard: %s is live in this repo beside %s. The user's rule is one SCBOT "
+               "session at a time: tell the user.")
+
+
+def second_session_told(record):
+    """The line for a session that was live first when another SCBOT session started, once, at
+    its next prompt (R20; nothing is refused). The new session leaves its label in a marker in
+    this session's state folder."""
+    path = session_dir(record["id"]) / "second.txt"
+    try:
+        other = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    return ONE_SESSION % (other or "another SCBOT session", record.get("label"))
+
+
+def mode_notice(record):
+    """The start notice's sentence on the mode (R20): "this session compacts" or "this session
+    cannot compact", in the words the prompts look for. The window is the model's, from the
+    table (a start reads no transcript, so it corrects no window)."""
+    if record.get("mode") == "compact":
+        window = window_for(record.get("model")) or ONE_M
+        return ("Rules it enforces here: this session compacts: Claude Code compacts it at about "
+                "90%% of its context (window %s tokens), it does not close at a context level, "
+                "its state file is %s, header line `%s`; it closes only when the user says so. "
+                "The guard tells it to bring the state file up to date at %d%% and %d%%, holds its "
+                "reading and crew starts from %d%% while that file is stale, and after a "
+                "compaction refuses crew starts until SCBOT.md and the state file are read again."
+                % (format(window, ","), rel(state_file(record)), header_line(record), LEAD_STATE,
+                   LEAD_STATE_AGAIN, LEAD_HOLD))
+    return ("Rules it enforces here: this session cannot compact (%s is set in its environment: "
+            "it was started before compaction was switched on, or compaction is off): it keeps "
+            "the closing rule, pending closing at %d%% of its context (it takes on no new work, "
+            "starts no new sub-agents, waits for the ones still running, records their results "
+            "and closes), with reading closed at %d%%." % (
+                record.get("mode_why") or compact_off_by() or "DISABLE_AUTO_COMPACT",
+                LEAD_LIMIT, LEAD_LOW))
+
+
+# --------------------------------------------------------------------------------------------
+# A crew member's task and handoff note (plan T529, section 7)
+
+TASK_IN = re.compile(r"\bT\d{3,6}\b")
+
+
+def member_task(meta):
+    """The task of a crew member: the first T<digits> in its name, else in its description."""
+    for key in ("name", "desc"):
+        found = TASK_IN.search(str((meta or {}).get(key) or ""))
+        if found:
+            return found.group(0)
+    return ""
+
+
+def handoff_path(bare, meta):
+    """Where a member's handoff note is expected: its task's notes folder, else its own."""
+    task = member_task(meta)
+    return NOTES / (task if task else "agent-%s" % bare) / "HANDOFF.md"
+
+
+def handoff_state(path):
+    """The `State:` line of a handoff note, or ""."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for _, line in zip(range(12), f):
+                if line.startswith("State:"):
+                    return line.strip()
+    except OSError:
+        pass
+    return ""
 
 
 # --------------------------------------------------------------------------------------------
@@ -1353,6 +1651,7 @@ def on_session_start(inp):
         end_crew(record, "session resumed: its earlier sub-agents did not survive")
     renamed = keep_label_unique(record) if not record.get("_volatile") else None
     save_session(record)
+    note_mode(record)
     others = [r for r in live_sessions() if r.get("id") != record["id"]]
     sessions = [r for r in others if not is_dashboard(r)]
     panels = [r for r in others if is_dashboard(r)]
@@ -1364,16 +1663,19 @@ def on_session_start(inp):
     lines += [
         "SCBOT guard (installed by the user): this top-level session is %s%s." % (
             record["label"], ", the dashboard's terminal session" if is_dashboard(record) else ""),
-        "Rules it enforces here: automatic compaction is off. At %d%% of its context a "
-        "top-level session is pending closing: it takes on no new work, starts no new "
-        "sub-agents, waits for the ones still running, records their results and closes. "
-        "A sub-agent is capped at %d%% of its own context. At most %d sub-agents run at once, "
-        "and a sub-agent cannot start sub-agents. The guard says when a line is reached; "
-        "it shows no running meter." % (LEAD_LIMIT, CREW_LIMIT, CREW_MAX),
+        mode_notice(record) + " A sub-agent is capped at %d%% of its own context. At most "
+        "%d sub-agents run at once, and a sub-agent cannot start sub-agents. The guard says "
+        "when a line is reached; it shows no running meter." % (CREW_LIMIT, CREW_MAX),
     ]
     if sessions:
         lines.append("Other live sessions in this repo, each with its own crew: %s."
                      % "; ".join(r["label"] for r in sessions))
+        if not is_dashboard(record) and not record.get("_volatile") and \
+                str(inp.get("source") or "") != "compact":
+            lines.append(ONE_SESSION % (record["label"], ", ".join(
+                r["label"] for r in sessions)))
+            for other in sessions:
+                set_marker(session_dir(other["id"]) / "second.txt", now(), record["label"])
     if panels:
         lines.append("Live in this repo as well: %s." % "; ".join(
             "%s (the dashboard's terminal: answers questions, starts at most one Worker)"
@@ -1419,7 +1721,16 @@ def prompt_file_of(prompt):
 def lead_line(record, m):
     """Pending closing follows the meter: on at LEAD_LIMIT, off again when a reading falls
     below it (a typed /compact, a corrected window, a reopened session). Without a reading the
-    guard fails open and nothing is pending. Returns (pct, pending, change)."""
+    guard fails open and nothing is pending. Returns (pct, pending, change).
+
+    In compact mode nothing is ever pending (plan T529, R1): a record that carries pending
+    from a closing-mode run loses it."""
+    if record.get("mode") == "compact":
+        if record.get("pending"):
+            record.pop("pending", None)
+            record.pop("pending_pct", None)
+            save_session(record)
+        return (m["pct"] if m and "pct" in m else None), False, None
     if not m or "pct" not in m:
         return None, False, None
     pct = m["pct"]
@@ -1454,7 +1765,12 @@ def on_user_prompt(inp):
     lines = [renamed_text(record, renamed)] if renamed else []
     if reopened:
         lines.append(reopened)
-    m = measure(record.get("transcript") or lead_transcript_of(inp))
+    compacts = note_mode(record)
+    second = second_session_told(record)
+    if second:
+        lines.append(second)
+    m = measure(record.get("transcript") or lead_transcript_of(inp),
+                fallback=record.get("model") or "")
     note_measure_fault(m, missing_ok=True)          # a new session may have no file yet
     if not record.get("prompt_checked"):
         record["prompt_checked"] = True
@@ -1470,7 +1786,15 @@ def on_user_prompt(inp):
                          "user's choice in the client." % (record["label"],
                                                           record["prompt_file"], want, model))
     pct, pending, change = lead_line(record, m)
-    if pending:
+    if compacts:
+        if at_ceiling(m):
+            lines.append(ceiling_text(record, m))
+            result = out_context("UserPromptSubmit", "\n".join(lines))
+            return tell_user_once(record, result, "ceiling", ceiling_user_text(record, m))
+        notice = state_notice(record, m)
+        if notice:
+            lines.append(notice)
+    elif pending:
         lines.append(pending_text(record, m))
     elif change == "off":
         lines.append(back_under_text(m))
@@ -1852,34 +2176,22 @@ def open_list(state):
 def lead_pre_tool(inp, record, tool, tool_input):
     """A tool call of the top-level session."""
     transcript = record.get("transcript") or lead_transcript_of(inp)
-    m = measure(transcript)
+    m = measure(transcript, fallback=record.get("model") or "")
     if m is None and not transcript:
         m = {"fault": "missing", "detail": "no transcript_path in the hook input"}
     m = held_to_grace(m, session_dir(record["id"]) / "lead.noreply",
                       Path(os.path.expanduser(str(transcript))) if transcript else None)
     note_measure_fault(m)
+    if note_mode(record):
+        return compact_pre_tool(inp, record, tool, tool_input, m)
     pct, pending, change = lead_line(record, m)
 
     if tool in AGENT_TOOLS:
         if pending:
             return out_deny(pending_text(record, m))
-        if tool != "Workflow" and str(tool_input.get("subagent_type") or "") == "fork" \
-                and pct is not None and pct >= FORK_MAX:
-            return out_deny(
-                "A fork starts with this whole conversation, so it would begin at about %.0f%% "
-                "of its context against a cap of %d%%. Start a crew member (%s) with a written "
-                "brief instead." % (pct, CREW_LIMIT, ", ".join(CREW_ROLES)))
-        wrong = role_mismatch(tool_input) if tool != "Workflow" else None
-        if wrong:
-            return out_deny(wrong)
-        token = str(inp.get("tool_use_id") or "")
-        allowed, running, reserved = reserve(record, token)
-        if not allowed:
-            return out_deny(
-                "SCBOT guard: %d sub-agents are running, the most one session runs at once (the "
-                "user's rule): %s. Start the next one when one of them has finished. %s"
-                % (len(running) + len(reserved), running_list(record, running, reserved),
-                   clear_hint(record)))
+        refused = start_refusal(inp, record, tool, tool_input, pct)
+        if refused:
+            return refused
         return out_context("PreToolUse", back_under_text(m)) if change == "off" else None
     if tool == "SendMessage":
         bare = finished_member(record, tool_input.get("to"))
@@ -1887,14 +2199,9 @@ def lead_pre_tool(inp, record, tool, tool_input):
             return out_deny("This session is pending closing. A message to a finished "
                             "sub-agent starts it running again, which is new work. Record where "
                             "its notes are instead: the next session can resume it.")
-        if bare:
-            allowed, running, reserved = reserve(record, "resume-%s" % bare, target=bare)
-            if not allowed:
-                return out_deny(
-                    "A message to a finished sub-agent starts it running again, and %d are "
-                    "already running (%s). Send it when one has finished. %s"
-                    % (len(running) + len(reserved), running_list(record, running, reserved),
-                       clear_hint(record)))
+        refused = resume_refusal(record, bare)
+        if refused:
+            return refused
         if change != "off":
             return None
     if pct is None:
@@ -1915,6 +2222,72 @@ def lead_pre_tool(inp, record, tool, tool_input):
     if LEAD_HEADS_UP <= pct < LEAD_LIMIT and step_notice(record["id"], "lead", pct, "heads-up"):
         return out_context("PreToolUse", heads_up_text(m))
     return None
+
+
+def start_refusal(inp, record, tool, tool_input, pct):
+    """The refusal of a crew start (Agent, Task, Workflow) for anything but the lead's line: a
+    fork past FORK_MAX, a crew role asked for another model or effort, a full crew. None when
+    the start may go ahead, with a slot held for it."""
+    if tool != "Workflow" and str(tool_input.get("subagent_type") or "") == "fork" \
+            and pct is not None and pct >= FORK_MAX:
+        return out_deny(
+            "A fork starts with this whole conversation, so it would begin at about %.0f%% "
+            "of its context against a cap of %d%%. Start a crew member (%s) with a written "
+            "brief instead." % (pct, CREW_LIMIT, ", ".join(CREW_ROLES)))
+    wrong = role_mismatch(tool_input) if tool != "Workflow" else None
+    if wrong:
+        return out_deny(wrong)
+    token = str(inp.get("tool_use_id") or "")
+    allowed, running, reserved = reserve(record, token)
+    if not allowed:
+        return out_deny(
+            "SCBOT guard: %d sub-agents are running, the most one session runs at once (the "
+            "user's rule): %s. Start the next one when one of them has finished. %s"
+            % (len(running) + len(reserved), running_list(record, running, reserved),
+               clear_hint(record)))
+    return None
+
+
+def resume_refusal(record, bare):
+    """The refusal of a message that would start finished member `bare` again with the crew
+    full; None (with a slot held) when it may go ahead, or when `bare` is None."""
+    if not bare:
+        return None
+    allowed, running, reserved = reserve(record, "resume-%s" % bare, target=bare)
+    if not allowed:
+        return out_deny(
+            "A message to a finished sub-agent starts it running again, and %d are "
+            "already running (%s). Send it when one has finished. %s"
+            % (len(running) + len(reserved), running_list(record, running, reserved),
+               clear_hint(record)))
+    return None
+
+
+def compact_pre_tool(inp, record, tool, tool_input, m):
+    """A tool call of a lead that compacts (plan T529). Nothing is refused for its level below
+    the ceiling (R1): the state notice at LEAD_STATE and LEAD_STATE_AGAIN (R3); at LEAD_CEILING
+    what lead-reserve leaves open, and the user told to type /compact (R6)."""
+    pct, _, _ = lead_line(record, m)
+    resumes = tool == "SendMessage" and finished_member(record, tool_input.get("to"))
+    if at_ceiling(m) and (resumes or not open_in("lead-reserve", tool, tool_input,
+                                                  inp.get("cwd"))):
+        return tell_user_once(record, out_deny(ceiling_text(record, m)), "ceiling",
+                              ceiling_user_text(record, m))
+    if at_ceiling(m):
+        if not step_notice(record["id"], "lead", pct, "ceiling"):
+            return None
+        return tell_user_once(record, out_context("PreToolUse", ceiling_text(record, m)),
+                              "ceiling", ceiling_user_text(record, m))
+    if tool in AGENT_TOOLS:
+        refused = start_refusal(inp, record, tool, tool_input, pct)
+        if refused:
+            return refused
+    elif tool == "SendMessage":
+        refused = resume_refusal(record, finished_member(record, tool_input.get("to")))
+        if refused:
+            return refused
+    notice = state_notice(record, m)
+    return out_context("PreToolUse", notice) if notice else None
 
 
 def handback(record, inp, bare, message):
@@ -2209,17 +2582,61 @@ def cmd_status(args):
         print("no live SCBOT session is registered (use --all for ended ones)")
         return 0
     for record in records:
-        m = measure(record.get("transcript"))
+        m = measure(record.get("transcript"), fallback=record.get("model") or "")
         running, reserved = crew_count(record)
-        print("%s  %s  %s  context %s  running %d of %d  started %s%s" % (
-            record["label"], record.get("id"), session_state(record), shown(m),
-            len(running) + len(reserved), CREW_MAX, record.get("started", "?"),
+        print("%s  %s  %s  %s  context %s  running %d of %d  started %s%s" % (
+            record["label"], record.get("id"), session_state(record), mode_text(record),
+            shown(m), len(running) + len(reserved), CREW_MAX, record.get("started", "?"),
             "  prompt %s" % record["prompt_file"] if record.get("prompt_file") else ""))
         if label:
+            for text in lead_lines(record):
+                print("  " + text)
             print_crew(record)
             if record.get("note"):
                 print("  closing note: %s" % record["note"])
     return 0
+
+
+COMPACTION_SIGNALS = ("PreCompact", "PostCompact", "SessionStart")
+
+
+def lead_lines(record):
+    """What `status --session` says of a lead beyond its first line (R17): its compactions,
+    what the re-read after one still needs, and its state file's age."""
+    lines = []
+    found = compactions_of(record)
+    lines.append("compactions %d" % len(found))
+    for number, c in enumerate(found, 1):
+        seen = [str(s) for s in c.get("seen") or []]
+        missing = [s for s in COMPACTION_SIGNALS if s not in seen]
+
+        def count(key):
+            return format(c[key], ",") if isinstance(c.get(key), int) else "?"
+        lines.append("  %d. %s  trigger %s  tokens %s before, %s after  seen %s%s" % (
+            number, stamp(c["t"]) if isinstance(c.get("t"), (int, float)) else c.get("t", "?"),
+            c.get("trigger") or "?", count("pre"), count("post"), ", ".join(seen) or "none",
+            "  missing: %s" % ", ".join(missing) if missing else ""))
+    recover = record.get("recover")
+    if recover:
+        need = recover.get("need") if isinstance(recover, dict) else None
+        lines.append("recover: still to read %s" % (", ".join(str(n) for n in need)
+                                                     if need else "(not worked out yet)"))
+    path = state_file(record)
+    written = mtime(path)
+    if written:
+        age = max(0, now() - written)
+        lines.append("state file: %s, written %s ago" % (rel(path), age_text(age)))
+    else:
+        lines.append("state file: none (%s)" % rel(path))
+    return lines
+
+
+def age_text(seconds):
+    if seconds < 90:
+        return "%d s" % seconds
+    if seconds < 5400:
+        return "%d min" % round(seconds / 60)
+    return "%.1f h" % (seconds / 3600)
 
 
 def print_crew(record):
@@ -2232,6 +2649,10 @@ def print_crew(record):
             row["id"][:12], meta.get("type") or "agent", row["state"],
             stamp(row["last"]) if row["last"] else "?", shown(mm),
             meta.get("report") or meta.get("desc") or row["why"] or ""))
+        handoff = handoff_path(row["id"], meta)
+        print("  %12s task %s  handoff %s%s" % (
+            "", member_task(meta) or "-", rel(handoff),
+            ": " + handoff_state(handoff) if handoff_state(handoff) else " (none yet)"))
     if reserved:
         print("  %d start(s) let through and not seen yet (each holds a slot for at most %d s)"
               % (len(reserved), RESERVE_TTL))
@@ -2281,7 +2702,8 @@ def cmd_crew(args):
             print("cleared: %s" % crew_line(record, bare))
         return 0
     running, reserved = crew_count(record)
-    print("%s: %d of %d running" % (record["label"], len(running) + len(reserved), CREW_MAX))
+    print("%s: %d of %d running, %s" % (record["label"], len(running) + len(reserved), CREW_MAX,
+                                        mode_text(record)))
     print_crew(record)
     return 0
 
@@ -2353,8 +2775,10 @@ def cmd_meter(args):
     if record is None:
         record = read_json(session_dir(path.stem) / "session.json")
     label = record.get("label") if isinstance(record, dict) else None
-    print("session %s%s: %s" % (path.stem, " (%s)" % label if label else "",
-                                shown(measure_path(path, True))))
+    fallback = (record.get("model") or "") if label else ""
+    print("session %s%s: %s%s" % (path.stem, " (%s)" % label if label else "",
+                                  shown(measure_path(path, True, fallback)),
+                                  "  " + mode_text(record) if label else ""))
     sub = path.with_suffix("") / "subagents"
     window = 24 * 365 if "--all" in args else 24
     for agent in recent_transcripts(sub, window):
@@ -2895,6 +3319,35 @@ def merged(current, fragment, memo, python, script):
     return obj
 
 
+def retire(obj, fragment, memo):
+    """Take out of merged settings every key and env name that an earlier install set (memo)
+    and the fragment no longer carries: the value from before the first install is put back
+    (the name removed when there was none), unless it was changed by hand since (restore_value),
+    and the name leaves the record either way. An env object this leaves empty is removed. Why
+    (plan T529, R15): merged only adds, and the record of 2026-12-04 holds DISABLE_AUTO_COMPACT,
+    which left in place would override the new switch, so no session would ever compact.
+    Returns one line per name."""
+    lines = []
+    wanted_env = fragment.get("env") if isinstance(fragment.get("env"), dict) else {}
+    for name in sorted(memo.get("env", {})):
+        if name in wanted_env:
+            continue
+        env = obj.get("env") if isinstance(obj.get("env"), dict) else {}
+        before = dict(env)
+        kept = restore_value(env, name, memo["env"].pop(name))
+        if env != before and not env and "env" in obj:
+            del obj["env"]
+        lines.append("env %s: %s" % (name, kept or (
+            "put back to %s" % json.dumps(env.get(name)) if name in env else "removed")))
+    for key in sorted(memo.get("keys", {})):
+        if key in fragment:
+            continue
+        kept = restore_value(obj, key, memo["keys"].pop(key))
+        lines.append("%s: %s" % (key, kept or (
+            "put back to %s" % json.dumps(obj.get(key)) if key in obj else "removed")))
+    return lines
+
+
 def install_paths(args):
     root = Path(option(args, "--root") or ROOT)
     home = Path(option(args, "--home") or Path.home())
@@ -2973,7 +3426,12 @@ def cmd_install(args):
             return 1
         rec = targets.get(str(target)) or {"keys": {}, "env": {}}
         rec = json.loads(json.dumps(rec))
+        rec.setdefault("keys", {})
+        rec.setdefault("env", {})
         new = merged(current, fragment, rec, python, script)
+        for text in retire(new, fragment, rec):
+            print("retire: %s: %s (set by an earlier install, no longer in the fragment)"
+                  % (target, text))
         work.append((target, label, current, style, raw, new, rec))
     crossed = lines_crossed(root, home)
     if crossed:
@@ -3202,6 +3660,67 @@ def model_line(path, shown):
     return True, "model of %s is %s, as CREW_ROLES gives type %s" % (shown, want, kind)
 
 
+WINDOW_MIN = 900_000      # a compaction window under this compacts a lead well before 90%
+
+
+def windows_set(obj, where=""):
+    """(where, value) for every compaction window a settings object sets: the key
+    autoCompactWindow at any depth (modelSettings included) and the variable
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW in its env."""
+    found = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            here = "%s.%s" % (where, key) if where else str(key)
+            if key == "autoCompactWindow":
+                found.append((here, value))
+            elif key == "env" and not where and isinstance(value, dict):
+                for name, val in value.items():
+                    if str(name).upper() == "CLAUDE_CODE_AUTO_COMPACT_WINDOW":
+                        found.append(("env.%s" % name, val))
+            else:
+                found += windows_set(value, here)
+    return found
+
+
+def compaction_lines(settings, line):
+    """`check`'s lines on compaction (plan T529, R16). The fragment's own lines (the project's
+    autoCompactEnabled true, idleCompaction false, its window, PostCompact hooked) come from
+    the fragment loop; these catch what another file sets against them."""
+    for label, obj in settings.items():
+        env = obj.get("env") if isinstance(obj.get("env"), dict) else {}
+        for name, value in env.items():
+            if str(name).upper() in COMPACT_OFF and \
+                    str(value).strip().lower() not in NOT_TRUE:
+                line(False, "%s settings set %s=%s, which keeps every session from compacting "
+                     "(the lead could then only close at a line)" % (label, name, value))
+        for where, value in windows_set(obj):
+            try:
+                good = int(value) >= WINDOW_MIN
+            except (TypeError, ValueError):
+                good = False
+            if not good:
+                line(False, "%s settings set the compaction window %s to %s, under %s: a lead "
+                     "would be compacted well before 90%%" % (label, where, value,
+                                                             format(WINDOW_MIN, ",")))
+        for group in (obj.get("hooks") or {}).get("PreCompact", []) \
+                if isinstance(obj.get("hooks"), dict) else []:
+            if isinstance(group, dict) and group.get("matcher") == "auto" and \
+                    any(is_our_hook(h) for h in group.get("hooks") or []):
+                line(False, "%s settings run the guard on PreCompact for automatic compactions "
+                     "only (matcher auto): a typed /compact gets no snapshot" % label)
+    local = settings.get("project local") or {}
+    if local.get("autoCompactEnabled") is False:
+        line(False, "project local settings set autoCompactEnabled false, so this project's "
+             "sessions do not compact")
+    for label in ("project local", "user"):
+        if (settings.get(label) or {}).get("idleCompaction") is True:
+            line(False, "%s settings turn idleCompaction on" % label)
+    shell = compact_off_by()
+    if shell:
+        print("note  this shell has %s set: this shell's session was started before the switch "
+              "(it keeps the closing rule until it ends)" % shell)
+
+
 def cmd_check(args):
     import subprocess
     root, home, source = install_paths(args)
@@ -3277,12 +3796,8 @@ def cmd_check(args):
             if key not in ("env", "hooks") and not key.startswith("_"):
                 line(settings[label].get(key) == value, "%s settings %s = %s" % (
                     label, key, json.dumps(value)))
+    compaction_lines(settings, line)
     for label, obj in settings.items():
-        for key in ("autoCompactEnabled", "idleCompaction"):
-            if obj.get(key) is True:
-                line(False, "%s settings turn %s back on" % (label, key))
-        if str((obj.get("env") or {}).get("DISABLE_AUTO_COMPACT", "")) == "0":
-            line(False, "%s settings set DISABLE_AUTO_COMPACT to 0" % label)
         env_names = {str(k).upper(): v for k, v in (obj.get("env") or {}).items()} \
             if isinstance(obj.get("env"), dict) else {}
         if str(env_names.get("SCBOT_SESSION_KIND", "")).strip():   # any spelling: Windows
