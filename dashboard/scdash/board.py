@@ -3,10 +3,10 @@
     payload = board.build(reader.state, plans, user_block, now, game_running, readouts=model)
 
 - `state`: the LogReader's State.
-- `plan`: a plan.PlanStore (its `.plan` and `.notice` are used), a plan dict as
-  plan.normalize() returns it, or None.
-- `user`: the `user` block of data/state.json (quick timers, a view picked by hand); read with
-  plan.clean_user(), so anything malformed in it is ignored.
+- `plan`: a plan.PlanStore (its `.plan`, `.notice` and `.judged` are used), a plan dict as
+  plan.normalize() returns it, or None (judged, with no notice).
+- `user`: the `user` block of data/state.json (quick timers, a view picked by hand, the dismissed
+  boxes' keys); read with plan.clean_user(), so anything malformed in it is ignored.
 - `now`: seconds since the epoch, from the service's clock (the replay clock in a replay).
 - `game_running`: whether the game process is running (the service knows; the log alone does
   not, since a crash leaves no line).
@@ -32,11 +32,19 @@ file except the reference tables (loaded once, BUILD-HISTORY §9). The payload c
 the moments `next_change_ms` names (an alert expiring, a timer coming due), so the service
 rebuilds it when the state changed or when that moment has passed, and not every second.
 
+Plan DX (§5.3): an alert whose key the user dismissed is left out of `alerts` before the cut to six,
+and listed as {"kind", "level"} in `alerts_dismissed` (the session recording keeps it); the `plan`
+block says the note's key (`notice_key`), whether the page draws it (`notice_shown`), and whether
+the user block holds a dismissed note key that is no longer this note's (`notice_dropped`: the
+service then forgets it). `held_keys` gives the keys of every box that holds now, for the dismiss
+route.
+
 Its keys are described in dashboard/STATE.md. Every text in it has gone through the state's
 scrubber: other players' names read "another player", the user's handle "you", and no control
 or bidi character survives (BUILD-HISTORY §8).
 """
 from . import alerts as alertlib
+from . import dismiss
 from . import picks as pickslib
 from . import rules
 from . import views
@@ -57,10 +65,7 @@ MIN_NOW, MAX_NOW = 31536000.0, 4102444800.0      # 1971 to 2099: a time every da
 def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None, hints=None):
     if now is None:
         raise ValueError("build() needs `now`: the state never reads the clock (PLAN §7)")
-    if isinstance(plan, PlanStore):
-        plan_obj, notice = plan.plan, plan.notice
-    else:
-        plan_obj, notice = plan, None
+    plan_obj, notice, judged = _plan_parts(plan)
     problems = []
     if not (isinstance(now, (int, float)) and math.isfinite(now) and MIN_NOW <= now <= MAX_NOW):
         # A clock no date can show (not finite, before 1971, past 2099): the last event's time
@@ -68,7 +73,8 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
         problems.append("now: not a usable time")
         now = state.session["last_t"] or MIN_NOW
     try:
-        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig, hints)
+        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig, hints,
+                         judged=judged)
     except Exception as e:                         # noqa: BLE001 - the page gets something, always
         payload = {"schema": SCHEMA,
                    "view": {"name": "now", "rule": "error", "why": "The payload could not be built",
@@ -83,6 +89,35 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
     return _clip(state.scrub(payload))
 
 
+def _plan_parts(plan):
+    """(plan dict or None, notice or None, judged): a PlanStore's, or a plan given as a dict or None
+    (no notice, and judged: nothing waits on a look)."""
+    if isinstance(plan, PlanStore):
+        return plan.plan, plan.notice, plan.judged
+    return plan, None, True
+
+
+def notice_key(notice):
+    """The plan note's key (plan DX §5.1), from the notice's text as the store holds it (before the
+    payload's scrub and clip); None with no notice."""
+    return dismiss.key("n", "plan", notice) if isinstance(notice, str) and notice else None
+
+
+def held_keys(state, plan, now, game_running, tz=None):
+    """The set of the keys of every box that holds now (plan DX §5.3, the dismiss route's "is this a
+    box now"): every alert's, before the cut and whatever is dismissed, and the plan note's. Pure;
+    an alert build that raises gives the note's key alone."""
+    out = set()
+    try:
+        out.update(alertlib.alert_keys(state, now, game_running, tz))
+    except Exception:                              # noqa: BLE001 - as _build's own guard
+        pass
+    k = notice_key(_plan_parts(plan)[1])
+    if k is not None:
+        out.add(k)
+    return out
+
+
 def _clip(x):
     if isinstance(x, str):
         return x if len(x) <= MAX_TEXT else x[:MAX_TEXT - 1] + "…"
@@ -93,14 +128,19 @@ def _clip(x):
     return x
 
 
-def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None, hints=None):
+def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None, hints=None,
+           judged=True):
     u = clean_user(user)
+    gone = frozenset(u["dismissed"])               # plan DX §5.3: the keys the user dismissed
     view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts, tz,   # PLAN T277 NP-R50: `why` in the build's zone
                                rig=rig, pin=rules.pinned(u["picks"]))   # stage FW6: as pick() gives them
     # One part that fails must not blank the page: it is left empty and named in `problems`
     # (the service logs them). The view rules above have no such guard: they are the page.
     timers, t_next = _guarded(problems, "timers", lambda: alertlib.build_timers(state, plan_obj, u, now, tz), ([], None))
-    alerts, a_next = _guarded(problems, "alerts", lambda: alertlib.build_alerts(state, now, game_running, tz), ([], None))
+    alerts, a_next, a_gone = _guarded(
+        problems, "alerts",
+        lambda: alertlib.build_alerts(state, now, game_running, tz, dismissed=gone)
+        + (alertlib.dismissed_now(state, now, game_running, tz, dismissed=gone),), ([], None, []))
     ctx = views.Ctx(state, plan_obj, facts, now, tz, timers)
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
     # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
@@ -119,14 +159,21 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     # payload changes then too (stage 3 review).
     nxt = [t for t in (t_next, a_next, next_midnight(now, tz)) if t is not None]
     updated = (plan_obj or {}).get("updated_t")
+    nkey = notice_key(notice)
+    # Plan DX §5.5: a stored note key that is not this note's is forgotten by the service, but only
+    # once the store's last look judged the file (a look that could not read it forgets nothing).
+    dropped = bool(judged) and any(k.startswith("n") and k != nkey for k in u["dismissed"])
     payload = {
         "schema": SCHEMA,
         "view": view,
         "model": model,
         "strip": strip,
         "alerts": alerts,
+        "alerts_dismissed": a_gone,
         "timers": timers,
         "plan": {"loaded": plan_obj is not None, "notice": notice,
+                 "notice_key": nkey, "notice_shown": nkey is not None and nkey not in gone,
+                 "notice_dropped": dropped,
                  "updated": iso(updated), "updated_text": ctx.when(updated) if updated else None,
                  "run": run["name"] if run else None, "run_kind": run["kind"] if run else None},
         "unmapped_contracts": state.unmapped_contracts(),

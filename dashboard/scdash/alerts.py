@@ -9,6 +9,12 @@ Alerts are of two sorts:
   each has a lifetime counted from its *event's* time, so rereading a session after a restart
   raises nothing old (BUILD-HISTORY §7).
 
+Every alert has a `key` (plan DX §5.1, `dismiss.key`): a digest of its `id`, `level`, `kind` and
+`title` (and for the preflight alert the missing devices), never of its `text` or `do`, which are
+worded with the clock. An alert the user dismissed on the page (its key in `dismissed`) is left out
+before the sort and the cut to MAX_ALERTS; `alert_keys` and `dismissed_now` read the same full list
+(`_all_alerts`), so the dismiss route's "is this a box now" never disagrees with the board.
+
 Preflight: only a missing stick base or throttle is the red alert. Both present in another
 order than usual is a pass with a note on the Preflight view, not an alert (BUILD-HISTORY §4 item 2,
 corrected 2026-11-27).
@@ -18,6 +24,7 @@ clears a refinery timer only when the timer's `ready_at` is at or before the not
 or take a few minutes, and with two orders at one station it clears the earliest that fits
 (BUILD-HISTORY §7): an old notice read again after a restart cannot clear a newer timer.
 """
+from . import dismiss
 from .config import is_default_joysticks
 from .names import norm
 from .state import clock_facts, expected_of, match_joysticks
@@ -60,10 +67,14 @@ def _ms(t):
     return int(round(t * 1000)) if t is not None else None
 
 
-def _alert(aid, level, kind, title, text=None, do=None, t=None, until=None, since=None):
+def _alert(aid, level, kind, title, text=None, do=None, t=None, until=None, since=None, key=None):
     # `since_ms`: a running duration ("waiting 13 min") is the page's to count from this, never
     # worded here, or the text would freeze between rebuilds (stage 3 review).
-    return {"id": aid, "level": level, "kind": kind, "title": title, "text": text, "do": do,
+    # `key` (plan DX §5.1): made here from the raw values, before the payload's scrub and clip; the
+    # preflight alert passes its own, which also holds the missing devices.
+    if key is None:
+        key = dismiss.key("a", aid, level, kind, title)
+    return {"id": aid, "key": key, "level": level, "kind": kind, "title": title, "text": text, "do": do,
             "t": iso(t), "t_ms": _ms(t), "until_ms": _ms(until), "since_ms": _ms(since)}
 
 
@@ -137,8 +148,34 @@ def preflight_alert(pf, state=None):
             "Quit the game. Switch on the AB6 base, wait until MOZA Cockpit shows it, then start the game again")
 
 
-def build_alerts(state, now, game_running, tz=None):
-    """(alerts, next change in seconds or None). Alerts sorted red, amber, green, newest first."""
+def build_alerts(state, now, game_running, tz=None, dismissed=()):
+    """(alerts, next change in seconds or None). Alerts sorted red, amber, green, newest first.
+    An alert whose key is in `dismissed` is left out before the cut to MAX_ALERTS, so up to six
+    alerts that were not dismissed are sent (plan DX §5.3). The next change is worked out from every
+    alert, dismissed or not."""
+    full, nxt = _all_alerts(state, now, game_running, tz)
+    gone = frozenset(dismissed or ())
+    return [a for a in full if a["key"] not in gone][:MAX_ALERTS], nxt
+
+
+def alert_keys(state, now, game_running, tz=None):
+    """The keys of every alert that holds now, before the cut and whatever is dismissed: the dismiss
+    route's "is this a box now" (plan DX §5.4)."""
+    return [a["key"] for a in _all_alerts(state, now, game_running, tz)[0]]
+
+
+def dismissed_now(state, now, game_running, tz=None, dismissed=()):
+    """The dismissed alerts that hold now, as {"kind", "level"} and nothing else, in the built
+    order, at most MAX_ALERTS: the board's `alerts_dismissed`, which the session recording's page
+    line keeps (plan DX §5.3, §5.4)."""
+    gone = frozenset(dismissed or ())
+    return [{"kind": a["kind"], "level": a["level"]}
+            for a in _all_alerts(state, now, game_running, tz)[0] if a["key"] in gone][:MAX_ALERTS]
+
+
+def _all_alerts(state, now, game_running, tz=None):
+    """(every alert that holds now, sorted; the next change in seconds or None): the one list
+    `build_alerts`, `alert_keys` and `dismissed_now` read."""
     out = []
     nxt = []
     s = state.session
@@ -152,7 +189,12 @@ def build_alerts(state, now, game_running, tz=None):
         text = ("Joystick 1 is %s: every stick binding points at it." % first["name"]) if first else None
         if not is_default_joysticks(expected_of(state)):          # T207: another list's own words
             text = missing_why(state, pf)
-        out.append(_alert("preflight:%s" % s["id"], BAD, "Preflight failed", title, text, do, t=s["start"]))
+        # Plan DX §5.1: the title does not name the missing set in every case ("2 devices not
+        # detected"), so the key also holds the missing devices: their names, then their labels.
+        aid = "preflight:%s" % s["id"]
+        names = [x for x in pf.get("missing") or []]
+        key = dismiss.key("a", aid, BAD, "Preflight failed", title, *names, *_missing_of(pf, state))
+        out.append(_alert(aid, BAD, "Preflight failed", title, text, do, t=s["start"], key=key))
     h = state.health
     if live and h["status"] == "downed":
         out.append(_alert("downed:%s" % h["t"], BAD, "Downed", "You are incapacitated",
@@ -173,7 +215,12 @@ def build_alerts(state, now, game_running, tz=None):
             nxt.append(q["joined"] + 2 * q["wait_s"])
     z = state.zone
     if live and z.get("monitored_down") and z.get("t") is not None:
-        out.append(_alert("comms:%s" % z["t"], WARN, "Law", "Monitored space down",
+        # Plan DX §5.3: the id names the occurrence, the time of the newest "monitored space down"
+        # notice the state noted; every zone event rewrites the zone's `t` (an armistice change
+        # while the comm array stays down), which would make it another alert. The zone's `t` stands
+        # in when that entry has left `notable`. The alert's own `t` stays the zone's.
+        t0 = next((x["t"] for x in reversed(state.notable) if x.get("kind") == "monitored_down"), z["t"])
+        out.append(_alert("comms:%s" % t0, WARN, "Law", "Monitored space down",
                           "The game says monitored space is down here.", None, t=z["t"]))
 
     # What just happened, each for its lifetime from the event's own time.
@@ -220,7 +267,7 @@ def build_alerts(state, now, game_running, tz=None):
 
     out.sort(key=lambda a: (LEVEL_ORDER[a["level"]], -(a["t_ms"] or 0)))
     nxt = [t for t in nxt if t > now]
-    return out[:MAX_ALERTS], (min(nxt) if nxt else None)
+    return out, (min(nxt) if nxt else None)
 
 
 def _downed_text(state, now, tz):

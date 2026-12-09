@@ -171,8 +171,10 @@ WORD_RE = re.compile(r"[A-Za-z0-9 _.,:;/()+%#=?!'-]{0,80}")
 PATH_RE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|[\\/]{2}|%[a-z_][a-z0-9_]*%|(?<![a-z0-9])~[\\/]"
                      r"|(?:^|[\\/])(?:users|home|documents and settings)(?:[\\/]|$))")
 # The page's projection (DESIGN §4.6), the only keys a `page` line takes: `balance` a bool (shown or
-# not) or null, `band` an object of BAND_KEYS or null, `alerts` kind:level pairs, `scan` the scan
-# readings' figures (the list the page draws in Mining and Salvage; DESIGN names no key for it).
+# not) or null, `band` an object of BAND_KEYS or null, `alerts` kind:level pairs (the alerts that
+# hold, dismissed on the page or not: the service adds those the user dismissed after those it sent,
+# plan DX §5.4), `scan` the scan readings' figures (the list the page draws in Mining and Salvage;
+# DESIGN names no key for it).
 PAGE_KEYS = frozenset({"view", "auto", "rule", "picked", "state", "where", "ship", "mode", "master", "op",
                        "stale", "verified", "balance", "band", "alerts", "clients", "scan"})
 BAND_KEYS = frozenset({"fuel", "qt", "dash", "gear", "vtol", "flight", "lights", "lamp", "power", "decoys",

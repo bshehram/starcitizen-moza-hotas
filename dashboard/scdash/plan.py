@@ -458,6 +458,13 @@ class PlanStore:
         self.notice = None
         self._sig = False                # not looked yet (None means: no file)
 
+    @property
+    def judged(self):
+        """True when the store's last look judged the file (plan DX §5.5): False before the first
+        look, and after a look that could not read it ("cannot be read now"). A missing file is
+        judged. While it is False, no dismissed note's key is forgotten."""
+        return self._sig is not False
+
     def refresh(self):
         """Look at the file; reread it when its size or modified time changed. Returns True when
         the plan or the notice changed. Never raises: an unreadable file is a notice."""
@@ -555,13 +562,17 @@ def quick_timer(label, minutes, now, taken=()):
 
 def clean_user(user):
     """The `user` block as stage 3 reads it: {"timers": [quick timer], "view": hand pick or None,
-    "picks": the user's picks as picks.clean reads them (PLAN T277 §4.2: shape and bounds only)}.
-    Whatever else is in it is kept by the service and ignored here."""
+    "picks": the user's picks as picks.clean reads them (PLAN T277 §4.2: shape and bounds only),
+    "dismissed": the dismissed boxes' keys (plan DX §5.2, `dismiss.clean` of `dismissed.keys`; []
+    for anything else)}. Whatever else is in it is kept by the service and ignored here."""
+    from . import dismiss                          # plan DX §5.2: no import from the package
     from . import picks as pickslib                # here: picks reads this module at its import
-    out = {"timers": [], "view": None, "picks": pickslib.empty()}
+    out = {"timers": [], "view": None, "picks": pickslib.empty(), "dismissed": []}
     if not isinstance(user, dict):
         return out
     out["picks"] = pickslib.clean(user.get("picks"))[0]
+    d = user.get("dismissed")
+    out["dismissed"] = dismiss.clean(d.get("keys"))[0] if isinstance(d, dict) else []
     raw = user.get("timers") if isinstance(user.get("timers"), list) else []
     for q in raw[-5 * MAX_QUICK:]:                 # the newest are at the end; look at a bounded tail
         if not isinstance(q, dict):

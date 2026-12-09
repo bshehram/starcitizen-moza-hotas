@@ -125,8 +125,13 @@ CHOICES = {
 # window's shape, drawn smaller and whole in a window of the other shape). Like the theme it is
 # looked at while the service runs (Service._refresh_theme), and every open page follows it.
 ORIENTATIONS = ("auto", "landscape", "portrait")
-DEFAULTS["page"] = {"orientation": "auto"}
+# Plan DX §5.7: page.controls, "show" (the default) or "hide": the controls block on each activity
+# view drawn or not. Judged in the same group, read live the same way, sent as service.page.controls;
+# a wrong word takes "show" with a note and leaves the layout as the file has it.
+CONTROLS = ("show", "hide")
+DEFAULTS["page"] = {"orientation": "auto", "controls": "show"}
 CHOICES["page.orientation"] = ORIENTATIONS
+CHOICES["page.controls"] = CONTROLS
 
 # Stage L1 (design/modes/MODES.md §3): the window the service opened closes when the RSI Launcher
 # exits. `close_with_launcher` true or false (false, the code's default, looks for no launcher at
@@ -326,9 +331,11 @@ def theme_setting(obj, flag_base=None):
 
 def page_setting(obj):
     """What a config.json object says the page's layout is, by load_settings' rules: (page, given,
-    notes). `page` is {"orientation": word}; `given` is True when the file holds an accepted
-    page.orientation; `notes` say what was refused (a `page` that is not an object, a word that is
-    not one of ORIENTATIONS, a key `page` does not have). An absent `page` or key is the default.
+    notes). `page` is {"orientation": word, "controls": word} (plan DX §5.7); `given` is True when
+    the file holds an accepted page.orientation (only that: `controls` does not count); `notes` say
+    what was refused (a `page` that is not an object, a word that is not one of ORIENTATIONS or
+    CONTROLS, a key `page` does not have), and a refused word leaves the other as the file has it. An
+    absent `page` or key is the default.
     Judged alone: nothing in it touches the theme, and nothing in the theme touches it."""
     default = dict(DEFAULTS["page"])
     if "page" not in obj:

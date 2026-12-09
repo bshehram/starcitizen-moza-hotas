@@ -83,8 +83,9 @@
     "base": "0,0,255",
     "appearance": "dark"
   },
-  "_page": "The page's layout. orientation: \"auto\" (the default: the layout follows the shape of its window), \"landscape\" or \"portrait\": that layout whatever the window's shape. In a window of the other shape it is the side monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn smaller and whole to fit, with a note giving the percentage beside it; its text is then smaller than the page's 18-pixel floor. Like theme, it is picked up while the service runs, every open page follows it, and the settings pop-up writes it.",
+  "_page": "The page's layout. orientation: \"auto\" (the default: the layout follows the shape of its window), \"landscape\" or \"portrait\": that layout whatever the window's shape. In a window of the other shape it is the side monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn smaller and whole to fit, with a note giving the percentage beside it; its text is then smaller than the page's 18-pixel floor. Like theme, it is picked up while the service runs, every open page follows it, and the settings pop-up writes it. controls: \"show\" (the default: each activity view draws its block of rig controls) or \"hide\" (no view draws it, and the view's other blocks get its room; the rig reference section is not changed); any other value is \"show\", with a note in the service's log, and leaves orientation as it is. It is picked up while the service runs too.",
   "page": {
-    "orientation": "auto"
+    "orientation": "auto",
+    "controls": "show"
   }
 }

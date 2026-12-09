@@ -76,6 +76,7 @@ from . import catalogs as catalogslib                        # UPDATES stage FW3
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
 from . import pickgroups                                     # UPDATES stage FW1: the pick groups, the pin
 from . import ledger as ledgerlib                            # UPDATES stage FW5: the ledger
+from . import dismiss as dismisslib                          # plan DX: the keys of the boxes the user dismissed
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -728,6 +729,10 @@ class ReplayFeeder(threading.Thread):
 #   ("picks_pin", record or None)                 the pinned contract, or none (cleared, dropped)
 #   ("tracker_dismiss", mission id)               a carried contract dismissed (UPDATES §6.5, stage FW5)
 #   ("tracker_prune", [mission ids])              the dismissed ids kept: only those still carried rows
+#   ("dismiss", box key)                          a box dismissed on the page (plan DX §5.2): the key
+#                                                 moved to the end of dismissed.keys, the oldest past 200 gone
+#   ("dismiss_notes", note key or None)           the note keys forgotten (plan DX §5.5): every alert key
+#                                                 kept, and of the note keys only this one (None: none)
 
 def _picks_of(out):
     p = out.get("picks")
@@ -738,6 +743,11 @@ def _dismissed_of(out):
     t = out.get("tracker")
     ids = t.get("dismissed") if isinstance(t, dict) else None
     return [x for x in ids if isinstance(x, str)] if isinstance(ids, list) else []
+
+
+def _dismissed_keys_of(out):
+    d = out.get("dismissed")
+    return dismisslib.clean(d.get("keys"))[0] if isinstance(d, dict) else []
 
 
 def apply_user_op(user, op):
@@ -782,6 +792,10 @@ def apply_user_op(user, op):
     elif kind == "tracker_prune":
         keep = set(value)
         out["tracker"] = {"dismissed": [x for x in _dismissed_of(out) if x in keep]}
+    elif kind == "dismiss":
+        out["dismissed"] = {"keys": dismisslib.added(_dismissed_keys_of(out), value)}
+    elif kind == "dismiss_notes":
+        out["dismissed"] = {"keys": dismisslib.notes_kept(_dismissed_keys_of(out), value)}
     return out
 
 
@@ -824,6 +838,21 @@ def tracker_from_file(raw):
     return {"dismissed": ids}, left_out
 
 
+def dismissed_from_file(raw):
+    """The user block's `dismissed` (plan DX §5.2) as the service keeps it, from what state.json held
+    there (any JSON value), and a list of what was left out: {"keys": [box key, ...]}, each a
+    `dismiss.KEY_RE` text, each once, at most dismiss.MAX_KEYS (the newest, the list's end, kept).
+    Only the list's last dismiss.KEY_TAIL entries are looked at (`dismiss.clean`), so a list of any
+    length is read in the same time. None when the value is not an object. Never raises."""
+    if not isinstance(raw, dict):
+        return None, ["a dismissed that is not an object"]
+    keys, left_out = dismisslib.clean(raw.get("keys"))
+    other = [k for k in raw if k != "keys"]
+    if other:
+        left_out = left_out + ["%d dismissed key(s) it does not know" % len(other)]
+    return {"keys": keys}, left_out
+
+
 def user_block_from_file(raw):
     """The user block as the service keeps it, from what state.json held (any JSON value), and a
     list of what was left out (for one log line). Never raises on what the file held.
@@ -838,6 +867,8 @@ def user_block_from_file(raw):
       it leaves out is listed); kept when the file held an object there, absent otherwise.
     - `tracker` (UPDATES §6.5, stage FW5): the dismissed carried contracts as `tracker_from_file`
       reads them (bounded; what it leaves out is listed); kept when the file held an object there.
+    - `dismissed` (plan DX §5.2): the dismissed boxes' keys as `dismissed_from_file` reads them
+      (bounded; what it leaves out is listed); kept when the file held an object there.
     - Any other key is kept for a later stage when its name is a text of at most 64 characters,
       its value nests at most MAX_USER_EXTRA_DEPTH deep, and all such keys together are at most
       MAX_USER_EXTRA_KEYS keys and MAX_USER_EXTRA_BYTES of JSON (findings A and D: a value nested
@@ -867,9 +898,14 @@ def user_block_from_file(raw):
         left_out.extend(why)
         if tracker is not None:
             out["tracker"] = tracker
+    if "dismissed" in raw:
+        dismissed, why = dismissed_from_file(raw.get("dismissed"))
+        left_out.extend(why)
+        if dismissed is not None:
+            out["dismissed"] = dismissed
     size, extra = 0, 0
     for k, v in raw.items():
-        if k in ("timers", "view", "picks", "tracker"):
+        if k in ("timers", "view", "picks", "tracker", "dismissed"):
             continue
         why = None
         if not isinstance(k, str) or len(k) > 64:
@@ -1116,7 +1152,8 @@ class Theme:
 # order of the keys stay; the file's signature is looked at again before each try of the rename, so a
 # save by the user's editor meanwhile is never replaced by the older copy with one key changed.
 
-SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation", "terminal.enabled")   # the last: stage S4
+SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation", "terminal.enabled",   # terminal: stage S4
+                "page.controls")                                                          # plan DX §5.7
 SWITCH_WORDS = ("on", "off")            # terminal.enabled on the wire; the file holds true or false
 SETTING_VALUE_MAX = 32                  # characters of a value the endpoint takes
 CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
@@ -1150,6 +1187,10 @@ def setting_value(key, value):
     if key == "terminal.enabled":                       # stage S4: a text on the wire, true or false in the file
         if not isinstance(value, str) or value not in SWITCH_WORDS:
             raise BadRequest("enabled must be one of: %s" % ", ".join(SWITCH_WORDS))
+        return value
+    if key == "page.controls":                          # plan DX §5.7: its own words, never the layout's
+        if not isinstance(value, str) or value not in config.CONTROLS:
+            raise BadRequest("controls must be one of: %s" % ", ".join(config.CONTROLS))
         return value
     words = themelib.APPEARANCES if key == "theme.appearance" else config.ORIENTATIONS
     if not isinstance(value, str) or value not in words:
@@ -1275,7 +1316,8 @@ def page_projection(b):
     stale and verified marks, whether the balance is shown (never the figure), the MODE cell's word and
     parts, and the band (null when it is not drawn) as its cells' words, the four power lamps, the decoys
     and noise figures and whether the speed is a dash (the figure is in `tel`); the alerts as kind:level
-    (never their ids, titles or texts); in Mining and Salvage the scan readings' figures. Only the
+    (never their ids, titles or texts), those the user dismissed on the page included (plan DX §5.4);
+    in Mining and Salvage the scan readings' figures. Only the
     board's own words, which the views made from the reference tables and the log; no key outside
     recorder.PAGE_KEYS and BAND_KEYS."""
     b = b if isinstance(b, dict) else {}
@@ -1297,9 +1339,17 @@ def page_projection(b):
                 "decoys": sh.get("decoys") if isinstance(sh.get("decoys"), str) else None,
                 "noise": sh.get("noise") if isinstance(sh.get("noise"), str) else None}
     alerts = []
+    # Plan DX §5.4: the alerts sent, then those the user dismissed on the page that hold now
+    # (`alerts_dismissed`), each kind:level once more only when not in the list yet: the line's
+    # `alerts` are the alerts that hold, dismissed or not (check C5 reads them).
     for a in b.get("alerts") if isinstance(b.get("alerts"), list) else []:
         if isinstance(a, dict) and isinstance(a.get("kind"), str) and a.get("level") in ("bad", "warn", "ok"):
             alerts.append("%s:%s" % (a["kind"], a["level"]))
+    for a in b.get("alerts_dismissed") if isinstance(b.get("alerts_dismissed"), list) else []:
+        if isinstance(a, dict) and isinstance(a.get("kind"), str) and a.get("level") in ("bad", "warn", "ok"):
+            word = "%s:%s" % (a["kind"], a["level"])
+            if word not in alerts:
+                alerts.append(word)
     scan = None
     model = b.get("model") if isinstance(b.get("model"), dict) else {}
     if model.get("view") in ("mining", "salvage") and isinstance(model.get("scan"), dict):
@@ -1345,6 +1395,10 @@ class Service:
         self.page_orientation = po if po in config.ORIENTATIONS else "auto"
         # "config.json" when the judged file holds an accepted page.orientation; the first look settles it
         self._page_from = "default" if self.page_orientation == "auto" else "config.json"
+        # Plan DX §5.7: page.controls, held and sent the same way (service.page.controls); not a board
+        # input and not a page variable.
+        pc = (self.settings.get("page") or {}).get("controls")
+        self.page_controls = pc if pc in config.CONTROLS else "show"
         self.notes = list(notes)
         self.mode = mode
         self.log_path = Path(log_path) if log_path else None
@@ -1788,6 +1842,7 @@ class Service:
         srv.route("POST", "/api/picks/group/show", self._api_picks_group_show, CHANGE)
         srv.route("POST", "/api/picks/pin", self._api_picks_pin, CHANGE)
         srv.route("POST", "/api/contracts/dismiss", self._api_contracts_dismiss, CHANGE)    # UPDATES stage FW5
+        srv.route("POST", "/api/dismiss", self._api_dismiss, CHANGE)          # plan DX §5.4: a box's x
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # UPDATES stage FW3
@@ -2079,6 +2134,31 @@ class Service:
             return 200, {"ok": True}
         return self._locked_change(do)
 
+    def _api_dismiss(self, req):
+        """Plan DX §5.4: {"key": "<box key>"} hides a box (an alert, the plan's note) until it
+        changes. 400 for a body whose fields are not exactly `key` (body_fields' own words) and for a
+        key that is not a box's key in its shape (dismiss.KEY_RE, whole); 503 while catching up on a
+        large log. A key that is a box now (`board.held_keys` at this moment), dismissed already or
+        not, is stored with the operation ("dismiss", key): {"ok": true, "hidden": true}. A key of
+        the right shape that is no box now (it went between the draw and the click) changes nothing,
+        not even the user block's version: {"ok": true, "hidden": false}. Every text in an answer is
+        a fixed one: the request's key is never echoed."""
+        try:
+            key = body_fields(req.json, ("key",))["key"]
+        except BadRequest as e:
+            return 400, {"error": SURROGATES.sub("", str(e))}
+        if not dismisslib.is_key(key):
+            return 400, {"error": "key must be a box's key as the page was sent it"}
+
+        def do(now):
+            if self._busy_since is not None:
+                return 503, {"error": "still reading the log: try again in a moment"}
+            if key not in boardlib.held_keys(self.reader.state, self.plans, now, bool(self.game_running)):
+                return 200, {"ok": True, "hidden": False}
+            self._change_user(("dismiss", key))
+            return 200, {"ok": True, "hidden": True}
+        return self._locked_change(do)
+
     def _locked_change(self, do):
         """One change from the page, under the main loop's lock so the state is never read while
         an event is half applied. `do(now)` returns (status, answer); on 200 the board is rebuilt
@@ -2150,7 +2230,8 @@ class Service:
         """POST /api/settings, {"key": "<name>", "value": "<text>"} (design/settings/SETTINGS.md, "The
         endpoint"): one of theme.base, theme.appearance, page.orientation and (stage S4,
         design/settings/S4-terminal-switch.md) terminal.enabled, "on" or "off" on the wire and true
-        or false in the file (409 in a replay), written into config.json,
+        or false in the file (409 in a replay), and (plan DX §5.7) page.controls, "show" or "hide",
+        written into config.json,
         then read back through the live look, which is the one way a setting takes effect. Not
         written means not applied: nothing is set from the request itself. The write runs under the
         main lock like the other rare writes (a file held by another program costs up to 2 s)."""
@@ -2177,7 +2258,7 @@ class Service:
             self._look_now()
             return 200, {"ok": True, "value": value, "changed": changed, "applied": self._running_setting(key) == value,
                          "settings": self._settings_in_force(), "theme": self._theme_block(),
-                         "page": {"orientation": self.page_orientation}}
+                         "page": {"orientation": self.page_orientation, "controls": self.page_controls}}
         return self._locked_change(do)
 
     def _write_setting(self, key, value):
@@ -2250,12 +2331,14 @@ class Service:
         return self._settings_in_force()[key]
 
     def _settings_in_force(self):
-        """The four settings the service runs with now (the answer's `settings`). The terminal's
+        """The five settings the service runs with now (the answer's `settings`; page.controls since
+        plan DX §5.7). The terminal's
         switch as its word on the wire: "on" only in a live instance with it on (a replay runs no
         terminal, whatever `--terminal` lays out)."""
         return {"theme.base": self.theme.text, "theme.appearance": self.theme.appearance,
                 "page.orientation": self.page_orientation,
-                "terminal.enabled": "on" if self.term_on and self.terminal is not None else "off"}
+                "terminal.enabled": "on" if self.term_on and self.terminal is not None else "off",
+                "page.controls": self.page_controls}                    # plan DX §5.7
 
     def _theme_block(self):
         """`service.theme`: the theme's own block and `fixed`, true when --base fixes the base."""
@@ -2334,11 +2417,13 @@ class Service:
             "plan": {"path": shown_path(self.plans.path), "loaded": self.plans.plan is not None,
                      "notice": self.plans.notice, "updated": bplan.get("updated"), "run": bplan.get("run")},
             "user": {"read": self._user_loaded, "quick_timers": sum(1 for x in timers if isinstance(x, dict)),
-                     "pick": pick.get("view") if pick else None},
+                     "pick": pick.get("view") if pick else None,
+                     "dismissed_keys": len(_dismissed_keys_of(self.user_data))},   # plan DX R18
             "reference_tables": list(refdata.shared().loaded),
             "window": self.gamewin.status(),
             "theme": dict(self._theme_block(), **{"from": self._theme_from}),   # `fixed` too (stage S3)
-            "page": {"orientation": self.page_orientation, "from": self._page_from},
+            "page": {"orientation": self.page_orientation, "from": self._page_from,
+                     "controls": self.page_controls},                      # plan DX §5.7
             "actions": self._actions_status(),
             "terminal": self._terminal_status(),
             "telemetry": self._telemetry_status(),      # stage 6b-B: never a reading value
@@ -4597,6 +4682,14 @@ class Service:
         with the next message, and served as data-orient to a page opened afterwards. The server's
         page_vars is replaced whole (a worker thread reads it for each page it serves)."""
         self._page_from = "config.json" if given else "default"
+        # Plan DX §5.7: page.controls first, before the return for an unchanged layout word (a change
+        # of the controls alone must not be lost).
+        controls = page.get("controls") if isinstance(page, dict) else None
+        controls = controls if controls in config.CONTROLS else "show"
+        if controls != self.page_controls:
+            self.log.info("page controls %s (was %s)", controls, self.page_controls)
+            self.page_controls = controls
+            self._dirty = True                         # not a board input: the turn publishes
         word = page.get("orientation") if isinstance(page, dict) else None
         word = word if word in config.ORIENTATIONS else "auto"
         if word == self.page_orientation:
@@ -4708,6 +4801,15 @@ class Service:
             self.log.info("the pinned contract is dropped: it ended or is no longer held")
             self._change_user(("picks_pin", None))
             payload = self._build_board(now)
+        plan_block = payload.get("plan") if isinstance(payload.get("plan"), dict) else {}
+        if plan_block.get("notice_dropped") is True:
+            # Plan DX §5.5: the user block holds a dismissed note's key that is not this note's (the
+            # plan's notice changed or went), and the store's last look judged the file. Every note
+            # key but the current note's goes; alert keys never do (only the cap removes them). No
+            # `_busy_since` test: the notice does not come from the log.
+            self.log.info("a dismissed note is forgotten: the plan's notice changed or went")
+            self._change_user(("dismiss_notes", plan_block.get("notice_key")))
+            payload = self._build_board(now)
         self.board = payload
         self._board_sig = self._board_inputs()
         nxt = payload.get("next_change_ms")
@@ -4791,7 +4893,8 @@ class Service:
                "log_found": self.log_status not in ("missing", None),
                "replay": self._replay_block(), "terminal": bool(self.term_on),   # the switch in force (S4)
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
-               "page": {"orientation": self.page_orientation}}
+               "page": {"orientation": self.page_orientation,    # with `controls` (plan DX §5.7)
+                        "controls": self.page_controls}}
         if self._actions_block is not None:           # absent with SCDASH_ACTIONS=off (ACTIONS.md §5.5)
             out["actions"] = dict(self._actions_block)
         return out

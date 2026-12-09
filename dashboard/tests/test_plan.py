@@ -167,7 +167,8 @@ class UserBlockTest(unittest.TestCase):
         self.assertEqual(u["view"]["view"], "mining")
         self.assertEqual(P.clean_user({"view": {"view": "not a view", "context": "x"}})["view"], None)
         self.assertEqual(P.clean_user(None), {"timers": [], "view": None,     # PLAN T277: picks, nothing picked
-                                              "picks": {"ores": [], "ores_at": None, "over": None, "place": None}})
+                                              "picks": {"ores": [], "ores_at": None, "over": None, "place": None},
+                                              "dismissed": []})                 # plan DX §5.2: nothing dismissed
 
     def test_a_quick_timers_label_is_cleaned(self):
         # stage 3 review, round 4: a label with a bidi control or one too long was not checked

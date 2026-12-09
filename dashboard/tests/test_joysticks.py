@@ -73,7 +73,10 @@ def preflight_parts(st):
     auto = payload(st)
     model = payload(st, "preflight")["model"]
     return {"preflight": st.preflight, "strip": [auto["strip"]["state"], auto["strip"]["tone"]],
-            "alerts": [a for a in auto["alerts"] if a["kind"] == "Preflight failed"], "model": model}
+            # Plan DX §5.1: without the alert's `key` (a digest the page never shows), so the pins
+            # below, made before it, still hold for everything shown.
+            "alerts": [{k: v for k, v in a.items() if k != "key"} for a in auto["alerts"]
+                       if a["kind"] == "Preflight failed"], "model": model}
 
 
 def sample_moments(name, joysticks=None):

@@ -1638,9 +1638,12 @@ class FailedBoards(FixCase):
         svc = self.started(RUN_A, running=False)
         normal = board(svc)
         fb = service.fallback_board(svc.plans, RuntimeError("x"))
-        self.assertEqual(sorted(fb), sorted(normal))
+        # Plan DX §5.3: the failed shapes keep theirs, without `alerts_dismissed` and the plan's
+        # `notice_key`, `notice_shown`, `notice_dropped` (no x is drawn on them).
+        self.assertEqual(sorted(fb), sorted(set(normal) - {"alerts_dismissed"}))
+        dx = {"plan": {"notice_key", "notice_shown", "notice_dropped"}, "view": set()}
         for k in ("view", "plan"):
-            self.assertEqual(sorted(fb[k]), sorted(normal[k]), k)
+            self.assertEqual(sorted(fb[k]), sorted(set(normal[k]) - dx[k]), k)
         for k in ("alerts", "timers", "unmapped_contracts", "problems"):
             self.assertIsInstance(fb[k], list, k)
 
@@ -2665,45 +2668,49 @@ class PageLayoutSettings(unittest.TestCase):
             return config.load_settings(d)
 
     def test_its_three_words_and_its_default(self):
-        self.assertEqual(config.DEFAULTS["page"], {"orientation": "auto"})
+        self.assertEqual(config.DEFAULTS["page"], {"orientation": "auto", "controls": "show"})   # plan DX §5.7
         self.assertEqual(config.ORIENTATIONS, ("auto", "landscape", "portrait"))
         for word in config.ORIENTATIONS:
             s, notes = self.load({"page": {"orientation": word}})
-            self.assertEqual(s["page"], {"orientation": word})
+            self.assertEqual(s["page"], {"orientation": word, "controls": "show"})
             self.assertEqual(notes, [], word)
         s, notes = self.load({"page": {}})
-        self.assertEqual((s["page"], notes), ({"orientation": "auto"}, []), "absent: the default")
+        self.assertEqual((s["page"], notes), ({"orientation": "auto", "controls": "show"}, []), "absent: the default")
         s, notes = self.load({})
-        self.assertEqual((s["page"], notes), ({"orientation": "auto"}, []))
+        self.assertEqual((s["page"], notes), ({"orientation": "auto", "controls": "show"}, []))
 
     def test_any_other_value_is_auto_with_a_note_and_leaves_the_theme(self):
         for bad in ("Portrait", "PORTRAIT", " portrait", "follow", "", None, 1, True, ["portrait"], {"portrait": 1}):
             s, notes = self.load({"page": {"orientation": bad}, "theme": {"base": GREEN, "appearance": "light"}})
-            self.assertEqual(s["page"], {"orientation": "auto"}, repr(bad))
+            self.assertEqual(s["page"], {"orientation": "auto", "controls": "show"}, repr(bad))
             self.assertEqual(s["theme"], {"base": GREEN, "appearance": "light"}, repr(bad))
             self.assertEqual(notes, ["setting 'page.orientation' must be one of 'auto', 'landscape', 'portrait'; using 'auto'"],
                              repr(bad))
         s, notes = self.load({"page": "portrait", "theme": {"base": GREEN}})
-        self.assertEqual((s["page"], s["theme"]["base"]), ({"orientation": "auto"}, GREEN), "a page that is not an object")
-        self.assertEqual(notes, ["setting 'page' has the wrong type or is out of range; using {'orientation': 'auto'}"])
+        self.assertEqual((s["page"], s["theme"]["base"]), ({"orientation": "auto", "controls": "show"}, GREEN),
+                         "a page that is not an object")
+        self.assertEqual(notes, ["setting 'page' has the wrong type or is out of range; using "
+                                 "{'orientation': 'auto', 'controls': 'show'}"])
         s, notes = self.load({"page": {"orientation": "portrait", "rotate": True}})
-        self.assertEqual(s["page"], {"orientation": "portrait"})
+        self.assertEqual(s["page"], {"orientation": "portrait", "controls": "show"})
         self.assertEqual(notes, ["unknown setting 'page.rotate' ignored"])
 
     def test_a_refused_theme_leaves_the_layout(self):
         s, notes = self.load({"page": {"orientation": "landscape"}, "theme": {"base": "blue", "appearance": "nope"}})
-        self.assertEqual(s["page"], {"orientation": "landscape"})
+        self.assertEqual(s["page"], {"orientation": "landscape", "controls": "show"})
         self.assertEqual(len(notes), 2)
 
     def test_page_setting_judges_it_alone(self):
-        auto = {"orientation": "auto"}
+        auto = {"orientation": "auto", "controls": "show"}                  # plan DX §5.7: with controls
         self.assertEqual(config.page_setting({}), (auto, False, []))
-        self.assertEqual(config.page_setting({"page": {"orientation": "portrait"}}), ({"orientation": "portrait"}, True, []))
+        self.assertEqual(config.page_setting({"page": {"orientation": "portrait"}}),
+                         ({"orientation": "portrait", "controls": "show"}, True, []))
         self.assertEqual(config.page_setting({"page": {"orientation": "auto"}}), (auto, True, []))
         self.assertEqual(config.page_setting({"page": {"orientation": "sideways"}, "theme": {"base": GREEN}}),
                          (auto, False, ["setting 'page.orientation' must be one of 'auto', 'landscape', 'portrait'; using 'auto'"]))
         self.assertEqual(config.page_setting({"page": [1]}),
-                         (auto, False, ["setting 'page' has the wrong type or is out of range; using {'orientation': 'auto'}"]))
+                         (auto, False, ["setting 'page' has the wrong type or is out of range; using "
+                                        "{'orientation': 'auto', 'controls': 'show'}"]))
         self.assertEqual(config.page_setting({"theme": "nonsense"}), (auto, False, []), "the theme is not its business")
 
 
@@ -2720,7 +2727,13 @@ class PageLayoutLive(WiringCase):
 
     @staticmethod
     def sent_page(svc):
-        return json.loads(svc.hub.latest)["service"]["page"]
+        """service.page without `controls` (plan DX §5.7, tested in test_controls_setting.py): the layout."""
+        return {k: v for k, v in json.loads(svc.hub.latest)["service"]["page"].items() if k != "controls"}
+
+    @staticmethod
+    def status_page(svc):
+        """The status's page block without `controls` (plan DX §5.7)."""
+        return {k: v for k, v in svc.status()["page"].items() if k != "controls"}
 
     def test_the_start_takes_it_from_the_settings(self):
         for word in config.ORIENTATIONS:
@@ -2734,7 +2747,7 @@ class PageLayoutLive(WiringCase):
     def test_a_change_in_the_file_reaches_the_next_message_and_the_served_page(self):
         svc = self.started(RUN_A, running=False)
         self.assertEqual(self.sent_page(svc), {"orientation": "auto"})
-        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "default"})
+        self.assertEqual(self.status_page(svc), {"orientation": "auto", "from": "default"})
         svc.server = mock.Mock(page_vars=svc._page_vars())            # what a running server holds
         before = svc.server.page_vars
         theme_rev = sent_theme(svc)["rev"]
@@ -2747,7 +2760,7 @@ class PageLayoutLive(WiringCase):
             self.assertEqual(svc.server.page_vars["orient"], word, "a page opened afterwards is served it")
             self.assertIsNot(svc.server.page_vars, before, "replaced whole, never changed in place")
             before = svc.server.page_vars
-            self.assertEqual(svc.status()["page"], {"orientation": word, "from": "config.json"})
+            self.assertEqual(self.status_page(svc), {"orientation": word, "from": "config.json"})
             self.assertEqual(sent_theme(svc)["rev"], theme_rev, "the theme did not change")
         self.assertIn("page orientation portrait (was auto)", self.logged(svc))
         self.assertIn("page orientation auto (was landscape)", self.logged(svc))
@@ -2788,13 +2801,13 @@ class PageLayoutLive(WiringCase):
         path.rmdir()
         self.look(svc)
         self.assertEqual(self.sent_page(svc), {"orientation": "auto"}, "no file: the default")
-        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "default"})
+        self.assertEqual(self.status_page(svc), {"orientation": "auto", "from": "default"})
 
     def test_the_first_look_logs_nothing_for_the_layout_it_started_with(self):
         write_config(self.inst.data, {"page": {"orientation": "portrait"}})
         svc = self.started(RUN_A, running=False, page={"orientation": "portrait"})
         self.assertNotIn("page orientation", self.logged(svc))
-        self.assertEqual(svc.status()["page"], {"orientation": "portrait", "from": "config.json"})
+        self.assertEqual(self.status_page(svc), {"orientation": "portrait", "from": "config.json"})
 
     def test_a_file_that_says_auto_is_where_auto_comes_from(self):
         """`from` is "config.json" when the file holds page.orientation "auto" when the service
@@ -2802,10 +2815,10 @@ class PageLayoutLive(WiringCase):
         (review T076, nit s4: `from` was set only when the word changed)."""
         write_config(self.inst.data, {"page": {"orientation": "auto"}})
         svc = self.started(RUN_A, running=False, page={"orientation": "auto"})
-        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "config.json"})
+        self.assertEqual(self.status_page(svc), {"orientation": "auto", "from": "config.json"})
         write_config(self.inst.data, {"page": {}, "theme": {"base": GREEN}})
         self.look(svc)
-        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "default"}, "the key gone: the default's")
+        self.assertEqual(self.status_page(svc), {"orientation": "auto", "from": "default"}, "the key gone: the default's")
         self.assertNotIn("page orientation", self.logged(svc), "the layout never changed")
 
 
@@ -2919,7 +2932,8 @@ class SettingsEndpoint(WiringCase):
             self.assertEqual(answer["page"], msg["page"])
             self.assertEqual({"theme.base": msg["theme"]["base"], "theme.appearance": msg["theme"]["appearance"],
                               "page.orientation": msg["page"]["orientation"],
-                              "terminal.enabled": "on" if msg["terminal"] else "off"},     # stage S4: the fourth key
+                              "terminal.enabled": "on" if msg["terminal"] else "off",     # stage S4: the fourth key
+                              "page.controls": msg["page"]["controls"]},                # plan DX §5.7: the fifth
                              answer["settings"], "the next message")
             self.assertIn("view", answer, "the view, as every change's answer carries it")
         self.assertFalse(json.loads(svc.hub.latest)["service"]["theme"]["fixed"])
@@ -2974,7 +2988,7 @@ class SettingsEndpoint(WiringCase):
             svc = self.running()
             for key, value, line in (("theme.base", GREEN, b'    "base": "0,255,0",'),
                                      ("theme.appearance", "light", b'    "appearance": "light"'),
-                                     ("page.orientation", "portrait", b'    "orientation": "portrait"')):
+                                     ("page.orientation", "portrait", b'    "orientation": "portrait",')):   # plan DX: controls follows
                 old = config_bytes(self.inst.data)
                 status, answer = self.ask(svc, key, value)
                 self.assertEqual((status, answer["changed"]), (200, True), (key, answer))
@@ -3183,7 +3197,8 @@ class SettingsEndpoint(WiringCase):
         svc = self.running()
         write_config(self.inst.data, {"theme": {"base": BLUE}})
         before = config_bytes(self.inst.data)
-        keys = "key must be one of: theme.base, theme.appearance, page.orientation, terminal.enabled"   # S4: the fourth
+        keys = ("key must be one of: theme.base, theme.appearance, page.orientation, terminal.enabled, "   # S4: the fourth
+                "page.controls")                                                                    # plan DX §5.7
         base = "three whole numbers from 0 to 255, like 0,0,255"
         cases = [({"key": k, "value": "light"}, keys) for k in ("theme", "theme.colour", "THEME.BASE", 5, None, ["theme.base"])]
         cases += [({"key": "theme.base", "value": v}, base)
