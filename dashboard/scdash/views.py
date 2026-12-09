@@ -14,6 +14,7 @@ Every function takes a `Ctx` (below) and returns a dict. dashboard/STATE.md desc
 import re
 from itertools import islice
 
+from . import bestspots
 from . import catalog
 from . import catalogs
 from . import config
@@ -1350,6 +1351,9 @@ def mining_view(ctx):
                      "take": take_text, "skip": skip_text, "reads": reads[:4],
                      "mode": MODE_CARD.get(mode),
                      "found": found, "found_more": found_more,
+                     # T534: the best spots, at the card's own floor (800 with none), the place's
+                     # system first; drawn whether or not the ore is in the place's mix.
+                     "best_spots": _guard(lambda: bestspots.block(ctx.ref, o["ore"], t.get("min_quality"), system)),
                      "sell": _guard(lambda: _card_sell(ctx, o["ore"], system)),
                      "crafts": _guard(lambda: _card_crafts(ctx, o["ore"]))})
     ship_names = [c["name"] for c in ores if c["mode"] not in ("ROC", "Hand")]

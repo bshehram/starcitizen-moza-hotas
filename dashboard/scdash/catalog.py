@@ -34,6 +34,7 @@ carries its date ("Nov 26"). The answer's shape is in STATE.md ("The endpoints",
 import hashlib
 import re
 
+from . import bestspots
 from .names import norm
 from .refdata import ORE_KEY_CHARS, SPOT_KEY_CHARS
 from .server import json_text
@@ -286,8 +287,13 @@ def build(ref, names=None):
     if not ref.ore_table_has("ores", "spots"):
         raise TableError("ores.json: missing, not JSON, or ores or spots not an object that holds something")
     ores, sell_days, refine_days = [], [], []
+    places = _places(ref)
+    systems = [p["system"] for p in places if p["system"]]
     for name in ref.ore_names():
         row, sold, refined = _ore_row(name, ref, names)
+        # T534: the best spots at the picker's floor for an ore not picked (800), with no place ("")
+        # and with each system first (`bestspots.catalog_lists`); null for an ore that cannot be picked.
+        row["best_spots"] = bestspots.catalog_lists(ref, name, systems) if row["pickable"] else None
         ores.append(row)
         sell_days += [sold] if sold else []
         refine_days += [refined] if refined else []
@@ -296,7 +302,7 @@ def build(ref, names=None):
             # 5b): "reports", as some bonuses are terminal readings, not crowd reports.
             "prices_from": "UEX, newest %s" % day(max(sell_days)) if sell_days else None,
             "refine_from": "reports, newest %s" % day(max(refine_days)) if refine_days else None,
-            "ores": ores, "places": _places(ref)}
+            "ores": ores, "places": places}
 
 
 def _bytes(doc):

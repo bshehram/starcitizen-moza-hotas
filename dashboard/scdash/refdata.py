@@ -316,6 +316,13 @@ def _num(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 
+def _finite(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < float("inf")
+
+
+_PYAM = norm("PYAM-FARSTAT")
+
+
 def _system_key(x):
     """A system's name as the lookups compare it (`norm()`): None when no system is asked for, ""
     for one that is not a name (it matches nothing)."""
@@ -490,6 +497,7 @@ class RefData:
         self._refineries = None
         self._prices = None
         self._prices_lower = None
+        self._positions = None                     # locations.json: place -> (x, y, z) in meters (T534)
         self._price_systems = None                 # a price row's place -> its system (the terminals)
         self._ores = None
         self._salvage = None
@@ -846,7 +854,8 @@ class RefData:
                                "system": v.get("system") if isinstance(v.get("system"), str) else None}
             for p, v in ((data or {}).get("places") or {}).items() if ok else ():
                 if isinstance(v, dict):
-                    places[p] = {"name": v.get("name"), "short": v.get("short")}
+                    places[p] = {"name": v.get("name"), "short": v.get("short"),
+                                 "system": v.get("system") if isinstance(v.get("system"), str) else None}
             self._refineries = {"methods": methods, "stations": stations, "places": places}
             self._note("refineries", ok)
         return self._refineries
@@ -894,6 +903,82 @@ class RefData:
 
     def has_refinery(self, place):
         return place in self._refinery_table()["places"]
+
+    # -- positions (T534: each ore's best spots, their nearest refinery) --------------------------
+
+    def _position_table(self):
+        """locations.json read once (`self.folder`), kept as place key -> (x, y, z): an entry's `pos`
+        (meters, in its system's coordinates [game]) under its `place`, the first entry of a place that
+        has one (every code of a place carries the same `pos` in the committed table [seen
+        2026-12-09]). A `pos` that is not three finite numbers, or a `place` that is not a text, is
+        left out. {} with no table."""
+        if self._positions is None:
+            data = _load(self.folder / "locations.json")
+            locs = data.get("locations") if isinstance(data, dict) else None
+            out = {}
+            for v in locs.values() if isinstance(locs, dict) else ():
+                if not isinstance(v, dict) or not isinstance(v.get("place"), str) or not v["place"]:
+                    continue
+                pos = v.get("pos")
+                if isinstance(pos, list) and len(pos) == 3 and all(_finite(x) for x in pos):
+                    out.setdefault(_I(v["place"]), tuple(float(x) for x in pos))
+            self._positions = out
+            self._note("locations", isinstance(data, dict))
+        return self._positions
+
+    def place_pos(self, place):
+        """A place key's position, (x, y, z) in meters, or None (no such place, none given, no table)."""
+        return self._position_table().get(place) if isinstance(place, str) else None
+
+    def spot_pos(self, spot):
+        """An ores.json spot's position: that of its one place (`spots.<key>.places`), or None. A spot
+        that lists several places is a group (the asteroid bases of a system) and has no one position;
+        so has a spot whose place has none (belts, clusters) [game, 8 of 79 spots in 4.10.3]."""
+        key = self._spot_key(spot)
+        sp = self._ore_table()["spots"].get(key) if key is not None else None
+        places = sp.get("places") if isinstance(sp, dict) else None
+        if not isinstance(places, list) or len(places) != 1:
+            return None
+        return self.place_pos(places[0])
+
+    def refinery_places(self, system=None):
+        """The refineries a nearest refinery is chosen from (T534): refineries.json's `places` with a
+        position (`place_pos`), less the nine PYAM-FARSTAT stations, which the user ruled are not
+        refineries (Dec 9: no one has seen a refinery terminal at one; the game places none of them in
+        the world, T532), each by its name or key starting "PYAM-FARSTAT" as `norm()` compares. A tuple
+        of (place, name, system, pos) in the table's order, only those in `system` when one is given
+        (matched as `norm()` matches names; a system that is not a name matches none). `name` is the
+        place's name, or its short name when another place has the same name (the gateways: "Pyro
+        Gateway (Stanton)" and "Pyro Gateway (Nyx)")."""
+        want = _system_key(system)
+        if want == "":
+            return ()
+        places = self._refinery_table()["places"]
+        names = [norm(v["name"]) for v in places.values() if isinstance(v.get("name"), str) and v.get("name")]
+        out = []
+        for p, v in places.items():
+            name = v.get("name") if isinstance(v.get("name"), str) and v.get("name") else p
+            if norm(name).startswith(_PYAM) or norm(p).startswith(_PYAM):
+                continue
+            if names.count(norm(name)) > 1 and isinstance(v.get("short"), str) and v.get("short"):
+                name = v["short"]                  # "Pyro Gateway (Stanton)": two gateways share a name
+            if want is not None and _system_key(v.get("system")) != want:
+                continue
+            pos = self.place_pos(p)
+            if pos is not None:
+                out.append((p, name, v.get("system"), pos))
+        return tuple(out)
+
+    def ore_quality(self, ore):
+        """An ore's `quality` block of ores.json (`distribution`, `overrides`, `bands`), matched as
+        `ore_pick` matches the name, or None (no such ore, no block, a table that judges nothing).
+        The figures are checked where they are used (`bestspots`)."""
+        if not self.ore_table_has("ores", "spots"):
+            return None
+        key = self._ore_key(ore)
+        o = self._ore_table()["ores"].get(key) if key is not None else None
+        q = o.get("quality") if isinstance(o, dict) else None
+        return q if isinstance(q, dict) else None
 
     # -- prices ------------------------------------------------------------------------------
 

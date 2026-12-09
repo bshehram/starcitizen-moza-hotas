@@ -301,6 +301,7 @@ def block(ctx, picks, hints=None):
     stand = None
     # Only a table that was read judges a name: an ore by its `ores` and its spawn record (read
     # from the `spots`), a spot by the `spots` (`RefData.ore_table_has`, round 4).
+    floors = []
     if ref.ore_table_has("ores", "spots"):
         for x in picks.get("ores") or []:
             j = ref.ore_pick(x["ore"])
@@ -309,6 +310,7 @@ def block(ctx, picks, hints=None):
                 continue
             q = x.get("min_quality")
             out["ores"].append({"ore": j["ore"], "min_quality": number(q) if q is not None else None})
+            floors.append(q)
     pl = picks.get("place")
     if pl and ref.ore_table_has("spots"):
         out["place_dropped"] = place_dropped(ctx.state, pl, ref)
@@ -320,6 +322,14 @@ def block(ctx, picks, hints=None):
         at = parse_time((picks.get("place") or {}).get("at")) if place["from"] == "pick" else None
         place["text"] = "Picked %s" % ctx.when(at) if at is not None else None
     out["place"] = place
+    # T534: each picked ore's best spots for the picker's row: at the pick's own floor (800 for Any),
+    # the place's system first. Made in a guard of its own: a fault costs that ore's list (null).
+    from . import bestspots
+    for o, q in zip(out["ores"], floors):
+        try:
+            o["best_spots"] = bestspots.block(ref, o["ore"], q, (place or {}).get("system"))
+        except Exception:                          # noqa: BLE001 - a fault costs the list, not the block
+            o["best_spots"] = None
     key = plan_key(ctx.plan)
     if key is not None:
         out["plan_targets"] = [t["ore"] for t in views._targets(ctx) if isinstance(t.get("ore"), str)]

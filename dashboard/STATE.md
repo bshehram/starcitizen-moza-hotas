@@ -375,7 +375,7 @@ only by an ore table that was read: with `reference/ores.json` missing, `ores` i
 
 | Key | Notes |
 | --- | --- |
-| `ores` | `[{"ore": "Laranite", "min_quality": "600"}, {"ore": "Titanium", "min_quality": null}]`: the picked ores in the order picked, by `ores.json`'s own name; `min_quality` worded, or null for any. A stored ore the table does not have, or one with no spawn record, is left out here (not from the stored list) and counted in `left_out`. |
+| `ores` | `[{"ore": "Laranite", "min_quality": "600", "best_spots": {...}}, {"ore": "Titanium", "min_quality": null, "best_spots": {...}}]`: the picked ores in the order picked, by `ores.json`'s own name; `min_quality` worded, or null for any. A stored ore the table does not have, or one with no spawn record, is left out here (not from the stored list) and counted in `left_out`. `best_spots` (T534): the ore's best spots at the pick's own floor (800 for any), the effective place's system first ("Best spots", under "Blocks the views share"); what the picker's row of a picked ore shows. Made in a guard of its own: a fault leaves it null. |
 | `ores_text` | `"Picked 4:05 PM"` (the list's time, worded), or null with no ores. |
 | `showing` | What Mining's cards come from, first that fits: `"picks"` (ores listed, and no plan key or the plan key equals the stored `over`), `"plan"` (a plan key), `"place"` (the effective place is a spot with ship ores), else null. The plan key is `"run:<id>"` when a run is current and gives targets, else `"objective:<id>"` when the current objective's materials give them, else none. So picks made over a plan stay shown until that run or objective stops being current; the plan then shows, and the ores stay stored. Reported only: Mining does not read it yet (stage P3). |
 | `plan_targets` | The plan's target ore names while there is a plan key, else `[]`. |
@@ -616,6 +616,48 @@ this one.
 `note` is "Covered" or "1.38 to go". `first` names the material most short, or null. Held figures
 are only as fresh as the plan's `updated` time: always print `asof` beside them.
 
+**Best spots** (`best_spots`: the catalog's rows, the picks block's `ores`, Mining's cards; T525, built
+by T534, `scdash/bestspots.py`, design option B in `design/bestspots/DESIGN.md`). An ore's top three
+places to mine it, made by one function (`bestspots.block`) for all three, so they cannot rank or word
+a spot two ways. Null for an ore with no spawn record (or an ore table that judges nothing), and in a
+guard of its own: a fault costs the list (null), never the block or the card.
+
+```json
+{"floor": 800, "floor_text": "800+", "system": "Stanton", "in_system": true, "grade": "553-1000",
+ "count": "3 of 12", "shown": 3, "total": 12,
+ "spots": [{"spot": "arc-l5-field", "name": "ARC L5", "body": "ArcCorp", "system": "Stanton", "share": "18%",
+            "odds": "3-6%", "grade": "553-1000",
+            "refinery": {"place": "pyro-gateway-stanton", "name": "Pyro Gateway (Stanton)", "distance": "13.5 Gm",
+                         "bonus": "-6%", "bonus_value": -6, "date": "Oct 24", "source": "uex"}},
+           {"spot": "stanton-asteroid-mining-bases", "name": "Asteroid mining bases in Stanton (51)", "body": null,
+            "system": "Stanton", "share": "2%", "odds": "9-17%", "grade": "580-1000", "refinery": null}]}
+```
+
+(The first spot is Gold's from the committed tables; the second is invented, in the shape of one with no
+position.)
+
+| Key | Notes |
+| --- | --- |
+| `floor`, `floor_text` | The lowest quality the list is ranked for, a whole number, and `"800+"`. A Mining card's is the card's own (`take`: the pick's, or the plan target's `min_quality`), the picks block's the pick's, 800 when either is Any (null); the catalog's is always 800 (the picker's floor for an ore not picked). `bestspots.floor_of` reads a number or its worded digits. |
+| `system` | The effective place's system, whose spots come first; null with no place known (then every system's spots are ranked together). |
+| `in_system` | True when a listed spot is in `system`, false when none is (the ore has no spot there: the page's "Not in Stanton:"), null with no `system`. |
+| `grade` | The range a lot's quality can read in `system` (with none, the ore's own record): the snap values (`quality.bands`) of the bands the draw's `min` and `max` fall in, `"553-1000"`. Null when the ore has no sound quality record. Location overrides are left out here: a spot carries its own. |
+| `count`, `shown`, `total` | `"3 of 12"`: how many spots are listed (at most 3) and how many the ore spawns at, anywhere. |
+| `spots` | At most 3, best first. **The order (rule A, the user's choice of Dec 9):** the spots in `system` first, then the rest; within each, share times the LOW end of the odds, the higher first; equal weights (to 9 decimals) by the refinery's distance, the nearer first, a spot with no distance after those with one; then the name A to Z, then the key. With no quality record the odds count as 1 (share alone). |
+| `spot`, `name`, `body`, `system` | The ore table's key (what `POST /api/picks/place` takes), the spot's name, its body for the line (its `body`, else its `planet`, the first that is not its own name: `"ArcCorp"` for ARC L5, `"Pyro V"` for Ignis, null for Terminus or a group of bases), and its system. Names are cut to 60 characters. |
+| `share` | `"18%"`, the catalog's `at[<spot>].text` (`RefData.ore_spots`). What a share counts, rocks or clusters, is not stated [verify, T525]. |
+| `odds` | The chance a lot at that spot reaches `floor`, as a range of whole percents, half up: `"3-6%"`, `"13%"` when the two ends word alike, `"<1"` for an end under 0.5%. The two ends are the model's two readings (a draw under `min` clamped to it, or drawn again: not known which the game does, T525 §3). A lot reaches the floor when its snapped value does: the draw from the lowest band whose snap value is at least the floor. The draw at a spot is the ore's record, replaced by an override whose `where` names the spot (`"QV Breaker Station"`), else its system (`"Pyro System"`) [game]. Null with no sound record. |
+| `grade` (of a spot) | The spot's own range, as the block's: it differs only where a location override changes the draw's `min` (QV Breaker: Torite `"661-1000"`). |
+| `refinery` | The refinery nearest the spot in its own system, by straight-line distance between `locations.json` positions [game]: refineries.json's `places` that have a position, **less the nine Pyro PYAM-FARSTAT stations** (the user, Dec 9: not refineries; the game places none of them in the world, T532). Null when the spot has no position (a group of bases, a belt, a cluster: 8 of 79 spots in 4.10.3; a spot that lists several places is a group) or its system has no refinery with one: unknown, never the system's best bonus in its place. That straight-line distance stands for travel time is a reasoning [verify]. |
+| `refinery.place`, `.name`, `.distance` | The place's key; its name, or its short name when another place has the same name (`"Pyro Gateway (Stanton)"`); `"13.5 Gm"`, one decimal (`"0.0 Gm"` within 50,000 km). |
+| `refinery.bonus`, `.bonus_value`, `.date`, `.source` | That refinery's newest report for the ore (`RefData.yield_bonus`): `"+5%"`, the number, `"Nov 1"` and `"uex"` (crowd-reported, UEX) or `"terminal"` (read from the user's screenshot). All four null when no report is known, or its date is not a day: unknown, not 0. The game's files hold no bonus (T532). |
+
+The catalog row's `best_spots` is an object of these, one per place the page may know: `""` with no place,
+and one under each system of the ore table (`"Stanton"`, `"Pyro"`, `"Nyx"`), that system first, all at 800.
+The page takes `best_spots[<picks.place.system>]`, or `best_spots[""]` with no place, for an ore that is not
+picked; for a picked ore, the picks block's `ores[i].best_spots` (at the pick's floor). A page from before
+T534 ignores the keys; a payload from before T534 has none of them, and the page draws no list.
+
 ## The views, one model each
 
 Examples are invented or from the sanitized samples; lists are cut where marked `…`.
@@ -661,7 +703,10 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   `sell.at`: `catalog.place_text`, review T353 N1, T379) and `crafts` (`RefData.crafts(ore, card=True)` plus `line` `"41 blueprints: ship components
   22, armor 12, ship weapons 7"` or `"1 blueprint: armor 1"`, `quality` `"moves Integrity,
   Cooling"` (`stats` without "Quality ", whole when it does not start so, null with `stats`) and
-  `most` (`top` without "Most: ", the same rule); null with no crafting table or no row). A hand or
+  `most` (`top` without "Most: ", the same rule); null with no crafting table or no row). Since T534 each
+  card also has `best_spots` ("Best spots", under "Blocks the views share"): at the card's own floor
+  (its `take`; 800 with none), the effective place's system first, sent whether or not the ore is in
+  the place's mix (design option B puts it in FOUND's place; `found` and `found_more` are still sent). A hand or
   ROC ore's card has `tier_text` `"Hand-mined"` or `"ROC-mined"` and one reading, `{"rocks": null,
   "rocks_text": "each deposit", "scan": "3,000", "chance": null, "chance_text": null, "top": true}`,
   never cluster figures. With no place (`spot` null): `scan` null, `scan_note` `"Place not known: pick
@@ -1980,6 +2025,7 @@ signature, scan reading or count of rocks that is not a whole number from 1 to 1
 | `refine` | The best dated bonus anywhere (`RefData.best_refinery`): `{"bonus": "+7%", "at" (the station's short name), "date", "value" (the number, for sorting)}`, or null. |
 | `sell` | The best dated price anywhere for the refined commodity (`ores.json`'s `refined`): the first entry of `RefData.best_prices` whose date is a day, the rule a Mining card's `sell` follows with no place known, so the two agree when the top row has no date or one that is not a day (review T342 F3, T353; before, the row took `best_price` and was null then): `{"price": "33,000", "at" (the place's short name), "date", "value"}`, or null (always null with no price table, or with no dated price). Its `at`, and `refine`'s, is `catalog.place_text`, the rule the views name every price-table place by too (a card's `sell`, Selling's `best`, Salvage's lines, Cargo's `best`): cleaned of control, bidi and zero-width characters before it is cut, and null when the place's names and key all clean to nothing, so no bare "at" is worded (review T353 N1, T379). |
 | `crafts` | `RefData.crafts(ore)` (`{"count", "kinds", "value"}`, from `reference/crafting.json`) with `cell`, the Crafts cell as drawn: the count, " · ", and the first kind's name without its count (`"41 · ship components"`), the count alone when no kind is named. Null when the table is missing or has no entry for the ore. |
+| `best_spots` | T534: `{"": <best spots with no place>, "Stanton": <that system first>, "Pyro": ..., "Nyx": ...}`, each the block "Best spots" (under "Blocks the views share") describes, at 800, the picker's floor for an ore not picked (a picked ore's row takes `picks.ores[i].best_spots`, at its own floor). One entry under each system of the ore table's spots, so a known place always finds its own. Null for an ore that cannot be picked. The positions come from `reference/locations.json`, read once through `RefData` (`place_pos`, `spot_pos`, `refinery_places`). Measured on 2026-12-09 (committed tables, this PC's prices): the catalog 163,826 bytes (161,613 with no price table), of which these lists are 117,779; built in about 80 ms with the positions table's first read. |
 | `places` | The spots that count by system (Stanton, Pyro, Nyx, then any other A to Z), then by group (`body`). Since stage PG a group is a planet with its moons and its L-point fields: a spot's group is its `planet` in `ores.json` (`RefData.spot_info`: the planet it is or orbits, from the game's star map), null when it has none (belts, clusters, asteroid base groups, a station in a belt). In a system the groups stand in orbit order (`RefData.system_planets`, `ores.json`'s `systems.<system>.planets`), then any planet that list lacks, A to Z, then the null group, last; in a group the planet's own spot first, then its moons in orbit order (`RefData.planet_moons`, `systems.<system>.moons.<planet>`: by the letter of the moon's star-map record, Pyro5a to Pyro5f being Ignis, Vatra, Adir, Fairo, Fuego, Vuur; a moon that list lacks after them, A to Z), then the other spots by name. In 4.10.3: Stanton Hurston (10 spots), Crusader (8), ArcCorp (7), microTech (9), null (2); Pyro Pyro I (6), Monox (6), Bloom (6), Pyro IV (1), Pyro V (11: five fields and six moons), Terminus (6), null (2); Nyx one null group (5). An ore table from before stage PG (no spot names a `planet` and there is no `systems`) groups by the table's `body`, A to Z, null (last) for a spot whose `body` is null or is the name of a belt, each group's planet or moon first, then by name. |
 | `spot`, `name`, `kind` | The spot's key (what `POST /api/picks/place` takes back), its name and its kind as `ores.json` gives them. |
 | `ores` (of a spot) | Its three most common ship ores by share, and how many more: `"Iron, Quartz, Laranite +2"`; null when it has none. |

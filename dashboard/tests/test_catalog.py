@@ -39,8 +39,10 @@ MINING_CUT = h.RUN_A.read_bytes()[:10756]
 # The real tables' answer measured on 2026-12-05 (build 4.10.201.48085, with this PC's prices.json): 45,850
 # bytes as P2 built it, 45,784 after P2-fix (belts in one group); 43,539 with no price table. Stage PG (a
 # planet with its moons, 13 groups in place of 31): 45,295, and 43,050 with no price table. The bound is
-# that and a quarter more (PLAN §4.4, T7).
-MEASURED_BYTES = 45295
+# that and a quarter more (PLAN §4.4, T7). T534 (Dec 9) added each pickable ore's `best_spots`, four
+# lists of three spots (none, Stanton, Pyro, Nyx first): 163,826 bytes, 161,613 with no price table, of
+# which the lists are 117,779.
+MEASURED_BYTES = 163826
 SIZE_BOUND = MEASURED_BYTES * 5 // 4
 
 
@@ -247,7 +249,8 @@ class Rows(TablesCase):
         self.assertEqual(doc["schema"], 1)
         lar = rows["Laranite"]
         self.assertEqual(list(lar), ["ore", "pickable", "mode", "tier", "tier_rank", "rock", "top", "top_rocks",
-                                     "spots", "systems", "found_text", "at", "refine", "sell", "crafts"])
+                                     "spots", "systems", "found_text", "at", "refine", "sell", "crafts",
+                                     "best_spots"])
         self.assertEqual((lar["mode"], lar["tier"], lar["tier_rank"]), ("Ship", "Uncommon", 2))
         self.assertEqual((lar["rock"], lar["top"], lar["top_rocks"]), ("3,825", "11,475", "×3"))
         self.assertEqual((lar["spots"], lar["systems"], lar["found_text"]), (3, "Pyro, Stanton", "3 spots · Pyro, Stanton"))
@@ -1191,8 +1194,8 @@ class RealTable(unittest.TestCase):
                     self.assertLessEqual(len(s["ores"]), 60)
 
     def test_the_size(self):
-        """T7: measured 45,295 bytes on 2026-12-05 after stage PG (with this PC's prices.json); the bound is that and a
-        quarter more."""
+        """T7: measured 45,295 bytes on 2026-12-05 after stage PG, and 163,826 on 2026-12-09 with T534's best
+        spots (with this PC's prices.json); the bound is that and a quarter more."""
         self.assertLess(len(self.data), SIZE_BOUND)
         self.assertGreater(len(self.data), 20000, "nothing missing")
 
