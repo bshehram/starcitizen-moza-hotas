@@ -454,10 +454,30 @@ class ContractTableInTheBrowser(unittest.TestCase):
         hits = self.page.js("window.__ct.catHits")
         self.message(2)
         self.assertEqual(self.page.js("window.__ct.catHits"), hits, "no fetch after a failure until Try again")
-        # the answer of the revision the message names: an older one is fetched again at every draw, as the ore table's is
+        # the answer of the revision the message names (one of another revision would be held as it is: T533)
         self.feed(doc_of(self.ref, REV + "-again"))
         self.page.js("(() => { const b = Array.from(document.querySelectorAll('#layer .vfail .pbtn')).find((x) => x.textContent === 'Try again'); b.click(); })()")
         self.assertTrue(self.page.wait("!!document.querySelector('#layer .otab__rows .orow')", 5))
+
+    def test_a_catalog_of_another_revision_is_fetched_once_per_revision(self):
+        # the service names a revision its fetch never returns (T533): before, each answer's draw fetched
+        # again, back to back, with no message, for as long as the table stayed open
+        self.feed(doc_of(self.ref, REV + "-served"))
+        self.show(picks=self.group(rev=REV + "-named"))
+        self.open_from_panel()
+        self.assertTrue(self.page.wait("!!document.querySelector('#layer .otab__rows .orow')", 5),
+                        "the rows of the catalog held (%s fetches)" % self.page.js("window.__ct.catHits"))
+        time.sleep(1.5)
+        self.assertEqual(self.page.js("window.__ct.catHits"), 1, "one fetch for the revision the message names")
+        self.message(3)
+        time.sleep(0.5)
+        self.assertEqual(self.page.js("window.__ct.catHits"), 1, "messages of the same revision fetch nothing")
+        # a message of another revision: one fetch more, and again no more
+        self.show(picks=self.group(rev=REV + "-named-2"))
+        self.open_from_panel()
+        time.sleep(1.5)
+        self.assertEqual(self.page.js("window.__ct.catHits"), 2, "one fetch for the next revision")
+        self.assertTrue(self.read()["rows"], "the rows stay drawn")
 
     # --- the ore table and the contract table do not mix
     def test_an_ore_draft_and_a_family_draft_do_not_mix(self):

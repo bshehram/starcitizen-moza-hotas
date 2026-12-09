@@ -7293,6 +7293,25 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.click_words("#layer", "button", "Try again")
         self.until("window.__pk.cat === 5 && !!document.querySelector('#layer .otab__rows .orow')", "Try again's GET")
 
+    def test_a_catalog_of_another_revision_is_fetched_once_per_revision(self):
+        # the service names a revision its answer never carries (T533): before, each answer's draw fetched
+        # again, back to back, with no message, for as long as the table stayed open
+        self.js("window.__pk.catEdit = ((f) => (a) => { a = f(a); a.rev = 'never-named'; return a; })(window.__pk.catEdit)")
+        self.page.click("#view-host .act__tools .pbtn--sm")
+        self.assertTrue(self.page.wait("!document.getElementById('layer').hidden && !!document.querySelector('#layer .otab__rows .orow')", 10),
+                        "the rows of the catalog held (%s GETs)" % self.js("window.__pk.cat"))
+        time.sleep(1.5)
+        self.assertEqual(self.js("window.__pk.cat"), 1, "one GET for the revision the message names")
+        self.msg()
+        self.msg()
+        self.assertEqual(self.js("window.__pk.cat"), 1, "messages of the same revision: none")
+        # a message of another revision: one GET more, and again no more
+        self.edit("(p) => { p.board.picks.catalog_rev = 'dddddddddddd'; return p; }",
+                  "JSON.parse(window.__last).board.picks.catalog_rev === 'dddddddddddd'", "another revision")
+        time.sleep(1.5)
+        self.assertEqual(self.js("window.__pk.cat"), 2, "one GET for the next revision")
+        self.assertTrue(self.read()["rows"], "the rows stay drawn")
+
     # --- NP-R42: loading and error, in each home and in the chooser
     def assert_state(self, what, loading):
         r = self.read()
@@ -7441,6 +7460,9 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         time.sleep(SETTLE)
         r = self.read()
         self.assertTrue(r["layer"] and r["ticked"] == rows[:2] and r["count"] == "2 of 6 picked", r)
+        # the send's words were set by hand at the click, and the top's key still matches after the
+        # refusal, so nothing redraws them: they are set back (T533, as ctSend's after B1)
+        self.assertEqual((r["send"]["words"], r["send"]["off"]), ("Show 2 ores", False), r)
         self.assertEqual(self.picks_of()["ores"], [], "nothing changed on the service")
         self.js("window.__pk.reqEdit = null")
         # the filters and a sort, then Back: the draft goes, the filters and the sort stay

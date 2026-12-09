@@ -2162,9 +2162,19 @@ class Leads(unittest.TestCase):
         end = self.js.index("function fitFigures()")
         at = calls[0]
         self.assertTrue(fit < at < end, "inside fit()")
-        second = self.js.index("for (let i = dropped.length - 2; i >= 0; i--)", fit)
+        # the second pass is putBack() from the unit before the last one dropped, down to the first; since
+        # T524 the snug pass calls it again (15bafb4 moved the loop into putBack): the grow-back comes after
+        # every call, so no height pass runs after it
+        back = self.js.index("const putBack = (from, gainsOnly) => {", fit)
+        self.assertLess(back, at)
+        self.assertEqual(self.js.index("for (let i = from; i >= 0; i--)", back),
+                         self.js.index("\n", back) + len("\n        "), "putBack's first line is the loop down to the first unit")
+        second = self.js.index("putBack(dropped.length - 2);", fit)
+        calls_back = [m.start() for m in re.finditer(r"(?<![\w$.])putBack\(", self.js[:end]) if m.start() > fit]
+        self.assertEqual(len(calls_back), 2, "the second pass and the snug pass")
         over = self.js.index('ui.view.classList.toggle("is-over", overflows());', fit)
         self.assertTrue(second < at < over, "after the second pass, before is-over is set")
+        self.assertTrue(all(c < at for c in calls_back), "after the snug pass too: no height pass after the grow-back")
         self.assertEqual(self.js.count('ui.view.classList.toggle("is-over"'), 1)
         body = self.js[self.js.index("function growLeads()"):self.js.index("function wholeLead(")]
         self.assertIn("overflows()", body, "a step is kept only while the view does not overflow")

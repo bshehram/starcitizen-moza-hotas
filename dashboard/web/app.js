@@ -4443,6 +4443,7 @@
     cstate: "none",          // the catalog: "none", "loading", "held" or "failed"
     cerr: "",                // a failure's reason: the service's `error`, or "no answer"
     cseq: 0,                 // the newest fetch (an older answer is dropped)
+    asked: null,             // the message's revision the last fetch by catEnsure() was for: one fetch per revision
     layer: null,             // the layer open: null, "table" or "places"
     back: null,              // where the chooser's Back returns to: "table" (the layer) or "view"
     draft: null,             // [{id, q}] in ticked order, or null: no draft
@@ -4494,12 +4495,15 @@
 
   // ---- the catalog
   function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  /* A catalog is fetched as a home first shows, and again when a message names a revision other than
+     the one held, once per revision the message names (T533): an answer of another revision is held as
+     it is. Before, every draw fetched again, and the answer's own draw is one, so a service that named a
+     revision its fetch never returned was asked back to back for as long as a home stayed on screen. */
   function catEnsure() {
     if (!pk.p || pk.cstate === "loading" || pk.cstate === "failed") return;
-    if (pk.cstate === "held") {
-      const rev = pk.p.catalog_rev;
-      if (!(typeof rev === "string" && rev && rev !== pk.cat.rev)) return;
-    }
+    const rev = pkStr(pk.p.catalog_rev);
+    if (pk.cstate === "held" && (!rev || rev === pk.cat.rev || rev === pk.asked)) return;
+    pk.asked = rev;
     catLoad();
   }
   function catLoad() { catFetch(pk, "/api/catalog", catModel, "the answer was not an ore table", pkDraw); }
@@ -5009,6 +5013,8 @@
     if (!took) {                       // refused, or no answer: the draft stays as it was
       pk.sent = null;
       pk.sending = false;
+      // the words were set by hand above, so the top's key (drawn before the send) still matches: set them back
+      btn.lastChild.textContent = pkSendWords(pk.draft ? pk.draft.length : 0);
     } else if (pkSentShown()) {
       pkSentArrived();                 // the message came before the answer
     } else {
@@ -5119,7 +5125,7 @@
     g: null,                 // the message's `picks.contracts` group, or null (an older service: no table)
     rev: null,               // the message's `picks.catalog_revs.contracts`
     cat: null,               // the catalog held: {rev, est_from, families_text, rows, filters}
-    cstate: "none", cerr: "", cseq: 0,
+    cstate: "none", cerr: "", cseq: 0, asked: null,   // asked: as the ores' (catEnsure)
     draft: null, touched: false, refused: null,
     sort: null,              // {key, dir}: a head chosen; null: the opening order (the catalog's: by giver, group content last)
     f: { view: null, setting: null, law: null, system: null }, solo: true,
@@ -5144,9 +5150,10 @@
       ct.draft = pk.layer === "contracts" ? ctStored() : null; ct.refused = null; ct.gen++;
     } else if (ct.draft && !ct.touched && pk.layer !== "contracts") ct.draft = null;
   }
-  function ctEnsure() {
+  function ctEnsure() {               // fetched once per revision the message names, as the ores' catalog (catEnsure)
     if (!ct.g || ct.cstate === "loading" || ct.cstate === "failed") return;
-    if (ct.cstate === "held" && !(typeof ct.rev === "string" && ct.rev && ct.rev !== ct.cat.rev)) return;
+    if (ct.cstate === "held" && (!ct.rev || ct.rev === ct.cat.rev || ct.rev === ct.asked)) return;
+    ct.asked = ct.rev;
     ctLoad();
   }
   function ctLoad() { catFetch(ct, "/api/catalog/contracts", ctModel, "the answer was not a contract table", ctDraw); }
