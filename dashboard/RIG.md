@@ -55,7 +55,7 @@ names the source.
 | `catalog` | string | The catalog file read, relative to the repo (`reference/SC_KEYBINDS_DATABASE_v4.10.md`). |
 | `status` | object | The meaning of each status, and `missing`: what a row or variant without `status` means. |
 | `hash` | object | 12 hex digits each. `tables`: the script's literals the files are made from (its `SOURCES`: the card tables, `CARDS`, `MODES`, `LIVE_MODES`, `MAPS`, `STATUS`, `CARD_ART`, `VIEWS`, `READINGS`, `DISCS`, `DISC_FINDER`, `RIG_ART`, `FINGERPRINTS`), as values. `code`: the script's rig code as Python parses it: `jnum` and every statement between the "dashboard rig reference" heading and `main`, written out by `canon()` (node types and fields; no positions, comments, blank lines or docstrings), so only a change to the code itself moves it. `diagrams`: each source PNG's bytes. `profile`: the bindings of `MOZA.xml`, as parsed. `catalog`: the catalog rows of the actionmaps used, as parsed. Line endings move none of them. |
-| `counts` | object | `rows` (96), `views` (8), `discs` (103: the numbered marks), `status` (rows' and variants' statuses counted together: flown 19, unverified 29, trial 5, none 70). |
+| `counts` | object | `rows` (96), `views` (8), `discs` (103: the numbered marks), `status` (rows' and variants' statuses counted together: flown 23, unverified 27, trial 5, none 68). |
 
 ## `modes[]`
 
@@ -198,17 +198,17 @@ Counts (2026-11-28): combat 78 primary / 15 none / 3 unknown; missile 60 / 2 var
 scan 62 / 0 / 18 / 16; mining 61 / 7 / 25 / 3; salvage 62 / 15 / 16 / 3. Under the Flight filter:
 82 rows live, 11 do nothing, 3 unknown (the star map, the quantum drive, the radar ping).
 
-## Status values (counted on 96 rows and 27 variants, 2026-12-08)
+## Status values (counted on 96 rows and 27 variants, 2026-12-09)
 
 | Status | Rows | Variants | Meaning |
 | --- | --- | --- | --- |
-| `flown` | 16 | 3 | Confirmed in a ship: root `CLAUDE.md` says it worked in flight. |
-| `unverified` | 24 | 7 | Bound, not yet confirmed in a ship. Most are loaded in the game; a binding changed since the last load is unverified too, and its quote says so (none after the load of 6:37 PM on 2026-12-08). |
+| `flown` | 20 | 3 | Confirmed in a ship: root `CLAUDE.md` says it worked in flight. |
+| `unverified` | 20 | 7 | Bound, not yet confirmed in a ship. Most are loaded in the game; a binding changed since the last load is unverified too, and its quote says so (none after the load of 6:37 PM on 2026-12-08). |
 | `trial` | 0 | 5 | The docs call the binding a trial. |
 | absent | 56 | 12 | The docs record neither a flight report nor a doubt about the binding. |
 
 No row carries per-job statuses since 2026-12-08 (until then js2 10's: tap = Docking, unverified;
-hold = Autoland, flown, 2026-11-27). Thirteen rows carry `status_when`: js1 17 and 19, the scan-angle buttons (2026-11-28), js1 29 and the AB6 wing buttons 52 and 56 (2026-11-26), js2 RY (2026-11-27),
+hold = Autoland, flown, 2026-11-27). Seventeen rows carry `status_when`: js1 17 and 19, the scan-angle buttons (2026-11-28), js1 29 and the AB6 wing buttons 52 and 56 (2026-11-26), js2 RY (2026-11-27), the NAV, SPD, ALT and AP keys js2 5, 7, 8 and 10 (2026-12-08),
 the five WPN-hat shield-face buttons js2 52 to 56 (2026-11-28),
 js2 Slider and Dial ("June 2026, Alpha 4.8"); so do three variants (the Mining jobs of js1 12, 13
 and 24, 2026-11-27). js1 3's confirmation has no date in

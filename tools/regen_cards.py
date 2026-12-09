@@ -897,25 +897,37 @@ STATUS = [
                                      'left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right '
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
-    {'Control': 'js2 5', 'Part': None, 'Status': 'unverified', 'Quote': [
+    {'Control': 'js2 5', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Flight & movement',
-         'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+         'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the dashboard's recording of that evening."},
         {'In': 'reference/ISSUES.md item 34',
-         'Text': 'Loaded (2026-12-08, before 1:50 PM) and accepted by the game, both keys; not yet confirmed in a ship.'}]},
-    {'Control': 'js2 7', 'Part': None, 'Status': 'unverified', 'Quote': [
+         'Text': ("Confirmed working in a ship by the dashboard's recording of the evening of 2026-12-08: the NAV key "
+                  'changed the master mode both ways, and the SPD key engaged the drive on quick taps.')}]},
+    {'Control': 'js2 7', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Quantum travel, navigation & docking',
-         'Text': "The SPD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
+         'Text': "The SPD key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the dashboard's recording of that evening."},
         {'In': 'reference/ISSUES.md item 34',
-         'Text': 'Loaded (2026-12-08, before 1:50 PM) and accepted by the game, both keys; not yet confirmed in a ship.'}]},
-    {'Control': 'js2 8', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Flight & movement', 'Text': "The ALT key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
-        {'In': 'reference/ISSUES.md item 35', 'Text': 'Loaded and accepted by the game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship, all three keys.'}]},
+         'Text': ("Confirmed working in a ship by the dashboard's recording of the evening of 2026-12-08: the NAV key "
+                  'changed the master mode both ways, and the SPD key engaged the drive on quick taps.')},
+        {'In': 'reference/ISSUES.md item 34',
+         'Text': ("The SPD key's drop-out on a press is confirmed by the user's report of 2026-12-09, with two drop-outs "
+                  'seen in the recording.')}]},
+    {'Control': 'js2 8', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
+        {'In': '§4 Flight & movement',
+         'Text': ("The ALT key's press mode is loaded and accepted by the game (2026-12-08), and the key is confirmed "
+                  "working in a ship by the dashboard's recording and the log of that evening.")},
+        {'In': 'reference/ISSUES.md item 35',
+         'Text': ("The ALT key is confirmed working in a ship by the dashboard's recording and the log of that evening, "
+                  'on presses short enough that the old tap may also have fired.')}]},
     {'Control': 'js2 9', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Flight & movement', 'Text': "The FD key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
-        {'In': 'reference/ISSUES.md item 35', 'Text': 'Loaded and accepted by the game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship, all three keys.'}]},
-    {'Control': 'js2 10', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Flight & movement', 'Text': "The AP key's press mode is loaded and accepted by the game (2026-12-08), not yet confirmed in a ship."},
-        {'In': 'reference/ISSUES.md item 35', 'Text': 'Loaded and accepted by the game (2026-12-08, 6:33 and 6:37 PM), not yet confirmed in a ship, all three keys.'}]},
+        {'In': 'reference/ISSUES.md item 35',
+         'Text': 'The FD key is not yet confirmed in a ship with the press mode; it worked under the old tap (the user, 2026-12-09).'}]},
+    {'Control': 'js2 10', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
+        {'In': '§4 Flight & movement',
+         'Text': "The AP key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the user's report of 2026-12-09."},
+        {'In': 'reference/ISSUES.md item 35',
+         'Text': "The AP key is confirmed working in a ship by the user's report of 2026-12-09, the log and the telemetry agreeing."}]},
     # js2 25 / 26: flown on 2026-12-02 (the quotes say so) and left without a When on purpose, as the user
     # kept it that day: why, and what showing the date would take, is dashboard/DECISIONS.md RG-3.
     {'Control': 'js2 25', 'Part': None, 'Status': 'flown', 'Quote': [

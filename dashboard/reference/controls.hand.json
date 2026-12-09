@@ -57,8 +57,8 @@
    "knob": null,
    "variant": null,
    "items": [
-    {"where": "ALT key", "controls": ["js2 8"], "status": "unverified", "note": "Requests landing on the press since 2026-12-08 (a pad, a hangar, or at a station a docking tube for the Liberator); the cargo-loading hold that shared the key is off the rig. Loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship (reference/ISSUES.md item 35)."},
-    {"where": "AP key", "controls": ["js2 10"], "status": "unverified", "note": "Autoland on the press since 2026-12-08 (the stock mode needs a 0.25 s hold; as a hold it was confirmed in flight on 2026-11-28); the docking tap that shared the key is off the rig. Loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship (reference/ISSUES.md item 35)."},
+    {"where": "ALT key", "controls": ["js2 8"], "status": "flown", "note": "Requests landing on the press since 2026-12-08 (a pad, a hangar, or at a station a docking tube for the Liberator); the cargo-loading hold that shared the key is off the rig. Loaded and accepted by the game on 2026-12-08, and confirmed working in a ship that evening, on presses short enough that the old tap may also have fired (reference/ISSUES.md item 35)."},
+    {"where": "AP key", "controls": ["js2 10"], "status": "flown", "note": "Autoland on the press since 2026-12-08 (the stock mode needs a 0.25 s hold; as a hold it was confirmed in flight on 2026-11-28); the docking tap that shared the key is off the rig. Loaded and accepted by the game on 2026-12-08, and confirmed in a ship that evening by the user's report (reference/ISSUES.md item 35)."},
     {"where": "Gear lever up / down", "controls": ["js2 29", "js2 30"]},
     {"where": "Toggle A up / down", "controls": ["js2 25", "js2 26"], "status": "flown", "note": "Since 2026-12-01 up also unlocks all ports and down locks them; confirmed in flight by the user on 2026-12-02, doors and ports (reference/ISSUES.md item 32). On the Liberator, opening the garage doors vents that space (CLAUDE.md section 11)."},
     {"where": "Right Module switch forward / rest", "controls": ["js2 50", "js2 49"]},
@@ -73,10 +73,10 @@
    "variant": null,
    "items": [
     {"where": "Rocker right", "controls": ["js2 24"]},
-    {"where": "NAV key", "controls": ["js2 5"], "status": "unverified", "note": "Fires on the press since 2026-12-08 (the stock mode fires only on a release within 0.25 s); loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship (reference/ISSUES.md item 34)."},
+    {"where": "NAV key", "controls": ["js2 5"], "status": "flown", "note": "Fires on the press since 2026-12-08 (the stock mode fires only on a release within 0.25 s); loaded and accepted by the game on 2026-12-08, and confirmed in a ship that evening, both ways (reference/ISSUES.md item 34)."},
     {"where": "HDG key", "controls": ["js2 6"]},
-    {"where": "SPD key", "controls": ["js2 7"], "status": "unverified", "note": "Engages on a tap or a hold since 2026-12-08 (the stock mode needs a 0.25 s hold); loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship (reference/ISSUES.md item 34)."},
-    {"where": "FD key", "controls": ["js2 9"], "status": "unverified", "note": "Fires on the press since 2026-12-08 (the stock mode fires only on a release within 0.25 s); loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship (reference/ISSUES.md item 35)."},
+    {"where": "SPD key", "controls": ["js2 7"], "status": "flown", "note": "Engages on a tap or a hold since 2026-12-08 (the stock mode needs a 0.25 s hold); loaded and accepted by the game on 2026-12-08, and confirmed in a ship that evening, quick taps included, and a press in a jump drops out (the user, 2026-12-09; reference/ISSUES.md item 34)."},
+    {"where": "FD key", "controls": ["js2 9"], "status": "unverified", "note": "Fires on the press since 2026-12-08 (the stock mode fires only on a release within 0.25 s); loaded and accepted by the game on 2026-12-08, not yet confirmed in a ship with the press mode; under the old tap it worked (reference/ISSUES.md item 35)."},
     {"where": "Upper encoder turn / press", "controls": ["js2 11", "js2 12", "js2 13"]},
     {"where": "Left Module button", "controls": ["js2 65"]},
     {"where": "Right Module switch back", "controls": ["js2 51"]}

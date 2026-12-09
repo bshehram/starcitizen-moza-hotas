@@ -90,7 +90,10 @@ proof that the running game really kept each binding.
 - **Loading a profile is an overlay.** An action the file doesn't mention keeps whatever binding
   the game already had, including one from an earlier version of the profile. After removing a
   binding from `MOZA.xml`, `validate_actionmaps.py` shows the old one as `LEFTOVER` until it is
-  cleared in the game's Keybindings menu.
+  cleared in the game's Keybindings menu. The overlay reaches a binding's activation mode too: a
+  `<rebind>` written without one does not remove a mode the game already holds. Seen once, on
+  December 8, 2026: a clear went in with the old hold's `delayed_press` still on it. A clear has
+  no input to press, so `validate_actionmaps.py` counts it as the clear and lists it apart.
 - **Cards are not auto-derived from [`../MOZA.xml`](../MOZA.xml).** The function text lives in
   hand-maintained tables inside `regen_cards.py`, so when I change a binding I edit the matching
   row there too. The XML is the source of truth; the card tables are a view of it.

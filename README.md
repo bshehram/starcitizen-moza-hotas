@@ -307,13 +307,17 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   the moment they are pressed: the NAV key's master-mode switch no longer waits for a release
   within a quarter second, which a normal press often missed, and a quick tap of SPD now engages
   the quantum drive, which used to need a hold. That change was loaded the same afternoon and the
-  game accepted it; it has not been confirmed in a ship yet.
+  game accepted it, and both keys were confirmed in a ship that evening by the dashboard's
+  recording: NAV switched the master mode both ways, and quick taps of SPD engaged the quantum
+  drive; a press of SPD during a jump drops out of it, as the user confirmed on December 9.
   That evening the FD, ALT and AP keys were set to fire on the press as well, one function each:
   FD requests an inter-system jump, ALT requests landing (at a station that also reserves a
   docking tube, which is how the Liberator docks) and AP starts Autoland. The two functions that
   shared those keys left the rig: requesting cargo loading, which serves only the Hull series'
   cargo spindles, and requesting ship-to-ship docking; both stay on the keyboard. That change is
-  loaded in the game (2026-12-08) and not yet confirmed in flight.
+  loaded in the game (2026-12-08). ALT and AP were confirmed in flight the same evening (ALT only on
+  presses short enough that they may have worked before the change); FD, which worked before the
+  change, is not yet confirmed with it.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data
