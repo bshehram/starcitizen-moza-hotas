@@ -27,9 +27,15 @@ up_to)` words every figure over `RefData.family_span(key, up_to)` with the funct
 a card and the table's row never differ in a word; Combat's model adds the card's tones and `up_to`.
 `tag_words` (ruling U86), `own_text`, `harm_text` and `offered_text` (U89) are the wording functions
 the card, the row and Combat's held contract share.
+
+A picked good's card on Cargo (stage CG1b, rulings U105, U106) is the goods catalog's row too:
+`goods_row(ref, names, key)` is that row alone, `goods_card(ref, names, key, here)` its buy, sell and
+margin with each entry's `here` and the raw `days`, and `prices_from(days)` the words of the
+catalog's `prices_from`; `goods_doc` makes its rows and words through the same functions.
 """
 from .catalog import TEXT_CHARS, TableError, cut, day, encode, place_text
 from .pickgroups import TIER_WORDS, TIERS, valid_key
+from .refdata import _day_ok
 from .words import number
 
 SCHEMA = 1
@@ -637,6 +643,75 @@ def _price_entry(e, names):
             "system": cut(e.get("system"), TEXT_CHARS), "date": day(e["date"]), "value": e["price"]}
 
 
+def _goods_row(ref, names, key):
+    """(the goods catalog's row for commodity `key`, the `RefData.goods_prices` answer it was made
+    from), or None where the catalog makes no row: a key a page could not send back
+    (`pickgroups.valid_key`), or no price that counts. `key` is the price table's own name, compared
+    exactly (`goods_prices` takes no alias). The one maker of a row: `goods_doc`, `goods_row` and
+    `goods_card` all read it, so a card and the table cannot differ."""
+    if valid_key(key) is None:
+        return None
+    p = ref.goods_prices(key)
+    if p is None:
+        return None
+    buy = _price_entry(p["buy"], names) if p["buy"] else None
+    sell = _price_entry(p["sell"], names) if p["sell"] else None
+    row = {"key": key, "pickable": ref.commodity_name(key) == key, "legal": None, "buy": buy, "sell": sell}
+    if buy and sell:
+        m = sell["value"] - buy["value"]
+        row["margin"] = {"text": "%s a SCU" % _signed(m), "value": m}
+    row["at"] = {place: {"buy": _money(v["buy"]) if v["buy"] is not None else None,
+                         "sell": _money(v["sell"]) if v["sell"] is not None else None}
+                 for place, v in sorted(p["at"].items())}
+    return row, p
+
+
+def _raw_days(p):
+    """The raw days ('YYYY-MM-DD') of a `goods_prices` answer's buy and sell entries, buy first."""
+    return [e["date"] for e in (p["buy"], p["sell"]) if e]
+
+
+def goods_row(ref, names, key):
+    """The goods catalog's row for one commodity (stage CG1b, ruling U105): exactly the row
+    `goods_doc` makes for it (`key`, `pickable`, `legal`, `buy`, `sell`, `margin` when both sides are
+    there, `at`), or None where `goods_doc` makes none. `key` is compared exactly with the price
+    table's own names (`RefData.price_commodities`), with no alias."""
+    made = _goods_row(ref, names, key)
+    return made[0] if made else None
+
+
+def goods_card(ref, names, key, here=None):
+    """A picked good's card for Cargo's model (stage CG1b, ruling U106): {"key", "buy", "sell",
+    "margin", "days"}, or None where `goods_row` is None. `buy` and `sell` are the row's entries
+    ({"price", "at", "system", "date", "value"}) each with one key more, `here`: true exactly when
+    `here` is a text equal to the entry's own place key (`RefData.goods_prices`' `place`), null where
+    the row's is. `margin` is the row's {"text", "value"}, null where the row has none. `days` is the
+    raw days ('YYYY-MM-DD') of the buy and the sell entry, buy first, a list of 0 to 2: the model
+    reads it for its `prices_from` and takes it off the card before sending (each entry's `date` is
+    already worded). New dicts: the row is not changed."""
+    made = _goods_row(ref, names, key)
+    if made is None:
+        return None
+    row, p = made
+
+    def side(entry, raw):
+        return None if entry is None else dict(entry, here=isinstance(here, str) and here == raw["place"])
+    return {"key": row["key"], "buy": side(row["buy"], p["buy"]), "sell": side(row["sell"], p["sell"]),
+            "margin": dict(row["margin"]) if "margin" in row else None, "days": _raw_days(p)}
+
+
+def prices_from(days):
+    """The words naming where the figures come from and their newest day, as the goods catalog's
+    `prices_from` and the ore catalog's (plan T277 §4.4, round 5b): "UEX, newest Dec 3" over a list of
+    days 'YYYY-MM-DD'. A day counts as the price table counts one (`refdata._day_ok`); None for an
+    empty list, one with no such day, or anything that is not a list of them."""
+    try:
+        good = [d for d in days if _day_ok(d)]
+    except TypeError:
+        return None
+    return "UEX, newest %s" % day(max(good)) if good else None
+
+
 def goods_doc(ref, names=None):
     """The goods catalog's answer (§5.4), `rev` "". One row per commodity of the price table with a
     price that counts (`RefData.goods_prices`: a place, a day and a figure above 0), A to Z, leaving
@@ -644,29 +719,19 @@ def goods_doc(ref, names=None):
     price anywhere, `sell` the highest dated sell price anywhere, each null when the table has none;
     `margin` is absent when either is; `at` gives each place key its own prices; `legal` is null on
     every row: the price table's builder carries neither stock nor a legal flag (§14 T7). With no
-    price table: no rows and `prices_from` null."""
+    price table: no rows and `prices_from` null. Each row is `goods_row`'s (made by `_goods_row`, as a
+    card's is), and `prices_from` is `prices_from`'s words over the rows' days (stage CG1b)."""
     rows, days = [], []
     for name in ref.price_commodities():
-        if valid_key(name) is None:
+        made = _goods_row(ref, names, name)
+        if made is None:
             continue
-        p = ref.goods_prices(name)
-        if p is None:
-            continue
-        buy = _price_entry(p["buy"], names) if p["buy"] else None
-        sell = _price_entry(p["sell"], names) if p["sell"] else None
-        days += [e["date"] for e in (p["buy"], p["sell"]) if e]
-        row = {"key": name, "pickable": ref.commodity_name(name) == name, "legal": None, "buy": buy, "sell": sell}
-        if buy and sell:
-            m = sell["value"] - buy["value"]
-            row["margin"] = {"text": "%s a SCU" % _signed(m), "value": m}
-        row["at"] = {place: {"buy": _money(v["buy"]) if v["buy"] is not None else None,
-                             "sell": _money(v["sell"]) if v["sell"] is not None else None}
-                     for place, v in sorted(p["at"].items())}
-        rows.append(row)
+        rows.append(made[0])
+        days += _raw_days(made[1])
     return {"schema": SCHEMA, "rev": "",
             # "<where the figures come from>, newest <the newest day among the figures shown>", as the
             # ore catalog's `prices_from` (plan T277 §4.4, round 5b)
-            "prices_from": "UEX, newest %s" % day(max(days)) if days else None,
+            "prices_from": prices_from(days),
             "rows": rows}
 
 

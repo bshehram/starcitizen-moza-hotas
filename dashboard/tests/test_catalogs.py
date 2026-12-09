@@ -13,7 +13,8 @@ clause (`family_span` over the contracts at or below a tier), §10 item 2 (the t
 stage FW1's `contracts` group judged by the committed table; and stage CB1's lookups (rulings U83, U86,
 U89): `RefData.stock_fit`, `family_contracts` and `pay_cell` over a part of a family, `own_text`,
 `harm_text`, `offered_text`, `tag_words`, `family_card`, and the row's `harm` and the site cell's
-`own_text`.
+`own_text`; and stage CG1b part L's lookups (rulings U105 to U107, U111): `RefData.sells`, `trades_at`,
+`catalogs.goods_row`, `goods_card` and `prices_from`, with the goods catalog's bytes pinned to `main`'s.
 
 Every table here is invented, in the plan's shapes (§5.3.1, §5.3.7, §5.3.8, §5.3.9, §5.3.10): game
 words and example names only, nothing of SCMDB's. The tests marked "real table" read
@@ -22,6 +23,7 @@ dashboard/reference/ as committed.
 Run: python -m unittest discover -s dashboard/tests -p "test_catalogs.py"
 """
 import copy
+import hashlib
 import json
 import tempfile
 import threading
@@ -30,6 +32,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import scdash_testlib as lib
 import test_service_helpers as h
 from scdash import catalogs, config, refdata, service
 from scdash.refdata import RefData
@@ -1075,6 +1078,254 @@ class GoodsCatalog(TablesCase):
         p = copy.deepcopy(PRICES)
         p["commodities"]["Gold"]["rows"][0]["sell"] = 5100
         self.assertNotEqual(goods_answer(self.ref(prices=p))[2], a)
+
+
+# ---------------------------------------------------------------------------- stage CG1b part L: the lookups
+
+# What a terminal sells (`RefData.sells`), whether the table trades at a place (`trades_at`), the goods
+# catalog's row for one commodity (`catalogs.goods_row`), a picked good's card (`goods_card`) and the
+# words of `prices_from` (UPDATES phase 4, stage CG1b part L; rulings U105, U106, U107, U111).
+
+SELLS = {"terminals": {"1": {"terminal": "T1", "type": "commodity", "place": "example-outpost", "system": "Stanton"}},
+         "commodities": {
+             "Titanium": {"rows": [_price("example-outpost", 7300, None, "2026-12-01"),
+                                   _price("example-outpost", 7100, None, "2026-11-28"),   # a tie on buy, older
+                                   _price("example-outpost", 7100, 9000, "2026-12-02"),   # the newer day wins
+                                   _price("example-city", 6000, None, "2026-12-03", 2)]},  # another place
+             "Agricium": {"rows": [_price("example-outpost", 2500, 2700, "2026-11-30")]},
+             "Beryl": {"rows": [_price("example-outpost", 4000, None, "2026-12-03"),
+                                _price("example-outpost", 3000, None, None)]},            # no day: skipped
+             "Copper": {"rows": [_price("example-outpost", 0, 900, "2026-12-01")]},       # a buy of 0: not sold
+             "Gold": {"rows": [_price("example-outpost", 500, None, "not a day")]},       # not a day
+             "Hydrogen": {"rows": [_price("example-outpost", True, None, "2026-12-01"),   # a bool, a negative
+                                   _price("example-outpost", -5, None, "2026-12-01")]},
+             "Iron": {"rows": [_price("example-city", 100, None, "2026-12-01", 2)]},      # only elsewhere
+             "Quartz": {"rows": [_price(5, 100, None, "2026-12-01")]}}}                  # a place that is no text
+
+# Each pinned from an export of `main` at 2dff1ad (the commit before stage CG1b): the sha256 of
+# `catalogs.build_goods`' bytes, which `goods_doc` making its rows through `goods_row` must not move.
+GOODS_BYTES_MAIN = {("fixture", "none"): "77b95a35aeed87ef601b3698f548f51d5c6b35dff3c8e09318e6f570f666441d",
+                    ("fixture", "lib"): "62916109e52b08e556a4c674bf05884e3ece24ec83d315705979927ab3698ca7",
+                    ("prices", "none"): "394487d4e181fe5c4e4cb9211ed817db611550c489e46dc147279f06a314e6aa",
+                    ("prices", "stub"): "7f496846416de457a23430078d40a007857271163c528541af1cb43e8bf60f83"}
+FIXTURE = Path(__file__).resolve().parent / "prices_fixture.json"
+
+
+class StubNames:
+    """A place table that names two of PRICES' places (a short name, a name)."""
+
+    def place_short(self, place):
+        return {"example-city": "Example City"}.get(place)
+
+    def place_name(self, place):
+        return {"example-yard": "Example Yard Long Name"}.get(place)
+
+
+class Sells(TablesCase):
+    def test_three_goods_a_to_z_each_the_lowest_buy_there_with_its_own_day(self):
+        """A place selling three goods gives three entries A to Z, each its lowest dated buy there (a
+        tie: the newer day) with that row's day; a row with no day, a buy of 0, a bool or a negative, a
+        day that is not one and a place that is not a text are skipped; another place's rows are not
+        this place's."""
+        ref = self.ref(prices=SELLS)
+        self.assertEqual(ref.sells("example-outpost"),
+                         ({"commodity": "Agricium", "buy": 2500, "date": "2026-11-30"},
+                          {"commodity": "Beryl", "buy": 4000, "date": "2026-12-03"},
+                          {"commodity": "Titanium", "buy": 7100, "date": "2026-12-02"}))
+        self.assertEqual(ref.sells("example-city"), ({"commodity": "Iron", "buy": 100, "date": "2026-12-01"},
+                                                     {"commodity": "Titanium", "buy": 6000, "date": "2026-12-03"}))
+
+    def test_the_names_order_ignores_case(self):
+        prices = {"commodities": {n: {"rows": [_price("p", 10, None, "2026-12-01")]} for n in ("beryl", "Agricium", "Copper")}}
+        self.assertEqual([e["commodity"] for e in self.ref(prices=prices).sells("p")], ["Agricium", "beryl", "Copper"])
+
+    def test_an_unknown_place_none_a_number_and_no_table_give_nothing(self):
+        ref = self.ref(prices=SELLS)
+        for place in ("nowhere", None, 5, "", ["example-outpost"], b"example-outpost"):
+            with self.subTest(place=place):
+                self.assertEqual(ref.sells(place), ())
+        for prices in (None, b"{", b"[]", {"commodities": []}):
+            with self.subTest(prices=prices):
+                self.assertEqual(self.ref(prices=prices).sells("example-outpost"), ())
+
+    def test_a_damaged_table_raises_nothing(self):
+        """A row of another shape is skipped; rows in a list are read; a table that is not an object
+        gives nothing (each set by hand: the loader never makes them)."""
+        ref = self.ref(prices=SELLS)
+        ref._price_table()
+        ref._prices = {"Titanium": (("R",), None, "x", ("R", "example-outpost", 7100), ["R", "example-outpost", 1, None, "2026-12-01"],
+                                    ("R", None, 1, 1, "2026-12-01"), ("R", "example-outpost", 7100, None, 20261201),
+                                    ("R", "example-outpost", float("nan"), None, "2026-12-01"),
+                                    ("R", "example-outpost", float("inf"), None, "2026-12-01"),
+                                    ("R", "example-outpost", 7200, None, "2026-12-01")),
+                       "Gold": None, "Iron": 5, "Beryl": "R",
+                       "Copper": [("R", "example-outpost", 50, None, "2026-12-02")]}
+        self.assertEqual(ref.sells("example-outpost"), ({"commodity": "Copper", "buy": 50, "date": "2026-12-02"},
+                                                        {"commodity": "Titanium", "buy": 7200, "date": "2026-12-01"}))
+        self.assertTrue(ref.trades_at("example-outpost"))
+        for damaged in ([("R", "example-outpost", 1, 1, "2026-12-01")], "x", 5):
+            with self.subTest(table=damaged):
+                ref._prices = damaged
+                self.assertEqual((ref.sells("example-outpost"), ref.trades_at("example-outpost")), ((), False))
+
+    def test_it_keeps_nothing(self):
+        """No index, no cache: a second answer reads the table as it is then."""
+        ref = self.ref(prices=SELLS)
+        ref._price_table()
+        names, cache = set(vars(ref)), copy.deepcopy(ref._cache)
+        first = ref.sells("example-outpost")
+        ref.trades_at("example-outpost")
+        self.assertEqual(set(vars(ref)), names, "no new attribute")
+        self.assertEqual(ref._cache, cache, "nothing cached")
+        ref._prices = {"Zinc": (("R", "example-outpost", 3, None, "2026-12-04"),)}
+        self.assertNotEqual(ref.sells("example-outpost"), first)
+        self.assertEqual(ref.sells("example-outpost"), ({"commodity": "Zinc", "buy": 3, "date": "2026-12-04"},))
+
+
+class TradesAt(TablesCase):
+    TABLE = {"commodities": {
+        "Titanium": {"rows": [_price("sells-only", None, 9000, "2026-12-01"), _price("buys-only", 7000, None, "2026-12-01"),
+                              _price("undated", 7000, 9000, None), _price("zero", 0, 0, "2026-12-01"),
+                              _price("bad-day", 7000, 9000, "2026-13-01"), _price("bool", True, False, "2026-12-01")]}}}
+
+    def test_a_row_on_either_side_counts_as_the_goods_table_counts_one(self):
+        ref = self.ref(prices=self.TABLE)
+        for place, want in (("sells-only", True), ("buys-only", True), ("undated", False), ("zero", False),
+                            ("bad-day", False), ("bool", False), ("nowhere", False), (None, False), (5, False),
+                            ("", False)):
+            with self.subTest(place=place):
+                self.assertIs(ref.trades_at(place), want)
+                at = (ref.goods_prices("Titanium") or {}).get("at") or {}
+                self.assertEqual(place in at, want, "the catalog's `at` and trades_at agree")
+
+    def test_no_table(self):
+        for prices in (None, b"{", b"[]"):
+            with self.subTest(prices=prices):
+                self.assertIs(self.ref(prices=prices).trades_at("sells-only"), False)
+
+
+class GoodsRow(TablesCase):
+    def goods_bytes(self, ref, names):
+        return hashlib.sha256(catalogs.build_goods(ref, names)[0]).hexdigest()
+
+    def test_the_catalogs_bytes_are_mains(self):
+        """Guard: the goods catalog's answer over the tracked test table and an invented one, with and
+        without place names, is `main`'s to the byte (GOODS_BYTES_MAIN)."""
+        got = {("fixture", "none"): self.goods_bytes(RefData(prices=FIXTURE), None),
+               ("fixture", "lib"): self.goods_bytes(RefData(prices=FIXTURE), lib.NAMES),
+               ("prices", "none"): self.goods_bytes(self.ref(prices=PRICES), None),
+               ("prices", "stub"): self.goods_bytes(self.ref(prices=PRICES), StubNames())}
+        self.assertEqual(got, GOODS_BYTES_MAIN)
+
+    def test_every_row_is_goods_row_and_a_name_the_catalog_leaves_out_is_none(self):
+        prices = copy.deepcopy(PRICES)
+        prices["commodities"]["Bad\N{RIGHT-TO-LEFT OVERRIDE}Name"] = {"rows": [_price("example-city", 10, 20, "2026-12-01", 2)]}
+        for label, ref, names in (("fixture", RefData(prices=FIXTURE), lib.NAMES), ("prices", self.ref(prices=prices), StubNames()),
+                                  ("no names", self.ref(prices=prices), None)):
+            doc = catalogs.goods_doc(ref, names)
+            rows = {r["key"]: r for r in doc["rows"]}
+            with self.subTest(table=label):
+                self.assertTrue(rows)
+                for name in ref.price_commodities():
+                    self.assertEqual(catalogs.goods_row(ref, names, name), rows.get(name), name)
+                self.assertEqual(len(rows), len([n for n in ref.price_commodities() if catalogs.goods_row(ref, names, n)]))
+        ref = self.ref(prices=prices)
+        for key in ("Nothing Here", "Bad\N{RIGHT-TO-LEFT OVERRIDE}Name", "titanium", "TITANIUM", " Titanium", "Unobtainium",
+                    "rmc", None, 5, ""):
+            with self.subTest(key=key):
+                self.assertIsNone(catalogs.goods_row(ref, None, key))
+        self.assertIsNotNone(catalogs.goods_row(ref, None, "Titanium"))
+
+    def test_prices_from_is_the_newest_day_of_every_row(self):
+        """The catalog's `prices_from` names the newest day of all its rows, wherever that row sorts
+        (the newest here is the last commodity's sell)."""
+        prices = {"commodities": {"Agricium": {"rows": [_price("a", 900, 1000, "2026-11-01")]},
+                                  "Beryl": {"rows": [_price("a", 900, None, "2026-11-20")]},
+                                  "Zinc": {"rows": [_price("a", 900, None, "2026-11-02"), _price("b", None, 990, "2026-12-05")]}}}
+        ref = self.ref(prices=prices)
+        self.assertEqual(catalogs.goods_doc(ref)["prices_from"], "UEX, newest Dec 5")
+        days = [d for n in ref.price_commodities() for d in catalogs.goods_card(ref, None, n)["days"]]
+        self.assertEqual(catalogs.prices_from(days), "UEX, newest Dec 5")
+
+    def test_no_table_gives_none(self):
+        for prices in (None, b"{", b"[]"):
+            with self.subTest(prices=prices):
+                ref = self.ref(prices=prices)
+                self.assertIsNone(catalogs.goods_row(ref, None, "Titanium"))
+                self.assertIsNone(catalogs.goods_card(ref, None, "Titanium", "example-city"))
+
+
+class GoodsCard(TablesCase):
+    def test_the_rows_buy_sell_and_margin_with_here_on_the_entry_whose_place_it_is(self):
+        """`here` is true only on the entry whose own place key is the one given: Titanium's buy is
+        example-outpost's (its tie with example-yard went to the newer day), its sell example-city's."""
+        ref = self.ref(prices=PRICES)
+        row = catalogs.goods_row(ref, StubNames(), "Titanium")
+        for here, buy_here, sell_here in (("example-outpost", True, False), ("example-city", False, True),
+                                          ("example-yard", False, False), (None, False, False), ("nowhere", False, False)):
+            with self.subTest(here=here):
+                card = catalogs.goods_card(ref, StubNames(), "Titanium", here)
+                self.assertEqual(set(card), {"key", "buy", "sell", "margin", "days"})
+                self.assertEqual(card["key"], "Titanium")
+                self.assertEqual(card["buy"], dict(row["buy"], here=buy_here))
+                self.assertEqual(card["sell"], dict(row["sell"], here=sell_here))
+                self.assertEqual(list(card["buy"]), ["price", "at", "system", "date", "value", "here"])
+                self.assertEqual(card["margin"], row["margin"])
+                self.assertEqual(card["margin"], {"text": "+2,300 a SCU", "value": 2300})
+        self.assertEqual(catalogs.goods_card(ref, None, "Titanium")["sell"]["at"], "example-city", "the row's own wording")
+        self.assertEqual(catalogs.goods_row(ref, StubNames(), "Titanium"), row, "a card changes no row")
+
+    def test_a_one_sided_row_has_the_other_side_and_the_margin_null(self):
+        ref = self.ref(prices=PRICES)
+        gold = catalogs.goods_card(ref, None, "Gold", "example-city")
+        self.assertEqual((gold["buy"], gold["margin"]), (None, None))
+        self.assertEqual(gold["sell"], dict(catalogs.goods_row(ref, None, "Gold")["sell"], here=True))
+        spirits = catalogs.goods_card(ref, None, "Distilled Spirits", "example-outpost")
+        self.assertEqual((spirits["sell"], spirits["margin"]), (None, None))
+        self.assertIs(spirits["buy"]["here"], True)
+
+    def test_a_here_of_the_wrong_type_marks_nothing(self):
+        ref = self.ref(prices=PRICES)
+        for here in (5, ["example-outpost"], ("example-outpost",), b"example-outpost", {"example-outpost": 1}, True):
+            with self.subTest(here=here):
+                card = catalogs.goods_card(ref, None, "Titanium", here)
+                self.assertEqual((card["buy"]["here"], card["sell"]["here"]), (False, False))
+
+    def test_days_are_the_raw_days_of_the_entries_used(self):
+        """`days`: the buy's and the sell's raw day, buy first; one for a one-sided row."""
+        ref = self.ref(prices=PRICES)
+        self.assertEqual(catalogs.goods_card(ref, None, "Titanium")["days"], ["2026-12-02", "2026-11-26"])
+        self.assertEqual(catalogs.goods_card(ref, None, "Gold")["days"], ["2026-12-01"])
+        self.assertEqual(catalogs.goods_card(ref, None, "Distilled Spirits")["days"], ["2026-12-03"])
+        self.assertIsNone(catalogs.goods_card(ref, None, "Nothing Here"))
+        self.assertIsNone(catalogs.goods_card(ref, None, "titanium"), "no alias")
+
+    def test_a_negative_margin_is_the_rows(self):
+        prices = {"commodities": {"Iron": {"rows": [_price("a", 900, None, "2026-12-01"), _price("b", None, 400, "2026-11-30")]}}}
+        card = catalogs.goods_card(self.ref(prices=prices), None, "Iron", "b")
+        self.assertEqual(card["margin"], {"text": "-500 a SCU", "value": -500})
+        self.assertEqual((card["buy"]["here"], card["sell"]["here"], card["days"]), (False, True, ["2026-12-01", "2026-11-30"]))
+
+
+class PricesFrom(TablesCase):
+    def test_the_catalogs_own_words_for_the_same_days(self):
+        ref = self.ref(prices=PRICES)
+        days = [d for name in ref.price_commodities() if catalogs.goods_card(ref, None, name)
+                for d in catalogs.goods_card(ref, None, name)["days"]]
+        self.assertEqual(sorted(days), ["2026-11-26", "2026-12-01", "2026-12-02", "2026-12-03"])
+        self.assertEqual(catalogs.prices_from(days), catalogs.goods_doc(ref)["prices_from"])
+        self.assertEqual(catalogs.prices_from(days), "UEX, newest Dec 3")
+        self.assertEqual(catalogs.prices_from(["2026-11-09"]), "UEX, newest Nov 9")
+        self.assertEqual(catalogs.prices_from(("2026-11-09", "2026-11-30")), "UEX, newest Nov 30")
+
+    def test_none_without_a_day(self):
+        for days in ([], (), None, 5, "2026-12-01", ["not a day", None, 5, "2026-13-01", "2026-1-05", "2026-12-1"]):
+            with self.subTest(days=days):
+                self.assertIsNone(catalogs.prices_from(days))
+
+    def test_a_day_that_is_not_one_is_not_the_newest(self):
+        self.assertEqual(catalogs.prices_from(["2026-11-30", "2026-13-01", "2027-1-01", "2026-12-32", None]),
+                         "UEX, newest Nov 30")
 
 
 # ---------------------------------------------------------------------------- the real tables

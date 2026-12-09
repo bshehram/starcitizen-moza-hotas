@@ -1897,7 +1897,7 @@ class RefData:
         buy = sell = None
         at = {}
         for r in rows or ():
-            if not (isinstance(r, tuple) and len(r) >= 5 and isinstance(r[1], str) and r[1] and _day_ok(r[4])):
+            if not _dated_row(r):
                 continue
             b = r[2] if _figure_ok(r[2]) else None
             s = r[3] if _figure_ok(r[3]) else None
@@ -1918,6 +1918,45 @@ class RefData:
         def entry(r, i):
             return None if r is None else {"place": r[1], "system": systems.get(r[1]), "price": r[i], "date": r[4]}
         return {"buy": entry(buy, 2), "sell": entry(sell, 3), "at": at}
+
+    def sells(self, place):
+        """What a terminal at `place` sells (UPDATES §7.5, stage CG1b, ruling U107): a tuple of
+        {"commodity", "buy", "date"}, one for each commodity with a row at `place` that counts on the
+        buy side exactly as `goods_prices` counts one (the place a text, the day 'YYYY-MM-DD', `buy` a
+        finite number above 0): that place's lowest `buy` (among equal, the newer day), with that
+        row's own day, by the commodity's name A to Z (as `price_commodities` orders them). () for a
+        place that is not a text or is empty, no table, nothing sold. Never raises on a damaged
+        table: a row of another shape is skipped. It keeps nothing (no index, no cache).
+        Crowd-reported (UEX), so dated."""
+        if not isinstance(place, str) or not place:
+            return ()
+        table = self._price_table()
+        out = []
+        for name, rows in table.items() if isinstance(table, dict) else ():
+            low = None
+            for r in rows if isinstance(rows, (tuple, list)) else ():
+                if _dated_row(r) and r[1] == place and _figure_ok(r[2]) and \
+                        (low is None or (r[2], _neg_day(r[4])) < (low[2], _neg_day(low[4]))):
+                    low = r
+            if low is not None:
+                out.append({"commodity": name, "buy": low[2], "date": low[4]})
+        out.sort(key=lambda e: (str(e["commodity"]).casefold(), str(e["commodity"])))
+        return tuple(out)
+
+    def trades_at(self, place):
+        """Does the price table trade at `place` (stage CG1b, ruling U111: the picks block's
+        `goods.here`)? True when it has at least one row at `place` that counts on either side as
+        `goods_prices` counts one (the place a text, the day 'YYYY-MM-DD', the `buy` or the `sell` a
+        finite number above 0); false for no table, a place that is not a text or is empty, nothing
+        there. Never raises on a damaged table. It keeps nothing."""
+        if not isinstance(place, str) or not place:
+            return False
+        table = self._price_table()
+        for rows in table.values() if isinstance(table, dict) else ():
+            for r in rows if isinstance(rows, (tuple, list)) else ():
+                if _dated_row(r) and r[1] == place and (_figure_ok(r[2]) or _figure_ok(r[3])):
+                    return True
+        return False
 
 
 # -- the brief table's slim form (stage FW3) -------------------------------------------------------
@@ -2170,6 +2209,13 @@ def _day_ok(x):
 def _neg_day(d):
     """A day that sorts the newer first ('2026-12-05' before '2026-12-01')."""
     return tuple(-int(x) for x in d.split("-"))
+
+
+def _dated_row(r):
+    """A price row ("R", place, buy, sell, date) the goods catalog reads (`goods_prices`, `sells`,
+    `trades_at`: one rule, stage CG1b): a tuple of at least five, its place a text that is not empty,
+    its day 'YYYY-MM-DD' (`_day_ok`). Whether its `buy` or `sell` is a figure is each caller's."""
+    return isinstance(r, tuple) and len(r) >= 5 and isinstance(r[1], str) and bool(r[1]) and _day_ok(r[4])
 
 
 def _figure_ok(x):

@@ -266,6 +266,8 @@ def empty_group(name):
     out = {"items": [], "text": None, "left_out": 0, "max": GROUPS[name]["most"]}
     if GROUPS[name]["over"]:
         out.update(showing=None, plan_goods=[], can_switch=False)
+    if name == "goods":
+        out.update(here=None, here_name=None)          # stage CG1b (ruling U111): `_here`
     return out
 
 
@@ -348,6 +350,23 @@ def pin_block(ctx, pin, hints):
     return out
 
 
+def _here(ctx):
+    """The goods group's `here` and `here_name` (UPDATES §5.5, stage CG1b, ruling U111): `here` is
+    the user's place key (`ctx.f.here`) when the price table trades there (`RefData.trades_at`: a
+    dated row with a figure at that place), so it is a key of the goods catalog's `at` (the price
+    table's place, never an ore spot); `here_name` is `ctx.names.place_name(here)`, taken as the
+    block's other texts are (`_text`; board.build scrubs and bounds it). (None, None) at no such
+    place, with no facts, and when a lookup raises: in a guard of its own, so a raise here costs
+    these two keys only and never the rest of the block."""
+    try:
+        here = getattr(getattr(ctx, "f", None), "here", None)
+        if not isinstance(here, str) or not here or ctx.ref.trades_at(here) is not True:
+            return None, None
+        return here, _text(ctx.names.place_name(here))
+    except Exception:                  # noqa: BLE001 - any failure of a lookup: both null, the block stands
+        return None, None
+
+
 def block(ctx, picks, hints=None):
     """The payload keys of §5.5 for the views' context `ctx` (the state, the plan, the reference
     tables, `now`) and the stored block as `picks.clean` read it. `hints`: the service's
@@ -373,6 +392,7 @@ def block(ctx, picks, hints=None):
     elif key is not None:
         goods["showing"] = "plan"
     goods["can_switch"] = bool(goods["items"]) and bool(goods["plan_goods"])
+    goods["here"], goods["here_name"] = _here(ctx)
     out["pin"] = pin_block(ctx, picks.get("pin"), hints)
     revs = hints.get("catalog_revs") if isinstance(hints.get("catalog_revs"), dict) else {}
     out["catalog_revs"] = {k: revs[k] if isinstance(revs.get(k), str) and 0 < len(revs[k]) <= MAX_REV else None

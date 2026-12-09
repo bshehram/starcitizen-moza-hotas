@@ -2,7 +2,8 @@
 groups and the pin read with bounds (UP-R3), the fullest block through P1's carry rule (UP-R3, §10
 item 9), a missing table judging nothing (UP-R4), goods' `over` (UP-R5), the pin's `waiting` and
 `dropped` (UP-R6), the payload keys in every build (UP-R7, R8), the hardest tier (UP-R55's first
-two clauses) and a key read back in the table's spelling (§10 item 2). The three routes, the
+two clauses), a key read back in the table's spelling (§10 item 2), and the goods group's `here` and
+`here_name` (stage CG1b part L, ruling U111). The three routes, the
 operations across the service and the service removing a dropped pin are in tests/test_wiring.py
 (`PickGroupRoutes`, `PickGroupsInService`).
 
@@ -12,6 +13,7 @@ import copy
 import json
 import random
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,6 +23,7 @@ from scdash import board, pickgroups, picks
 from scdash import plan as P
 from scdash.events import (ContractAccepted, ContractComplete, ContractFailed, Login, ObjectiveNew,
                            SessionStart)
+from scdash.names import LocationNames
 from scdash.refdata import RefData
 from scdash.server import json_text
 from scdash.service import apply_user_op
@@ -464,6 +467,161 @@ class GoodsOverTest(unittest.TestCase):
         self.assertEqual(back["picks"]["goods"]["items"], [{"key": "Titanium"}], "the picks are kept")
         none = build(log, None, TRADE_RUN)["goods"]
         self.assertEqual((none["showing"], none["can_switch"]), ("plan", False))
+
+
+# ---------------------------------------------------------------------------- stage CG1b: goods.here
+
+def here_prices(folder):
+    """An invented price table: MIC-L2 trades (a dated buy and sell), New Babbage has only an undated
+    row, ARC-L4 only figures of 0, and a long-named place trades."""
+    rows = {"Titanium": {"rows": [{"terminal": "T", "place": "mic-l2", "buy": 10, "sell": 12, "date": "2026-11-30"},
+                                  {"terminal": "T", "place": "new-babbage", "buy": 10, "sell": 12, "date": None},
+                                  {"terminal": "T", "place": "arc-l4", "buy": 0, "sell": 0, "date": "2026-11-30"},
+                                  {"terminal": "T", "place": "long-place", "buy": 10, "sell": None, "date": "2026-11-30"}]}}
+    (folder / "prices.json").write_text(json.dumps({"commodities": rows}), encoding="utf-8")
+    return folder / "prices.json"
+
+
+def stand_at(log, code, left=None):
+    """The state's location as `State._arrive` writes it (test_state_facts sets it the same way)."""
+    log.st.location = {"code": code, "how": None, "t": log.t, "docked": True, "id": None, "left": left}
+    return log
+
+
+class GoodsHereTest(unittest.TestCase):
+    """Stage CG1b part L (ruling U111, Revision 1 finding 1): the goods group's `here`, the user's place
+    key where the price table trades, and `here_name`; both always present, both null otherwise, and
+    a lookup that raises costs these two keys only."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="scdash-here-")
+        self.addCleanup(self._dir.cleanup)
+        self.prices = here_prices(Path(self._dir.name))
+
+    def ref(self, cls=RefData):
+        return cls(prices=self.prices)
+
+    def picked(self):
+        return {"picks": {"goods": group([{"key": "Titanium"}], over=pickgroups.plan_key(None))}}
+
+    def test_at_a_place_the_price_table_trades_at(self):
+        for code in ("LOC_RR_S4_L2", "RR_MIC_L2"):             # two codes of one place key
+            with self.subTest(code=code):
+                g = build(stand_at(Log(self.ref()), code), self.picked())["goods"]
+                self.assertEqual((g["here"], g["here_name"]), ("mic-l2", "MIC-L2 Long Forest Station"))
+                self.assertEqual((g["showing"], [x["key"] for x in g["items"]]), ("picks", ["Titanium"]))
+
+    def test_null_and_present_at_no_trading_place_at_no_place_and_with_no_table(self):
+        nowhere = Path(self._dir.name) / "absent.json"
+        cases = {"a place with only an undated row": stand_at(Log(self.ref()), "Stanton4_NewBabbage"),
+                 "a place with only figures of 0": stand_at(Log(self.ref()), "LOC_RR_S3_L4"),
+                 "a place no row names": stand_at(Log(self.ref()), "Unknown_Place_Code"),
+                 "no place": Log(self.ref()),
+                 "a place left": stand_at(Log(self.ref()), "LOC_RR_S4_L2", left=T0),
+                 "no price table": stand_at(Log(RefData(prices=nowhere)), "LOC_RR_S4_L2")}
+        for label, log in cases.items():
+            for user in (None, self.picked()):
+                with self.subTest(case=label, picked=user is not None):
+                    g = build(log, user)["goods"]
+                    self.assertIn("here", g)
+                    self.assertIn("here_name", g)
+                    self.assertEqual((g["here"], g["here_name"]), (None, None))
+
+    def test_the_empty_group_has_both_null_and_no_other_group_has_them(self):
+        g = pickgroups.empty_group("goods")
+        self.assertEqual((g["here"], g["here_name"]), (None, None))
+        self.assertEqual(list(g), ["items", "text", "left_out", "max", "showing", "plan_goods", "can_switch",
+                                   "here", "here_name"])
+        for name in ("contracts", "crafts"):
+            self.assertNotIn("here", pickgroups.empty_group(name))
+            self.assertNotIn("here_name", pickgroups.empty_group(name))
+        self.assertEqual(picks.empty_block()["goods"], g)
+
+    def test_a_context_with_no_facts_gives_null(self):
+        log = stand_at(Log(self.ref()), "LOC_RR_S4_L2")
+        for f in (None, object(), types.SimpleNamespace(here=None), types.SimpleNamespace(here=5),
+                  types.SimpleNamespace(here="")):
+            ctx = types.SimpleNamespace(state=log.st, plan=None, ref=log.st.ref, names=log.st.names, f=f,
+                                        when=lambda t: "now")
+            with self.subTest(f=f):
+                g = pickgroups.block(ctx, self.picked()["picks"])["goods"]
+                self.assertEqual((g["here"], g["here_name"]), (None, None))
+                self.assertEqual([x["key"] for x in g["items"]], ["Titanium"])
+        bare = types.SimpleNamespace(state=log.st, plan=None, ref=log.st.ref, names=log.st.names, when=lambda t: "now")
+        self.assertEqual(pickgroups.block(bare, None)["goods"]["here"], None, "no `f` at all")
+
+    def test_a_lookup_that_raises_costs_these_two_keys_only(self):
+        """`trades_at` or `place_name` raising: both null, and every other key of the picks block is what
+        it is when the place does not trade (main's block, but for the two keys)."""
+        class Raises(StandIn):
+            def trades_at(self, place):
+                raise RuntimeError("x")
+
+        class NoTrade(StandIn):
+            def trades_at(self, place):
+                return False
+
+        def without_here(b):
+            b = copy.deepcopy(b)
+            del b["goods"]["here"], b["goods"]["here_name"]
+            return b
+
+        user = dict(self.picked(), picks=dict(self.picked()["picks"],
+                                              contracts=group([{"key": FAM, "up_to": "Hard"}])))
+        want = build(stand_at(Log(StandIn(prices=self.prices)), "LOC_RR_S4_L2"), user, TRADE_RUN, caught())
+        self.assertEqual(want["goods"]["here"], "mic-l2")
+        plain = build(stand_at(Log(NoTrade(prices=self.prices)), "LOC_RR_S4_L2"), user, TRADE_RUN, caught())
+        self.assertEqual((plain["goods"]["here"], plain["goods"]["here_name"]), (None, None))
+        raised = build(stand_at(Log(Raises(prices=self.prices)), "LOC_RR_S4_L2"), user, TRADE_RUN, caught())
+        self.assertEqual((raised["goods"]["here"], raised["goods"]["here_name"]), (None, None))
+        self.assertEqual(raised, plain, "the rest of the block stands")
+        self.assertEqual(without_here(raised), without_here(want))
+        self.assertEqual([x["key"] for x in raised["goods"]["items"]], ["Titanium"])
+        self.assertEqual(raised["goods"]["showing"], "plan")
+        self.assertEqual(raised["contracts"]["items"][0]["key"], FAM)
+
+        class BadNames:
+            def place(self, code):
+                return lib.NAMES.place(code)
+
+            def __getattr__(self, name):
+                return getattr(lib.NAMES, name)
+
+            def place_name(self, place):
+                raise RuntimeError("x")
+        log = stand_at(Log(self.ref()), "LOC_RR_S4_L2")
+        ctx = types.SimpleNamespace(state=log.st, plan=None, ref=log.st.ref, names=BadNames(),
+                                    f=types.SimpleNamespace(here="mic-l2"), when=lambda t: "now")
+        g = pickgroups.block(ctx, self.picked()["picks"])["goods"]
+        self.assertEqual((g["here"], g["here_name"]), (None, None))
+        self.assertEqual([x["key"] for x in g["items"]], ["Titanium"])
+
+    def test_a_name_that_is_no_text_is_null_and_here_stands(self):
+        class Names:
+            def __init__(self, name):
+                self.name = name
+
+            def place_name(self, place):
+                return self.name
+        log = stand_at(Log(self.ref()), "LOC_RR_S4_L2")
+        for name in ("", None, 5, ["MIC-L2"]):
+            ctx = types.SimpleNamespace(state=log.st, plan=None, ref=log.st.ref, names=Names(name),
+                                        f=types.SimpleNamespace(here="mic-l2"), when=lambda t: "now")
+            with self.subTest(name=name):
+                g = pickgroups.block(ctx, None)["goods"]
+                self.assertEqual((g["here"], g["here_name"]), ("mic-l2", None))
+
+    def test_the_name_is_scrubbed_and_bounded_as_the_blocks_other_texts(self):
+        names = LocationNames({"LOC_LONG": {"name": "Long\x07 \N{RIGHT-TO-LEFT OVERRIDE}" + "n" * 400, "short": "Long",
+                                            "kind": "station", "place": "long-place"}})
+        log = Log(self.ref())
+        log.st = State(names, self.ref())
+        log.apply(SessionStart, name="Build(1) 30 Nov 26 (08 00 00)", build="1", local=None)
+        g = build(stand_at(log, "LOC_LONG"), self.picked())["goods"]
+        self.assertEqual(g["here"], "long-place")
+        self.assertLessEqual(len(g["here_name"]), board.MAX_TEXT)
+        self.assertTrue(g["here_name"].startswith("Long"))
+        self.assertNotRegex(g["here_name"], "[\x07\N{RIGHT-TO-LEFT OVERRIDE}]")
 
 
 # ---------------------------------------------------------------------------- UP-R6: the pin
