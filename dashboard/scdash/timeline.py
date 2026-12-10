@@ -175,7 +175,7 @@ def render_summary(sm, st, tz=None):
     if sm["deaths"]:
         out.append("  Deaths      " + "; ".join(
             "%s (%s%s)" % (clock(parse_iso(d["t"]), tz), d["cause"],
-                           ", %d items left on the body" % d["items_lost"] if d["items_lost"] else "")
+                           ", %d worn items logged; attached gear comes back at the respawn" % d["items_lost"] if d["items_lost"] else "")
             for d in sm["deaths"]))
     else:
         out.append("  Deaths      none")

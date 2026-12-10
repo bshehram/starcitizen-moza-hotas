@@ -1689,7 +1689,7 @@ class State:
         if self.health["status"] != "dead":
             self.health.update(status="dead", t=ev.t)
         if last is None:                           # the body line, one per death
-            return ALERT, "Died: gear left on the body (a respawn confirms it)"
+            return ALERT, "Died (a respawn confirms it)"  # attached gear comes back at the respawn (the user, Dec 10)
         return None
 
     def _recovered(self, ev):

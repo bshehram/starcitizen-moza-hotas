@@ -351,7 +351,7 @@ class BurstOwnerTest(unittest.TestCase):
                                   self.body(6, 100, "900000000006", "vgl_undersuit_01_02_01", "Armor_Undersuit"))
         self.assertEqual(st.health["status"], "dead")
         self.assertEqual([x["text"] for x in out if x["level"] == "alert"],
-                         ["Died: gear left on the body (a respawn confirms it)"])
+                         ["Died (a respawn confirms it)"])
         st.apply(self.at(E.Spawned, 7, 120))
         self.assertEqual([(d["cause"], d["items_lost"]) for d in st.deaths], [("died", 2)])
 
