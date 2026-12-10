@@ -12,7 +12,8 @@ The cases are named as the design names them: C1 to C20, each in a test's name; 
 gap character are p1 to p12 (`PLACEMENTS`). C1 to C19 and p1 to p11 are the T416 design's; C20 (a
 tip with a gap character between its colon and the space, requirement LR16), C16 read over the whole
 table (LR17) and p12 (a gap character between a colon and its space) come from T438's rulings
-(.claude/scbot/notes/T438/RULINGS.md). Every character is built with chr() here and every name
+(.claude/scbot/notes/T438/RULINGS.md); C16's check that the guard's sub-contract names are the ones
+the lookup reads (no leading zero, ASCII digits) comes from review T455 (T459). Every character is built with chr() here and every name
 is invented. The tests of a case that leaked before T416 assert what shows or what is learned and
 read none of the new names (`words.bare`, `events.KEPT_FIELDS`), so run against the code before
 T416 they fail by their own assertion; only C14 and the table check of C9 (b) read them. The same
@@ -23,12 +24,14 @@ import dataclasses
 import json
 import random
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 import scdash_testlib  # noqa: F401  (puts dashboard/ on the path, as every test file does)
 from scdash import events as E
 from scdash import law
+from scdash import refdata
 from scdash.words import GAP
 from test_review3 import Lines, everything, notice
 
@@ -740,6 +743,15 @@ def player_kind_places(data):
     return sorted(out, key=lambda x: [str(p) for p in x[0]])
 
 
+def guard_contract_names(data, name):
+    """The names `beacon_guard_problems` checks for the row contracts[name]: the row's own name and,
+    when the row has `subs` n, each sub-contract's, <name>_0 to <name>_<n-1>, written as the
+    reference builder writes its sub-contract rows ("%s_%d") and as RefData.contract reads a
+    sub-contract's index (refdata.SUB_RE: ASCII digits, no leading zero; T459)."""
+    subs = data["contracts"][name].get("subs")
+    return [name] + ["%s_%d" % (name, i) for i in range(subs if isinstance(subs, int) else 0)]
+
+
 def beacon_guard_problems(data):
     """LR17 (T438): one line per place of `player_kind_places` that a marker name read bare could
     miss, each starting with the place (`contracts/Invented_Haul_A/also/0: ...`); [] when there is
@@ -756,8 +768,7 @@ def beacon_guard_problems(data):
         return isinstance(name, str) and law.BEACON_MARKER_RE.match(name) is not None
 
     def contract_names(name):               # the row's name and each sub-contract's (<name>_<n>)
-        subs = data["contracts"][name].get("subs")
-        return [name] + ["%s_%d" % (name, i) for i in range(subs if isinstance(subs, int) else 0)]
+        return guard_contract_names(data, name)
 
     problems = []
     for path, row in player_kind_places(data):
@@ -836,6 +847,37 @@ class WhiteSpaceAndReferenceTest(GapCase):
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertTrue(player_kind_places(data))
         self.assertEqual(beacon_guard_problems(data), [])
+
+    def test_c16_the_guard_names_exactly_the_sub_contracts_the_lookup_reads(self):
+        """C16 (T459, review T455): the names the guard checks for a row with `subs` are the names
+        RefData.contract gives that row's entry, no more. Before T459 the lookup read a
+        sub-contract's index as one to three digits of any script, through int(), so X_00, X_01,
+        X_000 and the digits of other scripts (U+0661, U+FF11, U+0966) reached the row's kind
+        though the guard checked none of them, and a beacon row whose X_0 just fits
+        BEACON_MARKER_RE's 80 word characters gave the player kind to X_00, a name the pattern does
+        not match. Each table has one invented row,
+        read by RefData from a contracts.json in a temporary folder (the reference is not copied):
+        one with 12 sub-contracts, so a two-digit index of another script ("1" and U+0660, ten) is
+        in range, and the beacon row with 3."""
+        endings = ["00", "01", "02", "000", "002", "010", "3", "12", "1000",
+                   chr(0x661), chr(0xFF11), chr(0x966), "0" + chr(0x661), "1" + chr(0x660)]
+        for name, subs in (("ServiceBeaconInvented", 12), ("ServiceBeacon" + "A" * 78, 3)):
+            row = {"kind": SB, "view": "mission", "generator": "BeaconContractGenerator", "src": "game", "subs": subs}
+            data = {"contracts": {name: row}, "generators": {}, "titles": {}, "title_patterns": [],
+                    "rules": [], "types": {}}
+            guarded = guard_contract_names(data, name)
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "contracts.json").write_text(json.dumps(data), encoding="utf-8")
+                ref = refdata.RefData(folder=tmp)
+                got = {n: ref.contract(n) for n in guarded + [name + "_" + e for e in endings]}
+                self.assertEqual(ref.loaded, ["contracts"])
+            with self.subTest(row=name[:24], length=len(name)):
+                self.assertEqual(beacon_guard_problems(data), [])
+                leaks = sorted(n for n, info in got.items()
+                               if info["kind"] in law.PLAYER_KINDS and not law.BEACON_MARKER_RE.match(n))
+                self.assertEqual(leaks, [], "a player kind under a name BEACON_MARKER_RE does not match")
+                read = sorted(n for n, info in got.items() if info["how"] in ("contract", "sub-contract"))
+                self.assertEqual(read, sorted(guarded), "names the lookup gives the row's entry")
 
     def test_c16_the_guard_can_fail(self):
         """C16: the guard on invented tables, built in memory from a small base table (no file is

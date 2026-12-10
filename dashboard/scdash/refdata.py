@@ -133,7 +133,11 @@ class _Contracts:
 
 UNKNOWN_CONTRACT = {"kind": "unknown", "view": "mission", "setting": None, "giver": None,
                     "type": None, "how": "unknown"}
-SUB_RE = re.compile(r"^(.+)_(\d{1,3})$")
+# A sub-contract's name: its contract's name, "_" and its index as the reference builder writes its
+# sub-contract rows ("%s_%d"): ASCII digits, no leading zero, here at most three. Read only so (T459):
+# the beacon guard (tests/test_learn_gaps.py, LR17) checks <name>_0 to <name>_<n-1> as written that
+# way, and `\d` with int() also took X_00, X_01 and the digits of other scripts (U+0661).
+SUB_RE = re.compile(r"^(.+)_(0|[1-9][0-9]{0,2})$")
 
 
 # ---------------------------------------------------------------------------- the other tables
@@ -525,8 +529,9 @@ class RefData:
         """Kind, view, setting (foot, ship, vehicle or None), giver and mission type of a contract,
         and `how` it was found, following contracts.json `_meta.lookup` in its order:
 
-        1. contracts[contract]; if missing and the name ends in `_<n>`, the entry without it when
-           that entry has `subs` greater than n (a sub-contract is logged as <name>_<index>);
+        1. contracts[contract]; if missing and the name ends in `_<n>` (n written as `SUB_RE` says:
+           ASCII digits, no leading zero), the entry without it when that entry has `subs` greater
+           than n (a sub-contract is logged as <name>_<index>);
            when the entry has `also` and the generator is one of those, that one;
         2. generators[generator] when it has a view (all its contracts agree);
         3. titles[title], then the first title pattern that matches;
