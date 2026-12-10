@@ -34,7 +34,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-41
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-23
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-24
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
@@ -1031,6 +1031,29 @@ its -30 % resistance keeps 46 % or more of the power on every ore (the lead's ca
 model sends the same block with other pairs. Which turret's laser the pilot seat fires is not in the records
 [verify]; the line is for the laser the user mines with, turret 1's. *Source:* `reference/mining.hand.json`;
 the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining modules".
+
+**PG-24. The MODULES rule follows the Prospector: the Hofstede-S1, one Rieger-C3, then a Surge, fired (Dec 10).**
+On Dec 10 the user pledged a MISC Prospector to replace the MOLE, whose pilot could fire none of its three
+lasers (the user mines only from the pilot seat; root `CLAUDE.md` §11). The Prospector's mining mount takes a
+size-1 head only [game], and every such head but the Helix I and the Impact I has one module slot or none, so
+the pair of PG-23 no longer fits. At about 9:45 AM the user chose the **Hofstede-S1 with one Rieger-C3**
+(T570's recommendation). They then asked about the Helix I, which keeps two slots and has the most power, and
+turned it down for its range: its full power reaches only 15 m (its range ends at 45 m), where the
+Hofstede-S1's reaches 45 m (its range ends at 135 m) [game: the heads' records]. So `reference/mining.hand.json`
+names `Mining_Laser_SHIN_Hofstede_S1` (fracture 2,600, resistance -30 %, window +60 %, optimal rate +20 %,
+one module slot [game]), the default one Rieger-C3, and one rung (T571): a Surge, fired, in the Rieger-C3's
+place, which breaks a rock 1.20 to 1.41 times as heavy. The rung is the user's (they carry Surges and Sabirs
+aboard, the Rieger-C3 waiting in storage for a heavy rock) and the figures': on this laser a fired Surge
+reaches further than any other of the 29 modules in the one slot, on every ore; an always-on Overrun or
+Deluge reaches a little further than the Rieger-C3 on a few ores (up to 1.05 and 1.08 times), never as far as
+the Surge. Whether a module can be changed in the field has not been checked, in the records or in play
+[verify]. A set in the hand file now names one module for each of the laser's slots (the build already
+checked that), and the model (`scdash/modules.py`) reads one or two names, every rung the size of the
+default. The page is unchanged: it draws a set of one name as it draws a pair ("Rieger-C3"; "Surge" with its
+FIRED tag). The Sabir rule is unchanged and names no ore: the S1's -30 % resistance is the S2's. The
+Prospector is pledged and not yet claimed in game, and the head is chosen and not yet bought (both Dec 10).
+*Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining
+modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored).
 
 ## 6. Settings: color, light look, layout
 

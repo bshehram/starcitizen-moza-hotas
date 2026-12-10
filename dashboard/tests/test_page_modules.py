@@ -442,6 +442,19 @@ class ModulesInTheBrowser(unittest.TestCase):
         self.assertEqual(cards[0]["mod"]["v"]["title"], "Fit Rieger-C3 + Surge. If a rock reads impossible: Surge + Surge (Surge fired)"
                                                        " breaks a rock 3.0 times as heavy, against Rieger-C3 + Surge.")
 
+    def test_6b_a_laser_of_one_slot(self):
+        """DECISIONS PG-24: the Prospector's Hofstede-S1 has one slot; a set of one name draws as a pair does,
+        without the " + ", and its fired rung carries the tag after the name."""
+        one = {"mode": "ship", "setup": [R], "reach": None, "gadget": None,
+               "harder": [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}]}
+        m, cards = self.show(self.ores[:1], [one])
+        v = cards[0]["mod"]["v"]
+        self.check_value(v, m["ores"][0]["modules"], m["ores"][0]["name"])
+        self.assertEqual(v["set"], "Rieger-C3")
+        self.assertEqual([(x["text"], x["tags"]) for x in v["rungs"]], [("if impossible Surge Fired ×1.3", 1)])
+        self.assertEqual(v["title"], "Fit Rieger-C3. If a rock reads impossible: Surge, fired, breaks a rock 1.3 times as"
+                                     " heavy, against Rieger-C3.")
+
     def test_7_the_frames_give_way_in_order(self):
         """In each frame, with one to four picks: a kind of line is drawn on every card or on none, and the
         kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, the list or BEST, MODULES,

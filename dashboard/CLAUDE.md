@@ -8,7 +8,9 @@ guard's labels, one plain SCBOT, role sessions by their role and DASH for this t
 (T557, `fa8c3d9`, which also settled T546); and the band's planet and the closing state's VTOL (T555,
 `81c7c2b`). Then the MODULES rule for the user's new mining ship, the Argo MOLE's turret 1 (T564,
 DECISIONS PG-23: the Hofstede-S2, Rieger-C3 + Focus III by default, then two Rieger-C3, then two Surge
-fired), and the MOLE in the fleet. **Next, in order:** CG2 parts A2, B1, B2 (`.claude/scbot/notes/UPD4/briefs/CG2.brief.md`),
+fired), and the MOLE in the fleet. Then, on Dec 10, the MISC Prospector in the MOLE's place, whose pilot
+could fire no laser (T571, DECISIONS PG-24: the Hofstede-S1, one module slot, one Rieger-C3 by default, then
+a Surge, fired; the model reads a set of one name). **Next, in order:** CG2 parts A2, B1, B2 (`.claude/scbot/notes/UPD4/briefs/CG2.brief.md`),
 then phases 5 and 6. Lower: T459, T434 (README captures), T436. The lean routine (`../SCBOT.md`)
 holds, and the lead compacts near 75 percent.
 
@@ -605,7 +607,7 @@ entries before committing `reference/site_places.json`.
 | Prices | `data/reference/prices.json`, git-ignored because prices age by the day: built from UEX's tables saved on 2026-11-27. A copied snapshot file gets a new date, and `--check` then says the prices would change. |
 | Controls per mode | The choice of controls is in `controls.hand.json`, each marked flown, unverified or trial as root [`../CLAUDE.md`](../CLAUDE.md) has it. The wording is read from `tools/regen_cards.py` without running it. |
 | What an ore crafts (`crafting.json`, plan T277 stage PC) | Written by `python tools/gameplan_catalog.py dashboard` from the game's blueprint records (`Data\Game2.dcb` and `global.ini` in `Data.p4k`), never with the SCMDB extract, so it is game data alone and the same on a clone with no `gameplan/` folder. Per ore, over the player blueprints that take it: how many, of which kinds (the dashboard's words for the category records: armor, personal weapons, ship weapons, ship components; a category with no word keeps its record name and is listed in `_meta.unmapped_kinds`), up to four stats its quality moves, and up to three items that take the most of it (`top`); an ore no player blueprint takes has no entry. An item with no name, or with a name made from its record, is never in `top`. 18,433 bytes for build 4.10.201.48085 (36 ores, 4,341 uses; the Yormandi eye is listed as no ore) [game, written 2026-12-05]. `--check` answers 0 when the table is current and 1 when it would change, and writes nothing; `_meta.generator` is the hash of the whole tool, so **any edit to `tools/gameplan_catalog.py` makes `dashboard --check` answer 1 until the table is written again with the game closed**. `RefData.crafts` reads it at the service's start and words it; a missing or damaged table only leaves the crafts lines out. `tests/test_reference.py` checks it. |
-| Mining modules (`mining.json`, plan T544) | The laser's and the 29 modules' figures are the records' [game]; the formulas (resistance walk, reach, window, seconds) were read in `StarCitizen.exe` for plan T544, not seen in play (`_meta.lookup` has them). The rule's constants are typed in `mining.hand.json`: the laser by its record (since Dec 9 the Hofstede-S2 on the MOLE's turret 1, the Golem's Pitman before; DECISIONS PG-23), the default pair (Rieger-C3 + Focus III), the harder rungs in order (two Rieger-C3, then two Surge), the gadget and its threshold, the target mass, `mass_proven`. A name that is no module (the menu name without " Module"), a pair that is not two names or an empty `default` stops the run, nothing written. `reach`, `bare_reach` and `computed` are rock masses and **unproven** while `mass_proven` is false (the player met rocks that read impossible below the computed reach): show the `ratio`s, which need no mass. A ship ore's figures are those of its least-reach ship rock at the middle of each composition part (no ship rock's part has a `chance` under 1 in 4.10.3; the rule does not read it). The rule is pure (`mining_table` and below): `tests/test_reference.py` `MiningTable` and `MiningRule` run it with no `Data.p4k` and hold plan T544's expected figures. |
+| Mining modules (`mining.json`, plan T544) | The laser's and the 29 modules' figures are the records' [game]; the formulas (resistance walk, reach, window, seconds) were read in `StarCitizen.exe` for plan T544, not seen in play (`_meta.lookup` has them). The rule's constants are typed in `mining.hand.json`: the laser by its record (since Dec 10 the Prospector's Hofstede-S1, DECISIONS PG-24; the MOLE's Hofstede-S2 from Dec 9, PG-23; the Golem's Pitman before), the default set (one Rieger-C3: a set names one module for each of the laser's slots, and the Hofstede-S1 has one), the harder rungs in order (a Surge, fired), the gadget and its threshold, the target mass, `mass_proven`. A name that is no module (the menu name without " Module"), a set that is not one name for each of the laser's slots or an empty `default` stops the run, nothing written. `reach`, `bare_reach` and `computed` are rock masses and **unproven** while `mass_proven` is false (the player met rocks that read impossible below the computed reach): show the `ratio`s, which need no mass. A ship ore's figures are those of its least-reach ship rock at the middle of each composition part (no ship rock's part has a `chance` under 1 in 4.10.3; the rule does not read it). The rule is pure (`mining_table` and below): `tests/test_reference.py` `MiningTable` and `MiningRule` run it with no `Data.p4k` and hold plan T544's expected figures. |
 
 **Positions and nearest refineries (T534).** `locations.json` `pos` (meters, system coordinates [game]) is
 read by `RefData` once, for distances only (`place_pos`, `spot_pos`, `refinery_places`): 166 places have
@@ -1657,9 +1659,9 @@ committed tables against T525's worked examples). The page draws it (T536, "The 
 the cards' best spots).
 
 **Each ore's mining modules** (T544 stage M; `scdash/modules.py`; the plan is `.claude/scbot/notes/T544/PLAN.md`
-6.4). One function, `modules.block(ref, ore)`, gives an ore's `modules`: the pair to fit in the laser the table
-is worked out for (`setup`, the table's default: Rieger-C3 + Focus III in the MOLE's Hofstede-S2 by the user's
-rule since Dec 9, DECISIONS PG-23), the harder pairs for a rock that reads
+6.4). One function, `modules.block(ref, ore)`, gives an ore's `modules`: the set to fit in the laser the table
+is worked out for (`setup`, the table's default, one or two names: one Rieger-C3 in the Prospector's
+Hofstede-S1 by the user's rule since Dec 10, DECISIONS PG-24), the harder sets for a rock that reads
 impossible cut to at most two (the first that fires nothing, if any, and the last), the mass the default
 breaks (`reach`, null while the table's `mass_proven` is not true) and a gadget; `{"mode": "hand", "setup":
 null}` (or "vehicle") for an ore no module applies to; null for an ore the table does not have or cannot
@@ -2100,8 +2102,8 @@ older service) draws every view as before ("No plan loaded" on Now).
   never inside a name, a tag or a figure, and every line stays in sight. **The line** (`line`, the ore table's
   open row): one line high (`overflow: hidden`), "if impossible:" inside the first rung and "·" before the
   second; a rung the width cannot hold wraps out of sight, the last first. **The set** (`set`, a half card): the
-  set alone, the rungs in the title. The title holds the whole line in words, the rungs as "breaks a rock 1.4
-  times as heavy, against two Rieger-C3", and the gadget (the Sabir) only there. A hand ore draws "None mined by
+  set alone, the rungs in the title. The title holds the whole line in words, the rungs as "breaks a rock 1.3
+  times as heavy, against Rieger-C3" (a default of two of one name reads "against two Rieger-C3"), and the gadget (the Sabir) only there. A hand ore draws "None mined by
   hand", a vehicle ore "None mined with a ROC", and a null block or one of another shape "?" with the reason in
   the title, never the default pair in its place. On every card the line is an `.ofact` (kind
   `data-group="modules"`, 2.75 in `FACT_CUT`: after QUALITY, before the spot list) and the first column's last

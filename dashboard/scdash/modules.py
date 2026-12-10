@@ -1,35 +1,44 @@
-"""Each ore's mining modules (T544, stage M): the pair of mining modules to fit in the laser
-`reference/mining.hand.json` names (since Dec 9, 2026 the Hofstede-S2 on the Argo MOLE's turret 1) for an ore, and the pairs to change to when a rock reads impossible, read from
+"""Each ore's mining modules (T544, stage M): the mining modules to fit in the laser
+`reference/mining.hand.json` names (since Dec 10, 2026 the Hofstede-S1 on the MISC Prospector's mining
+arm, DECISIONS PG-24; the Hofstede-S2 on the Argo MOLE's turret 1 from Dec 9, PG-23) for an ore, one for
+each of the laser's slots, and the sets to change to when a rock reads impossible, read from
 `reference/mining.json` (T544 stage R, `reference/build_reference.py`; `RefData.mining_entry`). The
 model only: the page writes the line (the look is the Designer's, T544 PLAN 6.5).
 
-The user's rule (T544 PLAN 4.2, their answers of Dec 9, 2026; DECISIONS PG-23 since about 7:10 PM that
-day): Rieger-C3 + Focus III on every ship ore; when a rock reads impossible, the harder rungs in the
-table's order (two Rieger-C3, then two Surge, fired). The builder works the
-rule out from `mining.hand.json`; this module only reads and cuts what the table says.
+The user's rule (T544 PLAN 4.2, their answers of Dec 9, 2026; DECISIONS PG-24 since Dec 10): one
+Rieger-C3 on every ship ore; when a rock reads impossible, the harder rungs in the table's order (a
+Surge, fired). The builder works the rule out from `mining.hand.json`; this module only reads and cuts
+what the table says.
 
 `block(ref, ore)` gives the page's block for one ore (PLAN 6.4):
+
+    {"mode": "ship", "setup": ["Rieger-C3"], "reach": null,
+     "harder": [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}],
+     "gadget": null}
+
+and with a laser of two slots (the Hofstede-S2's rule of PG-23):
 
     {"mode": "ship", "setup": ["Rieger-C3", "Focus III"], "reach": null,
      "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null},
                 {"modules": ["Surge", "Surge"], "ratio": 2.25, "fire": ["Surge", "Surge"]}],
      "gadget": null}
 
-- **A ship ore:** `setup` is the table's default pair. `harder` is the table's rungs cut to at most two
-  (`cut_harder`): the first rung that fires nothing (`fire` null: a pair that is always on), if there
-  is one, and the last rung (the most reach). `ratio` is how much heavier a rock the rung breaks than
-  the default pair; `fire` the active modules to fire for it. `reach` is the table's mass after the
+- **A ship ore:** `setup` is the table's default set, one or two names (one for each of the laser's
+  slots). `harder` is the table's rungs cut to at most two (`cut_harder`): the first rung that fires
+  nothing (`fire` null: a set that is always on), if there is one, and the last rung (the most reach).
+  Each rung names as many modules as `setup`. `ratio` is how much heavier a rock the rung breaks than
+  the default set; `fire` the active modules to fire for it, one to as many as the rung names. `reach` is the table's mass after the
   default pair only when the table's `mass_proven` is true, else null: the scale of the masses is not
   confirmed in play (PLAN 4.1). `gadget` is `{"name": "Sabir", "ratio": 12.0}` or null.
 - **A hand or vehicle ore:** `{"mode": "hand", "setup": null}` (or "vehicle"): no module applies.
 - **An ore the table does not have,** or whose entry cannot be read whole (a mode that is not one of
-  the three, a ship ore with no `setup` or a pair that is not two names, a rung or gadget of another
-  shape): null. A part is never shown alone: a block is the table's whole answer or nothing.
+  the three, a ship ore with no `setup` or a set that is not one or two names, a rung whose set is
+  not the size of `setup`, a rung or gadget of another shape): null. A part is never shown alone: a block is the table's whole answer or nothing.
 - **The table missing, unreadable or of another build than ores.json** (`RefData.mining_why`): null
   for every ore. The reason is noted once, by `RefData`, in `loaded` (which the service's status lists
   as `reference_tables`), never per ore.
 
-How it is known: the pairs and the ratios are worked out by the builder from the game's records
+How it is known: the sets and the ratios are worked out by the builder from the game's records
 [game], with the formula for how a rock breaks read from the game's executable, not seen in play
 [verify, PLAN 3.2]; the default and the order of the rungs are the user's (PLAN 4.2).
 
@@ -65,13 +74,13 @@ def _figure(x):
     return x
 
 
-def _rung(r):
-    """A harder rung: {"modules": [two names], "ratio": a number, "fire": null or [one or two names]};
-    _BAD when it is not one."""
+def _rung(r, slots=2):
+    """A harder rung: {"modules": [`slots` names], "ratio": a number, "fire": null or [one to `slots`
+    names]}; _BAD when it is not one. `slots` is the size of the ore's default set."""
     if not isinstance(r, dict):
         return _BAD
-    pair, ratio = _names(r.get("modules"), 2, 2), _figure(r.get("ratio"))
-    fire = None if r.get("fire") is None else _names(r.get("fire"), 1, 2)
+    pair, ratio = _names(r.get("modules"), slots, slots), _figure(r.get("ratio"))
+    fire = None if r.get("fire") is None else _names(r.get("fire"), 1, slots)
     if pair is None or ratio is None or (r.get("fire") is not None and fire is None):
         return _BAD
     return {"modules": pair, "ratio": ratio, "fire": fire}
@@ -108,9 +117,9 @@ def _block(ref, ore):
     if mode in NO_MODULE:
         return {"mode": mode, "setup": None}
     setup = entry.get("setup")
-    pair = _names(setup.get("modules"), 2, 2) if isinstance(setup, dict) else None
+    pair = _names(setup.get("modules"), 1, 2) if isinstance(setup, dict) else None
     harder = entry.get("harder")
-    rungs = [_rung(r) for r in harder] if isinstance(harder, list) else [_BAD]
+    rungs = [_rung(r, len(pair)) for r in harder] if isinstance(harder, list) and pair else [_BAD]
     gadget = _gadget(entry.get("gadget"))
     if pair is None or _BAD in rungs or gadget is _BAD:
         return None

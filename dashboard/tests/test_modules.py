@@ -212,6 +212,41 @@ class Reach(Case):
 
 # ---------------------------------------------------------------------------- entries it cannot read whole
 
+class OneSlotLaser(Case):
+    """A laser of one slot (the Prospector's Hofstede-S1, DECISIONS PG-24): the default set and every rung name
+    one module, and the block is read as the table has it; a rung of another size than the default is no block."""
+
+    def one_slot(self, **changes):
+        doc = mining_doc()
+        gold = doc["ores"]["Gold"]
+        gold["setup"]["modules"] = ["Rieger-C3"]
+        gold["harder"] = [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}]
+        gold.update(changes)
+        return self.ref_of(doc)
+
+    def test_one_module_and_one_fired_rung(self):
+        b = modules.block(self.one_slot(), "Gold")
+        self.assertEqual(b["setup"], ["Rieger-C3"])
+        self.assertEqual(b["harder"], [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}])
+
+    def test_an_always_on_rung_of_one_module(self):
+        b = modules.block(self.one_slot(harder=[{"modules": ["Overrun"], "ratio": 1.1, "fire": None},
+                                                {"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}]), "Gold")
+        self.assertEqual([r["modules"] for r in b["harder"]], [["Overrun"], ["Surge"]])
+
+    def test_a_rung_of_another_size_is_no_block(self):
+        for rung in ({"modules": ["Surge", "Surge"], "ratio": 2.25, "fire": ["Surge", "Surge"]},
+                     {"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge", "Surge"]}):
+            with self.subTest(rung=rung):
+                self.assertIsNone(modules.block(self.one_slot(harder=[rung]), "Gold"))
+        self.assertIsNone(modules.block(self.one_slot(setup={"modules": ["Rieger-C3"], "reach": 9766},
+                                                      harder=[{"modules": ["Surge", "Surge"], "ratio": 2.0,
+                                                               "fire": None}]), "Gold"))
+
+    def test_the_two_slot_fixture_is_unchanged(self):
+        self.assertEqual(modules.block(self.ref, "Gold")["setup"], ["Rieger-C3", "Rieger-C3"])
+
+
 class DamagedEntries(Case):
     def test_a_ship_ore_with_no_setup(self):
         self.assertIsNone(modules.block(self.edited("Gold", setup=None), "Gold"))
@@ -378,10 +413,10 @@ class RealTable(unittest.TestCase):
                     self.assertEqual(b, {"mode": e["mode"], "setup": None})
                     continue
                 ship += 1
-                self.assertEqual(b["setup"], ["Rieger-C3", "Focus III"], "the user's default (DECISIONS PG-23)")
+                self.assertEqual(b["setup"], ["Rieger-C3"], "the user's default (DECISIONS PG-24)")
                 self.assertLessEqual(len(b["harder"]), 2)
-                self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r) for r in e["harder"]]))
-                self.assertEqual(b["harder"][-1]["modules"], ["Surge", "Surge"], "the last rung everywhere")
+                self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r, 1) for r in e["harder"]]))
+                self.assertEqual(b["harder"][-1]["modules"], ["Surge"], "the last rung everywhere")
                 if self.doc.get("mass_proven") is not True:
                     self.assertIsNone(b["reach"])
         self.assertGreater(ship, 0)
@@ -390,8 +425,8 @@ class RealTable(unittest.TestCase):
         if "Beryl" not in self.doc["ores"]:
             self.skipTest("no Beryl in the table")
         b = modules.block(self.ref, "Beryl")
-        self.assertEqual([r["modules"] for r in b["harder"]], [["Rieger-C3", "Rieger-C3"], ["Surge", "Surge"]])
-        self.assertEqual([r["fire"] for r in b["harder"]], [None, ["Surge", "Surge"]])
+        self.assertEqual([r["modules"] for r in b["harder"]], [["Surge"]])
+        self.assertEqual([r["fire"] for r in b["harder"]], [["Surge"]])
 
     def test_every_pickable_ore_of_the_catalog(self):
         doc = json.loads(catalog.make(self.ref)[0])

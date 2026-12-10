@@ -1105,8 +1105,9 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-09** (six ships): the five of 2026-12-07
-and the **Argo MOLE**. The lineup of **2026-12-07** (five ships), by the user's word
+The profile is tuned for this fleet. Current lineup **2026-12-10** (six ships): the five of 2026-12-07
+and the **MISC Prospector**, pledged that day in place of the **Argo MOLE** of 2026-12-09, whose melt is
+pending until about 6 PM on 2026-12-10 (the user's word). The lineup of **2026-12-07** (five ships), by the user's word
 and their hangar screenshots of that day **[seen]**: they melted every pledge but the **Anvil
 Liberator** and the **Origin M80**, which stay their pledge ships, and buy the other three in game:
 the **Drake Golem Teach's Special** (the Golem's variant sold at Teach's Ship Shop, Levski **[ref]**, in
@@ -1114,11 +1115,11 @@ place of the plain Golem), the **Drake Golem OX** and the **Anvil C8R Pisces Res
 
 **The three were bought in game on 2026-12-07:** the Golem Teach's Special seen bought in `Game.log` (Teach's Ship Shop, Levski), the Golem OX and the C8R Pisces by the user's report.
 
-**The Argo MOLE joined on 2026-12-09,** a pledge claimed at New Babbage, by the user's word and their
-hangar screenshot **[seen]**. It is the mining ship from then on, flown alone from the pilot seat with
-one laser; the Golem Teach's Special stays in the fleet. That evening its turret 1 was fitted with a
-Hofstede-S2 laser holding a Rieger-C3 and a Focus III, turret 2 kept its stock Arbor MH2 with a spare
-Rieger-C3, and turret 3 its Arbor MH2 with no module (the user's Game Bar captures, 7:09 PM) **[seen]**.
+**The MISC Prospector was pledged on 2026-12-10** ("Standalone Ships - Prospector" and its Nebula paint,
+the user's RSI hangar screenshot **[seen]**), and is not yet claimed in game. It is the mining ship from
+then on, flown alone from its one seat. Its mining head is chosen and not yet bought: the
+**Hofstede-S1** with one Rieger-C3 (the user's choice, 2026-12-10), over the Helix I, whose full power
+reaches only 15 m where the Hofstede-S1's reaches 45 m **[game]**.
 
 Left the fleet on 2026-12-07: the RSI Perseus, Drake Ironclad Assault, Drake Corsair, Gatac Hyūn, RSI
 Salvation and RSI Ursa Medivac (what the rig did on them is at the end of §11.1). Earlier lineups:
@@ -1140,7 +1141,7 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Anvil Liberator** | Mothership / home base - carries the others. | Pilot + gunner seats and **no pilot guns**: 4x S4 missile racks, one manned S5 turret, two S3 remote turrets **[game]**. 2x **S3** shields, 4 **VTOL** thrusters, a **docking collar**, front + rear ramps, vehicle-bay door, landing-pad doors, elevator doors **[game]**. Shield type *Quadrant* **[ref]**. |
 | **Origin M80** | Combat. | Single seat. 2x S5 + 2x S4 guns, 4 missile racks, 2x S2 shields, no VTOL **[game]**. Shield type *Bubble* **[ref]**. |
 | **Drake Golem Teach's Special** | Mining - for profit and crafting materials. Takes the plain Golem's place. | The Golem's hull and loadout with three parts changed: an Endurance power plant, an Atlas quantum drive and a Guardian shield, where the Golem has a Fortitude, a Goliath and a Bulwark **[game]** (game record `DRAK_Golem_Teach`, read 2026-12-06). So, as on the Golem: single seat, the same Pitman mining arm and ore pods, 2x S1 guns, 2x S1 missile racks, 1x S1 shield, **VTOL** (rotating nacelles), and the same pilot-seat record **[game]**. Laser has **2** module slots **[ref]**. |
-| **Argo MOLE** | Mining - the mining ship since 2026-12-09, flown alone from the pilot seat with one laser. | Crew of 4 **[game]**. The pilot seat's record (`OperatorModeAvailability_MiningSeat`) has a mining mode: GUN, SCN and MINE in SCM, FLT, SCN, MINE and QTM in NAV, and no missile or salvage mode **[game]**. 2x S2 laser repeaters on gimbal mounts, no missile racks, 1x S3 shield; three mining turrets (front, left, right), each with an Arbor MH2 laser as stock; ore in 8 ore pods of 12 SCU, with 16 more stored collapsed, and no cargo grid in the stock loadout **[game]** (the Wiki API lists one external grid of 32 SCU **[ref]**). Size-3 power plant, cooler and shield and size-2 quantum drive and radar (stock: Ginzel, ThermalCore, 5CA 'Akura', Huracan, Surveyor) **[game]**. **VTOL** by the Wiki API test **[ref]**. Shield type *Quadrant* **[ref]**. Which turret's laser the pilot seat fires is not in the records: the ship's vehicle file is encrypted in this build. |
+| **MISC Prospector** | Mining - the mining ship from 2026-12-10 (pledged, not yet claimed in game), flown alone from its one seat. | Single seat; the laser on a mining arm on the hull, with one mining controller, and no turret or other seat **[game]**. Stock Arbor MH1 laser (size 1, one module slot), 2x S1 CF-117 guns on gimbals, no missile racks and no missile controller, 3x S1 Bulwark shields, S2 Trommel power plant, S2 Snowfall cooler, S1 Goliath quantum drive, S1 Surveyor-Lite radar; ore in 4 pods of 8 SCU (32 SCU), with 4 more stored collapsed, and no cargo grid **[game]**. Armor 8,228 HP, signal x1.5 **[game]**. The pilot seat's record is `OperatorModeAvailability_MiningSeat` **[game]**. Shield type *Bubble*, no VTOL **[ref]**. |
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
 
@@ -1159,7 +1160,7 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Liberator | yes | turrets only | yes | - | - | yes | 400 SCU | yes |
 | M80 | - | yes | yes | - | - | - | 2 SCU | - |
 | Golem Teach's Special | yes | yes | yes | yes | - | - | - | - |
-| MOLE | yes | yes | - | yes | - | - | 32 SCU | yes |
+| Prospector | - | yes | - | yes | - | - | - | - |
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 
@@ -1193,26 +1194,39 @@ Per-ship notes:
   has been tried in a Teach's Special.
 - **Golem Teach's Special - modules.** Only slots 1 and 2 exist on its laser **[ref]**; right hat ↓
   (slot 3) does nothing.
-- **MOLE - mining.** The pilot seat's record has a mining mode **[game]**, so knob detent 4, the FLAPS
-  laser power, the rocker's power and fracture-extraction switch and the right hat's modules should
-  work from that seat **[verify]**; none of it has been tried in a MOLE. Which of the three turrets'
-  lasers the pilot fires is not in the records; the user fitted their laser to turret 1, a Hofstede-S2
-  with 2 module slots **[game]**, so right hat ↓ (slot 3) does nothing there either. The dashboard's
-  MODULES line is worked out for that laser: Rieger-C3 + Focus III, and when a rock reads impossible
-  two Rieger-C3, then two Surge fired (`dashboard/DECISIONS.md`, PG-23).
-- **MOLE - missiles and shield faces.** No missile racks, and no missile mode in the pilot seat's
-  record **[game]**: knob detent 2 and the missile toggle on js1 4 have nothing to act on **[verify]**. Its S3
-  shield is *Quadrant* by the Wiki API **[ref]**, so the "WPN" hat's faces act on it if the pilot
-  seat owns them, the question still open on the Liberator (`reference/ISSUES.md` item 14).
+- **Prospector - mining.** The pilot fires the laser by the game files: the ship has one seat, and the
+  laser hangs on a mining arm on the hull with one mining controller, not in a turret **[game]**; the
+  game's own description calls it "the universe's preferred mining vessel for solo operators" **[game]**.
+  That is worked out, not seen: its pilot seat's record, `OperatorModeAvailability_MiningSeat`, is the
+  one that proved nothing on the Argo MOLE (the end of §11.1) **[verify, at the first flight]**. Knob detent 4,
+  the FLAPS laser power and the rocker's power and fracture-extraction switch should work from that
+  seat **[verify]**; none of it has been tried in a Prospector. The head chosen, the Hofstede-S1, keeps
+  full power to 45 m and falls off to 135 m **[game]**, and has one module slot **[game]**, so right hat
+  → and ↓ (slots 2 and 3) do nothing there. The dashboard's MODULES line is worked out for that laser:
+  one Rieger-C3, and when a rock reads impossible a Surge, fired, in its place, the Rieger-C3 waiting in
+  storage (`dashboard/DECISIONS.md`, PG-24). Whether a module can be changed in the field has not been
+  checked in the records or in play **[verify]**.
+- **Prospector - missiles and shield faces.** No missile racks and no missile controller, and no
+  missile mode in the pilot seat's record **[game]**: knob detent 2 and the missile toggle on js1 4
+  have nothing to act on there **[verify]**. Its three S1 shields are *Bubble* by the Wiki API
+  **[ref]**, so the "WPN" hat's faces do nothing on it.
 - **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all loaded and accepted by the game (§10.3), all untried: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference); whether the on-foot actions reach it is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33.
 - **Golem OX - cargo.** *Request Cargo Loading* is off the rig since 2026-12-08: by the game files it
   serves only ships that take cargo on an external cargo deck with their spindles out (the Hull
   series), and the OX's record does not **[game]** (`reference/ISSUES.md` item 35). "ALT" is
   *Request Landing* alone.
 
-**The ships that left on 2026-12-07,** kept for the evidence flown in them and for when one comes
-back. Their rows of both tables above, with every **[game]** and **[ref]** fact read for them, are in
-this file's git history (commit `95989ba`).
+**The ships that left the fleet,** on 2026-12-07 and (the MOLE) on 2026-12-10, kept for the evidence
+flown in them and for when one comes back. Their rows of both tables above, with every **[game]** and
+**[ref]** fact read for them, are in this file's git history (commit `95989ba`; the MOLE's, commit
+`451396d`).
+
+- **Argo MOLE (mining, crew of 4; in the fleet 2026-12-09 to 12-10, its melt pending).** Its pilot
+  cannot fire any of its three lasers: each sits in a turret cab with its own seat **[game]**, and the
+  pilot does not fire them, by CIG's Q&A of 2019 **[ref]** and as the user found in play on 2026-12-09
+  (their report). The lesson: a mining mode in a seat's record (its pilot seat has one) does not show
+  that the seat fires a laser. The Hofstede-S2 bought for its turret 1 (2026-12-09) fits no mining
+  mount left in the fleet **[game]** and stays in the New Babbage inventory.
 
 - **Salvation (salvage, single seat).** Fully covered and the only ship besides the Golem whose slider axis was confirmed
   in-ship (June 2026, Alpha 4.8).
