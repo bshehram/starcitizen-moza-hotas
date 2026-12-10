@@ -41,7 +41,8 @@ Writes these files next to this script:
                     fine multiplier, lifetime as the record gives it, unit not named (records sharing a
                     name kept in `same_name`); every
                     jurisdiction, by its name -> the crimes it enforces, its parent. No hand file
-  mining.json       the Golem's Pitman laser and every ship mining module as the records give them, and per ore
+  mining.json       the mining laser mining.hand.json names (the MOLE's Hofstede-S2) and every ship mining
+                    module as the records give them, and per ore
                     the module pair to fit, the pairs to change to when a rock reads impossible (each with how
                     much heavier a rock it breaks) and a gadget note, from the rule in mining.hand.json (plan
                     T544); the reach in rock mass is computed and unproven (`mass_proven`)
@@ -4406,8 +4407,9 @@ def build_controls(hand):
 
 
 # =========================================================================== mining modules (plan T544)
-# mining.json: the Golem's laser, every mining module, and for each ore the module pair to fit by default and the
-# pairs to change to when a rock reads impossible. The figures are read from the records [game]; the formulas were
+# mining.json: the laser mining.hand.json names (`laser`, by its record: the MOLE's Hofstede-S2 since Dec 9, 2026),
+# every mining module, and for each ore the module pair to fit by default and the pairs to change to when a rock
+# reads impossible. The figures are read from the records [game]; the formulas were
 # read in StarCitizen.exe for plan T544 [game: a reading of the code, not seen in play]; the rule's constants are
 # typed in mining.hand.json. The rule itself is pure (mining_rock, mining_setup, mining_rule, mining_table), so the
 # tests run it without Data.p4k.

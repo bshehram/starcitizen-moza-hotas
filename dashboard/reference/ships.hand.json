@@ -1,9 +1,10 @@
 {
- "_doc": "Hand-entered ship data, merged into ships.json by build_reference.py. `fleet`: the player's ships (CLAUDE.md section 11, the fleet of 2026-12-07) by vehicle class, with the one job each stands for in the dashboard's view rules: mining, salvage, cargo or combat; null for a ship with two jobs or none (it decides no view). The Liberator and the M80 are the user's pledges; the Golem Teach's Special (its own class, DRAK_Golem_Teach, not the plain DRAK_Golem), the Golem OX and the C8R Pisces are the user's next purchase in game, not yet seen bought on 2026-12-07. A class the installed build does not have stops the run. `ships`: field-level overrides of generated ship entries (none so far).",
+ "_doc": "Hand-entered ship data, merged into ships.json by build_reference.py. `fleet`: the player's ships (CLAUDE.md section 11: the fleet of 2026-12-07 and the Argo MOLE of 2026-12-09) by vehicle class, with the one job each stands for in the dashboard's view rules: mining, salvage, cargo or combat; null for a ship with two jobs or none (it decides no view). The Liberator, the M80 and the MOLE (since 2026-12-09) are the user's pledges; the Golem Teach's Special (its own class, DRAK_Golem_Teach, not the plain DRAK_Golem), the Golem OX and the C8R Pisces were bought in game on 2026-12-07. Two ships may share a job: the MOLE and the Golem Teach's Special both mine. A class the installed build does not have stops the run. `ships`: field-level overrides of generated ship entries (none so far).",
  "fleet": {
   "ANVL_Liberator": {"job": null, "note": "Mothership and home base; carries the others."},
   "ORIG_m80": {"job": "combat"},
   "DRAK_Golem_Teach": {"job": "mining", "note": "The Golem with Teach's Ship Shop's own power plant, quantum drive and shield."},
+  "ARGO_MOLE": {"job": "mining", "note": "Mining, flown alone from the pilot seat with one laser, the Hofstede-S2 on turret 1."},
   "DRAK_Golem_OX": {"job": "cargo", "note": "Light cargo runs."},
   "ANVL_C8R_Pisces": {"job": null, "note": "Medical and courier."}
  },

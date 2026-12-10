@@ -362,11 +362,12 @@ class TheSeatAwareRule(unittest.TestCase):
         # after a seat entry with no press seen and after every SCM mode, in each fleet seat's record as
         # the committed table has it, under either array (LIST) and with LIST open. Never "?".
         ref = refdata.shared()
-        fleet = ("ANVL_C8R_Pisces", "ANVL_Liberator", "DRAK_Golem_OX", "DRAK_Golem_Teach", "ORIG_m80")
+        fleet = ("ANVL_C8R_Pisces", "ANVL_Liberator", "ARGO_MOLE", "DRAK_Golem_OX", "DRAK_Golem_Teach", "ORIG_m80")
         records = {c: ref.operator_modes(c) for c in fleet}
         self.assertEqual({c: r["record"] for c, r in records.items()},
                          {"ANVL_C8R_Pisces": "OperatorModeAvailability_CombatSeat",
                           "ANVL_Liberator": "OperatorModeAvailability_CombatSeat",
+                          "ARGO_MOLE": "OperatorModeAvailability_MiningSeat",
                           "DRAK_Golem_OX": "OperatorModeAvailability_SalvageSeat_Missiles",
                           "DRAK_Golem_Teach": "OperatorModeAvailability_DRAK_Golem_MiningSeat",
                           "ORIG_m80": "OperatorModeAvailability_CombatSeat"})

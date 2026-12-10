@@ -698,15 +698,16 @@ T534 ignores the keys; a payload from before T534 has none of them, and the page
 
 **Mining modules** (`modules`: the catalog's rows, the picks block's `ores`, Mining's cards, each beside
 `best_spots`; T544 stage M, `scdash/modules.py`; the plan is `.claude/scbot/notes/T544/PLAN.md` 6.4). The pair
-of mining modules to fit in the Golem's Pitman laser for an ore, and the pairs to change to when a rock reads
+of mining modules to fit in the laser `reference/mining.hand.json` names for an ore (since Dec 9, 2026 the
+Hofstede-S2 on the Argo MOLE's turret 1, the Golem's Pitman before; DECISIONS PG-23), and the pairs to change to when a rock reads
 impossible, from `reference/mining.json` (T544 stage R) through `RefData.mining_entry`. One function
 (`modules.block`) makes it for all three places. It carries no words and no rounding: a module's name is the
 table's (cleaned, cut to 40 characters), a figure the table's own number; the page writes the line.
 
 ```json
-{"mode": "ship", "setup": ["Rieger-C3", "Rieger-C3"], "reach": null,
- "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 1.38, "fire": null},
-            {"modules": ["Surge", "Surge"], "ratio": 2.46, "fire": ["Surge", "Surge"]}],
+{"mode": "ship", "setup": ["Rieger-C3", "Focus III"], "reach": null,
+ "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null},
+            {"modules": ["Surge", "Surge"], "ratio": 2.25, "fire": ["Surge", "Surge"]}],
  "gadget": null}
 ```
 
@@ -715,7 +716,7 @@ table's (cleaned, cut to 40 characters), a figure the table's own number; the pa
 | Key | Notes |
 | --- | --- |
 | `mode` | `"ship"`. A hand or vehicle ore's block is `{"mode": "hand", "setup": null}` (or `"vehicle"`) and nothing more: no module applies. |
-| `setup` | The default pair, two names: the user's rule, two Rieger-C3 on every ship ore (the modules they own, T544 PLAN 4.2). |
+| `setup` | The default pair, two names: the user's rule, Rieger-C3 + Focus III on every ship ore since Dec 9, 2026 (two Rieger-C3 before, T544 PLAN 4.2; DECISIONS PG-23). |
 | `reach` | The largest rock mass the default pair breaks, the table's figure, only when the table's `mass_proven` is exactly true; null until then (the scale of the masses is not confirmed in play, PLAN 4.1). The page shows no mass while it is null. |
 | `harder` | The pairs to change to when a rock reads impossible, in the table's order, cut to at most two: the first that fires nothing (an always-on pair), if there is one, and the last (the most reach); `[]` for none. Each: `modules` (two names), `ratio` (how much heavier a rock it breaks than the default pair, a number over 1, no mass needed) and `fire` (the active modules to fire for it, one or two names, or null). |
 | `gadget` | `{"name": "Sabir", "ratio": 12.0}` for the hardest ores (the gadget on the rock, its ratio over the default pair), else null. |

@@ -378,7 +378,7 @@ class RealTable(unittest.TestCase):
                     self.assertEqual(b, {"mode": e["mode"], "setup": None})
                     continue
                 ship += 1
-                self.assertEqual(b["setup"], ["Rieger-C3", "Rieger-C3"], "the user's default (PLAN 4.2)")
+                self.assertEqual(b["setup"], ["Rieger-C3", "Focus III"], "the user's default (DECISIONS PG-23)")
                 self.assertLessEqual(len(b["harder"]), 2)
                 self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r) for r in e["harder"]]))
                 self.assertEqual(b["harder"][-1]["modules"], ["Surge", "Surge"], "the last rung everywhere")
@@ -386,11 +386,11 @@ class RealTable(unittest.TestCase):
                     self.assertIsNone(b["reach"])
         self.assertGreater(ship, 0)
 
-    def test_beryl_as_the_plan_has_it(self):
+    def test_beryl_as_the_rule_has_it(self):
         if "Beryl" not in self.doc["ores"]:
             self.skipTest("no Beryl in the table")
         b = modules.block(self.ref, "Beryl")
-        self.assertEqual([r["modules"] for r in b["harder"]], [["Overrun", "Overrun"], ["Surge", "Surge"]])
+        self.assertEqual([r["modules"] for r in b["harder"]], [["Rieger-C3", "Rieger-C3"], ["Surge", "Surge"]])
         self.assertEqual([r["fire"] for r in b["harder"]], [None, ["Surge", "Surge"]])
 
     def test_every_pickable_ore_of_the_catalog(self):

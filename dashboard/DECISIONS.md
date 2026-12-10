@@ -34,7 +34,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-41
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-22
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-23
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
@@ -1013,6 +1013,24 @@ price: the ladder shows in fewer frames than A's line did (with one pick in port
 the set on half cards with four picks in portrait with the terminal off; with two picks in portrait with the
 terminal off the spot list stays while the ladder gives way). Not yet seen on the side monitor. *Source:* the
 design and its captures, `design/modules/`; [`STATE.md`][state], "Mining modules".
+
+**PG-23. The MODULES rule follows the user's mining ship: the MOLE's turret 1, Rieger-C3 + Focus III (Dec 9).**
+At about 7:10 PM the user, who had made an Argo MOLE their mining ship (flown alone from the pilot seat with one
+laser; the Golem Teach's Special stays in the fleet), asked to rebuild the MODULES line for it: its head, their
+new default pair, Rieger-C3 + Focus III, and what to change to when a rock reads impossible, two Rieger-C3 first
+because they carry the spare. So `reference/mining.hand.json` names the laser on the MOLE's turret 1, the
+Hofstede-S2 (`Mining_Laser_SHIN_Hofstede_S2`: fracture 4,060, resistance -30 %, window +60 %, optimal rate
++20 %, two module slots [game]), the default Rieger-C3 + Focus III, and two rungs (T564): two Rieger-C3, which
+break a rock 1.32 times as heavy on every ore (power 1.25 against 0.95; neither module moves the resistance),
+then two Surge, fired, 1.89 to 2.52 times. The second rung is the figures' choice among the three pairs the
+old rule had: on this laser two Overrun never break a heavier rock than two Rieger-C3 (0.88 to 1.32 times the
+default: the laser's own -30 % leaves them little resistance to take), and Rieger-C3 + Surge (1.58 to 1.86
+times) is passed by two Surge on every ore; the user carries four Surge. The Sabir note's rule is unchanged
+(named where the laser keeps under a quarter of its power), and it shows on no ore with the Hofstede-S2, since
+its -30 % resistance keeps 46 % or more of the power on every ore (the lead's call). The page is unchanged: the
+model sends the same block with other pairs. Which turret's laser the pilot seat fires is not in the records
+[verify]; the line is for the laser the user mines with, turret 1's. *Source:* `reference/mining.hand.json`;
+the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining modules".
 
 ## 6. Settings: color, light look, layout
 

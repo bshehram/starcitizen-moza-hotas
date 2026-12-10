@@ -1,17 +1,18 @@
-"""Each ore's mining modules (T544, stage M): the pair of mining modules to fit in the Golem's Pitman
-laser for an ore, and the pairs to change to when a rock reads impossible, read from
+"""Each ore's mining modules (T544, stage M): the pair of mining modules to fit in the laser
+`reference/mining.hand.json` names (since Dec 9, 2026 the Hofstede-S2 on the Argo MOLE's turret 1) for an ore, and the pairs to change to when a rock reads impossible, read from
 `reference/mining.json` (T544 stage R, `reference/build_reference.py`; `RefData.mining_entry`). The
 model only: the page writes the line (the look is the Designer's, T544 PLAN 6.5).
 
-The user's rule (T544 PLAN 4.2, their answers of Dec 9, 2026): two Rieger-C3 on every ship ore, what
-they own; when a rock reads impossible, the harder rungs in the table's order. The builder works the
+The user's rule (T544 PLAN 4.2, their answers of Dec 9, 2026; DECISIONS PG-23 since about 7:10 PM that
+day): Rieger-C3 + Focus III on every ship ore; when a rock reads impossible, the harder rungs in the
+table's order (two Rieger-C3, then two Surge, fired). The builder works the
 rule out from `mining.hand.json`; this module only reads and cuts what the table says.
 
 `block(ref, ore)` gives the page's block for one ore (PLAN 6.4):
 
-    {"mode": "ship", "setup": ["Rieger-C3", "Rieger-C3"], "reach": null,
-     "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 1.38, "fire": null},
-                {"modules": ["Surge", "Surge"], "ratio": 2.46, "fire": ["Surge", "Surge"]}],
+    {"mode": "ship", "setup": ["Rieger-C3", "Focus III"], "reach": null,
+     "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null},
+                {"modules": ["Surge", "Surge"], "ratio": 2.25, "fire": ["Surge", "Surge"]}],
      "gadget": null}
 
 - **A ship ore:** `setup` is the table's default pair. `harder` is the table's rungs cut to at most two
