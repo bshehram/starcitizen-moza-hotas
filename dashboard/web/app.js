@@ -629,6 +629,8 @@
   const RO_KEY_STALE = "No new readings";
   const RO_DASH = "–";
   const roUi = { bal: $("b-bal"), balV: $("s-bal"), band: $("band") };
+  roUi.balK = roUi.bal.querySelector(".si__k");        // the cell's key: "aUEC", or the hand-over's (roBalKey)
+  roUi.balCut = h("span", "si__cut", "CUT SHORT");     // the hand-over key's two words, made once
   let roDrawn;                                         // the JSON of the block last drawn (none yet: undefined)
   let roCells = null;                                  // the band's cells, made once and kept
 
@@ -654,16 +656,48 @@
     box.classList.toggle("rd__v--none", !text);
   }
 
+  /* The hand-over (T539 stage K2: PLAN §5.8 part 5, design/idle/IDLE-LAST.md "The hand-over", the
+     user's yes of Dec 9): while the game runs and no live balance is drawn (the game starting, the
+     main menu, a stream that is off or has not sent it yet), the strip's aUEC cell carries the last
+     known balance from the payload's top-level `last`, one step down from live text (`si--last`),
+     its time in the key: "aUEC · 1:11 PM", or "aUEC · CUT SHORT 1:11 PM" when the recording was cut
+     short. Only a figure of RO_FIGURE's form with a time of 1 to RO_WORD_MAX characters is drawn: a
+     value with no time of its own could be read as the current one. With no game there is no cell
+     (the idle view's "Last known" block has the figure), and never two figures: the live balance
+     takes the cell over in place, the key back to "aUEC". */
+  function roHandOver(b, v) {
+    if (!v || v.rule === "no_game") return null;
+    const last = roObj(b.last) ? b.last : null;
+    const bal = last && roObj(last.balance) ? last.balance : null;
+    const text = bal ? roForm(bal.text, RO_FIGURE) : null;
+    const asOf = bal ? roWord(bal.as_of) : null;
+    return text && asOf ? { text: text, as_of: asOf, cut: last.cut_short === true } : null;
+  }
+  function roBalKey(hand) {
+    const k = roUi.balK;
+    if (!hand) {
+      if (k.childNodes.length !== 1 || k.textContent !== "aUEC") k.textContent = "aUEC";
+      k.removeAttribute("title");
+      return;
+    }
+    k.replaceChildren("aUEC · ", ...(hand.cut ? [roUi.balCut, " "] : []), hand.as_of);
+    k.title = "aUEC, last known " + (hand.cut ? "(cut short) " : "") + hand.as_of;
+  }
+
   function renderReadouts(b) {
     const v = b && roObj(b.view) ? b.view : null;
     const block = b && roObj(b.readouts) && !(v && RO_OFF_RULES.has(v.rule)) ? b.readouts : null;
-    const json = JSON.stringify(block);
-    if (json === roDrawn) return;
     const stale = !!block && block.stale === true;
     const hasBal = !!block && block.balance !== null && block.balance !== undefined;
+    const hand = hasBal ? null : roHandOver(b, v);     // the last known balance while no live one is drawn
+    const json = JSON.stringify([block, hand]);
+    if (json === roDrawn) return;
     if (hasBal) roValue(roUi.balV, roUi.balV, roForm(block.balance, RO_FIGURE));
+    else if (hand) roValue(roUi.balV, roUi.balV, hand.text);
+    roBalKey(hand);
+    roUi.bal.classList.toggle("si--last", !!hand);
     roUi.bal.classList.toggle("is-stale", hasBal && stale);
-    show(roUi.bal, hasBal);
+    show(roUi.bal, hasBal || !!hand);
     const ship = block && roObj(block.ship) ? block.ship : null;
     if (ship) drawBand(ship, block, stale);
     roUi.band.classList.toggle("is-stale", !!ship && stale);
@@ -2615,6 +2649,61 @@
     return out;
   }
 
+  /* The idle view's "Last known" block (T539 stage K2: PLAN §5.8 part 5, design/idle/IDLE-LAST.md,
+     variant 2, the user's choice of Dec 9): what the dashboard last held when the game closed, each
+     value with its own time ("As of 1:11 PM", "As of Dec 8, 8:03 PM"), so an old balance is never read
+     as the current one. From the idle model's `last_known` (the model's `last` is the hello's since
+     line), the payload's `last` object (dashboard/STATE.md). Taken as renderReadouts takes a value: a
+     figure of RO_FIGURE's form, a percent of RO_PERCENT's, a time of 1 to RO_WORD_MAX characters, the
+     ship's name of 1 to LK_NAME_MAX, a fill a number from 0 to 1, a tone "warn" or "bad" or none; a
+     part with anything else is not drawn, and a block with neither a balance nor a ship is no block
+     at all (the view as it was). The head's right side says "Cut short" with its time only when the
+     recording was cut short. A balance over LK_LONG characters puts the block in one column
+     (`lastk--long`): its column is max-content, never cut and never smaller. */
+  const LK_NAME_MAX = 64;              // the ship's name: the reference table's names reach 42
+  const LK_LONG = 11;                  // characters of a balance ("999,999,999") that still sit beside the ship
+  function lkFuel(f) {
+    if (!roObj(f)) return null;
+    const text = roForm(f.text, RO_PERCENT), asOf = roWord(f.as_of);
+    const fill = typeof f.fill === "number" && f.fill >= 0 && f.fill <= 1 ? f.fill : null;
+    return text && asOf && fill !== null ? { text: text, fill: fill, tone: f.tone === "warn" || f.tone === "bad" ? f.tone : null, as_of: asOf } : null;
+  }
+  function lastKnown(x) {
+    if (!roObj(x)) return null;
+    let bal = null, ship = null;
+    if (roObj(x.balance)) {
+      const text = roForm(x.balance.text, RO_FIGURE), asOf = roWord(x.balance.as_of);
+      if (text && asOf) bal = { text: text, as_of: asOf };
+    }
+    if (roObj(x.ship)) {
+      const name = typeof x.ship.name === "string" && x.ship.name.length > 0 && x.ship.name.length <= LK_NAME_MAX ? x.ship.name : null;
+      const asOf = roWord(x.ship.as_of);
+      if (name && asOf) ship = { name: name, as_of: asOf, fuel: lkFuel(x.ship.fuel), qt: lkFuel(x.ship.qt_fuel) };
+    }
+    if (!bal && !ship) return null;
+    // cut: null after a clean close; else the head's words ("Cut short", and its time when there is one)
+    const cut = x.cut_short === true ? "Cut short" + (roWord(x.when_text) ? " " + x.when_text : "") : null;
+    return { bal: bal, ship: ship, cut: cut, long: !!bal && bal.text.length > LK_LONG };
+  }
+  function drawLastKnown(d) {
+    const row = (key, f) => f ? h("span", "lastk__row" + (f.tone === "warn" ? " lastk__row--warn" : f.tone === "bad" ? " lastk__row--bad" : ""),
+      h("span", "lastk__k", key), meter(f.fill, "meter--live"), h("b", "lastk__v", f.text), h("span", "asof", "As of " + f.as_of)) : null;
+    let ship = null;
+    if (d.ship) {
+      const name = h("b", "lastk__name", d.ship.name);
+      name.title = d.ship.name;
+      ship = h("div", "lastk__ship", name, h("span", "asof", "As of " + d.ship.as_of), row("H2", d.ship.fuel), row("QT", d.ship.qt));
+    }
+    const n = h("section", "",
+      h("h2", "label", h("span", "cap", "Last known"), d.cut ? h("span", "asof lastk__when", icon("warn"), d.cut) : null),
+      h("div", "lastk__body",
+        d.bal ? h("div", "lastk__bal", h("p", "fig__line", h("b", "fig__num num", d.bal.text), h("span", "fig__unit", "aUEC")),
+                  h("p", "asof", "As of " + d.bal.as_of)) : null,
+        ship));
+    n.setAttribute("aria-label", "Last known");
+    return n;
+  }
+
   function vIdle(m) {
     const out = [];
     out.push(B("hello", "idle__hello", { t: m.title, l: m.last }, (d) => h("div", "", t("h1", "idle__state", d.t || "Nothing running"), d.l ? t("p", "idle__since", d.l) : null)));
@@ -2623,6 +2712,9 @@
       // a label on two lines where its fifth of a portrait view is too narrow ("aUEC from sales", T221)
       out.push(B("facts", "facts figs frame", facts, (d) => h("div", "", d.map((x) => h("div", "fig", h("p", "fig__line", h("b", "fig__num num", x.value)), t("p", "fig__sub", x.label, 2))))));
     }
+    // the last known values, after the facts and before the bottom row, which keeps margin-top: auto
+    const known = lastKnown(m.last_known);
+    if (known) out.push(B("last", "lastk frame" + (known.long ? " lastk--long" : ""), known, drawLastKnown));
     const lists = m.lists || [];
     if (m.next || (m.notes || []).length || lists.length) {
       out.push(B("bottom", "idle__bottom", { next: m.next, notes: m.notes || [], lists: lists }, (d) => {

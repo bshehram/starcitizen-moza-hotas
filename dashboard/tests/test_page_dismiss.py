@@ -308,6 +308,11 @@ class TheX(unittest.TestCase):
         a = cls.page.js("window.scdash.post('/api/view', {view: 'now'})")
         if not (a and a.get("ok")):
             raise AssertionError(a)
+        # the tests start on Now, as drawn: the answer to the post comes before the message that draws it, and
+        # without the base page below (no git, an export) nothing else gives that message the time to come
+        if not cls.page.wait("document.getElementById('view-host').className === 'v v--now' && window.__dx.last"
+                             " && window.__dx.last.board.view.name === 'now'", 15):
+            raise AssertionError("the page did not draw Now")
         cls.base = None
         if cls.files:
             cls.base = open_base(cls.edge, cls.scene.url, cls.files)
@@ -578,6 +583,9 @@ class TheX(unittest.TestCase):
     # --- DX-R51
     def test_dx_r51_a_click_the_band_moved_under_is_not_taken(self):
         p = self.page
+        # another band first, so that B1 at t0 is a rebuild whatever a test before left drawn (r46 ends on B1,
+        # and r47, which draws others after it, is skipped where the base commit is not there)
+        self.feed([])
         n0 = self.sent()
         t0 = p.js("Date.now()") + 100000
         p.js("window.__dx.now = %d" % t0)
