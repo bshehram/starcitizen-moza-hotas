@@ -1910,6 +1910,7 @@ PICKER_NAMES = {
     "at": "the component's own index of a ticked row in the draft",
     "pickable": "the contract table's rows carry a pickable flag of their own (CB2 B1)",
     "tier": "the contract table's tier choices each name their own tier key (CB2 B1)",
+    "sell": "the goods table's rows carry a sell entry of their own, and its captions say 'you sell' and 'sell in' (CG2 B1)",
 }
 # Names only the ore catalog's rows carry: nowhere in app.js outside the ore table.
 CATALOG_ONLY = ("found_text", "tier_rank", "top_rocks")
@@ -2005,7 +2006,8 @@ class OreTable(unittest.TestCase):
 
     def test_the_cells_fields_are_read_only_by_the_columns(self):
         own = sorted(self.fields - set(PICKER_NAMES))
-        self.assertTrue({"sell", "crafts", "refine", "found_text", "tier_rank", "top_rocks"} <= set(own), own)
+        self.assertTrue({"crafts", "refine", "found_text", "tier_rank", "top_rocks"} <= set(own), own)
+        self.assertIn("sell", self.fields, "the ore columns read sell (the goods table reads its own: PICKER_NAMES)")
         picker = self.parts["picker"]
         self.assertEqual([w for w in own if re.search(r"(?<![\w$])%s(?![\w$])" % re.escape(w), picker)], [],
                          "a catalog row's field read in the picker outside the ore columns (NP-R47)")

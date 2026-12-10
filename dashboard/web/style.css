@@ -2530,6 +2530,40 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .otab__brk { flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--s-2)); }
 .otab--fam .otab__bar > .pbtn--quiet { margin-left: auto; }
 
+/* ------------------------------------------------------------- the goods table (stage CG2 part B1;
+   design/updates/cargo/CARGO.md, "Each element": the goods table; its cargo.css): the ore table's component with
+   its own columns, as a layer over the view region only (U111). Line 1: tick, Goods, Margin, Buy at, Sell at; line 2
+   the here line (at a place) and the systems. From 1700 px the here line stands as two columns, Buy here and Sell
+   here, on line 1 (`.otab--here`: only at a place); the second line keeps the systems. */
+.otab--goods .otab__cols, .otab--goods .orow {
+  grid-template-columns: 40px minmax(0, 1.25fr) 132px minmax(0, 1.3fr) minmax(0, 1.3fr); }
+.grow__h { display: none; }
+.grow__what { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.grow__name { min-width: 0; font: 500 var(--t-m)/1.2 var(--f-ui); color: var(--c-text); }
+.grow__no { flex: none; color: var(--c-text-3); font-size: var(--t-s); }
+.orow--nopick .grow__name { color: var(--c-text-2); }
+.grow__m { text-align: right; white-space: nowrap; font-size: var(--t-m); color: var(--c-text); }
+.grow__m--neg { color: var(--c-text-3); }   /* a margin below 0: muted, its text as sent */
+.grow__p { min-width: 0; color: var(--c-text-2); font-size: var(--t-s); }
+.grow__p .num { color: var(--c-text); font-size: var(--t-m); font-weight: 500; }
+.otab--goods .colh--num { justify-self: end; }
+.otab--goods .colh:disabled { cursor: default; }   /* the quiet heads: the here columns and the second line do not sort */
+.otab--goods .colh:disabled:hover { color: var(--c-text-3); }
+@container view (min-width: 1700px) {
+  .otab--goods .otab__cols, .otab--goods .orow {
+    grid-template-columns: 40px minmax(0, 1.2fr) 132px minmax(0, 1.25fr) minmax(0, 1.25fr) 150px 150px; }
+  .orow .grow__h { display: block; text-align: right; white-space: nowrap; color: var(--c-text); font-size: var(--t-m); }
+  .colh.grow__h { display: inline-flex; justify-self: end; }   /* the heads keep the quiet head's type (not the cells') */
+  .orow__f.grow__n2, .colh.grow__n2 { display: none; }
+  .otab--goods .orow__line2, .otab--goods .otab__cols2 { display: flex; }
+}
+.otab--goods:not(.otab--here) .grow__h, .otab--goods:not(.otab--here) .grow__n2 { display: none; }
+@container view (min-width: 1700px) {
+  .otab--goods:not(.otab--here) .otab__cols, .otab--goods:not(.otab--here) .orow {
+    grid-template-columns: 40px minmax(0, 1.2fr) 132px minmax(0, 1.3fr) minmax(0, 1.3fr); }
+}
+.otab--goods .otab__bar > .pbtn--quiet { margin-left: auto; }
+
 /* ------------------------------------------------------------- S3: the place chooser */
 .places { display: flex; flex-direction: column; gap: var(--s-3); min-height: 0; flex: 1 1 auto; }
 .places__bar { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }

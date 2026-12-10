@@ -247,14 +247,15 @@ class ContractTableInTheBrowser(unittest.TestCase):
         self.assertEqual(self.page.js("window.__trk.errs"), [], "no error on the page")
         self.assertEqual(self.page.js("window.__guard.markup"), [], "no markup from text")
 
-    # --- UP-R44: one table function, two specs (static)
+    # --- UP-R44: one table function, three specs (static; the goods table's, stage CG2 part B1, the third)
     def test_one_table_function_two_specs(self):
         src = APP.read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"function otabTable\(", src)), 1)
         self.assertEqual(len(re.findall(r"otabTable\(ORE_TABLE,", src)), 1)
         self.assertEqual(len(re.findall(r"otabTable\(CONTRACT_TABLE,", src)), 1)
+        self.assertEqual(len(re.findall(r"otabTable\(GOODS_TABLE,", src)), 1)
         self.assertEqual(len(re.findall(r"otab: \(spec, rows, st\) => \{ const tb = otabTable\(spec,", src)), 1, "the test hook (P4b)")
-        self.assertEqual(len(re.findall(r"otabTable\(", src)), 4, "the definition, the two specs' calls and the test hook, nothing else")
+        self.assertEqual(len(re.findall(r"otabTable\(", src)), 5, "the definition, the three specs' calls and the test hook, nothing else")
         self.assertEqual(len(re.findall(r'h\("div", "orow"', src)), 1, "a row is built in the component alone")
         part = src[src.index("// ---------------------------------------------------------------- the contract table"):
                    src.index("// ---- the desk panel's Picked part (S5)")]

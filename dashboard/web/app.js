@@ -5073,7 +5073,7 @@
   }
 
   // ---- the catalog
-  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
   /* A catalog is fetched as a home first shows, and again when a message names a revision other than
      the one held, once per revision the message names (T533): an answer of another revision is held as
      it is. Before, every draw fetched again, and the answer's own draw is one, so a service that named a
@@ -5123,7 +5123,7 @@
      (the field's label and its order of dropping: the lowest goes first; `field: false`: a head on the
      second line only, whose row draws no field there), and `head` null for a column with no first-line
      head or cell. A spec may add `choice(row, q, on)` (a ticked row's choice instead of the lowest
-     quality: the contract table's tier), `lines(row, ctx)` (lines of the row's own right under its first
+     quality: the contract table's tier; null for none, the goods table's), `lines(row, ctx)` (lines of the row's own right under its first
      line, before the second: the contract table's site lines; a row's extra lines go here),
      `under(row, ctx)` (a block of the row's own under its second line and above the lowest quality:
      the ore table's open spot list, T536) and `rowCls(row, ctx)` (one more class for the row). The tick, the refused
@@ -5224,7 +5224,8 @@
     if (fields.length) row.appendChild(h("p", "orow__line2", fields));
     const under = spec.under ? spec.under(r, ctx) : null;
     if (under) row.appendChild(under);
-    if (at >= 0) row.appendChild(spec.choice ? spec.choice(r, st.draft[at].q, on) : otabQuality(id, st.draft[at].q, ctx.steps || [], on));
+    const choice = at < 0 ? null : spec.choice ? spec.choice(r, st.draft[at].q, on) : otabQuality(id, st.draft[at].q, ctx.steps || [], on);
+    if (choice) row.appendChild(choice);
     if (refused) row.appendChild(h("p", "orow__refuse", icon("warn"), "Six at most: untick one to pick " + spec.name(r) + "."));
     return row;
   }
@@ -5686,8 +5687,8 @@
       L.dataset.kind = kind || "";
       pk.homes.layer = null;
       pk.placesKey = "";
-      if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : "places"));
-      L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : "Ores");
+      if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : kind === "goods" ? "otab otab--goods" : "places"));
+      L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : kind === "goods" ? "Goods" : "Ores");
     }
     show(L, !!kind);
     return kind ? L.firstChild : null;
@@ -5701,10 +5702,12 @@
     const sc = pk.sort && ORE_COLUMNS.find((c) => c.key === pk.sort.key);
     if (sc && sc.can && !sc.can(pkCtx())) { pk.sort = null; pk.scrollReset = true; pk.gen++; }
     ctRefresh();
+    gtRefresh();
     const lr = pkLayerRoot();
     if (lr && pk.layer === "table") homeSync(lr, "layer");
     else if (lr && pk.layer === "places" && (pk.placesKey !== placesKey() || pk.placesGen !== pk.gen)) placesDraw(lr);
     else if (lr && pk.layer === "contracts") ctHome(lr);
+    else if (lr && pk.layer === "goods") gtHome(lr);
     const vr = pk.viewRoot;
     if (vr && vr.isConnected) {
       if (pk.layer) {
@@ -5717,6 +5720,7 @@
     pk.scrollReset = false;
     if (pkOnScreen()) catEnsure();
     if (pk.layer === "contracts") ctEnsure();
+    if (pk.layer === "goods") gtEnsure();
   }
   function pkViewRoot() {              // the table in Mining's place: one node, kept across messages
     if (!pk.viewRoot) pk.viewRoot = h("div", "otab");
@@ -5731,6 +5735,7 @@
     pk.msgs++;
     pk.p = picksOf(b);
     ctHear();
+    gtHear();
     if (!pk.p) {                       // an older service: no picker
       pk.layer = null;
       pkLayerRoot();
@@ -6073,7 +6078,7 @@
     const ores = pkStored(), pl = pkPlace();
     const some = ores.length > 0 || !!(pl && pl.from === "pick");
     const pin = pkObj(pk.p.pin);
-    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out],
+    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out], !!gt.g,
                                 pin && [pin.mission, pin.title, pin.text, pin.waiting === true]]);
     if (key === pk.panelKey) return;
     pk.panelKey = key;
@@ -6090,6 +6095,7 @@
       grp("place", "Place", h("dd", "clamp1", pl ? [h("b", "", pkStr(pl.name) || pl.spot), src ? " · " + src : null]
                                                  : "None picked; the log names none")),
       ct.g ? contractsGroup() : null,
+      gt.g ? goodsGroup() : null,
       pin ? pinGroup(pin) : null);
     const open = pkButton("", "find", some ? "Ore table" : "Pick ores", pkFromPanel);
     const clear = some ? pkButton("pbtn--quiet", "x", "Clear", (e) => pkClear(e.currentTarget, e)) : null;
@@ -6130,6 +6136,317 @@
                 h("dd", "", pkStr(pin.title) ? t("b", "", pin.title) : null, when ? h("span", "ppick__when", when) : null,
                   h("div", "ppick__acts", open, clear)));
     g.dataset.group = "pin";
+    return g;
+  }
+
+  // ---------------------------------------------------------------- the goods table (stage CG2 part B1)
+  /* design/updates/cargo/CARGO.md ("Each element": the goods table; "How many fit"); UPDATES §5.4, §5.8, UP-R44;
+     rulings U111, U113. The ore table's component (`otabTable`) over a third spec, GOODS_TABLE, with the goods
+     catalog's own state `gt` beside the ores' `pk` and the contracts' `ct` (one state per catalog: the catalog held,
+     its fetch through `catFetch`, the draft, the sort, the filters, the send). A layer only, over the view region
+     (`#layer`, kind "goods"), with Back; opened by `gtOpenTable()`, the one way in of part B1 (the desk panel's
+     "Goods table"; part B2's ways in call it too). The draft is [{id: key, q: null}] in ticked order, at most
+     `picks.goods.max`: page state that survives messages and a view changing under the layer, dropped by Back and
+     by a message that carries the list sent; the send is `POST /api/picks/group` with
+     `{"group": "goods", "items": [{"key"}]}`. The page places the catalog's words and words nothing of a row: a
+     figure is drawn as sent, with its own day in brackets when it has one; the only look by a number is a margin
+     below 0, muted. "The here" is `picks.goods.here`, a key of each row's `at`: its line (two columns from 1700 px)
+     and the filters "Sold here" (a row whose `at[here].buy` is not null: the terminal sells it) and "Bought here"
+     (`at[here].sell` not null) stand only while it is not null. Not drawn at all against a payload with no
+     `picks.goods` group or no `goods` key in `picks.catalog_revs` (an older service: no door, no table). */
+  const gt = {
+    g: null,                 // the message's `picks.goods` group, or null (an older service: no table)
+    rev: null,               // the message's `picks.catalog_revs.goods`
+    here: null, hereName: null,   // `picks.goods.here` (a key of a row's `at`) and `here_name`
+    cat: null,               // the catalog held: {rev, prices_from, goods_text, rows}
+    cstate: "none", cerr: "", cseq: 0, asked: null,   // asked: as the ores' (catEnsure)
+    draft: null, touched: false, refused: null,
+    sort: null,              // {key, dir}: a head chosen; null: the opening order (the ticked rows, then the margin)
+    f: { system: null, sold: false, bought: false },
+    first: new Set(),        // the rows ticked when the table opened: they stand first in the opening order
+    sent: null, sending: false, sendTimer: 0, sentMsg: 0,
+    gen: 0, home: null, scrollReset: false, rowsAt: 0,
+  };
+  const GT_LEFT_OUT = "Not in the price table";
+  const GT_NO_PRICE = "No price table on this PC: there are no goods to pick.";
+  function gtStored() {               // the message's picked goods, as a draft's entries
+    const xs = gt.g && Array.isArray(gt.g.items) ? gt.g.items : [];
+    return xs.filter((x) => pkObj(x) && pkStr(x.key)).map((x) => ({ id: x.key, q: null }));
+  }
+  function gtMax() { return gt.g && num(gt.g.max) && gt.g.max >= 1 ? Math.floor(gt.g.max) : MAX_PICKS; }
+  function gtHear() {                 // a message: the goods group, the catalog's revision, the place here
+    const p = pk.p, revs = p ? pkObj(p.catalog_revs) : null, g = p ? pkObj(p.goods) : null;
+    gt.g = g && revs && Object.prototype.hasOwnProperty.call(revs, "goods") ? g : null;
+    gt.rev = revs ? pkStr(revs.goods) : null;
+    const here = gt.g ? pkStr(gt.g.here) : null;
+    if (here !== gt.here) { gt.here = here; gt.gen++; }   // the here line and the filters: the rows drawn afresh
+    gt.hereName = gt.g && here ? pkStr(gt.g.here_name) : null;
+    if (!gt.g && pk.layer === "goods") pk.layer = null;
+    if (gtSentShown()) gtSentArrived();
+  }
+  function gtRefresh() {              // an untouched draft is the message's picks, and goes with the table off screen
+    if (gt.draft && !gt.touched && !pkSame(gt.draft, gtStored())) {
+      gt.draft = pk.layer === "goods" ? gtStored() : null; gt.refused = null; gt.gen++;
+    } else if (gt.draft && !gt.touched && pk.layer !== "goods") gt.draft = null;
+  }
+  function gtEnsure() {               // fetched once per revision the message names, as the ores' catalog (catEnsure)
+    if (!gt.g || gt.cstate === "loading" || gt.cstate === "failed") return;
+    if (gt.cstate === "held" && (!gt.rev || gt.rev === gt.cat.rev || gt.rev === gt.asked)) return;
+    gt.asked = gt.rev;
+    gtLoad();
+  }
+  function gtLoad() { catFetch(gt, "/api/catalog/goods", gtModel, "the answer was not a goods table", gtDraw); }
+  function gtModel(a) {
+    if (!pkObj(a) || !Array.isArray(a.rows)) return null;
+    return { rev: pkStr(a.rev), prices_from: pkStr(a.prices_from), goods_text: pkStr(a.goods_text),
+             rows: a.rows.filter((r) => pkObj(r) && pkStr(r.key)) };
+  }
+
+  // ---- its columns (the only code that reads a goods catalog row's cells)
+  const gtVal = (x) => (pkObj(x) && num(x.value) ? x.value : null);
+  function gtAt(x) {                  // BUY AT and SELL AT: the price, its day in brackets, the place; none without a price
+    if (!pkObj(x) || !pkStr(x.price)) return null;
+    return [h("b", "num", x.price), pkStr(x.date) ? [" ", h("span", "fdate", "(" + x.date + ")")] : null, pkStr(x.at) ? " " + x.at : null];
+  }
+  function gtHereOf(r) {              // the row's entry for the place here, or null
+    const at = pkObj(r.at);
+    return gt.here && at && Object.prototype.hasOwnProperty.call(at, gt.here) ? pkObj(at[gt.here]) : null;
+  }
+  const gtFig = (fig, day) => (pkStr(fig) ? fig + (pkStr(day) ? " (" + day + ")" : "") : null);   // a figure with its day, when it has one
+  function gtHereLine(r) {            // "you buy 7,300 (Dec 1) · you sell 6,900 (Nov 28)", each half only with its figure
+    const x = gtHereOf(r);
+    if (!x) return null;
+    const b = gtFig(x.buy, x.buy_date), s = gtFig(x.sell, x.sell_date);
+    return [b ? "you buy " + b : null, s ? "you sell " + s : null].filter(Boolean).join(" · ") || null;
+  }
+  function gtSystems(r) {             // "Buy in Stanton · sell in Pyro", a missing half left out
+    const b = pkObj(r.buy), s = pkObj(r.sell);
+    const bs = b ? pkStr(b.system) : null, ss = s ? pkStr(s.system) : null;
+    return [bs ? "Buy in " + bs : null, ss ? (bs ? "sell in " : "Sell in ") + ss : null].filter(Boolean).join(" · ") || null;
+  }
+  function gtName(r) {                // the name, and "can't be picked" beside it when the row is not pickable
+    const n = h("span", "grow__name clamp1", r.key);
+    n.title = r.key;
+    return [n, r.pickable === true ? null : h("span", "grow__no", "can't be picked")];
+  }
+  const gtNever = () => false;        // the here columns and the second line's heads do not sort (quiet heads)
+  const GOODS_COLUMNS = [
+    { key: "key", head: "Goods", dir: 1, hcls: "", ccls: "grow__what", sort: (r) => r.key, cell: gtName },
+    { key: "margin", head: "Margin", dir: -1, hcls: "colh--num", ccls: "grow__m num",
+      extra: (r) => (gtVal(r.margin) !== null && r.margin.value < 0 ? "grow__m--neg" : ""),
+      sort: (r) => gtVal(r.margin), cell: (r) => (pkObj(r.margin) ? pkStr(r.margin.text) : null) },
+    { key: "buy", head: "Buy at", dir: 1, hcls: "", ccls: "grow__p clamp1", sort: (r) => gtVal(r.buy), cell: (r) => gtAt(r.buy) },
+    { key: "sell", head: "Sell at", dir: -1, hcls: "", ccls: "grow__p clamp1", sort: (r) => gtVal(r.sell), cell: (r) => gtAt(r.sell) },
+    { key: "here_buy", head: "Buy here", dir: 1, hcls: "colh--quiet grow__h", ccls: "grow__h num", can: gtNever, sort: () => null,
+      cell: (r) => { const x = gtHereOf(r); return x ? gtFig(x.buy, x.buy_date) : null; } },
+    { key: "here_sell", head: "Sell here", dir: 1, hcls: "colh--quiet grow__h", ccls: "grow__h num", can: gtNever, sort: () => null,
+      cell: (r) => { const x = gtHereOf(r); return x ? gtFig(x.sell, x.sell_date) : null; } },
+    // the second line: the here line (under 1700 px), then the systems
+    { key: "here", head: null, dir: 1, can: gtNever, sort: () => null, cell: gtHereLine, line2: { label: "Here", drop: 2, fcls: "grow__n2", hcls: "grow__n2" } },
+    { key: "systems", head: null, dir: 1, can: gtNever, sort: () => null, cell: gtSystems, line2: { label: "Systems", drop: 1 } },
+  ];
+  function gtOpen(rows, ctx) {        // the rows ticked at the opening first, then the margin, the highest first; no margin last; ties by name
+    const first = ctx.first || new Set();
+    const by = (a, b) => {
+      const x = gtVal(a.margin), y = gtVal(b.margin);
+      if (x === null || y === null) { if (x !== y) return x === null ? 1 : -1; } else if (x !== y) return y - x;
+      return pkCmp(a.key, b.key);
+    };
+    return rows.filter((r) => first.has(r.key)).sort(by).concat(rows.filter((r) => !first.has(r.key)).sort(by));
+  }
+  const GOODS_TABLE = { columns: GOODS_COLUMNS, id: (r) => r.key, name: (r) => r.key, can: (r) => r.pickable === true,
+                        open: gtOpen, marked: () => "margin", choice: () => null, rowCls: () => "grow" };
+  function gtKeep(r) {                // the filters: the system on either side; with a place here, Sold here and Bought here
+    const f = gt.f, b = pkObj(r.buy), s = pkObj(r.sell);
+    if (f.system && !((b && b.system === f.system) || (s && s.system === f.system))) return false;
+    if (!gt.here) return true;
+    const x = gtHereOf(r);
+    if (f.sold && !(x && pkStr(x.buy))) return false;
+    return !(f.bought && !(x && pkStr(x.sell)));
+  }
+  function gtSystemsOf(rows) {        // the systems the rows name on either side, A to Z
+    const all = new Set();
+    for (const r of rows) for (const x of [pkObj(r.buy), pkObj(r.sell)]) if (x && pkStr(x.system)) all.add(x.system);
+    return Array.from(all).sort(pkCmp);
+  }
+
+  // ---- its home in the layer: the top (title, the catalog's line, the filters, the count, the send, Back), heads, rows
+  function gtSendWords(n) {
+    const goods = n === 1 ? "1 good" : n + " goods";
+    return gt.sending ? "Showing " + goods + "…" : n ? "Show " + goods : "Show goods";
+  }
+  function gtLeftOut() {
+    const n = gt.g ? gt.g.left_out : null;
+    return Number.isInteger(n) && n > 0 ? String(n) : null;
+  }
+  function gtTopKey() {
+    return JSON.stringify([gt.cstate, gt.draft ? gt.draft.length : 0, !!gt.refused, gt.sending, gtStored().length === 0, gtMax(), gtLeftOut(),
+                           gt.here, gt.hereName]);
+  }
+  function gtTop() {
+    const held = gt.cstate === "held" && gt.cat.rows.length > 0;
+    const title = h("div", "otab__title", h("h1", "act__kind", icon("box"), "Goods"));
+    const top = h("div", "otab__top", title);
+    const back = pkButton("pbtn--quiet" + (held ? "" : " pbtn--sm"), "x", "Back", (e) => { if (e.detail < 2) gtBack(); });
+    if (!held) { title.appendChild(back); return top; }
+    // the catalog's count, then the place here when there is one; the prices' source once at the right
+    const line = [gt.cat.goods_text, gt.here && gt.hereName ? "at " + gt.hereName : null].filter(Boolean).join(" · ");
+    if (line) title.appendChild(h("p", "otab__place", h("span", "otab__src", line)));
+    if (gt.cat.prices_from) title.appendChild(h("span", "asof", gt.cat.prices_from));
+    const radio = (v) => {
+      const inp = h("input", "");
+      inp.type = "radio";
+      inp.name = "g-sys";
+      inp.checked = gt.f.system === v;
+      inp.addEventListener("change", () => { if (inp.checked) gtFilter("system", v); });
+      const b = h("label", "seg__b", inp, v === null ? "All" : v);
+      if (v !== null) b.dataset.value = v;
+      return b;
+    };
+    const systems = gtSystemsOf(gt.cat.rows);
+    const sys = systems.length ? h("div", "seg", systems.concat([null]).map(radio)) : null;
+    if (sys) { sys.setAttribute("role", "radiogroup"); sys.dataset.filter = "system"; }
+    const box = (name, words) => {
+      const inp = h("input", "");
+      inp.type = "checkbox";
+      inp.checked = gt.f[name];
+      inp.addEventListener("change", () => gtFilter(name, inp.checked));
+      const b = h("label", "seg__b", inp, words);
+      b.dataset.value = name;
+      return b;
+    };
+    const here = gt.here ? h("div", "seg", box("sold", "Sold here"), box("bought", "Bought here")) : null;
+    if (here) here.dataset.filter = "here";
+    const n = gt.draft ? gt.draft.length : 0;
+    const send = pkButton("otab__send", "check", gtSendWords(n), (e) => gtSend(e.currentTarget, e));
+    send.disabled = n === 0 || gt.sending;
+    const brk = h("span", "otab__brk");
+    brk.setAttribute("aria-hidden", "true");
+    top.appendChild(h("div", "otab__bar", sys, here, back, brk,
+                      h("p", "otab__count" + (gt.refused ? " otab__count--full" : ""), h("b", "num", String(n)), " of " + gtMax() + " picked"),
+                      send));
+    const left = gtLeftOut();
+    if (left) top.appendChild(h("p", "otab__left", icon("dot"), h("span", "", GT_LEFT_OUT + ":"), h("span", "num", left)));
+    if (!gtStored().length && !n) {
+      top.appendChild(h("p", "otab__first", "Tick up to six goods to see them as cards on Cargo: where each is cheapest, where it pays most, and the margin."));
+    }
+    return top;
+  }
+  const gtOn = {
+    tick(id, name, e) {
+      if (notTaken(e, gt.rowsAt) || !gt.draft) return;
+      const i = gt.draft.findIndex((d) => d.id === id);
+      if (i >= 0) { gt.draft.splice(i, 1); gt.refused = null; }
+      else if (gt.draft.length >= gtMax()) gt.refused = id;     // refused in place; the draft keeps its six
+      else { gt.draft.push({ id: id, q: null }); gt.refused = null; }
+      gt.touched = true;
+      gtDraw();
+    },
+    quality() {},                     // a good has no choice of its own
+    sort(c, e) {
+      if (notTaken(e, gt.rowsAt)) return;
+      gt.sort = gt.sort && gt.sort.key === c.key ? { key: c.key, dir: -gt.sort.dir } : { key: c.key, dir: c.dir };
+      gt.scrollReset = true;
+      gtDraw();
+    },
+  };
+  function gtFilter(name, v) {
+    gt.f[name] = v;
+    gt.scrollReset = true;
+    gtDraw();
+  }
+  function gtDraw() { gt.gen++; pkRefresh(); }
+  function gtHome(root) {
+    root.classList.toggle("otab--here", !!gt.here);
+    const old = gt.home;
+    if (old && old.root === root && old.gen === gt.gen && root.firstChild) {
+      const key = gtTopKey();         // a message: the top alone, when what it shows changed
+      if (key !== old.topKey) { const top = gtTop(); old.top.replaceWith(top); old.top = top; old.topKey = key; }
+      return;
+    }
+    const keep = old && old.root === root && old.tb && !gt.scrollReset ? old.tb.rows.scrollTop : 0;
+    root.textContent = "";
+    const hm = { root: root, gen: gt.gen, top: gtTop(), topKey: gtTopKey(), tb: null };
+    gt.home = hm;
+    root.appendChild(hm.top);
+    gt.scrollReset = false;
+    if (gt.cstate !== "held") { root.appendChild(otabState(gt, "goods table", gtLoad)); return; }
+    const st = { sort: gt.sort, draft: gt.draft || [], refused: gt.refused, keep: gtKeep };
+    const tb = otabTable(GOODS_TABLE, gt.cat.rows, st, { first: gt.first }, gtOn);
+    if (!gt.cat.rows.length) {        // no price table: the heads and the line that says so
+      root.append(tb.heads, h("div", "otab__state", h("p", "otab__left", GT_NO_PRICE)));
+      return;
+    }
+    hm.tb = tb;
+    root.append(tb.heads, tb.rows);
+    tb.rows.scrollTop = keep;
+    gt.rowsAt = Date.now();
+  }
+
+  // ---- opening, closing, the send
+  /* The one way in: the layer over the view region, the filters on all, the ticked rows first. */
+  function gtOpenTable() {
+    if (!gt.g) return;
+    if (!gt.draft) { gt.draft = gtStored(); gt.touched = false; }
+    gt.first = new Set(gt.draft.map((d) => d.id));
+    gt.f = { system: null, sold: false, bought: false };
+    gt.refused = null;
+    gt.scrollReset = true;
+    pk.layer = "goods";
+    gtDraw();
+  }
+  function gtFromPanel(e) {           // the desk panel's "Goods table"
+    if (e && e.detail > 1) return;
+    closePanel();
+    gtOpenTable();
+  }
+  function gtBack() {                 // Back: the draft is dropped; the sort stays
+    gt.draft = null;
+    gt.touched = false;
+    gt.refused = null;
+    pk.layer = null;
+    gtDraw();
+  }
+  function gtSentShown() {            // a message newer than the send carries the list sent
+    return !!(gt.sent && gt.g && pk.msgs > gt.sentMsg && pkSame(gtStored(), gt.sent));
+  }
+  function gtSentArrived() {
+    gt.sent = null;
+    gt.sending = false;
+    clearTimeout(gt.sendTimer);
+    gt.draft = null;
+    gt.touched = false;
+    gt.refused = null;
+    if (pk.layer === "goods") pk.layer = null;
+    gt.gen++;
+  }
+  async function gtSend(btn, e) {
+    if (!gt.draft || !gt.draft.length || gt.sending || busy || (e && e.detail > 1)) return;
+    const list = gt.draft.map((d) => ({ id: d.id, q: null }));
+    gt.sent = list;
+    gt.sentMsg = pk.msgs;
+    gt.sending = true;
+    btn.lastChild.textContent = gtSendWords(list.length);
+    let took = false;
+    await change("/api/picks/group", { group: "goods", items: list.map((d) => ({ key: d.id })) }, btn, "The pick list", () => { took = true; }, e);
+    if (!took) {                       // refused, or no answer: the draft stays as it was
+      gt.sent = null;
+      gt.sending = false;
+      btn.lastChild.textContent = gtSendWords(gt.draft ? gt.draft.length : 0);
+    } else if (gtSentShown()) {
+      gtSentArrived();                 // the message came before the answer
+    } else {
+      clearTimeout(gt.sendTimer);
+      gt.sendTimer = setTimeout(() => { gt.sending = false; guarded("picker", pkRefresh); }, CHANGE_HOLD_MS);
+    }
+    guarded("picker", pkRefresh);
+  }
+  /* "Picked"'s GOODS group as part B1 leaves it: its one door, "Goods table". Part B2 draws the group whole around it
+     (the items, `text`, `left_out`, Clear, the switch). Drawn only with the goods table's way in (`gt.g`). */
+  function goodsGroup() {
+    const g = h("div", "ppick__grp", h("dt", "cap", "Goods"),
+                h("dd", "", h("div", "ppick__acts", pkButton("pbtn--sm", "find", "Goods table", gtFromPanel))));
+    g.dataset.group = "goods";
     return g;
   }
 
