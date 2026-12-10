@@ -1792,10 +1792,15 @@
     }
     // stage CG2 part A1: "Your stops there" (`stops_there`, the held cargo contracts' stops at the destination),
     // after the plan's list and before the place's own "On arrival"; it gives way at 7.3, after "On arrival" (7.5)
+    // stage CG2 part A2: beside it "What terminals there buy and sell" (`goods_there`, T277's words from the terminal's
+    // side, each dated), its lines on up to two lines; it gives way at 7.4, before "Your stops there"
     const there = cbList(m.stops_there).map((x) => cbStr(x.text)).filter(Boolean);
-    if (there.length) {
-      out.push(B("there", "cg-there", { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: there }, (d) => h("div", "",
-        cut(hBlock("Your stops there", pkStr(d.at), h("ul", "hlist", d.lines.map((x) => h("li", "", icon("box"), t("span", "", x, 1))))), 7.3))));
+    const prices = cbList(m.goods_there).map((x) => cbStr(x.text)).filter(Boolean);
+    if (there.length || prices.length) {
+      out.push(B("there", "cg-there", { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: there, prices: prices }, (d) => h("div", "",
+        d.lines.length ? cut(hBlock("Your stops there", pkStr(d.at), h("ul", "hlist", d.lines.map((x) => h("li", "", icon("box"), t("span", "", x, 1))))), 7.3) : null,
+        d.prices.length ? cut(hBlock("What terminals there buy and sell", "each dated",
+          h("ul", "hlist", d.prices.map((x) => h("li", "", icon("sell"), t("span", "", x, 2))))), 7.4) : null)));
     }
     if (placeLines.length) {
       const parts = Array.isArray(m.arrive_parts) ? m.arrive_parts.slice(0, ARRIVE_MAX) : null;
@@ -2614,6 +2619,140 @@
   }
   // ---- end of Cargo's manifest and record --------------------------------------------------------------
 
+  /* Cargo with trade (UPDATES phase 4, stage CG2 part A2; the design dashboard/design/updates/cargo/CARGO.md,
+     DECISIONS VW-41 and PG-17 as widened; rulings U106 to U108). What CG1b's model sends: `goods`, the
+     picked goods as cards (one to three full cards, four to six half cards: CG_HALF) under the line
+     `goods_line`, with `goods_from` once at its right and the switch while `picks.goods.can_switch`; with
+     no card and the switch, the switch alone; `buy_here` (what the terminal here sells that pays more
+     elsewhere); `trades` (the session's buys and sales, their sums, the open buys, the last session's).
+     Every word but the captions is the model's; a margin is muted exactly when `margin.value` is below 0
+     (a look by a number the model sends, not a tone); "est." is the model's, in the plain look. The labels
+     BUY AT, SELL AT, BUY HERE and SELL HERE are the user's side. A dated price keeps its figure, its day
+     and the "here" mark whole: only the place after them is shortened (datedLine). What gives way
+     (`data-cut`), with no haul: buy-here rows past the third 6.8 and the trades' rows past the third 6.0,
+     counted; on every card at once (one kind, `data-group`) BUY HERE and SELL HERE 5.9, the estimate 5.7
+     (a buy-here row's too), BUY AT 5.6, SELL AT 5.5; the cards after the first 2.9, the last first,
+     counted on "+N more picked". Under a haul (D4: the haul wins, the trade goes before the controls): the
+     same rows and kinds, the cards after the first 4.6, the cards block (or buy-here, or the switch
+     alone) 4.5, the trades 4.4. Never: the line over the cards, the first card's name and margin. A model
+     without these keys (a service from before stage CG1b) draws none of them. */
+  const CG_HALF = 4;
+  const cgPriceOk = (p) => (cbObj(p) && cbStr(p.price) ? p : null);
+  // a dated price: the figure, its day, "here" when `here`, then "at" the place and its system (the place last)
+  function cgPrice(p, place, cls) {
+    const at = place && cbStr(p.at) ? p.at + (cbStr(p.system) ? ", " + p.system : "") : null;
+    return datedLine("span", cls || "gc__p", [h("b", "num", p.price), cbStr(p.date) ? [" ", fdate(p.date)] : null,
+                                              place && p.here === true ? [" ", h("span", "cap gc__here", "here")] : null], at);
+  }
+  function cgKind(node, group, level) {         // a kind of line: dropped and put back on every card at once
+    node.dataset.group = group;
+    return cut(node, level);
+  }
+  // a goods card: the name, the margin at the head's right, `for_ship` whole, then BUY AT, SELL AT, BUY HERE, SELL HERE
+  function cgCard(g, first, half, level) {
+    const fact = (group, lv, label, p, place) => cgKind(h("div", "ofact", h("dt", "", label), h("dd", "", cgPrice(p, place))), group, lv);
+    const ah = cbObj(g.at_here) || {};
+    const rows = [cgPriceOk(g.buy) ? fact("cg-buy", 5.6, "Buy at", g.buy, true) : null,
+                  cgPriceOk(g.sell) ? fact("cg-sell", 5.5, "Sell at", g.sell, true) : null,
+                  cgPriceOk(ah.buy) ? fact("cg-here", 5.9, "Buy here", ah.buy, false) : null,
+                  cgPriceOk(ah.sell) ? fact("cg-here", 5.9, "Sell here", ah.sell, false) : null].filter(Boolean);
+    const mg = cbObj(g.margin) && cbStr(g.margin.text) ? g.margin : null;
+    const card = h("div", "ore gcard" + (half ? " ore--half" : ""),
+      h("div", "ore__head", t("h2", "ore__name", g.key, 1),
+        mg ? h("span", "gc__m num" + (num(mg.value) && mg.value < 0 ? " gc__m--neg" : ""), mg.text) : null),
+      cbStr(g.for_ship) ? cgKind(h("p", "gc__est", g.for_ship), "cg-est", 5.7) : null,
+      rows.length ? h("dl", "ofacts gc__facts", rows) : null);
+    return first ? card : countRow(card, level, g.key);
+  }
+  // the switch between the plan's trade and the picks: "Show my picks" while the plan shows, "Show the plan" while the picks do
+  function cgSwitchOf(b) {
+    const pk = picksOf(b), g = pk ? cbObj(pk.goods) : null;
+    if (!g || g.can_switch !== true) return null;
+    return g.showing === "plan" ? { show: "picks", text: "Show my picks" }
+      : g.showing === "picks" ? { show: "plan", text: "Show the plan" } : null;
+  }
+  // one click sends the change; the label and the cards change only when a message carries it
+  function cgSwitch(sw) {
+    const btn = h("button", "pick swl", icon("live"), t("span", "pick__t", sw.text));
+    btn.type = "button";
+    btn.addEventListener("click", (e) => change("/api/picks/group/show", { group: "goods", show: sw.show }, btn, "The view", null, e));
+    return btn;
+  }
+  function cgMore(cls, base, word) {           // "+N more" in the design's form ("+2 more picked")
+    const n = moreLine("p", cls, "below", base);
+    n.dataset.word = word;
+    writeMoreOne(n);
+    return n;
+  }
+  // the cards (or the switch alone) and buy-here, in the view's order
+  function cgTradeBlocks(m, b, haul) {
+    const out = [];
+    const goods = cbList(m.goods).filter((g) => cbStr(g.key));
+    const sw = cgSwitchOf(b);
+    if (goods.length) {
+      out.push(B("cards", "act__hero gcards frame", { goods: goods, line: cbStr(m.goods_line), from: cbStr(m.goods_from), sw: sw, haul: haul }, (d) => {
+        const half = d.goods.length >= CG_HALF;
+        const n = h("div", "", h("div", "fams__top ores__top", d.line ? t("p", "ores__from", d.line) : null,
+                                 d.from ? t("span", "asof", d.from) : null, d.sw ? cgSwitch(d.sw) : null),
+          h("div", "gcards__cards" + (half ? " gcards--half" : ""), d.goods.map((g, i) => cgCard(g, i === 0, half, d.haul ? 4.6 : 2.9))),
+          cgMore("fams__more", 0, "picked"));
+        return d.haul ? cut(n, 4.5) : n;
+      }));
+    } else if (sw) {
+      out.push(B("sw", "cg-sw", { sw: sw, haul: haul }, (d) => {
+        const n = h("div", "", cgSwitch(d.sw));
+        return d.haul ? cut(n, 4.5) : n;
+      }));
+    }
+    const bh = cbObj(m.buy_here) && cbList(m.buy_here.rows).length ? m.buy_here : null;
+    if (bh) {
+      out.push(B("buyhere", "selltab frame cg-bh", { bh: bh, haul: haul }, (d) => {
+        const n = cgBuyHere(d.bh);
+        return d.haul ? cut(n, 4.5) : n;
+      }));
+    }
+    return out;
+  }
+  // buy-here: what the terminal here sells, its price and day, where it sells best (the place last), the margin (a text here)
+  function cgBuyHere(bh) {
+    const rows = cbList(bh.rows).map((r, i) => {
+      const s = cgPriceOk(r.sell);
+      const row = h("div", "sr bhr",
+        h("span", "sr__what", t("b", "", r.what, 1), cbStr(r.for_ship) ? cgKind(h("span", "gtr__est", r.for_ship), "cg-est", 5.7) : null),
+        h("span", "sr__here", cbStr(r.buy) ? h("span", "sr__price num", r.buy) : null, fdate(cbStr(r.date))),
+        s ? cgPrice(Object.assign({}, s, { here: false }), true, "sr__best") : h("span", "sr__best"),
+        h("span", "sr__n num gc__m", cbStr(r.margin) || ""));
+      return i >= 3 ? countRow(row, 6.8, cbStr(r.what) || "") : row;
+    });
+    return h("div", "", h("h2", "sr__from", h("span", "cap", "Sold here, pays more elsewhere"), cbStr(bh.from) ? t("span", "asof", bh.from) : null),
+             h("div", "sr bhr bhr--head", h("span", "cap", "What"), h("span", "cap sr__n", "Buy here"), h("span", "cap", "Sell at"),
+               h("span", "cap sr__n", "Margin")),
+             rows, cgMore("fams__more", bh.more, ""));
+  }
+  const cgTradesOf = (tr) => {
+    const x = cbObj(tr);
+    return x && (cbList(x.rows).length || cbList(x.open).length || (cbObj(x.last_session) && cbStr(x.last_session.text))) ? x : null;
+  };
+  // the session's trades: a row is did, what, the quantity, the amount, the place, the time; the sums; the open buys; the last session's
+  function cgTrades(tr, haul) {
+    const rows = cbList(tr.rows).map((r, i) => {
+      const q = cbStr(r.scu) ? r.scu + " SCU" : cbStr(r.logged) || "";
+      const li = h("li", "trow2", h("span", "trow2__did cap", cbStr(r.did) || ""), t("b", "trow2__what", r.what, 1), h("span", "trow2__q num", q),
+                   h("span", "trow2__amt num", cbStr(r.amount) || ""), cbStr(r.at) ? t("span", "trow2__at", r.at, 1) : h("span", "trow2__at"),
+                   h("span", "trow2__t num", cbStr(r.text) || ""));
+      return i >= 3 ? countRow(li, 6.0, cbStr(r.what) || "") : li;
+    });
+    const sums = [["Spent", tr.spent, ""], ["Earned", tr.earned, ""], ["Net", tr.net, " tsum__net"]].filter((x) => cbStr(x[1]));
+    const open = cbList(tr.open).map((o) => [cbStr(o.what), cbStr(o.text)].filter(Boolean).join(": ")).filter(Boolean);
+    const ls = cbObj(tr.last_session) && cbStr(tr.last_session.text) ? tr.last_session.text : null;
+    const n = h("div", "", h("h2", "hblk__h", h("span", "cap", "Trades this session"), h("span", "asof", "as logged")),
+      rows.length ? [h("ol", "trows2", rows), cgMore("fams__more", tr.more, "")] : null,
+      sums.length ? h("p", "tsum", sums.map(([k, v, c]) => h("span", "tsum__i", h("span", "cap", k), h("b", "num" + c, v)))) : null,
+      open.length || ls ? h("ul", "cg-open", open.map((x) => cgLine(x, "coin", 1)), ls ? cgLine(ls, "clock", 2) : null) : null);
+    return haul ? cut(n, 4.4) : n;
+  }
+  // ---- end of Cargo with trade --------------------------------------------------------------------------
+
   function vCargo(m, b) {
     const out = [headBlock("cargo", m.head, b)];
     // stage CG2 part A1: with a manifest (from one contract on) its figures, its stops and the record
@@ -2663,6 +2802,11 @@
       out.push(B("keys", "act__next", m.keys, (d) => cut(h("p", "", h("span", "cap", "At a stop"),
         h("span", "keys", d.map((k) => h("span", "key", t("kbd", "", k.where), t("span", "", k.what))))), 4)));
     }
+    // stage CG2 part A2: the trade blocks (the cards or the switch alone, buy-here) before the trade pane with
+    // no haul, after the contract row under one (D4); the trades after them
+    const haul = !!(m.contract || man);
+    const tblocks = cgTradeBlocks(m, b, haul);
+    if (!haul) out.push(...tblocks);
     if (m.contract || m.trade || m.earned || man) {
       const data = { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: step, best: bestInLead ? [] : best };
       if (man) Object.assign(data, { stops: [], man: man, brief: cbObj(m.brief), pickup: cbObj(m.pickup) });
@@ -2691,8 +2835,12 @@
         return d.man ? row : cut(row, 2);       // with a manifest the row has no level: it holds the current objective
       }));
     }
-    if (!m.this_stop && !step && !m.contract && !m.trade && !m.grid) {
-      out.push(emptyBlock("No haul or trade under way", "The log cannot see what is aboard: stops come from a contract, trades from the plan."));
+    if (haul) out.push(...tblocks);
+    const trades = cgTradesOf(m.trades);
+    if (trades) out.push(B("trades", "act__ref frame cg-trades", { tr: trades, haul: haul }, (d) => cgTrades(d.tr, d.haul)));
+    if (!m.this_stop && !step && !m.contract && !m.trade && !m.grid && !tblocks.length) {
+      // its second line the user's words (Dec 9, stage CG2 part A2): no screen says "aboard" or "loaded"
+      out.push(emptyBlock("No haul or trade under way", "Stops come from contracts and trades from the log; the log cannot see the cargo grid."));
     }
     if (m.controls) {
       const keys = new Set((m.keys || []).map((k) => k.where + "|" + k.what));
@@ -2794,37 +2942,58 @@
      price table (`prices_note`) the picks' head stands with the model's one line. Picks with no place
      known: the head's place reads "?". With no plan loaded and nothing to list: "No sell list here",
      with that one line under it when the model sends it (T435 FX-10); with a plan, the plan's words. */
+  /* A Selling row of the picks' shape (What, Here, Best elsewhere; T435), and under the name of a `goods` row its
+     `why` as a tag (stage CG2 part A2): "Bought" where it is "bought", "Picked" where it is "picked", none else. */
+  const SELL_WHY = new Map([["bought", "Bought"], ["picked", "Picked"]]);
+  function sellPickRow(x, why) {
+    const bt = x.best && typeof x.best === "object" && pkStr(x.best.price) ? x.best : null;
+    return h("div", "sr sr--p",
+      h("span", "sr__what", t("b", "", x.what, 1), SELL_WHY.has(why) ? h("span", "cap sr__why sr__why--" + why, SELL_WHY.get(why)) : null),
+      h("span", "sr__here", pkStr(x.uex) ? [h("span", "sr__price num", x.uex), pkStr(x.uex_date) ? [" ", fdate(x.uex_date)] : null] : null),
+      bt ? datedLine("span", "sr__best", ["best ", h("b", "", bt.price), pkStr(bt.date) ? [" ", fdate(bt.date)] : null], pkStr(bt.at))
+         : h("span", "sr__best"));
+  }
+
   function vSelling(m, b) {
     const tableHead = m.rows_from === "picks" ? "Your picked ores" : m.rows_from === "place" ? "This terminal pays most for" : null;
     const out = [headBlock("selling", m.where || (m.rows_from === "picks" ? "?" : null), b)];
+    // stage CG2 part A2: "Your goods" (`goods`: the open buy's commodity, then the picked goods showing) above the
+    // place's or the plan's table; while it stands, the rows of both tables past the second give way at 4, counted
+    // (the table under it first, being later in the page), and past the fourth as the table's always did
+    const goods = cbList(m.goods).filter((x) => cbStr(x.what));
+    const shared = goods.length > 0;
+    const sellCut = (r, i) => (i > 3 ? countRow(r, 3 + i) : shared && i > 1 ? countRow(r, 4) : r);
+    if (goods.length) {
+      out.push(B("goods", "selltab frame cg-goods", goods, (d) => h("div", "sr__grid", h("h2", "sr__from", h("span", "cap", "Your goods")),
+        h("div", "sr sr--p sr--head", h("span", "cap", "What"), h("span", "cap sr__n", "Here"), h("span", "cap", "Best elsewhere")),
+        d.map((x, i) => sellCut(sellPickRow(x, x.why), i)), moreLine("p", "sr__more", "below", 0))));
+    }
     const rows = m.rows || [];
     const note = m.rows_from === "picks" ? pkStr(m.prices_note) : null;
     if (tableHead && (rows.length || note)) {
       const flat = rows.find((x) => pkStr(x.note));
-      out.push(B("rows", "selltab frame", { head: tableHead, note: note, flat: flat ? flat.note : null, rows: note ? [] : rows }, (d) => {
+      out.push(B("rows", "selltab frame", { head: tableHead, note: note, flat: flat ? flat.note : null, rows: note ? [] : rows, shared: shared }, (d) => {
         const top = h("h2", "sr__from", h("span", "cap", d.head), d.flat && !d.note ? t("span", "asof", d.flat) : null);
         if (d.note) return h("div", "", top, t("p", "hblk__none", d.note, 2));
         const head = h("div", "sr sr--p sr--head", h("span", "cap", "What"), h("span", "cap sr__n", "Here"), h("span", "cap", "Best elsewhere"));
         // one grid for the whole table (`.sr__grid`), each row on its columns by subgrid: the Here column is as
         // wide as its widest drawn cell, so a long price never paints into What (T435 FX-5)
         return h("div", "sr__grid", top, head, d.rows.map((x, i) => {
-          const bt = x.best && typeof x.best === "object" && pkStr(x.best.price) ? x.best : null;
-          const r = h("div", "sr sr--p",
-            h("span", "sr__what", t("b", "", x.what, 1)),
-            h("span", "sr__here", pkStr(x.uex) ? [h("span", "sr__price num", x.uex), pkStr(x.uex_date) ? [" ", fdate(x.uex_date)] : null] : null),
-            bt ? datedLine("span", "sr__best", ["best ", h("b", "", bt.price), pkStr(bt.date) ? [" ", fdate(bt.date)] : null], pkStr(bt.at))
-               : h("span", "sr__best"));
-          return i > 3 ? countRow(r, 3 + i) : r;
+          const r = sellPickRow(x, null);
+          return sellCut(r, i);
         }), moreLine("p", "sr__more", "below", 0));
       }));
     } else if (m.total || rows.length) {
-      out.push(B("hero", "act__hero sellhero frame", { total: m.total, n: rows.length, from: m.prices_from }, (d) => {
+      // stage CG2 part A2: while "Your goods" stands, the plan's figure gives way at 4.5, before any row (the design's
+      // V4 draws the goods and the plan's table, and no figure)
+      out.push(B("hero", "act__hero sellhero frame", { total: m.total, n: rows.length, from: m.prices_from, shared: shared }, (d) => {
         const parts = (d.total || "").split(" ");
-        return h("div", "", h("div", "fig fig--main", cap("The plan's sell list here"),
+        return (d.shared ? (n) => cut(n, 4.5) : (n) => n)(h("div", "", h("div", "fig fig--main", cap("The plan's sell list here"),
           h("p", "fig__line", h("b", "fig__num num", parts[0] || "–"), parts.length > 1 ? h("span", "fig__unit", parts.slice(1).join(" ")) : null),
-          h("p", "fig__sub", d.n + (d.n === 1 ? " line" : " lines") + " at the plan's prices" + (d.from ? " · terminal prices " + d.from : ""))));
+          h("p", "fig__sub", d.n + (d.n === 1 ? " line" : " lines") + " at the plan's prices" + (d.from ? " · terminal prices " + d.from : "")))));
       }));
-      out.push(B("rows", "selltab frame", rows, (d) => {
+      out.push(B("rows", "selltab frame", shared ? { rows: rows, shared: true } : rows, (d) => {
+        d = Array.isArray(d) ? d : d.rows;
         const head = h("div", "sr sr--head", h("span", "cap", "Commodity"), h("span", "cap sr__n", "SCU"), h("span", "cap sr__n", "Plan price"),
                        h("span", "cap sr__n", "Terminal"), h("span", "cap sr__n", "Value"));
         return h("div", "", head, d.map((x, i) => {
@@ -2833,7 +3002,7 @@
               ? t("span", "sr__note", [x.quality ? "quality " + x.quality : null, x.note].filter(Boolean).join(" · ")) : null),
             h("span", "sr__n num", x.scu || "–"), h("b", "sr__n sr__price num", x.price || "–"), h("span", "sr__n num", x.uex || "–"),
             h("span", "sr__n num", x.value || "–"));
-          return i > 3 ? countRow(r, 3 + i) : r;
+          return sellCut(r, i);
         }), moreLine("p", "sr__more", "below", 0));
       }));
     } else if (picksOf(b) && !(b.plan && b.plan.loaded)) {

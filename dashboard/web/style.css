@@ -2956,3 +2956,78 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 /* T504 (suggestion 9): with no stop under way (H7) the two manifest figures stand in the lead's narrow column: their captions wrap to a
    second line instead of the built one-line cut ("STILL TO DELIV...", "DRAKE GOLE...") */
 .cargo__figs .fig > .cap { white-space: normal; text-overflow: clip; }
+
+/* ================================================================== Cargo with trade (UPDATES phase 4, stage CG2 part A2)
+   The design dashboard/design/updates/cargo/CARGO.md (DECISIONS VW-41, PG-17 as widened), its cargo.css: the goods cards
+   (half cards from four goods), buy-here, the session's trades, the plan's switch alone, Selling's row tag. Travel's
+   .cg-there is part A1's (above). Built tokens only. */
+/* ---- the goods cards (U106): the picks' card (.ore), a good's lines in .ofacts ------------------------- */
+.gcards { display: grid; gap: var(--s-3); align-content: start; }
+.gcards__cards { display: grid; gap: 0; min-width: 0; }
+.gcards__cards > .gcard + .gcard { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--hair); }
+.gcards--half { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); }
+.gcards--half > .gcard + .gcard { margin-top: 0; padding-top: 0; border-top: 0; }
+.gcards--half > .gcard:nth-child(n+3) { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--hair); }
+.gcard { display: grid; gap: var(--s-2); min-width: 0; align-content: start; }
+.gcard .ore__head { flex-wrap: nowrap; }
+.gcard .ore__name { flex: 1 1 auto; max-width: none; min-width: 0; }
+.gcard.ore--half .ore__name { font-size: var(--t-l); }
+.gc__m { flex: none; font: 500 var(--t-xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); white-space: nowrap; }
+.ore--half .gc__m { font-size: var(--t-l); }
+.gc__m--neg { color: var(--c-text-3); }
+.gc__est { color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.gc__at { color: var(--c-text-2); }
+.gc__here { color: var(--c-accent); margin-left: var(--s-1); }
+.gcard .ofacts { margin-top: 0; grid-template-columns: minmax(0, 1fr); }
+.gcard .ofact > dt { min-width: calc(5.2 * var(--t-cap)); }
+.gcard .ofact .num { color: var(--c-text); font-weight: 500; }
+@container view (min-width: 1500px) {
+  .gcards--half { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gcards--half > .gcard:nth-child(n+3) { margin-top: 0; padding-top: 0; border-top: 0; }
+  .gcards--half > .gcard:nth-child(n+4) { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--hair); }
+  .gcards__cards:not(.gcards--half) { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s-6); }
+  .gcards__cards:not(.gcards--half) > .gcard + .gcard { margin-top: 0; padding-top: 0; border-top: 0; }
+}
+
+/* ---- buy here (U107): the Selling rows' look with a margin column --------------------------------------- */
+.cg-bh .sr__from { display: flex; align-items: baseline; gap: var(--s-4); }
+.cg-bh .sr__from .pbtn { margin-left: auto; }
+.bhr { grid-template-columns: minmax(0, 1.2fr) minmax(max-content, .55fr) minmax(0, 1.45fr) 150px; }
+.bhr .sr__here { display: inline-flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; justify-self: end; }
+.bhr .sr__here .fdate, .bhr .sr__best { font-size: var(--t-s); }
+.bhr .sr__best .num { font-size: var(--t-m); color: var(--c-text); font-weight: 500; }
+/* a buy-here row's estimate for a full grid (the class name is the mockup's) */
+.gtr__est { color: var(--c-text-2); font-size: var(--t-s); }
+.bhr .gtr__est { display: block; }
+
+/* ---- the session's trades (U108) ----------------------------------------------------------------------- */
+.cg-trades { display: grid; gap: var(--s-2); }
+.trows2 { display: grid; min-width: 0; }
+/* T504 (fix 5): the fixed columns in em of the row's own size (--t-m), so they grow with the tall frame's type step: "8 as logged" and
+   "12:41 PM" stayed 96 and 76 px wide while P-off's type drew them 10 and 8 px past */
+.trow2 { display: grid; grid-template-columns: 4.4em minmax(0, 1.2fr) 5.2em 7.1em minmax(0, 1fr) 4.1em; column-gap: var(--s-3); align-items: baseline;
+         padding: 4px 0; border-top: var(--hair); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.trow2:first-child { border-top: 0; }
+.trow2__did { color: var(--c-text-3); }
+.trow2__what { font-weight: 500; min-width: 0; }
+.trow2__q, .trow2__amt, .trow2__t { text-align: right; white-space: nowrap; color: var(--c-text-2); }
+.trow2__amt { color: var(--c-text); }
+.trow2__at { color: var(--c-text-3); min-width: 0; font-size: var(--t-s); }
+.tsum { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); padding-top: var(--s-2); border-top: var(--hair-2); }
+.tsum__i { display: inline-flex; align-items: baseline; gap: var(--s-2); }
+.tsum__i b { font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); }
+.cg-open { display: grid; gap: 2px; }
+.cg-open:empty { display: none; }
+.cg-open .cln { padding-left: 0; border-left: 0; }
+@container view (width < 1100px) {
+  .trow2 { grid-template-columns: 4.2em minmax(0, 1fr) 5.2em 6.7em 4.1em; }
+  .trow2__at { grid-column: 2 / -1; grid-row: 2; }
+}
+
+/* ---- the plan's switch, alone on its row (G5) ------------------------------------------------------------ */
+.cg-sw { display: flex; align-items: center; gap: var(--s-4); min-width: 0; }
+.cg-sw .ores__from { flex: 1 1 auto; min-width: 0; }
+
+/* ---- Selling: whose row a goods row is ------------------------------------------------------------------- */
+.sr__why { justify-self: start; color: var(--c-text-3); }
+.sr__why--bought { color: var(--c-accent); }
