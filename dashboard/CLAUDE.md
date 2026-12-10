@@ -10,8 +10,8 @@ guard's labels, one plain SCBOT, role sessions by their role and DASH for this t
 DECISIONS PG-23: the Hofstede-S2, Rieger-C3 + Focus III by default, then two Rieger-C3, then two Surge
 fired), and the MOLE in the fleet. Then, on Dec 10, the MISC Prospector in the MOLE's place, whose pilot
 could fire no laser (T571, DECISIONS PG-24: the Hofstede-S1, one module slot, one Rieger-C3 by default, then
-a Surge, fired; the model reads a set of one name). **Next, in order:** CG2 parts A2, B1, B2 (`.claude/scbot/notes/UPD4/briefs/CG2.brief.md`),
-then phases 5 and 6. Lower: T459, T434 (README captures), T436. The lean routine (`../SCBOT.md`)
+a Surge, fired; the model reads a set of one name). **Next, in order:** phases 5 and 6 (CG2 parts A1 to B2 are on `main`: `b1ee5c7`, `8560336`,
+`9e98dd3`, `451396d`). Lower: T459, T434 (README captures), T436. The lean routine (`../SCBOT.md`)
 holds, and the lead compacts near 75 percent.
 
 **Earlier (2026-12-09, about 4:20 PM, at SCBOT-1's close).** On `main` from Dec 9 afternoon: the ore
