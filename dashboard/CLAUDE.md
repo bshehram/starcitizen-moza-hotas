@@ -1,6 +1,20 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-09, about 10:15 AM).** The user's routine changed on Dec 9: commit first, tests and
+**Next (2026-12-09, about 4:20 PM, at SCBOT-1's close).** On `main` from Dec 9 afternoon: the ore
+best spots (the model `f605685`, the page `f8ed0dd`; DECISIONS PG-21, VW-42, VW-43), each ore's
+mining modules, the table and the model (`ac73f69`; the user's rule: Rieger-C3 x2 by default, the next
+pair only if a rock reads impossible; plan `.claude/scbot/notes/T544/`), the recorder keeping every
+reading and a closing state (`e2d0ac6`, `fcc42f4`; `scdash.py last`; DECISIONS TM-21) and the idle
+view's "Last known" block with the strip's hand-over of the last balance (`45224f4`), CB2 parts B1
+and B2 (`44bb081`, `2ef88de`: UPDATES phase 3, Combat, is complete on the page), Cargo's trade model
+(`c5818c3`), and fixes: the catalog refetch loop (`597712e`), a bad cargo figure (`8a3b665`), the
+suite's tests after best spots and DK2 (`92025a2`). **Next, in order:** CG2 part A1 (T550, worktree
+`CG2A1`, if it did not land at the close), the MODULES line on the page (T552, option A, brief
+`.claude/scbot/queue/T552.brief.md`), CG2 parts A2, B1, B2 (`.claude/scbot/notes/UPD4/briefs/CG2.brief.md`),
+then phases 5 and 6. Lower: T459, T434 (README captures), T436, T546 (`scbot.py install --help` runs
+the install). The lean routine (`../SCBOT.md`) holds, and the lead now compacts near 75 percent.
+
+**Earlier (2026-12-09, about 10:15 AM).** The user's routine changed on Dec 9: commit first, tests and
 reviews only after and only if needed, small changes done by the lead directly (`../SCBOT.md`, "The
 lean routine"). On `main` from Dec 9: the MTQ keypad's press modes and their flight evidence (root
 `../reference/ISSUES.md` items 34 closed and 35 open only for a press past 0.25 s firing on FD or ALT; `7bef78c`, `06d1f4c`), MIX and BUILD
@@ -11,11 +25,7 @@ NAV/QTM instead of NAV/? (`f4f0844`, DECISIONS TM-20), phase 4's CG1a (Cargo's m
 trade, T520, `c5818c3`; not drawn yet, stage CG2) and the chosen Cargo design (`ac9f95c`,
 DECISIONS VW-41), plan DX: the service side (`8403657`), the settings pop-up's Rig controls switch
 (`511969a`, ST-11) and the dismiss x on alerts, the plan note and pop-ups (`84b3dea`, PG-20), and the fit giving the freed room back when the controls are hidden (`15bafb4`).
-**Next, in order:** the ore best spots the user asked for (queue T525: top 3 spots, share, quality,
-refinery and sale, in the ore picker and on Mining's cards) (the model on `main`, `f605685`; the page, T536), the UEX price refresh (T526); UPDATES phase 3's CB2 parts B1 then B2 (the contract table; briefs
-`.claude/scbot/notes/UPD3/briefs/CB2.brief.md`); phase 4's CG2
-parts A1, A2, B1, B2 after CB2 is whole (`.claude/scbot/notes/UPD4/`); then phases 5 and 6. Lower: T487,
-T459, T434 (README captures), T436. `python tools/scbot.py queue list` has each with its brief.
+`python tools/scbot.py queue list` has each open task with its brief.
 
 **Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
