@@ -15,6 +15,10 @@ here raises.
 
 crafting.json (what an ore crafts; tools/gameplan_catalog.py dashboard) is read at the first `crafts()`.
 
+blueprints.json (one row per player blueprint; tools/gameplan_catalog.py blueprints, stage AC1) is read at
+the first blueprint lookup (`has_blueprints`, `blueprint`, `blueprint_keys`, `families_awarding`), every row
+checked by `_blueprints_hook`; the pools index `families_awarding` reads is made at its first call.
+
 mining.json (each ore's mining modules for the Golem's laser; T544, reference/build_reference.py) is
 read at the first `mining_entry()`, and set aside whole when it is of another build than ores.json.
 
@@ -310,6 +314,63 @@ def _amount_text(a, unit):
     if unit == "count":
         return "%s piece%s" % (num, "" if a == 1 else "s")
     return "%s %s" % (num, unit) if unit else num
+
+
+# ---------------------------------------------------------------------------- blueprints (UPDATES §7.9, stage AC1)
+
+BP_KEY_CHARS = 120                 # a blueprint's key: a text of 1 to this many characters, or the row is left out
+BP_NEEDS = 20                      # needs kept per row (the first ones, in the recipe's order)
+BP_STATS = 16                      # stat labels kept per row
+BP_POOLS = 32                      # pool names kept per row
+BP_FIELDS = ("key", "name", "name_src", "kind", "slot", "size", "time_s", "needs", "stats", "pools")
+BP_NEED_FIELDS = ("resource", "ore", "amount", "unit", "min_quality", "slot", "alt")
+
+
+def _bp_text(x):
+    return _s(x) if isinstance(x, str) else None
+
+
+def _bp_number(x):
+    """A finite number (not a bool), else None."""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) != float("inf") else None
+
+
+def _bp_texts(v, most):
+    return tuple(_s(x) for x in v if isinstance(x, str))[:most] if isinstance(v, list) else ()
+
+
+def _blueprints_hook(d):
+    # blueprints.json, written by tools/gameplan_catalog.py blueprints: `_meta` cut to build and change;
+    # a need to ("N", resource, ore, amount, unit, min_quality, slot, alt), each field of a wrong type
+    # None (`alt` a bool or None); a row to ("B", key, name, name_src, kind, slot, size, time_s, needs,
+    # stats, pools), a field of a wrong type None or (), at most BP_NEEDS needs, BP_STATS stats and
+    # BP_POOLS pools; a row without a key of 1 to BP_KEY_CHARS characters ("X",). Parsed inside out, so a
+    # row's needs are tuples already.
+    if "generated_by" in d:
+        return {"build": d.get("build"), "change": d.get("change")}
+    if "key" in d and "resource" not in d:                                    # a row
+        key = d.get("key")
+        if not isinstance(key, str) or not 1 <= len(key) <= BP_KEY_CHARS:
+            return ("X",)
+        needs = d.get("needs")
+        needs = tuple(n for n in needs if isinstance(n, tuple) and n and n[0] == "N")[:BP_NEEDS] \
+            if isinstance(needs, list) else ()
+        time_s = _bp_number(d.get("time_s"))
+        return ("B", _s(key), _bp_text(d.get("name")), _bp_text(d.get("name_src")), _bp_text(d.get("kind")),
+                _bp_text(d.get("slot")), _bp_number(d.get("size")), time_s if time_s is None or time_s >= 0 else None,
+                needs, _bp_texts(d.get("stats"), BP_STATS), _bp_texts(d.get("pools"), BP_POOLS))
+    if "resource" in d and "amount" in d:                                     # a need
+        alt = d.get("alt")
+        return ("N", _bp_text(d.get("resource")), _bp_text(d.get("ore")), _bp_number(d.get("amount")),
+                _bp_text(d.get("unit")), _bp_number(d.get("min_quality")), _bp_text(d.get("slot")),
+                alt if isinstance(alt, bool) else None)
+    return d
+
+
+def _bp_chance(x):
+    """A pool entry's chance when it counts: a finite number above 0 and at most 1 (not a bool)."""
+    x = _bp_number(x)
+    return x if x is not None and 0 < x <= 1 else None
 
 
 def _int(x):
@@ -1671,6 +1732,112 @@ class RefData:
                 "stats": _cut_line("Quality moves " + ", ".join(stats)) if stats else None,
                 "top": most}
 
+    # -- blueprints (UPDATES §7.9, stage AC1): blueprints.json, read at the first lookup ---------------
+
+    def _blueprint_table(self):
+        """blueprints.json's rows by key, in the table's order, read on first use: a row of the wrong shape
+        (`_blueprints_hook`) and every row of a key the table names twice are left out. `ok`: the file was
+        read and `rows` is a list."""
+        t = getattr(self, "_bps", None)
+        if t is None:
+            data = _load(self.folder / "blueprints.json", _blueprints_hook)
+            ok = isinstance(data, dict) and isinstance(data.get("rows"), list)
+            good = [r for r in (data["rows"] if ok else ()) if isinstance(r, tuple) and r[0] == "B"]
+            seen = {}
+            for r in good:
+                seen[r[1]] = seen.get(r[1], 0) + 1
+            rows = {r[1]: r for r in good if seen[r[1]] == 1}
+            t = self._bps = {"ok": ok, "rows": rows, "norm": _norm_index(rows), "pools": None}
+            self._note("blueprints", ok)
+        return t
+
+    def has_blueprints(self):
+        """True when blueprints.json was read and its `rows` is a list."""
+        return self._blueprint_table()["ok"]
+
+    def _blueprint_key(self, key):
+        t = self._blueprint_table()
+        if not isinstance(key, str) or not key or len(key) > MAX_LOOKUP:
+            return None
+        if key in t["rows"]:
+            return key
+        return t["norm"].get(norm(key))
+
+    def blueprint(self, key):
+        """A blueprint's row as a new dict with every field of the table (BP_FIELDS; `needs` a list of
+        dicts with BP_NEED_FIELDS), `key` in the table's own spelling: `key` is compared exactly, then
+        through `names.norm()` where that form is one row's alone. None for a key the table lacks, a
+        value that is not a text, a text over MAX_LOOKUP, or a missing table."""
+        k = self._blueprint_key(key)
+        if k is None:
+            return None
+        r = self._blueprint_table()["rows"][k]
+        out = dict(zip(BP_FIELDS, r[1:]))
+        out["needs"] = [dict(zip(BP_NEED_FIELDS, n[1:])) for n in r[8]]
+        out["stats"], out["pools"] = list(r[9]), list(r[10])
+        return out
+
+    def blueprint_keys(self):
+        """The blueprints' keys in the table's order; () with no table."""
+        return tuple(self._blueprint_table()["rows"])
+
+    def _pool_index(self):
+        """{pool: {family: (chance, size, pool)}}: per reward pool, each brief-table family whose contracts
+        hand it out, with the entry of the highest chance (then the smaller size, then the pool's name).
+        A sub row reads its parent's row, as `brief_row` does; a chance counts only as `_bp_chance` says.
+        Made once, at the first `families_awarding`."""
+        bt = self._blueprint_table()
+        if bt["pools"] is None:
+            t = self._brief_table()
+            index = {}
+            for fam, members in t.members.items():
+                for internal in members:
+                    row = t.contracts.get(internal)
+                    parent = _field(row, "sub_of")
+                    src = t.contracts.get(parent) if isinstance(parent, str) else None
+                    entries = _field(src if src is not None else row, "blueprints")
+                    if not isinstance(entries, tuple) or isinstance(entries, _Obj):
+                        continue
+                    for e in entries:
+                        pool, chance = _field(e, "pool"), _bp_chance(_field(e, "chance"))
+                        if not isinstance(pool, str) or chance is None:
+                            continue
+                        size = _field(e, "size")
+                        size = size if isinstance(size, int) and not isinstance(size, bool) else None
+                        got = index.setdefault(pool, {})
+                        new = (chance, size, pool)
+                        if fam not in got or _award_order(new) < _award_order(got[fam]):
+                            got[fam] = new
+            bt["pools"] = index
+        return bt["pools"]
+
+    def families_awarding(self, key):
+        """The contract families whose contracts hand out a reward pool that holds the blueprint (§7.9,
+        UP-R56): one row a family, from its entry with the highest chance (a tie: the smaller pool, then
+        the pool's name), as [{"family", "giver", "shape", "chance", "pool_size"}], the highest chance
+        first, then the smaller pool, then the family's key. `giver` and `shape` are the family row's
+        `giver` and `shape_word`; `pool_size` the entry's `size`, None when not a whole number. A chance
+        counts when it is a finite number above 0 and at most 1. [] when the tables were read and no
+        family hands it out; None when either table is missing or the blueprint table lacks the key."""
+        k = self._blueprint_key(key)
+        if k is None or not self.has_briefs():
+            return None
+        index = self._pool_index()
+        best = {}
+        for pool in self._blueprint_table()["rows"][k][10]:
+            for fam, entry in index.get(pool, {}).items():
+                if fam not in best or _award_order(entry) < _award_order(best[fam]):
+                    best[fam] = entry
+        t, out = self._brief_table(), []
+        for fam, (chance, size, _pool) in best.items():
+            row = t.families.get(fam)
+            giver, shape = _field(row, "giver"), _field(row, "shape")      # `family()`'s giver and shape_word
+            out.append({"family": fam, "giver": giver if isinstance(giver, str) else None,
+                        "shape": t.shapes.get(shape) if isinstance(shape, str) else None,
+                        "chance": chance, "pool_size": size})
+        out.sort(key=lambda r: (-r["chance"], r["pool_size"] is None, r["pool_size"] or 0, r["family"]))
+        return out
+
     # -- the mining modules (T544): mining.json, read at the first lookup that needs it ---------
     #
     # mining.json (T544 stage R, written by reference/build_reference.py from mining.hand.json and
@@ -2165,6 +2332,13 @@ def _briefs_hook(keys):
         k = keys.setdefault(k, tuple(_I(x) for x in k))
         return _Obj((k,) + tuple(_frozen(v) for v in d.values()))
     return hook
+
+
+def _award_order(entry):
+    """The order of a pool entry (chance, size, pool) within one family: the highest chance, then the
+    smaller size (none last), then the pool's name A to Z."""
+    chance, size, pool = entry
+    return (-chance, size is None, size or 0, pool)
 
 
 def _thaw(x):

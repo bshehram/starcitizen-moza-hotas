@@ -29,6 +29,12 @@ a card and the table's row never differ in a word; Combat's model adds the card'
 `tag_words` (ruling U86), `own_text`, `harm_text` and `offered_text` (U89) are the wording functions
 the card, the row and Combat's held contract share.
 
+The blueprint catalog (stage AC1, UPDATES §7.9, §5.4): `build_blueprints(ref)` gives one row per player
+blueprint of reference/blueprints.json (`RefData.blueprint_keys`, `blueprint`), in the table's order, with
+`from` counting the contract families `RefData.families_awarding` names ("?" while the brief table is
+missing). With no blueprint table (`RefData.has_blueprints()` false) it raises `catalog.TableError`, and
+the route answers 503 naming it. The answer's shape is in STATE.md ("The blueprint catalog").
+
 A picked good's card on Cargo (stage CG1b, rulings U105, U106) is the goods catalog's row too:
 `goods_row(ref, names, key)` is that row alone, `goods_card(ref, names, key, here)` its buy, sell and
 margin with each entry's `here` and the raw `days`, and `prices_from(days)` the words of the
@@ -36,12 +42,11 @@ catalog's `prices_from`; `goods_doc` makes its rows and words through the same f
 """
 from .catalog import TEXT_CHARS, TableError, cut, day, encode, place_text
 from .pickgroups import TIER_WORDS, TIERS, valid_key
-from .refdata import _day_ok
+from .refdata import _amount_text, _day_ok
 from .words import number
 
 SCHEMA = 1
 NOT_BUILT = "the catalog is not built yet"
-NO_TABLE = "no table"                 # the blueprint route's type until stage AC1 builds its catalog
 SETTING_WORDS = {"ship": "Ship", "foot": "On foot", "vehicle": "Vehicle"}
 LAW_WORDS = {True: "Lawful", False: "Unlawful"}
 VIEW_ORDER = ("combat", "cargo", "mission", "mining", "salvage")   # §5.4's filters; any other after, A to Z
@@ -768,3 +773,148 @@ def goods_doc(ref, names=None):
 def build_goods(ref, names=None):
     """(bytes, rev) of the goods catalog (`goods_doc`)."""
     return encode(goods_doc(ref, names))
+
+
+# ---------------------------------------------------------------------------- blueprints (stage AC1)
+
+KIND_TEXT = {"armor": "Armor", "personal weapons": "Personal weapon", "ship weapons": "Ship weapon",
+             "ship components": "Ship component"}     # the table's kind words (tools/gameplan_catalog.py KIND_WORDS)
+CHOICE_WORDS = " (a choice)"          # after a need the recipe lets the crafter choose (`alt`): never worded as needed whole
+
+
+def kind_text(kind):
+    """One blueprint's kind in words ("ship components" -> "Ship component"); any other stored word as
+    it is (cut to TEXT_CHARS); None for a non-text."""
+    if not isinstance(kind, str):
+        return None
+    return KIND_TEXT.get(kind) or cut(kind, TEXT_CHARS)
+
+
+def slot_text(slot):
+    """The made item's stored type in plain words: a dot and an underscore become a space, a space goes
+    before a capital that follows a lower-case letter, and every word after the first that is a capital
+    and lower-case letters is put in lower case ("QuantumDrive" -> "Quantum drive",
+    "Char_Armor_Helmet.Medium" -> "Char armor helmet medium"; "EMP" stays). Cut to TAG_CHARS; None for a
+    non-text or nothing left."""
+    if not isinstance(slot, str):
+        return None
+    t = slot.replace(".", " ").replace("_", " ")
+    out = []
+    for i, c in enumerate(t):
+        if i and c.isupper() and t[i - 1].islower():
+            out.append(" ")
+        out.append(c)
+    words = "".join(out).split()
+    words = words[:1] + [w.lower() if w[:1].isupper() and w[1:].islower() else w for w in words[1:]]
+    return cut(" ".join(words), TAG_CHARS)
+
+
+def size_text(size):
+    """"S3" for a whole size from 0 up; None for anything else."""
+    if isinstance(size, float) and size.is_integer():
+        size = int(size)
+    return "S%d" % size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None
+
+
+def time_text(seconds):
+    """A craft time: under an hour whole minutes, rounded down, at least "1 min" ("28 min"); from an
+    hour hours and minutes, the minutes in two digits and rounded down ("2 h 05 min": the design the user
+    chose, T580 AK1; "2:05" beside a clock icon read as a time of day); None with no time."""
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds != seconds or seconds < 0 \
+            or seconds == float("inf"):
+        return None
+    if seconds < 3600:
+        return "%d min" % max(1, int(seconds // 60))
+    h, m = divmod(int(seconds // 60), 60)
+    return "%d h %02d min" % (h, m)
+
+
+def _need_piece(n):
+    """One need in words: its ore's name (else the resource's) and its amount ("Agricium 4.28", "Example
+    Gem 3"), CHOICE_WORDS after it when `alt` is true; the name alone with no amount above 0; None with
+    no name."""
+    name = cut(n.get("ore") if isinstance(n.get("ore"), str) else n.get("resource"), TEXT_CHARS)
+    if name is None:
+        return None
+    a = n.get("amount")
+    if isinstance(a, (int, float)) and not isinstance(a, bool) and 0 < a < float("inf"):
+        name = "%s %s" % (name, _amount_text(a, None))
+    return name + (CHOICE_WORDS if n.get("alt") is True else "")
+
+
+def blueprint_needs_text(needs):
+    """A blueprint's needs in words: the SCU ones first, the largest amount first, then every other
+    (a count, such as a hand-mined gem) in the recipe's order; joined by ", ", in whole pieces: the
+    longest run of the first pieces whose text, with ", +N more" when N pieces are left out, is within
+    CARD_CHARS (the first piece always in, cut). None with no need."""
+    scu = [n for n in needs if n.get("unit") == "SCU"]
+    scu.sort(key=lambda n: -n["amount"] if isinstance(n.get("amount"), (int, float)) and
+             not isinstance(n.get("amount"), bool) and n["amount"] == n["amount"] else float("inf"))
+    pieces = [p for p in (_need_piece(n) for n in scu + [n for n in needs if n.get("unit") != "SCU"]) if p]
+    for k in range(len(pieces), 0, -1):
+        text = ", ".join(pieces[:k])
+        if k < len(pieces):
+            text += ", +%s more" % number(len(pieces) - k)
+        if len(text) <= CARD_CHARS or k == 1:
+            return cut(text, CARD_CHARS)
+    return None
+
+
+def min_quality_text(needs):
+    """The highest `min_quality` among the needs, in words ("600", "1,000"); None with none."""
+    qs = [q for q in (n.get("min_quality") for n in needs)
+          if isinstance(q, (int, float)) and not isinstance(q, bool) and q == q and abs(q) != float("inf")]
+    if not qs:
+        return None
+    q = max(qs)
+    return number(q) if float(q).is_integer() else number(q, 2)
+
+
+def from_text(families):
+    """(`from`, `from_n`) of `RefData.families_awarding`'s answer: ("3 contract families", 3), ("1
+    contract family", 1), ("No contract family", 0); ("?", None) when it answers None."""
+    if families is None:
+        return "?", None
+    n = len(families)
+    if n == 0:
+        return "No contract family", 0
+    return ("1 contract family" if n == 1 else "%s contract families" % number(n)), n
+
+
+def blueprint_row(ref, key):
+    """One row of the blueprint catalog, or None for a key the table lacks or a page could not send back
+    (`pickgroups.valid_key`)."""
+    if valid_key(key) is None:
+        return None
+    bp = ref.blueprint(key)
+    if bp is None:
+        return None
+    needs = [n for n in bp.get("needs") or [] if isinstance(n, dict)]
+    stats = [s for s in bp.get("stats") or [] if isinstance(s, str) and s]
+    frm, frm_n = from_text(ref.families_awarding(bp["key"]))
+    t = time_text(bp.get("time_s"))
+    return {"key": bp["key"], "name": cut(bp.get("name"), TEXT_CHARS), "kind": kind_text(bp.get("kind")),
+            "slot": slot_text(bp.get("slot")), "size": size_text(bp.get("size")),
+            "time": t, "value_time": bp.get("time_s") if t is not None else None,
+            "needs": blueprint_needs_text(needs), "min_quality": min_quality_text(needs),
+            "stats": cut(", ".join(stats), CARD_CHARS) if stats else None,
+            "from": frm, "from_n": frm_n}
+
+
+def blueprint_count_text(n):
+    """The catalog's `blueprints_text`: "1,627 blueprints in this build's table", "1 blueprint in this build's table"."""
+    return ("1 blueprint" if n == 1 else "%s blueprints" % number(n)) + " in this build's table"
+
+
+def blueprints_doc(ref):
+    """The blueprint catalog's answer (§5.4, §7.9), `rev` "". Raises TableError with no blueprint table
+    (`RefData.has_blueprints()` false). One row per row of the table, in its order (`blueprint_row`)."""
+    if not ref.has_blueprints():
+        raise TableError("blueprints.json: missing, not JSON, or rows not a list")
+    rows = [r for r in (blueprint_row(ref, k) for k in ref.blueprint_keys()) if r is not None]
+    return {"schema": SCHEMA, "rev": "", "blueprints_text": blueprint_count_text(len(rows)), "rows": rows}
+
+
+def build_blueprints(ref):
+    """(bytes, rev) of the blueprint catalog (`blueprints_doc`; raises TableError as it does)."""
+    return encode(blueprints_doc(ref))

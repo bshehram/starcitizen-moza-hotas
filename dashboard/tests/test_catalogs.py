@@ -2155,8 +2155,10 @@ class InService(Case):
             self.assertEqual((status, ctype), (200, "application/json; charset=utf-8"))
             self.assertEqual(json.loads(body.decode("utf-8"))["rev"], revs[name], name)
             self.assertRegex(revs[name], r"^[0-9a-f]{12}$")
+        # Stage AC1: the invented tables hold no blueprints.json, so the blueprint catalog cannot be built
+        # (until AC1 the route answered "no table" whatever the tables held).
         self.assertIsNone(revs["blueprints"])
-        self.assertEqual(svc._api_catalog_blueprints(None), (503, {"error": "the catalog could not be built: no table"}))
+        self.assertEqual(svc._api_catalog_blueprints(None), (503, {"error": "the catalog could not be built: TableError"}))
 
     def test_once_per_run_and_with_the_lock_free(self):
         calls, free = [], []
@@ -2227,6 +2229,277 @@ class InService(Case):
         self.assertEqual(got, [{"key": "bounty-hunters-guild/ship-bounty/ship/lawful", "giver": "Bounty Hunters Guild",
                                 "shape": "Ship bounty", "up_to": "Hard", "up_to_word": "up to Hard"}])
         self.assertEqual(svc._api_picks_group(Req({"group": "contracts", "items": [{"key": "no/such/family/-"}]}))[0], 400)
+
+
+# ---------------------------------------------------------------------------- blueprints (stage AC1: UP-R56, the catalog)
+
+SHARE1, SHARE2 = "Example_Pool_Share1", "Example_Pool_Share2"   # two invented pools that share one blueprint
+DRIVE = "qdrv-s03-example-drive"
+
+
+def _need(resource, amount, unit="SCU", ore=None, q=None, alt=False, slot="Casing"):
+    return {"resource": resource, "ore": ore, "amount": amount, "unit": unit, "min_quality": q, "slot": slot, "alt": alt}
+
+
+def _bprow(key, name="Example Thing", kind="armor", slot=None, size=None, time_s=None, needs=(), stats=(), pools=()):
+    return {"key": key, "name": name, "name_src": "game", "kind": kind, "slot": slot, "size": size, "time_s": time_s,
+            "needs": list(needs), "stats": list(stats), "pools": list(pools)}
+
+
+def blueprints_doc():
+    """An invented blueprint table: the plan's example row (§7.9) in two pools; a row with no time, needs or
+    pools; two keys with one normal form; a row in a pool no contract hands out."""
+    return {"_meta": {"build": "4.10.201.48085", "change": CHANGE, "generated_by": "invented", "lookup": "invented",
+                      "counts": {"blueprints": 5}},
+            "rows": [_bprow("armr-example-helmet"),
+                     _bprow("Qdrv-Twin", name="Twin A"), _bprow("qdrv-twin", name="Twin B"),
+                     _bprow(DRIVE, name="Example Drive", kind="ship components", slot="QuantumDrive", size=3, time_s=1710,
+                            needs=[_need("Agricium", 4.28, ore="Agricium", q=600),
+                                   _need("Example Gem", 3, unit="count", alt=True, slot="Lens")],
+                            stats=["Fuel use", "Speed"], pools=[SHARE1, SHARE2]),
+                     _bprow("wpn-example-orphan", pools=["Example_Pool_Nobody"])]}
+
+
+def shared_briefs():
+    """briefs_doc() with SHARE1 and SHARE2 handed out by three families: FAM through two contracts (SHARE1 at
+    0.25 from a pool of 30, SHARE2 at 1.0 from 12), FAM_GROUP at 0.25 from 30, FAM_MIXED at 0.25 from 12. FAM_FOOT's
+    only entries have chances that count for nothing; FAM_NONE's sub row names SHARE1 at 1.0 but its parent
+    names nothing, and a sub row reads its parent's row; FAM's sub row Guild_Bounty_Easy_01_0 copies its parent."""
+    d = briefs_doc()
+    c = d["contracts"]
+    c["Guild_Bounty_Easy_01"]["blueprints"] = [_bp(SHARE1, 30, 0.25)]
+    c["Guild_Bounty_Easy_01_0"]["blueprints"] = [_bp(SHARE1, 30, 0.25)]
+    c["Guild_Bounty_Hard_01"]["blueprints"] = [_bp(SHARE2, 12, 1.0), _bp("Example_Pool_B", 12, 0.25)]
+    c["Aardvark_Defend_01"]["blueprints"] = [_bp(SHARE1, 30, 0.25)]
+    c["Zed_Haul_01"]["blueprints"] = [_bp(SHARE2, 12, 0.25)]
+    c["Gang_Eliminate_Agree"]["blueprints"] = [_bp(SHARE1, 30, 0), _bp(SHARE1, 30, 1.5), _bp(SHARE2, 12, True),
+                                               _bp(SHARE2, 12, "0.5"), _bp(SHARE2, 12, float("nan"))]
+    c["Story_Example_01_0"] = dict(c["Story_Example_01"], sub_of="Story_Example_01", blueprints=[_bp(SHARE1, 30, 1.0)])
+    return d
+
+
+def write_table(folder, doc):
+    (Path(folder) / "blueprints.json").write_bytes(doc if isinstance(doc, bytes) else json.dumps(doc).encode("utf-8"))
+
+
+class BlueprintLookups(TablesCase):
+    """The loader and the three lookups (stage AC1)."""
+
+    def bp_ref(self, doc=None, briefs=None):
+        t = self.tables(briefs=shared_briefs() if briefs is None else briefs)
+        if doc is not False:
+            write_table(t.dir, blueprints_doc() if doc is None else doc)
+        return t.ref()
+
+    def test_a_row_of_each_wrong_shape_is_left_out_and_nothing_raises(self):
+        need = _need("Exampleite", 1.5)
+        doc = {"_meta": {}, "rows": [5, "x", None, [1], {"name": "no key"}, {"key": ""}, {"key": "k" * 121},
+                                      {"key": 7, "needs": []}, _bprow("dup"), _bprow("dup", name="again"),
+                                      _bprow("textual", time_s="1710"), dict(_bprow("dicty"), needs={"a": need}),
+                                      _bprow("forty", needs=[need] * 40), _bprow("good", needs=[need], stats=["S"] * 20,
+                                                                                    pools=["P%d" % i for i in range(40)]),
+                                      dict(_bprow("odd"), name=5, kind=["armor"], size="3", stats="Speed", pools=None,
+                                           needs=[{"resource": 5, "amount": "4", "unit": None, "alt": "yes"}, 3])]}
+        ref = self.bp_ref(doc)
+        self.assertTrue(ref.has_blueprints())
+        self.assertEqual(ref.blueprint_keys(), ("textual", "dicty", "forty", "good", "odd"))
+        self.assertIsNone(ref.blueprint("dup"), "a key the table names twice is left out")
+        self.assertIsNone(ref.blueprint("textual")["time_s"])
+        self.assertEqual(ref.blueprint("dicty")["needs"], [])
+        self.assertEqual(len(ref.blueprint("forty")["needs"]), refdata.BP_NEEDS)
+        good = ref.blueprint("good")
+        self.assertEqual((len(good["stats"]), len(good["pools"])), (refdata.BP_STATS, refdata.BP_POOLS))
+        self.assertEqual(ref.blueprint("odd"), {"key": "odd", "name": None, "name_src": "game", "kind": None, "slot": None,
+                                                "size": None, "time_s": None, "stats": [], "pools": [],
+                                                "needs": [{"resource": None, "ore": None, "amount": None, "unit": None,
+                                                           "min_quality": None, "slot": None, "alt": None}]})
+        self.assertEqual(ref.loaded[-1], "blueprints")
+
+    def test_a_missing_table_and_one_that_is_not_json(self):
+        for doc in (False, b'{"rows": [', b"[1, 2]", b'{"rows": {}}'):
+            with self.subTest(doc=doc):
+                ref = self.bp_ref(doc)
+                self.assertFalse(ref.has_blueprints())
+                self.assertIsNone(ref.blueprint(DRIVE))
+                self.assertIsNone(ref.families_awarding(DRIVE))
+                self.assertEqual(ref.blueprint_keys(), ())
+                self.assertIn("blueprints (missing)", ref.loaded)
+                with self.assertRaises(catalog.TableError):
+                    catalogs.blueprints_doc(ref)
+
+    def test_blueprint_spelling(self):
+        ref = self.bp_ref()
+        self.assertEqual(ref.blueprint("QDRV-S03-EXAMPLE-DRIVE")["key"], DRIVE)
+        self.assertEqual(ref.blueprint("Qdrv-Twin")["name"], "Twin A")
+        self.assertEqual(ref.blueprint("qdrv-twin")["name"], "Twin B")
+        self.assertIsNone(ref.blueprint("QDRV-TWIN"), "two keys with one normal form answer only to themselves")
+        for bad in (None, 5, "", "x" * (refdata.MAX_LOOKUP + 1), "nope"):
+            self.assertIsNone(ref.blueprint(bad), bad)
+        a = ref.blueprint(DRIVE)
+        a["needs"].clear()
+        self.assertEqual(len(ref.blueprint(DRIVE)["needs"]), 2, "a new dict on every call")
+        self.assertEqual(list(a), list(refdata.BP_FIELDS))
+        self.assertEqual(ref.blueprint_keys(), ("armr-example-helmet", "Qdrv-Twin", "qdrv-twin", DRIVE, "wpn-example-orphan"))
+
+    def test_up_r56_three_families_each_once(self):
+        got = self.bp_ref().families_awarding(DRIVE)
+        self.assertEqual(got, [
+            {"family": FAM, "giver": "Example Guild", "shape": "Ship bounty", "chance": 1.0, "pool_size": 12},
+            {"family": FAM_MIXED, "giver": "Zed Haulers", "shape": "Haul A to B", "chance": 0.25, "pool_size": 12},
+            {"family": FAM_GROUP, "giver": "Aardvark Co", "shape": "Defend", "chance": 0.25, "pool_size": 30}])
+        self.assertEqual(self.bp_ref().families_awarding(DRIVE.upper()), got, "the key read as blueprint() reads it")
+
+    def test_a_sub_row_reads_its_parent(self):
+        d = shared_briefs()
+        d["contracts"]["Story_Example_01"]["blueprints"] = [_bp(SHARE1, 30, 0.5)]
+        d["contracts"]["Story_Example_01_0"]["blueprints"] = None
+        got = {r["family"]: r["chance"] for r in self.bp_ref(briefs=d).families_awarding(DRIVE)}
+        self.assertEqual(got[FAM_NONE], 0.5)
+        d["contracts"]["Story_Example_01"]["family"] = FAM_FOOT        # the parent elsewhere: the sub row still counts
+        got = {r["family"]: r["chance"] for r in self.bp_ref(briefs=d).families_awarding(DRIVE)}
+        self.assertEqual((got[FAM_NONE], got[FAM_FOOT]), (0.5, 0.5))
+
+    def test_nothing_handed_out_and_no_brief_table(self):
+        ref = self.bp_ref()
+        self.assertEqual(ref.families_awarding("wpn-example-orphan"), [])
+        self.assertEqual(ref.families_awarding("armr-example-helmet"), [])
+        self.assertIsNone(ref.families_awarding("nope"))
+        t = Tables(briefs=None)
+        self.addCleanup(t.cleanup)
+        write_table(t.dir, blueprints_doc())
+        self.assertIsNone(t.ref().families_awarding(DRIVE))
+        self.assertTrue(t.ref().has_blueprints())
+
+    def test_a_pool_size_that_is_not_a_whole_number(self):
+        d = shared_briefs()
+        d["contracts"]["Guild_Bounty_Hard_01"]["blueprints"] = [_bp(SHARE2, 12.5, 1.0)]
+        got = self.bp_ref(briefs=d).families_awarding(DRIVE)
+        self.assertEqual((got[0]["family"], got[0]["pool_size"]), (FAM, None))
+
+
+class BlueprintCatalog(TablesCase):
+    """The blueprint catalog (stage AC1, §5.4, §7.9)."""
+
+    def answer(self, doc=None, briefs=None):
+        t = self.tables(briefs=shared_briefs() if briefs is None else briefs)
+        write_table(t.dir, blueprints_doc() if doc is None else doc)
+        ref = t.ref()
+        data, rev = catalogs.build_blueprints(ref)
+        return json.loads(data.decode("utf-8")), data, rev, ref
+
+    def test_the_example_row(self):
+        doc, _data, rev, _ref = self.answer()
+        self.assertEqual(list(doc), ["schema", "rev", "blueprints_text", "rows"])
+        self.assertEqual((doc["schema"], doc["rev"]), (1, rev))
+        self.assertEqual(doc["blueprints_text"], "5 blueprints in this build's table")
+        row = next(r for r in doc["rows"] if r["key"] == DRIVE)
+        self.assertEqual(row, {"key": DRIVE, "name": "Example Drive", "kind": "Ship component", "slot": "Quantum drive",
+                               "size": "S3", "time": "28 min", "value_time": 1710,
+                               "needs": "Agricium 4.28, Example Gem 3 (a choice)", "min_quality": "600",
+                               "stats": "Fuel use, Speed", "from": "3 contract families", "from_n": 3})
+        self.assertEqual([r["key"] for r in doc["rows"]], ["armr-example-helmet", "Qdrv-Twin", "qdrv-twin", DRIVE,
+                                                           "wpn-example-orphan"], "the table's order")
+
+    def test_a_row_with_nothing(self):
+        doc = self.answer()[0]
+        self.assertEqual(doc["rows"][0], {"key": "armr-example-helmet", "name": "Example Thing", "kind": "Armor",
+                                          "slot": None, "size": None, "time": None, "value_time": None, "needs": None,
+                                          "min_quality": None, "stats": None, "from": "No contract family", "from_n": 0})
+
+    def test_from_with_no_brief_table_and_one_family(self):
+        t = Tables(briefs=None)
+        self.addCleanup(t.cleanup)
+        write_table(t.dir, blueprints_doc())
+        row = next(r for r in catalogs.blueprints_doc(t.ref())["rows"] if r["key"] == DRIVE)
+        self.assertEqual((row["from"], row["from_n"]), ("?", None))
+        self.assertEqual(catalogs.from_text([{}]), ("1 contract family", 1))
+        self.assertEqual(catalogs.blueprint_count_text(1), "1 blueprint in this build's table")
+        self.assertEqual(catalogs.blueprint_count_text(1627), "1,627 blueprints in this build's table")
+
+    def test_twenty_needs_cut_at_a_whole_piece(self):
+        needs = [_need("Exampleite %02d" % i, 1.25 + i) for i in range(20)]
+        doc = blueprints_doc()
+        doc["rows"].append(_bprow("many", needs=needs))
+        row = next(r for r in self.answer(doc)[0]["rows"] if r["key"] == "many")
+        self.assertLessEqual(len(row["needs"]), catalogs.CARD_CHARS)
+        shown, _sep, more = row["needs"].rpartition(", +")
+        pieces = shown.split(", ")
+        self.assertEqual(pieces[0], "Exampleite 19 20.2", "the largest SCU amount first")
+        self.assertTrue(all(p.startswith("Exampleite ") and len(p.split(" ")) == 3 for p in pieces), "whole pieces")
+        self.assertEqual(more, "%d more" % (20 - len(pieces)))
+
+    def test_the_small_words(self):
+        self.assertEqual(catalogs.slot_text("Char_Armor_Helmet.Medium"), "Char armor helmet medium")
+        self.assertEqual(catalogs.slot_text("WeaponGun.Gun"), "Weapon gun gun")
+        self.assertEqual(catalogs.slot_text("EMP"), "EMP")
+        self.assertIsNone(catalogs.slot_text(None))
+        self.assertEqual([catalogs.kind_text(k) for k in ("armor", "personal weapons", "ship weapons", "FPSGadgets", 5)],
+                         ["Armor", "Personal weapon", "Ship weapon", "FPSGadgets", None])
+        self.assertEqual([catalogs.size_text(s) for s in (3, 0, 3.0, -1, True, "3", None)], ["S3", "S0", "S3", None, None, None, None])
+        self.assertEqual([catalogs.time_text(s) for s in (0, 59, 1710, 3599, 3600, 6420, 7500, 7559, None, "9", True)],
+                         ["1 min", "1 min", "28 min", "59 min", "1 h 00 min", "1 h 47 min", "2 h 05 min", "2 h 05 min",
+                          None, None, None])
+        self.assertEqual(catalogs.min_quality_text([{"min_quality": 600}, {"min_quality": 1000}, {"min_quality": None}]), "1,000")
+        self.assertIsNone(catalogs.min_quality_text([{"min_quality": True}]))
+        self.assertEqual(catalogs.blueprint_needs_text([_need("Gem", 2, unit="count"), _need("Big", 9.5), _need("Small", 0.04)]),
+                         "Big 9.5, Small 0.04, Gem 2")
+        self.assertEqual(catalogs.blueprint_needs_text([_need("Choice", 1, alt=True), _need("Whole", 1, alt=None)]),
+                         "Choice 1 (a choice), Whole 1")
+
+    def test_every_text_cut_and_cleaned(self):
+        doc = blueprints_doc()
+        doc["rows"].append(_bprow("long", name="N\u202e" + "x" * 300, kind="k" * 300, slot="S" * 300, stats=["s" * 300]))
+        row = next(r for r in self.answer(doc)[0]["rows"] if r["key"] == "long")
+        self.assertEqual(len(row["name"]), catalogs.TEXT_CHARS)
+        self.assertNotIn("\u202e", row["name"])
+        self.assertLessEqual(len(row["kind"]), catalogs.TEXT_CHARS)
+        self.assertLessEqual(len(row["slot"]), catalogs.TAG_CHARS)
+        self.assertLessEqual(len(row["stats"]), catalogs.CARD_CHARS)
+
+
+class BlueprintsInService(InService):
+    """The blueprint catalog's route and rev (stage AC1), and the crafts pick group on a service with an
+    invented blueprint table."""
+
+    def bp_tables(self, table=True):
+        t = Tables(briefs=shared_briefs(), prices=PRICES)
+        self.addCleanup(t.cleanup)
+        if table:
+            write_table(t.dir, blueprints_doc())
+        return t.ref()
+
+    def test_served_with_its_rev_in_the_payload(self):
+        ref = self.bp_tables()
+        want, rev = catalogs.build_blueprints(ref)
+        svc = self.started(ref)
+        status, (body, ctype, _extra) = svc._api_catalog_blueprints(None)
+        self.assertEqual((status, ctype, body), (200, "application/json; charset=utf-8", want))
+        self.assertEqual(self.board(svc)["picks"]["catalog_revs"]["blueprints"], rev)
+        self.assertRegex(rev, r"^[0-9a-f]{12}$")
+
+    def test_no_blueprint_table_is_503_and_the_others_still_answer(self):
+        svc = self.started(self.bp_tables(table=False))
+        self.assertEqual(svc._api_catalog_blueprints(None), (503, {"error": "the catalog could not be built: TableError"}))
+        self.assertEqual((svc._api_catalog_contracts(None)[0], svc._api_catalog_goods(None)[0]), (200, 200))
+        revs = self.board(svc)["picks"]["catalog_revs"]
+        self.assertIsNone(revs["blueprints"])
+        self.assertRegex(revs["contracts"], r"^[0-9a-f]{12}$")
+        self.assertEqual(svc.errors, 0)
+
+    def test_the_crafts_group_is_judged_by_the_table(self):
+        svc = self.started(self.bp_tables())
+        status, _body = svc._api_picks_group(Req({"group": "crafts", "items": [{"key": DRIVE.upper()}]}))
+        self.assertEqual(status, 200)
+        self.assertEqual(svc.user_data["picks"]["crafts"]["items"], [{"key": DRIVE}], "the table's spelling is stored")
+        svc._board_next_ms = 0
+        svc.tick()
+        self.assertEqual(self.board(svc)["picks"]["crafts"]["items"], [{"key": DRIVE, "name": "Example Drive"}])
+        status, body = svc._api_picks_group(Req({"group": "crafts", "items": [{"key": "nope"}]}))
+        self.assertEqual((status, body), (400, {"error": "no such blueprint: nope"}))
+        goods = svc._api_picks_group(Req({"group": "goods", "items": [{"key": "Unobtainium"}]}))
+        self.assertEqual(goods, (400, {"error": "no such commodity: Unobtainium"}), "refused as a goods key is")
+        missing = self.started(self.bp_tables(table=False))
+        self.assertEqual(missing._api_picks_group(Req({"group": "crafts", "items": [{"key": DRIVE}]}))[0], 409)
 
 
 if __name__ == "__main__":

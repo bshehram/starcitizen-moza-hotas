@@ -1514,8 +1514,9 @@ class Service:
         # that, then {"bytes", "rev", "error", "took_ms"} (bytes and rev None when it could not be built).
         self.catalog = None
         # UPDATES stage FW3: the contract and goods catalogs, built once per run by `_build_catalogs`, each
-        # None before that, then as `catalog` ({"bytes", "rev", "error", "took_ms"}).
-        self.catalogs = {"contracts": None, "goods": None}
+        # None before that, then as `catalog` ({"bytes", "rev", "error", "took_ms"}); stage AC1 adds the
+        # blueprint catalog.
+        self.catalogs = {"contracts": None, "goods": None, "blueprints": None}
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -2669,13 +2670,13 @@ class Service:
     # ------------------------------------------------------------------ the contract and goods catalogs (UPDATES §5.4, stage FW3)
 
     def _build_catalogs(self):
-        """Build the contract and goods catalogs once per run (`catalogs.build_contracts`,
-        `catalogs.build_goods`, with the views' `RefData` and this service's place names), right
-        after the ore catalog in `start_reading`, before the first board is built and with the loop's
-        lock free; only the results are set under it, with `board_hints["catalog_revs"]` (`contracts`
-        and `goods`; `blueprints` stays null until stage AC1). A catalog that cannot be built leaves
-        its rev null and its route answering 503 with the exception's type; it is logged on one line
-        and never raises. A second call does nothing."""
+        """Build the contract, goods and blueprint catalogs once per run (`catalogs.build_contracts`,
+        `catalogs.build_goods`, `catalogs.build_blueprints`, with the views' `RefData` and this
+        service's place names), right after the ore catalog in `start_reading`, before the first board
+        is built and with the loop's lock free; only the results are set under it, with
+        `board_hints["catalog_revs"]`. A catalog that cannot be built leaves its rev null and its route
+        answering 503 with the exception's type; it is logged on one line and never raises. A second
+        call does nothing."""
         if all(v is not None for v in self.catalogs.values()):
             return
         st = self.reader.state
@@ -2683,7 +2684,8 @@ class Service:
         names = getattr(st, "names", None) or self.names
         built = {}
         for name, make in (("contracts", lambda: catalogslib.build_contracts(ref)),
-                           ("goods", lambda: catalogslib.build_goods(ref, names))):
+                           ("goods", lambda: catalogslib.build_goods(ref, names)),
+                           ("blueprints", lambda: catalogslib.build_blueprints(ref))):
             t0 = time.perf_counter()
             try:
                 data, rev = make()
@@ -2699,7 +2701,7 @@ class Service:
         with self._lock:
             self.catalogs = built
             self.board_hints["catalog_revs"] = {"contracts": built["contracts"]["rev"], "goods": built["goods"]["rev"],
-                                                "blueprints": None}
+                                                "blueprints": built["blueprints"]["rev"]}
 
     def _serve_catalog(self, name):
         c = self.catalogs.get(name)
@@ -2720,9 +2722,9 @@ class Service:
         return self._serve_catalog("goods")
 
     def _api_catalog_blueprints(self, req):
-        """GET /api/catalog/blueprints: 503 with the type "no table" until stage AC1 builds the
-        blueprint catalog (UPDATES §5.4, ruling U16)."""
-        return 503, {"error": "the catalog could not be built: %s" % catalogslib.NO_TABLE}
+        """GET /api/catalog/blueprints: one row per player blueprint, as built at the start, or 503 with
+        why (STATE.md, "The blueprint catalog"; stage AC1)."""
+        return self._serve_catalog("blueprints")
 
     # ------------------------------------------------------------------ the game's stream (stage 6b-B; dashboard/CLAUDE.md, "Stage 6 in the service")
 

@@ -3942,6 +3942,101 @@ class Crafting(unittest.TestCase):
                                                 'Extraite': {'blueprints': 1}}, cat), {'Extraite': (1, [])})
 
 
+BLUEPRINTS_META = ['build', 'change', 'generated', 'generator', 'inputs', 'generated_by', 'lookup', 'counts',
+                   'unmapped_kinds']
+BLUEPRINT_ROW = ['key', 'name', 'name_src', 'kind', 'slot', 'size', 'time_s', 'needs', 'stats', 'pools']
+BLUEPRINT_NEED = ['resource', 'ore', 'amount', 'unit', 'min_quality', 'slot', 'alt']
+
+
+class Blueprints(unittest.TestCase):
+    """blueprints.json, written by python tools/gameplan_catalog.py blueprints (Data.p4k, about 20 s; stage AC1):
+    its shape, and that it was built from today's ore names and the same build as the other tables, as
+    crafting.json's check (Crafting) does, with no run of the writer."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load('blueprints.json')                   # raises on duplicate or empty keys
+        cls.ores = load('ores.json')
+        cls.rows = cls.doc['rows']
+
+    def test_meta(self):
+        m = self.doc['_meta']
+        self.assertEqual(list(m), BLUEPRINTS_META)
+        self.assertEqual(list(self.doc), ['_meta', 'rows'])
+        self.assertRegex(m['generated'], DATE_RE)
+        self.assertRegex(m['generator'], r'^[0-9a-f]{12}$')
+        self.assertIn('tools/gameplan_catalog.py blueprints', m['generated_by'])
+        c = m['counts']
+        self.assertEqual(list(c), ['blueprints', 'with_pools', 'pools', 'multi_tier', 'with_alternatives',
+                                   'named_by_record'])
+        self.assertEqual(c['blueprints'], len(self.rows))
+        self.assertEqual(c['with_pools'], sum(1 for r in self.rows if r['pools']))
+        self.assertEqual(c['pools'], len({p for r in self.rows for p in r['pools']}))
+        self.assertEqual(c['with_alternatives'], sum(1 for r in self.rows if any(n['alt'] for n in r['needs'])))
+        self.assertEqual(c['named_by_record'], sum(1 for r in self.rows if r['name_src'] == 'record'))
+        self.assertLessEqual(c['multi_tier'], c['blueprints'])
+
+    def test_same_build_as_the_ore_table(self):
+        om, bm = self.ores['_meta'], self.doc['_meta']
+        self.assertEqual((bm['build'], bm['change']), (om['build'], om['change']),
+                         'run python tools/gameplan_catalog.py blueprints and commit blueprints.json')
+
+    def test_built_from_todays_ore_names(self):
+        self.assertEqual(self.doc['_meta']['inputs'], import_catalog().ore_names_hash(self.ores['ores']),
+                         "ores.json's ore names or resources changed: run python tools/gameplan_catalog.py blueprints")
+
+    def test_same_build_and_tool_as_the_crafting_table(self):
+        cm, bm = load('crafting.json')['_meta'], self.doc['_meta']
+        self.assertEqual((bm['build'], bm['change'], bm['generator']), (cm['build'], cm['change'], cm['generator']),
+                         'both tables come from one run of one tool: run blueprints and dashboard')
+
+    def test_every_category_has_a_word(self):
+        self.assertEqual(self.doc['_meta']['unmapped_kinds'], [])
+
+    def test_rows(self):
+        keys = [r['key'] for r in self.rows]
+        self.assertEqual(len(keys), len(set(keys)), 'keys are unique')
+        self.assertEqual(keys, sorted(keys, key=lambda k: (k.lower(), k)), 'sorted by key, lower case first')
+        kinds = set(import_catalog().KIND_WORDS.values()) | {'ship weapons', 'ship components'}
+        num = (int, float)
+        for r in self.rows:
+            with self.subTest(key=r['key']):
+                self.assertEqual(list(r), BLUEPRINT_ROW)
+                self.assertTrue(isinstance(r['key'], str) and 1 <= len(r['key']) <= 120)
+                self.assertTrue(isinstance(r['name'], str) and r['name'])
+                self.assertIn(r['name_src'], ('game', 'record'))
+                self.assertIn(r['kind'], kinds)
+                self.assertTrue(r['slot'] is None or (isinstance(r['slot'], str) and r['slot']))
+                for f in ('size', 'time_s'):
+                    self.assertTrue(r[f] is None or (isinstance(r[f], num) and not isinstance(r[f], bool) and r[f] >= 0), f)
+                self.assertLessEqual(len(r['needs']), 20)
+                for n in r['needs']:
+                    self.assertEqual(list(n), BLUEPRINT_NEED)
+                    self.assertTrue(isinstance(n['resource'], str) and n['resource'])
+                    self.assertTrue(n['ore'] is None or n['ore'] in self.ores['ores'], n['ore'])
+                    self.assertTrue(isinstance(n['amount'], num) and not isinstance(n['amount'], bool) and n['amount'] > 0)
+                    self.assertIn(n['unit'], ('SCU', 'count'))
+                    self.assertTrue(n['min_quality'] is None or isinstance(n['min_quality'], num))
+                    self.assertTrue(n['slot'] is None or isinstance(n['slot'], str))
+                    self.assertIsInstance(n['alt'], bool)
+                for f, most in (('stats', 16), ('pools', 32)):
+                    self.assertTrue(all(isinstance(x, str) and x for x in r[f]), f)
+                    self.assertEqual(r[f], sorted(set(r[f])), f)
+                    self.assertLessEqual(len(r[f]), most)
+
+    def test_game_data_alone(self):
+        """Nothing of SCMDB's and nothing of the game plan's private state: the table is the game's records."""
+        text = (REF / 'blueprints.json').read_text(encoding='utf-8')
+        self.assertNotRegex(text.lower(), r'scmdb|uex|gameplan/')
+
+    def test_this_build(self):
+        """Figures of build 4.10.201.48085, read on 2026-12-10 (stage AC1) [game, through the writer]."""
+        if (self.doc['_meta']['build'], self.doc['_meta']['change']) != BUILD:
+            self.skipTest('the figures are of build %s' % BUILD[0])
+        self.assertEqual(self.doc['_meta']['counts'], {'blueprints': 1627, 'with_pools': 750, 'pools': 172,
+                                                       'multi_tier': 0, 'with_alternatives': 3, 'named_by_record': 3})
+
+
 def catalog_disagreements(table_ores, catalog):
     """The ores whose count in the crafting table disagrees with the game plan's catalog, as
     {ore: (the table's count, the catalog's per-resource player_blueprints)}: equal for an ore with one

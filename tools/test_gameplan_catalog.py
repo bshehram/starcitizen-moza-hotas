@@ -1004,5 +1004,231 @@ class CraftingCli(unittest.TestCase):
         self.assertEqual(Path(args.ores), gc.ORES_FILE)
 
 
+# =========================================================================== the dashboard's blueprint table
+TABLE_RECORDS = FIX / 'blueprints_records.json'      # five invented player blueprints, two pools, a default list
+
+
+def table_records_doc():
+    """records.json with the blueprint table's invented records added (records.json itself stays as it
+    is, so `build`'s pinned bytes and the crafting table's figures do not move)."""
+    doc = fixture_doc()
+    doc['records'] += json.loads(TABLE_RECORDS.read_text(encoding='utf-8'))['records']
+    return doc
+
+
+# Worked by hand from tools/gameplan_catalog_fixture/blueprints_records.json and the records it names in
+# records.json (ResourceType.Testium is ore Testium, Plainium is no ore of ores.json; Gemstone is a hand-mined
+# item of ore Gemstone; GPP_Test_Strength has a value range, GPP_Test_Weight only a null one).
+TABLE_ROWS = {
+    # a plain one: two resource slots, both filled
+    'BP_CRAFT_TabPlain': {
+        'key': 'BP_CRAFT_TabPlain', 'name': 'Tab Plain Helmet', 'name_src': 'game', 'kind': 'armor',
+        'slot': 'Char_Armor_Helmet.Medium', 'size': 1, 'time_s': 1710,
+        'needs': [{'resource': 'Testium', 'ore': 'Testium', 'amount': 4.28, 'unit': 'SCU', 'min_quality': 600,
+                   'slot': 'Casing', 'alt': False},
+                  {'resource': 'Plainium', 'ore': None, 'amount': 1.7, 'unit': 'SCU', 'min_quality': 0,
+                   'slot': 'Lining', 'alt': False}],
+        'stats': ['Strength'], 'pools': ['Pool_TabA']},
+    # an item cost: unit count; its slot's only modifier has no range, so no stat
+    'BP_CRAFT_TabItem': {
+        'key': 'BP_CRAFT_TabItem', 'name': 'Tab Item Pistol', 'name_src': 'game', 'kind': 'personal weapons',
+        'slot': 'WeaponPersonal.Small', 'size': 1, 'time_s': 90,
+        'needs': [{'resource': 'Gemstone', 'ore': 'Gemstone', 'amount': 2, 'unit': 'count', 'min_quality': 0,
+                   'slot': 'Gem', 'alt': False}],
+        'stats': [], 'pools': ['Pool_TabB']},
+    # in two pools; the slot has no display name (its record name stands in), the option's own modifier moves a stat
+    'BP_CRAFT_TabTwoPools': {
+        'key': 'BP_CRAFT_TabTwoPools', 'name': 'Tab Twin Cooler', 'name_src': 'game', 'kind': 'ship components',
+        'slot': 'Cooler', 'size': 1, 'time_s': 4500,
+        'needs': [{'resource': 'Testium', 'ore': 'Testium', 'amount': 0.5, 'unit': 'SCU', 'min_quality': 300,
+                   'slot': 'CORE', 'alt': False}],
+        'stats': ['Strength'], 'pools': ['Pool_TabA', 'Pool_TabB']},
+    # a default with no pool; no subtype, no size, no craft time
+    'BP_CRAFT_TabDefault': {
+        'key': 'BP_CRAFT_TabDefault', 'name': 'Tab Default Legs', 'name_src': 'game', 'kind': 'armor',
+        'slot': 'Char_Armor_Legs', 'size': None, 'time_s': None,
+        'needs': [{'resource': 'Plainium', 'ore': None, 'amount': 0.25, 'unit': 'SCU', 'min_quality': 0,
+                   'slot': 'Shell', 'alt': False}],
+        'stats': [], 'pools': []},
+    # two tiers (the first one counts); FRAME fills 1 of its 2 options, so both are a choice
+    'BP_CRAFT_TabTiers': {
+        'key': 'BP_CRAFT_TabTiers', 'name': 'Tab Tiered Drive', 'name_src': 'game', 'kind': 'ship components',
+        'slot': 'QuantumDrive', 'size': 2, 'time_s': 600,
+        'needs': [{'resource': 'Testium', 'ore': 'Testium', 'amount': 2.0, 'unit': 'SCU', 'min_quality': 500,
+                   'slot': 'Frame', 'alt': True},
+                  {'resource': 'Gemstone', 'ore': 'Gemstone', 'amount': 3, 'unit': 'count', 'min_quality': 0,
+                   'slot': 'Frame', 'alt': True},
+                  {'resource': 'Plainium', 'ore': None, 'amount': 1.0, 'unit': 'SCU', 'min_quality': 0,
+                   'slot': 'Core', 'alt': False}],
+        'stats': ['Strength'], 'pools': ['Pool_TabB']},
+}
+ROW_FIELDS = ['key', 'name', 'name_src', 'kind', 'slot', 'size', 'time_s', 'needs', 'stats', 'pools']
+
+
+class BlueprintTable(unittest.TestCase):
+    """UP-R40 (stage AC1): the `blueprints` rows, worked by hand from the fixture."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cat = build(table_records_doc())
+        cls.t = gc.blueprints_table(cls.cat, fixture_ores())
+        cls.rows = {r['key']: r for r in cls.t['rows']}
+
+    def test_the_five_rows_by_hand(self):
+        for key, want in TABLE_ROWS.items():
+            with self.subTest(key=key):
+                self.assertEqual(self.rows[key], want)
+                self.assertEqual(list(self.rows[key]), ROW_FIELDS)
+
+    def test_one_row_per_player_blueprint_only(self):
+        players = sorted(k for k, e in self.cat['blueprints'].items() if e['class'] == 'player')
+        self.assertEqual(sorted(self.rows), players)
+        for key in ('BP_CRAFT_Mission', 'Dismantle_All', 'BP_CRAFT_Tmpl', 'BP_CRAFT_Ghost'):
+            self.assertNotEqual(self.cat['blueprints'][key]['class'], 'player', key)
+            self.assertNotIn(key, self.rows, 'a mission, internal or other blueprint has no row')
+
+    def test_sorted_by_key_lower_case_first(self):
+        keys = [r['key'] for r in self.t['rows']]
+        self.assertEqual(keys, sorted(keys, key=lambda k: (k.lower(), k)))
+        self.assertEqual(len(keys), len(set(keys)))
+
+    def test_meta_and_counts(self):
+        m = self.t['_meta']
+        self.assertEqual(list(m), ['build', 'change', 'generated', 'generator', 'inputs', 'generated_by', 'lookup',
+                                   'counts', 'unmapped_kinds'])
+        self.assertEqual((m['build'], m['change'], m['generator']), ('0.0.1.1', '1', gc.GENERATOR_HASH))
+        self.assertEqual(m['inputs'], gc.ore_names_hash(fixture_ores()))
+        self.assertIn('tools/gameplan_catalog.py blueprints', m['generated_by'])
+        c = m['counts']
+        rows = self.t['rows']
+        self.assertEqual(c['blueprints'], len(rows))
+        self.assertEqual(c['with_pools'], sum(1 for r in rows if r['pools']))
+        self.assertEqual(c['pools'], len({p for r in rows for p in r['pools']}))
+        self.assertEqual(c['multi_tier'], 1, 'BP_CRAFT_TabTiers alone has two tiers')
+        self.assertEqual(c['with_alternatives'], sum(1 for r in rows if any(n['alt'] for n in r['needs'])))
+        self.assertGreaterEqual(c['with_alternatives'], 1)
+        self.assertEqual(c['named_by_record'], sum(1 for r in rows if r['name_src'] == 'record'))
+        self.assertEqual(m['unmapped_kinds'], [])
+
+    def test_the_catalog_is_only_read(self):
+        before = copy.deepcopy(self.cat)
+        gc.blueprints_table(self.cat, fixture_ores())
+        self.assertEqual(self.cat, before)
+
+    def test_a_tier_that_fills_fewer_slots_makes_every_need_a_choice(self):
+        e = copy.deepcopy(self.cat['blueprints']['BP_CRAFT_TabPlain'])
+        self.assertEqual([n['alt'] for n in gc.blueprint_row('k', e)['needs']], [False, False])
+        e['tiers'][0]['choose'] = 1                               # 1 of its 2 slots
+        self.assertEqual([n['alt'] for n in gc.blueprint_row('k', e)['needs']], [True, True])
+        e['tiers'][0]['choose'] = None
+        self.assertEqual([n['alt'] for n in gc.blueprint_row('k', e)['needs']], [False, False])
+
+    def test_the_small_rules(self):
+        item = {'type': 'Cooler', 'subtype': ''}
+        self.assertEqual(gc._item_slot(item), 'Cooler')
+        self.assertEqual(gc._item_slot({'type': 'Cooler', 'subtype': 'UNDEFINED'}), 'Cooler')
+        self.assertEqual(gc._item_slot({'type': 'Cooler', 'subtype': 'Small'}), 'Cooler.Small')
+        self.assertIsNone(gc._item_slot({'type': None, 'subtype': 'Small'}))
+        e = {'category': 'FPSGadgets', 'item': {'name': 'X', 'name_src': 'record', 'type': 'T', 'size': True},
+             'tiers': [{'craft_s': '9', 'choose': 1, 'slots': [
+                 {'slot': None, 'name': '', 'choose': 1, 'effects': [], 'options': [
+                     {'kind': 'item', 'entity': 'Rec_Thing', 'name': '', 'ore': None, 'amount': 1, 'unit': 'count',
+                      'min_quality': None},
+                     {'kind': 'CraftingCost_Unknown'}]}]}], 'pools': []}
+        row = gc.blueprint_row('k', e)
+        self.assertEqual((row['kind'], row['size'], row['time_s']), ('FPSGadgets', None, None))
+        self.assertEqual(row['needs'], [{'resource': 'Rec_Thing', 'ore': None, 'amount': 1, 'unit': 'count',
+                                         'min_quality': None, 'slot': None, 'alt': True}],
+                         "the record's name stands in; 1 of 2 options is a choice; a kind not costed is no need")
+        self.assertEqual(gc.blueprints_table({'_meta': {'build': 'b', 'change': 'c'}, 'blueprints': {'k': dict(e, **{'class': 'player'})}},
+                                             {})['_meta']['unmapped_kinds'], ['FPSGadgets'])
+        self.assertEqual(gc.blueprint_row('k', dict(e, tiers=[]))['needs'], [])
+
+
+class BlueprintsCli(unittest.TestCase):
+    """UP-R40: the `blueprints` command: --check, two runs byte for byte, and no SCMDB extract."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.out = self.tmp / 'reference' / 'blueprints.json'
+        self.recs = self.tmp / 'records.json'
+        self.recs.write_text(json.dumps(table_records_doc()), encoding='utf-8')
+        self.args = ['blueprints', '--fixture', str(self.recs), '--ores', str(ORES), '--out', str(self.out),
+                     '--p4k', str(self.tmp / 'no game' / 'Data.p4k')]
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_check_before_and_after_a_build_and_two_builds_are_one(self):
+        code, said = run(self.args + ['--check'])
+        self.assertEqual(code, 1)
+        self.assertIn('would change', said)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(run(self.args)[0], 0)
+        first = self.out.read_bytes()
+        self.assertEqual(run(self.args + ['--check'])[0], 0)
+        self.assertEqual(run(self.args)[0], 0)
+        self.assertEqual(self.out.read_bytes(), first)
+        self.assertFalse(list(self.out.parent.glob('.*.tmp')))
+        doc = json.loads(first.decode('utf-8'))
+        self.assertEqual(doc, gc.blueprints_table(build(table_records_doc()), fixture_ores()))
+        self.assertEqual({r['key']: r for r in doc['rows'] if r['key'] in TABLE_ROWS}, TABLE_ROWS)
+
+    def test_one_line_per_row(self):
+        run(self.args)
+        lines = self.out.read_text(encoding='utf-8').split('\n')
+        start = lines.index('  "rows": [')
+        self.assertEqual(lines[-3:], ['  ]', '}', ''])
+        rows = lines[start + 1:-3]
+        self.assertEqual(len(rows), json.loads('\n'.join(lines))['_meta']['counts']['blueprints'])
+        self.assertTrue(all(r.startswith('    {"key": ') for r in rows))
+        self.assertEqual(gc.dump_rows({'_meta': {}, 'rows': []}), '{\n  "_meta": {},\n  "rows": []\n}\n')
+
+    def test_check_fails_and_writes_nothing_when_a_row_was_changed_by_hand(self):
+        run(self.args)
+        text = self.out.read_text(encoding='utf-8').replace('"time_s": 1710', '"time_s": 1711')
+        self.out.write_text(text, encoding='utf-8', newline='\n')
+        self.assertEqual(run(self.args + ['--check'])[0], 1)
+        self.assertEqual(self.out.read_text(encoding='utf-8'), text)
+
+    def test_an_unchanged_rebuild_keeps_the_old_date(self):
+        run(self.args)
+        text = self.out.read_text(encoding='utf-8').replace('"generated": "%s"' % gc.TODAY, '"generated": "2000-01-02"')
+        self.out.write_text(text, encoding='utf-8', newline='\n')
+        self.assertEqual(run(self.args + ['--check'])[0], 0)
+        run(self.args)
+        self.assertEqual(self.out.read_text(encoding='utf-8'), text)
+
+    def test_the_scmdb_extract_is_never_read_and_gameplan_is_not_written(self):
+        ext = self.tmp / 'gameplan' / 'data' / 'ref' / 'scmdb.json'
+        ext.parent.mkdir(parents=True)
+        ext.write_text(json.dumps({'source': 'S', 'awards': {'Pool_TabA': [{'kind': 'contract', 'contract': 'X'}]}}),
+                       encoding='utf-8')
+        with mock.patch.object(gc, 'SCMDB_FILE', ext), mock.patch.object(gc, 'Builder', wraps=gc.Builder) as builder:
+            self.assertEqual(run(self.args)[0], 0)
+        self.assertEqual(builder.call_args[0][2], {})
+        self.assertEqual(sorted(p.name for p in ext.parent.iterdir()), ['scmdb.json'])
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            gc.parse_args(['blueprints', '--scmdb', str(ext)])
+
+    def test_two_records_with_one_key_stop_the_run(self):
+        d = table_records_doc()
+        twin = copy.deepcopy(next(r for r in d['records'] if r['name'] == 'CraftingBlueprintRecord.BP_CRAFT_TabPlain'))
+        twin['name'] = 'OtherPrefix.BP_CRAFT_TabPlain'
+        d['records'].append(twin)
+        self.recs.write_text(json.dumps(d), encoding='utf-8')
+        with self.assertRaises(SystemExit) as cm:
+            run(self.args)
+        self.assertIn('share a key: BP_CRAFT_TabPlain', str(cm.exception.code))
+        self.assertFalse(self.out.exists())
+
+    def test_the_default_output_and_the_other_tables(self):
+        args = gc.parse_args(['blueprints'])
+        self.assertEqual(Path(args.out), gc.ROOT / 'dashboard' / 'reference' / 'blueprints.json')
+        self.assertEqual(Path(args.ores), gc.ORES_FILE)
+        self.assertNotEqual(Path(gc.parse_args(['build']).out), Path(args.out), 'build keeps its own file')
+        self.assertEqual(Path(gc.parse_args(['dashboard']).out), gc.ROOT / 'dashboard' / 'reference' / 'crafting.json')
+
+
 if __name__ == '__main__':
     unittest.main()

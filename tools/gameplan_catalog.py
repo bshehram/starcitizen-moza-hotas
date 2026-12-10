@@ -14,6 +14,13 @@ the items that take the most of it, a slim extract of the same catalog built in 
 SCMDB extract, so the tracked table is game data alone and the same on a clone with no gameplan/ folder.
 The table's fields are described in its own _meta.lookup (CRAFTING_LOOKUP below).
 
+Its `blueprints` command writes dashboard/reference/blueprints.json (tracked) for the dashboard's Crafting
+view and blueprint table (dashboard/UPDATES.md §7.9): one row per player blueprint, with what it makes,
+the first tier's time and needs, the stats the needs' quality moves and the pools that hold it. Built the
+same way, from the game alone (never the SCMDB extract, nothing under gameplan/). Not to be confused with
+gameplan/data/ref/blueprints.json, the whole catalog `build` writes for the game plan page. Its fields are
+in its own _meta.lookup (BLUEPRINTS_LOOKUP below).
+
 Read-only sources: Data\\Game2.dcb and the English global.ini inside Data.p4k (through the DataCore
 reader of dashboard/reference/build_reference.py), dashboard/reference/ores.json (only to name ores
 the way the dashboard does), and optionally gameplan/data/ref/scmdb.json, an extract this script's
@@ -30,10 +37,12 @@ Usage (from the project root):
     python tools/gameplan_catalog.py dashboard        write dashboard/reference/crafting.json
     python tools/gameplan_catalog.py dashboard --check   build in memory; exit 0 when the table is current,
                                                        1 when it would change (writes nothing)
+    python tools/gameplan_catalog.py blueprints       write dashboard/reference/blueprints.json
+    python tools/gameplan_catalog.py blueprints --check  the same check for that table
 Options: --p4k PATH (Data.p4k elsewhere), --out FILE, --ores FILE, --scmdb FILE (an extract; not for
-`dashboard`), --fixture FILE (an invented record set instead of the game; the tests use it).
+`dashboard` or `blueprints`), --fixture FILE (an invented record set instead of the game; the tests use it).
 After a game patch: python dashboard/reference/build_reference.py first (ores are named from its ores.json),
-then `build` and `dashboard`.
+then `build`, `dashboard` and `blueprints`.
 
 A run that changes nothing keeps the old `generated` date, so two runs on one build give identical
 bytes. Every file is written through a temporary file beside it and a rename; a run sweeps only the
@@ -1169,8 +1178,10 @@ def sweep_temps(path):
             pass
 
 
-def keep_date(doc, old_text):
-    """The new text, with the old `generated` date when that is the only difference."""
+def keep_date(doc, old_text, dumper=None):
+    """The new text, with the old `generated` date when that is the only difference. `dumper` writes the
+    text (`dump` by default)."""
+    dump = dumper or globals()['dump']
     text = dump(doc)
     if old_text is None or text == old_text:
         return text
@@ -1402,6 +1413,153 @@ def cmd_dashboard(args):
     return 0
 
 
+# =========================================================================== the dashboard's blueprint table
+# `blueprints` writes dashboard/reference/blueprints.json (tracked): one row per player blueprint, for the
+# dashboard's Crafting view and its blueprint table (dashboard/UPDATES.md §7.9, stage AC1; rulings U119, U120).
+# Built as `dashboard` builds, with Builder(src, ores, {}): no SCMDB extract, nothing of gameplan/.
+BLUEPRINTS_FILE = ROOT / 'dashboard' / 'reference' / 'blueprints.json'
+BLUEPRINTS_LOOKUP = (
+    "One row per blueprint of class player in the game's records, sorted by key (lower case first, then exact). "
+    "key = the CraftingBlueprintRecord's name; name = the made item's English name, name_src 'game', or a name "
+    "made from the record where the game has none, name_src 'record' (no game text shows such a name); kind = "
+    "the dashboard's word for the blueprint's category record (armor, personal weapons, ship weapons, ship "
+    "components), the record name where there is none (listed in unmapped_kinds); slot = the made item's type "
+    "as the game stores it, '.' and its subtype after it when the subtype is a text other than UNDEFINED, null "
+    "with no type; size = the made item's size, null when not a number; time_s = the first tier's craft time in "
+    "seconds, null with none (counts.multi_tier: the rows with more than one tier); needs = over the first "
+    "tier's mandatory recipe slots, every resource or item the recipe takes, in the recipe's order: resource "
+    "(its name, else its record's name), ore (the ore of dashboard/reference/ores.json it is, null when none), "
+    "amount and unit (SCU, or count for an item such as a hand-mined gem) and min_quality as stored, slot (the "
+    "recipe slot's name, else its record name, else null) and alt: true when the recipe lets the crafter "
+    "choose, because the slot fills fewer of its options than it offers or the tier fills fewer of its slots "
+    "than it has (so the need is one of several, never needed whole; counts.with_alternatives: the rows with "
+    "one); stats = the labels of the stats the needs' quality moves (a modifier with a value range), sorted, "
+    "each once; pools = the names of the reward pools (BlueprintPoolRecord) that hold the blueprint, sorted, "
+    "[] for one in none (a default blueprint, or one nothing hands out). Game data alone.")
+
+
+def _number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _item_slot(item):
+    """The made item's type as the game stores it, '.' and its subtype after it when the subtype is a
+    text other than UNDEFINED; None with no type."""
+    t = item.get('type')
+    if not isinstance(t, str) or not t:
+        return None
+    sub = item.get('subtype')
+    return '%s.%s' % (t, sub) if isinstance(sub, str) and sub and sub != 'UNDEFINED' else t
+
+
+def blueprint_row(key, e):
+    """One row of dashboard/reference/blueprints.json from a catalog entry `e` (Builder.build's
+    `blueprints[key]`, class player), as BLUEPRINTS_LOOKUP says. `e` is only read."""
+    item = e.get('item') or {}
+    tiers = e.get('tiers') or []
+    first = tiers[0] if tiers else {'craft_s': None, 'choose': None, 'slots': []}
+    slots = first.get('slots') or []
+    tier_alt = _number(first.get('choose')) and first['choose'] < len(slots)
+    needs, stats = [], set()
+    for s in slots:
+        opts = list(flat_options(s.get('options')))
+        alt = bool(tier_alt or (_number(s.get('choose')) and s['choose'] < len(opts)))
+        for o in opts:
+            if o.get('kind') not in ('resource', 'item'):
+                continue
+            rec = o.get('resource') if o.get('kind') == 'resource' else o.get('entity')
+            needs.append({'resource': o.get('name') or rec, 'ore': o.get('ore'), 'amount': o.get('amount'),
+                          'unit': o.get('unit'), 'min_quality': o.get('min_quality'),
+                          'slot': s.get('name') or s.get('slot') or None, 'alt': alt})
+            stats.update(x['label'] or x['stat'] for x in (s.get('effects') or []) + (o.get('effects') or [])
+                         if x.get('ranges') is not None)
+    return {'key': key, 'name': item.get('name'), 'name_src': item.get('name_src'),
+            'kind': kind_word(e.get('category'))[0], 'slot': _item_slot(item),
+            'size': item.get('size') if _number(item.get('size')) else None,
+            'time_s': first.get('craft_s') if _number(first.get('craft_s')) else None,
+            'needs': needs, 'stats': sorted(stats),
+            'pools': sorted({m['pool'] for m in e.get('pools') or []})}
+
+
+def blueprints_table(catalog, ores):
+    """The dashboard's blueprint table of a built catalog (the doc Builder.build returns), in the shape of
+    dashboard/reference/blueprints.json. `catalog` is only read, never changed."""
+    keys = sorted((k for k, e in catalog['blueprints'].items() if e.get('class') == 'player'),
+                  key=lambda k: (k.lower(), k))
+    rows, unmapped = [], set()
+    for k in keys:
+        e = catalog['blueprints'][k]
+        word, known = kind_word(e.get('category'))
+        if not known:
+            unmapped.add(word)
+        rows.append(blueprint_row(k, e))
+    counts = {'blueprints': len(rows),
+              'with_pools': sum(1 for r in rows if r['pools']),
+              'pools': len({p for r in rows for p in r['pools']}),
+              'multi_tier': sum(1 for k in keys if len(catalog['blueprints'][k].get('tiers') or []) > 1),
+              'with_alternatives': sum(1 for r in rows if any(n['alt'] for n in r['needs'])),
+              'named_by_record': sum(1 for r in rows if r['name_src'] == 'record')}
+    meta = {'build': catalog['_meta']['build'], 'change': catalog['_meta']['change'], 'generated': TODAY,
+            'generator': GENERATOR_HASH, 'inputs': ore_names_hash(ores),
+            'generated_by': 'tools/gameplan_catalog.py blueprints (do not edit by hand)',
+            'lookup': BLUEPRINTS_LOOKUP, 'counts': counts, 'unmapped_kinds': sorted(unmapped)}
+    return {'_meta': meta, 'rows': rows}
+
+
+def dump_rows(doc):
+    """Deterministic JSON for a table of rows: _meta indented as `dump` writes it, then one line per row."""
+    meta = json.dumps(doc['_meta'], ensure_ascii=False, indent=2).replace('\n', '\n  ')
+    rows = [json.dumps(r, ensure_ascii=False, separators=(', ', ': ')) for r in doc['rows']]
+    body = ',\n    '.join(rows)
+    return '{\n  "_meta": %s,\n  "rows": [%s]\n}\n' % (meta, ('\n    ' + body + '\n  ') if rows else '')
+
+
+def make_blueprints(args):
+    """The blueprint table, built from the game (or --fixture) and ores.json alone: no SCMDB extract. Stops
+    when two blueprint records share a key (the catalog keys a blueprint by its record's short name)."""
+    ores_doc = load_json(args.ores, 'ores table')
+    if ores_doc is None:
+        sys.exit('ores table not found: %s (every ore name comes from it; pass --ores <path>)' % args.ores)
+    ores = ores_doc.get('ores') or {}
+    src = open_source(args)
+    try:
+        names = Counter(short(r['name']) for r in src.records if r['struct'] == 'CraftingBlueprintRecord')
+        twice = sorted(k for k, n in names.items() if n > 1)
+        if twice:
+            sys.exit('two blueprint records share a key: %s' % ', '.join(twice))
+        catalog = Builder(src, ores, {}).build()
+    finally:
+        src.close()
+    return blueprints_table(catalog, ores)
+
+
+def cmd_blueprints(args):
+    out = Path(args.out)
+    if not args.check:
+        sweep_temps(out)
+    doc = make_blueprints(args)
+    old = out.read_text(encoding='utf-8') if out.exists() else None
+    text = keep_date(doc, old, dump_rows)
+    c, m = doc['_meta']['counts'], doc['_meta']
+    print('  %d player blueprints (%d in a pool, %d pools; %d with more than one tier, %d with a choice, %d named '
+          'from the record)' % (c['blueprints'], c['with_pools'], c['pools'], c['multi_tier'], c['with_alternatives'],
+                                c['named_by_record']))
+    if m['unmapped_kinds']:
+        print('  categories with no word in KIND_WORDS (kept as record names): %s' % ', '.join(m['unmapped_kinds']))
+    if args.check:
+        if old == text:
+            print('--check: %s is up to date' % out)
+            return 0
+        print('--check: %s would change' % out)
+        return 1
+    if old == text:
+        print('  %s unchanged (%d bytes)' % (out, len(text.encode('utf-8'))))
+        return 0
+    write_atomic(out, text)
+    print('  %s written (%d bytes)' % (out, len(text.encode('utf-8'))))
+    return 0
+
+
 # =========================================================================== SCMDB comparison
 def _newest(folder, prefix):
     found = sorted(Path(folder).glob(prefix + '*.json'))
@@ -1568,6 +1726,12 @@ def parse_args(argv=None):
     p.add_argument('--fixture', help='an invented record set instead of the game (for the tests)')
     p.add_argument('--check', action='store_true', help='write nothing')
     p.add_argument('--out', default=str(CRAFTING_FILE))
+    p = sub.add_parser('blueprints', help='write the dashboard\'s blueprint table (never reads the SCMDB extract)')
+    p.add_argument('--p4k', type=Path, default=default_p4k())
+    p.add_argument('--ores', default=str(ORES_FILE))
+    p.add_argument('--fixture', help='an invented record set instead of the game (for the tests)')
+    p.add_argument('--check', action='store_true', help='write nothing')
+    p.add_argument('--out', default=str(BLUEPRINTS_FILE))
     return ap.parse_args(argv)
 
 
@@ -1577,6 +1741,8 @@ def main(argv=None):
         return cmd_build(args)
     if args.cmd == 'dashboard':
         return cmd_dashboard(args)
+    if args.cmd == 'blueprints':
+        return cmd_blueprints(args)
     return cmd_scmdb(args)
 
 
