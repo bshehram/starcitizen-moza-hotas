@@ -1328,15 +1328,18 @@
      view does not already show: `shown` holds those timers' ids). */
   function headBlock(name, where, b, shown, tools) {
     const tm = nextTimer(b, shown);
-    return B("head", "act__head", { name: name, where: where, tm: tm, tools: tools === "contracts" ? tools : !!tools }, (d, live) => {
+    return B("head", "act__head", { name: name, where: where, tm: tm, tools: tools === "contracts" || tools === "goods" ? tools : !!tools }, (d, live) => {
       const n = h("header", "",
                   h("h1", "act__kind", icon(VIEW_ICON[d.name] || "dot"), VIEW_LABEL[d.name] || d.name),
                   d.where ? t("p", "act__where", d.where) : null);
       if (d.tm) n.appendChild(timerChip(d.tm, live));
       // stage P4b: Mining's way to the ore table, only with a `picks` block (PICKS.md S1); stage CB2 part B2:
-      // Combat's quiet way to the contract table in the same place (COMBAT.md `s4`), opening on the view filter Combat
+      // Combat's quiet way to the contract table in the same place (COMBAT.md `s4`), opening on the view filter Combat;
+      // stage CG2 part B2: Cargo's quiet way to the goods table (CARGO.md G6, G7)
       if (d.tools === "contracts") {
         n.appendChild(h("div", "act__tools", pkButton("pbtn--sm pbtn--quiet", "find", "Contract table", (e) => { if (e.detail < 2) ctOpenTable("combat"); })));
+      } else if (d.tools === "goods") {
+        n.appendChild(h("div", "act__tools", pkButton("pbtn--sm pbtn--quiet", "find", "Goods table", gtFromView)));
       } else if (d.tools) n.appendChild(h("div", "act__tools", pkButton("pbtn--sm", "find", "Ores", (e) => { if (e.detail < 2) pkOpenTable(); })));
       return n;
     });
@@ -2637,6 +2640,8 @@
      alone) 4.5, the trades 4.4. Never: the line over the cards, the first card's name and margin. A model
      without these keys (a service from before stage CG1b) draws none of them. */
   const CG_HALF = 4;
+  const cgGoodsOf = (m) => cbList(m.goods).filter((g) => cbStr(g.key));                          // the cards drawn
+  const cgBuyHereOf = (m) => (cbObj(m.buy_here) && cbList(m.buy_here.rows).length ? m.buy_here : null);   // buy-here drawn
   const cgPriceOk = (p) => (cbObj(p) && cbStr(p.price) ? p : null);
   // a dated price: the figure, its day, "here" when `here`, then "at" the place and its system (the place last)
   function cgPrice(p, place, cls) {
@@ -2666,7 +2671,10 @@
   }
   // the switch between the plan's trade and the picks: "Show my picks" while the plan shows, "Show the plan" while the picks do
   function cgSwitchOf(b) {
-    const pk = picksOf(b), g = pk ? cbObj(pk.goods) : null;
+    const pk = picksOf(b);
+    return cgSwitchFor(pk ? cbObj(pk.goods) : null);
+  }
+  function cgSwitchFor(g) {                     // the goods group's switch, on Cargo and in "Picked" (part B2)
     if (!g || g.can_switch !== true) return null;
     return g.showing === "plan" ? { show: "picks", text: "Show my picks" }
       : g.showing === "picks" ? { show: "plan", text: "Show the plan" } : null;
@@ -2687,7 +2695,7 @@
   // the cards (or the switch alone) and buy-here, in the view's order
   function cgTradeBlocks(m, b, haul) {
     const out = [];
-    const goods = cbList(m.goods).filter((g) => cbStr(g.key));
+    const goods = cgGoodsOf(m);
     const sw = cgSwitchOf(b);
     if (goods.length) {
       out.push(B("cards", "act__hero gcards frame", { goods: goods, line: cbStr(m.goods_line), from: cbStr(m.goods_from), sw: sw, haul: haul }, (d) => {
@@ -2704,17 +2712,18 @@
         return d.haul ? cut(n, 4.5) : n;
       }));
     }
-    const bh = cbObj(m.buy_here) && cbList(m.buy_here.rows).length ? m.buy_here : null;
+    const bh = cgBuyHereOf(m);
     if (bh) {
-      out.push(B("buyhere", "selltab frame cg-bh", { bh: bh, haul: haul }, (d) => {
-        const n = cgBuyHere(d.bh);
+      out.push(B("buyhere", "selltab frame cg-bh", { bh: bh, haul: haul, way: gtCatalogNamed(b) }, (d) => {
+        const n = cgBuyHere(d.bh, d.way);
         return d.haul ? cut(n, 4.5) : n;
       }));
     }
     return out;
   }
-  // buy-here: what the terminal here sells, its price and day, where it sells best (the place last), the margin (a text here)
-  function cgBuyHere(bh) {
+  // buy-here: what the terminal here sells, its price and day, where it sells best (the place last), the margin (a text here);
+  // its head carries the quiet way to the goods table (`way`; CARGO.md G3, stage CG2 part B2)
+  function cgBuyHere(bh, way) {
     const rows = cbList(bh.rows).map((r, i) => {
       const s = cgPriceOk(r.sell);
       const row = h("div", "sr bhr",
@@ -2724,7 +2733,8 @@
         h("span", "sr__n num gc__m", cbStr(r.margin) || ""));
       return i >= 3 ? countRow(row, 6.8, cbStr(r.what) || "") : row;
     });
-    return h("div", "", h("h2", "sr__from", h("span", "cap", "Sold here, pays more elsewhere"), cbStr(bh.from) ? t("span", "asof", bh.from) : null),
+    return h("div", "", h("h2", "sr__from", h("span", "cap", "Sold here, pays more elsewhere"), cbStr(bh.from) ? t("span", "asof", bh.from) : null,
+                          way ? pkButton("pbtn--sm pbtn--quiet", "find", "Goods table", gtFromView) : null),
              h("div", "sr bhr bhr--head", h("span", "cap", "What"), h("span", "cap sr__n", "Buy here"), h("span", "cap", "Sell at"),
                h("span", "cap sr__n", "Margin")),
              rows, cgMore("fams__more", bh.more, ""));
@@ -2754,9 +2764,12 @@
   // ---- end of Cargo with trade --------------------------------------------------------------------------
 
   function vCargo(m, b) {
-    const out = [headBlock("cargo", m.head, b)];
-    // stage CG2 part A1: with a manifest (from one contract on) its figures, its stops and the record
     const man = cbObj(m.manifest);
+    // stage CG2 part B2: the quiet way to the goods table in the head, only with nothing on the view to start from (no
+    // contract, no trade, no card, no buy-here: CARGO.md G6, G7) and while the goods catalog has a revision
+    const quiet = !m.contract && !man && !m.trade && !cgGoodsOf(m).length && !cgBuyHereOf(m) && gtCatalogNamed(b);
+    const out = [headBlock("cargo", m.head, b, undefined, quiet ? "goods" : null)];
+    // stage CG2 part A1: with a manifest (from one contract on) its figures, its stops and the record
     const manFigs = (d) => [cgLeftFig(d.man.left, d.man.total), cgGridFig(d.man.grid)];
     // No stop under way: the next step leads (the model's `next` when it has one, else the trade's
     // sentences), and the grid's size is a plain figure beside it, not the hero.
@@ -6078,7 +6091,8 @@
     const ores = pkStored(), pl = pkPlace();
     const some = ores.length > 0 || !!(pl && pl.from === "pick");
     const pin = pkObj(pk.p.pin);
-    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out], !!gt.g,
+    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out],
+                                gt.g && [gt.g.items, gt.g.text, gt.g.left_out, gt.g.can_switch, gt.g.showing],
                                 pin && [pin.mission, pin.title, pin.text, pin.waiting === true]]);
     if (key === pk.panelKey) return;
     pk.panelKey = key;
@@ -6441,11 +6455,40 @@
     }
     guarded("picker", pkRefresh);
   }
-  /* "Picked"'s GOODS group as part B1 leaves it: its one door, "Goods table". Part B2 draws the group whole around it
-     (the items, `text`, `left_out`, Clear, the switch). Drawn only with the goods table's way in (`gt.g`). */
+  function gtFromView(e) {            // Cargo's quiet control in the head (G6, G7) and buy-here's head (G3)
+    if (e && e.detail > 1) return;
+    gtOpenTable();
+  }
+  /* The views' way in stands only with a goods group and a goods catalog of a revision (`picks.catalog_revs.goods`
+     not null): before the catalogs are built, or when the goods catalog could not be built, the service sends it null
+     (service._build_catalogs). The desk panel's door needs only the group (`gt.g`). */
+  function gtCatalogNamed(b) {
+    const p = picksOf(b), revs = p ? pkObj(p.catalog_revs) : null;
+    return !!(p && pkObj(p.goods) && revs && pkStr(revs.goods));
+  }
+  /* "Picked"'s GOODS group (TRACKER.md "C", `c-full`; CARGO.md "Picked"; stage CG2 part B2): one line of the picked goods'
+     `key`s joined by ", " (on up to two lines, whole in its title), the group's `text` ("Picked 4:11 PM") and the left-out
+     line (the table's fixed caption with `left_out` as its figure, only above 0) in the pin row's muted `.ppick__when`,
+     then "Goods table", "Clear" (the group's whole list sent as `[]`, through change()) and, exactly while
+     `can_switch`, part A2's switch ("Show my picks" while the plan shows, "Show the plan" while the picks do; one
+     `POST /api/picks/group/show`, the page changing on the next message). Empty: "Nothing picked" and "Goods table"
+     alone; Clear stays while `left_out` counts stored picks the table lacks. Drawn only with the goods table's way in
+     (`gt.g`). */
   function goodsGroup() {
+    const items = (Array.isArray(gt.g.items) ? gt.g.items : []).filter((x) => pkObj(x) && pkStr(x.key));
+    const left = gtLeftOut();
+    const open = pkButton("pbtn--sm", "find", "Goods table", gtFromPanel);
+    const clear = items.length || left
+      ? pkButton("pbtn--sm pbtn--quiet", "x", "Clear", (e) => change("/api/picks/group", { group: "goods", items: [] }, e.currentTarget, "The pick list", null, e))
+      : null;
+    const sw = cgSwitchFor(gt.g);
+    const swb = sw ? pkButton("pbtn--sm pbtn--quiet", "live", sw.text,
+                              (e) => change("/api/picks/group/show", { group: "goods", show: sw.show }, e.currentTarget, "The view", null, e)) : null;
     const g = h("div", "ppick__grp", h("dt", "cap", "Goods"),
-                h("dd", "", h("div", "ppick__acts", pkButton("pbtn--sm", "find", "Goods table", gtFromPanel))));
+                h("dd", "", items.length ? t("span", "ppick__goods", items.map((x) => x.key).join(", "), 2) : h("span", "ppick__none", "Nothing picked"),
+                  pkStr(gt.g.text) ? h("span", "ppick__when", gt.g.text) : null,
+                  left ? h("span", "ppick__when", GT_LEFT_OUT + ": ", h("span", "num", left)) : null,
+                  h("div", "ppick__acts", open, clear, swb)));
     g.dataset.group = "goods";
     return g;
   }

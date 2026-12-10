@@ -412,7 +412,7 @@ class CargoTradeInTheBrowser(unittest.TestCase):
     def test_buy_here(self):
         self.show(self.sc["g3"])
         self.no_errors()
-        self.assertEqual(self.text(".cg-bh .sr__from"), ["Sold here, pays more elsewhere " + FROM])
+        self.assertEqual(self.text(".cg-bh .sr__from"), ["Sold here, pays more elsewhere " + FROM + " Goods table"])  # CG2 part B2: buy-here's way to the goods table (the scene's picks carry a goods catalog)
         self.assertEqual(self.text(".bhr--head > *"), ["What", "Buy here", "Sell at", "Margin"])
         rows = self.text(".bhr:not(.bhr--head)")
         self.assertEqual(len(rows), 8)
