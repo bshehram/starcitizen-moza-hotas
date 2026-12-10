@@ -13,7 +13,9 @@ value and time, else "last.json and the recording disagree on N items" with the 
 `Problem:` line holds no value and no path beyond a file's name.
 
 **What is shown.** The groups You, Ship, Flight and The page; every other name (the `o.` names, the
-other readings) only with `--all`, under Other. Times are local, from the PC's zone (`tz` for the
+other readings) only with `--all`, under Other. The Ship group's VTOL line only when the recording shows
+the VTOL word of the closing state's class changing within one stay (T555, `vtol_moved`): the stream sends
+a word for a ship without VTOL too, so otherwise the reading is one of the others. Times are local, from the PC's zone (`tz` for the
 tests), with a date when on another day than `now`; an item older than the recording's start ends
 with "(an earlier recording)". Read only: nothing here writes anywhere, and the output goes to the
 console alone.
@@ -68,6 +70,15 @@ WARN_WORDS = {"pwr": "power", "wpn": "weapons", "thr": "thrusters", "shld": "shi
               "qdrv": "quantum drive", "radr": "radar", "prox": "proximity", "hit": "hit", "misl": "missile"}
 LABEL_W = 20
 VALUE_W = 22
+# T555: the stream sends a VTOL word for every ship, one with no VTOL included: the C8R Pisces read
+# DEPLOYED in every stay of run-2026-12-09T23-06-15 and never changed [seen], and has no VTOL thrusters
+# [ref: the Star Citizen Wiki API; its vehicle file in Data.p4k is encrypted in 4.10.3, not read]. So the
+# Ship group names the VTOL only for the class the closing state names, when the recording shows that
+# class's VTOL word changing within one stay: the band's own rule (readouts.py, DECISIONS TM-19), read
+# from the lines (`vtol_moved`). Otherwise the reading is not the ship's state: it stays in the recording
+# and in `last.json` as it came, and `--all` lists it under Other by its own name.
+VTOL_WORDS = ("RETRACTED", "DEPLOYED", "RETRACTING", "DEPLOYING")   # readouts.VTOL's words
+VTOL_SETTLE_MS = 1000               # readouts.SETTLE_S: a stay's first second can be partial
 
 
 # ---------------------------------------------------------------------------- reading
@@ -208,9 +219,53 @@ def summary_part(name, doc):
                       if isinstance(totals.get(k), (int, float)) and not isinstance(totals.get(k), bool)}}
 
 
+def vtol_moved(lines):
+    """The ship classes whose `vtol` word changed within one stay in these recording lines (T555), as
+    a set. A stay is the time a `tel` reading `vehicle_class` holds one value: it ends when the class
+    changes or stops (`r` null, a `full` line without it, a null value), and at a `head`, a "game gone"
+    or an `end`. Words are those of VTOL_WORDS (UNSPECIFIED is none): the word holding once the stay's
+    first VTOL_SETTLE_MS have passed, then any other word later in the stay, moves the class. Lines
+    that are not dicts, or without an int `t`, are skipped. Never raises."""
+    moved = set()
+    cls = start = base = vtol = None
+    try:
+        for d in lines:
+            if not isinstance(d, dict) or type(d.get("t")) is not int:
+                continue
+            k, t = d.get("k"), d["t"]
+            if k == "head" or k == "end" or (k == "svc" and d.get("what") == "game gone"):
+                cls = start = base = vtol = None
+                continue
+            if k != "tel":
+                continue
+            r = d.get("r")
+            if not isinstance(r, dict):
+                cls = start = base = vtol = None
+                continue
+            if cls is not None and t - start >= VTOL_SETTLE_MS and base is None and vtol in VTOL_WORDS:
+                base = vtol                                 # what held at the settle mark
+            full = d.get("full") == 1 and type(d.get("full")) is int
+            if "vtol" in r or full:
+                vtol = r.get("vtol")
+            if "vehicle_class" in r or full:
+                c = r.get("vehicle_class")
+                c = c if isinstance(c, str) and c else None
+                if c != cls:
+                    cls, start, base = c, t, None
+            if cls is not None and t - start >= VTOL_SETTLE_MS and vtol in VTOL_WORDS:
+                if base is None:
+                    base = vtol
+                elif vtol != base:
+                    moved.add(cls)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return moved
+
+
 def gather(data_dir, run=None):
-    """What `last` shows, as data: {"recording", "items", "summary", "problems"}, plus "_open" (the
-    recording is still being written). None when there is neither a recording nor a last.json."""
+    """What `last` shows, as data: {"recording", "items", "summary", "problems", "vtol_moved"}, plus
+    "_open" (the recording is still being written). None when there is neither a recording nor a
+    last.json. `vtol_moved`: the classes whose VTOL the recording read shows moving (`vtol_moved`)."""
     paths = recordread.recordings(data_dir)
     problems, items, rec_info, summary = [], {}, None, None
     if run is not None:
@@ -223,9 +278,10 @@ def gather(data_dir, run=None):
         if path is None and fault == "last.json is missing":
             return None
         items, rec_info = dict(l_items), l_rec
-    rec = None
+    rec, moved = None, set()
     if path is not None:
         rec = recordread.load(path, data_dir)
+        moved = vtol_moved(rec.lines)
         c = closing.fold(rec.lines, name=path.name)
         own = c.items()
         if run is None and rec.end is not None and rec_info is not None and rec_info.get("name") == path.name:
@@ -241,7 +297,7 @@ def gather(data_dir, run=None):
         name, doc = find_summary(data_dir, rec, rec_info.get("start"))
         summary = summary_part(name, doc) if doc is not None else None
     return {"recording": rec_info, "items": items, "summary": summary, "problems": problems,
-            "_open": bool(rec is not None and rec.open)}
+            "vtol_moved": sorted(moved), "_open": bool(rec is not None and rec.open)}
 
 
 # ---------------------------------------------------------------------------- the words
@@ -345,9 +401,13 @@ def render(doc, tz=None, now_ms=None, show_all=False):
     out.append("")
     used = set()
     groups = [("You", YOU), ("Ship", SHIP), ("Flight", FLIGHT), ("The page", PAGE)]
+    cls = (items.get("vehicle_class") or {}).get("v")
+    vtol_ship = isinstance(cls, str) and cls in (doc.get("vtol_moved") or ())
     for title, table in groups:
         lines = []
         for n, label in table:
+            if n == "vtol" and not vtol_ship:
+                continue                                  # T555: not this ship's state; Other with --all
             e = _seat(items) if n == "seat" else items.get(n)
             used.update(("locomotion", "crew_role") if n == "seat" else (n,))
             if e is not None:

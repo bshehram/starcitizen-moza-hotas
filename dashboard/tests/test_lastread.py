@@ -291,6 +291,68 @@ class OldRecordings(Case):
         self.assertEqual(lastread.gather(data)["problems"], [])
 
 
+PISCES = Path(__file__).resolve().parent / "samples" / "pisces_vtol.jsonl"
+PISCES_RUN = "run-2026-12-09T23-06-15-330Z.jsonl"
+
+
+class TheVtol(Case):
+    """T555: the VTOL row of the Ship group, only for a class whose VTOL word the recording shows moving
+    within one stay (the band's rule, DECISIONS TM-19); the raw reading kept for --all and --json."""
+
+    def pisces(self):
+        """The Dec 9, 3:06 PM recording, cut to its class, type, VTOL, gear and seat readings and its
+        head, svc and end lines (samples/pisces_vtol.jsonl): the C8R Pisces read DEPLOYED in every stay."""
+        lines = [json.loads(x) for x in PISCES.read_text(encoding="utf-8").splitlines()]
+        data = self.folder()
+        rd = recordread.record_dir(data)
+        write_lines(rd / PISCES_RUN, lines)
+        c = closing.fold(lines, name=PISCES_RUN)
+        (rd / lastread.LAST).write_text(json.dumps(c.as_dict(lines[-1]["t"])), encoding="utf-8")
+        return data, lines
+
+    def test_the_pisces_session_gives_no_vtol_state(self):
+        data, lines = self.pisces()
+        self.assertEqual(closing.fold(lines).items()["vtol"]["v"], "DEPLOYED")   # the reading, as it came
+        self.assertEqual(lastread.vtol_moved(lines), set())
+        out, code = self.text(data)
+        self.assertEqual(code, 0)
+        self.assertIn("  Class               ANVL_C8R_Pisces       3:35:20 PM", out.splitlines())
+        self.assertNotIn("VTOL", out)
+        self.assertIn("  Gear                DEPLOYED              3:35:20 PM", out.splitlines())
+        out, _ = self.text(data, show_all=True)
+        self.assertNotIn("VTOL", out)
+        self.assertIn("  vtol                DEPLOYED              3:35:19 PM", out.splitlines())   # Other, raw
+        out, _ = self.text(data, json_=True)
+        self.assertEqual(json.loads(out)["items"]["vtol"]["v"], "DEPLOYED")
+
+    def vtol_run(self, words, cls="DRAK_Golem", gap=5_000):
+        out = [line("head", 0, v=1, why="game appeared", tz="-08:00"),
+               line("tel", 100, full=1, r={"vehicle_class": cls, "vtol": words[0], "gear": "DEPLOYED"})]
+        out += [line("tel", 100 + gap * (i + 1), r={"vtol": w}) for i, w in enumerate(words[1:])]
+        out += [line("svc", 3_000_000, what="game gone"), line("end", 3_300_000, why="tail over")]
+        return out
+
+    def test_a_vtol_that_moved_is_shown(self):
+        lines = self.vtol_run(["DEPLOYED", "RETRACTING", "RETRACTED"])
+        self.assertEqual(lastread.vtol_moved(lines), {"DRAK_Golem"})
+        out, _ = self.text(self.data(lines))
+        self.assertIn("  VTOL                RETRACTED             12:16:51 PM", out.splitlines())
+
+    def test_what_does_not_move_a_vtol(self):
+        # One word all along; a change inside the settle second only; a word and UNSPECIFIED.
+        self.assertEqual(lastread.vtol_moved(self.vtol_run(["RETRACTED", "RETRACTED"])), set())
+        self.assertEqual(lastread.vtol_moved(self.vtol_run(["DEPLOYED", "RETRACTED"], gap=500)), set())
+        self.assertEqual(lastread.vtol_moved(self.vtol_run(["DEPLOYED", "UNSPECIFIED", "DEPLOYED"])), set())
+        # A new stay (another class) starts over: its first word moves nothing.
+        two = self.vtol_run(["DEPLOYED"]) [:2] + [line("tel", 9_000, r={"vehicle_class": "ANVL_C8R_Pisces", "vtol": "RETRACTED"}),
+                                                  line("tel", 20_000, r={"gear": "RETRACTED"})]
+        self.assertEqual(lastread.vtol_moved(two), set())
+        out, _ = self.text(self.data(self.vtol_run(["RETRACTED", "RETRACTED"])))
+        self.assertNotIn("VTOL", out)
+        self.assertEqual(lastread.vtol_moved([None, {"t": "x", "k": "tel"}, {"t": 1, "k": "tel", "r": {"vehicle_class": 5}}]),
+                         set())
+
+
 class _Log:
     def warning(self, *a, **k):
         pass

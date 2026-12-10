@@ -171,7 +171,7 @@ context. Neither enters the state. Limits count in event time (`session.last_t`,
 | `state` | `"In game"`, `"Quantum travel"`, `"Main menu"`, `"Game starting"`, `"Preflight failed"`, `"Downed"`, `"Dead"`, `"No game running"`. |
 | `tone` | `live`, `quantum`, `bad`, `off`: the mockup's `state--live`, `state--quantum`, `state--bad`, `state--off`. |
 | `session` | `label` "Session" with `since_ms` (count up from it, `h:mm`), or `label` "Last played" with `text` such as `"Thu, Nov 26"`. With no session at all: `text` "none yet". |
-| `where` | `icon` `pin` or `jump`; `text`: the place, `"To ARC-L4"` while travelling, `"Main menu"`, `"Left New Babbage"`, `"Near microTech"`, or null when the log has said nothing yet. |
+| `where` | `icon` `pin` or `jump`; `text`: the place, `"To ARC-L4"` while travelling, `"Main menu"`, `"Left New Babbage"`, `"Near microTech"`, or null when the log has said nothing yet or nothing it said still holds. "Near ..." is the planet or moon the log last placed the user near; since T555 it is forgotten at a respawn when read before the death, and when a place in another star system is reached, so after a respawn in a ship's med bed, which logs no place, the text is null (the page draws "–"). |
 | `ship` | `icon` `ship` or `walk`; `text`: the ship's display name, `"On foot"` out of the seat in the game world, or `"No ship"`; with the stream on, also `"Ship"` (a seat in a vehicle neither the reference table nor the log names; "`readouts`" below). |
 
 **The page does not draw `where.icon` or `ship.icon`** (T142, 2026-12-01). The mockup draws a pin or a

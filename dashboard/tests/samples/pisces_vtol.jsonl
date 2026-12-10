@@ -1,0 +1,40 @@
+{"t":1796857575330,"m":0,"k":"head","v":1,"why":"service started","tz":"-08:00"}
+{"t":1796857575330,"m":0,"k":"svc","what":"service started"}
+{"t":1796857575330,"m":0,"k":"svc","what":"rig"}
+{"t":1796857575330,"m":0,"k":"svc","what":"stream"}
+{"t":1796857575455,"m":125,"k":"tel","full":1,"r":{"locomotion":"SEATED","crew_role":"PILOT","vehicle_class":"ANVL_C8R_Pisces","vehicle_type":"SPACESHIP","gear":"DEPLOYED","vtol":"DEPLOYED"}}
+{"t":1796857575455,"m":125,"k":"svc","what":"stream"}
+{"t":1796857575455,"m":125,"k":"svc","what":"actions"}
+{"t":1796857576470,"m":1140,"k":"svc","what":"rig"}
+{"t":1796857795489,"m":220156,"k":"tel","r":{"gear":"RETRACTING"}}
+{"t":1796857798520,"m":223187,"k":"tel","r":{"gear":"RETRACTED"}}
+{"t":1796857827649,"m":252328,"k":"tel","r":{"gear":"DEPLOYING"}}
+{"t":1796857830742,"m":255421,"k":"tel","r":{"gear":"DEPLOYED"}}
+{"t":1796857876008,"m":300687,"k":"tel","full":1,"r":{"locomotion":"SEATED","crew_role":"PILOT","vehicle_class":"ANVL_C8R_Pisces","vehicle_type":"SPACESHIP","gear":"DEPLOYED","vtol":"DEPLOYED"}}
+{"t":1796857909066,"m":333734,"k":"tel","r":{"gear":"RETRACTING"}}
+{"t":1796857913097,"m":337765,"k":"tel","r":{"gear":"RETRACTED"}}
+{"t":1796858176250,"m":600921,"k":"tel","full":1,"r":{"locomotion":"SEATED","crew_role":"PILOT","vehicle_class":"ANVL_C8R_Pisces","vehicle_type":"SPACESHIP","gear":"RETRACTED","vtol":"DEPLOYED"}}
+{"t":1796858355902,"m":780578,"k":"tel","r":{"crew_role":null,"vehicle_class":null,"vehicle_type":null,"gear":null,"vtol":null}}
+{"t":1796858359902,"m":784578,"k":"tel","r":{"locomotion":"ON_FOOT"}}
+{"t":1796858366928,"m":791609,"k":"tel","r":{"locomotion":"EVA"}}
+{"t":1796858476258,"m":900937,"k":"tel","full":1,"r":{"locomotion":"EVA","crew_role":null}}
+{"t":1796858615749,"m":1040421,"k":"tel","r":{"locomotion":"ON_FOOT"}}
+{"t":1796858677991,"m":1102671,"k":"tel","r":{"locomotion":"SEATED"}}
+{"t":1796858684007,"m":1108687,"k":"tel","r":{"crew_role":"PILOT","vehicle_class":"ANVL_C8R_Pisces","vehicle_type":"SPACESHIP","gear":"RETRACTED","vtol":"DEPLOYED"}}
+{"t":1796858776306,"m":1200984,"k":"tel","full":1,"r":{"locomotion":"SEATED","crew_role":"PILOT","vehicle_class":"ANVL_C8R_Pisces","vehicle_type":"SPACESHIP","gear":"RETRACTED","vtol":"DEPLOYED"}}
+{"t":1796859076322,"m":1501000,"k":"tel","full":1,"r":{"locomotion":"SEATED","crew_role":"PILOT","vehicle_class":"ANVL_C8R_Pisces","vehicle_type":"SPACESHIP","gear":"RETRACTED","vtol":"DEPLOYED"}}
+{"t":1796859315325,"m":1740000,"k":"tel","r":{"gear":"DEPLOYING"}}
+{"t":1796859318325,"m":1743000,"k":"tel","r":{"gear":"DEPLOYED"}}
+{"t":1796859319356,"m":1744031,"k":"tel","r":{"crew_role":null,"vtol":null}}
+{"t":1796859320371,"m":1745046,"k":"tel","r":{"locomotion":"ON_FOOT","vehicle_class":null,"vehicle_type":null,"gear":null}}
+{"t":1796859376556,"m":1801234,"k":"tel","full":1,"r":{"locomotion":"ON_FOOT","crew_role":null}}
+{"t":1796859410714,"m":1835390,"k":"tel","r":null}
+{"t":1796859410714,"m":1835390,"k":"svc","what":"stream"}
+{"t":1796859412667,"m":1837343,"k":"svc","what":"game gone"}
+{"t":1796859412699,"m":1837375,"k":"svc","what":"stream"}
+{"t":1796859413449,"m":1838125,"k":"svc","what":"launcher post"}
+{"t":1796859413699,"m":1838375,"k":"svc","what":"rig"}
+{"t":1796859413980,"m":1838656,"k":"svc","what":"launcher gone"}
+{"t":1796859413995,"m":1838671,"k":"svc","what":"window close asked"}
+{"t":1796859414995,"m":1839671,"k":"svc","what":"window closed"}
+{"t":1796859743472,"m":2168140,"k":"end","why":"tail over"}

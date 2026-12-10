@@ -1120,6 +1120,7 @@ class State:
             and self.names.place(loc["code"]) == self.names.place(code))
         self.location = {"code": code, "how": how, "t": ev.t, "docked": docked,
                          "id": loc_id, "left": None}
+        self._drop_far_body(code)
         self._stay_seen(ev.t, arrival)
         self.codes.add(code)
         # From CSR sc_livelog.py lines 199-204: a place joins the capped history when it differs
@@ -1223,6 +1224,21 @@ class State:
 
     def _on_terrain_loaded(self, ev):
         self.near = {"name": ev.body, "t": ev.t}
+
+    def _drop_far_body(self, code):
+        # T555: the planet or moon the user was last placed near (`body`, a physics stats block's;
+        # `near`, a terrain line's) goes when a place in another star system is reached, as the
+        # location table names both systems; an unknown system on either side drops nothing. The
+        # stats blocks name no Nyx body and come every ten minutes, so a Stanton body read before a
+        # jump otherwise stayed for the session [seen 2026-12-09: microTech, read at 2:50:46 PM, named
+        # the band's place in Nyx after the 3:24 PM respawn and the Pisces' seat left at 3:19 PM].
+        system = self.names.entry(code).get("system")
+        if not system:
+            return
+        for attr in ("body", "near"):
+            b = getattr(self, attr)
+            if b is not None and self.names.entry(b["name"]).get("system") not in (None, system):
+                setattr(self, attr, None)
 
     def _on_jurisdiction(self, ev):
         self.zone.update(jurisdiction=ev.name, t=ev.t)
@@ -1719,6 +1735,13 @@ class State:
         since = inc["t"] if inc else ev.t - 5
         if loc is not None and loc["t"] < since:
             self.location = None
+        # T555: the planet or moon read before it goes the same way: a respawn in a med bed logs no
+        # place, and the body from before the death is not where the user woke [seen 2026-12-09, 3:24
+        # PM: "Near microTech" in Nyx].
+        for attr in ("body", "near"):
+            b = getattr(self, attr)
+            if b is not None and b["t"] < since:
+                setattr(self, attr, None)
         # PLAN T277 §4.9 (round 4): every respawn ends the stay. The user was put somewhere, did
         # not land there: a new stay starts at the place kept, with no arrival, else none. Round 5d
         # (T321, NP-R59): it starts at this `Spawned!` line's time, not at the kept location's (a
