@@ -401,7 +401,7 @@ class Measuring(Sandbox):
         self.hook("SessionStart", source="startup")
         self.edit_session("s1", transcript=str(odd))
         for _ in range(3):
-            self.cli("status", "--session", "SCBOT-1")
+            self.cli("status", "--session", "SCBOT")
         self.assertIsNone(self.windows())
         self.assertEqual(scbot.window_for("claude-sonnet-4-6", 300_000, odd), 1_000_000)
         self.assertEqual(scbot.window_for("claude-sonnet-4-6", 150_000, odd), 200_000)
@@ -985,7 +985,7 @@ class Lead(Sandbox):
         result = self.tool("Agent", subagent_type="scbot-worker", prompt="p")
         self.assertTrue(self.denied(result))
         self.assertIn("8 sub-agents are running", self.reason(result))
-        self.assertIn("crew --session SCBOT-1", self.reason(result))
+        self.assertIn("crew --session SCBOT", self.reason(result))
         self.assertNotIn("crew clear", self.reason(result))
         self.stop("a3")
         self.assertIsNone(self.tool("Agent", subagent_type="scbot-worker", prompt="p"))
@@ -1176,7 +1176,7 @@ class Counting(Sandbox):
         self.transcript("s1", 100_000)
         result = self.tool("Agent", subagent_type="scbot-worker", prompt="p")
         self.assertFalse(self.denied(result))
-        code, out = self.cli("crew", "--session", "SCBOT-1")
+        code, out = self.cli("crew", "--session", "SCBOT")
         self.assertIn("k0", out)
         self.assertIn("silent", out)
         self.assertEqual(self.running(), 2)          # k0, still writing, and the new start
@@ -1211,19 +1211,19 @@ class Counting(Sandbox):
         for n in range(8):
             self.start("k%d" % n)
         self.assertTrue(self.denied(self.tool("Agent", subagent_type="scbot-worker")))
-        code, out = self.cli("crew", "clear", "--session", "SCBOT-1", "k3")
+        code, out = self.cli("crew", "clear", "--session", "SCBOT", "k3")
         self.assertEqual(code, 1)                           # active a moment ago
         self.assertIn("--force", out)
-        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT-1", "--all")[0], 1)
+        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT", "--all")[0], 1)
         self.assertEqual(self.running(), 8)
         self.shift = 6 * MIN                                # quiet for six minutes
-        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT-1", "k3")[0], 0)
+        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT", "k3")[0], 0)
         self.assertIsNone(self.tool("Agent", subagent_type="scbot-worker", prompt="p"))
-        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT-1", "zz")[0], 1)
+        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT", "zz")[0], 1)
         self.shift = 0
         self.start("k9")
-        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT-1", "--all")[0], 1)
-        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT-1", "--all",
+        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT", "--all")[0], 1)
+        self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT", "--all",
                                   "--force")[0], 0)
         self.assertEqual(self.running(), 0)
 
@@ -1231,7 +1231,7 @@ class Counting(Sandbox):
         self.transcript("s1", 100_000)
         for n in range(8):
             self.start("k%d" % n)
-        self.cli("crew", "clear", "--session", "SCBOT-1", "k0", "--force")
+        self.cli("crew", "clear", "--session", "SCBOT", "k0", "--force")
         self.assertEqual(self.running(), 7)
         self.shift = 2 * MIN
         self.tool("Bash", agent="k0", command="ls")         # it was still at work
@@ -1305,7 +1305,7 @@ class Counting(Sandbox):
         self.start("a1")
         self.hook("PostToolUse", tool_name="Agent", tool_input={"description": "wire stage 3"},
                   tool_response={"agentId": "a1", "resolvedModel": OPUS})
-        self.assertIn("wire stage 3", self.cli("crew", "--session", "SCBOT-1")[1])
+        self.assertIn("wire stage 3", self.cli("crew", "--session", "SCBOT")[1])
 
     def test_starts_from_real_processes_at_once_never_pass_the_cap(self):
         self.transcript("s1", 100_000)
@@ -1382,16 +1382,16 @@ class Crew(Sandbox):
     def test_start_notice_and_resume_counts_as_running_again(self):
         self.transcript("s1", 100_000)
         text = self.context(self.start("agent-a1", kind="scbot-architect"))
-        for part in ("crew member of session SCBOT-1", "cannot start sub-agents", "%d%%" % CREW,
+        for part in ("crew member of session SCBOT", "cannot start sub-agents", "%d%%" % CREW,
                      ".claude/scbot/notes/agent-a1/", "SendMessage", "6,000 characters"):
             self.assertIn(part, text)
         self.assertNotIn("characters", self.context(self.start("e1", kind="Explore")))
         self.stop("e1", kind="Explore")
         self.stop("a1", kind="scbot-architect")
-        code, out = self.cli("status", "--session", "SCBOT-1")
+        code, out = self.cli("status", "--session", "SCBOT")
         self.assertIn("running 0 of 8", out)
         self.start("a1", kind="scbot-architect")
-        self.assertIn("running 1 of 8", self.cli("status", "--session", "SCBOT-1")[1])
+        self.assertIn("running 1 of 8", self.cli("status", "--session", "SCBOT")[1])
 
     def test_the_architect_does_not_edit_the_implementation(self):
         self.transcript("s1", 100_000)
@@ -1498,7 +1498,7 @@ class Crew(Sandbox):
             # hook runs, the guard's records, the queue, the saved reports.
             ".claude/scbot/bin/scbot.py", ".claude/scbot/BIN/scbot.py",
             ".claude/scbot/state/s1/session.json", ".claude/scbot/queue/T1.md",
-            ".claude/scbot/reports/SCBOT-1/r1.md", ".claude/scbot/installed.json",
+            ".claude/scbot/reports/SCBOT/r1.md", ".claude/scbot/installed.json",
             ".claude/scbot/guard.log", ".claude/scbot/notes", ".claude/scbot/notesx/a.md",
             ".claude/scbot/notes/../bin/scbot.py"]
         for path in blocked:
@@ -1555,7 +1555,7 @@ class Crew(Sandbox):
                                                    **extra)), tool)
         # The guard saves the report itself, under reports/, which the Reviewer's own write
         # tools may not touch (finding F1): the hook writing is not the agent's Write call.
-        report = self.root / ".claude/scbot/reports/SCBOT-1/r1.md"
+        report = self.root / ".claude/scbot/reports/SCBOT/r1.md"
         self.assertEqual(report.read_text(encoding="utf-8"), "findings")
         self.start("r2", kind="scbot-reviewer")
         self.assertIsNone(self.stop("r2", kind="scbot-reviewer", message="closing findings"))
@@ -1649,9 +1649,9 @@ class AllowLists(Sandbox):
         self.transcript("s1", 810_000, OPUS, agent="a1")
         scbase = self.root / ".claude/scbot"
         for path in (mine, self.note, str(self.root / "docs/draft.md"),
-                     str(scbase / "reports/SCBOT-1/a1.md"), str(scbase / "reports/SCBOT-1/a1.full.md")):
+                     str(scbase / "reports/SCBOT/a1.md"), str(scbase / "reports/SCBOT/a1.full.md")):
             self.assertFalse(self.denied(self.tool("Read", agent="a1", file_path=path)), path)
-        for path in (str(scbase / "notes/agent-b2/HANDOFF.md"), str(scbase / "reports/SCBOT-1/b2.md"),
+        for path in (str(scbase / "notes/agent-b2/HANDOFF.md"), str(scbase / "reports/SCBOT/b2.md"),
                      str(scbase / "state/s1/session.json"), str(scbase / "fix-x/OTHER.md"),
                      str(self.root / ".claude/settings.json"), self.memory):
             self.assertTrue(self.denied(self.tool("Read", agent="a1", file_path=path)), path)
@@ -1885,7 +1885,7 @@ class AllowLists(Sandbox):
         self.walk("lead-reserve", call)
         self.assertFalse(self.denied(call("Read", file_path=self.memory)))
         self.assertFalse(self.denied(call("Read", file_path=str(
-            self.root / ".claude/scbot/reports/SCBOT-1/a1.md"))))
+            self.root / ".claude/scbot/reports/SCBOT/a1.md"))))
         for name in ("Grep", "Glob", "WebFetch", "Skill", "mcp__claude_ai_Claude_Docs__update",
                      "Agent", "Workflow", "SomeNewTool"):
             self.assertTrue(self.denied(call(name, file_path=str(self.root / "x.py"))), name)
@@ -1899,7 +1899,7 @@ class Reports(Sandbox):
         self.transcript("s1", 100_000)
         self.start("a1")
         self.assertTrue(self.denied(self.tool("SubagentHandback", agent="a1", message="z" * 6001)))
-        reports = self.root / ".claude/scbot/reports/SCBOT-1"
+        reports = self.root / ".claude/scbot/reports/SCBOT"
         self.assertEqual(len((reports / "a1.full.md").read_text()), 6001)
         self.assertIsNone(self.tool("SubagentHandback", agent="a1", message="y" * 6000))
         self.assertEqual(len((reports / "a1.md").read_text()), 6000)
@@ -1910,7 +1910,7 @@ class Reports(Sandbox):
         # T244: the rule and the start notice go by CREW_ROLES, so the two types of 2026-12-04
         # get them with no code of their own.
         self.transcript("s1", 100_000)
-        reports = self.root / ".claude/scbot/reports/SCBOT-1"
+        reports = self.root / ".claude/scbot/reports/SCBOT"
         for n, kind in enumerate(("scbot-designer", "scbot-reviewer")):
             one, two = "h%d" % n, "s%d" % n
             self.assertIn("6,000 characters", self.context(self.start(one, kind=kind)), kind)
@@ -1951,7 +1951,7 @@ class Reports(Sandbox):
         self.transcript("s1", 100_000)
         self.start("a1")
         self.stop("a1", message="summary")
-        self.assertEqual((self.root / ".claude/scbot/reports/SCBOT-1/a1.md").read_text(),
+        self.assertEqual((self.root / ".claude/scbot/reports/SCBOT/a1.md").read_text(),
                          "summary")
 
 
@@ -1961,11 +1961,11 @@ class Sessions(Sandbox):
         self.transcript("s1", 100_000)
         self.transcript("s2", 100_000)
         one = self.context(self.hook("SessionStart", "s1", source="startup", model=OPUS))
-        self.assertIn("this top-level session is SCBOT-1", one)
+        self.assertIn("this top-level session is SCBOT", one)
         self.assertIn("No other live SCBOT session", one)
         two = self.context(self.hook("SessionStart", "s2", source="startup", model=FABLE))
         self.assertIn("SCBOT-2", two)
-        self.assertIn("SCBOT-1", two)
+        self.assertIn("each with its own crew: SCBOT.", two)
         self.start("a1", "s2")
         self.assertEqual(self.cli("close", "--session", "SCBOT-2")[0], 1)
         self.stop("a1", "s2")
@@ -1983,11 +1983,11 @@ class Sessions(Sandbox):
     def test_close_does_not_offer_force(self):
         self.transcript("s1", 100_000)
         self.start("a1")
-        code, out = self.cli("close", "--session", "SCBOT-1", "--note", "n")
+        code, out = self.cli("close", "--session", "SCBOT", "--note", "n")
         self.assertEqual(code, 1)
         self.assertNotIn("--force", out)
         self.assertNotIn("crew clear", out)
-        self.assertIn("crew --session SCBOT-1", out)
+        self.assertIn("crew --session SCBOT", out)
 
     def test_a_lead_is_never_fenced_whatever_prompt_it_names(self):
         self.transcript("c", 100_000, OPUS)
@@ -2099,7 +2099,7 @@ class Sessions(Sandbox):
         self.transcript("s3", 100_000)
         text = self.context(self.hook("SessionStart", "s3", source="startup"))
         self.assertIn("is SCBOT-2", text)                   # s2 went stale, s1 did not
-        self.assertIn("SCBOT-1", text)
+        self.assertIn("each with its own crew: SCBOT.", text)
 
     def test_labels_stay_unique_when_an_idle_session_comes_back(self):
         self.transcript("old", 100_000)
@@ -2107,13 +2107,13 @@ class Sessions(Sandbox):
         self.edit_session("old", seen_t=time.time() - 25 * HOUR)
         os.utime(self.session_file("old").parent, (time.time() - 25 * HOUR,) * 2)
         self.transcript("new", 100_000)
-        self.assertIn("is SCBOT-1", self.context(self.hook("SessionStart", "new",
+        self.assertIn("is SCBOT.", self.context(self.hook("SessionStart", "new",
                                                            source="startup")))
         back = self.context(self.hook("UserPromptSubmit", "old", prompt="back again"))
         self.assertIn("now SCBOT-2", back)
         labels = [self.session(s)["label"] for s in ("old", "new")]
-        self.assertEqual(sorted(labels), ["SCBOT-1", "SCBOT-2"])
-        self.assertEqual(self.cli("close", "--session", "SCBOT-1", "--note", "n")[0], 0)
+        self.assertEqual(sorted(labels), ["SCBOT", "SCBOT-2"])
+        self.assertEqual(self.cli("close", "--session", "SCBOT", "--note", "n")[0], 0)
         self.assertTrue(self.session("new").get("closed"))
         self.assertFalse(self.session("old").get("closed"))
 
@@ -2121,8 +2121,8 @@ class Sessions(Sandbox):
         for sid in ("x1", "x2"):
             self.transcript(sid, 100_000)
             self.hook("SessionStart", sid, source="startup")
-        self.edit_session("x2", label="SCBOT-1")
-        code, out = self.cli("close", "--session", "SCBOT-1", "--note", "n")
+        self.edit_session("x2", label="SCBOT")
+        code, out = self.cli("close", "--session", "SCBOT", "--note", "n")
         self.assertEqual(code, 1)
         self.assertIn("held by 2 live sessions", out)
         self.assertEqual(self.cli("close", "--session", "x2", "--note", "n")[0], 0)
@@ -2133,7 +2133,7 @@ class Sessions(Sandbox):
         lock.write_text("1")
         self.transcript("s1", 100_000)
         result = self.hook("SessionStart", "s1", source="startup")
-        self.assertIn("SCBOT-1", self.context(result))
+        self.assertIn("this top-level session is SCBOT.", self.context(result))
         self.assertIn("lock file", self.told_user(result))
 
     def test_R7_a_lead_s_compaction_is_never_blocked_in_either_mode(self):
@@ -2177,50 +2177,50 @@ class Dashboard(Sandbox):
         finally:
             self.as_dashboard(False)
 
-    def test_a_dashboard_start_beside_a_live_scbot_1_gets_dash_1(self):
-        self.assertIn("this top-level session is SCBOT-1.", self.begin("s1", False))
+    def test_a_dashboard_start_beside_a_live_scbot_gets_dash(self):
+        self.assertIn("this top-level session is SCBOT.", self.begin("s1", False))
         dash = self.begin("d1", True)
-        self.assertIn("this top-level session is DASH-1, the dashboard's terminal session.", dash)
-        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT-1.", dash)
+        self.assertIn("this top-level session is DASH, the dashboard's terminal session.", dash)
+        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT.", dash)
         record = self.session("d1")
         self.assertEqual((record["label"], record["kind"], record["prompt_file"]),
-                         ("DASH-1", "dashboard", "SCBOT-DASHBOARD.md"))
+                         ("DASH", "dashboard", "SCBOT-DASHBOARD.md"))
         self.assertFalse(self.session("s1").get("closed"))       # an ordinary session is left
         # The user's next session is SCBOT-2: the dashboard's label is not in their series, and
         # it is listed apart, not as a session with its own crew.
         two = self.begin("s2", False)
         self.assertIn("this top-level session is SCBOT-2.", two)
-        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT-1.", two)
-        self.assertIn("Live in this repo as well: DASH-1 (the dashboard's terminal: answers "
+        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT.", two)
+        self.assertIn("Live in this repo as well: DASH (the dashboard's terminal: answers "
                       "questions, starts at most one Worker).", two)
         code, out = self.cli("status")
         self.assertEqual(code, 0)
-        self.assertIn("DASH-1  d1  live", out)
+        self.assertIn("DASH  d1  live", out)
         self.assertIn("prompt SCBOT-DASHBOARD.md", out)
 
     def test_a_second_dashboard_start_ends_the_first_and_hands_over_its_claim(self):
         self.begin("s1", False)
         self.begin("d1", True)
         self.cli("queue", "add", "--title", "Play notes", "--files", "memory/notes.md")
-        self.cli("queue", "add", "--title", "SCBOT-1's own", "--files", "tools/x.py")
-        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH-1")[0], 0)
-        self.assertEqual(self.cli("queue", "claim", "T002", "--session", "SCBOT-1")[0], 0)
+        self.cli("queue", "add", "--title", "SCBOT's own", "--files", "tools/x.py")
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH")[0], 0)
+        self.assertEqual(self.cli("queue", "claim", "T002", "--session", "SCBOT")[0], 0)
         said = self.begin("d2", True)
         # The old record is closed first, so its label is free for the new conversation.
-        self.assertIn("this top-level session is DASH-1, the dashboard's terminal session.", said)
+        self.assertIn("this top-level session is DASH, the dashboard's terminal session.", said)
         old = self.session("d1")
         self.assertTrue(old.get("closed"))
         self.assertEqual(old["note"], "superseded by a new dashboard conversation")
         self.assertIn("were closed, with the note \"superseded by a new dashboard conversation\""
-                      " (the panel had ended them): DASH-1, which handed over T001.", said)
+                      " (the panel had ended them): DASH, which handed over T001.", said)
         listed = self.cli("queue", "list")[1]
         self.assertIn("T001  handed-over", listed)
-        self.assertIn("T002  claimed", listed)                    # SCBOT-1 keeps its claim
+        self.assertIn("T002  claimed", listed)                    # SCBOT keeps its claim
         shown = self.cli("queue", "show", "T001")[1]
         self.assertIn("superseded by a new dashboard conversation", shown)
-        self.assertIn("DASH-1: handed over: a new dashboard conversation started", shown)
+        self.assertIn("DASH: handed over: a new dashboard conversation started", shown)
         self.assertFalse(self.session("s1").get("closed"))
-        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH-1")[0], 0)
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH")[0], 0)
         # Its own conversation resumed in the panel closes nothing of its own.
         again = self.begin("d2", True, source="resume")
         self.assertFalse(self.session("d2").get("closed"))
@@ -2232,7 +2232,7 @@ class Dashboard(Sandbox):
                       "mode", "mode_why",               # the mode: plan T529, R20
                       "compactions"}                    # G2, R9
         one = self.begin("s1", False)
-        self.assertIn("this top-level session is SCBOT-1.", one)
+        self.assertIn("this top-level session is SCBOT.", one)
         self.assertIn("No other live SCBOT session is registered in this repo.", one)
         os.environ["SCBOT_SESSION_KIND"] = "terminal"             # any other value: no effect
         try:
@@ -2242,7 +2242,7 @@ class Dashboard(Sandbox):
         finally:
             os.environ.pop("SCBOT_SESSION_KIND", None)
         self.assertIn("this top-level session is SCBOT-2.", two)
-        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT-1.", two)
+        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT.", two)
         for text in (one, two):
             self.assertNotIn("dashboard", text.lower())
             self.assertNotIn("Live in this repo as well", text)
@@ -2258,7 +2258,7 @@ class Dashboard(Sandbox):
         self.begin("d1", True)
         self.assertIsNone(self.prompt("d1", "@SCBOT.md check the logs"))
         self.assertEqual(self.session("d1")["prompt_file"], "SCBOT.md")
-        self.assertEqual(self.session("d1")["label"], "DASH-1")
+        self.assertEqual(self.session("d1")["label"], "DASH")
         self.begin("d2", True)
         self.prompt("d2", "what is my next step?")
         self.prompt("d2", "@SCBOT.md, a name later in the conversation never counts")
@@ -2274,7 +2274,7 @@ class Dashboard(Sandbox):
         self.prompt("d1", "hello")
         record = self.session("d1")
         self.assertEqual((record["label"], record["kind"], record["prompt_file"]),
-                         ("DASH-1", "dashboard", "SCBOT-DASHBOARD.md"))
+                         ("DASH", "dashboard", "SCBOT-DASHBOARD.md"))
 
     def test_a_record_from_before_takes_a_dash_label_at_its_next_dashboard_start(self):
         # A conversation the panel started before the guard knew the variable holds SCBOT-N.
@@ -2282,7 +2282,7 @@ class Dashboard(Sandbox):
         self.assertIn("is SCBOT-2.", self.begin("old", False))
         self.prompt("old", "@SCBOT.md", dashboard=False)
         said = self.begin("old", True, source="resume")
-        self.assertIn("this top-level session is DASH-1, the dashboard's terminal session.", said)
+        self.assertIn("this top-level session is DASH, the dashboard's terminal session.", said)
         record = self.session("old")
         self.assertEqual((record["kind"], record["prompt_file"]), ("dashboard", "SCBOT.md"))
         self.assertIn("is SCBOT-2.", self.begin("s3", False))      # its old label is free again
@@ -2319,7 +2319,7 @@ class Dashboard(Sandbox):
     def test_a_held_queue_lock_still_closes_the_old_record_and_says_so(self):
         self.begin("d1", True)
         self.cli("queue", "add", "--title", "t")
-        self.cli("queue", "claim", "T001", "--session", "DASH-1")
+        self.cli("queue", "claim", "T001", "--session", "DASH")
         lock = self.root / ".claude/scbot/queue/.lock"
         lock.write_text("1")
         self.as_dashboard(True)
@@ -2328,13 +2328,13 @@ class Dashboard(Sandbox):
             result = self.hook("SessionStart", "d2", source="startup")
         finally:
             self.as_dashboard(False)
-        self.assertIn("is DASH-1, the dashboard's", self.context(result))
+        self.assertIn("is DASH, the dashboard's", self.context(result))
         self.assertTrue(self.session("d1").get("closed"))
         self.assertIn("lock file", self.told_user(result))
         lock.unlink()
         self.assertIn("T001  claimed", self.cli("queue", "list")[1])
         # A closed holder's claim is free to take without --take.
-        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH-1")[0], 0)
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH")[0], 0)
 
     # --- the fix round after review T128 (2026-11-30)
 
@@ -2347,7 +2347,7 @@ class Dashboard(Sandbox):
         result = self.prompt("d1", "what next?")
         self.assertNotEqual((result or {}).get("decision"), "block")
         said = self.context(result)
-        self.assertIn("yet it is still running, so it is open again as DASH-2 (DASH-1 is held by "
+        self.assertIn("yet it is still running, so it is open again as DASH-2 (DASH is held by "
                       "another session)", said)
         self.assertIn("queue list", said)
         record = self.session("d1")
@@ -2394,12 +2394,12 @@ class Dashboard(Sandbox):
         self.begin("d1", True)
         self.prompt("d1", "hi")
         self.begin("d2", True)
-        self.assertEqual(self.cli("close", "--session", "d2", "--note", "n")[0], 0)  # DASH-1 free
+        self.assertEqual(self.cli("close", "--session", "d2", "--note", "n")[0], 0)  # DASH free
         self.assertIn("so it is open again.", self.context(self.prompt("d1", "still here")))
         record = self.session("d1")                                  # as on disk
         self.assertFalse(record.get("closed"))
         self.assertNotIn("superseded_by", record)
-        self.assertEqual(record["label"], "DASH-1")
+        self.assertEqual(record["label"], "DASH")
 
     def test_a_record_closed_after_the_list_was_read_is_left_as_it_closed(self):
         # Confirming round of T128 (r2-supersede-fresh-not-live-ok): its own close stays its own.
@@ -2447,8 +2447,8 @@ class Dashboard(Sandbox):
         self.begin("d2", True)
         self.assertTrue(self.session("d1").get("closed"))
         self.assertIn("T009  unknown", self.cli("queue", "list")[1])
-        self.assertEqual(self.cli("queue", "claim", "T009", "--session", "SCBOT-1")[0], 1)
-        self.assertEqual(self.cli("close", "--session", "SCBOT-1", "--note", "n")[0], 0)
+        self.assertEqual(self.cli("queue", "claim", "T009", "--session", "SCBOT")[0], 1)
+        self.assertEqual(self.cli("close", "--session", "SCBOT", "--note", "n")[0], 0)
 
     def test_the_variable_is_read_trimmed_and_in_any_case(self):
         # Finding 3: env-no-strip, env-no-lower.
@@ -2467,23 +2467,23 @@ class Dashboard(Sandbox):
         said = self.begin("s1", False)
         self.assertNotIn("No other live SCBOT session", said)
         self.assertNotIn("each with its own crew", said)
-        self.assertIn("Live in this repo as well: DASH-1", said)
+        self.assertIn("Live in this repo as well: DASH", said)
 
     def test_a_superseded_record_that_held_nothing_is_named_too(self):
         # Finding 3: supersede-report-only-handed.
         self.begin("d1", True)
-        self.assertIn("(the panel had ended them): DASH-1.", self.begin("d2", True))
+        self.assertIn("(the panel had ended them): DASH.", self.begin("d2", True))
 
     def test_a_close_hands_over_by_session_id_with_its_default_note(self):
         # Finding 3: handover-by-label, close-empty-handover.
         self.begin("s1", False)
         self.cli("queue", "add", "--title", "old")
-        self.cli("queue", "claim", "T001", "--session", "SCBOT-1")
-        self.assertEqual(self.cli("close", "--session", "SCBOT-1")[0], 0)      # no --note
+        self.cli("queue", "claim", "T001", "--session", "SCBOT")
+        self.assertEqual(self.cli("close", "--session", "SCBOT")[0], 0)      # no --note
         self.assertIn("closed without a note", self.cli("queue", "show", "T001")[1])
-        self.begin("s2", False)                                     # SCBOT-1 again
+        self.begin("s2", False)                                     # SCBOT again
         self.cli("queue", "add", "--title", "new")
-        self.assertEqual(self.cli("queue", "claim", "T002", "--session", "SCBOT-1")[0], 0)
+        self.assertEqual(self.cli("queue", "claim", "T002", "--session", "SCBOT")[0], 0)
         self.assertEqual(self.cli("close", "--session", "s1", "--note", "again")[0], 0)
         self.assertIn("T002  claimed", self.cli("queue", "list")[1])   # s2's, not s1's
 
@@ -2502,11 +2502,11 @@ class Meter(Sandbox):
         self.start("b1")
         code, out = self.cli("meter", "--root", str(self.root), "--home", str(self.home))
         self.assertEqual(code, 0, out)
-        self.assertIn("session s1 (SCBOT-1): 53%", out)
+        self.assertIn("session s1 (SCBOT): 53%", out)
         self.assertIn("b1", out)
         self.assertIn("61%", out)
         self.assertIn("running", out)
-        code, out = self.cli("meter", "--session", "SCBOT-1")
+        code, out = self.cli("meter", "--session", "SCBOT")
         self.assertIn("53%", out)
 
 
@@ -2524,16 +2524,16 @@ class Queue(Sandbox):
         self.cli("queue", "add", "--title", "Fix the server", "--files",
                  "dashboard/scdash/server.py")
         self.cli("queue", "add", "--title", "Review it", "--after", "T001")
-        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT-1")[0], 0)
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT")[0], 0)
         code, out = self.cli("queue", "claim", "T001", "--session", "SCBOT-2")
         self.assertEqual(code, 1)
-        self.assertIn("claimed by SCBOT-1", out)
+        self.assertIn("claimed by SCBOT", out)
         self.assertIn("--take", out)
         code, out = self.cli("queue", "claim", "T002", "--session", "SCBOT-2")
         self.assertEqual(code, 1)
         self.assertIn("already holds", out)
         self.assertEqual(self.cli("queue", "claim", "T003", "--session", "SCBOT-2")[0], 1)
-        self.cli("close", "--session", "SCBOT-1", "--note", "notes/T001/HANDOFF.md")
+        self.cli("close", "--session", "SCBOT", "--note", "notes/T001/HANDOFF.md")
         self.assertIn("T001  handed-over", self.cli("queue", "list")[1])
         self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT-2")[0], 0)
         self.cli("queue", "done", "T001", "--session", "SCBOT-2", "--commit", "abc123")
@@ -2544,7 +2544,7 @@ class Queue(Sandbox):
     def test_a_pending_holder_keeps_its_claim_and_take_takes_it(self):
         self.sessions()
         self.cli("queue", "add", "--title", "t")
-        self.cli("queue", "claim", "T001", "--session", "SCBOT-1")
+        self.cli("queue", "claim", "T001", "--session", "SCBOT")
         self.transcript("s1", pct(LEAD + 1))
         self.tool("Read", "s1", file_path="x")                 # s1 is now pending closing
         self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT-2")[0], 1)
@@ -2554,13 +2554,13 @@ class Queue(Sandbox):
     def test_only_the_holder_marks_a_claimed_task_done(self):
         self.sessions()
         self.cli("queue", "add", "--title", "t")
-        self.cli("queue", "claim", "T001", "--session", "SCBOT-1")
+        self.cli("queue", "claim", "T001", "--session", "SCBOT")
         for verb in ("done", "drop", "handover"):
             code, out = self.cli("queue", verb, "T001", "--session", "SCBOT-2")
             self.assertEqual(code, 1, verb)
             self.assertIn("--take", out)
         self.assertEqual(self.cli("queue", "done", "T001")[0], 1)
-        self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT-1")[0], 0)
+        self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT")[0], 0)
         self.cli("queue", "add", "--title", "unclaimed")
         self.assertEqual(self.cli("queue", "done", "T002")[0], 0)          # before the install
 
@@ -2569,7 +2569,7 @@ class Queue(Sandbox):
         settings = self.root / ".claude/settings.json"
         settings.write_text('{"permissions": {}}')
         for tid in ("../../settings", "../state/s1/session", "T1", "t001", "T001/../x"):
-            self.assertEqual(self.cli("queue", "done", tid, "--session", "SCBOT-1")[0], 1, tid)
+            self.assertEqual(self.cli("queue", "done", tid, "--session", "SCBOT")[0], 1, tid)
             self.assertEqual(self.cli("queue", "show", tid)[0], 1, tid)
         self.assertEqual(settings.read_text(), '{"permissions": {}}')
         self.assertEqual(self.cli("queue", "add", "--title", "x", "--after", "../x")[0], 1)
@@ -2615,40 +2615,40 @@ class Queue(Sandbox):
                                 "dashboard/tests/test_privacy.py",
                                 "dashboard/tests/terminal_standin.py", "CLAUDE.md"])
         for task in ("T001", "T002", "T003"):
-            self.assertEqual(self.claim(task, "SCBOT-1")[0], 0, task)
+            self.assertEqual(self.claim(task, "SCBOT")[0], 0, task)
         self.hook("SessionEnd", "s1")
         self.assertEqual(scbot.session_state(self.session("s1")), "ended")
-        self.assertEqual(self.new_session("s3"), "SCBOT-1")     # the same label, a new session
-        self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT-1")[0], 1)
+        self.assertEqual(self.new_session("s3"), "SCBOT")     # the same label, a new session
+        self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT")[0], 1)
         for task in ("T001", "T002", "T003"):
-            code, out = self.claim(task, "SCBOT-1", "--take")
+            code, out = self.claim(task, "SCBOT", "--take")
             self.assertEqual(code, 0, "%s: %s" % (task, out))
-            self.assertIn("taken over from SCBOT-1", self.cli("queue", "show", task)[1])
+            self.assertIn("taken over from SCBOT", self.cli("queue", "show", task)[1])
             self.assertEqual(json.loads(self.cli("queue", "show", task)[1])["owner_id"], "s3")
         # A take-over makes the taker the holder, so it marks them done, and the session it took
         # them from no longer can, even if that conversation is resumed.
         self.assertEqual(self.cli("queue", "done", "T001", "--session", "s1")[0], 1)
         for task in ("T001", "T002", "T003"):
-            self.assertEqual(self.cli("queue", "done", task, "--session", "SCBOT-1",
+            self.assertEqual(self.cli("queue", "done", task, "--session", "SCBOT",
                                       "--commit", "abc1234")[0], 0, task)
         self.assertEqual(self.cli("queue", "list")[1].strip(), "the queue is empty")
 
     def test_a_holder_that_is_no_longer_live_is_named_with_its_state(self):
-        # With the same label on a new session, "claimed by SCBOT-1. Only its holder marks it
+        # With the same label on a new session, "claimed by SCBOT. Only its holder marks it
         # done" read as a contradiction: the list and the refusal say which session holds it.
         self.sessions()
         self.add("a", ["x.md"])
-        self.claim("T001", "SCBOT-1")
-        self.assertIn("T001  claimed     -         SCBOT-1  a", self.cli("queue", "list")[1])
+        self.claim("T001", "SCBOT")
+        self.assertIn("T001  claimed     -         SCBOT    a", self.cli("queue", "list")[1])
         code, out = self.cli("queue", "done", "T001", "--session", "SCBOT-2")
-        self.assertIn("claimed by SCBOT-1. Only", out)          # a live holder: its label alone
+        self.assertIn("claimed by SCBOT. Only", out)          # a live holder: its label alone
         self.hook("SessionEnd", "s1")
-        self.assertEqual(self.new_session("s3"), "SCBOT-1")
-        self.assertIn("SCBOT-1 (ended)", self.cli("queue", "list")[1])
-        code, out = self.cli("queue", "done", "T001", "--session", "SCBOT-1")
+        self.assertEqual(self.new_session("s3"), "SCBOT")
+        self.assertIn("SCBOT (ended)", self.cli("queue", "list")[1])
+        code, out = self.cli("queue", "done", "T001", "--session", "SCBOT")
         self.assertEqual(code, 1)
-        self.assertIn("claimed by SCBOT-1 (session s1, ended)", out)
-        self.assertIn("queue claim T001 --session SCBOT-1 --take", out)
+        self.assertIn("claimed by SCBOT (session s1, ended)", out)
+        self.assertIn("queue claim T001 --session SCBOT --take", out)
         self.cli("close", "--session", "s1")                   # closing hands it over
         self.assertIn("T001  handed-over", self.cli("queue", "list")[1])
 
@@ -2656,8 +2656,8 @@ class Queue(Sandbox):
         self.sessions()
         self.add("a", ["dashboard/screenshots"])
         self.add("b", ["dashboard/screenshots/x.png"])
-        self.claim("T001", "SCBOT-1")
-        self.claim("T002", "SCBOT-1")
+        self.claim("T001", "SCBOT")
+        self.claim("T002", "SCBOT")
         self.hook("SessionEnd", "s1")
         self.assertEqual(self.claim("T002", "SCBOT-2")[0], 0)   # no --take: s1 is not live
         self.assertEqual(self.claim("T001", "SCBOT-2")[0], 0)
@@ -2667,7 +2667,7 @@ class Queue(Sandbox):
         self.sessions()
         self.add("dead", ["dashboard/screenshots"])
         self.add("live", ["dashboard/screenshots/x.png"])
-        self.claim("T001", "SCBOT-1")
+        self.claim("T001", "SCBOT")
         self.assertEqual(self.claim("T002", "SCBOT-2", "--force")[0], 0)   # set up the overlap
         self.hook("SessionEnd", "s1")
         third = self.new_session("s3")
@@ -2691,8 +2691,8 @@ class Queue(Sandbox):
         self.add("held", ["tools/scbot.py"])
         self.add("own", ["tools/test_scbot.py"])
         self.add("other", ["tools"])
-        self.claim("T001", "SCBOT-1")
-        self.claim("T002", "SCBOT-1")
+        self.claim("T001", "SCBOT")
+        self.claim("T002", "SCBOT")
         self.assertEqual(self.claim("T003", "SCBOT-2", "--force")[0], 0)
         code, out = self.claim("T001", third, "--take")
         self.assertEqual(code, 1)
@@ -2700,7 +2700,7 @@ class Queue(Sandbox):
         self.cli("close", "--session", "SCBOT-2")
         # The holder's own other claim, overlapping or not, does not stop the take-over.
         self.cli("queue", "add", "--title", "own overlap", "--files", "tools/scbot.py")
-        self.assertEqual(self.claim("T004", "SCBOT-1", "--force")[0], 0)
+        self.assertEqual(self.claim("T004", "SCBOT", "--force")[0], 0)
         self.assertEqual(self.claim("T001", third, "--take")[0], 0)
         self.assertEqual(json.loads(self.cli("queue", "show", "T004")[1])["owner_id"], "s1")
 
@@ -2710,7 +2710,7 @@ class Queue(Sandbox):
         self.sessions()
         self.add("x", ["dashboard/web"])
         self.add("z", ["dashboard/web/app.js"])
-        self.claim("T001", "SCBOT-1")
+        self.claim("T001", "SCBOT")
         self.claim("T002", "SCBOT-2", "--force")
         self.hook("SessionEnd", "s1")
         self.hook("SessionEnd", "s2")
@@ -2749,14 +2749,14 @@ class Queue(Sandbox):
         self.sessions()
         self.add("dead", ["dashboard/screenshots"])
         self.add("new", ["dashboard/screenshots/x.png"])
-        self.claim("T001", "SCBOT-1")
+        self.claim("T001", "SCBOT")
         self.hook("SessionEnd", "s1")
         code, out = self.claim("T002", "SCBOT-2")
         self.assertEqual(code, 1)
         self.assertIn("already holds", out)
         self.assertIn("is no longer live", out)
         self.assertIn("queue claim T001 --session SCBOT-2 --take", out)
-        self.assertIn("SCBOT-1 (session s1, ended) is no longer live.", out)
+        self.assertIn("SCBOT (session s1, ended) is no longer live.", out)
         self.assertEqual(out.count("ended"), 1)                 # the state said once (F7)
         self.assertEqual(self.claim("T001", "SCBOT-2", "--take")[0], 0)
         self.assertEqual(self.claim("T002", "SCBOT-2")[0], 0)
@@ -2782,11 +2782,11 @@ class Queue(Sandbox):
         self.assertIn("SCBOT-9 (session not recorded, no record) is no longer live", out)
         self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT-2")[0], 1)
         self.assertEqual(self.claim("T001", "SCBOT-2")[0], 0)  # taken over, no --take needed
-        self.assertEqual(self.claim("T003", "SCBOT-1")[0], 0)
+        self.assertEqual(self.claim("T003", "SCBOT")[0], 0)
         self.edit_session("s1", id=["s1"])                     # a record whose id is a list
         code, out = self.cli("queue", "list")
         self.assertEqual(code, 0)
-        self.assertIn("SCBOT-1 (record unreadable)", out)      # its file is there: counts live
+        self.assertIn("SCBOT (record unreadable)", out)      # its file is there: counts live
         self.assertEqual(self.claim("T002", "SCBOT-2")[0], 0)
         self.assertEqual(self.cli("queue", "done", "T002", "--session", "SCBOT-2")[0], 0)
 
@@ -2794,8 +2794,8 @@ class Queue(Sandbox):
         # Confirming review T269, N1: a claim of one's own task is not a take-over (mutation X2).
         self.sessions()
         self.add("mine", ["x.md"])
-        self.assertEqual(self.claim("T001", "SCBOT-1")[0], 0)
-        code, out = self.claim("T001", "SCBOT-1")
+        self.assertEqual(self.claim("T001", "SCBOT")[0], 0)
+        code, out = self.claim("T001", "SCBOT")
         self.assertEqual(code, 0, out)
         self.assertNotIn("taken over", self.cli("queue", "show", "T001")[1])
 
@@ -2810,7 +2810,7 @@ class Queue(Sandbox):
         self.assertEqual(self.new_session("s3"), "SCBOT-2")
         self.assertEqual(self.claim("T002", "SCBOT-2", "--force")[0], 0)
         self.assertEqual(json.loads(self.cli("queue", "show", "T002")[1])["owner_id"], "s3")
-        code, out = self.claim("T001", "SCBOT-1")
+        code, out = self.claim("T001", "SCBOT")
         self.assertEqual(code, 1)
         self.assertIn("T002 (SCBOT-2, new) already holds", out)
         self.assertEqual(json.loads(self.cli("queue", "show", "T001")[1])["owner_id"], "s2")
@@ -2823,7 +2823,7 @@ class Queue(Sandbox):
         self.add("dead", ["dashboard/web"])
         self.add("damaged", ["dashboard/web/app.js"])
         self.add("damaged alone", ["tools/x.py"])
-        self.claim("T001", "SCBOT-1")
+        self.claim("T001", "SCBOT")
         self.claim("T002", "SCBOT-2", "--force")
         self.claim("T003", "SCBOT-2")
         self.hook("SessionEnd", "s1")
@@ -2843,6 +2843,134 @@ class Queue(Sandbox):
                       out)
         self.assertEqual(self.claim("T003", third, "--take")[0], 0)
         self.assertEqual(self.claim("T001", third, "--force")[0], 0)
+
+
+# ============================================================================================
+class PlainLabels(Sandbox):
+    """T556 (the user, 2026-12-09: "I want to be able to call it just SCBOT"): one SCBOT session
+    at a time, labeled plain SCBOT, and the dashboard's terminal session DASH. A second live one
+    of a series, started by mistake, is SCBOT-2 or DASH-2, told, and never refused. A record from
+    before, labeled SCBOT-1, still reads, closes and hands over its claims."""
+
+    def begin(self, sid, dashboard=False):
+        if dashboard:
+            os.environ["SCBOT_SESSION_KIND"] = "dashboard"
+        try:
+            self.transcript(sid, 100_000)
+            return self.context(self.hook("SessionStart", sid, source="startup"))
+        finally:
+            os.environ.pop("SCBOT_SESSION_KIND", None)
+
+    def label(self, sid):
+        return self.session(sid)["label"]
+
+    def write_state(self, label, sid, age=0):
+        path = self.root / ".claude/scbot/lead" / label / "STATE.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# SCBOT state\nSession: %s · written earlier\n" % sid, encoding="utf-8")
+        if age:
+            os.utime(path, (time.time() - age,) * 2)
+        return path
+
+    def test_the_label_rule(self):
+        self.assertEqual(scbot.label_for("SCBOT", set()), "SCBOT")
+        self.assertEqual(scbot.label_for("SCBOT", {"SCBOT-1"}), "SCBOT")   # one from before
+        self.assertEqual(scbot.label_for("SCBOT", {"SCBOT", "DASH"}), "SCBOT-2")
+        self.assertEqual(scbot.label_for("SCBOT", {"SCBOT", "SCBOT-2"}), "SCBOT-3")
+        self.assertEqual(scbot.label_for("SCBOT", {"SCBOT", "SCBOT-3"}), "SCBOT-2")
+        self.assertEqual(scbot.label_for("DASH", {"SCBOT"}), "DASH")
+        self.assertEqual(scbot.label_for("DASH", {"SCBOT", "DASH"}), "DASH-2")
+        for label, series in (("SCBOT", "SCBOT"), ("SCBOT-1", "SCBOT"), ("SCBOT-12", "SCBOT"),
+                              ("DASH-2", "DASH"), ("SCBOT-?", "SCBOT"), ("", "")):
+            self.assertEqual(scbot.label_series(label), series)
+
+    def test_the_first_session_is_plain_scbot_and_a_second_is_scbot_2_told_never_refused(self):
+        one = self.begin("s1")
+        self.assertEqual(self.label("s1"), "SCBOT")
+        self.assertIn("this top-level session is SCBOT.", one)
+        self.assertNotIn("does not exist yet", one)               # no state file of the series
+        two = self.begin("s2")
+        self.assertEqual(self.label("s2"), "SCBOT-2")
+        self.assertIn("this top-level session is SCBOT-2.", two)
+        self.assertIn("SCBOT-2 is live in this repo beside SCBOT. The user's rule is one SCBOT "
+                      "session at a time", two)
+        self.assertFalse(self.denied(self.tool("Read", "s2", file_path="x")))
+        self.assertNotEqual((self.hook("UserPromptSubmit", "s2", prompt="hi") or {})
+                            .get("decision"), "block")
+        told = self.hook("UserPromptSubmit", "s1", prompt="hi") or {}
+        self.assertNotEqual(told.get("decision"), "block")
+        self.assertIn("SCBOT-2 is live in this repo beside SCBOT.",
+                      json.dumps(told))                          # the first is told, once
+        self.assertEqual(self.begin("s3") and self.label("s3"), "SCBOT-3")
+        for label in ("SCBOT", "SCBOT-2", "SCBOT-3"):
+            self.assertEqual(self.cli("close", "--session", label, "--note", "n")[0], 0)
+        self.assertIn("this top-level session is SCBOT.", self.begin("s4"))
+        self.assertEqual(self.label("s4"), "SCBOT")
+
+    def test_the_state_file_is_under_the_plain_label(self):
+        self.begin("s1")
+        self.assertEqual(scbot.rel(scbot.state_file(self.session("s1"))),
+                         ".claude/scbot/lead/SCBOT/STATE.md")
+        code, out = self.cli("status", "--session", "SCBOT")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(.claude/scbot/lead/SCBOT/STATE.md)", out)
+
+    def test_the_dashboard_is_plain_dash_and_its_next_conversation_is_dash_again(self):
+        self.begin("s1")
+        self.write_state("DASH-1", "dold", age=3600)              # the panel's, from before
+        self.write_state("SCBOT-1", "sold", age=60)              # not the dashboard's series
+        dash = self.begin("d1", dashboard=True)
+        self.assertEqual(self.label("d1"), "DASH")
+        self.assertIn("this top-level session is DASH, the dashboard's terminal session.", dash)
+        self.assertIn("The newest state file of the DASH sessions is "
+                      ".claude/scbot/lead/DASH-1/STATE.md, written by session dold", dash)
+        self.begin("d2", dashboard=True)                         # supersedes d1
+        self.assertEqual(self.label("d2"), "DASH")
+        self.assertTrue(self.session("d1").get("closed"))
+        self.assertEqual(self.label("s1"), "SCBOT")
+        self.hook("UserPromptSubmit", "d1", prompt="still here")  # d1 was running after all
+        self.assertFalse(self.session("d1").get("closed"))
+        self.assertEqual(self.label("d1"), "DASH-2")
+
+    def test_an_old_scbot_1_record_still_reads_closes_and_hands_over(self):
+        self.begin("old")
+        self.edit_session("old", label="SCBOT-1")      # as the guard labeled it until 2026-12-09
+        self.write_state("SCBOT-1", "old")
+        self.write_state("SCBOT-2", "older", age=7200)
+        self.write_state("SCBOT-3", "new", age=-60)                # its own: never named
+        self.cli("queue", "add", "--title", "a", "--files", "x.md")
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT-1")[0], 0)
+        new = self.begin("new")
+        self.assertEqual(self.label("new"), "SCBOT")
+        self.assertIn("SCBOT is live in this repo beside SCBOT-1.", new)
+        self.assertIn("this session's state file .claude/scbot/lead/SCBOT/STATE.md does not exist "
+                      "yet. The newest state file of the SCBOT sessions is "
+                      ".claude/scbot/lead/SCBOT-1/STATE.md, written by session old (SCBOT-1, "
+                      "live)", new)
+        code, out = self.cli("status", "--session", "SCBOT-1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("state file: .claude/scbot/lead/SCBOT-1/STATE.md, written", out)
+        code, out = self.cli("queue", "claim", "T001", "--session", "SCBOT")
+        self.assertEqual(code, 1)                                # SCBOT-1 is still live
+        self.assertIn("claimed by SCBOT-1", out)
+        code, out = self.cli("close", "--session", "SCBOT-1", "--note", "over to SCBOT")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.session("old").get("closed"))
+        self.assertFalse(self.session("new").get("closed"))
+        self.assertIn("T001  handed-over", self.cli("queue", "list")[1])
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT")[0], 0)
+        self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT")[0], 0)
+
+    def test_a_numbered_session_is_not_pointed_at_another_s_state_file(self):
+        self.begin("s1")
+        self.write_state("SCBOT", "s1")
+        self.write_state("SCBOT-1", "gone", age=60)
+        two = self.begin("s2")
+        self.assertEqual(self.label("s2"), "SCBOT-2")
+        self.assertNotIn("does not exist yet", two)
+        self.assertNotIn("was written by", two)
+        self.assertNotIn("does not exist yet", self.context(self.hook(
+            "SessionStart", "s1", source="resume")))            # its own file is there
 
 
 # ============================================================================================
@@ -3692,8 +3820,8 @@ class Compact(Sandbox):
         prompt = self.context(self.hook("UserPromptSubmit", prompt="next"))
         self.assertNotIn("pending closing", prompt)
         self.assertEqual(self.session()["mode"], "compact")
-        code, out = self.cli("status", "--session", "SCBOT-1")
-        self.assertIn("SCBOT-1  s1  live  this session compacts", out)
+        code, out = self.cli("status", "--session", "SCBOT")
+        self.assertIn("SCBOT  s1  live  this session compacts", out)
 
     def test_R3_the_state_notice_at_60_and_65_once_each_per_compaction_cycle(self):
         # 75 and 80 until the user moved the compaction point from 90 to 75 (2026-12-09).
@@ -3702,7 +3830,7 @@ class Compact(Sandbox):
         self.assertIsNone(self.tool("Read", file_path="x"))
         self.transcript("s1", pct(60))
         text = self.context(self.tool("Read", file_path="x"))
-        self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md", text)
+        self.assertIn(".claude/scbot/lead/SCBOT/STATE.md", text)
         self.assertIn("Session: s1 · written ", text)
         self.assertIn("compactions so far: 0", text)
         self.assertIn("Came back, not handled yet", text)
@@ -3760,7 +3888,7 @@ class Compact(Sandbox):
         self.assertFalse(self.denied(result))                  # not the 96% of before
         self.assertEqual(self.told_user(result), "")
         self.assertNotIn("fault", self.log())
-        code, out = self.cli("status", "--session", "SCBOT-1")
+        code, out = self.cli("status", "--session", "SCBOT")
         self.assertIn("not measured since its compaction", out)
 
     def test_R4_a_reply_after_the_boundary_with_no_usage_is_a_fault_not_the_boundary_s_figure(self):
@@ -3825,12 +3953,12 @@ class Compact(Sandbox):
         for name in ("Write", "Edit", "Bash", "AskUserQuestion"):
             self.assertFalse(self.denied(self.tool(name, file_path="n.md")), name)
         self.assertFalse(self.denied(self.tool(
-            "Read", file_path=str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"))))
+            "Read", file_path=str(self.root / ".claude/scbot/lead/SCBOT/STATE.md"))))
         self.assertIn("/compact", self.context(self.hook("UserPromptSubmit", prompt="hi")))
         self.transcript("s1", pct(79))
-        state = self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"     # under the hold (G2, R5)
+        state = self.root / ".claude/scbot/lead/SCBOT/STATE.md"     # under the hold (G2, R5)
         state.parent.mkdir(parents=True, exist_ok=True)
-        state.write_text("# SCBOT-1 state\n", encoding="utf-8")
+        state.write_text("# SCBOT state\n", encoding="utf-8")
         os.utime(state, (time.time() + 5, time.time() + 5))     # newer than the hold's moment
         self.assertFalse(self.denied(self.tool("Read", file_path="dashboard/x.py")))
 
@@ -3838,10 +3966,10 @@ class Compact(Sandbox):
         self.transcript("s1", pct(20))
         self.closing()
         self.hook("SessionStart", source="startup")
-        code, out = self.cli("status", "--session", "SCBOT-1")
+        code, out = self.cli("status", "--session", "SCBOT")
         self.assertIn("this session cannot compact (DISABLE_AUTO_COMPACT set)", out)
         self.assertIn("compactions 0", out)
-        self.assertIn("state file: none (.claude/scbot/lead/SCBOT-1/STATE.md)", out)
+        self.assertIn("state file: none (.claude/scbot/lead/SCBOT/STATE.md)", out)
         del os.environ["DISABLE_AUTO_COMPACT"]
         self.hook("UserPromptSubmit", prompt="hi")
         self.edit_session("s1", compactions=[
@@ -3849,20 +3977,20 @@ class Compact(Sandbox):
              "seen": ["PreCompact", "PostCompact", "SessionStart"]},
             {"t": scbot.now(), "trigger": "auto", "pre": 897_412, "post": 17_762,
              "seen": ["PostCompact", "meter"]}],
-            recover={"t": scbot.now(), "need": ["SCBOT.md", ".claude/scbot/lead/SCBOT-1/STATE.md"]})
-        state = self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"
+            recover={"t": scbot.now(), "need": ["SCBOT.md", ".claude/scbot/lead/SCBOT/STATE.md"]})
+        state = self.root / ".claude/scbot/lead/SCBOT/STATE.md"
         state.parent.mkdir(parents=True)
-        state.write_text("# SCBOT-1 state\n", encoding="utf-8")
+        state.write_text("# SCBOT state\n", encoding="utf-8")
         os.utime(state, (time.time() - 600, time.time() - 600))
-        code, out = self.cli("status", "--session", "SCBOT-1")
+        code, out = self.cli("status", "--session", "SCBOT")
         self.assertIn("this session compacts", out)
         self.assertIn("compactions 2", out)
         self.assertIn("trigger manual  tokens 513,526 before, 16,298 after", out)
         self.assertIn("seen PostCompact, meter  missing: PreCompact, SessionStart", out)
-        self.assertIn("recover: still to read SCBOT.md, .claude/scbot/lead/SCBOT-1/STATE.md", out)
-        self.assertIn("state file: .claude/scbot/lead/SCBOT-1/STATE.md, written 10 min ago", out)
-        self.assertIn("this session compacts", self.cli("crew", "--session", "SCBOT-1")[1])
-        self.assertIn("this session compacts", self.cli("meter", "--session", "SCBOT-1")[1])
+        self.assertIn("recover: still to read SCBOT.md, .claude/scbot/lead/SCBOT/STATE.md", out)
+        self.assertIn("state file: .claude/scbot/lead/SCBOT/STATE.md, written 10 min ago", out)
+        self.assertIn("this session compacts", self.cli("crew", "--session", "SCBOT")[1])
+        self.assertIn("this session compacts", self.cli("meter", "--session", "SCBOT")[1])
 
     def test_R13_status_shows_each_member_s_task_and_handoff_state(self):
         self.transcript("s1", pct(20))
@@ -3878,7 +4006,7 @@ class Compact(Sandbox):
                         "State: wrapping up\n\n## Asked\n", encoding="utf-8")
         self.assertEqual(scbot.member_task({"name": "x", "desc": "T12345 y"}), "T12345")
         self.assertEqual(scbot.member_task({"name": "T530-worker", "desc": "T531"}), "T530")
-        code, out = self.cli("status", "--session", "SCBOT-1")
+        code, out = self.cli("status", "--session", "SCBOT")
         self.assertIn("task T530  handoff .claude/scbot/notes/T530/HANDOFF.md: State: wrapping up",
                       out)
         self.assertIn("task T531  handoff .claude/scbot/notes/T531/HANDOFF.md (none yet)", out)
@@ -3891,7 +4019,7 @@ class Compact(Sandbox):
         self.assertIn("at about 75% of its context (window 1,000,000 tokens)", text)
         self.assertIn("up to date at 60% and 65%, holds its reading and crew starts from 70%",
                       text)
-        self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md", text)
+        self.assertIn(".claude/scbot/lead/SCBOT/STATE.md", text)
         self.assertIn("header line `Session: s1 · written ", text)
         self.assertIn("closes only when the user says so", text)
         self.assertIn("At most %d sub-agents run at once" % DEFAULTS["SCBOT_CREW_MAX"], text)
@@ -3908,7 +4036,7 @@ class Compact(Sandbox):
         self.hook("UserPromptSubmit", prompt="@SCBOT.md")
         two = self.context(self.hook("SessionStart", "s2", source="startup"))
         self.assertIn("The user's rule is one SCBOT session at a time: tell the user", two)
-        self.assertIn("SCBOT-2 is live in this repo beside SCBOT-1", two)
+        self.assertIn("SCBOT-2 is live in this repo beside SCBOT", two)
         first = self.context(self.hook("UserPromptSubmit", prompt="go on"))
         self.assertIn("one SCBOT session at a time", first)
         self.assertIn("SCBOT-2", first)
@@ -3927,7 +4055,7 @@ class Recovery(Sandbox):
     """Compaction and recovery (plan T529, G2): the hold, PreCompact, the record of a
     compaction, the recovery text, the gate, a state file from an earlier session."""
 
-    def state(self, text="# SCBOT-1 state\nSession: s1\n", age=0, label="SCBOT-1"):
+    def state(self, text="# SCBOT state\nSession: s1\n", age=0, label="SCBOT"):
         path = self.root / ".claude/scbot/lead" / label / "STATE.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
@@ -3945,7 +4073,7 @@ class Recovery(Sandbox):
     def task(self, tid, state="claimed", title="a task", **more):
         folder = self.root / ".claude/scbot/queue"
         folder.mkdir(parents=True, exist_ok=True)
-        data = dict(id=tid, state=state, role="worker", owner="SCBOT-1", title=title, **more)
+        data = dict(id=tid, state=state, role="worker", owner="SCBOT", title=title, **more)
         (folder / ("%s.json" % tid)).write_text(json.dumps(data), encoding="utf-8")
 
     def read_x(self, sid="s1"):
@@ -3959,12 +4087,12 @@ class Recovery(Sandbox):
         self.transcript("s1", pct(70))
         result = self.read_x()
         self.assertTrue(self.denied(result))
-        self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md is missing", self.reason(result))
+        self.assertIn(".claude/scbot/lead/SCBOT/STATE.md is missing", self.reason(result))
         self.assertIn("Write what changed, then carry on", self.reason(result))
         self.assertIn("`Session: s1 · written ", self.reason(result))
         for name, ti in (("Grep", {"pattern": "x"}), ("Agent", {"subagent_type": "scbot-worker"})):
             self.assertTrue(self.denied(self.tool(name, **ti)), name)
-        state = str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md")
+        state = str(self.root / ".claude/scbot/lead/SCBOT/STATE.md")
         for name, ti in (("Bash", {"command": "ls"}), ("AskUserQuestion", {}),
                          ("Read", {"file_path": state})):
             self.assertFalse(self.denied(self.tool(name, **ti)), name)
@@ -4006,7 +4134,7 @@ class Recovery(Sandbox):
         self.hook("SessionStart", source="startup")
         self.transcript("s1", pct(73))
         self.assertTrue(self.denied(self.tool("Grep", pattern="x")))
-        state = str(self.root / ".claude/scbot/lead/SCBOT-1/STATE.md")
+        state = str(self.root / ".claude/scbot/lead/SCBOT/STATE.md")
         for name in ("Edit", "MultiEdit", "Write"):
             self.assertFalse(self.denied(self.tool(name, file_path=state)), name)
         result = self.tool("Grep", pattern="x")              # the write did not land
@@ -4025,7 +4153,7 @@ class Recovery(Sandbox):
         self.transcript("s1", pct(71))
         self.assertTrue(self.denied(self.read_x()))           # hold_t an hour ahead
         self.shift = 0.0                                      # the clock steps back
-        state = self.root / ".claude/scbot/lead/SCBOT-1/STATE.md"
+        state = self.root / ".claude/scbot/lead/SCBOT/STATE.md"
         self.assertFalse(self.denied(self.tool("Write", file_path=str(state))))
         self.state()                                          # the write lands
         self.assertFalse(self.denied(self.read_x()))
@@ -4063,19 +4191,19 @@ class Recovery(Sandbox):
         self.task("T530", title="The ore card's best spots")
         self.task("T540", state="open", handover="left at close")
         self.task("T541", state="done")
-        state = self.state(text="# SCBOT-1 state\nSession: s1 · written x\n", age=300)
+        state = self.state(text="# SCBOT state\nSession: s1 · written x\n", age=300)
         result = self.hook("PreCompact", trigger="auto")
         self.assertNotIn("decision", result)
         text = result["_plain"]
         self.assertLess(len(text), 2000)
-        for word in ("label SCBOT-1", "lead/SCBOT-1/STATE.md", "lead/SCBOT-1/SNAPSHOT.md",
+        for word in ("label SCBOT", "lead/SCBOT/STATE.md", "lead/SCBOT/SNAPSHOT.md",
                      "T530 a1 T530-worker", "in their own words", "waiting on the user"):
             self.assertIn(word, text)
         snap = state.with_name("SNAPSHOT.md")
         body = snap.read_text(encoding="utf-8")
-        self.assertIn("# SCBOT-1 snapshot (written by the guard at a compaction)", body)
+        self.assertIn("# SCBOT snapshot (written by the guard at a compaction)", body)
         self.assertIn("trigger auto · context 890,000 of 1,000,000 (89.0%)", body)
-        self.assertIn("State file: .claude/scbot/lead/SCBOT-1/STATE.md, written 5 min before", body)
+        self.assertIn("State file: .claude/scbot/lead/SCBOT/STATE.md, written 5 min before", body)
         self.assertIn("| T530 | scbot-worker | a1 | T530-worker | running |", body)
         self.assertIn("| T531 | scbot-worker | a2 | T531 review | done ", body)
         self.assertIn("T530  claimed", body)
@@ -4191,13 +4319,13 @@ class Recovery(Sandbox):
         self.assertLess(len(text), 6000)
         self.assertIn("compaction 1 of this session, at 897,412 tokens", text)
         self.assertIn("read SCBOT.md whole", text)
-        self.assertIn("28 more: `python tools/scbot.py status --session SCBOT-1`", text)
+        self.assertIn("28 more: `python tools/scbot.py status --session SCBOT`", text)
         self.assertIn("188 more: `python tools/scbot.py queue list`", text)
         lines = text.splitlines()
         self.assertEqual(sum(1 for line in lines if line.startswith("T7")), 12)
         self.assertEqual(sum(1 for line in lines if line.startswith("| T6")), 12)
-        self.assertEqual(self.told_user(result), "SCBOT-1 compacted (the 1st time in this "
-                         "session) at 897,412 tokens. State: .claude/scbot/lead/SCBOT-1/STATE.md")
+        self.assertEqual(self.told_user(result), "SCBOT compacted (the 1st time in this "
+                         "session) at 897,412 tokens. State: .claude/scbot/lead/SCBOT/STATE.md")
         self.assertEqual(self.running(), running)            # the crew is left as it is
 
     def test_R10_what_each_kind_of_session_is_told_to_read(self):
@@ -4216,11 +4344,11 @@ class Recovery(Sandbox):
             text = self.context(self.hook("SessionStart", "s2", source="compact"))
         finally:
             del os.environ["SCBOT_SESSION_KIND"]
-        self.assertIn(".claude/scbot/lead/DASH-1/STATE.md", text)
+        self.assertIn(".claude/scbot/lead/DASH/STATE.md", text)
         self.assertIn("play-notes.md", text)
         self.assertNotIn("SCBOT.md whole", text)
         self.assertEqual(self.session("s2")["recover"]["need"],        # R11: the state only
-                         [".claude/scbot/lead/DASH-1/SNAPSHOT.md"])
+                         [".claude/scbot/lead/DASH/SNAPSHOT.md"])
 
     def test_R11_crew_starts_wait_for_the_two_reads_in_either_mode(self):
         (self.root / "SCBOT.md").write_text("the brief", encoding="utf-8")
@@ -4264,7 +4392,7 @@ class Recovery(Sandbox):
         self.compacted()
         self.hook("PostCompact", trigger="manual")
         self.assertEqual(self.session()["recover"]["need"], [
-            "prompts/SCBOT-REVIEWER.md", "SCBOT.md", ".claude/scbot/lead/SCBOT-1/SNAPSHOT.md"])
+            "prompts/SCBOT-REVIEWER.md", "SCBOT.md", ".claude/scbot/lead/SCBOT/SNAPSHOT.md"])
         self.tool("Read", file_path=str(old))                # the old state file does not count
         self.tool("Read", file_path="prompts/SCBOT-REVIEWER.md", offset=5)
         self.assertIn("prompts/SCBOT-REVIEWER.md",
@@ -4278,16 +4406,16 @@ class Recovery(Sandbox):
     def test_R12_a_state_file_left_by_an_earlier_session(self):
         self.transcript("s0", pct(20))
         self.hook("SessionStart", "s0", source="startup")
-        state = self.state(text="# SCBOT-1 state\nSession: s0 · written 2026-12-08 9:00 PM\n")
+        state = self.state(text="# SCBOT state\nSession: s0 · written 2026-12-08 9:00 PM\n")
         code, out = self.cli("close", "--session", "s0", "--note", "bye")
-        self.assertIn("state file kept as .claude/scbot/lead/SCBOT-1/history/STATE-", out)
+        self.assertIn("state file kept as .claude/scbot/lead/SCBOT/history/STATE-", out)
         text = self.context(self.hook("SessionStart", "s1", source="startup"))
-        self.assertIn("the state file .claude/scbot/lead/SCBOT-1/STATE.md was written by session "
-                      "s0 (SCBOT-1, closed)", text)
+        self.assertIn("the state file .claude/scbot/lead/SCBOT/STATE.md was written by session "
+                      "s0 (SCBOT, closed)", text)
         self.assertIn("read it before anything else", text)
         history = state.parent / "history"
         self.assertEqual(len(list(history.glob("STATE-*.md"))), 1)   # the same bytes: once
-        self.state(text="# SCBOT-1 state\nSession: s1 · written x\n")
+        self.state(text="# SCBOT state\nSession: s1 · written x\n")
         self.assertNotIn("was written by", self.context(self.hook("SessionStart", "s1",
                                                                    source="resume")))
         self.state(text="# notes\n", age=7200)
@@ -4343,7 +4471,7 @@ class Handoff(Sandbox):
         brief.parent.mkdir(parents=True, exist_ok=True)
         brief.write_text("brief", encoding="utf-8")
         self.assertIn("task T530  brief .claude/scbot/queue/T530.brief.md  handoff",
-                      self.cli("status", "--session", "SCBOT-1")[1])
+                      self.cli("status", "--session", "SCBOT")[1])
 
     def test_R14_the_notices_name_the_handoff_note_and_the_queue_command(self):
         self.agent(subagent_type="scbot-worker", name="T530-worker", tool_use_id="u1")
@@ -4369,7 +4497,7 @@ class Handoff(Sandbox):
         self.assertIn("Write or refresh it first: .claude/scbot/notes/agent-a1/HANDOFF.md",
                       self.reason(result))
         self.assertIn("Asked; Done; Files touched", self.reason(result))
-        report = self.root / ".claude/scbot/reports/SCBOT-1/a1.md"
+        report = self.root / ".claude/scbot/reports/SCBOT/a1.md"
         self.assertEqual(report.read_text(encoding="utf-8"), "my report")   # saved either way
         self.assertIsNone(self.tool("SubagentHandback", agent="a1", message="again"))  # once
         self.shift += 5
@@ -4397,7 +4525,7 @@ class Handoff(Sandbox):
         result = self.stop("a4", message="final words")
         self.assertEqual(result["decision"], "block")
         self.assertIn("agent-a4/HANDOFF.md", result["reason"])
-        self.assertEqual((self.root / ".claude/scbot/reports/SCBOT-1/a4.md").read_text(
+        self.assertEqual((self.root / ".claude/scbot/reports/SCBOT/a4.md").read_text(
             encoding="utf-8"), "final words")
         self.assertIsNone(self.stop("a4", message="final words"))
         # Not a crew role: no check.

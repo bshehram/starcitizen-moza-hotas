@@ -91,8 +91,8 @@ Fable 5.
 The dashboard's terminal panel needs no typing: it starts a session of its own with
 `SCBOT-DASHBOARD.md` from this folder already loaded, for quick questions while I play.
 
-The guard gives that session a label of its own, DASH-1, so my own sessions keep SCBOT-1,
-SCBOT-2 and so on, and other sessions see it listed apart, as the dashboard's terminal. The
+The guard gives that session a label of its own, DASH, so my own session keeps SCBOT, and
+other sessions see it listed apart, as the dashboard's terminal. The
 panel tells the guard by setting `SCBOT_SESSION_KIND=dashboard` in that program's environment,
 which nothing else may set: in a settings file it would make every session the dashboard's, and
 `check` fails on it. The panel ends Claude without a word to it, so the guard never hears that a
@@ -145,7 +145,7 @@ only.
 | A session that cannot compact keeps the closing rule | Guard: a session whose environment has `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` set (one that was running when the install switched compaction on, or any session while compaction is off) is told so at its start. From 80 percent the guard refuses to start or resume a sub-agent and tells it that it is pending closing; at 90 it also closes its reading. Instruction: it takes on no new work, says "pending closing, waiting on N sub-agents", records each report, leaves notes, and closes | The session is never cut off. Pending closing follows the meter: if the context falls back under 80 percent (a `/compact` I type, for one), the session is told it is no longer pending |
 | A running sub-agent is never stopped to make room | By design: the guard only ever refuses a new tool call and never ends an agent. Instruction: the lead waits, or asks for a safe stop when I need the PC | Reports are short so that eight of them fit |
 | A sub-agent hands over at 45 percent of its context, and never passes 50 | Guard: tells it at 25, 40 and 45 percent, and at 45 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 25 it plans the rest of the task to fit, at 40, its pending closing, it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 45 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. A sub-agent is never compacted: Claude Code's trigger is at about 75 percent of its window, and the guard would block an automatic compaction of a sub-agent that is under 60 percent. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
-| At most eight sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=8`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while eight run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT-1` lists them, and `crew clear --session SCBOT-1 <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while eight or more run |
+| At most eight sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=8`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while eight run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT` lists them, and `crew clear --session SCBOT <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while eight or more run |
 | A sub-agent does not start sub-agents | Instruction: it is a rule in all four role prompts, because a lead's eight count only what it started and a nested agent's report would never reach the lead. Claude Code: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` withholds the tool, and the four definitions remove it. Guard: refuses the call if one ever gets through | Three locks behind the rule, any one of which is enough |
 | Each crew type on its one model, all at xhigh: the Architect on Fable 5.2, the Designer, the Worker and the Reviewer on Opus 5.5 | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those four types | For a session I start myself, the model is my own choice. A crew member on another model, which runs only when I ask for it, is started as the general-purpose type, which the guard does not hold to a model and does not fence by type |
 | The Architect and the Designer do not write the implementation | Guard: refuses a `scbot-architect` or `scbot-designer` sub-agent's file edits to the profile, the tools, the dashboard's code, page and tests, and the generated folders. Instruction: the rest, and all of it for a session I start with either prompt, which the guard treats as a lead like any other | It can still run commands, so this is a fence, not a wall |
@@ -153,7 +153,7 @@ only.
 | A question for me reaches me | Claude Code: a lead has the question tool, a sub-agent does not. Instruction: a sub-agent sends its question to its lead and keeps working on what does not depend on it. The lead asks me and passes my answer back | A sub-agent with nothing else to do ends with the question at the top of its report, and the lead resumes it with the answer |
 | A crew member's final report is at most 6,000 characters | Guard: sends a longer one back from any of the four crew types, saves the full text to a file, and asks for a summary that names the file. It sends one back at most twice, so it can never loop. Other sub-agent types have no length rule | Every final report is also saved under `.claude/scbot/reports/`, so it survives a lead that has closed or was compacted |
 | A crew member leaves a handoff note and status lines | Instruction: it keeps `HANDOFF.md` in its task's notes folder current from its first step (what it was asked, what is done, every file and its state, the tests, what is left, the exact next step, its questions, what did not work), and leaves a line in the queue at its start, at each finished part, at 40 percent and at its end. Guard: sends a final report back, once, when no `HANDOFF.md` was written since the crew member started, and names the file and the queue command in its notices | The lead finds a task's story in three places: the handoff note, `queue show <task id>`, and the saved report. The guard checks that the note exists and is recent, not what it says. It knows a crew member's task from its name, which the lead gives as `<task id>-<role>` |
-| One SCBOT session at a time | Guard: gives each session a label (SCBOT-1 for the one I run; the dashboard's terminal session DASH-1, a series of its own), unique among the live sessions, and tells it which others are live. A second SCBOT session is told that the rule is one, and so is the first at its next prompt; neither is refused. A session that comes back after a day idle may find its label taken, and is then given a new one. The queue refuses a claim on files another live session holds. Instruction: the rest, including committing by path and never stashing or resetting a tree that agents are working in | See the work queue below |
+| One SCBOT session at a time | Guard: gives each session a label (just SCBOT for the one I run, and DASH for the dashboard's terminal session, a series of its own; a second one live beside it gets a number, SCBOT-2 or DASH-2), unique among the live sessions, and tells it which others are live. A second SCBOT session is told that the rule is one, and so is the first at its next prompt; neither is refused. A session that comes back after a day idle may find its label taken, and is then given a new one. The queue refuses a claim on files another live session holds. Instruction: the rest, including committing by path and never stashing or resetting a tree that agents are working in | See the work queue below |
 | Nothing personal is published | Instruction: a privacy scan runs before every push. It is a script that exits non-zero on any hit, so a commit chained after it stops | The project's copy of that script is a local helper and is not tracked |
 
 ### How the guard knows how full a context is
@@ -201,8 +201,8 @@ guidance for Fable 5.2 is that a token budget shown to the model changes how muc
 
 ```
 python tools/scbot.py meter
-python tools/scbot.py crew --session SCBOT-1
-python tools/scbot.py crew clear --session SCBOT-1 <id>
+python tools/scbot.py crew --session SCBOT
+python tools/scbot.py crew clear --session SCBOT <id>
 ```
 
 `meter` prints the context of the session and of each of its sub-agents. `crew` lists a
@@ -246,10 +246,10 @@ dashboard's, a stand-alone role session) off each other's files.
 
 ```
 python tools/scbot.py queue list
-python tools/scbot.py queue add --title "Wire stage 3" --role worker --files "dashboard/scdash/*" --session SCBOT-1
-python tools/scbot.py queue claim T001 --session SCBOT-1
-python tools/scbot.py queue done T001 --session SCBOT-1 --commit abc1234
-python tools/scbot.py status --session SCBOT-1
+python tools/scbot.py queue add --title "Wire stage 3" --role worker --files "dashboard/scdash/*" --session SCBOT
+python tools/scbot.py queue claim T001 --session SCBOT
+python tools/scbot.py queue done T001 --session SCBOT --commit abc1234
+python tools/scbot.py status --session SCBOT
 ```
 
 - A task has a title, a role, the files it will touch, a brief (`T001.brief.md` beside it),
@@ -262,8 +262,8 @@ python tools/scbot.py status --session SCBOT-1
   pointer to its closing note.
 - A session that ends without `close` (its conversation was shut, or it crashed) keeps its
   claims, because a resumed conversation carries on with them. `queue list` shows such a
-  holder with its state, for example `SCBOT-1 (ended)`, since a new session may have the same
-  label. Its tasks are taken over with `queue claim T001 --session SCBOT-1 --take`; the
+  holder with its state, for example `SCBOT (ended)`, since a new session may have the same
+  label. Its tasks are taken over with `queue claim T001 --session SCBOT --take`; the
   `--take` is needed only while the old session still counts as live, and says that it has
   ended (it keeps its other claims). A take-over passes over the overlapping claims of the
   session it takes from and of any session that does not count as live, prints each one it
@@ -344,7 +344,7 @@ new rule begins with the next session I start.
    compaction window are environment values, which a session reads when it starts. No
    rehearsal with a typed `/compact` is needed (my choice of 2026-12-09): the first real
    compaction near 75 percent proves the path, and `python tools/scbot.py status --session
-   SCBOT-1` then shows what fired.
+   SCBOT` then shows what fired.
 
 After a change to `tools/scbot.py` or to a file in `prompts/agents/`, run
 `python tools/scbot.py install --scope project` again: `check` fails until the installed
@@ -366,10 +366,10 @@ be followed from top to bottom.
 2. Run `python tools/scbot.py install --scope all`, then `python tools/scbot.py check`. Every
    line should say PASS.
 3. Open a new session and type `/hooks`. The guard should be listed on 9 events, and the
-   session's first reply should name its label, such as SCBOT-1, and say that the session
+   session's first reply should name its label, SCBOT, and say that the session
    compacts.
 4. Ask that session for a Worker that runs `echo hi`. `python tools/scbot.py crew --session
-   SCBOT-N`, with the session's own label, should show the Worker running and then done, and
+   SCBOT`, with the session's own label, should show the Worker running and then done, and
    its report should be under `.claude/scbot/reports/`.
 5. Have the session send that Worker one more message. `crew` should show it running again,
    and then done.
@@ -387,7 +387,7 @@ be followed from top to bottom.
     tool call: a warning from the guard should show. Then run `attrib -r` on the file.
 11. Check the compaction. In that new session, type `/compact`. Afterwards the session should
     tell me in one line that it was compacted, and read `SCBOT.md` and its state file before
-    it starts a sub-agent. `python tools/scbot.py status --session SCBOT-N` should show one
+    it starts a sub-agent. `python tools/scbot.py status --session SCBOT` should show one
     compaction with its token counts and no missing signal. To see the hold as well, put
     `"SCBOT_LEAD_HOLD": "1"` in the `env` block of `.claude/settings.local.json` and start a
     new session: its first file read should be refused until it has written its state file.

@@ -309,8 +309,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     builder's 23 all caught; of the review's 8 (`mutate2.py`), 7 caught and 1 equivalent
     (X7). The builder's script is in `.claude/scbot/notes/T267/`.
 
-  Labels are `SCBOT-N`, and `DASH-N` for the dashboard's terminal session (since 2026-11-30),
-  which the panel marks with `SCBOT_SESSION_KIND=dashboard` in Claude's environment; such a
+  Labels (since T556, 2026-12-09, the user's word: one SCBOT session, called just SCBOT) are
+  plain `SCBOT`, and `DASH` for the dashboard's terminal session; only a second one live beside
+  it gets a number, the lowest free from 2 (`SCBOT-2`, `DASH-2`), with the start notice's
+  warning, and nothing is refused (`label_for`). A record labeled `SCBOT-1` from before keeps its
+  label and still reads, closes and hands over by it, and a plain-labeled start with no state
+  file of its own is pointed at the newest `lead/<series>-N/STATE.md` another session wrote
+  (`numbered_state_notice`). Tests: the `PlainLabels` class (6; 217 tests in all, 18 s, on
+  2026-12-09); 7 of 7 faults put into the rules were caught (the script is in the T556 notes).
+  From 2026-11-30 to then they were `SCBOT-N` and `DASH-N`, numbered from 1. The dashboard's
+  session (since 2026-11-30) is the one the panel marks with `SCBOT_SESSION_KIND=dashboard` in Claude's environment; such a
   session's start closes every other live dashboard record the way `close --force` does, and a
   prompt from one closed so opens it again ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md),
   *Labels*). Its tests are the `Dashboard` class (19) and one `check` test in `Install`. Each rule

@@ -72,10 +72,10 @@ PROMPT_FILES = {"SCBOT.md": "", "SCBOT-ARCHITECT.md": "scbot-architect",
 # 2026-11-30; a terminated process runs no more code). The panel sets SCBOT_SESSION_KIND=dashboard
 # in the program's environment, which a hook inherits [ref: code.claude.com/docs/en/hooks, read
 # 2026-11-30: "A hook process inherits the parent environment"]. Such a session is labeled from
-# its own series, DASH-N, so the user's SCBOT-N stay with the sessions they start, and its start
-# closes every other live dashboard record the way `close` does (supersede_dashboards): one panel
-# runs one conversation, so an older one still marked live is one the panel ended. Without the
-# variable nothing here applies.
+# its own series, DASH (label_for), so the user's SCBOT stays with the session they start, and
+# its start closes every other live dashboard record the way `close` does (supersede_dashboards):
+# one panel runs one conversation, so an older one still marked live is one the panel ended.
+# Without the variable nothing here applies.
 DASHBOARD_KIND = "dashboard"
 DASHBOARD_PROMPT = "SCBOT-DASHBOARD.md"
 SUPERSEDED_NOTE = "superseded by a new dashboard conversation"
@@ -995,18 +995,36 @@ def mark_dashboard(record):
         record["prompt_file"] = DASHBOARD_PROMPT
 
 
+def label_for(series, taken):
+    """The label a new session of a series gets, given the labels other live sessions hold. The
+    user's word of 2026-12-09: one SCBOT session at a time, called just SCBOT, so the first is
+    the series' plain name (SCBOT, or DASH for the dashboard's terminal session). A second live
+    one, started by mistake, gets the lowest free number from 2 (SCBOT-2, DASH-2): it is never
+    refused, and the start notice tells the user (ONE_SESSION). Until then every label was
+    numbered from 1 (SCBOT-1); a record that holds such a label keeps it, and an old SCBOT-1 does
+    not stop a new session from being plain SCBOT."""
+    if series not in taken:
+        return series
+    number = 2
+    while "%s-%d" % (series, number) in taken:
+        number += 1
+    return "%s-%d" % (series, number)
+
+
+def label_series(label):
+    """A label's series: SCBOT for SCBOT, SCBOT-1 and SCBOT-2, DASH for DASH and DASH-2."""
+    return re.sub(r"-(\d+|\?)$", "", str(label or ""))
+
+
 def assign_label(record):
-    """Give a record the lowest label of its series that no other live session holds (SCBOT-N,
-    or DASH-N for the dashboard's terminal session), and save it, under the state lock so that
-    two new sessions cannot take the same one."""
+    """Give a record the label of its series that no other live session holds (label_for:
+    SCBOT, or DASH for the dashboard's terminal session, and a number from 2 only beside a live
+    one), and save it, under the state lock so that two new sessions cannot take the same one."""
     series = "DASH" if is_dashboard(record) else "SCBOT"
 
     def pick():
         taken = {r.get("label") for r in live_sessions() if r.get("id") != record["id"]}
-        number = 1
-        while "%s-%d" % (series, number) in taken:
-            number += 1
-        record["label"], record["label_t"] = "%s-%d" % (series, number), now()
+        record["label"], record["label_t"] = label_for(series, taken), now()
         save_session(record)
     try:
         with Lock(STATE / ".lock"):
@@ -1792,28 +1810,78 @@ def earlier_state_notice(record):
     file kept in history/ then, so the new session's first write loses nothing. None when the
     file is this session's or there is none."""
     path = state_file(record)
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            second = (f.readline(), f.readline())[1]
-    except OSError:
-        return None
+    second = state_second_line(path)
+    if second is None:
+        return numbered_state_notice(record)
     found = re.match(r"\s*Session:\s*([^\s·]+)", second)
     owner, written = (found.group(1) if found else ""), mtime(path)
     if owner == record["id"] or (not owner and written >= started_t(record)):
         return None
-    other = read_record(session_dir(clean(owner)) / "session.json")[0] if clean(owner) else None
-    if isinstance(other, dict):
-        whose = "session %s (%s, %s)" % (owner, other.get("label") or "no label",
-                                         session_state(other))
-    elif owner:
-        whose = "session %s (no record of it is left)" % owner
-    else:
-        whose = "an earlier session (its second line names none)"
+    whose = state_writer(owner)
     kept = keep_in_history(path, "written by an earlier session")
     return ("SCBOT guard: the state file %s was written by %s, last at %s. It is that session's "
             "handover: read it before anything else. Your first write replaces it%s." % (
                 rel(path), whose, local_time(written),
                 "; the guard has kept it as %s" % rel(kept) if kept else ""))
+
+
+def state_second_line(path):
+    """A state file's second line (the one that names its session), or None when it cannot be
+    read."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return (f.readline(), f.readline())[1]
+    except OSError:
+        return None
+
+
+def numbered_state_notice(record):
+    """The first start as a plain label (SCBOT, DASH) finds no state file of its own: the
+    handover then sits under the numbered label the last session of the series had before
+    2026-12-09 (lead/SCBOT-1/STATE.md). Said at the start with the newest such file another
+    session wrote; nothing is copied, since this session's writes go to its own file. None for a
+    numbered label, so that a second session started by mistake is not pointed at another
+    live session's file as its handover."""
+    label = str(record.get("label") or "")
+    if not label or label_series(label) != label:
+        return None
+    best = None
+    try:
+        entries = list(os.scandir(LEADS))
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.is_dir() or entry.name == label or label_series(entry.name) != label:
+            continue
+        path = Path(entry.path) / "STATE.md"
+        second = state_second_line(path)
+        if second is None:
+            continue
+        found = re.match(r"\s*Session:\s*([^\s·]+)", second)
+        owner = found.group(1) if found else ""
+        if owner == record["id"]:
+            continue
+        if best is None or mtime(path) > best[0]:
+            best = (mtime(path), path, owner)
+    if best is None:
+        return None
+    written, path, owner = best
+    return ("SCBOT guard: this session's state file %s does not exist yet. The newest state file "
+            "of the %s sessions is %s, written by %s, last at %s: it is that session's handover, "
+            "read it before anything else. Write your own state to %s." % (
+                rel(state_file(record)), label, rel(path), state_writer(owner),
+                local_time(written), rel(state_file(record))))
+
+
+def state_writer(owner):
+    """The session a state file's second line names, as the notices say it."""
+    other = read_record(session_dir(clean(owner)) / "session.json")[0] if clean(owner) else None
+    if isinstance(other, dict):
+        return "session %s (%s, %s)" % (owner, other.get("label") or "no label",
+                                        session_state(other))
+    if owner:
+        return "session %s (no record of it is left)" % owner
+    return "an earlier session (its second line names none)"
 
 
 # --------------------------------------------------------------------------------------------
@@ -2300,7 +2368,7 @@ def _supersede(own_id):
 
 def take_dashboard(record):
     """At a start with SCBOT_SESSION_KIND=dashboard: a record made before the guard knew the
-    variable becomes the dashboard's and takes a DASH-N label, and one an earlier start closed as
+    variable becomes the dashboard's and takes a DASH label, and one an earlier start closed as
     superseded is open again, since its conversation is the one in the panel now (the panel
     resumes a conversation by its id). A close of its own stays."""
     if record.get("_volatile"):

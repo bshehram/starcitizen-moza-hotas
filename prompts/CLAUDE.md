@@ -13,7 +13,7 @@ checklist, and *Questions waiting for the user* the crew's open questions.
 | File | Read by | Notes |
 | --- | --- | --- |
 | [`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md), [`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md), [`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md) | Claude: a crew member of that role, or a lead the user starts with `@prompts/<file>` | Claude docs, like [`../SCBOT.md`](../SCBOT.md): they may link to `CLAUDE.md` files and to each other. Written in the user's voice. |
-| [`SCBOT-DASHBOARD.md`](SCBOT-DASHBOARD.md) | Claude: the session the dashboard's terminal panel starts, with the file appended to its system prompt (`terminal.brief`) | A Claude doc in the user's voice, read fresh at each start. Not a crew role. Nothing is typed, so the guard knows that session by `SCBOT_SESSION_KIND=dashboard` in its environment, which the panel sets, and labels it DASH-N (since 2026-11-30, T105; see *Labels* below). |
+| [`SCBOT-DASHBOARD.md`](SCBOT-DASHBOARD.md) | Claude: the session the dashboard's terminal panel starts, with the file appended to its system prompt (`terminal.brief`) | A Claude doc in the user's voice, read fresh at each start. Not a crew role. Nothing is typed, so the guard knows that session by `SCBOT_SESSION_KIND=dashboard` in its environment, which the panel sets, and labels it DASH (DASH-N from 2026-11-30, T105, to 2026-12-09; see *Labels* below). |
 | [`SCBOT-README.md`](SCBOT-README.md), [`README.md`](README.md) | The user | Human docs: they follow the README rule and link only to README files. They name the Claude docs without linking to them. |
 | [`agents/scbot-architect.md`](agents/scbot-architect.md), [`agents/scbot-designer.md`](agents/scbot-designer.md), [`agents/scbot-worker.md`](agents/scbot-worker.md), [`agents/scbot-reviewer.md`](agents/scbot-reviewer.md) | Claude Code, once installed | Sub-agent definitions. Sources only: the installed copies are in `.claude/agents/`. |
 | `settings/scbot.project-settings.json`, `settings/scbot.user-settings.json` | Claude Code, once merged | Settings fragments. The `_about` key is left out at install. |
@@ -134,9 +134,16 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   middle of its work, and a guard that failed closed would freeze every session at once. Every
   refusal has a way out that needs no reading: the hold at 70 percent opens on a write of the
   state file, and the gate after a compaction on two reads, which stay open.
-- **Labels.** A top-level session gets the lowest free `SCBOT-N` among the live sessions
-  (`assign_label`). The dashboard's terminal session has a series of its own, `DASH-N`
-  (`DASHBOARD_KIND` and `supersede_dashboards` in `../tools/scbot.py`, since 2026-11-30): its
+- **Labels.** One SCBOT session at a time, called just `SCBOT` (the user's word of 2026-12-09,
+  task T556): a top-level session is labeled plain `SCBOT`, and only a second one live beside
+  it, started by mistake or a stand-alone role session, gets a number, the lowest free from 2
+  (`SCBOT-2`), with the start notice's warning (`ONE_SESSION`); no session is ever refused
+  (`label_for`, `assign_label`). Until then every label was numbered from 1 (`SCBOT-1`, `DASH-1`);
+  a record that holds one keeps it and still reads, closes and hands over its claims by it. A
+  plain-labeled start with no state file of its own is pointed at the newest
+  `lead/<series>-N/STATE.md` another session wrote (`numbered_state_notice`; never for a
+  numbered label). The dashboard's terminal session has a series of its own, `DASH`, and
+  `DASH-2` beside a live one (`DASHBOARD_KIND` and `supersede_dashboards` in `../tools/scbot.py`, since 2026-11-30): its
   record has `kind` "dashboard" and `prompt_file` "SCBOT-DASHBOARD.md" (a typed `@SCBOT.md` as
   its first prompt replaces it), other sessions' start notices list it apart, and its start
   closes every other live dashboard record as `close --force` does, never looking at the crew
@@ -320,7 +327,7 @@ role prompts.
   because a check before each run had let two runs overlap it. Renders stay headless: a visible
   window can take the focus from the game.
 - **Reports and meters.** The guard saves every final report under
-  `.claude/scbot/reports/<session>/`; `python tools/scbot.py status --session SCBOT-1` and `meter`
+  `.claude/scbot/reports/<session>/`; `python tools/scbot.py status --session SCBOT` and `meter`
   print how full each context is.
 - **Earlier agents' scripts, to read before writing new ones** (all git-ignored):
   `dashboard/data/handoff/review/` (the request-guard and front-end attacks, the hostile-line and
@@ -365,7 +372,7 @@ role prompts.
 - **The first compactions' record** (plan T529). Early in the first session started after that
   install, the user types `/compact` once (their answer of 2026-12-09). Record in
   `SCBOT-README.md`, "What is tested, and what is only documented", what `python tools/scbot.py
-  status --session SCBOT-1` then showed: which of the three hooks fired (`PreCompact`,
+  status --session SCBOT` then showed: which of the three hooks fired (`PreCompact`,
   `PostCompact`, `SessionStart` with source `compact`), the tokens before and after, and the
   gate opening after the two reads. Then the same for the first automatic one: the tokens it
   came at, which the documentation implies is near 750,000 with the window at 783,000 (near

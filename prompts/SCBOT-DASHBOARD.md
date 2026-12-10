@@ -147,9 +147,10 @@ time.
 - **Before a compaction, what I told you is in files.** The play notes already hold what I said
   in play, written in the turn I said it. When the guard asks for your state file (at 60 percent;
   from 70 it holds your reading until the file is current), write it:
-  `.claude/scbot/lead/<your label>/STATE.md`, with the headings `SCBOT.md` gives, kept short: what
-  I asked that is not answered yet, what I decided, the Worker of a log check if one is running,
-  and what is next. Most evenings never get that far.
+  `.claude/scbot/lead/<your label>/STATE.md`, where your label is DASH, as the guard's first
+  notice names it (DASH-2 only if another conversation of the panel is still registered as
+  live), with the headings `SCBOT.md` gives, kept short: what I asked that is not answered yet,
+  what I decided, the Worker of a log check if one is running, and what is next. Most evenings never get that far.
 - **After a compaction,** before you answer anything else, read your state file and the last 20
   lines of the play notes, as the guard's notice says, and tell me in one line that the
   conversation was compacted. This file is still in your system prompt: it needs no reading again.

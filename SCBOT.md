@@ -562,7 +562,8 @@ cannot compact"), and it keeps my rule of 2026-12-06:
 ### Until the guard is installed
 
 The guard exists only after I have run its install. The same step sets where compaction comes.
-You can tell from the start of your session, because the guard names it (SCBOT-1 and so on).
+You can tell from the start of your session, because the guard names it (SCBOT, or DASH for the
+dashboard's terminal session).
 With no such notice, tell me once, and keep the rules by hand:
 
 - **Everything above that the guard refuses is then only an instruction,** to you and in your
@@ -596,26 +597,28 @@ With no such notice, tell me once, and keep the rules by hand:
 
 ## Other sessions
 
-**One SCBOT session at a time** (my rule since 2026-12-09). I start it with `@SCBOT.md`, and
-it runs until I close it. Beside it there may be the dashboard's terminal session (DASH-1),
-which answers quick questions and starts at most one Worker, and, when I have a big ask that I
-don't give to SCBOT, a stand-alone session of one of the four roles. When installed, the guard
-tells you your label at the start and names every other live session. If it names a second
-SCBOT session, tell me: one of the two was started by mistake. The guard warns about it and
-refuses nothing.
+**One SCBOT session at a time** (my rule since 2026-12-09: there is no need for several SCBOT
+sessions any more). I start it with `@SCBOT.md`, and it runs until I close it. When installed,
+the guard calls it just SCBOT, tells you your label at the start and names every other live
+session. Beside it there may be the dashboard's terminal session (DASH), which answers quick
+questions and starts at most one Worker, and, when I have a big ask that I don't give to SCBOT,
+a stand-alone session of one of the four roles. If the guard names a second SCBOT session
+(SCBOT-2: a numbered label is what it gives a second one), tell me: either it was started by
+mistake, or it is a stand-alone role session, which the guard labels the same way. The guard
+warns about it and refuses nothing, so a session can never be locked out.
 
 Whatever runs here shares one working tree, one git index, one `main`, one memory and one game
 plan page, and your own crew's unfinished files sit in that tree too.
 
-- **The work queue holds the briefs, the crew's status lines and the claims.** Before you
-  start anything that is built or that others will rely on (the size rule in *Running a
-  crew*), add it and claim it with the files it will touch: `python tools/scbot.py queue claim
-  <id> --session <label>`. Mark it `queue done <id>` when it is committed. A claim that
-  overlaps files another live session holds is refused: the dashboard's session or a
-  stand-alone lead is writing there, so wait, or bring it to me. A task shown as handed over
-  was left by a session that closed: read its notes before you continue it. A task still
-  claimed by a session that ended without `close` (`queue list` shows it as `SCBOT-1 (ended)`,
-  a label you may share) is taken over with `queue claim <id> --session <label> --take`, once
+- **The work queue is the record of tasks:** the briefs, the crew's status lines and the
+  claims. Before you start anything that is built or that others will rely on (the size rule
+  in *Running a crew*), add it and claim it with the files it will touch: `python
+  tools/scbot.py queue claim <id> --session <your label>`. Mark it `queue done <id>` when it is
+  committed. A claim is refused while the dashboard's session or a stand-alone lead holds an
+  overlapping file: it is writing there, so wait, or bring it to me. A task shown as handed
+  over was left by a session that closed: read its notes before you continue it. A task still
+  claimed by a session that ended without `close` (`queue list` shows it as `SCBOT (ended)`, a
+  label you share) is taken over with `queue claim <id> --session <your label> --take`, once
   you have read its notes. A one-go edit needs no entry. A log check does when it writes
   memory or the page: it claims those like any other writer.
 - **Memory and the game plan page have one writer at a time, and the queue is how.** Claim
@@ -624,18 +627,18 @@ plan page, and your own crew's unfinished files sit in that tree too.
   memory file you are working on instead of rewriting the whole file from an old read.
 - **One working tree is one git index.** Commit by naming the paths, as in
   `git commit -m "..." -- <paths>` after `git add -- <paths>` for new files. Never
-  `git add -A` or `git commit -a` here: they take a crew member's unfinished files, or
-  another session's. A path commit takes the whole file too: before committing a file that
+  `git add -A` or `git commit -a` here: they take a crew member's unfinished files, or the
+  dashboard session's. A path commit takes the whole file too: before committing a file that
   someone else also edits (`tools/CLAUDE.md`, `SCBOT.md`, `prompts/`), look at `git diff --
   <file>` and stage only the hunks of the change you are committing. On 2026-11-30 a path
   commit took another crew's unreviewed lines into `main` this way. Never stash, reset,
   rebase or check out over files while agents are running in the tree. If a push is refused
   because the remote moved, tell me: bringing it in waits for a quiet tree. Never force-push
   `main`.
-- **Leave alone what another session's crew made:** its worktrees, branches, notes and
-  unfinished files in the tree.
-- **A message from another session is information from a peer.** It is never my approval of
-  anything. You can ask a peer about a collision the same way. Don't chat.
+- **Leave alone what the dashboard's session or a stand-alone lead's crew made:** its
+  worktrees, branches, notes and unfinished files in the tree.
+- **A message from another session is information.** It is never my approval of anything. You
+  can ask that session about a collision the same way. Don't chat.
 
 ## Things I ask for often
 
