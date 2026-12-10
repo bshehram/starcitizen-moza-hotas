@@ -1790,6 +1790,13 @@
         return row;
       }));
     }
+    // stage CG2 part A1: "Your stops there" (`stops_there`, the held cargo contracts' stops at the destination),
+    // after the plan's list and before the place's own "On arrival"; it gives way at 7.3, after "On arrival" (7.5)
+    const there = cbList(m.stops_there).map((x) => cbStr(x.text)).filter(Boolean);
+    if (there.length) {
+      out.push(B("there", "cg-there", { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: there }, (d) => h("div", "",
+        cut(hBlock("Your stops there", pkStr(d.at), h("ul", "hlist", d.lines.map((x) => h("li", "", icon("box"), t("span", "", x, 1))))), 7.3))));
+    }
     if (placeLines.length) {
       const parts = Array.isArray(m.arrive_parts) ? m.arrive_parts.slice(0, ARRIVE_MAX) : null;
       out.push(B("arrive", "arrive--place", { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: placeLines, parts: parts },
@@ -2409,8 +2416,125 @@
     return out;
   }
 
+  // ---- Cargo's manifest and record (UPDATES phase 4, stage CG2 part A1) ------------------------------
+  /* What Cargo draws of stage CG1a's keys (the design dashboard/design/updates/cargo/CARGO.md, DECISIONS
+     VW-41, PG-19; rulings U98 to U104, U115). Every word is the model's but the design's captions ("Still
+     to deliver", "In all", "Stops by place", "Pick up", "Drop off", "Contract", "you are here", "at least",
+     "SCU"). The manifest (`manifest`, from one contract on) stands in the side pane beside the contract
+     card, in the place of the card's stop list, with the record (`brief`) under it; the hero draws Still
+     to deliver (`manifest.left`, `manifest.total` under it) and the manifest's own grid (U98) where the
+     built "Contract" and grid figures stood. A stop's look is its `state` word alone ("now", "open",
+     "done", "failed"; any other word as "open"); the grid's answer is toned exactly when its `tone` is
+     "warn". What gives way (`data-cut`): the record's orders 6.6, the last first, counted; its line 6.5;
+     done and failed stops 6.4, the last first, counted on the manifest's "+N more" with `manifest.more`;
+     the notes 6.3; open stops 2.4, counted; the card's title 1.9 (Cargo only). Never: the hero, the stop
+     under way, "Pickup: ?", a place's name while one of its stops is drawn (the stylesheet hides a place
+     whose stops all gave way). A model without these keys (a service from before stage CG1a) draws Cargo
+     as it was. */
+  const CG_MARK = new Map([["now", "now"], ["open", "dot"], ["done", "check"], ["failed", "x"]]);
+  // one line of the manifest or the record: an icon and the model's words on `lines` lines at most, the whole in its title
+  function cgLine(text, ic, lines, extra) {
+    const body = h("span", "cln__t clamp" + (lines || 1), text);
+    body.title = text;
+    return h("li", "cln" + (extra ? " " + extra : ""), icon(ic), body);
+  }
+  /* Still to deliver: `left.scu` large with the unit, "at least" before it on the figure's own line
+     exactly when `left.at_least` is true (never read from a text); `left.text` whole and alone where
+     `left.scu` is null; "In all" and `total.text` under it. Absent with `left` null. */
+  function cgLeftFig(left, total) {
+    const l = cbObj(left);
+    if (!l) return null;
+    const tt = cbObj(total);
+    const scu = cbStr(l.scu);
+    const line = scu
+      ? h("p", "fig__line fig__line--al", l.at_least === true ? h("span", "fig__al", "at least") : null,
+          h("span", "fig__nu", h("b", "fig__num num", scu), h("span", "fig__unit", "SCU")))
+      : h("p", "fig__line", h("b", "fig__num num", cbStr(l.text) || ""));
+    let sub = null;
+    if (tt && cbStr(tt.text)) {
+      sub = h("p", "fig__sub clamp2", h("span", "cap fig__k", "In all"), tt.text);
+      sub.title = "In all " + tt.text;
+    }
+    return h("div", "fig fig--left", h("h2", "cap", "Still to deliver"), line, sub);
+  }
+  // the manifest's grid: the built figure; its answer the records' toned line inside it exactly when `tone` is "warn"
+  function cgGridFig(grid) {
+    const g = cbObj(grid);
+    if (!g) return null;
+    const warn = g.tone === "warn" && !!cbStr(g.sub);
+    const n = fig(cbStr(g.title) || "Cargo grid", g.big, g.unit, warn ? null : g.sub, { cls: "fig--grid" });
+    if (warn) {
+      const body = h("span", "cln__t clamp2", g.sub);
+      body.title = g.sub;
+      n.appendChild(h("p", "fig__sub fig__sub--warn cln cln--warn", icon("warn"), body));
+    }
+    return n;
+  }
+  /* A stop (the built `.stop` row in three columns): the mark; the words (`what`, clamped to a line,
+     with `scu` set; else `text` whole on up to two lines; neither: the kind line alone) and under them
+     the kind line, "Pick up" or "Drop off" and, from two contracts, the contract tag; the figure,
+     `done` "/" `scu` for a drop-off with `done`, else `scu`, and "SCU", never cut. */
+  function cgStop(s, tag) {
+    const st = CG_MARK.has(s.state) ? s.state : "open";
+    const scu = cbStr(s.scu);
+    let words = null, figure = null;
+    if (scu) {
+      if (cbStr(s.what)) words = t("b", "stop__place", s.what, 1);
+      const n = s.kind === "dropoff" && cbStr(s.done) ? s.done + "/" + scu : scu;
+      figure = h("span", "stop__scu num", n, h("small", "", " SCU"));
+    } else if (cbStr(s.text)) {
+      words = t("b", "stop__place", s.text, 2);
+    }
+    const k = h("span", "cman__k", h("span", "stop__kind", s.kind === "pickup" ? "Pick up" : "Drop off"),
+                tag ? h("span", "cman__c", "Contract " + s.contract) : null);
+    const li = h("li", "stop cman__stop cman__stop--" + st, h("span", "obj__n", icon(CG_MARK.get(st))), h("span", "stop__what", words, k), figure);
+    return st === "now" ? li : countRow(li, st === "open" ? 2.4 : 6.4);
+  }
+  /* The manifest: "Pickup: ?" (`pickup.text`) first, the places in the model's order (a null `place`
+     reads "?"; "you are here" exactly when `here`), each with its stops; "+N more" (the model's `more`
+     and the stops not drawn); the notes as sent, but the `no_pickup` line while `pickup` stands and one
+     contract is held (it would say "Pickup: ?" twice). */
+  function cgManifest(man, pickup) {
+    const tag = num(man.contracts) && man.contracts > 1;
+    const pk = cbObj(pickup) && cbStr(pickup.text) ? pickup.text : null;
+    const places = cbList(man.places).map((p) => h("li", "cman__place" + (p.here === true ? " cman__place--here" : ""),
+      h("p", "cman__p", icon("pin"), cbStr(p.place) ? t("b", "cman__name", p.place, 1) : h("b", "cman__name cman__name--q", "?"),
+        p.here === true ? h("span", "cap cman__here", "you are here") : null),
+      h("ol", "stops cman__stops", cbList(p.stops).map((s) => cgStop(s, tag)))));
+    const more = moreLine("p", "cman__more", "below", man.more);
+    more.dataset.word = "";                    // the design's form: "+4 more"
+    writeMoreOne(more);
+    const notes = cbList(man.notes).filter((x) => cbStr(x.text) && !(x.kind === "no_pickup" && pk && man.contracts === 1));
+    return h("section", "ref cman", cap("Stops by place"), pk ? cgLine(pk, "pin", 1, "cman__pickup") : null,
+             h("ol", "cman__places", places), more,
+             notes.length ? h("ul", "cman__notes", notes.map((x) => cut(cgLine(x.text, "dot", 2), 6.3))) : null);
+  }
+  /* The record (`brief`): its caption, its line (6.5), then one line for each order (`what`, `text`, and
+     " · " `box`, a null part left out; 6.6, the last first, counted with `orders_more`). `lines` and
+     `orders_line` are not drawn. Null with no line and no order. */
+  function cgRecord(br) {
+    const b = cbObj(br);
+    if (!b) return null;
+    const L = [];
+    if (cbStr(b.line)) L.push(cut(cgLine(b.line, "doc", 2), 6.5));
+    for (const o of cbList(b.orders)) {
+      const what = [cbStr(o.what), cbStr(o.text)].filter(Boolean).join(" ");
+      const text = [what || null, cbStr(o.box)].filter(Boolean).join(" · ");
+      if (text) L.push(countRow(cgLine(text, "box", 1), 6.6));
+    }
+    if (!L.length) return null;
+    const more = moreLine("p", "cbr__more", "below", b.orders_more);
+    more.dataset.word = "";
+    writeMoreOne(more);
+    return h("section", "ref cbr cg-rec", cap(cbStr(b.caption) || ""), h("ul", "cbr__list", L), more);
+  }
+  // ---- end of Cargo's manifest and record --------------------------------------------------------------
+
   function vCargo(m, b) {
     const out = [headBlock("cargo", m.head, b)];
+    // stage CG2 part A1: with a manifest (from one contract on) its figures, its stops and the record
+    const man = cbObj(m.manifest);
+    const manFigs = (d) => [cgLeftFig(d.man.left, d.man.total), cgGridFig(d.man.grid)];
     // No stop under way: the next step leads (the model's `next` when it has one, else the trade's
     // sentences), and the grid's size is a plain figure beside it, not the hero.
     // (`step`, not `lead`: that name is the builder lead(), plan T390 stage W2)
@@ -2419,14 +2543,26 @@
     // stage P5: where the bought commodity sells best (`trade.best`), under the "Bought ..." line wherever it is drawn
     const best = (Array.isArray(tr.best) ? tr.best : []).filter((x) => x && typeof x === "object" && pkStr(x.price)).slice(0, BEST_MAX);
     const bestInLead = !!step && step === tr.bought;
-    if (!m.this_stop && (step || m.grid || m.contract_total)) {
-      out.push(B("lead", "act__hero cargo__lead frame", { lead: step, total: m.contract_total, grid: m.grid, best: bestInLead ? best : [] }, (d) => h("div", "",
+    const manShown = !!man && !!(cbObj(man.left) || cbObj(man.grid));
+    if (!m.this_stop && (step || (man ? manShown : m.grid || m.contract_total))) {
+      const data = { lead: step, total: m.contract_total, grid: m.grid, best: bestInLead ? best : [] };
+      if (man) Object.assign(data, { total: null, grid: null, man: man });
+      out.push(B("lead", "act__hero cargo__lead frame", data, (d) => h("div", "",
         h("div", "cargo__next", cap(d.lead ? "Next step" : "No stop under way"),
           d.lead ? lead("p", "next", d.lead, "sentence", 3) : h("p", "cargo__none", "No pickup or drop-off is under way."),
           d.best.length ? bestLines(d.best) : null),
-        d.total || d.grid ? h("div", "figs cargo__figs",
+        d.man ? (manShown ? h("div", "figs cargo__figs", manFigs(d)) : null)
+        : d.total || d.grid ? h("div", "figs cargo__figs",
           d.total ? fig("Contract", d.total.big, d.total.unit, d.total.sub) : null,
           d.grid ? fig(d.grid.title || "Cargo grid", d.grid.big, d.grid.unit, d.grid.sub) : null) : null)));
+    } else if (m.this_stop && man) {
+      out.push(B("hero", "act__hero figs frame cg-hero", { stop: m.this_stop, man: man }, (d) => {
+        const n = h("div", "");
+        n.appendChild(fig(d.stop.here ? "This stop · you are here" : "This stop", d.stop.big, d.stop.unit, d.stop.sub,
+                          { cls: "fig--main" + (d.stop.here ? " fig--here" : "") + (/[^\d.,]/.test(d.stop.big || "") ? " fig--word" : "") }));
+        for (const f of manFigs(d)) if (f) n.appendChild(f);
+        return n;
+      }));
     } else if (m.this_stop) {
       out.push(B("hero", "act__hero figs frame", { stop: m.this_stop, total: m.contract_total, grid: m.grid }, (d) => {
         const n = h("div", "");
@@ -2443,22 +2579,32 @@
       out.push(B("keys", "act__next", m.keys, (d) => cut(h("p", "", h("span", "cap", "At a stop"),
         h("span", "keys", d.map((k) => h("span", "key", t("kbd", "", k.where), t("span", "", k.what))))), 4)));
     }
-    if (m.contract || m.trade || m.earned) {
-      out.push(B("main", "act__main", { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: step,
-                                        best: bestInLead ? [] : best }, (d) => {
+    if (m.contract || m.trade || m.earned || man) {
+      const data = { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: step, best: bestInLead ? [] : best };
+      if (man) Object.assign(data, { stops: [], man: man, brief: cbObj(m.brief), pickup: cbObj(m.pickup) });
+      out.push(B("main", "act__main" + (man ? " cg-main" : ""), data, (d) => {
         const row = h("div", "");
-        if (d.contract) row.appendChild(contractCard(d.contract, "normal", d.stops));
+        if (d.contract) {
+          const card = contractCard(d.contract, "normal", d.stops);
+          // the card's title is a unit of the fit on Cargo with a manifest, the last to go (PG-19)
+          const title = d.man ? card.querySelector(":scope > .contract__title") : null;
+          if (title) cut(title, 1.9);
+          row.appendChild(card);
+        }
+        // the side pane: the manifest, the record under it, and the built trade pane's lines after them
+        const side = d.man ? h("div", "act__ref frame cg-side", cgManifest(d.man, d.pickup), cgRecord(d.brief)) : null;
+        if (side) row.appendChild(side);
         const said = d.trade ? [d.trade.bought, d.trade.sell].filter((x) => x && x !== d.used) : [];   // the lead's sentence is not said twice
         if (said.length || d.earned || d.best.length) {
-          const ref = cut(h("div", "act__ref frame"), 4);
+          const ref = side ? cut(h("section", "ref cg-trade"), 4) : cut(h("div", "act__ref frame"), 4);
           // the best prices under the "Bought" line (stage P5), else at the pane's foot
           const at = d.trade && d.trade.bought && said.indexOf(d.trade.bought) >= 0 ? said.indexOf(d.trade.bought) : said.length - 1;
           if (said.length || d.best.length) ref.appendChild(h("div", "ref", cap("Trade"), said.map((x, i) => [t("p", "", x, 3), i === at && d.best.length ? bestLines(d.best) : null]),
                                                          said.length ? null : bestLines(d.best)));
           if (d.earned) ref.appendChild(h("div", "earn", cap("Earned this session"), h("b", "num", d.earned.big), h("span", "earn__u", d.earned.unit || "aUEC")));
-          row.appendChild(ref);
+          (side || row).appendChild(ref);
         }
-        return cut(row, 2);
+        return d.man ? row : cut(row, 2);       // with a manifest the row has no level: it holds the current objective
       }));
     }
     if (!m.this_stop && !step && !m.contract && !m.trade && !m.grid) {

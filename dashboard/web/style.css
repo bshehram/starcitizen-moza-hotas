@@ -2843,3 +2843,85 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .cwarn:has(> :nth-child(4)) { gap: 4px; }
   .cwarn:has(> :nth-child(4)) > .cln { flex: 1 1 auto; max-width: 100%; padding-top: 6px; padding-bottom: 6px; }
 }
+
+/* ================================================================== Cargo with contracts (UPDATES phase 4, stage CG2 part A1)
+   The design dashboard/design/updates/cargo/CARGO.md (DECISIONS VW-41, PG-19), its cargo.css: the hero's two manifest figures,
+   the side pane with the manifest and the record, Travel's "Your stops there". Built tokens only. */
+/* ---- the hero's two manifest figures (U100, U115) ---------------------------------------------------- */
+/* T504 (fix 2): "at least" on the figure's own line, before the number, in the text color and the unit's size: "at least 46 SCU".
+   The line wraps (the built line does not): where the column is too narrow for both, "at least" stands whole above the number
+   (H6, H8: "at least" over "2,456 SCU"). Never in the caption, which the built rule clamps to one line. */
+.fig__line--al { flex-wrap: wrap; row-gap: var(--s-1); }
+.fig__al { flex: none; white-space: nowrap; color: var(--c-text); font-size: var(--t-m); font-weight: 500; font-stretch: var(--w-semi); }
+.fig__nu { display: inline-flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; }
+/* the whole size under what is still to deliver: a caption word and the model's text, so the two never read as two totals */
+.fig__k { margin-right: var(--s-2); color: var(--c-text-3); }
+/* the grid's answer when the model tones it "warn": the records' toned line (combat.css .cln--warn) inside the figure */
+.fig__sub--warn { margin-top: var(--s-2); padding: 4px var(--s-3) 4px var(--s-2); font-size: var(--t-m); }
+.fig__sub--warn > .i { font-size: 22px; }
+.cg-hero > .fig--grid:has(.fig__sub--warn) .fig__num { color: var(--c-text); }
+
+/* ---- the row under the hero: the card, and beside it the manifest and the record ---------------------- */
+/* .cg-main keeps the built row's columns (1.25 : 1, 1.5 : 1 from aspect 1.7): equal columns ran H6 over in L-on with the bar */
+.cg-side { gap: var(--s-4); }
+.cg-side > .ref + .ref { padding-top: var(--s-4); border-top: var(--hair); }
+.cg-side:not(:has(> .ref:not(.is-cut))) { display: none; }
+
+/* ---- the manifest: places, each with its stops (built .stop rows) ------------------------------------- */
+.cman { display: grid; gap: var(--s-2); min-width: 0; }
+.cman__places { display: grid; gap: var(--s-3); min-width: 0; }
+.cman__place { display: grid; gap: 2px; min-width: 0; }
+.cman__place:not(:has(.cman__stop:not(.is-cut))) { display: none; }      /* every stop of a place gave way: the place goes */
+.cman__p { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; font-size: var(--t-m); font-stretch: var(--w-semi); }
+.cman__p > .i { flex: none; align-self: center; font-size: 20px; color: var(--c-text-3); }
+.cman__name { min-width: 0; font-weight: 600; color: var(--c-text); }
+.cman__name--q { color: var(--c-text-2); font-weight: 500; }
+.cman__here { flex: none; color: var(--c-accent); }
+.cman__place--here .cman__p > .i { color: var(--c-accent); }
+.cman__stops { margin-top: 0; gap: 0; }
+/* T504 (fix 1): three columns: the mark, the words (what; under it the kind and the contract tag), the figure.
+   The figure is the built `.stop__scu` and never shrinks; the words take the cut (the name, then the tag): never the figure. */
+.cman__stop { grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: var(--s-2); padding: 3px 0; font-size: var(--t-m); }
+.cman__stop .obj__n { display: flex; align-items: center; font-size: 20px; }
+.cman__stop .stop__what { font-stretch: var(--w-semi); }
+.cman__stop .stop__place { font-weight: 500; }
+/* the kind line: the kind, then the contract tag, whole: where both do not fit beside the figure the tag goes under the kind
+   (a third line), never cut ("CONTRAC...") */
+.cman__k { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); min-width: 0; }
+.cman__k > .stop__kind, .cman__k > .cman__c { flex: none; white-space: nowrap; }
+.cman__k > .cman__c::before { content: "· "; color: var(--c-text-3); }
+.cman__stop .stop__scu { font-size: var(--t-l); }
+.cman__stop .stop__scu small { color: var(--c-text-3); }
+.cman__stop--now .stop__scu { color: var(--c-accent); }
+.cman__stop--failed .stop__scu { color: var(--c-bad); text-decoration: line-through; text-decoration-thickness: 1px; }
+.cman__c { justify-self: end; white-space: nowrap; color: var(--c-text-3); font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond);
+           letter-spacing: .1em; text-transform: uppercase; }
+/* the four states, told apart by the mark, the color and (now) the accent bar; the model's `state` is the key */
+.cman__stop--now { box-shadow: inset 3px 0 0 var(--c-accent); background: var(--c-pane); }
+.cman__stop--now .obj__n { color: var(--c-accent); padding-left: 8px; }
+.cman__stop--now .stop__place { color: var(--c-text); font-weight: 600; }
+.cman__stop--now .stop__kind { color: var(--c-accent); }
+.cman__stop--open .obj__n { color: var(--c-text-3); }
+.cman__stop--open .stop__place { color: var(--c-text); }
+.cman__stop--done, .cman__stop--done .stop__place { color: var(--c-text-3); }
+.cman__stop--done .obj__n { color: var(--c-ok); }
+.cman__stop--failed .obj__n, .cman__stop--failed .stop__place { color: var(--c-bad); }
+.cman__stop--failed .stop__place { text-decoration: line-through; text-decoration-thickness: 1px; }
+.cman__stop--failed .stop__kind { color: var(--c-bad); }
+.cman__pickup { padding-left: 0; }
+.cman__notes { display: grid; gap: 2px; padding-top: var(--s-2); border-top: var(--hair); }
+.cman__notes:not(:has(> .cln:not(.is-cut))) { display: none; }
+.cman__notes .cln { padding-left: 0; border-left: 0; }
+.cman__more { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); padding-left: 32px; }
+.cman__more[hidden] { display: none; }
+.cg-rec .cbr__list .cln { padding-top: 3px; padding-bottom: 3px; }
+.cg-rec:not(:has(.cln:not(.is-cut))) { display: none; }
+
+/* ---- Travel: the stops and prices there, side by side where the view is wide ------------------------------- */
+.cg-there { display: grid; gap: var(--s-4); min-width: 0; }
+@container view (min-width: 1000px) { .cg-there { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+.cg-there:not(:has(> .hblk:not(.is-cut))) { display: none; }
+
+/* T504 (suggestion 9): with no stop under way (H7) the two manifest figures stand in the lead's narrow column: their captions wrap to a
+   second line instead of the built one-line cut ("STILL TO DELIV...", "DRAKE GOLE...") */
+.cargo__figs .fig > .cap { white-space: normal; text-overflow: clip; }
