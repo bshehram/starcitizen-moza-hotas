@@ -676,8 +676,11 @@ Requires Python 3 and a zstd decoder - built into Python 3.14+, otherwise `pytho
 `python dashboard/reference/build_reference.py` first (its `--check` says whether a table is stale),
 then `python tools/gameplan_catalog.py dashboard`, which writes the dashboard's crafting table
 (`dashboard/reference/crafting.json`) from the new build and names each ore as the new `ores.json`
-does. `python tools/gameplan.py refresh` runs neither ([`dashboard/CLAUDE.md`](dashboard/CLAUDE.md),
-"Reference data: what a reader must know").
+does, and `python tools/gameplan_catalog.py blueprints`, which writes its blueprint table
+(`dashboard/reference/blueprints.json`, one row per player blueprint; about 20 s). Each has `--check`.
+An edit to `tools/gameplan_catalog.py` moves both tables' `_meta.generator` (the tool's own hash), so
+after one, run both commands and commit both tables. `python tools/gameplan.py refresh` runs none of
+them ([`dashboard/CLAUDE.md`](dashboard/CLAUDE.md), "Reference data: what a reader must know").
 
 ### How it works (for future Claude)
 

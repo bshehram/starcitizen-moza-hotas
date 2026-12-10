@@ -970,7 +970,9 @@ here" one whose `at[<here>].sell` is not null (ruling U111; `<here>` is the pick
 (§7.9): `{"key", "name", "kind": "Ship component", "slot", "time": "28 min", "needs": "Agricium
 4.28, Tungsten 1.7", "min_quality": "600", "value_time": 1710, "from": "3 contract families",
 "from_n": 3}`; `from` counts the contract families whose reward pool holds the blueprint, "?" while
-the brief table is missing.
+the brief table is missing. Built in stage AC1 (Dec 10). `time` under an hour is whole minutes
+("28 min"); from an hour, hours and the minutes in two digits ("2 h 05 min", never "2:05", which beside
+a clock reads as a time of day; T580, AK1).
 
 ### 5.5 The payload
 
@@ -1687,14 +1689,20 @@ rows, in T277's row shape with `why`, beside `rows`. Nothing else.
   blueprint (1,627 [game]): `{"key", "name", "kind", "slot", "time_s": 1710, "needs": [{"resource":
   "Agricium", "ore": "Agricium", "amount": 4.28, "unit": "SCU", "min_quality": 600}], "stats":
   ["Fuel use", "Speed"], "pools": ["Example_Pool"]}`. `pools` names the reward pools that hold the
-  blueprint, as the tool already reads them from the pool records. Its size is measured by the stage
-  that writes it.
+  blueprint, as the tool already reads them from the pool records. **Built** (stage AC1, Dec 10): 1,627
+  rows, 1,038,277 bytes [game]; a run takes about 20 s (42 s seen on Dec 10 with the game running).
+  Beside the plan's fields each row has `size` (the made item's size, a number or null: the kind word
+  folds a component category's sizes into one) and `name_src` ("game" or "record": a name made from a
+  record is not a name the game shows) (ruling U120). Every field is in the table's `_meta.lookup` and
+  in `STATE.md`, "The blueprint catalog".
 - **Where a blueprint comes from.** The lookup reads the rows (§5.3.2). `families_awarding(key)` takes the
   pools `blueprints.json` names for the blueprint, finds every contract row with an entry for one of
   them, and answers one row a family, from the entry with the highest chance among that family's
   contracts (the smaller pool on a tie): `{"family", "giver", "shape", "chance", "pool_size"}`.
-  FW3's slim loader keeps each row's list for it; the lookup itself is AC1's. A picked blueprint
-  thereby leads to the families to pick.
+  FW3's slim loader keeps each row's list for it; the lookup itself is AC1's (built). A picked blueprint
+  thereby leads to the families to pick. It answers `None` when a table is missing or the key unknown,
+  and `[]` when the tables were read and no family hands the blueprint out: the page draws the first
+  as "?" or nothing and the second as a known "none" (ruling U120).
 - **Hand choices.** Up to 4 blueprints.
 - **View: `crafting`** (§11, Q5), reached by hand only: the log is silent on crafting [seen], so no
   rule can have evidence. Model: `{"view": "crafting", "cards": [{"key", "name": "Example Drive",
@@ -2172,7 +2180,7 @@ and DK3 in part L's files next, then part M).
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **AC1** (reads the game) | `blueprints.json` with each blueprint's `pools`, its loader, `families_awarding`, the blueprint catalog (§7.9) | `tools/gameplan_catalog.py`, its test and fixture, `dashboard/reference/blueprints.json`, `scdash/refdata.py` (the loader and the one lookup), `scdash/catalogs.py` (the blueprint catalog and its route's body), `tests/test_reference.py` (the table's check), `tests/test_catalogs.py` | CG1b; FW2d on `main` | UP-R40, R56, R61; the table's size and the tool's run time in the report |
+| **AC1** (reads the game) | `blueprints.json` with each blueprint's `pools` (the command `python tools/gameplan_catalog.py blueprints`), its loader, `families_awarding`, the blueprint catalog (§7.9) | `tools/gameplan_catalog.py`, its test and fixture, `dashboard/reference/blueprints.json`, `dashboard/reference/crafting.json` (regenerated: only `_meta.generator` and `generated` moved), `scdash/refdata.py` (the loader and the one lookup), `scdash/catalogs.py` (the blueprint catalog and its route's body), `scdash/service.py` (three places: `_build_catalogs`, `_api_catalog_blueprints`, `board_hints["catalog_revs"]`; ruling U121), `tests/test_reference.py` (the table's check), `tests/test_catalogs.py` | CG1b; FW2d on `main` | UP-R40, R56, R61; the table's size and the tool's run time in the report |
 | **AC2a** | The Crafting view's model; Now's digest of the picked blueprints; Idle's "Picked" line (§7.9) | `scdash/views.py` (those parts), `scdash/board.py` (the view's dispatch), `tests/test_views.py`, `STATE.md` | AC1 | UP-R41 |
 | **AC2b** | Idle's fleet block; the health block on Now; Salvage's scan list from the effective place, unless T277's P3 built it (§7.10, §7.12, §7.13) | `scdash/views.py` (those parts), `tests/test_views.py`, `STATE.md` | AC2a | UP-R42 |
 | **AC-D** | The design: Crafting, the blueprint table, Now's and Idle's new lines | as TR-D | CG-D chosen | as TR-D, against §7.9 and §7.12 |
