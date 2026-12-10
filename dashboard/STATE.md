@@ -728,7 +728,10 @@ alone. Null for every ore while `mining.json` is missing, unreadable, or of anot
 ...)"). The catalog row's `modules` is null for an ore that cannot be picked, as its `best_spots` is. In
 the picks block and on a card it is made in a guard of its own: a fault leaves it null. How it is known: the
 pairs and ratios are worked out by the builder from the game's records with a formula read from the game's
-executable, not seen in play [verify, PLAN 3.2]. A page from before T544 ignores the key.
+executable, not seen in play [verify, PLAN 3.2]. A page from before T544 ignores the key. Since T552 the
+page draws it as the MODULES line (DECISIONS PG-22; `design/modules/DESIGN.md`, option A): on Mining's cards
+and under the ore table's open row, the words, the rounding to one decimal and the "×" its own; a null block
+is "?", and a model without the key draws no line.
 
 ## The views, one model each
 

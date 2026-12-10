@@ -1818,7 +1818,7 @@
      and the plan beside it while `picks.can_switch` is true. What gives way, the first to go first
      (`data-cut`): the controls' type steps (CTL_SHRINK, 8), the head's chip 6, the readings list's
      foot 5, the refine pane 4, the cards' new lines one kind at a time (MOST 2.9, QUALITY 2.8, FOUND
-     2.7, CRAFTS 2.6, SELL 2.5: fit() drops and puts back a kind on every card at once), a control past
+     2.7, MODULES 2.65, CRAFTS 2.6, SELL 2.5: fit() drops and puts back a kind on every card at once), a control past
      the first six 2.45 (after every card line: DECISIONS PG-13, the user's answer of Dec 8; 7 in the
      other views), the compact contract 2.4, the goal pane 2.3, the row that held them 2.2, the
      controls block 2.15 (DECISIONS PG-13), the readings list (or, with no place, its one line with
@@ -1934,11 +1934,13 @@
   }
 
   /* A card's new lines (PICKS.md S1): SELL and FOUND in the first column, CRAFTS, QUALITY and MOST
-     in the second; a half card has SELL, FOUND and CRAFTS only, in one column. Each is a kind
+     in the second; a half card has SELL, FOUND and CRAFTS only, in one column. MODULES (T552) is a
+     line across a full card under the two columns, and on a half card in the one column after
+     FOUND's place (modFact below). Each is a kind
      (`data-group`) that fit() drops from every card at once and puts back on every card at once,
      at its level. A line whose key is null or missing is not drawn; with none, nothing is. Every
      figure, date and name is the model's: the page lays them out with its fixed words. */
-  const FACT_CUT = { most: 2.9, quality: 2.8, found: 2.7, best: 2.7, spots: 2.7, crafts: 2.6, sell: 2.5 };
+  const FACT_CUT = { most: 2.9, quality: 2.8, found: 2.7, best: 2.7, spots: 2.7, modules: 2.65, crafts: 2.6, sell: 2.5 };
 
   /* An ore's best spots (T525, T536; DECISIONS PG-21; design/bestspots/DESIGN.md, option B), as the
      model sends them (`best_spots`, STATE.md "Best spots"): ranked by the model, the page ranks
@@ -2012,6 +2014,74 @@
     v.title = lead + text;
     return v;
   }
+  /* An ore's mining modules (T552; DECISIONS PG-22; design/modules/DESIGN.md, option A), as the model
+     sends them (`modules`, STATE.md "Mining modules"): the pair to fit in the Golem's Pitman laser, and
+     up to two pairs to change to when a rock reads impossible, each with how much heavier a rock it
+     breaks than the default pair. The block carries no words: the page writes them, rounds each ratio
+     to one decimal and writes "×". modWords(m): {kind, title, set, reach, rungs, how}, kind "ship",
+     "none" (mined by hand or with a ROC: no module applies) or "unknown" (null, or a block of another
+     shape: "?", the reason in the title, never the default pair in its place). The gadget (the Sabir)
+     is in the title only, never on the line. */
+  const MOD_UNKNOWN = "Not known: the module table has no entry for this ore, or it did not load";
+  const modR1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
+  const modNames = (x) => Array.isArray(x) && x.length > 0 && x.every((s) => typeof s === "string" && s);
+  function modRungTitle(r) {
+    const f = r.fire.length;
+    const which = !f ? " (always on)" : f >= r.modules.length ? ", fired," : " (" + r.fire.join(" and ") + " fired)";
+    return r.modules.join(" + ") + which + " breaks a rock " + modR1(r.ratio) + " times as heavy";
+  }
+  function modWords(m) {
+    if (!m || typeof m !== "object" || Array.isArray(m)) return { kind: "unknown", title: MOD_UNKNOWN };
+    if (m.mode === "hand") return { kind: "none", how: "mined by hand", title: "Mined by hand, not with the ship laser: no module applies" };
+    if (m.mode === "vehicle") {
+      return { kind: "none", how: "mined with a ROC", title: "Mined with a ROC or ATLS GEO, not with the ship laser: no module applies" };
+    }
+    if (m.mode !== "ship" || !modNames(m.setup)) return { kind: "unknown", title: MOD_UNKNOWN };
+    const set = m.setup.join(" + ");
+    const reach = num(m.reach) && m.reach > 0 ? "to " + (Math.round(m.reach / 100) * 100).toLocaleString("en-US") + " mass" : null;
+    const rungs = (Array.isArray(m.harder) ? m.harder : []).filter((r) => r && typeof r === "object" && modNames(r.modules) && num(r.ratio))
+      .slice(0, 2).map((r) => ({ modules: r.modules, ratio: r.ratio, fire: modNames(r.fire) ? r.fire : [] }));
+    const base = m.setup.length === 2 && m.setup[0] === m.setup[1] ? "two " + m.setup[0] : set;
+    let title = "Fit " + set + (reach ? ": it breaks a rock " + reach : "") + ".";
+    if (rungs.length) title += " If a rock reads impossible: " + rungs.map(modRungTitle).join("; then ") + ", against " + base + ".";
+    const g = m.gadget && typeof m.gadget === "object" ? m.gadget : null;
+    if (g && typeof g.name === "string" && g.name && num(g.ratio)) title += " A " + g.name + " on the rock: " + modR1(g.ratio).replace(/\.0$/, "") + " times.";
+    return { kind: "ship", set: set, reach: reach, rungs: rungs, title: title };
+  }
+  /* A pair as drawn: the names joined by " + ", a FIRED tag after each fired name; two of one name, both
+     fired, carry one tag after the pair. An always-on module carries nothing. */
+  function modPair(mods, fire) {
+    const fired = fire.slice();
+    const tag = () => h("span", "omod__fire", "Fired");
+    if (mods.length === 2 && mods[0] === mods[1] && fired.filter((f) => f === mods[0]).length >= 2) {
+      return [h("span", "omod__pair", mods.join(" + ")), " ", tag()];
+    }
+    const out = [];
+    mods.forEach((x, i) => {
+      if (i) out.push(" + ");
+      out.push(h("span", "omod__pair", x));
+      const k = fired.indexOf(x);
+      if (k >= 0) { fired.splice(k, 1); out.push(" ", tag()); }
+    });
+    return out;
+  }
+  /* The value, one line: the set first and never cut (with the mass it breaks when the model sends
+     one), then each rung whole in a box of its own, "if impossible:" inside the first and "·" before
+     the second; a rung the width cannot hold wraps out of sight (the stylesheet's one-line box), the
+     last first. `rungs` false: the set alone (a half card, never wide enough for a rung). The whole
+     line, every rung and the gadget, is in the title. */
+  function modValue(w, rungs) {
+    const v = h("span", "omod__v");
+    v.title = w.title;
+    if (w.kind === "unknown") return add(v, [h("span", "omod__set", h("b", "", "?"))]);
+    if (w.kind === "none") return add(v, [h("span", "omod__set", h("b", "", "None"), " ", h("span", "bq", w.how))]);
+    v.appendChild(h("span", "omod__set", h("b", "", w.set), w.reach ? [" ", h("span", "bq num", w.reach)] : null));
+    if (rungs) {
+      w.rungs.forEach((r, i) => v.appendChild(h("span", "omod__rung", h("span", "bq", i ? "·" : "if impossible:"), " ",
+                                                 modPair(r.modules, r.fire), " ", h("b", "num omod__x", "×" + modR1(r.ratio)))));
+    }
+    return v;
+  }
   function oreFacts(o, half) {
     const fact = (kind, label, value) => {
       const n = h("div", "ofact", h("dt", "", label), h("dd", "", value));
@@ -2049,8 +2119,18 @@
     const one = [sell, found].filter(Boolean);
     const two = c ? [line("crafts", "Crafts", c.line, 2), half ? null : line("quality", "Quality", c.quality, 1),
                      half ? null : line("most", "Most", c.most, 1)].filter(Boolean) : [];
-    if (!one.length && !two.length && !list) return null;
-    return h("dl", "ofacts", one.length ? h("div", "ofacts__col", one) : null, two.length ? h("div", "ofacts__col", two) : null, list);
+    // MODULES (T552): on a full card a line across the card under the two columns, above the spot list
+    // (a column of its own, `.omod__across`); on a half card in the one column after BEST (or FOUND),
+    // the set alone. A model from before T544 (no `modules` key) draws none; a null block draws "?".
+    let mod = null;
+    if (o && typeof o === "object" && "modules" in o) {
+      mod = fact("modules", "Modules", modValue(modWords(o.modules), !half));
+      mod.classList.add("omod");
+      if (half) one.push(mod);
+    }
+    if (!one.length && !two.length && !list && !mod) return null;
+    return h("dl", "ofacts", one.length ? h("div", "ofacts__col", one) : null, two.length ? h("div", "ofacts__col", two) : null,
+             mod && !half ? h("div", "ofacts__col omod__across", mod) : null, list);
   }
 
   /* With no place: the note where the readings list would stand, and the look-alike sentence with
@@ -5074,16 +5154,31 @@
     const key = ctx.system && Object.prototype.hasOwnProperty.call(all, ctx.system) ? ctx.system : "";
     return Object.prototype.hasOwnProperty.call(all, key) ? bsOf(all[key]) : null;
   }
-  function orePicked(xs) {             // the stored picks' own best spots by ore (`picks.ores[i].best_spots`)
-    const m = new Map();
-    for (const x of Array.isArray(xs) ? xs : []) if (pkObj(x) && pkStr(x.ore) && "best_spots" in x) m.set(x.ore, x.best_spots);
+  function orePicked(xs, key) {        // the stored picks' own best spots by ore (`picks.ores[i].best_spots`), or another key's
+    const m = new Map(), k = key || "best_spots";
+    for (const x of Array.isArray(xs) ? xs : []) if (pkObj(x) && pkStr(x.ore) && k in x) m.set(x.ore, x[k]);
     return m;
+  }
+  /* The MODULES line under an open row's spot list (T552; design/modules/DESIGN.md, the open row): a
+     picked ore's own block (`picks.ores[i].modules`), else the row's; the label in the list head's
+     type, the line form with its rungs. None when neither sends the key (a model from before T544). */
+  function oreMods(r, ctx) {
+    const have = [];
+    if (ctx.mods && ctx.mods.has(r.ore)) have.push(ctx.mods.get(r.ore));
+    if (pkObj(r) && "modules" in r) have.push(r.modules);
+    if (!have.length) return null;
+    const m = have.find((x) => pkObj(x)) || have[0];
+    return h("div", "omod omod--row", h("span", "cap omod__k", "Modules"), modValue(modWords(m), true));
+  }
+  const orePickedMods = (xs) => orePicked(xs, "modules");   // the stored picks' own modules by ore
+  function oreUnder(r, ctx) {          // an open row's spot list, then its MODULES line
+    return add(document.createDocumentFragment(), [spotList(oreSpots(r, ctx)), oreMods(r, ctx)]);
   }
   const oreIsOpen = (r, ctx) => ctx.open === r.ore && !!oreSpots(r, ctx);
   const ORE_TABLE = { columns: ORE_COLUMNS, id: (r) => r.ore, name: (r) => r.ore, can: (r) => r.pickable === true,
                       open: oreOpen, marked: (ctx) => (ctx.spot ? "here" : "tier"),
                       here: (r, ctx) => !!oreHere(r, ctx), mode: (r) => r.mode,
-                      under: (r, ctx) => (oreIsOpen(r, ctx) ? spotList(oreSpots(r, ctx)) : null),
+                      under: (r, ctx) => (oreIsOpen(r, ctx) ? oreUnder(r, ctx) : null),
                       rowCls: (r, ctx) => (oreIsOpen(r, ctx) ? "orow--open" : "") };
   function oreToggle(e) {              // a click on an ore's name: its list opens, or closes; one open at a time
     const cell = e.target && e.target.closest ? e.target.closest(".orow__ore") : null;
@@ -5096,7 +5191,8 @@
   // ---- a home of the table: the top (title, place, suggestion, filters, count, send, Back), the heads, the rows
   function pkCtx() {
     const pl = pkPlace();
-    return { spot: pkSpot(), steps: pkSteps(), system: pl && pkStr(pl.system), picked: orePicked(pk.p && pk.p.ores), open: pk.open };
+    return { spot: pkSpot(), steps: pkSteps(), system: pl && pkStr(pl.system), picked: orePicked(pk.p && pk.p.ores),
+             mods: orePickedMods(pk.p && pk.p.ores), open: pk.open };
   }
   function pkButton(cls, ic, words, onClick) {
     const b = h("button", "pbtn" + (cls ? " " + cls : ""), ic ? icon(ic) : null, words);

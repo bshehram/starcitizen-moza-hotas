@@ -25,8 +25,9 @@ import test_page_browser as PB
 # the four frames of the design (DESIGN.md, "Layout and measurements"): portrait and landscape, the
 # terminal's band on and off
 FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 1920, 1080, "on"), ("L-off", 1920, 1080, "off"))
-# the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first
-LEVEL = {"sell": 2.5, "crafts": 2.6, "spots": 2.7, "best": 2.7, "found": 2.7, "quality": 2.8, "most": 2.9}
+# the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first; MODULES (T552,
+# DECISIONS PG-22) at 2.65, after the spot list and before CRAFTS
+LEVEL = {"sell": 2.5, "crafts": 2.6, "modules": 2.65, "spots": 2.7, "best": 2.7, "found": 2.7, "quality": 2.8, "most": 2.9}
 NO_REF = "The nearest refinery is not known: the spot has no position, or its system has no refinery with one"
 
 # Each card as drawn: its name, its kinds of line (cut or not), the spot list's head, note and rows (each
@@ -296,8 +297,8 @@ class BestSpotsInTheBrowser(unittest.TestCase):
 
     def test_6_the_frames_give_way_in_order(self):
         """In each frame, with one to four picks: a kind of line is drawn on every card or on none, and the
-        kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, the list or BEST, QUALITY,
-        MOST); the card's name is whole; no cell of the list is cut or painted past its card; no text under
+        kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, MODULES, the list or BEST,
+        QUALITY, MOST); the card's name is whole; no cell of the list is cut or painted past its card; no text under
         18 px outside the controls block; the view does not scroll."""
         for picks in (1, 2, 3, 4):
             self.show(self.ores[:picks])
@@ -373,12 +374,15 @@ class BestSpotsInTheBrowser(unittest.TestCase):
         self.click_name(b)
         t = self.table()
         self.assertEqual((t["open"], t["lists"]), ([], []), "a second click closes it")
-        # a picked ore opens its own list, at its lowest quality, above its LOWEST choice
+        # a picked ore opens its own list, at its lowest quality, above its MODULES line (T552) and its
+        # LOWEST choice
         self.click_name(picked)
         t = self.table()
         own = [x for x in raw["ores"] if x["ore"] == picked][0]["best_spots"]
         self.assertEqual(t["lists"][0]["rows"], [want_row(own, s) for s in own["spots"][:3]], "a picked ore's own list")
-        self.assertEqual(t["lists"][0]["before"], "orow__q", "above LOWEST")
+        self.assertEqual(t["lists"][0]["before"], "omod omod--row", "above the MODULES line (T552)")
+        self.assertEqual(self.page.js("document.querySelector('#layer .orow--open > .omod').nextElementSibling.className"),
+                         "orow__q", "then LOWEST")
         self.page.size(1080, 1920)
         self.page.js("document.documentElement.dataset.terminal = 'on'")
         time.sleep(0.5)

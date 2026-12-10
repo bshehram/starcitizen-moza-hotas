@@ -1,0 +1,559 @@
+"""Each ore's mining modules on the page, the MODULES line (T552; DECISIONS PG-22; design/modules/DESIGN.md,
+option A "across"): the line across a full Mining card under the two columns and above the spot list, the set
+alone on a half card, and the line under the ore table's open row.
+
+One service on samples/run_a.log at the arrival at ARC-L4, with no plan; Mining is hand-picked and the ores
+are picked through the service, so the cards and the catalog carry the model's own `modules`
+(scdash/modules.py, T544 stage M). EDIT and PICKER_HOOK (test_page_browser) put on the page the blocks the
+design draws and the service does not send today: the design's invented ones (DESIGN.md, "The words"), a
+hand, ROC and unknown ore, a mass, and an older payload with no `modules` at all. Each check compares the
+drawing with the words want() makes from the block the page was given (the design's words): the page
+ranks nothing and invents no figure.
+
+`T552_CAPTURES=<folder>` saves a capture of each frame of the giving-way test and of the open row. Skips
+without Edge."""
+
+import json
+import math
+import os
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+import browser_gate
+import test_page_browser as PB
+
+# the four frames of the design: portrait and landscape, the terminal's band on and off
+FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 1920, 1080, "on"), ("L-off", 1920, 1080, "off"))
+# the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first; MODULES at 2.65,
+# after the spot list and before CRAFTS (the user's choice, DECISIONS PG-22)
+LEVEL = {"sell": 2.5, "crafts": 2.6, "modules": 2.65, "spots": 2.7, "best": 2.7, "found": 2.7, "quality": 2.8, "most": 2.9}
+
+UNKNOWN = "Not known: the module table has no entry for this ore, or it did not load"
+HAND = "Mined by hand, not with the ship laser: no module applies"
+VEHICLE = "Mined with a ROC or ATLS GEO, not with the ship laser: no module applies"
+R = "Rieger-C3"
+
+# The design's blocks (DESIGN.md, "The words"; invented, as the design's capture used them)
+GOLD = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None,
+        "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 1.38, "fire": None},
+                   {"modules": ["Surge", "Surge"], "ratio": 2.46, "fire": ["Surge", "Surge"]}]}
+QUAN = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": {"name": "Sabir", "ratio": 12.0},
+        "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 7.03, "fire": None},
+                   {"modules": ["Surge", "Surge"], "ratio": 10.5, "fire": ["Surge", "Surge"]}]}
+IRON = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None,
+        "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.44, "fire": ["Surge", "Surge"]}]}
+COPPER = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None,
+          "harder": [{"modules": [R, "Surge"], "ratio": 1.2, "fire": ["Surge"]}]}
+BERYL = {"mode": "ship", "setup": [R, R], "reach": 8759, "gadget": None,
+         "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 1.38, "fire": None}]}
+TIN = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None, "harder": []}
+LONG = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None,
+        "harder": [{"modules": ["Torrent III", "Torrent III"], "ratio": 1.21, "fire": None},
+                   {"modules": ["Stampede", "Stampede"], "ratio": 10.55, "fire": ["Stampede", "Stampede"]}]}
+HANDB = {"mode": "hand", "setup": None}
+ROC = {"mode": "vehicle", "setup": None}
+
+
+def r1(x):
+    """One decimal, as the page rounds (Math.round(x * 10) / 10, toFixed(1))."""
+    return "%.1f" % (math.floor(x * 10 + 0.5) / 10)
+
+
+def names(x):
+    return isinstance(x, list) and len(x) > 0 and all(isinstance(s, str) and s for s in x)
+
+
+def want(m, rungs=True):
+    """The line the design draws for a block: {set, rungs: [(text, tags)], title}. A rung's text is its
+    lead ("if impossible:" for the first, "·" for the second), the pair with " Fired" after each fired
+    name (once after a twin pair both fired), and the ratio as "×1.4"; tags, its FIRED tags."""
+    if not isinstance(m, dict):
+        return {"set": "?", "rungs": [], "title": UNKNOWN}
+    if m.get("mode") == "hand":
+        return {"set": "None mined by hand", "rungs": [], "title": HAND}
+    if m.get("mode") == "vehicle":
+        return {"set": "None mined with a ROC", "rungs": [], "title": VEHICLE}
+    if m.get("mode") != "ship" or not names(m.get("setup")):
+        return {"set": "?", "rungs": [], "title": UNKNOWN}
+    setup = m["setup"]
+    reach = m.get("reach")
+    reach = ("to {:,} mass".format(int(math.floor(reach / 100 + 0.5)) * 100)
+             if isinstance(reach, (int, float)) and not isinstance(reach, bool) and reach > 0 else None)
+    out, titles = [], []
+    for i, r in enumerate([r for r in (m.get("harder") or []) if isinstance(r, dict) and names(r.get("modules"))
+                           and isinstance(r.get("ratio"), (int, float))][:2]):
+        mods, fire = r["modules"], (r["fire"] if names(r.get("fire")) else [])
+        fired = list(fire)
+        if len(mods) == 2 and mods[0] == mods[1] and fired.count(mods[0]) >= 2:
+            text, tags = " + ".join(mods) + " Fired", 1
+        else:
+            parts, tags = [], 0
+            for x in mods:
+                parts.append(x)
+                if x in fired:
+                    fired.remove(x)
+                    parts[-1] += " Fired"
+                    tags += 1
+            text = " + ".join(parts)
+        out.append(("%s %s ×%s" % ("·" if i else "if impossible:", text, r1(r["ratio"])), tags))
+        which = (" (always on)" if not fire else ", fired," if len(fire) >= len(mods) else " (%s fired)" % " and ".join(fire))
+        titles.append(" + ".join(mods) + which + " breaks a rock " + r1(r["ratio"]) + " times as heavy")
+    base = "two " + setup[0] if len(setup) == 2 and setup[0] == setup[1] else " + ".join(setup)
+    title = "Fit " + " + ".join(setup) + (": it breaks a rock " + reach if reach else "") + "."
+    if titles:
+        title += " If a rock reads impossible: " + "; then ".join(titles) + ", against " + base + "."
+    g = m.get("gadget")
+    if isinstance(g, dict) and isinstance(g.get("name"), str) and g["name"] and isinstance(g.get("ratio"), (int, float)):
+        title += " A %s on the rock: %s times." % (g["name"], r1(g["ratio"])[:-2] if r1(g["ratio"]).endswith(".0") else r1(g["ratio"]))
+    return {"set": " + ".join(setup) + (" " + reach if reach else ""), "rungs": out if rungs else [], "title": title}
+
+
+# One MODULES value as drawn (a card's or the open row's): the set, each rung (text, FIRED tags, the tags'
+# look, on the line or wrapped out of sight, whole), the title; and where the set and the value stand.
+VALUE = r"""
+const modValueRead = (v) => {
+  const vr = v.getBoundingClientRect();
+  const set = v.querySelector(':scope > .omod__set');
+  const sr = set.getBoundingClientRect();
+  return { set: set.textContent, title: v.title, drawn: v.getClientRects().length > 0,
+    setWhole: sr.left >= vr.left - 0.5 && sr.right <= vr.right + 0.5 && sr.top >= vr.top - 0.5 && sr.bottom <= vr.bottom + 1,
+    lines: Math.round(vr.height / parseFloat(getComputedStyle(v).lineHeight)),
+    rungs: Array.from(v.querySelectorAll(':scope > .omod__rung')).map((r) => {
+      const rr = r.getBoundingClientRect();
+      const tags = Array.from(r.querySelectorAll('.omod__fire'));
+      return { text: r.textContent, tags: tags.length,
+               tagLook: tags.map((t) => { const s = getComputedStyle(t); return [s.textTransform, s.borderTopStyle, s.borderTopWidth, s.fontSize]; }),
+               on: rr.top < vr.bottom - 1, whole: rr.right <= vr.right + 0.5 && rr.bottom <= vr.bottom + 1 && rr.left >= vr.left - 0.5,
+               below: rr.top >= vr.bottom - 0.5 };
+    }) };
+};
+"""
+
+# Each card as drawn: its name, half or full, its kinds of line, and the MODULES line: its level, label,
+# where it stands (the column it is in, what comes before and after), and its value.
+READ = r"""
+(() => {
+  %s
+  return Array.from(document.querySelectorAll('#view-host .ore')).map((c) => {
+    const f = c.querySelector('.ofact[data-group="modules"]');
+    const col = f ? f.parentNode : null;
+    const sib = (n) => (n ? (n.dataset.group || n.className) : null);
+    return { name: (c.querySelector('.ore__name') || {}).textContent || null, half: c.classList.contains('ore--half'),
+      kinds: Array.from(c.querySelectorAll('[data-group]')).map((n) => [n.dataset.group, n.classList.contains('is-cut'), +n.dataset.cut]),
+      omods: c.querySelectorAll('.omod, .omod__across, [data-group="modules"]').length,
+      dl: Array.from((c.querySelector('.ofacts') || { children: [] }).children).map((n) => n.className),
+      mod: f ? { cut: f.classList.contains('is-cut'), level: +f.dataset.cut, label: f.querySelector('dt').textContent,
+                 cls: f.className, col: col.className, colPrev: sib(col.previousElementSibling), colNext: sib(col.nextElementSibling),
+                 prev: sib(f.previousElementSibling), next: sib(f.nextElementSibling), inDl: col.parentNode.tagName,
+                 v: modValueRead(f.querySelector('dd > .omod__v')) } : null };
+  });
+})()
+""" % VALUE
+
+# What a frame shows, measured: per card its kinds drawn, the name whole, the MODULES value (set whole, the
+# rungs on the line a leading part of them, each whole), text under 18 px outside the controls block (text
+# a box clips out of sight is not drawn), the view's overflow, the controls' step.
+MEASURE = r"""
+(() => {
+  %s
+  const out = { cards: [], small: [], over: false, step: null };
+  const v = document.getElementById('view');
+  out.over = v.scrollHeight > v.clientHeight + 1;
+  const ctl = document.querySelector('#view-host [data-key="ctl"]');
+  out.step = ctl ? (ctl.classList.contains('is-cut') ? 'off' : ctl.dataset.step || 'full') : null;
+  for (const c of document.querySelectorAll('#view-host .ore')) {
+    const cr = c.getBoundingClientRect();
+    const name = c.querySelector('.ore__name');
+    const card = { drawn: c.getClientRects().length > 0, kinds: {}, mod: null,
+                   nameWhole: !!name && name.scrollWidth <= name.clientWidth + 1 && name.scrollHeight <= name.clientHeight + 1 };
+    for (const n of c.querySelectorAll('[data-group]')) card.kinds[n.dataset.group] = !n.classList.contains('is-cut');
+    const mv = c.querySelector('.ofact[data-group="modules"]:not(.is-cut) .omod__v');
+    if (mv && mv.getClientRects().length) {
+      const r = mv.getBoundingClientRect();
+      card.mod = Object.assign(modValueRead(mv), { inCard: r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5 });
+    }
+    out.cards.push(card);
+  }
+  for (const e of document.querySelectorAll('#view-host *')) {
+    if (!e.getClientRects().length || e.closest('[data-key="ctl"]') || e.closest('svg')) continue;
+    const box = e.closest('.omod__v');
+    if (box && e !== box && e.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 0.5) continue;
+    const own = Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+    const fs = parseFloat(getComputedStyle(e).fontSize);
+    if (own && fs < 17.5) out.small.push(e.className + ' ' + fs + 'px: ' + e.textContent.trim().slice(0, 30));
+  }
+  return out;
+})()
+""" % VALUE
+
+
+@browser_gate.real_browser
+class ModulesInTheBrowser(unittest.TestCase):
+    maxDiff = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = PB.Scene("run_a.log", until=PB.SCAN_UNTIL, plan=PB.PICK_NO_PLAN, settings={"keepalive_seconds": 2})
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = PB.Edge(PB.find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(PB.EDIT, PB.PICKER_HOOK))
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__pk", 20):
+            raise AssertionError("the page drew nothing")
+        cat = json.loads(urllib.request.urlopen(cls.scene.url + "api/catalog", timeout=30).read())
+        # ship ores with spots to open and a module block of their own, in the catalog's order
+        cls.ores = [r["ore"] for r in cat["ores"] if r.get("pickable") is True and r.get("mode") == "Ship"
+                    and isinstance(r.get("best_spots"), dict) and len((r["best_spots"].get("") or {}).get("spots") or []) == 3
+                    and isinstance(r.get("modules"), dict) and r["modules"].get("mode") == "ship"]
+        if len(cls.ores) < 5:
+            raise AssertionError("the catalog has fewer than five ship ores with spots and modules: %s" % cls.ores)
+        cls.catalog = {r["ore"]: r for r in cat["ores"]}
+        cls.n = 0
+        cls.kept = []
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.kept:
+            print("\nkinds kept per frame (picks, frame: kinds drawn, rungs on the line; the controls' step):")
+            for line in cls.kept:
+                print("  " + line)
+
+    def setUp(self):
+        # the message as the page draws it (after the test's edit) is kept as window.__raw
+        self.page.js("window.__more = (p) => { const q = window.__ed ? window.__ed(p) : p; window.__raw = JSON.parse(JSON.stringify(q));"
+                     " return q; }; window.__ed = null; window.__pk.catEdit = null")
+        self.frame(*FRAMES[3][1:])
+
+    # --- helpers
+    def post(self, path, body):
+        a = self.page.js("window.scdash.post(%s, %s)" % (json.dumps(path), json.dumps(body)))
+        self.assertTrue(a and a.get("ok"), "%s: %s" % (path, a))
+        return a
+
+    def redraw(self):
+        a = self.post("/api/timers/add", {"label": "Redraw", "minutes": 30})
+        self.post("/api/timers/remove", {"id": a["timer"]["id"]})
+
+    def show(self, ores, blocks=None, edit=""):
+        """Mining with `ores` picked, each card's `modules` set to `blocks[i]` (a block, None for a null,
+        or "older" for no key) when given, and the message passed through `edit` (JavaScript on the message
+        `p`) before the page draws it. The model's `ores_line` carries a mark, set only on a message whose
+        cards are these picks, so the wait is for this drawing."""
+        type(self).n += 1
+        mark = "T552 drawing %d" % self.n
+        if blocks is not None:
+            edit = ("const B = %s; p.board.model.ores.forEach((o, i) => { const b = B[i %% B.length];"
+                    " if (b === 'older') delete o.modules; else o.modules = b; });" % json.dumps(blocks)) + edit
+        self.page.js("window.__ed = (p) => { const m = p.board && p.board.model;"
+                     " if (m && m.ores_from === 'picks' && Array.isArray(m.ores) && JSON.stringify(m.ores.map((o) => o.name)) === %s) {"
+                     " m.ores_line = %s; %s } return p; }" % (json.dumps(json.dumps(ores, separators=(",", ":"))), json.dumps(mark), edit))
+        self.post("/api/view", {"view": "mining"})
+        self.post("/api/picks/ores", {"ores": [{"ore": o, "min_quality": None} for o in ores]})
+        self.redraw()
+        self.assertTrue(self.page.wait("(() => { const e = document.querySelector('#view-host .ores__from');"
+                                       " return !!e && e.textContent === %s; })()" % json.dumps(mark), 15),
+                        "the drawing %r did not come" % mark)
+        time.sleep(0.3)
+        return self.page.js("window.__raw.board.model"), self.page.js(READ)
+
+    def frame(self, w, h, term):
+        self.page.size(w, h)
+        self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        time.sleep(0.4)                                # the fit runs on the region's ResizeObserver
+
+    def snap(self, name):
+        """A capture of the page as it stands, when T552_CAPTURES names a folder."""
+        shots = os.environ.get("T552_CAPTURES")
+        if not shots:
+            return
+        import base64
+        data = self.page.call("Page.captureScreenshot", {"format": "png"})["data"]
+        Path(shots).mkdir(parents=True, exist_ok=True)
+        (Path(shots) / (name + ".png")).write_bytes(base64.b64decode(data))
+
+    def check_value(self, v, m, where, rungs=True):
+        w = want(m, rungs)
+        self.assertEqual(v["set"], w["set"], "%s: the set" % where)
+        self.assertEqual([(r["text"], r["tags"]) for r in v["rungs"]], w["rungs"], "%s: the rungs" % where)
+        self.assertEqual(v["title"], w["title"], "%s: the title" % where)
+
+    # --- the cards
+    def test_1_one_pick_draws_the_line_across_the_card(self):
+        # the model's own block, then the design's two-rung block
+        for name, blocks in (("the model's", None), ("two rungs", [GOLD])):
+            with self.subTest(name):
+                m, cards = self.show(self.ores[:1], blocks)
+                o, c = m["ores"][0], cards[0]
+                self.assertEqual(len(cards), 1)
+                self.assertFalse(c["half"])
+                if blocks is None:
+                    self.assertEqual(o["modules"], self.catalog[o["name"]]["modules"], "the card's block is the catalog's")
+                mod = c["mod"]
+                self.assertIsNotNone(mod, "no MODULES line")
+                self.assertEqual((mod["label"], mod["level"], mod["cls"]), ("Modules", LEVEL["modules"], "ofact omod"))
+                self.assertEqual(mod["col"], "ofacts__col omod__across", "a column of its own across the card")
+                self.assertEqual(mod["inDl"], "DL")
+                self.assertEqual(mod["colPrev"], "ofacts__col", "under the two columns")
+                self.assertEqual(mod["colNext"], "spots", "above the spot list")
+                self.assertEqual([x.replace(" is-cut", "") for x in c["dl"]], ["ofacts__col", "ofacts__col", "ofacts__col omod__across", "bsl"])
+                self.assertEqual([k for k, _, _ in c["kinds"]].count("modules"), 1)
+                self.check_value(mod["v"], o["modules"], name)
+                self.assertFalse(mod["cut"], "%s: one pick, landscape: the line is drawn" % name)
+                self.assertTrue(mod["v"]["setWhole"])
+                self.assertEqual(mod["v"]["lines"], 1, "one line high")
+                self.assertTrue(all(r["on"] and r["whole"] for r in mod["v"]["rungs"]), "a lone card holds both rungs whole")
+
+    def test_2_rungs_drop_whole_when_narrow_and_the_set_is_never_cut(self):
+        """The value made narrower, a pixel step at a time, from its own width to the set's: the rungs on
+        the line are always a leading part of them, each whole; the next rung goes below, out of sight;
+        the set stays whole and first; and every count, two, one and none, is met on the way down."""
+        for name, block in (("two rungs", GOLD), ("longest names", LONG)):
+            with self.subTest(name):
+                _, cards = self.show(self.ores[:1], [block])
+                r = self.page.js("(() => {" + VALUE + r"""
+                  return (() => {
+                    const v =document.querySelector('#view-host .ofact[data-group="modules"] .omod__v');
+                    const full = Math.ceil(v.getBoundingClientRect().width);
+                    const set = Math.floor(v.querySelector('.omod__set').getBoundingClientRect().width);
+                    const out = [];
+                    for (let w = full; w >= set; w -= 2) { v.style.width = w + 'px'; out.push([w, modValueRead(v)]); }
+                    v.style.width = '';
+                    return out;
+                  })(); })()""")
+                seen = set()
+                for w, v in r:
+                    on = [x["on"] for x in v["rungs"]]
+                    k = on.count(True)
+                    seen.add(k)
+                    self.assertEqual(on, [True] * k + [False] * (len(on) - k), "%s at %d px: the rungs on the line lead" % (name, w))
+                    self.assertTrue(all(x["whole"] for x in v["rungs"] if x["on"]), "%s at %d px: a rung on the line is cut" % (name, w))
+                    self.assertTrue(all(x["below"] for x in v["rungs"] if not x["on"]), "%s at %d px: a rung half in sight" % (name, w))
+                    self.assertTrue(v["setWhole"], "%s at %d px: the set cut" % (name, w))
+                    self.assertEqual(v["lines"], 1, "%s at %d px: the line grew" % (name, w))
+                self.assertEqual(seen, {0, 1, 2}, "%s: every count of rungs met" % name)
+
+    def test_3_a_fired_module_carries_the_fired_tag(self):
+        m, cards = self.show(self.ores[:3], [GOLD, COPPER, LONG])
+        for o, c in zip(m["ores"], cards):
+            self.check_value(c["mod"]["v"], o["modules"], o["name"])
+        gold, copper, long_ = (c["mod"]["v"]["rungs"] for c in cards)
+        self.assertEqual([x["tags"] for x in gold], [0, 1], "always on: no tag; a twin pair both fired: one tag")
+        self.assertEqual(gold[1]["text"], "· Surge + Surge Fired ×2.5", "the tag after the pair")
+        self.assertEqual(copper[0]["text"], "if impossible: Rieger-C3 + Surge Fired ×1.2", "the tag after the fired name only")
+        self.assertEqual(long_[1]["text"], "· Stampede + Stampede Fired ×10.6")
+        for x in gold[1:] + copper:
+            self.assertEqual(x["tagLook"], [["uppercase", "solid", "1px", "18px"]], "the label type in a 1 px box")
+
+    def test_4_half_cards_show_the_default_pair_only(self):
+        m, cards = self.show(self.ores[:4], [GOLD, QUAN, IRON, COPPER])
+        self.assertTrue(all(c["half"] for c in cards), "four picks: half cards")
+        for o, c in zip(m["ores"], cards):
+            mod = c["mod"]
+            self.assertIsNotNone(mod, o["name"])
+            self.check_value(mod["v"], o["modules"], o["name"], rungs=False)
+            self.assertEqual(want(o["modules"])["title"], mod["v"]["title"], "the rungs in the title")
+            self.assertEqual(mod["v"]["rungs"], [], "no rung drawn on a half card")
+            self.assertEqual(mod["col"], "ofacts__col", "in the one column")
+            self.assertEqual(mod["prev"], "best", "after BEST")
+            self.assertEqual(mod["colNext"], "ofacts__col", "before CRAFTS' column")
+            self.assertEqual(mod["level"], LEVEL["modules"])
+            self.assertNotIn("omod__across", " ".join(c["dl"]))
+
+    def test_5_hand_roc_unknown_mass_and_no_rung(self):
+        blocks = [HANDB, ROC, None, BERYL, TIN, {"mode": "ship", "setup": None}]
+        m, cards = self.show(self.ores[:3], blocks[:3])
+        m2, cards2 = self.show(self.ores[3:6], blocks[3:])
+        for o, c in zip(m["ores"] + m2["ores"], cards + cards2):
+            self.assertIsNotNone(c["mod"], o["name"])
+            self.check_value(c["mod"]["v"], o["modules"], o["name"])
+        sets = [c["mod"]["v"]["set"] for c in cards + cards2]
+        self.assertEqual(sets, ["None mined by hand", "None mined with a ROC", "?", "Rieger-C3 + Rieger-C3 to 8,800 mass",
+                                "Rieger-C3 + Rieger-C3", "?"])
+        self.assertEqual(cards[2]["mod"]["v"]["title"], UNKNOWN, "unknown: the reason in the title, never the default pair")
+        self.assertEqual(cards2[1]["mod"]["v"]["rungs"], [], "no rung: the set alone, no 'if impossible'")
+
+    def test_6_the_hover_text(self):
+        m, cards = self.show(self.ores[:3], [GOLD, QUAN, IRON])
+        titles = [c["mod"]["v"]["title"] for c in cards]
+        self.assertEqual(titles[0], "Fit Rieger-C3 + Rieger-C3. If a rock reads impossible: Overrun + Overrun (always on) breaks a rock"
+                                    " 1.4 times as heavy; then Surge + Surge, fired, breaks a rock 2.5 times as heavy, against two Rieger-C3.")
+        self.assertEqual(titles[1], "Fit Rieger-C3 + Rieger-C3. If a rock reads impossible: Overrun + Overrun (always on) breaks a rock"
+                                    " 7.0 times as heavy; then Surge + Surge, fired, breaks a rock 10.5 times as heavy, against two Rieger-C3."
+                                    " A Sabir on the rock: 12 times.")
+        self.assertEqual(titles[2], "Fit Rieger-C3 + Rieger-C3. If a rock reads impossible: Surge + Surge, fired, breaks a rock 1.4 times"
+                                    " as heavy, against two Rieger-C3.")
+        line = self.page.js("Array.from(document.querySelectorAll('#view-host .omod__v')).map((v) => v.textContent).join(' | ')")
+        self.assertNotIn("Sabir", line, "the gadget is in the title only")
+        _, cards = self.show(self.ores[:1], [{"mode": "ship", "setup": [R, "Surge"], "reach": None, "gadget": None,
+                                              "harder": [{"modules": ["Surge", "Surge"], "ratio": 3, "fire": ["Surge"]}]}])
+        self.assertEqual(cards[0]["mod"]["v"]["title"], "Fit Rieger-C3 + Surge. If a rock reads impossible: Surge + Surge (Surge fired)"
+                                                       " breaks a rock 3.0 times as heavy, against Rieger-C3 + Surge.")
+
+    def test_7_the_frames_give_way_in_order(self):
+        """In each frame, with one to four picks: a kind of line is drawn on every card or on none, and the
+        kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, MODULES, the list or BEST,
+        QUALITY, MOST); the card's name is whole; the MODULES line one line high, its set whole and inside
+        the card, its rungs on the line a leading part of them, each whole; no text under 18 px outside the
+        controls block; the view does not scroll."""
+        blocks = [GOLD, QUAN, IRON, COPPER]
+        for picks in (1, 2, 3, 4):
+            self.show(self.ores[:picks], blocks)
+            for name, w, h, term in FRAMES:
+                self.frame(w, h, term)
+                r = self.page.js(MEASURE)
+                where = "%d picks, %s" % (picks, name)
+                drawn = [c for c in r["cards"] if c["drawn"]]
+                kinds = sorted({k for c in drawn for k in c["kinds"]}, key=lambda k: LEVEL[k])
+                for k in kinds:
+                    self.assertEqual(len({c["kinds"].get(k) for c in drawn if k in c["kinds"]}), 1, "%s: %s on some cards only" % (where, k))
+                on = [k for k in kinds if any(c["kinds"].get(k) for c in drawn)]
+                for k in on:
+                    lower = [x for x in kinds if LEVEL[x] < LEVEL[k]]
+                    self.assertTrue(all(x in on for x in lower), "%s: %s drawn while %s gave way" % (where, k, [x for x in lower if x not in on]))
+                rungs = []
+                for c in drawn:
+                    self.assertTrue(c["nameWhole"], "%s: a card's name is cut" % where)
+                    if c["mod"]:
+                        mv = c["mod"]
+                        self.assertTrue(mv["setWhole"] and mv["inCard"], "%s: the set cut or past its card" % where)
+                        self.assertEqual(mv["lines"], 1, "%s: the line is more than one line high" % where)
+                        flags = [x["on"] for x in mv["rungs"]]
+                        self.assertEqual(flags, sorted(flags, reverse=True), "%s: a rung on the line after one out of sight" % where)
+                        self.assertTrue(all(x["whole"] for x in mv["rungs"] if x["on"]), "%s: a rung on the line is cut" % where)
+                        rungs.append("%d/%d" % (flags.count(True), len(flags)))
+                self.assertEqual(r["small"], [], "%s: text under 18 px" % where)
+                self.assertFalse(r["over"], "%s: the view scrolls" % where)
+                type(self).kept.append("%d, %-5s: %s%s; ctl %s" % (picks, name, " ".join(on) or "none",
+                                                                   " (rungs %s)" % ",".join(rungs) if rungs else "", r["step"]))
+                self.snap("mining%d_%s" % (picks, name))
+                if picks == 1 and name == "P-on":
+                    # the user's own frame (portrait, the terminal on): the line with both rungs (DESIGN.md, the fit table)
+                    self.assertIn("modules", on, "one pick, P-on: the line gave way")
+                    self.assertEqual(rungs, ["2/2"], "one pick, P-on: both rungs")
+
+    # --- the ore table
+    def open_table(self):
+        self.page.click("#view-host .act__tools .pbtn--sm")
+        self.assertTrue(self.page.wait("!document.getElementById('layer').hidden && !!document.querySelector('#layer .otab__rows .orow')", 15),
+                        "the ore table did not open")
+        time.sleep(PB.SETTLE)
+
+    def close_table(self):
+        self.page.click("#layer .otab__bar > .pbtn--quiet")
+        time.sleep(PB.SETTLE)
+
+    def click_name(self, ore):
+        sel = '#layer .orow[data-id="%s"] .orow__ore' % ore
+        self.page.js("document.querySelector(%s).scrollIntoView({block: 'center'})" % json.dumps(sel))
+        time.sleep(0.2)
+        self.page.click(sel)
+        time.sleep(PB.SETTLE)
+
+    def rows(self):
+        return self.page.js(r"""(() => { %s
+          return { open: Array.from(document.querySelectorAll('#layer .orow--open')).map((r) => r.dataset.id),
+            mods: Array.from(document.querySelectorAll('#layer .orow > .omod')).map((l) => ({ id: l.parentNode.dataset.id,
+              label: l.querySelector(':scope > .omod__k').textContent, labelCls: l.querySelector(':scope > .omod__k').className,
+              after: l.previousElementSibling ? l.previousElementSibling.className : null,
+              before: l.nextElementSibling ? l.nextElementSibling.className : null,
+              v: modValueRead(l.querySelector(':scope > .omod__v')) })),
+            any: document.querySelectorAll('#layer .omod').length }; })()""" % VALUE)
+
+    def test_8_the_picker_open_row(self):
+        picked = self.ores[0]
+        self.show([picked], [COPPER], "if (p.board.picks) { p.board.picks.catalog_rev = 'T552 rows';"
+                  " for (const x of p.board.picks.ores || []) x.modules = %s; }" % json.dumps(GOLD))
+        self.page.js("window.__pk.catEdit = (a) => { for (const r of a.ores) if (r.ore === %s) r.modules = %s; a.rev = 'T552 rows'; return a; }"
+                     % (json.dumps(self.ores[3]), json.dumps(LONG)))
+        try:
+            self.open_table()
+            t = self.rows()
+            self.assertEqual((t["open"], t["mods"], t["any"]), ([], [], 0), "no line while no row is open")
+            a, b = self.ores[3], self.ores[4]
+            self.click_name(a)
+            t = self.rows()
+            self.assertEqual([x["id"] for x in t["mods"]], [a])
+            line = t["mods"][0]
+            self.assertEqual((line["label"], line["labelCls"]), ("Modules", "cap omod__k"), "the label in the list head's type")
+            self.assertEqual(line["after"], "bsl", "under the spot list")
+            self.check_value(line["v"], LONG, "the row's block")
+            self.assertTrue(all(x["on"] and x["whole"] for x in line["v"]["rungs"]), "the open row holds both rungs (landscape)")
+            self.snap("table-open_L-off")
+            self.click_name(b)
+            t = self.rows()
+            self.assertEqual([x["id"] for x in t["mods"]], [b], "one row open at a time")
+            self.check_value(t["mods"][0]["v"], self.catalog[b]["modules"], "the model's own block")
+            self.click_name(b)
+            self.assertEqual(self.rows()["any"], 0, "a second click closes it")
+            # a picked ore draws its own block (the pick's, not the row's), above its LOWEST choice
+            self.click_name(picked)
+            t = self.rows()
+            self.check_value(t["mods"][0]["v"], GOLD, "a picked ore's own block")
+            self.assertEqual((t["mods"][0]["after"], t["mods"][0]["before"]), ("bsl", "orow__q"), "between the list and LOWEST")
+            self.page.size(1080, 1920)
+            self.page.js("document.documentElement.dataset.terminal = 'on'")
+            time.sleep(0.5)
+            t = self.rows()
+            self.assertTrue(all(x["on"] and x["whole"] for x in t["mods"][0]["v"]["rungs"]), "the open row holds both rungs (P-on)")
+            self.snap("table-picked-open_P-on")
+            self.click_name(picked)
+        finally:
+            self.page.js("window.__pk.catEdit = null")
+            self.close_table()
+
+    def test_9_an_older_payload_is_drawn_as_before(self):
+        """No `modules` key (a model from before T544): no MODULES line on any card or open row, and each
+        card's facts the same nodes as a drawing with a block, the line's own nodes taken out."""
+        for picks in (2, 4):
+            with self.subTest(picks=picks):
+                strip = ("(() => Array.from(document.querySelectorAll('#view-host .ore .ofacts')).map((d) => {"
+                         " const c = d.cloneNode(true); c.querySelectorAll('.omod__across, .omod').forEach((n) => n.remove());"
+                         " c.querySelectorAll('.is-cut').forEach((n) => n.classList.remove('is-cut'));"
+                         " return c.outerHTML; }))()")
+                ncols = ("Array.from(document.querySelectorAll('#view-host .ore .ofacts')).map((d) =>"
+                         " getComputedStyle(d).gridTemplateColumns.split(' ').length)")
+                self.show(self.ores[:picks], [GOLD])
+                withb, colsb = self.page.js(strip), self.page.js(ncols)
+                _, cards = self.show(self.ores[:picks], ["older"])
+                self.assertEqual([c["omods"] for c in cards], [0] * picks, "no MODULES node")
+                self.assertNotIn("modules", [k for c in cards for k, _, _ in c["kinds"]])
+                self.assertEqual(self.page.js(strip), withb, "the facts are the nodes they were")
+                self.assertEqual(self.page.js(ncols), colsb, "the grid's columns as they were")
+        # the ore table: the list as before, LOWEST right under it, no line
+        self.show(self.ores[:1], ["older"], "if (p.board.picks) { p.board.picks.catalog_rev = 'T552 older';"
+                  " for (const x of p.board.picks.ores || []) delete x.modules; }")
+        self.page.js("window.__pk.catEdit = (a) => { for (const r of a.ores) delete r.modules; a.rev = 'T552 older'; return a; }")
+        try:
+            self.open_table()
+            self.click_name(self.ores[0])
+            t = self.rows()
+            self.assertTrue(self.page.wait("!document.querySelector('#layer .omod')", 10), "a MODULES line from an older payload")
+            t = self.rows()
+            self.assertEqual((t["open"], t["any"]), ([self.ores[0]], 0))
+            nxt = self.page.js("(() => { const l = document.querySelector('#layer .orow--open > .bsl');"
+                               " return l && l.nextElementSibling ? l.nextElementSibling.className : null; })()")
+            self.assertEqual(nxt, "orow__q", "LOWEST right under the list, as before")
+            self.click_name(self.ores[0])
+        finally:
+            self.page.js("window.__pk.catEdit = null")
+            self.close_table()
+
+    def test_10_the_across_column_keeps_a_cards_grid(self):
+        """A card with one column of facts (no crafts, so no second column) keeps one column of the grid with
+        the line across it: the column across does not count as a second one."""
+        for edit in ("for (const o of p.board.model.ores) o.crafts = null;",
+                     "for (const o of p.board.model.ores) { o.crafts = null; o.best_spots = null; }"):
+            with self.subTest(edit=edit):
+                self.show(self.ores[:1], [GOLD], edit)
+                g = self.page.js("(() => { const d = document.querySelector('#view-host .ore .ofacts');"
+                                 " return [Array.from(d.children).map((n) => n.className), getComputedStyle(d).gridTemplateColumns.split(' ').length]; })()")
+                self.assertEqual(g[0][-2 if "best_spots = null" not in edit else -1], "ofacts__col omod__across")
+                self.assertEqual(g[1], 1, "one column of the grid: %s" % g[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

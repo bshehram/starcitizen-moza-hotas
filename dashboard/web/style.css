@@ -1089,6 +1089,28 @@ body.is-offline .band { display: none; }
 .bsl__share, .bsl__d { text-align: right; }
 .bsl__share { color: var(--c-text); }
 .bsl__ref { overflow: hidden; text-overflow: ellipsis; }
+
+/* T552: an ore's mining modules, the MODULES line (DECISIONS PG-22; design/modules/DESIGN.md, option A, its
+   modules.css taken in for the line form). On a card an .ofact (the label column and value type of SELL,
+   CRAFTS, QUALITY, MOST), a kind of line the fit drops and puts back whole at 2.65: on a full card a column of
+   its own across the card under the two columns and above the spot list; on a half card in the one column
+   after BEST, the set alone. The value is one line: the set (never cut), then each rung whole; a rung that
+   does not fit wraps out of sight, the last first (the second line of the ore table's rows works the same
+   way). A fired module carries a FIRED tag: the label type in a 1 px box of its own color, the Take / Skip
+   tag's look (.q) at the line's height; an always-on module carries nothing. No new color, type size or line
+   width: every value is a token the stylesheet already has. */
+.ofacts > .omod__across { grid-column: 1 / -1; }
+/* the column across does not count as a second column: a card keeps the grid it had without the line */
+.ofacts:has(> .omod__across):not(:has(> .ofacts__col:not(.omod__across) ~ .ofacts__col:not(.omod__across))) {
+  grid-template-columns: minmax(0, 1fr); }
+.omod__v { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); row-gap: 0; min-width: 0;
+           line-height: 1.25; max-height: 1.25em; overflow: hidden; }
+.omod__v > .omod__set { margin-right: var(--s-2); }   /* 16 px from the set to the first rung, 8 between rungs */
+.omod__set, .omod__rung { flex: none; white-space: nowrap; }
+.omod__set b { color: var(--c-text); font-weight: 500; }
+.omod__x { color: var(--c-text); font-weight: 500; }
+.omod__fire { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase;
+              color: var(--c-text-3); border: 1px solid currentColor; padding: 0 3px 0 5px; }
 .read--one .read__sub { gap: var(--s-2); }
 .reads--one { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .ores__cards { display: grid; gap: var(--s-4); min-width: 0; }
@@ -2413,6 +2435,11 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .ochev { font-size: 18px; margin-left: var(--s-2); vertical-align: -3px; color: var(--c-text-3); }
 .orow--open .ochev { transform: rotate(180deg); color: var(--c-accent); }
 .orow > .bsl { grid-column: 2 / -1; margin-top: var(--s-2); justify-self: start; max-width: 100%; }
+/* T552: the MODULES line under the open row's spot list, the label as the list's head has it */
+.orow > .omod { grid-column: 2 / -1; display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; max-width: 100%;
+                margin-top: var(--s-1); font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.orow > .omod .omod__k { flex: none; letter-spacing: .16em; text-transform: uppercase; }
+.orow > .omod .omod__v { flex: 0 1 auto; }
 .orow--open { background: var(--c-pane); }
 .orow--open.orow--picked { box-shadow: inset 3px 0 0 var(--c-accent); }
 .otab__state { padding: var(--s-6) 0; }

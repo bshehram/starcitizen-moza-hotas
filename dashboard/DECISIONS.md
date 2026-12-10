@@ -34,7 +34,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-41
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-20
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-22
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
@@ -982,6 +982,26 @@ hook of its own, `under`; the contract table's `lines` stand before the second l
 T534 (`scdash/bestspots.py`, VW-42, VW-43), the page by T536 (`web/app.js`, `web/style.css`, tests
 `tests/test_page_bestspots.py`). Not yet seen on the side monitor. *Source:* the design and its captures,
 `design/bestspots/`; [`STATE.md`][state], "Best spots".
+
+**PG-22. Each ore's mining modules: the MODULES line across the card (design option A), at 2.65 (Dec 9).**
+The user asked (through T544) for "a small 'recommended modules' area" beside an ore's best spots: which two
+modules to fit to the Golem's Pitman laser, and what to change to when a rock reads impossible. The model
+(T544 stage M, `ac73f69`) sends the block with no words; the Designer (T549) drew two options on the built
+page, and at about 3:35 PM the user chose **A, "across"**: one line across a full Mining card, under the two
+columns and above the spot list, `MODULES Rieger-C3 + Rieger-C3 · if impossible: Overrun + Overrun ×1.4 ·
+Surge + Surge [FIRED] ×2.5`. With it, as the design recommended: the level **2.65** (the line gives way just
+after the spot list and before CRAFTS); whole rungs leave when the width runs out, the last first, and the
+default pair is never cut; the label MODULES; a boxed FIRED tag after a fired module, none for an always-on
+one; the ratio as "×1.4" with its meaning in the title; twin pairs written out; half cards with the default
+pair alone (the rungs in the title); the gadget (the Sabir) in the title only; in the ore table the line under
+an open row's spot list; a hand or ROC ore "None mined by hand" or "None mined with a ROC", an unknown block
+"?". Not chosen: **B, "ladder"** (in the first column under SELL, a line per rung, at 2.75: free beside a full
+second column, but three lines, and wrapped in a two-card row). Built by T552 (`app.js`, `style.css`,
+`tests/test_page_modules.py`). Measured with the model's first ore picked alone, the line costs the controls'
+type in the two frames with the terminal on (18 to 12 px in portrait, 16 to 12 in landscape, every card line
+kept); the design's own table, on invented picks, had it costing nothing in portrait with the terminal. Not
+yet seen on the side monitor. *Source:* the design and its captures, `design/modules/`; [`STATE.md`][state],
+"Mining modules".
 
 ## 6. Settings: color, light look, layout
 

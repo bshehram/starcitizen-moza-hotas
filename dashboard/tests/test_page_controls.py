@@ -131,7 +131,8 @@ class Static(unittest.TestCase):
 
 # What each state message left drawn, logged right after the page's own handler ran (so in the render
 # of that message), with the word written into it first. With `older` set, the Mining model's picked
-# ores lose their `best_spots`, as a service from before T534 sends them: each card keeps FOUND (PG-21).
+# ores lose their `best_spots` and their `modules`, as a service from before T534 sends them: each card keeps
+# FOUND (PG-21) and draws no MODULES line (T552, PG-22).
 CTL_HOOK = r"""
 (() => {
   const Real = window.EventSource;
@@ -151,7 +152,7 @@ CTL_HOOK = r"""
       }
       if (bd && bd.view) bd.view.picked = false;          // drawn as if the view came by itself: no hand-pick bar
       if (c.keys && m && m.view === "cargo") m.keys = JSON.parse(JSON.stringify(c.keys));
-      if (c.older && m && Array.isArray(m.ores)) for (const o of m.ores) if (o && typeof o === "object") delete o.best_spots;
+      if (c.older && m && Array.isArray(m.ores)) for (const o of m.ores) if (o && typeof o === "object") { delete o.best_spots; delete o.modules; }
       fn({ data: JSON.stringify(p) });
       const host = document.getElementById("view-host");
       c.n++;
