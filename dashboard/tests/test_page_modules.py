@@ -1,6 +1,9 @@
-"""Each ore's mining modules on the page, the MODULES line (T552; DECISIONS PG-22; design/modules/DESIGN.md,
-option A "across"): the line across a full Mining card under the two columns and above the spot list, the set
-alone on a half card, and the line under the ore table's open row.
+"""Each ore's mining modules on the page, the MODULES line (T552, T559; DECISIONS PG-22;
+design/modules/DESIGN.md, option B "ladder", the user's choice of Dec 9 over A "across"): on a full Mining
+card the ladder at the end of the first column, under SELL (the set on its line, each rung on a line of its
+own), the set alone on a half card, and the line under the ore table's open row. The line gives way at 2.75,
+before the spot list, and costs nothing: in each frame, with one pick and with two, the controls' type and
+every other kind of card line are what they are without the `modules` key (test_11).
 
 One service on samples/run_a.log at the arrival at ARC-L4, with no plan; Mining is hand-picked and the ores
 are picked through the service, so the cards and the catalog carry the model's own `modules`
@@ -10,8 +13,8 @@ hand, ROC and unknown ore, a mass, and an older payload with no `modules` at all
 drawing with the words want() makes from the block the page was given (the design's words): the page
 ranks nothing and invents no figure.
 
-`T552_CAPTURES=<folder>` saves a capture of each frame of the giving-way test and of the open row. Skips
-without Edge."""
+`T552_CAPTURES=<folder>` saves a capture of each frame of the giving-way test and of the cost test (the
+model's own blocks), and of the open row. Skips without Edge."""
 
 import json
 import math
@@ -26,9 +29,9 @@ import test_page_browser as PB
 
 # the four frames of the design: portrait and landscape, the terminal's band on and off
 FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 1920, 1080, "on"), ("L-off", 1920, 1080, "off"))
-# the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first; MODULES at 2.65,
-# after the spot list and before CRAFTS (the user's choice, DECISIONS PG-22)
-LEVEL = {"sell": 2.5, "crafts": 2.6, "modules": 2.65, "spots": 2.7, "best": 2.7, "found": 2.7, "quality": 2.8, "most": 2.9}
+# the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first; MODULES at 2.75,
+# after QUALITY and before the spot list (design option B, the user's choice, DECISIONS PG-22; T559)
+LEVEL = {"sell": 2.5, "crafts": 2.6, "spots": 2.7, "best": 2.7, "found": 2.7, "modules": 2.75, "quality": 2.8, "most": 2.9}
 
 UNKNOWN = "Not known: the module table has no entry for this ore, or it did not load"
 HAND = "Mined by hand, not with the ship laser: no module applies"
@@ -65,10 +68,12 @@ def names(x):
     return isinstance(x, list) and len(x) > 0 and all(isinstance(s, str) and s for s in x)
 
 
-def want(m, rungs=True):
-    """The line the design draws for a block: {set, rungs: [(text, tags)], title}. A rung's text is its
-    lead ("if impossible:" for the first, "·" for the second), the pair with " Fired" after each fired
-    name (once after a twin pair both fired), and the ratio as "×1.4"; tags, its FIRED tags."""
+def want(m, form="ladder"):
+    """The value the design draws for a block in one of its forms ("ladder" a full card's, "line" the open
+    row's, "set" a half card's): {set, rungs: [(text, tags)], title}. A rung's text is its lead (the ladder:
+    "if impossible" for the first, "then" for the second; the line: "if impossible:" and "·"), the pair with
+    " Fired" after each fired name (once after a twin pair both fired), and the ratio as "×1.4"; tags, its
+    FIRED tags. The set form has no rung."""
     if not isinstance(m, dict):
         return {"set": "?", "rungs": [], "title": UNKNOWN}
     if m.get("mode") == "hand":
@@ -97,7 +102,8 @@ def want(m, rungs=True):
                     parts[-1] += " Fired"
                     tags += 1
             text = " + ".join(parts)
-        out.append(("%s %s ×%s" % ("·" if i else "if impossible:", text, r1(r["ratio"])), tags))
+        lead = ("then" if i else "if impossible") if form == "ladder" else ("·" if i else "if impossible:")
+        out.append(("%s %s ×%s" % (lead, text, r1(r["ratio"])), tags))
         which = (" (always on)" if not fire else ", fired," if len(fire) >= len(mods) else " (%s fired)" % " and ".join(fire))
         titles.append(" + ".join(mods) + which + " breaks a rock " + r1(r["ratio"]) + " times as heavy")
     base = "two " + setup[0] if len(setup) == 2 and setup[0] == setup[1] else " + ".join(setup)
@@ -107,17 +113,23 @@ def want(m, rungs=True):
     g = m.get("gadget")
     if isinstance(g, dict) and isinstance(g.get("name"), str) and g["name"] and isinstance(g.get("ratio"), (int, float)):
         title += " A %s on the rock: %s times." % (g["name"], r1(g["ratio"])[:-2] if r1(g["ratio"]).endswith(".0") else r1(g["ratio"]))
-    return {"set": " + ".join(setup) + (" " + reach if reach else ""), "rungs": out if rungs else [], "title": title}
+    return {"set": " + ".join(setup) + (" " + reach if reach else ""), "rungs": out if form != "set" else [], "title": title}
 
 
-# One MODULES value as drawn (a card's or the open row's): the set, each rung (text, FIRED tags, the tags'
-# look, on the line or wrapped out of sight, whole), the title; and where the set and the value stand.
+# One MODULES value as drawn (a card's or the open row's): its form, the set, each rung (text, FIRED tags, the
+# tags' look, in sight or wrapped out of sight, whole, where it stands, and whether every name, tag and figure
+# in it is whole inside the value's box), the title; and where the set and the value stand.
 VALUE = r"""
+// a node's contents as drawn: a ladder's rows are grid items as wide as the column, so the set is measured
+// by what it holds
+const modInk = (n) => { const g = document.createRange(); g.selectNodeContents(n); return g.getBoundingClientRect(); };
 const modValueRead = (v) => {
   const vr = v.getBoundingClientRect();
   const set = v.querySelector(':scope > .omod__set');
-  const sr = set.getBoundingClientRect();
-  return { set: set.textContent, title: v.title, drawn: v.getClientRects().length > 0,
+  const sr = modInk(set);
+  const inside = (p) => { const pr = p.getBoundingClientRect();
+    return pr.left >= vr.left - 0.5 && pr.right <= vr.right + 0.5 && pr.top >= vr.top - 0.5 && pr.bottom <= vr.bottom + 1; };
+  return { form: v.className, set: set.textContent, title: v.title, drawn: v.getClientRects().length > 0, setBottom: sr.bottom,
     setWhole: sr.left >= vr.left - 0.5 && sr.right <= vr.right + 0.5 && sr.top >= vr.top - 0.5 && sr.bottom <= vr.bottom + 1,
     lines: Math.round(vr.height / parseFloat(getComputedStyle(v).lineHeight)),
     rungs: Array.from(v.querySelectorAll(':scope > .omod__rung')).map((r) => {
@@ -126,7 +138,8 @@ const modValueRead = (v) => {
       return { text: r.textContent, tags: tags.length,
                tagLook: tags.map((t) => { const s = getComputedStyle(t); return [s.textTransform, s.borderTopStyle, s.borderTopWidth, s.fontSize]; }),
                on: rr.top < vr.bottom - 1, whole: rr.right <= vr.right + 0.5 && rr.bottom <= vr.bottom + 1 && rr.left >= vr.left - 0.5,
-               below: rr.top >= vr.bottom - 0.5 };
+               below: rr.top >= vr.bottom - 0.5, top: rr.top, bottom: rr.bottom,
+               piecesWhole: Array.from(r.querySelectorAll('.bq, .omod__pair, .omod__fire, .omod__x')).every(inside) };
     }) };
 };
 """
@@ -275,15 +288,29 @@ class ModulesInTheBrowser(unittest.TestCase):
         Path(shots).mkdir(parents=True, exist_ok=True)
         (Path(shots) / (name + ".png")).write_bytes(base64.b64decode(data))
 
-    def check_value(self, v, m, where, rungs=True):
-        w = want(m, rungs)
+    def check_value(self, v, m, where, form="ladder"):
+        w = want(m, form)
+        self.assertEqual(v["form"], "omod__v omod__v--" + form, "%s: the form" % where)
         self.assertEqual(v["set"], w["set"], "%s: the set" % where)
         self.assertEqual([(r["text"], r["tags"]) for r in v["rungs"]], w["rungs"], "%s: the rungs" % where)
         self.assertEqual(v["title"], w["title"], "%s: the title" % where)
 
+    def check_ladder(self, v, where):
+        """A ladder as drawn: the set whole; every rung in sight and whole, each on a line of its own below
+        the one before it (the first below the set), no name, tag or figure cut or past the value's box."""
+        self.assertTrue(v["setWhole"], "%s: the set cut" % where)
+        rs = v["rungs"]
+        self.assertTrue(all(x["on"] and x["whole"] for x in rs), "%s: a rung out of sight or cut" % where)
+        self.assertTrue(all(x["piecesWhole"] for x in rs), "%s: a name, tag or figure cut or past its box" % where)
+        for i, x in enumerate(rs):
+            self.assertGreaterEqual(x["top"], (rs[i - 1]["bottom"] if i else v["setBottom"]) - 0.5,
+                                    "%s: rung %d is not on a line of its own" % (where, i + 1))
+
     # --- the cards
-    def test_1_one_pick_draws_the_line_across_the_card(self):
-        # the model's own block, then the design's two-rung block
+    def test_1_one_pick_draws_the_ladder_under_sell(self):
+        # the model's own block, then the design's two-rung block, in the user's frame (portrait, the
+        # terminal on), where one pick draws the ladder (test_11 prints where else it shows)
+        self.frame(*FRAMES[0][1:])
         for name, blocks in (("the model's", None), ("two rungs", [GOLD])):
             with self.subTest(name):
                 m, cards = self.show(self.ores[:1], blocks)
@@ -295,46 +322,68 @@ class ModulesInTheBrowser(unittest.TestCase):
                 mod = c["mod"]
                 self.assertIsNotNone(mod, "no MODULES line")
                 self.assertEqual((mod["label"], mod["level"], mod["cls"]), ("Modules", LEVEL["modules"], "ofact omod"))
-                self.assertEqual(mod["col"], "ofacts__col omod__across", "a column of its own across the card")
+                self.assertEqual((mod["col"], mod["colPrev"], mod["colNext"]), ("ofacts__col", None, "ofacts__col"),
+                                 "in the first column, beside the second")
+                self.assertEqual((mod["prev"], mod["next"]), ("sell", None), "under SELL, the column's last line")
                 self.assertEqual(mod["inDl"], "DL")
-                self.assertEqual(mod["colPrev"], "ofacts__col", "under the two columns")
-                self.assertEqual(mod["colNext"], "spots", "above the spot list")
-                self.assertEqual([x.replace(" is-cut", "") for x in c["dl"]], ["ofacts__col", "ofacts__col", "ofacts__col omod__across", "bsl"])
+                self.assertEqual([x.replace(" is-cut", "") for x in c["dl"]], ["ofacts__col", "ofacts__col", "bsl"])
                 self.assertEqual([k for k, _, _ in c["kinds"]].count("modules"), 1)
                 self.check_value(mod["v"], o["modules"], name)
-                self.assertFalse(mod["cut"], "%s: one pick, landscape: the line is drawn" % name)
-                self.assertTrue(mod["v"]["setWhole"])
-                self.assertEqual(mod["v"]["lines"], 1, "one line high")
-                self.assertTrue(all(r["on"] and r["whole"] for r in mod["v"]["rungs"]), "a lone card holds both rungs whole")
+                self.assertFalse(mod["cut"], "%s: one pick, P-on: the line is drawn" % name)
+                self.check_ladder(mod["v"], name)
+                self.assertEqual(mod["v"]["lines"], 1 + len(mod["v"]["rungs"]), "the set on its line, each rung on one of its own")
+                if blocks:
+                    self.assertEqual(len(mod["v"]["rungs"]), 2)
 
-    def test_2_rungs_drop_whole_when_narrow_and_the_set_is_never_cut(self):
-        """The value made narrower, a pixel step at a time, from its own width to the set's: the rungs on
-        the line are always a leading part of them, each whole; the next rung goes below, out of sight;
-        the set stays whole and first; and every count, two, one and none, is met on the way down."""
+    def narrow(self, sel):
+        """The value at `sel` made narrower, a pixel step at a time, from its own width to its widest piece
+        that never wraps (the set, a name, a tag or a figure): [width, the value as read] at each step."""
+        return self.page.js("(() => {" + VALUE + r"""
+          return (() => {
+            const v = document.querySelector(%s);
+            const full = Math.ceil(v.getBoundingClientRect().width);
+            const least = Math.max(...Array.from(v.querySelectorAll('.omod__set, .omod__pair, .omod__fire, .omod__x'))
+                                   .map((p) => Math.ceil(modInk(p).width)));
+            const out = [];
+            for (let w = full; w >= least; w -= 2) { v.style.width = w + 'px'; out.push([w, modValueRead(v)]); }
+            v.style.width = '';
+            return out;
+          })(); })()""" % json.dumps(sel))
+
+    def narrow_line(self, sel, name):
+        """The line form narrowed (the open row's): the rungs on the line are always a leading part of them,
+        each whole; the next rung goes below, out of sight; the set stays whole and first; one line high; and
+        every count, two, one and none, is met on the way down."""
+        seen = set()
+        for w, v in self.narrow(sel):
+            on = [x["on"] for x in v["rungs"]]
+            k = on.count(True)
+            seen.add(k)
+            self.assertEqual(on, [True] * k + [False] * (len(on) - k), "%s at %d px: the rungs on the line lead" % (name, w))
+            self.assertTrue(all(x["whole"] for x in v["rungs"] if x["on"]), "%s at %d px: a rung on the line is cut" % (name, w))
+            self.assertTrue(all(x["below"] for x in v["rungs"] if not x["on"]), "%s at %d px: a rung half in sight" % (name, w))
+            self.assertTrue(v["setWhole"], "%s at %d px: the set cut" % (name, w))
+            self.assertEqual(v["lines"], 1, "%s at %d px: the line grew" % (name, w))
+        self.assertEqual(seen, {0, 1, 2}, "%s: every count of rungs met" % name)
+
+    def test_2_the_ladder_wraps_between_words_and_keeps_every_rung(self):
+        """The ladder made narrower, a pixel step at a time, from the column's width to its widest piece:
+        every rung stays in sight, whole and on a line of its own below the one before; no name, tag or
+        figure is cut or painted past the value's box; the set stays whole and first; and on the way down a
+        rung wraps onto a second line (as in a two-card row's first column, DESIGN.md). In P-on, where one
+        pick draws the ladder."""
+        self.frame(*FRAMES[0][1:])
         for name, block in (("two rungs", GOLD), ("longest names", LONG)):
             with self.subTest(name):
-                _, cards = self.show(self.ores[:1], [block])
-                r = self.page.js("(() => {" + VALUE + r"""
-                  return (() => {
-                    const v =document.querySelector('#view-host .ofact[data-group="modules"] .omod__v');
-                    const full = Math.ceil(v.getBoundingClientRect().width);
-                    const set = Math.floor(v.querySelector('.omod__set').getBoundingClientRect().width);
-                    const out = [];
-                    for (let w = full; w >= set; w -= 2) { v.style.width = w + 'px'; out.push([w, modValueRead(v)]); }
-                    v.style.width = '';
-                    return out;
-                  })(); })()""")
-                seen = set()
+                self.show(self.ores[:1], [block])
+                r = self.narrow('#view-host .ofact[data-group="modules"] .omod__v')
+                self.assertGreater(len(r), 10, "%s: too few steps" % name)
+                grew = False
                 for w, v in r:
-                    on = [x["on"] for x in v["rungs"]]
-                    k = on.count(True)
-                    seen.add(k)
-                    self.assertEqual(on, [True] * k + [False] * (len(on) - k), "%s at %d px: the rungs on the line lead" % (name, w))
-                    self.assertTrue(all(x["whole"] for x in v["rungs"] if x["on"]), "%s at %d px: a rung on the line is cut" % (name, w))
-                    self.assertTrue(all(x["below"] for x in v["rungs"] if not x["on"]), "%s at %d px: a rung half in sight" % (name, w))
-                    self.assertTrue(v["setWhole"], "%s at %d px: the set cut" % (name, w))
-                    self.assertEqual(v["lines"], 1, "%s at %d px: the line grew" % (name, w))
-                self.assertEqual(seen, {0, 1, 2}, "%s: every count of rungs met" % name)
+                    self.check_ladder(v, "%s at %d px" % (name, w))
+                    self.assertEqual(len(v["rungs"]), 2, name)
+                    grew = grew or v["lines"] > 3
+                self.assertTrue(grew, "%s: no rung wrapped on the way down" % name)
 
     def test_3_a_fired_module_carries_the_fired_tag(self):
         m, cards = self.show(self.ores[:3], [GOLD, COPPER, LONG])
@@ -342,9 +391,9 @@ class ModulesInTheBrowser(unittest.TestCase):
             self.check_value(c["mod"]["v"], o["modules"], o["name"])
         gold, copper, long_ = (c["mod"]["v"]["rungs"] for c in cards)
         self.assertEqual([x["tags"] for x in gold], [0, 1], "always on: no tag; a twin pair both fired: one tag")
-        self.assertEqual(gold[1]["text"], "· Surge + Surge Fired ×2.5", "the tag after the pair")
-        self.assertEqual(copper[0]["text"], "if impossible: Rieger-C3 + Surge Fired ×1.2", "the tag after the fired name only")
-        self.assertEqual(long_[1]["text"], "· Stampede + Stampede Fired ×10.6")
+        self.assertEqual(gold[1]["text"], "then Surge + Surge Fired ×2.5", "the tag after the pair")
+        self.assertEqual(copper[0]["text"], "if impossible Rieger-C3 + Surge Fired ×1.2", "the tag after the fired name only")
+        self.assertEqual(long_[1]["text"], "then Stampede + Stampede Fired ×10.6")
         for x in gold[1:] + copper:
             self.assertEqual(x["tagLook"], [["uppercase", "solid", "1px", "18px"]], "the label type in a 1 px box")
 
@@ -354,7 +403,7 @@ class ModulesInTheBrowser(unittest.TestCase):
         for o, c in zip(m["ores"], cards):
             mod = c["mod"]
             self.assertIsNotNone(mod, o["name"])
-            self.check_value(mod["v"], o["modules"], o["name"], rungs=False)
+            self.check_value(mod["v"], o["modules"], o["name"], form="set")
             self.assertEqual(want(o["modules"])["title"], mod["v"]["title"], "the rungs in the title")
             self.assertEqual(mod["v"]["rungs"], [], "no rung drawn on a half card")
             self.assertEqual(mod["col"], "ofacts__col", "in the one column")
@@ -395,10 +444,10 @@ class ModulesInTheBrowser(unittest.TestCase):
 
     def test_7_the_frames_give_way_in_order(self):
         """In each frame, with one to four picks: a kind of line is drawn on every card or on none, and the
-        kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, MODULES, the list or BEST,
-        QUALITY, MOST); the card's name is whole; the MODULES line one line high, its set whole and inside
-        the card, its rungs on the line a leading part of them, each whole; no text under 18 px outside the
-        controls block; the view does not scroll."""
+        kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, the list or BEST, MODULES,
+        QUALITY, MOST); the card's name is whole; the MODULES value's set whole and inside the card; on a
+        full card the ladder with every rung in sight, whole and on a line of its own, on a half card the set
+        alone, one line high; no text under 18 px outside the controls block; the view does not scroll."""
         blocks = [GOLD, QUAN, IRON, COPPER]
         for picks in (1, 2, 3, 4):
             self.show(self.ores[:picks], blocks)
@@ -420,10 +469,12 @@ class ModulesInTheBrowser(unittest.TestCase):
                     if c["mod"]:
                         mv = c["mod"]
                         self.assertTrue(mv["setWhole"] and mv["inCard"], "%s: the set cut or past its card" % where)
-                        self.assertEqual(mv["lines"], 1, "%s: the line is more than one line high" % where)
+                        if mv["form"].endswith("--set"):
+                            self.assertEqual((mv["lines"], mv["rungs"]), (1, []), "%s: a half card's set alone, one line" % where)
+                        else:
+                            self.assertEqual(mv["form"], "omod__v omod__v--ladder", where)
+                            self.check_ladder(mv, where)
                         flags = [x["on"] for x in mv["rungs"]]
-                        self.assertEqual(flags, sorted(flags, reverse=True), "%s: a rung on the line after one out of sight" % where)
-                        self.assertTrue(all(x["whole"] for x in mv["rungs"] if x["on"]), "%s: a rung on the line is cut" % where)
                         rungs.append("%d/%d" % (flags.count(True), len(flags)))
                 self.assertEqual(r["small"], [], "%s: text under 18 px" % where)
                 self.assertFalse(r["over"], "%s: the view scrolls" % where)
@@ -480,19 +531,21 @@ class ModulesInTheBrowser(unittest.TestCase):
             line = t["mods"][0]
             self.assertEqual((line["label"], line["labelCls"]), ("Modules", "cap omod__k"), "the label in the list head's type")
             self.assertEqual(line["after"], "bsl", "under the spot list")
-            self.check_value(line["v"], LONG, "the row's block")
+            self.check_value(line["v"], LONG, "the row's block", form="line")
             self.assertTrue(all(x["on"] and x["whole"] for x in line["v"]["rungs"]), "the open row holds both rungs (landscape)")
+            self.narrow_line("#layer .orow > .omod > .omod__v", "the open row, longest names")
             self.snap("table-open_L-off")
             self.click_name(b)
             t = self.rows()
             self.assertEqual([x["id"] for x in t["mods"]], [b], "one row open at a time")
-            self.check_value(t["mods"][0]["v"], self.catalog[b]["modules"], "the model's own block")
+            self.check_value(t["mods"][0]["v"], self.catalog[b]["modules"], "the model's own block", form="line")
             self.click_name(b)
             self.assertEqual(self.rows()["any"], 0, "a second click closes it")
             # a picked ore draws its own block (the pick's, not the row's), above its LOWEST choice
             self.click_name(picked)
             t = self.rows()
-            self.check_value(t["mods"][0]["v"], GOLD, "a picked ore's own block")
+            self.check_value(t["mods"][0]["v"], GOLD, "a picked ore's own block", form="line")
+            self.narrow_line("#layer .orow > .omod > .omod__v", "the open row, two rungs")
             self.assertEqual((t["mods"][0]["after"], t["mods"][0]["before"]), ("bsl", "orow__q"), "between the list and LOWEST")
             self.page.size(1080, 1920)
             self.page.js("document.documentElement.dataset.terminal = 'on'")
@@ -511,7 +564,7 @@ class ModulesInTheBrowser(unittest.TestCase):
         for picks in (2, 4):
             with self.subTest(picks=picks):
                 strip = ("(() => Array.from(document.querySelectorAll('#view-host .ore .ofacts')).map((d) => {"
-                         " const c = d.cloneNode(true); c.querySelectorAll('.omod__across, .omod').forEach((n) => n.remove());"
+                         " const c = d.cloneNode(true); c.querySelectorAll('.omod').forEach((n) => n.remove());"
                          " c.querySelectorAll('.is-cut').forEach((n) => n.classList.remove('is-cut'));"
                          " return c.outerHTML; }))()")
                 ncols = ("Array.from(document.querySelectorAll('#view-host .ore .ofacts')).map((d) =>"
@@ -542,17 +595,63 @@ class ModulesInTheBrowser(unittest.TestCase):
             self.page.js("window.__pk.catEdit = null")
             self.close_table()
 
-    def test_10_the_across_column_keeps_a_cards_grid(self):
-        """A card with one column of facts (no crafts, so no second column) keeps one column of the grid with
-        the line across it: the column across does not count as a second one."""
-        for edit in ("for (const o of p.board.model.ores) o.crafts = null;",
-                     "for (const o of p.board.model.ores) { o.crafts = null; o.best_spots = null; }"):
-            with self.subTest(edit=edit):
-                self.show(self.ores[:1], [GOLD], edit)
-                g = self.page.js("(() => { const d = document.querySelector('#view-host .ore .ofacts');"
-                                 " return [Array.from(d.children).map((n) => n.className), getComputedStyle(d).gridTemplateColumns.split(' ').length]; })()")
-                self.assertEqual(g[0][-2 if "best_spots = null" not in edit else -1], "ofacts__col omod__across")
-                self.assertEqual(g[1], 1, "one column of the grid: %s" % g[0])
+    def test_10_with_no_sell_the_first_column_holds_modules_alone(self):
+        """With no SELL the first column holds MODULES alone, beside the second column; when the line gives
+        way the card keeps the grid it has without the `modules` key (one column, the second column's lines
+        at its full width). With no second column (no crafts) the card is one column, SELL then MODULES."""
+        cols = ("(() => { const d = document.querySelector('#view-host .ore .ofacts');"
+                " return { cols: Array.from(d.querySelectorAll(':scope > .ofacts__col')).map((c) =>"
+                " Array.from(c.children).map((n) => n.dataset.group)), n: getComputedStyle(d).gridTemplateColumns.split(' ').length,"
+                " w: Array.from(d.querySelectorAll(':scope > .ofacts__col')).map((c) => c.getBoundingClientRect().width).pop() }; })()")
+        no_sell = "for (const o of p.board.model.ores) o.sell = null;"
+        self.frame(*FRAMES[0][1:])                     # P-on: one pick draws the line
+        self.show(self.ores[:1], ["older"], no_sell)
+        older = self.page.js(cols)
+        self.assertEqual((older["n"], len(older["cols"])), (1, 1), "without the key: one column, CRAFTS' %s" % older)
+        self.show(self.ores[:1], [GOLD], no_sell)
+        g = self.page.js(cols)
+        self.assertEqual(g["cols"][0], ["modules"], "MODULES alone in the first column")
+        self.assertEqual(g["cols"][1], older["cols"][0], "the second column as it was")
+        self.assertEqual(g["n"], 2, "beside the second column")
+        cut = self.page.js("(() => { const f = document.querySelector('#view-host .ofact[data-group=\"modules\"]');"
+                           " f.classList.add('is-cut'); const r = %s; f.classList.remove('is-cut'); return r; })()" % cols)
+        self.assertEqual(cut["n"], 1, "given way: the one-column grid it has without the key")
+        self.assertAlmostEqual(cut["w"], older["w"], delta=1, msg="given way: the second column at its full width")
+        self.show(self.ores[:1], [GOLD], "for (const o of p.board.model.ores) o.crafts = null;")
+        g = self.page.js(cols)
+        self.assertEqual((g["cols"], g["n"]), ([["sell", "modules"]], 1), "no crafts: one column, SELL then MODULES")
+
+    def test_11_the_line_costs_nothing_in_any_frame(self):
+        """In the four frames, with one pick and with two, with the model's own blocks and with the design's
+        two-rung ones: the controls block's type is what it is without the `modules` key, and every other
+        kind of card line drawn without the key is drawn with it, no more and no fewer (DESIGN.md, B at 2.75:
+        the ladder stands beside the second column and gives way before the spot list). Where the line itself
+        shows is printed, not asserted."""
+        variants = (("without", ["older"]), ("the model's", None), ("two rungs", [GOLD, QUAN]))
+        for picks in (1, 2):
+            seen = {}
+            for vname, blocks in variants:
+                self.show(self.ores[:picks], blocks)
+                for name, w, h, term in FRAMES:
+                    self.frame(w, h, term)
+                    r = self.page.js(MEASURE)
+                    drawn = [c for c in r["cards"] if c["drawn"]]
+                    on = {k for c in drawn for k, v in c["kinds"].items() if v}
+                    seen[vname, name] = (r["step"], on)
+                    self.assertEqual(r["small"], [], "%d picks, %s, %s: text under 18 px" % (picks, name, vname))
+                    self.assertFalse(r["over"], "%d picks, %s, %s: the view scrolls" % (picks, name, vname))
+                    if vname == "the model's":
+                        self.snap("cost%d_%s" % (picks, name))
+            for name, *_ in FRAMES:
+                base_step, base_on = seen["without", name]
+                for vname, _ in variants[1:]:
+                    step, on = seen[vname, name]
+                    where = "%d picks, %s, %s" % (picks, name, vname)
+                    self.assertEqual(step, base_step, "%s: the controls' type moved" % where)
+                    self.assertEqual(on - {"modules"}, base_on, "%s: another card line moved" % where)
+                    type(self).kept.append("cost %d, %-5s, %-11s: ctl %s as without; modules %s; spots %s"
+                                           % (picks, name, vname, step, "drawn" if "modules" in on else "gave way",
+                                              "drawn" if "spots" in on else "gave way"))
 
 
 if __name__ == "__main__":

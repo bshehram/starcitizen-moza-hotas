@@ -54,10 +54,10 @@ SCENES = {
 # past the sixth ("control") at 2.45, after every card line: the user's answer of Dec 8 (it was 7).
 # A full card's best-spots list ("spots", `.bsl`) and a half card's BEST line ("best") stand in FOUND's
 # place and give way at its level, 2.7, as kinds of card line (T536; DECISIONS PG-21, design/bestspots
-# DESIGN.md "What gives way"). The MODULES line ("modules", T552; DECISIONS PG-22) gives way at 2.65, after
-# the spot list and before CRAFTS, as a kind of card line.
+# DESIGN.md "What gives way"). The MODULES line ("modules", T552, T559; DECISIONS PG-22, design option B)
+# gives way at 2.75, after QUALITY and before the spot list, as a kind of card line.
 ORDER = {"steps": 8, "chip": 6, "foot": 5, "refine": 4,
-         "most": 2.9, "quality": 2.8, "found": 2.7, "spots": 2.7, "best": 2.7, "modules": 2.65, "crafts": 2.6, "sell": 2.5, "control": 2.45,
+         "most": 2.9, "quality": 2.8, "modules": 2.75, "found": 2.7, "spots": 2.7, "best": 2.7, "crafts": 2.6, "sell": 2.5, "control": 2.45,
          "contract": 2.4, "goal": 2.3, "row": 2.2, "controls": 2.15, "list": 2, "ore": 1}
 TYPE_STEPS = ["18", "16", "14", "12"]        # app.js CTL_STEPS, PG-14 (12 px the floor)
 KEEP = 6                                      # app.js CTL_KEEP: the controls never dropped one by one
@@ -140,7 +140,7 @@ ORDER_CHECK = r"""
   // smallest step: the order keeps it out only if it still does not fit. A run is tried by the unit
   // nearest the drawn ones, the last of the run to go: the controls past the sixth (a row taken back
   // leaves no gap above a cut one), the kinds of line (the cards show a leading part of SELL, CRAFTS,
-  // MODULES, FOUND or what stands in its place (the spot list, BEST), QUALITY, MOST: NP-R46).
+  // FOUND or what stands in its place (the spot list, BEST), MODULES, QUALITY, MOST: NP-R46).
   units.forEach((u, i) => {
     if (!isCut(u)) return;
     const later = units.slice(i + 1).filter(isCut);

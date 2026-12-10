@@ -25,9 +25,9 @@ import test_page_browser as PB
 # the four frames of the design (DESIGN.md, "Layout and measurements"): portrait and landscape, the
 # terminal's band on and off
 FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 1920, 1080, "on"), ("L-off", 1920, 1080, "off"))
-# the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first; MODULES (T552,
-# DECISIONS PG-22) at 2.65, after the spot list and before CRAFTS
-LEVEL = {"sell": 2.5, "crafts": 2.6, "modules": 2.65, "spots": 2.7, "best": 2.7, "found": 2.7, "quality": 2.8, "most": 2.9}
+# the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first; MODULES (T552, T559;
+# DECISIONS PG-22, design option B) at 2.75, after QUALITY and before the spot list
+LEVEL = {"sell": 2.5, "crafts": 2.6, "spots": 2.7, "best": 2.7, "found": 2.7, "modules": 2.75, "quality": 2.8, "most": 2.9}
 NO_REF = "The nearest refinery is not known: the spot has no position, or its system has no refinery with one"
 
 # Each card as drawn: its name, its kinds of line (cut or not), the spot list's head, note and rows (each
@@ -297,7 +297,7 @@ class BestSpotsInTheBrowser(unittest.TestCase):
 
     def test_6_the_frames_give_way_in_order(self):
         """In each frame, with one to four picks: a kind of line is drawn on every card or on none, and the
-        kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, MODULES, the list or BEST,
+        kinds drawn are a leading part of the order of keeping (SELL, CRAFTS, the list or BEST, MODULES,
         QUALITY, MOST); the card's name is whole; no cell of the list is cut or painted past its card; no text under
         18 px outside the controls block; the view does not scroll."""
         for picks in (1, 2, 3, 4):

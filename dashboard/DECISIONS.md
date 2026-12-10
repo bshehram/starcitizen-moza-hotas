@@ -983,7 +983,7 @@ T534 (`scdash/bestspots.py`, VW-42, VW-43), the page by T536 (`web/app.js`, `web
 `tests/test_page_bestspots.py`). Not yet seen on the side monitor. *Source:* the design and its captures,
 `design/bestspots/`; [`STATE.md`][state], "Best spots".
 
-**PG-22. Each ore's mining modules: the MODULES line across the card (design option A), at 2.65 (Dec 9).**
+**PG-22. Each ore's mining modules: the MODULES ladder under SELL (design option B), at 2.75 (Dec 9).**
 The user asked (through T544) for "a small 'recommended modules' area" beside an ore's best spots: which two
 modules to fit to the Golem's Pitman laser, and what to change to when a rock reads impossible. The model
 (T544 stage M, `ac73f69`) sends the block with no words; the Designer (T549) drew two options on the built
@@ -999,9 +999,20 @@ an open row's spot list; a hand or ROC ore "None mined by hand" or "None mined w
 second column, but three lines, and wrapped in a two-card row). Built by T552 (`app.js`, `style.css`,
 `tests/test_page_modules.py`). Measured with the model's first ore picked alone, the line costs the controls'
 type in the two frames with the terminal on (18 to 12 px in portrait, 16 to 12 in landscape, every card line
-kept); the design's own table, on invented picks, had it costing nothing in portrait with the terminal. Not
-yet seen on the side monitor. *Source:* the design and its captures, `design/modules/`; [`STATE.md`][state],
-"Mining modules".
+kept); the design's own table, on invented picks, had it costing nothing in portrait with the terminal.
+**Amended at about 6:15 PM: the user switched to B, "ladder"**, because of that measured cost in their own frame
+(portrait with the terminal on, one ore picked: the controls' type 18 to 12 px; landscape with the terminal
+on: 16 to 12), and B was offered as costing nothing in any frame. Built by T559: on a full card the first
+column's last line, under SELL, the set on its line and each rung on a line of its own ("if impossible", then
+"then"), at **2.75** (after QUALITY, before the spot list); a rung too long for the column wraps between words,
+never inside a name, tag or figure. Half cards (the set alone), the open row (the line form), the words, the
+FIRED tag, the title and the hand, ROC, unknown and older-payload cases stay as A built them. Measured by the
+build's test (`test_11`, the model's blocks and the design's two-rung ones): in the four frames with one pick
+and with two, the controls' type and every other card line are the same with the key as without it. The
+price: the ladder shows in fewer frames than A's line did (with one pick in portrait with the terminal on, and
+the set on half cards with four picks in portrait with the terminal off; with two picks in portrait with the
+terminal off the spot list stays while the ladder gives way). Not yet seen on the side monitor. *Source:* the
+design and its captures, `design/modules/`; [`STATE.md`][state], "Mining modules".
 
 ## 6. Settings: color, light look, layout
 

@@ -1362,7 +1362,8 @@ class ChildEnvironment(unittest.TestCase):
 
     def test_the_guard_is_told_this_is_the_dashboards_session(self):
         # T105: always "dashboard", under one spelling, whatever is inherited or stored: the SCBOT
-        # guard's hooks inherit it and label this session DASH-N (tools/scbot.py, DASHBOARD_KIND).
+        # guard's hooks inherit it and label this session DASH (tools/scbot.py, DASHBOARD_KIND; DASH-N
+        # until fa8c3d9).
         cases = (({"PATH": "p"}, set()),
                  ({"PATH": "p", "scbot_session_kind": "other"}, {"SCBOT_SESSION_KIND"}),
                  ({"PATH": "p", "SCBOT_SESSION_KIND": ""}, set()))

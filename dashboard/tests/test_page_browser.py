@@ -6699,7 +6699,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
         i = self.info(1080, 1920, "off")
         self.assertTrue(all("sell" in c["has"] for c in i["cards"]), i)
         self.assertEqual(i["cards"][0]["sell"], "31,000 (Nov 26) at Area 18", i)
-        levels = {"most": "2.9", "quality": "2.8", "found": "2.7", "modules": "2.65", "crafts": "2.6", "sell": "2.5"}  # PICKS.md S1; MODULES T552
+        levels = {"most": "2.9", "quality": "2.8", "modules": "2.75", "found": "2.7", "crafts": "2.6", "sell": "2.5"}  # PICKS.md S1; MODULES T552, T559
         for c in i["cards"]:
             self.assertEqual([levels[k] for k in c["has"]], c["cuts"], c)
         # one card without sell: the others keep theirs

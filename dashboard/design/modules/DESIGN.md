@@ -1,18 +1,28 @@
 # The MODULES line: the look (T549, Designer, 2026-12-09)
 
-**Chosen: A, "across"** (the user, Dec 9, about 3:35 PM; DECISIONS PG-22). Option B, "ladder", stays below as
-history, **not chosen**. Built by T552 (`web/app.js`, `web/style.css`, `tests/test_page_modules.py`). The full
-mockup (both options, every frame, the capture scripts, 114 captures, `measure.json` and `measure-cross.json`)
-stays git-ignored in `dashboard/data/design/modules/`; this folder holds what a build needs: this file, the
-mockup's stylesheet and script, and A's key captures.
+**Chosen: B, "ladder"** (the user, Dec 9, about 6:15 PM; DECISIONS PG-22). The user chose A, "across", at about
+3:35 PM, and T552 built it (`891cae4`); built and measured with the model's own blocks, A cost the controls' type
+in the user's own frame (portrait with the terminal on, one ore picked: 18 to 12 px; landscape with the terminal
+on: 16 to 12), and B was offered as costing nothing in any frame. So A stays below, **not chosen**, with what it
+cost. B built by T559 (`web/app.js`, `web/style.css`, `tests/test_page_modules.py`). The full mockup (both
+options, every frame, the capture scripts, 114 captures, `measure.json` and `measure-cross.json`) stays
+git-ignored in `dashboard/data/design/modules/`; this folder holds what a build needs: this file, the mockup's
+stylesheet and script, and B's key captures (from the build's test, `T552_CAPTURES`).
 
-**How the build differs from the mockup** (T552): the page draws the line inside the render (`oreFacts`, the
-open row's `under` hook), so the fit places it at once; a half card draws the set alone instead of letting the
-rungs wrap out of sight (the design measured 0 of 2 rungs on every half card); the line form only (no ladder
-classes); and the column across does not count as a second column of the card's grid, so a card with one
-column of facts keeps its one-column grid (the mockup left it two columns). Measured by the build's test with
-the model's first ore picked alone (not the invented picks below): the line costs the controls' type in the
-two frames with the terminal on (18 to 12 px in portrait, 16 to 12 in landscape), every card line kept.
+**How the build differs from the mockup** (T552, T559): the page draws the line inside the render (`oreFacts`,
+the open row's `under` hook), so the fit places it at once; a half card draws the set alone instead of letting
+the rungs wrap out of sight (the design measured 0 of 2 rungs on every half card), in a third form of the value
+(`omod__v--set`) beside the ladder (`--ladder`, a full card) and the line (`--line`, the open row); every name
+of a pair is a box of its own, so the ladder wraps a twin pair between its names, never inside one; and a
+first column that holds MODULES alone (no SELL) and gave way leaves the card the one-column grid it has without
+the key. **B as built, measured** by the build's test (`test_11`, run_a at ARC-L4, the model's own blocks and
+the design's two-rung ones against no `modules` key): in the four frames with one pick and with two, the
+controls' type and every other card line are the same with the key as without it. The ladder shows with one
+pick in P-on (both rungs; `B-model1_P-on.png`, `B-mining1_P-on.png`), and the set on half cards with four picks
+in P-off (`B-mining4_P-off.png`); in the other one- and two-pick frames it gives way. The table below says B
+shows exactly where the spot list shows: measured, not with two picks in P-off, where the list stays and the
+ladder gives way (beside CRAFTS alone it would add height). **A as built, measured** (T552, the model's first
+ore alone): the controls' type 18 to 12 px in P-on and 16 to 12 in L-on, every card line kept.
 
 **The ask** (the user, Dec 9, through T544): "a small 'recommended modules' area" beside an ore's best spots: which
 two modules to fit to the Golem's Pitman laser for that ore. The default is two Rieger-C3 on every ship ore, so the
@@ -31,17 +41,17 @@ The spots, sells, readings and crafts are the instance's; the module blocks are 
 Both write the same words. They differ only in where a **full card** (one to three picks) puts them; a half card (four
 to six picks) and the ore table's open row are the same in both.
 
-- **A, "across" (my pick; chosen):** one line across the card, under the two columns and above the spot list:
+- **A, "across" (my pick; chosen at 3:35 PM, not chosen since 6:15 PM, for its measured cost):** one line across the card, under the two columns and above the spot list:
   `MODULES  Rieger-C3 + Rieger-C3   if impossible: Overrun + Overrun ×1.4 · Surge + Surge [FIRED] ×2.5`.
   One line high in every frame and with any module name; a rung that does not fit the width goes out of sight whole,
   the last first. Level **2.65** (between the spot list and CRAFTS).
-- **B, "ladder" (not chosen):** in the first column under SELL (the room FOUND left when the spot list took its place), the set on
+- **B, "ladder" (chosen, Dec 9, about 6:15 PM; built by T559):** in the first column under SELL (the room FOUND left when the spot list took its place), the set on
   its line and each rung on a line of its own: `MODULES  Rieger-C3 + Rieger-C3` / `if impossible Overrun + Overrun
   ×1.4` / `then Surge + Surge [FIRED] ×2.5`. Beside a full second column (CRAFTS, QUALITY, MOST) it costs no height.
   Level **2.75** (between QUALITY and the spot list), where it costs **nothing in any frame**: it shows exactly where
   the spot list shows.
 
-**Why A first.** It is one line in every frame and with every name, so it reads the same wherever it shows; it stands
+**Why A first** (the Designer's case at 3:25 PM, before the build measured A's cost). It is one line in every frame and with every name, so it reads the same wherever it shows; it stands
 right above the spots it goes with; and at 2.65 it shows in seven frames where B at 2.75 does not (in two of them
 in the spot list's place). B's ladder is cleaner on a lone card, but in a card's first column beside another card
 (two picks, landscape) the column is narrow: "FIRED ×1.2" and the ratios fall to lines of their own, and the longest
@@ -164,10 +174,11 @@ type), `.bq`, `.cap`, `.num`, the `.q` tag's 1 px box, `.orow__line2`'s "wraps o
 | File | What |
 | --- | --- |
 | `sheet-states.png` | every state, A beside B (two cards in landscape, the terminal and controls off), and the open row |
-| `A-mining1_P-on.png`, `B-mining1_P-on.png` | one pick, portrait with the terminal and the controls: the two options |
-| `A-mining2_L-off_ctl-off.png` | two picks side by side, the hardest ore beside a resistant one |
-| `A-mining4_P-off.png` | four picks, half cards: the set alone; "None mined by hand" |
-| `table-Gold_P-on.png` | the ore table, Gold's row open |
+| `B-mining1_P-on.png` | B as built: one pick, portrait with the terminal and the controls, the design's two-rung block (Gold's): the ladder under SELL, both rungs, the FIRED tag |
+| `B-model1_P-on.png` | the same frame with the model's own block |
+| `B-model2_P-off.png` | B as built: two picks, portrait with the terminal off: the spot list stays, the ladder gave way |
+| `B-mining4_P-off.png` | B as built: four picks, half cards: the set alone |
+| `table-Gold_P-on.png` | the ore table, Gold's row open (the mockup; the open row is the same in both options) |
 | `<T,A,B>-mining<1-3>_<frame>[_ctl-off].png` | every frame of one, two and three picks; T is today |
 | `A-mining4_*`, `A-states6_*` | four and six picks (half cards) |
 | `<A,B>-states-<a,b,c>_*` | the other states, two cards each, three frames |
@@ -185,8 +196,8 @@ type), `.bq`, `.cap`, `.num`, the `.q` tag's 1 px box, `.orow__line2`'s "wraps o
 
 | Question | Recommendation | Cost of each | The user's answer |
 | --- | --- | --- | --- |
-| A or B | **A** | A: one line wherever it shows; at 2.65 it takes the spot list in two terminal-off frames. B: free beside a full column, three lines, wraps in a two-card row | A (Dec 9, about 3:35 PM) |
-| The level | **2.65 for A** (after the list, before CRAFTS); **2.75 for B** | 2.65 shows the line in more frames and costs the list in two; 2.75 never moves the list, and the line shows only where the list does | 2.65, with A |
+| A or B | **A** | A: one line wherever it shows; at 2.65 it takes the spot list in two terminal-off frames. B: free beside a full column, three lines, wraps in a two-card row | A (Dec 9, about 3:35 PM); **B** at about 6:15 PM, after the build measured A's cost in their frame |
+| The level | **2.65 for A** (after the list, before CRAFTS); **2.75 for B** | 2.65 shows the line in more frames and costs the list in two; 2.75 never moves the list, and the line shows only where the list does | 2.65 with A; 2.75 with B |
 | The label | **MODULES** (the brief's) | Its value starts 6 to 7 px right of SELL's. FIT would align (3 letters); raising the label floor to 5 sizes aligns every card's labels | MODULES |
 | Fired against always on | **A boxed FIRED tag** (mine) | A plain capital word is quieter but reads as a label; a word in brackets needs reading | The boxed tag |
 | The ratio | **×1.4, its meaning in the title** (mine) | "1.4× mass" says it on the line, 5 more characters per rung | As in the chosen line (the brief) |
@@ -202,8 +213,9 @@ Tracked, in `dashboard/design/modules/`:
 - `modules.js`: the mockup's script, which drew the line into the built page of a test instance (`modWords`: the
   words, which the build's `modWords` in `app.js` follows); `modules.css`: what the line added to the stylesheet,
   taken into `style.css` for the line form.
-- `captures/`: `A-mining1_P-on.png`, `A-mining2_L-off_ctl-off.png`, `A-mining4_P-off.png`, `table-Gold_P-on.png`
-  and `sheet-states.png` (the table under "Captures" names each).
+- `captures/`: `B-mining1_P-on.png`, `B-model1_P-on.png`, `B-model2_P-off.png`, `B-mining4_P-off.png` (B as
+  built, T559), `table-Gold_P-on.png` and `sheet-states.png` (the mockup) (the table under "Captures" names each).
+  A's captures (`A-mining1_P-on.png`, `A-mining2_L-off_ctl-off.png`, `A-mining4_P-off.png`) were in `891cae4`.
 
 Git-ignored, in `dashboard/data/design/modules/`: the rest of the captures, `capture.py` (`python capture.py --level
 2.65 --level-b 2.75`, about 8 minutes; `--only`, `--measure-only`, `--tag`), `sheet.py`, `summ.py`, `measure.json`,
