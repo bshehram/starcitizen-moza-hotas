@@ -2024,8 +2024,8 @@
   }
   /* An ore's mining modules (T552, T559; DECISIONS PG-22; design/modules/DESIGN.md, option B), as the model
      sends them (`modules`, STATE.md "Mining modules"): the modules to fit in the laser
-     reference/mining.hand.json names, one for each of its slots (the Prospector's Hofstede-S1 since
-     Dec 10, 2026: one; DECISIONS PG-24), and up to two sets to change to when a rock reads impossible,
+     reference/mining.hand.json names as fitted, one for each of its slots (the Prospector's Helix I since
+     Dec 10, 2026: two, DECISIONS PG-25; the Hofstede-S1, one, PG-24), and up to two sets to change to when a rock reads impossible,
      each with how much heavier a rock it breaks than the default set. The block carries no words: the page writes them, rounds each ratio
      to one decimal and writes "×". modWords(m): {kind, title, set, reach, rungs, how}, kind "ship",
      "none" (mined by hand or with a ROC: no module applies) or "unknown" (null, or a block of another

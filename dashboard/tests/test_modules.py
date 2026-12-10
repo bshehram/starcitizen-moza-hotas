@@ -213,8 +213,9 @@ class Reach(Case):
 # ---------------------------------------------------------------------------- entries it cannot read whole
 
 class OneSlotLaser(Case):
-    """A laser of one slot (the Prospector's Hofstede-S1, DECISIONS PG-24): the default set and every rung name
-    one module, and the block is read as the table has it; a rung of another size than the default is no block."""
+    """A laser of one slot (the Prospector's Hofstede-S1, DECISIONS PG-24, kept for a switch back by PG-25): the
+    default set and every rung name one module, and the block is read as the table has it; a rung of another size
+    than the default is no block."""
 
     def one_slot(self, **changes):
         doc = mining_doc()
@@ -413,10 +414,10 @@ class RealTable(unittest.TestCase):
                     self.assertEqual(b, {"mode": e["mode"], "setup": None})
                     continue
                 ship += 1
-                self.assertEqual(b["setup"], ["Rieger-C3"], "the user's default (DECISIONS PG-24)")
+                self.assertEqual(b["setup"], ["Rieger-C3", "Focus III"], "the user's default (DECISIONS PG-25)")
                 self.assertLessEqual(len(b["harder"]), 2)
-                self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r, 1) for r in e["harder"]]))
-                self.assertEqual(b["harder"][-1]["modules"], ["Surge"], "the last rung everywhere")
+                self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r, 2) for r in e["harder"]]))
+                self.assertEqual(b["harder"][-1]["modules"], ["Surge", "Surge"], "the last rung everywhere")
                 if self.doc.get("mass_proven") is not True:
                     self.assertIsNone(b["reach"])
         self.assertGreater(ship, 0)
@@ -425,8 +426,8 @@ class RealTable(unittest.TestCase):
         if "Beryl" not in self.doc["ores"]:
             self.skipTest("no Beryl in the table")
         b = modules.block(self.ref, "Beryl")
-        self.assertEqual([r["modules"] for r in b["harder"]], [["Surge"]])
-        self.assertEqual([r["fire"] for r in b["harder"]], [["Surge"]])
+        self.assertEqual([r["modules"] for r in b["harder"]], [["Rieger-C3", "Rieger-C3"], ["Surge", "Surge"]])
+        self.assertEqual([r["fire"] for r in b["harder"]], [None, ["Surge", "Surge"]])
 
     def test_every_pickable_ore_of_the_catalog(self):
         doc = json.loads(catalog.make(self.ref)[0])

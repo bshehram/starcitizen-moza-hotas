@@ -1117,9 +1117,11 @@ place of the plain Golem), the **Drake Golem OX** and the **Anvil C8R Pisces Res
 
 **The MISC Prospector was pledged on 2026-12-10** ("Standalone Ships - Prospector" and its Nebula paint,
 the user's RSI hangar screenshot **[seen]**), and is not yet claimed in game. It is the mining ship from
-then on, flown alone from its one seat. Its mining head is chosen and not yet bought: the
-**Hofstede-S1** with one Rieger-C3 (the user's choice, 2026-12-10), over the Helix I, whose full power
-reaches only 15 m where the Hofstede-S1's reaches 45 m **[game]**.
+then on, flown alone from its one seat. Both size-1 heads were bought on 2026-12-10 at Shubin Interstellar
+in New Babbage, the **Helix I** and the **Hofstede-S1** (`Game.log`) **[seen]**, and the user fits the Helix I
+first, with a Rieger-C3, a Focus III and a spare Rieger-C3 aboard, as a trial (their word, 2026-12-10). The
+Helix I's full power reaches only 15 m, where the Hofstede-S1's reaches 45 m **[game]**, and the user is
+wary of that distance: it is why the Hofstede-S1 was their choice that morning.
 
 Left the fleet on 2026-12-07: the RSI Perseus, Drake Ironclad Assault, Drake Corsair, Gatac Hyūn, RSI
 Salvation and RSI Ursa Medivac (what the rig did on them is at the end of §11.1). Earlier lineups:
@@ -1200,11 +1202,14 @@ Per-ship notes:
   That is worked out, not seen: its pilot seat's record, `OperatorModeAvailability_MiningSeat`, is the
   one that proved nothing on the Argo MOLE (the end of §11.1) **[verify, at the first flight]**. Knob detent 4,
   the FLAPS laser power and the rocker's power and fracture-extraction switch should work from that
-  seat **[verify]**; none of it has been tried in a Prospector. The head chosen, the Hofstede-S1, keeps
-  full power to 45 m and falls off to 135 m **[game]**, and has one module slot **[game]**, so right hat
-  → and ↓ (slots 2 and 3) do nothing there. The dashboard's MODULES line is worked out for that laser:
-  one Rieger-C3, and when a rock reads impossible a Surge, fired, in its place, the Rieger-C3 waiting in
-  storage (`dashboard/DECISIONS.md`, PG-24). Whether a module can be changed in the field has not been
+  seat **[verify]**; none of it has been tried in a Prospector. The head fitted first, the Helix I, keeps
+  full power only to 15 m and falls off to 45 m **[game]**, and has two module slots **[game]**, so right
+  hat ↑ and → (slots 1 and 2) fire and ↓ (slot 3) does nothing there. The dashboard's MODULES line is
+  worked out for that laser: Rieger-C3 + Focus III, and when a rock reads impossible two Rieger-C3 (the
+  spare in the Focus III's place), then two Surge, fired (`dashboard/DECISIONS.md`, PG-25). The other head
+  bought, the Hofstede-S1, keeps full power to 45 m and falls off to 135 m, with one module slot
+  **[game]**; for it the line is one Rieger-C3, then a Surge, fired (PG-24), and a switch back changes one
+  field of the dashboard's hand file. Whether a module can be changed in the field has not been
   checked in the records or in play **[verify]**.
 - **Prospector - missiles and shield faces.** No missile racks and no missile controller, and no
   missile mode in the pilot seat's record **[game]**: knob detent 2 and the missile toggle on js1 4

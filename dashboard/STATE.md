@@ -698,27 +698,28 @@ T534 ignores the keys; a payload from before T534 has none of them, and the page
 
 **Mining modules** (`modules`: the catalog's rows, the picks block's `ores`, Mining's cards, each beside
 `best_spots`; T544 stage M, `scdash/modules.py`; the plan is `.claude/scbot/notes/T544/PLAN.md` 6.4). The mining
-modules to fit in the laser `reference/mining.hand.json` names for an ore, one for each of the laser's slots
-(since Dec 10, 2026 the Hofstede-S1 on the MISC Prospector, one slot, DECISIONS PG-24; the Hofstede-S2 on the
-Argo MOLE's turret 1 from Dec 9, two slots, PG-23; the Golem's Pitman before), and the sets to change to when a
+modules to fit in the laser `reference/mining.hand.json` names as fitted for an ore, one for each of the laser's
+slots (since Dec 10, 2026 the Helix I on the MISC Prospector, two slots, DECISIONS PG-25, the file keeping the
+Hofstede-S1's rule of PG-24, one slot, for a switch back; the Hofstede-S2 on the Argo MOLE's turret 1 from Dec 9,
+two slots, PG-23; the Golem's Pitman before), and the sets to change to when a
 rock reads impossible, from `reference/mining.json` (T544 stage R) through `RefData.mining_entry`. One function
 (`modules.block`) makes it for all three places. It carries no words and no rounding: a module's name is the
 table's (cleaned, cut to 40 characters), a figure the table's own number; the page writes the line.
 
 ```json
-{"mode": "ship", "setup": ["Rieger-C3"], "reach": null,
- "harder": [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}],
+{"mode": "ship", "setup": ["Rieger-C3", "Focus III"], "reach": null,
+ "harder": [{"modules": ["Rieger-C3", "Rieger-C3"], "ratio": 1.32, "fire": null},
+            {"modules": ["Surge", "Surge"], "ratio": 2.25, "fire": ["Surge", "Surge"]}],
  "gadget": null}
 ```
 
-(Beryl's, with the Hofstede-S1's rule of PG-24. With a laser of two slots each set names two, as the
-Hofstede-S2's did: `"setup": ["Rieger-C3", "Focus III"]`, a rung `{"modules": ["Surge", "Surge"], "ratio":
-2.25, "fire": ["Surge", "Surge"]}`.)
+(Beryl's, with the Helix I's rule of PG-25. With a laser of one slot each set names one, as the Hofstede-S1's
+of PG-24: `"setup": ["Rieger-C3"]`, a rung `{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}`.)
 
 | Key | Notes |
 | --- | --- |
 | `mode` | `"ship"`. A hand or vehicle ore's block is `{"mode": "hand", "setup": null}` (or `"vehicle"`) and nothing more: no module applies. |
-| `setup` | The default set, one name for each of the laser's slots (one or two): the user's rule, one Rieger-C3 on every ship ore since Dec 10, 2026 (DECISIONS PG-24; Rieger-C3 + Focus III from Dec 9, PG-23; two Rieger-C3 before, T544 PLAN 4.2). A set of another size is no block (null). |
+| `setup` | The default set, one name for each of the laser's slots (one or two): the user's rule, Rieger-C3 + Focus III on every ship ore in the Helix I since Dec 10, 2026 (DECISIONS PG-25; one Rieger-C3 in the Hofstede-S1 earlier that day, PG-24; Rieger-C3 + Focus III in the MOLE's Hofstede-S2 from Dec 9, PG-23; two Rieger-C3 before, T544 PLAN 4.2). A set of another size is no block (null). |
 | `reach` | The largest rock mass the default set breaks, the table's figure, only when the table's `mass_proven` is exactly true; null until then (the scale of the masses is not confirmed in play, PLAN 4.1). The page shows no mass while it is null. |
 | `harder` | The sets to change to when a rock reads impossible, in the table's order, cut to at most two: the first that fires nothing (an always-on set), if there is one, and the last (the most reach); `[]` for none. Each: `modules` (as many names as `setup`; a rung of another size makes the whole block null), `ratio` (how much heavier a rock it breaks than the default set, a number over 1, no mass needed) and `fire` (the active modules to fire for it, one to as many names as `modules`, or null). |
 | `gadget` | `{"name": "Sabir", "ratio": 12.0}` for the hardest ores (the gadget on the rock, its ratio over the default set), else null. |

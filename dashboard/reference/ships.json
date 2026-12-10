@@ -3,8 +3,8 @@
     "build": "4.10.201.48085",
     "change": "13220821",
     "generated": "2026-12-10",
-    "generator": "6dc1dec67be8",
-    "inputs": "3818f00ee2ad",
+    "generator": "2a9418c69a6c",
+    "inputs": "19423ccffefa",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -39,7 +39,7 @@
     "ANVL_Liberator": {"name": "Anvil Liberator", "src": "user", "note": "Mothership and home base; carries the others.", "job": null},
     "DRAK_Golem_OX": {"name": "Drake Golem OX", "src": "user", "note": "Light cargo runs.", "job": "cargo"},
     "DRAK_Golem_Teach": {"name": "Drake Golem Teach's Special", "src": "user", "note": "The Golem with Teach's Ship Shop's own power plant, quantum drive and shield.", "job": "mining"},
-    "MISC_Prospector": {"name": "MISC Prospector", "src": "user", "note": "Mining, flown alone from its one seat; the laser on the hull's mining arm (the Hofstede-S1 chosen, one module slot).", "job": "mining"},
+    "MISC_Prospector": {"name": "MISC Prospector", "src": "user", "note": "Mining, flown alone from its one seat; the laser on the hull's mining arm (the Helix I first, two module slots; the Hofstede-S1, one slot, also bought).", "job": "mining"},
     "ORIG_m80": {"name": "Origin M80", "src": "user", "job": "combat"}
   },
   "ships": {

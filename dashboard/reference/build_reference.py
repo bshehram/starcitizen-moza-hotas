@@ -41,7 +41,8 @@ Writes these files next to this script:
                     fine multiplier, lifetime as the record gives it, unit not named (records sharing a
                     name kept in `same_name`); every
                     jurisdiction, by its name -> the crimes it enforces, its parent. No hand file
-  mining.json       the mining laser mining.hand.json names (the Prospector's Hofstede-S1) and every ship mining
+  mining.json       the mining laser mining.hand.json names as fitted (the Prospector's Helix I; a rule is kept
+                    for each head the player owns, PG-25) and every ship mining
                     module as the records give them, and per ore
                     the modules to fit (one for each of the laser's slots), the sets to change to when a rock reads impossible (each with how
                     much heavier a rock it breaks) and a gadget note, from the rule in mining.hand.json (plan
@@ -4407,8 +4408,8 @@ def build_controls(hand):
 
 
 # =========================================================================== mining modules (plan T544)
-# mining.json: the laser mining.hand.json names (`laser`, by its record: the Prospector's Hofstede-S1 since Dec 10,
-# 2026), every mining module, and for each ore the modules to fit by default (one for each of the laser's slots) and the sets to change to when a rock
+# mining.json: the laser mining.hand.json names as fitted (`laser`, by its record: the Prospector's Helix I since
+# Dec 10, 2026, DECISIONS PG-25; the file keeps a rule for each head the player owns in `rules`), every mining module, and for each ore the modules to fit by default (one for each of the laser's slots) and the sets to change to when a rock
 # reads impossible. The figures are read from the records [game]; the formulas were
 # read in StarCitizen.exe for plan T544 [game: a reading of the code, not seen in play]; the rule's constants are
 # typed in mining.hand.json. The rule itself is pure (mining_rock, mining_setup, mining_rule, mining_table), so the
@@ -4431,8 +4432,9 @@ MINING_LOOKUP = (
     'ores.<ore> is keyed like ores.json. An ore with a ship rock (`mode` "ship") gives the figures of its ship rock '
     'with the least bare reach (`rock`), at the middle of each composition part: `resistance` R, `instability`, '
     '`window_pct` (the green window as a percent of the bar, the laser alone) and `bare_reach` (the laser with no '
-    'module). `setup` is the default pair of mining.hand.json; `harder` the pairs to change to when a rock reads '
-    'impossible, in order, each listed only if it reaches further than the default and every pair before it, with '
+    'module). `setup` is the default set of the fitted laser\'s rule in mining.hand.json (one module for each of '
+    'its slots); `harder` the sets to change to when a rock reads '
+    'impossible, in order, each listed only if it reaches further than the default and every set before it, with '
     '`ratio` = its reach (fired, when `fire` names modules to fire) over the default\'s: how much heavier a rock '
     'it breaks. `gadget` names the gadget and its ratio on the ores where the laser keeps under `rule.gadget.under` '
     'of its power. `computed` is the first pair of the default and the hand file\'s rungs that reaches '
@@ -4448,7 +4450,10 @@ MINING_LOOKUP = (
     'not the masses. Module and laser percents are the records\' values.')
 
 
-MINING_HAND_KEYS = ('laser', 'default', 'harder', 'gadget', 'gadget_under', 'target_mass', 'mass_proven')
+MINING_HAND_KEYS = ('laser', 'default', 'harder', 'gadget', 'gadget_under', 'target_mass', 'mass_proven')   # one laser's
+# The hand file itself (DECISIONS PG-25): `laser` picks the fitted head, `rules` holds each owned head's rule.
+MINING_FILE_KEYS = ('laser', 'rules', 'gadget', 'gadget_under', 'target_mass', 'mass_proven')
+MINING_RULE_KEYS = ('default', 'harder')
 
 
 class MiningError(ValueError):
@@ -4754,13 +4759,56 @@ def mining_table(ores, laser, modules, gadgets, params, hand):
             'target_mass': hand['target_mass'], 'mass_proven': hand['mass_proven'], 'ores': sort_map(out)}
 
 
-def build_mining(game, ores, hand):
-    """Read the laser, the modules, the gadgets and the ship mining params, then make the table."""
-    if not hand:
+def fitted_mining_hand(hand, laser=None):
+    """One laser's rule from the hand file, as check_mining_hand and mining_table take it: the file's `gadget`,
+    `gadget_under`, `target_mass` and `mass_proven` with the `default` and `harder` that `rules` keeps for the laser
+    (by default the fitted one, the file's `laser`). The file keeps a rule for each head the player owns, so a
+    switch between them changes `laser` alone (DECISIONS PG-25). Raise MiningHandError naming an unknown or missing
+    key, a `rules` that is not a map of laser records to {default, harder}, or a laser with no rule."""
+    if not isinstance(hand, dict) or not hand:
         raise MiningHandError('the file is missing or empty')
-    laser = read_mining_laser(game, hand.get('laser'))
-    return mining_table(ores, laser, read_mining_modules(game), read_mining_gadgets(game), read_mining_params(game),
-                        hand)
+    problems = []
+    extra = sorted(k for k in hand if k not in MINING_FILE_KEYS and not k.startswith('_'))
+    if extra:
+        problems.append('unknown key(s) %s' % ', '.join(extra))
+    missing = [k for k in MINING_FILE_KEYS if k not in hand]
+    if missing:
+        problems.append('missing key(s) %s' % ', '.join(missing))
+    rules = hand.get('rules')
+    if 'rules' in hand and (not isinstance(rules, dict) or not rules):
+        problems.append('rules %s is not a map of laser records to their rules'
+                        % json.dumps(rules, ensure_ascii=False))
+    rules = rules if isinstance(rules, dict) else {}
+    for name, rule in sorted(rules.items()):
+        keys = sorted(rule) if isinstance(rule, dict) else None
+        if keys != sorted(MINING_RULE_KEYS):
+            problems.append('rules[%s] is not {"default": [...], "harder": [...]}' % name)
+    which = hand.get('laser') if laser is None else laser
+    if (laser is not None or 'laser' in hand) and rules and (not isinstance(which, str) or which not in rules):
+        problems.append('laser %s has no rule in rules (rules has %s)'
+                        % (json.dumps(which, ensure_ascii=False), ', '.join(sorted(rules))))
+    if problems:
+        raise MiningHandError('; '.join(problems))
+    flat = {k: hand[k] for k in MINING_FILE_KEYS if k != 'rules'}
+    flat.update(rules[which], laser=which)
+    return flat
+
+
+def build_mining(game, ores, hand):
+    """Read the fitted laser, the modules, the gadgets and the ship mining params, then make the table for the
+    fitted laser's rule. The rule the hand file keeps for every other head is checked against that head's own
+    record as well (its slots), so a switch of `laser` is always to a rule a build has taken (DECISIONS PG-25)."""
+    fitted = fitted_mining_hand(hand)
+    laser = read_mining_laser(game, fitted['laser'])
+    modules, gadgets = read_mining_modules(game), read_mining_gadgets(game)
+    for other in sorted(hand['rules']):
+        if other == fitted['laser']:
+            continue
+        try:
+            check_mining_hand(fitted_mining_hand(hand, other), modules, gadgets, read_mining_laser(game, other)['slots'])
+        except MiningHandError as e:
+            raise MiningHandError('rules[%s]: %s' % (other, e))
+    return mining_table(ores, laser, modules, gadgets, read_mining_params(game), fitted)
 
 
 def mining_or_exit(game, ores, hand):

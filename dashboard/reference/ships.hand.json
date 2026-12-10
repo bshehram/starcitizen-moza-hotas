@@ -4,7 +4,7 @@
   "ANVL_Liberator": {"job": null, "note": "Mothership and home base; carries the others."},
   "ORIG_m80": {"job": "combat"},
   "DRAK_Golem_Teach": {"job": "mining", "note": "The Golem with Teach's Ship Shop's own power plant, quantum drive and shield."},
-  "MISC_Prospector": {"job": "mining", "note": "Mining, flown alone from its one seat; the laser on the hull's mining arm (the Hofstede-S1 chosen, one module slot)."},
+  "MISC_Prospector": {"job": "mining", "note": "Mining, flown alone from its one seat; the laser on the hull's mining arm (the Helix I first, two module slots; the Hofstede-S1, one slot, also bought)."},
   "DRAK_Golem_OX": {"job": "cargo", "note": "Light cargo runs."},
   "ANVL_C8R_Pisces": {"job": null, "note": "Medical and courier."}
  },

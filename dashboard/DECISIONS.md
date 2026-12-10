@@ -34,7 +34,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-41
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-24
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-25
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
@@ -1052,7 +1052,31 @@ checked that), and the model (`scdash/modules.py`) reads one or two names, every
 default. The page is unchanged: it draws a set of one name as it draws a pair ("Rieger-C3"; "Surge" with its
 FIRED tag). The Sabir rule is unchanged and names no ore: the S1's -30 % resistance is the S2's. The
 Prospector is pledged and not yet claimed in game, and the head is chosen and not yet bought (both Dec 10).
+Later that day the user bought both heads and fits the Helix I first (PG-25); this rule is the one the hand
+file keeps for a switch back to the Hofstede-S1.
 *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining
+modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored).
+
+**PG-25. The MODULES rule follows the head fitted now: the Helix I first, Rieger-C3 + Focus III, the Hofstede-S1's
+rule kept for a switch back (Dec 10).** At 11:24 AM on Dec 10 the user bought both size-1 heads at Shubin
+Interstellar in New Babbage, the Helix I for 58,000 and the Hofstede-S1 for 12,750 [seen: `Game.log`, both
+purchases answered "Success"], to try both, and asked to start with the Helix I fitted with a Rieger-C3 and a
+Focus III, a spare Rieger-C3 aboard [told, about 11:30 AM]. The fitting is their plan: neither it nor the
+Prospector's claim is in the log yet. So `reference/mining.hand.json` keeps a rule for each head they own, under
+`rules`, and `laser` picks the fitted one (T572): a switch between the two heads changes that one field, and
+each build checks the rule of the head not fitted against that head's own record (its slots), so a switch is
+always to a rule a build has taken. The Helix I (`Mining_Laser_THCN_Helix_S1`: fracture 3,900, resistance
+-30 %, window -40 %, two module slots [game]) takes the user's ladder, the shape of PG-23: Rieger-C3 + Focus III
+by default; two Rieger-C3 when a rock reads impossible (the spare in the Focus III's place), which break a rock
+1.32 times as heavy on every ore; then two Surge, fired, 1.89 to 2.52 times. On the figures two Surge also reach
+further than the other pairs of the old rule (Rieger-C3 + Surge, two Overrun, two Rieger-C3) on every ore. With
+the default the Helix I reaches the target mass, 12,000, on 23 of the 26 ship ores, against 13 for the
+Hofstede-S1's Rieger-C3 (computed, unproven in play: PLAN 4.1). The catch is the one PG-24 turned it down for:
+that power holds only within 15 m of the rock (its range ends at 45 m) [game], and the user is wary of that
+distance; the table assumes full power. PG-24's rule for the Hofstede-S1 (one Rieger-C3, then a Surge, fired)
+is the one `rules` keeps for a switch back. The Sabir rule is unchanged and names no ore: both heads have the
+S2's -30 % resistance. The model and the page are unchanged: they read and draw a set of two names as before
+PG-24. *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining
 modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored).
 
 ## 6. Settings: color, light look, layout
