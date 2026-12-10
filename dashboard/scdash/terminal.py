@@ -291,7 +291,7 @@ def child_environment(base, persistent_names=()):
     the dashboard's Claude it is a child of that session. The defaults are the user's ask
     (2026-11-30): no working folder in Claude Code's start-up logo and no prompt suggestions
     [ref: code.claude.com/docs/en/env-vars, read 2026-11-30]. SCBOT_SESSION_KIND is read by the
-    SCBOT guard's hooks, which inherit Claude's environment: it labels this session DASH-N and
+    SCBOT guard's hooks, which inherit Claude's environment: it labels this session DASH and
     closes the panel's older conversations in its records (tools/scbot.py, DASHBOARD_KIND; T105).
     It is never an `ENV_DEFAULTS` entry: a name without the dropped prefixes passes the copy as
     inherited, so a default would keep any inherited value, an empty one too."""
@@ -306,7 +306,7 @@ def child_environment(base, persistent_names=()):
         out[name] = value
     out["TERM"] = "xterm-256color"
     out["COLORTERM"] = "truecolor"
-    out["SCBOT_SESSION_KIND"] = "dashboard"      # T105: the SCBOT guard labels this session DASH-N
+    out["SCBOT_SESSION_KIND"] = "dashboard"      # T105: the SCBOT guard labels this session DASH
     have = {str(n).upper() for n in out}
     for name, value in ENV_DEFAULTS:
         if name not in have:

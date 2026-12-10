@@ -66,6 +66,13 @@ CREW_ROLES = {
 PROMPT_FILES = {"SCBOT.md": "", "SCBOT-ARCHITECT.md": "scbot-architect",
                 "SCBOT-DESIGNER.md": "scbot-designer", "SCBOT-WORKER.md": "scbot-worker",
                 "SCBOT-REVIEWER.md": "scbot-reviewer", "SCBOT-DASHBOARD.md": ""}
+# A stand-alone role session, one whose first prompt is `@prompts/SCBOT-<ROLE>.md`, is labeled
+# by its role (ARCHITECT, then ARCHITECT-2 beside a live one), not as a second SCBOT, and is not
+# warned about (the user's word of 2026-12-09, T557: "just individual SCBOT, and other specific
+# stand alone sessions if I want"). Every other session that is not the dashboard's is an SCBOT
+# session (series_of).
+ROLE_SERIES = {"SCBOT-ARCHITECT.md": "ARCHITECT", "SCBOT-DESIGNER.md": "DESIGNER",
+               "SCBOT-WORKER.md": "WORKER", "SCBOT-REVIEWER.md": "REVIEWER"}
 # The dashboard's terminal panel runs a Claude Code session with prompts/SCBOT-DASHBOARD.md
 # appended to its system prompt, so nothing typed names a prompt file, and the panel ends that
 # program through a job object, so SessionEnd does not run (Session.stop -> winutil.end_job, read
@@ -1012,26 +1019,44 @@ def label_for(series, taken):
 
 
 def label_series(label):
-    """A label's series: SCBOT for SCBOT, SCBOT-1 and SCBOT-2, DASH for DASH and DASH-2."""
+    """A label's series: SCBOT for SCBOT, SCBOT-1 and SCBOT-2, DASH for DASH and DASH-2, WORKER
+    for WORKER-2."""
     return re.sub(r"-(\d+|\?)$", "", str(label or ""))
 
 
-def assign_label(record):
-    """Give a record the label of its series that no other live session holds (label_for:
-    SCBOT, or DASH for the dashboard's terminal session, and a number from 2 only beside a live
-    one), and save it, under the state lock so that two new sessions cannot take the same one."""
-    series = "DASH" if is_dashboard(record) else "SCBOT"
+def series_of(record):
+    """The series a session is labeled in: DASH for the dashboard's terminal session, the role
+    (ROLE_SERIES) for a stand-alone role session, known from the prompt file typed first, and
+    SCBOT for every other one, a session whose first prompt has not come yet included. A start
+    cannot know the prompt, so a new session's label is settled at its first prompt
+    (settle_session)."""
+    if is_dashboard(record):
+        return "DASH"
+    return ROLE_SERIES.get(record.get("prompt_file") or "", "SCBOT")
+
+
+def assign_label(record, settle=False):
+    """Give a record the label of its series (series_of) that no other live session holds
+    (label_for: the plain name, and a number from 2 only beside a live one), and save it, under
+    the state lock so that two new sessions cannot take the same one. With `settle` (a session's
+    first prompt) a label already of the series is kept, unless it is numbered and the plain one
+    is free; returns the old label when the label changed, else None."""
+    series = series_of(record)
 
     def pick():
         taken = {r.get("label") for r in live_sessions() if r.get("id") != record["id"]}
+        old = record.get("label") or ""
+        if settle and label_series(old) == series and (old == series or series in taken):
+            return None
         record["label"], record["label_t"] = label_for(series, taken), now()
         save_session(record)
+        return old if record["label"] != old else None
     try:
         with Lock(STATE / ".lock"):
-            pick()
+            return pick()
     except LockBusy as busy:
         fault("lock", busy)
-        pick()                     # a clash this leaves is mended by keep_label_unique
+        return pick()              # a clash this leaves is mended by keep_label_unique
 
 
 def keep_label_unique(record):
@@ -1238,6 +1263,58 @@ def second_session_told(record):
     except OSError:
         pass
     return ONE_SESSION % (other or "another SCBOT session", record.get("label"))
+
+
+def settled(record):
+    """Whether a session's series is known: the dashboard's always, any other once its first
+    prompt has been read (prompt_checked)."""
+    return is_dashboard(record) or bool(record.get("prompt_checked"))
+
+
+def scbot_rivals(record):
+    """The other live SCBOT sessions an SCBOT session is warned about (ONE_SESSION): every other
+    live session of the SCBOT series whose first prompt has been read, since until then it may
+    still be a role session. None for the dashboard's session or a role session (T557)."""
+    if record.get("_volatile") or series_of(record) != "SCBOT":
+        return []
+    return [r for r in live_sessions() if r.get("id") != record["id"]
+            and series_of(r) == "SCBOT" and r.get("prompt_checked")]
+
+
+def one_session_lines(record):
+    """ONE_SESSION for an SCBOT session live beside another SCBOT session, and a marker in the
+    other's state folder, so that it is told once at its next prompt (second_session_told).
+    Nothing is refused."""
+    rivals = scbot_rivals(record)
+    if not rivals:
+        return []
+    for other in rivals:
+        set_marker(session_dir(other["id"]) / "second.txt", now(), record["label"])
+    return [ONE_SESSION % (record["label"], ", ".join(r["label"] for r in rivals))]
+
+
+def settle_session(record):
+    """At a session's first prompt, once the prompt file typed first is known (T557): the label
+    of its series (assign_label with settle), the one-session warning when it is an SCBOT session
+    beside another one, and the notice of a state file an earlier session left under its label.
+    A start leaves the last two to this moment, so that a role session is neither warned as a
+    second SCBOT nor pointed at SCBOT's handover. Returns the lines to say."""
+    lines = []
+    old = assign_label(record, settle=True)
+    if old:
+        role = ROLE_SERIES.get(record.get("prompt_file") or "")
+        lines.append(
+            "SCBOT guard: this session is %s from here on (its start called it %s)%s. Its state "
+            "file is %s. `python tools/scbot.py status --session %s` shows it and its crew." % (
+                record["label"], old,
+                ", a stand-alone %s session: it was started with prompts/%s, and the rule of one "
+                "SCBOT session at a time does not count it" % (role, record["prompt_file"])
+                if role else "", rel(state_file(record)), record["label"]))
+    lines += one_session_lines(record)
+    earlier = earlier_state_notice(record)
+    if earlier:
+        lines.append(earlier)
+    return lines
 
 
 def mode_notice(record):
@@ -2450,7 +2527,10 @@ def on_session_start(inp):
         if found:
             record["known_boundary"] = boundary_key(found)
         save_session(record)
-    earlier = earlier_state_notice(record) if not record.get("_volatile") else None
+    # A new session's series is known only at its first prompt (series_of): the state file's
+    # notice and the one-session warning wait for it there (settle_session, T557).
+    earlier = earlier_state_notice(record) \
+        if settled(record) and not record.get("_volatile") else None
     others = [r for r in live_sessions() if r.get("id") != record["id"]]
     sessions = [r for r in others if not is_dashboard(r)]
     panels = [r for r in others if is_dashboard(r)]
@@ -2469,12 +2549,8 @@ def on_session_start(inp):
     if sessions:
         lines.append("Other live sessions in this repo, each with its own crew: %s."
                      % "; ".join(r["label"] for r in sessions))
-        if not is_dashboard(record) and not record.get("_volatile") and \
-                str(inp.get("source") or "") != "compact":
-            lines.append(ONE_SESSION % (record["label"], ", ".join(
-                r["label"] for r in sessions)))
-            for other in sessions:
-                set_marker(session_dir(other["id"]) / "second.txt", now(), record["label"])
+        if settled(record):
+            lines += one_session_lines(record)
     if panels:
         lines.append("Live in this repo as well: %s." % "; ".join(
             "%s (the dashboard's terminal: answers questions, starts at most one Worker)"
@@ -2585,6 +2661,8 @@ def on_user_prompt(inp):
         if typed or not is_dashboard(record):       # the dashboard's keeps its own unless typed
             record["prompt_file"] = typed
         save_session(record)
+        if not is_dashboard(record) and not record.get("_volatile"):
+            lines += settle_session(record)
         want = CREW_ROLES.get(PROMPT_FILES.get(record["prompt_file"], ""), ("",))[0]
         model = (m or {}).get("model") or record.get("model") or ""
         if want and model and want not in model:
@@ -4764,13 +4842,31 @@ USAGE = """usage: python tools/scbot.py <command>
   check                                 is everything installed and current, does each sub-agent
                                         definition name its role's model; every setting
   hook                                  (called by Claude Code, JSON on stdin)
+  <command> --help | -h                 that command's usage; nothing is read or written
 """
 
 
+COMMANDS = {"hook": cmd_hook, "status": cmd_status, "meter": cmd_meter, "crew": cmd_crew,
+            "queue": cmd_queue, "close": cmd_close, "reopen": cmd_reopen,
+            "install": cmd_install, "uninstall": cmd_uninstall, "check": cmd_check}
+HELP_FLAGS = ("-h", "--help")
+
+
+def command_help(name):
+    """What `<command> --help` prints: that command's lines of USAGE (T546)."""
+    out, keep = [], False
+    for line in USAGE.splitlines()[1:]:
+        words = line.split()
+        if words and line.startswith("  ") and not line.startswith("   "):
+            keep = words[0] == name                 # a command's first line, not a continuation
+        if keep and words:
+            out.append(line)
+    return "usage: python tools/scbot.py %s ...\n\n%s\n\n--help or -h prints this and changes " \
+           "nothing." % (name, "\n".join(out))
+
+
 def main(argv):
-    commands = {"hook": cmd_hook, "status": cmd_status, "meter": cmd_meter, "crew": cmd_crew,
-                "queue": cmd_queue, "close": cmd_close, "reopen": cmd_reopen,
-                "install": cmd_install, "uninstall": cmd_uninstall, "check": cmd_check}
+    commands = COMMANDS
     if len(argv) < 2 or argv[1] != "hook":
         # A path the console cannot print (a piped console on Windows takes the ANSI code page)
         # must not stop a command half way: print it escaped instead.
@@ -4779,9 +4875,17 @@ def main(argv):
                 stream.reconfigure(errors="backslashreplace")
             except (AttributeError, ValueError, OSError):
                 pass
+    if len(argv) >= 2 and argv[1] in HELP_FLAGS:
+        print(USAGE)
+        return 0
     if len(argv) < 2 or argv[1] not in commands:
         print(USAGE)
         return 0 if len(argv) < 2 else 1
+    if any(arg in HELP_FLAGS for arg in argv[2:]):
+        # T546: `install --help` ran the install (seen 2026-12-09, 2:36 PM). A help flag anywhere
+        # after a command prints its usage and returns before anything is read or written.
+        print(command_help(argv[1]))
+        return 0
     if argv[1] != "hook":
         load_limits()
     return commands[argv[1]](argv[2:])

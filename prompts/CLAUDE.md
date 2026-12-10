@@ -136,9 +136,15 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   state file, and the gate after a compaction on two reads, which stay open.
 - **Labels.** One SCBOT session at a time, called just `SCBOT` (the user's word of 2026-12-09,
   task T556): a top-level session is labeled plain `SCBOT`, and only a second one live beside
-  it, started by mistake or a stand-alone role session, gets a number, the lowest free from 2
-  (`SCBOT-2`), with the start notice's warning (`ONE_SESSION`); no session is ever refused
-  (`label_for`, `assign_label`). Until then every label was numbered from 1 (`SCBOT-1`, `DASH-1`);
+  it, started by mistake, gets a number, the lowest free from 2 (`SCBOT-2`), with the warning
+  (`ONE_SESSION`); no session is ever refused (`label_for`, `assign_label`). A stand-alone role
+  session, its first prompt `@prompts/SCBOT-<ROLE>.md`, is labeled by its role, `ARCHITECT`,
+  `DESIGNER`, `WORKER` or `REVIEWER` (`WORKER-2` beside a live `WORKER`), and is neither warned
+  nor counted as a rival (`ROLE_SERIES`, `series_of`, `scbot_rivals`; the user's word of
+  2026-12-09, task T557). A start cannot see the prompt, so a new session (not the dashboard's)
+  starts with an SCBOT label and is settled at its first prompt (`settle_session`): its label,
+  the warning, and the state file's notice, which therefore come with that prompt, not the
+  start. A session whose first prompt names no prompt file counts as SCBOT. Until then every label was numbered from 1 (`SCBOT-1`, `DASH-1`);
   a record that holds one keeps it and still reads, closes and hands over its claims by it. A
   plain-labeled start with no state file of its own is pointed at the newest
   `lead/<series>-N/STATE.md` another session wrote (`numbered_state_notice`; never for a

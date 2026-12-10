@@ -2852,12 +2852,17 @@ class PlainLabels(Sandbox):
     of a series, started by mistake, is SCBOT-2 or DASH-2, told, and never refused. A record from
     before, labeled SCBOT-1, still reads, closes and hands over its claims."""
 
-    def begin(self, sid, dashboard=False):
+    def begin(self, sid, dashboard=False, prompt="@SCBOT.md"):
+        """A session's start, and for any but the dashboard's its first prompt, where a new
+        session's series is settled (T557); what both told it."""
         if dashboard:
             os.environ["SCBOT_SESSION_KIND"] = "dashboard"
         try:
             self.transcript(sid, 100_000)
-            return self.context(self.hook("SessionStart", sid, source="startup"))
+            text = self.context(self.hook("SessionStart", sid, source="startup"))
+            if prompt and not dashboard:
+                text += "\n" + self.context(self.hook("UserPromptSubmit", sid, prompt=prompt))
+            return text
         finally:
             os.environ.pop("SCBOT_SESSION_KIND", None)
 
@@ -2971,6 +2976,250 @@ class PlainLabels(Sandbox):
         self.assertNotIn("was written by", two)
         self.assertNotIn("does not exist yet", self.context(self.hook(
             "SessionStart", "s1", source="resume")))            # its own file is there
+
+
+# ============================================================================================
+class RoleLabels(Sandbox):
+    """T557 (the user, 2026-12-09: "just individual SCBOT, and other specific stand alone
+    sessions if I want"): a stand-alone role session, started with @prompts/SCBOT-<ROLE>.md, is
+    labeled by its role (WORKER, then WORKER-2) and is not warned about; only a second session
+    started as SCBOT is SCBOT-2, with the warning, and nothing is refused. A start cannot know
+    the prompt, so a new session's label is settled at its first prompt, and the warning and the
+    state file's notice wait for it there."""
+
+    WARNING = "The user's rule is one SCBOT session at a time"      # ONE_SESSION's words
+    begin, label, write_state = PlainLabels.begin, PlainLabels.label, PlainLabels.write_state
+
+    def open_session(self, sid):
+        """A start alone, the first prompt still to come: what the start told it."""
+        self.transcript(sid, 100_000)
+        return self.context(self.hook("SessionStart", sid, source="startup"))
+
+    def test_each_role_is_labeled_by_its_role_with_no_warning(self):
+        self.begin("s1")
+        for sid, typed, role in (("a1", "@prompts/SCBOT-ARCHITECT.md", "ARCHITECT"),
+                                 ("d1", "@SCBOT-DESIGNER.md hi", "DESIGNER"),
+                                 ("w1", "@./prompts/SCBOT-WORKER.md", "WORKER"),
+                                 ("r1", " @prompts\\SCBOT-REVIEWER.md", "REVIEWER")):
+            text = self.begin(sid, prompt=typed)
+            self.assertEqual(self.label(sid), role)
+            self.assertNotIn(self.WARNING, text)
+            self.assertIn("this session is %s from here on (its start called it SCBOT-2), a "
+                          "stand-alone %s session" % (role, role), text)
+            self.assertIn("Its state file is .claude/scbot/lead/%s/STATE.md." % role, text)
+            self.assertEqual(scbot.rel(scbot.state_file(self.session(sid))),
+                             ".claude/scbot/lead/%s/STATE.md" % role)
+        self.assertNotIn(self.WARNING, json.dumps(self.hook("UserPromptSubmit", "s1",
+                                                            prompt="go on") or {}))
+        text = self.begin("w2", prompt="@prompts/SCBOT-WORKER.md")
+        self.assertEqual(self.label("w2"), "WORKER-2")           # a second one of the role
+        self.assertNotIn(self.WARNING, text)
+        self.assertFalse(self.denied(self.tool("Agent", "w2", subagent_type="scbot-worker")))
+        code, out = self.cli("status", "--session", "WORKER-2")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.label("s1"), "SCBOT")
+
+    def test_a_second_scbot_beside_role_sessions_is_scbot_2_and_warned_of_scbot_only(self):
+        self.begin("w1", prompt="@prompts/SCBOT-WORKER.md")
+        self.begin("s1")
+        self.assertEqual(self.label("s1"), "SCBOT")
+        self.begin("a1", prompt="@prompts/SCBOT-ARCHITECT.md")
+        self.assertNotIn(self.WARNING, self.open_session("s2"))
+        text = self.context(self.hook("UserPromptSubmit", "s2", prompt="@SCBOT.md"))
+        self.assertEqual(self.label("s2"), "SCBOT-2")
+        self.assertIn("SCBOT guard: SCBOT-2 is live in this repo beside SCBOT. The user's rule is "
+                      "one SCBOT session at a time: tell the user.", text)
+        self.assertFalse(self.denied(self.tool("Agent", "s2", subagent_type="scbot-worker")))
+        self.assertNotEqual((self.hook("UserPromptSubmit", "s2", prompt="hi") or {})
+                            .get("decision"), "block")
+        self.assertIn("SCBOT-2 is live in this repo beside SCBOT.",
+                      json.dumps(self.hook("UserPromptSubmit", "s1", prompt="hi") or {}))
+        for sid in ("w1", "a1"):                                  # the role sessions: not told
+            self.assertNotIn(self.WARNING, json.dumps(self.hook("UserPromptSubmit", sid,
+                                                                prompt="hi") or {}))
+        self.assertIn(self.WARNING, self.begin("s3", prompt="hi"))   # a plain first prompt
+        self.assertEqual(self.label("s3"), "SCBOT-3")             # counts as SCBOT
+
+    def test_a_role_session_is_not_pointed_at_scbot_s_handover(self):
+        self.begin("s0")
+        self.write_state("SCBOT", "s0")
+        self.write_state("SCBOT-1", "older", age=7200)
+        self.assertEqual(self.cli("close", "--session", "SCBOT", "--note", "n")[0], 0)
+        kept = len(list((self.root / ".claude/scbot/lead/SCBOT/history").glob("STATE-*.md")))
+        start = self.open_session("a1")
+        self.assertEqual(self.label("a1"), "SCBOT")              # until its first prompt
+        text = start + self.context(self.hook("UserPromptSubmit", "a1",
+                                              prompt="@prompts/SCBOT-ARCHITECT.md"))
+        self.assertEqual(self.label("a1"), "ARCHITECT")
+        self.assertNotIn("lead/SCBOT-1", text)
+        self.assertNotIn("was written by", text)
+        self.assertNotIn("does not exist yet", text)
+        self.assertEqual(len(list((self.root / ".claude/scbot/lead/SCBOT/history")
+                                  .glob("STATE-*.md"))), kept)     # nothing kept for it
+        text = self.begin("s1")                                  # SCBOT's own next session
+        self.assertEqual(self.label("s1"), "SCBOT")
+        self.assertIn("the state file .claude/scbot/lead/SCBOT/STATE.md was written by session "
+                      "s0 (SCBOT, closed)", text)
+        self.assertNotIn(self.WARNING, text)                     # ARCHITECT is no rival
+        self.write_state("ARCHITECT", "a1")
+        self.assertEqual(self.cli("close", "--session", "ARCHITECT", "--note", "n")[0], 0)
+        text = self.begin("a2", prompt="@prompts/SCBOT-ARCHITECT.md")
+        self.assertIn("the state file .claude/scbot/lead/ARCHITECT/STATE.md was written by "
+                      "session a1 (ARCHITECT, closed)", text)    # its own role's handover
+
+    def test_scbot_takes_the_plain_label_once_a_role_session_gave_it_up(self):
+        self.open_session("w1")                                  # still SCBOT
+        self.open_session("s1")
+        self.assertEqual(self.label("s1"), "SCBOT-2")
+        self.hook("UserPromptSubmit", "w1", prompt="@prompts/SCBOT-WORKER.md")
+        self.assertEqual(self.label("w1"), "WORKER")
+        text = self.context(self.hook("UserPromptSubmit", "s1", prompt="@SCBOT.md"))
+        self.assertEqual(self.label("s1"), "SCBOT")
+        self.assertIn("this session is SCBOT from here on (its start called it SCBOT-2). Its "
+                      "state file is .claude/scbot/lead/SCBOT/STATE.md.", text)
+        self.assertNotIn(self.WARNING, text)
+        self.assertNotIn("from here on", self.context(self.hook(
+            "UserPromptSubmit", "s1", prompt="@prompts/SCBOT-WORKER.md")))   # settled once
+        self.open_session("r1")                  # SCBOT-2 for now: may still be a role session
+        self.assertEqual(self.label("r1"), "SCBOT-2")
+        self.open_session("s2")
+        text = self.context(self.hook("UserPromptSubmit", "s2", prompt="@SCBOT.md"))
+        self.assertEqual(self.label("s2"), "SCBOT-3")
+        self.assertIn("SCBOT-3 is live in this repo beside SCBOT. ", text)   # not r1, unsettled
+        self.hook("UserPromptSubmit", "r1", prompt="@prompts/SCBOT-WORKER.md")
+        self.assertEqual(self.label("r1"), "WORKER-2")
+
+    def test_the_dashboard_stays_dash_whatever_it_types(self):
+        self.begin("s1")
+        self.begin("d1", dashboard=True)
+        os.environ["SCBOT_SESSION_KIND"] = "dashboard"
+        try:
+            text = self.context(self.hook("UserPromptSubmit", "d1",
+                                          prompt="@prompts/SCBOT-WORKER.md"))
+        finally:
+            os.environ.pop("SCBOT_SESSION_KIND", None)
+        self.assertEqual(self.label("d1"), "DASH")
+        self.assertNotIn(self.WARNING, text)
+        self.assertNotIn(self.WARNING, self.begin("w1", prompt="@prompts/SCBOT-WORKER.md"))
+        self.assertEqual(self.label("w1"), "WORKER")
+
+    def test_an_old_scbot_1_record_hands_over_to_scbot_beside_a_role_session(self):
+        self.begin("old")
+        self.edit_session("old", label="SCBOT-1")      # as the guard labeled it until 2026-12-09
+        self.write_state("SCBOT-1", "old")
+        self.cli("queue", "add", "--title", "a", "--files", "x.md")
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT-1")[0], 0)
+        text = self.begin("w1", prompt="@prompts/SCBOT-WORKER.md")
+        self.assertEqual(self.label("w1"), "WORKER")
+        self.assertNotIn(self.WARNING, text)
+        self.assertNotIn("SCBOT-1/STATE.md", text)               # not its handover
+        new = self.begin("new")
+        self.assertEqual(self.label("new"), "SCBOT")
+        self.assertIn("SCBOT is live in this repo beside SCBOT-1.", new)
+        self.assertIn(".claude/scbot/lead/SCBOT-1/STATE.md, written by session old", new)
+        code, out = self.cli("close", "--session", "SCBOT-1", "--note", "over to SCBOT")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.session("old").get("closed"))
+        self.assertIn("T001  handed-over", self.cli("queue", "list")[1])
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT")[0], 0)
+
+
+# ============================================================================================
+class HelpWritesNothing(Sandbox):
+    """T546: `python tools/scbot.py install --help` ran the install (seen 2026-12-09, 2:36 PM).
+    Every command's --help or -h, anywhere after it, prints that command's usage, exits 0, and
+    writes nothing: every file and folder of the sandbox (repo, home, transcripts) is the same
+    before and after each call. install and uninstall are always given the sandbox's --root and
+    --home, so that a script that does run them (as before T546) writes only in the sandbox,
+    where the test sees it."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["HOME"] = os.environ["USERPROFILE"] = str(self.home)   # Path.home() too
+        self.transcript("s1", 100_000)
+        self.hook("SessionStart", "s1", source="startup")
+        self.hook("UserPromptSubmit", "s1", prompt="@SCBOT.md")
+        self.assertEqual(self.cli("queue", "add", "--title", "a", "--files", "x.md")[0], 0)
+
+    def tree(self):
+        out = {}
+        for path in Path(self.tmp.name).rglob("*"):
+            info = path.stat()
+            out[str(path.relative_to(self.tmp.name))] = (
+                path.is_dir(), 0 if path.is_dir() else info.st_size, info.st_mtime_ns)
+        return out
+
+    # Every command of the script, typed here so that a script without COMMANDS (before T546)
+    # still runs the loop; the last test holds the two equal.
+    NAMES = ("check", "close", "crew", "hook", "install", "meter", "queue", "reopen", "status",
+             "uninstall")
+
+    def calls(self):
+        sandbox = ["--root", str(self.root), "--home", str(self.home)]
+        out = []
+        for name in self.NAMES:
+            extra = sandbox if name in ("install", "uninstall") else []
+            out += [[name] + extra + ["--help"], [name] + extra + ["-h"]]
+        out += [["install", "--scope", "all", "--yes"] + sandbox + ["--help"],
+                ["install", "--help", "--scope", "all", "--yes"] + sandbox,
+                ["uninstall", "--scope", "all"] + sandbox + ["-h"],
+                ["queue", "add", "--title", "x", "--files", "y.md", "--help"],
+                ["queue", "claim", "T001", "--session", "SCBOT", "-h"],
+                ["queue", "note", "T001", "text", "--session", "SCBOT", "--help"],
+                ["queue", "drop", "T001", "--help"],
+                ["close", "--session", "SCBOT", "--note", "n", "--help"],
+                ["crew", "clear", "--session", "SCBOT", "--all", "--force", "-h"],
+                ["reopen", "--session", "s1", "--help"],
+                ["status", "--all", "-h"], ["meter", "--all", "--help"], ["check", "-h"]]
+        return out
+
+    def test_every_command_s_help_prints_its_usage_and_writes_nothing(self):
+        hook_input = json.dumps({"hook_event_name": "SessionStart", "session_id": "s9",
+                                 "source": "startup", "cwd": str(self.root),
+                                 "transcript_path": str(self.proj / "s9.jsonl")}).encode()
+        before = self.tree()
+        for args in self.calls():
+            with self.subTest(args=args):
+                stdin = io.TextIOWrapper(io.BytesIO(hook_input), encoding="utf-8")
+                saved, sys.stdin = sys.stdin, stdin
+                try:
+                    code, out = self.cli(*args)
+                finally:
+                    sys.stdin = saved
+                self.assertEqual(code, 0, out)
+                self.assertTrue(out.startswith("usage: python tools/scbot.py %s " % args[0]),
+                                out[:200])
+                self.assertIn("\n  %s " % args[0], out)          # the command's own lines
+                self.assertIn("changes nothing", out)
+                self.assertEqual(self.tree(), before)
+        for flag in ("--help", "-h"):
+            code, out = self.cli(flag)
+            self.assertEqual(code, 0)
+            self.assertTrue(out.startswith("usage: python tools/scbot.py <command>"))
+            self.assertIn("  install [--scope", out)
+        self.assertEqual(self.tree(), before)
+
+    def test_install_help_as_a_process_writes_nothing(self):
+        before = self.tree()
+        code, out, err = self.run_script(
+            [str(SCRIPT), "install", "--scope", "all", "--yes", "--root", str(self.root),
+             "--home", str(self.home), "--help"], data=b"")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.startswith(b"usage: python tools/scbot.py install "), out[:200])
+        self.assertEqual(self.tree(), before)
+        self.assertFalse((self.home / ".claude").exists())
+        self.assertFalse((self.root / ".claude/settings.json").exists())
+
+    def test_the_help_text_names_only_that_command(self):
+        text = scbot.command_help("queue")
+        self.assertIn("  queue add --title T", text)
+        self.assertIn("            [--session L]", text)               # a continuation line
+        self.assertNotIn("  close ", text)
+        self.assertNotIn("  crew ", text)
+        self.assertIn("  crew clear --session LABEL", scbot.command_help("crew"))
+        self.assertIn("(called by Claude Code, JSON on stdin)", scbot.command_help("hook"))
+        self.assertNotIn("<command> --help", scbot.command_help("hook"))
+        self.assertEqual(sorted(scbot.COMMANDS), sorted(self.NAMES))
 
 
 # ============================================================================================
@@ -4035,6 +4284,8 @@ class Compact(Sandbox):
         self.hook("SessionStart", source="startup")
         self.hook("UserPromptSubmit", prompt="@SCBOT.md")
         two = self.context(self.hook("SessionStart", "s2", source="startup"))
+        self.assertNotIn("one SCBOT session at a time", two)    # its series waits for its prompt
+        two = self.context(self.hook("UserPromptSubmit", "s2", prompt="@SCBOT.md"))
         self.assertIn("The user's rule is one SCBOT session at a time: tell the user", two)
         self.assertIn("SCBOT-2 is live in this repo beside SCBOT", two)
         first = self.context(self.hook("UserPromptSubmit", prompt="go on"))
@@ -4384,7 +4635,8 @@ class Recovery(Sandbox):
         self.transcript("s1", pct(20))
         self.hook("SessionStart", source="startup")
         self.hook("UserPromptSubmit", prompt="@prompts/SCBOT-REVIEWER.md")
-        old = self.state(age=7200)                           # older than this session's start
+        self.assertEqual(self.session()["label"], "REVIEWER")   # a role session (T557)
+        old = self.state(age=7200, label="REVIEWER")         # older than this session's start
         (self.root / "prompts").mkdir()
         (self.root / "prompts/SCBOT-REVIEWER.md").write_text("role", encoding="utf-8")
         (self.root / "SCBOT.md").write_text("the brief", encoding="utf-8")
@@ -4392,7 +4644,7 @@ class Recovery(Sandbox):
         self.compacted()
         self.hook("PostCompact", trigger="manual")
         self.assertEqual(self.session()["recover"]["need"], [
-            "prompts/SCBOT-REVIEWER.md", "SCBOT.md", ".claude/scbot/lead/SCBOT/SNAPSHOT.md"])
+            "prompts/SCBOT-REVIEWER.md", "SCBOT.md", ".claude/scbot/lead/REVIEWER/SNAPSHOT.md"])
         self.tool("Read", file_path=str(old))                # the old state file does not count
         self.tool("Read", file_path="prompts/SCBOT-REVIEWER.md", offset=5)
         self.assertIn("prompts/SCBOT-REVIEWER.md",
@@ -4409,7 +4661,9 @@ class Recovery(Sandbox):
         state = self.state(text="# SCBOT state\nSession: s0 · written 2026-12-08 9:00 PM\n")
         code, out = self.cli("close", "--session", "s0", "--note", "bye")
         self.assertIn("state file kept as .claude/scbot/lead/SCBOT/history/STATE-", out)
-        text = self.context(self.hook("SessionStart", "s1", source="startup"))
+        start = self.context(self.hook("SessionStart", "s1", source="startup"))
+        self.assertNotIn("was written by", start)    # a new session's series waits for its prompt
+        text = self.context(self.hook("UserPromptSubmit", "s1", prompt="@SCBOT.md"))
         self.assertIn("the state file .claude/scbot/lead/SCBOT/STATE.md was written by session "
                       "s0 (SCBOT, closed)", text)
         self.assertIn("read it before anything else", text)

@@ -251,7 +251,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     snapshot when no state file newer than the session's start exists); the dashboard's session
     only the state file or the snapshot. A file that does not exist is never needed.
   - **A state file from an earlier session** (`earlier_state_notice`): said in the start notice
-    with that session's state and the file's time, and the file kept in `history/` then.
+    with that session's state and the file's time, and the file kept in `history/` then; for a
+    new session, at its first prompt instead, once its label is settled (T557, *Labels* below).
   - **The crew's handoff** (R13, R14): a member's task is the first `T<digits>` in its name, else
     its description. The `Agent` call's name and description are kept beside the reservation
     (`<token>.ask`) and bound at `SubagentStart` when exactly one of that type is waiting
@@ -317,7 +318,31 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   file of its own is pointed at the newest `lead/<series>-N/STATE.md` another session wrote
   (`numbered_state_notice`). Tests: the `PlainLabels` class (6; 217 tests in all, 18 s, on
   2026-12-09); 7 of 7 faults put into the rules were caught (the script is in the T556 notes).
-  From 2026-11-30 to then they were `SCBOT-N` and `DASH-N`, numbered from 1. The dashboard's
+  From 2026-11-30 to then they were `SCBOT-N` and `DASH-N`, numbered from 1.
+  **A stand-alone role session** (T557, the user's word of 2026-12-09: "just individual SCBOT,
+  and other specific stand alone sessions if I want"), whose first prompt is
+  `@prompts/SCBOT-<ROLE>.md`, is labeled by its role (`ROLE_SERIES`: `ARCHITECT`, `DESIGNER`,
+  `WORKER`, `REVIEWER`, and `WORKER-2` beside a live `WORKER`), is not warned, and is no rival
+  of an SCBOT session (`series_of`, `scbot_rivals`). Only a second session of the SCBOT series
+  (started with `@SCBOT.md`, or with no role prompt) is `SCBOT-2` with the warning. A start
+  cannot see the prompt, so a new session that is not the dashboard's gets an SCBOT label at its
+  start and is settled at its first prompt (`settle_session`, `assign_label(settle=True)`): the
+  label of its series (a line says so when it changes, with the new state file), then the
+  one-session warning and the markers on the other SCBOT sessions (`one_session_lines`), then the
+  state file's notice (`earlier_state_notice`). The start gives the last two only to a settled
+  session (`settled`: the dashboard's, or one whose first prompt was read), so a role session is
+  never pointed at SCBOT's handover. An SCBOT session started beside a role session still waiting
+  for its first prompt may get `SCBOT-2` and takes plain `SCBOT` at its own first prompt once it
+  is free. Tests: the `RoleLabels` class (6), and R11, R12 and R20 read their notices at the first
+  prompt; all fail on the script of b1ee5c7.
+  **`<command> --help` or `-h`** (T546: `install --help` ran the install, 2026-12-09, 2:36 PM),
+  anywhere after a command, prints that command's lines of `USAGE` (`command_help`) and exits 0
+  before anything is read or written; alone it prints the whole `USAGE`. Tests: the
+  `HelpWritesNothing` class (3: every command in `COMMANDS` with both flags and with its options,
+  in process and `install --help` as a process, each compared with the whole sandbox tree before
+  and after); on b1ee5c7's script `install --help` installs into the sandbox and the test fails.
+  226 tests in all, about 20 s, on 2026-12-09. Never run a `--help` of the real script on this
+  machine to try it: the sandbox test is the way. The dashboard's
   session (since 2026-11-30) is the one the panel marks with `SCBOT_SESSION_KIND=dashboard` in Claude's environment; such a
   session's start closes every other live dashboard record the way `close --force` does, and a
   prompt from one closed so opens it again ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md),

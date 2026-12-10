@@ -602,10 +602,13 @@ sessions any more). I start it with `@SCBOT.md`, and it runs until I close it. W
 the guard calls it just SCBOT, tells you your label at the start and names every other live
 session. Beside it there may be the dashboard's terminal session (DASH), which answers quick
 questions and starts at most one Worker, and, when I have a big ask that I don't give to SCBOT,
-a stand-alone session of one of the four roles. If the guard names a second SCBOT session
-(SCBOT-2: a numbered label is what it gives a second one), tell me: either it was started by
-mistake, or it is a stand-alone role session, which the guard labels the same way. The guard
-warns about it and refuses nothing, so a session can never be locked out.
+a stand-alone session of one of the four roles, which the guard labels by its role (ARCHITECT,
+DESIGNER, WORKER or REVIEWER, and ARCHITECT-2 beside a live ARCHITECT) and does not count as a
+second SCBOT. A start cannot show the guard which file the session was started with, so it
+settles the label at the first prompt and says so when it changes. If the guard names a second
+SCBOT session (SCBOT-2: the label of a second session started with `@SCBOT.md`, or with no role
+prompt), tell me: it was started by mistake. The guard warns about it and refuses nothing, so a
+session can never be locked out.
 
 Whatever runs here shares one working tree, one git index, one `main`, one memory and one game
 plan page, and your own crew's unfinished files sit in that tree too.
