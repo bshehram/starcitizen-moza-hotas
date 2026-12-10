@@ -116,16 +116,18 @@ class SamplesKeepTheirModels(unittest.TestCase):
         self.assertEqual(views_baseline.TR2_BLOCK_KEYS, TR2_KEYS)
         # ...and, since stage CB1 (ruling U91, the lead's word of Dec 8), Combat's seven new keys, written out;
         # since stage CG1a (ruling U98), Cargo's three and Travel's one; since stage CG1b (U98, DK1), Cargo's
-        # five, Travel's one and Selling's one; since T544 stage M, each Mining card's `modules`.
+        # five, Travel's one and Selling's one; since T544 stage M, each Mining card's `modules`; since
+        # stage AC2b (ruling U125), Now's `health` and Idle's `fleet`.
         want = {v: ["contract." + k for k in NEW_KEYS + TR2_KEYS]
                 + (["brief", "after", "after_more", "after_est_from", "tally.recent", "ship.fit",
                     "law.crime"] if v == "combat" else [])
                 + (["manifest", "brief", "pickup", "goods", "goods_from", "goods_line", "buy_here", "trades"]
                    if v == "cargo" else [])
-                + (["ores.*.modules"] if v == "mining" else []) for v in SIX}
+                + (["ores.*.modules"] if v == "mining" else [])
+                + (["health"] if v == "now" else []) for v in SIX}
         want["travel"] = ["stops_there", "goods_there"]
         want["selling"] = ["goods"]
-        want["idle"] = ["last_known"]                   # plan T539 stage K2: the closing state's block
+        want["idle"] = ["last_known", "fleet"]          # plan T539 stage K2's closing state's block; AC2b's fleet
         self.assertEqual(views_baseline.STRIP_TABLE, want)
         # The eleven views of fb13df4's plan.VIEWS (less "reference"), written out, so that a view a later
         # stage adds (TR2, AC3) changes nothing here (review T429 F3).

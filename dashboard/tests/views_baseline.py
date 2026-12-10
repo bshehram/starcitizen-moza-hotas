@@ -117,6 +117,12 @@ STRIP_TABLE["mining"] += list(T544_MINING_PATHS)
 # no hint, so it is None in each): never hashed.
 K2_IDLE_PATHS = ("last_known",)
 STRIP_TABLE.setdefault("idle", []).extend(K2_IDLE_PATHS)
+# Stage AC2b's new keys (UPDATES §7.12, §7.13; ruling U125): Idle's `fleet` (the fleet block) and Now's
+# `health` (the injury line): never hashed.
+AC2B_IDLE_PATHS = ("fleet",)
+AC2B_NOW_PATHS = ("health",)
+STRIP_TABLE["idle"] += list(AC2B_IDLE_PATHS)
+STRIP_TABLE["now"] += list(AC2B_NOW_PATHS)
 
 
 def sample_names():

@@ -11,6 +11,7 @@ Prices come from data/reference/prices.json when it exists, always with their da
 
 Every function takes a `Ctx` (below) and returns a dict. dashboard/STATE.md describes each key.
 """
+import math
 import re
 from itertools import islice
 
@@ -615,6 +616,18 @@ def _combat_figures(ctx):
     return {"decoys": _figure(sh.get("decoys"), MAX_COUNT), "noise": _figure(sh.get("noise"), MAX_COUNT)}
 
 
+def injury_words(st):
+    """The newest standing injury in words, "Severe injury: left arm, tier 2", or None while the state
+    holds no injury (stage AC2b, UPDATES §7.13). Combat's `health` and Now's `health` both read it, so
+    the two say the same. At most 125 characters, under MAX_LINE: the injury line's pattern in
+    `events.py` takes a body part of 1 to 100 characters and a tier of one digit."""
+    injuries = st.health["injuries"]
+    if not injuries:
+        return None
+    i = injuries[-1]
+    return "%s injury: %s, tier %d" % (i["severity"], i["part"].lower(), i["tier"])
+
+
 # ---------------------------------------------------------------------------- the views
 
 def now_view(ctx):
@@ -645,6 +658,8 @@ def now_view(ctx):
             "here": here,
             "picked": _guard(lambda: _now_picked(ctx)),
             "contract": contract_block(ctx, leading_contract(ctx), compact=True),
+            # stage AC2b (UPDATES §7.13): Combat's injury words while an injury stands, else None
+            "health": _guard(lambda: injury_words(ctx.state)),
             "notes": list((plan or {}).get("notes") or []),
             "location": place_words(ctx, loc["code"]) if loc and loc["left"] is None else None}
 
@@ -2025,11 +2040,8 @@ def combat_view(ctx):
         where_left = alone(st, left["code"]) if left.get("code") else (
             ctx.names.name(left["body"]) if left.get("body") else None)
         ship_left = {"name": left["name"], "where": where_left, "when": ctx.when(left["t"])}
-    health = None
-    if st.health["injuries"]:
-        i = st.health["injuries"][-1]
-        health = "%s injury: %s, tier %d" % (i["severity"], i["part"].lower(), i["tier"])
-    elif st.health["status"] != "ok":
+    health = injury_words(st)                 # stage AC2b: the wording Now's `health` shares
+    if health is None and st.health["status"] != "ok":
         health = {"downed": "Downed", "dead": "Dead"}.get(st.health["status"], st.health["status"])
     block = contract_block(ctx, c) if c else None
     after, after_more = _guard(lambda: _after(ctx, c, on_foot), ([], 0))
@@ -3192,10 +3204,80 @@ def idle_view(ctx):
             # plan T539 §5.8: the closing state's block, the same object as the payload's top-level `last`
             # (`last` here is the hello's "Last session ..." line, older than it: the lead's ruling, Dec 9)
             "last_known": _guard(lambda: last_known(ctx)),
+            # stage AC2b (UPDATES §7.12, ruling U124): where each ship of the fleet was last seen
+            "fleet": _guard(lambda: fleet_block(ctx)),
             "facts": facts,
             "next": nxt,
             "notes": list((ctx.plan or {}).get("preflight") or []),
             "lists": lists}
+
+
+# Stage AC2b (UPDATES §7.12, rulings U124, U125): Idle's fleet block.
+MAX_FLEET = 6                 # `fleet.rows`; `more` counts the rest
+FLEET_WORDS = {"seat_left": "Seat left", "ship_retrieved": "Retrieved", "vehicle_destroyed": "Destroyed",
+               "stowed": "Stored", "quantum_target": "Quantum route set"}
+FLEET_SEEN = "Seen"           # the words for an event FLEET_WORDS lacks (a ledger row anyone could have edited)
+
+
+def _a_time(t):
+    return isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t)
+
+
+def _fleet_candidates(ctx):
+    """Each own ship's newest thing seen, as (class, event, t, place): first the state's vehicles
+    with `own` true and a `last`, the place as a summary words it (`State.place_word`); then the
+    rows of the ledger hint's `ships`, each `t` read with `parse_time`. The state's come first, so
+    they win a tie (`fleet_block`). Anything that is not a dict is passed over; the caller drops a
+    candidate whose time is not a time."""
+    st = ctx.state
+    out = []
+    for v in list(st.vehicles.values()):
+        last = v.get("last") if isinstance(v, dict) else None
+        if not isinstance(last, dict) or v.get("own") is not True:
+            continue
+        at = last.get("at")
+        out.append((v.get("class"), last.get("event"), last.get("t"), st.place_word(at) if at else None))
+    led = ctx.ledger
+    rows = led.get("ships") if isinstance(led, dict) else None
+    for r in rows if isinstance(rows, list) else ():
+        if isinstance(r, dict):
+            out.append((r.get("class"), r.get("event"), parse_time(r.get("t")), r.get("place")))
+    return out
+
+
+def fleet_block(ctx):
+    """Idle's `fleet` (dashboard/STATE.md "idle"): where each ship of the fleet was last seen in the
+    log, `{"rows": [{"ship", "text", "state"}], "more"}`, newest first, or None with no row.
+
+    Two rules (ruling U124). Only a class the fleet table holds (`RefData.ship(cls)["fleet"]`): the
+    log's "own" also holds for a ship melted last week. And one row a class (compared in lower case),
+    by the newest candidate of the state's and the ledger's, the state's on a tie: the ledger keys by
+    vehicle id, and two rows would read as two ships. The text is the event's words, the place, the
+    time ("Seat left at Example Station, Nov 30, 3:05 PM"); the place is cut to MAX_NAME_TEXT so the
+    time always shows, and the whole stays under MAX_LINE (17 + 4 + 60 + 2 + 16 characters). No word
+    says a ship is aboard another or asks for a claim (§7.12, §11 (a))."""
+    best = {}
+    for cls, event, t, place in _fleet_candidates(ctx):
+        if not isinstance(cls, str) or not _a_time(t):
+            continue
+        row = ctx.ref.ship(cls)
+        if not row or row.get("fleet") is not True:
+            continue
+        key = cls.lower()
+        old = best.get(key)
+        if old is None or t > old[0]:          # only a newer one: the first of a tie, the state's, stays
+            best[key] = (t, row, event, place)
+    rows = []
+    for t, row, event, place in sorted(best.values(), key=lambda b: -b[0]):
+        event = event if isinstance(event, str) else None
+        place = _cut(place, MAX_NAME_TEXT) if isinstance(place, str) and place.strip() else None
+        words = FLEET_WORDS.get(event, FLEET_SEEN)
+        rows.append({"ship": _cut(row.get("name") or ship_class(row["class"]), MAX_NAME_TEXT),
+                     "text": "%s, %s" % ("%s at %s" % (words, place) if place else words, ctx.when(t)),
+                     "state": ledgerlib.SHIP_STATES.get(event, "seen")})
+    if not rows:
+        return None
+    return {"rows": rows[:MAX_FLEET], "more": max(0, len(rows) - MAX_FLEET)}
 
 
 def _idle_picked(ctx):

@@ -869,6 +869,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | `contract` | The most recently active contract, compact, or null. |
 | `notes` | The plan's notes. |
 | `location` | `{"code", "name", "short", "body"}` of the current place, or null. A parked ship's marker is named "Your parked <ship>" or "Your parked ship" (T215, as `dest` in Travel; the strip's `where` too, and "To your parked ..." in a sentence). |
+| `health` | Since stage AC2b (UPDATES §7.13, UP-R42): while the state holds an injury (`State.health["injuries"]` not empty), the newest one in Combat's words, `"Severe injury: left arm, tier 2"` (`views.injury_words`, which Combat's `health` also calls: the two are the same text). Null otherwise, also while downed or dead with no injury (the strip says that), and after the med bed's line or a respawn, which clear the injuries. At most 125 characters. Made in a guard of its own: a fault costs this line only. |
 
 ```json
 {"view": "now", "next": "Run B: mine Agricium and Beryl at CRU-L5",
@@ -883,7 +884,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
                          {"name": "Agricium", "held": "1.9", "need": "5.52", "unit": "SCU", "fill": 0.344,
                           "ok": false, "short": "3.62", "note": "3.62 to go", "min_quality": "600"}],
                "first": "Agricium first: it is 3.62 SCU short."},
- "here": null, "contract": null, "notes": ["Free text shown on the Now view"], "location": null}
+ "here": null, "contract": null, "notes": ["Free text shown on the Now view"], "location": null, "health": null}
 ```
 
 ### `travel`
@@ -1402,11 +1403,16 @@ then (review T210 N1).
 | `facts` | `{"value", "label"}`: played, places, contracts done, aUEC from sales, deaths; empty with no session. |
 | `next` | The plan's next step, or null. |
 | `notes` | The plan's "before you fly" lines (draw them with the warning icon). |
-| `lists` | `{"label", "text", "ok"}`: Places, Ships, and Waiting (ready or done timers, `ok` true). |
+| `lists` | `{"label", "text", "ok"}`: Places, Ships, and Waiting (ready or done timers, `ok` true). The "Ships" entry stays beside `fleet` (ruling U125). |
 | `last_known` | Since plan T539 stage K2: the "Last known" block's object, the same as the payload's top-level `last` (above, "`last`"), or null. Named so because `last` is the hello line above. |
+| `fleet` | Since stage AC2b (UPDATES §7.12, ruling U124): where each ship of the fleet was last seen in the log, `{"rows": [{"ship", "text", "state"}], "more"}`, or null with no row. In Idle's model only, never in another view's (the user's decision, §11 (a)). Made by `views.fleet_block`, in a guard of its own (a fault costs the block only), from the state's vehicles with `own` true and a `last` (the place as a summary words it, `State.place_word`) and the rows of the ledger hint's `ships` (below, "The ledger's hints"; a row whose `t` is not a time is left out). **Two rules:** only a class the fleet table holds (`RefData.ship(cls)["fleet"]` true: the fleet block of `reference/ships.json`, made from `ships.hand.json`), so a ship melted last week that the log still calls own has no row; and **one row a class** (compared in lower case), by the newest of the state's and the ledger's, the state's on a tie, since the ledger keys by vehicle id and two rows would read as two ships. `ship` is the fleet's name for the class (at most 60 characters). `text` is the event's words, then " at " and the place when there is one (cut to 60 characters, so the time always shows), then the time as `when` gives it ("3:05 PM" on the day of `now`, else "Nov 30, 3:05 PM"); at most 160 characters. The words (`views.FLEET_WORDS`): `seat_left` "Seat left", `ship_retrieved` "Retrieved", `vehicle_destroyed` "Destroyed", `stowed` "Stored", `quantum_target` "Quantum route set", any other event "Seen". `state`: "destroyed" for `vehicle_destroyed`, "retrieved" for `ship_retrieved`, else "seen" (`ledger.SHIP_STATES`). The newest first, at most `MAX_FLEET` = 6 rows; `more` counts the rest (0 when none). No text says a ship is aboard, inside, carried by or parked in another, or asks for a claim: the log does not record one ship inside another (§7.12). |
 
 ```json
 {"view": "idle", "title": "Nothing running", "last": "Last session Thu, Nov 26 · 3:11 PM to 4:37 PM", "last_known": null,
+ "fleet": {"rows": [{"ship": "Drake Golem OX", "text": "Seat left at Example Station, Nov 30, 3:05 PM", "state": "seen"},
+                    {"ship": "Origin M80", "text": "Retrieved at Example City, Nov 29, 6:40 PM", "state": "retrieved"},
+                    {"ship": "Anvil C8R Pisces Rescue", "text": "Destroyed, Nov 28, 9:12 PM", "state": "destroyed"}],
+           "more": 0},
  "facts": [{"value": "1:26", "label": "played"}, {"value": "3", "label": "places"}, {"value": "0", "label": "contracts done"},
            {"value": "0", "label": "aUEC from sales"}, {"value": "0", "label": "deaths"}],
  "next": "Run A: Tungsten at ARC-L4", "notes": [],
