@@ -443,7 +443,7 @@ class ModulesInTheBrowser(unittest.TestCase):
                                                        " breaks a rock 3.0 times as heavy, against Rieger-C3 + Surge.")
 
     def test_6b_a_laser_of_one_slot(self):
-        """DECISIONS PG-24: the Prospector's Hofstede-S1 has one slot; a set of one name draws as a pair does,
+        """DECISIONS PG-24 (a laser of one slot, as the Prospector's Hofstede-S1 was): a set of one name draws as a pair does,
         without the " + ", and its fired rung carries the tag after the name."""
         one = {"mode": "ship", "setup": [R], "reach": None, "gadget": None,
                "harder": [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}]}

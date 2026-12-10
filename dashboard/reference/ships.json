@@ -3,8 +3,8 @@
     "build": "4.10.201.48085",
     "change": "13220821",
     "generated": "2026-12-10",
-    "generator": "2a9418c69a6c",
-    "inputs": "19423ccffefa",
+    "generator": "d9085b0d6720",
+    "inputs": "747179799311",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",
@@ -22,7 +22,7 @@
     "operator_modes_means": "`operator_modes` (ships only): the name of the pilot's seat's OperatorModeAvailabilityParams record, a key of the table's top-level `operator_records`; `pilot_seat` the seat item it was read from (on the loadout's pilot port, else the item named for the pilot; null when no seat is named for the pilot and every seat not named for a turret carries that record). Each record in `operator_records`: `SCM` and `NAV` are its `masterModes` array: per master mode, the operator mode the seat starts in (`default`) and the ones it allows (`modes`), in the game's order. `by_master` is the record's second array, `operatorModeByMasterMode`, in the same shape: its NAV list differs (it adds GUN and MSL and lacks FLT on every pilot seat of the fleet). Which of the two the game uses is not in the files [verify]; the dashboard's operator rule shows '?' where they disagree. Names: GUN Combat, MSL Missile, SCN Scanning, MINE Mining, SALV Salvage, QTM QuantumNavigation, FLT Flight, TUR Turret. Missing: no seat found for the pilot in the default loadout, or a ground vehicle.",
     "counts": {
       "ships": 1099,
-      "fleet": 6,
+      "fleet": 5,
       "operator_modes": 1008,
       "operator_records": 14,
       "fit": 1008,
@@ -38,8 +38,7 @@
     "ANVL_C8R_Pisces": {"name": "Anvil C8R Pisces Rescue", "src": "user", "note": "Medical and courier.", "job": null},
     "ANVL_Liberator": {"name": "Anvil Liberator", "src": "user", "note": "Mothership and home base; carries the others.", "job": null},
     "DRAK_Golem_OX": {"name": "Drake Golem OX", "src": "user", "note": "Light cargo runs.", "job": "cargo"},
-    "DRAK_Golem_Teach": {"name": "Drake Golem Teach's Special", "src": "user", "note": "The Golem with Teach's Ship Shop's own power plant, quantum drive and shield.", "job": "mining"},
-    "MISC_Prospector": {"name": "MISC Prospector", "src": "user", "note": "Mining, flown alone from its one seat; the laser on the hull's mining arm (the Helix I first, two module slots; the Hofstede-S1, one slot, also bought).", "job": "mining"},
+    "DRAK_Golem_Teach": {"name": "Drake Golem Teach's Special", "src": "user", "note": "Mining, flown alone from its one seat; the Golem with Teach's Ship Shop's own power plant, quantum drive and shield, and the Golem's Pitman laser (two module slots).", "job": "mining"},
     "ORIG_m80": {"name": "Origin M80", "src": "user", "job": "combat"}
   },
   "ships": {

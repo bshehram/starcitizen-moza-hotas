@@ -41,8 +41,8 @@ Writes these files next to this script:
                     fine multiplier, lifetime as the record gives it, unit not named (records sharing a
                     name kept in `same_name`); every
                     jurisdiction, by its name -> the crimes it enforces, its parent. No hand file
-  mining.json       the mining laser mining.hand.json names as fitted (the Prospector's Helix I; a rule is kept
-                    for each head the player owns, PG-25) and every ship mining
+  mining.json       the mining laser mining.hand.json names as fitted (the Golem Teach's Special's Pitman, PG-26;
+                    a rule is kept for each head the player can fit, PG-25) and every ship mining
                     module as the records give them, and per ore
                     the modules to fit (one for each of the laser's slots), the sets to change to when a rock reads impossible (each with how
                     much heavier a rock it breaks) and a gadget note, from the rule in mining.hand.json (plan
@@ -4408,8 +4408,8 @@ def build_controls(hand):
 
 
 # =========================================================================== mining modules (plan T544)
-# mining.json: the laser mining.hand.json names as fitted (`laser`, by its record: the Prospector's Helix I since
-# Dec 10, 2026, DECISIONS PG-25; the file keeps a rule for each head the player owns in `rules`), every mining module, and for each ore the modules to fit by default (one for each of the laser's slots) and the sets to change to when a rock
+# mining.json: the laser mining.hand.json names as fitted (`laser`, by its record: the Golem Teach's Special's
+# Pitman, DECISIONS PG-26; the file keeps a rule for each head the player can fit in `rules`, PG-25), every mining module, and for each ore the modules to fit by default (one for each of the laser's slots) and the sets to change to when a rock
 # reads impossible. The figures are read from the records [game]; the formulas were
 # read in StarCitizen.exe for plan T544 [game: a reading of the code, not seen in play]; the rule's constants are
 # typed in mining.hand.json. The rule itself is pure (mining_rock, mining_setup, mining_rule, mining_table), so the
@@ -4762,7 +4762,7 @@ def mining_table(ores, laser, modules, gadgets, params, hand):
 def fitted_mining_hand(hand, laser=None):
     """One laser's rule from the hand file, as check_mining_hand and mining_table take it: the file's `gadget`,
     `gadget_under`, `target_mass` and `mass_proven` with the `default` and `harder` that `rules` keeps for the laser
-    (by default the fitted one, the file's `laser`). The file keeps a rule for each head the player owns, so a
+    (by default the fitted one, the file's `laser`). The file keeps a rule for each head the player can fit, so a
     switch between them changes `laser` alone (DECISIONS PG-25). Raise MiningHandError naming an unknown or missing
     key, a `rules` that is not a map of laser records to {default, harder}, or a laser with no rule."""
     if not isinstance(hand, dict) or not hand:

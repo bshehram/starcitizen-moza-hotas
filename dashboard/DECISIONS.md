@@ -34,7 +34,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-41
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-25
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-26
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
@@ -1052,10 +1052,10 @@ checked that), and the model (`scdash/modules.py`) reads one or two names, every
 default. The page is unchanged: it draws a set of one name as it draws a pair ("Rieger-C3"; "Surge" with its
 FIRED tag). The Sabir rule is unchanged and names no ore: the S1's -30 % resistance is the S2's. The
 Prospector is pledged and not yet claimed in game, and the head is chosen and not yet bought (both Dec 10).
-Later that day the user bought both heads and fits the Helix I first (PG-25); this rule is the one the hand
-file keeps for a switch back to the Hofstede-S1.
+Later that day the user bought both heads and fits the Helix I first (PG-25); this rule was the one the hand
+file kept for a switch back to the Hofstede-S1.
 *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining
-modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored).
+modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored). **Superseded Dec 10 by PG-26.**
 
 **PG-25. The MODULES rule follows the head fitted now: the Helix I first, Rieger-C3 + Focus III, the Hofstede-S1's
 rule kept for a switch back (Dec 10).** At 11:24 AM on Dec 10 the user bought both size-1 heads at Shubin
@@ -1074,10 +1074,27 @@ the default the Helix I reaches the target mass, 12,000, on 23 of the 26 ship or
 Hofstede-S1's Rieger-C3 (computed, unproven in play: PLAN 4.1). The catch is the one PG-24 turned it down for:
 that power holds only within 15 m of the rock (its range ends at 45 m) [game], and the user is wary of that
 distance; the table assumes full power. PG-24's rule for the Hofstede-S1 (one Rieger-C3, then a Surge, fired)
-is the one `rules` keeps for a switch back. The Sabir rule is unchanged and names no ore: both heads have the
+was the one `rules` kept for a switch back. The Sabir rule is unchanged and names no ore: both heads have the
 S2's -30 % resistance. The model and the page are unchanged: they read and draw a set of two names as before
 PG-24. *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11; [`STATE.md`][state], "Mining
-modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored).
+modules"; T570's research (`.claude/scbot/notes/T570/NOTES.md`, git-ignored). **Superseded Dec 10 by PG-26**:
+the `laser` + `rules` shape of the hand file stays.
+
+**PG-26. The MODULES rule follows the Golem Teach's Special again: the Pitman, Rieger-C3 + Focus III (Dec 10).**
+At about 12:45 PM on Dec 10 the user, who had taken the Prospector to Wala and tried to mine a little, turned it
+down ("its not for me either") and went back to the Golem Teach's Special, to get better with it; they will melt
+the MOLE and the Prospector on Dec 11, and kept every part they bought [told]. So `reference/mining.hand.json`
+names the Golem's Pitman (`Mining_Laser_DRAK_Golem_S1`: fracture 3,900, resistance +25 %, window +40 %, optimal
+rate -40 %, two module slots [game]) and keeps its rule alone (T573): no ship the user keeps can fit the Helix I
+or the Hofstede-S1, and the Pitman cannot be swapped (the user, Nov 22). The rule is the user's ladder of PG-23
+and PG-25: Rieger-C3 + Focus III by default, the pair on the Golem since about 7:10 PM on Dec 9 [told, and seen
+in a capture]; two Rieger-C3 when a rock reads impossible, 1.32 times as heavy on every ore; then two Surge,
+fired, 1.89 to 13.95 times. With the default the Pitman reaches the target mass, 12,000, on 14 of the 26 ship
+ores (computed, unproven in play: PLAN 4.1). Its +25 % resistance makes the Sabir note show again, on the four
+ores where the laser keeps under a quarter of its power: Lindinium, Quantainium, Riccite and Savrilium (3.45 to
+12.12 times). The hand file keeps PG-25's shape, `laser` and `rules`, so a later head is one rule and one field.
+The model and the page are unchanged. *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11;
+[`STATE.md`][state], "Mining modules".
 
 ## 6. Settings: color, light look, layout
 

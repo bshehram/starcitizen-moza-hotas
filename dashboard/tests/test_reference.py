@@ -580,7 +580,7 @@ class Ships(unittest.TestCase):
         text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
         sec = text[text.index('## 11. Fleet'):text.index('### 11.1')]
         names = {fold(n) for n in re.findall(r'^\| \*\*(.+?)\*\* \|', sec, re.M)}
-        self.assertEqual(len(names), 6)            # the fleet of 2026-12-07 and the Prospector of 2026-12-10
+        self.assertEqual(len(names), 5)            # the fleet of 2026-12-07 (the MOLE and the Prospector were turned down)
         self.assertEqual(names, {fold(f['name']) for f in self.fleet.values()})
         for cls in self.fleet:
             self.assertIn(cls, self.ships)
@@ -588,8 +588,7 @@ class Ships(unittest.TestCase):
     def test_fleet_jobs(self):
         jobs = {cls: f['job'] for cls, f in self.fleet.items()}
         self.assertEqual({c: j for c, j in jobs.items() if j},
-                         {'DRAK_Golem_Teach': 'mining', 'MISC_Prospector': 'mining', 'DRAK_Golem_OX': 'cargo',
-                          'ORIG_m80': 'combat'})
+                         {'DRAK_Golem_Teach': 'mining', 'DRAK_Golem_OX': 'cargo', 'ORIG_m80': 'combat'})
         self.assertEqual({c for c, j in jobs.items() if j is None}, {'ANVL_Liberator', 'ANVL_C8R_Pisces'})
         self.assertNotIn('DRAK_Golem', jobs, "the Teach's Special is its own class, not the plain Golem")
         for f in self.fleet.values():
@@ -636,7 +635,7 @@ class Ships(unittest.TestCase):
                           'NAV': {'default': 'QTM', 'modes': ['GUN', 'SCN', 'MINE', 'QTM']}}},
     }
     # Each fleet ship's (record, seat item), and those of the ships that left the fleet on 2026-12-07 and of the
-    # MOLE, which left on 2026-12-10 (root CLAUDE.md §11), whose records stay checked. The Ironclad Assault's pilot-named seat item sits on
+    # MOLE and the Prospector, both turned down by 2026-12-10 (root CLAUDE.md §11), whose records stay checked. The Ironclad Assault's pilot-named seat item sits on
     # hardpoint_seat_remote_turret_left (fix round T252, review T235 item 2); the Ursa, which left too, is a
     # ground vehicle and has none. The Teach's Special has the Golem's seat and record [game].
     SEATS = {
@@ -4167,35 +4166,36 @@ class CraftingLookup(unittest.TestCase):
 
 
 # ====================================================================== mining modules (plan T544)
-MINING_EXPECTED = {   # T572's indep.py (T571's, for this laser): PLAN T544 3.2's formulas coded apart from
-    # build_reference.py, for the Prospector's Helix I with the rule of DECISIONS PG-25 (Rieger-C3 + Focus III;
-    # then two Rieger-C3; then two Surge, fired), ship ores
-    'Agricium': '{"rock":"MineableRock_AsteroidUncommon_Agricium","resistance":0.47,"instability":242,"window_pct":1.5,"bare_reach":13080,"setup":{"modules":["Rieger-C3","Focus III"],"reach":15533,"reach_active":null,"seconds":20,"window_pct":2.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.16,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Aluminum': '{"rock":"MineableRock_AsteroidCommon_Aluminum","resistance":0.021,"instability":4,"window_pct":6.0,"bare_reach":19211,"setup":{"modules":["Rieger-C3","Focus III"],"reach":22814,"reach_active":null,"seconds":20,"window_pct":8.3,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.9,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Aslarite': '{"rock":"MineableRock_AsteroidUncommon_Aslarite","resistance":0.469,"instability":474,"window_pct":3.2,"bare_reach":13098,"setup":{"modules":["Rieger-C3","Focus III"],"reach":15554,"reach_active":null,"seconds":20,"window_pct":4.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.16,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Beryl': '{"rock":"MineableRock_AsteroidRare_Beryl","resistance":0.57,"instability":252,"window_pct":1.5,"bare_reach":11719,"setup":{"modules":["Rieger-C3","Focus III"],"reach":13917,"reach_active":null,"seconds":20,"window_pct":2.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.25,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Bexalite': '{"rock":"MineableRock_AsteroidRare_Bexalite","resistance":0.546,"instability":393,"window_pct":3.4,"bare_reach":12049,"setup":{"modules":["Rieger-C3","Focus III"],"reach":14308,"reach_active":null,"seconds":20,"window_pct":4.7,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.23,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Borase': '{"rock":"MineableRock_AsteroidRare_Borase","resistance":0.37,"instability":65,"window_pct":3.0,"bare_reach":14446,"setup":{"modules":["Rieger-C3","Focus III"],"reach":17155,"reach_active":null,"seconds":20,"window_pct":4.2,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.08,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Copper': '{"rock":"MineableRock_AsteroidCommon_Copper","resistance":0.0,"instability":31,"window_pct":6.0,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":20,"window_pct":8.3,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Corundum': '{"rock":"MineableRock_AsteroidCommon_Corundum","resistance":0.082,"instability":31,"window_pct":4.5,"bare_reach":18374,"setup":{"modules":["Rieger-C3","Focus III"],"reach":21820,"reach_active":null,"seconds":20,"window_pct":6.3,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.93,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Gold': '{"rock":"MineableRock_AsteroidRare_Gold","resistance":0.487,"instability":363,"window_pct":1.5,"bare_reach":12855,"setup":{"modules":["Rieger-C3","Focus III"],"reach":15265,"reach_active":null,"seconds":20,"window_pct":2.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.17,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Hephaestanite': '{"rock":"MineableRock_AsteroidCommon_Hephaestanite","resistance":0.0,"instability":268,"window_pct":3.7,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":20,"window_pct":5.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Ice': '{"rock":"MineableRock_AsteroidCommon_Ice","resistance":0.0,"instability":0,"window_pct":3.9,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":20,"window_pct":5.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Iron': '{"rock":"MineableRock_AsteroidCommon_Iron","resistance":0.0,"instability":36,"window_pct":6.0,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":20,"window_pct":8.3,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Laranite': '{"rock":"MineableRock_AsteroidUncommon_Laranite","resistance":0.383,"instability":248,"window_pct":4.7,"bare_reach":14268,"setup":{"modules":["Rieger-C3","Focus III"],"reach":16943,"reach_active":null,"seconds":20,"window_pct":6.5,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.09,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Lindinium': '{"rock":"MineableRock_AsteroidEpic_Lindinium","resistance":0.664,"instability":620,"window_pct":5.6,"bare_reach":10431,"setup":{"modules":["Rieger-C3","Focus III"],"reach":12387,"reach_active":null,"seconds":20,"window_pct":7.8,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.37,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Ouratite': '{"rock":"MineableRock_AsteroidEpic_Ouratite","resistance":0.553,"instability":422,"window_pct":2.3,"bare_reach":11946,"setup":{"modules":["Rieger-C3","Focus III"],"reach":14186,"reach_active":null,"seconds":20,"window_pct":3.2,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.24,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Quantainium': '{"rock":"MineableRock_AsteroidLegendary_Quantainium","resistance":0.765,"instability":646,"window_pct":1.5,"bare_reach":9055,"setup":{"modules":["Rieger-C3","Focus III"],"reach":10753,"reach_active":null,"seconds":20,"window_pct":2.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.52,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Rieger-C3"]}}',
-    'Quartz': '{"rock":"MineableRock_AsteroidCommon_Quartz","resistance":0.0,"instability":47,"window_pct":3.7,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":20,"window_pct":5.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Riccite': '{"rock":"MineableRock_AsteroidEpic_Riccite","resistance":0.755,"instability":557,"window_pct":1.5,"bare_reach":9198,"setup":{"modules":["Rieger-C3","Focus III"],"reach":10923,"reach_active":null,"seconds":20,"window_pct":2.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.5,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Rieger-C3"]}}',
-    'Savrilium': '{"rock":"MineableRock_AsteroidLegendary_Savrilium_RCD_large","resistance":0.766,"instability":701,"window_pct":1.5,"bare_reach":9050,"setup":{"modules":["Rieger-C3","Focus III"],"reach":10747,"reach_active":null,"seconds":20,"window_pct":2.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.52,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Rieger-C3"]}}',
-    'Silicon': '{"rock":"MineableRock_AsteroidCommon_Silicon","resistance":0.0,"instability":59,"window_pct":3.7,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":20,"window_pct":5.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Stileron': '{"rock":"MineableRock_AsteroidLegendary_Stileron","resistance":0.551,"instability":592,"window_pct":3.3,"bare_reach":11976,"setup":{"modules":["Rieger-C3","Focus III"],"reach":14221,"reach_active":null,"seconds":20,"window_pct":4.5,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.24,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Taranite': '{"rock":"MineableRock_AsteroidRare_Taranite","resistance":0.452,"instability":504,"window_pct":3.6,"bare_reach":13335,"setup":{"modules":["Rieger-C3","Focus III"],"reach":15835,"reach_active":null,"seconds":20,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.15,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Tin': '{"rock":"MineableRock_AsteroidCommon_Tin","resistance":0.0,"instability":4,"window_pct":4.8,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":20,"window_pct":6.6,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Titanium': '{"rock":"MineableRock_AsteroidUncommon_Titanium","resistance":0.21,"instability":37,"window_pct":6.0,"bare_reach":16635,"setup":{"modules":["Rieger-C3","Focus III"],"reach":19754,"reach_active":null,"seconds":20,"window_pct":8.3,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.99,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Torite': '{"rock":"MineableRock_AsteroidUncommon_Torite","resistance":0.242,"instability":396,"window_pct":1.5,"bare_reach":16197,"setup":{"modules":["Rieger-C3","Focus III"],"reach":19234,"reach_active":null,"seconds":20,"window_pct":2.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.01,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
-    'Tungsten': '{"rock":"MineableRock_AsteroidUncommon_Tungsten","resistance":0.106,"instability":30,"window_pct":6.0,"bare_reach":18057,"setup":{"modules":["Rieger-C3","Focus III"],"reach":21443,"reach_active":null,"seconds":20,"window_pct":8.3,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.94,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+MINING_EXPECTED = {   # T573's indep.py (from T572's): PLAN T544 3.2's formulas coded apart from
+    # build_reference.py, for the Golem Teach's Special's Pitman with the rule of DECISIONS PG-26 (Rieger-C3 +
+    # Focus III; then two Rieger-C3; then two Surge, fired) and the Sabir where the laser keeps under a quarter of
+    # its power, ship ores
+    'Agricium': '{"rock":"MineableRock_AsteroidUncommon_Agricium","resistance":0.47,"instability":242,"window_pct":3.5,"bare_reach":8036,"setup":{"modules":["Rieger-C3","Focus III"],"reach":9543,"reach_active":null,"seconds":33,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.67,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Rieger-C3"]}}',
+    'Aluminum': '{"rock":"MineableRock_AsteroidCommon_Aluminum","resistance":0.021,"instability":4,"window_pct":14.0,"bare_reach":18985,"setup":{"modules":["Rieger-C3","Focus III"],"reach":22544,"reach_active":null,"seconds":33,"window_pct":19.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.91,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Aslarite': '{"rock":"MineableRock_AsteroidUncommon_Aslarite","resistance":0.469,"instability":474,"window_pct":7.5,"bare_reach":8068,"setup":{"modules":["Rieger-C3","Focus III"],"reach":9581,"reach_active":null,"seconds":33,"window_pct":10.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.66,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Rieger-C3"]}}',
+    'Beryl': '{"rock":"MineableRock_AsteroidRare_Beryl","resistance":0.57,"instability":252,"window_pct":3.5,"bare_reach":5606,"setup":{"modules":["Rieger-C3","Focus III"],"reach":6657,"reach_active":null,"seconds":33,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":3.24,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Bexalite': '{"rock":"MineableRock_AsteroidRare_Bexalite","resistance":0.546,"instability":393,"window_pct":7.9,"bare_reach":6195,"setup":{"modules":["Rieger-C3","Focus III"],"reach":7356,"reach_active":null,"seconds":33,"window_pct":11.0,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":3.06,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Borase': '{"rock":"MineableRock_AsteroidRare_Borase","resistance":0.37,"instability":65,"window_pct":7.0,"bare_reach":10476,"setup":{"modules":["Rieger-C3","Focus III"],"reach":12440,"reach_active":null,"seconds":33,"window_pct":9.8,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.36,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Copper': '{"rock":"MineableRock_AsteroidCommon_Copper","resistance":0.0,"instability":31,"window_pct":14.0,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":33,"window_pct":19.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Corundum': '{"rock":"MineableRock_AsteroidCommon_Corundum","resistance":0.082,"instability":31,"window_pct":10.5,"bare_reach":17490,"setup":{"modules":["Rieger-C3","Focus III"],"reach":20769,"reach_active":null,"seconds":33,"window_pct":14.6,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.96,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Gold': '{"rock":"MineableRock_AsteroidRare_Gold","resistance":0.487,"instability":363,"window_pct":3.5,"bare_reach":7634,"setup":{"modules":["Rieger-C3","Focus III"],"reach":9065,"reach_active":null,"seconds":33,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.74,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Hephaestanite': '{"rock":"MineableRock_AsteroidCommon_Hephaestanite","resistance":0.0,"instability":268,"window_pct":8.6,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":33,"window_pct":12.0,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Ice': '{"rock":"MineableRock_AsteroidCommon_Ice","resistance":0.0,"instability":0,"window_pct":9.1,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":33,"window_pct":12.6,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Iron': '{"rock":"MineableRock_AsteroidCommon_Iron","resistance":0.0,"instability":36,"window_pct":14.0,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":33,"window_pct":19.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Laranite': '{"rock":"MineableRock_AsteroidUncommon_Laranite","resistance":0.383,"instability":248,"window_pct":10.9,"bare_reach":10157,"setup":{"modules":["Rieger-C3","Focus III"],"reach":12062,"reach_active":null,"seconds":33,"window_pct":15.1,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.39,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Lindinium': '{"rock":"MineableRock_AsteroidEpic_Lindinium","resistance":0.664,"instability":620,"window_pct":13.2,"bare_reach":3306,"setup":{"modules":["Rieger-C3","Focus III"],"reach":3926,"reach_active":null,"seconds":33,"window_pct":18.2,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":4.55,"fire":["Surge","Surge"]}],"gadget":{"name":"Sabir","ratio":3.45},"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Ouratite': '{"rock":"MineableRock_AsteroidEpic_Ouratite","resistance":0.553,"instability":422,"window_pct":5.4,"bare_reach":6011,"setup":{"modules":["Rieger-C3","Focus III"],"reach":7138,"reach_active":null,"seconds":33,"window_pct":7.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":3.11,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Quantainium': '{"rock":"MineableRock_AsteroidLegendary_Quantainium","resistance":0.765,"instability":646,"window_pct":3.5,"bare_reach":848,"setup":{"modules":["Rieger-C3","Focus III"],"reach":1007,"reach_active":null,"seconds":33,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":13.81,"fire":["Surge","Surge"]}],"gadget":{"name":"Sabir","ratio":12.0},"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Quartz': '{"rock":"MineableRock_AsteroidCommon_Quartz","resistance":0.0,"instability":47,"window_pct":8.7,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":33,"window_pct":12.0,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Riccite': '{"rock":"MineableRock_AsteroidEpic_Riccite","resistance":0.755,"instability":557,"window_pct":3.5,"bare_reach":1104,"setup":{"modules":["Rieger-C3","Focus III"],"reach":1311,"reach_active":null,"seconds":33,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":10.92,"fire":["Surge","Surge"]}],"gadget":{"name":"Sabir","ratio":9.33},"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Savrilium': '{"rock":"MineableRock_AsteroidLegendary_Savrilium_RCD_large","resistance":0.766,"instability":701,"window_pct":3.5,"bare_reach":839,"setup":{"modules":["Rieger-C3","Focus III"],"reach":996,"reach_active":null,"seconds":33,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":13.95,"fire":["Surge","Surge"]}],"gadget":{"name":"Sabir","ratio":12.12},"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Silicon': '{"rock":"MineableRock_AsteroidCommon_Silicon","resistance":0.0,"instability":59,"window_pct":8.7,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":33,"window_pct":12.0,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Stileron': '{"rock":"MineableRock_AsteroidLegendary_Stileron","resistance":0.551,"instability":592,"window_pct":7.6,"bare_reach":6064,"setup":{"modules":["Rieger-C3","Focus III"],"reach":7201,"reach_active":null,"seconds":33,"window_pct":10.6,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":3.1,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Surge","Surge"]}}',
+    'Taranite': '{"rock":"MineableRock_AsteroidRare_Taranite","resistance":0.452,"instability":504,"window_pct":8.3,"bare_reach":8491,"setup":{"modules":["Rieger-C3","Focus III"],"reach":10083,"reach_active":null,"seconds":33,"window_pct":11.5,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.6,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Rieger-C3"]}}',
+    'Tin': '{"rock":"MineableRock_AsteroidCommon_Tin","resistance":0.0,"instability":4,"window_pct":11.1,"bare_reach":19500,"setup":{"modules":["Rieger-C3","Focus III"],"reach":23156,"reach_active":null,"seconds":33,"window_pct":15.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.89,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Titanium': '{"rock":"MineableRock_AsteroidUncommon_Titanium","resistance":0.21,"instability":37,"window_pct":14.0,"bare_reach":14384,"setup":{"modules":["Rieger-C3","Focus III"],"reach":17081,"reach_active":null,"seconds":33,"window_pct":19.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.09,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Torite': '{"rock":"MineableRock_AsteroidUncommon_Torite","resistance":0.242,"instability":396,"window_pct":3.5,"bare_reach":13602,"setup":{"modules":["Rieger-C3","Focus III"],"reach":16153,"reach_active":null,"seconds":33,"window_pct":4.9,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":2.13,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
+    'Tungsten': '{"rock":"MineableRock_AsteroidUncommon_Tungsten","resistance":0.106,"instability":30,"window_pct":14.0,"bare_reach":16924,"setup":{"modules":["Rieger-C3","Focus III"],"reach":20097,"reach_active":null,"seconds":33,"window_pct":19.4,"fire":null},"harder":[{"modules":["Rieger-C3","Rieger-C3"],"ratio":1.32,"fire":null},{"modules":["Surge","Surge"],"ratio":1.98,"fire":["Surge","Surge"]}],"gadget":null,"computed":{"target_mass":12000,"modules":["Rieger-C3","Focus III"]}}',
 }
 MINING_NOT_SHIP = ('Aphorite', 'Beradom', 'Dolivine', 'Feynmaline', 'Glacosite', 'Hadanite', 'Janalite')
 # PLAN.md 3.1's table, the figures of the record [game]: kind, seconds, charges, fracture power, extraction power,
@@ -4210,15 +4210,19 @@ MINING_MODULES = {
 }
 MINING_MODULE_KEYS = ('record', 'kind', 'seconds', 'charges', 'power', 'extraction', 'resistance', 'instability',
                       'window', 'rate', 'overcharge', 'shatter', 'filter')
-# The Prospector's laser fitted first (DECISIONS PG-25), as T570 read its record [game].
-MINING_LASER = {'record': 'Mining_Laser_THCN_Helix_S1', 'name': 'Helix I Mining Laser', 'power': 3900,
-                'extraction': 1850, 'throttle_min': 0.2, 'slots': 2, 'resistance': -30, 'instability': 0,
-                'window': -40, 'rate': 0, 'filter': 30}
-# The other head the user bought, whose rule the hand file keeps for a switch back (DECISIONS PG-24, PG-25), as
-# T570 read its record [game].
+# The Golem Teach's Special's laser (DECISIONS PG-26), the Golem's Pitman, as its record gives it [game] (the same
+# figures as the table of before T564).
+MINING_LASER = {'record': 'Mining_Laser_DRAK_Golem_S1', 'name': 'Pitman Mining Laser', 'power': 3900,
+                'extraction': 1295, 'throttle_min': 0.2, 'slots': 2, 'resistance': 25, 'instability': 35,
+                'window': 40, 'rate': -40, 'filter': 40}
+# A head of one slot no ship the user keeps can fit (the Prospector's, DECISIONS PG-24, superseded by PG-26), as T570
+# read its record [game]. The tests put a rule for it beside the Pitman's (S1_RULE) to check the mechanism of
+# PG-25 that stays: a rule kept for a head that is not fitted is checked at each build, and a switch of head is
+# one field.
 MINING_LASER_S1 = {'record': 'Mining_Laser_SHIN_Hofstede_S1', 'name': 'Hofstede-S1 Mining Laser', 'power': 2600,
                    'extraction': 1295, 'throttle_min': 0.05, 'slots': 1, 'resistance': -30, 'instability': 10,
                    'window': 60, 'rate': 20, 'filter': 30}
+S1_RULE = {'default': ['Rieger-C3'], 'harder': [['Surge']]}
 
 
 class _MiningBase(unittest.TestCase):
@@ -4245,16 +4249,21 @@ class _MiningBase(unittest.TestCase):
     def ship(self, ores):
         return {n: v for n, v in ores.items() if v['mode'] == 'ship'}
 
+    def two_heads(self):
+        """The committed hand file with a rule for the Hofstede-S1 beside the Pitman's: a file that keeps two
+        heads (DECISIONS PG-25's mechanism)."""
+        return dict(self.raw, rules=dict(self.raw['rules'], **{MINING_LASER_S1['record']: S1_RULE}))
+
     def s1_table(self, **changes):
-        """The ores with the Hofstede-S1 fitted, as a switch back would make them (DECISIONS PG-24, PG-25): the rule
-        the hand file keeps for it, on its record's figures."""
-        h = dict(self.br.fitted_mining_hand(self.raw, MINING_LASER_S1['record']), **changes)
+        """The ores with the Hofstede-S1 fitted from a file that keeps two heads: S1_RULE on its record's
+        figures."""
+        h = dict(self.br.fitted_mining_hand(self.two_heads(), MINING_LASER_S1['record']), **changes)
         return self.br.mining_table(self.ores, MINING_LASER_S1, self.doc['modules'], self.gadgets, self.doc['params'],
                                     h)['ores']
 
     def build(self, hand):
         """build_mining over a whole hand file, with the readers of Data.p4k replaced by the committed figures (each
-        laser's by its record: the Helix I's and the Hofstede-S1's)."""
+        laser's by its record: the Pitman's and the Hofstede-S1's)."""
         lasers = {MINING_LASER['record']: MINING_LASER, MINING_LASER_S1['record']: MINING_LASER_S1}
 
         def laser(game, short):
@@ -4320,52 +4329,48 @@ class MiningTable(_MiningBase):
         least-reach rock."""
         ores = self.doc['ores']
         self.assertAlmostEqual(ores['Tungsten']['resistance'], 0.11, places=2)     # 0.106, not 0
-        self.assertEqual(ores['Quantainium']['bare_reach'], 9055)
+        self.assertEqual(ores['Quantainium']['bare_reach'], 848)
         self.assertNotIn(['Overrun', 'Overrun'], [h['modules'] for h in ores['Iron']['harder']])
-        self.assertEqual(ores['Savrilium']['bare_reach'], 9050)
+        self.assertEqual(ores['Savrilium']['bare_reach'], 839)
 
-    def test_the_rule_of_pg_25(self):
-        """DECISIONS PG-25: the Prospector's Helix I, two slots: Rieger-C3 + Focus III by default, then two Rieger-C3
-        (1.32 times on every ore), then two Surge, fired (1.89 to 2.52 times); no ore names the Sabir."""
-        self.assertEqual(self.raw['laser'], 'Mining_Laser_THCN_Helix_S1')
+    def test_the_rule_of_pg_26(self):
+        """DECISIONS PG-26: the Golem Teach's Special's Pitman, two slots, the one rule the hand file keeps:
+        Rieger-C3 + Focus III by default, then two Rieger-C3 (1.32 times on every ore), then two Surge, fired (1.89 to
+        13.95 times); the Sabir on the four ores where the laser keeps under a quarter of its power."""
+        self.assertEqual(self.raw['laser'], 'Mining_Laser_DRAK_Golem_S1')
+        self.assertEqual(self.raw['rules'], {'Mining_Laser_DRAK_Golem_S1': {
+            'default': ['Rieger-C3', 'Focus III'], 'harder': [['Rieger-C3', 'Rieger-C3'], ['Surge', 'Surge']]}})
         self.assertEqual(self.doc['laser']['slots'], 2)
+        sabir = {'Lindinium', 'Quantainium', 'Riccite', 'Savrilium'}
         for name, v in self.ship(self.doc['ores']).items():
             with self.subTest(ore=name):
                 self.assertEqual(v['setup']['modules'], ['Rieger-C3', 'Focus III'])
                 self.assertEqual([(h['modules'], h['fire']) for h in v['harder']],
                                  [(['Rieger-C3', 'Rieger-C3'], None), (['Surge', 'Surge'], ['Surge', 'Surge'])])
                 self.assertEqual(v['harder'][0]['ratio'], 1.32)
-                self.assertTrue(1.88 <= v['harder'][1]['ratio'] <= 2.53, v['harder'][1]['ratio'])
-                self.assertIsNone(v['gadget'])
-                self.assertGreaterEqual(1 - v['resistance'] * (1 + self.doc['laser']['resistance'] / 100.0), 0.46)
-
-    def test_the_rule_of_pg_24_is_kept_for_a_switch_back(self):
-        """DECISIONS PG-24, kept by PG-25: the rule the hand file keeps for the Hofstede-S1, one slot, on its
-        record's figures: one Rieger-C3 by default, then a Surge, fired (1.20 to 1.41 times); no ore names the
-        Sabir."""
-        self.assertEqual(self.raw['rules'][MINING_LASER_S1['record']], {'default': ['Rieger-C3'], 'harder': [['Surge']]})
-        for name, v in self.ship(self.s1_table()).items():
-            with self.subTest(ore=name):
-                self.assertEqual(v['setup']['modules'], ['Rieger-C3'])
-                self.assertEqual([(h['modules'], h['fire']) for h in v['harder']], [(['Surge'], ['Surge'])])
-                self.assertTrue(1.19 <= v['harder'][0]['ratio'] <= 1.42, v['harder'][0]['ratio'])
-                self.assertIsNone(v['gadget'])
-                self.assertGreaterEqual(1 - v['resistance'] * (1 + MINING_LASER_S1['resistance'] / 100.0), 0.46)
+                self.assertTrue(1.88 <= v['harder'][1]['ratio'] <= 13.96, v['harder'][1]['ratio'])
+                kept = 1 - min(1.0, v['resistance'] * (1 + self.doc['laser']['resistance'] / 100.0))
+                self.assertEqual(v['gadget'] is not None, name in sabir)
+                self.assertEqual(kept < self.hand['gadget_under'], name in sabir)
+                if v['gadget']:
+                    self.assertEqual(v['gadget']['name'], 'Sabir')
 
     def test_a_switch_of_head_is_one_field(self):
-        """DECISIONS PG-25: build_mining over the committed hand file gives the committed table; the same file with
-        `laser` set to the Hofstede-S1, every other field unchanged, gives PG-24's rule on that laser."""
+        """DECISIONS PG-25's mechanism, kept by PG-26: build_mining over the committed hand file, and over the same
+        file with a second head's rule beside the Pitman's, gives the committed table; the second file with `laser`
+        set to that head, every other field unchanged, gives its rule on that laser."""
         body = {k: v for k, v in self.doc.items() if k != '_meta'}
         self.assertEqual(json.loads(json.dumps(self.build(self.raw))), body)
-        s1 = self.build(dict(self.raw, laser=MINING_LASER_S1['record']))
+        self.assertEqual(json.loads(json.dumps(self.build(self.two_heads()))), body)
+        s1 = self.build(dict(self.two_heads(), laser=MINING_LASER_S1['record']))
         self.assertEqual(s1['laser'], MINING_LASER_S1)
         self.assertEqual((s1['rule']['default'], s1['rule']['harder']), (['Rieger-C3'], [['Surge']]))
         self.assertEqual(s1['ores'], self.s1_table())
 
     def test_every_owned_heads_rule_is_checked_at_each_build(self):
-        """DECISIONS PG-25: the rule kept for a head that is not fitted is checked against that head's own record
-        (its slots) at each build, so a stale one stops the build naming the head, and a switch back is always to a
-        rule a build has taken."""
+        """DECISIONS PG-25's mechanism, kept by PG-26: the rule kept for a head that is not fitted is checked against
+        that head's own record (its slots) at each build, so a stale one stops the build naming the head, and a
+        switch is always to a rule a build has taken."""
         s1 = MINING_LASER_S1['record']
         for rule, word in (({'default': ['Rieger-C3', 'Focus III'], 'harder': []}, 'is not 1 module names'),
                            ({'default': ['Rieger-C3'], 'harder': [['Surge', 'Surge']]}, '["Surge", "Surge"]'),
@@ -4409,39 +4414,26 @@ class MiningRule(_MiningBase):
         self.assertEqual([n for n, v in self.table(gadget=None).items() if v['gadget']], [])
 
     def test_target_mass(self):
-        self.assertEqual(self.table(target_mass=15000)['Agricium']['computed'],
-                         {'target_mass': 15000, 'modules': ['Rieger-C3', 'Focus III']}, 'the default reaches 15,533')
-        self.assertEqual(self.table(target_mass=18000)['Agricium']['computed'],
-                         {'target_mass': 18000, 'modules': ['Rieger-C3', 'Rieger-C3']}, 'always on, before any fired')
-        self.assertEqual(self.table(target_mass=30000)['Agricium']['computed'],
-                         {'target_mass': 30000, 'modules': ['Surge', 'Surge']}, 'past both: two Surge, fired')
+        self.assertEqual(self.table(target_mass=9000)['Agricium']['computed'],
+                         {'target_mass': 9000, 'modules': ['Rieger-C3', 'Focus III']}, 'the default reaches 9,543')
+        self.assertEqual(self.table(target_mass=12000)['Agricium']['computed'],
+                         {'target_mass': 12000, 'modules': ['Rieger-C3', 'Rieger-C3']}, 'always on, before any fired')
+        self.assertEqual(self.table(target_mass=20000)['Agricium']['computed'],
+                         {'target_mass': 20000, 'modules': ['Surge', 'Surge']}, 'past both: two Surge, fired')
         self.assertEqual(self.table(target_mass=40000)['Agricium']['computed'],
                          {'target_mass': 40000, 'modules': ['Surge', 'Surge']}, 'none reaches it: the most reach')
         self.assertEqual(self.s1_table(target_mass=10000)['Agricium']['computed'],
-                         {'target_mass': 10000, 'modules': ['Rieger-C3']}, 'the Hofstede-S1: the Rieger-C3, 10,900')
+                         {'target_mass': 10000, 'modules': ['Rieger-C3']}, 'a head of one slot: the Rieger-C3, 10,900')
         self.assertEqual(self.s1_table(target_mass=12000)['Agricium']['computed'],
-                         {'target_mass': 12000, 'modules': ['Surge']}, 'the Hofstede-S1: the Surge, fired')
+                         {'target_mass': 12000, 'modules': ['Surge']}, 'a head of one slot: the Surge, fired')
 
     def test_two_surge_reach_furthest_of_the_old_pairs(self):
-        """DECISIONS PG-25: on the Helix I the user's last rung, two Surge, fired, reaches further than the other
-        pairs of the old rule (Rieger-C3 + Surge, two Overrun, two Rieger-C3) on every ore."""
+        """DECISIONS PG-26: on the Pitman the user's last rung, two Surge, fired, reaches further than the other
+        pairs of the rule of before T564 (Rieger-C3 + Surge, two Overrun, two Rieger-C3) on every ore."""
         surge = {n: v['harder'][0]['ratio'] for n, v in self.ship(self.table(harder=[['Surge', 'Surge']])).items()}
         for pair in (['Rieger-C3', 'Surge'], ['Overrun', 'Overrun'], ['Rieger-C3', 'Rieger-C3']):
             for name, v in self.ship(self.table(harder=[pair])).items():
                 with self.subTest(pair=pair, ore=name):
-                    if v['harder']:
-                        self.assertGreater(surge[name], v['harder'][0]['ratio'])
-
-    def test_the_surge_is_the_best_module_for_the_one_slot(self):
-        """DECISIONS PG-24 (the switch-back rule since PG-25): on the Hofstede-S1, a Surge, fired, reaches further
-        than any other of the 29 modules in the one slot, on every ore (the figures behind the rung). An always-on
-        Overrun or Deluge reaches a little further than the Rieger-C3 on a few ores, never as far as the Surge."""
-        surge = {n: v['harder'][0]['ratio'] for n, v in self.ship(self.s1_table(harder=[['Surge']])).items()}
-        for module in sorted(self.doc['modules']):
-            if module == 'Surge':
-                continue
-            for name, v in self.ship(self.s1_table(harder=[[module]])).items():
-                with self.subTest(module=module, ore=name):
                     if v['harder']:
                         self.assertGreater(surge[name], v['harder'][0]['ratio'])
 
@@ -4478,7 +4470,7 @@ class MiningRule(_MiningBase):
                 self.assertIn(word, str(cm.exception))
 
     def test_a_bad_hand_file_shape_stops_with_the_name(self):
-        """The file's own shape (DECISIONS PG-25): `laser` must have a rule in `rules`, and a rule is exactly
+        """The file's own shape (DECISIONS PG-25, kept by PG-26): `laser` must have a rule in `rules`, and a rule is exactly
         `default` and `harder`; the flat shape of before PG-25 is refused by name."""
         raw, fit = self.raw, self.br.fitted_mining_hand
         cases = ((dict(raw, laser='Mining_Laser_Nope'), 'Mining_Laser_Nope'),
@@ -4488,7 +4480,7 @@ class MiningRule(_MiningBase):
                  (dict(raw, default=['Rieger-C3', 'Focus III']), 'unknown key(s) default'),
                  ({k: v for k, v in raw.items() if k != 'rules'}, 'missing key(s) rules'),
                  ({k: v for k, v in raw.items() if k != 'laser'}, 'missing key(s) laser'),
-                 (dict(raw, laser=['Mining_Laser_THCN_Helix_S1']), 'laser ["Mining_Laser_THCN_Helix_S1"]'),
+                 (dict(raw, laser=['Mining_Laser_DRAK_Golem_S1']), 'laser ["Mining_Laser_DRAK_Golem_S1"]'),
                  ({}, 'missing or empty'), (None, 'missing or empty'))
         for hand, word in cases:
             with self.subTest(word=word):
@@ -4499,7 +4491,10 @@ class MiningRule(_MiningBase):
             fit(raw, 'Mining_Laser_Nope')
         self.assertIn('Mining_Laser_Nope', str(cm.exception))
         self.assertEqual(set(fit(raw)), set(self.br.MINING_HAND_KEYS))
-        self.assertEqual(fit(raw, MINING_LASER_S1['record'])['laser'], MINING_LASER_S1['record'])
+        self.assertEqual(fit(self.two_heads(), MINING_LASER_S1['record'])['laser'], MINING_LASER_S1['record'])
+        with self.assertRaises(self.br.MiningHandError) as cm:        # the committed file keeps the Pitman's alone
+            fit(raw, MINING_LASER_S1['record'])
+        self.assertIn('Mining_Laser_SHIN_Hofstede_S1', str(cm.exception))
 
     def test_a_bad_hand_file_ends_the_run_before_any_write(self):
         """mining_or_exit runs in main before write_outputs; a hand file naming no laser stops it there."""

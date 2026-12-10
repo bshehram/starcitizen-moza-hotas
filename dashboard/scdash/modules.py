@@ -1,12 +1,12 @@
 """Each ore's mining modules (T544, stage M): the mining modules to fit in the laser
-`reference/mining.hand.json` names as fitted (since Dec 10, 2026 the Helix I on the MISC Prospector's
-mining arm, DECISIONS PG-25, the Hofstede-S1 kept for a switch back, PG-24; the Hofstede-S2 on the Argo
-MOLE's turret 1 from Dec 9, PG-23) for an ore, one for
+`reference/mining.hand.json` names as fitted (since Dec 10, 2026 the Pitman on the Drake Golem Teach's
+Special, DECISIONS PG-26; the Prospector's Helix I and Hofstede-S1 earlier that day, PG-25 and PG-24, and
+the Hofstede-S2 on the Argo MOLE's turret 1 from Dec 9, PG-23) for an ore, one for
 each of the laser's slots, and the sets to change to when a rock reads impossible, read from
 `reference/mining.json` (T544 stage R, `reference/build_reference.py`; `RefData.mining_entry`). The
 model only: the page writes the line (the look is the Designer's, T544 PLAN 6.5).
 
-The user's rule (T544 PLAN 4.2, their answers of Dec 9, 2026; DECISIONS PG-25 since Dec 10): Rieger-C3 +
+The user's rule (T544 PLAN 4.2, their answers of Dec 9, 2026; DECISIONS PG-26 since Dec 10): Rieger-C3 +
 Focus III on every ship ore; when a rock reads impossible, the harder rungs in the table's order (two
 Rieger-C3, then two Surge, fired). The builder works the rule out from `mining.hand.json`; this module
 only reads and cuts what the table says.
@@ -18,7 +18,7 @@ only reads and cuts what the table says.
                 {"modules": ["Surge", "Surge"], "ratio": 2.25, "fire": ["Surge", "Surge"]}],
      "gadget": null}
 
-and with a laser of one slot (the Hofstede-S1's rule of PG-24):
+and with a laser of one slot (as the Hofstede-S1's rule of PG-24 was):
 
     {"mode": "ship", "setup": ["Rieger-C3"], "reach": null,
      "harder": [{"modules": ["Surge"], "ratio": 1.32, "fire": ["Surge"]}],
