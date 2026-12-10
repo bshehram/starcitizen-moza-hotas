@@ -10416,7 +10416,7 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.assertEqual(self.text(grp + " .ppick__when"), "Pinned 4:20 PM")
         self.assertEqual(self.text(grp + " .ppick__acts .pbtn", True), ["Contracts", "Clear"])
         self.assertEqual(self.page.js("Array.from(document.querySelectorAll('#panel .ppick__grp')).map((g) => g.dataset.group)"),
-                         ["ores", "place", "contracts", "pin"])
+                         ["ores", "place", "contracts", "goods", "pin"])  # the goods group since CG2 part B2
         self.assertEqual(self.click(grp + " .ppick__acts .pbtn:first-child"), [{"path": "/api/view", "body": {"view": "contracts"}}])
         self.show("contracts", self.two, {"pin": dict(pin, waiting=True, title="Invented Carried Haul")})
         self.assertEqual(self.text(grp + " .ppick__when"), "Waiting: not held in this session")
