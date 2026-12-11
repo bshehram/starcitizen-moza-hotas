@@ -123,6 +123,10 @@ AC2B_IDLE_PATHS = ("fleet",)
 AC2B_NOW_PATHS = ("health",)
 STRIP_TABLE["idle"] += list(AC2B_IDLE_PATHS)
 STRIP_TABLE["now"] += list(AC2B_NOW_PATHS)
+# Stage AC2a's new key (UPDATES §7.9; ruling U125): Now's `crafts` (the picked blueprints' digest): never
+# hashed. Idle's "Picked" text changes only with a blueprint picked, which no sample's replay has.
+AC2A_NOW_PATHS = ("crafts",)
+STRIP_TABLE["now"] += list(AC2A_NOW_PATHS)
 
 
 def sample_names():

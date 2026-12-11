@@ -28,7 +28,7 @@ from . import readouts as readoutslib
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .catalogs import LAW_WORDS, SETTING_WORDS
 from .names import is_marker, norm
-from .refdata import _day_ok, _figure_ok, rarest_key
+from .refdata import _amount_text, _day_ok, _figure_ok, rarest_key
 from .rules import SHIP_SEATS, leading, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
@@ -660,6 +660,8 @@ def now_view(ctx):
             "contract": contract_block(ctx, leading_contract(ctx), compact=True),
             # stage AC2b (UPDATES §7.13): Combat's injury words while an injury stands, else None
             "health": _guard(lambda: injury_words(ctx.state)),
+            # stage AC2a (UPDATES §7.9, ruling U125): the picked blueprints and their needs, else None
+            "crafts": _guard(lambda: now_crafts(ctx)),
             "notes": list((plan or {}).get("notes") or []),
             "location": place_words(ctx, loc["code"]) if loc and loc["left"] is None else None}
 
@@ -3217,6 +3219,7 @@ MAX_FLEET = 6                 # `fleet.rows`; `more` counts the rest
 FLEET_WORDS = {"seat_left": "Seat left", "ship_retrieved": "Retrieved", "vehicle_destroyed": "Destroyed",
                "stowed": "Stored", "quantum_target": "Quantum route set"}
 FLEET_SEEN = "Seen"           # the words for an event FLEET_WORDS lacks (a ledger row anyone could have edited)
+PARKED_WORDS = "your parked"  # how a parked ship's marker is worded as a place: such a place is left out of a row
 
 
 def _a_time(t):
@@ -3228,7 +3231,11 @@ def _fleet_candidates(ctx):
     with `own` true and a `last`, the place as a summary words it (`State.place_word`); then the
     rows of the ledger hint's `ships`, each `t` read with `parse_time`. The state's come first, so
     they win a tie (`fleet_block`). Anything that is not a dict is passed over; the caller drops a
-    candidate whose time is not a time."""
+    candidate whose time is not a time. A place that names the user's own parked ship is left out
+    (the lead's ruling on AC2b's report, T582): "Seat left at your parked Anvil Liberator" reads too
+    close to "aboard" (§7.12). The state's marker is `names.is_marker(at)`; the ledger's place is a
+    text starting "your parked" (`PARKED_WORDS`, in any case), the words `State.place_word` and
+    `names.name` give a marker."""
     st = ctx.state
     out = []
     for v in list(st.vehicles.values()):
@@ -3236,12 +3243,16 @@ def _fleet_candidates(ctx):
         if not isinstance(last, dict) or v.get("own") is not True:
             continue
         at = last.get("at")
-        out.append((v.get("class"), last.get("event"), last.get("t"), st.place_word(at) if at else None))
+        out.append((v.get("class"), last.get("event"), last.get("t"),
+                    st.place_word(at) if at and not is_marker(at) else None))
     led = ctx.ledger
     rows = led.get("ships") if isinstance(led, dict) else None
     for r in rows if isinstance(rows, list) else ():
         if isinstance(r, dict):
-            out.append((r.get("class"), r.get("event"), parse_time(r.get("t")), r.get("place")))
+            place = r.get("place")
+            if isinstance(place, str) and place.strip().lower().startswith(PARKED_WORDS):
+                place = None
+            out.append((r.get("class"), r.get("event"), parse_time(r.get("t")), place))
     return out
 
 
@@ -3281,16 +3292,286 @@ def fleet_block(ctx):
 
 
 def _idle_picked(ctx):
-    """Idle's "Picked" line (PLAN T277 §4.5): "Laranite 600+, Titanium · place: Lyria (picked Nov 30,
-    4:04 PM)", or "Place: Lyria (...)" alone; None when no ore is picked and no place pick stands."""
+    """Idle's "Picked" line (PLAN T277 §4.5; UPDATES §7.9, stage AC2a): "Laranite 600+, Titanium ·
+    place: Lyria (picked Nov 30, 4:04 PM) · craft: Example Drive, Example Rifle"; "Place: Lyria (...)"
+    or the ores alone, each with " · craft: ..." after it when blueprints are picked; "Craft: Example
+    Drive, Example Rifle" with only blueprints picked; None when nothing is picked. The blueprint names
+    (`_craft_names`) give way first, whole names and then ", +N more"; then the ores, cut as before; the
+    place's time always shows. With no blueprint picked the text is the one before stage AC2a, byte for
+    byte."""
     p = _now_picked(ctx)
+    names = _craft_names(ctx)
     if not p:
+        return CRAFT_HEAD + _whole_pieces(names, ", ", MAX_LINE - len(CRAFT_HEAD)) if names else None
+    rest = " · place%s" % p["place"][len("Place"):] if p["ores"] and p["place"] else ""
+    if not names:
+        if p["ores"] and p["place"]:
+            # The ores give way, not the place's time (review T340 S2): the place part is bounded already.
+            return _cut(p["ores"], max(1, MAX_LINE - len(rest))) + rest
+        return p["ores"] or p["place"]
+    front = p["ores"] or p["place"]          # the ores give way after the names; a place alone is bounded already
+    crafts = _whole_pieces(names, ", ", MAX_LINE - len(front + rest + CRAFT_PART))
+    if crafts is None:
+        crafts = "+%d more" % len(names)
+        front = _cut(front, max(1, MAX_LINE - len(rest + CRAFT_PART + crafts))) if p["ores"] else front
+    return front + rest + CRAFT_PART + crafts
+
+
+# Stage AC2a (UPDATES §7.9, §11 Q5, UP-R41, UP-R58; rulings U120, U125): the Crafting view's model, Now's
+# `crafts` and the blueprint names on Idle's "Picked" line. Nothing here comes from the log, and no text
+# says what the user owns or holds. `crafting` is in MODELS but not in plan.VIEWS: stage AC3 turns it on.
+MAX_CRAFT_CARDS = 4           # `cards` (the crafts pick group holds at most 4); `more` counts the rest
+MAX_NEEDS = 6                 # a card's `needs`, in the recipe's order; `needs_more` counts the rest
+MAX_FROM = 3                  # a card's `from.rows`; `from.more` counts the rest
+MAX_NOW_CRAFTS = 2            # Now's `crafts.lines`; `more` counts the other picked blueprints
+MAX_CARD_STATS = 4            # the stat labels a card's `stats` names before ", +N more"
+CARD_PICK_ORES = 6            # a card's `pick_ores`: picks.MAX_PICK_ORES, the most POST /api/picks/ores takes
+CARD_TIMER_MAX = 24 * 60      # the most `timer_min` gives: service.MINUTES_RANGE's top, POST /api/timers/add's most
+CRAFT_STATS_HEAD = "Quality moves: "
+CRAFT_HEAD = "Craft: "        # Idle's "Picked" entry with only blueprints picked
+CRAFT_PART = " · craft: "     # ...and after the ores or the place
+
+
+def _craft_items(ctx):
+    """The crafts pick group's items with a text key, [{"key", "name"}], in the picked order."""
+    grp = _picks(ctx).get("crafts")
+    items = grp.get("items") if isinstance(grp, dict) else None
+    return [i for i in items if isinstance(i, dict) and isinstance(i.get("key"), str)] if isinstance(items, list) else []
+
+
+def _craft_names(ctx):
+    """The picked blueprints' names as the picks block has them, each cut to MAX_NAME_TEXT; "?" for an
+    item with none."""
+    return [_cut(i["name"], MAX_NAME_TEXT) if isinstance(i.get("name"), str) and i["name"].strip() else "?"
+            for i in _craft_items(ctx)]
+
+
+def _craft_head(bp):
+    """A blueprint's `name`, `kind` and `time` in the blueprint catalog's own words: the functions
+    `catalogs.blueprint_row` calls (the name cut to `catalog.TEXT_CHARS`, which is MAX_NAME_TEXT), so a
+    card and the table's row never differ."""
+    return {"name": catalog.cut(bp.get("name"), catalog.TEXT_CHARS), "kind": catalogs.kind_text(bp.get("kind")),
+            "time": catalogs.time_text(bp.get("time_s"))}
+
+
+def _need_what(n):
+    """A need's name: its ore, else its resource, cut to MAX_NAME_TEXT; None with neither."""
+    for x in (n.get("ore"), n.get("resource")):
+        if isinstance(x, str) and x.strip():
+            return _cut(x, MAX_NAME_TEXT)
+    return None
+
+
+def _need_amount(n):
+    """A need's amount as `refdata._amount_text` words it ("4.28 SCU"; a count "3 pieces", "1 piece"),
+    so one amount reads the same here and on Mining's "Crafts" line; None with no amount above 0."""
+    a = n.get("amount")
+    if not _figure_ok(a):
         return None
-    if p["ores"] and p["place"]:
-        # The ores give way, not the place's time (review T340 S2): the place part is bounded already.
-        rest = " · place%s" % p["place"][len("Place"):]
-        return _cut(p["ores"], max(1, MAX_LINE - len(rest))) + rest
-    return p["ores"] or p["place"]
+    unit = n.get("unit")
+    return _cut(_amount_text(a, unit if isinstance(unit, str) and unit.strip() else None), MAX_NAME_TEXT)
+
+
+def _need_quality(n):
+    """"600+" for a `min_quality` that is a number above 0 (`catalogs.min_quality_text`'s words), else None."""
+    return "%s+" % catalogs.min_quality_text([n]) if _figure_ok(n.get("min_quality")) else None
+
+
+def _need_found(ctx, ore):
+    """Where the ore spawns most: the first place Mining's card names for it with no place to start from
+    (`_card_found`: by share, then by name), in the card's words, "Example Moon 5%"; None with none."""
+    found, _more = _card_found(ctx, ore, None, False)
+    return "%s %s" % (found[0]["name"], found[0]["share"]) if found else None
+
+
+def _need_refine(ctx, ore):
+    """The ore's best refinery bonus in any system (`RefData.best_refinery`), in Mining's refine words:
+    the bonus, the place as `_refine_rows` names it, the report's day, "+7% at Example Station (Nov 17)";
+    None with no report."""
+    b = ctx.ref.best_refinery(ore)
+    if not b:
+        return None
+    at = _cut(ctx.names.place_name(b[0]) or b[0], MAX_NAME_TEXT)
+    d = _day(b[3])
+    return "%s at %s%s" % (signed_percent(b[2]), at, " (%s)" % d if d else "")
+
+
+def _craft_need(ctx, n):
+    """One of a card's `needs`: {"what", "amount", "quality", "alt", "found", "refine"}. `alt` is the
+    row's (true: the recipe lets the crafter choose; never worded as needed whole). `found` and `refine`
+    only for a need with an ore, each in a guard of its own. A need that is not a dict raises: it costs
+    the card (`crafting_view`)."""
+    ore = n.get("ore") if isinstance(n.get("ore"), str) and n["ore"].strip() else None
+    alt = n.get("alt")
+    return {"what": _need_what(n), "amount": _need_amount(n), "quality": _need_quality(n),
+            "alt": alt if isinstance(alt, bool) else None,
+            "found": _guard(lambda: _need_found(ctx, ore)) if ore else None,
+            "refine": _guard(lambda: _need_refine(ctx, ore)) if ore else None}
+
+
+def _stat_word(label):
+    """A stat label in lower case, word by word, as `catalogs.slot_text` lowers a word: only a capital and
+    lower-case letters ("Fuel use" -> "fuel use"; "EM signature" keeps "EM")."""
+    return " ".join(w.lower() if w[:1].isupper() and w[1:].islower() else w for w in label.split())
+
+
+def _craft_stats(bp):
+    """A card's `stats`: "Quality moves: fuel use, speed", at most MAX_CARD_STATS labels, then ", +N
+    more"; None with none."""
+    labels = [_stat_word(s) for s in bp.get("stats") or [] if isinstance(s, str) and s.strip()]
+    if not labels:
+        return None
+    extra = len(labels) - MAX_CARD_STATS
+    text = ", ".join(labels[:MAX_CARD_STATS]) + (", +%d more" % extra if extra > 0 else "")
+    return _cut(CRAFT_STATS_HEAD + text, MAX_LINE)
+
+
+def _award_chance(f):
+    """A family row's `chance`: "25%: one of 12 in the pool", "25%" alone when the pool's size is not a
+    whole number; the percent as `_blueprints` words one (`_percent_span`)."""
+    pct = _percent_span([f.get("chance")])
+    size = _whole(f.get("pool_size"))
+    if pct is None or pct == "?" or size is None or size < 0:
+        return pct
+    return "%s: one of %s in the pool" % (pct, number(size))
+
+
+def _craft_from(ctx, key):
+    """A card's `from`: the contract families that hand the blueprint out (`RefData.families_awarding`),
+    {"rows": [{"family", "text", "chance"}], "more"}, at most MAX_FROM rows in its order (the highest
+    chance first); {"rows": [], "more": 0} when no family hands it out; None when a table is missing.
+    The two stay two facts (ruling U120). `text`: "giver · shape", the shape alone with no giver."""
+    fams = ctx.ref.families_awarding(key)
+    if fams is None:
+        return None
+    rows = []
+    for f in fams[:MAX_FROM]:
+        parts = [_cut(x, MAX_NAME_TEXT) for x in (f.get("giver"), f.get("shape")) if isinstance(x, str) and x.strip()]
+        rows.append({"family": f.get("family"), "text": " · ".join(parts) or "?", "chance": _award_chance(f)})
+    return {"rows": rows, "more": max(0, len(fams) - MAX_FROM)}
+
+
+def _route_quality(q):
+    """A quality as POST /api/picks/ores takes one (`picks.quality_value`): a whole number from 1 to 1000,
+    else None."""
+    return int(q) if q is not None and float(q).is_integer() and 1 <= q <= 1000 else None
+
+
+def _craft_pick_ores(ctx, needs):
+    """A card's `pick_ores`, what "Pick its ores" sends, in the shape POST /api/picks/ores takes for one
+    ore: each ore of the needs that the ore table can pick (`RefData.ore_pick`: known, with a spawn
+    record, as the route asks), once, with the highest `min_quality` among its needs as the route takes
+    one (else null); the largest SCU amount first, an ore needed only by count after every SCU one, ties
+    in the recipe's order; at most CARD_PICK_ORES. A need that is a choice is included: the user unpicks
+    what they did not choose."""
+    got = {}
+    for i, n in enumerate(needs):
+        ore = n.get("ore")
+        if not isinstance(ore, str) or not ore.strip():
+            continue
+        j = ctx.ref.ore_pick(ore)
+        if not j or j.get("ore") is None or not j.get("pickable"):
+            continue
+        e = got.setdefault(j["ore"], {"i": i, "q": None, "scu": None})
+        q, a = n.get("min_quality"), n.get("amount")
+        if _figure_ok(q) and (e["q"] is None or q > e["q"]):
+            e["q"] = q
+        if n.get("unit") == "SCU" and _figure_ok(a) and (e["scu"] is None or a > e["scu"]):
+            e["scu"] = a
+    order = sorted(got.items(), key=lambda kv: (kv[1]["scu"] is None, -(kv[1]["scu"] or 0), kv[1]["i"]))
+    return [{"ore": k, "min_quality": _route_quality(e["q"])} for k, e in order[:CARD_PICK_ORES]]
+
+
+def _craft_timer(t):
+    """A card's `timer_min`: the craft time's minutes rounded up, at least 1; None with no time, or over
+    CARD_TIMER_MAX (the most POST /api/timers/add takes)."""
+    if _num(t) is None or t < 0:
+        return None
+    m = max(1, math.ceil(t / 60))
+    return m if m <= CARD_TIMER_MAX else None
+
+
+def craft_card(ctx, bp):
+    """One card of the Crafting view (dashboard/STATE.md "crafting") from `RefData.blueprint`'s row."""
+    key = bp["key"]
+    needs = bp.get("needs") if isinstance(bp.get("needs"), list) else []
+    head = _craft_head(bp)
+    return {"key": key, "name": head["name"], "kind": head["kind"], "time": head["time"],
+            "needs": [_craft_need(ctx, n) for n in needs[:MAX_NEEDS]],
+            "needs_more": max(0, len(needs) - MAX_NEEDS),
+            "stats": _craft_stats(bp),
+            "from": _craft_from(ctx, key),
+            "pick_ores": _craft_pick_ores(ctx, needs),
+            "timer_min": _craft_timer(bp.get("time_s"))}
+
+
+def _item_card(ctx, item):
+    bp = ctx.ref.blueprint(item["key"])
+    return craft_card(ctx, bp) if bp is not None else None
+
+
+def crafting_view(ctx):
+    """The Crafting view's model (UPDATES §7.9, UP-R41; dashboard/STATE.md "crafting"): one card for each
+    picked blueprint (`ctx.picks["crafts"]`) in the picked order, each made in a guard of its own (a fault
+    costs that card alone), an item the table lacks skipped; at most MAX_CRAFT_CARDS, `more` counting the
+    rest. `table_missing` with no blueprint table, `nothing_picked` when the table was read and nothing is
+    picked; `picked_text` and `left_out` are the group's. Never sent before stage AC3 (UP-R58)."""
+    grp = _picks(ctx).get("crafts")
+    grp = grp if isinstance(grp, dict) else {}
+    left = _whole(grp.get("left_out"))
+    out = {"view": "crafting", "cards": [], "more": 0, "nothing_picked": False, "table_missing": False,
+           "picked_text": _cut(grp["text"], MAX_LINE) if isinstance(grp.get("text"), str) else None,
+           "left_out": left if left is not None and left >= 0 else 0}
+    if not ctx.ref.has_blueprints():
+        out["table_missing"] = True
+        return out
+    items = _craft_items(ctx)
+    if not items:
+        out["nothing_picked"] = True
+        return out
+    cards = []
+    for item in items:
+        card = _guard(lambda item=item: _item_card(ctx, item))
+        if card is not None:
+            cards.append(card)
+    out["cards"], out["more"] = cards[:MAX_CRAFT_CARDS], max(0, len(cards) - MAX_CRAFT_CARDS)
+    return out
+
+
+def _craft_line(bp):
+    """One line of Now's `crafts`: the name, then every need in the recipe's order ("Agricium 4.28 SCU",
+    a choice with " (a choice)" after it, `catalogs.CHOICE_WORDS`), whole pieces within MAX_LINE
+    (`_whole_pieces`, ", +N more")."""
+    name = _craft_head(bp)["name"] or "?"
+    pieces = []
+    for n in bp.get("needs") or []:
+        what = _need_what(n)
+        if what is None:
+            continue
+        amount = _need_amount(n)
+        pieces.append(what + (" " + amount if amount else "") + (catalogs.CHOICE_WORDS if n.get("alt") is True else ""))
+    head = "%s: " % name
+    body = _whole_pieces(pieces, ", ", MAX_LINE - len(head))
+    return head + body if body else name
+
+
+def now_crafts(ctx):
+    """Now's `crafts` (ruling U125; dashboard/STATE.md "now"): {"lines", "more"}, a line for each of the
+    first MAX_NOW_CRAFTS picked blueprints the table has, in the picked order; `more` counts the other
+    picked blueprints the table has. None with no blueprint table or no such blueprint."""
+    if not ctx.ref.has_blueprints():
+        return None
+    lines, n = [], 0
+    for item in _craft_items(ctx):
+        bp = ctx.ref.blueprint(item["key"])
+        if bp is None:
+            continue
+        n += 1
+        if len(lines) < MAX_NOW_CRAFTS:
+            line = _guard(lambda bp=bp: _craft_line(bp))
+            if line:
+                lines.append(line)
+    return {"lines": lines, "more": n - len(lines)} if lines else None
 
 
 def reference_view(ctx, mode="flight", auto="now"):
@@ -3711,7 +3992,7 @@ def contracts_view(ctx):
 MODELS = {"now": now_view, "travel": travel_view, "mining": mining_view, "salvage": salvage_view,
           "combat": combat_view, "cargo": cargo_view, "mission": mission_view, "refinery": refinery_view,
           "selling": selling_view, "preflight": preflight_view, "idle": idle_view,
-          "contracts": contracts_view}
+          "contracts": contracts_view, "crafting": crafting_view}
 
 
 def model(ctx, view, chosen=None):

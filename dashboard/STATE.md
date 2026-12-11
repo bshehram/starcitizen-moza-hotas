@@ -856,6 +856,12 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   `catalog.dated_prices`, the card's rule (review T379 N4, T387).
 - **`idle`.** `lists` gains `{"label": "Picked", "text": "Laranite 600+, Titanium · place: Lyria
   (picked Nov 30, 4:04 PM)", "ok": false}`, absent when nothing is picked and no place pick stands.
+  Since stage AC2a (UPDATES §7.9) the entry names the picked blueprints after that (`picks.crafts`'
+  item names, each cut to 60 characters, "?" for one with none): "... · craft: Example Drive, Example
+  Rifle", and "Craft: Example Drive, Example Rifle" with only blueprints picked. The names give way
+  first (whole names, then ", +N more"; "+N more" alone at the last), then the ores, cut as before; the
+  place's time always shows; at most 160 characters. With no blueprint picked the entry is the one
+  before AC2a, byte for byte.
 
 ### `now`
 
@@ -869,6 +875,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
 | `contract` | The most recently active contract, compact, or null. |
 | `notes` | The plan's notes. |
 | `location` | `{"code", "name", "short", "body"}` of the current place, or null. A parked ship's marker is named "Your parked <ship>" or "Your parked ship" (T215, as `dest` in Travel; the strip's `where` too, and "To your parked ..." in a sentence). |
+| `crafts` | Since stage AC2a (UPDATES §7.9, ruling U125): the picked blueprints in a line each, `{"lines": [...], "more"}` (`views.now_crafts`, in a guard of its own), or null with no blueprint table or no picked blueprint the table has. At most `MAX_NOW_CRAFTS` = 2 lines, one a picked blueprint in the group's order: the name as the Crafting card words it, ": ", then every need in the recipe's order as "<what> <amount>" (the card's `what` and `amount`), a choice with " (a choice)" after it (`catalogs.CHOICE_WORDS`), joined by ", " in whole pieces within 160 characters, ", +N more" when pieces are left out. `more` counts the other picked blueprints the table has. `picked` is unchanged (U125). |
 | `health` | Since stage AC2b (UPDATES §7.13, UP-R42): while the state holds an injury (`State.health["injuries"]` not empty), the newest one in Combat's words, `"Severe injury: left arm, tier 2"` (`views.injury_words`, which Combat's `health` also calls: the two are the same text). Null otherwise, also while downed or dead with no injury (the strip says that), and after the med bed's line or a respawn, which clear the injuries. At most 125 characters. Made in a guard of its own: a fault costs this line only. |
 
 ```json
@@ -884,7 +891,8 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
                          {"name": "Agricium", "held": "1.9", "need": "5.52", "unit": "SCU", "fill": 0.344,
                           "ok": false, "short": "3.62", "note": "3.62 to go", "min_quality": "600"}],
                "first": "Agricium first: it is 3.62 SCU short."},
- "here": null, "contract": null, "notes": ["Free text shown on the Now view"], "location": null, "health": null}
+ "here": null, "contract": null, "notes": ["Free text shown on the Now view"], "location": null, "health": null,
+ "crafts": {"lines": ["Example Drive: Agricium 4.28 SCU, Example Gem 3 pieces (a choice)"], "more": 0}}
 ```
 
 ### `travel`
@@ -1405,7 +1413,7 @@ then (review T210 N1).
 | `notes` | The plan's "before you fly" lines (draw them with the warning icon). |
 | `lists` | `{"label", "text", "ok"}`: Places, Ships, and Waiting (ready or done timers, `ok` true). The "Ships" entry stays beside `fleet` (ruling U125). |
 | `last_known` | Since plan T539 stage K2: the "Last known" block's object, the same as the payload's top-level `last` (above, "`last`"), or null. Named so because `last` is the hello line above. |
-| `fleet` | Since stage AC2b (UPDATES §7.12, ruling U124): where each ship of the fleet was last seen in the log, `{"rows": [{"ship", "text", "state"}], "more"}`, or null with no row. In Idle's model only, never in another view's (the user's decision, §11 (a)). Made by `views.fleet_block`, in a guard of its own (a fault costs the block only), from the state's vehicles with `own` true and a `last` (the place as a summary words it, `State.place_word`) and the rows of the ledger hint's `ships` (below, "The ledger's hints"; a row whose `t` is not a time is left out). **Two rules:** only a class the fleet table holds (`RefData.ship(cls)["fleet"]` true: the fleet block of `reference/ships.json`, made from `ships.hand.json`), so a ship melted last week that the log still calls own has no row; and **one row a class** (compared in lower case), by the newest of the state's and the ledger's, the state's on a tie, since the ledger keys by vehicle id and two rows would read as two ships. `ship` is the fleet's name for the class (at most 60 characters). `text` is the event's words, then " at " and the place when there is one (cut to 60 characters, so the time always shows), then the time as `when` gives it ("3:05 PM" on the day of `now`, else "Nov 30, 3:05 PM"); at most 160 characters. The words (`views.FLEET_WORDS`): `seat_left` "Seat left", `ship_retrieved` "Retrieved", `vehicle_destroyed` "Destroyed", `stowed` "Stored", `quantum_target` "Quantum route set", any other event "Seen". `state`: "destroyed" for `vehicle_destroyed`, "retrieved" for `ship_retrieved`, else "seen" (`ledger.SHIP_STATES`). The newest first, at most `MAX_FLEET` = 6 rows; `more` counts the rest (0 when none). No text says a ship is aboard, inside, carried by or parked in another, or asks for a claim: the log does not record one ship inside another (§7.12). |
+| `fleet` | Since stage AC2b (UPDATES §7.12, ruling U124): where each ship of the fleet was last seen in the log, `{"rows": [{"ship", "text", "state"}], "more"}`, or null with no row. In Idle's model only, never in another view's (the user's decision, §11 (a)). Made by `views.fleet_block`, in a guard of its own (a fault costs the block only), from the state's vehicles with `own` true and a `last` (the place as a summary words it, `State.place_word`) and the rows of the ledger hint's `ships` (below, "The ledger's hints"; a row whose `t` is not a time is left out). **Two rules:** only a class the fleet table holds (`RefData.ship(cls)["fleet"]` true: the fleet block of `reference/ships.json`, made from `ships.hand.json`), so a ship melted last week that the log still calls own has no row; and **one row a class** (compared in lower case), by the newest of the state's and the ledger's, the state's on a tie, since the ledger keys by vehicle id and two rows would read as two ships. `ship` is the fleet's name for the class (at most 60 characters). `text` is the event's words, then " at " and the place when there is one (cut to 60 characters, so the time always shows) and it does not name the user's own parked ship (since T582, the lead's word on AC2b's report: the state's marker, `names.is_marker`, or a ledger place starting "your parked" in any case, `views.PARKED_WORDS`; "Seat left at your parked Anvil Liberator" read too close to "aboard"), then the time as `when` gives it ("3:05 PM" on the day of `now`, else "Nov 30, 3:05 PM"); at most 160 characters. The words (`views.FLEET_WORDS`): `seat_left` "Seat left", `ship_retrieved` "Retrieved", `vehicle_destroyed` "Destroyed", `stowed` "Stored", `quantum_target` "Quantum route set", any other event "Seen". `state`: "destroyed" for `vehicle_destroyed`, "retrieved" for `ship_retrieved`, else "seen" (`ledger.SHIP_STATES`). The newest first, at most `MAX_FLEET` = 6 rows; `more` counts the rest (0 when none). No text says a ship is aboard, inside, carried by or parked in another, or asks for a claim: the log does not record one ship inside another (§7.12). |
 
 ```json
 {"view": "idle", "title": "Nothing running", "last": "Last session Thu, Nov 26 · 3:11 PM to 4:37 PM", "last_known": null,
@@ -1419,6 +1427,50 @@ then (review T210 N1).
  "lists": [{"label": "Places", "text": "New Babbage, ARC-L4 Faint Glen Station, MIC-L2 Long Forest Station, New Babbage", "ok": false},
            {"label": "Ships", "text": "Drake Golem, Drake Golem OX", "ok": false},
            {"label": "Waiting", "text": "Tungsten at MIC-L2: Work order complete at 4:21 PM", "ok": true}]}
+```
+
+### `crafting`
+
+Since stage AC2a (UPDATES §7.9, §11 Q5, UP-R41; rulings U120, U125): the Crafting view's model,
+`views.crafting_view`. **Not sent yet:** `crafting` is in `views.MODELS` but not in `plan.VIEWS`, so
+no rule chooses it and the hand-view route refuses it (UP-R58); stage AC3 turns it on. Nothing in it
+comes from the log, and no text says what the user owns or holds. Made from `picks.crafts` (above,
+"`picks`") and the reference tables only.
+
+| Key | Notes |
+| --- | --- |
+| `cards` | One card for each item of `picks.crafts.items`, in the picked order, from `RefData.blueprint(key)`; an item the table lacks is skipped. Each card is made in a guard of its own: a fault (a row whose `needs` holds a number) costs that card alone. At most `MAX_CRAFT_CARDS` = 4. `[]` with the table missing or nothing picked. |
+| `more` | The cards past the first four (0 when none). |
+| `nothing_picked` | True when the blueprint table was read and the group holds no item. |
+| `table_missing` | True when `RefData.has_blueprints()` is false; `nothing_picked` is then false. |
+| `picked_text`, `left_out` | The group's `text` ("Picked 4:12 PM", or null) and `left_out` (0 when not a whole number). |
+
+A card:
+
+| Key | Notes |
+| --- | --- |
+| `key` | The blueprint's key, as the table spells it. |
+| `name`, `kind`, `time` | The blueprint catalog's own words for the row (below, "The blueprint catalog"): the same functions `catalogs.blueprint_row` calls, so a card and the table never differ. `name` at most 60 characters; `kind` "Ship component", or the table's word; `time` "28 min", "2 h 05 min", or null. |
+| `needs` | The row's needs in the recipe's order, at most `MAX_NEEDS` = 6: `{"what", "amount", "quality", "alt", "found", "refine"}`. `what` the need's ore, else its resource (at most 60 characters; null with neither). `amount` as `refdata._amount_text` words it, as on Mining's "Crafts" line: "4.28 SCU", and for a `count` "3 pieces" or "1 piece"; null with no amount above 0. `quality` "600+" (`catalogs.min_quality_text`'s figure) for a `min_quality` above 0, else null. `alt` the row's (true: the recipe lets the crafter choose; never worded as needed whole), null when the table holds no bool. `found`, for a need with an ore: where it spawns most, Mining's card's first place with no place to start from (`_card_found`: by share, then by name), "Example Moon 5%"; null with none, and for a need with no ore. `refine`: the ore's best refinery bonus in any system (`RefData.best_refinery`), "+7% at Example Station (Nov 17)" (the place as Mining's refine rows name it, the report's day when it has one); null with none. `found` and `refine` each in a guard of its own. |
+| `needs_more` | The needs past the first six. |
+| `stats` | "Quality moves: fuel use, speed": the row's stat labels, each word that is a capital and lower-case letters put in lower case (an acronym such as "EM" kept), at most `MAX_CARD_STATS` = 4, then ", +N more"; null with none. |
+| `from` | The contract families that hand the blueprint out (`RefData.families_awarding`): `{"rows": [{"family", "text", "chance"}], "more"}`, at most `MAX_FROM` = 3 rows, the highest chance first; `{"rows": [], "more": 0}` when no family hands it out; **null** when a table is missing. The two are two facts (U120). `family` the family's key; `text` "giver · shape" ("Bounty Hunters Guild · Ship bounty"), the shape alone with no giver, "?" with neither; `chance` "25%: one of 12 in the pool", "25%" alone when the pool's size is not a whole number (the percent as the contract block's `blueprints` words one). |
+| `pick_ores` | What "Pick its ores" would send, in the shape `POST /api/picks/ores` takes for one ore: `[{"ore", "min_quality"}]`. Each ore of the row's needs (all of them, a choice included: the user unpicks what they did not choose) that `RefData.ore_pick` finds and can pick (`pickable`, as the route asks), once, with the highest `min_quality` among its needs when that is a whole number from 1 to 1000, else null; the largest SCU amount first, an ore needed only by count after every SCU one, ties in the recipe's order; at most 6 (`views.CARD_PICK_ORES`, `picks.MAX_PICK_ORES`). `[]` when no need has such an ore. |
+| `timer_min` | What "Start a timer" would send as `minutes` to `POST /api/timers/add`: the craft time's minutes rounded up, at least 1 (1710 s: 29); null with no time, or over 1,440 (`views.CARD_TIMER_MAX`, the route's most). |
+
+```json
+{"view": "crafting",
+ "cards": [{"key": "qdrv-s03-example-drive", "name": "Example Drive", "kind": "Ship component", "time": "28 min",
+            "needs": [{"what": "Agricium", "amount": "4.28 SCU", "quality": "600+", "alt": false,
+                       "found": "Example Moon 5%", "refine": "+7% at Example Station (Nov 17)"},
+                      {"what": "Example Gem", "amount": "3 pieces", "quality": null, "alt": true,
+                       "found": null, "refine": null}],
+            "needs_more": 0, "stats": "Quality moves: fuel use, speed",
+            "from": {"rows": [{"family": "bounty-hunters-guild/ship-bounty/ship/lawful",
+                               "text": "Bounty Hunters Guild · Ship bounty", "chance": "25%: one of 12 in the pool"}],
+                     "more": 0},
+            "pick_ores": [{"ore": "Agricium", "min_quality": 600}], "timer_min": 29}],
+ "more": 0, "nothing_picked": false, "table_missing": false, "picked_text": "Picked 4:12 PM", "left_out": 0}
 ```
 
 ### `reference`
