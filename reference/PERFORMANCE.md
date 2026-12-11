@@ -24,7 +24,8 @@ reasoning that no capture has confirmed yet.
 - **Decided (2026-12-11):** all five questions in *Decisions for the owner* are answered. The
   owner wants the work as automatic as possible: the dashboard captures every session by itself, and
   Claude reads the captures afterward, so the owner presses nothing.
-- **Being built:** the reading helper and the automatic capture (*Two helpers*). The baseline is
+- **Being built:** the reading helper and the automatic capture (*The two helpers, inside the
+  dashboard*). The baseline is
   the first session played once the automatic capture is live. The key-press capture in *The
   baseline capture* is the fallback if the automatic capture cannot work.
 
@@ -302,49 +303,59 @@ automatic capture's fallback).
    the server's, and the GPU's slack can be spent on picture instead (a higher upscaling preset),
    which is the owner's call.
 
-## Two helpers, if the owner wants them
+## The two helpers, inside the dashboard
 
-Neither is needed for the baseline. Each is a stage for a Worker, briefed once the owner has
-answered (*Decisions for the owner*, questions 3 and 4).
+Both are being built (the owner's answers of 2026-12-11), as one thing behind **one switch** in
+the dashboard's settings pop-up, *Frame rate capture*: the capture while the game runs, the rows
+it keeps, and a reading per place when the game quits. The owner presses nothing; Claude reads the
+result afterward. The session recorder keeps its own switch: it is the evidence for the bindings,
+a different job. The stage briefs and the data shapes are in the crew's notes
+(`.claude/scbot/notes/T619/briefs/`, `FRAMES-DESIGN.md` first).
 
-**The reading helper** (`tools/frames.py`, standard library only):
+**The reading core** (`dashboard/scdash/frames.py`, standard library only; the one copy of the
+rules, used by the command line and by the service):
 
-- **H1.** `python tools/frames.py read <capture.csv>` prints one capture's figures as *Reading a
-  capture* lists them, taking either spelling of the columns, and exits non-zero with the missing
-  column's name when a file has neither.
-- **H2.** It joins the capture's time to the session's `Game.log` (the current one or one in
-  `logbackups`) and names the place and the seat, or says "place not found" when the log has no
-  line for that time. It never guesses one.
-- **H3.** It records the settings in force: the graphics attributes of `attributes.xml`, the three
-  start lines of `Game.log`, and the capture's own sync columns.
-- **H4.** It appends one line per capture to a private file git ignores,
-  `dashboard/data/frames/captures.jsonl`, and never writes a capture's numbers anywhere git
-  tracks. An example line, with invented values:
-  `{"capture": "pmcap-StarCitizen-261212-193005.csv", "start": "2026-12-12T19:30:05", "seconds": 180, "frames": 9360, "fps": 52.0, "median_ms": 18.4, "low1_fps": 31.5, "gpu_share": 0.22, "cpu_share": 0.70, "capped_share": 0.08, "present_mode": "Hardware: Independent Flip", "sync_interval": 0, "place": "a station, on foot", "settings": {"SysSpec": "3", "Upscaling": "2", "VSync": "default"}}`
-- **H5.** `python tools/frames.py compare <place>` applies *What counts as a real gain* to that
-  file's lines, before and after a named change, and prints "real gain", "no gain shown" or "not
-  enough captures", with the figures.
-- **H6.** Its tests run on small invented CSVs in both spellings, one per reading, and on a file
-  with a column missing.
+- **H1.** `python dashboard/scdash.py frames read <file>` prints the figures of *Reading a
+  capture* for a run the dashboard captured, per place, or for a PresentMon capture CSV in either
+  spelling of the columns, and exits non-zero with the missing column's name when a CSV has
+  neither.
+- **H2.** The place comes from the service's own reading of `Game.log`, stamped into the run as
+  the game goes. A stretch with no known place is read as "unknown". It is never guessed.
+- **H3.** Each run records the settings in force at its start: the graphics attributes of
+  `attributes.xml` and the three start lines of `Game.log`.
+- **H4.** When the game quits, the service appends one line per place to a private file git
+  ignores, `dashboard/data/frames/readings.jsonl`, and no figure is written anywhere git tracks.
+  An example line, with invented values:
+  `{"run": "run-2026-12-12T03-30-05Z.jsonl", "code": "Stanton2_Orison", "name": "Orison", "seat": false, "seconds": 1260, "frames": 58300, "fps": 46.3, "median_ms": 20.6, "low1_fps": 29.4, "gpu_share": 0.18, "cpu_share": 0.74, "capped_share": 0.08, "reading": "CPU-bound", "settings": {"SysSpec": "3", "Upscaling": "2", "VSync": null}}`
+- **H5.** `python dashboard/scdash.py frames compare` applies *What counts as a real gain* to that
+  file, place by place, between two states of the settings that differ in one setting, and prints
+  "real gain", "no gain shown" or "not enough captures", with the figures. `frames last` prints
+  the newest run's readings.
+- **H6.** Its tests run on small invented data: one frame per reading, both CSV spellings, a file
+  with a column missing, a run cut short.
 
-**The automatic capture** (so that no key is pressed at all, and every session is a capture):
+**The capture** (`dashboard/scdash/framecap.py`, a thread inside the dashboard's service):
 
-- **A1.** When the game's process starts, a capture of its frames starts by itself; when it ends,
-  the capture ends. Nothing asks for administrator rights and nothing shows on the game screen.
+- **A1.** When the service sees the game's process, a capture of its frames starts by itself; when
+  the game is gone, the capture ends and the reading is written. Nothing asks for administrator
+  rights and nothing shows on the game screen.
 - **A2.** It reads the frames as a client of PresentMon's service, through the SDK that came with
-  PresentMon (`C:\Program Files\Intel\PresentMon\SDK\`): the service runs as the system and does
-  the tracing, so its client needs no rights `[ref; the capture app is such a client]`. **To prove
-  before anything is built:** with the game closed, an unelevated script opens a session, follows
-  any program that draws frames, and receives rows with CPU busy and GPU busy in them. If that
-  fails, the fallback is the console tool, which then needs the owner's account in "Performance
-  Log Users": a proposal for the kit.
-- **A3.** It keeps one summary row a second, not every frame: the second's frame count, median and
-  slowest frame time, and the time in each reading. A two-hour session is then under 1 MB.
-- **A4.** It is a switch in the dashboard's settings pop-up, **on by default** (the owner's word,
-  2026-12-11), read live like the dashboard's other switches. It runs inside the dashboard's
-  service, so nothing new starts with Windows.
-- **A5.** The reading helper reads its rows as it reads a capture file, per place, with the place
-  taken from `Game.log` for each stretch of the session.
+  PresentMon (`C:\Program Files\Intel\PresentMon\SDK\`): the service runs as the system and
+  does the tracing, so its client needs no rights `[ref; the capture app is such a client]`. A
+  proof of exactly that, with the game closed, comes before the build. If it fails, the fallback
+  is the console tool run by the service, which then needs the owner's account in "Performance
+  Log Users": a question for the owner and a change for their kit.
+- **A3.** It keeps one row a second, not every frame: the second's frame count, its frame time in
+  each reading, its longest frame and a small histogram of frame times, from which the median and
+  the 1 % low of any stretch are read to about 2.5 %. A two-hour session is about 1 MB, in
+  `dashboard/data/frames/`. Run files past the 200 newest or older than 30 days are removed.
+- **A4.** The switch is **on in the owner's dashboard** from the day it lands, without their
+  touching it (their word, 2026-12-11), and can be switched off in the settings pop-up at any
+  time, also in the middle of a session. In the code's defaults it is off, as the session
+  recorder is, so a copy of this public repo and every test captures nothing unless told to. It
+  runs inside the dashboard's service, so nothing new starts with Windows.
+- **A5.** Like with like is a place and a seat: the same location, on foot or in a ship's seat. A
+  place needs a minute of rows in a run to be read.
 
 ## Decisions for the owner
 
@@ -352,11 +363,11 @@ Each is asked once, the recommendation first. An answer goes into this table.
 
 | # | Question | Recommended | The other options, and what each costs | Answer |
 | --- | --- | --- | --- | --- |
-| 1 | What is the aim? | **Smoother in the busy places first** (the median and the 1 % low there), with no setting going lower in picture quality than now unless you say so for that change. | *Highest average everywhere:* favors the quiet places, where the rate is already highest. *Frames at any cost in picture:* opens changes 11 and 3 to 8 without asking each time. || **Smoother in the busy places first** (the owner, 2026-12-11). |
-| 2 | Who makes a game-setting change? | **Claude writes `attributes.xml`** with the game closed, on your OK for each change, keeping a dated copy of the file outside the game's folders; the first such change is checked from files after your next session before any other is made. Window mode and resolution stay yours to change in the menu. | *You set each one in the graphics menu* at the start of a session: the game's own path, one setting to find each time. *A mix, your call per change.* || **Claude writes `attributes.xml`,** game closed, on the owner's OK for each change, with a dated copy kept (the owner, 2026-12-11). |
-| 3 | Build the reading helper? | **Yes.** One Worker stage. Every capture is then read the same way, and the comparisons are a command instead of a script written each time. | *No:* Claude reads each capture with a throwaway script by the same rules; slower, and easier to get subtly different between sessions. || **Yes** (the owner, 2026-12-11). |
-| 4 | Build the automatic capture? | **Yes, started by the dashboard's service when it sees the game start,** and switched off in its configuration once the plan is done. No key presses at all, every session counts, and places are matched from the log. | *A small task of its own at sign-in:* one more thing that starts with Windows. *No, the capture key only:* nothing new runs during play; two presses a session, and about two sessions per change. || **Yes, started by the dashboard's service,** as a switch in the dashboard's settings pop-up that is **on by default** (the owner, 2026-12-11). |
-| 5 | May the capture app run during play? | **Yes, for the sessions that capture.** It is one more program beside the game, the same in every capture, so the comparisons hold. | *No:* the console tool instead, with an administrator prompt at its start before each session. || **Automate as much as possible:** the dashboard captures by itself and Claude reads it, so the owner presses nothing and starts nothing (the owner, 2026-12-11). The capture app and its key are the fallback only. |
+| 1 | What is the aim? | **Smoother in the busy places first** (the median and the 1 % low there), with no setting going lower in picture quality than now unless you say so for that change. | *Highest average everywhere:* favors the quiet places, where the rate is already highest. *Frames at any cost in picture:* opens changes 11 and 3 to 8 without asking each time. | **Smoother in the busy places first** (the owner, 2026-12-11). |
+| 2 | Who makes a game-setting change? | **Claude writes `attributes.xml`** with the game closed, on your OK for each change, keeping a dated copy of the file outside the game's folders; the first such change is checked from files after your next session before any other is made. Window mode and resolution stay yours to change in the menu. | *You set each one in the graphics menu* at the start of a session: the game's own path, one setting to find each time. *A mix, your call per change.* | **Claude writes `attributes.xml`,** game closed, on the owner's OK for each change, with a dated copy kept (the owner, 2026-12-11). |
+| 3 | Build the reading helper? | **Yes.** One Worker stage. Every capture is then read the same way, and the comparisons are a command instead of a script written each time. | *No:* Claude reads each capture with a throwaway script by the same rules; slower, and easier to get subtly different between sessions. | **Yes** (the owner, 2026-12-11). |
+| 4 | Build the automatic capture? | **Yes, started by the dashboard's service when it sees the game start,** and switched off in its configuration once the plan is done. No key presses at all, every session counts, and places are matched from the log. | *A small task of its own at sign-in:* one more thing that starts with Windows. *No, the capture key only:* nothing new runs during play; two presses a session, and about two sessions per change. | **Yes, started by the dashboard's service,** as a switch in the dashboard's settings pop-up that is **on by default** (the owner, 2026-12-11). |
+| 5 | May the capture app run during play? | **Yes, for the sessions that capture.** It is one more program beside the game, the same in every capture, so the comparisons hold. | *No:* the console tool instead, with an administrator prompt at its start before each session. | **Automate as much as possible:** the dashboard captures by itself and Claude reads it, so the owner presses nothing and starts nothing (the owner, 2026-12-11). The capture app and its key are the fallback only. |
 
 **Decided by the Architect, open to change:** the two thresholds and the 60 % rule in *Reading a
 capture*; the gain rule's 10 %, 20 % and 5 %; captures of 180 seconds; the busy place before the
