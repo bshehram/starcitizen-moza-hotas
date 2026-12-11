@@ -5,16 +5,24 @@ gray-blue corner brackets of its panes, and one cyan accent, a segmented meter. 
 on its own pixel grid (lines snapped to whole pixels, then the drawing is shrunk from four times
 the size), so the small sizes stay crisp instead of being scaled down from the large one.
 
-Needs Pillow (in tools/requirements.txt); the dashboard itself never imports it. Run from the
-project root after a change, and commit the .ico with this script:
+It also writes the page's icon line (plan T627): the one line of `web/index.html` that starts with
+`<link rel="icon"` becomes `window.icon_link` of the new `.ico`'s bytes, an ICO of its 16 and 32
+pixel frames as a `data:` address, so the window and the shortcut show the same art from one
+source. The page is rewritten as bytes: its line endings stay as they are. tests/test_identity.py
+fails when the page's line and the committed `.ico` differ.
+
+Needs Pillow (in tools/requirements.txt) to draw; the dashboard itself never imports it. Run from
+the project root after a change, and commit the .ico and web/index.html with this script:
 
     python dashboard/make_icon.py
 """
+import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
-
-OUT = Path(__file__).resolve().parent / "scdash.ico"
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "scdash.ico"
+PAGE = HERE / "web" / "index.html"
+LINE_START = b'<link rel="icon"'
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 SUPER = 4                                  # drawn at four times the size, then shrunk
 
@@ -28,6 +36,7 @@ ACCENT_DIM = (0x1D, 0x55, 0x60, 255)
 
 def frame(size):
     """The icon at `size` pixels square."""
+    from PIL import Image, ImageDraw
     n = size * SUPER
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -70,10 +79,41 @@ def frame(size):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def page_with_icon(page_bytes, ico_bytes):
+    """The page's bytes with its one icon line replaced by `window.icon_link(ico_bytes)`, the line's
+    own ending kept and every other byte unchanged. ValueError when the page holds no line, or more
+    than one, that starts with `<link rel="icon"` (leading blanks allowed). Needs no Pillow."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    from scdash import window
+    lines = page_bytes.splitlines(keepends=True)
+    at = [i for i, ln in enumerate(lines) if ln.lstrip(b" \t").startswith(LINE_START)]
+    if len(at) != 1:
+        raise ValueError("the page holds %d lines starting with %s, not one" % (len(at), LINE_START.decode()))
+    old = lines[at[0]]
+    body = old.rstrip(b"\r\n")
+    indent = body[:len(body) - len(body.lstrip(b" \t"))]
+    lines[at[0]] = indent + window.icon_link(ico_bytes).encode("ascii") + old[len(body):]
+    return b"".join(lines)
+
+
+def write_page_line(page=PAGE, ico=OUT):
+    """Write the page's icon line from the `.ico` on disk; the file is left alone when it already
+    holds that line. Returns whether it was written."""
+    data = Path(page).read_bytes()
+    new = page_with_icon(data, Path(ico).read_bytes())
+    if new == data:
+        return False
+    Path(page).write_bytes(new)
+    return True
+
+
 def main():
+    from PIL import Image  # noqa: F401 - Pillow is needed to draw; checked before anything is written
     frames = [frame(s) for s in SIZES]
     frames[-1].save(OUT, format="ICO", sizes=[(s, s) for s in SIZES], append_images=frames[:-1])
     print("Wrote %s (%s px)" % (OUT, ", ".join(str(s) for s in SIZES)))
+    print("%s %s's icon line" % ("Wrote" if write_page_line() else "Kept", PAGE))
 
 
 if __name__ == "__main__":

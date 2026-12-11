@@ -44,7 +44,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-56
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-27
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13
-7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
+7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-9
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
 10. [Telemetry](#10-telemetry): TM-1 to TM-26
@@ -1564,6 +1564,27 @@ the service opened held the foreground for under a second, the game took it back
 and held it (the lead's focus log), and the user noticed nothing. Still the user's checks: whether
 the game keeps the stick while another window has the keyboard, and a service started mid-flight.
 *Who:* Claude's design. *Source:* BUILD-HISTORY §11, "Only the user can do these".
+
+**WN-9. The taskbar identity is read, not set.** A pinned shortcut and the window it opens share one
+taskbar button only when both carry the same AppUserModelID. Edge gives its app window an id of its
+own making (`MSEdge.<app name>.<profile part>.Default` [seen: T627 stage P, nine runs]); `scdash.py
+shortcut` reads it from the open window (`window.app_identity`, `winutil.window_app_ids`: the
+window's property store, `GetValue` only) and writes the same string on the shortcut
+(`winutil.write_shortcut(app_id=)`), so the shortcut is run once with the window open, then pinned.
+With no window open it writes no id and exits 3. `status` prints a `Taskbar` line (one button, not
+pinned yet, two buttons, the window not open, or not known). The page declares the shortcut's art as
+its icon, an ICO of the 16 and 32 pixel frames as a `data:` address (`window.icon_link`, written into
+`web/index.html` by `make_icon.py`): the window shows the page's icon, the pinned button the
+shortcut's `.ico`. *Why:* setting our own id on Edge's window would be a write into another
+program's window at every open, from the command and from the service, with a moment of the wrong
+button first, and Edge sets its own id again when it updates the window; an id built from the address
+and the folder would follow Edge's rule, which nobody documents and which cuts long parts
+[inferred from stage P's ids]. Reading needs nothing at run time. What can move the id: another
+`window.profile` folder, Chrome in Edge's place, a change in Edge's rule; `status` says `two` and the
+cure is `shortcut --desktop`, unpin, pin again. *Who:* Claude's design, T627. *Turned down:* setting
+the id on the window (kept as the fallback if the pinned button and the window do not share one), an
+installed web app (no `file://`, no ticket in its launch). *Source:* `.claude/scbot/notes/T627/PLAN.md`
+§4.1 (git-ignored).
 
 ## 8. The rig reference
 

@@ -27,7 +27,11 @@ For `open` and `shortcut` (stage 4, `window.py`):
 - `close_windows()`: the service's request to the dashboard's window to close: the one it opened
   itself, or (stage W of T452) the one found by its profile folder's singleton window (below).
 - `desktop_folder()`, `write_shortcut()`, `read_shortcut()`: a `.lnk` file through the shell's own
-  ShellLink object.
+  ShellLink object, with its taskbar identity (plan T627: `app_id`).
+- `window_app_ids()`: the taskbar identity Windows holds for each visible window of some processes,
+  read from the window's property store, never written. `taskbar_pins()`: the pinned shortcuts,
+  listed only. `show_window()`: the game plan's launcher's (tools/gameplan_window.py); nothing in
+  scdash calls it.
 
 One kind of handle is opened to another program's process, never to the game's (plan T452, DECISIONS
 TL-13): `open_to_wait(pid)`, SYNCHRONIZE and nothing else, to the RSI Launcher's processes, so the
@@ -812,7 +816,8 @@ def profile_browser(profile):
     `FindWindowExW` under HWND_MESSAGE in a loop, each window's process by
     `GetWindowThreadProcessId`. A sorted tuple of distinct ids, never 0, 4 or this process. Read
     only: no process is opened and nothing is sent to any window. `()` off Windows, for an empty
-    folder, or when nothing is found. Called from `window.GameWindow._found()` alone."""
+    folder, or when nothing is found. Called from `window.GameWindow._found()` and, since plan T627,
+    `window.app_identity()` (which reads the found processes' windows' taskbar ids), alone."""
     if not IS_WINDOWS:
         return ()
     text = str(profile) if profile is not None else ""
@@ -1034,11 +1039,22 @@ class _ShellLink:
             _ole32.CoUninitialize()
 
 
-def write_shortcut(path, target, arguments="", workdir=None, description="", icon=None):
+def write_shortcut(path, target, arguments="", workdir=None, description="", icon=None, app_id=None):
     """Write a Windows shortcut (.lnk) at `path`: `target` started with `arguments` in `workdir`,
-    with a description (its tooltip) and an icon (path, index). Raises OSError on failure."""
+    with a description (its tooltip) and an icon (path, index). Raises OSError on failure.
+
+    Plan T627: with `app_id`, the link also carries that taskbar identity
+    (`System.AppUserModel.ID`), set through the link's own property store (`SetValue`, `Commit`)
+    before the file is saved; a button pinned from the shortcut and a window with the same id are
+    then one taskbar button. The id is checked first (`check_app_id`): one that is not a string,
+    empty, over 128 characters, or holds a space or a control character is refused with OSError,
+    and nothing is written. `None` writes no id (a link written over one that had an id then has
+    none). This is the only `SetValue` and `Commit` in scdash: a window's store is only ever read
+    (`window_app_ids`)."""
     if not IS_WINDOWS:
         raise OSError("shortcuts are written on Windows only")
+    if app_id is not None:
+        check_app_id(app_id)
     s = ctypes.c_wchar_p
     with _ShellLink() as sl:
         _com_method(sl.link, 20, s)(sl.link, str(target))                       # SetPath
@@ -1049,11 +1065,26 @@ def write_shortcut(path, target, arguments="", workdir=None, description="", ico
             _com_method(sl.link, 7, s)(sl.link, str(description))               # SetDescription
         if icon:
             _com_method(sl.link, 17, s, ctypes.c_int)(sl.link, str(icon[0]), int(icon[1]))   # SetIconLocation
+        if app_id is not None:
+            store = _link_store(sl)
+            try:
+                text = ctypes.create_unicode_buffer(app_id)
+                pv = _PROPVARIANT()
+                pv.vt = _VT_LPWSTR
+                pv.p = ctypes.addressof(text)                                   # borrowed: never cleared
+                key = _aum_key()
+                _com_method(store, 6, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT))(
+                    store, ctypes.byref(key), ctypes.byref(pv))                 # IPropertyStore::SetValue
+                _com_method(store, 7)(store)                                    # IPropertyStore::Commit
+            finally:
+                _release(store)
         _com_method(sl.file, 6, s, wintypes.BOOL)(sl.file, str(path), True)    # IPersistFile::Save
 
 
 def read_shortcut(path):
-    """{"target", "arguments", "workdir", "description", "icon": (path, index)} of a .lnk file."""
+    """{"target", "arguments", "workdir", "description", "icon": (path, index), "app_id"} of a .lnk
+    file. `app_id` (plan T627) is the link's taskbar identity (`System.AppUserModel.ID`), or None
+    when it has none."""
     if not IS_WINDOWS:
         raise OSError("shortcuts are read on Windows only")
     n = 4096
@@ -1072,7 +1103,184 @@ def read_shortcut(path):
         _com_method(sl.link, 16, ctypes.c_wchar_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int))(
             sl.link, buf, n, ctypes.byref(idx))                                  # GetIconLocation
         out["icon"] = (buf.value, idx.value)
+        store = _link_store(sl)
+        try:
+            out["app_id"] = _store_text(store)
+        finally:
+            _release(store)
         return out
+
+
+# ------------------------------------------------------------------------- plan T627: the taskbar identity
+# Windows puts a window on the taskbar button of the shortcut that carries the same AppUserModelID
+# (`System.AppUserModel.ID`), and a button pinned from that shortcut shows the shortcut's icon. Edge
+# gives the dashboard's app window an id of its own making; scdash reads it from the open window
+# (`window_app_ids`, as the taskbar itself reads it, from another process) and writes the same string
+# on its shortcut (`write_shortcut(app_id=)`). The window's store is read, never written: no
+# `SetValue`, no `Commit` on it, and no id is ever built from an address or a folder (dashboard/
+# DECISIONS.md WN-9). `taskbar_pins()` only lists the pinned shortcuts; nothing here pins, unpins or
+# writes under that folder. `show_window()` is the game plan's launcher's (tools/gameplan_window.py):
+# nothing in scdash calls it (tests/test_service.py, NothingEndsAProcess).
+
+PINS_ENV = "SCDASH_TEST_PINS"           # a test's folder of pinned shortcuts, read instead of the real one
+APP_ID_MAX = 128                        # what Windows allows an AppUserModelID [ref: Microsoft Learn]
+
+if IS_WINDOWS:
+    class _PROPERTYKEY(ctypes.Structure):
+        _fields_ = [("fmtid", _GUID), ("pid", wintypes.DWORD)]
+
+    class _PROPVARIANT(ctypes.Structure):
+        # vt, three reserved words, then a 16-byte union on 64-bit Windows (8 on 32-bit): 24 or 16 bytes.
+        _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort), ("r2", ctypes.c_ushort),
+                    ("r3", ctypes.c_ushort), ("p", ctypes.c_void_p), ("p2", ctypes.c_void_p)]
+
+    _IID_PROPERTY_STORE = "886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"
+    _FMTID_APP_USER_MODEL = "9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"
+    _PID_APP_USER_MODEL_ID = 5                                  # PKEY_AppUserModel_ID
+    _VT_EMPTY, _VT_LPWSTR = 0, 31
+    _shell32.SHGetPropertyStoreForWindow.argtypes = [wintypes.HWND, ctypes.POINTER(_GUID),
+                                                     ctypes.POINTER(ctypes.c_void_p)]
+    _shell32.SHGetPropertyStoreForWindow.restype = ctypes.c_long   # checked here, never raised
+    _ole32.PropVariantClear.argtypes = [ctypes.POINTER(_PROPVARIANT)]
+    _ole32.PropVariantClear.restype = ctypes.c_long
+    _user32.IsIconic.argtypes = [wintypes.HWND]
+    _user32.IsIconic.restype = wintypes.BOOL
+    _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    _user32.ShowWindow.restype = wintypes.BOOL
+    _SW_RESTORE = 9
+
+    def _aum_key():
+        return _PROPERTYKEY(_guid(_FMTID_APP_USER_MODEL), _PID_APP_USER_MODEL_ID)
+
+    def _link_store(sl):
+        """The link's own IPropertyStore (QueryInterface on the ShellLink object); the caller releases it."""
+        store = ctypes.c_void_p()
+        _com_method(sl.link, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+            sl.link, ctypes.byref(_guid(_IID_PROPERTY_STORE)), ctypes.byref(store))
+        if not store.value:
+            raise OSError("the shortcut has no property store")
+        return store
+
+    def _store_text(store):
+        """The AppUserModelID an IPropertyStore holds: its text, or None when it holds none (an
+        empty value, or one of another type). `GetValue` only; the variant is always cleared."""
+        pv = _PROPVARIANT()
+        key = _aum_key()
+        try:
+            _com_method(store, 5, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT))(
+                store, ctypes.byref(key), ctypes.byref(pv))                     # IPropertyStore::GetValue
+            if pv.vt == _VT_LPWSTR and pv.p:
+                return ctypes.wstring_at(pv.p) or None
+            return None
+        finally:
+            _ole32.PropVariantClear(ctypes.byref(pv))
+
+
+def check_app_id(app_id):
+    """Refuse (OSError) a taskbar identity Windows would not take: not a string, empty, over
+    APP_ID_MAX characters, or holding a space (any white space) or a control character. Returns the
+    id unchanged."""
+    import unicodedata
+    if not isinstance(app_id, str):
+        raise OSError("a taskbar identity is text, not %s" % type(app_id).__name__)
+    if not app_id:
+        raise OSError("a taskbar identity cannot be empty")
+    if len(app_id) > APP_ID_MAX:
+        raise OSError("a taskbar identity holds at most %d characters, not %d" % (APP_ID_MAX, len(app_id)))
+    for ch in app_id:
+        if ch.isspace() or unicodedata.category(ch) == "Cc":
+            raise OSError("a taskbar identity holds no space or control character (U+%04X)" % ord(ch))
+    return app_id
+
+
+def window_app_ids(pids):
+    """The visible top-level windows of the processes `pids` (found as `visible_window_count`
+    finds them: `EnumWindows`, `GetWindowThreadProcessId`, `IsWindowVisible`), each as
+    {"hwnd": int, "pid": int, "app_id": str or None}, in the order `EnumWindows` gives them.
+
+    Each id is read with `SHGetPropertyStoreForWindow(hwnd, IID_IPropertyStore)` and `GetValue`, the
+    variant cleared with `PropVariantClear` and the store released. Read only: no `SetValue`, no
+    `Commit`, nothing sent to any window, no process opened. COM is initialized around the reads and
+    closed after them when this call opened it. A window whose store cannot be read has
+    `"app_id": None`. None when it cannot be told (off Windows, or `EnumWindows` failed); `[]` when no
+    such window is shown. Ids 0 and 4 are never looked for."""
+    if not IS_WINDOWS:
+        return None
+    want = {p for p in pids if isinstance(p, int) and not isinstance(p, bool) and p not in (0, SYSTEM_PID)}
+    if not want:
+        return []
+    found = []
+
+    def one(hwnd, _data):
+        pid = _window_pid(hwnd)
+        if pid in want and _user32.IsWindowVisible(hwnd):
+            found.append((hwnd, pid))
+        return True
+
+    if not _user32.EnumWindows(_WNDENUMPROC(one), 0):
+        return None
+    out = []
+    hr = _ole32.CoInitializeEx(None, 0x2)                  # apartment threaded
+    uninit = hr in (0, 1)                                  # S_OK, S_FALSE; another mode: leave it be
+    try:
+        for hwnd, pid in found:
+            out.append({"hwnd": int(hwnd), "pid": int(pid), "app_id": _window_app_id(hwnd)})
+    finally:
+        if uninit:
+            _ole32.CoUninitialize()
+    return out
+
+
+def _window_app_id(hwnd):
+    """One window's AppUserModelID, read from its property store; None when it has none or when the
+    store cannot be read. Never raises."""
+    store = ctypes.c_void_p()
+    try:
+        hr = _shell32.SHGetPropertyStoreForWindow(hwnd, ctypes.byref(_guid(_IID_PROPERTY_STORE)),
+                                                  ctypes.byref(store))
+        if hr != 0 or not store.value:
+            return None
+        return _store_text(store)
+    except (OSError, ValueError):
+        return None
+    finally:
+        _release(store)
+
+
+def taskbar_pins():
+    """The pinned taskbar shortcuts: the `.lnk` files in `%APPDATA%\\Microsoft\\Internet
+    Explorer\\Quick Launch\\User Pinned\\TaskBar`, where pinning puts a copy of the shortcut pinned
+    [ref: Chromium's docs/windows_shortcut_and_taskbar_handling.md], as sorted paths. Only listed:
+    nothing is read, written, pinned or unpinned here. `[]` when the folder is not there or cannot
+    be listed. `SCDASH_TEST_PINS`, when set, is the folder listed instead (a test's own)."""
+    seam = os.environ.get(PINS_ENV)
+    if seam:
+        folder = Path(seam)
+    else:
+        appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        folder = Path(appdata) / "Microsoft" / "Internet Explorer" / "Quick Launch" / "User Pinned" / "TaskBar"
+    try:
+        return sorted(p for p in folder.iterdir() if p.suffix.lower() == ".lnk" and p.is_file())
+    except OSError:
+        return []
+
+
+def show_window(hwnd):
+    """Bring one window forward: restore it when it is minimized (`IsIconic`, then
+    `ShowWindow(SW_RESTORE)`), then `SetForegroundWindow`. Returns whether Windows took the
+    foreground change. False off Windows or for a handle that is not a number. For the game plan's
+    launcher (tools/gameplan_window.py), when its window is already open and the user starts it
+    again; nothing in scdash calls it: the dashboard never takes the focus."""
+    if not IS_WINDOWS or isinstance(hwnd, bool) or not isinstance(hwnd, int) or not hwnd:
+        return False
+    # The one place SetForegroundWindow stands in scdash (tests/test_service.py, NothingEndsAProcess),
+    # its signature with it.
+    foreground = _user32.SetForegroundWindow
+    if isinstance(_user32, ctypes.WinDLL):
+        foreground.argtypes, foreground.restype = [wintypes.HWND], wintypes.BOOL
+    if _user32.IsIconic(hwnd):
+        _user32.ShowWindow(hwnd, _SW_RESTORE)
+    return bool(foreground(hwnd))
 
 
 # ------------------------------------------------------------------------- the account (stage 4, the logon task)

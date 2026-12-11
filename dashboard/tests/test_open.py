@@ -2044,7 +2044,10 @@ class Shortcut(unittest.TestCase):
     def test_the_shortcut_runs_open_through_pythonw(self):
         with lib.TempDir() as d:
             r = h.cli("shortcut", "--folder", d)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            # Plan T627: under the tests' fence no dashboard window is looked up, so the shortcut is
+            # written without a taskbar identity and the command exits 3 (tests/test_identity.py).
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertIn("Open the window (`scdash.py open`), run `shortcut` again, then pin.", r.stdout)
             path = d / "SC Dashboard.lnk"
             self.assertTrue(path.is_file(), r.stdout)
             lnk = winutil.read_shortcut(path)
@@ -2064,7 +2067,7 @@ class Shortcut(unittest.TestCase):
         with lib.TempDir() as d:
             try:
                 r = h.cli("shortcut", "--folder", d, "--desktop")
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)     # no window under the fence (T627)
                 self.assertTrue((d / "SC Dashboard.lnk").is_file())
                 lnk = winutil.read_shortcut(desktop / "SC Dashboard.lnk")
                 self.assertEqual(lnk["arguments"], '"%s" open' % h.SCRIPT.resolve())

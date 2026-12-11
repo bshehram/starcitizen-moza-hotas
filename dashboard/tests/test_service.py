@@ -1294,7 +1294,9 @@ class NothingEndsAProcess(unittest.TestCase):
         self.assertEqual(where.get("OpenProcess"), {("winutil.py", "open_to_wait")}, where.get("OpenProcess"))
         self.assertEqual(where.get("open_to_wait"), {("winutil.py", "def"), ("window.py", "EndWatch.watch")},
                          where.get("open_to_wait"))
-        self.assertEqual(where.get("profile_browser"), {("winutil.py", "def"), ("window.py", "GameWindow._found")},
+        # Plan T627: `window.app_identity` reads the found processes' windows' taskbar ids (read only).
+        self.assertEqual(where.get("profile_browser"), {("winutil.py", "def"), ("window.py", "GameWindow._found"),
+                                                        ("window.py", "app_identity")},
                          where.get("profile_browser"))
         self.assertEqual(len(calls), 1, "one call with _SYNCHRONIZE")
         self.assertEqual(len(calls[0].args), 3)
@@ -1320,11 +1322,34 @@ class NothingEndsAProcess(unittest.TestCase):
     def files(self):
         return sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]
 
+    def show_window_lines(self):
+        """Plan T627: the line numbers of `winutil.show_window`'s body, the game plan's launcher's
+        (tools/gameplan_window.py) one way to bring its own window forward. The only place
+        `SetForegroundWindow` may stand; `test_show_window_is_never_called_in_scdash` holds that
+        nothing in scdash calls it, so the dashboard still never takes the focus."""
+        import ast
+        tree = ast.parse((lib.DASHBOARD / "scdash" / "winutil.py").read_text(encoding="utf-8"))
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "show_window")
+        return set(range(fn.lineno, fn.end_lineno + 1))
+
+    def test_show_window_is_never_called_in_scdash(self):
+        import ast
+        seen = []
+        for f in self.files():
+            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+                if name == "show_window":
+                    seen.append("%s:%d" % (f.name, node.lineno))
+        self.assertEqual(seen, [])
+
     def test_no_process_is_ever_signalled(self):
         hits = []
+        allowed = self.show_window_lines()
         for f in self.files():
             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 code = line.split("#", 1)[0]
+                if f.name == "winutil.py" and i in allowed:
+                    code = code.replace("SetForegroundWindow", "")   # its one call, and its signature lines
                 if self.FORBIDDEN.search(code):
                     hits.append("%s:%d" % (f.name, i))
         self.assertEqual(hits, [])

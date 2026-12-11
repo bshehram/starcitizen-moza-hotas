@@ -2218,3 +2218,170 @@ class EndWatch:
                 self._close(handle)
             if event is not None:
                 self._close(event)
+
+
+# ---------------------------------------------------------------------------- plan T627: the taskbar identity
+# The window's taskbar identity (AppUserModelID) is read, never set and never computed (dashboard/
+# DECISIONS.md WN-9): Edge gives its app window an id of its own making, `app_identity` reads it from
+# the open window (`winutil.window_app_ids`), and `scdash.py shortcut` writes the same string on the
+# shortcut (`winutil.write_shortcut(app_id=)`), so a button pinned from the shortcut and the running
+# window are one taskbar button. `taskbar_state` says whether they are, for `status`. `icon_link` is the
+# page's icon line: the window itself shows the page's icon, the pinned button the shortcut's `.ico`.
+
+ICON_TYPE = "image/x-icon"
+ICON_LINE = '<link rel="icon" type="%s" href="data:%s;base64,%%s">' % (ICON_TYPE, ICON_TYPE)
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+NO_WINDOW = "no window is open"
+TASKBAR_LABEL = "Taskbar   "                      # as `status` lines up its labels ("Frames    ")
+WHERE_WORDS = {"Desktop": "the Desktop shortcut", "the repo": "the repo's shortcut", "pinned": "the pinned shortcut"}
+
+
+def icon_link(ico_bytes, sizes=(16, 32)):
+    """The page's icon line for an `.ico` file's bytes: one `<link rel="icon" type="image/x-icon"
+    href="data:image/x-icon;base64,...">` whose image is an ICO holding exactly the frames of
+    `sizes`, in that order, each frame's own bytes unchanged (stage P's form g: Edge's 16 pixel window
+    icon is then the hand-drawn 16 frame, with a 32 frame for a display at 200 %). Pure.
+
+    ValueError when the bytes are not an ICO (its 6-byte head, its directory, a frame outside the
+    file), a size is missing from it (or `sizes` is empty, or a size is not a whole number from 1 to
+    256), or a frame asked for is not a PNG. A size held twice: the first frame of it."""
+    import base64
+    import struct
+    if not isinstance(ico_bytes, (bytes, bytearray, memoryview)):
+        raise ValueError("not an ICO: %s, not bytes" % type(ico_bytes).__name__)
+    data = bytes(ico_bytes)
+    if len(data) < 6:
+        raise ValueError("not an ICO: %d bytes" % len(data))
+    reserved, kind, count = struct.unpack_from("<HHH", data, 0)
+    if reserved != 0 or kind != 1 or count < 1 or len(data) < 6 + 16 * count:
+        raise ValueError("not an ICO: its head or directory does not fit")
+    frames = {}
+    for i in range(count):
+        w, _h, _colors, _res, _planes, _bpp, size, off = struct.unpack_from("<BBBBHHII", data, 6 + 16 * i)
+        if size < 1 or off < 6 + 16 * count or off + size > len(data):
+            raise ValueError("not an ICO: frame %d lies outside the file" % i)
+        frames.setdefault(w or 256, data[off:off + size])
+    sizes = tuple(sizes)
+    if not sizes:
+        raise ValueError("no size asked for")
+    for s in sizes:
+        if isinstance(s, bool) or not isinstance(s, int) or not 1 <= s <= 256:
+            raise ValueError("a size is a whole number from 1 to 256, not %r" % (s,))
+        if s not in frames:
+            raise ValueError("the ICO has no %d pixel frame" % s)
+        if not frames[s].startswith(PNG_SIGNATURE):
+            raise ValueError("the %d pixel frame is not a PNG" % s)
+    head = struct.pack("<HHH", 0, 1, len(sizes))
+    off = 6 + 16 * len(sizes)
+    entries, blobs = b"", b""
+    for s in sizes:
+        blob = frames[s]
+        entries += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(blob), off + len(blobs))
+        blobs += blob
+    return ICON_LINE % base64.b64encode(head + entries + blobs).decode("ascii")
+
+
+def app_identity(profile):
+    """The taskbar identity of the app window running from the browser profile folder `profile`:
+    the processes `winutil.profile_browser(profile)` finds, their visible windows' ids by
+    `winutil.window_app_ids`. Returns {"app_id": str or None, "windows": int, "hwnd": int or None,
+    "why": str}:
+
+    - exactly one distinct non-empty id among the windows: that id, and the first window that has it
+      (windows without an id beside it are counted, not chosen);
+    - no window: `app_id` None and `why` NO_WINDOW;
+    - windows, none with an id that could be read, or two or more distinct ids (a second kind of
+      window is open in that profile): `app_id` None and `why` saying which, with the counts. It
+      never chooses between ids.
+
+    Read only, never raises: Windows that cannot be read is a `why`. Under the tests' variable
+    (`FENCE_ENV`) the default profile folder, the user's real dashboard window's, is never looked up
+    (`profile_fenced`)."""
+    out = {"app_id": None, "windows": 0, "hwnd": None, "why": ""}
+    try:
+        if profile_fenced(profile):
+            out["why"] = FENCE_LINE
+            return out
+        pids = winutil.profile_browser(profile)
+        if not pids:
+            out["why"] = NO_WINDOW
+            return out
+        found = winutil.window_app_ids(pids)
+    except Exception as e:                             # noqa: BLE001 - a fault is a reason, never a raise
+        out["why"] = "Windows could not be read (%s)" % type(e).__name__
+        return out
+    if found is None:
+        out["why"] = "Windows could not be read (its window list)"
+        return out
+    out["windows"] = len(found)
+    if not found:
+        out["why"] = NO_WINDOW
+        return out
+    ids = []
+    for w in found:
+        if w.get("app_id") and w["app_id"] not in ids:
+            ids.append(w["app_id"])
+    if len(ids) == 1:
+        out["app_id"] = ids[0]
+        out["hwnd"] = next(w["hwnd"] for w in found if w.get("app_id") == ids[0])
+    elif not ids:
+        out["why"] = "%s open, none with a taskbar id that could be read" % _plural(len(found), "window")
+    else:
+        out["why"] = ("%d different taskbar ids on %s: a second kind of window is open in that profile"
+                      % (len(ids), _plural(len(found), "window")))
+    return out
+
+
+def _shortcut_words(s):
+    """One shortcut in words: "the Desktop shortcut", "the repo's shortcut", "the pinned shortcut
+    (SC Dashboard.lnk)"."""
+    words = WHERE_WORDS.get(s.get("where"), "a shortcut")
+    if s.get("where") == "pinned" and s.get("path"):
+        words += " (%s)" % Path(str(s["path"])).name
+    return words
+
+
+def _id_words(s):
+    return "has the id %s" % s["app_id"] if s.get("app_id") else "has no id"
+
+
+def taskbar_state(identity, shortcuts):
+    """Whether the open window and the shortcuts make one taskbar button, for `status`. Pure.
+    `identity` is `app_identity`'s answer; `shortcuts` a list of {"where": "Desktop" | "the repo" |
+    "pinned", "path": str, "app_id": str or None}. Returns {"state", "text"}, the text the whole
+    `Taskbar` line (TASKBAR_LABEL first):
+
+    - `one`: the window's id is known, every shortcut carries it, and one is pinned ("one button");
+    - `unpinned`: as `one`, with nothing pinned ("not pinned yet", and how to pin);
+    - `two`: the window's id is known and a shortcut carries another id or none ("two buttons", which
+      shortcut, and the cure: `shortcut --desktop`, unpin the old button, pin again). A pinned
+      shortcut with another id is always `two`, never `one`;
+    - `closed`: no window is open (`why` NO_WINDOW): "the window is not open", each shortcut's id;
+    - `unknown`: anything else (two ids in the profile, a window without one, Windows not read, the
+      tests' fence): the `why`."""
+    identity = identity if isinstance(identity, dict) else {}
+    shortcuts = [s for s in (shortcuts or []) if isinstance(s, dict)]
+    app_id = identity.get("app_id")
+    why = identity.get("why") or ""
+    pinned = [s for s in shortcuts if s.get("where") == "pinned"]
+    if not app_id:
+        if why == NO_WINDOW:
+            each = "; ".join("%s %s" % (_shortcut_words(s), _id_words(s)) for s in shortcuts)
+            return {"state": "closed", "text": TASKBAR_LABEL + "the window is not open; " +
+                    (each if each else "no shortcut was found") + "."}
+        return {"state": "unknown", "text": TASKBAR_LABEL + "not known: %s." % (why or "Windows could not be read")}
+    off = [s for s in shortcuts if s.get("app_id") != app_id]
+    if off:
+        cure = ("Run `shortcut --desktop`, unpin the old button, pin again." if pinned
+                else "Run `shortcut --desktop`, then pin the Desktop shortcut.")
+        return {"state": "two", "text": TASKBAR_LABEL + "two buttons: the window's id is %s, %s. %s" % (
+            app_id, ", ".join("%s %s" % (_shortcut_words(s), _id_words(s)) for s in off), cure)}
+    if pinned:
+        return {"state": "one", "text": TASKBAR_LABEL + "one button: the window and %s share the id %s." % (
+            ", ".join(_shortcut_words(s) for s in pinned), app_id)}
+    if not shortcuts:
+        return {"state": "unpinned", "text": TASKBAR_LABEL + "not pinned yet: the window's id is %s, and no shortcut "
+                "was found. Run `shortcut --desktop`, then pin the Desktop shortcut." % app_id}
+    return {"state": "unpinned", "text": TASKBAR_LABEL + "not pinned yet: the window's id is %s, and %s carry it. "
+            "To pin: right-click the Desktop shortcut, choose Show more options, then Pin to taskbar." % (
+                app_id, " and ".join(_shortcut_words(s) for s in shortcuts))}

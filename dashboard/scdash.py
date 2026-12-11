@@ -546,6 +546,7 @@ def cmd_status(args):
               % (info["run"]["pid"], info["port"], paths.data))
         if out["stop_marker"]:
             print("  Note      a stop marker is present.")
+        print("  " + _taskbar_line())                  # plan T627: one Taskbar line, whatever the service's state
         print(auto)
         return 0
     if not info["healthy"]:
@@ -560,6 +561,7 @@ def cmd_status(args):
             print("  run.json is stale (left by pid %d)." % info["run"]["pid"])
         if out["stop_marker"]:
             print("  Stopped on purpose: automatic starts exit until `start`.")
+        print("  " + _taskbar_line())
         print(auto)
         return 0
     s = st or {}
@@ -627,6 +629,7 @@ def cmd_status(args):
     fr = s.get("frames")
     if isinstance(fr, dict):                       # T619 stage F3: the frame capture's switch and state
         print("  Frames    %s" % _frames_words(fr))
+    print("  " + _taskbar_line())
     print(auto)
     if out["stop_marker"]:
         print("  Note      a stop marker is present, though it runs (a manual `run`?)")
@@ -1039,7 +1042,12 @@ def _open(args):
 
 def cmd_shortcut(args):
     """Write `SC Dashboard.lnk`: pythonw running this script's `open`, with no console, for the
-    taskbar, the Start menu or the Desktop. The file holds absolute paths, so it is git-ignored."""
+    taskbar, the Start menu or the Desktop. The file holds absolute paths, so it is git-ignored.
+
+    Plan T627: the shortcut carries the taskbar identity read from the open dashboard window
+    (`window.app_identity`), so a button pinned from it and the window are one button: exit 0 and
+    `Taskbar identity: <id>`. With no window open, or no single id to read, it is written without one,
+    the reason and the next step are printed, and the exit code is 3."""
     from scdash import winutil
     if not winutil.IS_WINDOWS:
         print("A .lnk shortcut is a Windows file: nothing was written.")
@@ -1053,20 +1061,93 @@ def cmd_shortcut(args):
     folders = [Path(args.folder).resolve() if args.folder else script.parent]
     if args.desktop:
         folders.append(winutil.desktop_folder())
+    # Plan T627: the taskbar identity of the open window, written on the shortcut, so that a button
+    # pinned from it and the window are one button. Read from the window, never made up (WN-9).
+    identity = _taskbar_identity()
+    app_id = identity["app_id"]
     for folder in folders:
         path = folder / SHORTCUT_NAME
         try:
             folder.mkdir(parents=True, exist_ok=True)
             winutil.write_shortcut(path, target, '"%s" open' % script, workdir=script.parent.parent,
                                    description="Open the Star Citizen side-screen dashboard in its own window",
-                                   icon=(ICON, 0) if ICON.is_file() else None)
+                                   icon=(ICON, 0) if ICON.is_file() else None, app_id=app_id)
         except OSError as e:
             print("Could not write %s (%s)." % (path, e))
             return 1
         print("Wrote %s" % path)
+    if not app_id:
+        from scdash import window
+        print("The shortcut has no taskbar identity: %s. Pinned now, it would give the window a second "
+              "taskbar button." % window.hide_home(identity["why"]))
+        print("Open the window (`scdash.py open`), run `shortcut%s` again, then pin."
+              % (" --desktop" if args.desktop else ""))
+        return 3
+    print("Taskbar identity: %s" % app_id)
     print("To pin it: right-click it, choose Show more options, then Pin to taskbar (or Pin to Start). "
-          "It runs `open`, which starts the service if needed and opens the window.")
+          "It runs `open`, which starts the service if needed and opens the window; the window then "
+          "sits on the pinned button.")
     return 0
+
+
+def _taskbar_profile():
+    """The browser profile folder the shortcut's window runs from: `window.profile_dir` of the default
+    data folder's settings, because the shortcut (and a button pinned from it) runs `open` with no
+    --data. Raises `window.Refused` for a refused `window.profile` setting."""
+    from scdash import window
+    settings, _notes = config.load_settings(config.DATA_DIR)
+    return window.profile_dir((settings.get("window") or {}).get("profile"), live=config.live_folder(settings))
+
+
+def _taskbar_identity():
+    """`window.app_identity` of the shortcut's profile folder; never raises (a refused setting, or any
+    fault, is the answer's `why`)."""
+    from scdash import window
+    try:
+        return window.app_identity(_taskbar_profile())
+    except Exception as e:                             # noqa: BLE001 - shown as the reason, never raised
+        why = str(e) if isinstance(e, window.Refused) else "it could not be read (%s)" % type(e).__name__
+        return {"app_id": None, "windows": 0, "hwnd": None, "why": why}
+
+
+def _names_open(arguments, script):
+    """Does a shortcut's argument text run this `scdash.py` with `open` (as `shortcut` writes it)?"""
+    text = (arguments or "").strip()
+    if text.startswith('"'):
+        end = text.find('"', 1)
+        if end < 0:
+            return False
+        first, rest = text[1:end], text[end + 1:]
+    else:
+        first, _sep, rest = text.partition(" ")
+    words = rest.split()
+    try:
+        same = os.path.normcase(os.path.abspath(first)) == os.path.normcase(str(script))
+    except (OSError, ValueError):
+        return False
+    return same and words[:1] == ["open"]
+
+
+def _taskbar_line():
+    """`status`'s Taskbar line (plan T627): `window.taskbar_state` over the window's identity and the
+    Desktop shortcut, the repo's and every pinned shortcut that runs this `scdash.py open`. A fault
+    while reading (COM, a broken link) is `Taskbar   could not be read (<kind>)`; never raises."""
+    from scdash import window, winutil
+    try:
+        script = Path(__file__).resolve()
+        shortcuts = []
+        for where, path in (("Desktop", winutil.desktop_folder() / SHORTCUT_NAME),
+                            ("the repo", script.parent / SHORTCUT_NAME)):
+            if path.is_file():
+                shortcuts.append({"where": where, "path": str(path), "app_id": winutil.read_shortcut(path)["app_id"]})
+        for path in winutil.taskbar_pins():
+            lnk = winutil.read_shortcut(path)
+            if _names_open(lnk.get("arguments"), script):
+                shortcuts.append({"where": "pinned", "path": str(path), "app_id": lnk["app_id"]})
+        text = window.taskbar_state(_taskbar_identity(), shortcuts)["text"]
+    except Exception as e:                             # noqa: BLE001 - status never fails on it
+        text = "%scould not be read (%s)" % (window.TASKBAR_LABEL, type(e).__name__)
+    return window.hide_home(text)
 
 
 # ---------------------------------------------------------------------------- install, uninstall (the logon task)

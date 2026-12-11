@@ -170,17 +170,22 @@ running one; a second `stop` says it is not running.
 ### 6. The window's shortcut
 
 ```powershell
+python dashboard/scdash.py open
 python dashboard/scdash.py shortcut --desktop
 ```
 
-writes `dashboard\SC Dashboard.lnk` and a copy on your Desktop; both run `open` through
-`pythonw`, which starts the service if needed and opens the dashboard's own window. Pin one to the
-taskbar: right-click it, **Show more options**, **Pin to taskbar** (the same menu has **Pin to
-Start**; dragging it onto the taskbar works too).
+The first opens the dashboard's window; the second, with that window open, writes
+`dashboard\SC Dashboard.lnk` and a copy on your Desktop, each carrying the window's taskbar identity
+(it prints `Taskbar identity: ...`). Both run `open` through `pythonw`, which starts the service if
+needed and opens the dashboard's own window. Then pin the Desktop copy to the taskbar: right-click
+it, **Show more options**, **Pin to taskbar** (the same menu has **Pin to Start**; dragging it onto
+the taskbar works too). Pinned this way, the button and the open window are one taskbar button with
+the dashboard's icon. Run without the window open, `shortcut` still writes the files, without the
+identity, says so and exits with code 3: open the window and run it again before pinning.
 
 *Check:* the shortcut opens the dashboard's window (with a second monitor connected, full screen on
-it). *Again:* both files are written again; a taskbar pin made before a reinstall has to be made
-again.
+it), on the pinned button; `python dashboard/scdash.py status` reads `Taskbar   one button`. *Again:*
+both files are written again; a taskbar pin made before a reinstall has to be made again.
 
 ### 7. Start at sign-in (recommended)
 
@@ -885,11 +890,21 @@ so the window still opens beside it.
 
 **The shortcut, for the taskbar.** `shortcut` writes `dashboard/SC Dashboard.lnk`. It runs `open`
 through `pythonw`, so no console window appears; if something goes wrong (no browser, the service
-will not start) you get a message box, and the problem is also written to `data/service.log`. Pin it
-to the taskbar as step 6 says; the window then gets a taskbar button of its own while it is open. A
-shortcut holds the full paths of Python and of this folder, so it is never committed (`*.lnk` is in
-the repo's `.gitignore`): make it again with `shortcut` after Python or the repo moves. Its icon is
-`scdash.ico`, made by `make_icon.py` (needs Pillow).
+will not start) you get a message box, and the problem is also written to `data/service.log`. A
+pinned shortcut and the window share one taskbar button only when both carry the same taskbar
+identity (Windows' AppUserModelID). The browser gives the window its identity; `shortcut` reads it
+from the open window and writes the same on the shortcut, so the order is: open the window, run
+`shortcut --desktop`, then pin the Desktop copy (step 6). Without the window open it writes no
+identity and exits with code 3. `status` says how it stands, in one line: `Taskbar   one button`,
+`not pinned yet`, `two buttons` (a shortcut, or the pinned button, carries another identity or none:
+run `shortcut --desktop` with the window open, unpin the old button and pin again), `the window is not
+open`, or `not known` with the reason. The identity can change if you set another `window.profile`
+folder or the dashboard falls back to Chrome; `status` then says `two buttons`. A shortcut holds the
+full paths of Python and of this folder, so it is never committed (`*.lnk` is in the repo's
+`.gitignore`): make it again with `shortcut` after Python or the repo moves. Its icon is
+`scdash.ico`, made by `make_icon.py` (needs Pillow), which also writes the same art into the page as
+its icon line, so the window shows it too (a small 16 pixel version, a little soft on an unpinned
+button).
 
 **The window's browser profile.** The window runs from a browser profile of its own, in
 `%LOCALAPPDATA%\scdash\browser`, outside this repo and the game folder: it holds the window's own
