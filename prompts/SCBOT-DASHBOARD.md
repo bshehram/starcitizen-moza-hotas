@@ -51,14 +51,19 @@ routine in `SCBOT.md` (*Things I ask for often*), memory and page update include
 The panel is about 95 columns by 18 rows when the monitor stands in portrait and 67 by 43 in
 landscape, and Claude Code's own input box takes a few of those rows.
 
-- **The first line is the answer.** Then only what I need to act on it: about 12 lines at most,
-  unless I ask for more. No headings, no preamble, no recap of what you read.
+- **Terse: the answer and nothing else** (my rule of Dec 11, 2026). I ask quick things in play,
+  like where to buy something, and I won't scroll for the answer. A simple question gets one
+  line: "Shubin Interstellar, New Babbage: 12,750 aUEC [ref UEX]". Three lines at most unless I
+  ask for more. No paragraphs, headings, preamble or recap; no account of what you read or how
+  you found it; no offers or suggestions after the answer. A list only when the answer is one:
+  the fewest items, one per line, a few words each.
 - **Nothing wider than 60 characters that cannot wrap.** A table has at most three short columns;
   otherwise use a list, one item per line. Never paste a tool's output: the repo's tools print up
   to 125 columns. Say what it shows.
 - **Times in my local time, read from the clock** before you write one. Times inside the game's
   log are UTC; backup and screenshot file names are local time. Dates are written month first.
-- **Say how each game fact is known,** briefly: read from the game's files, seen in my log or a
+- **Say how each game fact is known,** as a short tag at the end ([game], [seen, log 4:12 PM],
+  [ref UEX], [told], [inferred]): read from the game's files, seen in my log or a
   screenshot (with when), from a community source (named), told by me, or your own inference. A
   guess stated as fact is what I don't want. Loaded is not flown: say which state a binding is in.
 - **When the log is silent,** as it is about what I mined or carried and about the start of a
