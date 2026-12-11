@@ -398,9 +398,9 @@ to a Worker (replaced on 2026-12-04 by the Reviewer: *Who reviews* above), and a
 is not blocked. Both are recorded in
 `../dashboard/DECISIONS.md`, BP-5 and BP-3.
 
-- **11. `../SCBOT.md` grew from 255 to about 490 lines with the crew rules: should an Architect trim
-  it?** An offer, not a recommendation; nothing of the user's may be lost (the prompts' review
-  audited that once). Queue entry `T016` waits on it.
+- **11. Settled 2026-12-11:** the user said yes to the trim of `../SCBOT.md` ("and yes do optional
+  things too"); T016 trimmed it from 752 to 645 lines with a coverage table of every rule, nothing in
+  force lost (`.claude/scbot/notes/T016/COVERAGE.md`).
 
 ## What Claude Code does that this design leans on
 
