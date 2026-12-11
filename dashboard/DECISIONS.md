@@ -996,6 +996,19 @@ rock's `sizes[]` (it would reach the hero). *Who:* the scan design (T062) and it
 29: Claude's, open to change. *Source:* `design/scan/SCAN.md`, "The user's decision", "Considered and
 left out".
 
+**VW-57. The Xbox controller on Preflight is a notice, never a failure (Dec 11).** The Preflight
+view has a row for the Xbox controller: connected by USB cable, over Bluetooth, a gamepad with the
+link not known, or not found. Not found is a quiet row with a dashed gray "Not found", no alert, no
+red, and the verdict, head, joystick rows and strip are the same whatever the row says: the
+preflight fails only on a missing joystick of the list (VW-4), and the pad is only needed off the
+ship (root CLAUDE.md §1). Read live from Windows every `process_check_seconds`, not from `Game.log`,
+which logs a gamepad's connect but never its link or its going. No battery figure: XInput reports
+none on either link, and Windows' figure stays at 79 % on the pad's regulated lithium cells (VW-5).
+*Who:* the user asked for the row, Dec 11, about 2:08 PM; the notice rule is the brief's (the lead),
+following VW-4; leaving the battery out is the user's word relayed by the lead (about 2:30 PM),
+chosen over showing it as the controller's own estimate. *Source:* [`STATE.md`][state],
+"`preflight`"; `scdash/gamepad.py`.
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML

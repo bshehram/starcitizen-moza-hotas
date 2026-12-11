@@ -32,6 +32,7 @@ from .refdata import _amount_text, _day_ok, _figure_ok, rarest_key
 from .rules import SHIP_SEATS, leading, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
+from . import gamepad as gamepadlib                 # T630: the Xbox controller's row on Preflight
 from .state import CRIPPLED, DESTROYED              # stage CB1: a tally row's level (ruling U90)
 from .words import hours_minutes, money, number, parse_time, scu, ship_class, short_day, signed_percent, week_day
 
@@ -79,6 +80,7 @@ class Ctx:
         self.ledger = None            # stage TR1: the service's `ledger` hint (ledger.build), set by board.build
         self.caught_up = False        # stage TR1: the log is caught up (`hints["caught_up"] is True`), set by board.build
         self.last = None              # plan T539 §5.8: the closing state's hint (`closing.glance`'s dict), set by board.build
+        self.gamepad = None           # T630: the Xbox controller's reading (`gamepad.Reader`), set by board.build
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -3151,6 +3153,11 @@ def preflight_view(ctx):
            "profile": "%s loaded at %s" % (prof["name"], ctx.when(prof["t"])) if prof else None}
     if getattr(st, "joysticks_refused", False) is True:
         out["setting"] = JOY_REFUSED_LINE      # only then: the default's model keeps its keys (T210 N1)
+    # T630 (DECISIONS VW-57): the Xbox controller, read live; a notice only. Added after the verdict
+    # is decided and never read by it; the key only with a reading, so a model without one keeps its keys.
+    pad = gamepadlib.row(getattr(ctx, "gamepad", None))
+    if pad is not None:
+        out["gamepad"] = pad
     return out
 
 

@@ -3252,6 +3252,15 @@
         t("span", "dev__slot", x.slot), h("span", "dev__name", t("b", "", x.name), t("small", "", x.role)),
         x.mark === "info" ? h("span", "dev__mark dev__mark--info", "Listed") : h("span", "dev__mark", icon(x.mark === "ok" ? "check" : "x"), x.mark_text || (x.mark === "ok" ? "Found" : "Missing")))))));
     }
+    // T630 (DECISIONS VW-57): the Xbox controller, read live from Windows; a notice, never the verdict.
+    // A list of its own, so the failure's tint never reaches it; "Not found" in the quiet dashed mark.
+    const pad = m.gamepad;
+    if (pad && typeof pad === "object" && typeof pad.name === "string" && typeof pad.detail === "string") {
+      out.push(B("pad", "devs frame devs--pad", pad, (d) => h("ol", "", h("li", "dev dev--" + (d.mark === "ok" ? "ok" : "info"),
+        t("span", "dev__slot", d.slot || "Gamepad"), h("span", "dev__name", t("b", "", d.name), t("small", "", d.detail, 2)),
+        d.mark === "ok" ? h("span", "dev__mark", icon("check"), d.mark_text || "Found")
+          : h("span", "dev__mark dev__mark--info", d.mark_text || "Not found")))));
+    }
     if (m.do) out.push(B("do", "do", m.do, (d) => h("div", "", h("span", "do__k", "Do this"), t("p", "do__text", d, 3))));
     const notes = m.plan_notes || [];
     if (notes.length || m.profile) {

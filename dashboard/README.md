@@ -336,7 +336,9 @@ scroll.
 
 **Preflight**, at the main menu: the joystick check, with the devices the game listed. Red, with
 an alert, when a device it expects is missing. Which devices it expects is a setting
-([The joystick check](#the-joystick-check)).
+([The joystick check](#the-joystick-check)). Below the list, a row says whether an Xbox controller
+is connected, by USB cable or over Bluetooth, as Windows sees it now. It is only a note: a
+controller not found never turns Preflight red.
 
 <a href="screenshots/view-preflight-portrait.png"><img src="screenshots/view-preflight-portrait.png" width="360" alt="The Preflight view passing, with the list of joysticks"></a>
 <a href="screenshots/view-preflight-fail-portrait.png"><img src="screenshots/view-preflight-fail-portrait.png" width="360" alt="The Preflight view failing, red, with its alert"></a>

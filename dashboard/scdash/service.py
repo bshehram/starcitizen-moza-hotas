@@ -99,6 +99,7 @@ from . import readouts as readoutslib
 # Stage M2: the rig's own buttons (HID since stage H1, read only) and the operator mode made from them.
 from . import operatormode as operatorlib, riginput as riginputlib
 from . import recorder as recorderlib                       # stage R3: the session recorder
+from . import gamepad as gamepadlib                         # T630: the Xbox controller on the Preflight view
 from . import closing as closinglib                         # plan T539 §5.8: the closing state's glance
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
@@ -1521,7 +1522,7 @@ class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
                  exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None,
-                 readouts=None, riginput=None, frame_source=None):
+                 readouts=None, riginput=None, frame_source=None, gamepad=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color and the appearance.
@@ -1652,12 +1653,20 @@ class Service:
         self.board_hints = {"last_seen": None, "catalog_rev": None, "caught_up": False,
                             "catalog_revs": {"contracts": None, "goods": None, "blueprints": None},
                             "carried_ids": [], "ledger": None, "carried_for": False,
-                            "last": None}                 # plan T539 §5.8: the closing state's glance (`_last_turn`)
+                            "last": None,                 # plan T539 §5.8: the closing state's glance (`_last_turn`)
+                            "gamepad": None}              # T630: the Xbox controller (`_refresh_gamepad`)
         self._last_read = False                   # last.json read since the recorder's switch went on
         self._last_taken = None                   # the Recorder.closing() object last taken (by identity)
         self._last_live = False                   # a build drew a live balance since the game appeared
         self._last_said = set()                   # last.json's problems said in the log (once each)
         self._hint_session = _NOT_LOOKED          # the session `last_seen` was worked out for
+        # T630: the Xbox controller's reading for the Preflight view (`board_hints["gamepad"]`), in a live
+        # instance only; `gamepad` is a test's reader (a gamepad.Reader with a source of its own). Read
+        # every process_check_seconds by `_refresh_gamepad`, outside the lock.
+        self.gamepad = (gamepad if gamepad is not None else gamepadlib.Reader()) if mode == "live" else None
+        self._next_pad = 0.0                      # the next read (mono)
+        self._pad_said = None                     # the link last said in the log
+        self._pad_failed_said = False             # a failed read said once
         self._ledger_session = _NOT_LOOKED        # stage FW5: the session the ledger's walk was last started for
         self._ledger_for = False                  # the session of the walk whose digests are kept
         self._ledger_walked = None                # that walk's (digests, reached_back, skipped)
@@ -4713,7 +4722,35 @@ class Service:
             busy = True                                # the next turn at once: it sends the new hint
         if self._refresh_ledger():
             busy = True                                # stage FW5: the same for the ledger's hints
+        if self._refresh_gamepad():
+            busy = True                                # T630: the next turn builds with the new reading
         return busy
+
+    def _refresh_gamepad(self):
+        """T630: the Xbox controller's reading, `board_hints["gamepad"]` (gamepad.py; the Preflight view's
+        row), every process_check_seconds, read outside the lock on the loop's own thread (about 2 ms,
+        the first read about 14 ms [seen Dec 11]) and set under it. A change of link is said once in
+        the log, and the first failed read. True when the hint changed (`_board_inputs()` then makes the
+        next turn build). Nothing in a replay, nor under the tests' fence unless a test gives a reader."""
+        if self.gamepad is None:
+            return False
+        mono = self.mono()
+        if mono < self._next_pad:
+            return False
+        self._next_pad = mono + self.settings["process_check_seconds"]
+        reading = self.gamepad.read()
+        link = reading["link"] if reading else None
+        if link is not None and link != self._pad_said:
+            self.log.info("gamepad: %s: %s", gamepadlib.NAME, gamepadlib.WORDS[link][0])
+        if link is not None:
+            self._pad_said = link
+        if getattr(self.gamepad, "failures", 0) and not self._pad_failed_said:
+            self._pad_failed_said = True
+            self.log.warning("gamepad: a read of the Xbox controller failed; the Preflight view shows no row then")
+        with self._lock:
+            changed = self.board_hints.get("gamepad") != reading
+            self.board_hints["gamepad"] = reading
+        return changed
 
     def _refresh_last_seen(self):
         """PLAN T277 §4.3: work out the place suggestion (`board_hints["last_seen"]`) at the

@@ -1373,6 +1373,7 @@ guard of their own: a part that raises is null and the rest stands. No text hold
 | `do` | What to do on a failure, or null. |
 | `plan_notes` | The plan's "before you fly" lines. |
 | `profile` | `"MOZA.xml loaded at 3:12 PM"`, or null. |
+| `gamepad` | T630, only when the service has a reading of the Xbox controller (none in a replay, on another platform, after a failed read or under the tests' fence): `{"slot": "Gamepad", "name": "Xbox controller", "link", "detail", "mark", "mark_text"}`. `link` `usb`, `bluetooth`, `connected` (an XInput pad, the link not known) or `absent`; `detail` `"Connected by USB cable"`, `"Connected over Bluetooth"`, `"A gamepad is connected; how is not known"` or `"Not connected. Only needed off the ship"`; `mark` `ok` (`mark_text` "USB", "Bluetooth", "Found") or `info` for absent ("Not found"), never `bad`. A notice: the verdict, head, devices, alerts and strip are the same with any value (DECISIONS VW-57). The service's hint behind it is `board_hints["gamepad"]`, `{"link": ...}` or null. |
 
 ```json
 {"view": "preflight", "verdict": "fail", "kicker": "Preflight failed", "title": "Stick base not detected",

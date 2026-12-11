@@ -157,6 +157,9 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     # Plan T539 §5.8: the closing state's hint, for the payload's `last` and the idle model's `last_known`.
     lk = hints.get("last") if isinstance(hints, dict) else None
     ctx.last = lk if isinstance(lk, dict) else None
+    # T630: the Xbox controller's reading (`gamepad.Reader`), for the Preflight view's row; None: no row.
+    gp = hints.get("gamepad") if isinstance(hints, dict) else None
+    ctx.gamepad = gp if isinstance(gp, dict) else None
     model = _guarded(problems, "model", lambda: views.model(ctx, view["name"], view),
                      {"view": view["name"], "unavailable": True})
     last = _guarded(problems, "last", lambda: views.last_known(ctx), None)
