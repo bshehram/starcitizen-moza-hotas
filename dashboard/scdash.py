@@ -7,6 +7,8 @@
     python dashboard/scdash.py replay "26 Nov 26 (15 11 12)"   # a past log, at speed, on port 47827
     python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
     python dashboard/scdash.py timeline [log] [--json] [--list --since 2026-11-26]
+    python dashboard/scdash.py frames read <file> [--hz 60]   # a frame-rate run file or a PresentMon CSV, per place
+    python dashboard/scdash.py frames last | compare [code]   # the newest readings; the gain verdicts
     python dashboard/scdash.py open [--portrait | --landscape]   # the dashboard's own window; starts the service if needed
     python dashboard/scdash.py shortcut [--desktop]     # writes dashboard/SC Dashboard.lnk, which runs `open`
     python dashboard/scdash.py install [--print]        # the logon task: the service starts at sign-in
@@ -103,6 +105,21 @@ def main(argv=None):
     la.add_argument("--json", action="store_true", help="the same as data: recording, items, summary, problems")
     la.add_argument("--data", help="the data folder holding record/ and sessions/ (default dashboard/data)")
 
+    fr = sub.add_parser("frames", help="read the frame-rate captures: a run file or a PresentMon CSV, the newest "
+                                       "readings, the gain verdicts (scdash/frames.py)")
+    fsub = fr.add_subparsers(dest="frames_command", required=True)
+    frr = fsub.add_parser("read", help="the figures per place of a run file (a path, or a name in data/frames/), "
+                                       "or of a PresentMon capture CSV as one place")
+    frr.add_argument("file", help="a run file or a PresentMon capture CSV")
+    frr.add_argument("--hz", type=_hz_arg, help="a CSV's screen refresh rate, for the refresh lock (without it, "
+                                                "a CSV's frames neither GPU-bound nor waiting read as unknown)")
+    frl = fsub.add_parser("last", help="the newest run's lines of data/frames/readings.jsonl, as a table")
+    frc = fsub.add_parser("compare", help="what counts as a real gain, place by place: real gain, no gain shown, "
+                                          "not enough captures, or more than one change")
+    frc.add_argument("code", nargs="?", help="only this place's code (default: every place)")
+    for p in (frr, frl, frc):
+        p.add_argument("--data", help="the data folder holding frames/ (default dashboard/data)")
+
     run = sub.add_parser("run", help="run the service in the foreground until Ctrl+C (for development)")
     _instance_args(run)
     _base_args(run)
@@ -169,7 +186,7 @@ def main(argv=None):
     un.add_argument("--data", help="the instance's data folder (default dashboard/data)")
 
     args = ap.parse_args(argv)
-    return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
+    return {"timeline": cmd_timeline, "record": cmd_record, "last": cmd_last, "frames": cmd_frames, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
             "status": cmd_status, "replay": cmd_replay, "open": cmd_open,
             "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
@@ -182,6 +199,17 @@ def _port_arg(text):
         raise argparse.ArgumentTypeError("not a number: %r" % text) from None
     if not lo <= v <= hi:
         raise argparse.ArgumentTypeError("a port from %d to %d" % (lo, hi))
+    return v
+
+
+def _hz_arg(text):
+    """--hz: a refresh rate above 0 (frames read)."""
+    try:
+        v = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("not a number: %r" % text) from None
+    if not 0 < v < 10_000:
+        raise argparse.ArgumentTypeError("a refresh rate above 0, such as 60 or 143.9")
     return v
 
 
@@ -1324,6 +1352,21 @@ def cmd_last(args):
     from scdash import lastread
     data = Path(args.data) if args.data else config.DATA_DIR
     text, code = lastread.command(data, args.run, args.list, args.json, args.all)
+    sys.stdout.write(text)
+    return code
+
+
+def cmd_frames(args):
+    """The frame-rate reader (T619 stage F1, scdash/frames.py): read only, prints to the console. An
+    empty data folder prints "no captures yet"; a problem (a file that cannot be read, a CSV without a
+    needed column, a run file of another version) is one line on stderr and exit 1."""
+    from scdash import frames
+    data = Path(args.data) if args.data else config.DATA_DIR
+    target = getattr(args, "file", None) or getattr(args, "code", None)
+    try:
+        text, code = frames.command(data, args.frames_command, target, getattr(args, "hz", None))
+    except (ValueError, OSError, UnicodeDecodeError) as e:
+        raise SystemExit("frames: %s" % " ".join(str(e).split()))
     sys.stdout.write(text)
     return code
 

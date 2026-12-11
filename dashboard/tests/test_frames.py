@@ -1,0 +1,689 @@
+"""The frame-rate reading core (T619 stage F1): `scdash/frames.py` and `scdash.py frames`.
+
+Every frame, row, run file, CSV, settings file and log line here is invented and built in the test;
+no figure comes from a real capture. Run with
+`python -m unittest discover -s dashboard/tests -p "test_frames.py"`.
+"""
+import scdash_testlib  # noqa: F401  (the browser tripwire and the service fence)
+import json
+import math
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from scdash import frames  # noqa: E402
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scdash.py"
+T0 = 1765510205                      # an invented start, whole seconds, UTC
+OFF = 7.3                            # a refresh interval (ms) no invented frame time below sits on: with it
+                                     # a second of 5 frames or more is not locked, so its waitless frames read cpu
+R60 = 1000.0 / 60                    # a 60 Hz screen's refresh interval
+
+
+def frame(ms, kind):
+    """One invented frame (frame_ms, cpu_busy_ms, cpu_wait_ms, gpu_busy_ms, shown) of a given reading."""
+    return {"gpu": (ms, ms * 0.6, ms * 0.02, ms * 0.95, True),
+            "cpu": (ms, ms * 0.98, ms * 0.02, ms * 0.5, True),
+            "cap": (ms, ms * 0.5, ms * 0.5, ms * 0.4, True),
+            "drop": (ms, ms * 0.5, ms * 0.1, ms * 0.5, False)}[kind]
+
+
+def rows_of(seconds, ms, kind, t0=T0):
+    """`seconds` rows of frames all `ms` long, all of one reading (as many as fit in a second)."""
+    per = max(1, int(1000 // ms))
+    return [frames.second_row(t0 + i, [frame(ms, kind)] * per, refresh_ms=OFF) for i in range(seconds)]
+
+
+def write_lines(path, lines, tail=""):
+    path.write_bytes(("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in lines) + tail).encode())
+    return path
+
+
+def head(settings=None, picture=None, v=1):
+    return {"k": "head", "v": v, "start": T0, "pid": 4242, "source": "pmapi",
+            "settings": settings if settings is not None else {"SysSpec": "3", "Upscaling": "2", "VSync": None},
+            "picture": picture if picture is not None else {"renderer": "Vulkan", "mode": "Borderless", "scale": 0.67},
+            "rules": {"gpu": 0.9, "wait": 0.1}}
+
+
+def place(t, code, name, seat):
+    return {"k": "place", "t": t, "code": code, "name": name, "seat": seat}
+
+
+class Folder(unittest.TestCase):
+    def folder(self):
+        d = Path(tempfile.mkdtemp(prefix="scdash-frames-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+
+# ---------------------------------------------------------------------------- one frame
+
+
+class Classify(unittest.TestCase):
+    """The ruling of 2026-12-11 on "capped": drop, gpu, wait, lock, not known, cpu, in that order."""
+
+    def test_one_frame_per_reading(self):
+        for kind in ("gpu", "cpu", "cap", "drop"):
+            ms, _busy, wait, gpu, shown = frame(16.0, kind)
+            self.assertEqual(frames.classify(ms, wait, gpu, shown, False), kind)
+        ms, _busy, wait, gpu, shown = frame(16.0, "cpu")
+        self.assertEqual(frames.classify(ms, wait, gpu, shown, None), "unk")
+        self.assertEqual(frames.classify(ms, wait, gpu, shown, True), "cap")
+
+    def test_gpu_busy_at_exactly_0_90_is_gpu_bound_and_just_under_is_not(self):
+        self.assertEqual(frames.classify(10.0, 0.0, 9.0, True, False), "gpu")
+        self.assertEqual(frames.classify(10.0, 0.0, 8.999, True, False), "cpu")
+
+    def test_cpu_wait_at_exactly_0_10_is_capped_and_just_under_is_not(self):
+        self.assertEqual(frames.classify(10.0, 1.0, 5.0, True, False), "cap")
+        self.assertEqual(frames.classify(10.0, 0.999, 5.0, True, False), "cpu")
+        self.assertEqual(frames.classify(10.0, 1.0, 5.0, True, None), "cap")      # a wait needs no lock reading
+        self.assertEqual(frames.classify(10.0, 0.999, 5.0, True, None), "unk")
+
+    def test_the_order_of_the_steps(self):
+        self.assertEqual(frames.classify(10.0, 5.0, 9.5, True, True), "gpu")      # gpu before wait and lock
+        self.assertEqual(frames.classify(10.0, 0.0, 10.0, False, True), "drop")   # drop before all
+        self.assertEqual(frames.classify(10.0, 0.0, 5.0, True, True), "cap")      # locked: held to the grid
+
+    def test_a_value_that_is_not_a_finite_number_or_a_bad_lock_raises(self):
+        for bad in ((math.nan, 0.0, 1.0), (10.0, math.inf, 1.0), (10.0, 0.0, -math.inf), (10.0, None, 1.0),
+                    ("10", 0.0, 1.0), (True, 0.0, 1.0), (10.0, 0.0, math.nan), (0, 0.0, 1.0), (-1.0, 0.0, 1.0)):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                frames.classify(*bad, True, False)
+        with self.assertRaises(ValueError):
+            frames.classify(math.nan, 0.0, 1.0, False, None)
+        for lock in (1, 0, "yes"):
+            with self.assertRaises(ValueError):
+                frames.classify(10.0, 0.0, 1.0, True, lock)
+
+
+class LockedSecond(unittest.TestCase):
+    """`frames.locked_second` and the five tests of the ruling."""
+
+    def test_a_second_on_the_grid_with_cpu_wait_near_0_reads_cap(self):
+        on = [(R60, R60 * 0.97, 0.15, R60 * 0.5, True)] * 50 + [(2 * R60, 2 * R60 * 0.99, 0.15, R60, True)] * 5
+        row = frames.second_row(T0, on, refresh_ms=R60)
+        self.assertEqual((row["lock"], row["cap"], row["cpu"], row["unk"]), (1, row["ms"], 0.0, 0.0))
+
+    def test_the_same_frames_with_no_refresh_rate_read_unknown(self):
+        on = [(R60, R60 * 0.97, 0.15, R60 * 0.5, True)] * 60
+        row = frames.second_row(T0, on)
+        self.assertEqual((row["lock"], row["unk"], row["cap"], row["cpu"]), (None, row["ms"], 0.0, 0.0))
+        self.assertIsNone(frames.locked_second([R60] * 60, None))
+
+    def test_a_second_of_4_frames_has_no_lock_reading(self):
+        self.assertIsNone(frames.locked_second([R60] * 4, R60))
+        self.assertTrue(frames.locked_second([R60] * 5, R60))
+        row = frames.second_row(T0, [(R60, R60 * 0.97, 0.15, R60 * 0.5, True)] * 4, refresh_ms=R60)
+        self.assertEqual((row["lock"], row["unk"]), (None, row["ms"]))
+
+    def test_frames_spread_off_the_grid_read_cpu(self):
+        spread = [R60 * x for x in (1.3, 1.5, 1.2, 1.7, 1.4)] * 10
+        self.assertIs(frames.locked_second(spread, R60), False)
+        row = frames.second_row(T0, [(t, t * 0.97, 0.15, t * 0.5, True) for t in spread], refresh_ms=R60)
+        self.assertEqual((row["lock"], row["cpu"], row["cap"], row["unk"]), (0, row["ms"], 0.0, 0.0))
+
+    def test_a_frame_at_exactly_6_percent_of_r_from_a_multiple_counts_as_on_it(self):
+        # 3 frames on the grid and 2 at the edge: 5 of 5 on is locked, 3 of 5 would not be.
+        for edge in (10.6, 9.4, 20.6, 19.4):
+            self.assertIs(frames.locked_second([10.0] * 3 + [edge] * 2, 10.0), True, edge)
+        for past in (10.61, 9.39, 20.61):
+            self.assertIs(frames.locked_second([10.0] * 3 + [past] * 2, 10.0), False, past)
+        self.assertIs(frames.locked_second([R60] * 3 + [R60 * 1.06] * 2, R60), True)
+
+    def test_80_percent_on_the_grid_is_locked_and_the_multiple_is_at_least_1(self):
+        self.assertIs(frames.locked_second([10.0] * 4 + [15.0], 10.0), True)
+        self.assertIs(frames.locked_second([10.0] * 7 + [15.0] * 2, 10.0), False)    # 7 of 9: 78 %
+        self.assertIs(frames.locked_second([10.0] * 31 + [15.0] * 9, 10.0), False)   # 31 of 40: 77.5 %
+        self.assertIs(frames.locked_second([10.0] * 32 + [15.0] * 8, 10.0), True)    # 32 of 40: 80 %
+        self.assertIs(frames.locked_second([0.5] * 5, 10.0), False)                 # nearest k would be 0
+
+    def test_no_refresh_rate_that_is_not_a_number_above_0(self):
+        for r in (None, 0, -16.7, math.nan, math.inf, True, "16.7"):
+            self.assertIsNone(frames.locked_second([16.7] * 10, r), r)
+        with self.assertRaises(ValueError):
+            frames.locked_second([16.7] * 4 + [math.nan], 16.7)
+
+
+class Bands(unittest.TestCase):
+    def test_the_constants_are_the_designs(self):
+        self.assertEqual((frames.GPU_BOUND, frames.CPU_WAIT, frames.NAMED_AT), (0.90, 0.10, 0.60))
+        self.assertEqual((frames.GAIN, frames.GAIN_ONCE, frames.NOISE_FLOOR, frames.MIN_STRETCH),
+                         (0.10, 0.20, 0.05, 60))
+        self.assertEqual((frames.BAND_BASE, frames.BAND_RATIO, frames.BANDS), (2.0, 1.05, 114))
+
+    def test_each_band_starts_at_its_edge(self):
+        for i in range(frames.BANDS):
+            start = 2.0 * 1.05 ** i
+            self.assertEqual(frames.band(start), i, i)
+            if i:
+                self.assertEqual(frames.band(start * (1 - 1e-9)), i - 1, i)
+
+    def test_band_0_holds_everything_shorter_and_the_last_everything_longer(self):
+        self.assertEqual(frames.band(0.5), 0)
+        self.assertEqual(frames.band(2.09), 0)
+        self.assertEqual(frames.band(2.1), 1)
+        self.assertEqual(frames.band(10_000.0), 113)
+        self.assertEqual(frames.band(2.0 * 1.05 ** 113), 113)
+        self.assertEqual(frames.band(2.0 * 1.05 ** 113 * 0.999), 112)
+
+    def test_a_bands_middle_is_its_geometric_middle(self):
+        self.assertAlmostEqual(frames.band_middle(0), 2.0 * 1.05 ** 0.5)
+        self.assertAlmostEqual(frames.band_middle(113), 2.0 * 1.05 ** 113.5)
+        for i in (0, 40, 113):
+            self.assertEqual(frames.band(frames.band_middle(i)), i)
+
+    def test_no_band_outside_0_to_113(self):
+        for bad in (-1, 114, 1.0, True, None):
+            with self.assertRaises(ValueError):
+                frames.band_middle(bad)
+        with self.assertRaises(ValueError):
+            frames.band(math.inf)
+
+
+# ---------------------------------------------------------------------------- one second
+
+
+class SecondRow(unittest.TestCase):
+    def test_the_row_of_a_second(self):
+        row = frames.second_row(T0, [(10.04, 5.0, 0.0, 9.5, True), (20.0, 5.0, 5.0, 5.0, True),
+                                     (16.0, 15.9, 0.5, 5.0, True), (30.0, 1.0, 1.0, 1.0, False)])
+        # 4 frames: no lock reading, so the waitless frame that is not GPU-bound reads unknown
+        self.assertEqual(row, {"k": "s", "t": T0, "n": 4, "ms": 76.0, "max": 30.0, "gpu": 10.0, "cpu": 0.0,
+                               "cap": 20.0, "unk": 16.0, "lock": None, "drop": 1,
+                               "h": {str(frames.band(10.04)): 1, str(frames.band(16.0)): 1,
+                                     str(frames.band(20.0)): 1, str(frames.band(30.0)): 1}})
+        self.assertEqual(list(row["h"]), sorted(row["h"], key=int))
+
+    def test_the_histogram_counts_every_frame_and_floats_are_rounded_to_a_tenth(self):
+        row = frames.second_row(T0, [(16.66, 8.0, 0.1, 16.0, True)] * 60)
+        self.assertEqual(sum(row["h"].values()), row["n"])
+        self.assertEqual(row["ms"], 999.6)
+        self.assertEqual(row["gpu"], 999.6)
+        self.assertEqual(row["max"], 16.7)
+
+    def test_an_empty_second_is_none(self):
+        self.assertIsNone(frames.second_row(T0, []))
+
+    def test_the_fixed_signature_takes_positional_tuples_and_a_whole_float_second(self):
+        row = frames.second_row(float(T0), iter([(16.0, 8.0, 0.1, 16.0, True)]))
+        self.assertEqual(row["t"], T0)
+        self.assertIsInstance(row["t"], int)
+
+    def test_a_second_that_is_not_whole_or_a_bad_frame_raises(self):
+        with self.assertRaises(ValueError):
+            frames.second_row(T0 + 0.5, [(16.0, 8.0, 0.1, 16.0, True)])
+        with self.assertRaises(ValueError):
+            frames.second_row(T0, [(0.0, 8.0, 0.1, 16.0, True)])
+
+
+# ---------------------------------------------------------------------------- figures
+
+
+class Figures(unittest.TestCase):
+    def test_a_median_and_a_1_percent_low_within_2_5_percent_for_10000_frame_times(self):
+        for seed in (619, 620, 621, 622, 623):
+            rng = random.Random(seed)
+            times = [rng.lognormvariate(math.log(18.0), 0.35) for _ in range(10_000)]
+            rows = [frames.second_row(T0 + i, [(t, t * 0.5, 0.0, t * 0.95, True) for t in times[i * 50:(i + 1) * 50]])
+                    for i in range(200)]
+            ranked = sorted(times)
+            median = ranked[math.ceil(0.5 * len(ranked)) - 1]        # nearest rank
+            low = 1000.0 / ranked[math.ceil(0.99 * len(ranked)) - 1]
+            hist = frames.histogram(rows)
+            got_median = frames.rank_ms(hist, 0.50)
+            got_low = 1000.0 / frames.rank_ms(hist, 0.99)
+            self.assertLessEqual(abs(got_median - median) / median, 0.025, (seed, got_median, median))
+            self.assertLessEqual(abs(got_low - low) / low, 0.025, (seed, got_low, low))
+            f = frames.figures(rows)                                 # the figures written: rounded to 0.1
+            self.assertEqual((f["median_ms"], f["low1_fps"]), (round(got_median, 1), round(got_low, 1)))
+            self.assertEqual((f["frames"], f["seconds"]), (10_000, 200))
+
+    def test_shares_are_of_time_not_of_frame_count(self):
+        # 10 short GPU-bound frames (50 ms) against 2 long CPU-bound ones (200 ms): by count GPU-bound
+        # holds 10 of 12, by time 50 of 450.
+        rows = [frames.second_row(T0, [frame(5.0, "gpu")] * 10 + [frame(200.0, "cpu")] * 2, refresh_ms=OFF)] * 3
+        f = frames.figures(rows)
+        self.assertEqual(f["gpu_share"], round(50 / 450, 2))
+        self.assertEqual(f["cpu_share"], round(400 / 450, 2))
+        self.assertEqual(f["reading"], "CPU-bound")
+
+    def test_each_reading_is_named_at_60_percent_and_mixed_below(self):
+        for kind, name in (("gpu", "GPU-bound"), ("cpu", "CPU-bound"), ("cap", "capped")):
+            other = "cpu" if kind != "cpu" else "gpu"
+            at = [frames.second_row(T0, [frame(6.0, kind)] * 6 + [frame(4.0, other)], refresh_ms=OFF)]  # 36 of 40
+            self.assertEqual(frames.figures(at)["reading"], name)
+        exactly = [frames.second_row(T0, [frame(6.0, "gpu"), frame(4.0, "cap")])]       # 0.60 exactly
+        self.assertEqual(frames.figures(exactly)["reading"], "GPU-bound")
+        under = [frames.second_row(T0, [frame(5.9, "gpu"), frame(4.1, "cap")])]
+        self.assertEqual(frames.figures(under)["reading"], "mixed")
+        unknown = [frames.second_row(T0, [frame(6.0, "cpu"), frame(4.0, "gpu")])]      # under 5 frames: no lock
+        self.assertEqual(frames.figures(unknown)["reading"], "unknown")
+
+    def test_the_locked_share_is_of_all_the_time(self):
+        on = frames.second_row(T0, [(R60, R60, 0.1, R60 * 0.5, True)] * 60, refresh_ms=R60)
+        off = frames.second_row(T0 + 1, [(20.0, 19.0, 0.2, 10.0, True)] * 25 + [(20.0, 19.0, 0.2, 10.0, False)] * 25,
+                                refresh_ms=R60)                   # half its time in frames not shown
+        f = frames.figures([on, off, off, off])
+        self.assertEqual(f["locked_share"], round(on["ms"] / (on["ms"] + 3 * off["ms"]), 2))
+        self.assertEqual(f["capped_share"], round(on["cap"] / (on["cap"] + 3 * off["cpu"]), 2))
+        self.assertEqual(f["unknown_share"], 0.0)
+
+    def test_dropped_frames_are_counted_not_classified(self):
+        rows = [frames.second_row(T0, [frame(10.0, "gpu")] * 9 + [frame(10.0, "drop")])]
+        f = frames.figures(rows)
+        self.assertEqual((f["frames"], f["dropped"], f["gpu_share"]), (10, 1, 1.0))
+        self.assertEqual(f["fps"], 100.0)
+
+    def test_the_keys_and_rows_a_reader_cannot_use(self):
+        good = rows_of(3, 20.0, "gpu")
+        bad = [{"k": "s", "t": T0, "n": "5"}, dict(good[0], ms=-1.0), dict(good[0], h={"200": 1}),
+               dict(good[0], h={}), dict(good[0], gpu=math.nan), dict(good[0], lock=2), dict(good[0], lock=True),
+               {k: v for k, v in good[0].items() if k != "unk"}, {k: v for k, v in good[0].items() if k != "lock"},
+               "a string"]
+        f = frames.figures(good + bad)
+        self.assertEqual(sorted(f), sorted(["seconds", "frames", "fps", "median_ms", "low1_fps", "gpu_share",
+                                            "cpu_share", "capped_share", "unknown_share", "locked_share", "reading",
+                                            "dropped"]))
+        self.assertEqual(f["seconds"], 3)
+        self.assertIsNone(frames.figures(bad))
+
+
+# ---------------------------------------------------------------------------- run files and places
+
+
+class RunFiles(Folder):
+    def test_a_run_file_cut_mid_line_with_no_end_line(self):
+        lines = [head(), place(T0, "Stanton2_Orison", "Orison", False)] + rows_of(61, 20.0, "cpu")
+        path = write_lines(self.folder() / "run.jsonl", lines, tail='{"k":"s","t":%d,"n":5,"ms":10' % (T0 + 61))
+        problems = []
+        got = list(frames.read_run(path, problems))
+        self.assertEqual(len(got), len(lines))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("cut short", problems[0])
+        (reading,) = frames.places(got, run=path.name)
+        self.assertEqual(reading["seconds"], 61)
+        self.assertEqual(reading["end"], T0 + 60)          # no end line: the latest time seen
+
+    def test_an_unknown_kind_is_skipped_and_the_end_lines_time_is_the_end(self):
+        lines = [head(), {"k": "future", "t": T0}, place(T0, "Stanton2_Orison", "Orison", False)] + \
+            rows_of(60, 20.0, "cpu") + [{"k": "end", "t": T0 + 99, "why": "game gone", "seconds": 60, "frames": 3000}]
+        path = write_lines(self.folder() / "run.jsonl", lines)
+        problems = []
+        got = list(frames.read_run(path, problems))
+        self.assertEqual([x["k"] for x in got].count("future"), 0)
+        self.assertIn("unknown kind", problems[0])
+        self.assertEqual(frames.places(got)[0]["end"], T0 + 99)
+
+    def test_a_head_of_another_version_is_an_error_that_names_it(self):
+        for v in (2, "1", 1.0, None):
+            path = write_lines(self.folder() / "run.jsonl", [head(v=v)] + rows_of(2, 20.0, "gpu"))
+            with self.assertRaises(ValueError) as caught:
+                list(frames.read_run(path))
+            self.assertIn("version %s" % json.dumps(v), str(caught.exception))
+
+    def test_a_place_of_59_seconds_is_left_out_and_one_of_60_kept(self):
+        lines = [head(), place(T0, "Stanton2_Orison", "Orison", False)] + rows_of(59, 20.0, "cpu") + \
+            [place(T0 + 59, "Stanton1_Lorville", "Lorville", False)] + rows_of(60, 25.0, "gpu", T0 + 59)
+        got = frames.places(lines, run="run-x.jsonl")
+        self.assertEqual([(r["code"], r["seconds"]) for r in got], [("Stanton1_Lorville", 60)])
+        self.assertEqual(got[0]["run"], "run-x.jsonl")
+
+    def test_a_places_stretches_are_added_up_and_the_seat_splits_a_place(self):
+        lines = [head(), place(T0, "Stanton2_Orison", "Orison", False)] + rows_of(30, 20.0, "cpu") + \
+            [place(T0 + 30, "Stanton2_Orison", "Orison", True)] + rows_of(70, 10.0, "gpu", T0 + 30) + \
+            [place(T0 + 100, "Stanton2_Orison", "Orison", False)] + rows_of(30, 20.0, "cpu", T0 + 100)
+        got = frames.places(lines)
+        self.assertEqual([(r["seat"], r["seconds"], r["reading"]) for r in got],
+                         [(False, 60, "CPU-bound"), (True, 70, "GPU-bound")])
+
+    def test_rows_before_a_place_line_or_under_a_null_code_are_the_place_unknown(self):
+        lines = [head()] + rows_of(40, 20.0, "cpu") + [place(T0 + 40, None, None, None)] + \
+            rows_of(20, 20.0, "cpu", T0 + 40)
+        (got,) = frames.places(lines)
+        self.assertEqual((got["code"], got["name"], got["seat"], got["seconds"]), (None, "unknown", None, 60))
+
+    def test_the_readings_line_has_the_designs_keys_and_the_heads_settings_and_picture(self):
+        settings = {"SysSpec": "2", "Upscaling": None}
+        picture = {"renderer": "Vulkan", "mode": "Fullscreen", "scale": 1.0}
+        lines = [head(settings, picture), place(T0, "Stanton2_Orison", "Orison", False)] + \
+            rows_of(30, 20.0, "cpu") + rows_of(30, 25.0, "cpu", T0 + 30)
+        (got,) = frames.places(lines, run="run-x.jsonl")
+        self.assertEqual(list(got), ["run", "end", "code", "name", "seat", "seconds", "frames", "fps", "median_ms",
+                                     "low1_fps", "gpu_share", "cpu_share", "capped_share", "unknown_share",
+                                     "locked_share", "reading", "dropped",
+                                     "halves_ms", "settings", "picture"])
+        self.assertEqual((got["settings"], got["picture"]), (settings, picture))
+        self.assertAlmostEqual(got["halves_ms"][0], 20.0, delta=0.5)
+        self.assertAlmostEqual(got["halves_ms"][1], 25.0, delta=0.7)
+
+    def test_a_run_with_no_head_has_no_settings(self):
+        (got,) = frames.places(rows_of(60, 20.0, "cpu"))
+        self.assertEqual((got["settings"], got["picture"]), (None, None))
+
+
+# ---------------------------------------------------------------------------- PresentMon CSV
+
+
+APP = ["Application", "ProcessID", "SwapChainAddress", "PresentMode", "SyncInterval", "AllowsTearing",
+       "FrameTime", "CPUBusy", "CPUWait", "GPUBusy", "GPUWait", "DisplayedTime"]
+CONSOLE = ["Application", "ProcessID", "SwapChainAddress", "PresentRuntime", "SyncInterval", "PresentMode",
+           "AllowsTearing", "MsCPUBusy", "MsCPUWait", "MsGPUBusy", "MsBetweenAppStart", "MsGPUWait", "DisplayedTime"]
+
+
+def csv_frames():
+    """Invented frames: 3 seconds' worth of each reading, one dropped, a row of another process."""
+    out = []
+    for kind, ms in (("gpu", 12.5), ("cpu", 20.0), ("cap", 16.0)):
+        for _ in range(int(3000 // ms)):
+            out.append(("StarCitizen.exe",) + frame(ms, kind))
+    out.insert(10, ("StarCitizen.exe",) + frame(25.0, "drop"))
+    out.insert(5, ("dwm.exe", 3.0, 1.0, 0.1, 2.9, True))
+    return out
+
+
+def write_csv(path, columns, rows=None, drop=()):
+    columns = [c for c in columns if c not in drop]
+    lines = [",".join(columns)]
+    for app, ms, busy, wait, gpu, shown in (rows or csv_frames()):
+        value = {"Application": app, "ProcessID": "4242", "SwapChainAddress": "0x0000000000ABC000",
+                 "PresentMode": "Hardware: Independent Flip", "PresentRuntime": "Other", "SyncInterval": "0",
+                 "AllowsTearing": "1", "FrameTime": ms, "MsBetweenAppStart": ms, "CPUBusy": busy, "MsCPUBusy": busy,
+                 "CPUWait": wait, "MsCPUWait": wait, "GPUBusy": gpu, "MsGPUBusy": gpu,
+                 "DisplayedTime": ms if shown else "NA"}
+        value["GPUWait"] = value["MsGPUWait"] = (
+            ms - gpu if isinstance(ms, float) and isinstance(gpu, float) else "NA")
+        lines.append(",".join(str(value[c]) for c in columns))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+class Csv(Folder):
+    def test_either_spelling_gives_the_same_rows(self):
+        d = self.folder()
+        app = frames.read_csv(write_csv(d / "app.csv", APP))
+        console = frames.read_csv(write_csv(d / "console.csv", CONSOLE))
+        self.assertEqual(app, console)
+        f = frames.figures(app)
+        self.assertEqual(f["frames"], 240 + 150 + 187 + 1)          # the dwm.exe row is left out
+        self.assertEqual(f["dropped"], 1)
+        self.assertEqual([r["t"] for r in app], list(range(len(app))))
+        self.assertEqual(f["gpu_share"], round(240 * 12.5 / (240 * 12.5 + 150 * 20 + 187 * 16), 2))
+
+    def test_no_frame_time_column_takes_cpu_busy_plus_cpu_wait(self):
+        d = self.folder()
+        rows = [("StarCitizen.exe", 20.0, 19.5, 0.5, 10.0, True)] * 120
+        full = frames.read_csv(write_csv(d / "a.csv", APP, rows))
+        summed = frames.read_csv(write_csv(d / "b.csv", APP, rows, drop=("FrameTime",)))
+        self.assertEqual(full, summed)
+
+    def test_a_csv_with_no_gpu_busy_in_either_spelling_names_the_column(self):
+        d = self.folder()
+        for columns in (APP, CONSOLE):
+            path = write_csv(d / "x.csv", columns, drop=("GPUBusy", "MsGPUBusy"))
+            with self.assertRaises(ValueError) as caught:
+                frames.read_csv(path)
+            self.assertIn("GPUBusy or MsGPUBusy", str(caught.exception))
+
+    def test_rows_that_cannot_be_read_are_counted_and_left_out(self):
+        d = self.folder()
+        rows = [("StarCitizen.exe", 20.0, 10.0, 0.5, 15.0, True)] * 50 + \
+            [("StarCitizen.exe", "NA", 10.0, 0.5, 15.0, True), ("StarCitizen.exe", 0.0, 10.0, 0.5, 15.0, True),
+             ("StarCitizen.exe", 20.0, 10.0, 0.5, "NA", True)]
+        got, skipped, extras = frames.read_csv_detail(write_csv(d / "x.csv", APP, rows))
+        self.assertEqual(skipped, 3)
+        self.assertEqual(sum(r["n"] for r in got), 50)
+        self.assertEqual((extras["present_mode"], extras["sync_interval"], extras["allows_tearing"]),
+                         ("Hardware: Independent Flip", "0", "1"))
+        self.assertIsNone(extras["gpu_power_avg"])
+
+    def test_a_refresh_rate_reads_the_lock_and_without_one_the_waitless_frames_are_unknown(self):
+        d = self.folder()
+        path = write_csv(d / "x.csv", APP, [("StarCitizen.exe", R60, R60 * 0.97, 0.15, R60 * 0.5, True)] * 180)
+        without = frames.read_csv(path)
+        self.assertEqual({(r["lock"], r["unk"] == r["ms"]) for r in without}, {(None, True)})
+        held = frames.read_csv(path, hz=60)
+        self.assertEqual({(r["lock"], r["cap"] == r["ms"]) for r in held}, {(1, True)})
+        self.assertEqual(frames.read_csv(path, hz=144.0)[0]["lock"], 0)
+        for bad in (0, -60, math.nan, "60", True):
+            with self.assertRaises(ValueError):
+                frames.read_csv(path, hz=bad)
+
+    def test_a_frame_not_shown_may_have_no_gpu_figures(self):
+        d = self.folder()
+        rows = [("StarCitizen.exe", 20.0, 10.0, 0.5, 15.0, True)] * 10 + [("StarCitizen.exe", 20.0, "NA", "NA", "NA",
+                                                                           False)]
+        got, skipped, _extras = frames.read_csv_detail(write_csv(d / "x.csv", APP, rows))
+        self.assertEqual((skipped, got[0]["drop"], got[0]["n"]), (0, 1, 11))
+
+
+# ---------------------------------------------------------------------------- the settings in force
+
+
+ATTRS = """<Attributes Version="35">
+ <Attr name="AudioMasterVolume" value="1"/>
+ <Attr name="SysSpec" value="3"/>
+ <Attr name="SysSpec_Shading" value="2"/>
+ <Attr name="SysSpec_Fog" value="1"/>
+ <Attr name="Upscaling" value="2"/>
+ <Attr name="WindowMode" value="2"/>
+ <Attr name="Width" value="1234"/>
+ <Attr name="Height" value="567"/>
+ <Attr name="Resolution" value="9"/>
+</Attributes>
+"""
+LOG = """<2026-01-01T00:00:01.000Z> [VK] Chosen Vulkan GPU Device (Invented GPU 9000) Driver Version (1.2.3.4) Vulkan API (1.4.0)
+<2026-01-01T00:00:02.000Z> Change resolution: 1234x567 (Fullscreen at 59.9Hz)
+<2026-01-01T00:00:03.000Z> Reallocating render resources with scale factor 1.00 (1234x567)
+<2026-01-01T00:00:04.000Z> Change resolution: 1234x567 HDR (Borderless at 143.9Hz)
+<2026-01-01T00:00:05.000Z> Reallocating render resources with scale factor 0.67 (827x380)
+"""
+
+
+class Settings(Folder):
+    def live(self, attrs=ATTRS, log=LOG):
+        live = self.folder()
+        if attrs is not None:
+            p = live.joinpath(*frames.ATTRIBUTES)
+            p.parent.mkdir(parents=True)
+            p.write_text(attrs, encoding="utf-8")
+        if log is not None:
+            (live / "Game.log").write_text(log, encoding="utf-8")
+        return live
+
+    def test_the_attributes_and_the_last_start_lines(self):
+        got = frames.graphics_settings(self.live())
+        s = got["settings"]
+        self.assertEqual(list(s)[:3], ["SysSpec", "SysSpec_Fog", "SysSpec_Shading"])
+        self.assertEqual((s["SysSpec"], s["SysSpec_Fog"], s["Upscaling"], s["WindowMode"]), ("3", "1", "2", "2"))
+        for name in ("UpscalingTechnique", "UpscalingModel", "VSync", "HDR", "MotionBlur", "FilmGrain",
+                     "ChromaticAberration", "Sharpening"):
+            self.assertIsNone(s[name], name)
+        self.assertEqual(got["picture"], {"renderer": "Vulkan", "mode": "Borderless", "hz": 143.9, "scale": 0.67})
+
+    def test_no_size_refresh_rate_or_device_name_goes_into_the_result(self):
+        text = json.dumps(frames.graphics_settings(self.live()))
+        for word in ("1234", "567", "Width", "Height", "Resolution", "59.9", "Invented GPU", "Audio"):
+            self.assertNotIn(word, text)
+
+    def test_missing_files_give_nulls(self):
+        got = frames.graphics_settings(self.live(attrs=None, log=None))
+        self.assertTrue(all(v is None for v in got["settings"].values()))
+        self.assertEqual(list(got["settings"]), list(frames.SETTINGS))
+        self.assertEqual(got["picture"], {"renderer": None, "mode": None, "hz": None, "scale": None})
+
+    def test_an_unreadable_settings_file_gives_nulls_and_a_d3d_line_its_renderer(self):
+        log = LOG + "<2026-01-01T00:00:06.000Z> D3D11 device created on adapter 0\n"
+        got = frames.graphics_settings(self.live(attrs="<Attributes><Attr name=", log=log))
+        self.assertIsNone(got["settings"]["SysSpec"])
+        self.assertEqual(got["picture"]["renderer"], "D3D11")
+
+
+# ---------------------------------------------------------------------------- the gain rule
+
+
+def reading(run, end, median, low, settings, code="Stanton2_Orison", seat=False, halves=None):
+    return {"run": run, "end": end, "code": code, "name": "Orison", "seat": seat, "seconds": 600, "frames": 30000,
+            "fps": round(1000 / median, 1), "median_ms": median, "low1_fps": low, "gpu_share": 0.2,
+            "cpu_share": 0.7, "capped_share": 0.1, "unknown_share": 0.0, "locked_share": 0.0,
+            "reading": "CPU-bound", "dropped": 0,
+            "halves_ms": halves or [median, median], "settings": settings, "picture": None}
+
+
+OLD = {"SysSpec": "3", "Upscaling": "1", "VSync": None}
+NEW = {"SysSpec": "3", "Upscaling": "2", "VSync": None}
+
+
+class Compare(unittest.TestCase):
+    def test_a_real_gain_seen_in_two_runs(self):
+        rs = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 20.4, 30.0, OLD),
+              reading("r3", 300, 17.6, 31.0, NEW), reading("r4", 400, 17.8, 30.5, NEW)]
+        c = frames.compare(rs, "Stanton2_Orison", False)
+        self.assertEqual(c["verdict"], "real gain")
+        self.assertEqual(c["change"], {"setting": "Upscaling", "from": "1", "to": "2"})
+        self.assertEqual(c["noise"], 0.05)          # 0.4 / 20.4 is under the floor
+        self.assertEqual((c["before"]["captures"], c["after"]["captures"]), (2, 2))
+
+    def test_one_run_that_falls_10_percent_is_not_enough_and_a_second_makes_it_a_gain(self):
+        rs = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 20.0, 30.0, OLD),
+              reading("r3", 300, 17.6, 31.0, NEW)]
+        self.assertEqual(frames.compare(rs, "Stanton2_Orison", False)["verdict"], "not enough captures")
+        rs.append(reading("r4", 400, 17.5, 31.0, NEW))
+        self.assertEqual(frames.compare(rs, "Stanton2_Orison", False)["verdict"], "real gain")
+
+    def test_a_fall_of_20_percent_and_twice_the_noise_counts_after_one_run(self):
+        rs = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 20.0, 30.0, OLD),
+              reading("r3", 300, 15.9, 31.0, NEW)]
+        self.assertEqual(frames.compare(rs, "Stanton2_Orison", False)["verdict"], "real gain")
+        noisy = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 17.6, 30.0, OLD),   # noise 12 %
+                 reading("r3", 300, 15.0, 31.0, NEW)]       # falls 20.4 % of 18.8, under twice the noise
+        self.assertEqual(frames.compare(noisy, "Stanton2_Orison", False)["verdict"], "not enough captures")
+
+    def test_no_gain_shown(self):
+        small = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 300, 18.5, 31.0, NEW),
+                 reading("r3", 400, 18.4, 31.0, NEW)]
+        self.assertEqual(frames.compare(small, "Stanton2_Orison", False)["verdict"], "no gain shown")
+        worse_low = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 300, 15.0, 25.0, NEW)]
+        self.assertEqual(frames.compare(worse_low, "Stanton2_Orison", False)["verdict"], "no gain shown")
+
+    def test_the_noise_of_one_reading_is_its_halves_and_never_under_the_floor(self):
+        one = [reading("r1", 100, 20.0, 30.0, OLD, halves=[18.0, 22.0])]
+        self.assertAlmostEqual(frames.noise_of(one), 4.0 / 22.0)
+        self.assertEqual(frames.noise_of([reading("r1", 100, 20.0, 30.0, OLD)]), 0.05)
+        self.assertEqual(frames.noise_of([reading("r1", 100, 20.0, 30.0, OLD, halves=[20.0, None])]), 0.05)
+        rs = one + [reading("r2", 300, 17.0, 31.0, NEW)]       # 15 % fall, under the halves' 18 % noise
+        c = frames.compare(rs, "Stanton2_Orison", False)
+        self.assertEqual((c["verdict"], c["noise"]), ("no gain shown", round(4.0 / 22.0, 3)))
+
+    def test_not_enough_captures_with_one_settings_group(self):
+        rs = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 15.0, 30.0, OLD)]
+        c = frames.compare(rs, "Stanton2_Orison", False)
+        self.assertEqual((c["verdict"], c["before"], c["after"]["captures"]), ("not enough captures", None, 2))
+        self.assertEqual(frames.compare(rs, "Stanton2_Orison", True)["verdict"], "not enough captures")
+        self.assertIsNone(frames.compare(rs, "Stanton2_Orison", True)["after"])
+
+    def test_two_settings_that_differ_in_more_than_one_attribute_are_never_judged(self):
+        both = dict(NEW, SysSpec="2")
+        rs = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 10.0, 60.0, both),
+              reading("r3", 300, 10.0, 60.0, both)]
+        c = frames.compare(rs, "Stanton2_Orison", False)
+        self.assertEqual((c["verdict"], c["changes"], c["change"]), ("more than one change", ["SysSpec", "Upscaling"],
+                                                                   None))
+
+    def test_only_the_same_place_and_seat_are_compared(self):
+        rs = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 10.0, 60.0, NEW, seat=True),
+              reading("r3", 300, 10.0, 60.0, NEW, code="Stanton1_Lorville")]
+        self.assertEqual(frames.compare(rs, "Stanton2_Orison", False)["verdict"], "not enough captures")
+
+
+# ---------------------------------------------------------------------------- the command line
+
+
+class Cli(Folder):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), "frames"] + list(args), capture_output=True, text=True,
+                              encoding="utf-8", timeout=60)
+
+    def test_an_empty_data_folder_has_no_captures_yet(self):
+        empty = self.folder()
+        for what in ("last", "compare"):
+            r = self.run_cli(what, "--data", str(empty))
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "no captures yet\n", ""), what)
+
+    def test_read_a_run_file_by_its_name_in_the_data_folder(self):
+        data = self.folder()
+        (data / "frames").mkdir()
+        lines = [head(), place(T0, "Stanton2_Orison", "Orison", False)] + rows_of(60, 20.0, "cpu") + \
+            [place(T0 + 60, "Stanton1_Lorville", "Lorville", True)] + rows_of(5, 20.0, "gpu", T0 + 60)
+        write_lines(data / "frames" / "run-x.jsonl", lines, tail='{"k":"s"')
+        r = self.run_cli("read", "run-x.jsonl", "--data", str(data))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("run-x.jsonl: 1 place read", r.stdout)
+        self.assertIn("Orison, on foot (Stanton2_Orison)", r.stdout)
+        self.assertIn("60 s, 3000 frames, 50.0 fps", r.stdout)
+        self.assertIn("CPU-bound 100 %", r.stdout)
+        self.assertIn("left out (under 60 s): Lorville, in a seat (Stanton1_Lorville), 5 s", r.stdout)
+        self.assertIn("1 line skipped", r.stdout)
+
+    def test_read_a_csv_and_a_csv_with_a_column_missing(self):
+        d = self.folder()
+        r = self.run_cli("read", str(write_csv(d / "c.csv", CONSOLE)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("one capture, the frames of StarCitizen.exe", r.stdout)
+        self.assertIn("present mode Hardware: Independent Flip", r.stdout)
+        r = self.run_cli("read", str(write_csv(d / "bad.csv", CONSOLE, drop=("MsGPUBusy",))))
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(r.stderr.strip().count("\n"), 0)
+        self.assertIn("GPUBusy or MsGPUBusy", r.stderr)
+
+    def test_read_a_csv_with_and_without_hz(self):
+        d = self.folder()
+        path = write_csv(d / "on.csv", CONSOLE, [("StarCitizen.exe", R60, R60 * 0.97, 0.15, R60 * 0.5, True)] * 180)
+        r = self.run_cli("read", str(path))
+        self.assertIn("unknown 100 %", r.stdout)
+        self.assertIn("no refresh rate given (--hz)", r.stdout)
+        r = self.run_cli("read", str(path), "--hz", "60")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("capped 100 %, unknown 0 %: capped", r.stdout)
+        self.assertIn("locked to the refresh 100 %", r.stdout)
+        self.assertNotIn("--hz", r.stdout)
+        self.assertEqual(self.run_cli("read", str(path), "--hz", "0").returncode, 2)
+
+    def test_a_run_file_of_another_version_and_a_missing_file_are_one_line_errors(self):
+        d = self.folder()
+        path = write_lines(d / "run-v2.jsonl", [head(v=2)] + rows_of(2, 20.0, "gpu"))
+        r = self.run_cli("read", str(path), "--data", str(d))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("version 2", r.stderr)
+        r = self.run_cli("read", "no-such-run.jsonl", "--data", str(d))
+        self.assertEqual((r.returncode, r.stderr.strip()), (1, "frames: no such file: no-such-run.jsonl"))
+
+    def test_last_and_compare_read_the_readings_file(self):
+        data = self.folder()
+        (data / "frames").mkdir()
+        rs = [reading("r1", 100, 20.0, 30.0, OLD), reading("r2", 200, 20.0, 30.0, OLD),
+              reading("r3", 300, 15.9, 31.0, NEW), reading("r3", 300, 12.0, 50.0, NEW, code="Stanton1_Lorville")]
+        write_lines(data / "frames" / frames.READINGS, rs, tail='{"run":"r4"')
+        r = self.run_cli("last", "--data", str(data))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("r3, ended "), r.stdout)
+        self.assertEqual(len(r.stdout.splitlines()), 4)
+        self.assertIn("Stanton1_Lorville", r.stdout)
+        r = self.run_cli("compare", "--data", str(data))
+        self.assertIn("Orison, on foot (Stanton2_Orison): real gain", r.stdout)
+        self.assertIn("change: Upscaling 1 -> 2", r.stdout)
+        self.assertIn("Orison, on foot (Stanton1_Lorville): not enough captures", r.stdout)
+        r = self.run_cli("compare", "Stanton1_Lorville", "--data", str(data))
+        self.assertNotIn("Stanton2_Orison", r.stdout)
+        r = self.run_cli("compare", "Nowhere", "--data", str(data))
+        self.assertEqual((r.returncode, r.stdout), (0, "no captures of Nowhere yet\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()
