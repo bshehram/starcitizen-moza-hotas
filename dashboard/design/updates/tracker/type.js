@@ -3,13 +3,22 @@
 // and growLeads() after it when the height fit dropped something. Mockup-only extra: a lead with
 // data-force-size / data-force-lines is drawn at that token and on those lines, to show a choice the
 // rule does not make (the brief's "both ways" pairs).
+// In line with app.js on main since Dec 11 (T434, main at 3215690, after stages W2 and W3): the scale
+// has no 5xl (TY-R12 took --t-5xl out of the stylesheet and the script) and ends at "l" and "m" for
+// W3's `cell` role (TY-R15), and growLeads() takes the cut mark off any drawn lead that is now whole,
+// as app.js does. The captures in captures/ were drawn before that, with W1's version (5xl first, no
+// cell role, the mark taken off only a lead under its own size). No tracker lead starts above --t-4xl
+// or is a cell, and "l" and "m" sit under the other two floors, so this version draws the same sizes
+// [inferred from tracker.css and built.css; not drawn again]. app.js's wholeLead() also divides both
+// widths by the drawn scale, which changes no comparison; the stand-in leaves that out.
 (function () {
   "use strict";
   const LEADS = Object.freeze({
     name:     { floor: "2xl", max: (built) => Math.max(built, 2) },
     sentence: { floor: "xl",  max: (built) => built + 1 },
+    cell:     { floor: "m",   max: (built) => built + 1 },
   });
-  const LEAD_TOKENS = ["5xl", "4xl", "3xl", "2xl", "xl"];
+  const LEAD_TOKENS = ["4xl", "3xl", "2xl", "xl", "l", "m"];
   const host = () => document.getElementById("view-host");
   const overflows = () => { const v = document.getElementById("view"); return v.scrollHeight > v.clientHeight + 1; };
 
@@ -48,16 +57,18 @@
 
   function growLeads() {
     for (const n of host().querySelectorAll(".lead")) {
-      if (!n.offsetParent || !n.style.fontSize || n.dataset.forceSize) continue;
-      const sizes = (n.dataset.ladder || "").split(" ").map(Number), built = n.dataset.built || "1";
-      let i = sizes.indexOf(parseFloat(n.style.fontSize));
-      while (i > 0) {
-        const was = n.dataset.lines;
-        n.dataset.lines = built;
-        if (i === 1) n.style.fontSize = ""; else n.style.fontSize = Math.max(18, sizes[i - 1]) + "px";
-        if (wholeLead(n) && !overflows()) { i--; continue; }
-        n.style.fontSize = Math.max(18, sizes[i]) + "px"; n.dataset.lines = was;
-        break;
+      if (!n.offsetParent || n.dataset.forceSize || n.dataset.forceLines) continue;
+      if (n.style.fontSize) {
+        const sizes = (n.dataset.ladder || "").split(" ").map(Number), built = n.dataset.built || "1";
+        let i = sizes.indexOf(parseFloat(n.style.fontSize));
+        while (i > 0) {
+          const was = n.dataset.lines;
+          n.dataset.lines = built;
+          if (i === 1) n.style.fontSize = ""; else n.style.fontSize = Math.max(18, sizes[i - 1]) + "px";
+          if (wholeLead(n) && !overflows()) { i--; continue; }
+          n.style.fontSize = Math.max(18, sizes[i]) + "px"; n.dataset.lines = was;
+          break;
+        }
       }
       if (n.dataset.cutText !== undefined && wholeLead(n)) delete n.dataset.cutText;
     }

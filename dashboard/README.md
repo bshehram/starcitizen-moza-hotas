@@ -435,13 +435,13 @@ earliest such first; a timer still counting down stays as it is.
 
 ## The desk panel and hand picks
 
-<a href="screenshots/desk-panel-portrait.png"><img src="screenshots/desk-panel-portrait.png" width="380" alt="The desk panel open, with the eleven views and a quick timer"></a>
+<a href="screenshots/desk-panel-portrait.png"><img src="screenshots/desk-panel-portrait.png" width="380" alt="The desk panel open, with the thirteen views and a quick timer"></a>
 
 *From a real session; the quick timer was added for the picture.*
 
 The **menu** button in the status strip opens the desk panel:
 
-- **The twelve views**, to pick one by hand. The one shown is marked, and the one the rules would
+- **The thirteen views**, to pick one by hand. The one shown is marked, and the one the rules would
   choose is tagged "auto". A view you pick stays until the situation changes (a new jump, leg,
   contract, ship, place or session) or until you click **Back to Live**. While it is shown, a quiet
   bar above the alerts says what Live would show, with the way back.

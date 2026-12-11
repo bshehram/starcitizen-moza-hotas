@@ -128,3 +128,14 @@ data (`scannable`, privscan2's rule), so it cannot see what pixels show: step 3 
   the PC's `data/reference/prices.json`, so a shot no longer changes when the prices are fetched
   again, and a capture run from a worktree draws the same prices as from the main checkout. Captures
   made before T368 showed this PC's real UEX prices of 2026-11-27.
+- **No Crafting shot** (T434, Dec 11). The Crafting view is picked by hand only (`plan.LEG_VIEWS` has no
+  `crafting`, so the rules never choose it), and its cards are the blueprints the player picked, which no
+  log holds: no real session shows a Crafting card, and `../README.md` has no Crafting paragraph for an
+  image to sit under. A shot of it would need a step that picks the view and some blueprints (a staged
+  `click`), which `Shooter.step` does not have. Now's lines for picked blueprints are missing from
+  `view-now-portrait` for the same reason, and its injury line because that session logged no injury.
+- **A worktree at `main` works as the source too** (T434, Dec 11): `capture.py` run from
+  `.claude/worktrees/<task>`, a branch at `main` with no page file changed, `SCDASH_LIVE` set, drew
+  `main`'s page, and `--install` from there wrote the images into the worktree. Compare each new image
+  with the installed one before installing: that run's `offline-banner` differed only in its time, and
+  was left as it was.
