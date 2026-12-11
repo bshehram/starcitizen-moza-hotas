@@ -185,18 +185,31 @@ README files]`:
 | How long the frame stayed on screen (`NA`: never shown) | `DisplayedTime` | `DisplayedTime` |
 | Sync setting, how the frame reached the screen, tearing allowed | `SyncInterval`, `PresentMode`, `AllowsTearing` | the same |
 
-**Each frame gets one of four readings.** With T the frame's time, g = GPU busy / T and
+**Each second is first tested for a lock to the screen's refresh.** With R the screen's refresh
+interval and T a frame's time, a second is **locked** when 80 % or more of its frames have T
+within 6 % of R of a whole multiple of R. It is **not known** when R is not known or the second
+has fewer than 5 frames.
+
+**Each frame then gets one reading,** by the first rule that fits. With g = GPU busy / T and
 w = CPU wait / T:
 
-| Reading | Rule | What it means |
-| --- | --- | --- |
-| **GPU-bound** | g ≥ 0.90 | The GPU worked through the whole frame. Resolution, the upscaler and the graphics settings decide the frame rate here. |
-| **CPU-bound** | g < 0.90 and w < 0.10 | The game's CPU work set the pace and the GPU had slack. Graphics settings that only load the GPU change nothing here; the place, the server, what else runs and the settings that add objects to draw do. |
-| **Capped** | g < 0.90 and w ≥ 0.10 | The GPU had slack and the CPU waited: the frame was held back by VSync or a frame limit, by neither part's work. |
-| **Not shown** | `DisplayedTime` is `NA` | A dropped frame. Counted, not classified. |
+| # | Rule | Reading | What it means |
+| --- | --- | --- | --- |
+| 1 | `DisplayedTime` is `NA` | **Not shown** | A dropped frame. Counted, not classified. |
+| 2 | g ≥ 0.90 | **GPU-bound** | The GPU worked through the whole frame. Resolution, the upscaler and the graphics settings decide the frame rate here. |
+| 3 | w ≥ 0.10 | **Capped** | The GPU had slack and the CPU waited: the frame was held back by VSync or a frame limit, by neither part's work. |
+| 4 | the second is locked | **Capped** | The frame's time sat on the refresh grid: it was held to the screen's refresh, however the game waited for it. How much of the frame was waiting is not known until VSync is off. |
+| 5 | the second's lock is not known | **Unknown** | Neither GPU-bound nor visibly waiting, and the lock cannot be tested. Not counted as CPU-bound. |
+| 6 | otherwise | **CPU-bound** | The game's CPU work set the pace and the GPU had slack. Graphics settings that only load the GPU change nothing here; the place, the server, what else runs and the settings that add objects to draw do. |
 
-The two thresholds are the Architect's choice `[inferred]`, to be checked against the first
-capture: Intel's own wording is only "GPU busy close to the frame time" `[ref]`.
+Rule 4 is there because the CPU's wait cannot be trusted to show a cap: in a proof with a Vulkan
+program and VSync on (2026-12-11), the wait for the refresh was counted inside CPU busy, with CPU
+wait near zero `[seen]`. Where the game itself waits is not known. So a frame is called capped by
+its time sitting on the refresh grid, which holds either way, and where that cannot be tested the
+reading is **unknown: an unknown is better than a wrong CPU-bound.**
+
+The thresholds (0.90, 0.10, 80 %, 6 %) are the Architect's choice `[inferred]`, to be checked
+against the first capture: Intel's own wording is only "GPU busy close to the frame time" `[ref]`.
 
 **Each capture gets these figures** (the frames of the game's own process only):
 
@@ -204,13 +217,13 @@ capture: Intel's own wording is only "GPU busy close to the frame time" `[ref]`.
 - the median frame time, and the **1 % low**: 1,000 divided by the frame time that 99 % of frames
   beat, in frames a second;
 - the **share of the capture's time** (the sum of T, not the count of frames) in each reading:
-  GPU-bound, CPU-bound, capped;
+  GPU-bound, CPU-bound, capped, unknown, and the share spent in locked seconds;
 - the most common `PresentMode`, `SyncInterval` and `AllowsTearing`, and the number of frames not
   shown;
 - when the file carries them, the highest GPU memory used and the average GPU and CPU power.
 
-A capture is called GPU-bound, CPU-bound or capped when one reading holds 60 % or more of its
-time, and **mixed** otherwise.
+A capture is called GPU-bound, CPU-bound, capped or unknown when one reading holds 60 % or more
+of its time, and **mixed** otherwise.
 
 **Two more signs to look for:**
 
@@ -247,7 +260,7 @@ nothing in a place that reads CPU-bound, and is skipped there. "File" means the 
 
 | # | Change | Acts on | Expected effect | Known how | Made how |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **VSync off** | Capped | Removes the wait for the screen's next refresh. Worth up to the whole capped share; nothing where that share is near zero. Without variable refresh the picture can tear. | Default is on `[game]`; that it is on here, and that it costs anything, `[inferred]`. The community's figure is small, 1 to 2 frames a second `[ref, Wiki]`. | File: `VSync` 0. |
+| 1 | **VSync off** | Capped | Removes the wait for the screen's next refresh. Worth up to the whole capped share where the wait shows (rule 3); where frames are only locked to the refresh grid (rule 4), at most one refresh interval a frame, and how much is not known until it is tried. Nothing where the capped share is near zero. Without variable refresh the picture can tear. | Default is on `[game]`; that it is on here, and that it costs anything, `[inferred]`. The community's figure is small, 1 to 2 frames a second `[ref, Wiki]`. | File: `VSync` 0. |
 | 2 | **Upscaling Model: the lighter one** (and, if the game's own technique is set, a trial of the GPU maker's at the same preset) | GPU-bound | The newer upscaling model costs about 5 % of the average frame rate against the older one on recent GPUs, and more is reported on older ones `[ref, GamersNexus; no figure for older GPUs found]`. Which technique and model are set is not known until the menu capture. | `[ref]`, and the setting itself unknown. | File: `UpscalingModel`, `UpscalingTechnique`. |
 | 3 | **Screen-space shadows: Low** | GPU-bound | Low switches the pass off (`r.Shadows.ScreenSpace = 0`) `[game]`; one screen-wide pass fewer each frame. Small to moderate `[inferred]`. Contact shadows get flatter. | `[game]` for what changes, `[inferred]` for the gain. | File: `SysSpec_ShadowScreenSpace` 1. |
 | 4 | **Shadow maps: Low** | GPU-bound and CPU-bound | Fewer objects cast shadows (`e_ObjShadowCastSpec` 2 to 1), shadows end sooner (distance ratio 1 to 0.8), no blending between cascades `[game]`. Small on both sides `[inferred]`. | As 3. | File: `SysSpec_ShadowMaps` 1. |
