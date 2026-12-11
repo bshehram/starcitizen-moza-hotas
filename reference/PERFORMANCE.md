@@ -1,16 +1,115 @@
-# Measuring frame rate
+# Frame rate: the plan, the tools and how a capture is read
 
-Working notes for frame-rate work in Star Citizen: the measuring tools, how to start each, and how
-to read and compare captures. Written 2026-12-11.
+The plan for raising Star Citizen's frame rate on the owner's PC, with the measuring tools it uses.
+The tools table was written on 2026-12-11; the plan was added the same day by the crew's Architect.
 
-The PC's own parts and settings are not in this public repo. They are kept privately, and the PC
-is set up by a separate, private kit: change a PC setting through that kit, not by hand, or a later
-run of its scripts sets it back.
+**What it is for:** find where the frame rate is lost, change one thing at a time, and keep only the
+changes a capture shows to help. **What it is not:** a list of tweaks to apply on trust. Nothing on
+the list below is applied before the baseline is read.
 
-**Rules for this work:**
-- No heavy Claude work (crew test runs, headless browsers) while the game runs.
-- The GPU's power limit stays at its default.
-- The BIOS stays as it is.
+The PC's own parts, its settings and every measured number are not in this public repo. They are
+kept privately (the session's memory note on the PC's performance set-up, section *Frame-rate plan,
+this PC*), and the PC is set up by a separate, private kit: a PC setting is changed through that
+kit, not by hand, or a later run of its scripts sets it back.
+
+**How each thing here is known:** `[game]` read from the game's own files, `[seen]` read from files
+or tools on the PC (with the date), `[ref]` from documentation or a community source, `[inferred]`
+reasoning that no capture has confirmed yet.
+
+## Where it stands
+
+*Kept current. Last change: 2026-12-11.*
+
+- **Done:** the tools are installed; the game's settings and logs are read (below).
+- **Next:** the baseline capture, one session, two key presses (*The baseline capture*).
+- **Waiting on the owner:** the questions in *Decisions for the owner*. None of them blocks the
+  baseline.
+- **Not built:** the reading helper and the automatic capture (*Two helpers, if the owner wants
+  them*). Until the helper exists, Claude reads a capture with a short script, by the rules in
+  *Reading a capture*.
+
+## Rules for this work
+
+- Nobody runs VS Code or Claude while the owner plays. So no capture is driven by Claude: a capture
+  starts on one key press, or by itself, and is read afterward.
+- The owner follows no steps in the game. What the plan asks of them in a session is at most "press
+  the capture key here, and once more there". The place, the ship, the time and the settings are
+  read afterward from the capture file, `Game.log` and the game's settings file.
+- One change at a time, each judged against the same place.
+- The GPU's power limit stays at its default, and the BIOS stays as it is.
+- A PC-level setting (Windows, the GPU driver's control panel, a user group) is a proposal for the
+  owner and their kit, never a step for Claude.
+- A game setting is changed in the game's menu by the owner, or written into the game's settings
+  file with the game closed and the owner's OK (*Decisions for the owner*, question 2).
+
+## What the game's own files say
+
+Anyone can read these on their own install. The full list of values this PC holds is in the
+private note. The ones the plan turns on, as read on 2026-12-11 `[seen]`: the overall preset is
+Medium with every group at its Medium value; the picture is drawn at half the screen's width and
+height (scale factor 0.50) and enlarged by the upscaler; the renderer is Vulkan; the window is
+borderless; VSync, the upscaling technique and model and the three film effects are not in the
+file, so they are taken to be at the game's defaults `[inferred]`.
+
+- **The settings file** is `LIVE\user\client\0\Profiles\default\attributes.xml` `[seen]`: one
+  `<Attr name="..." value="..."/>` per setting. The game rewrites it when it quits. A setting that
+  is not in the file is taken to be at the game's default `[inferred]`.
+- **The defaults** are in `Data.p4k`, entry `Data\Libs\Config\Profiles\default\attributes.xml`
+  `[game]`. It also names the console variable behind each setting:
+
+  | Menu name | Attribute | Variable | Default |
+  | --- | --- | --- | --- |
+  | VSync | `VSync` | `r_VSync` | 1 (on) |
+  | Upscaling | `Upscaling` | `r.TSR.UpscalingPreset` | 0 |
+  | Upscaling Technique | `UpscalingTechnique` | `r.TSR.Technique` | 0 |
+  | Upscaling Model | `UpscalingModel` | `r.TSR.UpscalingModel` | 0 |
+  | Window Mode | `WindowMode` | `r_windowMode` | 0 |
+  | Overall Quality Preset | `SysSpec` | `sys_spec` | -1 |
+  | Motion Blur | `MotionBlur` | `r_MotionBlur` | 1 |
+  | Film Grain | `FilmGrain` | `r_HDRDitherMode` | 1 |
+  | Chromatic Aberration | `ChromaticAberration` | `r_UserChromaticAberration` | 1 |
+  | Sharpening | `Sharpening` | `r_UserSharpening` | 0 |
+
+  `Width`, `Height`, `WindowMode` and `Resolution` carry `confirmation="1"` there: the game asks
+  to confirm a display change. The names of the upscaling values (which number is which technique)
+  are not in the game's text file; the menu shows them.
+- **The quality levels** `[game]`: `Engine\Config\CVarGroups\sys_spec_Full.cfg` and the files
+  beside it (`medspec.cfg` is `sys_spec_Full = 2`, `highspec.cfg` 3, `veryhighspec.cfg` 4). So
+  1 is Low, 2 Medium, 3 High, 4 Very High. Each `SysSpec_<Group>` attribute sets one group
+  (`sys_spec_ShadowMaps.cfg` and so on), and each group file lists the variables a level sets.
+  Three readings from them that the list below rests on:
+  - **Planet Volumetric Clouds:** Low and Medium set the same values. High adds the clouds' local
+    shadows, Very High four times the ray steps. No level turns the clouds off.
+  - **Object View Distance:** Low and Medium share the view-distance ratio (75, High 100). Low
+    only shortens the distance at which ground scatter is drawn (750 against 1,000) and culls
+    character attachments sooner.
+  - **Screen-space shadows:** Low switches them off; Medium and up keep them on.
+- **`Game.log`** names the renderer and the picture at each start `[seen]`: `[VK] Chosen Vulkan GPU
+  Device ...`, `Change resolution: <w>x<h> [HDR] (<window mode> at <refresh>Hz)` and `Reallocating
+  render resources with scale factor <s> (<w>x<h>)`, which is the size the game draws before the
+  upscaler enlarges it. It has no frame-rate or stutter line, and no line for VSync or the
+  upscaling technique (84 logs searched, 2026-12-11).
+- **`LIVE\level_stats_<process id>.csv`** `[seen]`: one line of whole-session frame figures (the
+  main thread's and the whole frame's average, and how many frames fell in each time band). On
+  this PC the three that exist carry the times of the three game crashes, so the game seems to
+  write one only when it crashes `[inferred]`.
+
+## Where the frame rate is lost: the guess before the baseline
+
+- Community sources say the game is limited by the CPU in busy places (cities and stations, where
+  many players, characters and objects are simulated), that the server's own frame rate caps every
+  client on it, and that on planets the volumetric clouds are the heaviest load on the GPU `[ref]`
+  (the Star Citizen Wiki's *Troubleshooting Game Performance*; timesaver.gg's settings guide for
+  Alpha 4.10.1).
+- This PC's own records, read on 2026-12-11, do not show a purely CPU-bound game: a GPU log of
+  five sessions (one line a second) has the GPU fully loaded for about a third of the time and
+  with room to spare for another third `[seen]`. So both sides are expected to matter, in
+  different places `[inferred]`. The numbers are in the private note.
+- VSync is at the game's default, on `[inferred]`. If the game screen does not run with variable
+  refresh, every frame then waits for the screen's next refresh, which can cost frame rate with
+  neither the CPU nor the GPU busy. A capture shows it (*Reading a capture*, "capped").
+
+All three stay guesses until a capture shows them.
 
 ## Measuring tools
 
@@ -18,24 +117,262 @@ None of these starts with Windows except PresentMon's service.
 
 | Tool | How to start it | What it is for |
 | --- | --- | --- |
-| PresentMon 2.6.1 (Intel) | Start menu, "PresentMon" | Overlay and captures in game. For each frame it shows the frame time and how long the CPU and the GPU were busy on it. **GPU busy close to the frame time:** GPU-bound, so resolution, upscaler and graphics settings matter. **GPU busy well below it:** CPU-bound, the usual case in Star Citizen; busy places, background programs and memory matter. Its service, `PresentMonSharedService`, always runs and sits idle when nothing captures. |
-| PresentMon, console | `"C:\Program Files\Intel\PresentMon\PresentMonConsoleApplication\PresentMon-2.6.1-x64.exe" --process_name StarCitizen.exe --output_file <file>.csv --timed 60 --terminate_after_timed --restart_as_admin` | A timed capture to a CSV that Claude can read. It needs administrator rights, which `--restart_as_admin` asks for. `--hotkey "ALT+SHIFT+F11"` starts and stops a capture by key instead. The column names are in the file's first line. |
-| HWiNFO 8.60 (free) | Start menu, choose "Sensors-only" | CPU effective clocks, package power and temperature, GPU power and throttle flags, live or logged by hand. To log, press "Logging start"; it writes a CSV, every 2 s by default. The free version cannot start logging by itself. |
+| PresentMon 2.6.1 (Intel), the capture app | Start menu, "PresentMon" | Overlay and captures in game, with no administrator prompt: it reads the frames through its service, `PresentMonSharedService`, which always runs and sits idle when nothing captures. One key starts and stops a capture; with *capture duration* on, one press records that many seconds and stops by itself. With *auto-targeting* on it follows the program that uses the GPU most. Captures land in `%LOCALAPPDATA%\Intel\PresentMon\Capture\` as `pmcap-<program>-<date>-<time>.csv`, with a `-stats.csv` beside each `[ref]`. Its CSV also carries GPU and CPU readings (power, temperature, load, GPU memory used). **Not yet run on this PC** (2026-12-11): the settings named here were read from the app's own files `[seen]`, not tried. |
+| PresentMon, console | `"C:\Program Files\Intel\PresentMon\PresentMonConsoleApplication\PresentMon-2.6.1-x64.exe" --process_name StarCitizen.exe --date_time --hotkey "ALT+SHIFT+F11" --timed 180 --output_file <folder>\sc.csv --restart_as_admin` | The same frames to a CSV, started before the game. Each press of the key records 180 seconds into a new file (`-<index>` added) `[ref]`. **It needs administrator rights, or membership of the Windows group "Performance Log Users"**: run without either it stops with "failed to start trace session: access denied" `[seen, 2026-12-11]`. `--restart_as_admin` asks for the rights with a prompt at its start. |
+| HWiNFO 8.60 (free) | Start menu, choose "Sensors-only" | CPU effective clocks, package power and temperature, GPU power, hot-spot and memory temperatures and throttle flags, live or logged by hand. To log, press "Logging start"; it writes a CSV, every 2 s by default. The free version cannot start logging by itself. |
 | CPU power meter in Windows | `Get-Counter '\Energy Meter(rapl_package0_pkg)\Power'` | CPU package power in milliwatts. No install and no administrator rights needed. |
-| nvidia-smi | `nvidia-smi --query-gpu=power.draw,clocks.gr,utilization.gpu,pstate,temperature.gpu --format=csv -l 1` | GPU power, clock, load and P-state once a second. Comes with the NVIDIA driver. |
+| nvidia-smi | `nvidia-smi --query-gpu=power.draw,clocks.gr,utilization.gpu,pstate,temperature.gpu --format=csv -l 1` | GPU power, clock, load and P-state once a second. Comes with the GPU's driver. |
 | Process Explorer (Sysinternals Suite, Microsoft Store) | Start menu | What else uses the CPU or GPU while the game runs. |
 | Autoruns (same suite) | Start menu | Everything that starts with Windows. |
 | CrystalDiskInfo | Start menu | Health of the drive the game streams from. |
 | WinDbg | Start menu | Reads crash dumps after a blue screen. |
 
-## Working on frame rate
+The game has a frame counter of its own, `r_displayInfo 1` typed into its console `[ref]`. The plan
+does not use it: it means typing in the game, and it writes nothing to a file.
 
-The tools only measure. The frame rate changes with the game's settings, with what else runs, and
-with where you are in the game.
+## The baseline capture
 
-1. Capture a normal stretch of play in one busy place and one quiet one.
-2. Read whether each capture is CPU-bound or GPU-bound.
-3. Change one thing.
-4. Capture the same places again, and compare.
+One session of ordinary play, nothing changed, two key presses.
 
-Note each capture's place, settings and time, so the comparisons stay honest.
+**Once, before that session, outside the game** (the capture app keeps these):
+
+1. Start PresentMon from the Start menu.
+2. In its settings: turn *auto-targeting* on, turn *capture duration* on and set it to 180
+   seconds, and look at the key shown for *toggle capture*. The game's own keys use bare F11 (the
+   CommLink app) `[game]`. If the capture key turns out to open something in the game too, set it
+   to a combination on Scroll Lock, which the game binds to nothing by default `[game]`.
+
+**In the session.** Start PresentMon before the game, then play as usual.
+
+- **Press 1, the busy place:** on foot inside a station or a landing zone, the busiest place the
+  session passes through. Press the key and carry on for three minutes.
+- **Press 2, the quiet place:** in the pilot's seat in open space, flying. Press the key and carry
+  on for three minutes.
+
+Nothing is written down. If a press is forgotten, the session still counts for the other one.
+
+**If the capture app does not work as read** (no file appears, or it follows the wrong program):
+the console line in the table above does the same job. It is started before the game and asks for
+administrator rights once, at its start, not in the game.
+
+**The same session can also settle three things no file shows:** one Game Bar capture
+(Win+Alt+PrtScn) of the game's graphics options page, taken at any moment the menu is open, shows
+which upscaling technique and model are set and whether VSync is on.
+
+**After the session, from files alone, Claude reads:**
+
+| What | From |
+| --- | --- |
+| The capture's start and length | The capture file's name and its time column |
+| The place and the ship at that time | `Game.log` of that session (its location and seat lines), by time |
+| The settings in force | `attributes.xml` (rewritten when the game quit), the three start lines of `Game.log`, and the capture's `SyncInterval`, `PresentMode` and `AllowsTearing` columns |
+| The frame figures and the reading | The capture file, by the rules below |
+
+## Reading a capture
+
+A capture is a CSV with one row per frame. The column names are in its first line. The capture app
+and the console spell them differently, so a reader takes either spelling `[ref, Intel's two
+README files]`:
+
+| Meaning | Capture app | Console |
+| --- | --- | --- |
+| The frame's time on the CPU side, start to next start | `FrameTime` | `MsBetweenAppStart` (it equals CPU busy + CPU wait) |
+| CPU working on the frame until it hands it over | `CPUBusy` | `MsCPUBusy` |
+| CPU waiting before it starts the next frame | `CPUWait` | `MsCPUWait` |
+| GPU working on this frame | `GPUBusy` | `MsGPUBusy` |
+| GPU idle within the frame | `GPUWait` | `MsGPUWait` |
+| How long the frame stayed on screen (`NA`: never shown) | `DisplayedTime` | `DisplayedTime` |
+| Sync setting, how the frame reached the screen, tearing allowed | `SyncInterval`, `PresentMode`, `AllowsTearing` | the same |
+
+**Each frame gets one of four readings.** With T the frame's time, g = GPU busy / T and
+w = CPU wait / T:
+
+| Reading | Rule | What it means |
+| --- | --- | --- |
+| **GPU-bound** | g ≥ 0.90 | The GPU worked through the whole frame. Resolution, the upscaler and the graphics settings decide the frame rate here. |
+| **CPU-bound** | g < 0.90 and w < 0.10 | The game's CPU work set the pace and the GPU had slack. Graphics settings that only load the GPU change nothing here; the place, the server, what else runs and the settings that add objects to draw do. |
+| **Capped** | g < 0.90 and w ≥ 0.10 | The GPU had slack and the CPU waited: the frame was held back by VSync or a frame limit, by neither part's work. |
+| **Not shown** | `DisplayedTime` is `NA` | A dropped frame. Counted, not classified. |
+
+The two thresholds are the Architect's choice `[inferred]`, to be checked against the first
+capture: Intel's own wording is only "GPU busy close to the frame time" `[ref]`.
+
+**Each capture gets these figures** (the frames of the game's own process only):
+
+- its length, its number of frames, and the average frame rate (frames / seconds);
+- the median frame time, and the **1 % low**: 1,000 divided by the frame time that 99 % of frames
+  beat, in frames a second;
+- the **share of the capture's time** (the sum of T, not the count of frames) in each reading:
+  GPU-bound, CPU-bound, capped;
+- the most common `PresentMode`, `SyncInterval` and `AllowsTearing`, and the number of frames not
+  shown;
+- when the file carries them, the highest GPU memory used and the average GPU and CPU power.
+
+A capture is called GPU-bound, CPU-bound or capped when one reading holds 60 % or more of its
+time, and **mixed** otherwise.
+
+**Two more signs to look for:**
+
+- Frame times that bunch at whole multiples of the screen's refresh interval, with a large capped
+  share: VSync is rounding every frame up to the next refresh.
+- A `PresentMode` that starts with `Composed`: the desktop's compositor is drawing the game's
+  frames into the desktop instead of the game owning the screen `[ref]`.
+
+### What counts as a real gain
+
+The game's frame rate moves by itself from session to session (the server, the number of players,
+what is streaming in), so a single better number proves nothing.
+
+- **Like with like.** Two captures are compared only when `Game.log` puts them in the same place:
+  the same station or landing zone on foot, or the pilot's seat in open space in the same system.
+- **The noise comes first.** The noise at a place is the largest difference in median frame time
+  between two captures of it with nothing changed, as a share of the larger one. Until two such
+  captures exist, the two halves of the one capture stand in, and the noise is taken as at least
+  5 %.
+- **A real gain** at a place is a median frame time lower by 10 % or more **and** by more than the
+  noise, seen in two sessions after the change, with the 1 % low no worse than before by more than
+  the noise. A fall of 20 % or more, and of more than twice the noise, counts after one session.
+- **Anything less is "no gain shown",** and the setting goes back to what it was. So the list of
+  changes kept stays short, and each one has its captures.
+- **A change that helps one place and costs another** is reported as that, and the owner decides.
+- The numbers that decide are the busy place's first: it is where the frame rate is lowest.
+
+## The changes, ranked
+
+Ranked by how much each can give for what it costs, as far as anything is known before the
+baseline. "Acts on" names the reading a change can help: a change that acts on GPU-bound time does
+nothing in a place that reads CPU-bound, and is skipped there. "File" means the attribute in
+`attributes.xml`; every one can also be set in the game's graphics menu.
+
+| # | Change | Acts on | Expected effect | Known how | Made how |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **VSync off** | Capped | Removes the wait for the screen's next refresh. Worth up to the whole capped share; nothing where that share is near zero. Without variable refresh the picture can tear. | Default is on `[game]`; that it is on here, and that it costs anything, `[inferred]`. The community's figure is small, 1 to 2 frames a second `[ref, Wiki]`. | File: `VSync` 0. |
+| 2 | **Upscaling Model: the lighter one** (and, if the game's own technique is set, a trial of the GPU maker's at the same preset) | GPU-bound | The newer upscaling model costs about 5 % of the average frame rate against the older one on recent GPUs, and more is reported on older ones `[ref, GamersNexus; no figure for older GPUs found]`. Which technique and model are set is not known until the menu capture. | `[ref]`, and the setting itself unknown. | File: `UpscalingModel`, `UpscalingTechnique`. |
+| 3 | **Screen-space shadows: Low** | GPU-bound | Low switches the pass off (`r.Shadows.ScreenSpace = 0`) `[game]`; one screen-wide pass fewer each frame. Small to moderate `[inferred]`. Contact shadows get flatter. | `[game]` for what changes, `[inferred]` for the gain. | File: `SysSpec_ShadowScreenSpace` 1. |
+| 4 | **Shadow maps: Low** | GPU-bound and CPU-bound | Fewer objects cast shadows (`e_ObjShadowCastSpec` 2 to 1), shadows end sooner (distance ratio 1 to 0.8), no blending between cascades `[game]`. Small on both sides `[inferred]`. | As 3. | File: `SysSpec_ShadowMaps` 1. |
+| 5 | **Motion Blur, Film Grain, Chromatic Aberration off** | GPU-bound | Minor, each `[ref, Wiki]`. All three are at the game's default, on `[inferred]`. A matter of taste as much as of frames. | `[ref]`. | File: `MotionBlur`, `FilmGrain`, `ChromaticAberration` 0. |
+| 6 | **Object detail: Low** | CPU-bound and GPU-bound | Models switch to their simpler versions sooner (`e_LodRatio` 7 to 5), lights are drawn less far, debris goes sooner `[game]`. Small; objects visibly pop in `[inferred]`. | As 3. | File: `SysSpec_ObjectDetail` 1. |
+| 7 | **Object view distance: Low** | CPU-bound, on planets and moons only | Only the ground scatter's distance (1,000 to 750) and the attachment culling change; the view-distance ratio is the same at Low and Medium `[game]`. Small `[inferred]`. | As 3. | File: `SysSpec_ObjectViewDistance` 1. |
+| 8 | **Particles, gas clouds, fog: Low** | GPU-bound, in effects, gas clouds and fog only | Each is one small step (particle quality 3 to 2, gas-cloud ray steps 10 % longer, a smaller fog volume) `[game]`. Small, and only where those are on screen `[inferred]`. | As 3. | File: `SysSpec_Particles`, `SysSpec_GasCloud`, `SysSpec_Fog` 1. |
+| 9 | **What else runs during play** | CPU-bound; GPU-bound for a window on a second screen | Unknown until measured. Read from a capture of every program at once and from Process Explorer: which other programs draw frames or hold CPU time while the game runs. | `[ref]` (both community guides say to close background programs); nothing measured. | The owner's choice per program, for one session. |
+| 10 | **Window mode: Fullscreen** | Capped or mixed, only when `PresentMode` reads `Composed` | Lets the game own the screen instead of being drawn through the desktop `[ref]`. Nothing when the captures already show a hardware flip mode. | `[ref]`. | Menu only: a display change, which the game asks to confirm `[game]`. |
+| 11 | **Upscaling preset one step lower** | GPU-bound | The largest GPU lever left, and the one that costs the most picture: fewer pixels drawn before the upscaler. Last resort. | `[ref]` (upscaling is the biggest gain in every guide). | File: `Upscaling`, or the menu. |
+| 12 | **Overall preset one step higher** | (a community claim) | The Wiki says High or Very High "will often produce drastically better results" than Low `[ref, a page whose settings section dates from 3.18]`. The quality files show only quality values changing between the levels, nothing that moves work `[game]`. Expected: none, or a loss. Tried last, if at all. | `[ref]` against `[game]`. | Menu. |
+
+**Not on the list, and why:**
+
+- **Planet volumetric clouds** are the heaviest GPU setting on planets `[ref]`, but Low and Medium
+  are the same `[game]` and no level turns them off: at Medium there is nothing left to lower.
+- **Texture settings** fill GPU memory and do not cost frame rate until that memory runs over.
+  The capture app's GPU-memory column shows whether it does; if it does, texture quality joins
+  the list.
+- **Terrain tessellation distance, field of view, HDR, the renderer:** negligible, a matter of
+  taste, or already on the renderer the community recommends `[ref]`.
+- **The server's frame rate and the number of players** cap every client and are not ours to
+  change `[ref]`. Comparing like with like keeps them from being mistaken for a setting's effect.
+
+**PC-level proposals** are raised with the owner only when a capture points at them, and are made
+through their kit: variable refresh on the game screen (it pairs with change 1), the Windows
+power plan (one capture pair to confirm the present plan costs nothing), start-up programs
+(change 9), and the "Performance Log Users" group (only for the console tool, or for the
+automatic capture's fallback).
+
+## The order after the baseline
+
+1. **Read the baseline:** both captures, by the rules above. Write the figures and the reading for
+   each place into the private note. Update *Where it stands*.
+2. **A second session with nothing changed,** the same two presses. It gives the noise at each
+   place. It can be the next session the owner plays anyway.
+3. **Pick the first change by the busy place's reading:**
+   - a capped share of 15 % or more anywhere: change 1;
+   - `PresentMode` composed: change 10;
+   - then, where the busy place reads GPU-bound or mixed: changes 2, 3, 4, 5, 8 in that order;
+   - where it reads CPU-bound: changes 9, 4, 6, 7 in that order.
+   The quiet place decides only when the busy place shows no gain either way.
+4. **One change, then two sessions** with the same two presses (one session when the gain is
+   beyond doubt, as *What counts as a real gain* says). A change that shows no real gain is taken
+   back before the next one goes in.
+5. **After each change,** Claude checks from files that the change took hold: the value in
+   `attributes.xml` after the game quit, the start lines of `Game.log`, and the capture's
+   `SyncInterval` or the reading it was meant to move.
+6. **Changes 11 and 12 come last,** and only on the owner's word: one costs picture, the other is
+   expected to do nothing.
+7. **Stop** when no change left on the list acts on the busy place's reading, or the owner is
+   content. If the busy place still reads CPU-bound then, the frame rate there is the game's and
+   the server's, and the GPU's slack can be spent on picture instead (a higher upscaling preset),
+   which is the owner's call.
+
+## Two helpers, if the owner wants them
+
+Neither is needed for the baseline. Each is a stage for a Worker, briefed once the owner has
+answered (*Decisions for the owner*, questions 3 and 4).
+
+**The reading helper** (`tools/frames.py`, standard library only):
+
+- **H1.** `python tools/frames.py read <capture.csv>` prints one capture's figures as *Reading a
+  capture* lists them, taking either spelling of the columns, and exits non-zero with the missing
+  column's name when a file has neither.
+- **H2.** It joins the capture's time to the session's `Game.log` (the current one or one in
+  `logbackups`) and names the place and the seat, or says "place not found" when the log has no
+  line for that time. It never guesses one.
+- **H3.** It records the settings in force: the graphics attributes of `attributes.xml`, the three
+  start lines of `Game.log`, and the capture's own sync columns.
+- **H4.** It appends one line per capture to a private file git ignores,
+  `dashboard/data/frames/captures.jsonl`, and never writes a capture's numbers anywhere git
+  tracks. An example line, with invented values:
+  `{"capture": "pmcap-StarCitizen-261212-193005.csv", "start": "2026-12-12T19:30:05", "seconds": 180, "frames": 9360, "fps": 52.0, "median_ms": 18.4, "low1_fps": 31.5, "gpu_share": 0.22, "cpu_share": 0.70, "capped_share": 0.08, "present_mode": "Hardware: Independent Flip", "sync_interval": 0, "place": "a station, on foot", "settings": {"SysSpec": "3", "Upscaling": "2", "VSync": "default"}}`
+- **H5.** `python tools/frames.py compare <place>` applies *What counts as a real gain* to that
+  file's lines, before and after a named change, and prints "real gain", "no gain shown" or "not
+  enough captures", with the figures.
+- **H6.** Its tests run on small invented CSVs in both spellings, one per reading, and on a file
+  with a column missing.
+
+**The automatic capture** (so that no key is pressed at all, and every session is a capture):
+
+- **A1.** When the game's process starts, a capture of its frames starts by itself; when it ends,
+  the capture ends. Nothing asks for administrator rights and nothing shows on the game screen.
+- **A2.** It reads the frames as a client of PresentMon's service, through the SDK that came with
+  PresentMon (`C:\Program Files\Intel\PresentMon\SDK\`): the service runs as the system and does
+  the tracing, so its client needs no rights `[ref; the capture app is such a client]`. **To prove
+  before anything is built:** with the game closed, an unelevated script opens a session, follows
+  any program that draws frames, and receives rows with CPU busy and GPU busy in them. If that
+  fails, the fallback is the console tool, which then needs the owner's account in "Performance
+  Log Users": a proposal for the kit.
+- **A3.** It keeps one summary row a second, not every frame: the second's frame count, median and
+  slowest frame time, and the time in each reading. A two-hour session is then under 1 MB.
+- **A4.** It is off unless the owner's own configuration turns it on, and what starts it is decided
+  with the owner (question 4): nothing new is added to what starts with Windows without their
+  word.
+- **A5.** The reading helper reads its rows as it reads a capture file, per place, with the place
+  taken from `Game.log` for each stretch of the session.
+
+## Decisions for the owner
+
+Each is asked once, the recommendation first. An answer goes into this table.
+
+| # | Question | Recommended | The other options, and what each costs | Answer |
+| --- | --- | --- | --- | --- |
+| 1 | What is the aim? | **Smoother in the busy places first** (the median and the 1 % low there), with no setting going lower in picture quality than now unless you say so for that change. | *Highest average everywhere:* favors the quiet places, where the rate is already highest. *Frames at any cost in picture:* opens changes 11 and 3 to 8 without asking each time. | |
+| 2 | Who makes a game-setting change? | **Claude writes `attributes.xml`** with the game closed, on your OK for each change, keeping a dated copy of the file outside the game's folders; the first such change is checked from files after your next session before any other is made. Window mode and resolution stay yours to change in the menu. | *You set each one in the graphics menu* at the start of a session: the game's own path, one setting to find each time. *A mix, your call per change.* | |
+| 3 | Build the reading helper? | **Yes.** One Worker stage. Every capture is then read the same way, and the comparisons are a command instead of a script written each time. | *No:* Claude reads each capture with a throwaway script by the same rules; slower, and easier to get subtly different between sessions. | |
+| 4 | Build the automatic capture? | **Yes, started by the dashboard's service when it sees the game start,** and switched off in its configuration once the plan is done. No key presses at all, every session counts, and places are matched from the log. | *A small task of its own at sign-in:* one more thing that starts with Windows. *No, the capture key only:* nothing new runs during play; two presses a session, and about two sessions per change. | |
+| 5 | May the capture app run during play? | **Yes, for the sessions that capture.** It is one more program beside the game, the same in every capture, so the comparisons hold. | *No:* the console tool instead, with an administrator prompt at its start before each session. | |
+
+**Decided by the Architect, open to change:** the two thresholds and the 60 % rule in *Reading a
+capture*; the gain rule's 10 %, 20 % and 5 %; captures of 180 seconds; the busy place before the
+quiet one; the ranking.
+
+## Considered and rejected
+
+- **The game's own `r_displayInfo` counter:** typing in the game, and nothing lands in a file.
+- **A capture driven by Claude while the game runs:** against the owner's rule.
+- **The console tool as the baseline's tool:** it asks for administrator rights at each start
+  `[seen]`; the capture app does not.
+- **A scheduled task that runs the console tool with the highest rights:** a permanent elevated
+  program for a job the service already does.
+- **HWiNFO for the automatic part:** its free version cannot start logging by itself.
+- **A written log of place and settings by the owner:** the files already hold both.
+- **Applying a community settings list whole:** several changes at once cannot be told apart, and
+  two of the usual ones (clouds, view distance) change nothing at the Medium preset `[game]`.
+- **The `level_stats` file as the measure:** the game writes it only at a crash `[inferred]`, as
+  one line for the whole session.
