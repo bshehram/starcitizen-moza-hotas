@@ -35,8 +35,10 @@ verdict.
 """
 import re
 
-from . import readouts, telemetry
-from .recordread import CAPTURE_PRESSES_S, VALIDATOR_COUNTS, _txt, changes, fmt_clock, fmt_day, value_at
+from . import readouts, refdata, rules, telemetry
+from .alerts import MAX_ALERTS
+from .recordread import CAPTURE_PRESSES_S, LAW_KINDS, VALIDATOR_COUNTS, _txt, changes, fmt_clock, fmt_day, value_at
+from .state import ACCEPT_BURST_S
 
 DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2} ")   # an evidence line that opens with its own local date (T278, F)
 
@@ -144,6 +146,7 @@ class Context:
         self.caps = [dict(c, m=rec.to_m(c["t"])) for c in caps or [] if rec.covers(c["t"])]
         self.preflight_ok = preflight_ok
         self.validator = None                 # item 28's validator result, set by run_checks
+        self.again = None                     # check K9's namings (recordread._context), or None
         self.vtol_before = set(vtol_before)
         self.master = master_series(rec)
         self.results = [evaluate(self, r, p) for r in BINDINGS for p in rec.presses if (p["d"], p["b"]) == (r["d"], r["b"])]
@@ -2037,6 +2040,284 @@ def k7(ctx):
     return _judged(res)
 
 
+# ---------------------------------------------------------------------------- checks K8 to K15 (stage RC2)
+#
+# Plan UPDATES phase 6, §8's check table and §14 (UP-R47). Five gather evidence and answer `noted` only,
+# whatever they see (K8, K9, K13, K14, K15: they settle nothing by themselves, and no constant of scdash/
+# changes on them); three compare the page with the log (K10, K11, K12). Their facts are recordread's
+# K_FIELDS, in the checks' log only, and K9's namings (`ctx.again`). Each moment is judged, or noted, only
+# when `k_why` passes over its window (the recording observed it whole and a page was open and fresh),
+# else it is `not yet`, never "differed". The evidence holds times, counts, durations, class names from
+# the game's records and the board's own words: never a mission id, a title, a handle, an amount or a place.
+
+K10_MS = 3000                        # check K10: the view by rule `operator` "within 3 s"
+K15_MS = 180_000                     # check K15: the 3 minutes after a ship channel's notice
+ABOVE_CONTRACTS = ("no_game", "menu", "downed", "travel", "leg", "sell")      # rules.RULES above `contracts`
+ABOVE_OPERATOR = ABOVE_CONTRACTS + ("contracts", "contract", "ship")           # ... and above `operator`
+
+
+def _rc1(ctx):
+    """Whether the recording's page lines hold stage RC1's keys (`held`): one from before RC1 reads every K
+    check `not yet` (the brief's rule), whatever its log shows."""
+    return "held" in ctx.rec.page
+
+
+def _span(ms):
+    """A duration of event time in words: "120 ms", "45 s", "12 min 5 s", "3 h 2 min"."""
+    if ms < 1000:
+        return "%d ms" % ms
+    s = int(round(ms / 1000))
+    if s < 60:
+        return "%d s" % s
+    if s < 3600:
+        return "%d min %d s" % (s // 60, s % 60)
+    return "%d h %d min" % (s // 3600, s % 3600 // 60)
+
+
+def _against(since_s, sec):
+    """The end against a deadline of `sec` seconds: "the end came 1 min 0 s after it" (or before)."""
+    d = since_s - sec
+    return "the end came at it" if d == 0 else "the end came %s %s it" % (_span(abs(d) * 1000), "after" if d > 0 else "before")
+
+
+def k8(ctx):
+    """Check K8 (T1, T2, S4): an <EndMission> line whose reason is a time-out text (recordread.TIMEOUT_REASONS,
+    `reason` "timeout") words the event time from that contract's accept to its end beside its record's
+    `deadline` read as minutes and as seconds. `noted` only; an end with any other reason never comes up."""
+    if not _rc1(ctx):
+        return NOT_YET
+    res = []
+    for e in ctx.log:
+        if e["kind"] != "mission_ended" or e.get("reason") != "timeout" or k_why(ctx, e["m"] - 1, e["m"] + K_MS):
+            continue
+        s, d = e.get("since_s"), e.get("deadline")
+        line = "%s a contract ended with the time-out reason, %s" % (
+            ctx.at(e["m"]), "%s after its accept" % _span(s * 1000) if _whole(s) else "its accept not in this log")
+        if not e.get("record"):
+            line += "; no record found for it"
+        elif not _whole(d):
+            line += "; its record has no deadline"
+        else:
+            line += "; its record's deadline %d, read as minutes %s, as seconds %s" % (
+                d, _span(d * 60_000), _span(d * 1000))
+            if _whole(s):
+                line += " (as minutes %s; as seconds %s)" % (_against(s, d * 60), _against(s, d))
+        res.append(("noted", line))
+    return _judged(res)
+
+
+def k9(ctx):
+    """Check K9 (T3): a mission id held at the end of the log before, named again in the recording's own
+    log (`ctx.again`, read by recordread._context in memory: times and how, never an id). `noted` only: a
+    line for each id named again, how, and one with the counts."""
+    a = ctx.again
+    if not a or not a.get("again") or not _rc1(ctx):
+        return NOT_YET
+    res = []
+    ms = ctx.rec.place([t for t, _ in a["again"]])
+    for m, (_, how) in zip(ms, a["again"]):
+        if not k_why(ctx, m - 1, m + K_MS):
+            res.append(("noted", "%s a contract held at the earlier session's end was named again: %s" % (ctx.at(m), how)))
+    if not res:
+        return NOT_YET
+    res.append(("noted", "%d held at the earlier session's end, %d named again in this log (%d while recorded)" % (
+        a["held"], len(a["again"]), len(res))))
+    return _judged(res)
+
+
+def _ship_info(cls):
+    """refdata's facts for a vehicle class (its `job`: the fleet's, from ships.hand.json), or None."""
+    return refdata.shared().ship(cls, None)
+
+
+def _job(ctx, m):
+    """(class, its table job, known): the stream's vehicle class at `m` and refdata's job for it (check K10)."""
+    cls = _cls(ctx, m)
+    info = _ship_info(cls) if cls else None
+    return cls, (info or {}).get("job"), info is not None
+
+
+def k10(ctx):
+    """Check K10: a knob press to detent 4 or 5 (Mining, Salvage) in the pilot's seat of a ship whose table job
+    is null (refdata's, for the stream's class) shows the view of the operator word by rule `operator` within
+    3 s. The MODE word is the page's `op` after the press: "?" is `seen`, never judged. `noted` when a rule
+    above `operator` held the view; `not yet` with a hand-picked view, a ship with a job or none known."""
+    if "op" not in ctx.rec.page or not _rc1(ctx):
+        return NOT_YET
+    res = []
+    for p in (q for q in ctx.rec.presses if q["d"] == "MTQ" and q["b"] in (20, 21)):
+        m0, m1 = p["m"] - 1, p["m"] + K10_MS
+        if k_why(ctx, m0, m1) or ctx.reading("crew_role", p["m"]) != "PILOT":
+            continue
+        cls, job, known = _job(ctx, p["m"])
+        if not known or job is not None or any(v is True for v in _during(ctx, ctx.rec.page.get("picked"), m0, m1)):
+            continue
+        ops = [v for v in _during(ctx, ctx.rec.page.get("op"), p["m"], m1) if v is not None]
+        op = ops[-1] if ops else None
+        head = "%s knob %d (%s) in %s" % (ctx.at(p["m"]), p["b"] - 16, KNOB[p["b"]], cls)
+        if op is None:
+            continue
+        if op not in rules.OPERATOR_VIEWS:
+            res.append(("seen", "%s: the MODE word read %s, not judged" % (head, _txt(op))))
+            continue
+        want = rules.OPERATOR_VIEWS[op][0]
+        ms = sorted({m0} | {m for k in ("view", "rule") for m, _ in changes(ctx.rec.page.get(k), m0, m1)})
+        seen = [(ctx.page("view", m), ctx.page("rule", m)) for m in ms if m > m0] or [(ctx.page("view", m1), ctx.page("rule", m1))]
+        line = "%s: MODE %s, the page showed %s (%s by operator wanted)" % (
+            head, op, ", then ".join("%s by %s" % (_txt(v), _txt(r)) for v, r in seen), want)
+        if (want, "operator") in seen:
+            res.append(("agreed", line))
+        elif any(r in ABOVE_OPERATOR for _, r in seen):
+            res.append(("noted", line + ": a rule above it held the view, not judged"))
+        else:
+            res.append(("differed", line))
+    return _judged(res)
+
+
+def k11(ctx):
+    """Check K11: a law notice that raised an alert (`alert`, its kind:level word) is held one more time in
+    the page's `alerts` within 5 s. `noted` when the list was at alerts.MAX_ALERTS (the new one may be cut)."""
+    if "alerts" not in ctx.rec.page or not _rc1(ctx):
+        return NOT_YET
+    res = []
+    for e in (x for x in ctx.log if x["kind"] in LAW_KINDS and isinstance(x.get("alert"), str)):
+        m0, m1 = e["m"] - 1, e["m"] + K_MS
+        if k_why(ctx, m0, m1):
+            continue
+        lists = _during(ctx, ctx.rec.page.get("alerts"), m0, m1)
+        lists = [x if isinstance(x, list) else [] for x in lists]
+        before, after = lists[0].count(e["alert"]), [x.count(e["alert"]) for x in lists[1:]] or [lists[0].count(e["alert"])]
+        line = "%s a law notice (%s): %s %d before, %s within 5 s" % (
+            ctx.at(e["m"]), e["kind"].replace("_", " "), e["alert"], before, " ".join(str(n) for n in after))
+        if any(n >= before + 1 for n in after):
+            res.append(("agreed", line))
+        elif any(len(x) >= MAX_ALERTS for x in lists):
+            res.append(("noted", line + ": the list was full, not judged"))
+        else:
+            res.append(("differed", line))
+    return _judged(res)
+
+
+def _tracker_moments(ctx):
+    """Check K12: [(start entry, work entry)]: rule `contracts`'s condition turning true on the reader's
+    state (`tracker`), then the first objective event that worked a contract while it held (`was` true,
+    `worked` a view word), which ends it. The condition is the rule's own (recordread._tracker_now)."""
+    out, start = [], None
+    for e in ctx.log:
+        if "tracker" not in e:
+            continue
+        if e.get("was") is True and e.get("worked") and e.get("tracker") is False and start is not None:
+            out.append((start, e))
+            start = None
+        elif e.get("tracker") is True and e.get("was") is not True:
+            start = e
+        elif e.get("tracker") is not True:
+            start = None
+    return out
+
+
+def k12(ctx):
+    """Check K12 (UPDATES §11 Q1): with two contracts of different views held, no pin and none worked since
+    the newest accept, the page shows `view` "contracts" within 5 s; then, at the first objective event that
+    works one of them, that contract's own view within 5 s. Each half is judged on its own window and named;
+    `noted` when a rule above `contracts` held the view. `not yet` with `pinned` true or a pin mark in the span
+    (a pin stands), `pinned` never read false, or a hand-picked view."""
+    if "pinned" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    pins = [x["m"] for x in _svc(ctx, "pin set")]
+    for s, w in _tracker_moments(ctx):
+        a0, b0 = s["m"] - 1, w["m"] + K_MS
+        pinned = _during(ctx, ctx.rec.page.get("pinned"), a0, b0)
+        if True in pinned or False not in pinned or any(a0 <= m <= b0 for m in pins):
+            continue
+        for half, m0, m1, want, rule in (
+                ("first half, the tracker", a0, min(s["m"] + K_MS, w["m"] - 1), "contracts", "contracts"),
+                ("second half, the worked contract's view", w["m"] - 1, b0, w["worked"], "contract")):
+            if m1 <= m0 or k_why(ctx, m0, m1) or any(v is True for v in _during(ctx, ctx.rec.page.get("picked"), m0, m1)):
+                continue
+            ms = sorted({m0} | {m for k in ("view", "rule") for m, _ in changes(ctx.rec.page.get(k), m0, m1)})
+            seen = [(ctx.page("view", m), ctx.page("rule", m)) for m in ms if m > m0] or [(ctx.page("view", m1), ctx.page("rule", m1))]
+            line = "%s %s: the page showed %s (%s by %s wanted)" % (
+                ctx.at(m0 + 1), half, ", then ".join("%s by %s" % (_txt(v), _txt(r)) for v, r in seen), want, rule)
+            if (want, rule) in seen:
+                res.append(("agreed", line))
+            elif any(r in ABOVE_CONTRACTS for _, r in seen):
+                res.append(("noted", line + ": a rule above it held the view, not judged"))
+            else:
+                res.append(("differed", line))
+    return _judged(res)
+
+
+def k13(ctx):
+    """Check K13 (S5, rules.ACCEPT_BURST_S): for each accept that raised the count, the event time to that
+    contract's first objective notice (`first_ms`), or that none followed in the log; then the longest.
+    `noted` only."""
+    if not _rc1(ctx):
+        return NOT_YET
+    res, gaps = [], []
+    for e in ctx.log:
+        if e["kind"] != "contract_accepted" or e.get("new") is not True or "first_ms" not in e:
+            continue
+        if k_why(ctx, e["m"] - 1, e["m"] + K_MS):
+            continue
+        g = e.get("first_ms")
+        if _whole(g):
+            gaps.append(g)
+            res.append(("noted", "%s a contract accepted: its first objective notice %s later" % (ctx.at(e["m"]), _span(g))))
+        else:
+            res.append(("noted", "%s a contract accepted: no objective notice for it followed in the log" % ctx.at(e["m"])))
+    if gaps:
+        res.append(("noted", "the longest of %d: %s (ACCEPT_BURST_S is %d s)" % (len(gaps), _span(max(gaps)), ACCEPT_BURST_S)))
+    return _judged(res)
+
+
+def k14(ctx):
+    """Check K14 (S6, UPDATES §5.3.8): a vehicle destroyed by you while the leading contract's record has an
+    encounter with `classes` (`listed` not null): whether its class is in one of the groups' lists.
+    `noted` only, with the class named (a key of the game's records)."""
+    if not _rc1(ctx):
+        return NOT_YET
+    res = []
+    for e in ctx.log:
+        if e["kind"] != "vehicle_destroyed" or e.get("by_user") is not True or e.get("listed") is None:
+            continue
+        if k_why(ctx, e["m"] - 1, e["m"] + K_MS):
+            continue
+        res.append(("noted", "%s %s destroyed by you: %s of the leading contract's %s" % (
+            ctx.at(e["m"]), e.get("vehicle_class") or "a vehicle of no known class",
+            "in a group's list" if e["listed"] else "in no group's list",
+            "group list" if e.get("lists") == 1 else "%s group lists" % _txt(e.get("lists")))))
+    return _judged(res)
+
+
+def k15(ctx):
+    """Check K15 (W2): a "You have joined channel" notice for an own ship (`own`): the rig's presses and
+    the stream's seat reading (locomotion, crew_role, vehicle class) in the 3 minutes after. `noted` only."""
+    if not _rc1(ctx):
+        return NOT_YET
+    res = []
+    for e in ctx.log:
+        if e["kind"] != "channel_joined" or e.get("own") is not True:
+            continue
+        m, end = e["m"], e["m"] + K15_MS
+        if unseen(ctx, m - 1, end) or k_why(ctx, m - 1, m + K_MS):
+            continue
+        ps = [p for p in ctx.rec.presses if m < p["m"] <= end]
+        line = "%s an own ship's channel joined: %d press%s in 3 min%s" % (
+            ctx.at(m), len(ps), "" if len(ps) == 1 else "es",
+            ", the first %s after (%s %d)" % (_span(ps[0]["m"] - m), ps[0]["d"], ps[0]["b"]) if ps else "")
+        loco = _during(ctx, ctx.rec.tel.get("locomotion"), m, end)
+        role = _during(ctx, ctx.rec.tel.get("crew_role"), m, end)
+        seated = next((t for t, v in changes(ctx.rec.tel.get("locomotion"), m, end) if v == "SEATED"), None)
+        line += "; locomotion %s, crew_role %s" % (" then ".join(_txt(v) for v in loco), " then ".join(_txt(v) for v in role))
+        if seated is not None:
+            cls = next((v for v in _during(ctx, ctx.rec.tel.get("vehicle_class"), seated, end) if isinstance(v, str)), None)
+            line += "; seated %s after, in %s" % (_span(seated - m), cls or "no class read")
+        res.append(("noted", line))
+    return _judged(res)
+
+
 # ---------------------------------------------------------------------------- the table
 
 def _c(cid, label, bucket, fn):
@@ -2079,6 +2360,15 @@ CHECKS = (
     _c("K3", "A completed push: the done count", "Auto", k3), _c("K4", "A kill: Combat's tally rises", "Auto", k4),
     _c("K5", "A cargo objective: the done stops", "Auto", k5), _c("K6", "A buy, no contract: Cargo by bought", "Auto", k6),
     _c("K7", "A pin holds until the contract ends", "Auto", k7),
+    # Stage RC2: the checks K8 to K15 (UPDATES §8)
+    _c("K8", "A time-out end: time beside the deadline", "Auto", k8),
+    _c("K9", "A held contract named in the next log", "Auto", k9),
+    _c("K10", "Knob 4 or 5, no table job: the view", "Auto", k10),
+    _c("K11", "A law notice: its alert on the page", "Auto", k11),
+    _c("K12", "Two kinds held: the tracker, then the worked view", "Auto", k12),
+    _c("K13", "Accept to the first objective notice", "Auto", k13),
+    _c("K14", "A kill: its class in the encounter's lists", "Auto", k14),
+    _c("K15", "An own ship's channel: presses and seat", "Auto", k15),
 )
 
 

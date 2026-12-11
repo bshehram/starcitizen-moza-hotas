@@ -44,8 +44,9 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
-from . import config, pipeline, recorder
+from . import alerts, config, pipeline, recorder, rules
 from .words import clean_text
 
 STEP_MS = 1000                      # a sync whose wall offset moved more than this: the PC's clock stepped
@@ -144,6 +145,48 @@ LOG_FIELDS["vehicle_destroyed"] = ("vehicle_class", "by_user", "own", "level", "
 # pushes, 1,356 lines over the 48 recordings on this PC on Dec 10 (T596). They stay in `entries`
 # (`--json`) and in the checks' log (`--checks` evidence).
 PLAIN_HIDDEN = ("objective_upserted",)
+
+# Stage RC2 (checks K8 to K15, plan UPDATES phase 6): what the checks read of the log beyond RC1's fields.
+# One new kind, the ship channel's joined notice, with `own` (the state's own test: the channel's owner
+# is the user); the ship's name and the owner are never kept. The other facts are read as RC1's are
+# (from the state just before and just after the event), but go only into the checks' own log
+# (`log_read`'s third value, which `_context` merges into `Context.log`), not into `log_entries`, `--json`
+# or the plain printout: RC1's entries stay exactly as they were (T599, option b):
+#   `reason` on an <EndMission> line: "timeout" when its Reason[...] text is one of TIMEOUT_REASONS,
+#   "other" for any other text, null with none; never the text. `since_s`: whole seconds of event time
+#   from that contract's accept to this line, null when the log has no accept for it. `record`: the
+#   contract's row was found in briefs.json by its internal name (held in memory only, never printed);
+#   `deadline`: that row's figure as the records hold it, with no unit (UPDATES §5.6).
+#   `first_ms` on an accept that raised the count: ms of event time to that contract's first objective
+#   notice, null when none followed in the log.
+#   `was` and `tracker` on an accept, an end line, an objective notice or push: rule `contracts`'s own
+#   condition (rules._tracker; no pin, the log holds none) on the reader's state before and after the
+#   event. `worked` on an objective notice or push: the view word (rules._contract_kind) of the contract
+#   whose `worked_t` the event set (the state's own test, state._worked), else null.
+#   `listed` on `vehicle_destroyed`: when the leading contract before the line (rules.leading, no pin)
+#   has an encounter with `classes` in briefs.json, whether the destroyed class is in one of the
+#   groups' lists, else null; `lists`, how many groups have one.
+#   `alert` on a law notice (LAW_KINDS): the "kind:level" word of the alert it raised, as the page's
+#   `alerts` hold it (alerts.EVENT_ALERTS), null when it raised none (a CrimeStat decrease).
+# K9 reads two logs: the mission ids held at the end of the log before (`held_at_end`, memory only) and,
+# in the recording's own, when and how each was first named again (`again`: times and AGAIN_HOW's words).
+# Which Reason[...] text the game prints for a time-out is not seen in a log yet (UPDATES §14, S4): the
+# candidates are the game's own end-reason strings for one [game: global.ini of build 4.10.201, read
+# 2026-12-10 with tools/gamedata.py's reader, T599].
+TIMEOUT_REASONS = ("Delivery Window Expired",   # haulcargo_fail_timeout: a haul's MissionDeadline (UPDATES §5.6)
+                   "Time expired")              # hexpenetrator_incursion_failure_outoftime: the one other end
+LAW_KINDS = ("crimestat", "crime_committed", "crime_against_you", "fined", "impounded")
+VIEW_WORDS = ("combat", "cargo", "mission", "mining", "salvage")
+LOG_FIELDS["channel_joined"] = ("own",)
+K_FIELDS = {"contract_accepted": ("first_ms", "was", "tracker"), "vehicle_destroyed": ("listed", "lists")}
+K_FIELDS.update({k: ("was", "tracker") for k in END_FAMILY})
+K_FIELDS["mission_ended"] = ("reason", "since_s", "record", "deadline", "was", "tracker")
+K_FIELDS.update({k: ("was", "tracker", "worked") for k in OBJECTIVE_KINDS + ("objective_upserted",)})
+K_FIELDS.update({k: ("alert",) for k in LAW_KINDS})
+AGAIN_HOW = {"contract_accepted": "accepted anew", "objective_upserted": "an objective push", "mission_marker": "a marker line"}
+AGAIN_HOW.update({k: "an objective notice" for k in OBJECTIVE_KINDS})
+AGAIN_HOW.update({k: "an end line" for k in END_FAMILY})
+BRIEFS = config.REFERENCE_DIR / "briefs.json"
 
 
 # ---------------------------------------------------------------------------- finding recordings
@@ -738,10 +781,16 @@ class _FactReader(pipeline.LogReader):
     events are kept (keep_events), so an event's id names it until the reader goes. Mission ids are
     held in memory only, to group the end lines (`lines`); no fact is an id."""
 
-    def __init__(self, *a, **k):
+    def __init__(self, *a, briefs=None, prev_ids=(), **k):
         self.facts = {}                    # id(event) -> {field: value}
         self._ends = {}                    # mission id -> [family, ...] (memory only)
         self._enders = []                  # (id(event), mission id) of each line that ended a contract
+        self.kfacts = {}                   # stage RC2: id(event) -> K_FIELDS' values (the checks' log only)
+        self._briefs = briefs              # briefs.json read whole (`load_briefs`), or None
+        self._prev = set(prev_ids or ())   # K9: mission ids held at the end of the log before (memory only)
+        self._named = set()
+        self.again = []                    # K9: (t, how) of the first line naming each of them again
+        self._first = {}                   # K13: mission id -> (id(accept), t) still awaiting a notice
         super().__init__(*a, **k)
 
     def _new_state(self):
@@ -749,10 +798,13 @@ class _FactReader(pipeline.LogReader):
         plain = st.apply
 
         def apply(ev):
-            pre = self._before(st, ev)
+            self._again(ev)
+            pre, kpre = self._before(st, ev), self._kbefore(st, ev)
             out = plain(ev)
             if pre is not None:
                 self.facts[id(ev)] = self._after(st, ev, pre)
+            if kpre is not None:
+                self.kfacts[id(ev)] = self._kafter(st, ev, kpre)
             return out
         st.apply = apply
         return st
@@ -769,6 +821,8 @@ class _FactReader(pipeline.LogReader):
                 o = next((o for o in (c or {}).get("objectives") or () if o.get("id") == ev.objective_id), None)
                 pre["notice"] = "none" if o is None else ("open" if o.get("state") == "active" else "done")
             return pre
+        if k == "channel_joined":
+            return {}
         if k == "vehicle_destroyed":
             pid = st.me.get("player_id")
             return {"own": ev.vehicle_id in st.vehicles or (pid is not None and ev.owner_id == pid),
@@ -800,6 +854,8 @@ class _FactReader(pipeline.LogReader):
                 f["up"] = _done(c) > pre["done"]
             if k == "objective_upserted":
                 f["state"], f["notice"] = PUSH_STATES.get(ev.state, "other"), pre["notice"]
+        elif k == "channel_joined":                  # stage RC2 (K15): the state's own test, `_mine(owner)`
+            f["own"] = bool(st.ship) and st.ship.get("own") is True
         elif k == "vehicle_destroyed":
             d0, c0 = pre["tally"]
             d1, c1 = _tally_sum(st)
@@ -808,6 +864,68 @@ class _FactReader(pipeline.LogReader):
             lv = ev.level_to
             f["level"] = lv if isinstance(lv, int) and not isinstance(lv, bool) and 0 <= lv <= 9 else None
             f["reason"] = ev.reason if ev.reason in REASONS else "other"
+        return f
+
+    def _again(self, ev):
+        """K9: the first line naming a mission id held at the end of the log before, with how it named it."""
+        mid = getattr(ev, "mission_id", None)
+        if self._prev and isinstance(mid, str) and mid in self._prev and mid not in self._named:
+            self._named.add(mid)
+            self.again.append((ev.t, AGAIN_HOW.get(ev.kind, "another line")))
+
+    @staticmethod
+    def _kbefore(st, ev):
+        k = ev.kind
+        if k not in K_FIELDS:
+            return None
+        pre = {}
+        if "tracker" in K_FIELDS[k]:
+            pre["was"] = _tracker_now(st)
+        if "worked" in K_FIELDS[k]:
+            c = _contract_of(st, getattr(ev, "mission_id", None))
+            pre["c"], pre["wt"] = c, (c or {}).get("worked_t")
+        if k == "vehicle_destroyed":
+            pre["lead"] = rules.leading(st, None)
+        if k in LAW_KINDS:
+            pre["note"] = st.notable[-1] if st.notable else None
+        return pre
+
+    def _kafter(self, st, ev, pre):
+        k, f = ev.kind, {}
+        if "tracker" in K_FIELDS[k]:
+            f["was"], f["tracker"] = pre["was"], _tracker_now(st)
+        if "worked" in K_FIELDS[k]:
+            c = pre["c"] if pre["c"] is not None else _contract_of(st, getattr(ev, "mission_id", None))
+            wt = (c or {}).get("worked_t")
+            f["worked"] = _view_word(c) if c is not None and wt is not None and wt != pre["wt"] else None
+        mid = getattr(ev, "mission_id", None)
+        if k == "mission_ended":
+            c = st.contracts.get(mid) if mid else None
+            r = ev.reason.strip() if isinstance(ev.reason, str) else ""
+            f["reason"] = ("timeout" if r in TIMEOUT_REASONS else "other") if r else None
+            acc = (c or {}).get("accepted")
+            ok = isinstance(acc, (int, float)) and not isinstance(acc, bool) and ev.t >= acc
+            f["since_s"] = int(round(ev.t - acc)) if ok else None
+            row = _brief_row(self._briefs, (c or {}).get("internal"))
+            d = (row or {}).get("deadline")
+            f["record"], f["deadline"] = row is not None, d if _whole_num(d) else None
+        elif k == "contract_accepted":
+            f["first_ms"] = None
+            if isinstance(mid, str) and mid and (self.facts.get(id(ev)) or {}).get("new") is True:
+                self._first[mid] = (id(ev), ev.t)
+        elif k in OBJECTIVE_KINDS and isinstance(mid, str) and mid in self._first:
+            eid, t0 = self._first.pop(mid)
+            if eid in self.kfacts:
+                self.kfacts[eid]["first_ms"] = int(round((ev.t - t0) * 1000))
+        elif k == "vehicle_destroyed":
+            lists = _class_lists(self._briefs, (pre["lead"] or {}).get("internal"))
+            cls = getattr(ev, "vehicle_class", None)
+            f["lists"] = len(lists) if lists else None
+            f["listed"] = any(cls in x for x in lists) if lists and isinstance(cls, str) else None
+        elif k in LAW_KINDS:
+            last = st.notable[-1] if st.notable else None
+            spec = alerts.EVENT_ALERTS.get(last.get("kind")) if last is not None and last is not pre["note"] else None
+            f["alert"] = "%s:%s" % (spec[1], spec[0]) if spec else None
         return f
 
     def seal_facts(self):
@@ -821,17 +939,104 @@ def log_entries(path, joysticks=None, names=None):
     """(entries, preflight_ok) of one log, cut to LOG_FIELDS: each {"t": UTC ms, "kind", fields}. The log
     is read as `timeline.run` reads it, by `_FactReader` (stage RC1 part R), so a field can be read from
     the state at its event."""
+    out, ok, _k, _a = log_read(path, joysticks, names)
+    return out, ok
+
+
+def _tracker_now(st):
+    """Rule `contracts`'s condition on this state, with no pin (stage RC2, check K12): rules' own test."""
+    cs = st.current_contracts()
+    return bool(rules._tracker(SimpleNamespace(active=cs, pin_stands=False, worked=rules._worked_since_accept(cs))))
+
+
+def _view_word(c):
+    v = rules._contract_kind(c)
+    return v if v in VIEW_WORDS else "other"
+
+
+def _whole_num(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < NUM_MAX
+
+
+def load_briefs(path=None):
+    """briefs.json read whole (checks K8 and K14: the slim loader in RefData drops an encounter's
+    `classes`, ruling U36), or None when it cannot be read. Read once per file and change."""
+    p = Path(path) if path else BRIEFS
+    try:
+        st = p.stat()
+        key = (str(p), st.st_size, st.st_mtime_ns)
+        if key not in _BRIEF_CACHE:
+            _BRIEF_CACHE.clear()
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            _BRIEF_CACHE[key] = doc if isinstance(doc, dict) else None
+        return _BRIEF_CACHE[key]
+    except (OSError, ValueError):
+        return None
+
+
+_BRIEF_CACHE = {}
+
+
+def _brief_row(briefs, internal):
+    """A contract's row by its internal name (a sub row: its parent's, as RefData.brief_row), or None."""
+    cs = (briefs or {}).get("contracts")
+    if not isinstance(cs, dict) or not isinstance(internal, str):
+        return None
+    row = cs.get(internal)
+    if not isinstance(row, dict):
+        return None
+    parent = cs.get(row.get("sub_of")) if isinstance(row.get("sub_of"), str) else None
+    return parent if isinstance(parent, dict) else row
+
+
+def _class_lists(briefs, internal):
+    """The group lists of a contract's encounter `classes` (UPDATES §5.3.8), the null entries left out;
+    None with no row, no encounter or no list."""
+    row = _brief_row(briefs, internal)
+    enc = ((briefs or {}).get("encounters") or {}).get(row.get("encounter")) if row and isinstance(row.get("encounter"), str) else None
+    lists = [x for x in (enc or {}).get("classes") or () if isinstance(x, list)] if isinstance(enc, dict) else []
+    return lists or None
+
+
+def held_at_end(path, joysticks=None, names=None):
+    """Check K9: the mission ids of the contracts active at the end of a log (memory only, never printed)."""
+    from . import timeline
+    key = str(path)
+    try:
+        st = Path(path).stat()
+        key = (key, st.st_size, st.st_mtime_ns)
+    except OSError:
+        return set()
+    if key not in _HELD_CACHE:
+        reader = pipeline.LogReader(path, names if names is not None else timeline.load_names(), keep_events=False,
+                                    joysticks=joysticks)
+        while reader.poll() == "read":
+            pass
+        reader.finish()
+        _HELD_CACHE.clear()
+        _HELD_CACHE[key] = {c["mission_id"] for c in reader.state.contracts.values()
+                            if c.get("status") == "active" and isinstance(c.get("mission_id"), str)}
+    return set(_HELD_CACHE[key])
+
+
+_HELD_CACHE = {}
+
+
+def log_read(path, joysticks=None, names=None, briefs=None, prev_ids=()):
+    """(entries, preflight_ok, kfacts, again): `log_entries`' two values; stage RC2's K_FIELDS for each
+    entry, in a list beside them (the checks' log only); and check K9's namings, [(UTC ms, how)] of the
+    first line naming each of `prev_ids` (the ids held at the end of the log before) again."""
     from . import timeline
     if not timeline.is_session_log(path):
         raise SystemExit("%s is a launcher shader-cache run, not a game session" % Path(path).name)
     reader = _FactReader(path, names if names is not None else timeline.load_names(), keep_events=True,
-                         joysticks=joysticks)
+                         joysticks=joysticks, briefs=briefs, prev_ids=prev_ids)
     while reader.poll() == "read":
         pass
     reader.finish()
     reader.seal_facts()
     expected = joysticks if joysticks is not None else config.EXPECTED_JOYSTICKS
-    out = []
+    out, ks = [], []
     for ev in reader.events:
         kind = ev.kind
         if kind not in LOG_FIELDS:
@@ -841,7 +1046,10 @@ def log_entries(path, joysticks=None, names=None):
         for f in LOG_FIELDS[kind]:
             e[f] = facts.get(f) if f in FACT_FIELDS else _log_field(ev, f, expected)
         out.append(e)
-    return out, reader.state.preflight.get("ok")
+        kf = reader.kfacts.get(id(ev)) or {}
+        ks.append({f: kf.get(f) for f in K_FIELDS.get(kind, ())})
+    again = [(int(round(t * 1000)), how) for t, how in reader.again]
+    return out, reader.state.preflight.get("ok"), ks, again
 
 
 def _log_field(ev, f, expected):
@@ -1222,12 +1430,32 @@ def _context(path, data_dir, live, rows, caps, joysticks, tz, names, vtol_before
     from . import recordcheck
     rec = load(path, data_dir)
     log_path, how = log_for(rec, live, rows)
-    log, ok = ([], None)
+    log, ok, ks, again, held = [], None, [], [], set()
     if log_path is not None:
-        log, ok = log_entries(log_path, joysticks=joysticks, names=names)
-    ctx = recordcheck.Context(rec, log, ok, caps, tz, vtol_before)
+        prev = _log_before(live, rows, log_path)
+        held = held_at_end(prev, joysticks, names) if prev is not None else set()
+        log, ok, ks, again = log_read(log_path, joysticks=joysticks, names=names, briefs=load_briefs(), prev_ids=held)
+    # Stage RC2: the checks' log gains K_FIELDS; the printout (`log_raw`) keeps RC1's entries
+    ctx = recordcheck.Context(rec, [dict(e, **k) for e, k in zip(log, ks)], ok, caps, tz, vtol_before)
     ctx.how, ctx.log_raw = how, log
+    ctx.again = {"held": len(held), "again": again} if held else None
     return ctx
+
+
+def _log_before(live, rows, log_path):
+    """Check K9: the game session's log just before `log_path` among `rows` (timeline.list_sessions',
+    by start), or None."""
+    from . import timeline
+    rs = sorted((r for r in rows or () if r.get("start") is not None), key=lambda r: r["start"])
+    i = next((n for n, r in enumerate(rs) if _row_path(live, r) == log_path), None)
+    for r in reversed(rs[:i] if i else ()):
+        p = _row_path(live, r)
+        try:
+            if timeline.is_session_log(p):
+                return p
+        except OSError:
+            continue
+    return None
 
 
 def vtol_history(paths):

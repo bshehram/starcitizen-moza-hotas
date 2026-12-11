@@ -26,7 +26,8 @@ TZ = timezone(timedelta(hours=-8))
 SAMPLE = HERE / "samples" / "record"
 RUN = "run-2026-12-03T15-41-19-123Z.jsonl"
 T0 = int(datetime(2026, 12, 3, 15, 41, 19, 123000, tzinfo=timezone.utc).timestamp() * 1000)
-K_CHECKS = ("K1", "K2", "K3", "K4", "K5", "K6", "K7")     # stage RC1 part R: after the 54 (test_recordcheck_k)
+K_CHECKS = ("K1", "K2", "K3", "K4", "K5", "K6", "K7",     # stage RC1 part R: after the 54 (test_recordcheck_k)
+            "K8", "K9", "K10", "K11", "K12", "K13", "K14", "K15")    # stage RC2: after K7
 CANARIES = ("CanaryHandle_Q7", "canaryshard", "CanaryOther_9", "192.0.2.77", "SECRETTITLE", "03 Dec 26", "Build(")
 
 
