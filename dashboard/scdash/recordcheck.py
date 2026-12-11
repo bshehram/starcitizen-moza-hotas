@@ -1664,8 +1664,10 @@ def m13(ctx):
 # Plan UPDATES phase 6, §8's check table (UP-R47): each comes up at a log entry (recordread.LOG_FIELDS,
 # its facts read from the state at that entry) and compares the page's projection (the `page` lines'
 # keys of stage RC1) within K_MS of the recording's clock after the entry's moment. Not judged (`not
-# yet`): a moment with no page line yet, no page open (`clients` not a positive whole number) or the
-# readouts stale (`stale` true), at the moment or at any change through the window (`k_why`). Counts
+# yet`): a window the recording did not observe whole (`unseen`: it ends inside the window, or lines
+# were dropped there; review T591 F1), a moment with no page line yet, no page open (`clients` not a
+# positive whole number) or the readouts stale (`stale` true), at the moment or at any change through
+# the window (`k_why`). Counts
 # moved by entries less than K_MS apart are judged together (`_clusters`): the page's count after the
 # last of them against the count before the first plus their moves, so two accepts in one poll are
 # not read as one count missed. A recording whose page lines never held the key a check reads (one
@@ -1686,7 +1688,12 @@ def _whole(v):
 
 
 def k_why(ctx, m0, m1):
-    """Why checks K1 to K7 cannot read the page from `m0` to `m1` (None when they can)."""
+    """Why checks K1 to K7 cannot read the page from `m0` to `m1` (None when they can): first `unseen`, as
+    the older checks ask it (the recording ends inside the window, or lines were dropped there: review
+    T591 F1), then no page line yet, no page open or the page stale."""
+    why = unseen(ctx, m0, m1)
+    if why:
+        return why
     page = ctx.rec.page
     if not any(s and s[0][0] <= m0 for s in page.values()):
         return "no page line yet"
@@ -1774,7 +1781,9 @@ def k1(ctx):
 def k2(ctx):
     """Check K2: a contract's end (the line that ended it, `ends`) lowers `held` by one within 5 s and, on
     the tracker, its newest ended row reads the end's word. A `noted` line says which end lines came for
-    that contract (`lines`: the notice, the <EndMission> line, the push)."""
+    that contract (`lines`: the notice, the <EndMission> line, the push). The word is judged on a change
+    (review T591 S4): a word that did not change and already read the end's word (an earlier end's) is
+    `noted`, not judged, since a page line repeating a value writes nothing."""
     if "held" not in ctx.rec.page:
         return NOT_YET
     res = []
@@ -1797,8 +1806,12 @@ def k2(ctx):
             res.append(r)
         views = _during(ctx, ctx.rec.page.get("view"), m0 - 1, m1)
         if "contracts" in views and len(ends) == 1 and ends[0].get("end"):
-            words = [v for v in _during(ctx, ctx.rec.page.get("ended"), m0 - 1, m1)[1:] if v is not None] or \
-                [value_at(ctx.rec.page.get("ended"), m1)]
+            words = [v for v in _during(ctx, ctx.rec.page.get("ended"), m0 - 1, m1)[1:] if v is not None]
+            if not words and value_at(ctx.rec.page.get("ended"), m1) == ends[0]["end"]:
+                res.append(("noted", "%s the tracker's newest ended row: %s, unchanged, an earlier end's word: "
+                                     "not judged" % (ctx.at(m0), _txt(ends[0]["end"]))))
+                continue
+            words = words or [value_at(ctx.rec.page.get("ended"), m1)]
             ok = ends[0]["end"] in words
             res.append(("agreed" if ok else "differed", "%s the tracker's newest ended row: %s (%s wanted)" % (
                 ctx.at(m0), " ".join(_txt(w) for w in words), ends[0]["end"])))
@@ -1873,17 +1886,22 @@ def k4(ctx):
 
 def k5(ctx):
     """Check K5: an objective complete notice on a cargo contract (`cargo`) raises Cargo's manifest done
-    stops (`manifest`'s third number) within 5 s, counted with the push that completed it first. Not
-    judged when the notice completed nothing (a push did, more than 5 s before), and `noted` rather than
-    `differed` when the stop rows moved or may be cut (MANIFEST_ROWS). `noted` lines (S7, S8): whether a
-    reward line followed within K_REWARD_MS, and the stops counted before and after."""
+    stops (`manifest`'s third number) within 5 s, counted with the push that completed it first: a notice
+    with `up` false logged within K_MS after a cargo push that completed an open objective joins that
+    push's group, moving nothing itself (review T591 F2; the entries carry no id, so the time ties them
+    [inferred]). Not judged when the notice completed nothing (a push did, more than 5 s before), and
+    `noted` rather than `differed` when the stop rows moved or may be cut (MANIFEST_ROWS). `noted` lines
+    (S7, S8): whether a reward line followed within K_REWARD_MS, and the stops counted before and after."""
     if "manifest" not in ctx.rec.page:
         return NOT_YET
     res = []
     notices = [e for e in ctx.log if e["kind"] == "objective_complete" and e.get("cargo") is True]
     if not notices:
         return NOT_YET
-    for cl in _clusters(_done_moves(ctx, cargo=True)):
+    moves = _done_moves(ctx, cargo=True)
+    pushes = [m for m, _, x in moves if x["kind"] == "objective_upserted"]
+    late = [(e["m"], 0, e) for e in notices if e.get("up") is False and any(p <= e["m"] <= p + K_MS for p in pushes)]
+    for cl in _clusters(moves + late):
         mine = [x for _, _, x in cl if x["kind"] == "objective_complete"]
         if not mine:
             continue
@@ -1900,8 +1918,7 @@ def k5(ctx):
         if r:
             res.append(r)
     for e in notices:
-        if e.get("up") is False and not any(x["m"] <= e["m"] <= x["m"] + K_MS for x in
-                                            (y for _, _, y in _done_moves(ctx, cargo=True))):
+        if e.get("up") is False and not any(x["m"] <= e["m"] <= x["m"] + K_MS for x in (y for _, _, y in moves)):
             if not k_why(ctx, e["m"] - 1, e["m"] + K_MS):
                 res.append(("noted", "%s a cargo objective complete that completed nothing new: not judged" % ctx.at(e["m"])))
     return _judged(res)
@@ -1941,10 +1958,37 @@ def k6(ctx):
     return _judged(res)
 
 
+LEAD_VIEWS = ("now", "mission", "contracts")          # views.leading_contract, the tracker's first row (check K7)
+OWN_VIEWS = ("mining", "salvage", "combat", "cargo")   # views.own_contract: the leading one only of their kind
+
+
+def _pin_read(ctx, m, seen):
+    """Check K7 (review T591 F3a): (m, `pinned` at `m`, whether the block drawn at `m` is the pinned
+    contract's). Now, Mission and the tracker draw the leading contract, the pinned one while its pin
+    stands (views.leading_contract, views._held_order); Mining, Salvage, Combat and Cargo draw it only when
+    it is of their kind, else the newest contract of that kind (views.own_contract). So there the block is
+    known to be the pinned one only in a view where `pinned` read true in the watch (`seen`: the leading
+    contract is the same one all through it) or with one contract held (`held` 1). A true reading is."""
+    v, view = ctx.page("pinned", m), ctx.page("view", m)
+    return m, v, v is True or view in LEAD_VIEWS or (view in OWN_VIEWS and (view in seen or ctx.page("held", m) == 1))
+
+
+def _pin_moments(ctx, lo, hi):
+    """Check K7: each change of `pinned`, `view` or `held` with lo < m <= hi, in order."""
+    page = ctx.rec.page
+    return sorted({m for k in ("pinned", "view", "held") for m, _ in changes(page.get(k), lo, hi)})
+
+
 def k7(ctx):
     """Check K7: a `pin set` mark is followed by `pinned` true within 5 s, and `pinned` is not false at any
     later page line (with a page open) until a contract's end (`ends`), a `pin cleared` or another `pin
-    set` mark. A null `pinned` (no contract block drawn) is no answer: `noted` when it never read true."""
+    set` mark. A null `pinned` (no contract block drawn) is no answer: `noted` when it never read true.
+    Only the pinned contract's own block is read (review T591 F3a, `_pin_read`): a block that may be
+    another contract's is no answer either way. A contract's end from K_MS before the pin set on: a false
+    reading from K_MS before that end on is the end's, no verdict (F3b; the slack is K_MS, the window every
+    K check gives a log moment and the page). The watch also stops DROP_SLACK_MS before a `drop` line
+    (F1: the lines dropped before it may have held a false), and it starts at the first true reading
+    (T596: a false after it inside the 5 s was missed)."""
     if "pinned" not in ctx.rec.page:
         return NOT_YET
     res = []
@@ -1954,20 +1998,42 @@ def k7(ctx):
         m0, m1 = x["m"] - 1, x["m"] + K_MS
         if k_why(ctx, m0, m1):
             continue
-        s = ctx.rec.page.get("pinned")
-        vals = [v for _, v in changes(s, m0, m1)] or [value_at(s, m1)]
-        if True not in vals:
-            res.append(("differed" if False in vals else "noted", "%s pin set: pinned %s within 5 s" % (
-                ctx.at(x["m"]), " ".join(_txt(v) for v in vals))))
-            continue
+        end = next((m for m in ends if m > x["m"] - K_MS), None)
+        cut = None if end is None else end - K_MS          # a false at or after this is the end's (F3b)
         stop = min([y["m"] for y in marks if y["m"] > x["m"]] + [m for m in ends if m > x["m"]] + [ctx.rec.last_m + 1])
-        bad = [m for m, v in changes(s, m1, stop - 1) if v is False and not k_why(ctx, m, m)]
+        gap = next((d["m"] - DROP_SLACK_MS for d in ctx.rec.drops if d["m"] > m1), None)
+        until = stop if gap is None else min(stop, gap)
+        seen = {ctx.page("view", m) for m in _pin_moments(ctx, m0, until - 1) + ([m1] if m1 < until else [])
+                if ctx.page("pinned", m) is True}
+        first = [_pin_read(ctx, m, seen) for m in _pin_moments(ctx, m0, m1)] or [_pin_read(ctx, m1, seen)]
+        vals = [v for _, v, _ in first]
+        if True not in vals:
+            line = "%s pin set: pinned %s within 5 s" % (ctx.at(x["m"]), " ".join(_txt(v) for v in vals))
+            false = [(m, ok) for m, v, ok in first if v is False]
+            if any(ok and (cut is None or m < cut) for m, ok in false):
+                res.append(("differed", line))
+            elif any(ok for _, ok in false):
+                res.append(("noted", line + ", from 5 s before a contract's end at %s: not judged" % ctx.at(end)))
+            elif false:
+                res.append(("noted", line + ", on a view that may show another contract (%s): not judged" % " ".join(
+                    sorted({_txt(ctx.page("view", m)) for m, _ in false}))))
+            else:
+                res.append(("noted", line))
+            continue
+        t1 = next(m for m, v, _ in first if v is True)
+        bad = [m for m, v, ok in (_pin_read(ctx, m, seen) for m in _pin_moments(ctx, t1, until - 1))
+               if v is False and ok and (cut is None or m < cut) and not k_why(ctx, m, m)]
         if bad:
             res.append(("differed", "%s pin set: pinned true, then false at %s before any end or clear" % (
                 ctx.at(x["m"]), ctx.at(bad[0]))))
+            continue
+        if cut is not None and cut < until:
+            kept = "5 s before a contract's end at %s" % ctx.at(end)
+        elif gap is not None and gap < stop:
+            kept = "%s, where lines were dropped" % ctx.at(gap)
         else:
-            res.append(("agreed", "%s pin set: pinned true within 5 s and kept until %s" % (
-                ctx.at(x["m"]), ctx.at(stop) if stop <= ctx.rec.last_m else "the recording's end")))
+            kept = ctx.at(stop) if stop <= ctx.rec.last_m else "the recording's end"
+        res.append(("agreed", "%s pin set: pinned true within 5 s and kept until %s" % (ctx.at(x["m"]), kept)))
     return _judged(res)
 
 

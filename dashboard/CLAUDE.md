@@ -5753,21 +5753,28 @@ right since [seen, the game closed]):
     test read before the line), `level` (the level it went to, 0 to 9), `reason` (`REASONS`: Combat,
     Collision, SelfDestruct, GameRules, Ejection, else "other").
 
-  These print in the timeline as other log fields do.
+  These print in the timeline as other log fields do, except the `objective_upserted` lines, which the
+  plain `record` printout leaves out (`recordread.PLAIN_HIDDEN`, the lead's ruling on review T591 G1:
+  1,356 of them over the 48 recordings on this PC on Dec 10); they stay in `--json`'s entries and in
+  the checks' log.
 - **The checks K1 to K7 (stage RC1 part R).** `recordcheck.CHECKS` has seven rows after M13, bucket
   "Auto" (61 items in all; the pinned 54 are the rest). Each comes up at a log entry and reads the page's
   projection within `K_MS` (5,000 ms of the recording's clock) after its moment. Not judged (`not yet`):
   a recording whose page lines never held the key the check reads (one from before RC1; a key always null
-  is not kept as a series either), and a moment with no page line yet, no page open (`clients` not a
-  positive whole number) or the readouts stale (`stale` true), at the moment or at any change through the
-  window (`k_why`). Counts moved by entries less than 5 s apart are judged together (`_clusters`): the
+  is not kept as a series either), a window the recording did not observe whole (`unseen`, asked first,
+  as the older checks ask it: the recording ends inside the window, or lines were dropped there; review
+  T591 F1), and a moment with no page line yet, no page open (`clients` not a positive whole number) or
+  the readouts stale (`stale` true), at the moment or at any change through the window (`k_why`). Counts
+  moved by entries less than 5 s apart are judged together (`_clusters`): the
   count after the last against the count before the first plus their moves. Evidence names times and
   counts only.
   - **K1** (`held`): an accept with `new` raises `held` by one; `noted` when `held` was null before; an
     accept and an end within 5 s are `noted`, not judged one by one.
   - **K2** (`held`, `ended`): the line with `ends` lowers `held` by one; on the tracker (view
-    "contracts" in the window) the newest ended row's word is the line's `end`; always a `noted` line
-    naming the end lines that came (`lines`).
+    "contracts" in the window) the newest ended row's word is the line's `end`, judged on a change: a
+    word that did not change and already read the end's (an earlier end's) is `noted`, not judged, since
+    a page line repeating a value writes nothing (review T591 S4); always a `noted` line naming the end
+    lines that came (`lines`).
   - **K3** (`obj`, first number): a completed push with `notice` open raises the done count (counted
     with an `objective_complete` that has `up`); judged only with `held` 1 through the window; a push
     with `notice` none or done is `noted`.
@@ -5775,7 +5782,9 @@ right since [seen, the game closed]):
     crippled count (level 1, not judged with a destroying line within 5 s); a `noted` line with the
     reason word.
   - **K5** (`manifest`, third number): an `objective_complete` with `cargo` raises the done stops,
-    counted with the cargo push that completed it first; `noted` instead of `differed` when the stop
+    counted with the cargo push that completed it first: a notice with `up` false logged within 5 s
+    after a cargo push that completed an open objective joins that push's group, moving nothing itself
+    (review T591 F2; the entries carry no id, so the time ties them); `noted` instead of `differed` when the stop
     count moved or exceeds 16 (`MANIFEST_ROWS`, views.MAX_MANIFEST_STOPS: rows can be cut); `noted`
     lines: whether a `reward` line followed within 60 s, and the stops before and after (S7, S8).
   - **K6** (`run`, `held`, `picked`, `view`, `rule`): a `commodity_buy` with `held` 0 or null and `run`
@@ -5783,8 +5792,15 @@ right since [seen, the game closed]):
     `held` above 0; `noted` when a rule above `bought` (`ABOVE_BOUGHT`, rules.RULES's order) held the
     view, or `run` null at the buy; only `else` there is `differed`.
   - **K7** (`pinned`, the `svc` marks): a "pin set" mark is followed by `pinned` true within 5 s, and
-    `pinned` is not false at any later page line (with a page open) until a contract's end (`ends`), a
-    "pin cleared" or another "pin set"; a null `pinned` throughout is `noted`.
+    `pinned` is not false at any later page line (with a page open) from the first true until a
+    contract's end (`ends`), a "pin cleared" or another "pin set"; a null `pinned` throughout is `noted`.
+    Only the pinned contract's own block counts (review T591 F3a, `_pin_read`): Now, Mission and the
+    tracker draw the leading contract, the pinned one while its pin stands (`LEAD_VIEWS`); Mining,
+    Salvage, Combat and Cargo (`OWN_VIEWS`) draw it only when it is of their kind (views.own_contract),
+    so a false there is no answer either way unless `pinned` read true in that view during the watch or
+    `held` reads 1. A false from 5 s (`K_MS`) before a contract's end on, that end being from 5 s before
+    the pin set on, is the end's: `noted`, no verdict (F3b). The watch stops 2 s (`DROP_SLACK_MS`) before
+    a `drop` line (F1).
 
   **What K6 can and cannot tell:** with `run` recorded it knows whether a plan run was current; it
   cannot see the rule's other inputs (the game state, `BOUGHT_HOLD_S`), so any rule above `bought` after

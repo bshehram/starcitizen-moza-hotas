@@ -28,10 +28,11 @@ K_IDS = ("K1", "K2", "K3", "K4", "K5", "K6", "K7")
 
 class Rec:
     """A recording written by recorder.Recorder on a clock starting at T0: `m` in ms from its open. The
-    page is open (`clients` 1) unless `clients` says otherwise."""
+    page is open (`clients` 1) unless `clients` says otherwise; the recording closes `tail` ms after its
+    last line."""
 
-    def __init__(self, test, clients=1, drop=(), **page):
-        self.test, self.data, self.last = test, test.folder(), 1
+    def __init__(self, test, clients=1, drop=(), tail=30_000, **page):
+        self.test, self.data, self.last, self.tail = test, test.folder(), 1, tail
         self.clock = {"wall": T0 / 1000, "mono": 10**12}
         self.r = recorder.Recorder(self.data, _Log(), clock=lambda: self.clock["wall"], mono_ns=lambda: self.clock["mono"])
         self.r.open("game appeared", {"rig": "on", "tel": "on"})
@@ -48,8 +49,14 @@ class Rec:
         self.r.emit("svc", self.base + m * 10**6, {"what": what})
         return self
 
+    def lost(self, m):
+        """A `drop` line at `m`: lines were lost before it (review T591 F1)."""
+        self.last = max(self.last, m)
+        self.r.emit("drop", self.base + m * 10**6, {"d": "js1", "n": 12, "why": "queue full"})
+        return self
+
     def ctx(self, log=()):
-        self.clock["mono"] = self.base + (self.last + 30_000) * 10**6
+        self.clock["mono"] = self.base + (self.last + self.tail) * 10**6
         self.r.close("tail over")
         self.r.stop()
         self.r.join(5)
@@ -102,6 +109,52 @@ class K1(Case):
         self.assertEqual(v, "noted")
 
 
+def PUSH(m, notice="open", cargo=True):
+    return L(m, "objective_upserted", state="completed", notice=notice, cargo=cargo)
+
+
+def KILL(m, level=2):
+    return L(m, "vehicle_destroyed", vehicle_class="AEGS_Gladius", by_user=True, own=False, level=level, reason="Combat")
+
+
+class Unseen(Case):
+    """Review T591 F1: no K check says agreed or differed over a window the recording did not observe whole
+    (it closed inside it, or lines were dropped there): `k_why` asks `unseen` first."""
+
+    def cases(self, **rec):
+        return ((recordcheck.k1, Rec(self, **rec), ACC), (recordcheck.k2, Rec(self, held=1, **rec), END),
+                (recordcheck.k3, Rec(self, held=1, obj=[0, 2], **rec), lambda m: PUSH(m, cargo=False)),
+                (recordcheck.k4, Rec(self, view="combat", tally=[0, 0, 0], **rec), KILL),
+                (recordcheck.k5, Rec(self, view="cargo", manifest=[1, 2, 0, 0], **rec),
+                 lambda m: L(m, "objective_complete", cargo=True, up=True)),
+                (recordcheck.k6, Rec(self, **rec), lambda m: L(m, "commodity_buy")))
+
+    def test_an_entry_after_the_recording_closed_is_not_judged(self):
+        for fn, rec, entry in self.cases():            # the recording closes at 30 s; the entry at 61 s
+            with self.subTest(fn.__name__):
+                self.assertEqual(self.v(fn, rec, [entry(61_000)]), (None, []))
+
+    def test_an_entry_one_second_before_the_close_is_not_judged(self):
+        for fn, rec, entry in self.cases(tail=1000):
+            with self.subTest(fn.__name__):
+                self.assertEqual(self.v(fn, rec.page(10_000, clients=1), [entry(10_000)]), (None, []))
+        rec = Rec(self, tail=1000, held=1, pinned=False).svc(10_000, "pin set")
+        self.assertEqual(self.v(recordcheck.k7, rec), (None, []))
+
+    def test_dropped_lines_in_the_window_are_not_judged(self):
+        self.assertEqual(self.v(recordcheck.k1, Rec(self).page(10300, held=1), [ACC(10000)])[0], "agreed")   # the guard
+        self.assertEqual(self.v(recordcheck.k1, Rec(self).page(10300, held=1).lost(11000), [ACC(10000)]), (None, []))
+        self.assertEqual(self.v(recordcheck.k6, Rec(self).lost(12000), [L(10000, "commodity_buy")]), (None, []))
+
+    def test_k7s_watch_stops_where_lines_were_dropped(self):
+        rec = Rec(self, held=1).svc(10000, "pin set").page(10100, pinned=True).lost(21000).page(25000, pinned=False)
+        v, ev = self.v(recordcheck.k7, rec)
+        self.assertEqual(v, "agreed")
+        self.assertIn("where lines were dropped", ev[0])
+        rec = Rec(self, held=1).svc(10000, "pin set").page(10100, pinned=True).page(17000, pinned=False).lost(21000)
+        self.assertEqual(self.v(recordcheck.k7, rec)[0], "differed")                     # a false before the gap
+
+
 class K2(Case):
     def tracker(self, **f):
         return Rec(self, view="contracts", rule="contracts", held=1, **f)
@@ -124,6 +177,22 @@ class K2(Case):
         self.assertEqual(self.v(recordcheck.k2, self.tracker().page(10400, held=0),
                                 [L(10000, "contract_complete", ends=False, end="Complete", lines=None)])[0], None)
         self.assertEqual(self.v(recordcheck.k2, self.tracker(clients=0).page(10400, held=0), [END(10000)])[0], None)
+
+    def test_the_word_must_change(self):
+        """Review T591 S4: a word left from an earlier end, unchanged, is no answer (a page line repeating a
+        value writes nothing); a word left from an earlier end that is not the end's still differs."""
+        v, ev = self.v(recordcheck.k2, Rec(self, view="contracts", rule="contracts", held=2, ended="Complete").page(10400, held=1), [END(10000)])
+        self.assertEqual(v, "agreed")                                                    # the count
+        word = [x for x in ev if "ended row" in x]
+        self.assertEqual(len(word), 1, ev)
+        self.assertIn("unchanged, an earlier end's word: not judged", word[0])
+        v, ev = self.v(recordcheck.k2, Rec(self, view="contracts", rule="contracts", held=2, ended="Failed").page(10400, held=1), [END(10000)])
+        self.assertEqual(v, "differed")
+        self.assertTrue(any("Failed (Complete wanted)" in x for x in ev), ev)
+        v, ev = self.v(recordcheck.k2, Rec(self, view="contracts", rule="contracts", held=2, ended="Failed").page(10400, held=1, ended="Complete"),
+                       [END(10000)])
+        self.assertEqual(v, "agreed")
+        self.assertTrue(any("Complete (Complete wanted)" in x for x in ev), ev)
 
     def test_off_the_tracker_only_the_count(self):
         v, ev = self.v(recordcheck.k2, Rec(self, held=1).page(10400, held=0), [END(10000, kind="mission_ended_push")])
@@ -187,6 +256,22 @@ class K5(Case):
                                 [L(10000, "objective_complete", cargo=False, up=True)])[0], None)
         self.assertEqual(self.v(recordcheck.k5, Rec(self, clients=0, view="cargo", manifest=[1, 2, 0, 0]), [self.done(10000)])[0], None)
 
+    def test_a_notice_logged_after_its_push_is_counted_with_it(self):
+        """Review T591 F2: the push completes the objective first, so its notice comes with `up` false; it
+        joins the push's group, and K5 judges the pair (both orders)."""
+        rec = Rec(self, view="cargo", manifest=[1, 2, 0, 0]).page(10300, manifest=[1, 2, 1, 0])
+        v, ev = self.v(recordcheck.k5, rec, [PUSH(10000), self.done(10050, up=False)])
+        self.assertEqual(v, "agreed")
+        self.assertTrue(any("(2 entries within 5 s)" in x and "(1 wanted)" in x for x in ev), ev)
+        rec = Rec(self, view="cargo", manifest=[1, 2, 0, 0])
+        self.assertEqual(self.v(recordcheck.k5, rec, [PUSH(10000), self.done(10050, up=False)])[0], "differed")
+        rec = Rec(self, view="cargo", manifest=[1, 2, 0, 0]).page(10300, manifest=[1, 2, 1, 0])
+        self.assertEqual(self.v(recordcheck.k5, rec, [self.done(10000), PUSH(10050, notice="done")])[0], "agreed")
+        rec = Rec(self, view="cargo", manifest=[1, 2, 0, 0]).page(10300, manifest=[1, 2, 1, 0])   # 6 s after: not its
+        v, ev = self.v(recordcheck.k5, rec, [PUSH(10000), self.done(16000, up=False)])
+        self.assertEqual(v, "noted")
+        self.assertTrue(any("completed nothing new" in x for x in ev), ev)
+
     def test_moving_rows_are_noted_not_differed(self):
         rec = Rec(self, view="cargo", manifest=[1, 2, 0, 0]).page(10300, manifest=[1, 1, 0, 0])
         self.assertEqual(self.v(recordcheck.k5, rec, [self.done(10000)])[0], "noted")
@@ -234,6 +319,38 @@ class K7(Case):
         self.assertEqual(self.v(recordcheck.k7, rec)[0], "agreed")
         rec = Rec(self).page(5000, pinned=True).page(6000, pinned=None).svc(10000, "pin set")
         self.assertEqual(self.v(recordcheck.k7, rec)[0], "noted")                                    # no block drawn
+
+    def test_a_view_that_may_show_another_contract_is_no_answer(self):
+        """Review T591 F3a: Mining, Salvage, Combat and Cargo draw the pinned contract only when it is of their
+        kind; with two held and no true read there, their block may be another contract's."""
+        def pin(**f):
+            return Rec(self, held=2, **f).svc(10000, "pin set").page(10100, pinned=True)
+        self.assertEqual(self.v(recordcheck.k7, pin().page(20000, view="combat", pinned=False))[0], "agreed")
+        self.assertEqual(self.v(recordcheck.k7, pin().page(20000, view="combat", pinned=False)
+                                .page(22000, view="now"))[0], "differed")            # back on Now, still false
+        self.assertEqual(self.v(recordcheck.k7, pin().page(20000, view="combat", pinned=False, held=1))[0], "differed")
+        self.assertEqual(self.v(recordcheck.k7, pin(view="cargo").page(20000, pinned=False))[0], "differed")  # true there
+        v, ev = self.v(recordcheck.k7, Rec(self, held=2, view="combat", pinned=False).svc(10000, "pin set"))
+        self.assertEqual(v, "noted")
+        self.assertIn("may show another contract (combat)", ev[0])
+        self.assertEqual(self.v(recordcheck.k7, Rec(self, held=2, pinned=False).svc(10000, "pin set"))[0], "differed")
+
+    def test_a_false_by_the_contracts_end_is_the_ends(self):
+        """Review T591 F3b: a false from K_MS before a contract's end on is explained by the end."""
+        v, ev = self.v(recordcheck.k7, Rec(self, held=1, pinned=False).svc(10000, "pin set").page(10400, held=0),
+                       [END(10200)])
+        self.assertEqual(v, "noted")
+        self.assertIn("before a contract's end", ev[0])
+        rec = Rec(self, held=1).svc(10000, "pin set").page(10100, pinned=True).page(18000, pinned=False)
+        self.assertEqual(self.v(recordcheck.k7, rec, [END(20000)])[0], "agreed")
+        rec = Rec(self, held=1).svc(10000, "pin set").page(10100, pinned=True).page(14000, pinned=False)
+        self.assertEqual(self.v(recordcheck.k7, rec, [END(20000)])[0], "differed")      # 6 s before the end
+        rec = Rec(self, held=1).svc(10000, "pin set").page(10100, pinned=True).page(16000, pinned=False)
+        self.assertEqual(self.v(recordcheck.k7, rec, [END(9800)])[0], "agreed")         # the log's end just before
+
+    def test_a_false_after_the_first_true_inside_the_five_seconds_differs(self):
+        rec = Rec(self, held=1).svc(10000, "pin set").page(10100, pinned=True).page(12000, pinned=False)
+        self.assertEqual(self.v(recordcheck.k7, rec)[0], "differed")
 
 
 class Table(Case):
@@ -324,6 +441,18 @@ class LogKinds(Case):
         ])
         for e in es:
             self.assertLessEqual(set(e), {"t", "kind"} | set(recordread.LOG_FIELDS[e["kind"]]))
+
+    def test_the_plain_printout_leaves_the_objective_pushes_out(self):
+        """The lead's ruling on review T591 G1: `record`'s plain printout gains part R's fields and kinds but
+        not the objective pushes, which stay in the entries (`--json`) and the checks' log."""
+        es = self.entries()
+        rec = Rec(self).ctx().rec
+        ents = recordread.entries(rec, es)
+        out = recordread.render_text(rec, ents, tz=TZ)
+        self.assertEqual(sum(1 for e in ents if e["src"] == "LOG" and e["data"]["kind"] == "objective_upserted"), 3)
+        self.assertNotIn("objective upserted", out)
+        for said in ("objective complete cargo", "commodity buy", "contract accepted new true", "by_user true"):
+            self.assertIn(said, out)
 
     def test_nothing_private_in_the_entries_or_their_text(self):
         es = self.entries()

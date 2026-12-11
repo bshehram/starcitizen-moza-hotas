@@ -140,6 +140,10 @@ LOG_FIELDS["objective_complete"] = ("cargo", "up")
 LOG_FIELDS["objective_upserted"] = ("state", "notice", "cargo")
 LOG_FIELDS.update({"commodity_buy": (), "commodity_sell": ()})
 LOG_FIELDS["vehicle_destroyed"] = ("vehicle_class", "by_user", "own", "level", "reason")
+# Log kinds the plain `record` printout leaves out (the lead's ruling on review T591 G1): the objective
+# pushes, 1,356 lines over the 48 recordings on this PC on Dec 10 (T596). They stay in `entries`
+# (`--json`) and in the checks' log (`--checks` evidence).
+PLAIN_HIDDEN = ("objective_upserted",)
 
 
 # ---------------------------------------------------------------------------- finding recordings
@@ -1184,6 +1188,8 @@ def render_text(rec, ents, verdicts=None, tz=None, caps_folder=None, log_how=Non
     out.append("")
     day = fmt_day(rec.start_ms, tz) if rec.start_ms is not None else None
     for e in ents:
+        if e["src"] == "LOG" and (e.get("data") or {}).get("kind") in PLAIN_HIDDEN:
+            continue
         if fmt_day(e["t"], tz) != day:            # T278 (fault F): past local midnight, the new date on a line
             day = fmt_day(e["t"], tz)
             out.append("      %s" % day)
