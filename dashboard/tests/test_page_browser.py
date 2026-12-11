@@ -3354,6 +3354,14 @@ class SettingsInTheBrowser(unittest.TestCase):
             if kind == "rawKeyDown" and name == "Enter":
                 self.page.call("Input.dispatchKeyEvent", {"type": "char", "text": "\r", "key": "Enter"})
 
+    def click_done(self):
+        """Done as a user reaches it: scrolled into view, then a real click. Since stage F3's sixth part,
+        Frame rate capture (DECISIONS ST-14), the pop-up scrolls inside itself at 1920 x 1080 even with no
+        notice, and Done sits below the fold (its center at y 1218 in a 1080 px window, T629's probe), so a
+        click at its center reached nothing. In portrait it is in sight and the scroll moves nothing."""
+        self.page.js("document.getElementById('set-done').scrollIntoView({block: 'nearest'})")
+        self.page.click("#set-done")
+
     def mouse_at(self, x, y, kinds=("mouseMoved", "mousePressed", "mouseReleased")):
         for kind in kinds:
             self.page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
@@ -3400,7 +3408,7 @@ class SettingsInTheBrowser(unittest.TestCase):
         self.mouse_at(30, 30)                                       # the dimmed page, around the pop-up
         self.assertTrue(self.page.wait("!document.getElementById('settings').open", 3), "a click on the dimmed page")
         self.open_by_gear()
-        self.page.click("#set-done")
+        self.click_done()
         self.assertFalse(self.state()["open"])
         self.open_by_gear()
         self.page.click("#set-x")
@@ -3661,7 +3669,7 @@ class SettingsInTheBrowser(unittest.TestCase):
         self.page.click('label.seg__b:has(input[value="light"])')
         got = self.held()
         self.assertEqual(len(got), 1)
-        self.page.click("#set-done")
+        self.click_done()
         self.assertFalse(self.state()["open"])
         reason = "data/config.json changed while it was being written: nothing was changed, try again"
         self.fulfill(got[0], 503, {"error": reason})
@@ -3724,7 +3732,7 @@ class SettingsInTheBrowser(unittest.TestCase):
             self.assertIsNone(s["layMsg"], want)
             self.assertEqual(s["layHelp"], "Always %s. This window is %s (%d x %d), so the layout is at full size."
                              % (want, want, w, h))
-            self.page.click("#set-done")
+            self.click_done()
 
     def test_short_and_narrow_windows_and_the_page_behind(self):
         box = """(() => { const d = document.getElementById('settings'), b = d.querySelector('.set__box'), r = d.getBoundingClientRect();

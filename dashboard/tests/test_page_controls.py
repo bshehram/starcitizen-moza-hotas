@@ -101,8 +101,10 @@ class Static(unittest.TestCase):
     def test_dx_r34_the_fifth_part_after_layout_before_the_terminal(self):
         dlg = self.html[self.html.index('<dialog class="set"'):self.html.index("</dialog>")]
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
+        # Since stage F3 (DECISIONS ST-14) a sixth part, Frame rate capture, follows the terminal's.
         self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
-                                 ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal")])
+                                 ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
+                                 ("set-fr-h", "Frame rate capture")])
         part = dlg[dlg.index('<section class="set__part" aria-labelledby="set-ctl-h">'):]
         part = part[:part.index("</section>")]
         self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-ctl-h">', part)
@@ -529,7 +531,9 @@ class SwitchInTheBrowser(unittest.TestCase):
                         "only its own line")
 
     # --- DX-R35
-    def test_dx_r35_the_five_parts_and_done_in_the_box(self):
+    def test_dx_r35_the_six_parts_and_done_in_the_box(self):
+        """The pop-up's parts and Done, in portrait all in sight; since stage F3 six parts, the sixth
+        Frame rate capture (DECISIONS ST-14: in landscape the box scrolls and Done is below the fold)."""
         self.message(None)
         self.open_popup()
         got = {}
@@ -538,7 +542,8 @@ class SwitchInTheBrowser(unittest.TestCase):
                 self.shape(w, h, term)
                 got[(w, h, term)] = self.page.js(POPUP_BOX)
         for k, g in got.items():
-            self.assertEqual(g["items"], ["Base color", "Appearance", "Layout", "Rig controls", "Claude terminal", "Done"], k)
+            self.assertEqual(g["items"], ["Base color", "Appearance", "Layout", "Rig controls", "Claude terminal",
+                                          "Frame rate capture", "Done"], k)
             self.assertTrue(g["inWindow"], (k, g))
         for term in ("on", "off"):
             g = got[(1080, 1920, term)]

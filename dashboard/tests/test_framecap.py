@@ -7,6 +7,7 @@ with the game closed).
 
     python -m unittest discover -s dashboard/tests -p "test_framecap.py"
 """
+import scdash_testlib  # noqa: F401  (the browser tripwire and the service fence)
 import collections
 import json
 import math
