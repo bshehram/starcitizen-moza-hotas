@@ -19,7 +19,10 @@ happened in.
 **Where the rest is.** What was decided while the dashboard was built, and why, is in
 [`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
 the user (none since 2026-12-02, when the user answered the last five).
-The plans the dashboard was built from (`BUILD-HISTORY.md`, `UPDATES.md`, `SURVEY.md`) and the designs and captures of its features (`design/`) left the tree on 2026-12-11. They are in the repo's history at the tag `dashboard-build-plans`: `git show dashboard-build-plans:dashboard/UPDATES.md` prints one.
+The plans the dashboard was built from (`BUILD-HISTORY.md`, `UPDATES.md`, `SURVEY.md`) and the
+designs and captures of its features (`design/`) left the tree on 2026-12-11. They are in the
+repo's history at the tag `dashboard-build-plans`: `git show
+dashboard-build-plans:dashboard/UPDATES.md` prints one.
 How a crew build is run, and its traps, is in
 [`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#how-a-crew-build-is-run). What is still open (checks
 only the user can make, known limits) is in [What is still open](#what-is-still-open) below.
@@ -147,6 +150,7 @@ the code names them. A part of a stage keeps the stage's row ("CG2 part A1", "CB
 | S1 | the light look (`theme.appearance`): a second `Look` record, the status inks at 4.6:1 | Nov 29 |
 | S2 | the frame (`page.orientation`): a forced layout drawn smaller and whole | Nov 29 |
 | S3 | the gear, the settings pop-up and `POST /api/settings` | Nov 30 |
+| S4 | the Claude terminal's switch, in the two parts S4-A and S4-B | Nov 30 |
 | S4-A | the Claude terminal's switch, the service's side (`terminal.enabled` read live, the gate) | Nov 30 |
 | S4-B | the switch in the pop-up | Nov 30 |
 

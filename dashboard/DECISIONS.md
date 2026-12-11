@@ -1071,10 +1071,11 @@ everywhere. *Source:* also T277's plan §4.6, "Cards side by side" (git-ignored 
 room, the picked-ore cards' extra lines (crafts, quality, most-used) give way before the view's controls
 block (which rig buttons do what in Mining mode), and the line over the cards is shortened when it holds
 no switch. Found by stage P4a's review: in a seat with one target the built cards pushed the controls off
-the screen in all four frames, where the page before kept them in portrait (PICKS.md S1 ranked the
-controls to give way first). *Who:* the user, Dec 6, about 7:25 AM (the recommendation). *Turned down:*
-the controls giving way first, as PICKS.md S1 had it; captures before choosing. *Source:* review
-T343 of P4a (`.claude/scbot/notes/P4a-review/`, git-ignored). PICKS.md S1's level order changes with it.
+the screen in all four frames, where the page before kept them in portrait (the picks design's S1
+ranked the controls to give way first). *Who:* the user, Dec 6, about 7:25 AM (the recommendation). *Turned down:*
+the controls giving way first, as that design had it; captures before choosing. *Source:* review
+T343 of P4a (`.claude/scbot/notes/P4a-review/`, git-ignored); the picks design, `design/picks/PICKS.md`,
+at the tag `dashboard-build-plans`, whose S1 level order changes with it.
 *Widened the same day:* the compact contract, the goal pane and the row that holds them give way
 before the controls too, which give way at 2.15, just before the readings list. In a seat with one
 plan target only that order keeps the controls in all four frames, band on and off. *Who:* the user,

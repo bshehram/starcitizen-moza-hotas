@@ -45,8 +45,8 @@ SETTLE_S = 1.0
 # A stream that is connected but silent: its last model stays this long, marked stale, then goes.
 HOLD_S = 10.0
 # The VTOL row (under Gear in the band since M3's rework; a cell of its own before), on a vehicle
-# whose VTOL the stream has shown moving. The one switch for it: the
-# Architect's reading, which the lead puts to the user (False hides it).
+# whose VTOL the stream has shown moving. The one switch for it, kept for the user to settle: the
+# Architect read the row as theirs to choose (False hides it).
 SHOW_VTOL = True
 # "Moving" is a change of the VTOL word within one stay (the vehicle's part, from its first message to
 # the seat left, the stream lost or another vehicle's key): two VTOL words read past the stay's settle

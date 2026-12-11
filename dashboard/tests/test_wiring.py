@@ -2606,6 +2606,9 @@ class ThemeFlag(WiringCase):
             self.assertIn("Already running", again.stdout)
             self.assertIn("--base 255,0,0 was not applied", again.stdout)
             self.assertIn("stop", again.stdout.split("not applied", 1)[1], "and how to apply it")
+            # The first `start` returns before the first read has sent a state, as in the test
+            # above: wait for one (failed 2 runs in 6 under load, T616's run, 2026-12-11).
+            self.assertTrue(h.wait_until(lambda: answers(self.inst.port), 10), "a state within 10 s")
             self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], BLUE)
             plain = h.cli("start", *self.inst.args())
             self.assertNotIn("not applied", plain.stdout, "nothing to say without the flag")
