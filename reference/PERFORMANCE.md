@@ -21,12 +21,12 @@ reasoning that no capture has confirmed yet.
 *Kept current. Last change: 2026-12-11.*
 
 - **Done:** the tools are installed; the game's settings and logs are read (below).
-- **Next:** the baseline capture, one session, two key presses (*The baseline capture*).
-- **Waiting on the owner:** the questions in *Decisions for the owner*. None of them blocks the
-  baseline.
-- **Not built:** the reading helper and the automatic capture (*Two helpers, if the owner wants
-  them*). Until the helper exists, Claude reads a capture with a short script, by the rules in
-  *Reading a capture*.
+- **Decided (2026-12-11):** all five questions in *Decisions for the owner* are answered. The
+  owner wants the work as automatic as possible: the dashboard captures every session by itself, and
+  Claude reads the captures afterward, so the owner presses nothing.
+- **Being built:** the reading helper and the automatic capture (*Two helpers*). The baseline is
+  the first session played once the automatic capture is live. The key-press capture in *The
+  baseline capture* is the fallback if the automatic capture cannot work.
 
 ## Rules for this work
 
@@ -340,9 +340,9 @@ answered (*Decisions for the owner*, questions 3 and 4).
   Log Users": a proposal for the kit.
 - **A3.** It keeps one summary row a second, not every frame: the second's frame count, median and
   slowest frame time, and the time in each reading. A two-hour session is then under 1 MB.
-- **A4.** It is off unless the owner's own configuration turns it on, and what starts it is decided
-  with the owner (question 4): nothing new is added to what starts with Windows without their
-  word.
+- **A4.** It is a switch in the dashboard's settings pop-up, **on by default** (the owner's word,
+  2026-12-11), read live like the dashboard's other switches. It runs inside the dashboard's
+  service, so nothing new starts with Windows.
 - **A5.** The reading helper reads its rows as it reads a capture file, per place, with the place
   taken from `Game.log` for each stretch of the session.
 
@@ -352,11 +352,11 @@ Each is asked once, the recommendation first. An answer goes into this table.
 
 | # | Question | Recommended | The other options, and what each costs | Answer |
 | --- | --- | --- | --- | --- |
-| 1 | What is the aim? | **Smoother in the busy places first** (the median and the 1 % low there), with no setting going lower in picture quality than now unless you say so for that change. | *Highest average everywhere:* favors the quiet places, where the rate is already highest. *Frames at any cost in picture:* opens changes 11 and 3 to 8 without asking each time. | |
-| 2 | Who makes a game-setting change? | **Claude writes `attributes.xml`** with the game closed, on your OK for each change, keeping a dated copy of the file outside the game's folders; the first such change is checked from files after your next session before any other is made. Window mode and resolution stay yours to change in the menu. | *You set each one in the graphics menu* at the start of a session: the game's own path, one setting to find each time. *A mix, your call per change.* | |
-| 3 | Build the reading helper? | **Yes.** One Worker stage. Every capture is then read the same way, and the comparisons are a command instead of a script written each time. | *No:* Claude reads each capture with a throwaway script by the same rules; slower, and easier to get subtly different between sessions. | |
-| 4 | Build the automatic capture? | **Yes, started by the dashboard's service when it sees the game start,** and switched off in its configuration once the plan is done. No key presses at all, every session counts, and places are matched from the log. | *A small task of its own at sign-in:* one more thing that starts with Windows. *No, the capture key only:* nothing new runs during play; two presses a session, and about two sessions per change. | |
-| 5 | May the capture app run during play? | **Yes, for the sessions that capture.** It is one more program beside the game, the same in every capture, so the comparisons hold. | *No:* the console tool instead, with an administrator prompt at its start before each session. | |
+| 1 | What is the aim? | **Smoother in the busy places first** (the median and the 1 % low there), with no setting going lower in picture quality than now unless you say so for that change. | *Highest average everywhere:* favors the quiet places, where the rate is already highest. *Frames at any cost in picture:* opens changes 11 and 3 to 8 without asking each time. || **Smoother in the busy places first** (the owner, 2026-12-11). |
+| 2 | Who makes a game-setting change? | **Claude writes `attributes.xml`** with the game closed, on your OK for each change, keeping a dated copy of the file outside the game's folders; the first such change is checked from files after your next session before any other is made. Window mode and resolution stay yours to change in the menu. | *You set each one in the graphics menu* at the start of a session: the game's own path, one setting to find each time. *A mix, your call per change.* || **Claude writes `attributes.xml`,** game closed, on the owner's OK for each change, with a dated copy kept (the owner, 2026-12-11). |
+| 3 | Build the reading helper? | **Yes.** One Worker stage. Every capture is then read the same way, and the comparisons are a command instead of a script written each time. | *No:* Claude reads each capture with a throwaway script by the same rules; slower, and easier to get subtly different between sessions. || **Yes** (the owner, 2026-12-11). |
+| 4 | Build the automatic capture? | **Yes, started by the dashboard's service when it sees the game start,** and switched off in its configuration once the plan is done. No key presses at all, every session counts, and places are matched from the log. | *A small task of its own at sign-in:* one more thing that starts with Windows. *No, the capture key only:* nothing new runs during play; two presses a session, and about two sessions per change. || **Yes, started by the dashboard's service,** as a switch in the dashboard's settings pop-up that is **on by default** (the owner, 2026-12-11). |
+| 5 | May the capture app run during play? | **Yes, for the sessions that capture.** It is one more program beside the game, the same in every capture, so the comparisons hold. | *No:* the console tool instead, with an administrator prompt at its start before each session. || **Automate as much as possible:** the dashboard captures by itself and Claude reads it, so the owner presses nothing and starts nothing (the owner, 2026-12-11). The capture app and its key are the fallback only. |
 
 **Decided by the Architect, open to change:** the two thresholds and the 60 % rule in *Reading a
 capture*; the gain rule's 10 %, 20 % and 5 %; captures of 180 seconds; the busy place before the
