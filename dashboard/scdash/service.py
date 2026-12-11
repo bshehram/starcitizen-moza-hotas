@@ -1421,9 +1421,10 @@ def page_projection(b):
     and noise figures and whether the speed is a dash (the figure is in `tel`); the alerts as kind:level
     (never their ids, titles or texts), those the user dismissed on the page included (plan DX §5.4);
     in Mining and Salvage the scan readings' figures; and since stage RC1 the eleven keys of
-    `contract_projection` (counts, bools and the board's own words, ruling U126). Only the
-    board's own words, which the views made from the reference tables and the log; no key outside
-    recorder.PAGE_KEYS and BAND_KEYS."""
+    `contract_projection` (counts, bools and the board's own words, ruling U126) and `run`, whether a
+    plan run is current on the board (its `plan.run` not null; never the run's name: check K6 reads
+    it; null on a board with no `plan`). Only the board's own words, which the views made from the
+    reference tables and the log; no key outside recorder.PAGE_KEYS and BAND_KEYS."""
     b = b if isinstance(b, dict) else {}
     v = b.get("view") if isinstance(b.get("view"), dict) else {}
     s = b.get("strip") if isinstance(b.get("strip"), dict) else {}
@@ -1468,6 +1469,8 @@ def page_projection(b):
            "balance": ro.get("balance") is not None if ro is not None else None,
            "band": band, "alerts": alerts[:recorderlib.PAGE_LIST], "scan": scan}
     out.update(contract_projection(model))
+    plan = b.get("plan")
+    out["run"] = plan.get("run") is not None if isinstance(plan, dict) else None
     return out
 
 

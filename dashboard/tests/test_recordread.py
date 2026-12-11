@@ -26,6 +26,7 @@ TZ = timezone(timedelta(hours=-8))
 SAMPLE = HERE / "samples" / "record"
 RUN = "run-2026-12-03T15-41-19-123Z.jsonl"
 T0 = int(datetime(2026, 12, 3, 15, 41, 19, 123000, tzinfo=timezone.utc).timestamp() * 1000)
+K_CHECKS = ("K1", "K2", "K3", "K4", "K5", "K6", "K7")     # stage RC1 part R: after the 54 (test_recordcheck_k)
 CANARIES = ("CanaryHandle_Q7", "canaryshard", "CanaryOther_9", "192.0.2.77", "SECRETTITLE", "03 Dec 26", "Build(")
 
 
@@ -217,7 +218,9 @@ class Outputs(unittest.TestCase):
         # inside SLOW_MS (T262 round 3: a power-up just before the recording began is not seen either)
         lights = [b for b in doc["bindings"] if b["control"] == "js2_button27"][0]
         self.assertEqual((lights["verdict"], lights["presses"][0]["why"]), ("seen", recordcheck.GUARD_WHY))
-        self.assertEqual(len(doc["checks"]), 54)
+        # the 54, and stage RC1's checks K1 to K7 after them, each `not yet` on this recording from before RC1
+        self.assertEqual(len([c for c in doc["checks"] if c["id"] not in K_CHECKS]), 54)
+        self.assertEqual([c["id"] for c in doc["checks"]][54:], list(K_CHECKS))
         # T262 R8 test 34: the verdicts pinned, `noted` (item 7) among them; the rest `not yet`
         self.assertEqual({c["id"]: c["verdict"] for c in doc["checks"] if c["verdict"] != "not yet"}, SAMPLE_CHECKS)
 
@@ -568,8 +571,9 @@ def items():
 
 class Items(Case):
     def test_54_items_with_their_buckets(self):
-        self.assertEqual({c["id"]: c["bucket"] for c in recordcheck.CHECKS}, BUCKETS)
-        self.assertEqual(len(recordcheck.CHECKS), 54)
+        # stage RC1's checks K1 to K7 come after the 54 (test_recordcheck_k.Table)
+        self.assertEqual({c["id"]: c["bucket"] for c in recordcheck.CHECKS if c["id"] not in K_CHECKS}, BUCKETS)
+        self.assertEqual(len(recordcheck.CHECKS), 54 + len(K_CHECKS))
 
     def test_each_item_came_up(self):
         fns = {c["id"]: c for c in recordcheck.CHECKS}
@@ -2070,9 +2074,9 @@ class QuitAfterTL12(Case):
         self.assertEqual(recordcheck.c27(ctx)["verdict"], "seen")
 
     def test_the_54_stay_54(self):
-        ids = [c["id"] for c in recordcheck.CHECKS]
+        ids = [c["id"] for c in recordcheck.CHECKS if c["id"] not in K_CHECKS]
         self.assertEqual(len(ids), 54)
-        self.assertEqual({c["id"]: c["bucket"] for c in recordcheck.CHECKS}, BUCKETS)
+        self.assertEqual({c["id"]: c["bucket"] for c in recordcheck.CHECKS if c["id"] not in K_CHECKS}, BUCKETS)
         titles = {c["id"]: c["label"] for c in recordcheck.CHECKS}
         self.assertEqual((titles["27"], titles["U12"]), ("Quit: launcher and window close", "Quit while the panel works"))
 

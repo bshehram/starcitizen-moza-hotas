@@ -48,7 +48,8 @@ such text out is the emitter's part (R3: the board's scrubbed words, fixed words
   only their own shape: `held`, `trades` and `cards` a whole number 0 to PAGE_COUNT; `pinned`, `brief`
   and `bought` a bool; `obj`, `tally` and `manifest` a list of 2, 3 and 4 such numbers; `ended` one of
   ENDED_WORDS; `site` a list of at most PAGE_SITE texts (cleaned, cut and judged as the other texts);
-  each also null. Any other value (a text for a count, a title for `ended`, a float, a list of
+  each also null. `run` (stage RC1 part R, for check K6: whether a plan run is current, never its
+  name) is a bool or null too. Any other value (a text for a count, a title for `ended`, a float, a list of
   another length, a number over PAGE_COUNT) is refused and counted, and the line's other keys stand.
   An emit's
   top-level keys update the projection (a key not sent keeps its value, so `{"clients": 2}` alone is
@@ -227,7 +228,7 @@ PATH_RE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|[\\/]{2}|%[a-z_][a-z0-9_]
 PAGE_KEYS = frozenset({"view", "auto", "rule", "picked", "state", "where", "ship", "mode", "master", "op",
                        "stale", "verified", "balance", "band", "alerts", "clients", "scan",
                        "held", "pinned", "obj", "ended", "tally", "brief", "site", "manifest", "trades",
-                       "bought", "cards"})
+                       "bought", "cards", "run"})
 BAND_KEYS = frozenset({"fuel", "qt", "dash", "gear", "vtol", "flight", "lights", "lamp", "power", "decoys",
                        "noise"})
 ALERT_RE = re.compile(r"[^:]{1,40}:(bad|warn|ok)")
@@ -421,6 +422,7 @@ PAGE_RULES = {
     "pinned": _rule(lambda v: v is None or isinstance(v, bool)),
     "brief": _rule(lambda v: v is None or isinstance(v, bool)),
     "bought": _rule(lambda v: v is None or isinstance(v, bool)),
+    "run": _rule(lambda v: v is None or isinstance(v, bool)),     # part R: a plan run current, never its name
     "obj": _rule(_page_counts(2)), "tally": _rule(_page_counts(3)), "manifest": _rule(_page_counts(4)),
     "ended": _rule(lambda v: v is None or (isinstance(v, str) and v in ENDED_WORDS)),
     "site": _page_site,

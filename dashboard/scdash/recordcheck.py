@@ -585,7 +585,11 @@ def _parts(_all=False, **parts):
     head = firm[0] if firm else max(got.values(), key=lambda r: ORDER.get(r["verdict"], 9))
     verdict = "not yet" if _all and not firm and len(got) < len(parts) else head["verdict"]
     asking = next((r for r in got.values() if r.get("ask")), head)
-    ev = [line for r in got.values() for line in r["evidence"]]
+    # The firm parts' lines first (Dec 10, item 9 of the 3:21 PM recording): the page part's line came
+    # thirteenth, after the rocker's press lines, and `scdash.py record --checks` prints eight, so a
+    # "page differed" printed with nothing to say why.
+    ev = [line for firm_first in (True, False) for r in got.values() if (r["verdict"] in FIRM) == firm_first
+          for line in r["evidence"]]
     return R(verdict, ev, asking.get("ask"), {k: r["verdict"] for k, r in got.items()}, asking.get("at"))
 
 
@@ -1446,7 +1450,8 @@ def u13(ctx):
     if not acc:
         return NOT_YET
     return R("seen", ["%s contract accepted (%d contract events in the log); SURVEY.md's checks are read with `timeline`"
-                      % (ctx.at(acc[0]["m"]), sum(1 for e in ctx.log if e["kind"].startswith(("contract_", "objective_"))))])
+                      % (ctx.at(acc[0]["m"]), sum(1 for e in ctx.log if e["kind"].startswith(("contract_", "objective_"))
+                                                 and e["kind"] != "objective_upserted"))])   # the count as before part R
 
 
 # ---------------------------------------------------------------------------- the MODE cell test (13)
@@ -1654,6 +1659,318 @@ def m13(ctx):
              ask="(only if a capture or you report a wrong word) Did a refresh of the dashboard ever change the MODE word?")
 
 
+# ---------------------------------------------------------------------------- checks K1 to K7 (stage RC1, part R)
+#
+# Plan UPDATES phase 6, §8's check table (UP-R47): each comes up at a log entry (recordread.LOG_FIELDS,
+# its facts read from the state at that entry) and compares the page's projection (the `page` lines'
+# keys of stage RC1) within K_MS of the recording's clock after the entry's moment. Not judged (`not
+# yet`): a moment with no page line yet, no page open (`clients` not a positive whole number) or the
+# readouts stale (`stale` true), at the moment or at any change through the window (`k_why`). Counts
+# moved by entries less than K_MS apart are judged together (`_clusters`): the page's count after the
+# last of them against the count before the first plus their moves, so two accepts in one poll are
+# not read as one count missed. A recording whose page lines never held the key a check reads (one
+# from before stage RC1; a key always null is not kept as a series either) is `not yet` for that check.
+# The evidence names times and counts only.
+
+K_MS = 5000                          # "within 5 s"
+K_REWARD_MS = 60_000                 # check K5's noted line: a reward line this soon after
+MANIFEST_ROWS = 16                   # views.MAX_MANIFEST_STOPS: past it the rows can hide a done stop
+END_LINES = {"notice": "the notice", "end_mission": "the <EndMission> line", "push": "the push"}
+END_KINDS = ("contract_complete", "contract_failed", "contract_withdrawn", "mission_ended", "mission_ended_push")
+ABOVE_BOUGHT = ("no_game", "menu", "downed", "travel", "leg", "sell", "contracts", "contract", "ship", "operator",
+                "sold_here", "refinery_here")    # rules.RULES above `bought` (check K6)
+
+
+def _whole(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def k_why(ctx, m0, m1):
+    """Why checks K1 to K7 cannot read the page from `m0` to `m1` (None when they can)."""
+    page = ctx.rec.page
+    if not any(s and s[0][0] <= m0 for s in page.values()):
+        return "no page line yet"
+    ms = [m0] + [m for m, _ in changes(page.get("clients"), m0, m1)] + [m for m, _ in changes(page.get("stale"), m0, m1)]
+    for m in ms:
+        c = value_at(page.get("clients"), m)
+        if not (_whole(c) and c > 0):
+            return "no page open at %s" % ctx.at(m)
+        if value_at(page.get("stale"), m) is True:
+            return "the page was stale at %s" % ctx.at(m)
+    return None
+
+
+def _clusters(moves):
+    """[(m, move, entry)] in groups whose members are each at most K_MS after the one before."""
+    out = []
+    for mv in sorted(moves, key=lambda x: x[0]):
+        if out and mv[0] - out[-1][-1][0] <= K_MS:
+            out[-1].append(mv)
+        else:
+            out.append([mv])
+    return out
+
+
+def _nth(v, idx):
+    if idx is None:
+        return v if _whole(v) else None
+    return v[idx] if isinstance(v, list) and len(v) > idx and _whole(v[idx]) else None
+
+
+def _after(ctx, key, idx, m0, m1):
+    """The numbers the page's `key` read from just after `m0` to `m1`: each change, else the value held."""
+    s = ctx.rec.page.get(key)
+    vals = [v for _, v in changes(s, m0, m1)] or [value_at(s, m1)]
+    return [n for n in (_nth(v, idx) for v in vals) if n is not None]
+
+
+def _count(ctx, key, idx, cl, what):
+    """One cluster against the page's count: (verdict, evidence line), or None when the page could not
+    be read through it. `noted` when there was no count before or none after (the view drew none)."""
+    m0, m1 = cl[0][0], cl[-1][0] + K_MS
+    if k_why(ctx, m0 - 1, m1):
+        return None
+    before = _nth(value_at(ctx.rec.page.get(key), m0 - 1), idx)
+    after = _after(ctx, key, idx, m0 - 1, m1)
+    move = sum(d for _, d, _ in cl)
+    head = "%s %s%s: %s %s before" % (ctx.at(m0), what, (" (%d entries within 5 s)" % len(cl)) if len(cl) > 1 else "",
+                                      key, "-" if before is None else before)
+    if before is None or not after:
+        return "noted", "%s, %s within 5 s: not judged" % (head, " ".join(str(n) for n in after) or "-")
+    want = before + move
+    ok = want in after
+    return ("agreed" if ok else "differed"), "%s, %s within 5 s (%d wanted)" % (head, " ".join(str(n) for n in after), want)
+
+
+def _judged(res):
+    return R(roll([{"verdict": v} for v, _ in res]), [line for _, line in res]) if res else NOT_YET
+
+
+def _held_moves(ctx):
+    acc = [(e["m"], 1, e) for e in ctx.log if e["kind"] == "contract_accepted" and e.get("new") is True]
+    end = [(e["m"], -1, e) for e in ctx.log if e["kind"] in END_KINDS and e.get("ends") is True]
+    return _clusters(acc + end)
+
+
+def k1(ctx):
+    """Check K1: a contract accepted (`new`: the active count rose) raises the page's `held` by one within
+    5 s. `noted` when `held` was null before; an accept and an end within 5 s are not judged one by one."""
+    if "held" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    for cl in _held_moves(ctx):
+        if not any(d > 0 for _, d, _ in cl):
+            continue
+        if any(d < 0 for _, d, _ in cl):
+            if not k_why(ctx, cl[0][0] - 1, cl[-1][0] + K_MS):
+                res.append(("noted", "%s a contract accepted and one ended within 5 s: not judged" % ctx.at(cl[0][0])))
+            continue
+        r = _count(ctx, "held", None, cl, "contract accepted")
+        if r:
+            res.append(r)
+    return _judged(res)
+
+
+def k2(ctx):
+    """Check K2: a contract's end (the line that ended it, `ends`) lowers `held` by one within 5 s and, on
+    the tracker, its newest ended row reads the end's word. A `noted` line says which end lines came for
+    that contract (`lines`: the notice, the <EndMission> line, the push)."""
+    if "held" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    for cl in _held_moves(ctx):
+        ends = [e for _, d, e in cl if d < 0]
+        if not ends:
+            continue
+        m0, m1 = cl[0][0], cl[-1][0] + K_MS
+        if k_why(ctx, m0 - 1, m1):
+            continue
+        for e in ends:
+            res.append(("noted", "%s a contract ended (%s): end lines %s" % (
+                ctx.at(e["m"]), e.get("end") or "-",
+                " and ".join(END_LINES.get(x, "another") for x in e.get("lines") or ()) or "none recorded")))
+        if any(d > 0 for _, d, _ in cl):
+            res.append(("noted", "%s a contract accepted and one ended within 5 s: not judged" % ctx.at(m0)))
+            continue
+        r = _count(ctx, "held", None, cl, "contract ended")
+        if r:
+            res.append(r)
+        views = _during(ctx, ctx.rec.page.get("view"), m0 - 1, m1)
+        if "contracts" in views and len(ends) == 1 and ends[0].get("end"):
+            words = [v for v in _during(ctx, ctx.rec.page.get("ended"), m0 - 1, m1)[1:] if v is not None] or \
+                [value_at(ctx.rec.page.get("ended"), m1)]
+            ok = ends[0]["end"] in words
+            res.append(("agreed" if ok else "differed", "%s the tracker's newest ended row: %s (%s wanted)" % (
+                ctx.at(m0), " ".join(_txt(w) for w in words), ends[0]["end"])))
+    return _judged(res)
+
+
+def _done_moves(ctx, cargo=False):
+    """The entries that raised a contract's done count: a completed push that completed an open objective
+    (`notice` open) and an objective complete notice that did (`up`); with `cargo`, a cargo contract's only."""
+    return [(e["m"], 1, e) for e in ctx.log
+            if (not cargo or e.get("cargo") is True) and (
+                (e["kind"] == "objective_upserted" and e.get("state") == "completed" and e.get("notice") == "open")
+                or (e["kind"] == "objective_complete" and e.get("up") is True))]
+
+
+def k3(ctx):
+    """Check K3: an objective push with the completed state, for an objective a notice named and still open,
+    raises the drawn block's done count (`obj`'s first number) within 5 s; judged only with one contract
+    held (with more, the drawn block may be another's). A push no notice named, or one for an objective
+    already complete, is `noted`."""
+    if "obj" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    pushes = [e for e in ctx.log if e["kind"] == "objective_upserted" and e.get("state") == "completed"]
+    for e in pushes:
+        if e.get("notice") != "open" and not k_why(ctx, e["m"] - 1, e["m"] + K_MS):
+            res.append(("noted", "%s an objective push (completed) %s" % (
+                ctx.at(e["m"]), "no notice named" if e.get("notice") == "none" else "for an objective already complete")))
+    for cl in _clusters(_done_moves(ctx)):
+        if not any(x["kind"] == "objective_upserted" for _, _, x in cl):
+            continue
+        m0, m1 = cl[0][0], cl[-1][0] + K_MS
+        if k_why(ctx, m0 - 1, m1):
+            continue
+        held = [h for h in _during(ctx, ctx.rec.page.get("held"), m0 - 1, m1)]
+        if any(h != 1 for h in held):
+            res.append(("noted", "%s an objective push (completed): held %s, the drawn block may be another "
+                                 "contract's: not judged" % (ctx.at(m0), " ".join(_txt(h) for h in held))))
+            continue
+        r = _count(ctx, "obj", 0, cl, "an objective push (completed)")
+        if r:
+            res.append(r)
+    return _judged(res)
+
+
+def k4(ctx):
+    """Check K4: a vehicle destroyed by the user (`by_user`, the tally's own test) raises Combat's tally
+    within 5 s: its destroyed count for a line to level 2, its crippled count for a line to level 1 (not
+    judged with a destroying line within 5 s). A `noted` line gives each line's reason word."""
+    if "tally" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    kills = [e for e in ctx.log if e["kind"] == "vehicle_destroyed" and e.get("by_user") is True]
+    for e in kills:
+        if not k_why(ctx, e["m"] - 1, e["m"] + K_MS):
+            res.append(("noted", "%s a vehicle %s by you: reason %s" % (
+                ctx.at(e["m"]), "destroyed" if (e.get("level") or 0) >= 2 else "crippled", e.get("reason") or "-")))
+    dest = [(e["m"], 1, e) for e in kills if _whole(e.get("level")) and e["level"] >= 2]
+    crip = [(e["m"], 1, e) for e in kills if e.get("level") == 1]
+    for cl in _clusters(dest):
+        r = _count(ctx, "tally", 0, cl, "destroyed by you")
+        if r:
+            res.append(r)
+    for cl in _clusters(crip):
+        if any(abs(m - c[0]) <= K_MS for m, _, _ in dest for c in cl):
+            continue
+        r = _count(ctx, "tally", 1, cl, "crippled by you")
+        if r:
+            res.append(r)
+    return _judged(res)
+
+
+def k5(ctx):
+    """Check K5: an objective complete notice on a cargo contract (`cargo`) raises Cargo's manifest done
+    stops (`manifest`'s third number) within 5 s, counted with the push that completed it first. Not
+    judged when the notice completed nothing (a push did, more than 5 s before), and `noted` rather than
+    `differed` when the stop rows moved or may be cut (MANIFEST_ROWS). `noted` lines (S7, S8): whether a
+    reward line followed within K_REWARD_MS, and the stops counted before and after."""
+    if "manifest" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    notices = [e for e in ctx.log if e["kind"] == "objective_complete" and e.get("cargo") is True]
+    if not notices:
+        return NOT_YET
+    for cl in _clusters(_done_moves(ctx, cargo=True)):
+        mine = [x for _, _, x in cl if x["kind"] == "objective_complete"]
+        if not mine:
+            continue
+        m0, m1 = cl[0][0], cl[-1][0] + K_MS
+        if k_why(ctx, m0 - 1, m1):
+            continue
+        stops = [_nth(v, 1) for v in _during(ctx, ctx.rec.page.get("manifest"), m0 - 1, m1)]
+        reward = any(x["kind"] == "reward" and m0 <= x["m"] <= m0 + K_REWARD_MS for x in ctx.log)
+        res.append(("noted", "%s a cargo objective complete: stops %s before, %s after; a reward line %s" % (
+            ctx.at(m0), _txt(stops[0]), _txt(stops[-1]), "followed" if reward else "did not follow within 60 s")))
+        r = _count(ctx, "manifest", 2, cl, "a cargo objective complete")
+        if r and r[0] == "differed" and (len(set(stops)) > 1 or any(_whole(s) and s > MANIFEST_ROWS for s in stops)):
+            r = ("noted", r[1] + ": the stop rows moved or may be cut, not judged")
+        if r:
+            res.append(r)
+    for e in notices:
+        if e.get("up") is False and not any(x["m"] <= e["m"] <= x["m"] + K_MS for x in
+                                            (y for _, _, y in _done_moves(ctx, cargo=True))):
+            if not k_why(ctx, e["m"] - 1, e["m"] + K_MS):
+                res.append(("noted", "%s a cargo objective complete that completed nothing new: not judged" % ctx.at(e["m"])))
+    return _judged(res)
+
+
+def k6(ctx):
+    """Check K6: a commodity buy with no contract held (`held` 0 or null) and no plan run (`run` false)
+    shows Cargo by rule `bought` within 5 s. `not yet` with a plan run current or a view picked by hand
+    (`picked`). A recording with no `run` at all (from before part R) is `not yet`; a `run` null at the
+    buy (a board with no plan): the rule before it says a run (`leg`, `sell`: not yet); any other is
+    `noted` unless the page agreed. `noted` too when a rule
+    above `bought` (ABOVE_BOUGHT) held the view after the buy: only `else` there can be `differed`."""
+    if "run" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    for e in (x for x in ctx.log if x["kind"] == "commodity_buy"):
+        m0, m1 = e["m"] - 1, e["m"] + K_MS
+        if k_why(ctx, m0, m1):
+            continue
+        held, run, rule = ctx.page("held", m0), ctx.page("run", m0), ctx.page("rule", m0)
+        if held not in (0, None) or run is True or (run is None and rule in ("leg", "sell")):
+            continue
+        if any(v is True for v in _during(ctx, ctx.rec.page.get("picked"), m0, m1)):
+            continue
+        ms = sorted({m0} | {m for m, _ in changes(ctx.rec.page.get("view"), m0, m1)} |
+                    {m for m, _ in changes(ctx.rec.page.get("rule"), m0, m1)})
+        seen = [(ctx.page("view", m), ctx.page("rule", m)) for m in ms if m > m0] or [(ctx.page("view", m1), ctx.page("rule", m1))]
+        line = "%s a commodity buy (held %s, plan run %s): the page showed %s" % (
+            ctx.at(e["m"]), _txt(held), "not recorded" if run is None else "none",
+            ", then ".join("%s by %s" % (_txt(v), _txt(r)) for v, r in seen))
+        if ("cargo", "bought") in seen:
+            res.append(("agreed", line))
+        elif run is None or any(r in ABOVE_BOUGHT for _, r in seen) or seen[-1][1] != "else":
+            res.append(("noted", line + ": not judged"))
+        else:
+            res.append(("differed", line))
+    return _judged(res)
+
+
+def k7(ctx):
+    """Check K7: a `pin set` mark is followed by `pinned` true within 5 s, and `pinned` is not false at any
+    later page line (with a page open) until a contract's end (`ends`), a `pin cleared` or another `pin
+    set` mark. A null `pinned` (no contract block drawn) is no answer: `noted` when it never read true."""
+    if "pinned" not in ctx.rec.page:
+        return NOT_YET
+    res = []
+    marks = sorted(_svc(ctx, "pin set") + _svc(ctx, "pin cleared"), key=lambda x: x["m"])
+    ends = sorted(e["m"] for e in ctx.log if e["kind"] in END_KINDS and e.get("ends") is True)
+    for x in (y for y in marks if y.get("what") == "pin set"):
+        m0, m1 = x["m"] - 1, x["m"] + K_MS
+        if k_why(ctx, m0, m1):
+            continue
+        s = ctx.rec.page.get("pinned")
+        vals = [v for _, v in changes(s, m0, m1)] or [value_at(s, m1)]
+        if True not in vals:
+            res.append(("differed" if False in vals else "noted", "%s pin set: pinned %s within 5 s" % (
+                ctx.at(x["m"]), " ".join(_txt(v) for v in vals))))
+            continue
+        stop = min([y["m"] for y in marks if y["m"] > x["m"]] + [m for m in ends if m > x["m"]] + [ctx.rec.last_m + 1])
+        bad = [m for m, v in changes(s, m1, stop - 1) if v is False and not k_why(ctx, m, m)]
+        if bad:
+            res.append(("differed", "%s pin set: pinned true, then false at %s before any end or clear" % (
+                ctx.at(x["m"]), ctx.at(bad[0]))))
+        else:
+            res.append(("agreed", "%s pin set: pinned true within 5 s and kept until %s" % (
+                ctx.at(x["m"]), ctx.at(stop) if stop <= ctx.rec.last_m else "the recording's end")))
+    return _judged(res)
+
+
 # ---------------------------------------------------------------------------- the table
 
 def _c(cid, label, bucket, fn):
@@ -1691,6 +2008,11 @@ CHECKS = (
     _c("M9", "What a SCM switch keeps (verify 9)", "Capture", m9), _c("M10", "What a NAV switch keeps (verify 10)", "Capture", m10),
     _c("M11", "Knob turns: a skipped detent", "Auto", m11), _c("M12", "Master flips with no NAV key", "Auto", m12),
     _c("M13", "A refresh changes the word?", "Ask", m13),
+    # Stage RC1 part R: the checks K1 to K7 (UPDATES §8)
+    _c("K1", "Accept: the held count rises", "Auto", k1), _c("K2", "A contract ends: count and end word", "Auto", k2),
+    _c("K3", "A completed push: the done count", "Auto", k3), _c("K4", "A kill: Combat's tally rises", "Auto", k4),
+    _c("K5", "A cargo objective: the done stops", "Auto", k5), _c("K6", "A buy, no contract: Cargo by bought", "Auto", k6),
+    _c("K7", "A pin holds until the contract ends", "Auto", k7),
 )
 
 
@@ -1715,7 +2037,8 @@ def run_checks(ctxs, validator=None):
                 r = dict(r, evidence=[e if DAY_RE.match(e) else "%s %s" % (ctx.day, e) for e in r["evidence"]])
                 got.append(r)
         item = {"id": c["id"], "label": c["label"], "bucket": c["bucket"], "verdict": roll(got) if got else "not yet",
-                "evidence": [e for r in got for e in r["evidence"]], "ask": None, "parts": None}
+                "evidence": [e for r in sorted(got, key=lambda r: r["verdict"] not in FIRM) for e in r["evidence"]],
+                "ask": None, "parts": None}    # a recording's firm verdict's lines first (item 9, Dec 10); parts as before
         for r in got:
             item["ask"] = item["ask"] or r.get("ask")
             if r.get("parts"):

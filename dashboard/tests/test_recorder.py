@@ -1718,7 +1718,7 @@ def fullest():
                where="W" * recorder.PAGE_TEXT, ship="Drake Golem", mode="SCM", master="SCM", op="GUN", stale=False,
                verified=True, balance=True, band=band, alerts=["k%d:warn" % i for i in range(recorder.PAGE_LIST)],
                clients=2, scan=["%d" % (1000 + i) for i in range(recorder.PAGE_LIST)],
-               site=["Indoors"] * recorder.PAGE_SITE, held=recorder.PAGE_COUNT)
+               site=["Indoors"] * recorder.PAGE_SITE, held=recorder.PAGE_COUNT, run=True)
     assert set(out) == recorder.PAGE_KEYS
     return out
 
@@ -1762,9 +1762,9 @@ class ProjectionGate(Case):
         self.assertEqual(r.status()["refused"], 2, "the title for ended, the key title")
 
     def test_the_fullest_projection_is_written_whole(self):
-        """The bound: PAGE_FIELDS (40) counts an object's keys (the band, 11), not the line's 28 keys, so it
-        did not move in RC1."""
-        self.assertEqual((recorder.PAGE_FIELDS, len(recorder.BAND_KEYS), len(recorder.PAGE_KEYS)), (40, 11, 28))
+        """The bound: PAGE_FIELDS (40) counts an object's keys (the band, 11), not the line's 29 keys (28 and
+        part R's `run`), so it did not move in RC1."""
+        self.assertEqual((recorder.PAGE_FIELDS, len(recorder.BAND_KEYS), len(recorder.PAGE_KEYS)), (40, 11, 29))
         r = self.make()
         r.open("game appeared", {})
         r.emit("page", self.at(1), fullest())

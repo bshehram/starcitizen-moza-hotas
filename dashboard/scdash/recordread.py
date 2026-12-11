@@ -45,7 +45,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, recorder
+from . import config, pipeline, recorder
 from .words import clean_text
 
 STEP_MS = 1000                      # a sync whose wall offset moved more than this: the PC's clock stepped
@@ -65,6 +65,7 @@ TEL_SHOWN = frozenset((
     "warn_cool", "warn_hit", "warn_misl", "warn_prox", "warn_pwr", "warn_qdrv", "warn_radr", "warn_shld",
     "warn_thr", "warn_wpn", "weapon_preset"))
 TEXT_MAX = 120
+CHECK_LINES = 8                     # `record --checks` prints this many evidence lines of an item, then says how many more
 LOG_SLACK_MS = 60_000               # by time, a log session that ended this long before the recording still counts
 OPEN_FRESH_S = 2 * recorder.RECORD_SYNC_SECONDS + 30   # no end line, last line this recent: open (T278, fault C)
 VIDEOS_ID = "18989B1D-99B5-455B-841C-AB7C74E4DDFC"   # FOLDERID_Videos
@@ -103,6 +104,42 @@ LOG_FIELDS = {"session_start": ("build",), "joystick": ("index", "device"), "pro
               "vehicle_destroyed": ("vehicle_class",), "fatal_collision": ("vehicle_class", "player_pilot"),
               "quit": ()}
 LOG_FIELDS.update({k: () for k in CONTRACT_KINDS + ALERT_KINDS})
+
+# Stage RC1 part R (checks K1 to K7): what the checks read of the log. Each field is a bool, a word of
+# a fixed list or a small number, read from the event and from the state just before and just after it
+# was applied (`_FactReader`); never an id, a title, a handle, an amount or a place.
+#   `new` on an accept: the number of active contracts rose by one (a re-accept raises nothing).
+#   On an end line (the HUD notice, `<EndMission>`, the MissionEnded push): `ends`, the active count fell
+#   by one on this line; `end`, the contract's end word after it (views.END_WORDS's, else "other");
+#   and on the line that ended it, `lines`, the families of end line that came for that contract in the
+#   whole log (END_FAMILY's words, in order of their first line; grouped in memory by mission id).
+#   `cargo` on an objective notice or push: the contract's view is "cargo"; `up` on an objective
+#   complete notice: it completed an objective still open (a push may have done it first).
+#   On a push: `state`, its state word (PUSH_STATES', else "other"); on an objective push `notice`:
+#   "open" when a notice named that objective and it is still open (the push completes it), "done" when
+#   a notice named it and it is no longer open, "none" when no notice named it.
+#   On `vehicle_destroyed`: `by_user`, this line raised the tally's kill side (the state's own test:
+#   its destroyed or crippled count rose); `own`, the vehicle is the user's (the state's own test,
+#   read before the line); `level`, the level it went to (0 to 9, else null); `reason`, the line's
+#   reason word (REASONS, else "other").
+OBJECTIVE_KINDS = ("objective_new", "objective_complete", "objective_failed", "objective_withdrawn")
+END_FAMILY = {"contract_complete": "notice", "contract_failed": "notice", "contract_withdrawn": "notice",
+              "mission_ended": "end_mission", "mission_ended_push": "push"}
+END_WORD = {"complete": "Complete", "failed": "Failed", "abandoned": "Abandoned", "withdrawn": "Withdrawn"}
+PUSH_STATES = {"MISSION_OBJECTIVE_STATE_COMPLETED": "completed", "MISSION_OBJECTIVE_STATE_INPROGRESS": "in progress",
+               "MISSION_STATE_COMPLETED": "completed"}
+REASONS = ("Combat", "Collision", "SelfDestruct", "GameRules", "Ejection")
+FACT_FIELDS = ("new", "ends", "end", "lines", "cargo", "up", "state", "notice", "by_user", "own", "level", "reason")
+MAX_END_LINES = 8                   # end lines remembered for one contract
+MAX_END_MISSIONS = 4096             # contracts whose end lines are remembered (memory only)
+LOG_FIELDS["contract_accepted"] = ("new",)
+LOG_FIELDS.update({k: ("ends", "end", "lines") for k in END_FAMILY})
+LOG_FIELDS["mission_ended_push"] = ("state", "ends", "end", "lines")
+LOG_FIELDS.update({k: ("cargo",) for k in OBJECTIVE_KINDS})
+LOG_FIELDS["objective_complete"] = ("cargo", "up")
+LOG_FIELDS["objective_upserted"] = ("state", "notice", "cargo")
+LOG_FIELDS.update({"commodity_buy": (), "commodity_sell": ()})
+LOG_FIELDS["vehicle_destroyed"] = ("vehicle_class", "by_user", "own", "level", "reason")
 
 
 # ---------------------------------------------------------------------------- finding recordings
@@ -545,6 +582,7 @@ SHAPES = {
     # lets through (recorder.PAGE_RULES); absent, as in a recording from before RC1, they read null.
     "page": {"full": _opt(_int), "held": _opt(_int), "trades": _opt(_int), "cards": _opt(_int),
              "pinned": _opt(_bool), "brief": _opt(_bool), "bought": _opt(_bool), "ended": _opt(_str),
+             "run": _opt(_bool),            # stage RC1 part R: whether a plan run is current (check K6)
              "obj": _opt(_ints), "tally": _opt(_ints), "manifest": _opt(_ints),
              "site": _opt(lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v))},
 }
@@ -669,10 +707,125 @@ def _row_path(live, r):
     return config.backups_dir(Path(live)) / r["file"]
 
 
+def _active(st):
+    return sum(1 for c in st.contracts.values() if c.get("status") == "active")
+
+
+def _contract_of(st, mid):
+    """The contract an event names, as State._contract_for finds it, without making one."""
+    if mid:
+        return st.contracts.get(mid)
+    return next((c for c in reversed(list(st.contracts.values())) if c.get("status") == "active"), None)
+
+
+def _done(c):
+    return sum(1 for o in (c or {}).get("objectives") or () if o.get("state") == "complete")
+
+
+def _tally_sum(st):
+    t = getattr(st, "tally", None) or {}
+    return (t.get("destroyed") or 0, t.get("crippled") or 0)
+
+
+class _FactReader(pipeline.LogReader):
+    """Stage RC1 part R: a LogReader that keeps, for each event of the kinds checks K1 to K7 read, the
+    fields of FACT_FIELDS read from the state just before and just after it applied the event (the
+    plain reader's state is the one after the whole log). It wraps each new state's `apply`; the
+    events are kept (keep_events), so an event's id names it until the reader goes. Mission ids are
+    held in memory only, to group the end lines (`lines`); no fact is an id."""
+
+    def __init__(self, *a, **k):
+        self.facts = {}                    # id(event) -> {field: value}
+        self._ends = {}                    # mission id -> [family, ...] (memory only)
+        self._enders = []                  # (id(event), mission id) of each line that ended a contract
+        super().__init__(*a, **k)
+
+    def _new_state(self):
+        st = super()._new_state()
+        plain = st.apply
+
+        def apply(ev):
+            pre = self._before(st, ev)
+            out = plain(ev)
+            if pre is not None:
+                self.facts[id(ev)] = self._after(st, ev, pre)
+            return out
+        st.apply = apply
+        return st
+
+    @staticmethod
+    def _before(st, ev):
+        k = ev.kind
+        if k == "contract_accepted" or k in END_FAMILY:
+            return {"n": _active(st)}
+        if k in OBJECTIVE_KINDS or k == "objective_upserted":
+            c = _contract_of(st, getattr(ev, "mission_id", None))
+            pre = {"done": _done(c)}
+            if k == "objective_upserted":
+                o = next((o for o in (c or {}).get("objectives") or () if o.get("id") == ev.objective_id), None)
+                pre["notice"] = "none" if o is None else ("open" if o.get("state") == "active" else "done")
+            return pre
+        if k == "vehicle_destroyed":
+            pid = st.me.get("player_id")
+            return {"own": ev.vehicle_id in st.vehicles or (pid is not None and ev.owner_id == pid),
+                    "tally": _tally_sum(st)}
+        return None
+
+    def _after(self, st, ev, pre):
+        k, f = ev.kind, {}
+        if k == "contract_accepted":
+            f["new"] = _active(st) == pre["n"] + 1
+        elif k in END_FAMILY:
+            f["ends"] = _active(st) == pre["n"] - 1
+            c = st.contracts.get(ev.mission_id)
+            status = c.get("status") if c else None
+            f["end"] = END_WORD.get(status) or (None if status in (None, "active") else "other")
+            if k == "mission_ended_push":
+                f["state"] = PUSH_STATES.get(ev.state, "other")
+            if ev.mission_id:
+                if ev.mission_id in self._ends or len(self._ends) < MAX_END_MISSIONS:
+                    fam = self._ends.setdefault(ev.mission_id, [])
+                    if END_FAMILY[k] not in fam and len(fam) < MAX_END_LINES:
+                        fam.append(END_FAMILY[k])
+                if f["ends"]:
+                    self._enders.append((id(ev), ev.mission_id))
+        elif k in OBJECTIVE_KINDS or k == "objective_upserted":
+            c = _contract_of(st, getattr(ev, "mission_id", None))
+            f["cargo"] = bool(c) and c.get("view") == "cargo"
+            if k == "objective_complete":
+                f["up"] = _done(c) > pre["done"]
+            if k == "objective_upserted":
+                f["state"], f["notice"] = PUSH_STATES.get(ev.state, "other"), pre["notice"]
+        elif k == "vehicle_destroyed":
+            d0, c0 = pre["tally"]
+            d1, c1 = _tally_sum(st)
+            f["by_user"] = d1 > d0 or c1 > c0
+            f["own"] = bool(pre["own"])
+            lv = ev.level_to
+            f["level"] = lv if isinstance(lv, int) and not isinstance(lv, bool) and 0 <= lv <= 9 else None
+            f["reason"] = ev.reason if ev.reason in REASONS else "other"
+        return f
+
+    def seal_facts(self):
+        """After the whole log: each ending line's `lines`, every family that came for its contract."""
+        for eid, mid in self._enders:
+            if eid in self.facts:
+                self.facts[eid]["lines"] = list(self._ends.get(mid) or ())
+
+
 def log_entries(path, joysticks=None, names=None):
-    """(entries, preflight_ok) of one log, cut to LOG_FIELDS: each {"t": UTC ms, "kind", fields}."""
+    """(entries, preflight_ok) of one log, cut to LOG_FIELDS: each {"t": UTC ms, "kind", fields}. The log
+    is read as `timeline.run` reads it, by `_FactReader` (stage RC1 part R), so a field can be read from
+    the state at its event."""
     from . import timeline
-    reader, _summary = timeline.run(path, names=names, joysticks=joysticks)
+    if not timeline.is_session_log(path):
+        raise SystemExit("%s is a launcher shader-cache run, not a game session" % Path(path).name)
+    reader = _FactReader(path, names if names is not None else timeline.load_names(), keep_events=True,
+                         joysticks=joysticks)
+    while reader.poll() == "read":
+        pass
+    reader.finish()
+    reader.seal_facts()
     expected = joysticks if joysticks is not None else config.EXPECTED_JOYSTICKS
     out = []
     for ev in reader.events:
@@ -680,8 +833,9 @@ def log_entries(path, joysticks=None, names=None):
         if kind not in LOG_FIELDS:
             continue
         e = {"t": int(round(ev.t * 1000)), "kind": kind}
+        facts = reader.facts.get(id(ev)) or {}
         for f in LOG_FIELDS[kind]:
-            e[f] = _log_field(ev, f, expected)
+            e[f] = facts.get(f) if f in FACT_FIELDS else _log_field(ev, f, expected)
         out.append(e)
     return out, reader.state.preflight.get("ok")
 
@@ -1170,8 +1324,11 @@ def render_checks(res, n):
     for v in res:
         parts = (" (%s)" % ", ".join("%s %s" % kv for kv in v["parts"].items())) if v["parts"] else ""
         out.append("%-4s %-10s %-8s %s%s" % (v["id"], v["verdict"], v["bucket"], v["label"], parts))
-        for line in v["evidence"][:8]:
+        for line in v["evidence"][:CHECK_LINES]:
             out.append("       %s" % line)
+        if len(v["evidence"]) > CHECK_LINES:
+            n = len(v["evidence"]) - CHECK_LINES
+            out.append("       ... %d more line%s (--json lists them)" % (n, "s"[:n != 1]))
         if v["ask"] and v["verdict"] == "seen":
             out.append("       Ask: %s" % v["ask"])
     return "\n".join(clean_text(x) for x in out) + "\n"
