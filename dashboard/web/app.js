@@ -1591,6 +1591,33 @@
     return h("section", "hblk frame" + (cls ? " " + cls : ""),
              h("h2", "hblk__h", h("span", "cap", head), asof ? t("span", "asof", asof) : null), kids);
   }
+  /* The injury line: the warn icon, "Health" and the model's words on up to two lines. Combat's `health` block is
+     this line, and since stage AC3 part L Now's is too (UPDATES §7.13, UP-R42; CRAFTING.md "Layout": Now): one
+     function, so the two never drift apart. */
+  function healthLine(text) {
+    return h("p", "", icon("warn"), h("span", "cap", "Health"), t("span", "", text, 2));
+  }
+  /* Now's picked blueprints (stage AC3 part L: UPDATES §7.9, ruling U125; CRAFTING.md "Layout": Now): the model's
+     `crafts` (dashboard/STATE.md), its `lines` each one line of the "Picked" block's list (the icon `doc`, cut at its
+     end, whole in the title), then "+N more" with the model's `more` alone, only above 0. The lines and their "+N
+     more" are one kind (`data-group` "crafts") at 6.7, the first thing Now drops, and a gain from the tables
+     (`data-fresh`): they come back only when nothing more important stays dropped, so wherever anything of Now gave
+     way the craft lines are among it (Here's digest at 6.5 is tried back before them). Null: no line to draw. */
+  function nowCrafts(x) {
+    if (!x || typeof x !== "object") return null;
+    const lines = strList(x.lines);
+    return lines.length ? { lines: lines, more: num(x.more) && x.more >= 1 ? Math.floor(x.more) : 0 } : null;
+  }
+  function craftLines(c, kind) {        // `kind`: each line carries the kind (else the block it is alone in does)
+    const lis = c.lines.map((x) => h("li", "hlist__craft", icon("doc"), t("span", "", x, 1)));
+    if (c.more) lis.push(h("li", "hlist__more", h("span", "more", "+" + c.more + " more")));
+    if (kind) for (const li of lis) craftKind(li);
+    return lis;
+  }
+  function craftKind(node) {
+    node.dataset.group = "crafts";
+    return fresh(node, 6.7);
+  }
   /* A dated figure and then its place, on one line: the figure and its date never shrink, the place
      after them is what an ellipsis shortens (PICKS.md, "Rules a build could get wrong"); the whole
      line is the title. `keep`: the texts and nodes before the place, spaces included; `at`: the place
@@ -1701,6 +1728,9 @@
       }
       return row;
     }));
+    // stage AC3 part L (UPDATES §7.13, UP-R42): an injury that stands, Combat's own line, a block of its own right
+    // after the top row; it gives way at 3.1, after the notes and the other timers and before the contract
+    if (pkStr(m.health)) out.push(B("health", "act__next act__next--warn now__health", m.health, (d) => cut(healthLine(d), 3.1)));
     const digest = m.here && Array.isArray(m.here.lines) ? m.here : null;      // the tables' digest (stage P5), not the plan's
     if (m.here && !digest) {
       out.push(B("here", "act__next", m.here, (d) => cut(h("p", "", h("span", "cap", "Here"), t("span", "", d.do, 4),
@@ -1710,10 +1740,11 @@
     if (m.contract) out.push(B("con", "now__contract", m.contract, (d) => cut(contractCard(d, "compact", null, 3.2), 3)));
     const hereLines = digest ? strList(digest.lines) : [];
     const picked = m.picked && typeof m.picked === "object" && (pkStr(m.picked.ores) || pkStr(m.picked.place)) ? m.picked : null;
-    if (hereLines.length || picked) {
+    const crafts = nowCrafts(m.crafts);
+    if (hereLines.length || picked || crafts) {
       const here = hereLines.length ? { place: digest.place, from: digest.from, lines: hereLines.slice(0, HERE_MAX),
                                         parts: Array.isArray(digest.parts) ? digest.parts.slice(0, HERE_MAX) : null } : null;
-      out.push(B("duo", "now__duo", { here: here, picked: picked }, (d) => {
+      out.push(B("duo", "now__duo", { here: here, picked: picked, crafts: crafts }, (d) => {
         const n = h("div", "");
         if (d.here) {
           const src = PICK_SOURCE[d.here.from] || null;
@@ -1723,7 +1754,12 @@
         if (d.picked) {
           n.appendChild(fresh(hBlock("Picked", pkStr(d.picked.asof), h("ul", "hlist",
             pkStr(d.picked.ores) ? h("li", "", icon("pick"), t("span", "", d.picked.ores, 2)) : null,
-            pkStr(d.picked.place) ? h("li", "", icon("pin"), t("span", "", d.picked.place, 1)) : null), "hblk--picked"), 6));
+            pkStr(d.picked.place) ? h("li", "", icon("pin"), t("span", "", d.picked.place, 1)) : null,
+            d.crafts ? craftLines(d.crafts, true) : null), "hblk--picked"), 6));
+        } else if (d.crafts) {
+          // no ore or place picked: the block holds the craft lines alone, with no "as of", and is their kind itself,
+          // so it leaves with them and never stands as an empty head
+          n.appendChild(craftKind(hBlock("Picked", null, h("ul", "hlist", craftLines(d.crafts, false)), "hblk--picked")));
         }
         return n;
       }));
@@ -2487,7 +2523,7 @@
     }
     // "Downed" and "Dead" are the red alert's already
     if (m.health && !(m.downed && /^(Downed|Dead)$/.test(m.health))) {
-      out.splice(tallyAt, 0, B("health", "act__next act__next--warn", m.health, (d) => h("p", "", icon("warn"), h("span", "cap", "Health"), t("span", "", d, 2))));
+      out.splice(tallyAt, 0, B("health", "act__next act__next--warn", m.health, (d) => healthLine(d)));
     }
     const lp = lawShown(m.law);
     const mainAt = out.length - (m.tally || m.ship ? 1 : 0);   // just before the tally
@@ -3281,6 +3317,43 @@
     return n;
   }
 
+  /* Idle's fleet block (stage AC3 part L: UPDATES §7.12, ruling U124; CRAFTING.md "Layout": Idle): where each ship of
+     the fleet was last seen, from the idle model's `fleet` (dashboard/STATE.md), between "Last known" and the bottom
+     row. The head "Fleet" and its words; a row is its mark by `state` ("retrieved" the check, "destroyed" the x, any
+     other word the ship; the mark's title "Retrieved", "Destroyed" or "Seen"), the ship (one line) and the model's
+     text, which wraps onto a second line and is never cut (the time is its end; whole in the title). No row is toned.
+     Rows past FLEET_FOLD give way at 3.5 (before "Last session" at 3), and rows 2 and 3 at 2.5, after it: in a frame
+     where Idle still does not fit they fold too (the user's choice of Dec 10, 7:36 PM: the longest "Last known" with
+     the plan's next step scrolled 15 px at L-on). The last first, counted on "+N more" with the model's `more`. The head
+     and the first row never give way. A row without a ship or a text is not drawn, and a block with no row is no
+     block (the view as it was). */
+  const FLEET_KEEP = 1;                // the head and the first row never give way
+  const FLEET_FOLD = 3;                // rows 2 and 3 give way last (2.5, under "Last session"); rows past them first (3.5)
+  const FLEET_MARK = Object.freeze({ retrieved: ["check", "Retrieved"], destroyed: ["x", "Destroyed"], seen: ["ship", "Seen"] });
+  function fleetOf(x) {
+    if (!x || typeof x !== "object" || !Array.isArray(x.rows)) return null;
+    const rows = x.rows.filter((r) => r && typeof r === "object" && pkStr(r.ship) && pkStr(r.text))
+      .map((r) => ({ ship: r.ship, text: r.text, state: r.state === "retrieved" || r.state === "destroyed" ? r.state : "seen" }));
+    return rows.length ? { rows: rows, more: num(x.more) && x.more >= 1 ? Math.floor(x.more) : 0 } : null;
+  }
+  function drawFleet(d) {
+    const more = moreLine("p", "fleet__more", "below", d.more);
+    more.dataset.word = "";            // the design's form: "+2 more"
+    writeMoreOne(more);
+    const n = h("section", "",
+      h("h2", "label", h("span", "cap", "Fleet"), h("span", "asof", "The last the log saw of each ship")),
+      h("ul", "fleet__rows", d.rows.map((r, i) => {
+        const mk = FLEET_MARK[r.state];
+        const mark = h("span", "fleet__m", icon(mk[0]));
+        mark.title = mk[1];
+        const row = h("li", "fleet__row fleet__row--" + r.state, mark, t("b", "fleet__ship", r.ship, 1), t("span", "fleet__t", r.text, 2));
+        return i < FLEET_KEEP ? row : countRow(row, i < FLEET_FOLD ? 2.5 : 3.5);
+      })),
+      more);
+    n.setAttribute("aria-label", "Fleet");
+    return n;
+  }
+
   function vIdle(m) {
     const out = [];
     out.push(B("hello", "idle__hello", { t: m.title, l: m.last }, (d) => h("div", "", t("h1", "idle__state", d.t || "Nothing running"), d.l ? t("p", "idle__since", d.l) : null)));
@@ -3292,7 +3365,11 @@
     // the last known values, after the facts and before the bottom row, which keeps margin-top: auto
     const known = lastKnown(m.last_known);
     if (known) out.push(B("last", "lastk frame" + (known.long ? " lastk--long" : ""), known, drawLastKnown));
-    const lists = m.lists || [];
+    // stage AC3 part L: the fleet block; while it is drawn, "Last session" leaves out its "Ships" entry (the user's
+    // answer of Dec 10, option A); with no block the entry is drawn as before
+    const fleet = fleetOf(m.fleet);
+    if (fleet) out.push(B("fleet", "fleet frame", fleet, drawFleet));
+    const lists = (m.lists || []).filter((x) => !(fleet && x && x.label === "Ships"));
     if (m.next || (m.notes || []).length || lists.length) {
       out.push(B("bottom", "idle__bottom", { next: m.next, notes: m.notes || [], lists: lists }, (d) => {
         const row = h("div", "");

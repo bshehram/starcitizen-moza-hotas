@@ -135,7 +135,12 @@ class _Checks:
         b = got["block"]
         self.assertEqual(got["keys"].index("last"), got["keys"].index("facts") + 1, "after the facts: %s" % got["keys"])
         if "bottom" in got["keys"]:
-            self.assertEqual(got["keys"].index("bottom"), got["keys"].index("last") + 1, "and before the bottom row")
+            # since stage AC3 part L the fleet block stands between "Last known" and the bottom row when the idle model
+            # carries `fleet` (as the service's own does on run_a.log): nothing else does
+            after = [k for k in got["keys"] if k != "fleet"]
+            self.assertEqual(after.index("bottom"), after.index("last") + 1, "and before the bottom row: %s" % got["keys"])
+            if "fleet" in got["keys"]:
+                self.assertEqual(got["keys"].index("fleet"), got["keys"].index("last") + 1, "the fleet block right after it")
         self.assertEqual(b["tag"], "SECTION")
         self.assertEqual(b["aria"], "Last known")
         self.assertFalse(b["cut"], "the block is never given way")
