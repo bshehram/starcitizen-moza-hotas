@@ -30,6 +30,27 @@ if not os.environ.get(DESKTOP_ENV):
 else:
     TEST_DESKTOP = os.environ[DESKTOP_ENV]
 
+# No test may read the user's own pinned taskbar shortcuts, nor the checkout's own git-ignored
+# `dashboard/SC Dashboard.lnk` (review T635, F1: `status` read both, and a no-id shortcut in main's
+# checkout turned test_identity's one button into two). winutil.taskbar_pins() lists this empty
+# temporary folder instead, and scdash.py's repo shortcut is looked for (and `shortcut` with no
+# --folder writes it) in another, in this process and in every process a test starts (they inherit
+# the environment). One already set (a mutation run's, or a test's own) is kept.
+PINS_ENV = "SCDASH_TEST_PINS"
+if not os.environ.get(PINS_ENV):
+    TEST_PINS = tempfile.mkdtemp(prefix="scdash-test-pins-")
+    os.environ[PINS_ENV] = TEST_PINS
+    atexit.register(shutil.rmtree, TEST_PINS, True)
+else:
+    TEST_PINS = os.environ[PINS_ENV]
+REPO_SHORTCUT_ENV = "SCDASH_TEST_REPO_SHORTCUT"
+if not os.environ.get(REPO_SHORTCUT_ENV):
+    TEST_REPO_SHORTCUT = tempfile.mkdtemp(prefix="scdash-test-repo-shortcut-")
+    os.environ[REPO_SHORTCUT_ENV] = TEST_REPO_SHORTCUT
+    atexit.register(shutil.rmtree, TEST_REPO_SHORTCUT, True)
+else:
+    TEST_REPO_SHORTCUT = os.environ[REPO_SHORTCUT_ENV]
+
 # No test may reach the Task Scheduler (stage 4, the logon task) or write to the real Startup
 # folder. What the scheduler starts runs outside the test run's job object (test_service_helpers.
 # contain_the_run) [verify], so a test that went through it could leave a service running, and one

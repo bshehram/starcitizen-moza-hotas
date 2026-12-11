@@ -227,6 +227,45 @@ class Place(Base):
         self.assertEqual(gw.choose_place(None, MON_1080), gw.default_place(MON_1080))
         self.assertEqual(gw.choose_place(saved, [])["from"], "default")
 
+    def test_f3_a_place_larger_than_every_display_or_off_them_is_not_used(self):
+        # Review T635, F3: a size that fits no work area, or a top-left corner in none, gives the default.
+        default = gw.default_place(MON_1080)
+        big = 10 ** 19                                                              # 20 digits
+        for pos, size in (((-1000000, -1000000), (2000000, 2000000)),                # overlaps the display
+                          ((0, 0), (2000000, 2000000)), ((100, 100), (5000, 3000)),
+                          ((-big, -big), (2 * big, 2 * big)), ((big, big), (1000, 700)), ((0, 0), (big, big)),
+                          ((-500, 100), (1000, 700)), ((100, -300), (1000, 700)),   # 500 / 400 px still on it
+                          ((-17, 0), (1000, 700)), ((0, -17), (1000, 700)),         # just past the slack
+                          ((0, 0), (1920 + 33, 700)), ((0, 0), (1000, 1032 + 33))):
+            with self.subTest(pos=pos, size=size):
+                saved = {"position": pos, "size": size, "maximized": False}
+                self.assertFalse(gw.on_display(saved, MON_1080))
+                self.assertEqual(gw.choose_place(saved, MON_1080), default)
+
+    def test_f3_a_place_that_fits_is_used_snapped_ones_too(self):
+        for pos, size in (((0, 0), (1920, 1032)), ((-7, 0), (974, 1039)),           # snapped left, its border out
+                          ((-16, -16), (1920 + 32, 1032 + 32)), ((1920 - 200, 1032 - 100), (300, 200)),
+                          ((953, 0), (974, 1039))):
+            with self.subTest(pos=pos, size=size):
+                saved = {"position": pos, "size": size, "maximized": False}
+                self.assertEqual(gw.choose_place(saved, MON_1080), dict(saved, **{"from": "saved"}))
+        # a display at 150 %: either reading of its work area counts (_work_areas)
+        scaled = [dict(MON_4K[0], scale=1.5)]
+        self.assertTrue(gw.on_display({"position": (100, 100), "size": (3000, 1800), "maximized": False}, scaled))
+        self.assertTrue(gw.on_display({"position": (100, 100), "size": (2000, 1200), "maximized": False}, scaled))
+        self.assertFalse(gw.on_display({"position": (100, 100), "size": (3000, 2200), "maximized": False}, scaled))
+
+    def test_f3_open_with_20_digit_numbers_opens_at_the_default_place(self):
+        big = 10 ** 19
+        self.write_prefs(dict(GOOD_LEAF, left=-big, top=-big, right=big, bottom=big))
+        self.assertEqual(gw.saved_place(self.profile, gw.page_uri(self.page))["size"], (2 * big, 2 * big))
+        self.assertEqual(self.open_(), 0)
+        (_, cmd, _), = self.launches()
+        (x, y), (w, h) = gw.default_place(MON_1080)["position"], gw.default_place(MON_1080)["size"]
+        self.assertIn("--window-position=%d,%d" % (x, y), cmd)
+        self.assertIn("--window-size=%d,%d" % (w, h), cmd)
+        self.assertFalse([a for a in cmd if str(big)[:6] in a or "2000000" in a], cmd)
+
     def test_g_r9_maximized_adds_start_maximized(self):
         self.write_prefs(dict(GOOD_LEAF, maximized=True))
         self.assertEqual(self.open_(), 0)
@@ -286,7 +325,7 @@ class Place(Base):
         before = snap()
         self.assertEqual(self.open_(), 0)
         self.in_use = True
-        self.assertEqual(self.open_(), 0)                                           # in use, no window
+        self.assertEqual(self.open_(), 1)                                           # in use, no window (F5)
         self.identity = {"app_id": APP_ID, "windows": 1, "hwnd": 5, "why": ""}
         self.assertEqual(self.open_(), 0)                                           # brought forward
         with mock.patch.object(winutil, "write_shortcut", lambda *a, **k: None), \
@@ -374,13 +413,68 @@ class Running(Base):
         self.assertEqual(self.launches(), [])
         self.assertIn("already open", self.boxes())
 
-    def test_in_use_and_no_window_launches_without_seeding(self):
+    def windows(self, found, pids=(4242,)):
+        """Patch the second read `find_window` makes: the profile's browser and its windows."""
+        def ids(p):
+            self.calls.append(("window_app_ids", list(p)))
+            if isinstance(found, Exception):
+                raise found
+            return found
+        for name, value in (("profile_browser", lambda profile: list(pids)), ("window_app_ids", ids)):
+            p = mock.patch.object(winutil, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_f5_in_use_and_no_window_starts_nothing(self):
+        # The lead's ruling on review T635, F5: in use, never a second window; none found, say so, exit 1.
         self.in_use = True
+        for ident in ({"app_id": None, "windows": 0, "hwnd": None, "why": "no window is open"},
+                      {"app_id": None, "windows": 0, "hwnd": None, "why": "Windows could not be read (OSError)"},
+                      "not a dict", RuntimeError("x")):
+            with self.subTest(ident=ident):
+                self.calls.clear()
+                self.identity = ident
+                self.assertEqual(self.open_(), 1)
+                self.assertEqual(self.launches(), [])
+                self.assertNotIn("seed_profile", self.kinds())
+                self.assertNotIn("show", self.kinds())
+                self.assertIn("no window of it was found", self.boxes())
+                self.assertIn(("box", self.boxes(), True), self.calls)          # an error box
+
+    def test_f5_two_kinds_of_window_bring_the_first_forward(self):
+        self.in_use = True
+        self.identity = {"app_id": None, "windows": 2, "hwnd": None,
+                         "why": "2 different taskbar ids on 2 windows: a second kind of window is open in that profile"}
+        self.windows([{"hwnd": 111, "pid": 4242, "app_id": "MSEdge"}, {"hwnd": 222, "pid": 4242, "app_id": APP_ID}])
         self.assertEqual(self.open_(), 0)
-        self.assertEqual(len(self.launches()), 1)
+        self.assertEqual([c for c in self.calls if c[0] == "show"], [("show", 111)])
+        self.assertIn(("window_app_ids", [4242]), self.calls)
+        self.assertEqual(self.launches(), [])
         self.assertNotIn("seed_profile", self.kinds())
-        self.assertNotIn("seed_ok", self.kinds())
-        self.assertIn("identity", self.kinds())
+        self.assertEqual(self.boxes(), "")
+
+    def test_f5_windows_with_no_id_bring_the_first_forward(self):
+        self.in_use = True
+        self.identity = {"app_id": None, "windows": 2, "hwnd": None,
+                         "why": "2 windows open, none with a taskbar id that could be read"}
+        self.windows([{"hwnd": 0, "pid": 4242, "app_id": None}, {"hwnd": True, "pid": 4242, "app_id": None},
+                      "junk", {"hwnd": 333, "pid": 4242, "app_id": None}])
+        self.assertEqual(self.open_(), 0)
+        self.assertEqual([c for c in self.calls if c[0] == "show"], [("show", 333)])
+        self.assertEqual(self.launches(), [])
+
+    def test_f5_two_kinds_and_the_windows_unreadable_start_nothing(self):
+        self.in_use = True
+        self.identity = {"app_id": None, "windows": 2, "hwnd": None, "why": "2 different taskbar ids on 2 windows"}
+        for found in (None, [], [{"hwnd": None}], OSError("enum")):
+            with self.subTest(found=found):
+                self.calls.clear()
+                self.windows(found)
+                self.assertEqual(self.open_(), 1)
+                self.assertEqual(self.launches(), [])
+                self.assertNotIn("show", self.kinds())
+                self.assertNotIn("seed_profile", self.kinds())
+                self.assertIn("no window of it was found", self.boxes())
 
     def test_g_r4_waits_for_another_opener_then_decides_afresh(self):
         holder = window.OpenerLock(self.profile)
@@ -662,6 +756,66 @@ class Profile(Base):
     def test_g_r7_a_relative_profile_refuses(self):
         self.assertEqual(self.run_main("open", "--page", self.page, "--profile", "rel")[0], 1)
         self.assertEqual(self.launches(), [])
+
+    def refused(self, profile, word):
+        """`open`, `shortcut` and `status` with this --profile: each exits 1, nothing is started or
+        seeded, nothing is made under the folder, and the box names why."""
+        before = Path(profile).exists() and sorted(p.name for p in Path(profile).rglob("*"))
+        for cmd in ("open", "shortcut", "status"):
+            self.calls.clear()
+            code, text = self.run_main(cmd, "--page", self.page, "--profile", profile, *(
+                ("--folder", self.tmp / "links") if cmd == "shortcut" else ()))
+            self.assertEqual(code, 1, (cmd, profile, text))
+            self.assertEqual(self.launches(), [], cmd)
+            self.assertNotIn("seed_profile", self.kinds(), cmd)
+            self.assertIn(word, self.boxes() + text, (cmd, profile))
+        self.assertEqual(Path(profile).exists() and sorted(p.name for p in Path(profile).rglob("*")), before)
+
+    def test_f4_a_browsers_own_user_data_refuses(self):
+        # Review T635, F4: Edge's and Chrome's own profiles (window._everyday_profile), in any channel.
+        local = self.tmp / "local app data"
+        for parts in (("Microsoft", "Edge", "User Data"), ("Google", "Chrome", "User Data"),
+                      ("Microsoft", "Edge Beta", "User Data", "Default"), ("Google", "Chrome SxS", "User Data")):
+            with self.subTest(parts=parts):
+                folder = local.joinpath(*parts)
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "Local State").write_text('{"keep": "me"}', encoding="utf-8")
+                self.refused(folder, "everyday profile")
+                self.assertEqual((folder / "Local State").read_text(encoding="utf-8"), '{"keep": "me"}')
+        other = self.tmp / "Some Browser" / "User Data"                            # any User Data with Local State
+        other.mkdir(parents=True)
+        (other / "Local State").write_text("{}", encoding="utf-8")
+        self.refused(other, "everyday profile")
+
+    def test_f4_a_folder_inside_a_repo_refuses(self):
+        self.refused(gw.REPO / "gameplan" / "profile", "inside the git repo")
+        self.refused(gw.REPO / "gameplan" / ".." / "tools" / "x", "inside the git repo")
+        repo = self.tmp / "some repo"
+        (repo / ".git").mkdir(parents=True)
+        self.refused(repo / "deep" / "profile", "inside the git repo")
+        worktree = self.tmp / "a worktree"
+        worktree.mkdir()
+        (worktree / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+        self.refused(worktree / "p", "inside the git repo")
+        self.assertFalse((repo / "deep").exists())
+        # The checks are made on the resolved folder: `..` out of a repo passes, a junction into one refuses.
+        outside = repo / "deep" / ".." / ".." / "plain"
+        self.assertEqual(gw.check_profile(outside), outside)
+        if sys.platform == "win32":
+            import _winapi
+            (repo / "inner").mkdir()
+            _winapi.CreateJunction(str(repo / "inner"), str(self.tmp / "junction"))
+            self.refused(self.tmp / "junction" / "p", "inside the git repo")
+
+    def test_f4_a_folder_inside_the_games_folder_refuses(self):
+        live = self.tmp / "LIVE"
+        live.mkdir()
+        with mock.patch.dict(os.environ, {"SCDASH_LIVE": str(live)}):
+            self.refused(live / "gp", "inside the game's folder")
+
+    def test_f4_ordinary_folders_pass(self):
+        for folder in (self.profile, self.tmp / "User Data", self.tmp / "local app data" / "scdash" / "gameplan"):
+            self.assertEqual(gw.check_profile(folder), folder)
 
 
 if __name__ == "__main__":

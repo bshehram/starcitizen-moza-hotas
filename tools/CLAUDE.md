@@ -607,25 +607,38 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     still holds for it, so the file never spells out the profile or headless switches).
   - **`open`**, under `window.OpenerLock(profile)` (held until the started browser's lock file
     appears, `window.LOCKFILE_WAIT` at most; a second opener waits `OPENER_WAIT` and decides
-    afresh): the page missing, exit 1; the profile in use and `window.app_identity` finds a window,
-    `winutil.show_window` on it, nothing started; not in use, `headless.seed_profile` then
+    afresh): the page missing, exit 1; the profile in use, never a second window (the lead's ruling
+    on review T635, F5; the plan was silent): `find_window` takes the one window `window.app_identity`
+    finds, or with two kinds of window or more (or none with an id) the first visible window of the
+    profile's browser as `winutil.window_app_ids` lists them, whatever its kind, and
+    `winutil.show_window` brings it forward, nothing started; in use and no window found (a browser
+    running with its window closed, or Windows unreadable), it says so and exits 1, nothing started
+    (until T644 it launched into the running browser); not in use, `headless.seed_profile` then
     `headless.seed_ok`, and nothing starts when either fails (a Chromium browser on an unseeded
-    profile tries a Windows sign-in: T345); in use with no window, launched without seeding. Under
+    profile tries a Windows sign-in: T345). Under
     `pythonw` what the user must see goes to `winutil.message_box`, and an unexpected error is
     caught and shown by its kind (`cmd_open`).
   - **The place** (`saved_place`, `choose_place`, `default_place`): Edge saves an app window's
     place at its close (`Default\Preferences`, `browser.app_window_placement`, the app name `_` +
     the address's path split at its dots) but does not bring it back [seen, T627 stage P, P5], so
     every launch passes `--window-position` and `--window-size` (and `--start-maximized`) from what
-    Edge saved, when it is whole (JSON integers, `maximized` a boolean, at least 300 by 200) and at
-    least 200 by 100 pixels of it lie in one display's work area; else centered on the primary
+    Edge saved, when it is whole (JSON integers, `maximized` a boolean, at least 300 by 200) and fits
+    one display's work area (`on_display`, review T635 F3): no larger than it and its top-left 200 by
+    100 inside it, both with 16 pixels of slack (`FRAME_SLACK`) for a window snapped to an edge, whose
+    invisible border Windows keeps outside the work area [verify: not seen in Edge's saved place].
+    So a damaged Preferences (2,000,000 pixels, 20-digit numbers) gives the default place; else
+    centered on the primary
     display, at most 1600 by 1600 and 80 pixels inside the work area. Anything of another shape
     gives the default place and no error. Nothing of the script writes in the profile but the seed
     (a test compares the profile's files before and after every command).
   - **The profile** is `%LOCALAPPDATA%\scdash\gameplan`; with LOCALAPPDATA unset it refuses. A
     `--profile` that is not a full path, or is one of the dashboard's (`window.profile_dir()`, and
     the `window.profile` setting of `dashboard/data/config.json` when one is set) is refused: the
-    dashboard's service closes every window of its own profile when the RSI Launcher exits.
+    dashboard's service closes every window of its own profile when the RSI Launcher exits. Refused
+    too, with `window.profile_dir`'s own tests (review T635, F4): a browser's everyday profile
+    (Edge's or Chrome's `User Data`, any channel, and the others `window._everyday_profile` knows;
+    seeding it would write into the user's own `Local State`), a folder inside a git repo (this one,
+    or any with a `.git` in it or above it), and one inside the game's LIVE folder.
   - **The taskbar id is read, never set or computed** (plan 4.1): `shortcut` writes on the link the
     id `window.app_identity` reads from the open window (exit 0, `Taskbar identity: <id>`), and
     without one writes the link with no id and exits 3; `status` prints `window.taskbar_state`'s
@@ -636,12 +649,15 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **`icon-link`** prints `window.icon_link` of `gameplan/icon/gameplan.ico` (beside the page);
     `--check` exits 0 only when the page has exactly one icon line and it is that one. The page's
     line goes after `<title>`, pasted by hand; after the icon is drawn again, paste it again.
-  - **Tests:** `python tools/test_gameplan_window.py` (39 tests, under a second; 2026-12-11; the
+  - **Tests:** `python tools/test_gameplan_window.py` (49 tests, under a second; 2026-12-11; the
     two of `WithB1` run stage B1's own `icon_link` and `taskbar_state`). The seams the other tests replace: `window.launch`, `profile_in_use`, `app_identity`, `find_browser`,
     `icon_link`, `taskbar_state`, `winutil.show_window`, `message_box`, `monitors`, `boot_time`,
-    `taskbar_pins` and `write_shortcut`; the seed runs for real on temporary folders, and the
+    `taskbar_pins`, `write_shortcut`, and in the `test_f5_*` tests `profile_browser` and
+    `window_app_ids`; the seed runs for real on temporary folders, and the
     opener lock is the real one, held by a second holder in the test. Each rule was taken out once
-    by hand: 18 of 18 caught (the script is `.claude/scbot/notes/T632/mutate.py`, git-ignored).
+    by hand: 18 of 18 caught (the script is `.claude/scbot/notes/T632/mutate.py`, git-ignored); the
+    fix round of review T635 (T644) added the `test_f3_*`, `test_f4_*` and `test_f5_*` tests, which
+    fail on 99dc71e's script (31 failures), and 10 of 10 hand mutations of F3 to F5 were caught.
 
 ## Where the detail lives
 

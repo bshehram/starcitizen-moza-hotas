@@ -542,6 +542,24 @@ class ShortcutCommand(unittest.TestCase):
 # ---------------------------------------------------------------------------- D-R4: `scdash.py status`
 
 @unittest.skipUnless(winutil.IS_WINDOWS, "a .lnk is a Windows file")
+class LibraryFence(unittest.TestCase):
+    def test_the_library_fences_the_pins_and_the_repo_shortcut(self):
+        """Review T635, F1: every test process lists an empty folder of pins and looks for the repo's
+        shortcut in a temporary folder, never the user's or the checkout's."""
+        self.assertTrue(os.environ.get(lib.PINS_ENV))
+        self.assertTrue(os.environ.get(lib.REPO_SHORTCUT_ENV))
+        self.assertEqual(lib.REPO_SHORTCUT_ENV, load_cli().REPO_SHORTCUT_ENV)
+        self.assertEqual(lib.PINS_ENV, winutil.PINS_ENV)
+        for folder in (lib.TEST_PINS, lib.TEST_REPO_SHORTCUT):
+            self.assertNotEqual(Path(folder).resolve(), lib.DASHBOARD.resolve())
+            self.assertFalse(str(Path(folder).resolve()).lower().startswith(str(lib.DASHBOARD.parent.resolve()).lower()))
+        self.assertEqual(winutil.taskbar_pins(), [])     # the library's own folder holds nothing
+        r = subprocess.run([sys.executable, "-c", "import os, sys; print(os.environ.get(sys.argv[1], ''), "
+                            "os.environ.get(sys.argv[2], ''), sep='|')", lib.PINS_ENV, lib.REPO_SHORTCUT_ENV],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.stdout.strip(), "%s|%s" % (lib.TEST_PINS, lib.TEST_REPO_SHORTCUT))
+
+
 class StatusLine(unittest.TestCase):
     """One `Taskbar` line in each state, running or not, and a reader that raises leaves the exit code."""
 
@@ -554,7 +572,12 @@ class StatusLine(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.pins, True)
         self.desktop = Path(lib.TEST_DESKTOP)
         self.addCleanup(lambda: (self.desktop / "SC Dashboard.lnk").unlink(missing_ok=True))
-        env = mock.patch.dict(os.environ, {winutil.PINS_ENV: str(self.pins)})
+        # Review T635, F1: the repo's own shortcut is looked for in a folder of the test's, never in the
+        # checkout's dashboard/ (main's holds a git-ignored one with no id).
+        self.repo = Path(tempfile.mkdtemp(prefix="scdash-identity-repo-"))
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        env = mock.patch.dict(os.environ, {winutil.PINS_ENV: str(self.pins),
+                                           self.cli.REPO_SHORTCUT_ENV: str(self.repo)})
         env.start()
         self.addCleanup(env.stop)
 
@@ -611,6 +634,21 @@ class StatusLine(unittest.TestCase):
         self.assertEqual((code, len(lines)), (0, 1), text)
         self.assertIn("two buttons", lines[0])
         self.assertIn("the pinned shortcut (SC Dashboard.lnk) has no id", lines[0])
+
+    def test_the_repo_shortcut_is_read_from_its_folder(self):
+        """Review T635, F1: `status` reads the repo's shortcut from `_repo_shortcut_folder()`, the
+        test's folder here: one with no id there makes two buttons; the checkout's own is never read."""
+        one = {"app_id": DASH_ID, "windows": 1, "hwnd": 7, "why": ""}
+        self.assertEqual(self.cli._repo_shortcut_folder(), self.repo)
+        self.link(self.desktop / "SC Dashboard.lnk", DASH_ID)
+        code, lines, text = self.status(one)
+        self.assertEqual((code, len(lines)), (0, 1), text)
+        self.assertIn("not pinned yet", lines[0])
+        self.link(self.repo / "SC Dashboard.lnk", None)
+        code, lines, text = self.status(one)
+        self.assertEqual((code, len(lines)), (0, 1), text)
+        self.assertIn("two buttons", lines[0])
+        self.assertIn("the repo's shortcut has no id", lines[0])
 
     def test_a_reader_that_raises_leaves_the_exit_code(self):
         self.link(self.desktop / "SC Dashboard.lnk", DASH_ID)

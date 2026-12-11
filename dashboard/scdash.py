@@ -68,6 +68,7 @@ HAS_CONSOLE = sys.stdout is not None
 
 TITLE = "SC Dashboard"
 SHORTCUT_NAME = "SC Dashboard.lnk"     # git-ignored (*.lnk): a shortcut holds absolute paths
+REPO_SHORTCUT_ENV = "SCDASH_TEST_REPO_SHORTCUT"   # a test's folder for the repo's own shortcut (see _repo_shortcut_folder)
 ICON = Path(__file__).resolve().parent / "scdash.ico"   # made by dashboard/make_icon.py
 
 
@@ -1058,7 +1059,7 @@ def cmd_shortcut(args):
         target = exe
         print("No pythonw.exe beside %s: the shortcut uses python.exe, which shows a console window." % exe.name)
     script = Path(__file__).resolve()
-    folders = [Path(args.folder).resolve() if args.folder else script.parent]
+    folders = [Path(args.folder).resolve() if args.folder else _repo_shortcut_folder()]
     if args.desktop:
         folders.append(winutil.desktop_folder())
     # Plan T627: the taskbar identity of the open window, written on the shortcut, so that a button
@@ -1088,6 +1089,15 @@ def cmd_shortcut(args):
           "It runs `open`, which starts the service if needed and opens the window; the window then "
           "sits on the pinned button.")
     return 0
+
+
+def _repo_shortcut_folder():
+    """The folder of the repo's own shortcut, the one `shortcut` writes with no --folder and `status`
+    reads: this script's folder, dashboard/. `SCDASH_TEST_REPO_SHORTCUT`, when set, is used instead:
+    the test library sets it to an empty temporary folder for every test and every process a test
+    starts, so no test reads or writes the checkout's own git-ignored shortcut (review T635, F1)."""
+    seam = os.environ.get(REPO_SHORTCUT_ENV)
+    return Path(seam) if seam else Path(__file__).resolve().parent
 
 
 def _taskbar_profile():
@@ -1137,7 +1147,7 @@ def _taskbar_line():
         script = Path(__file__).resolve()
         shortcuts = []
         for where, path in (("Desktop", winutil.desktop_folder() / SHORTCUT_NAME),
-                            ("the repo", script.parent / SHORTCUT_NAME)):
+                            ("the repo", _repo_shortcut_folder() / SHORTCUT_NAME)):
             if path.is_file():
                 shortcuts.append({"where": where, "path": str(path), "app_id": winutil.read_shortcut(path)["app_id"]})
         for path in winutil.taskbar_pins():

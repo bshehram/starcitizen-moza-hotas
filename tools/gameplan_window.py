@@ -32,14 +32,14 @@ the window a different taskbar id.
 browser's lock file appears, 5 s at most):
 
 1. The page is not a file: say so, start nothing (exit 1).
-2. The profile is in use and `window.app_identity` finds the window: bring it forward
-   (`winutil.show_window`), start nothing (exit 0).
+2. The profile is in use: never a second window (the lead's ruling on review T635, F5). Bring the
+   window `find_window` finds forward (`winutil.show_window`), whatever kinds of window are open,
+   start nothing (exit 0). No window found (a browser still running with its window closed, or
+   Windows could not be read): say so, start nothing (exit 1).
 3. Not in use: seed the profile (`headless.seed_profile`), then read the seed back
    (`headless.seed_ok`). Either fails: start nothing, say why (exit 1). A Chromium browser on a
    profile without that answer tries a Windows sign-in with an empty password (T345; memory
-   `browser-tests-lock-windows-account`), so this comes before every launch from a profile not in
-   use. In use with no window found (a browser still running with its window closed), nothing is
-   seeded: the running browser takes the launch and asks Windows nothing.
+   `browser-tests-lock-windows-account`), so this comes before every launch.
 4. Launch (`window.launch(window.command(...))`): app mode at the page, the quiet switches, and the
    window's place. Exit 0.
 
@@ -48,8 +48,8 @@ browser's lock file appears, 5 s at most):
 dots, and then does not find it again: with no placement switch the window opens at Edge's default
 [seen 2026-12-11, T627 stage P, P5]. So every launch hands the saved place back
 (`--window-position`, `--window-size`, and `--start-maximized` when it was maximized), when it is
-whole and lies on a display that is there now; otherwise the default place, centered on the primary
-display. Nothing here writes a place, or anything else in the profile but the seed: the browser
+whole and fits a display that is there now (`on_display`); otherwise the default place, centered on
+the primary display. Nothing here writes a place, or anything else in the profile but the seed: the browser
 saves, this script reads. Edge's file is its own and can change shape: anything not of the shape
 seen gives the default place, never an error.
 
@@ -94,7 +94,8 @@ PROFILE_SHOWN = r"%LOCALAPPDATA%\scdash\gameplan"
 PREFS_PARTS = ("Default", "Preferences")
 PREFS_MAX = 32 << 20                        # a larger Preferences is not read (default place)
 MIN_SIZE = (300, 200)                       # a saved place smaller than this is not used
-ON_DISPLAY = (200, 100)                     # at least this much of a saved place in one display's work area
+ON_DISPLAY = (200, 100)                     # a saved place's top-left corner of this size lies in a work area
+FRAME_SLACK = 16                            # ... and the place may reach this far past the work area's edges
 DEFAULT_MAX = (1600, 1600)                  # the default place: at most this size,
 DEFAULT_INSET = 80                          # and at least this far inside the work area on every side
 NO_DISPLAY_PLACE = {"position": (80, 80), "size": (1280, 800), "maximized": False, "from": "default"}
@@ -196,9 +197,41 @@ def dashboard_profiles():
     return out
 
 
+def repo_above(folder):
+    """The first of `folder` and the folders above it that holds `.git` (a repo's folder, or a
+    worktree's file), or None. A folder that cannot be looked at is taken for one."""
+    for q in (folder, *folder.parents):
+        try:
+            if (q / ".git").exists():
+                return q
+        except (OSError, ValueError):
+            return q
+    return None
+
+
+def _live():
+    """The game's LIVE folder as the dashboard finds it with no settings (`config.live_folder()`),
+    resolved; None when none is known."""
+    try:
+        live = config.live_folder()
+        return Path(window._plain(Path(live).resolve())) if live else None
+    except Exception:                                  # noqa: BLE001 - no LIVE folder known: nothing to compare
+        return None
+
+
 def check_profile(profile):
     """The profile folder to use, as a Path. Refused (`Stop`): not a full path, or one of the
-    dashboard's profile folders (in any letter case)."""
+    dashboard's profile folders (in any letter case). Refused too, as `window.profile_dir` refuses
+    them for the dashboard's (review T635, F4; its own tests, `window._everyday_profile` and
+    `window._inside`, on the folder with links and `..` resolved):
+
+    - a browser's own everyday profile, or a folder inside one: Edge's or Chrome's `User Data` (any
+      channel), Brave's, Vivaldi's or Chromium's, or any `User Data` folder holding `Local State`.
+      Preparing it would write into the user's own browser settings, and the window would run with
+      their sign-ins and extensions;
+    - a folder inside a git repo (this one, or any folder with a `.git` in it or above it, a
+      worktree's included), or inside the game's LIVE folder: the browser writes its profile there
+      for as long as the window is open."""
     p = Path(profile)
     if not p.is_absolute():
         raise Stop("The profile folder %r is not a full path: nothing was started." % str(profile))
@@ -208,6 +241,25 @@ def check_profile(profile):
             raise Stop("The profile folder %s is the dashboard's: the game plan's window runs from a profile of its "
                        "own (the dashboard's service closes every window of its profile when the RSI Launcher "
                        "exits). Nothing was started." % p)
+    try:
+        real = Path(window._plain(p.resolve()))
+    except (OSError, ValueError, RuntimeError):
+        raise Stop("The profile folder %s cannot be used as a folder: nothing was started." % p) from None
+    if window._everyday_profile(real):
+        raise Stop("The profile folder %s is a browser's own everyday profile: the game plan's window runs from a "
+                   "profile of its own, and preparing that one would write into the browser's own settings. "
+                   "Nothing was started." % p)
+    try:
+        repo = REPO if window._inside(real, Path(window._plain(REPO.resolve()))) else repo_above(real)
+    except (OSError, ValueError, RuntimeError):
+        repo = REPO
+    if repo is not None:
+        raise Stop("The profile folder %s is inside the git repo %s: the browser would write its profile there. "
+                   "Give a folder outside any repo. Nothing was started." % (p, repo))
+    live = _live()
+    if live is not None and window._inside(real, live):
+        raise Stop("The profile folder %s is inside the game's folder (%s): the browser would write its profile "
+                   "there. Nothing was started." % (p, live))
     return p
 
 
@@ -273,13 +325,25 @@ def _work_areas(m):
 
 
 def on_display(place, monitors):
-    """Does at least ON_DISPLAY of the place lie inside one display's work area? A display left of or
-    above the primary has negative coordinates, which are valid."""
+    """Does the place fit one display's work area, in one of its readings (`_work_areas`)? Its size
+    at most the work area's, and its top-left ON_DISPLAY corner inside the work area, so its title
+    bar is on that display. A display left of or above the primary has negative coordinates, which
+    are valid. Review T635, F3: a place larger than every display, or far off all of them (a damaged
+    Preferences can hold any JSON integer, 20 digits included), gives the default place, never a
+    command line Edge would open off every display.
+
+    FRAME_SLACK: the place may reach that far past the work area on each side, and its top-left
+    point lie that far left of it or above it, so that a window snapped to an edge still counts.
+    Windows keeps such a window's invisible resize border (about 7 pixels at 100 %) outside the work
+    area [verify: whether Edge's saved place includes it was not seen]."""
     x, y = place["position"]
     w, h = place["size"]
+    s = FRAME_SLACK
     for m in monitors:
         for l, t, r, b in _work_areas(m):
-            if min(x + w, r) - max(x, l) >= ON_DISPLAY[0] and min(y + h, b) - max(y, t) >= ON_DISPLAY[1]:
+            if (w <= r - l + 2 * s and h <= b - t + 2 * s
+                    and l - s <= x and x + ON_DISPLAY[0] <= r
+                    and t - s <= y and y + ON_DISPLAY[1] <= b):
                 return True
     return False
 
@@ -301,7 +365,8 @@ def default_place(monitors):
 
 
 def choose_place(saved, monitors):
-    """The saved place when there is one and it lies on a display that is there now, else the default."""
+    """The saved place when there is one and it fits a display that is there now (`on_display`), else
+    the default."""
     if saved is not None and on_display(saved, monitors):
         return dict(saved, **{"from": "saved"})
     return default_place(monitors)
@@ -346,6 +411,34 @@ def _wait_for_lock_file(profile, proc, t_launch):
         SLEEP(window.POLL_SECONDS / 2)
 
 
+def find_window(profile):
+    """The window `open` brings forward when the profile is in use (the lead's ruling on review T635,
+    F5: never a second window): the one `window.app_identity` finds when one kind of window is open;
+    with two kinds or more (an app window beside a browser window, from DevTools say), or none with
+    an id that could be read, the first visible window of the profile's browser, in the order
+    `winutil.window_app_ids` lists them (`EnumWindows`'), whatever its kind. None when no window is
+    found or Windows could not be read. Read only, never raises."""
+    try:
+        ident = window.app_identity(profile)
+    except Exception:                                  # noqa: BLE001 - not found; the caller says so
+        return None
+    if not isinstance(ident, dict):
+        return None
+    if ident.get("hwnd"):
+        return ident["hwnd"]
+    if not ident.get("windows"):
+        return None
+    try:
+        found = winutil.window_app_ids(winutil.profile_browser(profile))
+    except Exception:                                  # noqa: BLE001 - not found; the caller says so
+        return None
+    for w in found if isinstance(found, list) else []:
+        hwnd = w.get("hwnd") if isinstance(w, dict) else None
+        if isinstance(hwnd, int) and not isinstance(hwnd, bool) and hwnd:
+            return hwnd
+    return None
+
+
 def open_window(page, profile, out):
     """Steps 1 to 4 of the docstring. Returns the exit code."""
     page = Path(page)
@@ -358,16 +451,17 @@ def open_window(page, profile, out):
             return out.fail("Another opener of the game plan window was still deciding after %d s: nothing was "
                             "started. Try again in a moment." % round(OPENER_WAIT))
     try:
-        in_use = window.profile_in_use(profile, winutil.boot_time())
-        if in_use:
-            ident = window.app_identity(profile)
-            hwnd = ident.get("hwnd") if isinstance(ident, dict) else None
+        if window.profile_in_use(profile, winutil.boot_time()):
+            hwnd = find_window(profile)
             if hwnd:
                 if winutil.show_window(hwnd):
                     out.say("The game plan's window is already open: brought it to the front.")
                     return 0
                 return out.tell("The game plan's window is already open, but Windows did not bring it to the front: "
                                 "it is on the taskbar.")
+            return out.fail("The game plan's profile %s is in use (a browser is running from it), but no window of it "
+                            "was found: nothing was started, so that no second game plan window opens. When that "
+                            "browser has ended, open the game plan again." % profile)
         try:
             browser = window.find_browser()
         except window.Refused as e:
@@ -375,16 +469,15 @@ def open_window(page, profile, out):
         if browser is None:
             return out.fail("No browser to show the game plan in: neither Microsoft Edge nor Google Chrome was "
                             "found. Nothing was started.")
-        if not in_use:
-            try:
-                headless.seed_profile(profile)
-            except headless.NotSeeded as e:
-                return out.fail("The game plan's profile could not be prepared, so the browser would try a Windows "
-                                "sign-in: nothing was started. %s" % e)
-            ok, why = headless.seed_ok(profile)
-            if not ok:
-                return out.fail("The game plan's profile %s does not hold the answer that keeps the browser from "
-                                "trying a Windows sign-in (%s): nothing was started." % (profile, why))
+        try:
+            headless.seed_profile(profile)
+        except headless.NotSeeded as e:
+            return out.fail("The game plan's profile could not be prepared, so the browser would try a Windows "
+                            "sign-in: nothing was started. %s" % e)
+        ok, why = headless.seed_ok(profile)
+        if not ok:
+            return out.fail("The game plan's profile %s does not hold the answer that keeps the browser from "
+                            "trying a Windows sign-in (%s): nothing was started." % (profile, why))
         uri = page_uri(page)
         place = choose_place(saved_place(profile, uri), winutil.monitors())
         cmd = launch_command(browser, profile, uri, place)

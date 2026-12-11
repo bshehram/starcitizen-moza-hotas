@@ -1312,34 +1312,52 @@ class NothingEndsAProcess(unittest.TestCase):
 
     TERMINAL_CALLS = ("TerminateJobObject", "CreateProcessW", "CreatePseudoConsole", "AssignProcessToJobObject")
 
+    # The calls that take the focus or raise a window (T176; the last four since review T635 F2:
+    # ShowWindow with SW_RESTORE or SW_SHOW activates the window). They stand only inside
+    # `winutil.show_window`, the game plan's launcher's, which nothing in scdash names. `\bShowWindow`
+    # also catches ShowWindowAsync, and not STARTUPINFO's `wShowWindow` field (the terminal's).
+    FOCUS = re.compile(r"SetForegroundWindow|\bShowWindow|BringWindowToTop|SetActiveWindow|SwitchToThisWindow")
+
     FORBIDDEN = re.compile(r"os\.kill|killpg|TerminateProcess|NtSuspend|SuspendThread|\.terminate\(|\.kill\(|"
                            r"send_signal|taskkill|raise_signal|DebugActiveProcess|CreateRemoteThread|"
                            r"WriteProcessMemory|ReadProcessMemory|"
                            r"SendMessage|PostThreadMessage|SendNotifyMessage|BroadcastSystemMessage|EndTask|"
                            r"PostQuitMessage|WM_QUIT|WM_DESTROY|DestroyWindow|ExitProcess|"
-                           r"SendInput|keybd_event|SetForegroundWindow")      # T176: no key sent, no focus taken
+                           r"SendInput|keybd_event|" + FOCUS.pattern)        # T176: no key sent, no focus taken
 
     def files(self):
         return sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]
 
     def show_window_lines(self):
         """Plan T627: the line numbers of `winutil.show_window`'s body, the game plan's launcher's
-        (tools/gameplan_window.py) one way to bring its own window forward. The only place
-        `SetForegroundWindow` may stand; `test_show_window_is_never_called_in_scdash` holds that
-        nothing in scdash calls it, so the dashboard still never takes the focus."""
+        (tools/gameplan_window.py) one way to bring its own window forward. The only place the
+        `FOCUS` calls may stand; `test_show_window_is_never_called_in_scdash` holds that nothing in
+        scdash names it, so the dashboard still never takes the focus."""
         import ast
         tree = ast.parse((lib.DASHBOARD / "scdash" / "winutil.py").read_text(encoding="utf-8"))
         fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "show_window")
         return set(range(fn.lineno, fn.end_lineno + 1))
 
     def test_show_window_is_never_called_in_scdash(self):
+        """Nothing in scdash names `show_window`: not as a name, an attribute, an import under any
+        name (`from scdash.winutil import show_window as x`, review T635 M2), nor a string that is
+        exactly the name (`getattr(winutil, "show_window")`). Its own `def` is the one exception."""
         import ast
         seen = []
         for f in self.files():
             for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-                name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
-                if name == "show_window":
-                    seen.append("%s:%d" % (f.name, node.lineno))
+                if isinstance(node, ast.Attribute):
+                    names = [node.attr]
+                elif isinstance(node, ast.Name):
+                    names = [node.id]
+                elif isinstance(node, ast.alias):
+                    names = [node.name.rsplit(".", 1)[-1], node.asname]
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    names = [node.value]
+                else:
+                    continue
+                if "show_window" in names:
+                    seen.append("%s:%d" % (f.name, getattr(node, "lineno", 0)))
         self.assertEqual(seen, [])
 
     def test_no_process_is_ever_signalled(self):
@@ -1349,7 +1367,7 @@ class NothingEndsAProcess(unittest.TestCase):
             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 code = line.split("#", 1)[0]
                 if f.name == "winutil.py" and i in allowed:
-                    code = code.replace("SetForegroundWindow", "")   # its one call, and its signature lines
+                    code = self.FOCUS.sub("", code)     # show_window's calls, and their signature lines
                 if self.FORBIDDEN.search(code):
                     hits.append("%s:%d" % (f.name, i))
         self.assertEqual(hits, [])

@@ -1145,9 +1145,7 @@ if IS_WINDOWS:
     _ole32.PropVariantClear.restype = ctypes.c_long
     _user32.IsIconic.argtypes = [wintypes.HWND]
     _user32.IsIconic.restype = wintypes.BOOL
-    _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-    _user32.ShowWindow.restype = wintypes.BOOL
-    _SW_RESTORE = 9
+    _SW_RESTORE = 9                                 # ShowWindow's signature is set in show_window, its one caller
 
     def _aum_key():
         return _PROPERTYKEY(_guid(_FMTID_APP_USER_MODEL), _PID_APP_USER_MODEL_ID)
@@ -1273,13 +1271,15 @@ def show_window(hwnd):
     again; nothing in scdash calls it: the dashboard never takes the focus."""
     if not IS_WINDOWS or isinstance(hwnd, bool) or not isinstance(hwnd, int) or not hwnd:
         return False
-    # The one place SetForegroundWindow stands in scdash (tests/test_service.py, NothingEndsAProcess),
-    # its signature with it.
-    foreground = _user32.SetForegroundWindow
+    # The one place SetForegroundWindow and ShowWindow stand in scdash (tests/test_service.py,
+    # NothingEndsAProcess; ShowWindow since review T635 F2: SW_RESTORE activates the window), their
+    # signatures with them.
+    foreground, show = _user32.SetForegroundWindow, _user32.ShowWindow
     if isinstance(_user32, ctypes.WinDLL):
         foreground.argtypes, foreground.restype = [wintypes.HWND], wintypes.BOOL
+        show.argtypes, show.restype = [wintypes.HWND, ctypes.c_int], wintypes.BOOL
     if _user32.IsIconic(hwnd):
-        _user32.ShowWindow(hwnd, _SW_RESTORE)
+        show(hwnd, _SW_RESTORE)
     return bool(foreground(hwnd))
 
 
