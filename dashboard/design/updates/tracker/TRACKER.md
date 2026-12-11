@@ -226,8 +226,10 @@ What the first brief left open or got wrong, as T410 found it, and how each was 
 - `tracker.css`: what is new to the stylesheet, against the built tokens (the chosen options only).
 - `fit.js`: the mockup's stand-in for app.js `fit()` (stage P4a's, with `data-base` and `data-word` on a "+N more"
   line: the model's own count and the word after the figure). Not the page's code.
-- `type.js`: the mockup's stand-in for the lead fit of plan T390 (W1: a lead steps down the type scale until whole,
-  then takes a line, then is cut with its mark). Not the page's code.
+- `type.js`: the mockup's stand-in for the lead fit of plan T390 (a lead steps down the type scale until whole, then
+  takes a line, then is cut with its mark), in line with app.js on main after stages W2 and W3 since T434 (`61ccc27`:
+  no 5xl, W3's `cell` role and its l and m steps, the mark taken off any lead drawn whole). The captures were drawn
+  with W1's version. Not the page's code.
 - `captures/`, from the mockup, in a seat with the terminal band on (P-on), unless named; `_bar` adds the hand-pick
   bar, the tightest region. Portrait: `a1-empty`, `a1-empty-tr2` (as TR2 builds it: no "What I'm after"), `a2-two`
   (the screen that comes by itself), `a2-haul-leads` (the leading contract with no objective), `a3-three`,
@@ -241,7 +243,7 @@ What the first brief left open or got wrong, as T410 found it, and how each was 
 
 ## Not proven
 
-No real pointer; nothing on the panel; `fit.js` and `type.js` stand in for app.js; stage W2 is not on main
+No real pointer; nothing on the panel; `fit.js` and `type.js` stand in for app.js; stage W2 was not yet on main
 (`built.css` is `832c547`): in the capture `b-full-fullest` Mission's 300-character objective is cut at the built
 size, because that objective becomes a lead only with stage W2 (in `b-compact-fullest` the compact block clamps it
 at 3 lines with its mark, as built); the sheets shown for B and C draw both blocks with the usual long title and

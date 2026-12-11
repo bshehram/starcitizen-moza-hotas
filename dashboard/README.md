@@ -447,8 +447,10 @@ The **menu** button in the status strip opens the desk panel:
   bar above the alerts says what Live would show, with the way back.
 - **Quick timers**: type a name (or leave it as "Timer"), then click a duration. Each timer in the
   list has a remove button.
-- **Picked**: the ores you picked, with their lowest quality, and the place you picked, each with
-  the way to its table or chooser and a **Clear**.
+- **Picked**: what you picked by hand. The ores, each with its lowest quality, and the place share
+  one way to the ore table and one **Clear**. Below them come the contract families, the goods and
+  the blueprints you picked in their own tables, each with the way to its table and its own
+  **Clear**, and the contract you pinned, if any, with the way to the Contracts view and a **Clear**.
 
 **Live**, in the strip, gives the choice back to the dashboard. A click the service could not
 take is said at the bottom right of the page for a few seconds, and the controls are free again.

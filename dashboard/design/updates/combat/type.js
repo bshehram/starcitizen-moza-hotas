@@ -3,6 +3,13 @@
 // and growLeads() after it when the height fit dropped something. Mockup-only extra: a lead with
 // data-force-size / data-force-lines is drawn at that token and on those lines, to show a choice the
 // rule does not make (the brief's "both ways" pairs).
+// The token list is in line with app.js on main since Dec 11 (T603, main at 3078f64, after stages W2 and W3): no
+// 5xl (TY-R12 took --t-5xl out of the stylesheet and the script). This draws nothing differently: the mockup's
+// built.css (web/style.css at 2e0c937, after TY-R12) defines no --t-5xl, so the token read as NaN and the filter
+// in fitText() dropped it before too. growLeads() is NOT in line with main: it is still the version the captures in
+// captures/ were drawn with, which takes the cut mark off only a lead under its own size, where app.js takes it off
+// any drawn lead that is now whole. The Cargo and Crafting mockups ran copies of this file (capBelow() off); the
+// tracker's copy is in line with main on both (T434, 61ccc27).
 (function () {
   "use strict";
   const LEADS = Object.freeze({
@@ -10,7 +17,7 @@
     sentence: { floor: "xl",  max: (built) => built + 1 },
     cell:     { floor: "m",   max: (built) => built + 1 },   // CB-D: Combat's ship name (app.js LEADS)
   });
-  const LEAD_TOKENS = ["5xl", "4xl", "3xl", "2xl", "xl", "l", "m"];
+  const LEAD_TOKENS = ["4xl", "3xl", "2xl", "xl", "l", "m"];
   const host = () => document.getElementById("view-host");
   const overflows = () => { const v = document.getElementById("view"); return v.scrollHeight > v.clientHeight + 1; };
 
