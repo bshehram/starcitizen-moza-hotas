@@ -90,10 +90,25 @@ of its own: the user plays alone.
 - **The reads are in.** What the first version called PENDING-1 to PENDING-3 is settled as far as
   the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
   by FW2d (§5.3.10). What is still open is in §14: none of it blocks a stage.
-- **Next:** phase 3's CB2 (§9), parts B1, then B2 (ruling U94; part A is on `main`); phase 2 is
-  complete. Phase 4 (§9), cargo and trade, runs beside it where no file is shared: CG1a and CG1b's
-  part L are on `main` and CG-D is chosen; next are DK2 and DK3 in part L's files, then part M
-  (with DK1 and DK4); CG2 follows CB2 whole.
+- **2026-12-10:** phases 3 and 4 are on `main` whole. Phase 3: CB2's parts B1 (`44bb081`) and B2
+  (`2ef88de`), on 2026-12-09. Phase 4: CG1b's DK2, DK3 and part M (`c5818c3`), then CG2's parts A1
+  (`b1ee5c7`), A2 (`8560336`), B1 (`9e98dd3`) and B2 (`451396d`, on 2026-12-10). Phases 5 and 6 were
+  briefed by an Architect (task T576: `.claude/scbot/notes/UPD5/`, `ORDER.md`, `RULINGS.md` U117 to
+  U129, `briefs/`). Phase 5 is on `main` whole the same day: AC1 (`57285f3`) and AC2b
+  (`f720a92`) side by side, the user's choice of AC-D's design (`5ad06d8`; `DECISIONS.md` VW-44,
+  VW-45, PG-17 widened), AC2a (`09a599d`), and AC3 in three parts, T (`0d9efc7`), V (`23254b0`,
+  which turned `crafting` on) and L (`30147ed`); the user's choice on Idle's tight frame is VW-46.
+  Phase 6's RC1 is on `main` (part P `f5b3b0f`, part R `b0c429c`), reviewed (T591) and fixed
+  (`210c431`; `DECISIONS.md` TM-22).
+- **2026-12-11:** RC2 is on `main` (`c8685df`; `DECISIONS.md` TM-23), and stage DOC brought the docs
+  up to date (task T601), correcting in place the nine lines of this plan that T576 found stale (§2,
+  §7.6, §7.10, §7.12, §7.13, §8, §9, §12). Every stage of the plan is built. Built is not seen: the Crafting view, the
+  blueprint table, Now's two lines and Idle's fleet block are tested in a browser and not yet seen in
+  a session; of the fifteen checks K1 to K15, six came up in the two recordings of 2026-12-10 that
+  hold RC1's keys (§8).
+- **Next:** nothing of this plan's stages is left. Its follow-ups are on main too: AC3's page tests
+  (task T595, `7b77c9d`; Idle's 11 px in landscape at a balance of a billion aUEC or more accepted by
+  the user, `DECISIONS.md` VW-46) and the fix of the older check c9 (task T600, `3b3ab45`). What the plan still waits on is §14's evidence, which the checks gather in play.
 
 ## 3. The facts it rests on
 
@@ -1668,8 +1683,10 @@ encounter keep their kind from the contract table.
 
 ### 7.6 Mining
 
-T277's subject, unchanged here. One thing reaches it: rule `operator` brings Mining up in the Hyūn,
-whose table job is null because it mines and salvages (§11, Q2). Check K10.
+T277's subject, unchanged here. One thing reaches it: rule `operator` brings Mining up in a ship
+whose table job is null because one seat mines and salvages, as the Hyūn's did (§11, Q2). The Hyūn
+left the fleet on 2026-12-07, and no ship of the fleet of 2026-12-10 has such a seat, so check K10
+stays "not yet".
 
 ### 7.7 Refining
 
@@ -1728,8 +1745,9 @@ rows, in T277's row shape with `why`, beside `rows`. Nothing else.
 
 - T277's place pick already serves it: all 56 spots of the salvage table are spots of the ore table
   [seen 2026-12-05], so the scan list takes the effective place where the log names none (§12,
-  change 3: built by T277's P3 if its owner takes it, else by stage AC2b).
-- Rule `operator` brings Salvage up in the Hyūn. A salvage contract shows its brief. T277's sell
+  change 3: built by T277's P3, `19a6d48`; ruling U123).
+- Rule `operator` brings Salvage up in a ship whose one seat mines and salvages (the Hyūn's did; no
+  ship of the fleet of 2026-12-10 has one: §7.6). A salvage contract shows its brief. T277's sell
   block stands.
 - **Shows "?" or nothing.** What is in the hold and how much was scraped. The one salvage line in
   the logs names other players' salvage heads, never the user's [seen], so it is no evidence of the
@@ -1749,16 +1767,23 @@ drop-off counted in boxes is among them ("2 drop-offs here: at least 10 SCU"; re
   as a reminder to claim or fetch a ship). From the state and the ledger: the user's own ships the
   log has seen in the last sessions, each with the last thing seen of it: `{"ship": "Drake Golem",
   "text": "Seat left at Example Station, Nov 30, 3:05 PM", "state": "seen"}` (seen, retrieved,
-  destroyed), at most 6, newest first. Summaries gain the rows for it.
+  destroyed), at most 6, newest first. The rows it reads are built: FW4 gave each vehicle `own` and
+  `last`, each summary ship row the same, and FW5's ledger its `ships` hint (ruling U123).
+- **Two rules** (ruling U124; `DECISIONS.md` VW-47): one row for each class, by the newest thing seen
+  of any ship of that class (the ledger keys by vehicle id, and two rows for one ship would read as two
+  ships), and only a class the fleet table marks `fleet`, so a ship melted last week has no row.
+  Built in AC2b (`f720a92`) and drawn in AC3 part L (`30147ed`); `STATE.md` has its shape.
 - **Never said:** that a ship is aboard the carrier. The log does not record parking one inside
   another.
 
 ### 7.13 Medical and rescue
 
 - Combat's on-foot health block also shows on Now while an injury stands.
-- **Not built: a "treated" mark from a med bed.** Another tool reports a surgery line [ref]; the
-  user's 51 logs hold no line about a med bed, surgery or healing [seen]. Nothing is built on a line
-  nobody here has seen (§14, W3).
+- **Not built: a "treated" mark from a med bed** on the page. The state does read a med bed: since
+  2026-11-27 `State._on_medical_bed` takes "The bed has restored your health" (it repeats every 120 s
+  once a bed is used; its comment counts 34 such gaps [seen]) as the end of a downing, and a recovery
+  in the state's incidents. What this plan dropped is a mark of it on the page (M18, §13). Another
+  tool reports a surgery line [ref], which no log of the user's has shown (§14, W3).
 - **Shows "?" or nothing.** Where the user will wake: not logged [seen], never guessed. Service
   beacons are other players' calls: group content.
 
@@ -2055,7 +2080,8 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
   "Picked" line names them.
 - **UP-R42.** The fleet block is in Idle's model and in no other view's, and no row of it says a ship
   is aboard another. Now's model carries the health block while the state holds an injury and not
-  otherwise. Salvage's scan list takes the effective place where the log names none.
+  otherwise. Salvage's scan list takes the effective place where the log names none: built before
+  this plan's stages by T277's P3 (`19a6d48`, its NP-R43; §12 change 3, ruling U123).
 
 **The page (stages TR2, CB2, CG2, AC3)**
 
@@ -2083,6 +2109,11 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 
 **The self-checks (what a recording settles, with no step for the user to follow)**
 
+A K name in this table is a check: `recordcheck.CHECKS` has the ids "K1" to "K15" (functions `k1` to
+`k15`) beside its older "1" to "28", "U1" to "U13" and "M1" to "M13". Plan T539 named its two build
+stages K1 and K2 (the closing state, `scdash.py last`), and code comments still say "stage K2": in
+words, "check K5" is a check here and "plan T539's stage K1" a stage (ruling U117).
+
 | Check | Comes up when the log shows | Compared with | Settles |
 | --- | --- | --- | --- |
 | K1 | a contract accepted | the page's held count rising by one within 5 s | the tracker follows accepts |
@@ -2094,22 +2125,38 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 | K7 | a pin set (a service mark) | the leading contract until it ends | the pin |
 | K8 | a contract's end whose `Reason[...]` is the game's time-out text for it | the event time since its accept, beside the record's `deadline` read as minutes and as seconds | `noted` only: the unit, and whether the window counts from the accept (T1, T2). Two that agree let an Architect set the unit and the countdown's constant (§5.6) |
 | K9 | a mission id held at an earlier session's end, named again in a later log | read from the logs themselves | `noted`: T3 |
-| K10 | a knob press to Mining or Salvage in a ship with no table job | the view by rule `operator` within 3 s | the rule; "?" reads `seen` |
+| K10 | a knob press to Mining or Salvage in a ship with no table job | the view by rule `operator` within 3 s | the rule; "?" reads `seen`. No ship of the fleet of 2026-12-10 has a seat with both a mining and a salvage mode and no table job (the Hyūn left on 2026-12-07), so K10 stays "not yet" |
 | K11 | a law notice | the alert's kind and level on the page | the law notices, none seen yet |
 | K12 | two contracts of different views active, no pin, none worked since the newest accept; then the first objective event outside the accept's burst | the view `contracts`; then that contract's own view within 5 s | the tracker's rule, both ways |
 | K13 | a contract accepted | the event time to its first objective notice | `noted`: the evidence for `ACCEPT_BURST_S` |
 | K14 | a vehicle destroyed by the user while the leading contract's brief has an encounter with `classes` | whether the destroyed ship's class is in a group's list | `noted`: the evidence for naming ship classes (§5.3.8) |
 | K15 | a "You have joined channel" notice for an own ship | the rig's presses and the stream's seat reading in the 3 minutes after | `noted`: whether the notice marks walking aboard (W2) |
 
+**Built** (stages RC1 and RC2; `CLAUDE.md`, "The session recorder's reader", has each check's rule).
+Every check is "not yet" on a recording whose page lines never held RC1's `held` key, and for a
+window the recording did not see whole, with no page open or the page stale (review T591 F1). After
+the review (T596, `DECISIONS.md` TM-22): K2 judges the tracker's word only when it changes, K5 counts
+a "complete" notice logged with no objective left open with the cargo push that completed it, and K7
+reads the pin only on the pinned contract's own block. K8 to K15 read their facts into the checks'
+log alone (`recordread.K_FIELDS`; `DECISIONS.md` TM-23); K8, K9, K13, K14 and K15 only gather
+evidence ("noted"). **Came up** [seen, the reader run over the 48 recordings on this PC on
+2026-12-10 and 2026-12-11]: in the two recordings of 2026-12-10 that hold RC1's keys, those of
+5:18 PM and 6:08 PM (`run-2026-12-11T01-18-41-169Z`, `run-2026-12-11T02-08-19-289Z`), K1 and K2
+noted, K3 agreed, K13 and K15 noted, and in the second K9 noted. K4 to K8, K10, K11, K12 and K14 have
+not come up.
+
 ## 9. Stages
 
-Each stage is one Worker in one context, in a worktree, with a Reviewer after it. **A stage's tests,
+Each stage is one Worker in one context, in a worktree. Until 2026-12-09 a Reviewer followed every
+stage; since then the lean routine holds (`../SCBOT.md`): a Reviewer only for a stage that writes the
+user's data or is otherwise risky, one round after the commit (of phases 5 and 6, RC1 alone, ruling
+U128). **A stage's tests,
 its browser runs and its reads of `Data.p4k` run beside the game** (the user's rule since 2026-12-05,
 in place of the rule this plan was written under); no stage opens a visible window, and none starts
 or stops the game. The stages marked **reads the game** read `Data.p4k`, about a minute a build. A
 stage brief is written by an Architect when its phase is next: phase 1's are in
 `.claude/scbot/notes/UPD1/briefs/`, phase 2's in `UPD2/briefs/`, phase 3's in `UPD3/briefs/`,
-phase 4's in `UPD4/briefs/`.
+phase 4's in `UPD4/briefs/`, phases 5 and 6's in `UPD5/briefs/`.
 
 **No two stages that share a file run side by side.** The stages form four chains. Inside a chain
 each stage starts when the one before it is on `main`; the chains run beside each other, and a wait
@@ -2118,7 +2165,7 @@ across chains is in the stage's row.
 | Chain | Owns | Order |
 | --- | --- | --- |
 | **Builder** | `dashboard/reference/build_reference.py`, the tables it writes, `tests/test_reference.py`, the reference folder's two docs | FW2a, FW2e, FW2b, FW2c, FW2c-b, FW2d, FW2d-b |
-| **Service** | everything under `dashboard/scdash/`, the tests of those modules, `STATE.md` | FW4, FW1, FW3, FW3b, FW5, FW6, TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b, RC1, RC2 |
+| **Service** | everything under `dashboard/scdash/`, the tests of those modules, `STATE.md` | FW4, FW1, FW3, FW3b, FW5, FW6, TR1, CB1, CG1a, CG1b, then AC1 and AC2b side by side, AC2a, RC1, RC2 (ruling U122: AC2b reads nothing AC1 builds; RC1 waits on AC1, which edits `service.py` too) |
 | **Design** | drafts under `dashboard/data/design/updates/`, then `dashboard/design/updates/` once chosen | TR-D, CB-D, CG-D, AC-D, each after the user's choice of the one before |
 | **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py`; for TR2 and AC3 also the one name in `scdash/plan.py`, for TR2 the one constant in `scdash/rules.py` (and, by the lead's rulings in T453, that file's docstrings that said the view was off, the tracker's model keys in `scdash/views.py` and `scdash/pickgroups.py`, and the pin route's 400 words in `scdash/service.py`, all named in TR2's row), and the tests that hold a view off as committed (`tests/test_wiring.py`, `tests/test_view_rules.py`): no service stage edits those lines; each part of CB2 and CG2 adds a browser test file of its own (rulings U94, U112) | TR2, CB2, CG2, AC3 |
 
@@ -2157,8 +2204,8 @@ chain for P5.
 | **TR-D** | The design: the tracker in every state of §6.6, the contract block's new line, pay with and without "est.", the desk panel's "Picked" groups. A Designer; portrait 1080x1920 first, with the terminal's band on and off, then landscape | the design chain's folders | T277 D1's chosen design (it sets the table's and the cards' look) | a Reviewer's check against §6 and §7.22, and the user's choice from captures. **Done 2026-12-06:** drawn (T410), reviewed (T413), fixed (T421), chosen by the user (`DECISIONS.md` VW-19, VW-20), filed in `design/updates/tracker/` (§6.10). |
 | **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view; of the desk panel's "Picked", the pin's row (the other groups come with their tables: CB2, CG2, AC3). **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant and the docstrings that said the view was off), `tests/test_wiring.py` (the turned-on case, and the pin route's 400 words); by the lead's rulings (T453): `scdash/views.py` and `scdash/pickgroups.py` (the keys `obj_n`, `obj_of`, `progress` and the waiting pin's title, T456; a held row's `pinnable`, review finding 5) and `scdash/service.py` (the pin route's 400 words, without the contract id: review T453), with `tests/test_views_tracker.py`, `tests/test_pickgroups.py`, `tests/views_baseline.py` and `STATE.md` | TR1 with §6.10's three keys; TR-D (chosen, §6.10); T277 P5; the page stages queued before it | UP-R43, R58's last sentence; captures of each state beside the chosen design's (`design/updates/tracker/`), in the four frames |
 
-**Phase 3: combat** (CB1 on `main` and CB-D chosen, 2026-12-08; CB2's part A on `main`, 2026-12-09;
-parts B1 and B2 next).
+**Phase 3: combat** (CB1 on `main` and CB-D chosen, 2026-12-08; CB2's parts A, B1 and B2 on
+`main`, 2026-12-09: `e3baf56`, `44bb081`, `2ef88de`. Complete).
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
@@ -2166,8 +2213,9 @@ parts B1 and B2 next).
 | **CB-D** | The design: Combat with a brief, with picked families, on foot with the site lines; the contract table with its tier choice | as TR-D | TR-D chosen | as TR-D, against §7.1, §7.2 and §5.4 |
 | **CB2** | The page: Combat's blocks; the contract table as the catalog component's second use; the way from the tracker's empty state to the contract table; the contract families' row of "Picked". Three parts, A, then B1, then B2, each reviewed (ruling U94): A Combat's blocks; B1 the contract table as a layer, with one door in "Picked"; B2 "Picked"'s CONTRACTS group and the other ways in | the page chain's files; a new test file a part: `tests/test_page_combat.py`, `tests/test_page_contracts_table.py`, `tests/test_page_contracts_ways.py` | CB1, CB-D, TR2, T277 P4 | UP-R44 for the contract table, UP-R45 for Combat; captures in the four frames |
 
-**Phase 4: cargo and trade** (CG1a and CG1b's part L on `main` and CG-D chosen, 2026-12-09; DK2
-and DK3 in part L's files next, then part M).
+**Phase 4: cargo and trade** (CG1a and CG1b's part L on `main` and CG-D chosen, 2026-12-09; DK2,
+DK3 and part M on `main` (`c5818c3`), then CG2's parts A1 `b1ee5c7`, A2 `8560336`, B1 `9e98dd3` and
+B2 `451396d`, the last on 2026-12-10. Complete).
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
@@ -2176,21 +2224,26 @@ and DK3 in part L's files next, then part M).
 | **CG-D** | The design: Cargo with several hauls, with goods cards, buy-here and the trades; Travel's and Selling's new lines; the goods table; "Picked"'s goods group | as TR-D | CB-D chosen | as TR-D, against §7.3 to §7.5, §7.8, §7.11 |
 | **CG2** | The page, four parts, A1, A2, B1, then B2, each reviewed: A1 Cargo with contracts and Travel's stops; A2 Cargo with trade, the plan-or-picks switch, Travel's and Selling's goods; B1 the goods table as a layer; B2 "Picked"'s goods group and the ways in. "THE DESIGN" is filled (`.claude/scbot/notes/UPD4/briefs/CG2.brief.md`); the page's one new giving-way rule is `DECISIONS.md` PG-19, and half cards for goods are PG-17 as widened | the page chain's files; a new test file a part: `tests/test_page_cargo.py`, `tests/test_page_cargo_trade.py`, `tests/test_page_goods_table.py`, `tests/test_page_goods_ways.py` | A1: CG1a, CG-D, CB2. A2: CG1b (with DK1 and DK4 on `main`), A1. B1: A2 (with DK2 and DK3 on `main`). B2: B1 | UP-R44 for the goods table, UP-R45 for Cargo, Travel and Selling |
 
-**Phase 5: the other activities.**
+**Phase 5: the other activities** (on `main` whole, 2026-12-10: AC1 `57285f3` and AC2b `f720a92`,
+built side by side; AC-D chosen and filed, `5ad06d8`; AC2a `09a599d`; AC3's parts T `0d9efc7`, V
+`23254b0` and L `30147ed`. The order is ruling U122's, not the one first planned. Built and tested;
+not yet seen in a session).
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
 | **AC1** (reads the game) | `blueprints.json` with each blueprint's `pools` (the command `python tools/gameplan_catalog.py blueprints`), its loader, `families_awarding`, the blueprint catalog (§7.9) | `tools/gameplan_catalog.py`, its test and fixture, `dashboard/reference/blueprints.json`, `dashboard/reference/crafting.json` (regenerated: only `_meta.generator` and `generated` moved), `scdash/refdata.py` (the loader and the one lookup), `scdash/catalogs.py` (the blueprint catalog and its route's body), `scdash/service.py` (three places: `_build_catalogs`, `_api_catalog_blueprints`, `board_hints["catalog_revs"]`; ruling U121), `tests/test_reference.py` (the table's check), `tests/test_catalogs.py` | CG1b; FW2d on `main` | UP-R40, R56, R61; the table's size and the tool's run time in the report |
-| **AC2a** | The Crafting view's model; Now's digest of the picked blueprints; Idle's "Picked" line (§7.9) | `scdash/views.py` (those parts), `scdash/board.py` (the view's dispatch), `tests/test_views.py`, `STATE.md` | AC1 | UP-R41 |
-| **AC2b** | Idle's fleet block; the health block on Now; Salvage's scan list from the effective place, unless T277's P3 built it (§7.10, §7.12, §7.13) | `scdash/views.py` (those parts), `tests/test_views.py`, `STATE.md` | AC2a | UP-R42 |
+| **AC2a** | The Crafting view's model; Now's digest of the picked blueprints; Idle's "Picked" line (§7.9) | `scdash/views.py` (those parts), `scdash/board.py` (the view's dispatch), `tests/test_views_crafting.py` (new), `tests/views_baseline.py` (the strip table) and its assertion, `STATE.md` | AC1 and AC2b (ruling U122) | UP-R41 |
+| **AC2b** | Idle's fleet block; the health block on Now (§7.12, §7.13). Salvage's scan list from the effective place is T277's P3's (`19a6d48`, §12 change 3), not this stage's (ruling U123) | `scdash/views.py` (those parts), `tests/test_views_fleet.py` (new), `tests/views_baseline.py` (the strip table) and its assertion, `STATE.md` | nothing (beside AC1, ruling U122) | UP-R42 |
 | **AC-D** | The design: Crafting, the blueprint table, Now's and Idle's new lines | as TR-D | CG-D chosen | as TR-D, against §7.9 and §7.12 |
-| **AC3** | The page: Crafting, the blueprint table, the new lines. **Turns `crafting` on** in `plan.VIEWS`, in the same commit | the page chain's files; `scdash/plan.py` (the one name) | AC2b, AC-D, CG2 | UP-R44 for the blueprint table, UP-R45, R58's last sentence |
+| **AC3** | The page: Crafting, the blueprint table, the new lines, in three parts one after the other, each with a browser test file of its own (ruling U129): **T** the blueprint table as the catalog component's fourth spec and "Picked"'s BLUEPRINTS group (`tests/test_page_blueprints_table.py`); **V** the Crafting view and its two actions (`tests/test_page_crafting.py`), which **turns `crafting` on** in `plan.VIEWS`, in the same commit; **L** Now's `crafts` and `health` and Idle's `fleet` (`tests/test_page_now_idle_lines.py`) | the page chain's files; `scdash/plan.py` (the one name) | AC2a, AC2b, AC-D, CG2 (part T needed only AC1 and the design; ORDER.md in `UPD5/`) | UP-R44 for the blueprint table, UP-R45, R58's last sentence |
 
-**Phase 6: self-checks and docs.**
+**Phase 6: self-checks and docs** (RC1 on `main` 2026-12-10, part P `f5b3b0f` and part R `b0c429c`,
+reviewed by T591 and fixed in `210c431`; RC2 on `main` 2026-12-11, `c8685df`; DOC, task T601. Built and
+tested over invented recordings and the 48 real ones on this PC; §8 says which checks came up).
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **RC1** | The recorder's projection, the reader's new log kinds, checks K1 to K7 | `scdash/service.py` (`page_projection`), `scdash/recorder.py` (the page keys), `scdash/recordread.py`, `scdash/recordcheck.py`, their tests | AC2b | UP-R46; UP-R47 for K1 to K7, each on an invented recording made by the recorder itself |
+| **RC1** | The recorder's projection, the reader's new log kinds, checks K1 to K7; two parts in one worktree, P (the projection's keys and the pin's marks) then R (the log kinds and the checks), then one review round after the commit (ruling U128) | `scdash/service.py` (`page_projection`, the pin route's mark), `scdash/recorder.py` (the page keys), `scdash/recordread.py`, `scdash/recordcheck.py`, their tests, `tests/test_recordcheck_k.py` (new) | AC1 (both edit `service.py`, ruling U121) | UP-R46; UP-R47 for K1 to K7, each on an invented recording made by the recorder itself |
 | **RC2** | Checks K8 to K15 | `scdash/recordread.py`, `scdash/recordcheck.py`, their tests | RC1 | UP-R47 for K8 to K15, the same way |
 | **DOC** | `dashboard/CLAUDE.md`, `DECISIONS.md` (whatever §11's entries still lack), this file's §2, the after-patch lines for the new tables and for `--fetch-pay` in the root `CLAUDE.md` §7 and `tools/CLAUDE.md`, `README.md` if the set-up changes | those files | everything | UP-R48 |
 
@@ -2354,7 +2407,7 @@ Each was for T277's owner to take or leave. Where each stands on 2026-12-05:
    pointer here, which is its owner's to add.
 3. **Salvage's scan list takes the effective place** (T277's stage P3). *Taken*: stage P3 built
    Salvage's scan list by the effective place (T277's NP-R43, on `main` since `19a6d48`), so stage
-   AC2b's clause "unless T277's P3 built it" is settled.
+   AC2b's clause about it is settled, and gone from §9 (ruling U123).
 4. **The ore table is built as a component fed by a column list.** *Taken into the design*: D1's fix
    round draws the ore table from one list of columns; P4's brief, when written, carries it.
 5. **The desk panel's "Picked" section is drawn to grow.** *Taken into the design*: D1's fix round
@@ -2486,6 +2539,13 @@ step, a self-check that gathers its evidence, or shows as "?" until then.
 | W2 | whether "You have joined channel '<ship>'" marks walking aboard | K15's notes; if it does, an Architect adds it as evidence of boarding (T277's mining evidence and the fleet block would both gain) |
 | W3 | the med bed's surgery line [ref] | the first log of the user's that holds one; nothing is built before |
 | W4 | what a race logs | a recording of one race, if the user ever flies one |
+
+Since stage RC2 (`c8685df`) the checks this table names exist; `record --checks` prints what each has
+gathered. K8's candidate time-out texts are `recordread.TIMEOUT_REASONS` (two `global.ini` strings
+[game]); S4 is settled by the first `<EndMission>` line of a timed-out contract. Of these, only K9's
+and K13's and K15's notes have come up (§8): one held contract named again by a marker line, five
+accepts each followed within 1 ms by its first objective notice, and five own-ship channels joined
+before the pilot's seat [seen, 2026-12-10]. None settles its point yet.
 
 ### Review T301 round 2, for the stage briefs
 

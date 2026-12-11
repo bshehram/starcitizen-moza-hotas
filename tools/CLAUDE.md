@@ -366,8 +366,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     is a `STALE` line and it stops before step 1 with exit 1 (those tables have their own routine, the dashboard's
     `build_reference.py`, which `refresh` never runs, and neither does it run `gameplan_catalog.py dashboard`
     or `blueprints`: after a patch, with the game closed, run `python dashboard/reference/build_reference.py`
-    first, then `python tools/gameplan_catalog.py dashboard` and `python tools/gameplan_catalog.py blueprints`,
-    then `refresh`). Then it runs `tools/gameplan_catalog.py build` (a child
+    first, then `python tools/gameplan_catalog.py dashboard` and `python tools/gameplan_catalog.py blueprints`
+    (each has `--check`), then, online, `python dashboard/reference/build_reference.py --fetch-pay` (SCMDB's
+    pay estimates for the new build, into the git-ignored `dashboard/data/reference/pay.json`; it writes
+    nothing while SCMDB has no dataset for that build), then `refresh`). Then it runs `tools/gameplan_catalog.py build` (a child
     process that lowers its own priority and reads `Data.p4k`: one run at a time), `build`, `check`, and last
     compares the blueprint table's build. It stops at the first step that fails, naming it. `cards` writes what the ore catalog needs before `build` can fill
     it: the index's shell (`#ore-index`), one group per way an ore is mined (`#ores-ship`, `#ores-vehicle`,
@@ -557,8 +559,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     hash of the whole tool, so **any edit to `tools/gameplan_catalog.py` makes `dashboard --check` answer 1
     until the table is written again with the game closed**. A run that changes nothing keeps the file and
     its `generated` date. After a game patch, with the game closed: `python dashboard/reference/build_reference.py`
-    first, then `python tools/gameplan_catalog.py dashboard` and `blueprints` (`tools/gameplan.py refresh`
-    runs none of them). The table's caveats and size are in `../dashboard/CLAUDE.md`, "Reference data: what
+    first, then `python tools/gameplan_catalog.py dashboard` and `blueprints` (each with `--check`), then
+    `python dashboard/reference/build_reference.py --fetch-pay`, online, for the pay estimates
+    (git-ignored `dashboard/data/reference/pay.json`; nothing until SCMDB has the new build's dataset).
+    `tools/gameplan.py refresh` runs none of them. The table's caveats and size are in `../dashboard/CLAUDE.md`, "Reference data: what
     a reader must know".
   - **`blueprints`** (since 2026-12-10, stage AC1, for the dashboard's Crafting view and blueprint table):
     `gameplan_catalog.py` has four commands: `build` (the game plan page's whole catalog,

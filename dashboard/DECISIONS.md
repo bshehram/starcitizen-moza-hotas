@@ -33,13 +33,13 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-41
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-47
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-26
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-20
+10. [Telemetry](#10-telemetry): TM-1 to TM-23
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-13
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-14
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -763,6 +763,101 @@ review, task T500; the rulings U97 to U116 and "THE DESIGN filled (T513)"
 *Built:* T534 (on `main` Dec 9, `f605685`). *Source:* T534's notes (`.claude/scbot/notes/T534/`,
 git-ignored); [`STATE.md`][state], "Best spots".
 
+**VW-44. Crafting's look: the materials first, cards for the picked blueprints (Dec 10).** The user
+chose from the AC-D captures (UPDATES phase 5; the filed design is
+`design/updates/crafting/CRAFTING.md`). Crafting shows each picked blueprint, up to four, as a
+card that **leads with its materials** (option A): the name, its kind and its craft time, then
+every need with its amount and lowest quality, then what the quality moves, then the contract
+families that hand the blueprint out, then two actions, "Pick its ores" and "Start a timer". Under
+each ore need stand where the ore is found and where it refines best. A need the recipe lets the
+crafter choose is marked as a choice (a ring, the tag "A choice", a quieter color), never drawn as
+needed whole. The families stand three ways: rows, each a way into the contract table with that
+family first; "No contract family hands it out" where the tables were read and none does; and
+nothing at all where the contract table is missing. "Pick its ores" adds the card's ores to the
+picked ores, and where the two together would pass six it reads "Pick its ores in place of yours"
+and replaces them, never dropping a picked ore unseen (UPDATES §7.9). When the view runs short, a
+kind of line leaves every card at once (PG-16): the refinery lines first, then the found lines,
+what the quality moves, the families past the first, the families, and last the cards after the
+first; the first card's needs and actions never go. Blueprints are picked in a fourth table beside
+the ore, contract and goods tables: filtered by kind, by name and by "Has a contract family",
+sorted by name, time or the count of families; at most four are picked. A craft time from an hour
+reads "2 h 05 min", as in the captures the user chose (`catalogs.time_text`; "2:05" beside a clock
+icon read as a time of day). *Who:* the user, Dec 10, about 3:10 PM, through AskUserQuestion, as
+recommended (what a card leads with). The Designer's choices, open to change: the table's rows do
+not open (the card shows a blueprint's needs and families whole); the look of a choice; the three
+looks of the families. An Architect's rulings while briefing the build (task T580), open to change:
+a pick the table no longer has is said as "Not in the blueprint table" with its count, as the
+contract and goods groups say theirs; "Pick its ores" is shown disabled when every ore of the card
+is already picked; the timer's button names the craft time, which is rounded down, and the timer
+runs the time rounded up, so the two can differ by a minute. *Turned down:* a card that leads with
+where the blueprint comes from (option B: it pushes the needs down by one to three rows, and in
+portrait with four cards the families give way anyway); rows of the table that open (two more keys
+in the catalog for what the card already shows). *Built:* Dec 10, from the models of stages AC1
+(`57285f3`) and AC2a (`09a599d`): the blueprint table and "Picked"'s BLUEPRINTS group in AC3 part T
+(`0d9efc7`), the view in part V (`23254b0`), which put `crafting` in `plan.VIEWS`. Tested in a
+browser; not yet seen in a session. *Source:* `design/updates/crafting/CRAFTING.md`; the rulings
+U117 to U129 and `briefs/AC3.brief.md`, "THE DESIGN" (`.claude/scbot/notes/UPD5/`, git-ignored);
+[`CLAUDE.md`][claude], "The page (stage 3)".
+
+**VW-45. Now's two new lines and Idle's fleet block (Dec 10).** Now gains the picked blueprints
+and an injury that stands. Each picked blueprint is one line of Now's "Picked" block, at most two
+and then "+N more"; they are the first thing Now drops when it runs short, and with no ore or
+place picked the block holds them alone. Idle's "Picked" entry names the picked blueprints after
+the ores and the place (UPDATES §7.9, ruling U125). An injury is one line under Now's top row, in
+the look Combat gives the same line (the caption "Health", the warning mark), and it outlasts the
+notes and the other timers; neither line moves the place, the next step or the timer. Idle gains
+the **fleet block**: for each ship of the fleet table, the last the log saw of it (the event, the
+place, the time), newest first, at most six and then "+N more", between "Last known" and the plan's
+next step (its rows: VW-47). No row is toned and no word asks for anything: a destroyed ship is a
+fact in the same quiet color as a ship that was seen. **With the fleet block drawn, Idle no longer
+draws the "Ships" entry of "Last session"** (option A): the block names the same ships with more.
+With no fleet row the entry is drawn as before. *Who:* the user, Dec 10, about 3:10 PM, through
+AskUserQuestion, as recommended (the "Ships" entry); Idle only, never a reminder to claim a ship, is
+their earlier answer (VW-17, UPDATES §11 (a)). The Designer's choices, open to change: the injury
+line in Combat's warn look, where the brief said "quiet" (one look for one fact on both views); the
+craft lines inside "Picked", dropped first, instead of a block of their own (a pane's padding
+saved); the marks (a ship, a check, an x), all in one color; the fleet's rows past the third give
+way before "Last session". An Architect's ruling (task T580), open to change: a fleet row's text
+wraps onto a second line instead of being cut, because on one line a portrait row cut the time off a
+long place (the design's own capture of its fullest Idle). *Turned down:* keeping the "Ships" entry
+beside the block (option B: it names the fleet's ships twice and costs one or two lines; what option
+A loses is a ship of the last session that is not in the fleet table). *Built:* Dec 10, the models in
+AC2b (`f720a92`: Idle's `fleet`, Now's `health`) and AC2a (`09a599d`: Now's `crafts`, Idle's
+"Picked" line), the page in AC3 part L (`30147ed`). Tested in a browser; not yet seen in a session.
+*Source:* as VW-44; rulings U124 and U125; [`STATE.md`][state].
+
+**VW-46. Idle's fleet rows 2 and 3 fold in a tight frame (Dec 10).** In a frame too short for Idle
+whole, the fleet block's rows 2 and 3 give way at level 2.5, under "Last session" (3), the last
+first, counted on the block's "+N more"; rows past the third keep 3.5 (VW-45); the block's head and
+its first row never give way. Why: Idle at L-on (1140x891) with the longest "Last known" (one
+column), the service's fleet rows and the plan's next step scrolled 15 px with rows 2 and 3 held
+(`test_page_last`'s frames test, task T594). It does not close every frame by itself: with the
+longest values in landscape (L-on and L-off), Idle still scrolls 11 px: the service sends two fleet
+rows there, and folding row 2 frees 35.3 px while its "+1 more" line takes 31.4 px back (task T595,
+`test_page_last`'s test 11). That frame needs a balance of 1,000,000,000 aUEC or more. **Accepted
+by the user on Dec 11, about 6:05 AM** ("Accept it (Recommended)", through the lead's question,
+over moving "+N more" onto the head's line or giving the whole block way): nothing on the page
+changes, and test 11 allows that frame at most 12 px. *Who:* the user, Dec 10, about
+7:36 PM, through the lead's question, as recommended ("Fleet rows 2-3 fold", option a). *Built:* AC3
+part L (`30147ed`): `FLEET_KEEP` 1 and `FLEET_FOLD` 3 in `web/app.js`. *Source:* T594's notes
+(`.claude/scbot/notes/T594/`, git-ignored); [`CLAUDE.md`][claude], "The page (stage 3)".
+
+**VW-47. The fleet block's rows: one a class, only the fleet's classes (Dec 10).** The block keeps
+**one row for each class**, by the newest thing seen of any ship of that class in the state or the
+ledger, the state's on a tie: the ledger keys by vehicle id, whether an id outlives a launch or a
+claim is not known, and two rows for one ship would read as two ships (the fleet has one ship of a
+class). It shows **only a class the fleet table marks `fleet`** (`RefData.ship(cls)["fleet"]`,
+`ships.json`'s `fleet` block, made from `ships.hand.json`): the log's "own" also holds for a ship
+melted last week, and such a row would stay for seven days. A fleet change is one edit of the hand
+file, as for the rest of the dashboard. A row leaves out a place that names the user's own parked
+ship ("Seat left at your parked ...": `views.PARKED_WORDS`), which says nothing a place should.
+*Who:* Claude's design, open to change: the one row and the fleet's classes are the Architect's
+ruling U124 (task T576, Dec 10, about 2:10 PM); the parked place is the lead's ruling for stage AC2a,
+on AC2b's Worker's recommendation (T578). VW-17 stands as it is: Idle only, never a word that a
+ship is aboard another, no word that asks for a claim. *Built:* AC2b (`f720a92`: `fleet_block`,
+`MAX_FLEET` 6, `FLEET_WORDS`) and AC2a (`09a599d`: `_fleet_candidates`). *Source:* the rulings
+(`.claude/scbot/notes/UPD5/RULINGS.md`, git-ignored); [`STATE.md`][state].
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -910,15 +1005,20 @@ card at once, MOST first and SELL last, and put back as one run, so all the card
 *Who:* Claude's design (plan T277 round 5), open to change. *Source:* [`CLAUDE.md`][claude], "The page",
 its part on the dashboard without a game plan.
 
-**PG-17. Half cards are for picks only: picked ores and picked goods (Dec 5; widened Dec 9).** Only
+**PG-17. Half cards are for picks only: picked ores, picked goods and picked blueprints (Dec 5; widened Dec 9 and Dec 10).** Only
 picked ores, four to six of them, are drawn as half cards, and a half card carries SELL, FOUND and
 CRAFTS; a plan's targets and a place's ores keep full cards. *Who:* Claude's design (plan T277 round
 5), open to change. *Widened on Dec 9, by the user (VW-41):* picked goods on Cargo too. One to three
 picked goods are full cards; four to six are half cards, two to a row, and three to a row where the
 view is 1500 px wide or more. A goods card's lines are kinds, as PG-16 has them for ores: when room
 runs short BUY HERE and SELL HERE leave every card first, then the estimate for a full grid, then
-BUY AT, then SELL AT; the first card's name and margin stay. *Turned down:* the goods as rows of a
-small table.
+BUY AT, then SELL AT; the first card's name and margin stay. *Widened on Dec 10:* picked
+blueprints are the third kind. Crafting draws one or two picked blueprints as full cards and **three
+or four as half cards**, two to a row and, in a region of 1,500 px or more, four in a row. Four full
+cards fit no portrait region. On a half card the found and refinery lines stand under their need
+instead of beside it, and the needs' column heads are left out. *Who (Dec 10):* the Designer's
+choice (D1 of the Crafting design), adopted when the build was briefed (task T580); open to change.
+Built in AC3 part V (`23254b0`). *Turned down:* the goods as rows of a small table.
 
 **PG-18. The place chooser groups by planet (Dec 5).** Per system, a planet with its moons in orbit
 order, then "Belts and bases" last, as the chosen capture draws it. It cost a stage, PG: each spot's
@@ -1614,6 +1714,42 @@ with no game), and the first plan's rule that `last` reaches the page only while
 payload's key is `last`; the idle model's is `last_known` (its `last` was taken by the hello line: the
 lead's ruling, Dec 9). *Source:* [`CLAUDE.md`][claude], "The session recorder" ("The closing state"),
 "The closing state on the page" and "The closing state's reader".
+
+**TM-22. Checks K1 to K7 judge only what the recording saw whole (Dec 10).** The page's projection
+gained twelve keys for them (stage RC1: counts, bools and the board's own words, never an amount, a
+mission id, a title or a place; the pin's service marks "pin set" and "pin cleared" carry no field:
+rulings U126, U127). The lead's rulings on review T591, each built in task T596 (`210c431`):
+- **F1:** a K check asks first whether the recording saw its window whole (`unseen`, as the older
+  checks ask): a window past the recording's end or over dropped lines is "not yet", never agreed or
+  differed.
+- **F2:** a "complete" notice logged with no objective left open, a few ms after the cargo push that
+  completed it (in the 84 logs on this PC on Dec 10, 4 of the 32 complete notices, each 2 to 10 ms
+  after a completing push), counts with that push,
+  so check K5 judges the push's group instead of passing it by.
+- **F3:** check K7 reads the pin only on the pinned contract's own block (a view drawing another
+  contract is no evidence either way), and a pin that reads false from 5 s before its contract's end
+  on is the end's: noted, no verdict.
+- **G1:** the plain `scdash.py record` printout leaves out the "objective upserted" lines (1,356 over
+  the 48 recordings on this PC on Dec 10); they stay in `--json` and in the checks' log.
+- S4, a small fix the review offered: check K2 judges the tracker's word only when it changes.
+*Who:* the lead, Dec 10, on the Reviewer's findings (task T591); open to change. *Turned down:* none
+recorded. *Source:* [`CLAUDE.md`][claude], "The session recorder's reader" (the K checks).
+
+**TM-23. The facts checks K8 to K15 read stay in the checks' log (Dec 10 to 11).** RC2's new facts (the end
+line's reason as "timeout" or "other", the contracts held at an earlier session's end, the seat at a
+knob press, a law alert's word, the contract rule's condition, the time to an accept's first
+objective notice, an encounter's class, an own ship's channel) are read the way RC1's are, from the
+state before and after each event, but they go only into the log the checks read
+(`recordread.K_FIELDS`, `log_read`'s third value): `log_entries`, `record --json` and the plain
+printout keep RC1's entries as they were, with one new printed kind, `channel_joined` with `own` (the
+ship's name and owner are never kept). Five of the eight only gather evidence (K8, K9, K13, K14,
+K15: noted, whatever they see); K10, K11 and K12 compare the page with the log. *Who:* the lead,
+option (b), ruled when RC2 landed on Dec 11, on the question RC2's Worker sent at about 8:24 PM on
+Dec 10 having built (b) (task T599). *Turned down:* option (a), the
+new facts on RC1's existing log kinds, which changes what `record` prints and `--json` holds for every
+older recording. *Built:* RC2 (`c8685df`, Dec 11); over the 48 recordings on this PC no verdict of K1
+to K7 or the older checks changed. *Source:* [`CLAUDE.md`][claude], "The session recorder's reader";
+[`UPDATES.md`][updates] §8, §14.
 
 ## 11. The Claude terminal
 

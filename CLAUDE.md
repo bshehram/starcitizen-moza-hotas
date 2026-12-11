@@ -686,7 +686,13 @@ then `python tools/gameplan_catalog.py dashboard`, which writes the dashboard's 
 does, and `python tools/gameplan_catalog.py blueprints`, which writes its blueprint table
 (`dashboard/reference/blueprints.json`, one row per player blueprint; about 20 s). Each has `--check`.
 An edit to `tools/gameplan_catalog.py` moves both tables' `_meta.generator` (the tool's own hash), so
-after one, run both commands and commit both tables. `python tools/gameplan.py refresh` runs none of
+after one, run both commands and commit both tables. Then, online,
+`python dashboard/reference/build_reference.py --fetch-pay` fetches SCMDB's pay estimates for the new
+build into `dashboard/data/reference/pay.json`, which git ignores (nothing of SCMDB's goes into the
+repo). It needs `build_reference.py`'s `contracts.json` and `briefs.json` rebuilt first, reads no
+archive, and writes nothing while SCMDB
+has no dataset for the new build: run it again later. Until then no pay estimate shows, since one
+for another build is never used. `python tools/gameplan.py refresh` runs none of
 them ([`dashboard/CLAUDE.md`](dashboard/CLAUDE.md), "Reference data: what a reader must know").
 
 ### How it works (for future Claude)
