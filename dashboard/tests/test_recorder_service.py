@@ -131,14 +131,14 @@ class RecCase(RoCase):
             r.join(2.0)
         super().tearDown()
 
-    def svc(self, record=True, running=True, rig=True, stream=None, **kw):
+    def svc(self, record=True, running=True, rig=True, stream=None, log=None, **kw):
         """A live service in this process: its own rig reader (over `Live`), the stream's stand-in, the
-        game `running` with the process ids (GAME,)."""
+        game `running` with the process ids (GAME,). `log`: the log's bytes (RUN_A by default)."""
         s = settings(**kw)
         if record is not None:
             s["record"] = {"enabled": True} if record is True else record
         s["rig_input"] = {"enabled": bool(rig)}
-        self.inst.write_log(RUN_A)
+        self.inst.write_log(RUN_A if log is None else log)
         self.stream = stream or Stream()
         self.probe = Probe(running)
         self.probe.game_pids = (GAME,)
@@ -748,3 +748,186 @@ class OtherRules(RecCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------- stage RC1: the projection's new keys
+
+from scdash import events as eventslib, pickgroups, pipeline, timeline  # noqa: E402
+from scdash.state import State  # noqa: E402
+import test_wiring as tw  # noqa: E402
+
+NAMES_RC1 = timeline.load_names()
+
+
+def boards_of(sample, stop, views, user=None, tally=None, extra=()):
+    """{view: board.build's board} over an invented state: `sample`'s events up to the first `stop`
+    kind (all of them with None), `extra` events after, `tally` set by hand, each view picked."""
+    r = pipeline.read_whole(lib.sample_path(sample), NAMES_RC1)
+    st = State(NAMES_RC1)
+    t = None
+    for ev in r.events:
+        st.apply(ev)
+        t = ev.t
+        if ev.kind == stop:
+            break
+    for ev in extra:
+        st.apply(ev(st, t))
+    if tally:
+        st.tally.update(tally)
+    out = {}
+    for v in views:
+        u = dict(user or {}, view=boardlib.pick(st, None, v, now=t))
+        b = boardlib.build(st, None, u, t)
+        assert b["view"]["name"] == v, (v, b["view"])
+        out[v] = b
+    return out, st
+
+
+def keys(b):
+    return {k: v for k, v in service.page_projection(b).items() if k in RC1_KEYS}
+
+
+RC1_KEYS = ("held", "pinned", "obj", "ended", "tally", "brief", "site", "manifest", "trades", "bought", "cards")
+NULLS = dict.fromkeys(RC1_KEYS)
+
+
+class ProjectionKeys(unittest.TestCase):
+    """UP-R46, each key (stage RC1, ruling U126): a board `board.build` made from an invented state gives
+    the value worked out by hand, and a board without the key's source gives null. `site` and `cards`
+    over hand-made models: no on-foot brief row is in the test tables, and the Crafting view (stage
+    AC2a) is not built on this tree."""
+
+    def test_eleven_keys_more_than_the_sixteen(self):
+        self.assertEqual(set(RC1_KEYS), recorderlib.PAGE_KEYS - {
+            "view", "auto", "rule", "picked", "state", "where", "ship", "mode", "master", "op", "stale",
+            "verified", "balance", "band", "alerts", "clients", "scan"})
+        from scdash import views
+        self.assertEqual(set(recorderlib.ENDED_WORDS), set(views.END_WORDS.values()))
+
+    def test_a_courier_held_on_now_cargo_and_the_tracker(self):
+        # courier.log: one courier contract, two objectives (a pickup, a drop-off); at the pickup's
+        # completion one is done of two, the contract is held, nothing pinned, nothing bought
+        bs, _ = boards_of("courier.log", "objective_complete", ("now", "cargo", "contracts", "combat"))
+        self.assertEqual(keys(bs["now"]), dict(NULLS, held=1, pinned=False, obj=[1, 2]))
+        self.assertEqual(keys(bs["contracts"]), dict(NULLS, held=1, pinned=False, obj=[1, 2]))
+        # Cargo: its brief is drawn; the manifest has 1 contract, 2 stops, 1 done, 0 without stops; no
+        # trades, so no open buy
+        self.assertEqual(keys(bs["cargo"]), dict(NULLS, held=1, pinned=False, obj=[1, 2], brief=True,
+                                                 manifest=[1, 2, 1, 0], bought=False))
+        # Combat shows no hauling contract: no block, its brief key null (false), its tally null on foot
+        self.assertEqual(keys(bs["combat"]), dict(NULLS, brief=False))
+
+    def test_pinned_on_the_tracker_and_on_cargo(self):
+        r = pipeline.read_whole(lib.sample_path("courier.log"), NAMES_RC1)
+        st = State(NAMES_RC1)
+        for ev in r.events:
+            st.apply(ev)
+            if ev.kind == "objective_complete":
+                break
+        mid = next(c["mission_id"] for c in st.contracts.values() if c["status"] == "active")
+        for v in ("contracts", "cargo"):
+            u = {"picks": {"pin": pickgroups.pin_record(st, mid, ev.t)}, "view": boardlib.pick(st, None, v, now=ev.t)}
+            self.assertIs(keys(boardlib.build(st, None, u, ev.t))["pinned"], True, v)
+
+    def test_ended_on_the_tracker_alone(self):
+        bs, _ = boards_of("courier.log", None, ("contracts", "now"))
+        self.assertEqual(keys(bs["contracts"]), dict(NULLS, held=0, ended="Complete"))
+        self.assertEqual(keys(bs["now"]), NULLS)
+
+    def test_combat_s_tally_in_a_pilot_seat(self):
+        bs, _ = boards_of("run_a.log", "quantum_arrived", ("combat", "now"),
+                          tally={"destroyed": 2, "crippled": 1, "lost": 3})
+        self.assertEqual(keys(bs["combat"]), dict(NULLS, tally=[2, 1, 3], brief=False))
+        self.assertEqual(keys(bs["now"])["tally"], None)
+
+    def test_trades_and_an_open_buy_on_cargo(self):
+        buy = lambda st, t: eventslib.CommodityBuy(st.session["id"], 10 ** 9, t + 1, "SCShop_Test",
+                                                   "00000000-1111-2222-3333-444444444444", 1200.0, "3200.000000 cSCU")
+        bs, _ = boards_of("courier.log", None, ("cargo", "now"), extra=(buy,))
+        self.assertEqual(keys(bs["cargo"]), dict(NULLS, brief=False, trades=1, bought=True))
+        self.assertEqual((keys(bs["now"])["trades"], keys(bs["now"])["bought"]), (None, None))
+
+    def test_site_and_cards_over_hand_made_models(self):
+        site = {"where": "Indoors", "own": "No people of the site's own", "candidates": "3 sites", "where_tone": "warn"}
+        combat = {"view": "combat", "tally": None, "contract": None, "brief": {"site": site}}
+        self.assertEqual(service.contract_projection(combat)["site"], ["Indoors", "No people of the site's own", "3 sites"])
+        block = {"of": 2, "pinned": True, "progress": {"done": 0, "open": 3, "failed": 1}, "brief": {"site": dict(site, own=None)}}
+        self.assertEqual(service.contract_projection({"view": "mission", "contract": block}),
+                         dict(NULLS, held=2, pinned=True, obj=[0, 4], site=["Indoors", "3 sites"]))
+        tracker = {"view": "contracts", "held": [block, dict(block, pinned=False)], "more_held": 3, "ended": {"rows": [{"end": "SECRET"}]}}
+        self.assertEqual(service.contract_projection(tracker),
+                         dict(NULLS, held=5, pinned=True, obj=[0, 4], site=["Indoors", "3 sites"]))
+        crafting = {"view": "crafting", "cards": [{"name": "Example Drive"}, {"name": "Example Gun"}], "more": 3}
+        self.assertEqual(service.contract_projection(crafting), dict(NULLS, cards=5))
+        self.assertEqual(service.contract_projection({"view": "crafting", "cards": []}), dict(NULLS, cards=0))
+        self.assertEqual(service.contract_projection({"view": "now", "cards": [1], "more": 1}), NULLS)
+
+    def test_no_model_and_bad_shapes_give_null(self):
+        self.assertEqual(service.contract_projection(None), NULLS)
+        self.assertEqual(keys({"model": {"view": "now", "unavailable": True}}), NULLS)
+        bad = {"view": "cargo", "contract": {"of": "2", "pinned": "yes", "progress": {"done": True, "open": 1, "failed": 0}},
+               "tally": {"destroyed": 1.5, "crippled": 0, "lost": 0}, "brief": "drawn",
+               "manifest": {"contracts": 1, "places": "x", "no_stops": 0}, "trades": {"rows": None, "more": 1}}
+        self.assertEqual(service.contract_projection(bad), dict(NULLS, bought=False))
+
+
+# ---------------------------------------------------------------------------- stage RC1: the pin's mark, nothing private
+
+MID_RC1 = "e0000099-0000-4000-8000-000000000099"
+PRIVATE_RC1 = {"title": "CANARYTITLE HAUL RUN", "mission id": MID_RC1, "amount": "73915", "place": "Canaryplace Depot",
+               "handle": "CanaryHandle_Z9", "player id": "987654321012"}
+
+
+def _notice(stamp, text, n, objective=""):
+    return ('<2026-11-27T00:%s.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "%s: " [%d] to queue. '
+            'New queue size: 1, MissionId: [%s], ObjectiveId: [%s] [Team_CoreGameplayFeatures][Missions][Comms]\n'
+            % (stamp, text, n, MID_RC1, objective)).encode()
+
+
+def rc1_log():
+    """RUN_A to just before its disconnect, then an invented contract: accepted, an objective naming
+    a place (the first part); its award and its <EndMission> line with a handle and a player id (the
+    second)."""
+    lines = RUN_A.splitlines(keepends=True)
+    head = b"".join(lines[:-4])
+    first = (_notice("35:00", "Contract Accepted:  %s" % PRIVATE_RC1["title"], 90)
+             + _notice("35:01", "New Objective: Deliver Cargo To %s" % PRIVATE_RC1["place"], 91, "dropoff_%s_0" % MID_RC1))
+    second = (_notice("36:00", "Awarded %s aUEC" % PRIVATE_RC1["amount"], 92)
+              + ("<2026-11-27T00:36:01.000Z> [Notice] <EndMission> Ending mission for player. MissionId[%s] Player[%s] "
+                 "PlayerId[%s] CompletionType[Complete] Reason[Mission Ended] [Team_MissionFeatures][Missions]\n"
+                 % (MID_RC1, PRIVATE_RC1["handle"], PRIVATE_RC1["player id"])).encode())
+    return head + first, second
+
+
+class PinMarkAndPrivacy(RecCase):
+    """Ruling U127: setting and clearing a pin writes the `svc` words "pin set" and "pin cleared", each
+    with no field; UP-R46: over a recording made from a log holding a contract's title, its mission id,
+    an amount, a place and an <EndMission> line's handle and player id, none of those texts is in the
+    recording (its bytes searched), while the new keys are written (held, pinned)."""
+
+    def test_the_pin_marks_and_nothing_private(self):
+        first, second = rc1_log()
+        svc = self.svc(log=first)
+        self.turn(svc, 2)
+        self.assertEqual(svc._api_picks_pin(tw.Req({"mission": MID_RC1}))[0], 200)
+        self.turn(svc, 2)
+        self.assertEqual(svc._api_picks_pin(tw.Req({"mission": None}))[0], 200)
+        self.turn(svc, 2)
+        self.inst.write_log(second, mode="ab")
+        self.drain(svc)
+        self.turn(svc, 2)
+        svc._rec_stop()
+        self.assertTrue(svc.recorder.join(3.0))
+        raw = b"".join(p.read_bytes() for p in self.folder.glob("*"))
+        for what, text in PRIVATE_RC1.items():
+            self.assertNotIn(text.encode(), raw, what)
+        a = list(lines_of(self.folder).values())[0]
+        marks = [x for x in a if x["k"] == "svc" and x["what"] in ("pin set", "pin cleared")]
+        self.assertEqual([x["what"] for x in marks], ["pin set", "pin cleared"])
+        for x in marks:
+            self.assertEqual(set(x), {"t", "m", "k", "what"}, "no field: never the mission id")
+        pages = [x for x in a if x["k"] == "page"]
+        self.assertIn(1, [x.get("held") for x in pages], "the contract held")
+        held_at = [x["m"] for x in pages if x.get("pinned") is True]
+        self.assertTrue(held_at and marks[0]["m"] <= held_at[0] <= marks[1]["m"], "pinned between the two marks")
+        self.assertEqual(svc.status()["record"]["refused"], 0, "nothing of the projection refused")

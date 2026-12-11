@@ -2075,3 +2075,39 @@ class QuitAfterTL12(Case):
         self.assertEqual({c["id"]: c["bucket"] for c in recordcheck.CHECKS}, BUCKETS)
         titles = {c["id"]: c["label"] for c in recordcheck.CHECKS}
         self.assertEqual((titles["27"], titles["U12"]), ("Quit: launcher and window close", "Quit while the panel works"))
+
+
+# ---------------------------------------------------------------------------- stage RC1: the page's new keys
+
+class RC1PageKeys(Case):
+    """Stage RC1 (ruling U126): the reader's shapes for a `page` line know the eleven keys; a recording
+    from before RC1 (no such key) reads them as null; the pin's marks (U127) are SVC_WORDS."""
+
+    NEW = {"held": 2, "pinned": True, "obj": [1, 3], "ended": "Failed", "tally": [1, 0, 0], "brief": False,
+           "site": ["Indoors"], "manifest": [1, 2, 0, 0], "trades": 3, "bought": True, "cards": 1}
+
+    def test_the_new_keys_read_as_series(self):
+        b = Build().page(1000, **self.NEW).page(2000, held=1, pinned=None)
+        b.add(1500, "svc", what="pin set").add(2500, "svc", what="pin cleared")
+        rec = recordread.Recording(b.write(self.folder()))
+        self.assertEqual(rec.problems, [])
+        for k, v in self.NEW.items():
+            self.assertEqual(recordread.value_at(rec.page.get(k), 1200), v, k)
+        self.assertEqual((recordread.value_at(rec.page["held"], 2100), recordread.value_at(rec.page["pinned"], 2100)), (1, None))
+        self.assertEqual([recordread._svc_text(x) for x in rec.svcs], ["pin set", "pin cleared"])
+        self.assertIn("pin set", recordread.SVC_WORDS)
+        self.assertIn("pin cleared", recordread.SVC_WORDS)
+
+    def test_an_old_recording_reads_every_new_key_as_null(self):
+        rec = recordread.Recording(Build().page(1000, view="cargo").write(self.folder()))
+        self.assertEqual(rec.problems, [])
+        for k in self.NEW:
+            self.assertIsNone(recordread.value_at(rec.page.get(k), 1500), k)
+
+    def test_a_page_line_with_a_key_of_another_shape_is_skipped_and_said(self):
+        for key, bad in (("held", "2"), ("pinned", 1), ("obj", "1 of 3"), ("ended", 3), ("tally", [1, "x", 0]),
+                         ("site", [1]), ("bought", "yes"), ("cards", 1.5)):
+            with self.subTest(key):
+                rec = recordread.Recording(Build().page(1000, view="cargo", **{key: bad}).write(self.folder()))
+                self.assertTrue(any("unexpected type" in p for p in rec.problems), rec.problems)
+                self.assertEqual(recordread.value_at(rec.page.get("view"), 1500), "now", "the line skipped whole")

@@ -1700,3 +1700,75 @@ class TheClosingState(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------- stage RC1: the eleven keys' rules
+
+RC1_GOOD = {"held": 3, "pinned": True, "obj": [1, 4], "ended": "Complete", "tally": [2, 0, 1], "brief": True,
+            "site": ["Indoors", "No people of the site's own"], "manifest": [3, 8, 2, 1], "trades": 4, "bought": True,
+            "cards": 2}
+
+
+def fullest():
+    """Every key of the projection set, the band whole, 64 scan figures and 64 alerts, `site` at its
+    bound: the largest `page` line the service can send."""
+    band = {k: "x" for k in recorder.BAND_KEYS}
+    band.update(dash=False, power=[1, 0, 1, 1, 0, 1, 1, 0])
+    out = dict(RC1_GOOD, view="cargo", auto="cargo", rule="bought", picked=False, state="In game",
+               where="W" * recorder.PAGE_TEXT, ship="Drake Golem", mode="SCM", master="SCM", op="GUN", stale=False,
+               verified=True, balance=True, band=band, alerts=["k%d:warn" % i for i in range(recorder.PAGE_LIST)],
+               clients=2, scan=["%d" % (1000 + i) for i in range(recorder.PAGE_LIST)],
+               site=["Indoors"] * recorder.PAGE_SITE, held=recorder.PAGE_COUNT)
+    assert set(out) == recorder.PAGE_KEYS
+    return out
+
+
+class ProjectionGate(Case):
+    """UP-R46 (stage RC1): the writer refuses a value of another type or out of bounds in each of the
+    eleven keys of ruling U126, counts it, and writes the line's other keys; the fullest projection is
+    written whole."""
+
+    BAD = [("a text for held", "held", "3"), ("12 for ended", "ended", 12),
+           ("a title for ended", "ended", "CANARY CONTRACT TITLE"), ("a float for cards", "cards", 2.5),
+           ("a list of five for tally", "tally", [1, 2, 3, 4, 5]), ("a number over 9999", "held", 10000),
+           ("a number over 9999 in a list", "manifest", [1, 10000, 0, 0]), ("a bool for a count", "trades", True),
+           ("a count for a bool", "pinned", 1), ("a text for a bool", "bought", "yes"),
+           ("a nested list", "obj", [[1], 2]), ("a figure in site", "site", ["Indoors", 3]),
+           ("nine site words", "site", ["w"] * 9), ("a path in site", "site", ["C:/" "Users/CANARY"]),
+           ("an object for obj", "obj", {"done": 1}), ("an extra key title", "title", "CANARY CONTRACT TITLE")]
+
+    def test_each_bad_value_is_a_fault_and_the_others_stand(self):
+        for why, key, bad in self.BAD:
+            with self.subTest(why):
+                faults = [0]
+                out = recorder._page(dict(RC1_GOOD, **{key: bad}), faults)
+                self.assertEqual(faults[0], 1)
+                self.assertNotIn(key, out)
+                self.assertEqual(out, {k: v for k, v in RC1_GOOD.items() if k != key})
+
+    def test_each_null_is_taken(self):
+        faults = [0]
+        self.assertEqual(recorder._page(dict.fromkeys(RC1_GOOD), faults), dict.fromkeys(RC1_GOOD))
+        self.assertEqual(faults[0], 0)
+
+    def test_a_bad_line_is_written_without_its_bad_value(self):
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("page", self.at(1), dict(RC1_GOOD, view="cargo", ended="CANARY CONTRACT TITLE", title="CANARY CONTRACT TITLE"))
+        self.done(r)
+        self.assertNotIn(b"CANARY", (self.folder / NAME).read_bytes())
+        page = [{k: v for k, v in x.items() if k not in ("t", "m", "k", "full")} for x in self.lines() if x["k"] == "page"]
+        self.assertEqual(page, [dict({k: v for k, v in RC1_GOOD.items() if k != "ended"}, view="cargo")])
+        self.assertEqual(r.status()["refused"], 2, "the title for ended, the key title")
+
+    def test_the_fullest_projection_is_written_whole(self):
+        """The bound: PAGE_FIELDS (40) counts an object's keys (the band, 11), not the line's 28 keys, so it
+        did not move in RC1."""
+        self.assertEqual((recorder.PAGE_FIELDS, len(recorder.BAND_KEYS), len(recorder.PAGE_KEYS)), (40, 11, 28))
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("page", self.at(1), fullest())
+        self.done(r)
+        page = [{k: v for k, v in x.items() if k not in ("t", "m", "k", "full")} for x in self.lines() if x["k"] == "page"]
+        self.assertEqual(page, [fullest()])
+        self.assertEqual(r.status()["refused"], 0)

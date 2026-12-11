@@ -44,7 +44,13 @@ such text out is the emitter's part (R3: the board's scrubbed words, fixed words
   one object (of BAND_KEYS) or null (a text, a list or a figure in its place is refused), `balance`
   only a bool (shown or not: never the figure), each text cleaned of control and bidi characters and
   cut to PAGE_TEXT characters, and `alerts` only as `kind:level` with a level of bad, warn or ok and a
-  kind that does not read as a path. An emit's
+  kind that does not read as a path. The eleven keys of stage RC1 (ruling U126, PAGE_RULES) each take
+  only their own shape: `held`, `trades` and `cards` a whole number 0 to PAGE_COUNT; `pinned`, `brief`
+  and `bought` a bool; `obj`, `tally` and `manifest` a list of 2, 3 and 4 such numbers; `ended` one of
+  ENDED_WORDS; `site` a list of at most PAGE_SITE texts (cleaned, cut and judged as the other texts);
+  each also null. Any other value (a text for a count, a title for `ended`, a float, a list of
+  another length, a number over PAGE_COUNT) is refused and counted, and the line's other keys stand.
+  An emit's
   top-level keys update the projection (a key not sent keeps its value, so `{"clients": 2}` alone is
   a change of `clients`); an object value replaces the one before whole, and the line holds only its
   keys that changed, a key gone as null. Every RECORD_KEYFRAME_SECONDS a whole one (`full` 1).
@@ -216,8 +222,12 @@ PATH_RE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|[\\/]{2}|%[a-z_][a-z0-9_]
 # hold, dismissed on the page or not: the service adds those the user dismissed after those it sent,
 # plan DX §5.4), `scan` the scan readings' figures (the list the page draws in Mining and Salvage;
 # DESIGN names no key for it).
+# Stage RC1 (ruling U126): the eleven keys of `service.contract_projection`, each with its own rule
+# (PAGE_RULES below).
 PAGE_KEYS = frozenset({"view", "auto", "rule", "picked", "state", "where", "ship", "mode", "master", "op",
-                       "stale", "verified", "balance", "band", "alerts", "clients", "scan"})
+                       "stale", "verified", "balance", "band", "alerts", "clients", "scan",
+                       "held", "pinned", "obj", "ended", "tally", "brief", "site", "manifest", "trades",
+                       "bought", "cards"})
 BAND_KEYS = frozenset({"fuel", "qt", "dash", "gear", "vtol", "flight", "lights", "lamp", "power", "decoys",
                        "noise"})
 ALERT_RE = re.compile(r"[^:]{1,40}:(bad|warn|ok)")
@@ -227,6 +237,9 @@ MAX_LIST = 16
 PAGE_TEXT = 120                      # a text of the page's projection, cut to this
 PAGE_LIST = 64                       # a list in it (the scan figures), at most this long
 PAGE_FIELDS = 40
+PAGE_COUNT = 9999                    # a count of the projection (`held`, `obj`, `tally`, ...), at most this
+PAGE_SITE = 8                        # `site`, at most this many words
+ENDED_WORDS = ("Complete", "Failed", "Abandoned", "Withdrawn")   # `ended`: views.END_WORDS's words, no other
 
 RIG_KINDS = ("found", "lost", "held", "btn", "axis", "rigstat", "mute", "drop")
 SERVICE_KINDS = ("rule", "master", "reset", "log", "svc")
@@ -376,6 +389,44 @@ def _page_value(v, depth=0):
     return False, None
 
 
+def _page_count(v):
+    return v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= PAGE_COUNT)
+
+
+def _page_counts(n):
+    return lambda v: v is None or (isinstance(v, (list, tuple)) and len(v) == n and all(
+        x is not None and _page_count(x) for x in v))
+
+
+def _page_site(v):
+    if v is None:
+        return True, None
+    if not isinstance(v, (list, tuple)) or len(v) > PAGE_SITE or not all(isinstance(x, str) for x in v):
+        return False, None
+    out = [server.encodable(clean_text(x)) for x in v]
+    if any(PATH_RE.search(x) is not None for x in out):
+        return False, None
+    return True, [x[:PAGE_TEXT] for x in out]
+
+
+def _rule(test):
+    return lambda v: (True, list(v) if isinstance(v, tuple) else v) if test(v) else (False, None)
+
+
+# Stage RC1 (ruling U126): key -> (ok, value) for the eleven keys of the contract tracker, Combat, Cargo
+# and Crafting. A value of another type or out of bounds is a fault, counted, and not written (UP-R46:
+# the writer refuses; it does not trust the projection).
+PAGE_RULES = {
+    "held": _rule(_page_count), "trades": _rule(_page_count), "cards": _rule(_page_count),
+    "pinned": _rule(lambda v: v is None or isinstance(v, bool)),
+    "brief": _rule(lambda v: v is None or isinstance(v, bool)),
+    "bought": _rule(lambda v: v is None or isinstance(v, bool)),
+    "obj": _rule(_page_counts(2)), "tally": _rule(_page_counts(3)), "manifest": _rule(_page_counts(4)),
+    "ended": _rule(lambda v: v is None or (isinstance(v, str) and v in ENDED_WORDS)),
+    "site": _page_site,
+}
+
+
 def _page(fields, faults):
     out = {}
     if not isinstance(fields, dict):
@@ -390,6 +441,13 @@ def _page(fields, faults):
                 out[k] = v
             else:
                 faults[0] += 1                        # shown or not, never the figure
+            continue
+        if k in PAGE_RULES:
+            ok, val = PAGE_RULES[k](v)
+            if ok:
+                out[k] = val
+            else:
+                faults[0] += 1                        # stage RC1: a count, a bool or the board's own word only
             continue
         if k == "band" and not (v is None or isinstance(v, dict)):
             faults[0] += 1                            # an object or null, never a text, a list or a figure (T254)

@@ -1311,6 +1311,108 @@ def iso_ms(t):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ms // 1000)) + ".%03dZ" % (ms % 1000)
 
 
+def _whole(v):
+    """A whole number (never a bool) from 0 up, else None: the counts the projection takes."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _count_of(rows, more):
+    """A list's drawn rows and its `more` together; None unless `rows` is a list and `more` a whole
+    number (or absent, read as 0)."""
+    if not isinstance(rows, list):
+        return None
+    more = 0 if more is None else _whole(more)
+    return len(rows) + more if more is not None else None
+
+
+def _site_words(site):
+    """The on-foot site lines' own words (`where`, `own`, `candidates`, the three the page draws), as
+    sent; None unless `site` is an object with at least one."""
+    if not isinstance(site, dict):
+        return None
+    words = [site[k] for k in ("where", "own", "candidates") if isinstance(site.get(k), str)]
+    return words[:recorderlib.PAGE_SITE] or None
+
+
+def contract_projection(model):
+    """Plan UPDATES phase 6, stage RC1 (ruling U126): the eleven keys a `page` line gained, each read
+    from the model that was sent and each null where its source is absent. Counts, bools and the
+    board's own words only (UP-R46): never an amount, a mission id, a title, a giver, a place or a
+    commodity.
+
+    - `held`: the drawn contract block's `of` (every view that draws one: Now, Mining, Salvage,
+      Combat, Cargo, Mission); on the tracker its `held` rows and `more_held` together.
+    - `pinned`: that block's `pinned` (on the tracker, the leading row's).
+    - `obj`: `[done, of]` from that block's `progress` (on the tracker, the leading row's): its `done`,
+      and `done`, `open` and `failed` together (the objectives that are not withdrawn, as the block's
+      `obj_of` counts them). Not `obj_n`, which is the current objective's place and null with a single
+      objective: the count check K3 reads is the done count (the lead's reading of ruling U126).
+    - `ended`: on the tracker, the newest ended row's word when it is one of the four
+      (recorder.ENDED_WORDS, views.END_WORDS's words).
+    - `tally`: Combat's `tally` as `[destroyed, crippled, lost]`.
+    - `brief`: whether the model's `brief` (Combat, Cargo) is drawn: true for an object, false for a
+      null; null on a view whose model has no such key.
+    - `site`: the on-foot site lines' words: Combat's `brief.site`, else the drawn block's (on the
+      tracker, the leading row's) `brief.site`.
+    - `manifest`: Cargo's `manifest` as `[contracts, stops, done, no_stops]`: its stop rows (over its
+      places) and `more` together, the rows whose `state` is "done".
+    - `trades`: Cargo's `trades`, its rows and `more` together.
+    - `bought`: on Cargo, whether `trades.open` holds a buy (U108's open buy: the newest buy of a
+      commodity with no sale of it after); false with no `trades`.
+    - `cards`: on Crafting, its `cards` and `more` together."""
+    m = model if isinstance(model, dict) else {}
+    name = m.get("view")
+    tracker = name == "contracts"
+    if tracker:
+        rows = m.get("held") if isinstance(m.get("held"), list) else None
+        block = rows[0] if rows and isinstance(rows[0], dict) else None
+        held = _count_of(rows, m.get("more_held")) if rows is not None else None
+    else:
+        block = m.get("contract") if isinstance(m.get("contract"), dict) else None
+        held = _whole(block.get("of")) if block is not None else None
+    out = {"held": held, "pinned": None, "obj": None, "ended": None, "tally": None, "brief": None,
+           "site": None, "manifest": None, "trades": None, "bought": None, "cards": None}
+    if block is not None:
+        out["pinned"] = block.get("pinned") if isinstance(block.get("pinned"), bool) else None
+        p = block.get("progress") if isinstance(block.get("progress"), dict) else {}
+        parts = [_whole(p.get(k)) for k in ("done", "open", "failed")]
+        if None not in parts:
+            out["obj"] = [parts[0], sum(parts)]
+    if tracker:
+        ended = m.get("ended") if isinstance(m.get("ended"), dict) else {}
+        rows = ended.get("rows") if isinstance(ended.get("rows"), list) else []
+        word = rows[0].get("end") if rows and isinstance(rows[0], dict) else None
+        out["ended"] = word if word in recorderlib.ENDED_WORDS else None
+    t = m.get("tally")
+    if isinstance(t, dict):
+        nums = [_whole(t.get(k)) for k in ("destroyed", "crippled", "lost")]
+        out["tally"] = nums if None not in nums else None
+    if "brief" in m:
+        out["brief"] = isinstance(m["brief"], dict) if m["brief"] is None or isinstance(m["brief"], dict) else None
+    own = m.get("brief") if isinstance(m.get("brief"), dict) else {}
+    blk = (block or {}).get("brief") if isinstance((block or {}).get("brief"), dict) else {}
+    out["site"] = _site_words(own.get("site")) or _site_words(blk.get("site"))
+    if name == "cargo":
+        man = m.get("manifest")
+        if isinstance(man, dict):
+            places = man.get("places") if isinstance(man.get("places"), list) else None
+            stops = ([s for pl in places if isinstance(pl, dict) and isinstance(pl.get("stops"), list)
+                      for s in pl["stops"]] if places is not None else None)
+            n = _count_of(stops, man.get("more")) if stops is not None else None
+            done = sum(1 for s in stops if isinstance(s, dict) and s.get("state") == "done") if stops is not None else None
+            nums = [_whole(man.get("contracts")), n, done, _whole(man.get("no_stops"))]
+            out["manifest"] = nums if None not in nums else None
+        tr = m.get("trades")
+        if isinstance(tr, dict):
+            out["trades"] = _count_of(tr.get("rows"), tr.get("more"))
+            out["bought"] = isinstance(tr.get("open"), list) and len(tr["open"]) > 0
+        else:
+            out["bought"] = False
+    if name == "crafting":
+        out["cards"] = _count_of(m.get("cards"), m.get("more"))
+    return out
+
+
 def page_projection(b):
     """What the page was sent, for a `page` line (DESIGN §4.6, about 30 lookups): the view's name, its
     auto view, rule and whether it was picked; the strip's state, place and ship words; the readouts'
@@ -1318,7 +1420,8 @@ def page_projection(b):
     parts, and the band (null when it is not drawn) as its cells' words, the four power lamps, the decoys
     and noise figures and whether the speed is a dash (the figure is in `tel`); the alerts as kind:level
     (never their ids, titles or texts), those the user dismissed on the page included (plan DX §5.4);
-    in Mining and Salvage the scan readings' figures. Only the
+    in Mining and Salvage the scan readings' figures; and since stage RC1 the eleven keys of
+    `contract_projection` (counts, bools and the board's own words, ruling U126). Only the
     board's own words, which the views made from the reference tables and the log; no key outside
     recorder.PAGE_KEYS and BAND_KEYS."""
     b = b if isinstance(b, dict) else {}
@@ -1356,14 +1459,16 @@ def page_projection(b):
     if model.get("view") in ("mining", "salvage") and isinstance(model.get("scan"), dict):
         scan = [r["scan"] for g in model["scan"].get("groups") or [] if isinstance(g, dict)
                 for r in g.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("scan"), str)][:recorderlib.PAGE_LIST]
-    return {"view": v.get("name"), "auto": v.get("auto"), "rule": v.get("rule"), "picked": bool(v.get("picked")),
-            "state": s.get("state") if isinstance(s.get("state"), str) else None,
-            "where": _cell_text(s.get("where")), "ship": _cell_text(s.get("ship")),
-            "mode": mode.get("text"), "master": mode.get("master"), "op": mode.get("operator"),
-            "stale": ro.get("stale") is True if ro is not None else None,
-            "verified": ro.get("verified") is True if ro is not None else None,
-            "balance": ro.get("balance") is not None if ro is not None else None,
-            "band": band, "alerts": alerts[:recorderlib.PAGE_LIST], "scan": scan}
+    out = {"view": v.get("name"), "auto": v.get("auto"), "rule": v.get("rule"), "picked": bool(v.get("picked")),
+           "state": s.get("state") if isinstance(s.get("state"), str) else None,
+           "where": _cell_text(s.get("where")), "ship": _cell_text(s.get("ship")),
+           "mode": mode.get("text"), "master": mode.get("master"), "op": mode.get("operator"),
+           "stale": ro.get("stale") is True if ro is not None else None,
+           "verified": ro.get("verified") is True if ro is not None else None,
+           "balance": ro.get("balance") is not None if ro is not None else None,
+           "band": band, "alerts": alerts[:recorderlib.PAGE_LIST], "scan": scan}
+    out.update(contract_projection(model))
+    return out
 
 
 class Service:
@@ -2110,10 +2215,12 @@ class Service:
             state = self.reader.state
             if mission is None:
                 self._change_user(("picks_pin", None))
+                self._rec_mark("pin cleared")           # ruling U127 (check K7): the word alone, never the id
                 return 200, {"ok": True}
             if not pickgroups.is_active(pickgroups.contract_of(state, mission)):
                 return 400, {"error": "no such contract held"}
             self._change_user(("picks_pin", pickgroups.pin_record(state, mission, now)))
+            self._rec_mark("pin set")                   # ruling U127 (check K7): the word alone, never the id
             return 200, {"ok": True}
         return self._locked_change(do)
 

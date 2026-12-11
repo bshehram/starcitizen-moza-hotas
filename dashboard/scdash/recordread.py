@@ -87,7 +87,8 @@ INDEX_WHYS = ("fault", "write failed", "bound", "reopened", "service stopped", "
 SVC_WORDS = ("game appeared", "game gone", "service started", "service stopped", "rig", "stream",
              "setting", "actions", "keys", "window opened", "window close asked", "window close held",
              "window closed", "launcher gone", "launcher post", "terminal on", "terminal off",
-             "terminal started", "terminal ended")
+             "terminal started", "terminal ended",
+             "pin set", "pin cleared")                # stage RC1 (ruling U127): the pin route's marks, no field
 
 # The log's whitelist (DESIGN §7): kind -> the fields kept, each judged by `_log_field`.
 CONTRACT_KINDS = ("contract_accepted", "contract_complete", "contract_failed", "contract_withdrawn",
@@ -520,6 +521,10 @@ def _str(v):
     return isinstance(v, str)
 
 
+def _bool(v):
+    return isinstance(v, bool)
+
+
 # The values the reader uses of each kind, by type (DESIGN §4.2, recorder.py's RIG_FIELDS): a line
 # whose value is of another type is skipped and said, never let through to crash the reader.
 SHAPES = {
@@ -535,7 +540,13 @@ SHAPES = {
                 "p95": _opt(_int)},
     "drop": {"n": _opt(_int), "why": _opt(_str), "d": _opt(_str)},
     "svc": {"what": _str}, "log": {"first": _opt(_str)},
-    "tel": {"full": _opt(_int)}, "page": {"full": _opt(_int)},
+    "tel": {"full": _opt(_int)},
+    # Stage RC1 (ruling U126): the eleven keys of the page's projection, each of the shape the writer
+    # lets through (recorder.PAGE_RULES); absent, as in a recording from before RC1, they read null.
+    "page": {"full": _opt(_int), "held": _opt(_int), "trades": _opt(_int), "cards": _opt(_int),
+             "pinned": _opt(_bool), "brief": _opt(_bool), "bought": _opt(_bool), "ended": _opt(_str),
+             "obj": _opt(_ints), "tally": _opt(_ints), "manifest": _opt(_ints),
+             "site": _opt(lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v))},
 }
 
 
