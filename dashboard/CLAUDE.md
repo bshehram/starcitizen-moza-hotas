@@ -6263,8 +6263,22 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
   polling every `FRAMES_HEAD_POLL_SECONDS` for at most `FRAMES_HEAD_WAIT_SECONDS` (180 s), never past a
   stop; then one `FrameCapture` for the run, its row maker `functools.partial(frames.second_row,
   refresh_ms=1000 / hz)` when the log gave a rate, else `frames.second_row`, its head
-  `frames.graphics_settings(<the log's folder>)` with `rules` = `frames.RULES`. A Game.log still the last
-  run's at that moment gives the last run's display line **[verify: not seen]**.
+  `frames.graphics_settings(<the log's folder>)` with `rules` = `frames.RULES`. The picture (the display
+  line, the renderer, the scale) is read only from the log the service has seen begin for this run (T624):
+  the follower's session count is taken when the game process appears (`_fr_game_appeared`, before that
+  turn's read, as `_ro_base` and `_rec_log_base` are), goes with the start job, and until a session starts
+  past it the picture stays null, because the file still holds the last run's lines (the game empties it in
+  place at its launch); a run that starts so after the wait has no refresh rate. A service started with the
+  game running has no such count, and the log read from the top counts, as for the stream's gate
+  (`_ro_announced`).
+- **No handle to the game** (DECISIONS SV-6, T624): `framecap.PmApiSource` gives PresentMon's own service
+  the game's process id (`pmStartTrackingProcess`), and the service follows the process; no handle to it is
+  opened in the dashboard's process, by our code or, at the proof's count, by the SDK. The source notices
+  the exit itself from the system's process table (`framecap.ProcessWatch`: `winutil.process_table` once
+  every `EXIT_CHECK_S`, 1 s, about 2.4 ms of CPU a look; the id gone, or held by a process created at
+  another time), reads on for `EXIT_DRAIN_S` (1.5 s) and ends the run "game gone" about 1.6 to 3 s after
+  the exit; the service's own probe stops the capture too (`_game_gone`). `test_framecap.TheExitWatch` and
+  `test_service.NothingEndsAProcess` hold it.
 - **The place** (`_fr_where`): `code` the state's location while not left (null in transit), `name` as
   `State.place_word` names it; `seat` true in a vehicle's seat and false on foot by the telemetry model's
   seat word, else false when the log recorded leaving the seat of the ship boarded, else null (the log
@@ -6286,8 +6300,8 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
 - **Commands:** `python dashboard/scdash.py frames last` (the newest run's readings), `frames compare
   [code]` (the gain verdicts), `frames read <run file or CSV>` (one run's figures per place), and
   `status`'s line `Frames    on: <words>`.
-- **Tests:** `python -m unittest discover -s dashboard/tests -p "test_frames_service.py"` (21 tests,
-  about 30 s: a fake source on a clock 40 times faster than the wall), beside `test_frames.py` (F1) and
+- **Tests:** `python -m unittest discover -s dashboard/tests -p "test_frames_service.py"` (24 tests,
+  about 40 s: a fake source on a clock 40 times faster than the wall), beside `test_frames.py` (F1) and
   `test_framecap.py` (F2).
 
 ## The base color (2026-11-28)

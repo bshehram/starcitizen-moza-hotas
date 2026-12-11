@@ -131,7 +131,10 @@ Launcher's processes, TL-13: `SYNCHRONIZE` and nothing else, so it reads and cha
 never kept to the game's process, and can be opened to it only when a launcher process's id goes to
 the game in the few milliseconds between a look and the open, that handle then closed after the one
 snapshot that follows); `Game.log` is opened with full sharing and closed on every poll, and its first
-line is compared each time. *Why:* the game empties the log in place at each launch, and the
+line is compared each time. The frame capture tracks the game through PresentMon's service and opens
+no handle of its own (T624: the game's exit is read from the process table, `framecap.ProcessWatch`,
+and the refresh rate only from the log the service has seen begin for this run). *Why:* the game
+empties the log in place at each launch, and the
 publisher's anti-cheat notices are aimed at programs that change game files. Proved across real
 launches on Nov 27. *Who:* Claude's design. *Source:* BUILD-HISTORY §8.
 
@@ -1489,6 +1492,9 @@ recorder (`record.enabled`, the binding evidence) keeps its own switch and is no
 Architect's decision (T619), open to change. Stage F3 added, as the Worker's choices: the wait for
 Game.log's display line before a run starts, the list of runs read (`runs-read.txt`), and the seat read
 as null where neither the stream nor the log says it (dashboard/CLAUDE.md, "The frame capture").
+In landscape (1920 x 1080) the pop-up, which already scrolled, now holds the new row and its Done button
+below the fold; portrait shows everything. *Who:* the user, Dec 11, about 1:05 PM: "Leave it" (the
+recommendation), over a tighter landscape pop-up drawn by a Designer.
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the

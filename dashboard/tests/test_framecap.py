@@ -552,5 +552,111 @@ class PresentMonPart(unittest.TestCase):
         self.assertEqual(framecap.PmApiSource.name, "pmapi")
 
 
+class Table:
+    """A stand-in process table: `rows` as `winutil.process_table` gives them, counted; `fail` raises."""
+
+    def __init__(self, rows):
+        self.rows, self.calls, self.fail = list(rows), 0, False
+
+    def __call__(self):
+        self.calls += 1
+        if self.fail:
+            raise OSError("table unreadable")
+        return list(self.rows)
+
+
+class TheExitWatch(unittest.TestCase):
+    """T624: the followed process's exit is read from the process table (no handle is opened, SV-6),
+    at most once every EXIT_CHECK_S; PmApiSource ends the run EXIT_DRAIN_S after the look that found it
+    gone, once a read brings no frames."""
+
+    def watch(self, rows, every=1.0):
+        mono, table = Clock(100.0), Table(rows)
+        return framecap.ProcessWatch(42, table=table, mono=mono, every=every), mono, table
+
+    def test_the_first_look_is_at_once_and_a_process_already_gone_is_seen(self):
+        w, mono, table = self.watch([(7, "a.exe", 1.0)])
+        self.assertEqual(table.calls, 1)
+        self.assertTrue(w.gone())
+        self.assertEqual(w.gone_at, 100.0)
+        self.assertEqual(table.calls, 1, "no look after it is found gone")
+
+    def test_looks_are_once_a_second_and_the_exit_is_the_first_look_without_it(self):
+        w, mono, table = self.watch([(42, "game.exe", 5.0)])
+        for t in (100.25, 100.5, 100.75):
+            mono.now = t
+            self.assertFalse(w.gone())
+        self.assertEqual(table.calls, 1, "no look before EXIT_CHECK_S")
+        mono.now = 101.0
+        self.assertFalse(w.gone())
+        self.assertEqual(table.calls, 2)
+        table.rows = [(7, "a.exe", 1.0)]
+        mono.now = 101.5
+        self.assertFalse(w.gone(), "not looked at yet")
+        mono.now = 102.0
+        self.assertTrue(w.gone())
+        self.assertEqual((w.gone_at, table.calls), (102.0, 3))
+        self.assertEqual(framecap.EXIT_CHECK_S, 1.0)
+
+    def test_the_id_given_to_a_new_process_is_an_exit(self):
+        w, mono, table = self.watch([(42, "game.exe", 5.0)])
+        table.rows = [(42, "other.exe", 9.0)]
+        mono.now = 101.0
+        self.assertTrue(w.gone())
+
+    def test_a_look_that_fails_says_nothing(self):
+        w, mono, table = self.watch([(42, "game.exe", 5.0)])
+        table.fail = True
+        for t in (101.0, 102.0, 103.0):
+            mono.now = t
+            self.assertFalse(w.gone())
+        self.assertEqual(w.failed_looks, 3)
+        table.fail, table.rows = False, []
+        mono.now = 104.0
+        self.assertTrue(w.gone())
+
+    def test_a_first_look_that_fails_takes_the_creation_time_at_the_next(self):
+        mono, table = Clock(100.0), Table([(42, "game.exe", 5.0)])
+        table.fail = True
+        w = framecap.ProcessWatch(42, table=table, mono=mono, every=1.0)
+        table.fail = False
+        mono.now = 101.0
+        self.assertFalse(w.gone())
+        table.rows = [(42, "game.exe", 6.0)]
+        mono.now = 102.0
+        self.assertTrue(w.gone())
+
+    def test_the_source_drains_then_ends(self):
+        mono, table = Clock(100.0), Table([(42, "game.exe", 5.0)])
+        s = framecap.PmApiSource(mono=mono, table=table)
+        self.assertFalse(s.ended(False), "nothing followed yet")
+        s._watch = framecap.ProcessWatch(42, table=table, mono=mono)
+        self.assertFalse(s.ended(False))
+        table.rows = []
+        mono.now = 101.0
+        self.assertFalse(s.ended(False), "found gone now: the drain starts")
+        self.assertEqual(s._watch.gone_at, 101.0)
+        mono.now = 102.4
+        self.assertFalse(s.ended(False))
+        mono.now = 101.0 + framecap.PmApiSource.EXIT_DRAIN_S
+        self.assertFalse(s.ended(True), "frames still coming")
+        self.assertTrue(s.ended(False))
+        self.assertEqual(framecap.PmApiSource.EXIT_DRAIN_S, 1.5)
+
+    def test_the_default_table_is_winutils_and_this_process_is_in_it(self):
+        w = framecap.ProcessWatch(os.getpid())
+        self.assertFalse(w.gone())
+        self.assertEqual(w.failed_looks, 0)
+        self.assertTrue(framecap.ProcessWatch(0x7FFFFFF0).gone(), "an id no process has")
+
+    def test_the_module_opens_no_process(self):
+        """SV-6 by the text: no call that opens or waits on another process is named in framecap.py
+        (NothingEndsAProcess scans every module for `OpenProcess`; this names the rest)."""
+        text = Path(framecap.__file__).read_text(encoding="utf-8")
+        for word in ("OpenProcess", "NtOpenProcess", "OpenThread", "DuplicateHandle", "WaitForSingleObject",
+                     "WaitForMultipleObjects", "GetExitCodeProcess", "open_to_wait", "SYNCHRONIZE"):
+            self.assertNotIn(word, text)
+
+
 if __name__ == "__main__":
     unittest.main()

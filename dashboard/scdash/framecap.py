@@ -52,7 +52,11 @@ or a junction is refused.
 `end` line's `why`, or why the file could not be made). `run` is the current or last run file's name,
 `rows` its `s` rows so far.
 
-Standard library only.
+**No handle to the followed process** is opened here (DECISIONS SV-6): PresentMon's own service
+follows the process by its id, and its exit is read from the system's process table
+(`ProcessWatch`, `winutil.process_table`).
+
+Standard library only, and `winutil.process_table` (imported when a watch first looks).
 """
 import collections
 import json
@@ -78,6 +82,7 @@ DRAIN_S = 1.0               # after `stop`, how long the thread keeps polling th
 STOP_WAIT_S = 1.8           # how long `stop` waits for the thread
 STOP_LIMIT_S = 1.95         # `stop`'s whole time
 MAX_NAME_TRIES = 1000       # names tried for one run file (-1 ... -999)
+EXIT_CHECK_S = 1.0          # seconds between looks at the process table for the followed process's exit
 
 OPEN_FLAGS = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | getattr(os, "O_BINARY", 0)
               | getattr(os, "O_NOINHERIT", 0))
@@ -632,7 +637,9 @@ _WIN = None
 
 
 def _win():
-    """The Windows calls PmApiSource needs (kernel32 and advapi32), bound once."""
+    """The Windows calls PmApiSource needs (kernel32's clock and advapi32's service manager), bound
+    once. None of them touches another process: the exit is read from the process table
+    (`ProcessWatch`)."""
     global _WIN
     if _WIN is not None:
         return _WIN
@@ -640,14 +647,8 @@ def _win():
     from ctypes import wintypes as wt
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     adv = ctypes.WinDLL("advapi32", use_last_error=True)
-    k32.OpenProcess.restype = wt.HANDLE
-    k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
-    k32.CloseHandle.argtypes = [wt.HANDLE]
-    k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
-    k32.WaitForSingleObject.restype = wt.DWORD
     k32.QueryPerformanceCounter.argtypes = [ctypes.POINTER(ctypes.c_int64)]
     k32.QueryPerformanceFrequency.argtypes = [ctypes.POINTER(ctypes.c_int64)]
-    k32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
     adv.OpenSCManagerW.restype = wt.HANDLE
     adv.OpenSCManagerW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, wt.DWORD]
     adv.OpenServiceW.restype = wt.HANDLE
@@ -683,16 +684,81 @@ def service_state(name=SERVICE_NAME):
         adv.CloseServiceHandle(scm)
 
 
+def _process_table():
+    """The system's process table, [(pid, exe name, creation time or None)]: `winutil.process_table`,
+    one call that opens no process (the service's own probe reads the same table)."""
+    from . import winutil
+    return winutil.process_table()
+
+
+class ProcessWatch:
+    """Whether one process has ended, read from the system's process table and never from the process
+    itself: no handle to it is opened (DECISIONS SV-6). `gone()` looks at the table at most once every
+    `every` seconds (EXIT_CHECK_S: a look costs about 2.4 ms of CPU with 357 processes listed [seen,
+    T624, 2026-12-11]). The process has ended once a look finds its id missing, or held by a process
+    created at another time (the id given to a new process). A process that has exited is not listed
+    while another process still holds a handle to it [seen, T624: a subprocess's id left the table at
+    its exit while Popen held its handle]. A look that fails says nothing, and the first look is made at
+    once (`__init__`), so a process already gone is seen at the first call. `gone_at` is the monotonic
+    time of the first look that found it gone; the exit came before that look, after the look
+    before it."""
+
+    def __init__(self, pid, table=None, mono=time.monotonic, every=None):
+        self.pid = pid
+        self._table = table if table is not None else _process_table
+        self._mono = mono
+        self._every = EXIT_CHECK_S if every is None else every
+        self._created = None
+        self._next = None
+        self.gone_at = None
+        self.looks = 0
+        self.failed_looks = 0
+        self._look()
+
+    def _look(self):
+        now = self._mono()
+        self._next = now + self._every
+        self.looks += 1
+        try:
+            rows = self._table()
+            row = next((r for r in rows if r[0] == self.pid), None)
+        except Exception:                                               # noqa: BLE001 - unknown: not gone
+            self.failed_looks += 1
+            return
+        if row is None:
+            self.gone_at = now
+            return
+        created = row[2] if len(row) > 2 else None
+        if self._created is None:
+            self._created = created
+        elif created is not None and created != self._created:
+            self.gone_at = now                                          # the id now names another process
+
+    def gone(self):
+        if self.gone_at is None and self._mono() >= self._next:
+            self._look()
+        return self.gone_at is not None
+
+
+
 class PmApiSource:
     """Frames of one process from PresentMon's service, through the SDK's loader, unelevated
     [seen, T620's proof, 2026-12-11, PresentMon 2.6.1, API 3.4.0]. Its calls are made in the order the
-    proof made them: session, introspection, the process's handle, tracking, the frame query.
+    proof made them: session, introspection, tracking, the frame query.
 
     - The loader is `%ProgramFiles%\\Intel\\PresentMon\\SDK\\PresentMonAPI2Loader.dll`, loaded from
       there and never copied; it finds the service's middleware through the registry.
-    - The API says nothing when the process ends: its handle is watched (`SYNCHRONIZE`), and once it
-      has ended the frames are drained for EXIT_DRAIN_S (the last rows arrive up to ~1.5 s after the
-      exit), then `frames()` raises `SourceEnded`.
+    - No handle to the followed process is opened, by this class or, at the proof's count, by the SDK
+      in this process (DECISIONS SV-6): `pmStartTrackingProcess` gives PresentMon's own service the
+      process id, and the service follows the process. The count of this process's handles to the
+      followed one was the same before `open`, while tracking and after `close` [seen, T624's proof,
+      2026-12-11, against the D3D11 test program].
+    - The API says nothing when the process ends [seen, T620]: `ProcessWatch` reads the system's
+      process table once every EXIT_CHECK_S, and once a look finds the process gone the frames are
+      drained for EXIT_DRAIN_S (the last rows arrive up to ~1.4 s after the exit [seen, T620]; the exit
+      came before that look), then `frames()` raises `SourceEnded`. The run then ends "game gone" about
+      1.6 to 3 s after the exit. The service also stops the capture when its own probe finds the game
+      gone.
     - Each `frames()` reads until a read comes back short of CAPACITY (at most MAX_READS reads).
     - Start times: the rows' `CPUStartQPC` turned into Unix time with a (QPC, wall clock) pair taken
       at `open`.
@@ -702,16 +768,18 @@ class PmApiSource:
     CAPACITY = 256          # frames per read
     MAX_READS = 64          # reads per frames() call
     SKIP_FIRST = 3          # rows left out after tracking starts
-    EXIT_DRAIN_S = 2.0      # seconds of reading after the process has ended
+    EXIT_DRAIN_S = 1.5      # seconds of reading after the look that found the process gone
 
-    def __init__(self, sdk_dir=None, service=SERVICE_NAME, clock=time.time, mono=time.monotonic):
+    def __init__(self, sdk_dir=None, service=SERVICE_NAME, clock=time.time, mono=time.monotonic,
+                 table=None):
         self.sdk_dir = Path(sdk_dir) if sdk_dir is not None else SDK_DIR
         self.service = service
         self._clock, self._mono = clock, mono
-        self._dll = self._session = self._query = self._hproc = None
+        self._table = table                     # the process table's reader (ProcessWatch's; tests')
+        self._dll = self._session = self._query = None
         self._pid = None
         self._tracking = False
-        self._exit_seen = None
+        self._watch = None
         self.skipped = collections.Counter()    # rows left out, by reason
         self.rows = 0                           # rows read in all
 
@@ -757,7 +825,7 @@ class PmApiSource:
             raise SourceUnavailable("PresentMon's service could not be reached (%s)" % status_name(st))
         self._session = session
         layout = self._introspect()
-        self._hproc = k32.OpenProcess(0x00100000, False, pid) or None  # SYNCHRONIZE
+        self._watch = ProcessWatch(pid, table=self._table, mono=self._mono)
         st = dll.pmStartTrackingProcess(self._session, pid)
         if st != 0:
             raise SourceUnavailable("PresentMon could not follow process %d (%s)" % (pid, status_name(st)))
@@ -786,7 +854,6 @@ class PmApiSource:
         ref_qpc, f = (before.value + after.value) / 2.0, float(freq.value)
         self._to_time = lambda qpc: wall + (qpc - ref_qpc) / f
         self._skip = self.SKIP_FIRST
-        self._exit_seen = None
 
     def _introspect(self):
         """The metric ids of COLUMNS, read from the service; SourceUnavailable when one is missing, of
@@ -836,18 +903,17 @@ class PmApiSource:
                 out.extend(got)
             if count < self.CAPACITY:
                 break
-        if self._exit_seen is None and self._gone():
-            self._exit_seen = self._mono()
-        if not out and self._exit_seen is not None and self._mono() - self._exit_seen >= self.EXIT_DRAIN_S:
+        if self.ended(bool(out)):
             raise SourceEnded("process %d ended" % self._pid)
         return out
 
-    def _gone(self):
-        """True once the process has ended. Without a handle (OpenProcess refused) never: the service
-        stops the capture when the game is gone."""
-        if not self._hproc:
+    def ended(self, got_frames):
+        """After a read: True once the process was found gone at least EXIT_DRAIN_S ago and this read
+        brought no frames (the last rows are still being drained while frames come)."""
+        watch = self._watch
+        if watch is None or not watch.gone():
             return False
-        return _win()[2].WaitForSingleObject(self._hproc, 0) == 0     # WAIT_OBJECT_0
+        return not got_frames and self._mono() - watch.gone_at >= self.EXIT_DRAIN_S
 
     def close(self):
         dll = self._dll
@@ -867,11 +933,6 @@ class PmApiSource:
                     dll.pmCloseSession(self._session)
                 finally:
                     self._session = None
-        if self._hproc:
-            try:
-                _win()[2].CloseHandle(self._hproc)
-            finally:
-                self._hproc = None
 
 
 _STRUCTS = None

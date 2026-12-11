@@ -3720,6 +3720,8 @@ class Service:
         self._fr_run = None              # the run file the worker started, until it is read (the worker's)
         self._fr_phase = None            # "starting" while the worker waits for Game.log's display line
         self._fr_no_pid = False          # the line on a game with no known process id said (this run of the game)
+        self._fr_log_base = None         # follower.sessions when the game process last appeared (None: a service
+                                         # started with the game running, whose log read from the top is this run's)
         self._fr_last_block = None       # the message's block last sent
 
     def _fr_folder(self):
@@ -3745,6 +3747,15 @@ class Service:
             self._fr_caught_up = True
             self._fr_put(("catchup",))
 
+    def _fr_game_appeared(self):
+        """In `_game_appeared`, after `game_running` moves and before this turn's read (T624): the follower's
+        session count, so that only a session it starts from now on is this run's log (the log still holds
+        the last run's lines until the game empties it in place), as `_ro_base` and `_rec_log_base` do;
+        taken whether or not the switch is on, for a switch-on later in this run. Then this run's capture
+        is asked for."""
+        self._fr_log_base = self.reader.follower.sessions
+        self._fr_ask_start()
+
     def _fr_ask_start(self):
         """Under the main lock: a run asked for when the switch is on in a live instance and the game runs,
         once per run of the game, for the lowest of the game's process ids in the probe's last look."""
@@ -3759,7 +3770,7 @@ class Service:
         self._fr_no_pid = False
         self._fr_asked = True
         self._fr_catch_up_once()
-        self._fr_put(("start", min(ids)))
+        self._fr_put(("start", min(ids), self._fr_log_base))
 
     def _fr_ask_stop(self, why):
         """The run of this game ended with `why`, then read (both on the worker). Nothing when none was
@@ -3923,7 +3934,7 @@ class Service:
                 if job[0] == "catchup":
                     self._fr_catch_up()
                 elif job[0] == "start":
-                    self._fr_start(job[1])
+                    self._fr_start(job[1], job[2])
                 elif job[0] == "stop":
                     self._fr_end(job[1])
             except Exception:                          # noqa: BLE001 - the worker carries on with the next job
@@ -3932,12 +3943,20 @@ class Service:
                 self._fr_phase = None
                 self._wake.set()                       # the loop's next turn sends the new words
 
-    def _fr_start(self, pid):
+    def _fr_start(self, pid, base=None):
         """The worker: wait for Game.log's display line (a game just started has not written it yet, and
         without the refresh rate every frame neither GPU-bound nor waiting reads as unknown), at most
         FRAMES_HEAD_WAIT_SECONDS and never past a stop; then a FrameCapture for this run, its row maker
         `frames.second_row` with the refresh interval when the log gave a rate, its head the graphics
-        settings and the rules, and the place in force stamped first."""
+        settings and the rules, and the place in force stamped first.
+
+        T624: the picture (the display line, the renderer, the scale) is read only from the log the service
+        has seen begin for this run. `base` is the follower's session count when the game process appeared
+        (`_fr_game_appeared`): until a session starts past it, the file still holds the last run's lines (the
+        game empties it in place at its launch, and the follower compares its first line at every poll, SV-6),
+        and the picture is left null; a run that starts so after the wait has no refresh rate. With no base
+        (a service started with the game running) the log read from the top counts, as for the stream's gate
+        (`_ro_announced`). The count is an int the loop's thread alone changes, read here without the lock."""
         cur = self.framecap
         if cur is not None and cur.status()["state"] == "capturing":
             self.log.warning("frame capture: not started, the last run is still being written")
@@ -3948,14 +3967,21 @@ class Service:
         while True:
             if self._fr_cancel.is_set():
                 return
+            began = base is None or self.reader.follower.sessions > base
             head = (frameslib.graphics_settings(live) if live is not None
                     else {"settings": None, "picture": None})
+            if not began:                              # the last run's lines: no picture from them
+                head = dict(head, picture={"renderer": None, "mode": None, "hz": None, "scale": None})
             picture = head.get("picture") if isinstance(head.get("picture"), dict) else {}
             if picture.get("mode") is not None:
                 break
             if waited >= FRAMES_HEAD_WAIT_SECONDS:
-                self.log.warning("frame capture: Game.log had no display line after %.0f s; the run starts without "
-                                 "the refresh rate", FRAMES_HEAD_WAIT_SECONDS)
+                if began:
+                    self.log.warning("frame capture: Game.log had no display line after %.0f s; the run starts "
+                                     "without the refresh rate", FRAMES_HEAD_WAIT_SECONDS)
+                else:
+                    self.log.warning("frame capture: this run's Game.log had not begun after %.0f s; the run "
+                                     "starts without the refresh rate", FRAMES_HEAD_WAIT_SECONDS)
                 break
             self._fr_cancel.wait(FRAMES_HEAD_POLL_SECONDS)
             waited += FRAMES_HEAD_POLL_SECONDS
@@ -4851,7 +4877,7 @@ class Service:
         self.game_running = True
         self.game_since = now
         self._finalized = None
-        self._fr_ask_start()                           # T619 stage F3: this run's capture (after game_running moves)
+        self._fr_game_appeared()                       # T619 stage F3, T624: this run's log base, then its capture
         self._last_read_due = False        # following the log now; a session that ends in it is summed up then
         self.log.info("the game process appeared")
         self._log_facts("the game started")

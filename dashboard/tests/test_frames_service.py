@@ -30,6 +30,14 @@ RES_LINE = b"<2026-11-26T23:11:30.000Z> [Notice] <Change resolution> Change reso
 ATTRS = ('<Attributes Version="1"><Attr name="SysSpec" value="3"/><Attr name="VSync" value="0"/>'
          '<Attr name="Upscaling" value="2"/></Attributes>')
 PLACE_A, PLACE_B = "Example_Place_A", "Example_Place_B"
+RES_60 = RES_LINE.replace(b"120 Hz", b"60 Hz")      # the last run's display line, told apart by its rate
+
+
+def this_run(*lines):
+    """Game.log as the game leaves it at its launch (T624): emptied in place, then a first line of its own
+    (another session's time and backup name, as test_readouts_service's `first_line`) and `lines`."""
+    return (b'<2026-11-27T10:00:00.000Z> BackupNameAttachment=" Build(13220821) 26 Nov 26 (10 00 00)"  '
+            b"-- used by backup system\r\n" + b"".join(lines))
 
 
 class FastClock:
@@ -221,6 +229,7 @@ class ARun(FrCase):
     def test_the_game_appears_a_run_opens_with_the_graphics_head(self):
         svc = self.svc(running=False)
         self.assertFalse(self.runs())
+        self.inst.write_log(this_run(RES_LINE))      # the game has emptied its log when the probe sees it
         svc.probe.on = True
         svc._next_probe = 0.0
         svc.tick()
@@ -260,6 +269,49 @@ class ARun(FrCase):
             with open(self.inst.log, "ab") as f:
                 f.write(RES_LINE)
             self.assertTrue(until(lambda: self.run_lines(), svc=svc))
+        self.assertEqual(self.run_lines()[0]["picture"]["hz"], 120.0)
+
+    def appear(self, svc):
+        svc.probe.on = True
+        svc._next_probe = 0.0
+        svc.tick()
+
+    def test_the_last_runs_display_line_is_not_read(self):
+        """T624, done-when 4: the old run's display line (60 Hz) is in Game.log when the game appears; the
+        run waits, and takes this run's line (120 Hz) once the game has emptied the log and written it."""
+        with mock.patch.object(service, "FRAMES_HEAD_POLL_SECONDS", 0.05):
+            svc = self.svc(running=False, res=RES_60)
+            self.appear(svc)
+            self.assertTrue(until(lambda: svc._fr_phase == "starting", svc=svc))
+            for _ in range(6):
+                svc.tick()
+                time.sleep(0.05)
+            self.assertFalse(self.runs(), "the last run's line is not this run's")
+            self.assertEqual(svc.status()["frames"]["state"], "starting")
+            self.inst.write_log(this_run(RES_LINE))
+            self.assertTrue(until(lambda: self.run_lines(), svc=svc))
+        self.assertEqual(self.run_lines()[0]["picture"]["hz"], 120.0)
+        self.assertEqual(svc.framecap._make_row.keywords, {"refresh_ms": 1000.0 / 120.0})
+
+    def test_the_last_runs_display_line_is_not_read_after_the_wait_either(self):
+        """T624: this run's log never began within the wait: the run starts with no picture at all (the old
+        line's 60 Hz, renderer and scale are not taken) and the plain row maker."""
+        with mock.patch.object(service, "FRAMES_HEAD_POLL_SECONDS", 0.05), \
+                mock.patch.object(service, "FRAMES_HEAD_WAIT_SECONDS", 0.2):
+            svc = self.svc(running=False, res=RES_60)
+            self.appear(svc)
+            self.assertTrue(until(lambda: self.run_lines(), svc=svc))
+        self.assertEqual(self.run_lines()[0]["picture"], {"renderer": None, "mode": None, "hz": None, "scale": None})
+        self.assertIs(svc.framecap._make_row, frames.second_row)
+        self.assertEqual(self.run_lines()[0]["settings"]["SysSpec"], "3", "attributes.xml is still read")
+
+    def test_this_runs_log_already_begun_at_the_appearance_is_read(self):
+        """T624: the game emptied its log before the probe saw it; the follower starts that session after the
+        base was taken, so its line counts at once."""
+        svc = self.svc(running=False, res=RES_60)
+        self.inst.write_log(this_run(RES_LINE))
+        self.appear(svc)
+        self.assertTrue(until(lambda: self.run_lines(), svc=svc))
         self.assertEqual(self.run_lines()[0]["picture"]["hz"], 120.0)
 
     def test_no_display_line_at_all_starts_without_the_rate_after_the_wait(self):
