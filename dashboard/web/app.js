@@ -5087,7 +5087,7 @@
   }
 
   // ---- the catalog
-  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  function pkOnScreen() { return (pk.layer !== null && pk.layer !== "contracts" && pk.layer !== "goods" && pk.layer !== "blueprints") || !!(pk.viewRoot && pk.viewRoot.isConnected); }
   /* A catalog is fetched as a home first shows, and again when a message names a revision other than
      the one held, once per revision the message names (T533): an answer of another revision is held as
      it is. Before, every draw fetched again, and the answer's own draw is one, so a service that named a
@@ -5140,7 +5140,9 @@
      quality: the contract table's tier; null for none, the goods table's), `lines(row, ctx)` (lines of the row's own right under its first
      line, before the second: the contract table's site lines; a row's extra lines go here),
      `under(row, ctx)` (a block of the row's own under its second line and above the lowest quality:
-     the ore table's open spot list, T536) and `rowCls(row, ctx)` (one more class for the row). The tick, the refused
+     the ore table's open spot list, T536), `rowCls(row, ctx)` (one more class for the row) and `most` (the word of
+     its limit in the refused row's line: "Four" for the blueprint table; none reads "Six"). A cell whose class holds
+     `clamp1` or `clamp2` has its whole text in its title. The tick, the refused
      seventh and the lowest-quality choice belong to the component: `st` is {sort, draft [{id, q}],
      refused, keep(row)}, and `on` hears {tick(id, name, e), quality(id, q), sort(column, e)}. A ticked
      row is never hidden by `keep`. Rows with no value in the sorted column stand after the rows with
@@ -5194,7 +5196,7 @@
   function otabCell(c, r, ctx) {
     const v = c.cell(r, ctx);
     const n = h("span", c.ccls + (c.extra ? " " + c.extra(r) : ""), v === null || v === undefined ? null : v);
-    if (/\bclamp1\b/.test(n.className)) n.title = n.textContent;
+    if (/\bclamp[12]\b/.test(n.className)) n.title = n.textContent;
     return n;
   }
   function otabQuality(id, q, steps, on) {
@@ -5240,7 +5242,7 @@
     if (under) row.appendChild(under);
     const choice = at < 0 ? null : spec.choice ? spec.choice(r, st.draft[at].q, on) : otabQuality(id, st.draft[at].q, ctx.steps || [], on);
     if (choice) row.appendChild(choice);
-    if (refused) row.appendChild(h("p", "orow__refuse", icon("warn"), "Six at most: untick one to pick " + spec.name(r) + "."));
+    if (refused) row.appendChild(h("p", "orow__refuse", icon("warn"), (spec.most || "Six") + " at most: untick one to pick " + spec.name(r) + "."));
     return row;
   }
   /* The heads and the rows of one table: {cols (the drawn columns), heads, rows (the scroll box), items
@@ -5701,8 +5703,10 @@
       L.dataset.kind = kind || "";
       pk.homes.layer = null;
       pk.placesKey = "";
-      if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : kind === "goods" ? "otab otab--goods" : "places"));
-      L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : kind === "goods" ? "Goods" : "Ores");
+      if (kind) L.appendChild(h("div", kind === "table" ? "otab" : kind === "contracts" ? "otab otab--fam" : kind === "goods" ? "otab otab--goods"
+                                     : kind === "blueprints" ? "otab otab--bp" : "places"));
+      L.setAttribute("aria-label", kind === "places" ? "Pick a place" : kind === "contracts" ? "Contracts" : kind === "goods" ? "Goods"
+                                   : kind === "blueprints" ? "Blueprints" : "Ores");
     }
     show(L, !!kind);
     return kind ? L.firstChild : null;
@@ -5717,11 +5721,13 @@
     if (sc && sc.can && !sc.can(pkCtx())) { pk.sort = null; pk.scrollReset = true; pk.gen++; }
     ctRefresh();
     gtRefresh();
+    btRefresh();
     const lr = pkLayerRoot();
     if (lr && pk.layer === "table") homeSync(lr, "layer");
     else if (lr && pk.layer === "places" && (pk.placesKey !== placesKey() || pk.placesGen !== pk.gen)) placesDraw(lr);
     else if (lr && pk.layer === "contracts") ctHome(lr);
     else if (lr && pk.layer === "goods") gtHome(lr);
+    else if (lr && pk.layer === "blueprints") btHome(lr);
     const vr = pk.viewRoot;
     if (vr && vr.isConnected) {
       if (pk.layer) {
@@ -5735,6 +5741,7 @@
     if (pkOnScreen()) catEnsure();
     if (pk.layer === "contracts") ctEnsure();
     if (pk.layer === "goods") gtEnsure();
+    if (pk.layer === "blueprints") btEnsure();
   }
   function pkViewRoot() {              // the table in Mining's place: one node, kept across messages
     if (!pk.viewRoot) pk.viewRoot = h("div", "otab");
@@ -5750,6 +5757,7 @@
     pk.p = picksOf(b);
     ctHear();
     gtHear();
+    btHear();
     if (!pk.p) {                       // an older service: no picker
       pk.layer = null;
       pkLayerRoot();
@@ -6094,6 +6102,7 @@
     const pin = pkObj(pk.p.pin);
     const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing, ct.g && [ct.g.items, ct.g.text, ct.g.left_out],
                                 gt.g && [gt.g.items, gt.g.text, gt.g.left_out, gt.g.can_switch, gt.g.showing],
+                                bt.g && [bt.g.items, bt.g.text, bt.g.left_out],
                                 pin && [pin.mission, pin.title, pin.text, pin.waiting === true]]);
     if (key === pk.panelKey) return;
     pk.panelKey = key;
@@ -6111,6 +6120,7 @@
                                                  : "None picked; the log names none")),
       ct.g ? contractsGroup() : null,
       gt.g ? goodsGroup() : null,
+      bt.g ? blueprintsGroup() : null,
       pin ? pinGroup(pin) : null);
     const open = pkButton("", "find", some ? "Ore table" : "Pick ores", pkFromPanel);
     const clear = some ? pkButton("pbtn--quiet", "x", "Clear", (e) => pkClear(e.currentTarget, e)) : null;
@@ -6491,6 +6501,337 @@
                   left ? h("span", "ppick__when", GT_LEFT_OUT + ": ", h("span", "num", left)) : null,
                   h("div", "ppick__acts", open, clear, swb)));
     g.dataset.group = "goods";
+    return g;
+  }
+
+  // ---------------------------------------------------------------- the blueprint table (stage AC3 part T)
+  /* design/updates/crafting/CRAFTING.md ("Layout": the blueprint table, Picked); UPDATES §5.4, §7.9, UP-R44; the
+     AC3 brief's "THE DESIGN", part T. The ore table's component (`otabTable`) over a fourth spec, BLUEPRINT_TABLE,
+     with the blueprint catalog's own state `bt` beside `pk`, `ct` and `gt` (one state per catalog: the catalog held,
+     its fetch through `catFetch`, the draft, the sort, the filters, the send). A layer over the view region (`#layer`,
+     kind "blueprints"), with Back; opened by `btOpenTable()`, from the desk panel's "Blueprint table". The draft is
+     [{id: key, q: null}] in ticked order, at most `picks.crafts.max` (4), the fifth refused in its row ("Four at
+     most"): page state that survives messages and a view changing under the layer, dropped by Back and by a message
+     that carries the list sent. The send is `POST /api/picks/group` with `{"group": "crafts", "items": [{"key"}]}`,
+     each key the catalog row's own. The page places the catalog's words and words nothing of a row; its own words are
+     the captions and the Quality cell's mark "+". The filters (the kind, the name search, "Has a contract family") are
+     on all at every opening, and a ticked row is never hidden (the component's rule). The search box is one input an
+     opening (`bt.find`): a draw keeps its focus, its text and its caret, a key typed in it reaches no other handler of
+     the page, and a letter draws the heads and the rows again under it, the top kept (`btRows`). The catalog is fetched
+     when the table is shown and the page holds none, or `picks.catalog_revs.blueprints` names another; never again
+     after a failure but by "Try again". Not drawn at all against a payload with no `picks.crafts` object (an older
+     service: no group, no door, no table). */
+  const bt = {
+    g: null,                 // the message's `picks.crafts` group, or null (an older service: no table)
+    rev: null,               // the message's `picks.catalog_revs.blueprints`
+    cat: null,               // the catalog held: {rev, blueprints_text, rows}
+    cstate: "none", cerr: "", cseq: 0, asked: null,   // asked: as the ores' (catEnsure)
+    draft: null, touched: false, refused: null,
+    sort: null,              // {key, dir}: a head chosen; null: the opening order (the ticked rows, then by name)
+    f: { kind: null, q: "", fam: false },   // kind: null (All), one of BT_KINDS or BT_OTHER
+    find: null,              // the search box's input, one an opening
+    first: new Set(),        // the rows ticked when the table opened: they stand first in the opening order
+    sent: null, sending: false, sendTimer: 0, sentMsg: 0,
+    gen: 0, home: null, scrollReset: false, rowsAt: 0,
+  };
+  const BT_LEFT_OUT = "Not in the blueprint table";
+  const BT_MAX = 4;                   // `picks.crafts.max` when the group names none
+  const BT_KINDS = ["Armor", "Personal weapon", "Ship weapon", "Ship component"];
+  const BT_OTHER = "Other";           // the kind filter's last choice: a row whose kind is none of BT_KINDS
+  function btStored() {               // the message's picked blueprints, as a draft's entries
+    const xs = bt.g && Array.isArray(bt.g.items) ? bt.g.items : [];
+    return xs.filter((x) => pkObj(x) && pkStr(x.key)).map((x) => ({ id: x.key, q: null }));
+  }
+  function btMax() { return bt.g && num(bt.g.max) && bt.g.max >= 1 ? Math.floor(bt.g.max) : BT_MAX; }
+  function btHear() {                 // a message: the crafts group and the catalog's revision
+    const p = pk.p, revs = p ? pkObj(p.catalog_revs) : null;
+    bt.g = p ? pkObj(p.crafts) : null;
+    bt.rev = revs ? pkStr(revs.blueprints) : null;
+    if (!bt.g && pk.layer === "blueprints") pk.layer = null;
+    if (btSentShown()) btSentArrived();
+  }
+  function btRefresh() {              // an untouched draft is the message's picks, and goes with the table off screen
+    if (bt.draft && !bt.touched && !pkSame(bt.draft, btStored())) {
+      bt.draft = pk.layer === "blueprints" ? btStored() : null; bt.refused = null; bt.gen++;
+    } else if (bt.draft && !bt.touched && pk.layer !== "blueprints") bt.draft = null;
+  }
+  function btEnsure() {               // fetched once per revision the message names, as the ores' catalog (catEnsure)
+    if (!bt.g || bt.cstate === "loading" || bt.cstate === "failed") return;
+    if (bt.cstate === "held" && (!bt.rev || bt.rev === bt.cat.rev || bt.rev === bt.asked)) return;
+    bt.asked = bt.rev;
+    btLoad();
+  }
+  function btLoad() { catFetch(bt, "/api/catalog/blueprints", btModel, "the answer was not a blueprint table", btDraw); }
+  function btModel(a) {               // a catalog: an object whose `rows` is a list; a row with a text `key` and `name`
+    if (!pkObj(a) || !Array.isArray(a.rows)) return null;
+    return { rev: pkStr(a.rev), blueprints_text: pkStr(a.blueprints_text),
+             rows: a.rows.filter((r) => pkObj(r) && pkStr(r.key) && pkStr(r.name)) };
+  }
+
+  // ---- its columns (the only code that reads a blueprint catalog row's cells)
+  const btNever = () => false;        // Needs and Quality: heads that cannot be chosen
+  const btNone = (r) => !num(r.from_n) || r.from_n <= 0;   // no contract family known to hand it out, or not known
+  function btWhat(r) {                // the name on one line; under it kind · slot · size, a null part left out
+    const kind = [r.kind, r.slot, r.size].map(pkStr).filter(Boolean).join(" · ");
+    return [t("span", "brow__name", r.name, 1), kind ? t("span", "brow__kind", kind, 1) : null];
+  }
+  const BLUEPRINT_COLUMNS = [
+    { key: "name", head: "Blueprint", dir: 1, hcls: "", ccls: "brow__what", sort: (r) => r.name, cell: btWhat },
+    { key: "needs", head: "Needs", dir: 1, hcls: "colh--quiet", ccls: "brow__needs clamp2", can: btNever, sort: () => null,
+      cell: (r) => pkStr(r.needs) },
+    { key: "quality", head: "Quality", dir: 1, hcls: "colh--quiet colh--num", ccls: "brow__q num", can: btNever, sort: () => null,
+      cell: (r) => (pkStr(r.min_quality) ? r.min_quality + "+" : null) },
+    { key: "time", head: "Time", dir: 1, hcls: "colh--num", ccls: "brow__time num", sort: (r) => (num(r.value_time) ? r.value_time : null),
+      cell: (r) => pkStr(r.time) },
+    { key: "from", head: "From", dir: -1, hcls: "", ccls: "brow__from", extra: (r) => (btNone(r) ? "brow__from--none" : ""),
+      sort: (r) => (num(r.from_n) ? r.from_n : null), cell: (r) => pkStr(r.from) },
+  ];
+  function btOpen(rows, ctx) {        // the rows ticked at the opening first, then every row by name, A to Z (ties by key)
+    const first = ctx.first || new Set();
+    const by = (a, b) => pkCmp(a.name, b.name) || pkCmp(a.key, b.key);
+    return rows.filter((r) => first.has(r.key)).sort(by).concat(rows.filter((r) => !first.has(r.key)).sort(by));
+  }
+  const BLUEPRINT_TABLE = { columns: BLUEPRINT_COLUMNS, id: (r) => r.key, name: (r) => r.name, can: () => true,
+                            open: btOpen, marked: () => "name", choice: () => null, rowCls: () => "brow", most: "Four" };
+  function btKeep() {                 // the filters, the typed text read once: the kind, the name, "Has a contract family"
+    const f = bt.f, q = f.q.trim().toLowerCase();
+    return (r) => {
+      if (f.kind === BT_OTHER ? BT_KINDS.includes(r.kind) : f.kind !== null && r.kind !== f.kind) return false;
+      if (f.fam && btNone(r)) return false;
+      return !q || r.name.toLowerCase().includes(q);
+    };
+  }
+  function btKindsOf(rows) {          // the kinds offered: each of the four some row has, then Other when a row has none of them
+    const has = new Set(rows.map((r) => r.kind));
+    const out = BT_KINDS.filter((k) => has.has(k));
+    if (rows.some((r) => !BT_KINDS.includes(r.kind))) out.push(BT_OTHER);
+    return out;
+  }
+  function btTable() {
+    const st = { sort: bt.sort, draft: bt.draft || [], refused: bt.refused, keep: btKeep() };
+    return otabTable(BLUEPRINT_TABLE, bt.cat.rows, st, { first: bt.first }, btOn);
+  }
+
+  // ---- its home in the layer: the top (title, the catalog's line, the filters, the search, the count, the send, Back), heads, rows
+  function btSendWords(n) {
+    const bps = n === 1 ? "1 blueprint" : n + " blueprints";
+    return bt.sending ? "Showing " + bps + "…" : n ? "Show " + bps : "Show blueprints";
+  }
+  function btLeftOut() {
+    const n = bt.g ? bt.g.left_out : null;
+    return Number.isInteger(n) && n > 0 ? String(n) : null;
+  }
+  function btTopKey() {
+    return JSON.stringify([bt.cstate, bt.draft ? bt.draft.length : 0, !!bt.refused, bt.sending, btStored().length === 0, btMax(), btLeftOut()]);
+  }
+  function btFindBox() {              // the name search: one input an opening, moved into each top drawn
+    if (!bt.find) {
+      const inp = h("input", "");
+      inp.type = "text";
+      inp.placeholder = "Find by name";
+      inp.setAttribute("aria-label", "Find a blueprint by name");
+      inp.autocomplete = "off";
+      inp.spellcheck = false;
+      inp.value = bt.f.q;
+      inp.addEventListener("input", () => { bt.f.q = inp.value; guarded("picker", btRows); });
+      for (const k of ["keydown", "keypress", "keyup"]) inp.addEventListener(k, (e) => e.stopPropagation());
+      bt.find = inp;
+    }
+    return h("label", "find__box otab__find", icon("find"), bt.find);
+  }
+  function btTop() {
+    const held = bt.cstate === "held" && bt.cat.rows.length > 0;
+    const title = h("div", "otab__title", h("h1", "act__kind", icon("doc"), "Blueprints"));
+    const top = h("div", "otab__top", title);
+    const back = pkButton("pbtn--quiet" + (held ? "" : " pbtn--sm"), "x", "Back", (e) => { if (e.detail < 2) btBack(); });
+    if (!held) { title.appendChild(back); return top; }
+    if (bt.cat.blueprints_text) title.appendChild(h("p", "otab__place", h("span", "otab__src", bt.cat.blueprints_text)));
+    const radio = (v) => {
+      const inp = h("input", "");
+      inp.type = "radio";
+      inp.name = "b-kind";
+      inp.checked = bt.f.kind === v;
+      inp.addEventListener("change", () => { if (inp.checked) btFilter("kind", v); });
+      const b = h("label", "seg__b", inp, v === null ? "All" : v);
+      if (v !== null) b.dataset.value = v;
+      return b;
+    };
+    const kinds = h("div", "seg", [null].concat(btKindsOf(bt.cat.rows)).map(radio));
+    kinds.setAttribute("role", "radiogroup");
+    kinds.dataset.filter = "kind";
+    const famIn = h("input", "");
+    famIn.type = "checkbox";
+    famIn.checked = bt.f.fam;
+    famIn.addEventListener("change", () => btFilter("fam", famIn.checked));
+    const famB = h("label", "seg__b", famIn, "Has a contract family");
+    famB.dataset.value = "fam";
+    const fam = h("div", "seg", famB);
+    fam.dataset.filter = "fam";
+    const n = bt.draft ? bt.draft.length : 0;
+    const send = pkButton("otab__send", "check", btSendWords(n), (e) => btSend(e.currentTarget, e));
+    send.disabled = n === 0 || bt.sending;
+    const brk = h("span", "otab__brk");
+    brk.setAttribute("aria-hidden", "true");
+    top.appendChild(h("div", "otab__bar", kinds, brk, btFindBox(), fam, back,
+                      h("p", "otab__count" + (bt.refused ? " otab__count--full" : ""), h("b", "num", String(n)), " of " + btMax() + " picked"),
+                      send));
+    const left = btLeftOut();
+    if (left) top.appendChild(h("p", "otab__left", icon("dot"), h("span", "", BT_LEFT_OUT + ":"), h("span", "num", left)));
+    if (!btStored().length && !n) {
+      top.appendChild(h("p", "otab__first", "Tick up to four blueprints to see them as cards on Crafting: what each takes, where its ore is found, and where it comes from."));
+    }
+    return top;
+  }
+  const btOn = {
+    tick(id, name, e) {
+      if (notTaken(e, bt.rowsAt) || !bt.draft) return;
+      const i = bt.draft.findIndex((d) => d.id === id);
+      if (i >= 0) { bt.draft.splice(i, 1); bt.refused = null; }
+      else if (bt.draft.length >= btMax()) bt.refused = id;     // refused in place; the draft keeps its four
+      else { bt.draft.push({ id: id, q: null }); bt.refused = null; }
+      bt.touched = true;
+      btDraw();
+    },
+    quality() {},                     // a blueprint has no choice of its own
+    sort(c, e) {
+      if (notTaken(e, bt.rowsAt)) return;
+      bt.sort = bt.sort && bt.sort.key === c.key ? { key: c.key, dir: -bt.sort.dir } : { key: c.key, dir: c.dir };
+      bt.scrollReset = true;
+      btDraw();
+    },
+  };
+  function btFilter(name, v) {
+    bt.f[name] = v;
+    bt.scrollReset = true;
+    btDraw();
+  }
+  function btDraw() { bt.gen++; pkRefresh(); }
+  /* A draw that may take the search box out of the page and put it back: its focus and its caret are given back. */
+  function btKeepFind(draw) {
+    const inp = bt.find, had = !!inp && document.activeElement === inp;
+    const s = had ? inp.selectionStart : 0, e = had ? inp.selectionEnd : 0, d = had ? inp.selectionDirection : "none";
+    draw();
+    if (had && inp.isConnected && document.activeElement !== inp) {
+      inp.focus({ preventScroll: true });
+      inp.setSelectionRange(s, e, d);
+    }
+  }
+  /* A letter typed: the heads and the rows drawn again under the box, the top and the box left in place; the rows'
+     scroll at the top. */
+  function btRows() {
+    const hm = bt.home;
+    bt.scrollReset = true;
+    if (!hm || !hm.root.isConnected || !hm.tb || hm.gen !== bt.gen) { btDraw(); return; }
+    const tb = btTable();
+    hm.tb.heads.replaceWith(tb.heads);
+    hm.tb.rows.replaceWith(tb.rows);
+    hm.tb = tb;
+    bt.scrollReset = false;
+    bt.rowsAt = Date.now();
+  }
+  function btHome(root) {
+    const old = bt.home;
+    if (old && old.root === root && old.gen === bt.gen && root.firstChild) {
+      const key = btTopKey();         // a message: the top alone, when what it shows changed
+      if (key !== old.topKey) btKeepFind(() => { const top = btTop(); old.top.replaceWith(top); old.top = top; old.topKey = key; });
+      return;
+    }
+    const keep = old && old.root === root && old.tb && !bt.scrollReset ? old.tb.rows.scrollTop : 0;
+    btKeepFind(() => {
+      root.textContent = "";
+      const hm = { root: root, gen: bt.gen, top: btTop(), topKey: btTopKey(), tb: null };
+      bt.home = hm;
+      root.appendChild(hm.top);
+      bt.scrollReset = false;
+      if (bt.cstate !== "held") { root.appendChild(otabState(bt, "blueprint table", btLoad)); return; }
+      const tb = btTable();
+      if (!bt.cat.rows.length) { root.append(tb.heads); return; }   // a catalog with no rows: the heads alone
+      hm.tb = tb;
+      root.append(tb.heads, tb.rows);
+      tb.rows.scrollTop = keep;
+      bt.rowsAt = Date.now();
+    });
+  }
+
+  // ---- opening, closing, the send
+  /* The one way in: the layer over the view region, every filter on all, an empty search box, the ticked rows first. */
+  function btOpenTable() {
+    if (!bt.g) return;
+    if (!bt.draft) { bt.draft = btStored(); bt.touched = false; }
+    bt.first = new Set(bt.draft.map((d) => d.id));
+    bt.f = { kind: null, q: "", fam: false };
+    bt.find = null;
+    bt.refused = null;
+    bt.scrollReset = true;
+    pk.layer = "blueprints";
+    btDraw();
+  }
+  function btFromPanel(e) {           // the desk panel's "Blueprint table"
+    if (e && e.detail > 1) return;
+    closePanel();
+    btOpenTable();
+  }
+  function btBack() {                 // Back: the draft is dropped; the sort stays
+    bt.draft = null;
+    bt.touched = false;
+    bt.refused = null;
+    pk.layer = null;
+    btDraw();
+  }
+  function btSentShown() {            // a message newer than the send carries the list sent
+    return !!(bt.sent && bt.g && pk.msgs > bt.sentMsg && pkSame(btStored(), bt.sent));
+  }
+  function btSentArrived() {
+    bt.sent = null;
+    bt.sending = false;
+    clearTimeout(bt.sendTimer);
+    bt.draft = null;
+    bt.touched = false;
+    bt.refused = null;
+    if (pk.layer === "blueprints") pk.layer = null;
+    bt.gen++;
+  }
+  async function btSend(btn, e) {
+    if (!bt.draft || !bt.draft.length || bt.sending || busy || (e && e.detail > 1)) return;
+    const list = bt.draft.map((d) => ({ id: d.id, q: null }));
+    bt.sent = list;
+    bt.sentMsg = pk.msgs;
+    bt.sending = true;
+    btn.lastChild.textContent = btSendWords(list.length);
+    let took = false;
+    await change("/api/picks/group", { group: "crafts", items: list.map((d) => ({ key: d.id })) }, btn, "The pick list", () => { took = true; }, e);
+    if (!took) {                       // refused, or no answer: the draft stays as it was
+      bt.sent = null;
+      bt.sending = false;
+      btn.lastChild.textContent = btSendWords(bt.draft ? bt.draft.length : 0);
+    } else if (btSentShown()) {
+      btSentArrived();                 // the message came before the answer
+    } else {
+      clearTimeout(bt.sendTimer);
+      bt.sendTimer = setTimeout(() => { bt.sending = false; guarded("picker", pkRefresh); }, CHANGE_HOLD_MS);
+    }
+    guarded("picker", pkRefresh);
+  }
+  /* "Picked"'s BLUEPRINTS group (CRAFTING.md "Picked", screen `p1`; the goods group's shape): one line of the picked
+     blueprints' `name`s joined by ", " (on up to two lines, whole in its title), the group's `text` ("Picked 4:12 PM")
+     and the left-out line (the table's fixed caption with `left_out` as its figure, only above 0) in the pin row's muted
+     `.ppick__when`, then "Blueprint table" and "Clear" (the group's whole list sent as `[]`, through change()). Empty:
+     "Nothing picked" and "Blueprint table" alone; Clear stays while `left_out` counts stored picks the table lacks. Drawn
+     exactly when `picks.crafts` is an object (`bt.g`). */
+  function blueprintsGroup() {
+    const items = (Array.isArray(bt.g.items) ? bt.g.items : []).filter((x) => pkObj(x) && pkStr(x.key));
+    const left = btLeftOut();
+    const open = pkButton("pbtn--sm", "find", "Blueprint table", btFromPanel);
+    const clear = items.length || left
+      ? pkButton("pbtn--sm pbtn--quiet", "x", "Clear", (e) => change("/api/picks/group", { group: "crafts", items: [] }, e.currentTarget, "The pick list", null, e))
+      : null;
+    const g = h("div", "ppick__grp", h("dt", "cap", "Blueprints"),
+                h("dd", "", items.length ? t("span", "ppick__bps", items.map((x) => pkStr(x.name)).filter(Boolean).join(", "), 2)
+                                         : h("span", "ppick__none", "Nothing picked"),
+                  pkStr(bt.g.text) ? h("span", "ppick__when", bt.g.text) : null,
+                  left ? h("span", "ppick__when", BT_LEFT_OUT + ": ", h("span", "num", left)) : null,
+                  h("div", "ppick__acts", open, clear)));
+    g.dataset.group = "blueprints";
     return g;
   }
 

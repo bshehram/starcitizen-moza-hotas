@@ -2564,6 +2564,25 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 }
 .otab--goods .otab__bar > .pbtn--quiet { margin-left: auto; }
 
+/* ------------------------------------------------------------- AC3 part T: the blueprint table (the component's fourth spec)
+   design/updates/crafting/crafting.css, the block "the blueprint table" (the two rules of an open row left out: rows do not
+   open, D2). Columns: the tick | Blueprint (name, under it kind · slot · size) | Needs (two lines) | Quality | Time | From.
+   The search box in the bar is the rig Find's `.find__box`. Needs and Quality are quiet heads that cannot be chosen. */
+.otab--bp .otab__cols, .otab--bp .orow {
+  grid-template-columns: 48px minmax(0, 1.15fr) minmax(0, 1.35fr) calc(4 * var(--t-cap)) calc(5 * var(--t-cap)) minmax(calc(8 * var(--t-cap)), .6fr); }
+.otab--bp .colh--num { justify-self: end; }
+.otab--bp .colh:disabled { cursor: default; }
+.otab--bp .colh:disabled:hover { color: var(--c-text-3); }
+.brow__what { display: grid; gap: 2px; min-width: 0; }
+.brow__name { font-size: var(--t-m); font-stretch: var(--w-semi); color: var(--c-text); }
+.brow__kind { font-size: var(--t-s); color: var(--c-text-3); font-stretch: var(--w-semi); }
+.brow__needs { font-size: var(--t-s); color: var(--c-text-2); font-stretch: var(--w-semi); }
+.brow__q, .brow__time { font-size: var(--t-m); color: var(--c-text-2); justify-self: end; white-space: nowrap; }
+.brow__from { font-size: var(--t-s); color: var(--c-text-2); font-stretch: var(--w-semi); }
+.brow__from--none, .brow__from--q { color: var(--c-text-3); }
+.otab__find { flex: 1 1 260px; height: 44px; }
+.otab__find input { flex: 1; min-width: 0; border: 0; background: none; color: var(--c-text); font: inherit; font-size: var(--t-s); outline: none; }
+
 /* ------------------------------------------------------------- S3: the place chooser */
 .places { display: flex; flex-direction: column; gap: var(--s-3); min-height: 0; flex: 1 1 auto; }
 .places__bar { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }

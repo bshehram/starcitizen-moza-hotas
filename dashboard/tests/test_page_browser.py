@@ -7804,7 +7804,8 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.panel()
         r = self.js(self.PANEL_READ)
         self.assertEqual(r["groups"], [["Ores", "Nothing picked"], ["Place", "ARC L4 · from the log"], ["Contracts", "Nothing pickedContract table"],
-                                       ["Goods", "Nothing pickedGoods table"]], r)   # CG2 part B2: the goods group, empty: its line and its door
+                                       ["Goods", "Nothing pickedGoods table"], ["Blueprints", "Nothing pickedBlueprint table"]], r)
+        # CG2 part B2: the goods group, empty: its line and its door; AC3 part T: the blueprints group after it, the same
         self.assertEqual(r["buttons"], [["Pick ores", False]], r)
         self.assertTrue(r["inside"])
         self.panel(False)
@@ -7815,7 +7816,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.panel()
         r = self.js(self.PANEL_READ)
         self.assertEqual(r["groups"], [["Ores", "Laranite 600+, Titanium"], ["Place", "Lyria · " + text], ["Contracts", "Nothing pickedContract table"],
-                                       ["Goods", "Nothing pickedGoods table"]], r)
+                                       ["Goods", "Nothing pickedGoods table"], ["Blueprints", "Nothing pickedBlueprint table"]], r)
         self.assertEqual(r["bold"], "Lyria")
         self.assertEqual([b for b, _ in r["buttons"]], ["Ore table", "Clear"], r)
         # "Ore table" opens the layer and closes the panel
