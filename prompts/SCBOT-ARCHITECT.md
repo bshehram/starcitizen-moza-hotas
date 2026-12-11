@@ -173,8 +173,9 @@ works from what you write. These are the habits that make that pay.
   anywhere else: the game lists every profile file it finds. Name a copy `.xml.txt`. A git
   checkout's own `MOZA.xml`, in the main tree or a worktree, stays as git put it.
 - **Open no visible window while the game may be running:** it can take the focus from the
-  game. A heavy run, such as a test suite, a browser run or a read of `Data.p4k`, needs no
-  pause for the game: I accept the slight lag (2026-12-05).
+  game. While the game runs, no heavy run at all: no test suite, no browser run and no read of
+  `Data.p4k` (my rule since 2026-12-10, `SCBOT.md` *How I work*: the PC lost power under game
+  load while crew suites ran beside it).
 
 ### What needs no approval, and what does
 

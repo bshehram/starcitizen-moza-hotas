@@ -204,9 +204,10 @@ Each of these was broken at least once.
   dashboard's live service, never end a process you did not start, and open no visible
   window: it can take the focus from the game. The dashboard's suite uses temporary folders
   and free ports and never touches port 47826, the live data folder or the real Task
-  Scheduler. Your probes keep to the same. A heavy run, such as the whole suite, a mutation
-  run, a browser run or a read of `Data.p4k`, needs no pause for the game: I accept the slight
-  lag (2026-12-05).
+  Scheduler. Your probes keep to the same. While the game runs, no heavy run at all: no whole
+  suite, no mutation run, no browser run and no read of `Data.p4k`. Check `Get-Process
+  StarCitizen` first; if it runs, stop and report (my rule since 2026-12-10, `SCBOT.md` *How I
+  work*: the PC lost power under game load while crew suites ran beside it).
 - **The game's own files outside this repo are not yours to edit,** such as its saved profile
   under `Profiles\default`. Read them freely.
 - **Read the clock before you write a time.** A session once wrote four times from memory and

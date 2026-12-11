@@ -153,9 +153,10 @@ Each of these was broken at least once.
   before you count it.
 - **The game may be running.** Do not start, stop or restart the game, MOZA Cockpit or the
   dashboard's live service unless your brief says so, never end a process you did not start,
-  and open no visible window. A heavy run, such as a test suite, a browser run, the
-  dashboard's reference generator or a read of `Data.p4k`, needs no pause for the game: I
-  accept the slight lag (2026-12-05).
+  and open no visible window. While the game runs, no heavy run at all: no test suite, no
+  browser run, no reference generator and no read of `Data.p4k`. Check `Get-Process
+  StarCitizen` first; if it runs, stop and report. The PC lost power under game load twice
+  while crew suites ran beside it (my rule since 2026-12-10, `SCBOT.md` *How I work*).
 - **The game's own files outside this repo are not yours to edit,** such as its saved profile
   under `Profiles\default`. Read them freely.
 - **Generated files come from their generator.** The cards, the catalog, the dashboard's

@@ -323,10 +323,12 @@ role prompts.
     4. Nobody deletes `TRIPPED.json` except on the user's word: after "that was me", or after the
        cause is found. The first launch afterwards is `python tools/headless.py prove`, which itself
        needs the count at 0.
-- **While the game runs** (rule retired 2026-12-05, about 10:28 AM, by the user): crew members run
-  test suites, mutation runs, browser runs, `Data.p4k` reads and device probes whether or not
-  `StarCitizen.exe` is running, and a brief no longer says whether a heavy run is allowed. The user
-  finds the slight lag acceptable and the pausing inefficient: "your work takes priority". History:
+- **While the game runs** (the user's rule since 2026-12-10, `SCBOT.md` *How I work*): no VS Code
+  or Claude at all while the user plays, and a session that finds the game running runs no test
+  suite and starts no browser until the user quits. The PC lost power under game load three times
+  in two days, twice while crew suites ran beside the game. From 2026-12-05 to 2026-12-10 the
+  opposite held: crew members ran suites, mutation runs, browser runs and `Data.p4k` reads whether
+  or not `StarCitizen.exe` was running ("your work takes priority"). History:
   the older limits went on 2026-11-28 with the 64 GB; from 2026-12-02, after the user felt lag
   while adjusting the mining laser's power during three crew test runs, a crew member only read and
   edited while the game ran; and on 2026-12-05 a long run also had to watch for the game and stop,
