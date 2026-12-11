@@ -595,6 +595,53 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **Tests:** `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` (100 tests, about a
     second; counted on 2026-12-10) on the invented `gameplan_catalog_fixture/` (no real item, place, contract or player: keep it
     that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent; T121's 20 (the location requirement, the `scmdb` comparison's unreleased set, the sweep): 20 of 20 caught (2026-11-30).
+- **`gameplan_window.py` opens the game plan page in an Edge app window of its own** (plan T627,
+  stage B2, 2026-12-11; the plan is `.claude/scbot/notes/T627/PLAN.md`, sections 4.1 and 4.4, and
+  its requirements G-R1 to G-R9). Commands `open`, `shortcut [--desktop] [--folder]`, `status`,
+  `icon-link [--check]`; `--page` and `--profile` on each, for tests and proofs.
+  - **What it rests on.** It imports `scdash.window` and `scdash.winutil` from `../dashboard/` (as
+    `gameplan.py` imports `scdash.plan`) and nothing else of the dashboard's: no service, no server,
+    no socket. From `headless.py` it uses only `seed_profile`, `seed_ok` and `NotSeeded`: the window
+    is a visible one, started by `window.launch(window.command(...))`, never through the helper's
+    headless launches (the source must not name them: a test reads it, and `test_headless_scan.py`
+    still holds for it, so the file never spells out the profile or headless switches).
+  - **`open`**, under `window.OpenerLock(profile)` (held until the started browser's lock file
+    appears, `window.LOCKFILE_WAIT` at most; a second opener waits `OPENER_WAIT` and decides
+    afresh): the page missing, exit 1; the profile in use and `window.app_identity` finds a window,
+    `winutil.show_window` on it, nothing started; not in use, `headless.seed_profile` then
+    `headless.seed_ok`, and nothing starts when either fails (a Chromium browser on an unseeded
+    profile tries a Windows sign-in: T345); in use with no window, launched without seeding. Under
+    `pythonw` what the user must see goes to `winutil.message_box`, and an unexpected error is
+    caught and shown by its kind (`cmd_open`).
+  - **The place** (`saved_place`, `choose_place`, `default_place`): Edge saves an app window's
+    place at its close (`Default\Preferences`, `browser.app_window_placement`, the app name `_` +
+    the address's path split at its dots) but does not bring it back [seen, T627 stage P, P5], so
+    every launch passes `--window-position` and `--window-size` (and `--start-maximized`) from what
+    Edge saved, when it is whole (JSON integers, `maximized` a boolean, at least 300 by 200) and at
+    least 200 by 100 pixels of it lie in one display's work area; else centered on the primary
+    display, at most 1600 by 1600 and 80 pixels inside the work area. Anything of another shape
+    gives the default place and no error. Nothing of the script writes in the profile but the seed
+    (a test compares the profile's files before and after every command).
+  - **The profile** is `%LOCALAPPDATA%\scdash\gameplan`; with LOCALAPPDATA unset it refuses. A
+    `--profile` that is not a full path, or is one of the dashboard's (`window.profile_dir()`, and
+    the `window.profile` setting of `dashboard/data/config.json` when one is set) is refused: the
+    dashboard's service closes every window of its own profile when the RSI Launcher exits.
+  - **The taskbar id is read, never set or computed** (plan 4.1): `shortcut` writes on the link the
+    id `window.app_identity` reads from the open window (exit 0, `Taskbar identity: <id>`), and
+    without one writes the link with no id and exits 3; `status` prints `window.taskbar_state`'s
+    line over the Desktop's link, the one beside the page (`gameplan/SC Game Plan.lnk`) and every
+    pinned link that runs this script's `open` or opens the page itself; a fault while reading
+    prints `Taskbar   could not be read (<kind>)` and `status` still exits 0. Nothing here pins,
+    unpins or writes among the pinned links.
+  - **`icon-link`** prints `window.icon_link` of `gameplan/icon/gameplan.ico` (beside the page);
+    `--check` exits 0 only when the page has exactly one icon line and it is that one. The page's
+    line goes after `<title>`, pasted by hand; after the icon is drawn again, paste it again.
+  - **Tests:** `python tools/test_gameplan_window.py` (39 tests, under a second; 2026-12-11; the
+    two of `WithB1` run stage B1's own `icon_link` and `taskbar_state`). The seams the other tests replace: `window.launch`, `profile_in_use`, `app_identity`, `find_browser`,
+    `icon_link`, `taskbar_state`, `winutil.show_window`, `message_box`, `monitors`, `boot_time`,
+    `taskbar_pins` and `write_shortcut`; the seed runs for real on temporary folders, and the
+    opener lock is the real one, held by a second holder in the test. Each rule was taken out once
+    by hand: 18 of 18 caught (the script is `.claude/scbot/notes/T632/mutate.py`, git-ignored).
 
 ## Where the detail lives
 

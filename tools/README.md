@@ -22,6 +22,8 @@ this folder.
 | `test_scbot.py` | The tests for `scbot.py`. `python tools/test_scbot.py` runs them, entirely in temporary folders. |
 | `gameplan.py` | **Not about the bindings.** Keeps the game plan page (a local HTML file the repo does not track, `gameplan/index.html`) in step with one state file and with the dashboard's reference tables: `build` rewrites the marked blocks of the page and writes the dashboard's plan (and writes nothing at all when the page it made would fail a check), `check` changes nothing and fails on anything wrong, `refresh` brings the page up to date after a game patch (the blueprint table, the build and the check, after checking that the dashboard's tables match the installed build), `shots` takes headless screenshots. Standard library only. |
 | `test_gameplan.py` | The tests for `gameplan.py`, on the invented page and data in `gameplan_fixture/`. `python tools/test_gameplan.py` runs them, entirely in temporary folders. |
+| `gameplan_window.py` | **Opens the game plan page in a window of its own**: an Edge app window (Chrome when Edge is missing) on the page's own file, from a browser profile of its own (`%LOCALAPPDATA%\scdash\gameplan`, never the dashboard's), so it gets a taskbar button of its own and needs no server. `open` opens it, or brings it forward when it is already open; the window comes back where it was last closed (on a display that is still there), else centered on the main display. `shortcut --desktop` writes `SC Game Plan.lnk` (pythonw running `open`, the game plan's icon) and stamps it with the open window's taskbar id, so the pinned button and the window share one button: open the window first, then run it, then pin the shortcut. `status` says whether the window, the shortcuts and the pinned button agree. `icon-link` prints the page's icon line (`--check` says whether the page holds it). Needs the dashboard's folder beside it (it uses the dashboard's window code); standard library only. |
+| `test_gameplan_window.py` | The tests for `gameplan_window.py`. `python tools/test_gameplan_window.py` runs them, in temporary folders; they start no browser and write no real shortcut. |
 | `gameplan_catalog.py` | **Every crafting blueprint in the installed game, as one data table** for the game plan page: `gameplan/data/ref/blueprints.json` (git-ignored, like the rest of `gameplan/`). One entry per blueprint record in the game's own data, with the item it makes, each slot of its recipe (what it takes, how much and in which unit, what the input's quality changes), the reward pools that hold it and the contracts or event tiers that hand those pools out, plus an index per ore (what each ore is used for) and one per item name (what a "Received Blueprint" line of the game log points to). `build` writes the table, `build --check` says whether it is current without writing it, and `scmdb --from <folder>` compares the game's data with an SCMDB snapshot saved in that folder and prints the differences. `dashboard` writes the side-screen dashboard's crafting table, `dashboard/reference/crafting.json` (tracked: what each ore crafts, from the game's data alone), and `dashboard --check` says whether it is current without writing it; any edit to this script makes that check fail until the table is written again with the game closed. `blueprints` writes the dashboard's blueprint table, `dashboard/reference/blueprints.json` (tracked: one row per player blueprint, from the game's data alone), and `blueprints --check` says whether it is current; an edit to this script makes both checks fail until both tables are written again. Needs the game installed (it reads `Data.p4k`, read-only, about 20 seconds) and zstandard on Python older than 3.14. |
 | `test_gameplan_catalog.py` | The tests for `gameplan_catalog.py`, on the invented records in `gameplan_catalog_fixture/`. `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` runs them (about a second: 100 tests in 1.2 s on 2026-12-10). |
 
@@ -47,6 +49,10 @@ python tools/gameplan_catalog.py dashboard        # the dashboard's crafting tab
 python tools/gameplan_catalog.py dashboard --check   # exit 0 when that table is current, 1 when it would change
 python tools/gameplan_catalog.py blueprints       # the dashboard's blueprint table -> dashboard/reference/blueprints.json
 python tools/gameplan_catalog.py blueprints --check  # exit 0 when that table is current, 1 when it would change
+python tools/gameplan_window.py open             # the game plan in its own window (or bring it forward)
+python tools/gameplan_window.py shortcut --desktop   # SC Game Plan.lnk with the open window's taskbar id (exit 3: open it first)
+python tools/gameplan_window.py status           # the page, the profile, the next window's place, the Taskbar line
+python tools/gameplan_window.py icon-link --check    # exit 0 when the page holds its icon line, 1 when not
 ```
 
 (On a Mac, use `python3` if `python` isn't on your path.)
@@ -66,6 +72,10 @@ proof that the running game really kept each binding.
   or Chromium, run headless at below-normal priority with a profile of its own, started through
   `headless.py`; set
   `GAMEPLAN_BROWSER=<path>` to choose one.
+- **`gameplan_window.py`** needs Windows for the window, the shortcut and the taskbar id, Edge or
+  Chrome, and the dashboard's folder (`dashboard/scdash/`) beside `tools/`. It starts the browser
+  only after preparing the profile so that the browser tries no Windows sign-in, and starts nothing
+  when that does not hold.
 - **`validate_actionmaps.py`** needs nothing beyond Python — it reads two local XML files. Load
   `MOZA.xml` in-game first so the game's export reflects it; pass `--profile <path>` to point at
   a different export.
