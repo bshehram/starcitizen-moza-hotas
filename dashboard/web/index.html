@@ -241,6 +241,17 @@
       <p class="set__msg" id="set-term-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-term-err-t"></span></p>
       <p class="set__help" id="set-term-help"></p>
     </section>
+    <!-- T619 stage F3: the frame capture on or off, applied on the click as the Rig controls are (no reload);
+         its help line says what it does, then the capture's state from the message (service.frames.text). -->
+    <section class="set__part" aria-labelledby="set-fr-h">
+      <h3 class="cap" id="set-fr-h">Frame rate capture</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-fr-h">
+        <label class="seg__b"><input type="radio" name="frames" value="off"><span>Off</span></label>
+        <label class="seg__b"><input type="radio" name="frames" value="on"><span>On</span></label>
+      </div>
+      <p class="set__msg" id="set-fr-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-fr-err-t"></span></p>
+      <p class="set__help" id="set-fr-help"></p>
+    </section>
     <footer class="set__foot">
       <p class="set__where">Kept by the dashboard service in data/config.json. Every open dashboard window follows.</p>
       <button class="pbtn" type="button" id="set-done">Done</button>

@@ -6234,6 +6234,62 @@ empty folder through the real command line, `--json`'s four keys, `--list` both 
 sample recording of `test_recordread.py` and a recording made by `recorder.Recorder` folding), and
 `TelShownNames` in `tests/test_recordread.py` (3).
 
+## The frame capture (T619 stage F3, 2026-12-11)
+
+The design is the crew's (`.claude/scbot/notes/T619/briefs/FRAMES-DESIGN.md`, git-ignored); the plan it
+serves is `../reference/PERFORMANCE.md`. Three modules: `scdash/frames.py` (stage F1) holds **every rule**
+(the thresholds, the lock to the refresh grid, the `s` row, a place's figures, the gain rule) and the
+reader of a run file and of `readings.jsonl`; `scdash/framecap.py` (stage F2) is the capture over
+PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one switch.
+
+- **The switch** is `frames.enabled` (`config.frames_setting`, judged alone and failing closed exactly as
+  `record_setting`), off in `DEFAULTS` and in `config.example.json`, on in the user's own `config.json`
+  (DECISIONS ST-14). It is read live (`_fr_take_switch`, from the look; not in `_setting_digests`) and
+  written by the pop-up's *Frame rate capture* row through `POST /api/settings`, `"on"` / `"off"` on the
+  wire and true / false in the file, like `terminal.enabled` (`SWITCH_KEYS`); 409 in a replay.
+- **Who captures:** only a live instance (`mode == "live"`) with the switch on, for the game process the
+  probe found (the lowest of `ProcessProbe.game_pids`). A replay and `timeline` never make a capture; a test
+  instance captures nothing with the code's default, its probe never sees the real game (the tests'
+  fence), and with the switch on and no source given it gets `FencedFrameSource`, which refuses every run
+  as unavailable, so no test reaches PresentMon. The tests give a fake source (`Service(frame_source=)`).
+- **The worker** (`_fr_work`, thread `scdash-frames-jobs`, made at the first job, none while off) runs
+  every disk step in the order asked: the reading of runs left unread (once, first), a start, a stop and
+  its reading. The loop only queues (`_fr_ask_start` when the game appears, at the start with the game
+  running, when switched on, or once a process id is known; `_fr_ask_stop` with "game gone", "switched
+  off" or "service stop") and stamps the place (`_fr_turn`, no I/O; not while catching up on a large log).
+  The stop waits for the worker at most `FRAMES_JOIN_SECONDS` (4 s).
+- **The start** waits off the loop for `Game.log`'s `Change resolution:` line (a game just started has not
+  written it, and without the refresh rate every frame neither GPU-bound nor waiting reads as unknown),
+  polling every `FRAMES_HEAD_POLL_SECONDS` for at most `FRAMES_HEAD_WAIT_SECONDS` (180 s), never past a
+  stop; then one `FrameCapture` for the run, its row maker `functools.partial(frames.second_row,
+  refresh_ms=1000 / hz)` when the log gave a rate, else `frames.second_row`, its head
+  `frames.graphics_settings(<the log's folder>)` with `rules` = `frames.RULES`. A Game.log still the last
+  run's at that moment gives the last run's display line **[verify: not seen]**.
+- **The place** (`_fr_where`): `code` the state's location while not left (null in transit), `name` as
+  `State.place_word` names it; `seat` true in a vehicle's seat and false on foot by the telemetry model's
+  seat word, else false when the log recorded leaving the seat of the ship boarded, else null (the log
+  never records sitting down, so being aboard is not taken as seated).
+- **The reading at the end:** after the capture's stop (under 2 s), `frames.places(frames.read_run(path))`
+  is appended to `data/frames/readings.jsonl` (`atomic_write` of the old bytes, a cut last line ended
+  first, and the new lines), and the run's name to `data/frames/runs-read.txt`, the list of runs read, so a
+  run with no reading line (no place reached 60 s of rows, or the source was unavailable) is not read
+  again. A run that cannot be read is logged in one line and left as it is. At the service's start (switch
+  on) every `run-*.jsonl` neither in the readings file's `run`s nor in the list is read (a run cut by a
+  power loss, a stop before its reading); when either file cannot be read nothing is read, never twice.
+- **The state words** (`_fr_state`, the message's `service.frames` and `status.frames`, [`STATE.md`](STATE.md)):
+  `off`, `waiting` ("Waiting for the game"), `starting` (waiting for the display line), `capturing`
+  ("Capturing since 7:30 PM"), `unavailable` (the source's words: "PresentMon is not installed (its SDK
+  was not found)", "PresentMon's service is not running (...)"; a run file with a head and an end is
+  still written, and read: no reading line), `failed` ("Stopped: ..." for `source failed`, "Stopped by a
+  fault in the capture: ..." for `capture failed`, the size limit and a failed write each in words; also a
+  game whose process id is not known). An unavailable or failed state stays until the next run starts.
+- **Commands:** `python dashboard/scdash.py frames last` (the newest run's readings), `frames compare
+  [code]` (the gain verdicts), `frames read <run file or CSV>` (one run's figures per place), and
+  `status`'s line `Frames    on: <words>`.
+- **Tests:** `python -m unittest discover -s dashboard/tests -p "test_frames_service.py"` (21 tests,
+  about 30 s: a fake source on a clock 40 times faster than the wall), beside `test_frames.py` (F1) and
+  `test_framecap.py` (F2).
+
 ## The base color (2026-11-28)
 
 Built in stage A (its stage B, the setting on

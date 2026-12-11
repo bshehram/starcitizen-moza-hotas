@@ -7481,7 +7481,8 @@
      are written when it opens, with each message, when the window is resized or the layout changes
      (writeFitNote hands on the frame's percentage) and when the browser's scheme changes. */
   const SET_HOLD_MS = 15000;           // a choice saved and not picked up yet keeps its control busy at most this long
-  const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", controls: "page.controls", terminal: "terminal.enabled" };   // radio name -> key
+  const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", controls: "page.controls", terminal: "terminal.enabled",
+                       frames: "frames.enabled" };   // radio name -> key (frames: T619 stage F3)
   // The Claude terminal's help line (stage S4, "What the user sees"): the user's to change. Both "on"
   // wordings say that Off ends Claude's conversation at once, and where it is kept: there is no other
   // warning (no confirmation, the user's answer).
@@ -7495,6 +7496,12 @@
   const SET_CTL_HELP = {
     show: "The stick and throttle controls for the mode are listed on Travel, Mining, Salvage, Combat and Cargo.",
     hide: "Not listed on the views; their other blocks get the room. The rig reference still has every control.",
+  };
+  // The frame capture's help line (T619 stage F3): what it does, then the capture's state as the message
+  // words it (service.frames.text: "Waiting for the game", "Capturing since 7:30 PM", the failure's words).
+  const SET_FR_HELP = {
+    what: "Measures the game's frame rate while you play and reads it per place when you quit. Kept on this PC.",
+    replay: "No frame capture in a replay.",
   };
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
@@ -7511,6 +7518,7 @@
     layErr: $("set-lay-err"), layMsg: $("set-lay-msg"), layMsgT: $("set-lay-msg-t"), layHelp: $("set-lay-help"),
     ctlErr: $("set-ctl-err"), ctlHelp: $("set-ctl-help"),
     termErr: $("set-term-err"), termHelp: $("set-term-help"),
+    frErr: $("set-fr-err"), frHelp: $("set-fr-help"),
   };
   let setNow = null;                  // what the last message says the service runs with (settingsOf), or null
   let setTyped = false;               // the color field holds text typed and not applied
@@ -7523,14 +7531,15 @@
   let setHeldLines = [];              // the lines saying a choice was not sent because another was on its way
   let setGoing = null;                // {key, value}: the choice on its way, from the click until its control is free
   const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout",
-                      "page.controls": "Rig controls", "terminal.enabled": "Claude terminal" };   // in the toast
+                      "page.controls": "Rig controls", "terminal.enabled": "Claude terminal",
+                      "frames.enabled": "Frame rate capture" };   // in the toast
 
-  /* The five settings and what the service made of the base, from a message; its mode (a replay has
+  /* The six settings (frames.enabled since T619 stage F3) and what the service made of the base, from a message; its mode (a replay has
      no terminal). The terminal's switch is `service.terminal`, a boolean (stage S4): a message without
      one is not used. The Rig controls' word is `service.page.controls`: only "hide" reads as Hide, a
      message without it reads as Show (plan DX §5.8; the page's own copy is ctlWord, set in applyPage). */
   function settingsOf(svc) {
-    const th = svc && svc.theme, pg = svc && svc.page;
+    const th = svc && svc.theme, pg = svc && svc.page, fr = svc && svc.frames;
     if (!th || typeof th !== "object" || !pg || typeof pg !== "object") return null;
     if (typeof th.base !== "string" || !SET_BASE.test(th.base)) return null;
     if (!["dark", "light", "system"].includes(th.appearance) || !ORIENTS.has(pg.orientation)) return null;
@@ -7538,7 +7547,10 @@
     return { base: th.base, appearance: th.appearance, orientation: pg.orientation, controls: pg.controls === "hide" ? "hide" : "show",
              fixed: th.fixed === true,
              look: th.accent === "look", pale: num(th.pale) ? th.pale : 0, paleLight: num(th.pale_light) ? th.pale_light : 0,
-             terminal: svc.terminal ? "on" : "off", live: svc.mode === "live" };
+             terminal: svc.terminal ? "on" : "off", live: svc.mode === "live",
+             // T619 stage F3: `service.frames`, {on, state, text}; a message without it leaves the row disabled
+             frames: fr && typeof fr.on === "boolean" ? (fr.on ? "on" : "off") : null,
+             framesText: fr && typeof fr.text === "string" ? fr.text : null };
   }
   function typedColor(text) {         // [r, g, b] the field's text reads as, or null
     let m = SET_TRIPLE.exec(text) || SET_RGB.exec(text);
@@ -7558,11 +7570,12 @@
   }
   function lineOf(key) {
     return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : key === "terminal.enabled" ? sp.termErr
-      : key === "page.controls" ? sp.ctlErr : sp.layErr;
+      : key === "page.controls" ? sp.ctlErr : key === "frames.enabled" ? sp.frErr : sp.layErr;
   }
   function settingNow(key) {
     return !setNow ? null : key === "theme.base" ? setNow.base : key === "theme.appearance" ? setNow.appearance
-      : key === "terminal.enabled" ? setNow.terminal : key === "page.controls" ? setNow.controls : setNow.orientation;
+      : key === "terminal.enabled" ? setNow.terminal : key === "page.controls" ? setNow.controls
+      : key === "frames.enabled" ? setNow.frames : setNow.orientation;
   }
   function radios(name) {
     return Array.from(sp.dlg.querySelectorAll('input[type="radio"][name="' + name + '"]'));
@@ -7593,10 +7606,11 @@
     const waiting = setWait ? setWait.key : setGoing ? setGoing.key : null;
     for (const name of Object.keys(SET_GROUPS)) {
       const key = SET_GROUPS[name];
-      const replay = key === "terminal.enabled" && !!setNow && !setNow.live;
+      const replay = (key === "terminal.enabled" || key === "frames.enabled") && !!setNow && !setNow.live;
+      const none = key === "frames.enabled" && !!setNow && setNow.frames === null;   // an older service: no switch to show
       for (const r of radios(name)) {
         if (waiting !== key && setNow) r.checked = r.value === settingNow(key);
-        r.disabled = lost || waiting === key || replay;
+        r.disabled = lost || waiting === key || replay || none;
       }
       if (setRefocus === name && waiting !== key) refocusGroup();
     }
@@ -7639,6 +7653,15 @@
     writeSetLayout();
     if (setNow) setText(sp.ctlHelp, SET_CTL_HELP[setNow.controls]);   // the word in force, not the click
     writeSetTerm();
+    writeSetFrames();
+  }
+  /* The frame capture's help line (T619 stage F3): what it does, and while it is on, the state the
+     message words (`service.frames.text`); in a replay, that a replay captures nothing. */
+  function writeSetFrames() {
+    if (!setNow) return;
+    if (!setNow.live) { setText(sp.frHelp, SET_FR_HELP.replay); return; }
+    const state = setNow.frames === "on" && setNow.framesText ? " " + setNow.framesText + "." : "";
+    setText(sp.frHelp, SET_FR_HELP.what + state);
   }
   function writeSetLayout() {         // the layout's help line, and the amber note when the frame is drawn to fit
     if (!setNow) return;
@@ -7677,7 +7700,7 @@
     setOpener = e && e.currentTarget ? e.currentTarget : sp.gear;
     setTyped = false;
     sp.field.removeAttribute("aria-invalid");
-    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr]) if (!setSaved || el !== setSaved.line) say(el, null);
+    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr]) if (!setSaved || el !== setSaved.line) say(el, null);
     fillSettings();
     sp.dlg.showModal();
     sp.gear.setAttribute("aria-expanded", "true");

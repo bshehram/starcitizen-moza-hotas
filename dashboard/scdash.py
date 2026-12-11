@@ -624,6 +624,9 @@ def cmd_status(args):
     tm = s.get("terminal")
     if isinstance(tm, dict):                       # stage S4: the Claude terminal's switch
         print("  Terminal  %s" % _terminal_words(tm, s.get("mode")))
+    fr = s.get("frames")
+    if isinstance(fr, dict):                       # T619 stage F3: the frame capture's switch and state
+        print("  Frames    %s" % _frames_words(fr))
     print(auto)
     if out["stop_marker"]:
         print("  Note      a stop marker is present, though it runs (a manual `run`?)")
@@ -681,6 +684,18 @@ def _telemetry_words(t):
 TERMINAL_STATE_WORDS = {"idle": "Claude not running", "starting": "Claude starting",
                         "exited": "Claude has exited", "failed": "Claude could not be started",
                         "missing": "Claude Code was not found"}
+
+
+def _frames_words(f):
+    """`status`'s line for the frame capture (T619 stage F3): the switch, then the state's words; the run
+    file and its rows while capturing."""
+    if not f.get("enabled"):
+        why = f.get("why_off")
+        return "off" + (" (%s)" % why if why else "")
+    text = f.get("text") or f.get("state") or "?"
+    if f.get("state") == "capturing" and f.get("run"):
+        text += " (%s, %s rows)" % (f["run"], f.get("rows", 0))
+    return "on: %s" % text
 
 
 def _terminal_words(t, mode=None):

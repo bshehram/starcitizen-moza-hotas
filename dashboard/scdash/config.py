@@ -168,6 +168,13 @@ DEFAULTS["window"]["close_launcher_after_quit"] = False
 # by `record_setting`, failing closed.
 DEFAULTS["record"] = {"enabled": False}
 
+# The frame capture (T619 stage F3; scdash/framecap.py, scdash/frames.py): while the game runs, its frames
+# one row a second into data/frames/, and at the game's quit a reading per place. One switch for all of
+# it (the user's words of 2026-12-11). Off in the code, so a clone of the public repo, a replay and every
+# test instance capture nothing; on in the user's own config.json. Judged alone by `frames_setting`,
+# failing closed, as `record`.
+DEFAULTS["frames"] = {"enabled": False}
+
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
 # or zero backups would stop the log from ever rotating.)
@@ -464,6 +471,30 @@ def record_setting(kind, raw):
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
+# The frame capture (T619 stage F3): judged alone and failing closed, exactly as `record_setting`.
+def frames_setting(kind, raw):
+    """The `frames` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and
+    "refused" (a few fixed words on why it is off) when the file's value could not be used. Off,
+    with "refused", for: a file that could not be read or is damaged; a `frames` that is not an
+    object; a key in it other than `enabled` (keys starting with "_" are comments); an `enabled`
+    that is not true or false. No `frames`, or one with no `enabled` key, is the default (off)."""
+    if kind in ("unreadable", "damaged"):
+        return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
+                                             "no frames are captured" % (CONFIG_NAME, raw)}
+    if kind != "object" or not isinstance(raw, dict) or "frames" not in raw:
+        return dict(DEFAULTS["frames"])
+    block = raw["frames"]
+    if not isinstance(block, dict):
+        why = "frames in %s is not an object" % CONFIG_NAME
+    elif any(not (isinstance(k, str) and (k == "enabled" or k.startswith("_"))) for k in block):
+        why = "frames in %s has a key other than enabled" % CONFIG_NAME
+    elif "enabled" in block and not isinstance(block["enabled"], bool):
+        why = "frames.enabled in %s is not true or false" % CONFIG_NAME
+    else:
+        return {"enabled": block.get("enabled", DEFAULTS["frames"]["enabled"])}
+    return {"enabled": False, "refused": why + "; a wrong value means off"}
+
+
 def _refused(key):
     return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
@@ -606,6 +637,7 @@ def load_settings(data_dir, overrides=None):
     telemetry = telemetry_setting(kind, raw)
     rig_input = rig_input_setting(kind, raw)          # stage M2: judged alone too, failing closed
     record = record_setting(kind, raw)                # the session recorder: the same
+    frames = frames_setting(kind, raw)                # the frame capture (T619 stage F3): the same
     if kind != "object":
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
@@ -613,7 +645,7 @@ def load_settings(data_dir, overrides=None):
     joysticks, joy_notes = joysticks_setting(raw)     # T207: judged alone, a refused list noted once
     notes.extend(joy_notes)
     for k, v in (raw or {}).items():
-        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record"):    # each judged alone
+        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record", "frames"):    # each judged alone
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -626,6 +658,7 @@ def load_settings(data_dir, overrides=None):
     s["telemetry"] = telemetry
     s["rig_input"] = rig_input
     s["record"] = record
+    s["frames"] = frames
     s["joysticks"] = joysticks
     for k, v in (overrides or {}).items():
         if v is None:

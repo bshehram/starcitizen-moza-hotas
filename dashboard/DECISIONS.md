@@ -1476,6 +1476,20 @@ rewritten instead). *Who:* the settings design (T005) and its review T025, Nov 2
 
 ## 7. The window, the side monitor and autostart
 
+**ST-14. One switch for the whole frame capture, off in the code and on in the user's file (Dec 11).**
+The user's words of 2026-12-11: "can we automate this as much as possible so i press or have to know
+about as little as possible and its handled by SC dashboard and/or you", "like these can even be toggles
+that are by default on in SC dashboard right?" and "yea put the entire recorder/capture/everything shit
+in that toggle". So `frames.enabled` covers the capture while the game runs, the rows and the reading
+per place at the quit; the pop-up's *Frame rate capture* row sets it, after the *Claude terminal* row.
+Off in the code's `DEFAULTS` and in `config.example.json`, so a clone of the public repo, a replay and
+every test instance capture nothing; on in the user's own `data/config.json`, which the lead writes when
+stage F3 lands: the recorder's arrangement (Dec 3), and the user does not have to touch it. The session
+recorder (`record.enabled`, the binding evidence) keeps its own switch and is not in the pop-up. The
+Architect's decision (T619), open to change. Stage F3 added, as the Worker's choices: the wait for
+Game.log's display line before a run starts, the list of runs read (`runs-read.txt`), and the seat read
+as null where neither the stream nor the log says it (dashboard/CLAUDE.md, "The frame capture").
+
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
 window; "already open" from the shortcut is a message box and does not bring the window forward; the

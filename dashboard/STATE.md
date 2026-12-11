@@ -2391,6 +2391,25 @@ in the table's order, each text cut and cleaned as the goods catalog's are (an i
   family" with 0; "?" and null when it answers None (the brief table missing).
 - `blueprints_text`: "1 blueprint in this build's table" for one row.
 
+### The frame capture: `service.frames`, `status.frames`, `frames.enabled`
+
+T619 stage F3 (dashboard/CLAUDE.md, "The frame capture"). The message's `service` block carries
+`frames`: `{"on", "state", "text"}`. `on` is the switch in force (false in a replay). `state` is one of
+`off`, `waiting`, `starting`, `capturing`, `unavailable`, `failed`; `text` the pop-up's words for it
+("Waiting for the game", "Starting: waiting for the game's display line in Game.log", "Capturing since
+7:30 PM", the source's words such as "PresentMon is not installed (its SDK was not found)", or
+"Stopped: ..."), null when off; at most 200 characters. It changes only with the state, never with the
+rows, so it sends no message a second. The settings pop-up's *Frame rate capture* row draws `on` as its
+choice and, while on, `text` after its help sentence. `POST /api/settings` takes `frames.enabled`, "on" or
+"off" (anything else 400; 409 in a replay), and its answer's `settings` holds it. `status.frames` is
+`{"enabled", "why_off", "state", "text", "since", "run", "rows"}`: `since` the run's start (ISO), `run`
+the current or last run file's name, `rows` its `s` rows so far.
+
+The files, under `data/frames/` (git-ignored): `run-<UTC>.jsonl`, one per run of the game (the design's
+run file: `head`, `place`, `s` and `end` lines; `frames.py`'s docstring has the fields), `readings.jsonl`,
+one line per place a run spent 60 s of rows in (`frames.reading_line`), and `runs-read.txt`, the names of
+the run files read, one a line.
+
 ## The terminal
 
 *Added 2026-11-29 with stage 4b-B (`scdash/server.py` `ByteStream`, `scdash/terminal.py`

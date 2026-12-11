@@ -1046,6 +1046,17 @@ block's `why_off`). `status --json`'s `record` block also shows the newest recor
 A replay never records. To read the recordings, run `python dashboard/scdash.py record`
 ([Looking back](#looking-back-timeline-and-replay)).
 
+## Optional: the frame rate capture
+
+Settings has a **Frame rate capture** row, Off or On. On, the dashboard measures the game's frame rate
+while you play, through PresentMon (installed with its service; nothing to start by hand), and when you
+quit it reads the run per place: how fast the game ran at each place you stayed a minute or more, and
+whether the graphics card or the processor held it back. Everything stays in `dashboard/data/frames/` on
+this PC. The row's help line says what it is doing: "Waiting for the game", "Capturing since 7:30 PM",
+or why it cannot ("PresentMon is not installed ..."). `python dashboard/scdash.py frames last` prints
+the newest readings, and `status` has a `Frames` line. It is off in a fresh copy; `"frames": {"enabled":
+true}` in `data/config.json` turns it on, as the row does.
+
 ## Optional: the Claude terminal
 
 The terminal region beside the views (below them in portrait) can run Claude Code in the repo's

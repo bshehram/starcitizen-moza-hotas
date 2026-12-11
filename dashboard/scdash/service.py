@@ -48,6 +48,7 @@ The clock is read here and only here, and handed to what needs it (`clock_facts`
 the state never reads it. Every file is written to a temporary file and renamed into
 place, and never through a junction or a symbolic link below the data folder (`link_on_the_way`).
 """
+import functools
 import hashlib
 import http.client
 import json
@@ -55,6 +56,7 @@ import logging
 import logging.handlers
 import math
 import os
+import queue
 import re
 import secrets
 import signal
@@ -77,6 +79,7 @@ from . import picks as pickslib                              # PLAN T277 stage P
 from . import pickgroups                                     # stage FW1: the pick groups, the pin
 from . import ledger as ledgerlib                            # stage FW5: the ledger
 from . import dismiss as dismisslib                          # plan DX: the keys of the boxes the user dismissed
+from . import frames as frameslib, framecap as framecaplib  # T619 stage F3: the frame capture
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -84,7 +87,7 @@ from .records import parse_ts
 from .server import (CHANGE, PROGRAM, READ, SURROGATES, TOKEN_HEADER, Hub, Server, error_key, json_depth_over,
                      json_text, remember, scrub)
 from .state import clock_facts
-from .words import clean_all, clean_text, day_clock, iso, parse_time
+from .words import clean_all, clean_text, clock, day_clock, iso, parse_time
 from . import window as windowlib
 from . import terminal as terminallib
 from .server import ByteStream
@@ -168,6 +171,15 @@ REC_LOOK_SECONDS = 1.0
 REC_KEYS_SECONDS = 10.0
 # The only texts a mark from window.py or terminal.py may carry (`_rec_event`): fixed words.
 REC_EVENT_WORDS = frozenset({"launcher", "game"})
+# T619 stage F3, the frame capture: why it is off with the code's default; how long the worker waits for
+# Game.log's display line before a run starts without it; how long the stop waits for the worker (the
+# capture's own stop, under 2 s, and the reading of its run file); the file of run names already read.
+FRAMES_OFF_WORDS = "frames.enabled is false in %s" % config.CONFIG_NAME
+FRAMES_HEAD_WAIT_SECONDS = 180.0
+FRAMES_HEAD_POLL_SECONDS = 2.0
+FRAMES_JOIN_SECONDS = 4.0
+FRAMES_READ_LIST = "runs-read.txt"
+FRAMES_WORDS_MAX = 200                           # characters of a failure's words in the pop-up and `status`
 RIG_LEAK_WORDS = "stopped reading: a read could not be cancelled, restart the service to read the devices again"
 TEMP_PREFIX = ".scdash-tmp-"                      # atomic_write's temporary files, and only theirs
 _UNREADABLE = object()                            # Service._read_data_file: the file cannot be read now
@@ -527,6 +539,35 @@ def fenced_game_name(name):
     if os.environ.get(GAME_FENCE_ENV) and base == str(config.DEFAULTS["game_process"]).lower():
         return FENCED_GAME
     return name
+
+
+class FencedFrameSource:
+    """T619 stage F3: the frame source under the tests' fence (GAME_FENCE_ENV) when a test gives none, so
+    no test instance ever reaches PresentMon: every run it is asked for ends at once as unavailable."""
+    name = "fenced"
+
+    def open(self, pid):
+        raise framecaplib.SourceUnavailable("no frame source under the tests' fence")
+
+    def frames(self):
+        raise framecaplib.SourceEnded()
+
+    def close(self):
+        pass
+
+
+def fr_failure_words(why):
+    """T619 stage F3: the pop-up's words for a run that ended badly (`FrameCapture.status()`'s words)."""
+    why = str(why or "")
+    if why == "size limit":
+        return "Stopped at the run file's size limit (16 MB); the next game start captures again"
+    if why == "write failed":
+        return "Stopped: the run file could not be written"
+    if why.startswith("source failed: "):
+        return "Stopped: " + why[len("source failed: "):]
+    if why.startswith("capture failed: "):
+        return "Stopped by a fault in the capture: " + why[len("capture failed: "):]
+    return "Stopped: " + (why or "the run ended")
 
 
 # Stage L1: the RSI Launcher's name is fenced the same way, so no test
@@ -1154,8 +1195,10 @@ class Theme:
 # save by the user's editor meanwhile is never replaced by the older copy with one key changed.
 
 SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation", "terminal.enabled",   # terminal: stage S4
-                "page.controls")                                                          # plan DX §5.7
-SWITCH_WORDS = ("on", "off")            # terminal.enabled on the wire; the file holds true or false
+                "page.controls",                                                          # plan DX §5.7
+                "frames.enabled")                                                         # T619 stage F3
+SWITCH_WORDS = ("on", "off")            # terminal.enabled and frames.enabled on the wire; the file holds true or false
+SWITCH_KEYS = ("terminal.enabled", "frames.enabled")
 SETTING_VALUE_MAX = 32                  # characters of a value the endpoint takes
 CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
 CONFIG_SHOWN = "data/config.json"       # how the answers name the file: never by its path
@@ -1185,7 +1228,7 @@ def setting_value(key, value):
         if rgb is None:
             raise BadRequest("three whole numbers from 0 to 255, like 0,0,255")
         return "%d,%d,%d" % tuple(rgb)
-    if key == "terminal.enabled":                       # stage S4: a text on the wire, true or false in the file
+    if key in SWITCH_KEYS:                              # stage S4 (F3 too): a text on the wire, true or false in the file
         if not isinstance(value, str) or value not in SWITCH_WORDS:
             raise BadRequest("enabled must be one of: %s" % ", ".join(SWITCH_WORDS))
         return value
@@ -1478,7 +1521,7 @@ class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
                  exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None,
-                 readouts=None, riginput=None):
+                 readouts=None, riginput=None, frame_source=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color and the appearance.
@@ -1647,6 +1690,7 @@ class Service:
         self._links_logged = set()       # junctions and links already reported
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
         self._setup_record()             # stage R3: the session recorder's switch (before anything gets on_event)
+        self._setup_frames(frame_source)  # T619 stage F3: the frame capture's switch (no thread while off)
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
         # Stage S4: the terminal's switch in force, from
         # terminal.enabled at the start (load_settings' judgment), then from the live look in a live
@@ -1830,9 +1874,11 @@ class Service:
             except Exception:                          # noqa: BLE001
                 self._error("the last save")
             self._rec_stop()                           # stage R3: the close queued, the writer asked to end (no wait)
+            self._fr_stop()                            # T619 stage F3: the capture's end and reading queued (no wait)
             self._join_readouts()                      # stage 6b-B: at most READOUTS_JOIN_SECONDS, outside the lock
             self._join_rig()                           # stage M2: at most RIG_JOIN_SECONDS, outside the lock
             self._rec_join()                           # stage R3: at most RECORD_JOIN_SECONDS, outside the lock
+            self._fr_join()                            # T619 stage F3: at most FRAMES_JOIN_SECONDS, outside the lock
             self._remove_run()
             lock.release()
             lg.info("stopped")
@@ -2364,6 +2410,8 @@ class Service:
                 return 409, {"error": "the base color is fixed for this run: the service was started with --base"}
             if key == "terminal.enabled" and self.terminal is None:   # stage S4: a replay's config.json is a temporary one
                 return 409, {"error": "a replay has no terminal"}
+            if key == "frames.enabled" and self.mode != "live":       # T619 stage F3: a replay never captures
+                return 409, {"error": "a replay captures no frames"}
             try:
                 changed = self._write_setting(key, value)
                 self._rec_mark("setting", {"key": key, "value": value})   # stage R3: a key and a value
@@ -2418,7 +2466,7 @@ class Service:
         if key == "theme.base":
             parsed = themelib.parse_base(held) if held is not None else None
             same = parsed is not None and "%d,%d,%d" % tuple(parsed) == value
-        elif key == "terminal.enabled":                # stage S4: JSON true or false; a 1 or "true" is another value
+        elif key in SWITCH_KEYS:                       # stage S4 (F3 too): JSON true or false; a 1 or "true" is another value
             stored = value == "on"
             same = held is stored
         else:
@@ -2455,7 +2503,8 @@ class Service:
         return {"theme.base": self.theme.text, "theme.appearance": self.theme.appearance,
                 "page.orientation": self.page_orientation,
                 "terminal.enabled": "on" if self.term_on and self.terminal is not None else "off",
-                "page.controls": self.page_controls}                    # plan DX §5.7
+                "page.controls": self.page_controls,                    # plan DX §5.7
+                "frames.enabled": "on" if self._fr_on else "off"}       # T619 stage F3: only in a live instance
 
     def _theme_block(self):
         """`service.theme`: the theme's own block and `fixed`, true when --base fixes the base."""
@@ -2546,6 +2595,7 @@ class Service:
             "telemetry": self._telemetry_status(),      # stage 6b-B: never a reading value
             "rig_input": self._rig_status(),            # stage M2: never a button state
             "record": self._rec_status(),              # stage R3: the switch and counts, never a recorded value
+            "frames": self._fr_status(),               # T619 stage F3: the switch and the capture's state
         }))
 
     # ------------------------------------------------------------------ the actions list
@@ -3632,6 +3682,392 @@ class Service:
             self._rec_follow_reader()                  # ... and without it: no sink, no classify
             self.log.info("recorder: off (was on)%s", " (%s)" % refused if refused else "")
 
+    # -- T619 stage F3: the frame capture ----------------------------------------------------------
+
+    def _setup_frames(self, source):
+        """T619 stage F3 (dashboard/CLAUDE.md, "The frame capture"): the switch, `frames.enabled`, as
+        `config.frames_setting` judged it at the start, then as the live look reads it
+        (`_fr_take_switch`). Off (the code's default, a refused block, a replay, or switched off): no
+        thread, no `FrameCapture`, nothing read or written under data/frames/. On, in a live instance:
+        one run per run of the game, asked for when the game process appears (or at the start, or when
+        switched on, with the game running) by the game's process id from the probe's look, ended when it
+        is gone, when switched off and at the stop, and then read: one readings line per place. Every
+        start, stop and reading runs on one worker thread, in the order asked (`_fr_work`); the loop only
+        queues jobs and stamps the place (`_fr_turn`). `source`: the frame source's factory (the tests');
+        None is PresentMon's SDK (`framecap.PmApiSource`), or `FencedFrameSource` under the tests' fence."""
+        block = self.settings.get("frames") if isinstance(self.settings.get("frames"), dict) else {}
+        refused = block.get("refused") if isinstance(block.get("refused"), str) else None
+        self.framecap = None             # the current or last run's FrameCapture: one per run (its row maker is per run)
+        self._fr_source = source
+        self._fr_on = False              # the switch in force
+        self._fr_why_off = None          # fixed words while off
+        if self.mode != "live":
+            self._fr_why_off = "a replay"
+        elif refused:
+            self._fr_why_off = refused
+            self.log.warning("frame capture: off (%s)", refused)
+        elif block.get("enabled") is True:
+            self._fr_on = True
+        else:
+            self._fr_why_off = FRAMES_OFF_WORDS
+        self._fr_lock = threading.Lock()   # the place in force and the capture's place calls: one order for both threads
+        self._fr_place = (None, None, None)   # (code, name, seat) last stamped
+        self._fr_jobs = None             # the worker's queue and thread, made at the first job
+        self._fr_thread = None
+        self._fr_cancel = threading.Event()   # a stop was asked: a start still waiting for Game.log gives up
+        self._fr_asked = False           # a run asked for in this run of the game (a start queued, no stop since)
+        self._fr_caught_up = False       # the reading of runs left unread queued (once a service)
+        self._fr_run = None              # the run file the worker started, until it is read (the worker's)
+        self._fr_phase = None            # "starting" while the worker waits for Game.log's display line
+        self._fr_no_pid = False          # the line on a game with no known process id said (this run of the game)
+        self._fr_last_block = None       # the message's block last sent
+
+    def _fr_folder(self):
+        return self.paths.data / frameslib.FOLDER
+
+    def _fr_factory(self):
+        if self._fr_source is not None:
+            return self._fr_source
+        if os.environ.get(GAME_FENCE_ENV):
+            return FencedFrameSource
+        return framecaplib.PmApiSource
+
+    def _fr_put(self, job):
+        """Queue a job for the worker, made at the first job (never while the switch has been off)."""
+        if self._fr_jobs is None:
+            self._fr_jobs = queue.Queue()
+            self._fr_thread = threading.Thread(target=self._fr_work, name="scdash-frames-jobs", daemon=True)
+            self._fr_thread.start()
+        self._fr_jobs.put(job)
+
+    def _fr_catch_up_once(self):
+        if not self._fr_caught_up and self._fr_on and self.mode == "live":
+            self._fr_caught_up = True
+            self._fr_put(("catchup",))
+
+    def _fr_ask_start(self):
+        """Under the main lock: a run asked for when the switch is on in a live instance and the game runs,
+        once per run of the game, for the lowest of the game's process ids in the probe's last look."""
+        if not self._fr_on or self.mode != "live" or self._fr_asked or self.game_running is not True:
+            return
+        ids = self._rig_game_ids()
+        if not ids:
+            if not self._fr_no_pid:
+                self._fr_no_pid = True
+                self.log.warning("frame capture: the game's process id is not known; nothing is captured yet")
+            return
+        self._fr_no_pid = False
+        self._fr_asked = True
+        self._fr_catch_up_once()
+        self._fr_put(("start", min(ids)))
+
+    def _fr_ask_stop(self, why):
+        """The run of this game ended with `why`, then read (both on the worker). Nothing when none was
+        asked for."""
+        self._fr_no_pid = False
+        if not self._fr_asked:
+            return
+        self._fr_asked = False
+        self._fr_cancel.set()
+        self._fr_put(("stop", why))
+
+    def _fr_take_switch(self, value):
+        """From the live look (`_look_at_theme`), with the judged file's object (None for a missing file,
+        which changes nothing, as for the recorder): off ends the run at once ("switched off") and reads
+        it; on starts one at once when the game runs. Only in a live instance."""
+        if self.mode != "live" or value is None:
+            return
+        block = config.frames_setting("object", value)
+        on = block.get("enabled") is True
+        refused = block.get("refused")
+        why = refused if refused else (None if on else FRAMES_OFF_WORDS)
+        if on == self._fr_on:
+            self._fr_why_off = None if on else why
+            return
+        if on:
+            self._fr_on, self._fr_why_off = True, None
+            self.log.info("frame capture: on (was off)")
+            self._fr_catch_up_once()
+            self._fr_ask_start()
+        else:
+            self._fr_ask_stop("switched off")
+            self._fr_on, self._fr_why_off = False, why
+            self.log.info("frame capture: off (was on)%s", " (%s)" % refused if refused else "")
+        self._dirty = True
+
+    def _fr_turn(self, busy):
+        """Each turn, under the main lock, no I/O: the run asked for when due (the service's start with the
+        game running, a process id known late), the place stamped when it changed (not while catching up
+        on a large log: its places are history), and the message marked when the pop-up's words moved."""
+        if self.mode != "live":
+            return
+        if self._fr_on:
+            self._fr_ask_start()
+            if not busy:
+                place = self._fr_where()
+                if place != self._fr_place:
+                    with self._fr_lock:
+                        self._fr_place = place
+                        cap = self.framecap
+                        if cap is not None:
+                            cap.place(*place)
+        block = self._fr_block()
+        if block != self._fr_last_block:
+            self._fr_last_block = block
+            self._dirty = True
+
+    def _fr_where(self):
+        """(code, name, seat) for a `place` line. The code: the state's location while it is not left
+        (else null: in transit, or no place yet), named as the state names a place. The seat: true in a
+        vehicle's seat and false on foot by the stream's seat word (in the game world), else false when the
+        log recorded leaving the seat of the ship boarded, else null. The log never records sitting down,
+        so being aboard is not taken as seated."""
+        st = self.reader.state
+        loc = st.location
+        code = loc.get("code") if isinstance(loc, dict) and loc.get("left") is None else None
+        code = code if isinstance(code, str) and code else None
+        name = None
+        if code:
+            try:
+                name = st.place_word(code)
+            except Exception:                          # noqa: BLE001 - a name is a nicety: the code stands
+                name = None
+        return code, name, self._fr_seat()
+
+    def _fr_seat(self):
+        st = self.reader.state
+        if st.session.get("game") != "in_game":
+            return None
+        model = getattr(self, "_ro_model", None)
+        seat = model.get("seat") if isinstance(model, dict) else None
+        if seat in ("pilot", "seat"):
+            return True
+        if seat == "foot":
+            return False
+        sh = st.ship
+        if isinstance(sh, dict) and sh.get("seated") is False:
+            return False
+        return None
+
+    def _fr_state(self):
+        """(state, words, capture status) for the pop-up and `status`: "off", "starting", "capturing",
+        "unavailable", "failed" or "waiting" (see dashboard/STATE.md, `service.frames`)."""
+        if not self._fr_on:
+            return "off", None, None
+        cap = self.framecap
+        st = cap.status() if cap is not None else None
+        state = st["state"] if st else "idle"
+        if state == "capturing":
+            return "capturing", "Capturing since %s" % self._fr_clock(st["since"]), st
+        if self._fr_phase == "starting":
+            return "starting", "Starting: waiting for the game's display line in Game.log", st
+        if self.game_running is True and self._fr_no_pid:
+            return "failed", "The game's process id is not known: nothing is captured yet", st
+        if state == "unavailable":
+            return "unavailable", self._fr_cut(st["words"] or "The frame source is unavailable"), st
+        if state == "failed":
+            return "failed", self._fr_cut(fr_failure_words(st["words"])), st
+        return "waiting", "Waiting for the game", st
+
+    @staticmethod
+    def _fr_cut(text):
+        text = " ".join(str(text).split())
+        return text if len(text) <= FRAMES_WORDS_MAX else text[:FRAMES_WORDS_MAX - 3] + "..."
+
+    @staticmethod
+    def _fr_clock(t):
+        """A run's start in words: "7:30 PM" today, "Dec 11, 7:30 PM" another day (the machine's zone)."""
+        if not isinstance(t, (int, float)) or isinstance(t, bool):
+            return "?"
+        same = time.localtime(t)[:3] == time.localtime()[:3]
+        return clock(t, seconds=False) if same else day_clock(t)
+
+    def _fr_block(self):
+        """`service.frames` in the message: the switch in force and the pop-up's words (they change only
+        with the state, never with the rows)."""
+        state, words, _ = self._fr_state()
+        return {"on": bool(self._fr_on), "state": state, "text": words}
+
+    def _fr_status(self):
+        """`status.frames`: the switch, why it is off, the state and its words, the run file's name and its
+        rows so far."""
+        state, words, st = self._fr_state()
+        return {"enabled": bool(self._fr_on), "why_off": self._fr_why_off, "state": state, "text": words,
+                "since": iso(st["since"]) if st and st.get("since") else None,
+                "run": st["run"] if st else None, "rows": st["rows"] if st else 0}
+
+    def _fr_stop(self):
+        """At the service's stop (outside the lock, no wait): the run ended ("service stop") and read, and
+        the worker asked to end."""
+        if self._fr_jobs is None:
+            return
+        self._fr_ask_stop("service stop")
+        self._fr_jobs.put(("end",))
+
+    def _fr_join(self):
+        if self._fr_thread is None:
+            return
+        self._fr_thread.join(FRAMES_JOIN_SECONDS)
+        if self._fr_thread.is_alive():
+            self.log.warning("frame capture: the reading at the stop did not finish in %.0f s; a run left "
+                             "unread is read at the next start", FRAMES_JOIN_SECONDS)
+
+    # The worker thread: every disk read and write of the capture's machinery, one job at a time.
+
+    def _fr_work(self):
+        while True:
+            job = self._fr_jobs.get()
+            if job[0] == "end":
+                return
+            try:
+                if job[0] == "catchup":
+                    self._fr_catch_up()
+                elif job[0] == "start":
+                    self._fr_start(job[1])
+                elif job[0] == "stop":
+                    self._fr_end(job[1])
+            except Exception:                          # noqa: BLE001 - the worker carries on with the next job
+                self._error("the frame capture's %s" % job[0])
+            finally:
+                self._fr_phase = None
+                self._wake.set()                       # the loop's next turn sends the new words
+
+    def _fr_start(self, pid):
+        """The worker: wait for Game.log's display line (a game just started has not written it yet, and
+        without the refresh rate every frame neither GPU-bound nor waiting reads as unknown), at most
+        FRAMES_HEAD_WAIT_SECONDS and never past a stop; then a FrameCapture for this run, its row maker
+        `frames.second_row` with the refresh interval when the log gave a rate, its head the graphics
+        settings and the rules, and the place in force stamped first."""
+        cur = self.framecap
+        if cur is not None and cur.status()["state"] == "capturing":
+            self.log.warning("frame capture: not started, the last run is still being written")
+            return
+        self._fr_phase = "starting"
+        live = self.log_path.parent if self.log_path is not None else None
+        waited = 0.0
+        while True:
+            if self._fr_cancel.is_set():
+                return
+            head = (frameslib.graphics_settings(live) if live is not None
+                    else {"settings": None, "picture": None})
+            picture = head.get("picture") if isinstance(head.get("picture"), dict) else {}
+            if picture.get("mode") is not None:
+                break
+            if waited >= FRAMES_HEAD_WAIT_SECONDS:
+                self.log.warning("frame capture: Game.log had no display line after %.0f s; the run starts without "
+                                 "the refresh rate", FRAMES_HEAD_WAIT_SECONDS)
+                break
+            self._fr_cancel.wait(FRAMES_HEAD_POLL_SECONDS)
+            waited += FRAMES_HEAD_POLL_SECONDS
+        hz = picture.get("hz")
+        if isinstance(hz, (int, float)) and not isinstance(hz, bool) and math.isfinite(hz) and hz > 0:
+            make_row = functools.partial(frameslib.second_row, refresh_ms=1000.0 / hz)
+        else:
+            make_row = frameslib.second_row
+        cap = framecaplib.FrameCapture(self._fr_folder(), self.log, make_row, self._fr_factory())
+        self.framecap = cap
+        if cap.start(pid, dict(head, rules=dict(frameslib.RULES))):
+            self._fr_run = cap.status()["run"]
+            with self._fr_lock:
+                cap.place(*self._fr_place)
+
+    def _fr_end(self, why):
+        """The worker: the run ended with `why` (within 2 s, `FrameCapture.stop`), then read."""
+        self._fr_cancel.clear()
+        cap = self.framecap
+        if cap is not None:
+            cap.stop(why)
+            if cap.status()["state"] == "capturing":
+                self.log.warning("frame capture: %s is still being written; it is read at the next start", self._fr_run)
+                self._fr_run = None
+                return
+        name, self._fr_run = self._fr_run, None
+        if name:
+            self._fr_read([name])
+
+    def _fr_catch_up(self):
+        """The worker, first of all: every run file with no line in the readings file and not in the list
+        of runs read (a run cut by a power loss, or a service stopped before its reading), read now. No run
+        file is being written then: the worker starts runs only after this job."""
+        folder = self._fr_folder()
+        if not folder.exists():
+            return
+        if self._linked(folder, include_self=True) or not folder.is_dir():
+            self.log.warning("frame capture: data/%s is a link or not a folder; nothing is read", frameslib.FOLDER)
+            return
+        try:
+            done = self._fr_done(folder)
+            names = sorted(os.listdir(folder))
+        except OSError as e:
+            self.log.warning("frame capture: the runs left unread could not be looked for (%s)", e.__class__.__name__)
+            return
+        todo = []
+        for name in names:
+            if not framecaplib.is_run_name(name) or name in done:
+                continue
+            try:
+                st = os.lstat(folder / name)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode) and not getattr(st, "st_file_attributes", 0) & 0x400:   # no reparse point
+                todo.append(name)
+        if todo:
+            self.log.info("frame capture: %d run file(s) with no reading, read now", len(todo))
+            self._fr_read(todo)
+
+    def _fr_done(self, folder):
+        """The run files already read: each `run` of the readings file and each name of the list. Raises
+        OSError when either cannot be read (then nothing is read again, never twice)."""
+        done = {r["run"] for r in frameslib.read_readings(folder / frameslib.READINGS) if isinstance(r.get("run"), str)}
+        try:
+            text = (folder / FRAMES_READ_LIST).read_bytes().decode("utf-8", "replace")
+        except FileNotFoundError:
+            text = ""
+        done.update(x.strip() for x in text.splitlines() if x.strip())
+        return done
+
+    def _fr_read(self, names):
+        """The worker: the readings of the run files `names` (`frames.places`), appended to the readings
+        file in one rename (a cut last line ended first), then the names added to the list of runs read.
+        A run that cannot be read is logged in one line and left as it is (tried again at the next start)."""
+        folder = self._fr_folder()
+        read, lines = [], []
+        for name in names:
+            try:
+                got = frameslib.places(frameslib.read_run(folder / name), run=name)
+            except Exception as e:                     # noqa: BLE001 - one line, and the file left as it is
+                self.log.warning("frame capture: %s could not be read (%s: %s); the run file is left as it is",
+                                 name, e.__class__.__name__, self._fr_cut(e))
+                continue
+            read.append(name)
+            lines.extend(got)
+        if not read:
+            return
+        try:
+            if lines:
+                path = folder / frameslib.READINGS
+                try:
+                    old = path.read_bytes()
+                except FileNotFoundError:
+                    old = b""
+                if old and not old.endswith(b"\n"):
+                    old += b"\n"
+                new = "".join(json_text(x, separators=(",", ":")) + "\n" for x in lines).encode("utf-8")
+                atomic_write(path, old + new)
+            listed = []
+            try:
+                text = (folder / FRAMES_READ_LIST).read_bytes().decode("utf-8", "replace")
+                listed = [x.strip() for x in text.splitlines() if x.strip() and (folder / x.strip()).exists()]
+            except FileNotFoundError:
+                pass
+            atomic_write(folder / FRAMES_READ_LIST, "".join(x + "\n" for x in listed + [n for n in read if n not in listed]))
+        except OSError as e:
+            self.log.warning("frame capture: the readings could not be written (%s); read again at the next start",
+                             e.__class__.__name__)
+            return
+        self.log.info("frame capture: %s read: %d place(s) in %s", read[0] if len(read) == 1 else "%d runs" % len(read),
+                      len(lines), frameslib.READINGS)
+
     # -- plan T539 §5.8: the closing state on the page ---------------------------------------------
 
     def _last_turn(self):
@@ -4057,6 +4493,9 @@ class Service:
             running = self._probe()
             self.game_running = running
             self._log_facts("at start, game %s" % ("running" if running else "not running"))
+            if self._fr_on:                            # T619 stage F3: runs left unread first, then this run's capture
+                self._fr_catch_up_once()
+                self._fr_ask_start()
             if running:
                 self.log.info("the game is running: reading the current log from the top")
                 self.gamewin.game_started(restart=True)     # waits for the old page before deciding
@@ -4379,6 +4818,7 @@ class Service:
         # Stage 6b-B: the stream's gate and one sample, after the read (the gate sees what the log
         # says now) and before a catch-up's early return (so the gate follows the log while it is read).
         self._readouts_turn()
+        self._fr_turn(busy)                            # T619 stage F3: the place stamped into the run (no I/O), the pop-up's words
         self._rec_turn()                               # stage R3: the recorder's emits and its tail (enqueues only; before the rig's turn, so a recording is asked for before the reader starts)
         self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
         self._last_turn()                              # plan T539 §5.8: the closing state's hint, before the board is judged
@@ -4411,6 +4851,7 @@ class Service:
         self.game_running = True
         self.game_since = now
         self._finalized = None
+        self._fr_ask_start()                           # T619 stage F3: this run's capture (after game_running moves)
         self._last_read_due = False        # following the log now; a session that ends in it is summed up then
         self.log.info("the game process appeared")
         self._log_facts("the game started")
@@ -4427,6 +4868,7 @@ class Service:
     def _game_gone(self):
         self.log.info("the game process is gone")
         self._rec_game_gone()                          # stage R3: the mark, and the tail's end
+        self._fr_ask_stop("game gone")                 # T619 stage F3: the run ended, then read (off the loop)
         self._read_to_end()
         self._end_session("the game process went away")
         self.game_running = False
@@ -4828,6 +5270,7 @@ class Service:
         if term is not None:
             self._take_terminal(*term)
         self._rec_take_switch(None if kind == "missing" else value)   # stage R3: record.enabled, read live
+        self._fr_take_switch(None if kind == "missing" else value)    # T619 stage F3: frames.enabled, read live
 
     def _take_terminal(self, on, given, refused=None):
         """Stage S4: terminal.enabled from a
@@ -4909,7 +5352,7 @@ class Service:
         an object is digested whole, as before."""
         out = {}
         for k in config.DEFAULTS:
-            if k in ("theme", "page", "record") or k not in obj:  # read live: no restart
+            if k in ("theme", "page", "record", "frames") or k not in obj:  # read live: no restart
                 continue
             val = obj[k]
             if k == "terminal" and isinstance(val, dict):
@@ -5072,6 +5515,7 @@ class Service:
                "game_running": bool(self.game_running), "game_since": iso(self.game_since),
                "log_found": self.log_status not in ("missing", None),
                "replay": self._replay_block(), "terminal": bool(self.term_on),   # the switch in force (S4)
+               "frames": self._fr_block(),              # T619 stage F3: the switch and the pop-up's state words
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation,    # with `controls` (plan DX §5.7)
                         "controls": self.page_controls}}
