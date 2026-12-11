@@ -14,7 +14,7 @@ Built and tested, not yet seen in a session: the Crafting view, the blueprint ta
 and Idle's fleet block (*What is still open*). AC3's follow-up (task T595, `7b77c9d`: the
 page tests after AC3; the page was right in each case) and the fix of the older check c9 (task T600,
 `3b3ab45`) are on main; Idle's 11 px in landscape at a balance of a billion aUEC or more is accepted
-(the user, Dec 11, DECISIONS VW-46). Lower: T459, T434 (README captures), T436. The lean routine (`../SCBOT.md`) holds,
+(the user, Dec 11, DECISIONS VW-46). The README images were re-captured (T434, `61ccc27`) and the suite's one real failure fixed (T602, `8ef87a5`); T459 and T436 are done. The lean routine (`../SCBOT.md`) holds,
 and the lead compacts near 75 percent.
 
 **Earlier (2026-12-10, about 12:55 PM).** On `main` since SCBOT-1's close: CG2 part A1, Cargo with contracts
