@@ -155,10 +155,9 @@ class Endpoints(WiringCase):
     BAD = {"/api/settings": [{"key": "theme.appearance"}, {"key": "x", "value": "dark"}, {"key": "theme.base", "value": [0, 0, 255]},
                              {"key": "theme.appearance", "value": "dark", "x": 1}, {"key": "page.orientation", "value": "up"}],
 "/api/view": [{"view": "nope"}, {"view": 3}, {}, {"view": "mining", "extra": 1}, {"view": "MINING"},
-                         {"view": "live"},
-                         # UP-R58 (stage FW6): the view no page draws yet, until AC3 (`contracts`
-                         # was the other until stage TR2 drew it: accepted below)
-                         {"view": "crafting"}],
+                         {"view": "live"}],
+                         # UP-R58: `crafting` was refused here from stage FW6 until stage AC3 part V drew it
+                         # (`contracts` until stage TR2): both are accepted now
            "/api/view/live": [{"view": "now"}, {"x": None}],
            "/api/timers/add": [{"label": "Tea"}, {"minutes": 5}, {"label": "", "minutes": 5},
                                {"label": " ", "minutes": 5}, {"label": "x" * 61, "minutes": 5},
@@ -211,6 +210,12 @@ class Endpoints(WiringCase):
             self.assertEqual(status, 200, raw)
             self.assertEqual(json.loads(raw)["view"], {"name": "contracts", "auto": "idle", "picked": True})
             self.assertEqual(board(svc)["view"]["name"], "contracts", "the next message has it")
+            # UP-R58 since stage AC3 part V: and `crafting`, which the route refused until then
+            status, _, raw = self.post(port, "/api/view", {"view": "crafting"}, token)
+            self.assertEqual(status, 200, raw)
+            self.assertEqual(json.loads(raw)["view"], {"name": "crafting", "auto": "idle", "picked": True})
+            self.assertEqual(board(svc)["view"]["name"], "crafting", "the next message has it")
+            self.assertEqual(board(svc)["model"]["view"], "crafting", "and the view's model")
             status, _, raw = self.post(port, "/api/timers/add", {"label": "Tea", "minutes": 5}, token)
             self.assertEqual(status, 200, raw)
             tid = json.loads(raw)["timer"]["id"]

@@ -3319,7 +3319,8 @@ def _idle_picked(ctx):
 
 # Stage AC2a (UPDATES §7.9, §11 Q5, UP-R41, UP-R58; rulings U120, U125): the Crafting view's model, Now's
 # `crafts` and the blueprint names on Idle's "Picked" line. Nothing here comes from the log, and no text
-# says what the user owns or holds. `crafting` is in MODELS but not in plan.VIEWS: stage AC3 turns it on.
+# says what the user owns or holds. `crafting` is in plan.VIEWS since stage AC3 part V: picked by hand only, no rule
+# chooses it.
 MAX_CRAFT_CARDS = 4           # `cards` (the crafts pick group holds at most 4); `more` counts the rest
 MAX_NEEDS = 6                 # a card's `needs`, in the recipe's order; `needs_more` counts the rest
 MAX_FROM = 3                  # a card's `from.rows`; `from.more` counts the rest
@@ -3515,7 +3516,7 @@ def crafting_view(ctx):
     picked blueprint (`ctx.picks["crafts"]`) in the picked order, each made in a guard of its own (a fault
     costs that card alone), an item the table lacks skipped; at most MAX_CRAFT_CARDS, `more` counting the
     rest. `table_missing` with no blueprint table, `nothing_picked` when the table was read and nothing is
-    picked; `picked_text` and `left_out` are the group's. Never sent before stage AC3 (UP-R58)."""
+    picked; `picked_text` and `left_out` are the group's. Sent since stage AC3 part V, on a hand pick only (UP-R58)."""
     grp = _picks(ctx).get("crafts")
     grp = grp if isinstance(grp, dict) else {}
     left = _whole(grp.get("left_out"))

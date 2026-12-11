@@ -596,7 +596,7 @@ LIVE = "live"                          # the pick that ends a hand pick: back to
 def pick(state, plan, view, game_running=True, at=None, readouts=None, rig=None, pin=None):
     """The record the service saves in the user block when the user picks a view by hand:
     {"view", "context", "at"}. None for "live" (save no pick: the rules choose again) and for a
-    name that is not a view (`crafting` until its page exists, UP-R58).
+    name that is not a view (since stage AC3 part V every name in plan.VIEWS has a page, UP-R58).
     `readouts`, `rig` and `pin`: the stream's model, the rig's model and the pinned mission id, as
     `choose()` gets them."""
     if view == LIVE or view not in VIEWS:

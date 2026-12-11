@@ -7795,7 +7795,18 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
            buttons: Array.from(p.querySelectorAll(".ppick__do button")).filter(drawn).map((b) => [b.textContent.trim(), b.disabled]),
            busy: drawn(p.querySelector(".ppick__busy")) ? p.querySelector(".ppick__busy").textContent : null,
            inside: pr.left >= -0.5 && pr.top >= -0.5 && pr.right <= innerWidth + 0.5 && pr.bottom <= innerHeight + 0.5,
-           past: dds.filter((d) => { const b = d.getBoundingClientRect(), q = d.closest(".ppick__list").getBoundingClientRect(); return b.right > q.right + 0.5 || b.left < q.left - 0.5 || b.bottom > pr.bottom + 0.5; }).length };
+           // the panel is built to scroll (overflow: auto; T569 met it with the goods group, T590 with the blueprints group
+           // at 1920x1080 with the terminal on): each group's line is scrolled into the panel's view before it is measured,
+           // and the panel's scroll is put back after
+           pscroll: getComputedStyle(document.getElementById("panel")).overflowY,
+           past: (() => {
+             const pn = document.getElementById("panel"), top0 = pn.scrollTop;
+             const n = dds.filter((d) => {
+               d.scrollIntoView({ block: "nearest" });
+               const pb = pn.getBoundingClientRect(), b = d.getBoundingClientRect(), q = d.closest(".ppick__list").getBoundingClientRect();
+               return b.right > q.right + 0.5 || b.left < q.left - 0.5 || b.bottom > pb.bottom + 0.5 || b.top < pb.top - 0.5; }).length;
+             pn.scrollTop = top0;
+             return n; })() };
 })()
 """
 
@@ -7832,6 +7843,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
             self.panel()
             r = self.js(self.PANEL_READ)
             self.assertTrue(r["inside"] and r["past"] == 0, (w, h, term, r))
+            self.assertIn(r["pscroll"], ("auto", "scroll"), "the panel scrolls what it cannot hold")
             self.assertEqual(self.js(SMALL_TYPE), [], (w, h, term))
             self.panel(False)
         self.shape(1080, 1920, "on")

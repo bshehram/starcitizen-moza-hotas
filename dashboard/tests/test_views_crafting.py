@@ -7,8 +7,8 @@ Each class names the requirement it holds. Every table here is invented and writ
 a blueprint table (blueprints.json), a brief table (`test_catalogs.briefs_doc` with families added), an ore
 table and a refinery table. `crafts` under `now` is taken out of the samples' digests by
 `tests/views_baseline.py` (`AC2A_NOW_PATHS`), so `SamplesKeepTheirModels` (`tests/test_views_tracker.py`)
-holds that nothing else of any model changed. `crafting` is in `views.MODELS` and not in `plan.VIEWS`: the
-view is never sent before stage AC3 (UP-R58).
+holds that nothing else of any model changed. `crafting` is in `views.MODELS`, and since stage AC3 part V in
+`plan.VIEWS` too: picked by hand only, never by a rule (UP-R58).
 """
 import json
 import unittest
@@ -427,16 +427,18 @@ class IdlePickedTest(Case):
 # ---------------------------------------------------------------------------- UP-R58, the guards
 
 class NotTurnedOnTest(Case):
-    """UP-R58: the model exists, and the view is not chosen, listed or sent before stage AC3."""
+    """UP-R58: the model exists; until stage AC3 the view was not chosen, listed or sent, and since its part V
+    it is listed and sent on a hand pick (no rule chooses it: test_view_rules)."""
 
     def test_the_model_is_reachable_by_name(self):
         c = self.ctx([DRIVE])
         self.assertIs(views.MODELS["crafting"], views.crafting_view)
         self.assertEqual(views.model(c, "crafting", {"name": "crafting"})["view"], "crafting")
 
-    def test_crafting_is_not_turned_on(self):
-        self.assertNotIn("crafting", planlib.VIEWS)
-        self.assertNotIn("crafting", rules.VIEWS)
+    def test_crafting_is_turned_on(self):
+        """Since stage AC3 part V (until then the opposite: never sent before AC3)."""
+        self.assertIn("crafting", planlib.VIEWS)
+        self.assertIn("crafting", rules.VIEWS)
 
     def test_only_now_has_crafts(self):
         c = self.ctx([DRIVE])

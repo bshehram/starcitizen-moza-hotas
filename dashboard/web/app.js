@@ -55,14 +55,15 @@
   const VIEW_LIST = [
     ["now", "Now", "dot"], ["travel", "Travel", "jump"], ["mining", "Mining", "pick"],
     ["salvage", "Salvage", "salv"], ["combat", "Combat", "target"], ["cargo", "Cargo", "box"],
-    ["mission", "Mission", "doc"], ["contracts", "Contracts", "flag"], ["refinery", "Refinery", "flask"], ["selling", "Selling", "sell"],
+    ["mission", "Mission", "doc"], ["contracts", "Contracts", "flag"], ["refinery", "Refinery", "flask"], ["crafting", "Crafting", "doc"],
+    ["selling", "Selling", "sell"],
     ["preflight", "Preflight", "stick"], ["idle", "Idle", "moon"], ["reference", "Rig reference", "stick"],
   ];
   const VIEW_LABEL = Object.fromEntries(VIEW_LIST.map((v) => [v[0], v[1]]));
   const VIEW_ICON = Object.fromEntries(VIEW_LIST.map((v) => [v[0], v[2]]));
   // Views drawn as an activity (a head, a hero, the controls): their feed is 3 lines in landscape.
   const SHORT_FEED = new Set(["travel", "mining", "salvage", "combat", "cargo", "mission", "refinery",
-                              "selling", "preflight", "idle"]);
+                              "crafting", "selling", "preflight", "idle"]);
 
   const $ = (id) => document.getElementById(id);
   const ui = {
@@ -263,6 +264,8 @@
     const scope = n.closest("[data-more-scope]") || n.parentNode;
     const side = n.dataset.more;
     let rows = scope ? Array.from(scope.querySelectorAll("[data-row]")) : [];
+    // a scope inside a scope (Crafting: a card's FROM, inside the cards' block) counts only its own rows
+    if (scope && scope.dataset && scope.dataset.moreScope !== undefined) rows = rows.filter((r) => r.closest("[data-more-scope]") === scope);
     if (side !== "names") {
       const now = scope ? scope.querySelector(":scope > .obj--now") : null;
       if (now) rows = rows.filter((r) => !!(r.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING) === (side === "above"));
@@ -1328,7 +1331,8 @@
      view does not already show: `shown` holds those timers' ids). */
   function headBlock(name, where, b, shown, tools) {
     const tm = nextTimer(b, shown);
-    return B("head", "act__head", { name: name, where: where, tm: tm, tools: tools === "contracts" || tools === "goods" ? tools : !!tools }, (d, live) => {
+    const named = tools === "contracts" || tools === "goods" || tools === "blueprints";
+    return B("head", "act__head", { name: name, where: where, tm: tm, tools: named ? tools : !!tools }, (d, live) => {
       const n = h("header", "",
                   h("h1", "act__kind", icon(VIEW_ICON[d.name] || "dot"), VIEW_LABEL[d.name] || d.name),
                   d.where ? t("p", "act__where", d.where) : null);
@@ -1340,6 +1344,8 @@
         n.appendChild(h("div", "act__tools", pkButton("pbtn--sm pbtn--quiet", "find", "Contract table", (e) => { if (e.detail < 2) ctOpenTable("combat"); })));
       } else if (d.tools === "goods") {
         n.appendChild(h("div", "act__tools", pkButton("pbtn--sm pbtn--quiet", "find", "Goods table", gtFromView)));
+      } else if (d.tools === "blueprints") {   // stage AC3 part V: Crafting's quiet way to the blueprint table, as a layer
+        n.appendChild(h("div", "act__tools", pkButton("pbtn--sm pbtn--quiet", "find", "Blueprint table", (e) => { if (e.detail < 2) btOpenTable(); })));
       } else if (d.tools) n.appendChild(h("div", "act__tools", pkButton("pbtn--sm", "find", "Ores", (e) => { if (e.detail < 2) pkOpenTable(); })));
       return n;
     });
@@ -2947,6 +2953,164 @@
       }));
     }
     return out;
+  }
+
+  /* The Crafting view (design/updates/crafting/CRAFTING.md, "Layout": Crafting, a card; UPDATES §7.9; the AC3 brief's
+     "THE DESIGN", part V), picked by hand only. The model is views.crafting_view's (STATE.md, "`crafting`"): every word,
+     figure and time is the model's, drawn as text; the page adds only its fixed captions, and words the two actions from
+     the card and the message's picks. Three states: `table_missing`, the head and the empty block; `nothing_picked`, the
+     blueprint table in the view's place (`v--table`, no Back), drawn only with a `picks.crafts` group; else the cards, full
+     with one or two, half cards exactly from three (`.bpcs--half`). A model with no `cards` list draws the head alone.
+     What gives way, highest first, a kind of line from every card at once (`data-group`, as Mining's cards): REFINE 2.9,
+     FOUND 2.8, "Quality moves" 2.7, FROM's rows past the first 2.6, the whole FROM 2.55; then the cards after the first,
+     the last first, 2.1, counted on "+N more picked". A card's head, needs and actions never give way while it is drawn.
+     Each "+N more" is the model's count with what the fit dropped: the cards' (`more`), a card's FROM (`from.more`); the
+     one under the needs is `needs_more` alone (a need is never dropped). Scopes of their own (`data-more-scope`) keep
+     each count to its own rows. */
+  const CRF_CUT = { refine: 2.9, found: 2.8, stats: 2.7, from2: 2.6, from: 2.55, card: 2.1 };
+  const CRF_CARDS = 4;                // views.MAX_CRAFT_CARDS: no count of the model is lowered
+  const CRF_ALT = "One of the options the recipe accepts: not all of them are needed";
+  function vCrafting(m, b) {
+    const picks = picksOf(b);
+    const group = picks ? pkObj(picks.crafts) : null;
+    const cards = Array.isArray(m.cards) ? m.cards.filter((c) => pkObj(c)) : null;
+    if (m.table_missing === true) {
+      return [headBlock("crafting", null, b), emptyBlock("No blueprint table", "This service has no blueprint table, so there is nothing to pick or craft from.")];
+    }
+    if (m.nothing_picked === true && group) {          // the blueprint table in the view's place (`c5`), as Mining's ore table
+      if (!bt.viewRoot || !bt.viewRoot.isConnected) btViewOpening();
+      return [B("otab", "otab otab--bp", {}, btViewRoot)];
+    }
+    const out = [headBlock("crafting", null, b, undefined, group && cards && cards.length ? "blueprints" : null)];
+    if (!cards || !cards.length) return out;
+    const shown = cards.slice(0, CRF_CARDS);
+    // "Pick its ores" is worded from the message's own picks (the ore table's pkStored(), read from this message: the
+    // picker hears it after the view is drawn); null without an ore picks list (an older service: no control)
+    const ores = picks && Array.isArray(picks.ores)
+      ? picks.ores.filter((x) => pkObj(x) && pkStr(x.ore)).map((x) => ({ ore: x.ore, min_quality: pkQuality(x.min_quality) })) : null;
+    out.push(B("cards", "act__hero bpcs frame", {
+      cards: shown, more: (num(m.more) && m.more > 0 ? Math.floor(m.more) : 0) + cards.length - shown.length,
+      text: pkStr(m.picked_text), left: Number.isInteger(m.left_out) && m.left_out > 0 ? m.left_out : 0,
+      half: shown.length >= 3, ways: ctCatalogNamed(b), ores: ores,
+      max: picks && num(picks.max_ores) && picks.max_ores >= 1 ? Math.floor(picks.max_ores) : MAX_PICKS,
+    }, (d) => {
+      const n = h("div", "");
+      n.dataset.moreScope = "";
+      if (d.text || d.left) {
+        n.appendChild(h("div", "crf__top", d.text ? t("p", "ores__from", d.text) : null,
+                        d.left ? h("p", "crf__left", icon("dot"), h("span", "", BT_LEFT_OUT + ":"), h("span", "num", String(d.left))) : null));
+      }
+      const box = h("div", "bpcs__cards" + (d.half ? " bpcs--half" : d.cards.length === 2 ? " bpcs--two" : ""));
+      d.cards.forEach((c, i) => {
+        const card = crfCard(c, d);
+        if (i > 0) countRow(card, CRF_CUT.card, pkStr(c.name) || "a blueprint");
+        box.appendChild(card);
+      });
+      n.appendChild(box);
+      n.appendChild(crfMore("bpcs__more", d.more, "picked"));
+      return n;
+    }));
+    return out;
+  }
+  function crfMore(cls, base, word) { // "+N more" (the design's form, as the tracker's), or "+N more picked"
+    const n = moreLine("p", cls, "below", base);
+    n.dataset.word = word || "";
+    writeMoreOne(n);
+    return n;
+  }
+  function crfKind(node, kind) {      // a kind of card line: it leaves every card at once
+    node.dataset.group = kind;
+    return cut(node, CRF_CUT[kind]);
+  }
+  function crfCard(c, d) {
+    const kind = pkStr(c.kind), time = pkStr(c.time);
+    const needs = h("section", "bpc__needs",
+                    d.half ? null : h("h3", "bneeds__h", h("span", "cap", "Needs"), h("span", "cap", "Amount"), h("span", "cap", "Quality")),
+                    h("ul", "bneeds", (Array.isArray(c.needs) ? c.needs : []).filter((x) => pkObj(x)).map(crfNeed)));
+    needs.dataset.moreScope = "";
+    needs.appendChild(crfMore("bneeds__more", c.needs_more));
+    return h("section", "bpc" + (d.half ? " bpc--half" : ""),
+             h("header", "bpc__head", t("h2", "bpc__name", c.name, 2),
+               kind || time ? h("p", "bpc__sub", kind ? h("span", "bpc__kind", kind) : null,
+                                time ? h("span", "bpc__time", icon("clock"), h("b", "num", time)) : null) : null),
+             needs,
+             pkStr(c.stats) ? crfKind(h("p", "bpc__stats", c.stats), "stats") : null,
+             crfFrom(c.from, d.ways),
+             crfActs(c, d));
+  }
+  /* A need: what, amount, quality (an empty cell when null), and its FOUND and REFINE lines (beside it on a full card, under
+     it on a half card: the stylesheet's). A choice (`alt` true) draws the ring, the tag and its title together, never one. */
+  function crfNeed(x) {
+    const alt = x.alt === true;
+    const tag = alt ? h("span", "bneed__alt", "A choice") : null;
+    if (tag) tag.title = CRF_ALT;
+    const dot = h("span", "bneed__dot");
+    dot.setAttribute("aria-hidden", "true");
+    const subs = [["found", "Found"], ["refine", "Refine"]].filter(([k]) => pkStr(x[k]))
+      .map(([k, w]) => crfKind(h("p", "bneed__sub", h("span", "bneed__k", w), t("span", "", x[k])), k));
+    return h("li", "bneed" + (alt ? " bneed--alt" : ""),
+             h("span", "bneed__w", dot, t("span", "bneed__what", x.what, 2), tag),
+             h("b", "bneed__amt num", pkStr(x.amount) || ""),
+             h("span", "bneed__q" + (pkStr(x.quality) ? " num" : ""), pkStr(x.quality) || ""),
+             subs.length ? h("div", "bneed__subs", subs) : null);
+  }
+  /* FROM, three ways (`c4`): `from` null, nothing at all; no rows, the caption and "No contract family hands it out"; else a
+     row a family, each a button into the contract table at it (ctOpenTable's `family`), or plain text with no way in. */
+  function crfFrom(f, ways) {
+    const fr = pkObj(f);
+    if (!fr || !Array.isArray(fr.rows)) return null;
+    const rows = fr.rows.filter((r) => pkObj(r));
+    const sec = crfKind(h("section", "bpc__from", h("h3", "cap", "From")), "from");
+    if (!rows.length) {
+      sec.appendChild(h("p", "bpc__none", icon("dot"), "No contract family hands it out"));
+      return sec;
+    }
+    sec.dataset.moreScope = "";
+    sec.appendChild(h("ul", "frows", rows.map((r, i) => {
+      const li = h("li", "", crfFromRow(r, ways));
+      if (i > 0) crfKind(countRow(li, CRF_CUT.from2, pkStr(r.text) || "a family"), "from2");
+      return li;
+    })));
+    sec.appendChild(crfMore("frows__more", fr.more));
+    return sec;
+  }
+  function crfFromRow(r, ways) {
+    const kids = [t("span", "frow__t", r.text), h("span", "frow__c num", pkStr(r.chance) || "")];
+    if (!ways) return h("div", "frow frow--text", kids);
+    const btn = h("button", "frow", kids, icon("find"));
+    btn.type = "button";
+    const family = pkStr(r.family);
+    btn.addEventListener("click", (e) => { if (e.detail < 2) ctOpenTable(null, family); });
+    return btn;
+  }
+  /* The two actions (UPDATES §7.9, UP-R45). "Pick its ores" stands exactly when `pick_ores` is not empty and the message
+     has its ore picks: the stored picks as they are, then the card's ores not among them (compared exactly), while that
+     stays within `max_ores`; past it the words say its ores replace yours and the request holds `pick_ores` alone; with
+     every ore already picked, disabled. "Start a timer" stands exactly when `timer_min` is a whole number of 1 or more: the
+     words carry `time` (the catalog's, rounded down), the request `timer_min` (rounded up), on purpose. */
+  function crfActs(c, d) {
+    const acts = [];
+    const want = (Array.isArray(c.pick_ores) ? c.pick_ores : []).filter((x) => pkObj(x) && pkStr(x.ore));
+    if (want.length && d.ores) {
+      const have = new Set(d.ores.map((x) => x.ore));
+      const one = (x) => ({ ore: x.ore, min_quality: x.min_quality === undefined ? null : x.min_quality });
+      const add = want.filter((x) => !have.has(x.ore)).map(one);
+      const over = d.ores.length + add.length > d.max;
+      const btn = pkButton("bpc__pick", "pick", over ? "Pick its ores in place of yours" : "Pick its ores", (e) => {
+        if (add.length) change("/api/picks/ores", { ores: over ? want.map(one) : d.ores.concat(add) }, e.currentTarget, "The pick list", null, e);
+      });
+      if (!add.length) { btn.disabled = true; btn.title = "Its ores are already picked"; }
+      else if (over) btn.title = "Your picked ores and this card's would pass six: its ores replace yours";
+      acts.push(btn);
+    }
+    if (Number.isInteger(c.timer_min) && c.timer_min >= 1) {
+      const name = pkStr(c.name) || "";
+      const btn = pkButton("pbtn--quiet", "clock", pkStr(c.time) ? ["Start a timer · ", h("b", "num", c.time)] : "Start a timer",
+                           (e) => change("/api/timers/add", { label: name, minutes: c.timer_min }, e.currentTarget, "The timer", null, e));
+      btn.title = "A quick timer named " + name;
+      acts.push(btn);
+    }
+    return acts.length ? h("div", "bpc__acts", acts) : null;
   }
 
   /* Selling (stage P5 adds, PICKS.md S6): rows from the tables (`rows_from` "picks" or "place") are the
@@ -5737,11 +5901,20 @@
         homeSync(vr, "view");
       }
     }
+    const bvr = bt.viewRoot;            // stage AC3 part V: the blueprint table in Crafting's place, as the ores' in Mining's
+    if (bvr && bvr.isConnected) {
+      if (pk.layer) {
+        if (bvr.firstChild) { bvr.textContent = ""; if (bt.home && bt.home.root === bvr) bt.home = null; }
+      } else {
+        if (!bt.draft) { bt.draft = btStored(); bt.touched = false; }
+        btHome(bvr);
+      }
+    }
     pk.scrollReset = false;
     if (pkOnScreen()) catEnsure();
     if (pk.layer === "contracts") ctEnsure();
     if (pk.layer === "goods") gtEnsure();
-    if (pk.layer === "blueprints") btEnsure();
+    if (btOnScreen()) btEnsure();
   }
   function pkViewRoot() {              // the table in Mining's place: one node, kept across messages
     if (!pk.viewRoot) pk.viewRoot = h("div", "otab");
@@ -5793,6 +5966,7 @@
     first: new Set(),        // the rows ticked when the table opened: they stand first in the opening order
     sent: null, sending: false, sendTimer: 0, sentMsg: 0,
     gen: 0, home: null, scrollReset: false, rowsAt: 0,
+    lead: null,              // the family a Crafting card's FROM row opened the table at: first, and never hidden (AC3 part V)
   };
   function ctStored() {               // the message's picked families, as a draft's entries
     const xs = ct.g && Array.isArray(ct.g.items) ? ct.g.items : [];
@@ -5887,9 +6061,10 @@
     seg.setAttribute("role", "radiogroup");
     return h("div", "orow__q", h("span", "cap", "Up to"), seg);
   }
-  function ctOpen(rows, ctx) {        // the catalog's order (by giver, group content last), the rows ticked at the opening first
-    const first = ctx.first || new Set();
-    return rows.filter((r) => first.has(r.key)).concat(rows.filter((r) => !first.has(r.key)));
+  function ctOpen(rows, ctx) {        // the catalog's order (by giver, group content last), the rows ticked at the opening first;
+    const first = ctx.first || new Set();   // opened from a FROM row, that family's row before them all (`ctx.lead`)
+    const isLead = (r) => !!ctx.lead && r.key === ctx.lead;
+    return rows.filter(isLead).concat(rows.filter((r) => !isLead(r) && first.has(r.key)), rows.filter((r) => !isLead(r) && !first.has(r.key)));
   }
   const CONTRACT_TABLE = { columns: CONTRACT_COLUMNS, id: (r) => r.key,
                            name: (r) => [pkStr(r.giver), pkStr(r.shape)].filter(Boolean).join(" · ") || r.key,
@@ -5897,6 +6072,7 @@
                            choice: ctTiers, lines: ctLines, rowCls: (r) => (r.group === "all" ? "orow--group" : "") };
   function ctKeep(r) {                // the filters; "Solo" hides exactly the rows whose `group` is "all"
     const f = ct.f;
+    if (ct.lead && r.key === ct.lead) return true;   // the family a FROM row opened the table at: never hidden
     if (f.view && r.view !== f.view) return false;
     if (f.setting && r.setting !== f.setting) return false;
     if (f.law && r.law !== f.law) return false;
@@ -6024,7 +6200,7 @@
     ct.scrollReset = false;
     if (ct.cstate !== "held") { root.appendChild(otabState(ct, "contract table", ctLoad)); return; }
     const st = { sort: ct.sort, draft: ct.draft || [], refused: ct.refused, keep: ctKeep };
-    hm.tb = otabTable(CONTRACT_TABLE, ct.cat.rows, st, { first: ct.first }, ctOn);
+    hm.tb = otabTable(CONTRACT_TABLE, ct.cat.rows, st, { first: ct.first, lead: ct.lead }, ctOn);
     root.append(hm.tb.heads, hm.tb.rows);
     hm.tb.rows.scrollTop = keep;
     ct.rowsAt = Date.now();
@@ -6033,11 +6209,17 @@
   // ---- opening, closing, the send
   /* The one way in: the layer over the view region, the view filter on `view` ("combat" from Combat, null for
      all from the desk panel and the tracker), the other filters on all, "Solo" on. */
-  function ctOpenTable(view) {
+  /* `family` (stage AC3 part V): a Crafting card's FROM row, the door into the table at that family. The table then opens as
+     from the desk panel (every filter on all, "Solo" on), its chosen sort cleared, with the row whose key is `family` first,
+     before the ticked rows, and never hidden by a filter; a family the catalog lacks puts no row first. Every other door
+     passes none, and the table's order is its own again. A pending draft stays as it was; Back returns to the view. */
+  function ctOpenTable(view, family) {
     if (!ct.g) return;
     if (!ct.draft) { ct.draft = ctStored(); ct.touched = false; }
     ct.first = new Set(ct.draft.map((d) => d.id));
     ct.f = { view: pkStr(view), setting: null, law: null, system: null };
+    ct.lead = pkStr(family);
+    if (ct.lead) ct.sort = null;
     ct.solo = true;
     ct.refused = null;
     ct.scrollReset = true;
@@ -6050,6 +6232,7 @@
     ctOpenTable(null);
   }
   function ctBack() {                 // Back: the draft is dropped; the sort stays
+    ct.lead = null;
     ct.draft = null;
     ct.touched = false;
     ct.refused = null;
@@ -6533,6 +6716,7 @@
     first: new Set(),        // the rows ticked when the table opened: they stand first in the opening order
     sent: null, sending: false, sendTimer: 0, sentMsg: 0,
     gen: 0, home: null, scrollReset: false, rowsAt: 0,
+    viewRoot: null,          // the home in Crafting's place with nothing picked (AC3 part V; kept across messages)
   };
   const BT_LEFT_OUT = "Not in the blueprint table";
   const BT_MAX = 4;                   // `picks.crafts.max` when the group names none
@@ -6543,6 +6727,22 @@
     return xs.filter((x) => pkObj(x) && pkStr(x.key)).map((x) => ({ id: x.key, q: null }));
   }
   function btMax() { return bt.g && num(bt.g.max) && bt.g.max >= 1 ? Math.floor(bt.g.max) : BT_MAX; }
+  /* The table on screen: the layer, or (stage AC3 part V) the home in Crafting's place, which stands while no layer does
+     (one table on screen at a time, as the ore table in Mining's place). The home in the view has no Back. */
+  function btInView() { return !!(bt.viewRoot && bt.viewRoot.isConnected) && !pk.layer; }
+  function btOnScreen() { return pk.layer === "blueprints" || btInView(); }
+  function btViewRoot() {             // the table in Crafting's place: one node, kept across messages
+    if (!bt.viewRoot) bt.viewRoot = h("div", "otab otab--bp");
+    return bt.viewRoot;
+  }
+  function btViewOpening() {          // the home comes into Crafting's place: an opening, as the layer's (btOpenTable)
+    bt.first = new Set();             // nothing is picked while it stands there
+    bt.f = { kind: null, q: "", fam: false };
+    bt.find = null;
+    bt.refused = null;
+    bt.scrollReset = true;
+    bt.gen++;
+  }
   function btHear() {                 // a message: the crafts group and the catalog's revision
     const p = pk.p, revs = p ? pkObj(p.catalog_revs) : null;
     bt.g = p ? pkObj(p.crafts) : null;
@@ -6552,8 +6752,8 @@
   }
   function btRefresh() {              // an untouched draft is the message's picks, and goes with the table off screen
     if (bt.draft && !bt.touched && !pkSame(bt.draft, btStored())) {
-      bt.draft = pk.layer === "blueprints" ? btStored() : null; bt.refused = null; bt.gen++;
-    } else if (bt.draft && !bt.touched && pk.layer !== "blueprints") bt.draft = null;
+      bt.draft = btOnScreen() ? btStored() : null; bt.refused = null; bt.gen++;
+    } else if (bt.draft && !bt.touched && !btOnScreen()) bt.draft = null;
   }
   function btEnsure() {               // fetched once per revision the message names, as the ores' catalog (catEnsure)
     if (!bt.g || bt.cstate === "loading" || bt.cstate === "failed") return;
@@ -6639,12 +6839,12 @@
     }
     return h("label", "find__box otab__find", icon("find"), bt.find);
   }
-  function btTop() {
+  function btTop(inView) {            // inView: the home in Crafting's place, with no Back
     const held = bt.cstate === "held" && bt.cat.rows.length > 0;
     const title = h("div", "otab__title", h("h1", "act__kind", icon("doc"), "Blueprints"));
     const top = h("div", "otab__top", title);
     const back = pkButton("pbtn--quiet" + (held ? "" : " pbtn--sm"), "x", "Back", (e) => { if (e.detail < 2) btBack(); });
-    if (!held) { title.appendChild(back); return top; }
+    if (!held) { if (!inView) title.appendChild(back); return top; }
     if (bt.cat.blueprints_text) title.appendChild(h("p", "otab__place", h("span", "otab__src", bt.cat.blueprints_text)));
     const radio = (v) => {
       const inp = h("input", "");
@@ -6672,7 +6872,7 @@
     send.disabled = n === 0 || bt.sending;
     const brk = h("span", "otab__brk");
     brk.setAttribute("aria-hidden", "true");
-    top.appendChild(h("div", "otab__bar", kinds, brk, btFindBox(), fam, back,
+    top.appendChild(h("div", "otab__bar", kinds, brk, btFindBox(), fam, inView ? null : back,
                       h("p", "otab__count" + (bt.refused ? " otab__count--full" : ""), h("b", "num", String(n)), " of " + btMax() + " picked"),
                       send));
     const left = btLeftOut();
@@ -6733,13 +6933,13 @@
     const old = bt.home;
     if (old && old.root === root && old.gen === bt.gen && root.firstChild) {
       const key = btTopKey();         // a message: the top alone, when what it shows changed
-      if (key !== old.topKey) btKeepFind(() => { const top = btTop(); old.top.replaceWith(top); old.top = top; old.topKey = key; });
+      if (key !== old.topKey) btKeepFind(() => { const top = btTop(root === bt.viewRoot); old.top.replaceWith(top); old.top = top; old.topKey = key; });
       return;
     }
     const keep = old && old.root === root && old.tb && !bt.scrollReset ? old.tb.rows.scrollTop : 0;
     btKeepFind(() => {
       root.textContent = "";
-      const hm = { root: root, gen: bt.gen, top: btTop(), topKey: btTopKey(), tb: null };
+      const hm = { root: root, gen: bt.gen, top: btTop(root === bt.viewRoot), topKey: btTopKey(), tb: null };
       bt.home = hm;
       root.appendChild(hm.top);
       bt.scrollReset = false;
@@ -6769,6 +6969,7 @@
   function btFromPanel(e) {           // the desk panel's "Blueprint table"
     if (e && e.detail > 1) return;
     closePanel();
+    if (btInView()) return;           // the table already stands in Crafting's place
     btOpenTable();
   }
   function btBack() {                 // Back: the draft is dropped; the sort stays
@@ -7022,7 +7223,7 @@
 
   const RENDERERS = {
     now: vNow, travel: vTravel, mining: vMining, salvage: vSalvage, combat: vCombat, cargo: vCargo,
-    mission: vMission, contracts: vContracts, refinery: vRefinery, selling: vSelling, preflight: vPreflight, idle: vIdle,
+    mission: vMission, contracts: vContracts, refinery: vRefinery, crafting: vCrafting, selling: vSelling, preflight: vPreflight, idle: vIdle,
     reference: vReference,
   };
 

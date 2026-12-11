@@ -214,9 +214,9 @@ class TrackerAsCommittedTest(unittest.TestCase):
     def test_the_flag_and_the_views(self):
         self.assertIs(rules.TRACKER_ON, True)
         self.assertIn("contracts", rules.VIEWS)
-        self.assertNotIn("crafting", rules.VIEWS)
+        self.assertIn("crafting", rules.VIEWS)       # since stage AC3 part V (UP-R58): by hand only
         self.assertIn("contracts", P.VIEWS)
-        self.assertNotIn("crafting", P.VIEWS)
+        self.assertIn("crafting", P.VIEWS)
         self.assertIs(rules.VIEWS, P.VIEWS, "the rules read the plan's own list")
 
     def test_each_tracker_state_as_committed(self):
@@ -592,15 +592,17 @@ class SamplesTest(unittest.TestCase):
                 self.assertFalse([s for s in seq if s[2] in ("contracts", "crafting") or s[1] == "contracts"], (path.name, name))
 
     def test_r58_no_replay_chooses_the_view_no_page_draws(self):
-        """As committed, nothing patched: since stage TR2 one view no page draws is left,
-        `crafting`; `contracts` is a view the user may pick by hand."""
+        """As committed, nothing patched: no replay chooses `crafting` by a rule. Since stage AC3
+        part V it is a view the user may pick by hand, as `contracts` is since stage TR2 (until AC3
+        the hand pick of `crafting` was refused: no page drew it)."""
         for path in sorted(lib.SAMPLES.glob("*.log")):
             for name, kw in VARIANTS:
                 seq = replay(path, None, kw)[0]
                 self.assertFalse([s for s in seq if s[2] == "crafting"], (path.name, name))
         st = bounty_and_haul().st
-        self.assertIsNone(rules.pick(st, None, "crafting"))
-        self.assertIsNone(board.pick(st, None, "crafting", True, T0, user={}))
+        self.assertEqual(rules.pick(st, None, "crafting"), {"view": "crafting", "context": key_of(B, H), "at": None})
+        rec = board.pick(st, None, "crafting", True, T0, user={})
+        self.assertEqual((rec["view"], rec["context"]), ("crafting", key_of(B, H)))
         self.assertEqual(rules.pick(st, None, "contracts"), {"view": "contracts", "context": key_of(B, H), "at": None})
         rec = board.pick(st, None, "contracts", True, T0, user={})
         self.assertEqual((rec["view"], rec["context"]), ("contracts", key_of(B, H)))
@@ -799,8 +801,11 @@ class TrackerInTheServiceTest(ServiceCase):
                          "the hand-view route takes the view")
         b = self.sent(svc, log.t + 2)
         self.assertEqual((b["view"]["name"], b["view"]["auto"], b["view"]["picked"]), ("contracts", "combat", True))
-        status, _ = svc._api_view(types.SimpleNamespace(json={"view": "crafting"}))
-        self.assertEqual(status, 400, "the view no page draws yet is still refused")
+        status, answer = svc._api_view(types.SimpleNamespace(json={"view": "crafting"}))
+        self.assertEqual((status, answer), (200, {"ok": True, "view": {"name": "crafting", "auto": "combat", "picked": True}}),
+                         "since stage AC3 part V the hand-view route takes the Crafting view (UP-R58)")
+        b = self.sent(svc, log.t + 3)
+        self.assertEqual((b["view"]["name"], b["view"]["picked"], b["model"]["view"]), ("crafting", True, "crafting"))
 
 
 if __name__ == "__main__":
