@@ -327,7 +327,7 @@ class ReferenceTables(unittest.TestCase):
         """Every clusters[] entry carries `clustering` (the record's probabilityOfClustering as it
         stands); `alone` is on exactly the ship rocks with a signature whose value is under 100, with
         `scan` the rock's own signature and look-alikes in the sizes' shape; and a lone rock never
-        reaches `sizes[]` (the hero reads every entry there) (SCAN.md, "Done when" 1)."""
+        reaches `sizes[]` (the hero reads every entry there)."""
         ores = self.t['ores']['ores']
         with_alone = []
         for ore, o in ores.items():
@@ -768,7 +768,7 @@ def _fit(guns=(), racks=(), shields=(), t_guns=(), t_racks=(), unlisted=0):
             'turrets': {'guns': rows(t_guns), 'racks': rows(t_racks), 'unlisted': unlisted}}
 
 
-# UP-R53: root CLAUDE.md section 11's rows marked [game] for these four ships, written here by hand from that
+# Root CLAUDE.md section 11's rows marked [game] for these four ships, written here by hand from that
 # text (Origin M80: "2x S5 + 2x S4 guns, 4 missile racks, 2x S2 shields"; Drake Golem: "2x S1 guns, 2x S1 missile
 # racks, 1x S1 shield"; RSI Salvation: "2x S1 guns, 2x S1 shields, no missile racks"; Anvil Liberator: "no pilot
 # guns: 4x S4 missile racks, ... 2x S3 shields"). Section 11 gives the M80's racks no size; S4 is the records'.
@@ -804,7 +804,7 @@ FIT_PINNED = {
 
 
 class ShipFit(unittest.TestCase):
-    """ships.json's `fit` (dashboard/UPDATES.md section 7.1, UP-R53; rulings U56 to U61, stage FW2d-b): where the
+    """ships.json's `fit` (rulings U56 to U61, stage FW2d-b): where the
     class's default loadout puts its stock guns, racks and shields, outside turrets or in `turrets`, absent where
     the loadout does not walk."""
 
@@ -1237,7 +1237,7 @@ def _fake_by_short(dc):
 
 
 # ====================================================================== the law table (stage FW2d)
-LAW_COUNTS = {'infractions': 40, 'records': 43, 'same_name': 2, 'jurisdictions': 13}     # on BUILD (UP-R13)
+LAW_COUNTS = {'infractions': 40, 'records': 43, 'same_name': 2, 'jurisdictions': 13}     # on BUILD
 # The overrides the jurisdictions set, counted by field, on BUILD: Klescher's two escalatedPaymentFineMultiplier
 # overrides, 1280 and 64 [game] (ruling U59 row 4; read again at depth 3, 4 and 50 by task T411's probe).
 LAW_OVERRIDES = {'escalatedPaymentFineMultiplier': 2}
@@ -1263,7 +1263,7 @@ ENGLISH_RE = re.compile(r"^[A-Za-z][A-Za-z '&(),.\-]*[A-Za-z)]$")
 
 
 class Law(unittest.TestCase):
-    """reference/law.json (dashboard/UPDATES.md section 5.3.10, UP-R13)."""
+    """reference/law.json."""
 
     @classmethod
     def setUpClass(cls):
@@ -1285,7 +1285,7 @@ class Law(unittest.TestCase):
             self.assertEqual(self.doc['_meta']['counts']['overrides'], LAW_OVERRIDES)
 
     def test_no_override_of_the_felony_flag_and_no_infraction_set(self):
-        """On every build (UP-R13; ruling U59 row 4): an override of isFelony would make `felony` wrong inside that
+        """On every build (ruling U59 row 4): an override of isFelony would make `felony` wrong inside that
         jurisdiction unseen, and an entry in a jurisdiction's infractionSets would be crimes `enforces` does not
         list. Both are counted by the builder; neither may appear."""
         c = self.doc['_meta']['counts']
@@ -1572,8 +1572,8 @@ class Contracts(unittest.TestCase):
 
 
 # ====================================================================== shops
-# ====================================================================== briefs (UPDATES.md section 5.3, stage FW2a)
-SHAPE_COUNTS = {        # UPDATES.md section 5.3.4's column, build 4.10.201.48085 (legacy rows included)
+# ====================================================================== briefs (stage FW2a)
+SHAPE_COUNTS = {        # each shape's count, build 4.10.201.48085 (legacy rows included)
     'bombing-run': 13, 'destroy': 67, 'courier-fight': 67, 'courier-goto': 17, 'courier': 82, 'haul-many-one': 108,
     'haul-one-many': 220, 'haul-a-b': 358, 'delivery-run': 48, 'gather': 300, 'recover-cargo': 109,
     'ship-bounty': 105, 'defend-ship': 117, 'defend-place': 122, 'ambush': 55, 'patrol': 54, 'wave-attack': 43,
@@ -1600,7 +1600,7 @@ class Briefs(unittest.TestCase):
         cls.rows, cls.fams = cls.doc['contracts'], cls.doc['families']
 
     def test_shape(self):
-        """UP-R9: the same keys as contracts.json; each row's family exists and counts it; a sub row is its
+        """The same keys as contracts.json; each row's family exists and counts it; a sub row is its
         parent's row but for `sub_of`. And the parts of section 5.3.1."""
         d = self.doc
         self.assertEqual(list(d), ['_meta', 'scales', 'tiers', 'shapes', 'ladders', 'families', 'contracts', 'sites',
@@ -1648,7 +1648,7 @@ class Briefs(unittest.TestCase):
                                                                if b['family'] == key and b['tier']))
 
     def test_pinned_rows(self):
-        """UP-R10: rows against values read from the records with DataCore.record, apart from build_briefs
+        """Rows against values read from the records with DataCore.record, apart from build_briefs
         (ruling U22; scratch dump of 2026-12-05, build 4.10.201.48085)."""
         haul = self.rows['HaulCargo_SingleToMulti_Interstellar_Bulk_AltUnpro_Trit']
         # c.minStanding ReputationStanding_Hauling_Rank1, c.maxStanding ..._Rank6; the Hauling ladder in rising
@@ -1707,7 +1707,7 @@ class Briefs(unittest.TestCase):
         self.assertEqual(e['system'], 'Stanton')        # prerequisite MissionLocality.Stanton1
 
     def test_shapes(self):
-        """UP-R11: on the pinned build each shape's count is section 5.3.4's, 2,276 in all, none in `other`."""
+        """On the pinned build each shape's count is SHAPE_COUNTS', 2,276 in all, none in `other`."""
         br = import_generator()
         if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
             self.assertEqual(self.doc['_meta']['read']['shapes'], SHAPE_COUNTS)
@@ -1728,8 +1728,8 @@ class Briefs(unittest.TestCase):
         self.assertEqual(br.check_brief_counts({'shapes': {'other': 45}}, None, 'any', 2276), ([], []))
 
     def test_nothing_invented(self):
-        """UP-R12: no 0 where the record lacks a figure; units null; `classes` nowhere but in an encounter beside
-        `classes_src` (UP-R52)."""
+        """No 0 where the record lacks a figure; units null; `classes` nowhere but in an encounter beside
+        `classes_src`."""
         self.assertEqual(self.doc['_meta']['units'], {'expected': None, 'deadline': None})
         self.assertEqual(self.hand['units'], {'expected': None, 'deadline': None})
         text = (REF / 'briefs.json').read_text(encoding='utf-8')
@@ -1749,7 +1749,7 @@ class Briefs(unittest.TestCase):
                         self.assertTrue(o.get(k) is None or o[k] >= 1)
 
     def test_legacy_rows(self):
-        """UP-R49: every legacy row, as the broker entry gives it."""
+        """Every legacy row, as the broker entry gives it."""
         leg = {n: b for n, b in self.rows.items() if b.get('legacy')}
         self.assertEqual(len(leg), 402)
         self.assertEqual(self.doc['_meta']['counts']['legacy'], 402)
@@ -1766,7 +1766,7 @@ class Briefs(unittest.TestCase):
         self.assertEqual(max(b['pay'] for b in leg.values()), 711750)
 
     def test_counts(self):
-        """UP-R50: the counts of briefs.hand.json `expect` hold on its build; one changed by hand fails there
+        """The counts of briefs.hand.json `expect` hold on its build; one changed by hand fails there
         and names it, and on another build is only a note."""
         br = import_generator()
         exp, m = self.hand['expect'], self.doc['_meta']
@@ -1975,7 +1975,7 @@ class Briefs(unittest.TestCase):
 
 
 class Sites(unittest.TestCase):
-    """Stage FW2b (UPDATES.md section 5.3.7, UP-R51, UP-R12): the sites on-foot contracts can pick, each contract's
+    """Stage FW2b: the sites on-foot contracts can pick, each contract's
     list and each family's summary, against briefs.hand.json and records dumped apart from the builder."""
 
     @classmethod
@@ -1985,7 +1985,7 @@ class Sites(unittest.TestCase):
         cls.sites, cls.rows, cls.fams = cls.doc['sites'], cls.doc['contracts'], cls.doc['families']
 
     def test_up_r51_counts(self):
-        """UP-R51 on this build: 227 sites (53 with an interior tag and own people, 153 with own people and no
+        """On this build: 227 sites (53 with an interior tag and own people, 153 with own people and no
         such tag, 21 with none: rulings U47 and U49 make them 34 and 172), 141 contracts searched, 32 with no list,
         24 with one site, 55 with 10 to 49 (U48's union); the faction records read (stage FW2b's first step:
         Faction.defaultReaction, 60 records, 15 Hostile); U49's new counts."""
@@ -2030,7 +2030,7 @@ class Sites(unittest.TestCase):
         self.assertNotIn('allies', json.dumps(self.sites).lower())
 
     def test_open_only_from_a_hand_entry_with_its_src(self):
-        """UP-R12: every hand entry carries a non-empty src and one of the three words; no site is "open" or
+        """Every hand entry carries a non-empty src and one of the three words; no site is "open" or
         "mixed" unless a hand entry with a src matches its key. An entry without a src stops the run."""
         br = import_generator()
         for e in self.hand['sites']:
@@ -2071,7 +2071,7 @@ class Sites(unittest.TestCase):
         for word in ('both', 'partly', 'Mixed', ''):
             with self.subTest(word=word), self.assertRaises(SystemExit) as stop:
                 br.hand_where([{'match': '^Invented_', 'where': word, 'src': 'a page'}], 'Invented_Site_001')
-            self.assertIn('a `where` of "open", "indoors" or "mixed" and a non-empty `src` (UP-R12)', str(stop.exception.code))
+            self.assertIn('a `where` of "open", "indoors" or "mixed" and a non-empty `src`', str(stop.exception.code))
 
     def test_mixed_from_a_hand_entry_wins_over_the_type_tag(self):
         """MX-R1: a hand entry "mixed" gives ("mixed", "hand"), also for a site with an interior tag; the first
@@ -2236,7 +2236,7 @@ SITE_COUNTS = {'sites_open': 128, 'sites_mixed': 55, 'sites_hand': 186, 'sites_i
 
 
 class SiteEntries(unittest.TestCase):
-    """T468 (UPDATES.md section 5.3.7; the plan's OS-R1 to OS-R4 and OS-R6): the hand file's `sites` entries, each
+    """T468 (the plan's OS-R1 to OS-R4 and OS-R6): the hand file's `sites` entries, each
     reading a class of sites "open", "mixed" or "indoors" from the place's containers in the level data
     (reference/site_places.py), checked over the real hand file and briefs.json's sites. A hand entry wins over the
     interior type tag, so a pattern one token too short reads a tagged bunker "open": these tests are what stop it."""
@@ -2337,7 +2337,7 @@ class SiteEntries(unittest.TestCase):
 
 
 class Encounters(unittest.TestCase):
-    """Stage FW2c (UPDATES.md section 5.3.8, UP-R52, M15; rulings U33, U36, U37): who a contract brings, as the
+    """Stage FW2c (M15; rulings U33, U36, U37): who a contract brings, as the
     records' tags, each different encounter written once in `encounters` and named by key from the rows; the ship
     classes the tags may select kept only beside `classes_src`, an unverified method for check K14."""
 
@@ -2358,7 +2358,7 @@ class Encounters(unittest.TestCase):
                   'encounter_people_no_most': 18, 'encounter_people_no_at_once': 17, 'encounters': 377}
 
     def test_up_r52_counts(self):
-        """UP-R52 and ruling U53 on this build, over every released top-level contract as `_meta.read` counts: ship
+        """Ruling U53 on this build, over every released top-level contract as `_meta.read` counts: ship
         groups on 837 contracts, people on 168 (27 with both); of 606 different option tag sets 18 fit no class, 5 name
         a selecting tag no class carries and none is without a selecting tag (U51); 189 contracts with ship groups and
         no `classes`; 1,129 null groups, 80 of them with an option that does not resolve; `most` null on 18 contracts
@@ -2395,7 +2395,7 @@ class Encounters(unittest.TestCase):
         self.assertTrue(len(self.enc) < sum(1 for b in self.rows.values() if b['encounter']))   # written once each
 
     def test_shape(self):
-        """Section 5.3.8's shape on every encounter; `classes` only beside `classes_src` "tags, unverified" (UP-R52),
+        """The encounter's shape on every encounter; `classes` only beside `classes_src` "tags, unverified",
         a list beside `groups` with one entry per kept group, each entry null or a sorted list of 1 to 12 different
         ships.json classes, never an empty list, and at least one a list (ruling U51); a span is [least, most]; no
         figure is 0 for a missing one; where both people figures stand, `at_once` is not above `most` (U52)."""
@@ -2439,7 +2439,7 @@ class Encounters(unittest.TestCase):
                     self.assertTrue(p['factions'] is None or (p['factions'] and p['factions'] == sorted(p['factions'])))
 
     def test_pinned_contracts(self):
-        """UP-R52: two contracts against my read of their records with DataCore.record in a scratch script, apart
+        """Two contracts against my read of their records with DataCore.record in a scratch script, apart
         from the builder's encounter code (T388, 2026-12-06, build 4.10.201.48085; tag records resolved to paths).
 
         BountyHuntersGuild_Certification_VeryEasy: ContractGenerator.BountyHuntersGuild_KIllShip generators[0].
@@ -2782,7 +2782,7 @@ READING_KEYS = {'kind', 'signature', 'min', 'max', 'scan_min', 'scan_max'}
 
 
 class Salvage(unittest.TestCase):
-    """reference/salvage.json (design/scan/SCAN.md, "The data"): its shape on any build, and the
+    """reference/salvage.json: its shape on any build, and the
     figures of build 4.10.201.48085 ("Done when" 2), which skip on another."""
 
     @classmethod
@@ -2833,7 +2833,7 @@ class Salvage(unittest.TestCase):
         self.assertEqual(m['counts']['spots'], len(d['spots']))
 
     def test_lone_rows_follow_the_chance_of_clustering(self):
-        """A hull piece whose cluster preset is under 100 has its row at 1 (SCAN.md: the one test is
+        """A hull piece whose cluster preset is under 100 has its row at 1 (the one test is
         "under 100"): the `any` list holds a hull piece at 1 exactly when some hull cluster is."""
         d = self.doc
         hull_presets = [k for k in d['clusters'] if k.startswith('Salvage_Cluster_')]
@@ -3332,7 +3332,7 @@ class _FakeScmdb:
 
 
 class PayEstimates(unittest.TestCase):
-    """`--fetch-pay` (stage FW2e, UPDATES.md 5.3.9, UP-R54): on invented files, never SCMDB's."""
+    """`--fetch-pay` (stage FW2e): on invented files, never SCMDB's."""
 
     VERSIONS = [{'version': '9.9.8-live.11111111', 'file': 'merged-9.9.8-live.11111111.json'},
                 {'version': '9.9.9-live.' + PAY_CHANGE, 'file': PAY_FILE_NAME}]
@@ -3360,7 +3360,7 @@ class PayEstimates(unittest.TestCase):
         return sorted(str(p.relative_to(out)).replace('\\', '/') for p in Path(out).rglob('*') if p.is_file())
 
     def test_pay_files_are_ignored_by_git(self):
-        """UP-R54: git ignores pay.json and the saved SCMDB files, at the paths the step writes."""
+        """Git ignores pay.json and the saved SCMDB files, at the paths the step writes."""
         br = import_generator()
         self.assertEqual(br.PAY_FILE, REF.parent / 'data' / 'reference' / 'pay.json')
         self.assertEqual(br.SCMDB_DIR, REF.parent / 'data' / 'reference' / 'scmdb')

@@ -1,6 +1,6 @@
 """Stage M2: the rig's own buttons (`scdash/riginput.py`) and the operator rule
-(`scdash/operatormode.py`), alone, without a service (design/modes/MODES.md §2, "The operator rule";
-dashboard/CLAUDE.md, "The rig's inputs"). The service's side is tests/test_riginput_service.py.
+(`scdash/operatormode.py`), alone, without a service (dashboard/CLAUDE.md,
+"The rig's inputs"). The service's side is tests/test_riginput_service.py.
 
 **No test here reaches the real stick or throttle.** The run sets the tests' fence
 (SCDASH_TEST_NO_GAME, tests/scdash_testlib.py), under which `riginput.default_backend()` gives the
@@ -9,7 +9,7 @@ backend, or an `HidBackend` whose loader gives fakes of cfgmgr32.dll, hid.dll an
 and since stage H2 user32.dll for the foreground look (`World`: every function refuses a call unless the backend set the probe's signature, and any
 function they do not define is a fault). Where a test could reach a real DLL by mistake,
 `ctypes.WinDLL`, and ctypes' own `_dlopen` under it, are replaced by recorders that refuse
-(`no_dll`). The numbered tests are design/modes/HID.md §5's."""
+(`no_dll`)."""
 import contextlib
 import ctypes
 import ctypes.wintypes as wt
@@ -555,7 +555,7 @@ class TheEdges(unittest.TestCase):
     def test_the_watched_lists(self):
         self.assertEqual(ri.WATCHED, {MTQ: (17, 18, 19, 20, 21), AB6: (4, 24)})
         self.assertEqual(dict(ri.DEVICES), {MTQ: (0x346E, 0x1101), AB6: (0x346E, 0x1002)})
-        self.assertEqual(ri.POLL_HZ, 20.0, "HID.md D2")
+        self.assertEqual(ri.POLL_HZ, 20.0, "20 polls a second")
         self.assertEqual(ri.LOOKUP_SECONDS, 10.0)
         self.assertEqual(ri.SETTLE_SECONDS, 0.5)
         self.assertEqual(ri.RELEASE_WAIT_SECONDS, 0.5)
@@ -660,7 +660,7 @@ class TheBaseline(unittest.TestCase):
 
 
 class TheNewInterface(unittest.TestCase):
-    """HID.md §3.1 and §3.2 (test 15's new ones): keys of any kind, NOT_YET, the settle window from the
+    """Keys of any kind, NOT_YET, the settle window from the
     first state, `release` once per drop, `close` once per run."""
 
     def test_keys_that_are_strings(self):
@@ -763,7 +763,7 @@ class TheNewInterface(unittest.TestCase):
 # ---------------------------------------------------------------------------- stage H2: the foreground look
 
 class TheForegroundLook(unittest.TestCase):
-    """Stage H2 (design/modes/HID.md §6): each edge carries the foreground window's process id, read
+    """Stage H2: each edge carries the foreground window's process id, read
     once at a poll that found an edge, never at a poll without one (the two user32 calls)."""
 
     def test_each_edge_carries_its_poll_s_look(self):
@@ -1053,7 +1053,7 @@ SIGNATURES = {
         "CancelIoEx": (wt.BOOL, [wt.HANDLE, P(ri._OVERLAPPED)]),
         "WaitForSingleObject": (wt.DWORD, [wt.HANDLE, wt.DWORD]),
     },
-    # Stage H2 (HID.md §6, rule 3): an HWND pointer-wide, the id through a DWORD by reference
+    # Stage H2: an HWND pointer-wide, the id through a DWORD by reference
     # [ref: Microsoft Learn, GetForegroundWindow and GetWindowThreadProcessId, read 2026-12-02].
     "user32": {
         "GetForegroundWindow": (ctypes.c_void_p, []),
@@ -1930,7 +1930,7 @@ class InOrder(FakesCase):
 
     def test_a_tap_wholly_in_the_reports_a_full_queue_dropped_is_not_seen(self):
         """The fake's ring: a pending read takes the first report alone, the queue keeps the newest 32
-        of the 50 a poll brings (the class driver's end is [verify]; HID.md §3.3 step 6)."""
+        of the 50 a poll brings (the class driver's end is [verify])."""
         dropped = self.taps(lambda d: self.tap_batch(d, (6, ()), (5, (4,)), (39, ())), ring=True)
         self.assertEqual(dropped, [], "reports 7 to 11 of 50: dropped with the queue's oldest")
         kept = self.taps(lambda d: self.tap_batch(d, (30, ()), (5, (4,)), (15, ())), ring=True)
@@ -1944,7 +1944,7 @@ class InOrder(FakesCase):
 
 class TheLookOverFakes(FakesCase):
     """Stage H2 over the fakes of the DLLs: user32 loaded at the first look through the same seam,
-    with the probe-style signatures; its two calls only at a poll that found an edge (HID.md §6)."""
+    with the probe-style signatures; its two calls only at a poll that found an edge."""
 
     def knob_run(self, w, mtq, turns):
         """Settled on detent 3; at each poll in `turns` the knob moves to the detent given (None:

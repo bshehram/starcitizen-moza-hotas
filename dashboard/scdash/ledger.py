@@ -1,4 +1,4 @@
-"""The ledger (UPDATES §6.5, stage FW5): what the earlier sessions' summaries say, for the board.
+"""The ledger (stage FW5): what the earlier sessions' summaries say, for the board.
 
 A new launch of the game resets the state, so what outlives a session is only what its summary
 file said when it ended. The service walks the summaries (`service.ledger_walk`: newest first, the
@@ -17,7 +17,7 @@ ended more than 7 days before now) and hands what it parsed to `build`, which ma
 - `ships`: each of the user's own ships once, by the newest thing seen of it; at most 6.
 
 Carried contracts are never held: nothing here puts one into the state, and no rule reads the
-ledger. Whether a contract outlives a launch is not known (UPDATES §14, T3).
+ledger. Whether a contract outlives a launch is not known.
 
 Pure: no file, no clock (`now` is passed in). A summary is a file anyone could have edited, so
 every function here takes any JSON value without raising, every text is cleaned and cut, and every
@@ -307,7 +307,7 @@ def _ships(ds):
 
 
 def build(summaries, now, dismissed=(), reached_back=False, skipped=0, digested=False):
-    """The `ledger` hint (UPDATES §6.5) from the summaries the walk read, newest first (any JSON
+    """The `ledger` hint from the summaries the walk read, newest first (any JSON
     values: each goes through `digest`, and one that cannot be read is passed over here; the walk
     counts it in `skipped`). `now`: the service's clock, seconds. `dismissed`: the mission ids the
     user dismissed. `reached_back`: the walk passed a summary that ended more than 7 days before
@@ -339,7 +339,7 @@ def _state_contracts(state):
 
 def carried_now(ledger, state):
     """The ledger's carried rows less those whose mission id the current state holds, active or
-    ended: such a contract is held or ended now, never carried (UPDATES §6.5). A list, empty when
+    ended: such a contract is held or ended now, never carried. A list, empty when
     there is none. Pure; for stage TR1."""
     carried = ledger.get("carried") if isinstance(ledger, dict) else None
     rows = carried.get("rows") if isinstance(carried, dict) else None
@@ -359,7 +359,7 @@ def _ended_t(x):
 
 
 def history_now(ledger, state, now=None):
-    """The ledger's history with the current session's own ended contracts added (UPDATES §6.5: a
+    """The ledger's history with the current session's own ended contracts added (a
     contract finished a minute ago is in it), by the same rule: each with an end status counts
     once; with `now` given, only when its end is within 7 days before now (a state contract with no
     end time counts: it ended in this session). `at_least` is the ledger's (true when the ledger has

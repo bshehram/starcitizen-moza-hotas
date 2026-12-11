@@ -30,10 +30,10 @@ second: the archive is opened with full sharing, its directory read in pieces) a
               game's Keybindings menu groups them, each marked bound (and to which control of
               the rig), not bound, cleared, or with the game's joystick default still live, and
               for ship groups the controls with room for one more. The dashboard's service is to
-              run it at start-up when its inputs changed (stage B of
-              dashboard/design/actions/ACTIONS.md); the schema is in dashboard/RIG.md.
+              run it at start-up when its inputs changed (the actions list's stage B); the schema
+              is in dashboard/RIG.md.
               --check builds in memory and writes nothing (exit 10 when the file would change).
-              Exit codes from 10 up (dashboard/design/actions/ACTIONS.md §5.1).
+              Exit codes from 10 up, listed in dashboard/RIG.md.
 
 Usage (from the project root):
     python tools/gamedata.py check
@@ -776,8 +776,8 @@ def cmd_check(args):
 
 
 # --------------------------------------------------------------------------- actions list
-# The builder of dashboard/data/rig/actions.json (dashboard/design/actions/ACTIONS.md §5; the schema
-# is in dashboard/RIG.md). build_actions() is the pure core; cmd_actions() reads and writes.
+# The builder of dashboard/data/rig/actions.json (the schema is in
+# dashboard/RIG.md). build_actions() is the pure core; cmd_actions() reads and writes.
 ACTIONS_SCHEMA = 1
 RIG_SCHEMA = 2
 
@@ -993,7 +993,7 @@ def rig_parts(rig):
 
 
 def room(modes, rows, gmodes, carried):
-    """Which controls could carry one more action of a group (ACTIONS.md §5.4). `gmodes` is the
+    """Which controls could carry one more action of a group. `gmodes` is the
     group's {live, dead, unknown} from rig.json, or None; `carried` is {row id: [the maps of ship and
     seat groups whose live game default sits on that row]} with each map's modes, as (map, modes)."""
     known = bool(gmodes and gmodes['live'])
@@ -1040,7 +1040,7 @@ def _counts():
 
 
 def build_actions(game, profile, rig, previous, today=None, code=None):
-    """The actions list as a document (ACTIONS.md §5.3). Pure: it opens no file.
+    """The actions list as a document. Pure: it opens no file.
 
     game: game_part()'s result, or None when the game's files could not be read (then the game part
     of `previous` is kept). profile: profile_bindings() of MOZA.xml. rig: rig.json (schema 2) as a
@@ -1337,7 +1337,7 @@ def read_game(p4k):
                             EXIT_CHANGED)
     version = manifest.get('Version')
     if not isinstance(version, str) or not version.strip():
-        # A list whose build is not known could never be told from the running game's (ACTIONS.md §5.5).
+        # A list whose build is not known could never be told from the running game's.
         raise GameDataError('build_manifest.id next to Data.p4k is missing, unreadable, over %d bytes or names no '
                             'Version: the build is not known, so nothing is written.' % MANIFEST_MAX)
     return game_part(tree, labels, manifest)

@@ -2,7 +2,7 @@
 courier and hauling stops, the session's tally, a death from the body item, commodity
 quantities, shop places, and the privacy of the names the law notices carry.
 
-Real lines and built lines are kept apart (dashboard/SURVEY.md): `courier.log`, `markers.log`
+Real lines and built lines are kept apart: `courier.log`, `markers.log`
 and `run_a.log` are sanitized real lines; every `built_*.log` was written from the game's text
 and other tools' parsers, so every test on one says "unverified" in its name: the line shape it
 reads has not been seen in a log of the user's yet.
@@ -57,7 +57,7 @@ class NoticeKindsTest(unittest.TestCase):
             self.assertEqual(E.event_from_dict(e.to_dict()), e)
 
     def test_a_long_failed_notice_is_not_a_tip_unverified(self):
-        # SURVEY.md §0.6: the hint rule would have hidden these two.
+        # The hint rule would have hidden these two.
         text = 'Added notification "Contract Failed: Claim #4521: Drake Cutlass Black Salvage Rights: " [5] to queue'
         rec = type("R", (), {"text": text})
         ev = E._h_notice(rec, ("s", 0, 1.0))

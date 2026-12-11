@@ -1,6 +1,5 @@
-"""Stage S4-A: the Claude terminal's switch, the service's side (design/settings/S4-terminal-switch.md,
-"Tests that must exist", 1 to 13b but 13, status's Terminal line, which is in test_cli.py as the
-design has it; 14, the idle cost, is a measurement written down in dashboard/CLAUDE.md, not a test).
+"""Stage S4-A: the Claude terminal's switch, the service's side (status's Terminal line is in
+test_cli.py; the idle cost is a measurement written down in dashboard/CLAUDE.md, not a test).
 
 `terminal.enabled` is live: written by `POST /api/settings` ("on" / "off" on the wire, true / false in
 the file), read back through the live look, and a gate in front of the terminal's parts, which every

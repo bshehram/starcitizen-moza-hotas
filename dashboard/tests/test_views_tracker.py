@@ -1,4 +1,4 @@
-"""Stage TR1 (dashboard/UPDATES.md phase 2, §6; rulings U64 to U69, U72 to U76): the contract tracker's
+"""Stage TR1 (rulings U64 to U69, U72 to U76): the contract tracker's
 model (`views.contracts_view`), the one function that makes a held contract's row
 (`views.contract_row`), the same facts on every view's contract block, and which contract each view
 shows (`views.leading_contract`, `views.own_contract`).
@@ -135,7 +135,7 @@ class SamplesKeepTheirModels(unittest.TestCase):
                                                 "refinery", "selling", "preflight", "idle"))
 
 
-# ---------------------------------------------------------------------------- UP-R32, ruling U73
+# ---------------------------------------------------------------------------- the limit, ruling U73
 
 def many(n):
     p = Play()
@@ -145,7 +145,7 @@ def many(n):
 
 
 class HeldRowsTest(unittest.TestCase):
-    """UP-R32 and U73: the limit, the leading row first, `n` and `leads`."""
+    """U73: the limit, the leading row first, `n` and `leads`."""
 
     def test_max_held_plus_two_gives_max_held_rows_the_pinned_one_first(self):
         p = many(views.MAX_HELD + 2)
@@ -220,10 +220,10 @@ class NoObjectiveTest(unittest.TestCase):
                 self.assertNotIn("no_objective", m["contract"], v)
 
 
-# ---------------------------------------------------------------------------- UP-R33, ruling U69
+# ---------------------------------------------------------------------------- every view's block, ruling U69
 
 class EveryViewsBlockTest(unittest.TestCase):
-    """UP-R33 and U69: the nine new keys on every block, and which contract each view shows."""
+    """U69: the nine new keys on every block, and which contract each view shows."""
 
     def test_two_held_one_pinned_every_block_has_the_new_and_the_old_keys(self):
         p = Play().accept(B, VR.BOUNTY).accept(H, VR.HAUL, 300).objective(B, WORK).marker(H, 30)
@@ -319,7 +319,7 @@ class EveryViewsBlockTest(unittest.TestCase):
         self.assertEqual([x["title"] for x in mi["others"]["items"]], [VR.HAUL], "the rest: T, not the lead")
 
 
-# ---------------------------------------------------------------------------- UP-R34, ruling U66
+# ---------------------------------------------------------------------------- the states, ruling U66
 
 LEDGER = {"carried": {"session_end": "2026-11-29T20:14:00-08:00",
                       "rows": [{"id": mid(50), "title": "Direct Bulk Cargo Haul", "giver": "Example Shipping",
@@ -331,7 +331,7 @@ LEDGER = {"carried": {"session_end": "2026-11-29T20:14:00-08:00",
 
 
 class TrackerStatesTest(unittest.TestCase):
-    """UP-R34: one test for each state of §6.6."""
+    """One test for each of the tracker's states."""
 
     def test_nothing_held_and_nothing_carried(self):
         m = tracker(Play().st)
@@ -444,10 +444,10 @@ class TrackerStatesTest(unittest.TestCase):
         self.assertEqual(row["brief"]["site"]["where"], "?")
 
 
-# ---------------------------------------------------------------------------- UP-R54
+# ---------------------------------------------------------------------------- the pay's words
 
 class PayWordsTest(unittest.TestCase):
-    """UP-R54's order and words."""
+    """The pay's order and words."""
 
     def setUp(self):
         self.ref = tables(self, pay=TC.PAY)
@@ -501,7 +501,7 @@ class PayWordsTest(unittest.TestCase):
         self.assertEqual(po["blueprints"], "25%: one of 12 in Example Pool B")
 
 
-# ---------------------------------------------------------------------------- UP-R57
+# ---------------------------------------------------------------------------- a deadline as a window, no figure
 
 class WindowTest(unittest.TestCase):
     def test_a_deadline_is_a_window_with_no_figure(self):
@@ -518,10 +518,10 @@ class WindowTest(unittest.TestCase):
                 self.assertNotIn(fig, t)
 
 
-# ---------------------------------------------------------------------------- UP-R63, ruling U67's site
+# ---------------------------------------------------------------------------- the site's facts, ruling U67's site
 
 class SiteWordsTest(unittest.TestCase):
-    """UP-R63's five lines; a disagreeing `where`; the site of no candidate (U67)."""
+    """The site's five lines; a disagreeing `where`; the site of no candidate (U67)."""
 
     def site(self, doc, text=None, setting="foot", internal="Gang_Eliminate_Agree"):
         p = Play(tables(self, briefs=doc)).accept(B, VR.BOUNTY)
@@ -638,7 +638,7 @@ class BriefWordsTest(unittest.TestCase):
         self.assertEqual(self.row(doc)["held"][0]["payout"]["blueprints"], "one of 12 in Example Pool " + "Q" * 26 + "…")
 
 
-# ---------------------------------------------------------------------------- U66, U68, U74, §10 item 6
+# ---------------------------------------------------------------------------- U66, U68, U74
 
 def ledger_of(n, pin_at=None):
     rows = [{"id": mid(100 + i), "title": "Old Haul %d" % i, "giver": "Example Shipping", "kind": "hauling",
@@ -681,7 +681,7 @@ class EndedAndCarriedTest(unittest.TestCase):
         p = Play().accept(mid(100), VR.HAUL)
         m = tracker(p.st, ledger=ledger_of(2))
         self.assertEqual(ids(m["carried"]["rows"]), [mid(101)])
-        self.assertEqual(ids(m["held"]), [mid(100)], "§10 item 6: held once and nowhere else")
+        self.assertEqual(ids(m["held"]), [mid(100)], "held once and nowhere else")
         self.assertNotIn(mid(100), [r["id"] for r in m["carried"]["rows"]])
 
     def test_u74_the_pins_row_first_in_carried_and_in_last(self):

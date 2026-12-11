@@ -175,7 +175,7 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
 
 How a lead and its crew take a piece of building from brief to `main` in this repo, and the traps
 the dashboard's build met on the way. It was the dashboard plan's "How the build is run" until
-2026-12-02; that text stays in `../dashboard/BUILD-HISTORY.md` with its dates and cases, and this is
+2026-12-02; that text is in the repo's history (tag `dashboard-build-plans`), and this is
 its live part. The crew's rules themselves are not restated: they are in `../SCBOT.md` ("Running a
 crew", "Context budget", "Other sessions", "Leaving things for the next session") and the four
 role prompts.
@@ -363,8 +363,7 @@ role prompts.
 
 ## Still to do with the user
 
-- **The guard's first-install checklist** (moved here on 2026-12-02 from the dashboard history's
-  "The work queue, in order", item 1). The guard is installed and its fixes are live (first
+- **The guard's first-install checklist** (moved here on 2026-12-02). The guard is installed and its fixes are live (first
   installed on 2026-11-28, installed again with the user's OK at 5:03 AM on 2026-12-01, and at 11:29 AM on 2026-12-04 with the four crew types). Still to
   walk with the user: the twelve steps in `SCBOT-README.md`, "After the install: the first-install
   checklist", and then record what was seen in that file's "What is tested, and what is only
@@ -386,8 +385,7 @@ role prompts.
 
 ## Questions waiting for the user
 
-The crew's open questions, moved here on 2026-12-02 from the dashboard history's "Questions waiting
-for the user" (its numbers kept). Each goes to the user with AskUserQuestion when it is asked, the
+The crew's open questions, moved here on 2026-12-02 with their numbers kept. Each goes to the user with AskUserQuestion when it is asked, the
 recommendation first; an answered one goes into the place its answer changes, and out of this list.
 The dashboard's open questions are in `../dashboard/DECISIONS.md` §13 (none since 2026-12-02), the
 bindings' in the root `../CLAUDE.md` §6.

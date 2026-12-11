@@ -1,10 +1,10 @@
-"""Stage FW4 (dashboard/UPDATES.md phase 1): the state's new events and facts, the four alerts and
-the summaries' new fields. Each class names the requirement it holds (UP-R18 to R22, R59).
+"""Stage FW4: the state's new events and facts, the four alerts and
+the summaries' new fields.
 
-Every line here is built by hand from the line shapes of UPDATES §6.3 and the game's own notice
+Every line here is built by hand from the game's line shapes and its own notice
 texts, with invented ids. The `<EndMission>` line prints the user's handle and player id: here and
-in samples/built_pushes.log they are the placeholders `<handle>` and `<n>` only (UPDATES §10 item
-10), which `NothingPrivate` checks.
+in samples/built_pushes.log they are the placeholders `<handle>` and `<n>` only,
+which `NothingPrivate` checks.
 """
 import calendar
 import json
@@ -110,7 +110,7 @@ def feed_texts(st):
 
 
 class TheTwoEvents(unittest.TestCase):
-    """UP-R18: the two push lines as the game prints them become the two events, nothing more."""
+    """The two push lines as the game prints them become the two events, nothing more."""
 
     def parse(self, line):
         p = E.EventParser()
@@ -164,7 +164,7 @@ class TheTwoEvents(unittest.TestCase):
 
 
 class WhatThePushesDo(unittest.TestCase):
-    """UP-R18: a test per row of UPDATES §6.3's table."""
+    """A test per line shape the state reads."""
 
     def test_in_progress_counts_and_touches_nothing(self):
         before = read(accept(5), objective(5))
@@ -298,7 +298,7 @@ class WhatThePushesDo(unittest.TestCase):
 
 
 class OneEndInAnyOrder(unittest.TestCase):
-    """UP-R18 and §10 item 6: the push, the <EndMission> line and the notice, in each order, end the
+    """The push, the <EndMission> line and the notice, in each order, end the
     contract once, with the first line's time, and announce once."""
 
     ENDS = {"push": ended_push, "end": end_mission, "notice": complete_notice}
@@ -336,7 +336,7 @@ class OneEndInAnyOrder(unittest.TestCase):
 
 
 class Worked(unittest.TestCase):
-    """UP-R59: `worked_t`, and the accept's burst at 59 and 60 s."""
+    """`worked_t`, and the accept's burst at 59 and 60 s."""
 
     def test_each_objective_notice_sets_it(self):
         for kind in ("New Objective", "Objective Complete", "Objective Failed", "Objective Withdrawn"):
@@ -370,7 +370,7 @@ class Worked(unittest.TestCase):
 
 
 class Bought(unittest.TestCase):
-    """UP-R19 (ruling U7)."""
+    """`state.bought`, set by a successful commodity buy (ruling U7)."""
 
     def test_set_kept_cleared(self):
         st = read(buy(10, GOLD), result(10.4))
@@ -421,7 +421,7 @@ class Bought(unittest.TestCase):
 
 
 class TheFourAlerts(unittest.TestCase):
-    """UP-R20: each notice raises its alert for its lifetime from the event's own time."""
+    """Each notice raises its alert for its lifetime from the event's own time."""
 
     CASES = (("Cargo Transfer Complete", "cargo_transfer_complete", alerts.OK, "Cargo", 120),
              ("Cargo Transfer Interrupted: Loading Area Obstruction", "cargo_obstruction", alerts.WARN, "Cargo", 120),
@@ -472,7 +472,7 @@ class TheFourAlerts(unittest.TestCase):
 
 
 class TheSummary(unittest.TestCase):
-    """UP-R21: every new key, and an older summary without them still read by last_seen."""
+    """Every new key, and an older summary without them still read by last_seen."""
 
     def built(self):
         return pipeline.read_whole(lib.sample_path("built_pushes.log"), lib.NAMES).state
@@ -546,7 +546,7 @@ class TheSummary(unittest.TestCase):
 
 
 class NothingPrivate(unittest.TestCase):
-    """UP-R18, §10 item 10: no event field, sample or test file of this stage holds the handle or
+    """No event field, sample or test file of this stage holds the handle or
     player id of an `<EndMission>` line: the bracketed values are placeholders only."""
 
     FIELDS = re.compile(r"\b(Player|PlayerId)\[([^\]\[]*)\]")

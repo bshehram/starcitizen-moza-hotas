@@ -1,4 +1,4 @@
-"""Stage AC2b (dashboard/UPDATES.md phase 5; §7.12, §7.13, UP-R42; rulings U122 to U125): Idle's fleet
+"""Stage AC2b (rulings U122 to U125): Idle's fleet
 block (the idle model's `fleet`, `views.fleet_block`) and Now's injury line (the now model's `health`,
 `views.injury_words`, the wording Combat's `health` shares).
 
@@ -41,7 +41,7 @@ FLEET = {"DRAK_Golem_OX": "Drake Golem OX", "ORIG_m80": "Origin M80", "ANVL_C8R_
          "ANVL_Liberator": "Anvil Liberator", "DRAK_Golem": "Drake Golem", "RSI_Salvation": "RSI Salvation",
          "DRAK_Corsair": "Drake Corsair", "RSI_Perseus": "RSI Perseus"}
 NOT_FLEET = "DRAK_Ironclad_Assault"      # in the ships table, not in the invented fleet
-BANNED = ("aboard", "inside", "carried", "parked in", "claim")   # §7.12, §11 (a): never said
+BANNED = ("aboard", "inside", "carried", "parked in", "claim")   # never said
 
 
 def pst(text):
@@ -105,14 +105,14 @@ class Case(unittest.TestCase):
         for text in texts_of(block):
             self.assertLessEqual(len(text), views.MAX_LINE, text)
             for word in BANNED:
-                self.assertNotIn(word, text.lower(), "never said (§7.12): %r" % text)
+                self.assertNotIn(word, text.lower(), "never said: %r" % text)
         return block
 
 
-# ---------------------------------------------------------------------------- UP-R42, the fleet
+# ---------------------------------------------------------------------------- the fleet
 
 class FleetRowsTest(Case):
-    """UP-R42: own ships of the fleet from the state and the ledger, one row each, the newest first."""
+    """Own ships of the fleet from the state and the ledger, one row each, the newest first."""
 
     def test_the_briefs_example(self):
         p = Play(Fleet(self).ref).ship("101", "DRAK_Golem_OX", "seat_left", pst("Nov 30 3:05 PM"), "XX_EXAMPLE_STATION")
@@ -204,7 +204,7 @@ class OnlyTheFleetTest(Case):
 
 
 class StatesAndWordsTest(Case):
-    """§7.12's three states, and the event in words."""
+    """The three states, and the event in words."""
 
     WANT = {"seat_left": ("Seat left", "seen"), "ship_retrieved": ("Retrieved", "retrieved"),
             "vehicle_destroyed": ("Destroyed", "destroyed"), "stowed": ("Stored", "seen"),
@@ -226,7 +226,7 @@ class StatesAndWordsTest(Case):
 
 
 class BoundsTest(Case):
-    """§7.22: at most 6 rows; a long place is cut and the time still ends the text."""
+    """At most 6 rows; a long place is cut and the time still ends the text."""
 
     def test_eight_ships_give_six_rows_and_two_more(self):
         p = Play(Fleet(self).ref)
@@ -272,7 +272,7 @@ class EditedHintTest(Case):
 
 
 class IdleOnlyTest(Case):
-    """§11 (a), UP-R42: the block is in Idle's model and in no other view's."""
+    """The block is in Idle's model and in no other view's."""
 
     def test_only_idle_has_fleet(self):
         p = Play(Fleet(self).ref).ship("101", "ORIG_m80", "seat_left", pst("Nov 30 3:05 PM"))
@@ -310,7 +310,7 @@ class EachPartFailsAloneTest(Case):
         self.assertEqual(broken, dict(plain, health=None))
 
 
-# ---------------------------------------------------------------------------- UP-R42, health (§7.13)
+# ---------------------------------------------------------------------------- health
 
 # Combat's `health` for five states, printed from `main` at 02c4271 (before this stage), on an export
 # made with `git checkout-index -a`: the shared helper must keep every word.
@@ -319,7 +319,7 @@ COMBAT_ON_MAIN = {"one": "Severe injury: left arm, tier 2", "two": "Moderate inj
 
 
 class HealthTest(Case):
-    """§7.13: Now carries Combat's injury line while an injury stands, and nothing otherwise."""
+    """Now carries Combat's injury line while an injury stands, and nothing otherwise."""
 
     def models(self, st):
         c = ctx(st, live=True)

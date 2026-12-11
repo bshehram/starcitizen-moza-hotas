@@ -1,4 +1,4 @@
-"""The logon task (BUILD-HISTORY §6 "Starts by itself" and "One way in", §7, §12 stage 4): `install`,
+"""The logon task (stage 4): `install`,
 `uninstall`, `start` through the task, and `status`'s autostart block with the moved-interpreter
 check (scdash/task.py and its commands in scdash.py).
 
@@ -324,7 +324,7 @@ class Net(unittest.TestCase):
             self.assertFalse((Path(lib.TEST_STARTUP) / task.shortcut_name(data)).exists(), "no fallback without a scheduler")
 
     def test_the_service_never_runs_the_scheduler(self):
-        """Only the commands run schtasks (BUILD-HISTORY §6): no module of the package imports task.py, and
+        """Only the commands run schtasks: no module of the package imports task.py, and
         importing the service does not load it."""
         import ast
         for f in sorted((lib.DASHBOARD / "scdash").glob("*.py")):
@@ -915,7 +915,7 @@ class StartThroughTheTask(TaskCase):
         self.assertNotIn("/Run /TN", self.sched.verbs())
 
     def test_the_name_in_task_json_is_not_used(self):
-        """data/task.json is writable by every account (BUILD-HISTORY §8): the name comes from the folder."""
+        """data/task.json is writable by every account: the name comes from the folder."""
         info = self.info()
         info["name"] = "Someone Else's Task"
         service.write_json(self.data / task.INFO_NAME, info)

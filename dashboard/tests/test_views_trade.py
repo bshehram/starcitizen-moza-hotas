@@ -1,4 +1,4 @@
-"""Stage CG1b part M: Cargo's model for trade (UPDATES §7.5, §7.8, §7.11; rulings U98, U106 to U109;
+"""Stage CG1b part M: Cargo's model for trade (rulings U98, U106 to U109;
 the addendum's DK1 and DK4).
 
 Cargo's new keys `goods`, `goods_from`, `goods_line`, `buy_here` and `trades`, Travel's `goods_there`
@@ -128,7 +128,7 @@ class Case(unittest.TestCase):
             self.assertLessEqual(len(t), views.MAX_LINE)
 
 
-# ---------------------------------------------------------------------------- UP-R38: `goods`, `goods_from`, DK1
+# ---------------------------------------------------------------------------- `goods`, `goods_from`, DK1
 
 class Goods(Case):
     def test_three_picked_goods_give_three_cards_in_the_picked_order(self):
@@ -250,7 +250,7 @@ class GoodsLine(Case):
         self.assertIsNone(self.cargo(p)["goods_line"])
 
 
-# ---------------------------------------------------------------------------- UP-R38: `buy_here`
+# ---------------------------------------------------------------------------- `buy_here`
 
 def sells_table(n_paying, n_not=2):
     """At ex-outpost: `n_paying` goods that pay more at the city (margin 100 x i), `n_not` that do not;
@@ -302,7 +302,7 @@ class BuyHere(Case):
         self.assertIsNone(self.cargo(self.play(None), here="ex-outpost")["buy_here"])
 
 
-# ---------------------------------------------------------------------------- UP-R38: `trades`, DK4
+# ---------------------------------------------------------------------------- `trades`, DK4
 
 class Trades(Case):
     def test_two_buys_and_a_sale_give_three_rows_newest_first_and_the_sums(self):
@@ -398,7 +398,7 @@ class Trades(Case):
                 self.assertIsNone(self.cargo(self.play(), ledger=ledger)["trades"])
 
 
-# ---------------------------------------------------------------------------- UP-R39: Travel and Selling
+# ---------------------------------------------------------------------------- Travel and Selling
 
 class GoodsThere(Case):
     def there(self, p, target="EX_CITY", **kw):

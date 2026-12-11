@@ -1,5 +1,5 @@
 """The protobuf decoder against hostile bytes, and the schema loader against a synthetic program
-file that holds descriptors (BUILD-HISTORY §12 stage 6). The real program file is read too when this
+file that holds descriptors (stage 6). The real program file is read too when this
 repo sits in a game install (read-only with full sharing, the schema cache in a temporary
 folder), which is safe while the game runs.
 
@@ -249,7 +249,7 @@ class LoaderTest(unittest.TestCase):
         self.assertTrue(reads and all(0 < n <= max(65536, proto.MAX_DESCRIPTOR) for n in reads), reads[:5])
 
     def test_program_file_can_be_moved_and_deleted_while_read(self):
-        # The launcher must be able to patch the game while a scan holds the file (BUILD-HISTORY §8).
+        # The launcher must be able to patch the game while a scan holds the file.
         # [seen 2026-11-27, this PC] Under a plain open() renaming the file away and deleting it
         # fail (WinError 32); under the shared open both work, and the name is free at once.
         # Renaming another file *over* it fails either way (WinError 5), which is why the

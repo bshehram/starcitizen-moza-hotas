@@ -1,5 +1,5 @@
 """The pick groups beside P1's picks: contract families, goods, blueprints, and the pin
-(dashboard/UPDATES.md §5.2, §5.5, §6.4; stage FW1).
+(stage FW1).
 
 Kept in the user block's `picks` object of data/state.json beside P1's four keys (scdash/picks.py),
 each stored as an object, all times ISO 8601 UTC:
@@ -30,13 +30,13 @@ from .picks import OVER_RE, error_name
 from .plan import current_run
 from .words import clean_text, iso, parse_time
 
-TIERS = ("Intro", "VeryEasy", "Easy", "Medium", "Hard", "VeryHard", "Super")   # §5.3.5, in order
+TIERS = ("Intro", "VeryEasy", "Easy", "Medium", "Hard", "VeryHard", "Super")   # in order
 TIER_WORDS = {"Intro": "Intro", "VeryEasy": "Very easy", "Easy": "Easy", "Medium": "Medium",
               "Hard": "Hard", "VeryHard": "Very hard", "Super": "Super"}
-MAX_KEY = 120                      # a stored key or mission id (§5.2)
+MAX_KEY = 120                      # a stored key or mission id
 MAX_REV = 64                       # a catalog's rev in the payload
 
-# §5.2's table as data. `has` and `look` name the RefData methods the group is judged by (a method
+# The groups' table as data. `has` and `look` name the RefData methods the group is judged by (a method
 # RefData lacks: the table is missing); `table` and `thing` are the words of the route's 409 and 400.
 GROUPS = {
     "contracts": {"most": 6, "over": False, "up_to": True, "has": "has_briefs", "look": "family",
@@ -72,7 +72,7 @@ def _time(x, left, what):
 
 
 def clean_group(name, raw):
-    """One group as stored, from any JSON value, and a list of what was left out (§5.2): a wrong
+    """One group as stored, from any JSON value, and a list of what was left out: a wrong
     type, an item past the most, a key named twice (as `names.norm()` compares), a key over 120
     characters or with a control or bidi character, an `up_to` that is not one of TIERS (or on a
     group that takes none: the item stays, its `up_to` goes), a time that is not one, a goods
@@ -148,7 +148,7 @@ def pin_record(state, mission, now):
 
 
 def plan_key(plan):
-    """What picked goods are shown over (§5.2 `over`): "run:<id>" when the current run has a
+    """What picked goods are shown over (`over`): "run:<id>" when the current run has a
     `trade` block naming a commodity, else None."""
     trade = plan_trade(plan)
     return "run:%s" % trade[0]["id"] if trade else None
@@ -209,7 +209,7 @@ def judge(name, items, ref):
 
 
 def items_shape(name, items):
-    """The 400s a route can give before it looks at a table (§5.8, in its order): ValueError with
+    """The 400s a route can give before it looks at a table (in its order): ValueError with
     the reason, else None."""
     g = GROUPS[name]
     if not isinstance(items, list) or len(items) > g["most"]:
@@ -222,7 +222,7 @@ def items_shape(name, items):
 
 
 def items_from_request(name, items, ref):
-    """The stored list for `POST /api/picks/group`, in the order of §5.8's refusals after the
+    """The stored list for `POST /api/picks/group`, in the order of the route's refusals after the
     body's shape (`items_shape`): TableMissing (409), `<key> is listed twice`, `no such <thing>:
     <key>`, `no such tier for <key>: <word>` (ValueError). Each key is stored as the table's own;
     a key that differs from it only by case reads back in the table's spelling."""
@@ -272,7 +272,7 @@ def empty_group(name):
 
 
 def empty_block():
-    """The payload keys of §5.5 with nothing picked (a failed build gets these too)."""
+    """The payload's pick keys with nothing picked (a failed build gets these too)."""
     out = {name: empty_group(name) for name in GROUP_NAMES}
     out["pin"] = None
     out["catalog_revs"] = {k: None for k in REVS}
@@ -318,7 +318,7 @@ def carried_title(hints, state, mid):
 
 
 def pin_block(ctx, pin, hints):
-    """The payload's `pin` (§5.5, §6.4; rulings U13): null with nothing pinned. `waiting` and
+    """The payload's `pin` (rulings U13): null with nothing pinned. `waiting` and
     `dropped` are both false until the log is caught up (`hints["caught_up"]` true), and while
     `hints["carried_for"]` is present and names another session than the state's (the carried
     ids then belong to an earlier session's walk). Once caught up: the contract active in the
@@ -351,7 +351,7 @@ def pin_block(ctx, pin, hints):
 
 
 def _here(ctx):
-    """The goods group's `here` and `here_name` (UPDATES §5.5, stage CG1b, ruling U111): `here` is
+    """The goods group's `here` and `here_name` (stage CG1b, ruling U111): `here` is
     the user's place key (`ctx.f.here`) when the price table trades there (`RefData.trades_at`: a
     dated row with a figure at that place), so it is a key of the goods catalog's `at` (the price
     table's place, never an ore spot); `here_name` is `ctx.names.place_name(here)`, taken as the
@@ -368,7 +368,7 @@ def _here(ctx):
 
 
 def block(ctx, picks, hints=None):
-    """The payload keys of §5.5 for the views' context `ctx` (the state, the plan, the reference
+    """The payload's pick keys for the views' context `ctx` (the state, the plan, the reference
     tables, `now`) and the stored block as `picks.clean` read it. `hints`: the service's
     {"caught_up", "catalog_revs", "carried_ids", "carried_for"} (FW3 and FW5 fill the last three).
     Pure: no clock, no file but the reference tables; board.build scrubs and bounds every text."""

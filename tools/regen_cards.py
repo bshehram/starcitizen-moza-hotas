@@ -1070,7 +1070,7 @@ VIEWS = [
 # MOZA's software annotations, painted out of the screen views: its sample readings (a number on a live
 # dashboard reads as live; the numbers only, so the axis words beside two of them, "X 32767" and
 # "Y 32767", keep their X and Y) and its captions "Right Module" and "Left Module", which the page
-# prints above each diagram itself (design/rig/PASS.md, D6). The device's own engravings (A1 to A4, the
+# prints above each diagram itself. The device's own engravings (A1 to A4, the
 # knob's 1 to 5, the lever detents, "Slider", "Dial") are drawing and stay. Box in source pixels (a
 # caption's ink box padded by 2); the pixels go transparent, or with Cap are dimmed to that brightness
 # (the two lit level bars to the unlit ones' 142, so all four bars look alike). The printed cards keep

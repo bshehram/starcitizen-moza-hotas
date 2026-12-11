@@ -1,4 +1,4 @@
-"""Each ore's best spots on the page (T525 part P, T536; DECISIONS PG-21; design/bestspots/DESIGN.md,
+"""Each ore's best spots on the page (T525 part P, T536; DECISIONS PG-21; the design's
 option B): the spot list on Mining's picked-ore cards, the half cards' BEST line, and the ore table's
 one open row.
 
@@ -22,7 +22,7 @@ from pathlib import Path
 import browser_gate
 import test_page_browser as PB
 
-# the four frames of the design (DESIGN.md, "Layout and measurements"): portrait and landscape, the
+# the four frames of the design: portrait and landscape, the
 # terminal's band on and off
 FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 1920, 1080, "on"), ("L-off", 1920, 1080, "off"))
 # the card's kinds of line with their levels (app.js FACT_CUT): the highest goes first; MODULES (T552, T559;

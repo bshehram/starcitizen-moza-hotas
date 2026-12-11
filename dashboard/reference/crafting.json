@@ -2,8 +2,8 @@
   "_meta": {
     "build": "4.10.201.48085",
     "change": "13220821",
-    "generated": "2026-12-10",
-    "generator": "5ba05410694d",
+    "generated": "2026-12-11",
+    "generator": "65c546a86f04",
     "inputs": "5d8505814eaa",
     "generated_by": "tools/gameplan_catalog.py dashboard (do not edit by hand)",
     "lookup": "Keyed by the ore's name as dashboard/reference/ores.json has it. Per ore, over the game's player blueprints (class player) with a recipe slot that takes it: blueprints = how many distinct blueprints; kinds = how many of them per kind, the most first (a word for the blueprint's category record, the record name where there is none: listed in unmapped_kinds); stats = up to four stat labels the ore's quality moves, the one the most of the blueprints move first; no_effect = how many of the blueprints take the ore in a slot where its quality moves nothing; top = up to three distinct items that take the most of it, by amount, then item name ({item, slot, amount, unit}; an item that takes it in several slots is named once, with its largest amount; an item with no name, or only one made from its record, is left out; unit SCU, or count for items such as hand-mined gems). An ore no player blueprint takes has no entry. A resource no ore of ores.json names is listed in not_ores and left out.",

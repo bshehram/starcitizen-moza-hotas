@@ -18,7 +18,7 @@ deletes the ore list but the user. The place pick goes on a docked arrival (`sta
 ["docked_t"]`), which is a landing made in play (PLAN §4.9, round 4), never a log-in, a return
 from the menu or a respawn. dashboard/STATE.md, "`picks`", describes the payload block and the
 routes. The pick groups beside these keys (contract families, goods, blueprints) and the pin are
-scdash/pickgroups.py's (dashboard/UPDATES.md §5.2, stage FW1): `clean`, `block` and `empty_block`
+scdash/pickgroups.py's (stage FW1): `clean`, `block` and `empty_block`
 call it, and nothing else here knows them.
 """
 import re
@@ -37,7 +37,7 @@ MAX_ANCHOR = 200                                   # a place key (a code the nam
 NO_PLACE = "-"                                     # the anchor when the log named no location
 OVER_RE = re.compile(r"(?:run|objective):[A-Za-z0-9_.:-]{1,40}")    # a plan key (plan.ID_RE ids)
 # What this build reads; any other key is carried. P1's four, then the pick groups and the pin,
-# read through scdash/pickgroups.py (dashboard/UPDATES.md §5.2, stage FW1; its KEYS, in order).
+# read through scdash/pickgroups.py (stage FW1; its KEYS, in order).
 KNOWN_KEYS = ("ores", "ores_at", "over", "place", "contracts", "goods", "crafts", "pin")
 
 
@@ -94,7 +94,7 @@ def clean(raw):
     nested at most MAX_USER_EXTRA_DEPTH deep, and all such keys together at most
     MAX_USER_EXTRA_KEYS keys and MAX_USER_EXTRA_BYTES of JSON, taken in the file's order; one that
     fails is left out and listed. So going back a version loses nothing (PLAN T277 §4.2;
-    dashboard/UPDATES.md §12 item 1, ruled in plan review T301). Nothing here or in `block` puts a
+    ruled in plan review T301). Nothing here or in `block` puts a
     carried key in the payload. Never raises."""
     out, left = empty(), []
     if raw is None:

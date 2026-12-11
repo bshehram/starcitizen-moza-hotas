@@ -23,13 +23,13 @@ UNMAPPED_FILE = DATA_DIR / "unmapped.json"             # location codes and cont
 
 LIVE_ENV = "SCDASH_LIVE"
 
-# Reading the log (BUILD-HISTORY §8, §9).
+# Reading the log.
 POLL_SECONDS = 1.0            # the service polls once a second
 READ_PIECE = 1 << 20          # read at most 1 MB at a time, so a flood cannot grow memory
 HEAD_BYTES = 4096             # enough to hold the log's first line (about 100 bytes in practice)
 MAX_LINE = 64 * 1024          # a longer line is cut to this; the longest seen in 2026-11 was 1,181 bytes
 
-# State sizes (bounded everything, BUILD-HISTORY §8).
+# State sizes (bounded everything).
 FEED_LEN = 50
 MAX_CONTRACTS = 30
 MAX_OBJECTIVES = 20
@@ -52,7 +52,7 @@ JOYSTICK_LABEL_CHARS = 24         # a label stands in the page's texts ("AB6 not
 JOYSTICK_NAME_CHARS = 128         # a device name as the log gives it (the longest seen: 33)
 JOYSTICK_GUID_DIGITS = 8          # the GUID's first part, before its first dash
 
-PORT = 47826                  # the live service (BUILD-HISTORY §15)
+PORT = 47826                  # the live service
 REPLAY_PORT = 47827           # `replay`, so it never meets the live instance
 
 # ---------------------------------------------------------------------------- the service
@@ -78,12 +78,12 @@ DEFAULTS = {
     "log_max_bytes": 1_000_000,         # data/service.log, rotated at this size
     "log_backups": 1,                   # rotated copies kept (service.log.1)
     "sessions_keep": 500,               # session summaries kept in data/sessions/
-    # The game's own telemetry stream (stage 6b-B; BUILD-HISTORY §12 stage 6): read when the game has
-    # started it and its log announced it (the user's launcher variable, BUILD-HISTORY §15); false leaves
+    # The game's own telemetry stream (stage 6b-B): read when the game has
+    # started it and its log announced it (the user's launcher variable); false leaves
     # the stream alone whatever the game does. The port comes from the game's log, never from here.
     "telemetry": {"enabled": True},
-    # Stage M2 (design/modes/MODES.md §2): the rig's own buttons, read only, while the game runs, for
-    # the operator mode; since stage H1 read as USB HID devices (scdash/riginput.py, design/modes/HID.md),
+    # Stage M2: the rig's own buttons, read only, while the game runs, for
+    # the operator mode; since stage H1 read as USB HID devices (scdash/riginput.py),
     # built and measured at 0.18 to 0.25 % of one core (by the PC's load, game closed). Off: switching it on waits for stage H2 and is
     # the user's (approved 2026-12-02, once H1 and H2 are reviewed and on main, then a flight).
     # Judged alone by `rig_input_setting`.
@@ -102,9 +102,9 @@ DEFAULTS = {
     # side monitor's size) or "always" (also on the main screen); the window it opened itself is
     # asked to close `close_after_game_minutes` after the game exits (0: never).
     "window": {"browser": None, "profile": None, "with_game": "off", "close_after_game_minutes": 5.0},
-    # The color the page takes its colors from (design/theme/THEME.md): red, green, blue as MOZA
-    # Cockpit writes an LED color. Checked by theme.parse_base and stored as "r,g,b". The look
-    # (design/settings/SETTINGS.md): "dark", "light", or "system", which each browser resolves.
+    # The color the page takes its colors from: red, green, blue as MOZA
+    # Cockpit writes an LED color. Checked by theme.parse_base and stored as "r,g,b". The look:
+    # "dark", "light", or "system", which each browser resolves.
     # Unlike the other settings both are also looked at while the service runs (Service._refresh_theme).
     "theme": {"base": "0,0,255", "appearance": "dark"},
     # T207: the Preflight check's devices (`EXPECTED_JOYSTICKS` is the default; an empty list turns
@@ -120,7 +120,7 @@ CHOICES = {
     "terminal.non_ascii_keys": ("utf8", "key_records"),
 }
 
-# The page's layout (design/settings/SETTINGS.md, "Layout", stage S2): "auto" (the default: the
+# The page's layout (stage S2): "auto" (the default: the
 # layout follows the shape of its window), "landscape" or "portrait" (that layout whatever the
 # window's shape, drawn smaller and whole in a window of the other shape). Like the theme it is
 # looked at while the service runs (Service._refresh_theme), and every open page follows it.
@@ -133,7 +133,7 @@ DEFAULTS["page"] = {"orientation": "auto", "controls": "show"}
 CHOICES["page.orientation"] = ORIENTATIONS
 CHOICES["page.controls"] = CONTROLS
 
-# Stage L1 (design/modes/MODES.md §3): the window the service opened closes when the RSI Launcher
+# Stage L1: the window the service opened closes when the RSI Launcher
 # exits. `close_with_launcher` true or false (false, the code's default, looks for no launcher at
 # all; a value that is not true or false is false, with a note); `launcher_process` the program
 # whose processes mean "the launcher runs", a bare file name, looked for by name in the game
@@ -154,7 +154,7 @@ def bare_file_name(value):
     return ok, value
 
 
-# Stage LW (design/modes/MODES.md §3b): after a game quit read live in the log, the service asks the
+# Stage LW: after a game quit read live in the log, the service asks the
 # RSI Launcher's main window to close, once, when it is the foreground window (window.LauncherWatch,
 # winutil.close_launcher_window). True or false; false, the code's default, posts nothing (the watch
 # still writes what it saw at a quit); a value that is not true or false is false, with a note. It
@@ -222,7 +222,7 @@ SHUTDOWN_SAVE_SECONDS = 30.0         # ... and this long for its write (and one 
 MAX_DAMAGED_COPIES = 5               # state.damaged.json and state.damaged-2..5.json (the same for unmapped)
 MAX_RIG_IMAGES = 64                  # images served from web/rig/ (the cards make about ten)
 MAX_RIG_FILE_BYTES = 1 << 20         # each file served from web/rig/ (2026-11-28: the images 5 to 15 KB, rig.json 89 KB)
-# The actions list's start-up step (scdash/actions.py, design/actions/ACTIONS.md §5.5): the builder
+# The actions list's start-up step (scdash/actions.py): the builder
 # is given this time limit (--time-limit) and ends itself when it is up (exit 17); the step waits
 # for it that long and the grace more, then stops waiting. The service ends no process.
 ACTIONS_BUILD_SECONDS = 30.0
@@ -262,7 +262,7 @@ def read_config(path, doubled=None):
     default before), and parsed with ValueError and RecursionError caught (a file nested 100,000
     deep raised out of load_settings).
 
-    `doubled` (settings stage S3, design/settings/SETTINGS.md, "The endpoint"): a list, when given,
+    `doubled` (settings stage S3): a list, when given,
     gets every key written twice in one object of the file, anywhere in it, once per repeat, in the
     order the parser meets them (an inner object before the one around it). JSON keeps the last
     of the two, so the settings pop-up's write, which writes the whole file again, would lose the
@@ -348,7 +348,7 @@ def page_setting(obj):
     return val, given, notes
 
 
-# Stage S4 (design/settings/S4-terminal-switch.md): the terminal's switch, judged while the service
+# Stage S4: the terminal's switch, judged while the service
 # runs by the start's rule, and failing closed as the telemetry switch does.
 TERMINAL_NOT_AN_OBJECT = "setting 'terminal' is not an object; the terminal is off"
 TERMINAL_NOT_A_SWITCH = "setting 'terminal.enabled' must be true or false; the terminal is off"
@@ -414,7 +414,7 @@ def telemetry_setting(kind, raw):
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
-# Stage M2 (design/modes/MODES.md §2): the rig's buttons fail closed as the telemetry switch does,
+# Stage M2: the rig's buttons fail closed as the telemetry switch does,
 # and are off by default. The words name no value and no key from the file.
 def rig_input_setting(kind, raw):
     """The `rig_input` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and

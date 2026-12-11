@@ -1,22 +1,21 @@
-"""The brief table's lookups and the contract and goods catalogs (UPDATES stages FW3 and FW3b):
+"""The brief table's lookups and the contract and goods catalogs (stages FW3 and FW3b):
 `RefData.has_briefs`, `family`, `family_span`, `brief`, `ladder`, `site_for`, `pay_estimate`,
 `pay_source`, `infraction` and the catalogs' readers; `scdash/catalogs.py`; `GET /api/catalog/contracts`,
 `/api/catalog/goods`, `/api/catalog/blueprints` and `hints.catalog_revs`.
 
-Requirements: UP-R14 (every lookup None or false on a table missing, not JSON, an array, without
-`sites` or `encounters`, with null encounter keys; none raises), UP-R15 (each catalog once per run, a
-`rev` that follows the content, the 503s, no unworded number, the size bounds), UP-R16 (group content
-last, read from the mental, risk and skill scales), UP-R17 (the goods' buy, sell and margin), UP-R51's
-`site_for` clause, UP-R62 (the site cell's unlisted contracts and `no_list`), UP-R54's lookup (the
-estimates' condition, "est." before every estimate and never before a record's figure), UP-R55's last
-clause (`family_span` over the contracts at or below a tier), §10 item 2 (the table's spelling), and
-stage FW1's `contracts` group judged by the committed table; and stage CB1's lookups (rulings U83, U86,
+What it holds: every lookup None or false on a table missing, not JSON, an array, without `sites`
+or `encounters`, with null encounter keys, and none raises; each catalog once per run, a `rev` that
+follows the content, the 503s, no unworded number, the size bounds; group content last, read from
+the mental, risk and skill scales; the goods' buy, sell and margin; `site_for`; the site cell's
+unlisted contracts and `no_list`; the estimates' condition, "est." before every estimate and never
+before a record's figure; `family_span` over the contracts at or below a tier; the table's spelling;
+and stage FW1's `contracts` group judged by the committed table; and stage CB1's lookups (rulings U83, U86,
 U89): `RefData.stock_fit`, `family_contracts` and `pay_cell` over a part of a family, `own_text`,
 `harm_text`, `offered_text`, `tag_words`, `family_card`, and the row's `harm` and the site cell's
 `own_text`; and stage CG1b part L's lookups (rulings U105 to U107, U111): `RefData.sells`, `trades_at`,
 `catalogs.goods_row`, `goods_card` and `prices_from`, with the goods catalog's bytes pinned to `main`'s.
 
-Every table here is invented, in the plan's shapes (§5.3.1, §5.3.7, §5.3.8, §5.3.9, §5.3.10): game
+Every table here is invented, in the committed tables' shapes: game
 words and example names only, nothing of SCMDB's. The tests marked "real table" read
 dashboard/reference/ as committed.
 
@@ -83,7 +82,7 @@ def _family(giver, shape, setting, lawful, ladder, tiers, **kw):
 
 
 def briefs_doc():
-    """An invented brief table: FAM at four tiers and two with none (UP-R55), a group-content family,
+    """An invented brief table: FAM at four tiers and two with none, a group-content family,
     a family with one contract at step 7, an on-foot family with sites, and one with no giver."""
     contracts = {
         "Guild_Bounty_Easy_01": _row(FAM, "Easy", (0, 1), risk=3, bps=[_bp("Example_Pool_A", 5, 1.0)],
@@ -221,10 +220,10 @@ def goods_answer(ref, names=None):
     return json.loads(data.decode("utf-8")), data, rev
 
 
-# ---------------------------------------------------------------------------- UP-R14: what the tables lack
+# ---------------------------------------------------------------------------- what the tables lack
 
 def all_lookups(ref):
-    """Every lookup of §5.3.10 FW3 builds, with the catalogs' readers, on an invented key."""
+    """Every lookup stage FW3 builds, with the catalogs' readers, on an invented key."""
     return {"has_briefs": ref.has_briefs(), "family": ref.family(FAM), "family_span": ref.family_span(FAM, "Hard"),
             "family_span_all": ref.family_span(FAM, None), "brief": ref.brief("Guild_Bounty_Easy_01"),
             "brief_row": ref.brief_row("Guild_Bounty_Easy_01"), "ladder": ref.ladder("example-guild"),
@@ -237,7 +236,7 @@ def all_lookups(ref):
 
 
 class MissingTables(TablesCase):
-    """UP-R14: None (or false, or ()) for what the tables lack; nothing raises."""
+    """None (or false, or ()) for what the tables lack; nothing raises."""
 
     EMPTY = {"has_briefs": False, "family": None, "family_span": None, "family_span_all": None, "brief": None,
              "brief_row": None, "ladder": None, "site_for": None, "site_for_text": None, "site_facts": None,
@@ -306,7 +305,7 @@ class MissingTables(TablesCase):
         self.assertEqual(b["contract"]["encounter"], want)
         a["contract"]["encounter"]["groups"].clear()
         self.assertEqual(ref.brief("Guild_Bounty_Medium_01")["contract"]["encounter"], want, "a new dict each time")
-        self.assertNotIn("classes", json.dumps(ref._brief_table().encounters, default=str), "never kept (UP-R12)")
+        self.assertNotIn("classes", json.dumps(ref._brief_table().encounters, default=str), "never kept")
         self.assertNotIn("AI Example Fighter", json.dumps(ref.brief("Guild_Bounty_Easy_01")))
 
     def test_null_marks_and_two_pools_read_without_an_error(self):
@@ -359,7 +358,7 @@ class FamilyLookups(TablesCase):
         self.assertIsNone(ref.ladder("no-such-ladder"))
 
     def test_family_span_up_to_hard(self):
-        """UP-R55's last clause, worked by hand: Easy (twice: a sub row is counted, as the builder
+        """`family_span` over the contracts at or below a tier, worked by hand: Easy (twice: a sub row is counted, as the builder
         counts it), Medium and Hard; not VeryHard, not the two with no tier word."""
         s = self.ref().family_span(FAM, "Hard")
         self.assertEqual(s["contracts"], 4)
@@ -391,7 +390,7 @@ class FamilyLookups(TablesCase):
 
 
 class SiteFor(TablesCase):
-    """UP-R51's `site_for` clause."""
+    """`site_for`."""
 
     def test_two_that_agree_give_the_facts(self):
         self.assertEqual(self.ref().site_for("Gang_Eliminate_Agree", None),
@@ -424,7 +423,7 @@ class SiteFor(TablesCase):
         self.assertEqual(ref.site_facts("Example_Field_003"), {"where": "open", "own_people": True, "own_not_hostile": None})
 
     def test_up_r63_own_people_agreed_over_the_candidates(self):
-        """Stage TR1 (UP-R63, ruling U42): two candidates with `own` null give `own_people` False and
+        """Stage TR1 (ruling U42): two candidates with `own` null give `own_people` False and
         `own_not_hostile` False; one null and one whose people are hostile give None and False; a site
         row without an `own` key gives None and None, and so does one whose `own` is not an object."""
         doc = briefs_doc()
@@ -571,7 +570,7 @@ class PartlyIndoors(TablesCase):
 
 
 class PayAndLaw(TablesCase):
-    """UP-R54's lookup, and `infraction`."""
+    """The pay estimate's lookup, and `infraction`."""
 
     def test_the_figure_when_the_change_numbers_agree(self):
         ref = self.ref(pay=PAY)
@@ -610,7 +609,7 @@ class PayAndLaw(TablesCase):
 
 # ---------------------------------------------------------------------------- the contract catalog
 
-NUMBER_KEYS = ("rank_min", "worst", "value")      # the figures §5.4 names as values
+NUMBER_KEYS = ("rank_min", "worst", "value")      # the figures a row holds as values
 
 
 def loose_numbers(obj, path=""):
@@ -633,7 +632,7 @@ def loose_numbers(obj, path=""):
 
 
 def site_cell_disagreements(doc_rows, families):
-    """UP-R62's agreement (ruling U44), worked out here from the family records: for every family
+    """The site cell's agreement (ruling U44), worked out here from the family records: for every family
     whose `site` is not null, the catalog's cell against the family's own counts. `sites` is
     number(site.sites); `no_list` the family's in words (null for 0, "?" when not a whole number from
     0 up); for each fact the word is "all" only if its count equals `sites` and `no_list` is 0,
@@ -705,7 +704,7 @@ class ContractCatalog(TablesCase):
                                         "own_text": "The site's own people are not hostile by default at 1 of 3 sites"})
 
     def test_group_content_is_listed_last(self):
-        """UP-R16: A to Z by giver (none last), then the family whose every contract is at step 7;
+        """A to Z by giver (none last), then the family whose every contract is at step 7;
         a family with one contract at 7 (worst 7) is not group content."""
         doc, _rows = self.rows()
         self.assertEqual([r["key"] for r in doc["rows"]], [FAM_FOOT, FAM, FAM_MIXED, FAM_NONE, FAM_GROUP])
@@ -714,7 +713,7 @@ class ContractCatalog(TablesCase):
         self.assertEqual(contracts_answer(self.ref(briefs=doc2))[0]["rows"][0]["key"], FAM_GROUP)
 
     def test_group_marks(self):
-        """UP-R16, ruling U38: `group`, `group_text` and each tier's `group` over the record's
+        """Ruling U38: `group`, `group_text` and each tier's `group` over the record's
         ratings on the mental, risk and skill scales; group content (`group` "all") last."""
         def marks(doc_rows, key):
             r = {x["key"]: x for x in doc_rows}[key]
@@ -854,7 +853,7 @@ class ContractCatalog(TablesCase):
                           "1 of 12 not soloable, 3 not rated", "1 of 2,345 not soloable, 1,234 not rated"))
 
     def test_the_site_cells_unlisted_contracts(self):
-        """UP-R62, ruling U44: the family's own `site.no_list` contracts are unknown members of each
+        """Ruling U44: the family's own `site.no_list` contracts are unknown members of each
         of the three facts, worded in `no_list` (null for 0), and never counted from the rows (the
         unlisted row of the fixture stays in every case); a family whose `site` is not null and whose
         contracts name no site has a cell of three "?"; the cell is null only for a `site` null."""
@@ -907,7 +906,7 @@ class ContractCatalog(TablesCase):
                           catalogs._flag_word(2, 0, 2), catalogs._flag_word(1, 1, 2)), ("?", "none", "?", "all", "some"))
 
     def test_the_site_cell_agrees_with_the_family_counts_on_the_fixture(self):
-        """UP-R62's agreement check (`site_cell_disagreements`, which the real table runs once FW2b
+        """The site cell's agreement check (`site_cell_disagreements`, which the real table runs once FW2b
         fills it) holds on the fixture, and finds a family count or a no_list that disagrees."""
         doc = contracts_answer(self.ref())[0]
         families = briefs_doc()["families"]
@@ -933,7 +932,7 @@ class ContractCatalog(TablesCase):
         self.assertIn((FAM_FOOT, "indoors"), site_cell_disagreements(doc["rows"], d["families"]))
 
     def test_est_before_every_estimate_and_never_before_a_record(self):
-        """UP-R54: with pay.json loaded, a family with an estimate in its span says "est." and the
+        """With pay.json loaded, a family with an estimate in its span says "est." and the
         table names the source and its day; a family of record figures only never says "est."; a
         family whose two ends are the record's with an estimate between them says "est." too."""
         doc, rows = self.rows(pay=PAY)
@@ -971,7 +970,7 @@ class ContractCatalog(TablesCase):
         self.assertEqual((rows[FAM_SPAN]["pay"], rows[FAM_SPAN]["pay_from"]), ("est. 10,000 to 90,000 aUEC", "estimate"))
 
     def test_no_number_left_unworded(self):
-        """UP-R15: every number of a row is a `rank_min`, a `worst` or a `value`."""
+        """Every number of a row is a `rank_min`, a `worst` or a `value`."""
         doc = contracts_answer(self.ref(pay=PAY))[0]
         self.assertEqual(loose_numbers(doc["rows"]), [])
         self.assertEqual(loose_numbers({"x": 1, "rank_min": 0, "y": [2]}), [".x", ".y[0]"], "the walk finds them")
@@ -1000,7 +999,7 @@ class ContractCatalog(TablesCase):
 
 class GoodsCatalog(TablesCase):
     def test_buy_sell_margin(self):
-        """UP-R17, worked by hand: Titanium's lowest dated buy is 7,100 at two places (the newer day
+        """The goods' buy, worked by hand: Titanium's lowest dated buy is 7,100 at two places (the newer day
         wins); its highest dated sell 9,400 (the 9,999 has no day, -5 and True are no figure)."""
         doc = goods_answer(self.ref(prices=PRICES))[0]
         rows = {r["key"]: r for r in doc["rows"]}
@@ -1024,7 +1023,7 @@ class GoodsCatalog(TablesCase):
         self.assertEqual(loose_numbers(doc["rows"]), [])
 
     def test_the_lowest_buy_and_the_highest_sell_of_different_figures(self):
-        """UP-R17 with figures that differ (review F1): of two dated buys the lower wins whatever
+        """The goods' buy with figures that differ (review F1): of two dated buys the lower wins whatever
         their order or days, of two dated sells the higher."""
         prices = {"commodities": {"Iron": {"rows": [_price("place-a", 900, 400, "2026-12-03"),
                                                     _price("place-b", 700, 1200, "2026-11-30"),
@@ -1085,7 +1084,7 @@ class GoodsCatalog(TablesCase):
 
 # What a terminal sells (`RefData.sells`), whether the table trades at a place (`trades_at`), the goods
 # catalog's row for one commodity (`catalogs.goods_row`), a picked good's card (`goods_card`) and the
-# words of `prices_from` (UPDATES phase 4, stage CG1b part L; rulings U105, U106, U107, U111).
+# words of `prices_from` (stage CG1b part L; rulings U105, U106, U107, U111).
 
 SELLS = {"terminals": {"1": {"terminal": "T1", "type": "commodity", "place": "example-outpost", "system": "Stanton"}},
          "commodities": {
@@ -1455,7 +1454,7 @@ class RealTable(unittest.TestCase):
         cls.raw = json.loads((config.REFERENCE_DIR / "briefs.json").read_text(encoding="utf-8"))
 
     def test_family_in_the_tables_spelling(self):
-        """§10 item 2."""
+        """A key read back in the table's spelling."""
         f = self.ref.family("BOUNTY-HUNTERS-GUILD/SHIP-BOUNTY/SHIP/LAWFUL")
         self.assertEqual(f["key"], "bounty-hunters-guild/ship-bounty/ship/lawful")
         self.assertEqual(f["shape_word"], "Ship bounty")
@@ -1476,7 +1475,7 @@ class RealTable(unittest.TestCase):
             key = self.raw["contracts"][internal]["encounter"]
             if key is None:
                 self.assertIsNone(b["contract"]["encounter"])
-            else:   # stage FW2c: the table's encounter under the row's key, without `classes` (UP-R12)
+            else:   # stage FW2c: the table's encounter under the row's key, without `classes`
                 self.assertEqual(b["contract"]["encounter"],
                                  {k: v for k, v in self.raw["encounters"][key].items()
                                   if k not in ("classes", "classes_src")})
@@ -1492,7 +1491,7 @@ class RealTable(unittest.TestCase):
         self.assertTrue(listed)
 
     def test_the_contract_catalog(self):
-        """UP-R15's bound (T6, first measured 2026-12-06 at 95,819 bytes for build 4.10.201.48085 with
+        """The catalog's size bound (T6, first measured 2026-12-06 at 95,819 bytes for build 4.10.201.48085 with
         no pay.json; with ruling U38's group keys 106,105 bytes without a pay.json and 110,561 with this
         PC's; with FW3b's three scales and site cells 106,165 and 110,621). The bound is 130,000 since FW3b (ruling
         U38 point 7): its measured figure plus 15 %, rounded up to the next 10,000, room for the site
@@ -1513,7 +1512,7 @@ class RealTable(unittest.TestCase):
 
     def test_group_marks_on_the_real_table(self):
         """Ruling U38 on the committed table: each row's marks worked out again from the raw rows by
-        the three-scale rule (UP-R16), with lines of its own."""
+        the three-scale rule, with lines of its own."""
         data, _rev = catalogs.build_contracts(self.ref)
         doc = json.loads(data.decode("utf-8"))
         by = {}
@@ -1563,7 +1562,7 @@ class RealTable(unittest.TestCase):
                          "the two group-content families, each of one contract, are the last two rows")
 
     def test_site_cell_agrees_with_the_family_counts(self):
-        """UP-R62 on the committed table (ruling U44): every family whose `site` is not null has a
+        """The site cell on the committed table (ruling U44): every family whose `site` is not null has a
         cell that agrees with its own counts (`site_cell_disagreements`). Skipped while the table
         holds no sites (built before stage FW2b)."""
         if not self.raw.get("sites"):
@@ -1573,7 +1572,7 @@ class RealTable(unittest.TestCase):
         self.assertEqual(site_cell_disagreements(doc["rows"], self.raw["families"]), [])
 
     def test_the_goods_catalog_on_this_pcs_price_table(self):
-        """UP-R15's bound for the goods catalog, which the stage sets from its measurement: that plus a
+        """The size bound for the goods catalog, which the stage sets from its measurement: that plus a
         fifth, rounded up. T6 measured 145,795 bytes, 124 rows (2026-12-06, from this PC's git-ignored
         data/reference/prices.json of 2026-11-27), so 180,000. Stage CG1b gave every figure of a row's
         `at` its day (DK2, `buy_date` / `sell_date`) and the catalog `goods_text` (DK3): measured again
@@ -1910,7 +1909,7 @@ class FamilyCard(TablesCase):
 
     def test_a_part_keeps_the_whole_familys_site(self):
         """Review T469 F3: the card of a part (an `up_to`) of an on-foot family keeps the whole family's
-        site cell, as it keeps `offered` (§5.3.5)."""
+        site cell, as it keeps `offered`."""
         d = self.doc()
         d["families"][FAM_FOOT]["tiers"] = {"Easy": 1, "Hard": 1}
         d["contracts"]["Gang_Eliminate_Agree"]["tier"] = "Easy"
@@ -2010,7 +2009,7 @@ class RealTableCards(unittest.TestCase):
         cls.ships = json.loads((config.REFERENCE_DIR / "ships.json").read_text(encoding="utf-8"))["ships"]
 
     def test_stock_fit(self):
-        """[seen 2026-12-08] the Liberator and the M80 as UPDATES §5.3.10 and ruling U83 give them; every
+        """[seen 2026-12-08] the Liberator and the M80 as ruling U83 gives them; every
         class answers its row's `fit` exactly, and no mount of any answer is None (the slimming hook's
         trap: a mount's values are all numbers, as the cargo grids' are)."""
         lib = {"guns": [], "racks": [{"size": 4, "n": 4}], "shields": [{"size": 3, "n": 2}],
@@ -2115,7 +2114,7 @@ class Req:
 
 
 class InService(Case):
-    """UP-R15 in the service: built once per run at the start of start_reading, outside the lock;
+    """The catalogs in the service: built once per run at the start of start_reading, outside the lock;
     the 503s; `hints.catalog_revs`; stage FW1's contracts group judged by the committed table."""
 
     def started(self, ref=None, build=True):
@@ -2231,7 +2230,7 @@ class InService(Case):
         self.assertEqual(svc._api_picks_group(Req({"group": "contracts", "items": [{"key": "no/such/family/-"}]}))[0], 400)
 
 
-# ---------------------------------------------------------------------------- blueprints (stage AC1: UP-R56, the catalog)
+# ---------------------------------------------------------------------------- blueprints (stage AC1: the catalog)
 
 SHARE1, SHARE2 = "Example_Pool_Share1", "Example_Pool_Share2"   # two invented pools that share one blueprint
 DRIVE = "qdrv-s03-example-drive"
@@ -2247,7 +2246,7 @@ def _bprow(key, name="Example Thing", kind="armor", slot=None, size=None, time_s
 
 
 def blueprints_doc():
-    """An invented blueprint table: the plan's example row (§7.9) in two pools; a row with no time, needs or
+    """An invented blueprint table: the example row in two pools; a row with no time, needs or
     pools; two keys with one normal form; a row in a pool no contract hands out."""
     return {"_meta": {"build": "4.10.201.48085", "change": CHANGE, "generated_by": "invented", "lookup": "invented",
                       "counts": {"blueprints": 5}},
@@ -2378,7 +2377,7 @@ class BlueprintLookups(TablesCase):
 
 
 class BlueprintCatalog(TablesCase):
-    """The blueprint catalog (stage AC1, §5.4, §7.9)."""
+    """The blueprint catalog (stage AC1)."""
 
     def answer(self, doc=None, briefs=None):
         t = self.tables(briefs=shared_briefs() if briefs is None else briefs)

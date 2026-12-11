@@ -1,4 +1,4 @@
-"""The logon task (BUILD-HISTORY §6 "Starts by itself" and "One way in", §7, §14 item 1, §15): the service
+"""The logon task: the service
 starts by itself when the user signs in to Windows, and comes back within five minutes if it dies.
 
 `install` registers one Task Scheduler task from an XML definition (`task_xml`):
@@ -14,12 +14,12 @@ starts by itself when the user signs in to Windows, and comes back within five m
 - one action: `pythonw.exe` beside the running Python, arguments
   `dashboard\\scdash.py run --background` (plus `--data "<folder>"` for a data folder that is not
   the checkout's own), working directory the repo root. The script is given relative to it, so no
-  space of the repo's path is in the arguments (BUILD-HISTORY §14 item 1).
+  space of the repo's path is in the arguments.
 
 The command is `schtasks`, run by its full path under System32, with an argument list, a timeout,
 no console window and the null device for input (`run`, the one place a program is started here).
 It is decided by its exit code only: its words are in the user's language. Only the commands run
-it: the service never does (BUILD-HISTORY §6: starting a program on a timer costs more than its budget),
+it: the service never does (starting a program on a timer costs more than its budget),
 and `scdash.service` does not import this module.
 
 **The seams** (the tests): `SCDASH_SCHTASKS` names the scheduler program. Unset, it is System32's
@@ -152,7 +152,7 @@ def task_name(data_dir):
     """`SC Dashboard` for the checkout's own data folder; `SC Dashboard <8 hex digits>` for any
     other, the digits from a hash of the folder, so no other instance can replace the live one's
     task. Always derived from the folder, never read from data/task.json, which every account on
-    the PC can write (BUILD-HISTORY §8)."""
+    the PC can write."""
     if is_default(data_dir):
         return NAME
     return "%s %s" % (NAME, hashlib.sha256(_key(data_dir).encode("utf-8")).hexdigest()[:8])
@@ -448,12 +448,12 @@ def query_xml(name):
 
 
 def delete(name):
-    """`/Delete /F`: exits 1 when there is no such task [seen by the research agent, BUILD-HISTORY §6]."""
+    """`/Delete /F`: exits 1 when there is no such task [seen by the research agent]."""
     return run(["/Delete", "/TN", name, "/F"])
 
 
 def run_task(name):
-    """`/Run`: asks the scheduler to start the task now, so it knows the instance (BUILD-HISTORY §6)."""
+    """`/Run`: asks the scheduler to start the task now, so it knows the instance."""
     return run(["/Run", "/TN", name])
 
 
@@ -525,7 +525,7 @@ def read_info(data_dir):
 
 
 def write_info(data_dir, info):
-    """Write data/task.json (atomically, never through a junction or a link: BUILD-HISTORY §8)."""
+    """Write data/task.json (atomically, never through a junction or a link)."""
     from .service import link_on_the_way, write_json
     data = Path(data_dir).resolve()
     data.mkdir(parents=True, exist_ok=True)

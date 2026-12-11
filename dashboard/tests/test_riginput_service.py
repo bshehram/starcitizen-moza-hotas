@@ -1,5 +1,5 @@
-"""Stage M2: the rig's inputs inside the service (dashboard/CLAUDE.md, "The rig's inputs";
-design/modes/MODES.md §2). The service starts the reader's thread only while the game runs and
+"""Stage M2: the rig's inputs inside the service (dashboard/CLAUDE.md, "The rig's inputs").
+The service starts the reader's thread only while the game runs and
 `rig_input.enabled` is true, takes its rising edges each turn into the operator mode
 (`operatormode.Tracker`), each with the foreground window's process id: a press made while another
 window is in front makes the mode unknown (stage H2, `PressesOutsideTheGame`); it resets that mode at
@@ -213,7 +213,7 @@ class TheThreadFollowsTheGame(RigCase):
         self.assertEqual(stub.calls, [], "no game: never started")
         self.probe.on = True
         self.turn(svc)
-        self.assertEqual(stub.calls, [], "not before this run's joystick list (HID.md §3.5, `TheGate`)")
+        self.assertEqual(stub.calls, [], "not before this run's joystick list (`TheGate`)")
         new_game_log(self.inst)
         self.turn(svc)
         self.assertEqual(stub.calls, ["start"])
@@ -722,7 +722,7 @@ def new_game_log(inst, stamp="2026-11-27T01:00:00.000Z", joysticks=True):
 
 
 class TheGate(RigCase):
-    """HID.md §3.5 and §5 test 16 (review T182 finding 1): the reader starts only once the log session
+    """Review T182 finding 1: the reader starts only once the log session
     that began after the game appeared has logged its joystick list."""
 
     def test_16_the_last_session_s_joystick_list_never_starts_the_reader(self):
@@ -776,7 +776,7 @@ class TheGate(RigCase):
 
 
 class NoKeyAnywhere(RigCase):
-    """HID.md §5 test 12: a key (a device's interface path) never reaches the service's log, `status`
+    """A key (a device's interface path) never reaches the service's log, `status`
     or `state.json`: a real reader over `HidBackend` on test_riginput's fakes, its paths marked."""
 
     def test_12_a_key_is_never_logged_or_in_status(self):
@@ -834,7 +834,7 @@ class TheLeakList(RigCase):
 # ---------------------------------------------------------------------------- 8. stage H2: presses made outside the game
 
 class PressesOutsideTheGame(RigCase):
-    """Stage H2 (design/modes/HID.md §6, the user's "Show unknown"): a press made while another window
+    """Stage H2 (the user's "Show unknown"): a press made while another window
     is in front makes the operator mode unknown (as `Tracker.reset`) until the next press made with
     the game in front; no foreground window, and game ids not known, count as outside; only a count
     reaches `status`, and no process id reaches the log."""

@@ -415,8 +415,8 @@ def _rule(test):
 
 
 # Stage RC1 (ruling U126): key -> (ok, value) for the eleven keys of the contract tracker, Combat, Cargo
-# and Crafting. A value of another type or out of bounds is a fault, counted, and not written (UP-R46:
-# the writer refuses; it does not trust the projection).
+# and Crafting. A value of another type or out of bounds is a fault, counted, and not written (the
+# writer refuses; it does not trust the projection).
 PAGE_RULES = {
     "held": _rule(_page_count), "trades": _rule(_page_count), "cards": _rule(_page_count),
     "pinned": _rule(lambda v: v is None or isinstance(v, bool)),

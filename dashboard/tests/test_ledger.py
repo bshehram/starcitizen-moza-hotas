@@ -1,7 +1,8 @@
-"""The ledger (UPDATES §6.5, stage FW5): `scdash/ledger.py`, the service's walk over the session
+"""The ledger (stage FW5): `scdash/ledger.py`, the service's walk over the session
 summaries (`service.ledger_walk`), the hints `ledger`, `carried_ids` and `carried_for`, the route
-`POST /api/contracts/dismiss` and the user block's `tracker` key. UP-R23 to R26, UP-R6 with a real
-carried row, and §10 item 11.
+`POST /api/contracts/dismiss` and the user block's `tracker` key: which contracts are carried and when
+they leave, the history counts, unreadable or oversized summaries skipped and counted, and a pin on a
+real carried row.
 
 Every summary here is invented, in a temporary folder: no real summary's content is in this file.
 """
@@ -379,7 +380,7 @@ class InService(tw.WiringCase):
         sid = svc.reader.state.session["id"]
         self.assertEqual((svc.board_hints["carried_ids"], svc.board_hints["carried_for"]), ([M(1), M(2)], sid))
         self.assertEqual(svc.board_hints["carried_ids"],
-                         [r["id"] for r in svc.board_hints["ledger"]["carried"]["rows"]], "UP-R26")
+                         [r["id"] for r in svc.board_hints["ledger"]["carried"]["rows"]], "the carried ids are the ledger's carried rows")
         pin = tw.board(svc)["picks"]["pin"]
         self.assertEqual((pin["waiting"], pin["dropped"]), (True, False))
         self.assertNotIn(M(1), json.dumps(tw.board(svc)["picks"].get("contracts")), "never among the held")

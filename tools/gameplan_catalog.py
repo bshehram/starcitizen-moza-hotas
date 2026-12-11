@@ -15,7 +15,7 @@ SCMDB extract, so the tracked table is game data alone and the same on a clone w
 The table's fields are described in its own _meta.lookup (CRAFTING_LOOKUP below).
 
 Its `blueprints` command writes dashboard/reference/blueprints.json (tracked) for the dashboard's Crafting
-view and blueprint table (dashboard/UPDATES.md §7.9): one row per player blueprint, with what it makes,
+view and blueprint table: one row per player blueprint, with what it makes,
 the first tier's time and needs, the stats the needs' quality moves and the pools that hold it. Built the
 same way, from the game alone (never the SCMDB extract, nothing under gameplan/). Not to be confused with
 gameplan/data/ref/blueprints.json, the whole catalog `build` writes for the game plan page. Its fields are
@@ -1415,7 +1415,7 @@ def cmd_dashboard(args):
 
 # =========================================================================== the dashboard's blueprint table
 # `blueprints` writes dashboard/reference/blueprints.json (tracked): one row per player blueprint, for the
-# dashboard's Crafting view and its blueprint table (dashboard/UPDATES.md §7.9, stage AC1; rulings U119, U120).
+# dashboard's Crafting view and its blueprint table (stage AC1; rulings U119, U120).
 # Built as `dashboard` builds, with Builder(src, ores, {}): no SCMDB extract, nothing of gameplan/.
 BLUEPRINTS_FILE = ROOT / 'dashboard' / 'reference' / 'blueprints.json'
 BLUEPRINTS_LOOKUP = (

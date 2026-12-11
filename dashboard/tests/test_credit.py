@@ -1,4 +1,4 @@
-"""Credit (BUILD-HISTORY §5, §13): every file holding code copied from another project is listed in
+"""Credit: every file holding code copied from another project is listed in
 dashboard/THIRD_PARTY_NOTICES with its copyright line and the license text, and every file
 listed there really carries that copyright line."""
 import re
@@ -45,7 +45,7 @@ class CreditTest(unittest.TestCase):
     def test_no_unlisted_file_names_the_project(self):
         listed = {lib.DASHBOARD.parent / r for r in re.findall(r"^- (dashboard/\S+)$", self.text, re.M)}
         for p in python_files():
-            if p not in listed and p.name != "PLAN.md":
+            if p not in listed:
                 self.assertNotIn("archelium", p.read_text(encoding="utf-8"), p.name)
 
 

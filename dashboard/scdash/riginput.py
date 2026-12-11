@@ -1,14 +1,14 @@
-"""Stage M2: the rig's own buttons, read only (design/modes/MODES.md §1, §2; dashboard/CLAUDE.md,
+"""Stage M2: the rig's own buttons, read only (dashboard/CLAUDE.md,
 "The rig's inputs"). The operator rule that turns them into a mode is `scdash/operatormode.py`.
 
 **Not to be switched on yet** (the user, 2026-12-02, about 2 PM): `rig_input.enabled` stays false
 until a cheaper reader is designed, built and measured. The first backend, winmm's, cost about 2 to
 4.5 % of one core while its thread ran [seen 2026-12-02, T171] and is gone (its code is in the
-history, `5f0e1d5`). `HidBackend` (stage H1, design/modes/HID.md) reads the MTQ and the AB6 as USB HID
+history, `5f0e1d5`). `HidBackend` (stage H1) reads the MTQ and the AB6 as USB HID
 devices instead. The hands-on check is done (2026-12-02); switching it on in the live config waits
 for stages H1 and H2 on `main` (the user's word, 2026-12-02, 6:58 PM, read by the lead).
 
-**The backend** is the only part that touches a device. Its interface (HID.md §3.1, review T175's
+**The backend** is the only part that touches a device. Its interface (review T175's
 four gaps closed):
 
 - `find(names)` -> `{name: key or None}` for the names given only (the devices the thread does not
@@ -24,7 +24,7 @@ four gaps closed):
   It may raise, counted as a failed read.
 - `release(key)`: the thread calls it every time it drops a device; a key not held is a no-op.
 - `close()`: called once, in a `finally` at the end of the thread, whatever ends it; idempotent.
-- `foreground()` (stage H2, HID.md §6): the foreground window's process id, or None (no foreground
+- `foreground()` (stage H2): the foreground window's process id, or None (no foreground
   window, or the look failed). Called by the thread only at a poll that found a rising edge, never at
   any other poll. It may raise, counted, and the poll's edges then carry None. A backend without it
   gives None for every edge.
@@ -41,9 +41,9 @@ before the game runs.
   every state in the window replaces the baseline, so a knob resting on a detent (never sent to the
   game) is never a press, even from a device whose first state comes late. `NOT_YET` is neither a
   failure nor a baseline.
-- **The poll** is POLL_HZ, 20 a second (HID.md D2): the thread's own wake-ups were most of the cost
+- **The poll** is POLL_HZ, 20 a second: the thread's own wake-ups were most of the cost
   [seen 2026-12-02, T174 probes F and G], and the HID backend looks at every report queued since the
-  last poll, so a press shorter than a poll is still seen (HID.md §3.3 step 6: one about 18 ms or
+  last poll, so a press shorter than a poll is still seen (one about 18 ms or
   shorter can fall in the gap between the device's queue of 32 reports and the next poll). The thread
   sleeps with `time.sleep` (a high-resolution wait on Windows since Python 3.11; cheaper per wake-up
   than `Event.wait` [seen, probe F]). It runs only while the service says so (the game running, the
@@ -53,7 +53,7 @@ before the game runs.
   service's next turn (`take`); `status()` says only whether the thread runs and which devices are
   found. No button state and no key reaches a file, a log or `status`. The poll intervals
   (`intervals`, `interval_max`, `interval_stats()`) are kept for a measurement only.
-- **Each edge carries the foreground window's process id** (stage H2, design/modes/HID.md §6, the
+- **Each edge carries the foreground window's process id** (stage H2, the
   user's "Show unknown"): at a poll that found one or more rising edges the thread asks the backend
   once (`foreground()`: two read-only user32 calls, no handle to any process) and queues every edge of
   that poll with the answer, so `take()` gives (device, button, process id or None). The edges of
@@ -136,7 +136,7 @@ LEARN_FAULT = "the button field could not be read"   # a raise while learning a 
 RIGSTAT_SECONDS = 10                          # a `rigstat` line a device this often
 RECORD_BUTTONS = 128                          # usages 1 to 128 of report id 1, one run of 128 bits
 _ALL_BUTTONS = (1 << RECORD_BUTTONS) - 1
-REPORT_NS = {MTQ: 1_000_000, AB6: 1_036_000}  # a report's period [seen 2026-12-02, HID.md §1: 1,000.2 and 965.4 a second]
+REPORT_NS = {MTQ: 1_000_000, AB6: 1_036_000}  # a report's period [seen 2026-12-02: 1,000.2 and 965.4 a second]
 DEVICE_WORDS = {MTQ: "MTQ", AB6: "AB6"}
 FG_WORDS = ("game", "dash", "other", "none", "unknown")
 AXIS_NAMES = {0x30: "X", 0x31: "Y", 0x32: "Z", 0x33: "RX", 0x34: "RY", 0x35: "RZ", 0x36: "SL0", 0x37: "SL1"}
@@ -236,7 +236,7 @@ _USAGE_ARGS = [ctypes.c_int, wt.USHORT, wt.USHORT, _P(wt.USHORT), _P(wt.ULONG), 
                ctypes.c_char_p, wt.ULONG]
 # Every function the backend calls, with its (restype, argtypes), set once at the load: handles and
 # pointers pointer-wide (HANDLE and c_void_p). Nothing else is ever looked up in these DLLs: no
-# function that writes to a device or asks it for anything (HID.md §3.3), and in user32 nothing that
+# function that writes to a device or asks it for anything, and in user32 nothing that
 # sends a window or a process anything (stage H2).
 _SIGNATURES = {
     "cfgmgr32": {
@@ -266,7 +266,7 @@ _SIGNATURES = {
         "CancelIoEx": (wt.BOOL, [wt.HANDLE, _P(_OVERLAPPED)]),
         "WaitForSingleObject": (wt.DWORD, [wt.HANDLE, wt.DWORD]),
     },
-    # Stage H2 (HID.md §6, rule 3): the foreground window's process id, read only. Loaded on its own,
+    # Stage H2: the foreground window's process id, read only. Loaded on its own,
     # at the first `foreground()` (a poll that found an edge), through the same `loader` seam; an
     # HWND is pointer-wide (c_void_p), the id comes back through a DWORD given by reference.
     "user32": {
@@ -362,7 +362,7 @@ class _Device:
 
 
 class HidBackend:
-    """The MTQ and the AB6 read as USB HID devices, read only (design/modes/HID.md §3.3). Made by
+    """The MTQ and the AB6 read as USB HID devices, read only. Made by
     `default_backend()` only off the tests' fence; making one loads nothing: the DLLs are loaded at the
     first `find()`, on the reader's thread, through `loader` (None: `ctypes.WinDLL`, looked up then).
     `devices` lets a measurement look for a product id no device has.
@@ -380,7 +380,7 @@ class HidBackend:
       every report of that id is looked at in order, at the watched buttons' places, and each
       change is handed on in that order, so a press shorter than a poll is a rising edge and a quick
       knob turn's detents come in the order they were passed. What no read can see: a press and
-      release wholly inside the reports a full queue dropped (HID.md §3.3 step 7).
+      release wholly inside the reports a full queue dropped.
     - **Releasing:** every pending read cancelled first (both devices' before any wait), then waited
       for, all within RELEASE_WAIT_SECONDS; a record whose cancel does not complete stays whole in
       `_LEAKED` (at most MAX_LEAKED: while the records kept and the ones held reach it, `find()` opens
@@ -388,7 +388,7 @@ class HidBackend:
     - **Never called:** `WriteFile`, `HidD_SetOutputReport`, `HidD_SetFeature`, `HidD_GetFeature`,
       `HidD_GetInputReport`, `HidD_SetNumInputBuffers`, `HidD_FlushQueue`, `DeviceIoControl`; no open
       asks for more than read access or shares less than read and write.
-    - **The foreground look** (`foreground()`, stage H2, HID.md §6): `GetForegroundWindow` and
+    - **The foreground look** (`foreground()`, stage H2): `GetForegroundWindow` and
       `GetWindowThreadProcessId` from user32, loaded at the first look through the same `loader`;
       no handle to any window or process is opened, nothing is sent. The id is handed to the thread
       and nowhere else.
@@ -1337,7 +1337,7 @@ class RigReader:
                 self._sleep(wait)
 
     def _look(self, backend):
-        """The foreground window's process id for this poll's edges (stage H2, HID.md §6), or None: a
+        """The foreground window's process id for this poll's edges (stage H2), or None: a
         backend without the look, no foreground window, or a look that raised (counted in errors).
         Anything but a positive int is None."""
         look = getattr(backend, "foreground", None)

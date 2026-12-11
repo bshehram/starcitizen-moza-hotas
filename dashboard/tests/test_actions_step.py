@@ -1,5 +1,4 @@
-"""The actions list's start-up step (design/actions/ACTIONS.md §5.5, §7, §8; §10 tests 15 to 23 and
-31 to 37): the record and its rule, the child and its exit codes, its time limit and the service's
+"""The actions list's start-up step: the record and its rule, the child and its exit codes, its time limit and the service's
 wait, the step's own publish, the switch, links on the way, what the service reads from the list,
 a replay, `status`.
 

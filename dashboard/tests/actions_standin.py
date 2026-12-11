@@ -1,4 +1,4 @@
-"""A stand-in for `tools/gamedata.py actions` (design/actions/ACTIONS.md §10, stage B).
+"""A stand-in for `tools/gamedata.py actions` (stage B).
 
 The service's tests name this script in SCDASH_ACTIONS, and the service runs it with the
 builder's own arguments (`actions --p4k ... --mapping ... --rig ... --out ... --time-limit N`).
@@ -36,7 +36,7 @@ def note(path, entry):
 
 
 def how_started():
-    """What the service gave this process (ACTIONS.md §5.5, "The child"), as Windows reports it."""
+    """What the service gave this process, as Windows reports it."""
     out = {"cwd": os.getcwd()}
     if os.name != "nt":
         return out

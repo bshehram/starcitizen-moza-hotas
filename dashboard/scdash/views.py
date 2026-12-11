@@ -1,11 +1,11 @@
-"""One ready-to-draw model per view (BUILD-HISTORY §4, §11; the screens of design/avionics/index.html).
+"""One ready-to-draw model per view (the screens of the chosen design).
 
 Each model holds exactly what its screen shows, already worded and in display units: local
 times, American month-first dates, plain numbers with thousands commas. The page only places
 them. Countdowns and clocks come as `*_ms` epoch milliseconds for the page's one-second timer,
-so a model does not change every second (the service sends only what changed, BUILD-HISTORY §9).
+so a model does not change every second (the service sends only what changed).
 
-Nothing here shows what the log cannot know (BUILD-HISTORY §3): no gauge for cargo aboard, salvage
+Nothing here shows what the log cannot know: no gauge for cargo aboard, salvage
 amounts, shields or hull. Held amounts come from the plan and say "as of" its `updated` time.
 Prices come from data/reference/prices.json when it exists, always with their date.
 
@@ -37,13 +37,13 @@ from .words import hours_minutes, money, number, parse_time, scu, ship_class, sh
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
 MAX_OTHERS = 4
-# Stage TR1, the contract tracker (UPDATES §6; rulings U68, U73). A limit is the most rows a frame
+# Stage TR1, the contract tracker (rulings U68, U73). A limit is the most rows a frame
 # draws; the page's fit counts what a shorter region cannot hold into the group's "+N more".
 MAX_HELD = 8                # `held` rows; `more_held` counts the rest
 MAX_ENDED = 6               # `ended.rows`
 MAX_CARRIED_ROWS = 6        # `carried.rows` and `last.rows`
-# A delivery window's figure and end are worded only once §5.6 gives the record's unit and a clock
-# (UP-R57); until then a window reads "Delivery window: ?" with no `ends_ms`.
+# A delivery window's figure and end are worded only once the record's unit and a clock are
+# known; until then a window reads "Delivery window: ?" with no `ends_ms`.
 DEADLINE_CHECKED = False
 # Sentences for a view that leans on a shape no real game log has shown yet. Kept in the payload
 # (`unverified`); since T221 the page draws only Selling's (how to read a figure), not Cargo's: it
@@ -140,7 +140,7 @@ def current_objective(c):
 
 
 def leading_contract(ctx):
-    """The leading contract (UPDATES §6.4, §6.8; rulings U18, U69): `rules.leading`, the pinned one
+    """The leading contract (rulings U18, U69): `rules.leading`, the pinned one
     while its pin stands, else the one worked last since the newest accept, else the most recently
     touched; None with none active. Now and Mission show it; nothing here works a lead out again."""
     return leading(ctx.state, ctx.f.pin)
@@ -278,7 +278,7 @@ def law_block(ctx):
 
 def materials_block(ctx, names_wanted=None):
     """Needed against held, from the plan's current objective (held is only as fresh as the
-    plan's `updated`, BUILD-HISTORY §10)."""
+    plan's `updated`)."""
     plan = ctx.plan
     obj = planlib.current_objective(plan)
     if not obj or not obj["materials"]:
@@ -414,7 +414,7 @@ ON_OFF = {True: ("On", None), False: ("Off", None)}     # the lights and LAMP: n
 # The master mode's words (stage M1; readouts._master has the rule): this table's own strings, so
 # nothing the stream sent is ever the text.
 MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV"}
-# The operator mode's words (stage M3, design/modes/MODES.md §2, the wording table; the rig's rule is
+# The operator mode's words (stage M3, the design's wording table; the rig's rule is
 # operatormode's): the user's own forms. Mining is MINING until the user has reported the laser's
 # start state (Q7): FRACTURE or EXTRACT only while operatormode.LASER_TRACKING is True.
 # Task T218: QTM, NAV's quantum mode (the user's choice of 2026-12-03, "NAV/QTM", the HUD's own word),
@@ -571,7 +571,7 @@ def _number(v):
 
 
 def _mode(v, rig=None):
-    """The MODE cell (stage M3, design/modes/MODES.md §2's wording table): `v` the model's master
+    """The MODE cell (stage M3, the design's wording table): `v` the model's master
     mode (None in a ground vehicle, which has none: `_ground_vehicle`), `rig` stage M2's operator
     mode (`operatormode.Tracker`'s model, or None when the rig is not read).
 
@@ -618,7 +618,7 @@ def _combat_figures(ctx):
 
 def injury_words(st):
     """The newest standing injury in words, "Severe injury: left arm, tier 2", or None while the state
-    holds no injury (stage AC2b, UPDATES §7.13). Combat's `health` and Now's `health` both read it, so
+    holds no injury (stage AC2b). Combat's `health` and Now's `health` both read it, so
     the two say the same. At most 125 characters, under MAX_LINE: the injury line's pattern in
     `events.py` takes a body part of 1 to 100 characters and a tier of one digit."""
     injuries = st.health["injuries"]
@@ -658,9 +658,9 @@ def now_view(ctx):
             "here": here,
             "picked": _guard(lambda: _now_picked(ctx)),
             "contract": contract_block(ctx, leading_contract(ctx), compact=True),
-            # stage AC2b (UPDATES §7.13): Combat's injury words while an injury stands, else None
+            # stage AC2b: Combat's injury words while an injury stands, else None
             "health": _guard(lambda: injury_words(ctx.state)),
-            # stage AC2a (UPDATES §7.9, ruling U125): the picked blueprints and their needs, else None
+            # stage AC2a (ruling U125): the picked blueprints and their needs, else None
             "crafts": _guard(lambda: now_crafts(ctx)),
             "notes": list((plan or {}).get("notes") or []),
             "location": place_words(ctx, loc["code"]) if loc and loc["left"] is None else None}
@@ -889,7 +889,7 @@ def _current_leg(ctx):
     return ctx.run["legs"][i] if i is not None else None
 
 
-# The scan readings list on the Mining and Salvage views (design/scan/SCAN.md, "The data").
+# The scan readings list on the Mining and Salvage views.
 MAX_SCAN_ROWS = 40            # rows over all groups; past it the first in the list's order stay
 MAX_SCAN_GROUPS = 4
 MAX_SCAN_NAME = 40
@@ -1140,7 +1140,7 @@ def _refined(ctx, ore):
 
 
 def _dated_line(head, figures, n=MAX_LINE):
-    """A line of several dated figures (PLAN T277 §4.5, round 5; PICKS.md S6): `figures` are (text,
+    """A line of several dated figures (PLAN T277 §4.5, round 5): `figures` are (text,
     date words). Each figure is dated when their dates differ, "Refinery: Laranite +3% (Oct 24),
     Titanium -2% (Nov 2)"; one date at the end only when every figure shares it and there are at most
     two, "Refinery: Laranite +3%, Titanium -2% (Oct 24)"; three or more always one by one. (line,
@@ -1665,7 +1665,7 @@ def _here_name(ctx):
 
 
 # ---------------------------------------------------------------------------- Combat (stage CB1)
-# UPDATES §7.1 and §7.2 as rulings U85 to U90 leave them: what the game's records hold about the combat
+# Rulings U85 to U90: what the game's records hold about the combat
 # contract the view shows (`brief`), the picked families' cards while it shows none (`after`), the last
 # ships destroyed and lost (`tally.recent`), the ship's stock fit (`ship.fit`) and the last crime
 # (`law.crime`). Each is made in a guard of its own: a part that raises costs that part only.
@@ -1675,7 +1675,7 @@ MAX_RECENT = 3              # `tally.recent` rows (U90)
 MAX_FACTIONS = 3            # factions named on a line, A to Z, then "+N more" (U86)
 BRIEF_CAPTION = "From the game's records"
 FIT_FROM = "stock, from the game's records"
-TURRETS_ONLY = "turrets only"   # an empty `guns` or `missiles` whose class's turrets hold that kind (§11 Q8, M22)
+TURRETS_ONLY = "turrets only"   # an empty `guns` or `missiles` whose class's turrets hold that kind
 CRIME_STAND_IN = "a crime"      # the state's word for a crime its notice did not name (`State._on_crime`)
 SOME_OR_ALL = ("all", "some")   # a family's flag words that tone a card's group and own-people lines (U87)
 HARM_LINES = (("allies", "Allies at the site: do not harm"), ("civilians", "Civilians at the site: do not harm"))
@@ -1782,7 +1782,7 @@ def _group_line(g):
 
 
 def _people_line(p):
-    """The people line (§7.2, ruling U86): "Up to 18 people: Example Gang", "Up to 1 person" (the
+    """The people line (ruling U86): "Up to 18 people: Example Gang", "Up to 1 person" (the
     lead's ruling, Dec 8), "? people" with no `most`; ", 12 at once" after the count only when
     `at_once` is a figure below `most` (or `most` is null); no ": ..." without factions."""
     if not isinstance(p, dict):
@@ -2163,7 +2163,7 @@ def _cargo_grid(ctx, need):
     return {"title": "%s grid" % ctx.f.ship_info["name"], "big": scu(g), "unit": "SCU", "sub": sub}
 
 
-# Stage CG1a, Cargo's model for contracts (UPDATES §7.3, §7.4, §7.11; rulings U98 to U104, U115).
+# Stage CG1a, Cargo's model for contracts (rulings U98 to U104, U115).
 MAX_MANIFEST_STOPS = 16     # `manifest` stop rows over all its places; `manifest.more` counts the rest
 MAX_MANIFEST_PLACES = 8     # `manifest.places`
 MAX_STOPS_THERE = 3         # Travel's `stops_there` lines
@@ -2567,7 +2567,7 @@ def _signed_money(x):
     return ("+" if x >= 0 else "-") + money(abs(x))
 
 
-# Stage CG1b, Cargo's model for trade (UPDATES §7.5, §7.8, §7.11; rulings U98, U106 to U109; the
+# Stage CG1b, Cargo's model for trade (rulings U98, U106 to U109; the
 # addendum's DK1 and DK4). Every price is a dated crowd report (UEX) through `RefData`'s lookups, each
 # dated by its own row (DECISIONS DP-13), and counted only as the goods table counts one (a finite
 # figure above 0 with a day 'YYYY-MM-DD'); every sum of prices is an estimate, worded "est.". Nothing
@@ -3206,7 +3206,7 @@ def idle_view(ctx):
             # plan T539 §5.8: the closing state's block, the same object as the payload's top-level `last`
             # (`last` here is the hello's "Last session ..." line, older than it: the lead's ruling, Dec 9)
             "last_known": _guard(lambda: last_known(ctx)),
-            # stage AC2b (UPDATES §7.12, ruling U124): where each ship of the fleet was last seen
+            # stage AC2b (ruling U124): where each ship of the fleet was last seen
             "fleet": _guard(lambda: fleet_block(ctx)),
             "facts": facts,
             "next": nxt,
@@ -3214,7 +3214,7 @@ def idle_view(ctx):
             "lists": lists}
 
 
-# Stage AC2b (UPDATES §7.12, rulings U124, U125): Idle's fleet block.
+# Stage AC2b (rulings U124, U125): Idle's fleet block.
 MAX_FLEET = 6                 # `fleet.rows`; `more` counts the rest
 FLEET_WORDS = {"seat_left": "Seat left", "ship_retrieved": "Retrieved", "vehicle_destroyed": "Destroyed",
                "stowed": "Stored", "quantum_target": "Quantum route set"}
@@ -3233,7 +3233,7 @@ def _fleet_candidates(ctx):
     they win a tie (`fleet_block`). Anything that is not a dict is passed over; the caller drops a
     candidate whose time is not a time. A place that names the user's own parked ship is left out
     (the lead's ruling on AC2b's report, T582): "Seat left at your parked Anvil Liberator" reads too
-    close to "aboard" (§7.12). The state's marker is `names.is_marker(at)`; the ledger's place is a
+    close to "aboard". The state's marker is `names.is_marker(at)`; the ledger's place is a
     text starting "your parked" (`PARKED_WORDS`, in any case), the words `State.place_word` and
     `names.name` give a marker."""
     st = ctx.state
@@ -3266,7 +3266,7 @@ def fleet_block(ctx):
     vehicle id, and two rows would read as two ships. The text is the event's words, the place, the
     time ("Seat left at Example Station, Nov 30, 3:05 PM"); the place is cut to MAX_NAME_TEXT so the
     time always shows, and the whole stays under MAX_LINE (17 + 4 + 60 + 2 + 16 characters). No word
-    says a ship is aboard another or asks for a claim (§7.12, §11 (a))."""
+    says a ship is aboard another or asks for a claim."""
     best = {}
     for cls, event, t, place in _fleet_candidates(ctx):
         if not isinstance(cls, str) or not _a_time(t):
@@ -3292,7 +3292,7 @@ def fleet_block(ctx):
 
 
 def _idle_picked(ctx):
-    """Idle's "Picked" line (PLAN T277 §4.5; UPDATES §7.9, stage AC2a): "Laranite 600+, Titanium ·
+    """Idle's "Picked" line (PLAN T277 §4.5, stage AC2a): "Laranite 600+, Titanium ·
     place: Lyria (picked Nov 30, 4:04 PM) · craft: Example Drive, Example Rifle"; "Place: Lyria (...)"
     or the ores alone, each with " · craft: ..." after it when blueprints are picked; "Craft: Example
     Drive, Example Rifle" with only blueprints picked; None when nothing is picked. The blueprint names
@@ -3317,7 +3317,7 @@ def _idle_picked(ctx):
     return front + rest + CRAFT_PART + crafts
 
 
-# Stage AC2a (UPDATES §7.9, §11 Q5, UP-R41, UP-R58; rulings U120, U125): the Crafting view's model, Now's
+# Stage AC2a (rulings U120, U125): the Crafting view's model, Now's
 # `crafts` and the blueprint names on Idle's "Picked" line. Nothing here comes from the log, and no text
 # says what the user owns or holds. `crafting` is in plan.VIEWS since stage AC3 part V: picked by hand only, no rule
 # chooses it.
@@ -3512,11 +3512,11 @@ def _item_card(ctx, item):
 
 
 def crafting_view(ctx):
-    """The Crafting view's model (UPDATES §7.9, UP-R41; dashboard/STATE.md "crafting"): one card for each
+    """The Crafting view's model (dashboard/STATE.md "crafting"): one card for each
     picked blueprint (`ctx.picks["crafts"]`) in the picked order, each made in a guard of its own (a fault
     costs that card alone), an item the table lacks skipped; at most MAX_CRAFT_CARDS, `more` counting the
     rest. `table_missing` with no blueprint table, `nothing_picked` when the table was read and nothing is
-    picked; `picked_text` and `left_out` are the group's. Sent since stage AC3 part V, on a hand pick only (UP-R58)."""
+    picked; `picked_text` and `left_out` are the group's. Sent since stage AC3 part V, on a hand pick only."""
     grp = _picks(ctx).get("crafts")
     grp = grp if isinstance(grp, dict) else {}
     left = _whole(grp.get("left_out"))
@@ -3576,13 +3576,13 @@ def now_crafts(ctx):
 
 
 def reference_view(ctx, mode="flight", auto="now"):
-    """The rig's reference cards (BUILD-HISTORY §4 item 18). The cards themselves are a static file the
+    """The rig's reference cards. The cards themselves are a static file the
     page loads; this says only which mode to open them on and what the rules would show."""
     return {"view": "reference", "mode": mode, "auto": auto}
 
 
 # ---------------------------------------------------------------------------- the contract tracker
-# Stage TR1 (UPDATES §6, rulings U64 to U69, U72 to U76) made the model; stage TR2 turned the view
+# Stage TR1 (rulings U64 to U69, U72 to U76) made the model; stage TR2 turned the view
 # `contracts` on with the page that draws it (`contracts` in plan.VIEWS, rules.TRACKER_ON True), so a
 # payload carries `contracts_view` when the rules or a hand pick choose it. Every view's contract block
 # carries `contract_row`'s keys (TR1's nine, TR2's `obj_n`, `obj_of` and `progress`).
@@ -3599,7 +3599,7 @@ SITE_WHERE = {"indoors": "Indoors", "mixed": "Partly indoors", "open": "In the o
 SITE_OWN = {(False, False): "No people of the site's own",
             (True, True): "The site's own people are not hostile by default",
             (True, False): "The site's own people are hostile by default",
-            (None, False): "The site's own people, if any, are hostile by default"}   # UP-R63; else "?"
+            (None, False): "The site's own people, if any, are hostile by default"}   # else "?"
 END_WORDS = {"complete": "Complete", "failed": "Failed", "abandoned": "Abandoned", "withdrawn": "Withdrawn"}
 END_TONES = {"complete": "ok", "failed": "bad"}        # ruling U80: an ended row's `tone`; null for any other
 
@@ -3646,7 +3646,7 @@ def _where(c, cur):
     """(the row's `where`, the place before its cut): the place the row's own objective `cur` names
     (`current` true, ruling U78), else the newest objective, open ones first, that names one (`current`
     false); (None, None) with none. A withdrawn objective is never asked, as `_progress` leaves it out
-    (the lead's ruling on review T429 F5). Nothing from a marker, the giver or a table (UPDATES §6.2)."""
+    (the lead's ruling on review T429 F5). Nothing from a marker, the giver or a table."""
     objs = [o for o in reversed(c["objectives"]) if o["state"] != "withdrawn"]
     tries = ([(cur, True)] if cur and cur["state"] != "withdrawn" else []) + \
         [(o, False) for o in [o for o in objs if o["state"] == "active"] + [o for o in objs if o["state"] != "active"]]
@@ -3658,7 +3658,7 @@ def _where(c, cur):
 
 
 def _time(row):
-    """A delivery window from the brief row's `deadline` (UP-R57): no figure and no end while
+    """A delivery window from the brief row's `deadline`: no figure and no end while
     DEADLINE_CHECKED is False; `expected` is worded nowhere."""
     if not isinstance(row, dict) or _num(row.get("deadline")) is None:
         return None
@@ -3666,7 +3666,7 @@ def _time(row):
 
 
 def _pay(ctx, c, row):
-    """(pay, pay_from) by §5.3.9's order (UP-R54): the log's award, the record's fixed figure, SCMDB's
+    """(pay, pay_from) in this order: the log's award, the record's fixed figure, SCMDB's
     estimate ("est."), else (None, None). A figure of the record or the estimate counts above 0; the log's
     counts from 0 (`_award`: below 0 is as no award, review T429 F4)."""
     r = _num(_award(c))
@@ -3734,7 +3734,7 @@ def _partial(row):
 
 
 def _payout(ctx, c, b):
-    """`payout` (UPDATES §6.2, ruling U64): {"pay", "pay_from", "rep", "blueprints", "partial"}, each
+    """`payout` (ruling U64): {"pay", "pay_from", "rep", "blueprints", "partial"}, each
     null when not known. `b` is `RefData.brief`'s answer or None."""
     row = (b or {}).get("contract") or {}
     fam = (b or {}).get("family") or {}
@@ -3827,7 +3827,7 @@ def _brief(ctx, c, b, place):
 
 
 def contract_row(ctx, c, order=None):
-    """One held contract's row of the tracker (UPDATES §6.2 as rulings U64 to U76 leave it). `order`:
+    """One held contract's row of the tracker (rulings U64 to U76). `order`:
     `_held_order(ctx)` when the caller has it. `payout` and `brief` are each made in a guard of their
     own: a part that raises is null and the rest stands."""
     order = _held_order(ctx) if order is None else order
@@ -3883,7 +3883,7 @@ def _kinds(order):
 
 
 def _small_row(ctx, rid, title, giver, kind_name, counts):
-    """A carried row's shape (UPDATES §6.2): {"id", "title", "giver", "kind_name", "progress", "pinned"}."""
+    """A carried row's shape: {"id", "title", "giver", "kind_name", "progress", "pinned"}."""
     done, open_, failed = (_whole(x) or 0 for x in counts)
     total = done + open_ + failed
     return {"id": rid, "title": title, "giver": giver, "kind_name": kind_name,
@@ -3967,7 +3967,7 @@ def _history(ctx):
 
 
 def contracts_view(ctx):
-    """The contract tracker's model (UPDATES §6.2, §6.6; dashboard/STATE.md "contracts"). Live: every
+    """The contract tracker's model (dashboard/STATE.md "contracts"). Live: every
     active contract in `held`, the leading one first (ruling U73). With no game running: `held` empty,
     the head "No game running", the state's still-active contracts under `last` (ruling U66)."""
     live = bool(ctx.f.live)

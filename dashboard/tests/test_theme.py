@@ -1,16 +1,15 @@
-"""The base color's derivation, pure (design/theme/THEME.md, "Tests that must exist"): what
+"""The base color's derivation, pure: what
 `theme.parse_base` accepts and refuses, and that it never raises; `derive` against the vector
-table, exactly; a sweep of the color wheel against every contrast and distance floor of "The
-numbers, checked"; the status colors the same as the stylesheet's; and the module the same as
-THEME.md's reference module but for what the light look added, its source named.
+table, exactly; a sweep of the color wheel against every contrast and distance floor; the status
+colors the same as the stylesheet's; and the OKLab coefficients' source named.
 
-The light look (design/settings/SETTINGS.md, "Appearance", and its S1 tests): every luminance of
+The light look (stage S1): every luminance of
 `LIGHT` the mirror of the dark one's; the status inks and the look's own accent their `fit`;
 `derive(base, LIGHT)` against its vector table, exactly; the same sweep with `LIGHT`, the inks
 included; and `sheet`, which writes both looks as light-dark() pairs under a color-scheme, with its
 three revisions and the dark sheet for 0,0,255 byte for byte.
 
-No file but style.css and THEME.md is read, no browser, no clock."""
+No file but style.css is read, no browser, no clock."""
 import colorsys
 import hashlib
 import math
@@ -26,9 +25,9 @@ DERIVED = ("--c-bg", "--c-pane", "--c-pane-2", "--c-term", "--c-line", "--c-line
 FIXED = ("--c-ok", "--c-warn", "--c-bad", "--c-warn-tint", "--c-bad-tint", "--c-bad-hatch", "--c-bad-hatch-2",
          "--c-fail-feed", "--c-fail-pane", "--c-fail-line", "--c-on-bad", "--c-claude")
 
-# THEME.md, "Vectors": derive() must return exactly these (the tokens in DERIVED's order).
-# base: (hue, sat, pale, rev, tokens). `rev` is THEME.md's revision of the one-look sheet, which the
-# light look replaced (SETTINGS.md, "The sheet's text, exactly"): kept for the record, not tested.
+# derive() must return exactly these (the tokens in DERIVED's order).
+# base: (hue, sat, pale, rev, tokens). `rev` is the revision of the one-look sheet, which the
+# light look replaced: kept for the record, not tested.
 VECTORS = {
     (0, 0, 255): (264.1, 1.0, 0.0, "r555fe09dd6ba", (
         "#070A0F", "#0C1017", "#11161E", "#090C13", "#1B212D", "#2A3345", "#525F78",
@@ -56,8 +55,8 @@ VECTORS = {
         "#EAEBEF", "#DADAE0", "#B4B6BF", "#A0A1AC", "#9FA4FF", "#484B6F")),
 }
 
-# SETTINGS.md, "Vectors": derive(base, LIGHT) must return exactly these, with the status inks the
-# user picked (4.6:1, 2026-11-28): its "--c-accent, lighter inks" and "pale, lighter inks" rows.
+# derive(base, LIGHT) must return exactly these, with the status inks the
+# user picked (4.6:1, 2026-11-28).
 # base: (pale, tokens)
 LIGHT_VECTORS = {
     (0, 0, 255): (0.0, (
@@ -86,7 +85,7 @@ LIGHT_VECTORS = {
         "#141417", "#222226", "#3C3D44", "#4A4C55", "#450ED0", "#999DC6")),
 }
 
-# SETTINGS.md, "The sheet's text, exactly": the revisions for 0,0,255 under each appearance, and
+# The revisions for 0,0,255 under each appearance, and
 # the dark sheet, 550 bytes.
 REVS_0_0_255 = {"dark": "r0f89c01b895e", "light": "rbc6f05658c14", "system": "r5479b5c9e9fa"}
 SHEET_0_0_255 = (
@@ -216,7 +215,7 @@ class Derive(unittest.TestCase):
 
 
 class Sheet(unittest.TestCase):
-    """SETTINGS.md, "The sheet's text, exactly": `:root{--theme-rev:<rev>;`, color-scheme, the 13
+    """The sheet's text, exactly: `:root{--theme-rev:<rev>;`, color-scheme, the 13
     tokens in the dark record's order as light-dark(<light>,<dark>), `}` and a line feed; the
     revision of the declarations after --theme-rev."""
 
@@ -268,7 +267,7 @@ class Sheet(unittest.TestCase):
 
 
 class LightRecord(unittest.TestCase):
-    """SETTINGS.md, "The light record": the dark look mirrored in contrast around the ground."""
+    """The light record: the dark look mirrored in contrast around the ground."""
 
     @staticmethod
     def mirror(y):
@@ -324,7 +323,7 @@ class DeriveLight(unittest.TestCase):
 
 
 def wheel():
-    """THEME.md's sweep: the HSV wheel at full value, every 2 degrees at four saturations, plus
+    """The sweep: the HSV wheel at full value, every 2 degrees at four saturations, plus
     black, white and a gray."""
     out = [(0, 0, 0), (255, 255, 255), (128, 128, 128)]
     for s in (1.0, 0.5, 0.2, 0.09):
@@ -343,7 +342,7 @@ FLOORS = [(t, g, lo) for t, lo in (("--c-text", 15.0), ("--c-text-2", 8.8), ("--
 
 
 class Sweep(unittest.TestCase):
-    """THEME.md's sweep of the dark look; LightSweep below runs it with LIGHT."""
+    """The sweep of the dark look; LightSweep below runs it with LIGHT."""
     LOOK = theme.DARK
 
     @classmethod
@@ -384,7 +383,7 @@ class Sweep(unittest.TestCase):
 
 
 class LightSweep(Sweep):
-    """The same sweep with LIGHT (SETTINGS.md, "The numbers, checked"): every pair at or above its
+    """The same sweep with LIGHT: every pair at or above its
     floor, the accent as far from each status ink as the dark accent is from each fixed color, and
     the status inks themselves 4.5:1 on the three grounds the page sets marks on (the one
     exception to the page's 7:1 rule for text, the user's pick of 2026-11-28)."""
@@ -400,7 +399,7 @@ class LightSweep(Sweep):
 
     def test_the_accent_stays_apart_from_the_text(self):
         """With the 4.6:1 inks the accent hardly ever goes quiet, so it never comes near the text
-        (SETTINGS.md: 0.200 at worst over 10,082 bases; 0.090 with the deeper inks)."""
+        (the design measured 0.200 at worst over 10,082 bases; 0.090 with the deeper inks)."""
         for base, d in self.results:
             dist = theme.distance(theme.hex_rgb(d["tokens"]["--c-accent"]), theme.hex_rgb(d["tokens"]["--c-text"]))
             self.assertGreaterEqual(dist, 0.200, "accent to text at %s: %.3f" % (base, dist))
@@ -428,27 +427,6 @@ class StatusColors(unittest.TestCase):
 
 
 class TheReferenceModule(unittest.TestCase):
-    def test_theme_py_is_theme_md_s_reference_module(self):
-        """THEME.md says scdash/theme.py is its reference module as it is (the vectors under it are
-        exact). The light look (design/settings/SETTINGS.md, stage S1) inserted its record and words
-        right after DARK and rewrote sheet(), which writes both looks; THEME.md's text is its
-        owner's to bring up to date ("What changes in THEME.md", 2). So: theme.py with that block
-        cut out is THEME.md's module word for word, comments included, up to sheet(); the block
-        holds only the light look's names; and nothing follows sheet()."""
-        md = (lib.DASHBOARD / "design" / "theme" / "THEME.md").read_text(encoding="utf-8")
-        block = re.search(r"```python\r?\n(.*?)```", md.split("### The reference module", 1)[1], re.S).group(1)
-        block = block.replace("\r\n", "\n")
-        module = (lib.DASHBOARD / "scdash" / "theme.py").read_text(encoding="utf-8").replace("\r\n", "\n")
-        head_md, _ = block.split("\ndef sheet(", 1)
-        head, sheet_fn = module.split("\ndef sheet(", 1)
-        start, end = head.index("\n# The light look"), head.index("\ndef parse_base(")
-        self.assertEqual(head[:start] + "\n" + head[end:], head_md, "THEME.md's module, word for word, up to sheet()")
-        added = head[start:end]
-        self.assertNotIn("def ", added)
-        self.assertEqual(re.findall(r"(?m)^([A-Z][\w, ]*?) = ", added),
-                         ["MIRROR_K", "INK_Y, INK_C", "LIGHT", "SCHEMES", "APPEARANCES"])
-        self.assertTrue(all(not ln or ln[0].isspace() for ln in sheet_fn.split("\n")[1:]), "nothing after sheet()")
-
     def test_the_oklab_source_is_named(self):
         """The OKLab coefficients are Björn Ottosson's, public domain: named beside them (the review,
         T034, asked for the line; no license to carry)."""

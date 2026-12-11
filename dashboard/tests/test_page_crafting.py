@@ -1,5 +1,4 @@
-"""Stage AC3 part V (dashboard/UPDATES.md phase 5, §7.9, UP-R45, UP-R58; design/updates/crafting/CRAFTING.md, "Layout":
-Crafting, a card; the AC3 brief's "THE DESIGN", part V): the Crafting view, picked by hand.
+"""Stage AC3 part V: the Crafting view, picked by hand.
 
 - the view is on: in the page's view list (the picker offers it), drawn by its own renderer (`v--crafting`);
 - the cards from the model (STATE.md, "`crafting`"): full with one or two, half cards exactly from three; a card's head,
@@ -247,7 +246,7 @@ class CraftingInTheBrowser(unittest.TestCase):
         self.assertEqual(self.js("window.__trk.errs"), [], "no error on the page")
         self.assertEqual(self.js("window.__guard.markup"), [], "no markup from text")
 
-    # --- UP-R58: the view is on, picked by hand, drawn by its own renderer
+    # --- the view is on, picked by hand, drawn by its own renderer
     def test_r58_the_view_is_on_and_drawn(self):
         self.assertTrue(self.js("!!document.querySelector('button[data-view=\"crafting\"]')"), "the view picker offers Crafting")
         self.show(model([C1]))
@@ -421,7 +420,7 @@ class CraftingInTheBrowser(unittest.TestCase):
         self.click("#view-host .frow", 0)
         self.assertIsNone(self.layer())
 
-    # --- UP-R45: "Pick its ores"
+    # --- "Pick its ores"
     def test_pick_its_ores(self):
         three = [{"ore": "Agricium", "min_quality": 600}, {"ore": "Tungsten", "min_quality": None}, {"ore": "Laranite", "min_quality": 700}]
         card = dict(C1, pick_ores=three)

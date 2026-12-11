@@ -183,7 +183,7 @@ if contain_the_run() not in ("on", "off", "not Windows"):
 # So the run itself has `off`, and so has every process it starts: `cli()` and `Instance.spawn()`
 # set it in their child's environment, and any other start inherits it from here. A test of the
 # step names the stand-in instead (tests/actions_standin.py), in its own process or through the
-# `actions` argument of those two (ACTIONS.md §5.5, "Tests and replays").
+# `actions` argument of those two.
 ACTIONS_ENV = "SCDASH_ACTIONS"
 ACTIONS_STANDIN = Path(__file__).resolve().parent / "actions_standin.py"
 

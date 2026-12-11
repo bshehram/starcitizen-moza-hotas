@@ -1,4 +1,4 @@
-"""Stage 3 in the service (BUILD-HISTORY §12 stage 3, "Left to do" item 2; dashboard/STATE.md, "The
+"""Stage 3 in the service (dashboard/STATE.md, "The
 message and the endpoints"): the board built from the state, the plan and the user block, sent
 beside the stage 2 parts; the four changing routes; the user block across restarts and a
 state.json read late; plan.json picked up; the board rebuilt at next_change_ms and not before;
@@ -156,7 +156,7 @@ class Endpoints(WiringCase):
                              {"key": "theme.appearance", "value": "dark", "x": 1}, {"key": "page.orientation", "value": "up"}],
 "/api/view": [{"view": "nope"}, {"view": 3}, {}, {"view": "mining", "extra": 1}, {"view": "MINING"},
                          {"view": "live"}],
-                         # UP-R58: `crafting` was refused here from stage FW6 until stage AC3 part V drew it
+                         # `crafting` was refused here from stage FW6 until stage AC3 part V drew it
                          # (`contracts` until stage TR2): both are accepted now
            "/api/view/live": [{"view": "now"}, {"x": None}],
            "/api/timers/add": [{"label": "Tea"}, {"minutes": 5}, {"label": "", "minutes": 5},
@@ -205,12 +205,12 @@ class Endpoints(WiringCase):
             self.assertEqual(status, 200, raw)
             self.assertEqual(json.loads(raw)["view"], {"name": "reference", "auto": "idle", "picked": True})
             self.assertEqual(board(svc)["view"]["name"], "reference", "the next message has it")
-            # UP-R58 since stage TR2: the hand-view route takes `contracts`, as committed
+            # Since stage TR2: the hand-view route takes `contracts`, as committed
             status, _, raw = self.post(port, "/api/view", {"view": "contracts"}, token)
             self.assertEqual(status, 200, raw)
             self.assertEqual(json.loads(raw)["view"], {"name": "contracts", "auto": "idle", "picked": True})
             self.assertEqual(board(svc)["view"]["name"], "contracts", "the next message has it")
-            # UP-R58 since stage AC3 part V: and `crafting`, which the route refused until then
+            # Since stage AC3 part V: and `crafting`, which the route refused until then
             status, _, raw = self.post(port, "/api/view", {"view": "crafting"}, token)
             self.assertEqual(status, 200, raw)
             self.assertEqual(json.loads(raw)["view"], {"name": "crafting", "auto": "idle", "picked": True})
@@ -1830,7 +1830,7 @@ class StatusPrivacy(FixCase):
 
 
 # ---------------------------------------------------------------------------- the base color
-# design/theme/THEME.md, "Tests that must exist (stage A)", settings and service.
+# Stage A: settings and service.
 
 GREEN, RED, BLUE = "0,255,0", "255,0,0", "0,0,255"
 _MTIME = [1_700_000_000 * 10 ** 9]
@@ -1911,7 +1911,7 @@ class ThemeSettings(unittest.TestCase):
         self.assertEqual(config.DEFAULTS["theme"], {"base": BLUE, "appearance": "dark"})
 
     def test_a_refused_appearance_is_dark_and_leaves_the_base(self):
-        """Each key of a group is judged alone (SETTINGS.md, "Where each setting lives")."""
+        """Each key of a group is judged alone."""
         for bad in ("Light", "LIGHT", " light", "light ", "auto", "", None, 1, True, ["light"], {"light": 1}, "dark light"):
             s, notes = self.load({"theme": {"base": GREEN, "appearance": bad}})
             self.assertEqual(s["theme"], {"base": GREEN, "appearance": "dark"}, repr(bad))
@@ -1928,7 +1928,7 @@ class ThemeSettings(unittest.TestCase):
 
     def test_every_group_is_judged_key_by_key(self):
         """Not only the theme: a bad key of the window group takes its own default and leaves the
-        other (THEME.md, "Room for a light look": the whole group was refused before)."""
+        other (the whole group was refused before)."""
         s, notes = self.load({"window": {"browser": "msedge", "profile": 5}, "terminal": {"enabled": "yes"}})
         self.assertEqual(s["window"], dict(config.DEFAULTS["window"], browser="msedge"))
         self.assertEqual(s["terminal"], config.DEFAULTS["terminal"])   # stage 4b-B: the block has twelve keys
@@ -2081,7 +2081,7 @@ class ThemeSheet(WiringCase):
         self.assertEqual(out.get("code"), service.EXIT_OK)
 
     def test_the_appearance_changed_under_a_running_instance(self):
-        """SETTINGS.md, S1's service tests: the appearance changed in config.json arrives in the
+        """Stage S1: the appearance changed in config.json arrives in the
         next message with a new revision, and /theme.css carries the new color-scheme."""
         write_config(self.inst.data, {"theme": {"base": GREEN}})
         self.inst.write_log(RUN_A)
@@ -2116,7 +2116,7 @@ class ThemeSheet(WiringCase):
 
 class ThemeLive(WiringCase):
     """The live look: one stat on a turn that runs anyway, a read only on a new signature, and
-    each row of THEME.md's table ("How a change takes effect")."""
+    each way a change takes effect."""
 
     def look(self, svc):
         svc._next_theme_check = 0.0                     # the look is due (it is at most once a second)
@@ -2505,7 +2505,7 @@ class ThemeHeld(WiringCase):
 
 class ThemeFlag(WiringCase):
     """--base on run, start and replay; the file's theme.base is not read for that run, and its
-    theme.appearance still is (SETTINGS.md, "Where each setting lives")."""
+    theme.appearance still is."""
 
     def flagged(self, base, **kw):
         self.inst.write_log(RUN_A)
@@ -2660,7 +2660,7 @@ class ThemeFlag(WiringCase):
 
 
 # ---------------------------------------------------------------------------- the page's layout
-# page.orientation (design/settings/SETTINGS.md, "Layout" and "Where each setting lives", stage S2):
+# page.orientation (stage S2):
 # set in config.json, judged alone, looked at live with the theme, sent as service.page, served as
 # data-orient.
 
@@ -2828,7 +2828,7 @@ class PageLayoutLive(WiringCase):
 
 
 # ---------------------------------------------------------------------------- the settings pop-up's endpoint
-# POST /api/settings (design/settings/SETTINGS.md, "The endpoint", stage S3): one key of the user's
+# POST /api/settings (stage S3): one key of the user's
 # config.json written, the rest of the file as it was; refused, never repaired; then read back
 # through the live look.
 
@@ -2868,7 +2868,7 @@ def key_order(obj, prefix=""):
 
 
 class SettingsReader(unittest.TestCase):
-    """The one reader's doubled-key report (SETTINGS.md: the only change stage S3 makes to config.py)."""
+    """The one reader's doubled-key report (the only change stage S3 makes to config.py)."""
 
     def read(self, raw, doubled):
         with lib.TempDir() as d:
@@ -3187,7 +3187,7 @@ class SettingsEndpoint(WiringCase):
         self.assertEqual(sent_theme(svc)["appearance"], "light", "the loop's next look applies it")
 
     def test_the_look_after_the_write_does_not_trust_the_signature(self):
-        """Two writes of one size within about 1 ms can share a signature (THEME.md, the build's
+        """Two writes of one size within about 1 ms can share a signature (the build's
         review): the look the write runs reads the file whatever its signature says. Here every
         signature is the same: a look that trusted it would read nothing and apply nothing."""
         write_config(self.inst.data, {"theme": {"base": BLUE}})
@@ -3577,7 +3577,7 @@ class PicksInService(WiringCase):
         self.assertEqual(self.saved_user()["picks"]["over"], "run:r1")
 
     def test_a_key_a_later_build_wrote_inside_picks_survives_the_service_and_stays_out_of_the_payload(self):
-        """dashboard/UPDATES.md §12 item 1 (plan review T301): read from state.json, kept through a
+        """Plan review T301: read from state.json, kept through a
         pick, saved again; never sent."""
         later = {"items": [{"name": "Hull scrap"}]}
         self.inst.data.mkdir(parents=True, exist_ok=True)
@@ -3857,7 +3857,7 @@ class LastSeenInService(WiringCase):
         self.assertEqual(svc.board_hints["last_seen"], self.expected())
 
 
-# ---------------------------------------------------------------------------- the pick groups (UPDATES stage FW1)
+# ---------------------------------------------------------------------------- the pick groups (stage FW1)
 
 import test_pickgroups as pg                                   # noqa: E402 - the stand-in tables, the fixtures
 
@@ -3882,7 +3882,7 @@ def hold(svc, mid=pg.M1, cls=None):
 
 
 class PickGroupRoutes(WiringCase):
-    """UP-R1: the three routes take exactly the bodies of §5.8, answer its 400s and 409, need what
+    """The three routes take exactly their bodies, answer their 400s and 409, need what
     the other changing routes need, and a refusal leaves the user block and state.json as they were.
     The server refuses a body naming a field twice on every route (stage FW1, the lead's ruling)."""
 
@@ -4005,7 +4005,7 @@ class PickGroupRoutes(WiringCase):
         self.assertEqual(out.get("code"), service.EXIT_OK)
 
     def test_a_missing_table_is_409_and_the_stored_group_is_the_same_bytes_after_a_run(self):
-        """UP-R4, per group: main's RefData (no family or blueprint lookup) with no prices.json."""
+        """A missing table judges nothing, per group: main's RefData (no family or blueprint lookup) with no prices.json."""
         from scdash import refdata
         seeded = {"ores": [], "ores_at": None, "over": None, "place": None,
                   "contracts": {"items": [{"key": pg.FAM, "up_to": "Hard"}], "at": "2026-11-30T16:10:00.000Z"},
@@ -4032,7 +4032,7 @@ class PickGroupRoutes(WiringCase):
 
 class PickGroupsInService(WiringCase):
     def test_operations_made_while_state_json_is_unread_are_merged_on_top_of_the_file(self):
-        """UP-R2: each of the three operations."""
+        """Each of the three operations is an operation of `apply_user_op`."""
         from scdash import refdata
         self.inst.write_log(MINING_CUT)
         folder = self.inst.data / "state.json"
@@ -4063,7 +4063,7 @@ class PickGroupsInService(WiringCase):
             svc.close()
 
     def test_a_pin_needs_an_active_contract_and_the_service_removes_it_once_dropped(self):
-        """UP-R6 in the service: refused for a contract not held; dropped when the log ends it,
+        """The pin in the service: refused for a contract not held; dropped when the log ends it,
         and removed then; never while a large log is half read; 503 while it is."""
         from scdash.events import ContractComplete
         svc = self.started(MINING_CUT)
@@ -4090,7 +4090,7 @@ class PickGroupsInService(WiringCase):
         self.assertNotIn("pin", self.saved_user()["picks"])
 
     def test_with_a_trade_run_current_goods_picks_set_over_and_the_show_route_switches(self):
-        """UP-R5 at the routes (review of FW1: mutants M20, M22): with a run that has a `trade`
+        """Goods' `over` at the routes (review of FW1: mutants M20, M22): with a run that has a `trade`
         block current, `POST /api/picks/group` for goods stores the plan key as `over`, so the picks
         show; `POST /api/picks/group/show` "plan" shows the plan's goods, "picks" the picks again."""
         from scdash import refdata

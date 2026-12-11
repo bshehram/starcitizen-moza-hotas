@@ -72,9 +72,9 @@ cards' is in root `CLAUDE.md` §8, and the game plan page's in `gameplan/design/
 | What | Where | Worth knowing |
 | --- | --- | --- |
 | How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating the game plan page are the lead's. |
-| The look I chose | `dashboard/design/avionics/` (the mockup I picked: real HTML and CSS) and `dashboard/BUILD-HISTORY.md` §11 (the layout rules; read that section only, the file is 256 KB) | The starting point of everything on the dashboard. |
-| The look as it is built | `dashboard/web/style.css` and `dashboard/web/index.html` | The page as it runs today. The tokens, which are the custom properties at the top of the stylesheet, name the system's type, colors and lines. Read them: a design uses those names. `dashboard/design/theme/THEME.md` says how the colors are themed. |
-| Designs made since | The other folders of `dashboard/design/`, one per feature, each with a design file | How a design file is written here, and what was already decided for that feature. |
+| The look I chose | `dashboard/web/style.css` and `dashboard/web/index.html`, the page as built, and `dashboard/DECISIONS.md` section 5 | The starting point of everything on the dashboard. The layout rules are in `dashboard/CLAUDE.md`, "The page (stage 3, 2026-11-28)". |
+| The look as it is built | `dashboard/web/style.css` and `dashboard/web/index.html` | The page as it runs today. The tokens, which are the custom properties at the top of the stylesheet, name the system's type, colors and lines. Read them: a design uses those names. How the colors are themed is in `dashboard/CLAUDE.md`, "The base color (2026-11-28)" and "The light look (2026-11-28, settings stage S1)". |
+| Designs made since | `dashboard/data/design/`, one folder per feature (git-ignored, on this PC only), and the entries of `dashboard/DECISIONS.md` that record what I chose | How a design file is written here, and what was already decided for that feature. |
 | What was decided and why | `dashboard/DECISIONS.md`, section 5 (*The page and its look*, the PG items) and section 6 (*Settings: color, light look, layout*, the ST items) | The direction, nothing under 18 px, one design system, portrait first; one base color that I can set, and a light look beside the dark one. Check a proposal against them before you bring it. |
 | What a build can and cannot do | `dashboard/CLAUDE.md`, the parts on the page | The built page has a strict Content-Security-Policy: no inline script and no inline style. A look that lives in a mockup's `style` attributes cannot be built as drawn, so keep it in the mockup's stylesheet. |
 | What the view has to show | The plan sections and the design brief your own brief names | The Architect's part: what the view is for, each thing it shows with its data and an example, every state. If your brief names none, ask your lead. |
@@ -105,11 +105,10 @@ Architect's plan carries them: if the brief leaves a state or a field out, that 
 for your lead, not something to fill in. The page, its stylesheet and its scripts are a
 Worker's. The check of your mockup against its brief is a Reviewer's.
 
-**Where your output goes.** Your brief names the place. A design that will be built goes
-under the feature's own folder in `dashboard/design/` when your brief gives you that folder:
-the design file, and the mockup's HTML and CSS. While it is a private draft it goes under
-`dashboard/data/design/`, which is git-ignored. Captures and capture scripts go in your notes
-folder unless your brief says otherwise. When installed, the guard refuses a Designer crew
+**Where your output goes.** Your brief names the place. A design, its mockup's HTML and CSS
+and its captures go under `dashboard/data/design/<feature>/`, which is git-ignored and on this
+PC only: no design file is tracked. Capture scripts go in your notes folder unless your brief
+says otherwise. When installed, the guard refuses a Designer crew
 member's edits to the implementation: the page in `dashboard/web/`, the service, the tools,
 the tests, the generated cards. A mockup is real HTML and CSS, and nothing ships from it.
 
@@ -380,7 +379,7 @@ and a crew of your own.
   Architect or to me. If I ask for the design to be built as well, the building goes to
   Workers from your design files, and a Reviewer checks each build against them.
 - A design's captures go straight to me to choose from, with no review round first (the lean
-  routine in `SCBOT.md`, *Running a crew*); the one I choose is then filed and committed.
+  routine in `SCBOT.md`, *Running a crew*); the one I choose is then recorded in `dashboard/DECISIONS.md`.
 - You commit and push finished, checked work as `SCBOT.md` says, by naming the paths, after
   the privacy scan.
 

@@ -93,7 +93,7 @@ def render_text(reader, summary, tz=None, show_all=False):
     for x in _lines_to_show(reader.all_lines, show_all):
         mark = "!" if x["level"] == "alert" else " "
         # A feed line can name another player (a crime against the user): scrubbed like the
-        # state's own output, so the printout says "another player" (BUILD-HISTORY §8).
+        # state's own output, so the printout says "another player".
         out.append("%s %11s  %s" % (mark, clock(x["t"], tz), st.scrub(x["text"])))
     out.append("")
     out.extend(render_summary(summary, st, tz))

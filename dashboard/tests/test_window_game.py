@@ -1,5 +1,5 @@
 """The service opens the window when the game starts and closes the one it opened itself a few
-minutes after the game exits (BUILD-HISTORY §6 "Follows the game", §8, §15; window.GameWindow).
+minutes after the game exits (window.GameWindow).
 
 No real browser and no visible window: the service runs in this process with the game's process
 check replaced (`Probe`), its displays given (`gamewin.monitors`), and its launcher replaced by a
@@ -459,7 +459,7 @@ class Opening(GameCase):
         self.assertEqual(self.log().count("side monitor's size"), 1)
 
     def test_a_restart_with_the_game_running_and_a_page_that_reconnects_starts_nothing(self):
-        """BUILD-HISTORY §11: a service that restarts mid-session must not open a second window (with the
+        """A service that restarts mid-session must not open a second window (with the
         opening at a service start switched on, as it was before T041)."""
         self.open_at_service_start()
         old = self.fake.start_other(self.profile, self.inst.port, lockfile=True, page=True, page_delay=2.0)
@@ -667,8 +667,8 @@ class TicketWithTheGame(GameCase):
         self.assertEqual(enter(svc, made[0]), (403, None))
 
     def test_with_the_terminal_off_the_window_carries_one_all_the_same(self):
-        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md, "The window's key,
-        whatever the switch"; T083's W1 stops holding): with the switch off the window gets the
+        """Changed on purpose by stage S4 (T083's W1 stops holding):
+        with the switch off the window gets the
         ticket, the drop and the hold, and enter takes the ticket."""
         svc, probe = self.service()
         self.assertFalse(svc.term_on)
@@ -771,7 +771,7 @@ class LauncherProbe(ts.Probe):
 
 
 class WithTheLauncher(GameCase):
-    """Stage L1 (design/modes/MODES.md §3) through the service, with the stand-in window: the RSI
+    """Stage L1 through the service, with the stand-in window: the RSI
     Launcher's exit asks the window the service opened to close, once per exit; a window `open`
     started is never closed. The game-exit delay is 5 min in each, so only the launcher can close."""
 
@@ -2619,7 +2619,7 @@ def notes(gw):
 
 @unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
 class LauncherExit(unittest.TestCase):
-    """Stage L1 (design/modes/MODES.md §3) in `GameWindow` alone: the launcher's exit, what it does
+    """Stage L1 in `GameWindow` alone: the launcher's exit, what it does
     with the game running or not, the hold, a pending close, an opener deciding, the setting off.
     Nothing reaches Windows: `_close` is recorded."""
 

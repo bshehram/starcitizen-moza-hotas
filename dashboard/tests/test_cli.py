@@ -1,4 +1,4 @@
-"""The service commands with real processes (BUILD-HISTORY §6, §7, §13 "Service"): `start` twice leaves
+"""The service commands with real processes: `start` twice leaves
 one instance, `stop` twice is clean, `run` refuses while an instance is healthy, a stale run.json
 does not block a start, a program that is not the dashboard on the port is reported as such (even
 one that claims to be it), a stop stays stopped, a service killed mid-session and started again
@@ -431,7 +431,7 @@ class StatusText(CliCase):
 
 
 class StatusLayout(CliCase):
-    """The page's layout in `status` (design/settings/SETTINGS.md, stage S2): `page` in --json, with
+    """The page's layout in `status` (stage S2): `page` in --json, with
     where it came from, and the `Layout` line of the text, the setting in words."""
 
     def test_the_layout_line_and_the_page_block(self):
@@ -688,7 +688,7 @@ class JobOptOut(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------- stage S4-A, test 13: status's Terminal line
-# (design/settings/S4-terminal-switch.md, decision 5): the formatter given a made-up block for each of the
+# The formatter given a made-up block for each of the
 # five forms, and real instances (in this process, as test_terminal_switch's) for on, off and a replay.
 
 class TerminalLine(unittest.TestCase):

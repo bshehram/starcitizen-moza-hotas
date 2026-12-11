@@ -1,4 +1,4 @@
-"""No line, whatever it holds, can stop or stall the reader (BUILD-HISTORY §7, §8). A line that cannot be
+"""No line, whatever it holds, can stop or stall the reader. A line that cannot be
 read is skipped and counted in `state.session["unreadable"]`, and the offset always moves on."""
 import unittest
 

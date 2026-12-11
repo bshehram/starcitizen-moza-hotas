@@ -1,5 +1,5 @@
-"""Combat's blocks on the page (dashboard/UPDATES.md phase 3, stage CB2 part A; requirement UP-R45 for
-Combat; the design dashboard/design/updates/combat/COMBAT.md, DECISIONS VW-36; rulings U85 to U90).
+"""Combat's blocks on the page (stage CB2 part A; DECISIONS VW-36; rulings
+U85 to U90).
 
 What is checked, in headless Edge over the DevTools protocol (started through tools/headless.py by the
 harness), on one service on run_a.log whose Combat view is fed models made in-process by `views`
@@ -54,7 +54,7 @@ WEB = HERE.parent / "web"
 BASE = "72beb83"                      # main when stage CB2 part A began (Combat's model, stage CB1, on it)
 FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 1920, 1080, "on"), ("L-off", 1920, 1080, "off"))
 REGION = {"P-on": (1080, 1006), "P-off": (1080, 1486), "L-on": (1140, 838), "L-off": (1920, 838)}   # in a seat
-BARE = {"P-on": (1080, 1103), "P-off": (1080, 1583), "L-on": (1140, 891), "L-off": (1920, 891)}     # out of a seat (PICKS.md)
+BARE = {"P-on": (1080, 1103), "P-off": (1080, 1583), "L-on": (1140, 891), "L-off": (1920, 891)}     # out of a seat
 BAR = 86                              # px the hand-pick bar takes from the region
 
 # ---------------------------------------------------------------------------------- the design's words
@@ -167,7 +167,7 @@ FOOT3 = card_of({"giver": "Example Hunters", "shape": "Hunt", "setting": "On foo
 OBJ_PX = {"s1": (44, 72, 44, 60), "s2": (32, 38, 32, 32), "f1": (60, 112, 60, 60), "f2": (60, 112, 60, 60), "f3": (60, 112, 60, 60),
           "f3-open": (60, 112, 60, 60), "f5": (32, 38, 32, 32)}
 # The records pane's lines drawn per frame (P-on, P-on bar, P-off, P-off bar, L-on, L-on bar, L-off, L-off
-# bar): THE DESIGN's measured table (the CB2 brief; COMBAT.md "Captures and measurements"). The frames
+# bar): THE DESIGN's measured table (the CB2 brief). The frames
 # test fails on a figure below the design's (review T489's mutant M06, fix round T499).
 DESIGN_RECORDS = {"s1": (5, 5, 5, 3, 5, 5, 5, 5), "s2": (6, 6, 8, 6, 7, 6, 9, 6), "f1": (2, 2, 2, 2, 0, 0, 2, 2),
                   "f2": (3, 3, 3, 3, 1, 1, 3, 1), "f3": (4, 4, 4, 4, 1, 1, 4, 1), "f3-open": (4, 4, 4, 4, 4, 2, 4, 2),
@@ -282,7 +282,7 @@ def section(src):
     """The code part A added: Combat's records (its marked section), crimeLine and capBelow. vCombat itself is the
     built renderer with the new blocks placed in it: its built words ("Lost", "Destroyed", the health test) are
     main's, not this stage's."""
-    a = src.index("// ---- Combat's records (UPDATES phase 3, stage CB2 part A)")
+    a = src.index("// ---- Combat's records (stage CB2 part A)")
     z = src.index("// ---- end of Combat's records")
     c = src.index("  function crimeLine(c) {")
     d = src.index("  function overflows() {")
@@ -345,7 +345,7 @@ class MarksByAKeyTest(unittest.TestCase):
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class CombatRecordsInTheBrowser(unittest.TestCase):
-    """UP-R45 for Combat (stage CB2 part A): the design's S and F screens from models made in-process."""
+    """Combat (stage CB2 part A): the design's S and F screens from models made in-process."""
 
     @classmethod
     def setUpClass(cls):
@@ -509,7 +509,7 @@ class CombatRecordsInTheBrowser(unittest.TestCase):
     def setUp(self):
         self.roomy()
 
-    # --- UP-R45: the states
+    # --- the states
     def test_the_ship_screens_draw_the_model_s_words(self):
         sc = self.screens()
         for sid in ("s1", "s2", "s7", "s8-liberator", "s8-nofit", "s8-ground"):

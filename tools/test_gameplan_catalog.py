@@ -1066,7 +1066,7 @@ ROW_FIELDS = ['key', 'name', 'name_src', 'kind', 'slot', 'size', 'time_s', 'need
 
 
 class BlueprintTable(unittest.TestCase):
-    """UP-R40 (stage AC1): the `blueprints` rows, worked by hand from the fixture."""
+    """Stage AC1: the `blueprints` rows, worked by hand from the fixture."""
 
     @classmethod
     def setUpClass(cls):
@@ -1146,7 +1146,7 @@ class BlueprintTable(unittest.TestCase):
 
 
 class BlueprintsCli(unittest.TestCase):
-    """UP-R40: the `blueprints` command: --check, two runs byte for byte, and no SCMDB extract."""
+    """The `blueprints` command: --check, two runs byte for byte, and no SCMDB extract."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

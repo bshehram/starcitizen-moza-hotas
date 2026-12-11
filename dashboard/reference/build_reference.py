@@ -1218,7 +1218,7 @@ def build_ores(game, locs, ents, presets_by_pak):
             clustering[short_record(name)] = d.get('probabilityOfClustering')
         return cluster_cache[name]
 
-    # Salvage, placed by the same presets in groups of its own (SCAN.md, "The data"): per preset the
+    # Salvage, placed by the same presets in groups of its own: per preset the
     # (group, entity class, cluster preset or None) of every harvestable with a weight above zero.
     salvage = defaultdict(list)
     salvage_clusters = {}
@@ -1528,7 +1528,7 @@ def derelict_name(cls):
 
 
 def build_salvage(game, salvage, clusters, ore_spots):
-    """reference/salvage.json (SCAN.md, "The data"): what the mining presets' salvage groups place,
+    """reference/salvage.json: what the mining presets' salvage groups place,
     the readings a ship's scanner can get from them at each ore spot and anywhere, and the cargo
     containers' one value. `salvage` maps a preset to its (group, entity class, cluster preset)
     rows; `clusters` a cluster preset to its size pairs and probabilityOfClustering."""
@@ -1750,7 +1750,7 @@ def seat_operator_modes(dc, entries, by_short, ops, masters):
             'by_master': {'SCM': second['SCM'], 'NAV': second['NAV']}}
 
 
-# A ship's stock fit (dashboard/UPDATES.md section 7.1 `ship.fit`, stage FW2d; the walk was read by hand on four
+# A ship's stock fit (`ship.fit`, stage FW2d; the walk was read by hand on four
 # ships first). The vehicle's default loadout (SEntityComponentDefaultLoadoutParams.loadout, an
 # SItemPortLoadoutManualParams) lists one item per port as `entries` of {itemPortName, entityClassName,
 # entityClassReference, loadout: {entries}}, nested. On the Origin M80 a gimbal mount (Mount_Gimbal_S5_Orig_m80: its
@@ -2120,7 +2120,7 @@ def assemble_ships(ships, hand):
     return sort_map(ships), fleet
 
 
-# The law table (dashboard/UPDATES.md section 5.3.10, stage FW2d). InfractionDefinition records (43 in 4.10.3, under
+# The law table (stage FW2d). InfractionDefinition records (43 in 4.10.3, under
 # libs/foundry/records/lawsystem/infractiondefinitions/) give a crime's `name` (an @Infractions_Name_nnn text, the
 # name a "Crime Committed: %ls" notice prints, hud_law_CrimeCommitted) and its `defaultParameters`: `isFelony` (1,
 # 0, or -1 for not set), `escalatedPaymentFineMultiplier` (by that name the multiplier of an escalated fine) and
@@ -2506,7 +2506,7 @@ def build_contracts(game, hand, sources=None):
 
 
 # =========================================================================== contract briefs
-# briefs.json: what the game's own records say about each contract of contracts.json (UPDATES.md section 5.3).
+# briefs.json: what the game's own records say about each contract of contracts.json.
 # "prop X" is a mission property named X, layered as the game layers it: the contract's override, else
 # the handler's, else the template's. A figure the record lacks is null, never 0 or a default word.
 BRIEF_TIERS = ('Intro', 'VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super')
@@ -2534,7 +2534,7 @@ OUTCOMES_FIRST = ['Completed', 'InProgress']    # the two flags read (ruling U26
 ORDER_RESOURCE = ('_Resource',)                              # _type endings of a resource order
 ORDER_ITEM = ('_EntityClass', '_MissionItem', '_EntityClasses', '_Or')   # and of an item order
 UNSET_TEXT = ('', '@LOC_UNINITIALIZED', '@LOC_EMPTY', '@LOC_PLACEHOLDER')
-# the sites of on-foot contracts (stage FW2b, UPDATES.md section 5.3.7)
+# the sites of on-foot contracts (stage FW2b)
 SITE_STRUCT = 'MissionLocationTemplate'     # a mission site: its tags, its name text, its own people
 FACTION_STRUCT = 'Faction'                  # a faction: `defaultReaction` to the player (Hostile, Neutral, Friendly)
 FACTION_REACTION = 'defaultReaction'
@@ -2550,7 +2550,7 @@ SITE_LOCATION_FIRST = re.compile(r'missionlocation|^location$')   # a mission-lo
 SITE_LIST_BUCKETS = ((1, 1, '1'), (2, 2, '2'), (3, 3, '3'), (4, 9, '4-9'), (10, 49, '10-49'), (50, None, '50+'))
 ENCOUNTER_GROUPS_KEPT = 6                   # ship groups kept per encounter, in the records' order; `groups_more` the rest
 ENCOUNTER_CLASSES_MAX = 12                  # a group whose options select more ship classes than this: null
-ENCOUNTER_CLASSES_SRC = 'tags, unverified'  # stands beside every `classes` (UP-R52): a method kept for check K14
+ENCOUNTER_CLASSES_SRC = 'tags, unverified'  # stands beside every `classes`: a method kept for check K14
 # the tag families that never select a ship class, whoever carries them (ruling U51): they tell the spawner what to
 # do with the ship, not which ship: its cargo, its spawn flags, its role in the mission, its pilot's skill, its crew.
 # Ignored among an option's positive tags (every other positive tag is a selecting tag) and among its negative ones
@@ -2717,19 +2717,19 @@ SITE_WORDS = ('open', 'indoors', 'mixed')   # a site's `where`: "mixed" is open 
 def hand_where(hand_sites, key):
     """The first briefs.hand.json `sites` entry whose `match` expression matches the site key: (where, src), or
     None. An entry's `where` is one of three words, "open", "indoors" or "mixed" (open ground and an enclosed part
-    of the place's own); an entry without a src or with any other word stops the run (UP-R12)."""
+    of the place's own); an entry without a src or with any other word stops the run."""
     for e in hand_sites or []:
         if not isinstance(e, dict) or e.get('where') not in SITE_WORDS or not str(e.get('src') or '').strip() \
                 or not e.get('match'):
             sys.exit('briefs.hand.json sites: every entry needs a `match`, a `where` of "open", "indoors" or "mixed" '
-                     'and a non-empty `src` (UP-R12): %r' % (e,))
+                     'and a non-empty `src`: %r' % (e,))
         if re.search(e['match'], key):
             return e['where'], e['src']
     return None
 
 
 def site_where(types, interior, hand_sites, key):
-    """(where, where_src) of a site (UPDATES.md section 5.3.7), `where` one of three words or None: a hand entry
+    """(where, where_src) of a site, `where` one of three words or None: a hand entry
     that matches the key wins ("open", "indoors" or "mixed"); else
     "indoors" from a type tag of the interior list (`interior`: paths under SITE_TYPE_ROOT, a tag below one
     counting); else (None, None). A surface site, or one with no interior tag, is not thereby open."""
@@ -2764,7 +2764,7 @@ def site_list_bucket(n):
     return None
 
 
-# ------------------------------------------------------------------ the encounter (UPDATES.md section 5.3.8)
+# ------------------------------------------------------------------ the encounter
 def _tag_paths(tl, paths):
     """The tag paths of a TagList (`paths`: a Tag record's name to its path; a name not in it is kept as it is)."""
     return [paths.get(t, t) for t in (tl or {}).get('tags') or [] if t]
@@ -2782,7 +2782,7 @@ def _class_order(word):
 
 
 def ship_group(g, paths):
-    """(row, options) of one group of a ShipSpawnDescriptions value: the row in section 5.3.8's shape {name, ships,
+    """(row, options) of one group of a ShipSpawnDescriptions value: the row in the shape {name, ships,
     faction, class, skill}, and each option's (positive, negative) tag paths; (None, []) for a group with no slot.
     A slot is an entry of the group's `ships` with at least one option (the options are weighted alternatives).
     `ships` is per slot the least and the most concurrentAmount among its options, added over the slots (null when
@@ -2824,7 +2824,7 @@ def option_people(settings):
 
 
 def people_of(npc_values, paths):
-    """The `people` of an encounter from the NPCSpawnDescriptions values (section 5.3.8, ruling U52): {groups: the
+    """The `people` of an encounter from the NPCSpawnDescriptions values (ruling U52): {groups: the
     groups with at least one option, most: no more than this many people come from the contract's own groups over its
     whole course, at_once: no more than this many of them are alive at one time, factions: the words of the AI/Faction
     tags among the options' positive character tags, sorted, null with none}. Both count people: per option its
@@ -2858,7 +2858,7 @@ def option_resolve(pos, neg, vehicles, carried):
     tags, `carried`: the option names something the method cannot see, so it is not dropped either) or 'no_class'
     (each selecting tag is carried, but no class fits). The five families are ignored among the negative tags too.
     The spawner's own rule is not in the client's files: this is an assumption kept for check K14, never a fact
-    (UP-R52, [verify])."""
+    ([verify])."""
     sel = [t for t in pos if not t.startswith(ENCOUNTER_NOT_SELECTING)]
     if not sel:
         return None, 'no_selecting'
@@ -2876,14 +2876,14 @@ def option_classes(pos, neg, vehicles, carried):
 
 
 def encounter_of(ship_values, npc_values, paths, classes_of=None, notes=None, unresolved_of=None):
-    """A contract's encounter (section 5.3.8) from its ShipSpawnDescriptions and NPCSpawnDescriptions values, in
+    """A contract's encounter from its ShipSpawnDescriptions and NPCSpawnDescriptions values, in
     the order its properties are layered: {groups, groups_more, classes, classes_src, people}, each part only where
     the records give it; None with neither kind. `groups` are the first ENCOUNTER_GROUPS_KEPT groups with a slot,
     `groups_more` the number of the rest. `classes_of(options)` gives a group's classes (a sorted, non-empty list of
     at most ENCOUNTER_CLASSES_MAX classes, else None, never an empty list: ruling U51); `classes` is a list beside
     `groups`, one entry per kept group, a null entry kept in its place (group names repeat within a contract and some
     are empty, so a map by name cannot hold them), and stands, with `classes_src`, only when one kept group has a
-    list (UP-R52). `notes` (a dict), when given, gets `classes`: every kept group's entry, kept or not, and with
+    list. `notes` (a dict), when given, gets `classes`: every kept group's entry, kept or not, and with
     `unresolved_of(options)` (true when an option of the group does not resolve) `unresolved`: how many kept groups
     have such an option, for the counts."""
     rows, opts = [], []
@@ -2933,7 +2933,7 @@ def keep_encounter(encounters, enc):
 
 
 class EncounterReader:
-    """The ship classes a spawn option resolves to (section 5.3.8's `classes`, ruling U51): the entity tags of every
+    """The ship classes a spawn option resolves to (the encounter's `classes`, ruling U51): the entity tags of every
     class build_ships keeps (`ship_codes`, read from the same folders), and the tag paths of the site reader. Each
     different option is resolved once (option_resolve: the five families of ENCOUNTER_NOT_SELECTING select nothing;
     an option resolves to a non-empty list, or does not resolve in one of three ways); `counts()` gives the tag-set
@@ -2992,7 +2992,7 @@ class EncounterReader:
 
 
 class SiteReader:
-    """The records behind the sites (UPDATES.md section 5.3.7): every MissionLocationTemplate's tags and own
+    """The records behind the sites: every MissionLocationTemplate's tags and own
     spawn groups, the factions' default reactions, and the entity classes a spawn group can pick. Read once.
 
     A group's faction is its `factionOverride` when it has one; else the one faction (`SEntityComponent
@@ -3007,7 +3007,7 @@ class SiteReader:
         self.game = game
         self.interior = list(hand.get('interior_tags') or [])
         self.hand_sites = hand.get('sites') or []
-        for e in self.hand_sites:                       # an entry without its src stops the run here (UP-R12)
+        for e in self.hand_sites:                       # an entry without its src stops the run here
             hand_where([e], '')
         names, parent = {}, {}
         for r in dc.records:
@@ -3106,7 +3106,7 @@ class SiteReader:
         return self._groups[key]
 
     def row(self, key):
-        """One row of briefs.json `sites` (UPDATES.md section 5.3.7)."""
+        """One row of briefs.json `sites`."""
         s = self.records[key]
         tags = s['tags']
         systems = sorted(set(t[len(SITE_SYSTEM_ROOT):].split('/')[0] for t in tags if t.startswith(SITE_SYSTEM_ROOT)))
@@ -3274,8 +3274,7 @@ def _order(br, o):
 
 def brief_row(br, row, src):
     """One contract's brief from the records its contracts.json entry was built from (`src`: the handler h,
-    the contract entry c, the broker entry be or None, the template's name). Field by field as UPDATES.md
-    section 5.3.2 reads it."""
+    the contract entry c, the broker entry be or None, the template's name)."""
     h, c, be, tname = src['h'], src['c'], src['be'], src['template']
     legacy = be is not None
     hp = h.get('contractParams') or {}
@@ -3527,7 +3526,7 @@ def brief_counts(entries):
                 n['no_site_list'] += 1
             else:
                 more['site_lists'][site_list_bucket(len(b['sites']))] += 1
-        enc = b['encounter'] or {}             # the encounter (stage FW2c, UP-R52): the object, before it is keyed
+        enc = b['encounter'] or {}             # the encounter (stage FW2c): the object, before it is keyed
         if enc.get('groups'):
             n['encounter_ships'] += 1
             n['encounter_groups'] += len(enc['groups'])
@@ -3545,7 +3544,7 @@ def brief_counts(entries):
             n['encounter_people_no_at_once'] += enc['people']['at_once'] is None
         n['orders'] += info['orders']
         n['order_contracts'] += info['orders'] > 0
-        # the other reads of section 5.3.2, each from the row as written, so a field lost on the way shows
+        # the brief's other reads, each from the row as written, so a field lost on the way shows
         lg = 'legacy ' if leg else ''
         n['system_prop'] += info['system_prop']
         n['system'] += b['system'] is not None
@@ -3601,7 +3600,7 @@ def check_brief_counts(counts, expect, build, top_level):
 
 
 def site_counts(reader, sites):
-    """The counts of the sites table and the factions that briefs.hand.json `expect` pins (UP-R51)."""
+    """The counts of the sites table and the factions that briefs.hand.json `expect` pins."""
     out = reader.counts()
     nh = defaultdict(int)
     for k, s in sites.items():
@@ -3621,7 +3620,7 @@ def site_counts(reader, sites):
 
 
 def family_site(members, sites):
-    """A family's `site` (UPDATES.md section 5.3.7), None when none of its `members` (rows, sub rows included) is
+    """A family's `site`, None when none of its `members` (rows, sub rows included) is
     on foot (`_foot`: spawns people and no ships): over the different sites its on-foot rows' lists name, how many
     read each of the three words of `where` ("indoors", "mixed", "open"; a site with a null `where` is counted in
     `sites` only) and how many have own people not hostile by default; `no_list` counts every row of the family
@@ -3677,7 +3676,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations, ship_code
             b['sub_of'] = e['sub_of']
             fams[b['family']]['members'].append(b)
             rows[name] = b
-    # the sites table: every site a row's list names (UPDATES.md section 5.3.7)
+    # the sites table: every site a row's list names
     sites = {k: br.sites.row(k) for k in sorted(set(k for b in rows.values() for k in b['sites'] or []))}
     families = {}
     for key in sorted(fams):
@@ -5314,7 +5313,7 @@ def main(argv=None):
     print('  contracts: %d (%d generators); the fallback rules agree on %d, differ on %d, no rule %d'
           % (len(contracts), len(gens), check['same_view'], check['other_view'], check['no_rule']))
 
-    # ---- briefs: what the records say about each contract (dashboard/UPDATES.md section 5.3)
+    # ---- briefs: what the records say about each contract
     hb = hand['briefs']
     hand_keys['briefs'] = set()
     bdoc, bcounts, left_out = build_briefs(game, hb, contracts, brief_src, res, loc_entries, set(ships))
@@ -5367,7 +5366,7 @@ def main(argv=None):
                   'AI/SkillDefinitions and AI/CrewManifest, which select nothing) and none of its negative tags (the '
                   'same five ignored); it does not resolve when it has no selecting tag, when a selecting tag is carried '
                   'by no class, or when no class fits, and a group with such an option is null (`_meta.read` counts '
-                  'each). An assumption kept for check K14 (dashboard/UPDATES.md section 8), not a fact ([verify]); the '
+                  'each). An assumption kept for check K14, not a fact ([verify]); the '
                   'spawner\'s rule is not in the client\'s files, and no view reads it. A row\'s `sites` is the sorted union of the `sites` '
                   'its mission-location searches pick (ruling U48) (a MissionLocationTemplate by its short record name), for a contract that '
                   'spawns people and no ships; null for every other contract and where the search picks none '

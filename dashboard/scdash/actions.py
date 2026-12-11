@@ -1,9 +1,9 @@
-"""The actions list's start-up step (design/actions/ACTIONS.md §5.5 and §5.6).
+"""The actions list's start-up step.
 
 The rig reference's list of every action of the game, bound or not, is `data/rig/actions.json`,
 written by `tools/gamedata.py actions` (dashboard/RIG.md, "actions.json"). The service checks it
-once, when it starts, and nothing watches it while the service runs (the user's choice, ACTIONS.md
-§11). Beside it, `data/rig/actions.state.json` records the last check: its result, the builder's
+once, when it starts, and nothing watches it while the service runs (the user's choice).
+Beside it, `data/rig/actions.state.json` records the last check: its result, the builder's
 exit code, how long it took, the list as it then was on disk, and, after a build that read the
 game's files, the size and time of the five files the list was made from.
 
@@ -66,7 +66,7 @@ INPUTS = ("manifest", "archive", "profile", "rig", "builder")
 INPUT_WORDS = {"manifest": "build_manifest.id", "archive": "Data.p4k", "profile": "MOZA.xml", "rig": "rig.json",
                "builder": "the builder"}
 RESULTS = ("built", "kept-game", "failed")
-# The builder's exit codes (tools/gamedata.py EXIT_*, ACTIONS.md §5.1) as the page's reason words.
+# The builder's exit codes (tools/gamedata.py EXIT_*) as the page's reason words.
 # Every other code is "error": 1 and 2 are Python's own (a traceback, an argparse error), a
 # negative or very large one a crash. 10 never comes back: the service does not pass --check.
 REASONS = {11: "no-game", 12: "no-zstd", 13: "no-rig", 14: "no-profile", 15: "busy", 16: "error", 17: "timeout"}
@@ -123,7 +123,7 @@ def served_signature(path):
 
 
 def read_served(path):
-    """The list's bytes by the route's rule (§5.6): a plain folder and a plain file of at most
+    """The list's bytes by the route's rule: a plain folder and a plain file of at most
     config.MAX_RIG_FILE_BYTES, read from disk now; None for anything else."""
     if path is None:
         return None
@@ -175,7 +175,7 @@ def list_facts(raw):
 
 
 def replay_block(path):
-    """A replay's block (§5.5, "A replay runs no step"): `ready`, read once from the default data
+    """A replay's block (a replay runs no step): `ready`, read once from the default data
     folder's list, or None when there is no usable list there."""
     facts = list_facts(read_served(path))
     if facts is None:
@@ -280,8 +280,8 @@ class Step:
     """One start's check of the list, and its build when one is needed. `start()` sets the first
     block and starts the thread; the thread runs `run_once()`, which never runs twice.
 
-    The service hands in what the step needs of it: `publish(block)` (store the block and send it,
-    ACTIONS.md §5.5 "How a result reaches the page"), `linked(path)` (a junction or a link on the
+    The service hands in what the step needs of it: `publish(block)` (store the block and send it),
+    `linked(path)` (a junction or a link on the
     way to a file in the data folder, logged once), `write(path, obj)` (a JSON file written
     atomically, never through a link), `error(where)` (an error caught, logged as the service logs
     them), `ready()` (the log has been read once) and `stopping()` (a stop was asked for)."""
@@ -316,7 +316,7 @@ class Step:
                 "profile": self.profile, "rig": self.rig, "builder": self.builder}
 
     def command(self):
-        """The child's command line (§5.5): no shell, the builder's own arguments."""
+        """The child's command line: no shell, the builder's own arguments."""
         return [sys.executable, str(self.builder), "actions", "--p4k", str(self.live / "Data.p4k"),
                 "--mapping", str(self.profile), "--rig", str(self.rig), "--out", str(self.list),
                 "--time-limit", "%g" % self.build_seconds]

@@ -1,5 +1,5 @@
-"""Stage AC3 part T (dashboard/UPDATES.md phase 5; design/updates/crafting/CRAFTING.md, "Layout": the blueprint table,
-Picked; UP-R44; the AC3 brief's "THE DESIGN", part T): the blueprint table, the ore table's component over a fourth
+"""Stage AC3 part T : the blueprint table,
+the ore table's component over a fourth
 spec, as a layer over the view region with one door, the button "Blueprint table" in the desk panel's "Picked", and
 "Picked"'s BLUEPRINTS group.
 
@@ -241,7 +241,7 @@ class BlueprintTableInTheBrowser(unittest.TestCase):
         self.assertEqual(self.page.js("window.__trk.errs"), [], "no error on the page")
         self.assertEqual(self.page.js("window.__guard.markup"), [], "no markup from text")
 
-    # --- UP-R44: the component's fourth spec (static)
+    # --- the component's fourth spec (static)
     def test_the_component_over_a_fourth_spec(self):
         src = APP.read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"otabTable\(BLUEPRINT_TABLE,", src)), 1)
@@ -297,7 +297,7 @@ class BlueprintTableInTheBrowser(unittest.TestCase):
         self.click("#layer .otab__cols .colh:nth-of-type(2)")
         self.assertEqual(self.read()["heads"][4][2], "descending", "a quiet head changes nothing")
 
-    # --- UP-R44: two ticks, one send, the group
+    # --- two ticks, one send, the group
     def test_two_ticks_one_send_and_the_group(self):
         self.open_from_panel()
         self.tick("bp-0003")
@@ -345,7 +345,7 @@ class BlueprintTableInTheBrowser(unittest.TestCase):
         self.page.js("(() => { const b = Array.from(document.querySelectorAll('#layer .pbtn--quiet')).find((x) => x.textContent === 'Back'); if (b) b.click(); })()")
         time.sleep(0.2)
 
-    # --- UP-R44: a draft survives; Back drops it; Clear sends []
+    # --- a draft survives; Back drops it; Clear sends []
     def test_a_draft_survives_back_drops_it_and_clear(self):
         self.open_from_panel()
         self.tick("bp-0010")

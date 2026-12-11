@@ -1,21 +1,21 @@
-"""Which view to show (BUILD-HISTORY §11): a small table of rules, the first row that fits wins.
+"""Which view to show: a small table of rules, the first row that fits wins.
 
 A pure function of the state, the plan, the user's hand pick and whether the game process is
 running; it never reads the clock. `choose()` answers with the view, the rule that picked it, a
 plain reason, and the *context*: a short key naming what the rule saw (this jump, this leg of
 this run, this contract, this ship). A view picked by hand is kept while the context is the same
-and dropped the moment it changes ("a view picked by hand stays until the context next changes",
-BUILD-HISTORY §4): the service stores the pick with the context it was made in (`pick()`), and forgets it
+and dropped the moment it changes ("a view picked by hand stays until the context next changes"):
+the service stores the pick with the context it was made in (`pick()`), and forgets it
 when `choose()` says `pick_dropped`.
 
 The log does not say which operator mode the seat is in, so these rows are the best signal for
-the activity there is (BUILD-HISTORY §11). Tune them here, in `RULES`.
+the activity there is. Tune them here, in `RULES`.
 
 **The seat.** The log records leaving a seat, never taking one, so after getting up and sitting
 down again in the same ship it still says "out of the seat". When the telemetry stream is on, its
 model (`readouts.clean`) says "pilot" or "seat" (in a vehicle's seat) or "foot". `Facts` follows
 it in two cases only: in a seat of the log's own ship (`same_ship`), and on foot. In any other
-case (another vehicle, no usable class, no model) the log's answer stands (BUILD-HISTORY §4 item 15). The
+case (another vehicle, no usable class, no model) the log's answer stands. The
 model counts only while the game runs and the log says the user is in the game world
 (`session["game"]` "in_game"): at the main menu, while the game starts, after it ended, or with
 no game process, its seat is not taken (the T036 review, F8). A stale model (connected but silent) keeps its seat: its block stays on the
@@ -25,7 +25,7 @@ Architect's decision in T045; until then a stale model gave the log's answer at 
 is always the log's record: the stream never invents one. `choose()` and `pick()` must be
 given the same model, or a pick is made in one context and dropped at the next build.
 
-**Stage FW6 (dashboard/UPDATES.md §5.7, rulings U18 to U20).** `choose()`, `auto()` and `pick()` also
+**Stage FW6 (rulings U18 to U20).** `choose()`, `auto()` and `pick()` also
 take the rig's model (`rig`, `operatormode.Tracker`'s `{"operator", "laser"}`, or None) and the
 pinned mission id (`pin`, or None); `Facts` keeps both, and neither enters the state. Like the
 stream's model, both must be the same in `choose()` and `pick()` (the board reads them the same
@@ -43,7 +43,7 @@ from .plan import REFERENCE, VIEWS, current_run
 from .words import clock, compatible, day_clock, local
 
 # An open quantum target older than this, in event time, is an intention that was dropped:
-# targets outnumber arrivals about 1.4 to 1 [ref, BUILD-HISTORY §3]. 20 minutes covers a long jump with a
+# targets outnumber arrivals about 1.4 to 1 [ref]. 20 minutes covers a long jump with a
 # hangar queue before it [my reasoning].
 STALE_TARGET_S = 20 * 60
 LEG_WINDOW = 2              # how far ahead of the last leg reached an arrival may match (one skipped)
@@ -53,12 +53,12 @@ LEG_WINDOW = 2              # how far ahead of the last leg reached an arrival m
 # from the arrival [user, O3; the figures are the plan's].
 SALE_HOLD_S = 900
 STATION_HOLD_S = 1200
-# Stage FW6 (UPDATES §5.7, §5.5): rule `contracts` brings up the contract tracker. It cannot fit
+# Stage FW6: rule `contracts` brings up the contract tracker. It cannot fit
 # while this is False. Stage TR2 turned it on, with `contracts` in plan.VIEWS, in the commit that
-# draws the view (UP-R58).
+# draws the view.
 TRACKER_ON = True
-# How long, in event time, rule `bought` holds Cargo after a commodity buy: two hours [user, UPDATES
-# §11 Q3]. A buy exactly this old still fits; one second older does not.
+# How long, in event time, rule `bought` holds Cargo after a commodity buy: two hours [user].
+# A buy exactly this old still fits; one second older does not.
 BOUGHT_HOLD_S = 7200
 # The operator words of the rig's model (operatormode.py) that rule `operator` follows, and its view.
 OPERATOR_VIEWS = {"MINE": ("mining", "Mining"), "SALV": ("salvage", "Salvage")}
@@ -191,7 +191,7 @@ def _leading(cs, pin):
 
 
 def leading(state, pin):
-    """The leading contract (UPDATES §5.7, ruling U18): with `pin` a mission id, that contract
+    """The leading contract (ruling U18): with `pin` a mission id, that contract
     while the pin stands (it is active in the state); else, when some active contract has a
     `worked_t` later than the newest accept among the active contracts, the one worked last; else
     the most recently touched active contract (`state.current_contracts()[0]`). None with none
@@ -293,8 +293,8 @@ def _contract_view(f):
 
 
 def _downed_view(f):
-    # BUILD-HISTORY §11 says Now with the alert on top; the chosen mockup draws a downing in a fight on
-    # the Combat view, the alert across it (design/avionics, #downed). So: Combat when a combat
+    # The first plan put Now with the alert on top; the chosen mockup draws a downing in a fight on
+    # the Combat view, the alert across it (#downed). So: Combat when a combat
     # contract is active, otherwise Now. The alert is on top either way.
     return "combat" if f.combat_contract else "now"
 
@@ -401,7 +401,7 @@ def _refinery_here_why(f):
     return "A work order completed here at %s" % _why_time(f, t)
 
 
-# ---------------------------------------------------------------- stage FW6's three rules (UPDATES §5.7)
+# ---------------------------------------------------------------- stage FW6's three rules
 
 def _contract_kind(c):
     return c["view"] or "mission"
@@ -477,7 +477,7 @@ RULES = [
      lambda f: "At leg %d of %s: %s" % (f.progress["at"] + 1, f.run["name"], f.run["legs"][f.progress["at"]]["to"])),
     ("sell", lambda f: bool(f.sell), "selling",
      lambda f: "The plan has a sell list for this place"),
-    # Stage FW6: directly above `contract`, the one case where `contract` guesses (UPDATES §5.7).
+    # Stage FW6: directly above `contract`, the one case where `contract` guesses.
     ("contracts", _tracker, "contracts",
      lambda f: "%d contracts of different kinds are held, none pinned or worked since the last accept" % len(f.active)),
     ("contract", lambda f: f.contract is not None, _contract_view,
@@ -559,7 +559,7 @@ def auto(state, plan, game_running, readouts=None, tz=None, rig=None, pin=None):
 
 def suggested_mode(view, f):
     """The mode the reference cards open on: mining or salvage when that is what the user is at
-    (the view the rules chose, else the ship's one job), flight otherwise (BUILD-HISTORY §4 item 18)."""
+    (the view the rules chose, else the ship's one job), flight otherwise."""
     if view in ("mining", "salvage"):
         return view
     if f.live and f.ship_job in ("mining", "salvage"):
@@ -596,7 +596,7 @@ LIVE = "live"                          # the pick that ends a hand pick: back to
 def pick(state, plan, view, game_running=True, at=None, readouts=None, rig=None, pin=None):
     """The record the service saves in the user block when the user picks a view by hand:
     {"view", "context", "at"}. None for "live" (save no pick: the rules choose again) and for a
-    name that is not a view (since stage AC3 part V every name in plan.VIEWS has a page, UP-R58).
+    name that is not a view (since stage AC3 part V every name in plan.VIEWS has a page).
     `readouts`, `rig` and `pin`: the stream's model, the rig's model and the pinned mission id, as
     `choose()` gets them."""
     if view == LIVE or view not in VIEWS:

@@ -1,5 +1,5 @@
-"""Stage CB2 part B1 (dashboard/UPDATES.md phase 3; design/updates/combat/COMBAT.md, "Layout": the contract
-table; rulings U93, U95): the contract table, the ore table's component over a second spec, as a layer
+"""Stage CB2 part B1 (rulings U93, U95): the contract table,
+the ore table's component over a second spec, as a layer
 over the view region with one door, the desk panel's "Contract table".
 
 The catalog is never the scene's own: `catalogs.contracts_doc` over test_views_tracker's invented tables
@@ -128,7 +128,7 @@ def doc_of(ref, rev=REV):
 
 
 def long_doc(base, n=30, foot=False):
-    """The design brief's longest values (UPDATES §7.22; COMBAT.md t2, t5) on `n` invented rows."""
+    """The design brief's longest values on `n` invented rows."""
     rows = []
     for i in range(n):
         r = copy.deepcopy(base["rows"][1])
@@ -247,7 +247,7 @@ class ContractTableInTheBrowser(unittest.TestCase):
         self.assertEqual(self.page.js("window.__trk.errs"), [], "no error on the page")
         self.assertEqual(self.page.js("window.__guard.markup"), [], "no markup from text")
 
-    # --- UP-R44: one table function, four specs (static; the goods table's, stage CG2 part B1, the third; the blueprint
+    # --- one table function, four specs (static; the goods table's, stage CG2 part B1, the third; the blueprint
     # table's, stage AC3 part T, the fourth)
     def test_one_table_function_two_specs(self):
         src = APP.read_text(encoding="utf-8")
@@ -315,7 +315,7 @@ class ContractTableInTheBrowser(unittest.TestCase):
         ids = [x["id"] for x in self.read()["rows"]]
         self.assertEqual(sorted(ids), sorted([self.SOME, self.ALL]), "the view filter cargo, and the ticked row")
 
-    # --- the draft and the tier choice, through messages and a view change (UP-R44)
+    # --- the draft and the tier choice, through messages and a view change
     def test_a_draft_survives_messages_and_a_view_change(self):
         self.open_from_panel()
         self.click(self.row(self.SHIP) + " .tick")

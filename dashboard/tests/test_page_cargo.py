@@ -1,5 +1,4 @@
-"""Cargo with contracts on the page (dashboard/UPDATES.md phase 4, stage CG2 part A1; requirement UP-R45 for
-Cargo's contract blocks; the design dashboard/design/updates/cargo/CARGO.md, DECISIONS VW-41, PG-19; rulings
+"""Cargo with contracts on the page (stage CG2 part A1; DECISIONS VW-41, PG-19; rulings
 U98 to U104, U115).
 
 What is checked, in headless Edge over the DevTools protocol (started through tools/headless.py by the
@@ -54,7 +53,7 @@ NEW = ("manifest", "brief", "pickup")
 CG1B = ("goods", "goods_from", "goods_line", "buy_here", "trades")
 
 # ---------------------------------------------------------------------------------- the design's words
-# (dashboard/design/updates/cargo/build.py, H1 to H8; every name and figure invented)
+# (the design's H1 to H8; every name and figure invented)
 RMC = "Recycled Material Composite"
 PL40 = "Example Deep Space Mining Outpost Seven A"
 CAPT = "From the game's records"
@@ -351,7 +350,7 @@ def region(page, frame, want):
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class CargoContractsInTheBrowser(unittest.TestCase):
-    """UP-R45 for Cargo's contract blocks (stage CG2 part A1): the design's H and V screens from models made in-process."""
+    """Cargo's contract blocks (stage CG2 part A1): the design's H and V screens from models made in-process."""
 
     @classmethod
     def setUpClass(cls):

@@ -279,8 +279,8 @@ python tools/scbot.py status --session SCBOT
   `python tools/scbot.py queue note T001 --session worker-a1b2c3 "part A done, B left"`.
   `queue show T001` prints the task with all of them. Everything else in the queue is the
   lead's.
-- The queue does not replace a plan. A plan file says what is to be built (the dashboard's, kept
-  as `dashboard/BUILD-HISTORY.md`, was one), and a folder's working notes say where the work
+- The queue does not replace a plan. A plan file says what is to be built (the dashboard's was one,
+  until it was built), and a folder's working notes say where the work
   stands (the dashboard's in `dashboard/CLAUDE.md`). The queue only says who has what right now.
 
 **What needs an entry, and a reviewer.** An edit a lead can make and commit in one go (a few

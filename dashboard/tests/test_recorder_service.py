@@ -792,7 +792,7 @@ NULLS = dict.fromkeys(RC1_KEYS)
 
 
 class ProjectionKeys(unittest.TestCase):
-    """UP-R46, each key (stage RC1, ruling U126): a board `board.build` made from an invented state gives
+    """Each key of the projection (stage RC1, ruling U126): a board `board.build` made from an invented state gives
     the value worked out by hand, and a board without the key's source gives null. `site` and `cards`
     over hand-made models: no on-foot brief row is in the test tables, and the Crafting view (stage
     AC2a) is not built on this tree."""
@@ -902,7 +902,8 @@ def rc1_log():
 
 class PinMarkAndPrivacy(RecCase):
     """Ruling U127: setting and clearing a pin writes the `svc` words "pin set" and "pin cleared", each
-    with no field; UP-R46: over a recording made from a log holding a contract's title, its mission id,
+    with no field; the projection takes only counts, bools and the board's own words: over a recording made
+    from a log holding a contract's title, its mission id,
     an amount, a place and an <EndMission> line's handle and player id, none of those texts is in the
     recording (its bytes searched), while the new keys are written (held, pinned)."""
 

@@ -50,7 +50,7 @@ CHECKED = frozenset({"decoys", "noise",
                      "power_shield_generators", "power_shield_emitters", "balance_auec"})
 # What readouts.USED holds that the user has not compared: QT fuel, the main power lamp, the seat
 # and the vehicle's class, the jump rule's two flags, and since stage M1 the master mode's
-# quantum-drive light and 5.0's master mode field (`warn_shld` is not used: MODES.md §2, T166 F5).
+# quantum-drive light and 5.0's master mode field (`warn_shld` is not used: T166 F5).
 NOT_CHECKED = {"fuel_quantum_frac", "power_powerplants", "locomotion", "in_vehicle", "crew_role",
                "vehicle_class", "speed_limiter", "esp", "warn_qdrv", "master_mode"}
 
@@ -498,7 +498,7 @@ def with_master_mode(s, value):
 
 
 class MasterModeTest(unittest.TestCase):
-    """Stage M1: `ship.master` by MODES.md §2's rule as amended after review T166 (finding 5)."""
+    """Stage M1: `ship.master` by the design's rule as amended after review T166 (finding 5)."""
 
     def master(self, obj, mode=None, has_mode=False):
         s = snap(obj)
@@ -1888,7 +1888,7 @@ GUN = {"operator": "GUN", "laser": None}
 
 
 class ModeCellTest(unittest.TestCase):
-    """Stage M3: the MODE cell's words (design/modes/MODES.md §2, the wording table), from the
+    """Stage M3: the MODE cell's words (the design's wording table), from the
     model's master mode and stage M2's operator mode (`rig`, operatormode.Tracker's model)."""
 
     def mode(self, master="SCM", rig=None, cls="DRAK_Golem", seat="pilot"):
@@ -1980,7 +1980,7 @@ class ModeCellTest(unittest.TestCase):
 
 
 class ShownSetTest(unittest.TestCase):
-    """Stage M3: the key ring follows what the band shows (design/modes/MODES.md §2's table): the
+    """Stage M3: the key ring follows what the band shows (the design's table): the
     names `readouts.shown` gives for the model as `views.readouts` draws it, and `verified` over
     them. Each test reads the shown set the way the payload's `verified` is made, through a spy
     on readouts.verified."""

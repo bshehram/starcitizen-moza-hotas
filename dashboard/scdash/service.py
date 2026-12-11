@@ -1,4 +1,4 @@
-"""The service: the main loop and the life cycle (BUILD-HISTORY §6, §7, §8).
+"""The service: the main loop and the life cycle.
 
 One `Service` follows one log for one data folder and serves one port. Everything it is pointed
 at is an argument (the data folder, the log, the port, the name of the game's process, the
@@ -8,7 +8,7 @@ a named mutex whose name follows the data folder.
 Life cycle (`run()`):
 
 1. A background start (`run --background`) that finds the `stop` marker in the data folder exits
-   at once: a deliberate stop stays stopped (BUILD-HISTORY §6).
+   at once: a deliberate stop stays stopped.
 2. Take the lock. Held by another process: refuse (exit 1). The OS drops a lock when its holder
    dies, so a crashed instance never blocks a start, and a stale `run.json` decides nothing.
 3. Something already answering on the port (a program bound to all interfaces would not stop our
@@ -19,7 +19,7 @@ Life cycle (`run()`):
    with exit 3 rather than stay up where nothing can talk to it or stop it.
 5. With no game running, read the last log once (the page shows the last session) and write its
    summary if it has none yet. With a game running, read the current log from the top: a restart
-   arrives at the same state as watching live (BUILD-HISTORY §7). A read or a write that fails here does
+   arrives at the same state as watching live. A read or a write that fails here does
    not end the service: it is logged and tried again on a later turn, as in the loop (a
    scheduled relaunch every five minutes would otherwise make it a crash loop).
 6. The loop. Game running: poll the log once a second. Always: look for the game's process every
@@ -30,7 +30,7 @@ Life cycle (`run()`):
    loop that has not turned for LOOP_STALE_SECONDS ends the state stream and refuses pages (T141).
 7. Shutdown (the endpoint, Ctrl+C): last state saved, `run.json` removed, lock released.
 
-Stage 3 (the board, BUILD-HISTORY §11, dashboard/STATE.md): each turn looks at `data/plan.json` (one stat,
+Stage 3 (the board, dashboard/STATE.md): each turn looks at `data/plan.json` (one stat,
 at most once a second), and `board.build()` is called only when one of its inputs changed (the
 state, the plan, the user block, whether the game runs) or the service's clock has reached the
 last payload's `next_change_ms`; the payload goes out as `board` beside the stage 2 parts. While
@@ -45,7 +45,7 @@ Two things end it instead, each with an error in the log: run.json that cannot b
 the instance, and the next start, or the scheduled relaunch, brings up one that works.
 
 The clock is read here and only here, and handed to what needs it (`clock_facts`, `board.build`);
-the state never reads it (BUILD-HISTORY §7). Every file is written to a temporary file and renamed into
+the state never reads it. Every file is written to a temporary file and renamed into
 place, and never through a junction or a symbolic link below the data folder (`link_on_the_way`).
 """
 import hashlib
@@ -72,10 +72,10 @@ from pathlib import Path
 from . import __version__, board as boardlib, config, refdata, theme as themelib, winutil
 from . import actions as actionslib
 from . import catalog as cataloglib                          # PLAN T277 stage P2: the catalog
-from . import catalogs as catalogslib                        # UPDATES stage FW3: the contract and goods catalogs
+from . import catalogs as catalogslib                        # stage FW3: the contract and goods catalogs
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
-from . import pickgroups                                     # UPDATES stage FW1: the pick groups, the pin
-from . import ledger as ledgerlib                            # UPDATES stage FW5: the ledger
+from . import pickgroups                                     # stage FW1: the pick groups, the pin
+from . import ledger as ledgerlib                            # stage FW5: the ledger
 from . import dismiss as dismisslib                          # plan DX: the keys of the boxes the user dismissed
 from .names import LocationNames
 from .pipeline import LogReader
@@ -390,7 +390,7 @@ def last_seen(folder, current, names, ref, tz=None, linked=None):
         return None, skipped
 
 
-# UPDATES §6.5 (stage FW5): the ledger's walk back over the session summaries. Bounds: at most this
+# Stage FW5: the ledger's walk back over the session summaries. Bounds: at most this
 # many files opened, each read only when it is at most this many bytes; the walk also stops after the
 # first summary that ended more than `ledger.WEEK_S` before now.
 LEDGER_FILES = 200
@@ -407,7 +407,7 @@ def _read_ledger_summary(path):
 
 
 def ledger_walk(folder, current, now, pending=(), linked=None):
-    """The ledger's walk (UPDATES §6.5): (digests, reached_back, skipped, opened), the digests
+    """The ledger's walk: (digests, reached_back, skipped, opened), the digests
     (`ledger.digest`) newest first for `ledger.build`.
 
     The summaries in `folder` and those in `pending` (summaries the service has queued and not yet
@@ -529,7 +529,7 @@ def fenced_game_name(name):
     return name
 
 
-# Stage L1 (design/modes/MODES.md §3): the RSI Launcher's name is fenced the same way, so no test
+# Stage L1: the RSI Launcher's name is fenced the same way, so no test
 # instance can take the user's running launcher for one of its own: under the tests a look for
 # config.LAUNCHER_PROCESS (any case, any folder before it) looks for FENCED_LAUNCHER instead. The
 # one place every look at the launcher takes its name from (`Service.launcher_process`; stage LW too).
@@ -552,7 +552,7 @@ class ProcessProbe:
     the ids of the processes with that name, in `launcher_pids` (a tuple; None until a look has
     read the list, and again from the start of each look, so a failed look leaves None).
 
-    Stage H2 (design/modes/HID.md §6): the same snapshot gives the game's own ids, in `game_pids`
+    Stage H2: the same snapshot gives the game's own ids, in `game_pids`
     (a tuple, the same rule: None until a look has read the list and from the start of each look),
     which the rig's reader compares a press's foreground window with. Never logged or in `status`."""
 
@@ -619,7 +619,7 @@ def log_span(path):
 
 def copy_log(src, dest):
     """Copy a log as it is now into `dest`, reading it in 1 MB pieces with full sharing and
-    closing it at once: a replay of the live Game.log must not hold it open (BUILD-HISTORY §8)."""
+    closing it at once: a replay of the live Game.log must not hold it open."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with winutil.open_shared(src) as f, open(dest, "wb") as out:
@@ -716,7 +716,7 @@ class ReplayFeeder(threading.Thread):
 
 # ---------------------------------------------------------------------------- the user block
 
-# What the page may change (BUILD-HISTORY §7: the user block of state.json is the only record of it). Each
+# What the page may change (the user block of state.json is the only record of it). Each
 # change is an operation, so that changes made while state.json could not be read yet are applied
 # again on top of what the file holds once it can be (`Service._load_user`): neither side is lost.
 #   ("view", record or None)   a view picked by hand (board.pick), or none (Live, or dropped)
@@ -725,10 +725,10 @@ class ReplayFeeder(threading.Thread):
 #   ("picks_ores", {"ores", "ores_at", "over"})   the picked ores set whole (PLAN T277 §4.2)
 #   ("picks_place", record or None)               the place picked by hand, or none (cleared, dropped)
 #   ("picks_show", plan key or None)              what the picks are shown over (`over`)
-#   ("picks_group", {"group", "value"})           a pick group set whole (UPDATES §5.2, stage FW1)
+#   ("picks_group", {"group", "value"})           a pick group set whole (stage FW1)
 #   ("picks_group_show", plan key or None)        what picked goods are shown over (goods' `over`)
 #   ("picks_pin", record or None)                 the pinned contract, or none (cleared, dropped)
-#   ("tracker_dismiss", mission id)               a carried contract dismissed (UPDATES §6.5, stage FW5)
+#   ("tracker_dismiss", mission id)               a carried contract dismissed (stage FW5)
 #   ("tracker_prune", [mission ids])              the dismissed ids kept: only those still carried rows
 #   ("dismiss", box key)                          a box dismissed on the page (plan DX §5.2): the key
 #                                                 moved to the end of dismissed.keys, the oldest past 200 gone
@@ -804,7 +804,7 @@ TRACKER_TAIL = 4 * ledgerlib.MAX_DISMISSED          # entries of tracker.dismiss
 
 
 def tracker_from_file(raw):
-    """The user block's `tracker` (UPDATES §6.5, ruling U17) as the service keeps it, from what
+    """The user block's `tracker` (ruling U17) as the service keeps it, from what
     state.json held there (any JSON value), and a list of what was left out: {"dismissed": [mission
     id, ...]}, each id as `ledger.mission_key` takes it (a text of at most 40 characters in a mission
     id's shape), each once, at most 30 (the newest, the list's end, kept). Only the list's last
@@ -866,7 +866,7 @@ def user_block_from_file(raw):
     - `view`: the hand pick as `clean_user` takes it, or none.
     - `picks` (PLAN T277 §4.2): the user's picks as `picks.clean` reads them (shape and bounds; what
       it leaves out is listed); kept when the file held an object there, absent otherwise.
-    - `tracker` (UPDATES §6.5, stage FW5): the dismissed carried contracts as `tracker_from_file`
+    - `tracker` (stage FW5): the dismissed carried contracts as `tracker_from_file`
       reads them (bounded; what it leaves out is listed); kept when the file held an object there.
     - `dismissed` (plan DX §5.2): the dismissed boxes' keys as `dismissed_from_file` reads them
       (bounded; what it leaves out is listed); kept when the file held an object there.
@@ -929,7 +929,7 @@ def user_block_from_file(raw):
     return scrub(out), left_out
 
 
-# What a request to a changing route may carry (BUILD-HISTORY §8: every input bounded).
+# What a request to a changing route may carry (every input bounded).
 MAX_LABEL_IN = 60                                    # a quick timer's label, as plan.quick_timer keeps it
 MINUTES_RANGE = (0.5, 24 * 60.0)                     # a quick timer's length, as plan.quick_timer takes it
 # A quick timer's id as the payload gives it: "quick:" and an id of plan.ID_RE's characters, with
@@ -1122,7 +1122,7 @@ class Theme:
     tokens (`theme.derive` with each record), the text GET /theme.css answers (`theme.sheet`: both
     looks as light-dark() pairs, and the appearance as color-scheme) and its revision. Made whole and
     never changed afterwards: the loop replaces the service's one while a worker thread may be
-    serving it (design/theme/THEME.md, design/settings/SETTINGS.md)."""
+    serving it."""
     __slots__ = ("base", "text", "appearance", "tokens", "tokens_light", "rev", "css", "accent", "pale",
                  "pale_light")
 
@@ -1147,7 +1147,7 @@ class Theme:
 
 
 # ---------------------------------------------------------------------------- the settings pop-up's write
-# Settings stage S3 (design/settings/SETTINGS.md, "The endpoint"): POST /api/settings changes one key
+# Settings stage S3: POST /api/settings changes one key
 # of data/config.json, the user's own file. Refuse, never repair: a file the service cannot write back
 # exactly as it is but for that key is not written at all. Every other key, every "_" comment and the
 # order of the keys stay; the file's signature is looked at again before each try of the rename, so a
@@ -1335,9 +1335,9 @@ def _site_words(site):
 
 
 def contract_projection(model):
-    """Plan UPDATES phase 6, stage RC1 (ruling U126): the eleven keys a `page` line gained, each read
+    """Stage RC1 (ruling U126): the eleven keys a `page` line gained, each read
     from the model that was sent and each null where its source is absent. Counts, bools and the
-    board's own words only (UP-R46): never an amount, a mission id, a title, a giver, a place or a
+    board's own words only: never an amount, a mission id, a title, a giver, a place or a
     commodity.
 
     - `held`: the drawn contract block's `of` (every view that draws one: Now, Mining, Salvage,
@@ -1481,7 +1481,7 @@ class Service:
                  readouts=None, riginput=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
-        # The base color (design/theme/THEME.md) and the appearance (design/settings/SETTINGS.md).
+        # The base color and the appearance.
         # `base` is the --base flag, already checked by the command line: with it the file's
         # theme.base is not read for this run; theme.appearance still is.
         self.theme_flag = themelib.parse_base(base) if base is not None else None
@@ -1498,7 +1498,7 @@ class Service:
         self._theme_unread = None        # why the last look could not read the file (logged once per state)
         self._theme_file_seen = False    # the last judged look found a file
         self._next_theme_check = 0.0
-        # The page's layout (design/settings/SETTINGS.md, stage S2): page.orientation, looked at live
+        # The page's layout (stage S2): page.orientation, looked at live
         # with the theme (one read of config.json), served as data-orient and sent as service.page.
         po = (self.settings.get("page") or {}).get("orientation")
         self.page_orientation = po if po in config.ORIENTATIONS else "auto"
@@ -1513,7 +1513,7 @@ class Service:
         self.log_path = Path(log_path) if log_path else None
         self.port = int(self.settings["port"])
         self.clock = clock or LiveClock()
-        # Stage L1 (design/modes/MODES.md §3): the RSI Launcher's name, fenced under the tests, the one
+        # Stage L1: the RSI Launcher's name, fenced under the tests, the one
         # place every look at it takes the name from (stage LW reuses it); looked for in the game
         # check's own snapshot only in a live instance with window.close_with_launcher.
         wset = self.settings.get("window") if isinstance(self.settings.get("window"), dict) else {}
@@ -1599,9 +1599,9 @@ class Service:
         self._problems_logged = set()    # sets of board problems already logged, once each
         self._busy_since = None          # catching up on a large log since (mono), or None
         # PLAN T277 §4.4: what board.build gets as `hints`, part of `_board_inputs()`. Stage PR fills
-        # `last_seen` (the place suggestion, `_refresh_last_seen`), stage P2 `catalog_rev`. UPDATES
-        # stage FW1 adds `caught_up` (kept current by `_hints`), `catalog_revs` (FW3 fills it) and
-        # `carried_ids` (FW5 fills it). UPDATES stage FW5 adds `ledger` (the ledger, None before the
+        # `last_seen` (the place suggestion, `_refresh_last_seen`), stage P2 `catalog_rev`.
+        # Stage FW1 adds `caught_up` (kept current by `_hints`), `catalog_revs` (FW3 fills it) and
+        # `carried_ids` (FW5 fills it). Stage FW5 adds `ledger` (the ledger, None before the
         # first walk) and `carried_for` (the session the walk was made for). `carried_for` starts as
         # False, which no session id is (ids are texts, or None before a log's first line): until a
         # walk is done for the state's session the pin is neither waiting nor dropped
@@ -1621,7 +1621,7 @@ class Service:
         # PLAN T277 §4.4 (stage P2): the catalog, built once per run by `_build_catalog`: None before
         # that, then {"bytes", "rev", "error", "took_ms"} (bytes and rev None when it could not be built).
         self.catalog = None
-        # UPDATES stage FW3: the contract and goods catalogs, built once per run by `_build_catalogs`, each
+        # Stage FW3: the contract and goods catalogs, built once per run by `_build_catalogs`, each
         # None before that, then as `catalog` ({"bytes", "rev", "error", "took_ms"}); stage AC1 adds the
         # blueprint catalog.
         self.catalogs = {"contracts": None, "goods": None, "blueprints": None}
@@ -1648,7 +1648,7 @@ class Service:
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
         self._setup_record()             # stage R3: the session recorder's switch (before anything gets on_event)
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
-        # Stage S4 (design/settings/S4-terminal-switch.md): the terminal's switch in force, from
+        # Stage S4: the terminal's switch in force, from
         # terminal.enabled at the start (load_settings' judgment), then from the live look in a live
         # instance (`_take_terminal`). In a replay it only lays the page out (`replay --terminal`).
         self.term_on = (self.settings.get("terminal") or {}).get("enabled") is True
@@ -1880,7 +1880,7 @@ class Service:
 
     def _write(self, path, obj, indent=1):
         """write_json for a file in the data folder, never through a junction or a link on the way
-        to it (BUILD-HISTORY §8): such a write is skipped (reported once). True when written; a failed
+        to it: such a write is skipped (reported once). True when written; a failed
         write raises."""
         if self._linked(path):
             return False
@@ -1894,7 +1894,7 @@ class Service:
             return False
         if str(bad) not in self._links_logged:
             self._links_logged.add(str(bad))
-            self.log.error("%s is a junction or a link: nothing is written or swept through it (PLAN §8)", bad)
+            self.log.error("%s is a junction or a link: nothing is written or swept through it", bad)
         return True
 
     def _remove_run(self):
@@ -1953,14 +1953,14 @@ class Service:
         srv.route("POST", "/api/picks/ores", self._api_picks_ores, CHANGE)     # PLAN T277 stage P1: the picks
         srv.route("POST", "/api/picks/place", self._api_picks_place, CHANGE)
         srv.route("POST", "/api/picks/show", self._api_picks_show, CHANGE)
-        srv.route("POST", "/api/picks/group", self._api_picks_group, CHANGE)   # UPDATES stage FW1
+        srv.route("POST", "/api/picks/group", self._api_picks_group, CHANGE)   # stage FW1
         srv.route("POST", "/api/picks/group/show", self._api_picks_group_show, CHANGE)
         srv.route("POST", "/api/picks/pin", self._api_picks_pin, CHANGE)
-        srv.route("POST", "/api/contracts/dismiss", self._api_contracts_dismiss, CHANGE)    # UPDATES stage FW5
+        srv.route("POST", "/api/contracts/dismiss", self._api_contracts_dismiss, CHANGE)    # stage FW5
         srv.route("POST", "/api/dismiss", self._api_dismiss, CHANGE)          # plan DX §5.4: a box's x
-        srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
+        srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
-        srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # UPDATES stage FW3
+        srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # stage FW3
         srv.route("GET", "/api/catalog/goods", self._api_catalog_goods, READ)
         srv.route("GET", "/api/catalog/blueprints", self._api_catalog_blueprints, READ)
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
@@ -1995,7 +1995,7 @@ class Service:
             # build gets, so the pick is made in the context it is kept in.
             rec = boardlib.pick(self.reader.state, self.plans, name, bool(self.game_running), now,
                                 readouts=self._ro_model, rig=self._rig_model(),
-                                user=self.user_data)   # UPDATES ruling U12: the pin build sees (read by FW6)
+                                user=self.user_data)   # ruling U12: the pin build sees (read by FW6)
             if rec is None:
                 return 400, {"error": "not a view that can be picked"}
             self._change_user(("view", rec))
@@ -2152,12 +2152,12 @@ class Service:
             return 200, {"ok": True}
         return self._locked_change(do)
 
-    # ------------------------------------------------------------------ the pick groups (UPDATES stage FW1)
+    # ------------------------------------------------------------------ the pick groups (stage FW1)
 
     def _api_picks_group(self, req):
-        """A pick group set whole (UPDATES §5.2, §5.8): {"group": "contracts" or "goods" or "crafts",
+        """A pick group set whole: {"group": "contracts" or "goods" or "crafts",
         "items": [{"key": "<key>"}, ...]}, a contracts entry also {"key", "up_to": "<tier>"}; an empty
-        list clears the group. Refusals in §5.8's order (`pickgroups.items_shape`, then
+        list clears the group. Refusals in this order (`pickgroups.items_shape`, then
         `items_from_request` under the lock: 409 with the group's table missing). Each key is stored
         as the table's own; `at` is stamped, and goods' `over` set to the current plan key."""
         try:
@@ -2182,7 +2182,7 @@ class Service:
         return self._locked_change(do)
 
     def _api_picks_group_show(self, req):
-        """Which goods Cargo shows when both exist (UPDATES §5.8): {"group": "goods", "show":
+        """Which goods Cargo shows when both exist: {"group": "goods", "show":
         "picks"} sets the goods group's `over` to the current plan key, {"show": "plan"} to null. The
         picked goods are kept either way. Any group but goods is no such group."""
         try:
@@ -2201,7 +2201,7 @@ class Service:
         return self._locked_change(do)
 
     def _api_picks_pin(self, req):
-        """The contract that leads (UPDATES §6.4): {"mission": "<mission id>"} pins a contract whose
+        """The contract that leads: {"mission": "<mission id>"} pins a contract whose
         status is active in the state, {"mission": null} clears the pin. Stored with the service's
         clock and the log's last event time (`pickgroups.pin_record`). 503 while catching up on a
         large log, as `/api/view`: the state is half read."""
@@ -2228,7 +2228,7 @@ class Service:
         return self._locked_change(do)
 
     def _api_contracts_dismiss(self, req):
-        """UPDATES §5.8, §6.5 (stage FW5): {"mission": "<mission id>"} takes a carried contract out of
+        """Stage FW5: {"mission": "<mission id>"} takes a carried contract out of
         the tracker: 400 "no such carried contract" unless the id is a carried row now (the ledger's
         rows less those the current state holds, `ledger.carried_now`); else the operation
         ("tracker_dismiss", id) and the ledger's hints worked out again (`_work_ledger`), so the next
@@ -2317,7 +2317,7 @@ class Service:
 
     def _change_user(self, op):
         """Change the user block (`apply_user_op`); saved on this turn, not after 10 s: it is the
-        only record of what the user entered (BUILD-HISTORY §7). Before state.json could be read, the
+        only record of what the user entered. Before state.json could be read, the
         change is also kept, to be applied on top of what the file holds once it can be."""
         self.user_data = apply_user_op(self.user_data, op)
         if not self._user_loaded:
@@ -2344,9 +2344,9 @@ class Service:
     # ------------------------------------------------------------------ the settings pop-up (stage S3)
 
     def _api_settings(self, req):
-        """POST /api/settings, {"key": "<name>", "value": "<text>"} (design/settings/SETTINGS.md, "The
-        endpoint"): one of theme.base, theme.appearance, page.orientation and (stage S4,
-        design/settings/S4-terminal-switch.md) terminal.enabled, "on" or "off" on the wire and true
+        """POST /api/settings, {"key": "<name>", "value": "<text>"}:
+        one of theme.base, theme.appearance, page.orientation and (stage S4)
+        terminal.enabled, "on" or "off" on the wire and true
         or false in the file (409 in a replay), and (plan DX §5.7) page.controls, "show" or "hide",
         written into config.json,
         then read back through the live look, which is the one way a setting takes effect. Not
@@ -2435,7 +2435,7 @@ class Service:
 
     def _look_now(self):
         """The live look on the file just written, at once and whatever its signature (two writes of
-        one size within about 1 ms can share one, THEME.md), so what the service runs with is what
+        one size within about 1 ms can share one), so what the service runs with is what
         the file says, read back through the one reader. A look that cannot read it records nothing,
         and the loop's next look picks it up."""
         self._theme_sig = None
@@ -2548,7 +2548,7 @@ class Service:
             "record": self._rec_status(),              # stage R3: the switch and counts, never a recorded value
         }))
 
-    # ------------------------------------------------------------------ the actions list (ACTIONS.md §5.5, §5.6)
+    # ------------------------------------------------------------------ the actions list
 
     def _setup_actions(self):
         """The switch, read once, when the service is made (`actionslib.switch`). Live: the route
@@ -2777,7 +2777,7 @@ class Service:
             return 503, {"error": "the catalog could not be built: %s" % c["error"]}
         return 200, (c["bytes"], "application/json; charset=utf-8", ())
 
-    # ------------------------------------------------------------------ the contract and goods catalogs (UPDATES §5.4, stage FW3)
+    # ------------------------------------------------------------------ the contract and goods catalogs (stage FW3)
 
     def _build_catalogs(self):
         """Build the contract, goods and blueprint catalogs once per run (`catalogs.build_contracts`,
@@ -2843,8 +2843,8 @@ class Service:
         `telemetry.enabled` true that follows a log; a test hands one in (`given`), which is used
         whatever the mode and the setting say. Made, it connects to nothing: its thread starts in
         `run()` (`_start_readouts`) and idles until the gate opens (`_ro_gate`), which it does only
-        on a port this run of the game announced in its log. A replay never makes one (BUILD-HISTORY §5:
-        readings are not history).
+        on a port this run of the game announced in its log. A replay never makes one
+        (readings are not history).
 
         The program file it takes the stream's layout from is the one beside the log that is
         followed, `<the log's folder>/Bin64/<game_process>`: LIVE\\Bin64\\StarCitizen.exe for the
@@ -3138,7 +3138,7 @@ class Service:
     # ------------------------------------------------------------------ stage M2: the rig's inputs
 
     def _setup_rig(self, given):
-        """Stage M2 (design/modes/MODES.md §2; dashboard/CLAUDE.md, "The rig's inputs"): the reader of
+        """Stage M2 (dashboard/CLAUDE.md, "The rig's inputs"): the reader of
         the stick's and the throttle's buttons (`riginput.RigReader`), made only in a live instance with
         `rig_input.enabled` true; a test hands one in (`given`), used whatever the mode and the setting
         say. Made, it reads nothing: its thread starts and stops in `_rig_turn`, only while the game
@@ -3206,7 +3206,7 @@ class Service:
         stream's master word go to the tracker (`_rig_seat`), so a master switch is the rule's event
         and a press the seat's lists refuse changes nothing.
 
-        **A press made outside the game** (stage H2, design/modes/HID.md §6, the user's "Show
+        **A press made outside the game** (stage H2, the user's "Show
         unknown"): each press carries the foreground window's process id as the reader's thread read
         it when it found the press; one that is not among the game's (`_rig_game_ids`, the probe's
         `game_pids` from its last look) makes the operator mode unknown (`Tracker.outside`, as a
@@ -3215,7 +3215,7 @@ class Service:
         here and dropped: only a count reaches `status` (`outside`), and the log says the first of a
         run of the game, without an id.
 
-        **The game opens its devices first** (stage H1, design/modes/HID.md §3.5): the thread starts
+        **The game opens its devices first** (stage H1): the thread starts
         only once the log session being read began after the game process appeared (the stream's
         rule, `_ro_announced`: `follower.sessions` past `_ro_base`; with no base, a service started
         with the game running, the log read from the top counts) and that session has logged its
@@ -3294,7 +3294,7 @@ class Service:
     def _rig_game_ids(self):
         """The game's process ids from the probe's last look (`ProcessProbe.game_pids`), as a frozenset
         of ints; empty when no look has read them or the probe has none (a press then counts as
-        outside the game, HID.md §6 rule 1)."""
+        outside the game)."""
         ids = getattr(self.probe, "game_pids", None)
         if not isinstance(ids, (tuple, list, set, frozenset)):
             return frozenset()
@@ -3313,7 +3313,7 @@ class Service:
     def _rig_condition_of(self):
         """One word: "off" (no reader: `why_off` says why), "idle" (the game is not running),
         "waiting for the game's joystick list" (the game runs, and the log session that began after it
-        appeared has not logged its `Connected joystick` lines yet: the gate, HID.md §3.5), "starting"
+        appeared has not logged its `Connected joystick` lines yet: the gate), "starting"
         (the thread has not looked for the devices yet), "devices not found" (it looked and found
         neither), "reading" (it reads one or both: `found` says which)."""
         rd = self.riginput
@@ -4043,9 +4043,9 @@ class Service:
         page get a 503 until then (`_first_read_done`).
 
         Before all that, and before taking the lock, the catalog is built (PLAN T277 §4.4), then the
-        contract and goods catalogs (UPDATES §5.4, stage FW3)."""
+        contract and goods catalogs (stage FW3)."""
         self._build_catalog()
-        self._build_catalogs()                         # UPDATES stage FW3: the contract and goods catalogs
+        self._build_catalogs()                         # stage FW3: the contract and goods catalogs
         with self._lock:
             self._beat()
             try:
@@ -4071,7 +4071,7 @@ class Service:
             self._flush_summaries()
             seq = self._take_pending_save() if running else None
         if not running:
-            # The last log is read whole. UPDATES stage FW5: the ledger's walk for its session runs
+            # The last log is read whole. Stage FW5: the ledger's walk for its session runs
             # now, outside the lock, so the first board is built with the ledger's hints (a stored
             # pin is judged against the carried rows, not against none). Changes are refused (503)
             # until the first read is marked done below, so none is taken in between. The first read
@@ -4092,8 +4092,8 @@ class Service:
         self._last_read_due = False
 
     def _load_user(self):
-        """What the user entered on the page, back from state.json. It is the only record of it
-        (BUILD-HISTORY §7), so the file is never saved over before it has been read: True once it has (or
+        """What the user entered on the page, back from state.json. It is the only record of it,
+       so the file is never saved over before it has been read: True once it has (or
         there is none). A file that cannot be opened now (held by another program, or a folder in
         its place) is tried again every `state_save_seconds` and before each save.
 
@@ -4256,7 +4256,7 @@ class Service:
         return changed
 
     def _refresh_ledger(self):
-        """UPDATES §6.5 (stage FW5): the ledger's walk (`ledger_walk`) at the service's start and at
+        """Stage FW5: the ledger's walk (`ledger_walk`) at the service's start and at
         each session start, that is whenever the reader's session is not the one it was last
         started for, as `_refresh_last_seen`. The walk reads files, so it runs outside the lock, on
         the loop's own thread (the only one that changes the reader's state or queues summaries);
@@ -4500,7 +4500,7 @@ class Service:
     # ------------------------------------------------------------------ stage L1: the RSI Launcher
 
     def _launcher_look(self, waited=False):
-        """Stage L1 (design/modes/MODES.md §3): what the game check's own snapshot (or, since T191, a
+        """Stage L1: what the game check's own snapshot (or, since T191, a
         look for the launcher alone, `_launcher_alone`) found of the RSI Launcher (the probe's
         `launcher_pids`, taken once), handed to the window
         (`GameWindow.launcher_seen`). Nothing in a replay or with window.close_with_launcher off,
@@ -4571,7 +4571,7 @@ class Service:
     # ------------------------------------------------------------------ stage LW: the launcher's window after a quit
 
     def _setup_after_quit(self):
-        """Stage LW (design/modes/MODES.md §3b): the watch on the RSI Launcher's main window after a
+        """Stage LW: the watch on the RSI Launcher's main window after a
         game quit (`window.LauncherWatch`), made in every instance (a replay's never starts one),
         with stage L1's launcher name (`launcher_process`, fenced under the tests) and the game's
         name as the probe looks for it (fenced the same way). The window's `status()` shows it as
@@ -4698,7 +4698,7 @@ class Service:
 
     def _save_due(self, page):
         """Is state.json to be saved now? At once after a change from the page (it is the only
-        record of what the user entered, BUILD-HISTORY §7), unless the last save failed: then only the
+        record of what the user entered), unless the last save failed: then only the
         loop tries again, every state_save_seconds, so a held file costs the page's requests
         nothing. Otherwise every state_save_seconds."""
         if self._save_now and not self._save_failing:
@@ -4731,9 +4731,9 @@ class Service:
         """theme.base and theme.appearance in data/config.json, looked at live where plan.json is:
         at most every PLAN_CHECK_SECONDS, on a loop turn that runs anyway (no wake-up of its own).
         So a change shows within a second or two while a game process runs, and within one turn,
-        about 10 s, while none does (design/theme/THEME.md, "How a change takes effect"). With
-        --base the file's theme.base is not read, and its theme.appearance still is
-        (design/settings/SETTINGS.md). A look that fails is logged and the current theme stays: it
+        about 10 s, while none does. With
+        --base the file's theme.base is not read, and its theme.appearance still is.
+       A look that fails is logged and the current theme stays: it
         never ends the loop."""
         mono = self.mono()
         if mono < self._next_theme_check:
@@ -4749,8 +4749,7 @@ class Service:
         differs from the one recorded. The signature is recorded only once the content has been
         judged (accepted or refused), and it is the one taken before the read, as PlanStore does:
         recorded before, a file held by an editor or a scanner for a moment would be skipped, and
-        once the hold ended nothing about the file would change again, so it would never be read.
-        THEME.md's table is the rule for each case."""
+        once the hold ended nothing about the file would change again, so it would never be read."""
         name = config.CONFIG_NAME
         sig = config.config_signature(self.paths.config)
         if sig is not None and sig == self._theme_sig:
@@ -4795,7 +4794,7 @@ class Service:
             vals, given, notes = config.theme_setting(value, flag)
             keys = self._setting_digests(value)
             self._theme_file_seen = True
-            page, page_given, page_notes = config.page_setting(value)   # judged alone (SETTINGS.md, S2)
+            page, page_given, page_notes = config.page_setting(value)   # judged alone (stage S2)
             term = config.terminal_switch(value)       # stage S4: (on, from, refused), judged alone
         notes = list(notes) + list(page_notes)
         if term is not None and term[2] and self.terminal is not None:
@@ -4831,7 +4830,7 @@ class Service:
         self._rec_take_switch(None if kind == "missing" else value)   # stage R3: record.enabled, read live
 
     def _take_terminal(self, on, given, refused=None):
-        """Stage S4 (design/settings/S4-terminal-switch.md, "The service"): terminal.enabled from a
+        """Stage S4: terminal.enabled from a
         judged look, in a live instance only (a replay has no terminal). Runs under the main lock
         where the look runs, and also at the first look, before the server exists and before
         `terminal.begin()`: then only `term_on` and the terminal's and the stream's switch are set,
@@ -4858,7 +4857,7 @@ class Service:
         self._dirty = True                             # not a board input either: the turn publishes
 
     def _take_page(self, page, given):
-        """page.orientation from a judged look (SETTINGS.md, stage S2): held, sent as service.page
+        """page.orientation from a judged look (stage S2): held, sent as service.page
         with the next message, and served as data-orient to a page opened afterwards. The server's
         page_vars is replaced whole (a worker thread reads it for each page it serves)."""
         self._page_from = "config.json" if given else "default"
@@ -4910,7 +4909,7 @@ class Service:
         an object is digested whole, as before."""
         out = {}
         for k in config.DEFAULTS:
-            if k in ("theme", "page", "record") or k not in obj:  # read live (SETTINGS.md; R3): no restart
+            if k in ("theme", "page", "record") or k not in obj:  # read live: no restart
                 continue
             val = obj[k]
             if k == "terminal" and isinstance(val, dict):
@@ -4936,7 +4935,7 @@ class Service:
                 json_text(self._hints()))              # PLAN T277 §4.4: a changed hint reaches the next message
 
     def _hints(self):
-        """`board_hints` with `caught_up` brought up to date (UPDATES stage FW1): true when the log
+        """`board_hints` with `caught_up` brought up to date (stage FW1): true when the log
         is not being caught up (`_busy_since` None) and was read once. Set here, where the build's
         inputs are read, so a board built and the signature it is kept under agree."""
         self.board_hints["caught_up"] = self._busy_since is None and bool(self._first_read_done)
@@ -4976,7 +4975,7 @@ class Service:
         shown = (payload.get("picks") or {}).get("pin") or {}
         if shown.get("dropped") and self._busy_since is None and isinstance(picks.get("pin"), dict) \
                 and picks["pin"].get("mission") == shown.get("mission"):
-            # UPDATES §6.4: the pinned contract ended, or is neither held nor carried once the log
+            # The pinned contract ended, or is neither held nor carried once the log
             # is caught up (the block says so only then). The pin alone goes; the lists never do.
             self.log.info("the pinned contract is dropped: it ended or is no longer held")
             self._change_user(("picks_pin", None))
@@ -5026,7 +5025,7 @@ class Service:
         self.log.warning("the board left parts out: %s", "; ".join(repr(p[:120]) for p in key[:10]))
 
     def _flags(self, now):
-        """Facts that depend on the clock (BUILD-HISTORY §7: computed here, never inside the state)."""
+        """Facts that depend on the clock (computed here, never inside the state)."""
         if not self.game_running:
             return {"hangar_stuck": False}
         facts = clock_facts(self.reader.state, now)
@@ -5076,7 +5075,7 @@ class Service:
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation,    # with `controls` (plan DX §5.7)
                         "controls": self.page_controls}}
-        if self._actions_block is not None:           # absent with SCDASH_ACTIONS=off (ACTIONS.md §5.5)
+        if self._actions_block is not None:           # absent with SCDASH_ACTIONS=off
             out["actions"] = dict(self._actions_block)
         return out
 
@@ -5251,7 +5250,7 @@ class Service:
     # ------------------------------------------------------------------ the rotation proof
 
     def _log_facts(self, why):
-        """What proves the game's log rotation is undisturbed (BUILD-HISTORY §8, §12 stage 2): the log's
+        """What proves the game's log rotation is undisturbed (stage 2): the log's
         size, file identity and first line, and where the follower stands."""
         p = self.log_path
         if p is None:
@@ -5447,7 +5446,7 @@ def launch_background(args, cwd=config.REPO_ROOT):
 
     The one place that does it. In stage 4, with the logon task installed, `start` goes through
     the task instead (`schtasks /Run`), so the scheduler knows the instance it would otherwise
-    start a second copy of (BUILD-HISTORY §6); that switch belongs here. No console window: pythonw has
+    start a second copy of; that switch belongs here. No console window: pythonw has
     none, and the process is detached from the caller's console. Returns the Popen object."""
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")

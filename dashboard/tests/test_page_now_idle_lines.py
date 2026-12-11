@@ -1,5 +1,4 @@
-"""Stage AC3 part L (dashboard/UPDATES.md phase 5, §7.9, §7.12, §7.13, UP-R42, UP-R45; rulings U124, U125;
-design/updates/crafting/CRAFTING.md, "Layout": Now, Idle; the AC3 brief's "THE DESIGN", part L): Now's and Idle's
+"""Stage AC3 part L (rulings U124, U125): Now's and Idle's
 new lines, each drawn only when its key is there.
 
 - Now's `health`: Combat's own injury line (one function, `healthLine`, which both views call: Combat's block keeps its

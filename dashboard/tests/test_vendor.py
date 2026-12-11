@@ -1,6 +1,6 @@
 """Stage 4b-D: the vendored xterm.js files are the published release files, byte for byte.
 
-The user's decision (BUILD-HISTORY §15): the published release file, pinned, with its license and a recorded
+The user's decision: the published release file, pinned, with its license and a recorded
 checksum; nothing built here, nothing fetched at run time. Each file's SHA-256 was taken from the npm
 registry's published archives on 2026-11-28 (the stage brief's table) and again when they were copied
 in on 2026-11-30; a changed byte (an edit, or git changing line endings on a clone) fails here.

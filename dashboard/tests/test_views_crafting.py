@@ -1,4 +1,4 @@
-"""Stage AC2a (dashboard/UPDATES.md phase 5; §7.9, §11 Q5, UP-R41, UP-R58; rulings U120, U122, U125): the
+"""Stage AC2a (rulings U120, U122, U125): the
 Crafting view's model (`views.crafting_view`), Now's digest of the picked blueprints (the now model's
 `crafts`, `views.now_crafts`), the blueprint names on Idle's "Picked" line (`views._idle_picked`), and the
 fleet row's parked-ship rule (the lead's word on AC2b's report, T582).
@@ -8,7 +8,7 @@ a blueprint table (blueprints.json), a brief table (`test_catalogs.briefs_doc` w
 table and a refinery table. `crafts` under `now` is taken out of the samples' digests by
 `tests/views_baseline.py` (`AC2A_NOW_PATHS`), so `SamplesKeepTheirModels` (`tests/test_views_tracker.py`)
 holds that nothing else of any model changed. `crafting` is in `views.MODELS`, and since stage AC3 part V in
-`plan.VIEWS` too: picked by hand only, never by a rule (UP-R58).
+`plan.VIEWS` too: picked by hand only, never by a rule.
 """
 import json
 import unittest
@@ -138,10 +138,10 @@ class Case(unittest.TestCase):
         return cards[0]
 
 
-# ---------------------------------------------------------------------------- UP-R41, a card
+# ---------------------------------------------------------------------------- a card
 
 class TheExampleCardTest(Case):
-    """UP-R41: the brief's example from invented tables, field by field. Two fields differ from the example
+    """The brief's example from invented tables, field by field. Two fields differ from the example
     on purpose: a count reads as `refdata._amount_text` words it ("3 pieces"), and one family gives `more` 0."""
 
     def test_the_example(self):
@@ -351,7 +351,7 @@ class NowCraftsTest(Case):
                                                        "place": "Place: Lyria (picked Nov 30, 4:04 PM)"})
 
 
-# ---------------------------------------------------------------------------- Idle's "Picked" line (§7.9)
+# ---------------------------------------------------------------------------- Idle's "Picked" line
 
 ORES_PICKED = [{"ore": "Laranite", "min_quality": 600}, {"ore": "Titanium", "min_quality": None}]
 LONG_ORES = [{"ore": "Exampleite%02d" % i, "min_quality": 700} for i in range(12)]
@@ -386,7 +386,7 @@ def idle_picked(c):
 
 
 class IdlePickedTest(Case):
-    """§7.9: the entry names the picked blueprints after what it says today; unchanged with none picked."""
+    """The entry names the picked blueprints after what it says today; unchanged with none picked."""
 
     def test_the_three_wordings(self):
         both = [DRIVE, RIFLE]
@@ -424,10 +424,10 @@ class IdlePickedTest(Case):
         self.assertTrue(alone.endswith("… · craft: +4 more"), alone)
 
 
-# ---------------------------------------------------------------------------- UP-R58, the guards
+# ---------------------------------------------------------------------------- the guards
 
 class NotTurnedOnTest(Case):
-    """UP-R58: the model exists; until stage AC3 the view was not chosen, listed or sent, and since its part V
+    """The model exists; until stage AC3 the view was not chosen, listed or sent, and since its part V
     it is listed and sent on a hand pick (no rule chooses it: test_view_rules)."""
 
     def test_the_model_is_reachable_by_name(self):

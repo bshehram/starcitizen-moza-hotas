@@ -1,6 +1,6 @@
 """The local web server: the page, the event streams, a health check, and the request guard.
 
-It listens on 127.0.0.1 only (BUILD-HISTORY §8). What it serves is fixed: the page's three files (`FILES`),
+It listens on 127.0.0.1 only. What it serves is fixed: the page's three files (`FILES`),
 the rig reference's files under /rig/ (`rig_files()`: rig.json and the images found in web/rig/
 when the server is made, by a strict name rule), and the routes registered in code. The table of
 files is a dictionary built once; no part of a request is ever used to open a file, and a card
@@ -34,7 +34,7 @@ The guard runs before anything else, for every request:
   of this server, and a JSON object as the body (exactly one `Content-Type: application/json`, a
   `Content-Length` of ASCII digits, at most 64 KB) in which no object names a key twice, at any
   depth (400 "a field is named twice": `json.loads` would keep the last copy and drop the first
-  unseen; dashboard/UPDATES.md stage FW1). A longer body is answered 413 from its head alone,
+  unseen; stage FW1). A longer body is answered 413 from its head alone,
   then the server ends its side and reads and drops the body, at most 1 MiB for at most 1 s and
   never past the deadline (T444, `Handler._drain_refused`): a socket closed on unread bytes
   resets, and on Windows the reset can destroy the 413 before the client reads it. A 403 or 415
@@ -56,7 +56,7 @@ call, and the guard comes with it:
     server.route("POST", "/api/timers", handler, CHANGE)       # handler(request) -> (status, obj)
     server.stream("/api/terminal/out", ByteStream(...), PRIVATE)  # a Hub subclass with its own serve()
 
-The event streams (BUILD-HISTORY §5): plain HTTP/1.0, one thread per page, a `retry:` value and a
+The event streams: plain HTTP/1.0, one thread per page, a `retry:` value and a
 keepalive event first, the current payload at once, then each new one merged to at most two sends
 a second, a keepalive event (`event: keepalive`, its data the interval in seconds) after every 15
 seconds with nothing written, so a page can tell a hung service from a quiet one, and a cap on
@@ -66,7 +66,7 @@ is noticed by the next failed write or, within a second, by peeking at its socke
 within a second of it saying so and refuses new ones with 503, so nothing (no keepalive, no stale
 state) tells a page that a hung service is live.
 
-Ideas taken (not code) from sc-log-tracker's server (BUILD-HISTORY §5): the Host check on every request,
+Ideas taken (not code) from sc-log-tracker's server: the Host check on every request,
 a custom header on writes, no address reuse on Windows, and peeking at a page's socket.
 """
 import base64
@@ -107,7 +107,7 @@ FILES = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 
-# The rig reference (BUILD-HISTORY §4 item 18), written into web/rig/ by tools/regen_cards.py: rig.json and
+# The rig reference, written into web/rig/ by tools/regen_cards.py: rig.json and
 # the diagram images, whose set changes with the cards. Served: rig.json, and each image whose
 # name is lower-case ASCII letters, digits and underscores with ".png", a plain file (no junction
 # or link, the folder itself neither, and a single hard link) of at most
@@ -1206,7 +1206,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = PROGRAM
     sys_version = ""
     timeout = config.REQUEST_TIMEOUT
-    protocol_version = "HTTP/1.0"         # BUILD-HISTORY §5: HTTP/1.1 would need an exact length on everything
+    protocol_version = "HTTP/1.0"         # HTTP/1.1 would need an exact length on everything
     expired = False
 
     def __init__(self, sock, client_address, front, data, deadline):
@@ -1418,7 +1418,7 @@ class Server:
         self.deadlines = _Deadlines()
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            # No SO_REUSEADDR: on Windows it lets a second process bind the same port (BUILD-HISTORY §6).
+            # No SO_REUSEADDR: on Windows it lets a second process bind the same port.
             exclusive_address(sock)
             sock.bind((self.host, self.port))
             sock.listen(16)

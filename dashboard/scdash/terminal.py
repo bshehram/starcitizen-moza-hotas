@@ -1,4 +1,4 @@
-"""The Claude terminal's program: one run of one program in a pseudo-console (BUILD-HISTORY §4, §8, stage 4b).
+"""The Claude terminal's program: one run of one program in a pseudo-console (stage 4b).
 
 Stage 4b-A: nothing here reads a setting, opens a socket or knows about the page. The service
 (stage B) decides what to start and calls:
@@ -753,7 +753,7 @@ AT_ONCE_SECONDS = 3.0            # a run that ends this soon with a code other t
 RUNNING_AFTER_SECONDS = 2.0      # `starting` with no output for this long is `running` all the same
 INTERRUPTED_SECONDS = 120.0      # after the service's start: a cut-off run no reader came back for is let go
 BUSY_KEY_SECONDS = 30 * 60.0     # busy(): a key within this long ...
-BUSY_OUTPUT_SECONDS = 60.0       # ... or output within this long (BUILD-HISTORY §12)
+BUSY_OUTPUT_SECONDS = 60.0       # ... or output within this long
 WHY_MAX = 200
 DEFAULT_COLS, DEFAULT_ROWS = 80, 24
 STATE_FILE = "terminal.json"     # {"session": "<uuid>", "running": true or false}
@@ -762,7 +762,7 @@ STATE_FILE_MAX = 4096
 WHY_STOPPED = "Stopped."
 WHY_LINGER = "Ended after the dashboard window was closed."
 WHY_RESUME_FAILED = "The last conversation could not be continued, so this is a new one."
-WHY_OFF = "The terminal was switched off."   # stage S4 (design/settings/S4-terminal-switch.md)
+WHY_OFF = "The terminal was switched off."   # stage S4
 OFF_ERROR = "the terminal is off"            # the routes' 503 while the switch is off
 
 
@@ -808,7 +808,7 @@ class Terminal:
     `starting`, the linger, the 120 s of `interrupted`) or it is poked; nothing polls. This
     object's lock is never held while a Session is started or stopped, or a file written.
 
-    Stage S4 (design/settings/S4-terminal-switch.md): `enabled` is the switch at the start, and
+    Stage S4: `enabled` is the switch at the start, and
     `switch(on)` the one way to change it while the service runs. Off is a gate inside this
     object's lock: a start, a stop, a key, a size and the autostart are refused while it is closed,
     and `busy()` says no. Turning it off ends the run on a thread of its own
@@ -906,7 +906,7 @@ class Terminal:
             self._timer.join(1.0)
 
     def busy(self):
-        """True when a key came within 30 minutes or output within 60 seconds (BUILD-HISTORY §12: the window
+        """True when a key came within 30 minutes or output within 60 seconds (the window
         must not close under a conversation). Reads two times and never waits. Stage S4: no while
         the switch is off, so a switched-off terminal never holds the window open."""
         if self._off:
@@ -921,7 +921,7 @@ class Terminal:
         return not self._off
 
     def switch(self, on):
-        """Stage S4 (design/settings/S4-terminal-switch.md, "The terminal"): the one way to turn the
+        """Stage S4: the one way to turn the
         terminal off or on while the service runs. Returns at once, whatever runs.
 
         Off: under the lock the gate is closed first (`_off`), so a start, a key or an attach that

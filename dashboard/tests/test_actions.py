@@ -1,5 +1,5 @@
 """Tests of tools/gamedata.py's actions list: the reader of how an action is fired, the builder, its
-command and its loader (dashboard/design/actions/ACTIONS.md §10; the numbers are that section's).
+command and its loader.
 
 - Test 24 (the reader) and tests 1 to 10 and 25 to 30 (the builder without the game) always run, on
   elements, an invented game part (samples/actions_game.json) and small archives the tests build
@@ -9,7 +9,7 @@ command and its loader (dashboard/design/actions/ACTIONS.md §10; the numbers ar
   is not inside the game's folder), else the one gamedata.py finds from its own place.
 
 The game's own file writes the activation mode as `activationMode` on most actions, `ActivationMode`
-on 21 and `activationmode` on one (build 4.10.201.48085, ACTIONS.md §3).
+on 21 and `activationmode` on one (build 4.10.201.48085).
 """
 import contextlib
 import copy
@@ -413,7 +413,7 @@ def build_actions_no_game(profile_text=PROFILE):
 
 
 class Room(unittest.TestCase):
-    """4. The room rule of ACTIONS.md §5.4, one case per rule."""
+    """4. The room rule, one case per rule."""
 
     @classmethod
     def setUpClass(cls):

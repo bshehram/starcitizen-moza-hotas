@@ -42,7 +42,7 @@ GAP = re.compile("[%s]" % GAP_CHARS)
 
 def clean_text(s):
     """`s` with the control and bidi characters taken out, and tabs and line breaks as a space
-    (`_UNSAFE`, `_SPACES`; BUILD-HISTORY §8: what the log says is data)."""
+    (`_UNSAFE`, `_SPACES`; what the log says is data)."""
     if not s or not isinstance(s, str):
         return s
     if _UNSAFE.search(s) is None and _SPACES.search(s) is None:
@@ -222,7 +222,7 @@ def next_midnight(t, tz=None):
 def parse_time(text):
     """A time written with its offset ('2026-11-26T17:30:00-08:00', or 'Z') -> seconds since the
     epoch, or None. A time without an offset is read as this computer's local time. Read with
-    `datetime.fromisoformat` and no zone database (BUILD-HISTORY §10: `zoneinfo` has no data on Windows)."""
+    `datetime.fromisoformat` and no zone database (`zoneinfo` has no data on Windows)."""
     if not isinstance(text, str) or not 10 <= len(text) <= 40:
         return None
     try:

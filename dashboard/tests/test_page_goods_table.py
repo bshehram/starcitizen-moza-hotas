@@ -1,5 +1,5 @@
-"""Stage CG2 part B1 (dashboard/UPDATES.md phase 4; design/updates/cargo/CARGO.md, "Each element": the goods
-table; UP-R44; rulings U111, U113): the goods table, the ore table's component over a third spec, as a layer over
+"""Stage CG2 part B1 (rulings U111, U113): the goods table,
+the ore table's component over a third spec, as a layer over
 the view region with one door, the button "Goods table" in the desk panel's "Picked".
 
 The catalog is never the scene's own: `catalogs.goods_doc` over an invented price table written here (PRICES, with
@@ -284,7 +284,7 @@ class GoodsTableInTheBrowser(unittest.TestCase):
         self.assertEqual(self.page.js("window.__trk.errs"), [], "no error on the page")
         self.assertEqual(self.page.js("window.__guard.markup"), [], "no markup from text")
 
-    # --- UP-R44: the component's third spec (static)
+    # --- the component's third spec (static)
     def test_the_component_over_a_third_spec(self):
         src = APP.read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"otabTable\(GOODS_TABLE,", src)), 1)
@@ -471,7 +471,7 @@ class GoodsTableInTheBrowser(unittest.TestCase):
         self.assertEqual(self.ticked(), [])
 
     def test_a_click_acts_on_the_row_it_was_made_on(self):
-        """UPDATES §10 item 11: a message re-sorts the table (a catalog of another revision, margins the other way)
+        """A message re-sorts the table (a catalog of another revision, margins the other way)
         between the pointer going down on a tick and the click: no other row is ticked."""
         self.open_from_panel()
         first = self.ids()[0]

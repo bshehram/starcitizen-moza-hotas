@@ -1,4 +1,4 @@
-"""`replay` (BUILD-HISTORY §6, §12 stage 2): a past log served at speed on a port and in a data folder of
+"""`replay` (stage 2): a past log served at speed on a port and in a data folder of
 its own, never touching the live instance or dashboard/data/.
 
 A live instance here is a test instance (its own temporary folder and port), so the real one is

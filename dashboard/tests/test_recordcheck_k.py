@@ -1,4 +1,4 @@
-"""Checks K1 to K7 (plan UPDATES phase 6, stage RC1 part R): scdash/recordcheck.py's k1 to k7, the reader's
+"""Checks K1 to K7 (stage RC1 part R): scdash/recordcheck.py's k1 to k7, the reader's
 new log kinds (scdash/recordread.py's `_FactReader` and LOG_FIELDS) and the projection's `run` key. Every
 recording here is made by `recorder.Recorder` itself from invented page lines in a temporary folder; the
 log entries are invented, or read by `recordread.log_entries` from an invented log. No test reads the

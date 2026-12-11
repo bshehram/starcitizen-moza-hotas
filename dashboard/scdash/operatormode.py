@@ -1,8 +1,8 @@
-"""Stage M2: the operator mode from the rig's own presses (design/modes/MODES.md §2, "The operator
-rule"). Pure: no ctypes, no clock, no file, no log. `scdash/riginput.py` reads the buttons; the
+"""Stage M2: the operator mode from the rig's own presses.
+Pure: no ctypes, no clock, no file, no log. `scdash/riginput.py` reads the buttons; the
 service hands each rising edge to a `Tracker` and its model to `board.build` (stage M3 draws it).
 
-The game sends no operator mode (MODES.md §1 [game]), so this is an inference with a stated rule,
+The game sends no operator mode [game], so this is an inference with a stated rule,
 wrong in known cases (the game can change the mode without the rig: a seat entry, a keyboard key,
 a mode the ship lacks): it shows an operator mode only after a press this seat has seen, and drops
 it at every seat change (the service's resets). It was marked not yet checked until the user's
@@ -52,7 +52,7 @@ request is "?". While the master is not known since the last reset, the SCM and 
 tried. Only rising edges reach this: the knob's resting detent was never sent to the game (riginput's
 baseline).
 
-A press made while another window is in front (stage H2, design/modes/HID.md §6, the user's choice
+A press made while another window is in front (stage H2, the user's choice
 "Show unknown", 2026-12-02): whether the game takes the stick's and the throttle's buttons then is
 not known [verify: dashboard/CLAUDE.md, "Only the user can check"], so the mode is unknown, as after
 `reset`, until the next press made with the game in front takes the rule's path from unknown: a
@@ -422,6 +422,6 @@ class Tracker:
 
     def outside(self):
         """A press made while another window was in front (stage H2): the operator unknown, as after
-        `reset` (HID.md §6, rule 2), whatever the button; the master word stays (the stream's, not the
+        `reset`, whatever the button; the master word stays (the stream's, not the
         press's). True when it changed."""
         return self._take(dict(EMPTY, master=self.state.get("master")))

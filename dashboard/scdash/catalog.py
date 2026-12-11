@@ -51,7 +51,7 @@ NOT_BUILT = "the catalog is not built yet"
 
 MODE_WORDS = {"ship": "Ship", "vehicle": "ROC", "hand": "Hand"}
 TIER_RANK = {"Common": 1, "Uncommon": 2, "Rare": 3, "Epic": 4, "Legendary": 5}
-# The systems in the order PICKS.md S3 draws them; any other after them, A to Z.
+# The systems in the order the design draws them; any other after them, A to Z.
 SYSTEM_ORDER = ("Stanton", "Pyro", "Nyx")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 

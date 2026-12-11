@@ -52,7 +52,7 @@ from scdash import plan as P
 
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
               r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
-FLOOR_PX = 18                     # BUILD-HISTORY §11: nothing under 18 px
+FLOOR_PX = 18                     # nothing under 18 px
 SETTLE = 0.6                      # s: longer than app.js MOVED_MS, so the next test click is taken
 TARGETS = ((1920, 1080), (1080, 1920))
 
@@ -596,7 +596,7 @@ class ScenePrices(unittest.TestCase):
 
 # The script run in the page to find text under the floor: every element that holds text of its
 # own (and every ::before / ::after with content), drawn on the page, outside the terminal region
-# (whose type is sized for the keyboard, BUILD-HISTORY §11). The size is the one drawn: the computed size
+# (whose type is sized for the keyboard). The size is the one drawn: the computed size
 # times what `zoom` and `transform` do to the element (its drawn box over its layout box, on the
 # longer side, which the rounding of offsetWidth/offsetHeight moves least), and any
 # `font-size-adjust` is a failure of its own (the page review: all three slipped past).
@@ -1206,7 +1206,7 @@ class StaysAliveInTheBrowser(unittest.TestCase):
         self.assertTrue(a.get("ok"), "the reloaded page's token works: %s" % a)
 
 
-# ---------------------------------------------------------------- the base color (design/theme/THEME.md)
+# ---------------------------------------------------------------- the base color
 
 # The page's EventSource with every state message rewritten before the page sees it: the
 # service.theme.rev of each is replaced by window.__rev while that is set; window.__seen counts them.
@@ -1509,7 +1509,7 @@ class ThemeInTheBrowser(unittest.TestCase):
         self.assertEqual(self.colors(list(self.want("255,0,0"))), self.want("255,0,0"))
 
 
-# ---------------------------------------------------------------- the light look (design/settings/SETTINGS.md, S1)
+# ---------------------------------------------------------------- the light look (stage S1)
 
 # The page's EventSource with every state message passed through window.__edit (a function of the
 # parsed message, or null) before the page sees it: a test puts an alert of a tone, a passing
@@ -1690,7 +1690,7 @@ def differing(a, b, tolerance=0):
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class LightLookInTheBrowser(unittest.TestCase):
-    """theme.appearance on the page (SETTINGS.md, S1's browser tests): the look's tokens on the
+    """theme.appearance on the page (stage S1): the look's tokens on the
     ground, a pane and a label for each appearance under each emulated scheme; the signal surfaces
     the same in both looks to the pixel, and the toast's shadow the page's (the desk panel's) in
     each look (the user's answer of 2026-12-02); a status mark on the ground takes the ink and keeps the
@@ -2213,7 +2213,7 @@ class LightLookInTheBrowser(unittest.TestCase):
 
 # ---------------------------------------------------------------- the harness itself, with no browser
 
-# ---------------------------------------------------------------- the frame (SETTINGS.md, stage S2)
+# ---------------------------------------------------------------- the frame (stage S2)
 
 # The page's Date.now, frozen while `window.__freezeAt` holds a time (the proof of S2's first "done
 # when" froze it the same way): the clock's texts and the countdowns stay put between two shots, so
@@ -2276,7 +2276,7 @@ def inside(a, b, slack=0.5):
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class FrameInTheBrowser(unittest.TestCase):
-    """page.orientation on the page (SETTINGS.md, "Layout", S2's browser tests): a forced layout
+    """page.orientation on the page (stage S2): a forced layout
     that fits is the window; one that does not is the side monitor's page that way up, drawn as large
     as fits and centered, and is the same page smaller, box for box; the desk panel and the toast stay
     inside the frame, under real pointer events at the drawn places; the floor holds in the layout's
@@ -3280,8 +3280,8 @@ SET_STATE = r"""
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class SettingsInTheBrowser(unittest.TestCase):
-    """The gear and the settings pop-up (design/settings/SETTINGS.md, "The gear", "The pop-up", S3's
-    browser tests), on a real instance whose config.json the pop-up writes: opened by a real pointer
+    """The gear and the settings pop-up (stage S3),
+    on a real instance whose config.json the pop-up writes: opened by a real pointer
     click, a real modal (Tab stays inside, Escape and the dimmed page close it, the focus goes back),
     each of the three settings changed from it and found in the file and on the page, a refusal
     worded in it as text, a change on its way and one saved and not read back, a second page
@@ -4312,7 +4312,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
     # the longest included, with MODE's widest word as with its dash. Review T136, F1 found a VTOL ship's
     # everyday states taking a second line that held the key alone, until the cells' padding went to 20
     # px at 1920 and the key's base to 0 (the user's choices, 2026-12-01); stage M3's MODE cell then cost
-    # a VTOL ship a line, and its rework (design/modes/MODE-CELL.md, the user's choice AB, 2026-12-02)
+    # a VTOL ship a line, and its rework (the user's choice AB, 2026-12-02)
     # put Flight under MODE and VTOL under Gear, so the longest values (decoupled, gear and VTOL moving,
     # 1,888 m/s, 188 / 188), which took two lines at 1920 and three at 1080 from stage 6b-D (review T136,
     # F2), take one and two as well, and so do they at 1,444 m/s, 444 / 444 ("4" is this face's widest
@@ -4326,7 +4326,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
     # least "NO NEW..." or give way to the triangle alone (F3, measured with "NOT YET..." and the
     # ring), or to nothing.
     def test_the_band_s_lines_at_1920_and_1080_nothing_cut(self):
-        # the widest MODE word (MODE-CELL.md, "Measured"), then the dash: each state's last message carries its
+        # the widest MODE word as measured, then the dash: each state's last message carries its
         # own balance
         words = ("FRACTURE", None)
         typical = dict(fuel=0.9964, gear="RETRACTED")
@@ -4817,7 +4817,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                     "document.getElementById('band').classList.contains('is-stale')", "stale")
         self.assertTrue(self.page.wait("getComputedStyle(document.querySelector('#band .rd--mode')).opacity === '0.45'", 2))
 
-    # M3's rework (design/modes/MODE-CELL.md, the user's choice AB): two cells of two rows in the H2 cell's
+    # M3's rework (the user's choice AB): two cells of two rows in the H2 cell's
     # form. In each, the labels share a column and so do the words, the second row is under the first
     # inside the cell, and each row's tone is its own. With VTOL's row hidden the Gear cell is exactly as
     # wide as Gear alone in the flex form every word cell has ("How it will be attacked", 5).
@@ -4934,7 +4934,7 @@ class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
                               " document.getElementById('view').classList.contains('is-over'), !!r && !r.closest('.is-cut')]; })()")
             if st[0]:
                 # stage CB2 part A: beside a contract the game's records stand (2.7), and the design gives
-                # the tally way before them (4: COMBAT.md, "The order of giving way")
+                # the tally way before them (4 in the design's order of giving way)
                 self.assertEqual(st[1:], ["4", False, True], "%dx%d %s: the tally gave way for the records pane" % (w, h, term))
                 continue
             self.assertEqual(st[:3], [False, "4", False], "%dx%d %s: the tally is kept and the view fits" % (w, h, term))
@@ -5140,7 +5140,7 @@ class ChecksAreNotDrawn(unittest.TestCase):
                 self.seated()
 
 
-# The controls block's type steps (DECISIONS PG-13, PG-14; PICKS.md "The controls block's type steps"),
+# The controls block's type steps (DECISIONS PG-13, PG-14),
 # read in one synchronous call so no fit runs between a change and its measure, and everything put back.
 # CTL_FIT: the block's step, level and the view's levels, and the design review's checks after a fit
 # (T385): (a) with the block drawn, a dropped unit (a kind at the head of its run, a list's row next to
@@ -5270,8 +5270,8 @@ CTL_VIEWS = ("mining", "salvage", "travel", "combat", "cargo")      # every view
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class ControlsStepsInTheBrowser(unittest.TestCase):
-    """The controls block's type steps in the five views that draw one (DECISIONS PG-14, PICKS.md "The
-    controls block's type steps"): Mining, Salvage and Travel picked by hand in the band scene (seated,
+    """The controls block's type steps in the five views that draw one (DECISIONS PG-14):
+    Mining, Salvage and Travel picked by hand in the band scene (seated,
     with the hand-pick bar), Combat (built_bounty) and Cargo (built_hauling) as live views, in the four
     shapes. ChecksAreNotDrawn's scenes and helpers."""
 
@@ -6103,7 +6103,7 @@ SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 19
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class ScanReadingsInTheBrowser(unittest.TestCase):
-    """The scan readings list on the Mining and Salvage views (design/scan/SCAN.md, "Done when" 6):
+    """The scan readings list on the Mining and Salvage views:
     one service following run_a.log to the arrival at ARC-L4, one browser, and the plan.json
     rewritten for each scene (the service rereads it), as the design's mockup drew them."""
 
@@ -6169,7 +6169,7 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
         # The tall shape keeps the controls, the list and the row under it: each card carries its CRAFTS,
         # QUALITY and MOST lines (plan T277 stage P4a), and those kinds (2.9 to 2.5) and the list's foot (5)
         # give way before the controls (2.15, their text stepped down first), the list (2) and the row
-        # (2.2) (DECISIONS PG-13, PG-14; PICKS.md S1, the levels). Before PG-13 the controls went first.
+        # (2.2) (DECISIONS PG-13, PG-14). Before PG-13 the controls went first.
         self.assertNotIn("ctl", i["anyCut"], "the tall shape keeps the controls: %s" % i)
         self.assertEqual(set(i["anyCut"]) - {"ofact", "ofact omod", "bsl", "scan__foot clamp2"}, set(),   # bsl: a card's spot list (T536); ofact omod: its MODULES line (T552)
                          "only the cards' lines and the list's foot give way in the tall shape: %s" % i)
@@ -6330,8 +6330,8 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
         self.assertEqual(problems, [])
 
 
-# Plan T277 stage P4a: Mining's picked ores as the design's cards (dashboard/design/picks/PICKS.md S1
-# and S4). Ore and place names are the game's own; every figure is invented. A scene's service reads the
+# Plan T277 stage P4a: Mining's picked ores as the design's cards.
+# Ore and place names are the game's own; every figure is invented. A scene's service reads the
 # tracked test price table, tests/prices_fixture.json (T368: until then the checkout's git-ignored
 # prices.json, so a scene could not be given a table of its own); every message is still rewritten
 # (SELLS), each card's `sell` from this table, so the cards' checks rest on these figures alone.
@@ -6479,7 +6479,7 @@ PICKS_LINE = r"""
 })()
 """
 
-# The four frames (PICKS.md "Frames and regions"); the regions of a seat with and without the bar.
+# The four frames; the regions of a seat with and without the bar.
 PICK_FRAMES = ((1080, 1920, "on"), (1080, 1920, "off"), (1920, 1080, "on"), (1920, 1080, "off"))
 PICK_REGIONS = {(1080, 1920, "on"): (1080, 1006), (1080, 1920, "off"): (1080, 1486),
                 (1920, 1080, "on"): (1140, 838), (1920, 1080, "off"): (1920, 838)}
@@ -6489,7 +6489,7 @@ PICK_BAR = 86                       # px the hand-pick bar takes from the region
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
-    """Mining's cards without a plan (plan T277 §4.6, stage P4a; PICKS.md S1 and S4): one service on
+    """Mining's cards without a plan (plan T277 §4.6, stage P4a): one service on
     run_a.log at the arrival at ARC-L4 in the Golem with a played stream (in a seat: the band drawn),
     the picks made through the routes, and EDIT only for what the service cannot be brought to here:
     the cards' prices (SELLS, on every message), the longest values, no place, a missing key, a contract."""
@@ -6719,7 +6719,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
         i = self.info(1080, 1920, "off")
         self.assertTrue(all("sell" in c["has"] for c in i["cards"]), i)
         self.assertEqual(i["cards"][0]["sell"], "31,000 (Nov 26) at Area 18", i)
-        levels = {"most": "2.9", "quality": "2.8", "modules": "2.75", "found": "2.7", "crafts": "2.6", "sell": "2.5"}  # PICKS.md S1; MODULES T552, T559
+        levels = {"most": "2.9", "quality": "2.8", "modules": "2.75", "found": "2.7", "crafts": "2.6", "sell": "2.5"}  # MODULES T552, T559
         for c in i["cards"]:
             self.assertEqual([levels[k] for k in c["has"]], c["cuts"], c)
         # one card without sell: the others keep theirs
@@ -6727,7 +6727,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
                   "document.querySelectorAll('.ores__cards > .ore')[1] && !document.querySelectorAll('.ores__cards > .ore')[1].querySelector('[data-group=sell]')",
                   "one card without sell")
         # a window with room for every kind: at 1080x1920 the three cards' kinds give way before the
-        # controls (DECISIONS PG-13, PICKS.md's three-picks table: P-off keeps none)
+        # controls (DECISIONS PG-13; P-off keeps none)
         i = self.info(1080, 2520, "off")
         self.assertEqual(["sell" in c["shows"] for c in i["cards"]], [True, False, True], i)
         # no crafting table: no CRAFTS, QUALITY or MOST; no price table: no SELL
@@ -6795,7 +6795,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(i["noplace"]["cut"], "2", i)
         self.assertTrue(i["noplace"]["line"] and i["noplace"]["alike"], i)
         self.assertEqual(i["noplace"]["lineText"], "Place not known: pick a place for the list of readings there.")
-        self.assertEqual(i["noplace"]["pick"], "Pick a place", "the line's button (stage P4b; PICKS.md S1)")
+        self.assertEqual(i["noplace"]["pick"], "Pick a place", "the line's button (stage P4b)")
         self.assertFalse(i["scanNote"], "the built note is not drawn as well")
         # where the fit takes it, both go: the two are one block
         for w, h, term in PICK_FRAMES:
@@ -6919,7 +6919,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
             cut += s["ellipsis"]
         self.assertGreater(cut, 0, "the label was cut in no frame: the test proves nothing")
 
-    # --- round 2: the amended design (DECISIONS PG-13, PICKS.md S1)
+    # --- round 2: the amended design (DECISIONS PG-13)
     def test_the_line_over_the_cards_is_short_without_the_switch(self):
         """PG-13: with no switch the line over the cards is only its words; with the switch it keeps the
         button's 48 px row. F-dt: every drawn label paints inside its column, at least 12 px before its
@@ -7099,7 +7099,7 @@ PICKER_FIT = r"""
   };
 })()
 """
-# PICKS.md "Table rows wholly in sight as it opens" (in a seat | in a seat + bar), and Now's regions there.
+# Table rows wholly in sight as it opens (in a seat | in a seat + bar), and Now's regions there.
 PICKER_SIGHT = {"place": {(1080, 1920, "on"): (9, 8), (1080, 1920, "off"): (14, 13), (1920, 1080, "on"): (7, 6), (1920, 1080, "off"): (11, 9)},
                 "two": {(1080, 1920, "on"): (8, 7), (1080, 1920, "off"): (14, 13), (1920, 1080, "on"): (5, 4), (1920, 1080, "off"): (9, 7)},
                 "six": {(1080, 1920, "on"): (6, 5), (1080, 1920, "off"): (11, 10), (1920, 1080, "on"): (4, 4), (1920, 1080, "off"): (6, 5)}}
@@ -7143,7 +7143,7 @@ def picker_sorted(ores, head, d, spot):
 
 
 def picker_open(ores, spot):
-    """The opening order (PICKS.md S2 "How it opens"; plan §4.6): with a place, its ship ores and then
+    """The opening order (plan §4.6): with a place, its ship ores and then
     its ROC and hand ores, each by share, the largest first; then every other ore, the rarest tier first
     and an ore with no tier after those with one; the rows that cannot be picked last; ties by name."""
     def key(r):
@@ -7159,8 +7159,8 @@ def picker_open(ores, spot):
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class PickerInTheBrowser(_StreamPage, unittest.TestCase):
-    """The ore table, the place chooser and the desk panel's Picked part (plan T277 §4.6, stage P4b;
-    PICKS.md S2, S3, S5): one service on run_a.log at the arrival at ARC-L4 in the Golem (ARC L4 the
+    """The ore table, the place chooser and the desk panel's Picked part (plan T277 §4.6, stage P4b):
+    one service on run_a.log at the arrival at ARC-L4 in the Golem (ARC L4 the
     place, from the log; no plan, so Mining draws the place's ores and the table opens as a layer from
     "Ores") with a played stream (in a seat), real pointer clicks, the requests counted by PICKER_HOOK
     and the browser's network events. The page is reloaded before each test (the table's filters and
@@ -7194,7 +7194,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         if cls.sight:
-            print("\nrows wholly in sight as the table opens (page | PICKS.md), in a seat / + bar:")
+            print("\nrows wholly in sight as the table opens (page | the design), in a seat / + bar:")
             for (case, frame), got in sorted(cls.sight.items()):
                 print("  %-6s %-16s %s | %s" % (case, frame, tuple(got), PICKER_SIGHT[case][tuple(int(x) if x.isdigit() else x for x in frame.replace("x", " ").split())]))
 
@@ -7961,7 +7961,7 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         self.js("window.scdash.post('/api/view/live', {})")
         self.msg()
         # (2), (3) a layer over Now (picked by hand, the bar drawn) with two picked, then six picked and a
-        # seventh refused, in Now's regions (PICKS.md): the seat's from a window as much taller as it takes
+        # seventh refused, in Now's regions: the seat's from a window as much taller as it takes
         # like the design's screens: Lyria picked by hand, its two and its six picks, Quartz the seventh
         self.post_place("lyria")
         for case, names in (("two", ["Laranite", "Titanium"]), ("six", PICKER_SIX_DESIGN)):
@@ -8815,7 +8815,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
 
     # ---- stage W3: the chosen look (TY-R12 to R14) and Combat's ship name (TY-R15)
 
-    # The four shapes by their names in TYPE.md and the plan.
+    # The four shapes by their names in the design and the plan.
     W3_SHAPES = {"P-off": (1080, 1920, "off"), "P-on": (1080, 1920, "on"), "L-on": (1920, 1080, "on"), "L-off": (1920, 1080, "off")}
 
     # TY-R12: no name starts above `--t-4xl`: 112 px in P-off, 92 in the other three (Refinery in L-off, a region
@@ -8893,7 +8893,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertGreater(tried, 0, "no ship name stepped: the check proves nothing")
 
-    # Travel's pane in P-off as TYPE.md measured it (review T430 F2): 351, 314, 295 px with a one-line name at
+    # Travel's pane in P-off as the design measured it (review T430 F2): 351, 314, 295 px with a one-line name at
     # 112, 72, 52 px and 354 with two lines at 52, within 1 px; the clock row under a hairline, its parts with no
     # top margin, wrapping, and the pane's column gap `--s-4`
     def test_travel_s_pane_in_p_off_is_as_picked(self):
@@ -8913,7 +8913,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
             self.assertEqual(got["wrap"], "wrap", tag)
             self.assertEqual(got["margins"], ["0px", "0px", "0px"], tag)
 
-    # TY-R14: the sizes TYPE.md's mockup gave [seen there], each name on one line and whole (the bar off)
+    # TY-R14: the sizes the design's mockup gave [seen there], each name on one line and whole (the bar off)
     PICKED = {"Levski": {"P-off": 112, "P-on": 92, "L-on": 92, "L-off": 92},
               "Mission beacon": {"P-off": 112, "P-on": 92, "L-on": 92, "L-off": 92},
               "Nyx Gateway (Stanton)": {"P-off": 72, "P-on": 92, "L-on": 60, "L-off": 92},
@@ -8927,7 +8927,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
                 x = self.one(self.show(lead_travel(name)), "dest__name")
                 tag = self.tag("dest__name", name, frame, False, x)
                 if x["size"] != sizes[frame] or x["lines"] != "1" or not x["whole"] or not x["across"] or x["cut"]:
-                    bad.append("%s (TYPE.md: %s px)" % (tag, sizes[frame]))
+                    bad.append("%s (the design: %s px)" % (tag, sizes[frame]))
         self.assertEqual(bad, [])
 
     # TY-R14: in portrait no name the game has is cut: the 34-, 39-, 46- and 76-character names whole, unmarked
@@ -9027,7 +9027,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
         self.assertEqual(set(found), NET_CORPUS_CUTS, "the net's corpus: none cut since W3 (a change is news for the Architect)")
 
 
-# Plan T277 stage P5: the other views' small blocks without a plan (dashboard/design/picks/PICKS.md S6).
+# Plan T277 stage P5: the other views' small blocks without a plan.
 # A scene's service reads the test price table (tests/prices_fixture.json since T368; PICK_ORES's note),
 # and every key that carries a price or a refinery bonus is still written by the page
 # hook P5_HOOK with invented figures; what the service gives whatever the price table (the view picked by
@@ -9305,7 +9305,7 @@ P5_TRADE = {"bought": P5_BOUGHT, "sell": None, "best": P5_BEST}     # Cargo's `t
 P5_NOTES = ["A note from the plan with words enough to fill its line %d" % i for i in range(4)]
 P5_CHECK = {"now": ["here", "picked"], "travel": ["arrive", "arrive_from", "arrive_parts"], "refinery": ["refine", "refine_from", "station"],
             "selling": ["rows", "rows_from", "prices_note"], "salvage": ["sell"], "cargo": ["trade"], "idle": ["lists"]}
-# PICKS.md "Frames and regions": the region each screen is met in (governing) and its tightest
+# Frames and regions: the region each screen is met in (governing) and its tightest
 P5_GOVERN = {"now": (False, False), "travel": (False, False), "salvage": (False, False), "cargo": (False, False),
              "refinery": (True, False), "selling": (True, False), "idle": (True, False)}        # (bare, bar)
 P5_TIGHT = {k: (bare, True) for k, (bare, bar) in P5_GOVERN.items()}
@@ -9315,7 +9315,7 @@ P5_TIGHT = {k: (bare, True) for k, (bare, bar) in P5_GOVERN.items()}
 @browser_gate.real_browser
 class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
     """The small blocks of Now, Travel, Refinery, Selling, Salvage, Cargo and Idle (plan T277 §4.5 and
-    §4.6, stage P5; PICKS.md S6): one service on run_a.log at the arrival at ARC-L4 in the Golem, with no
+    §4.6, stage P5): one service on run_a.log at the arrival at ARC-L4 in the Golem, with no
     plan, a played stream, Laranite 600+ and Titanium picked and Lyria picked as the place. Each view is
     picked by hand and drawn as if it came by itself (no hand-pick bar) unless a test asks for the bar;
     P5_HOOK writes the keys the service cannot give here (the top of this section)."""
@@ -9379,7 +9379,7 @@ class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
     def heads(self, read):
         return [b["head"] for b in read["blocks"]]
 
-    # --- the states of PICKS.md S6, view by view, read back
+    # --- the design's states, view by view, read back
     def test_now(self):
         r = self.draw("now", {"here": P5_HERE})
         here, picked = self.block(r, "Here"), self.block(r, "Picked")
@@ -9513,7 +9513,7 @@ class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
 
     # T368 (from T365's run of Dec 5, before P5): Selling's hero, "The plan's sell list here" with "N lines at the
     # plan's prices", is drawn for `rows_from` "plan" alone. Rows from the price table ("picks", "place") are
-    # headed by their table (PLAN T277 §4.5, PICKS.md S6) and nothing on the view speaks of the plan; with
+    # headed by their table (PLAN T277 §4.5) and nothing on the view speaks of the plan; with
     # `rows_from` null (no rows) there is no hero and no table. One case per value of `rows_from` (STATE.md).
     def test_sellings_hero_by_rows_from(self):
         hero = "(() => { const n = document.querySelector('#view-host .sellhero'); return n ? n.textContent : null; })()"
@@ -9837,7 +9837,7 @@ class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
         finally:
             self.shape(1080, 1920, "on")
 
-    # --- a line with pieces (PICKS.md S6): a piece that does not fit whole is not shown at all
+    # --- a line with pieces: a piece that does not fit whole is not shown at all
     def test_pieces(self):
         # Here is narrowest in landscape with the terminal's column on, where it stands beside Picked; the
         # window is narrowed until the second piece does not fit (a frame drawn smaller is a frame too)
@@ -10095,7 +10095,7 @@ TRK_NEW_KEYS = ("n", "of", "pinned", "leads", "time", "payout", "brief", "line",
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class ContractsInTheBrowser(unittest.TestCase):
-    """Stage TR2 (dashboard/UPDATES.md phase 2, §6; design/updates/tracker/TRACKER.md; rulings U65, U70, U74,
+    """Stage TR2 (rulings U65, U70, U74,
     U75): the Contracts view and the contract block on the six views with one, from models that
     views.contracts_view and views.model make over an invented state (test_views_tracker's `Play`, its
     invented brief and pay tables); the pin, Dismiss and the block's line send exactly their requests
@@ -10174,7 +10174,7 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.assertEqual(self.text(".trk__lead .trk__brief"),
                          " · ".join(x for x in (b["law"], b["shape"], b["solo"], b["group"], b["risk"], b["needs"], b["marks"]) if x))
 
-    # --- item 1: the contract block on the six views (U65, UP-R54)
+    # --- item 1: the contract block on the six views (U65, the pay estimate)
     def test_the_block_on_each_view(self):
         blk = self.six["now"]["contract"]
         self.assertEqual(blk["line"], "Contract 1 of 2")
@@ -10219,7 +10219,7 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.no_errors()
         self.assertEqual(self.page.js("document.querySelectorAll('.contract__done').length"), 0, "a null progress draws nothing")
 
-    # --- UP-R43, the states of §6.6: each model from views.contracts_view over an invented state
+    # --- the tracker's states: each model from views.contracts_view over an invented state
     def state_models(self):
         TVT, TC, VR = self.TVT, self.TC, self.TVT.VR
         led = TVT.LEDGER
@@ -10307,7 +10307,7 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.assertEqual(len(seen), 9)
 
     def test_a_block_from_before_the_tracker_draws_as_before(self):
-        # UP-R45's clause: without the nine keys the block is today's: the reward with "aUEC", no line, pay,
+        # Without the nine keys the block is today's: the reward with "aUEC", no line, pay,
         # source or brief
         old = {k: v for k, v in self.six["now"]["contract"].items() if k not in TRK_NEW_KEYS}
         old["reward"] = "48,500"
@@ -10319,7 +10319,7 @@ class ContractsInTheBrowser(unittest.TestCase):
                 for sel in (".contract__line", ".contract__pay", ".contract__src", ".contract__brief"):
                     self.assertEqual(self.page.js("document.querySelectorAll(%s).length" % json.dumps(sel)), 0, sel)
 
-    # --- the pin (UP-R43's clause) and Dismiss (UP-R24)
+    # --- the pin and Dismiss
     def test_the_pin_sends_one_request_each_way(self):
         m = json.loads(json.dumps(self.two))
         self.show("contracts", m)
@@ -10460,7 +10460,7 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.assertFalse(self.page.js("/waiting/i.test(document.getElementById('view-host').textContent"
                                       " + document.getElementById('panel').textContent)"), "no waiting word anywhere")
 
-    # --- item 2: the desk panel's pin row (U70, U74, UP-R6)
+    # --- item 2: the desk panel's pin row (U70, U74)
     def test_the_desk_panel_s_pin_row(self):
         pin = {"mission": self.two["held"][0]["id"], "title": self.two["held"][0]["title"], "text": "Pinned 4:20 PM",
                "waiting": False, "dropped": False}
@@ -10563,7 +10563,7 @@ class ContractsInTheBrowser(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- the design's screens, in the model's shape
-# The tracker mockup's screens (dashboard/design/updates/tracker/TRACKER.md; their data is the mockup's build.py,
+# The tracker mockup's screens (their data is the mockup's build.py,
 # in the main checkout's git-ignored dashboard/data/design/updates/tracker/), written as views.contracts_view
 # sends them (STATE.md, "`contracts`"). Every word and figure is the mockup's, every name invented; a "?" of the
 # mockup is the model's null, which the page draws as "?". The objective's numbers are the model's `obj_n`, `obj_of`.
@@ -10880,8 +10880,8 @@ TRK_U73 = r"""
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class ContractsFitInTheBrowser(_StreamPage, unittest.TestCase):
-    """Stage TR2's frames (UP-R43), the held rows' fit (U73), the groups' first rows (U79), the row's short brief
-    never cut (VW-20), against the design's table "How many rows fit" (TRACKER.md): the mockup's screens in the
+    """Stage TR2's frames, the held rows' fit (U73), the groups' first rows (U79), the row's short brief
+    never cut (VW-20), against the design's table "How many rows fit": the mockup's screens in the
     model's shape (trk_screens), in the eight regions (P-on, P-off, L-on, L-off; in a seat, and in a seat with
     the hand-pick bar), and the screens of no game running bare (no ship band). One service on run_a.log with a
     played stream, seated; the page fed through TRK_SEAT_FEED. The figures go to stderr for the stage's report."""
@@ -10928,7 +10928,7 @@ class ContractsFitInTheBrowser(_StreamPage, unittest.TestCase):
         return got
 
     def frame_faults(self, tag, got):
-        """UP-R43 in a region: no type under the floor, nothing painted past its box, nothing scrolls."""
+        """The frames in a region: no type under the floor, nothing painted past its box, nothing scrolls."""
         bad = ["%s: %s" % (tag, x) for x in self.page.js(SMALL_TYPE)]
         bad += ["%s: %s" % (tag, x) for x in got["past"]]
         bad += ["%s: scrolls: %s" % (tag, x) for x in got["scrolls"]]
@@ -10952,7 +10952,7 @@ class ContractsFitInTheBrowser(_StreamPage, unittest.TestCase):
     def first_row_faults(self, tag):
         return ["%s: %s" % (tag, x) for x in self.page.js(TRK_FIRST_ROWS)]
 
-    # UP-R43 (the frames), U73 (the fit), U79, VW-20: the 16 figures of the design's table
+    # The frames, U73 (the fit), U79, VW-20: the 16 figures of the design's table
     def test_held_rows_in_the_eight_regions(self):
         figures, bad, below = {}, [], {}
         for region, w, h, term, picked in TRK_REGIONS:
@@ -10992,7 +10992,7 @@ class ContractsFitInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertEqual(below, TRK_BELOW_DESIGN, "the figures below the design's table, each with its figure (the lead's question, T453)")
 
-    # the carried, `last` and ended groups at their limits (TRACKER.md, the second table): 6 rows and the model's
+    # the carried, `last` and ended groups at their limits (the design's second table): 6 rows and the model's
     # "+N more" in every frame; U79 in each
     def test_the_groups_at_their_limits(self):
         bad, seen = [], []

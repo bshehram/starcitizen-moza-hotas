@@ -1,4 +1,4 @@
-"""Stage LW (design/modes/MODES.md §3b): after a game quit the service read live in the log, the
+"""Stage LW: after a game quit the service read live in the log, the
 RSI Launcher's main window is asked to close (`WM_CLOSE`), once, when it is the foreground window
 (`window.LauncherWatch`, `winutil.close_launcher_window`, `Service._quit_look`).
 

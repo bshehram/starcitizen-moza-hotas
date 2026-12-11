@@ -1,7 +1,6 @@
-"""Stage FW6 (dashboard/UPDATES.md phase 1, §5.7; rulings U18 to U20): the view rules' three new
+"""Stage FW6 (rulings U18 to U20): the view rules' three new
 rows, `contracts`, `operator` and `bought`, and the leading contract (`rules.leading`).
 
-Each class names the requirement it holds: UP-R27 to R31 and R58, and UPDATES §10 item 7's states.
 Every title, id and place is invented; the titles are ones the real contract table classifies
 (a bounty is Combat, an inter-outpost delivery Cargo, an ATLS collection Mission). Rule `contracts`
 was committed switched off (`rules.TRACKER_ON` False, its view not in `plan.VIEWS`) until stage TR2
@@ -128,7 +127,7 @@ def bounty_and_haul():
 # ---------------------------------------------------------------------------- rule `contracts`
 
 class TrackerRuleTest(unittest.TestCase):
-    """UP-R27, with `TRACKER_ON` patched true."""
+    """`contracts` fits with two active contracts of different kinds, with `TRACKER_ON` patched true."""
 
     def assertTracker(self, st, pin=None, n=2):
         out = choose(st, pin)
@@ -204,7 +203,7 @@ class TrackerRuleTest(unittest.TestCase):
 
 
 class TrackerAsCommittedTest(unittest.TestCase):
-    """UPDATES §10 item 7's last clause and UP-R58, since stage TR2 turned the view on (ruling U70):
+    """Since stage TR2 turned the view on (ruling U70):
     every state that brings the tracker up with the flag patched true does so as committed, with
     nothing patched; with the flag patched off the leading contract's view shows instead. Each case
     goes red when either of TR2's two lines in `scdash/` is put back (`TRACKER_ON` False, or
@@ -214,7 +213,7 @@ class TrackerAsCommittedTest(unittest.TestCase):
     def test_the_flag_and_the_views(self):
         self.assertIs(rules.TRACKER_ON, True)
         self.assertIn("contracts", rules.VIEWS)
-        self.assertIn("crafting", rules.VIEWS)       # since stage AC3 part V (UP-R58): by hand only
+        self.assertIn("crafting", rules.VIEWS)       # since stage AC3 part V: by hand only
         self.assertIn("contracts", P.VIEWS)
         self.assertIn("crafting", P.VIEWS)
         self.assertIs(rules.VIEWS, P.VIEWS, "the rules read the plan's own list")
@@ -251,10 +250,10 @@ def tracker_states():
     }
 
 
-# ---------------------------------------------------------------------------- §10 item 7
+# ---------------------------------------------------------------------------- states built to tempt the new rules
 
 class TemptingStatesTest(unittest.TestCase):
-    """UPDATES §10 item 7: states built to tempt the new rules (the flag patched true)."""
+    """States built to tempt the new rules (the flag patched true)."""
 
     def test_two_hauls_and_no_pin_is_cargo(self):
         out = choose(Play().accept(H, HAUL).accept(H2, OTHER_HAUL, 300).st)
@@ -364,7 +363,8 @@ class HaulWithoutObjectivesTest(unittest.TestCase):
 # ---------------------------------------------------------------------------- rule `operator`
 
 class OperatorRuleTest(unittest.TestCase):
-    """UP-R28 (ruling U19)."""
+    """`operator` fits in an own ship with a null table job and the operator word Mining or Salvage; never
+    on "?", a stale or absent model, or a ship that has a job (ruling U19)."""
 
     def assertOperator(self, st, op, view, readouts=MODEL):
         out = choose(st, rig={"operator": op, "laser": None}, readouts=readouts)
@@ -439,7 +439,8 @@ class BoardGivesTheSameTwoValuesTest(unittest.TestCase):
 # ---------------------------------------------------------------------------- rule `bought`
 
 class BoughtRuleTest(unittest.TestCase):
-    """UP-R29."""
+    """`bought` fits after a buy with no contract and no plan run current, carries Now's key, and stops
+    fitting at the sale, at the session's end and 7,200 s of event time after the buy."""
 
     def bought(self):
         return Play().dock().buy()
@@ -526,7 +527,7 @@ def old_view(st, kw):
 
 
 def reasons(st, f, tracker):
-    """Which of UP-R30's four exceptions hold at this event."""
+    """Which of the four exceptions to "the view chosen as before" hold at this event."""
     out = []
     if getattr(st, "bought", None) is not None:
         out.append("bought")
@@ -558,7 +559,7 @@ def replay(path, tracker, kw):
 
 
 def differences():
-    """UP-R30's list over every sample, every variant, the flag as committed and patched true."""
+    """The exceptions' list over every sample, every variant, the flag as committed and patched true."""
     out = []
     for path in sorted(lib.SAMPLES.glob("*.log")):
         for name, kw in VARIANTS:
@@ -568,7 +569,8 @@ def differences():
 
 
 class SamplesTest(unittest.TestCase):
-    """UP-R30 (widened by ruling U18), R31 and R58 over every sanitized sample, event by event."""
+    """Over every sanitized sample, event by event: the view chosen as before but for the exceptions
+    (widened by ruling U18), every limit in the log's event time, and Crafting by hand only."""
 
     def test_r30_every_difference_has_one_of_the_four_reasons(self):
         diffs = differences()
@@ -643,7 +645,7 @@ def committed_and_off(path, kw):
 
 
 class ViewOnTest(unittest.TestCase):
-    """UP-R27 and UP-R30 with the view on (stage TR2): the view chosen as committed differs from the
+    """With the view on (stage TR2): the view chosen as committed differs from the
     one chosen with the flag off only where two active contracts of different kinds are held, no pin
     stands and none was worked since the newest accept; there it is the tracker. Any other
     difference fails."""
@@ -750,7 +752,7 @@ class GameLog:
 
 
 class TrackerInTheServiceTest(ServiceCase):
-    """UP-R58 with the view on (stage TR2), through the real service: an invented log is written to
+    """With the view on (stage TR2), through the real service: an invented log is written to
     a file, the service reads it as it does the game's (`start_reading`, then `tick`), and the
     message it sends the page is read. Nothing is patched, so this goes red when either of TR2's two
     lines in `scdash/` is put back: with `TRACKER_ON` False the board shows the newest contract's
@@ -803,7 +805,7 @@ class TrackerInTheServiceTest(ServiceCase):
         self.assertEqual((b["view"]["name"], b["view"]["auto"], b["view"]["picked"]), ("contracts", "combat", True))
         status, answer = svc._api_view(types.SimpleNamespace(json={"view": "crafting"}))
         self.assertEqual((status, answer), (200, {"ok": True, "view": {"name": "crafting", "auto": "combat", "picked": True}}),
-                         "since stage AC3 part V the hand-view route takes the Crafting view (UP-R58)")
+                         "since stage AC3 part V the hand-view route takes the Crafting view")
         b = self.sent(svc, log.t + 3)
         self.assertEqual((b["view"]["name"], b["view"]["picked"], b["model"]["view"]), ("crafting", True, "crafting"))
 

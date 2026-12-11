@@ -15,10 +15,10 @@ compiled against the schema read from the installed program file, so:
 How each entry is known. The field paths are **[game]**: read from build 4.10.201's descriptors
 on 2026-11-27, except the ones marked 5.0, which come from CSR's notes on a 5.0 test build
 (docs/telemetry/schema-ptu-5.0.201.txt) and are absent from this build. Units, meanings and
-quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md as quoted in
-BUILD-HISTORY §3), my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
+quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md),
+my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
 recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
-with telemetry.read_capture, BUILD-HISTORY §3). A recording shows how a value moves, not that it is
+with telemetry.read_capture). A recording shows how a value moves, not that it is
 what the cockpit shows. The user compared the countermeasure counts with the cockpit on 2026-12-01,
 and on 2026-12-02 (the dashboard's final test session, stage 5) H2, speed, coupled, gear, VTOL,
 Lights, LAMP, the weapons, thrusters and shields power lamps, and the balance. VERIFIED (below)
@@ -50,7 +50,7 @@ def _e(name, field, unit, rules=(), note="", kind="value", params=None):
 
 
 _CSR = "[ref: CSR NOTES.md]"
-_SG = "[ref: Starglance FIELDS.md, via PLAN §3]"
+_SG = "[ref: Starglance FIELDS.md]"
 _REC = "[seen 2026-11-27, recordings]"
 # What `.active` of an Availability is, for the three readings that are not `coupled`.
 _ACTIVE = ("reads `active`, which is not the user's setting " + _REC + ": `enabled` stayed on "
@@ -103,7 +103,7 @@ TABLE = [
     # --- the ship: identity and state -------------------------------------------------
     _e("in_vehicle", "vehicle", "bool", (),
        "the ship block is there: sent only while seated, 5-6 s after sitting down " + _SG +
-       "; PLAN §4 reads taking the seat from it appearing", kind="present"),
+       "; read as taking the seat from it appearing", kind="present"),
     _e("vehicle_class", "vehicle.state.class_name", "text", ("empty_none",),
        "the clean class name, <MAKER>_<Model> " + _CSR),
     _e("vehicle_entity", "vehicle.state.name", "text", ("empty_none",),
@@ -126,7 +126,7 @@ TABLE = [
     _e("vtol", "vehicle.state.flight.state.vtol", "state", ("unspecified_none", "withhold"),
        "followed the switch truthfully on the Golem " + _REC + ": DEPLOYED parked and unpowered, "
        "RETRACTING then RETRACTED at power-on, then each throw of the switch; said to read "
-       "DEPLOYED always on a ship without VTOL " + _SG + ". Withheld here (PLAN §4); "
+       "DEPLOYED always on a ship without VTOL " + _SG + ". Withheld here; "
        "readouts.py shows it only for a vehicle whose VTOL the stream has shown moving"),
     # --- flight instruments ---------------------------------------------------------------
     _e("speed_mps", "vehicle.state.flight.instruments.speed", "m/s", (),
@@ -161,7 +161,7 @@ TABLE = [
        (), "unit my guess"),
     _e("heading_deg", "vehicle.state.flight.instruments.heading", "degrees", (),
        "unit my guess (180.0068 in CSR's captures)"),
-    # --- flight settings: the rig switches these with no light of its own (BUILD-HISTORY §4) ------
+    # --- flight settings: the rig switches these with no light of its own ------
     _e("coupled", "vehicle.state.flight.settings.ifcs_coupled.active", "bool", (),
        "the message is sent in every seated snapshot; decoupled, it is sent empty, so this reads "
        "False, not missing; coupled again, both parts return " + _REC),
@@ -300,7 +300,7 @@ class Readings:
     def build(self, decoded):
         """{"source": "telemetry", "readings": {...}, "withheld": {...}, "other": {...},
         "events": [...]}. Live readings only: never history, never fed to the log's
-        State.apply, never written to the session records (BUILD-HISTORY §5)."""
+        State.apply, never written to the session records."""
         readings, withheld, used = {}, {}, set()
         for e, steps in self.entries:
             node = decoded

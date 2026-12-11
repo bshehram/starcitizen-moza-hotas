@@ -1,4 +1,4 @@
-"""The rig reference section of the page (BUILD-HISTORY §4 item 18), in headless Edge over the DevTools
+"""The rig reference section of the page, in headless Edge over the DevTools
 protocol, showing a real service instance (test_page_browser's `Scene`) and the real
 `web/rig/rig.json` and images.
 
@@ -23,8 +23,8 @@ What is checked:
 - It stays open, unchanged, through a change of context on the live side; it never changes
   while nothing is done to it (the one-second tick does not touch it); the diagram refits when
   something above the view takes height.
-- The diagram is its PNG as a CSS mask over a box in the text color (the base color,
-  design/theme/THEME.md): the box has the art's size, its image is answered 200, and it is lit
+- The diagram is its PNG as a CSS mask over a box in the text color (the base color):
+  the box has the art's size, its image is answered 200, and it is lit
   exactly where the image is; a masked box with nothing to draw paints nothing.
 
 Skipped when Edge is not installed (set SCDASH_EDGE)."""
@@ -149,7 +149,7 @@ FETCHES = r"""
 })();
 """
 
-# ---- what each row says under a filter (design/rig/PASS.md, D8): app.js's rigJob, rigWhere, rigDashes
+# ---- what each row says under a filter: app.js's rigJob, rigWhere, rigDashes
 # and rigMark written again from RIG.md's reading rule, so the page cannot show another row's words, a
 # stale variant or a wrong mark without a test failing. No wording is pinned: it is the generator's.
 MODE_NAME = {m["id"]: m["name"] for m in RIG["modes"]}
@@ -223,7 +223,7 @@ def job(row, f):
 def row_as_drawn(row, f):
     """What an unopened row on its part's page draws under a filter (rigRow with `line`): under Mining
     or Salvage a row that does nothing there is one line, its job whole in its title, with neither its
-    place nor its mode's name (PASS.md D1)."""
+    place nor its mode's name."""
     o = job(row, f)
     short = o["kind"] == "none" and f in ("mining", "salvage")
     return {"k": row["id"], "n": label_text(row["label"]), "f": o["text"], "title": o["text"] if short else "",
@@ -264,7 +264,7 @@ class TheFileAsThePageReadsIt(unittest.TestCase):
         self.assertEqual(sum(len(v["rows"]) for v in RIG["views"]), RIG["_meta"]["counts"]["rows"])
 
 
-# ------------------------------------------------- the base color: the diagram as a mask (THEME.md)
+# ------------------------------------------------- the base color: the diagram as a mask
 # Two screenshots compared on a canvas in the page itself (data: images are allowed by the policy
 # and do not taint a canvas): the largest channel difference inside a rectangle, and how many
 # pixels are lit (brighter than a third of white) in each.
@@ -485,7 +485,7 @@ class RigInTheBrowser(unittest.TestCase):
         self.assertIsNone(tags["js1-12"])
 
     def test_every_row_on_its_page_says_what_the_reading_rule_gives(self):
-        """D8 (design/rig/PASS.md): for every row of rig.json on its part's page, under each filter, the
+        """For every row of rig.json on its part's page, under each filter, the
         badge, the job (and its title), the mode's name beside it, the place, one line or not, the
         mark with its date, and every line under it with its mark, as `row_as_drawn` gives them."""
         p = self.page
@@ -627,7 +627,7 @@ class RigInTheBrowser(unittest.TestCase):
         off, the marks' key was drawn on top of the Find tab (the tabs had grown with "+ axes").
         Every part of the head (each tab, Find, each entry of the key, the filter's label and each
         of its buttons) is measured on every page under every filter, in the four shapes, the
-        2560x1300 tab and the small tabs (1280x720, 820x1000; PASS.md D4: the 1280 tab with the
+        2560x1300 tab and the small tabs (1280x720, 820x1000; the 1280 tab with the
         terminal off is laid out as with it on): no two may intersect (neighboring tabs and buttons
         share a 1 px border) and none may leave the section."""
         p = self.page
@@ -676,7 +676,7 @@ class RigInTheBrowser(unittest.TestCase):
     def test_still_while_untouched_and_refits_when_the_view_loses_height(self):
         """Nothing moves while nothing is done; an alert that takes height draws the diagram smaller,
         and its going draws it as before (the layout kept for that room). The keypad: drawn at 2x
-        beside its rows, it has room above its floor to shrink into (PASS.md D4: a diagram that would
+        beside its rows, it has room above its floor to shrink into (a diagram that would
         go under its floor is not drawn smaller, the section scrolls instead)."""
         p = self.page
         self.go("keypad")
@@ -737,7 +737,7 @@ class RigInTheBrowser(unittest.TestCase):
         self.assertEqual((s["page"], s["sel"], s["mode"]), ("levers", "js2-dial", live_mode))
 
 
-    # the base color (design/theme/THEME.md, "The rig reference"): the diagram is a masked box
+    # the base color: the diagram is a masked box
     def shot(self):
         return "data:image/png;base64," + self.page.call("Page.captureScreenshot", {"format": "png"}, timeout=60)["data"]
 
@@ -803,7 +803,7 @@ class RigInTheBrowser(unittest.TestCase):
             self.assertEqual(r["worst"], 0, (rect, r))
 
 
-# ---- the rig reference in a frame drawn smaller (design/settings/SETTINGS.md, "Layout", stage S2)
+# ---- the rig reference in a frame drawn smaller (stage S2)
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
@@ -953,7 +953,7 @@ class RigInAFrame(unittest.TestCase):
                 time.sleep(T.SETTLE)
 
 
-# ---- the layout pass (design/rig/PASS.md D1, D2, D4, with the lead's three decisions of 2026-12-01):
+# ---- the layout pass (with the lead's three decisions of 2026-12-01):
 # the floor, the arrangements, the rows in sight and the one-line rows, with the ship band shown
 APP_JS = (lib.DASHBOARD / "web" / "app.js").read_text(encoding="utf-8")
 
@@ -996,7 +996,7 @@ def apart(a, b, need):
 
 
 def page_floors(view):
-    """PASS.md D4 with the lead's Q-A and Q-B: (floor, least) of a view from its numbers alone."""
+    """With the lead's Q-A and Q-B: (floor, least) of a view from its numbers alone."""
     marks = [(d, not ROWS[rid].get("unbound")) for rid in view["rows"] for d in ROWS[rid]["discs"] if d.get("n") is not None]
     floor = least = ART_MIN
     for i, (a, bound_a) in enumerate(marks):
@@ -1127,7 +1127,7 @@ Array.from(document.querySelectorAll('.rig .rig__body .rr.rr--line')).map((li) =
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class RigLayoutWithTheBand(unittest.TestCase):
-    """The rig reference's layout (design/rig/PASS.md D1, D2, D4) on a service with a played stream,
+    """The rig reference's layout on a service with a played stream,
     seated in a Golem at 186 m/s, so the ship band takes its room as it does in a ship (`band("off")`:
     on foot, no band). The lead's decisions of 2026-12-01: where holding the floor beside the diagram
     would put rows out of sight the floor gives way to RIG_DISC_GAP_LEAST between round numbers
@@ -1261,8 +1261,8 @@ class RigLayoutWithTheBand(unittest.TestCase):
 
     def test_every_row_in_sight_with_the_band_and_without(self):
         """Every page under Flight, Mining and Salvage, in the side monitor's two shapes and the
-        main screen's with the terminal off, and every page but Grip front with it on (which scrolls,
-        PASS.md D1): no row out of sight, with the ship band shown and with it gone."""
+        main screen's with the terminal off, and every page but Grip front with it on (which scrolls):
+        no row out of sight, with the ship band shown and with it gone."""
         problems = []
         for band in ("on", "off"):
             self.band(band)
@@ -1732,7 +1732,7 @@ class RigLayoutWithTheBand(unittest.TestCase):
         self.assertTrue(all(s["texts"] for s in states), [s["at"] for s in states if not s["texts"]])
 
 
-# ---- the game's actions in Find (design/actions/ACTIONS.md §6, §10 "The page, the lists": stage C1)
+# ---- the game's actions in Find (stage C1)
 # The list the page reads here is built from the invented game part of the builder's own tests
 # (samples/actions_game.json, as build B of its patch path, so one action is new, plus a few actions
 # added below), test_actions' profile and the real web/rig/rig.json (a chip opens a real row). A
@@ -1775,8 +1775,8 @@ def act_extend(sample):
 def act_list():
     """The page tests' actions.json, as a dict. Stage C2: its build is the one the scenes' log
     names, and it has no problem (the builder's test profile makes six on purpose). A list of
-    another build than the running game's, or one with problems, draws notices of its own
-    (ACTIONS.md §6.6); the tests of those states write them in (ActionStatesInTheBrowser)."""
+    another build than the running game's, or one with problems, draws notices of its own;
+    the tests of those states write them in (ActionStatesInTheBrowser)."""
     import test_actions as TA                    # here, not at the top: the rig page's own tests above need none of it
     gd, prof = TA.gamedata, TA.profile_of()
     prev = json.loads(gd.dump(gd.build_actions(TA.sample_game(act_extend(TA.load_sample())), prof, RIG, None,
@@ -2002,7 +2002,7 @@ ACT_SOURCE = r"""
 })()
 """
 
-# a closed action's row is one line: its hint is cut or left out, never under the name (§9: it
+# a closed action's row is one line: its hint is cut or left out, never under the name (it
 # wrapped in a portrait capture); every name drawn is on that line
 ACT_ONE_LINE = r"""
 Array.from(document.querySelectorAll(".rig .ar:not(.rr--sel)")).filter((n) => n.offsetParent !== null).map((n) => {
@@ -2115,7 +2115,7 @@ def act_part(g):
 
 
 def act_dead(g, f):
-    """Is a rail entry dimmed under filter `f` (ACTIONS.md §6.2): a ship group dead in that mode,
+    """Is a rail entry dimmed under filter `f`: a ship group dead in that mode,
     or under Flight dead in all three of its modes; unknown or unrecorded never."""
     if g["scope"] != "ship" or not g.get("modes") or f == "all":
         return False
@@ -2124,7 +2124,7 @@ def act_dead(g, f):
 
 
 def act_mark(g, a):
-    """The status a bound action's mark shows (ACTIONS.md §6.3): its own job's, else its variant's,
+    """The status a bound action's mark shows: its own job's, else its variant's,
     else its row's; None for no mark (and for a status that draws none: since T221 all but trial)."""
     s = _act_status(g, a)
     return s if s in MARKS else None
@@ -2508,7 +2508,7 @@ class ActionsInTheBrowser(unittest.TestCase):
         sel = act_sel("player", "moveforward")
         self.assertEqual(p.js("document.querySelectorAll(%s).length" % json.dumps(sel + " .rchip")), 0)
         self.assertTrue(p.js("document.querySelector(%s).classList.contains('ar--off')" % json.dumps(sel)))
-        # its name in the second text color, not the normal one a ship group's unbound row has (§6.3)
+        # its name in the second text color, not the normal one a ship group's unbound row has
         color = p.js("getComputedStyle(document.querySelector(%s)).color" % json.dumps(sel + " .rr__f"))
         self.assertEqual(color, p.js(ACT_COLOR % json.dumps("var(--c-text-2)")))
         self.assertNotEqual(color, p.js(ACT_COLOR % json.dumps("var(--c-text)")))
@@ -2557,7 +2557,7 @@ class ActionsInTheBrowser(unittest.TestCase):
 
     def test_a_dimmed_entry_is_at_70_percent(self):
         """Under Mining or Salvage a ship group dead in that mode is dimmed; under Flight only one
-        dead in all three of its modes; a mode not known is never dead (ACTIONS.md §6.2). At .70,
+        dead in all three of its modes; a mode not known is never dead. At .70,
         the user's choice of 2026-12-01 (.55 was under 3:1: review T064, round 2; the contrast is
         test_page_static's)."""
         ship = [g for g in LIST["groups"] if g["scope"] == "ship" and g["actions"]]
@@ -2936,7 +2936,7 @@ class ActionsInTheBrowser(unittest.TestCase):
             self.assertTrue(page.wait("!!document.querySelector('.rig .act__list .ar')", 10))
             self.assertEqual(page.js("window.__actCalls"), 2)
 
-    # ---- rules of §6 and §8 the stage's first tests did not hold (the mutations of review T064)
+    # ---- rules the stage's first tests did not hold (the mutations of review T064)
     def test_a_list_of_another_schema_is_not_read(self):
         alt = copy.deepcopy(LIST)
         alt["_meta"]["schema"] = 2
@@ -2949,7 +2949,7 @@ class ActionsInTheBrowser(unittest.TestCase):
     def test_room_is_the_file_s_and_follows_its_rules(self):
         """No room for a gamepad group, even when the file gives one; when the file does not know
         a group's modes, only the unbound controls, never idle or not known ones; and no New key
-        when nothing is new (§8)."""
+        when nothing is new."""
         alt = copy.deepcopy(LIST)
         by = {g["id"]: g for g in alt["groups"]}
         by["player"]["room"] = copy.deepcopy(by["spaceship_movement"]["room"])
@@ -2980,7 +2980,7 @@ class ActionsInTheBrowser(unittest.TestCase):
 
     def test_sections_come_in_their_order(self):
         """In a ship group: Bound, Not bound, Game default still live, Game default cleared; in a
-        gamepad group the two that touch the stick first (§6.2)."""
+        gamepad group the two that touch the stick first."""
         order = {"ship": ["bound", "unbound", "stock", "cleared"], "off": ["cleared", "stock", "unbound"]}
         word = {"bound": "Bound", "unbound": "Not bound", "stock": "Game default still live", "cleared": "Game default cleared"}
         self.page.click(".rig .rail__more")
@@ -3012,7 +3012,7 @@ class ActionsInTheBrowser(unittest.TestCase):
 
     def test_every_bound_action_shows_its_own_job_s_mark(self):
         """A bound action's mark is its own job's (the AP key's hold in JOBS_ROW, a trial on a row whose
-        own status draws none), else its variant's (the right hat's mining module), else its row's (§6.3)."""
+        own status draws none), else its variant's (the right hat's mining module), else its row's."""
         with jobs_page(self) as p:
             marks = dict(p.js("Array.from(document.querySelectorAll('.rig .act__list .ar--bound')).map((n) => [n.dataset.act,"
                               " ((n.querySelector('.rmk') || {}).className || '').split(' ').filter((c) => /^rmk--/.test(c) && c !== 'rmk--bare').map((c) => c.slice(5))[0] || null])"))
@@ -3024,7 +3024,7 @@ class ActionsInTheBrowser(unittest.TestCase):
 
     def test_typed_text_finds_by_every_field_in_every_part_and_the_keys_count_it(self):
         """Every word in the label, internal name, description, group, or a bound control's label,
-        place and group; a number finds the actions on that button; all three parts (§6.5)."""
+        place and group; a number finds the actions on that button; all three parts."""
         for q in ("wave", "between", "keypad", "10", "esp", "pitch", "drive something"):
             self.query(q)
             want = act_matches(LIST, q)
@@ -3051,7 +3051,7 @@ class ActionsInTheBrowser(unittest.TestCase):
         self.entry("ship")
 
     def test_one_column_or_two_by_the_list_s_width(self):
-        """Two columns from a list width of 1040 px, and an opened action takes the whole width (§6.2, §6.4)."""
+        """Two columns from a list width of 1040 px, and an opened action takes the whole width."""
         p = self.page
         self.entry("g:spaceship_movement")
         seen = set()
@@ -3162,7 +3162,7 @@ class ActionsInTheBrowser(unittest.TestCase):
             page.click('.rig .tab[data-page="find"]')
             self.assertTrue(page.wait("window.scdash.rig().state.page === 'find'", 5))
             time.sleep(T.SETTLE)
-            # Find drawn on Controls with nothing typed: the list is not wanted yet (§8)
+            # Find drawn on Controls with nothing typed: the list is not wanted yet
             self.assertEqual(page.js("window.__actCalls"), 0, "fetched before it was wanted")
             page.click('.rig .seg__b[data-list="actions"]')
             self.assertTrue(page.wait("!!document.querySelector('.rig .act__pane.rig__fail')", 10))
@@ -3192,7 +3192,7 @@ class ActionsInTheBrowser(unittest.TestCase):
             self.edge.browser.call("Target.closeTarget", {"targetId": page.target_id})
 
 
-# ---- the Actions list in a frame drawn smaller or larger (design/settings/SETTINGS.md, stage S2;
+# ---- the Actions list in a frame drawn smaller or larger (stage S2;
 # the review T076, F2, whose probe p3_rail.py these steps are)
 
 # Where box b is in box a, in the frame's own lengths: [b's top below a's top, b's bottom above a's
@@ -3366,7 +3366,7 @@ class ActionsInAFrame(unittest.TestCase):
                             % json.dumps(row))
 
 
-# ---- the list's states (design/actions/ACTIONS.md §6.6, §10 "The page, the states": stage C2)
+# ---- the list's states (stage C2)
 # What the service says of the list (`service.actions`) and the running game's build
 # (`state.session.version`) are set in the page's own copy of each message: ACT_STUB wraps the
 # page's EventSource ahead of its script, writes the test's block and version into every message,
@@ -3455,7 +3455,7 @@ ACT_NOTES_SEEN = r"""
   return "";
 })()
 """
-# under 860 px the section scrolls (§6.6): the source line brought into sight, as a reader scrolls to it
+# under 860 px the section scrolls: the source line brought into sight, as a reader scrolls to it
 ACT_TO_SOURCE = "document.querySelector('.rig .act__src').scrollIntoView({block: 'nearest'})"
 
 
@@ -3505,7 +3505,7 @@ ACT_PROBLEM_TEXT = [
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class ActionStatesInTheBrowser(unittest.TestCase):
-    """§6.6's states, each said in the page's copy of the service's messages (ACT_STUB), on a real
+    """The list's states, each said in the page's copy of the service's messages (ACT_STUB), on a real
     instance serving the test list. One page per test: what the page fetched and when is part of
     each state."""
 
@@ -3602,7 +3602,7 @@ class ActionStatesInTheBrowser(unittest.TestCase):
     def plain(self):
         return "Game files · build " + LOG_BUILD
 
-    # the first table of §6.6
+    # the first table of states
     def test_checking_then_building_without_a_list_then_ready_fetches_only_once_there_is_one(self):
         with self.page(block=act_block("checking", has_list=False)) as p:
             self.assertTrue(p.wait("!!document.querySelector('.rig .act__pane.rig__wait')", 10), self.drawn(p))
@@ -3760,7 +3760,7 @@ class ActionStatesInTheBrowser(unittest.TestCase):
             self.listed(p)
             self.assertEqual(self.drawn(p)["fetches"], 3)
 
-    # the second table of §6.6
+    # the second table of states
     def test_another_build_of_the_game_is_out_of_date_except_while_the_list_is_checked(self):
         stale = ["warn", "#i-warn", "The game is now build 4.11.0.999. This list was read from build %s: actions may have been added, "
                  "renamed or removed since. It is checked again when the dashboard's service next starts." % LOG_BUILD]
@@ -3873,8 +3873,8 @@ class ActionStatesInTheBrowser(unittest.TestCase):
             self.assertFalse(p.js("!!document.querySelector('.rig .rail__b[aria-current=\"true\"]')"), "an entry marked while text is typed")
 
     def test_a_new_word_redraws_the_source_line_and_the_notices_only(self):
-        """A message that changes only the service's word (§6: "redraws only the source line and
-        the notices"): the keys, the rail and the rows are not rebuilt."""
+        """A message that changes only the service's word (it redraws only the source line and
+        the notices): the keys, the rail and the rows are not rebuilt."""
         with self.page(block=act_block("ready")) as p:
             self.listed(p)
             p.js("window.__actMut = 0; window.__actObs = new MutationObserver((l) => { window.__actMut += l.length; });"

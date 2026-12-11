@@ -2,8 +2,8 @@
   "_meta": {
     "build": "4.10.201.48085",
     "change": "13220821",
-    "generated": "2026-12-10",
-    "generator": "5ba05410694d",
+    "generated": "2026-12-11",
+    "generator": "65c546a86f04",
     "inputs": "5d8505814eaa",
     "generated_by": "tools/gameplan_catalog.py blueprints (do not edit by hand)",
     "lookup": "One row per blueprint of class player in the game's records, sorted by key (lower case first, then exact). key = the CraftingBlueprintRecord's name; name = the made item's English name, name_src 'game', or a name made from the record where the game has none, name_src 'record' (no game text shows such a name); kind = the dashboard's word for the blueprint's category record (armor, personal weapons, ship weapons, ship components), the record name where there is none (listed in unmapped_kinds); slot = the made item's type as the game stores it, '.' and its subtype after it when the subtype is a text other than UNDEFINED, null with no type; size = the made item's size, null when not a number; time_s = the first tier's craft time in seconds, null with none (counts.multi_tier: the rows with more than one tier); needs = over the first tier's mandatory recipe slots, every resource or item the recipe takes, in the recipe's order: resource (its name, else its record's name), ore (the ore of dashboard/reference/ores.json it is, null when none), amount and unit (SCU, or count for an item such as a hand-mined gem) and min_quality as stored, slot (the recipe slot's name, else its record name, else null) and alt: true when the recipe lets the crafter choose, because the slot fills fewer of its options than it offers or the tier fills fewer of its slots than it has (so the need is one of several, never needed whole; counts.with_alternatives: the rows with one); stats = the labels of the stats the needs' quality moves (a modifier with a value range), sorted, each once; pools = the names of the reward pools (BlueprintPoolRecord) that hold the blueprint, sorted, [] for one in none (a default blueprint, or one nothing hands out). Game data alone.",

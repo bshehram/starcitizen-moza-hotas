@@ -146,7 +146,7 @@ LOG_FIELDS["vehicle_destroyed"] = ("vehicle_class", "by_user", "own", "level", "
 # (`--json`) and in the checks' log (`--checks` evidence).
 PLAIN_HIDDEN = ("objective_upserted",)
 
-# Stage RC2 (checks K8 to K15, plan UPDATES phase 6): what the checks read of the log beyond RC1's fields.
+# Stage RC2 (checks K8 to K15): what the checks read of the log beyond RC1's fields.
 # One new kind, the ship channel's joined notice, with `own` (the state's own test: the channel's owner
 # is the user); the ship's name and the owner are never kept. The other facts are read as RC1's are
 # (from the state just before and just after the event), but go only into the checks' own log
@@ -156,7 +156,7 @@ PLAIN_HIDDEN = ("objective_upserted",)
 #   "other" for any other text, null with none; never the text. `since_s`: whole seconds of event time
 #   from that contract's accept to this line, null when the log has no accept for it. `record`: the
 #   contract's row was found in briefs.json by its internal name (held in memory only, never printed);
-#   `deadline`: that row's figure as the records hold it, with no unit (UPDATES §5.6).
+#   `deadline`: that row's figure as the records hold it, with no unit.
 #   `first_ms` on an accept that raised the count: ms of event time to that contract's first objective
 #   notice, null when none followed in the log.
 #   `was` and `tracker` on an accept, an end line, an objective notice or push: rule `contracts`'s own
@@ -170,10 +170,10 @@ PLAIN_HIDDEN = ("objective_upserted",)
 #   `alerts` hold it (alerts.EVENT_ALERTS), null when it raised none (a CrimeStat decrease).
 # K9 reads two logs: the mission ids held at the end of the log before (`held_at_end`, memory only) and,
 # in the recording's own, when and how each was first named again (`again`: times and AGAIN_HOW's words).
-# Which Reason[...] text the game prints for a time-out is not seen in a log yet (UPDATES §14, S4): the
+# Which Reason[...] text the game prints for a time-out is not seen in a log yet: the
 # candidates are the game's own end-reason strings for one [game: global.ini of build 4.10.201, read
 # 2026-12-10 with tools/gamedata.py's reader, T599].
-TIMEOUT_REASONS = ("Delivery Window Expired",   # haulcargo_fail_timeout: a haul's MissionDeadline (UPDATES §5.6)
+TIMEOUT_REASONS = ("Delivery Window Expired",   # haulcargo_fail_timeout: a haul's MissionDeadline
                    "Time expired")              # hexpenetrator_incursion_failure_outoftime: the one other end
 LAW_KINDS = ("crimestat", "crime_committed", "crime_against_you", "fined", "impounded")
 VIEW_WORDS = ("combat", "cargo", "mission", "mining", "salvage")
@@ -990,7 +990,7 @@ def _brief_row(briefs, internal):
 
 
 def _class_lists(briefs, internal):
-    """The group lists of a contract's encounter `classes` (UPDATES §5.3.8), the null entries left out;
+    """The group lists of a contract's encounter `classes`, the null entries left out;
     None with no row, no encounter or no list."""
     row = _brief_row(briefs, internal)
     enc = ((briefs or {}).get("encounters") or {}).get(row.get("encounter")) if row and isinstance(row.get("encounter"), str) else None

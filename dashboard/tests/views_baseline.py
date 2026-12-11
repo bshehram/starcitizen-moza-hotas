@@ -1,4 +1,4 @@
-"""The samples' models, as digests (dashboard/UPDATES.md stage TR1, ruling U69).
+"""The samples' models, as digests (stage TR1, ruling U69).
 
     python dashboard/tests/views_baseline.py            # print the digests of this tree
     python dashboard/tests/views_baseline.py --check    # compare them with views_baseline.json
@@ -86,7 +86,7 @@ VIEWS = ("now", "travel", "mining", "salvage", "combat", "cargo", "mission", "re
          "preflight", "idle")
 TZ = timezone(timedelta(hours=-8), "PST")
 
-# Stage TR1's new keys of a contract block (UPDATES §6.8, rulings U64, U65).
+# Stage TR1's new keys of a contract block (rulings U64, U65).
 TR1_BLOCK_KEYS = ("n", "of", "pinned", "leads", "time", "payout", "brief", "line", "est_from")
 # Stage TR2's new keys of a contract block (T456: the numbers of `count`, and the row's `progress`).
 TR2_BLOCK_KEYS = ("obj_n", "obj_of", "progress")
@@ -97,15 +97,15 @@ STRIP_TABLE = {
     view: ["contract." + k for k in TR1_BLOCK_KEYS + TR2_BLOCK_KEYS]
     for view in ("now", "mining", "salvage", "combat", "cargo", "mission")
 }
-# Stage CB1's new keys of Combat's model (UPDATES §7.1, §7.2; rulings U85 to U91): taken out, never hashed.
+# Stage CB1's new keys of Combat's model (rulings U85 to U91): taken out, never hashed.
 CB1_COMBAT_PATHS = ("brief", "after", "after_more", "after_est_from", "tally.recent", "ship.fit", "law.crime")
 STRIP_TABLE["combat"] += list(CB1_COMBAT_PATHS)
-# Stage CG1a's new keys of Cargo's and Travel's models (UPDATES §7.3, §7.4, §7.11; rulings U98 to U104).
+# Stage CG1a's new keys of Cargo's and Travel's models (rulings U98 to U104).
 CG1A_CARGO_PATHS = ("manifest", "brief", "pickup")
 CG1A_TRAVEL_PATHS = ("stops_there",)
 STRIP_TABLE["cargo"] += list(CG1A_CARGO_PATHS)
 STRIP_TABLE["travel"] = list(CG1A_TRAVEL_PATHS)
-# Stage CG1b's new keys of Cargo's, Travel's and Selling's models (UPDATES §7.5, §7.8, §7.11; rulings U98,
+# Stage CG1b's new keys of Cargo's, Travel's and Selling's models (rulings U98,
 # U106 to U109; the addendum's DK1).
 CG1B_CARGO_PATHS = ("goods", "goods_from", "goods_line", "buy_here", "trades")
 CG1B_TRAVEL_PATHS = ("goods_there",)
@@ -121,13 +121,13 @@ STRIP_TABLE["mining"] += list(T544_MINING_PATHS)
 # no hint, so it is None in each): never hashed.
 K2_IDLE_PATHS = ("last_known",)
 STRIP_TABLE.setdefault("idle", []).extend(K2_IDLE_PATHS)
-# Stage AC2b's new keys (UPDATES §7.12, §7.13; ruling U125): Idle's `fleet` (the fleet block) and Now's
+# Stage AC2b's new keys (ruling U125): Idle's `fleet` (the fleet block) and Now's
 # `health` (the injury line): never hashed.
 AC2B_IDLE_PATHS = ("fleet",)
 AC2B_NOW_PATHS = ("health",)
 STRIP_TABLE["idle"] += list(AC2B_IDLE_PATHS)
 STRIP_TABLE["now"] += list(AC2B_NOW_PATHS)
-# Stage AC2a's new key (UPDATES §7.9; ruling U125): Now's `crafts` (the picked blueprints' digest): never
+# Stage AC2a's new key (ruling U125): Now's `crafts` (the picked blueprints' digest): never
 # hashed. Idle's "Picked" text changes only with a blueprint picked, which no sample's replay has.
 AC2A_NOW_PATHS = ("crafts",)
 STRIP_TABLE["now"] += list(AC2A_NOW_PATHS)

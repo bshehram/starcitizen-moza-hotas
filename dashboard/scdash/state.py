@@ -11,10 +11,10 @@ waited, how long the session has run) is a function that takes the time as an ar
 `clock_facts(state, now)`. The same events give the same state, whether they were read in one
 pass, in pieces, or again after a restart.
 
-Started from CSR's `LogState` (sc_livelog.py, commit ba6dad0, lines 128-434) as BUILD-HISTORY §5 says:
+Started from CSR's `LogState` (sc_livelog.py, commit ba6dad0, lines 128-434):
 contracts by mission id, objectives by objective id, the quantum target with its route and fuel,
 and a capped place history. Changed on the way in: it takes events, not lines; it has no
-fall-back to the wall clock (CSR used time.time() for untimed lines, which breaks BUILD-HISTORY §7); it
+fall-back to the wall clock (CSR used time.time() for untimed lines, which a replay cannot repeat); it
 keeps one contract per mission id (the game announces a contract again after a relog, seen in
 7 logs of 2026-11); and it adds the session, ships, hangar queue, refinery, trade, deaths and the
 joystick preflight check.
@@ -30,7 +30,7 @@ stage 3 the players the law notices name) in a private set, and `to_dict()` and
 `build_summary()` replace any of them found in a text with "another player", whatever text it
 is (a contract title, an objective).
 
-Stage 3 added (dashboard/SURVEY.md): failed and withdrawn contracts and objectives, the law
+Stage 3 added: failed and withdrawn contracts and objectives, the law
 notices and pay; pickups and drop-offs read from objective texts; the session's tally of ships
 destroyed, crippled and lost, counted once per vehicle at its highest level; a death taken from
 the body item; and, from the reference tables (refdata.py), each contract's kind, view, setting
@@ -53,7 +53,7 @@ from .words import clean_all, clean_text, duration, iso, money, scu, ship_class
 ALERT, MAJOR, MINOR = "alert", "major", "minor"
 
 # How an <EndMission> CompletionType reads [seen: Complete 13 and Abandon 7 of 20 in 2026-11].
-# `Fail` and `Deactivate` come from other tools [ref: SURVEY.md §1, unverified here]; a
+# `Fail` and `Deactivate` come from other tools [ref, unverified here]; a
 # withdrawn contract is "Deactivate" in the line and "Withdrawn" in its notice. Any other type is
 # kept as its own lower-case word.
 END_STATUS = {"complete": "complete", "abandon": "abandoned", "fail": "failed", "failed": "failed",
@@ -63,7 +63,7 @@ ENDED = {"complete", "abandoned", "failed", "withdrawn"}
 # T207: `preflight.text` while the joystick check is off (an empty `joysticks.expected`).
 JOY_OFF_TEXT = "the joystick check is off: joysticks.expected is empty in config.json"
 
-# Objective texts that name a stop (SURVEY.md §2). Courier pickups and drop-offs are seen in the
+# Objective texts that name a stop. Courier pickups and drop-offs are seen in the
 # user's logs (samples/courier.log); the hauling manifest is in the game's text and other tools'
 # parsers only [ref], so a stop read from it is marked unverified.
 COLLECT_RE = re.compile(r"^(?:Collect|Pick ?up|Retrieve)\s+(.+?)\s+[Ff]rom\s+(.+)$")
@@ -96,7 +96,7 @@ ACTIVE_KINDS = {"quantum_target", "seat_left", "channel_joined", "ship_retrieved
 REFINERY_ANSWER_SECONDS = 120.0
 REFINERY_ASKS = 10
 
-# Stage FW4 (UPDATES §6.3, §5.7). The push lines' state words [seen: 4.10.3 logs, 2026-12-05].
+# Stage FW4. The push lines' state words [seen: 4.10.3 logs, 2026-12-05].
 OBJECTIVE_IN_PROGRESS = "MISSION_OBJECTIVE_STATE_INPROGRESS"
 OBJECTIVE_COMPLETED = "MISSION_OBJECTIVE_STATE_COMPLETED"
 MISSION_COMPLETED = "MISSION_STATE_COMPLETED"
@@ -107,7 +107,7 @@ MAX_STATE_WORD = 64            # a state word is cut to this before it is counte
 # many seconds of event time after that contract's accept does not set its `worked_t`.
 ACCEPT_BURST_S = 60.0
 # The events that name a vehicle and whose handler reads or sets its record (`_vehicle`, or its
-# `status`): each sets the record's `last` (stage FW4, UPDATES §7.12).
+# `status`): each sets the record's `last` (stage FW4).
 VEHICLE_KINDS = {"quantum_target", "ship_retrieved", "seat_left", "stowed", "vehicle_destroyed"}
 # The events after which `bought` is worked out again from the trades.
 TRADE_KINDS = {"commodity_buy", "commodity_sell", "shop_result"}
@@ -397,7 +397,7 @@ class State:
         self._kept_lower = None                               # the names known, lower case (scrub)
         self._kept_counts = ()                                # the same of the names known
         self._pending_world = None
-        self.me = {"handle": None, "player_id": None}         # memory only (BUILD-HISTORY §8)
+        self.me = {"handle": None, "player_id": None}         # memory only
         self.server = {"shard": None, "joined": None, "shards": []}
         self.joysticks = []
         self.preflight = {"ok": None, "text": "no joysticks logged yet", "order": None, "missing": []}
@@ -407,7 +407,7 @@ class State:
         self.profile = None
         # Stage 6: whether the game started its telemetry stream, and on which port: the log's
         # announcement in the start-up block ({"port", "t"}), else None. A log fact, not a
-        # reading: no value from the stream is ever kept in the state (BUILD-HISTORY §5).
+        # reading: no value from the stream is ever kept in the state.
         self.stream = None
         self._startup = True          # the start-up block: no front-end request or Spawned! yet
         self.location = None
@@ -522,7 +522,7 @@ class State:
         return lines
 
     def _vehicle_facts(self, ev):
-        """Stage FW4 (UPDATES §7.12, ruling U9), after the event's handler: a vehicle record is
+        """Stage FW4 (ruling U9), after the event's handler: a vehicle record is
         `own` once the ship record tied to its id is the user's own (it never goes back), and an
         event of VEHICLE_KINDS naming a vehicle the state holds sets that record's `last`: the
         event's kind, its time and the location code then (None when the user is at no place)."""
@@ -539,7 +539,7 @@ class State:
                              "at": loc["code"] if loc and loc["left"] is None else None}
 
     def _bought_now(self):
-        """Stage FW4 (UPDATES §7.5, ruling U7): the newest commodity buy whose result is None or
+        """Stage FW4 (ruling U7): the newest commodity buy whose result is None or
         "Success" with no sale of the same resource after it whose result is None or "Success";
         else None. Worked out again after every commodity buy, commodity sale and shop result, so
         a refused buy is the fact only between its two lines."""
@@ -928,7 +928,7 @@ class State:
         return [w for w, at in zip(expected, match_joysticks(self.joysticks, expected)) if at is None]
 
     def _check_joysticks(self):
-        """The preflight check (BUILD-HISTORY §4, item 2): both the AB6 base and the MTQ throttle must be
+        """The preflight check: both the AB6 base and the MTQ throttle must be
         connected. Their order in the `Connected joystick<n>` lines does not matter.
 
         Since T207 the devices are a setting (`self.expected_joysticks`, the MOZA pair by default),
@@ -1245,7 +1245,7 @@ class State:
         return MINOR, "Entered %s jurisdiction" % ev.name
 
     def _on_hostile_territory(self, ev):
-        # Stage FW4 (UPDATES §7.1): entering raises the alert; leaving raises nothing (the
+        # Stage FW4: entering raises the alert; leaving raises nothing (the
         # entering alert runs out by itself) [game text, not seen in a log].
         if ev.entered:
             self._note(ev, "hostile_territory", "Entering Hostile Territory")
@@ -1253,7 +1253,7 @@ class State:
         return MINOR, "Leaving Hostile Territory"
 
     def _on_cargo_deck(self, ev):
-        # Stage FW4 (UPDATES §7.3): the cargo deck's three notices that raise an alert [game text,
+        # Stage FW4: the cargo deck's three notices that raise an alert [game text,
         # not seen in a log].
         spec = CARGO_NOTES.get(ev.what)
         if spec is None:                               # only from a hand-made event dict
@@ -1285,7 +1285,7 @@ class State:
     # line adds the fuel estimate. Changed: only a selection starts a travel, never a route line
     # (plotting a route logs route lines too: CSR's "a route for another code is a new target"
     # made 15 travels in 9 logs of 2026-11 that were never selected); the vehicle is kept, so an
-    # arrival line for someone else's ship is not taken for the user's (BUILD-HISTORY §3); and the route's
+    # arrival line for someone else's ship is not taken for the user's; and the route's
     # start is kept too.
     def _on_quantum_target(self, ev):
         q = self.quantum
@@ -1503,7 +1503,7 @@ class State:
             q["closed"], q["closed_by"] = ev.t, "left seat"
         if self.ship and self.ship["vehicle_id"] == ev.vehicle_id and self.ship["own"]:
             # Where the ship was left, for the on-foot view: the place the user is at, else the
-            # planet or moon in range (the log has nothing closer, BUILD-HISTORY §3).
+            # planet or moon in range (the log has nothing closer).
             loc = self.location
             self.ship_left = {"name": self._ship_word(ev.vehicle_id, ev.vehicle_class),
                               "vehicle_id": ev.vehicle_id, "class": ev.vehicle_class, "t": ev.t,
@@ -1549,7 +1549,7 @@ class State:
         return (s or {}).get("name") or ship_class(cls)
 
     def _tally_level(self, ev, side):
-        """Count a vehicle once, at the highest level it reaches (SURVEY.md §4: one line per
+        """Count a vehicle once, at the highest level it reaches (one line per
         damage-state change, 0 -> 1 crippled and 1 -> 2 destroyed). True when this line raises it."""
         seen = self._tally.get(ev.vehicle_id)
         if seen is not None and seen["level"] >= ev.level_to:
@@ -1581,7 +1581,7 @@ class State:
 
     def _count_kill(self, ev, pid):
         """A ship the user destroyed or crippled: the killer's id is the user's player id, and
-        the ship is not the user's (SURVEY.md §4, CSR's rule) [unverified: no kill by the user is in
+        the ship is not the user's (CSR's rule) [unverified: no kill by the user is in
         the project's record]. Never on a self-destruct, whose killer can be anyone [seen]; never
         a wreck the game removes by its own rules (reason GameRules, the salvage drones [seen]);
         only a ship or vehicle class, since sentries are logged the same way [ref]."""
@@ -1667,7 +1667,7 @@ class State:
         return self._incident is not None
 
     def _on_item_lost(self, ev):
-        # A death is the body item, not the burst (SURVEY.md §5): the user's own burst starts
+        # A death is the body item, not the burst: the user's own burst starts
         # with the body ('body_01_noMagicPocket') [seen: 3 deaths in the logs, markers.log,
         # courier.log], and a burst for a corpse nearby can start with gear [ref:
         # star-citizen-live, 4.7-4.8]. A body line starts a burst of its own (a gear burst from
@@ -1802,7 +1802,7 @@ class State:
                  # stage 3: from reference/contracts.json (see _classify), and what the log adds
                  "kind": None, "view": None, "setting": None, "giver_name": None, "type_name": None,
                  "lookup": None, "unmapped": False, "touched": t, "reward": None,
-                 # stage FW4 (UPDATES §6.3, §5.7): the pushes' distinct objective ids (never
+                 # stage FW4: the pushes' distinct objective ids (never
                  # output) and their counts, and when the contract was last worked (`_worked`)
                  "worked_t": None, "pushes": {"in_progress": 0, "completed": 0},
                  "_push_ids": {"in_progress": set(), "completed": set()}}
@@ -1859,7 +1859,7 @@ class State:
 
     # From CSR sc_livelog.py lines 405-425 (the contract notices). Changed: a contract announced
     # again (same mission id) is updated, not added a second time; a failed or withdrawn contract
-    # (stage 3, SURVEY.md §1) has handlers of this project's own below.
+    # (stage 3) has handlers of this project's own below.
     def _on_contract_accepted(self, ev):
         title = self._title_words(ev.title)
         c = self._contract(ev.mission_id, title, ev.t)
@@ -1886,7 +1886,7 @@ class State:
             c["status"] = "complete"
             c["ended"] = c["ended"] or ev.t
         # A drop-off gets no "Objective Complete" of its own: the contract completing is the
-        # delivery [seen: courier.log, all four completed couriers; SURVEY.md §2 for hauls].
+        # delivery [seen: courier.log, all four completed couriers; ref for hauls].
         for o in c["objectives"]:
             if o["state"] == "active" and (o.get("stop") or {}).get("kind") == "dropoff":
                 o["state"] = "complete"
@@ -1965,7 +1965,7 @@ class State:
         return c, shown
 
     def _worked(self, c, t):
-        """Stage FW4 (UPDATES §5.7): an objective notice on the contract, or a completed push,
+        """Stage FW4: an objective notice on the contract, or a completed push,
         shows the user working it, unless it is less than ACCEPT_BURST_S of event time after the
         contract's accept (the accept's own first objectives). A contract with no accept time (one
         from an earlier launch) has no burst."""
@@ -1973,7 +1973,7 @@ class State:
             return
         c["worked_t"] = t
 
-    # Stage FW4 (UPDATES §6.3, ruling U8): the two push lines. A push never opens a contract.
+    # Stage FW4 (ruling U8): the two push lines. A push never opens a contract.
     def _unknown_state(self, word):
         word = word[:MAX_STATE_WORD]
         if word in self.unknown_states:
@@ -2096,7 +2096,7 @@ class State:
 
     def _on_objective_failed(self, ev):
         # Not the contract's end: a patrol's optional objective can fail and the contract still
-        # complete [ref: QuantumWake, SURVEY.md §1].
+        # complete [ref: QuantumWake].
         c = self._objective(ev, "failed")
         return (MAJOR, "Objective failed: %s" % c[1]) if c else None
 
@@ -2139,7 +2139,7 @@ class State:
         self._touch(c, ev.t)
 
     def _on_reward(self, ev):
-        # "Awarded <n> aUEC": only legacy contracts log their pay [ref: QuantumWake, SURVEY.md §2].
+        # "Awarded <n> aUEC": only legacy contracts log their pay [ref: QuantumWake].
         c = self.contracts.get(ev.mission_id) if ev.mission_id else None
         if c is None:                              # the contract that just completed, if any
             c = next((x for x in reversed(list(self.contracts.values()))
@@ -2253,7 +2253,7 @@ class State:
 
     def _trade(self, ev, kind, shop, item, price, quantity=None, extra=None):
         # `at`: the last inventory location before the line, which says where a shop name shared
-        # across a chain is (shops.json; BUILD-HISTORY §3's trap list) [ref: CSR, QuantumWake].
+        # across a chain is (shops.json) [ref: CSR, QuantumWake].
         row = {"t": ev.t, "offset": ev.offset, "kind": kind, "shop": shop, "item": item,
                "price": price, "quantity": quantity, "result": None, "at": self._last_inv}
         if extra:
@@ -2300,7 +2300,7 @@ class State:
                 return None
         return None
 
-    # Commodity quantities (SURVEY.md §0.2). The buy line says its unit, hundredths of an SCU:
+    # Commodity quantities. The buy line says its unit, hundredths of an SCU:
     # `quantity[3200.000000 cSCU]` for 25,025 aUEC at `shopPricePerCentiSCU[7.82]`, which is
     # 32 SCU at 782 a SCU [seen: markers.log, the figures agree]. The sell line prints a bare
     # number, `quantity[9]`, read as SCU as other tools do [ref: SC-Game-log-Parser]; unverified:
@@ -2454,7 +2454,7 @@ class State:
 
     def current_contracts(self):
         """Active contracts, the most recently touched first (the log does not say which one the
-        user is tracking, BUILD-HISTORY §4)."""
+        user is tracking)."""
         act = [c for c in self.contracts.values() if c["status"] == "active"]
         return sorted(act, key=lambda c: c["touched"] or c["t"] or 0, reverse=True)
 
@@ -2590,7 +2590,7 @@ def _quantity(text):
 
 
 def _stop(text, objective_id):
-    """A pickup or drop-off read from an objective's text and id (SURVEY.md §2), or None.
+    """A pickup or drop-off read from an objective's text and id, or None.
 
     - Courier [seen: courier.log]: "Collect Data Probe From HUR-L1 Green Glade Station" with id
       `pickup_<guid>_0`, "Deliver Data Probe To HUR-L3 Thundering Express Station" with
@@ -2688,7 +2688,7 @@ def _all_of(words):
 
 
 def disconnect_kind(cause, reason):
-    """What a `<Channel Disconnected>` cause means [seen 2026-11, BUILD-HISTORY §3]."""
+    """What a `<Channel Disconnected>` cause means [seen 2026-11]."""
     r = (reason or "").lower()
     if cause == 30016 and "exittomenu" in r:
         return "menu"
@@ -2713,7 +2713,7 @@ def clock_facts(state, now):
     """What needs "now", which the state itself never reads. `now` is seconds since the epoch.
 
     Stage 3 builds its timers and alerts on this. The hangar queue counts as stuck once it has
-    waited twice its estimate (BUILD-HISTORY §4)."""
+    waited twice its estimate."""
     s = state.session
     in_game = s["in_game_s"]
     if s["game"] == "in_game" and s["in_game_since"] is not None:

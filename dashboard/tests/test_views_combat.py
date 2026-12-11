@@ -1,4 +1,4 @@
-"""Stage CB1, part M (dashboard/UPDATES.md phase 3, §7.1, §7.2; rulings U85 to U91): Combat's seven new
+"""Stage CB1, part M (rulings U85 to U91): Combat's seven new
 keys, `brief`, `after`, `after_more`, `after_est_from`, `tally.recent`, `ship.fit` and `law.crime`, and
 the table of tones `views.COMBAT_WARN`.
 
@@ -88,10 +88,10 @@ def kinds(m):
     return [x["kind"] for x in m["brief"]["expect"]]
 
 
-# ---------------------------------------------------------------------------- UP-R35, U85, U86
+# ---------------------------------------------------------------------------- U85, U86
 
 class BriefInAShipTest(unittest.TestCase):
-    """UP-R35: `brief` with every kind of line in U86's order; the caption; no tone on an expect line."""
+    """`brief` with every kind of line in U86's order; the caption; no tone on an expect line."""
 
     def test_every_kind_of_line_in_order(self):
         m = combat(held(tables(self)).st, on_foot=False)
@@ -128,7 +128,7 @@ class BriefInAShipTest(unittest.TestCase):
 
 
 class BriefTableMissingTest(unittest.TestCase):
-    """UP-R35: with the brief table missing `brief` is null, `after` empty, `after_est_from` null, and
+    """With the brief table missing `brief` is null, `after` empty, `after_est_from` null, and
     every key the model had before the stage is what the functions it was made from give."""
 
     def test_missing_table(self):
@@ -279,10 +279,10 @@ def real_ref(test):
     return RefData(folder=lib.DASHBOARD / "reference", prices=Path(tmp.name) / "prices.json", fleet=lib.TEST_FLEET)
 
 
-# ---------------------------------------------------------------------------- UP-R36, U88
+# ---------------------------------------------------------------------------- U88
 
 class SiteOnFootTest(unittest.TestCase):
-    """UP-R36: `brief.site`'s words are the block's in every case of TR1's table; the tones by fact."""
+    """`brief.site`'s words are the block's in every case of TR1's table; the tones by fact."""
 
     def model(self, d, internal="Gang_Eliminate_Agree", text=None):
         p = held(tables(self, d), internal, "foot")
@@ -455,7 +455,7 @@ class ToneTest(unittest.TestCase):
         self.assertEqual((views.WHERE_WARN, views.CARD_PARTLY_WARN), (("indoors",), ()))
 
 
-# ---------------------------------------------------------------------------- UP-R35, U89
+# ---------------------------------------------------------------------------- U89
 
 class AfterTest(unittest.TestCase):
     """`after`: the picked combat families' cards while no contract shows, in U89's order."""

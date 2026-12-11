@@ -167,7 +167,7 @@
      app.js writes the words; the stylesheet shows it only then. -->
 <aside class="fitnote" id="fitnote"><span class="cap" id="fitnote-k"></span><b id="fitnote-pct"></b><span id="fitnote-t">of full size, to fit this window</span><button class="pbtn" type="button" id="fitnote-set" aria-haspopup="dialog" aria-controls="settings"><svg class="i"><use href="#i-gear"/></svg>Settings</button></aside>
 
-<!-- The settings pop-up (design/settings/SETTINGS.md, "The pop-up", stage S3): a modal <dialog> outside
+<!-- The settings pop-up (stage S3): a modal <dialog> outside
      the frame, so it is always drawn at full size in the middle of the window. Each choice goes to the
      service, which writes data/config.json and reads it back; nothing here changes until a message
      carries the change. app.js fills it from the message and writes its help lines. Its content is in
@@ -229,7 +229,7 @@
       <p class="set__msg" id="set-ctl-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-ctl-err-t"></span></p>
       <p class="set__help" id="set-ctl-help"></p>
     </section>
-    <!-- Stage S4 (design/settings/S4-terminal-switch.md): the Claude terminal on or off, applied on the
+    <!-- Stage S4: the Claude terminal on or off, applied on the
          click with no confirmation (the user's answer); every open dashboard page reloads when the
          message carries it. One line for what comes back, restyled amber as the layout's is. -->
     <section class="set__part" aria-labelledby="set-term-h">

@@ -1,13 +1,21 @@
 # Dashboard decisions
 
-What was decided while the side-screen dashboard was planned and built, why, when and by whom. The
-full story of each decision, with its measurements and reviews, is in [`BUILD-HISTORY.md`][plan],
-the build's plan and running record of its sessions from Nov 26, 2026, kept whole (it was `PLAN.md`
-until Dec 2, and "BUILD-HISTORY §n" below is its section n). This file is the
-short way in: one entry per decision, grouped by area, each ending with where the rest is. How the
+What was decided while the side-screen dashboard was planned and built, why, when and by whom: one
+entry per decision, grouped by area, each ending with where the rest is (its `*Source:*`). How the
 code works today is in [`CLAUDE.md`][claude], what the page is sent in [`STATE.md`][state], and the
-human-facing page is [`README.md`][readme]. The plan for the dashboard in every activity, not built
-yet, is [`UPDATES.md`][updates] ("UPDATES §n" below is its section n).
+human-facing page is [`README.md`][readme].
+
+The plans the dashboard was built from (`BUILD-HISTORY.md`, `UPDATES.md`, `SURVEY.md`) and the
+designs and captures of its features (`design/`) left the tree on 2026-12-11. They are in the
+repo's history at the tag `dashboard-build-plans`: `git show
+dashboard-build-plans:dashboard/UPDATES.md` prints one.
+
+A `*Source:*` that names `BUILD-HISTORY §n`, `UPDATES §n`, `SURVEY` or a file under `design/` names
+a place in those removed files, readable at that tag: BUILD-HISTORY is the first build's plan and
+running record of its sessions from Nov 26, 2026 (`PLAN.md` until Dec 2), UPDATES the plan for the
+dashboard in every activity, SURVEY what each activity leaves in the log, and each file under
+`design/` (a path relative to `dashboard/`) a feature's design. This file and its entries are kept
+current; those files are not (BP-15).
 
 A Claude doc (it links to `CLAUDE.md`): a `README.md` may name it but not link to it (the root
 `CLAUDE.md`, "Docs convention").
@@ -31,17 +39,17 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 ## Contents
 
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
-2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
+2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-47
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-26
-6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-11
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-56
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-27
+6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
-9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-23
-11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-13
-12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-14
+9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
+10. [Telemetry](#10-telemetry): TM-1 to TM-26
+11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-14
+12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-16
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
 14. [Link targets](#link-targets)
 
@@ -55,35 +63,35 @@ shows the user's own plan, runs timers, checks this rig's joysticks, switches vi
 stays light. The survey, with an adversarial review of the plan, was the user's ask before building,
 so as not to reinvent the wheel; they put CommandGlass last. *Who:* the user, Nov 27, on Claude's
 recommendation. *Turned down:* QuantumWake, the nearest (.NET 10, a pushed plan needs a reload, 150
-to 350 MB). *Source:* BUILD-HISTORY [§15][p15], [§3][p3], [§5][p5]; memory `sc-dashboard-project`.
+to 350 MB). *Source:* BUILD-HISTORY §15, §3, §5; memory `sc-dashboard-project`.
 
 **SP-2. A web page in Edge's app window.** *Why:* the user first asked for "an html thing in a
 browser"; measured, about 108 MB in 11 processes, against 12 MB for the same content in a Python
 `tkinter` window. *Who:* the user, Nov 27. *Turned down:* the `tkinter` window. *Source:* BUILD-HISTORY
-[§15][p15], [§9][p9].
+§15, §9.
 
 **SP-3. No precompiled community binaries.** A community tool must be open source and built or run
 from source here, or we build our own; now a standing rule of the project (`SCBOT.md`). *Who:* the
-user, Nov 27. The one case decided under it is xterm.js (TL-3). *Source:* BUILD-HISTORY [§15][p15]; memory
+user, Nov 27. The one case decided under it is xterm.js (TL-3). *Source:* BUILD-HISTORY §15; memory
 `build-from-source-no-binaries`.
 
 **SP-4. Python's standard library only, Windows calls in one module.** Nothing to install, nothing
 extra in memory; every Windows-only call sits in `winutil.py` with a fallback, so the parser,
 `timeline` and the tests run on a Mac too. Exceptions, each decided on its own: xterm.js in the page
 (TL-3) and the zstd decoder of the actions builder's child process (AC-2). *Who:* Claude's design;
-it stood. *Source:* BUILD-HISTORY [§5][p5].
+it stood. *Source:* BUILD-HISTORY §5.
 
 **SP-5. A per-user background process, not a Windows service.** `pythonw` under the user's account,
 started at sign-in by a scheduled task (SV-2). *Why:* a Windows service needs administrator rights
 and runs where it cannot show a window or see the user's settings. *Who:* Claude's design, from the
-user's "make sure its a service"; it stood. *Source:* BUILD-HISTORY [§6][p6], [§14][p14] item 1.
+user's "make sure its a service"; it stood. *Source:* BUILD-HISTORY §6, §14 item 1.
 
 **SP-6. What it never does, and what waits to be asked for.** Never: touch the game's memory, draw
 over it, send it input, read the screen, serve beyond this PC, report usage, or offer a general
 shell. Only if asked: view hotkeys (not in the first version: Claude's default; it stood), switching
 views from the stick base's two unbound levers, a USB drop watch, contract history (asked for on
 Dec 5: the Contracts screen's last-7-days line, VW-16). *Who:* Claude's
-design, from the user's "safe to run". *Source:* BUILD-HISTORY [§17][p17], [§4][p4later], [§15][p15].
+design, from the user's "safe to run". *Source:* BUILD-HISTORY §17, §4, §15.
 
 ## 2. The service and its safety
 
@@ -91,7 +99,7 @@ design, from the user's "safe to run". *Source:* BUILD-HISTORY [§17][p17], [§4
 checks whether anything answers on the port, and nothing on the port counts as the service unless
 the mutex is held. *Why:* on Windows a second process can bind the same port, and a copy of the
 health answer was once sent the token (seen in review, Nov 27). *Who:* Claude's design, hardened by
-the reviews of Nov 27. *Source:* BUILD-HISTORY [§6][p6].
+the reviews of Nov 27. *Source:* BUILD-HISTORY §6.
 
 **SV-2. Started at sign-in by a logon task.** Named for the user's own account (the only form a
 non-admin may register), in the desktop session, no time limit, no battery rules, a second copy
@@ -101,21 +109,21 @@ the user, Dec 2 (OP-4); a `<Priority>6</Priority>` is the change to try if the w
 redraw slowly after the game, and it is the user's decision. *Who:* "start at logon" was Claude's
 default and stood (the user turned down "no autostart" in WN-7); the task's form is Claude's design
 from Microsoft's documentation; who registers it was the user's call (WN-7); no priority, kept by the
-user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§6][p6], [§15][p15],
-[Questions waiting][pq]; [`CLAUDE.md`][claude], "Stage 4: the logon task".
+user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §6, §15,
+"Questions waiting"; [`CLAUDE.md`][claude], "Stage 4: the logon task".
 
 **SV-3. `start` goes through the task, and a `stop` stays stopped.** `stop` leaves a marker that a
 background start obeys; `start` removes it. *Why:* the repetition would undo a `stop`, and a copy the
 scheduler did not start would make it launch one every five minutes. *Who:* a review of the plan, Nov
-27. *Source:* BUILD-HISTORY [§6][p6].
+27. *Source:* BUILD-HISTORY §6.
 
 **SV-4. Port 47826.** Free and outside reserved ranges when checked on Nov 27. *Who:* Claude's
-default; it stood. *Source:* BUILD-HISTORY [§15][p15].
+default; it stood. *Source:* BUILD-HISTORY §15.
 
 **SV-5. It idles cheaply and yields to the game.** With no game it looks for the game every 10 s
 through one process-table call that opens no process, never `tasklist`, PowerShell or WMI; below
 normal priority; only new bytes read, in pieces of at most 1 MB. *Why:* the user's "performant as
-much as possible". *Who:* Claude's design. *Source:* BUILD-HISTORY [§6][p6], [§9][p9].
+much as possible". *Who:* Claude's design. *Source:* BUILD-HISTORY §6, §9.
 
 **SV-6. Read-only toward the game.** No game file is written, moved or locked; no handle is opened to
 the game's process (the one handle the service opens to another program is a wait on the RSI
@@ -125,38 +133,39 @@ the game in the few milliseconds between a look and the open, that handle then c
 snapshot that follows); `Game.log` is opened with full sharing and closed on every poll, and its first
 line is compared each time. *Why:* the game empties the log in place at each launch, and the
 publisher's anti-cheat notices are aimed at programs that change game files. Proved across real
-launches on Nov 27. *Who:* Claude's design. *Source:* BUILD-HISTORY [§8][p8].
+launches on Nov 27. *Who:* Claude's design. *Source:* BUILD-HISTORY §8.
 
 **SV-7. Local only, every request checked.** It binds 127.0.0.1, connects nowhere and serves a fixed
 list of files; every request, reads included, needs this server's `Host`; changing ones also need the
 token in a header, which only the served HTML holds. *Why:* without the check on reads, a web page
 pointing its own name at 127.0.0.1 could read the user's handle and place. *Who:* Claude's design,
-widened by the review of Nov 27. *Source:* BUILD-HISTORY [§8][p8].
+widened by the review of Nov 27. *Source:* BUILD-HISTORY §8.
 
 **SV-8. A connection takes a worker only with a complete head.** One thread reads every new
 connection's head within fixed limits before it gets one of 16 workers. *Why:* a foreign page's
-preconnect hints held all 16. *Who:* the review of Nov 27. *Source:* BUILD-HISTORY [§8][p8].
+preconnect hints held all 16. *Who:* the review of Nov 27. *Source:* BUILD-HISTORY §8.
 
 **SV-9. Its own files: small, atomic, never through a link.** Only `data/` is written, each file
 through a temporary file and a rename, never through a junction or link. An instance nothing can
 talk to exits (no `run.json` after 20 s, or its server thread gone), so the next start brings one
 that works. *Why:* a planted junction made the service write outside its folder. *Who:* Claude's
-design, with the link rule and the two exits from the reviews of Nov 27. *Source:* BUILD-HISTORY [§7][p7],
-[§8][p8].
+design, with the link rule and the two exits from the reviews of Nov 27. *Source:* BUILD-HISTORY §7,
+§8.
 
 **SV-10. The same inputs give the same state.** The state is a pure function of the log so far, the
 plan, what the user set on the page and the clock; events are identified by session and byte offset;
 alerts expire and timers clear by the event's own time. *Why:* a restart reads the log again and must
 not raise old alerts or let an old notice clear a newer timer. *Who:* Claude's design for the user's
-"idempotent"; the event-time rules from the review of Nov 27. *Source:* BUILD-HISTORY [§7][p7].
+"idempotent"; the event-time rules from the review of Nov 27. *Source:* BUILD-HISTORY §7.
 
 **SV-11. It ends no process it did not start.** It never signals or ends another program, and closes
 only a window it opened itself, or, at the RSI Launcher's exit, the dashboard's own window found by its
 profile folder, whoever opened it (TL-13; a close is the `WM_CLOSE` request Alt+F4 makes, never an
-end). The actions list's child ends itself at its own time limit. *Why:* a
+end). One exception, stage LW's: after a quit from the game's menu it also asks the RSI Launcher's
+main window to close, the same way, once per quit, with `window.close_launcher_after_quit` (TM-24). The actions list's child ends itself at its own time limit. *Why:* a
 test can then check the rule bluntly. *Who:* Claude's design; the child's own limit is review T018's
-decision, which ACTIONS.md records as not yet seen by the lead. *Source:* BUILD-HISTORY [§8][p8];
-[ACTIONS.md §13][act13].
+decision, which the actions list's design recorded as not yet seen by the lead. *Source:* BUILD-HISTORY §8;
+`design/actions/ACTIONS.md` §13.
 
 **SV-12. A stuck main loop shows as no connection.** After about 30 s without a turn of the main
 loop, the page's streams end and its banner goes up. On its side the page counts the service as gone
@@ -165,60 +174,68 @@ the default, `QUIET_INTERVALS` and `QUIET_EXTRA_MS` in `web/app.js`): a builder'
 user, Dec 2 (OP-4). *Why:* keepalives from each page's own thread made a hung loop look alive. *Who:*
 a follow-up of the page review (Nov 28), built by T141 (Dec 1); its cost, 0.16 % of a core at idle
 against 0.08 %, accepted; the page's 33 s, a builder's choice kept by the user, Dec 2, about 4:32 PM
-(the recommendation). *Source:* BUILD-HISTORY [Left open][pleft], [Questions waiting][pq].
+(the recommendation). *Source:* BUILD-HISTORY "Left open", "Questions waiting".
+
+**SV-13. The service's memory line is 45 MB (Dec 6).** Of private working set, as `/api/status`
+reports it 10 s after a start, in place of the first build's 30 MB, which the service had passed
+before the brief table (32.3 MB). The brief table is read at the start, for the contract catalog,
+and kept; a service change that reads a new table or builds a catalog measures before and after.
+*Who:* Claude's design (ruling U40); the user set no figure, only "performant as much as possible".
+*Turned down:* reading the brief table at the first lookup (the catalog needs it at the start).
+*Source:* UPDATES §11 M19, §5.3.10; STATE.md, "The brief table's lookups".
 
 ## 3. Data and privacy
 
 **DP-1. In the repo, play data out of git.** Code, docs and generic game data in `dashboard/`; the
 user's play data in the git-ignored `dashboard/data/`, because the repo is public. *Who:* the user
 asked for a subfolder "that way we keep everything in git"; keeping play data out was agreed with
-them. *Source:* BUILD-HISTORY [§2][p2], [§8][p8].
+them. *Source:* BUILD-HISTORY §2, §8.
 
 **DP-2. Nothing personal in a tracked file.** No handle, Windows user name, PC name, account or
 player id, session id or server address; test samples carry invented values. A privacy test scans
 `dashboard/`, and a local scan before each push stops on any hit. *Who:* the rule, the user's
 standing one (`SCBOT.md`, How I work); the test and the pre-push scan, Claude's design. *Source:*
-BUILD-HISTORY [§8][p8], [How the build is run][prun].
+BUILD-HISTORY §8, "How the build is run".
 
 **DP-3. Other players' names stay in the live log.** Everywhere else another player reads "another
 player" and the user's handle "you"; a notice that can name a player and has an unknown shape is
 withheld. `timeline` still prints shard names: a builder's choice in the stage 3 fix round, kept by
 the user, Dec 2 (one of OP-4's builders' choices). *Who:* Claude's design, tightened over five review
 rounds; the shard names, kept by the user, Dec 2, about 4:32 PM (the recommendation). *Source:*
-BUILD-HISTORY [What exists][pexist], [Left open][pleft].
+BUILD-HISTORY "What exists", "Left open".
 
 **DP-4. Generic game data is committed and read from the game.** `reference/` is generated from the
 installed game's files by `build_reference.py`; typed data goes only in a `.hand.json`, and the
 generator refuses to overwrite an output edited by hand. *Who:* committing it, Claude's default (it
-stood); the split, Claude's design. *Source:* BUILD-HISTORY [§10][p10], [§15][p15].
+stood); the split, Claude's design. *Source:* BUILD-HISTORY §10, §15.
 
 **DP-5. UEX's refinery yields stay in git**, each row with its date and source. *Who:* the user, Nov
 27 ("leave the uex data in git its fine"). *Turned down:* moving them out, Claude's lean, because
-UEX's terms do not say its data may be republished. *Source:* BUILD-HISTORY [§15][p15].
+UEX's terms do not say its data may be republished. *Source:* BUILD-HISTORY §15.
 
 **DP-6. Prices stay local; nothing from SCMDB in git.** Prices are built into the git-ignored
 `data/reference/`, since they age by the day; SCMDB's rows are not committed, its license text being
 contradictory, so contract kinds come from the game's files. *Who:* Claude's decisions, Nov 27; they
 stood. **Widened** (Dec 5, the user) for one use: SCMDB's pay estimate, fetched to the PC, kept out
-of git and shown worded "est." (DP-11). *Source:* BUILD-HISTORY [Reference data][pref]; memory
+of git and shown worded "est." (DP-11). *Source:* BUILD-HISTORY "Reference data"; memory
 `sc-dashboard-project`.
 
 **DP-7. The plan file is written whole, and never by the dashboard.** The dashboard only reads
 `data/plan.json`, keeping the last good copy. First Claude wrote it in the routine that updates the
 game plan page (Claude's design, Nov 27). **Replaced** (Nov 29): `tools/gameplan.py` writes it from
 `gameplan/data/state.json`, never by hand. *Who:* the change came with the game plan knowledge base's
-design; whether the user decided that part, the sources do not say. *Source:* BUILD-HISTORY [§10][p10],
-[Where the build stands][pwhere].
+design; whether the user decided that part, the sources do not say. *Source:* BUILD-HISTORY §10,
+"Where the build stands".
 
 **DP-8. Times carry their offset; no `zoneinfo`.** *Why:* it has no time-zone data on Windows
 without an extra package. *Who:* Claude's design, from the review of Nov 27. *Source:* BUILD-HISTORY
-[§10][p10].
+§10.
 
 **DP-9. Browser profile and private files outside the repo**, under `%LOCALAPPDATA%\scdash\`. *Why:*
 one 35 s run left 284 files and 18 MB in the profile, which would sit in the game folder; the
 terminal's brief and key need a folder only the user can write, which `data/` is not. *Who:* the
 profile's place, Claude's default (it stood); the private folder, Claude's design. *Source:* BUILD-HISTORY
-[§10][p10], [§15][p15], [§12][p12] stage 4b.
+§10, §15, §12 stage 4b.
 
 **DP-10. What a session recording may hold, and what may leave it (Dec 3).** A recording, under
 `data/record/` only (TM-15), may hold button numbers and device words, times, the foreground as a
@@ -262,11 +279,11 @@ the PC by its own step of the reference builder (`--fetch-pay`), only for the in
 dataset, kept in the git-ignored `data/reference/pay.json` and never in a tracked file, and shown
 as "est." with its source and date. The per-ship trade figure on Cargo, arithmetic on dated crowd
 prices, is worded "est." the same way. Nothing else of SCMDB's is used, and VW-5's rule stands
-everywhere else. Built Dec 6 (UPDATES stage FW2e: `build_reference.py --fetch-pay`, joined by internal name, 1,759 of 1,763 calculated contracts on build 13220821). *Who:* the user, Dec 5, between about 6:00 and
+everywhere else. Built Dec 6 (stage FW2e: `build_reference.py --fetch-pay`, joined by internal name, 1,759 of 1,763 calculated contracts on build 13220821). *Who:* the user, Dec 5, between about 6:00 and
 6:45 AM, against the review's and the lead's recommendation; they were told that SCMDB's license
 text is contradictory (DP-6's reason) and that no stage built the fetch yet. *Turned down:* "?"
 until the log prints the pay (review T301's and the lead's recommendation). *Source:*
-[`UPDATES.md`][updates] §11 Q6, §5.3.9.
+UPDATES §11 Q6, §5.3.9.
 
 **DP-12. The catalog and the views read one index of the ore table (Dec 5).** `RefData` keeps one
 index of the slim ore table; the catalog, the pick checks and the Mining cards all read it, and the
@@ -287,42 +304,42 @@ the price table any other way, and every price shown carries the date of the row
 Idle, Preflight, Combat or Now when downed, Travel, the leg's view, Selling, the contract's kind, the
 ship's one job, Now. A view picked by hand stays until the context changes. *Why:* the screen has no
 touch and the user's hands are on the stick. *Who:* Claude's design; it stood. *Source:* BUILD-HISTORY
-[§11][p11], [§1][p1].
+§11, §1.
 
 **VW-2. Contracts from the first version, kinds as data.** The active contract and its current
 objective are shown from the first version; any other contract gets the Mission view (the user's
 "FPS", "basically missions"). Kinds are a table in `reference/`, so 5.0's new contracts, which the
 user asked to have covered, need rows and not code; an unknown kind lands in `data/unmapped.json`.
 *Who:* the user, Nov 27, for tracking in the first version and Mission; the table is Claude's design.
-*Turned down:* leaving contracts for later. *Source:* BUILD-HISTORY [§15][p15], [§4][p4first].
+*Turned down:* leaving contracts for later. *Source:* BUILD-HISTORY §15, §4.
 
 **VW-3. Four activity views: Mining, Salvage, Combat, Cargo.** One skeleton for all four; Combat
 covers space combat as well as on-foot missions (the user's words). Medical runs and crafting stay on
 Now until asked for: Claude's reading of the user's "etc", not confirmed (crafting was asked for on
 Dec 5: a screen of its own, VW-15). Each view's strip of
 controls for its operator mode is Claude's addition. *Who:* the user, Nov 27. **Replaced:** Mining
-only. *Source:* BUILD-HISTORY [§15][p15], [§4][p4first].
+only. *Source:* BUILD-HISTORY §15, §4.
 
 **VW-4. Preflight fails only on a missing device.** Both the AB6 and the MTQ listed is a pass in any
 order, with a quiet note when the order is not the usual one. **Replaced:** the first build required
 the AB6 first; on Nov 27 it went red while the user, in a ship, reported both working. The reason was
 seen on Nov 28 (the saved profile ties each instance to its device). *Who:* Claude corrected it the
-same hour, from the user's report. *Source:* BUILD-HISTORY [§4][p4first] item 2, [How the build is run][prun].
+same hour, from the user's report. *Source:* BUILD-HISTORY §4 item 2, "How the build is run".
 
 **VW-5. A gap rather than a guess.** The log has no speed, fuel, shields, cargo, mined ore or
 quality, so no gauge shows them (telemetry later adds speed and fuel); held amounts from the plan
 carry their `updated` time. One exception, the user's (Dec 5): SCMDB's pay estimate and the
 per-ship trade figure, shown worded "est." (DP-11); everywhere else the rule stands. *Who:* Claude's
-design; it stood. *Source:* BUILD-HISTORY [§3][p3], [§10][p10].
+design; it stood. *Source:* BUILD-HISTORY §3, §10.
 
 **VW-6. Alerts across the top, timers inside the views.** At most three are drawn, the most severe
 first: the first in full, the next as one line each, the rest as one "+N more" line (`ALERTS_SHOWN`,
 `FULL_ALERTS` in `web/app.js`): a builder's choice, kept by the user, Dec 2 (OP-4). *Why:* in
 landscape the side is the terminal's, and the mockups showed a full-width alert reads better.
 **Replaced:** a side rail. *Who:* Claude's design; the three alerts, a builder's choice kept by the
-user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§11][p11], [Questions
-waiting][pq]; [`CLAUDE.md`][claude], "The alerts". A drawn alert can be dismissed (PG-20; the
-page's x, stage DX-P2, is not built yet); the next one then takes its place.
+user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §11, "Questions
+waiting"; [`CLAUDE.md`][claude], "The alerts". A drawn alert can be dismissed (PG-20; the
+page's x, stage DX-P2, `84b3dea`); the next one then takes its place.
 
 **VW-7. Scan readings on Mining and Salvage, from the game's data.** Every reading the current spot
 can give, sorted. The idea came from a community app the user found (sc-signature, audited by T060):
@@ -331,7 +348,7 @@ With two target ores the list stays and the Goal and Refine pair drops (the user
 recommendation). Lone rocks and hull pieces are listed now, from the game's records (the user, about
 12:28 PM, after review T067; turned down: waiting for a sighting). Two targets that read alike are
 named in the key (the user, Dec 1). *Who:* the user, each step as marked; designed by T062, built by
-T063. *Source:* BUILD-HISTORY [§15][p15]; [SCAN.md][scanu].
+T063. *Source:* BUILD-HISTORY §15; `design/scan/SCAN.md`.
 
 **VW-8. Combat's figures.** Decoys and noise are not large figures on Combat; the ship band shows
 them everywhere. With a contract, Combat puts the contract above the tally, its objective the
@@ -340,7 +357,7 @@ terminal and a contract, the band takes the tally's room and Combat drops the ta
 now. *Who:* the user: the figures on Nov 28, about 7:50 PM (the recommendation); the tally on Nov 30;
 the contract above the tally, a builder's choice kept by the user, Dec 2, about 4:32 PM (the
 recommendation). *Turned down:* large figures where the hero is 1,200 px wide; dropping the controls
-first; a thinner band on Combat. *Source:* BUILD-HISTORY [§15][p15], [Questions waiting][pq].
+first; a thinner band on Combat. *Source:* BUILD-HISTORY §15, "Questions waiting".
 
 **VW-9. The expected joysticks are a setting.** `joysticks.expected` in `config.json`: a list of at
 most 8 devices, each a label, a name and a GUID prefix (8 hex digits, or null for the name alone),
@@ -399,10 +416,10 @@ a status of the data); letting the band's cells take the key's room (it would ch
 look). *Source:* `.claude/scbot/queue/T221.brief.md` (git-ignored); [`CLAUDE.md`][claude], "The
 ship band and the balance" and "The page (stage 3)".
 
-The seven entries below (VW-11 to VW-17) are answers to the plan in [`UPDATES.md`][updates], put to
+The seven entries below (VW-11 to VW-17) are answers to the plan for every activity, put to
 the user by the lead through AskUserQuestion on Dec 5, between about 6:00 and 6:45 AM, each with its
-recommendation. None was built when they were answered; VW-13's `bought` rule has been built since (UPDATES
-stage FW6).
+recommendation. None was built when they were answered; VW-13's `bought` rule has been built since
+(stage FW6).
 
 **VW-11. The Contracts screen comes up by itself while the log has not shown which contract is
 worked (Dec 5).** With contracts of different kinds held and none pinned, the planned contract
@@ -412,17 +429,17 @@ within 60 s of that contract's own accept, a figure still to check). Pinning a c
 optional and does the same at once. *Who:* the user, Dec 5. They first chose the plan's
 recommendation; asked again with review T301's cost, that the screen would stay up instead of
 Combat or Cargo until a click in flight, they chose the review's version. *Turned down:* the plan's
-version, the screen up until a pin. *Source:* [`UPDATES.md`][updates] §11 Q1, §5.7, §6.7.
+version, the screen up until a pin. *Source:* UPDATES §11 Q1, §5.7, §6.7.
 
 **VW-12. In a ship with no single job, the view follows the mode knob (Dec 5).** In the Hyūn, which
 mines and salvages, Mining or Salvage comes up by the band's MODE word, and only when that word is
 known: never on "?", a stale reading or none. A ship with a job keeps its job's view. *Who:* the
-user, Dec 5 (the recommendation). *Source:* [`UPDATES.md`][updates] §11 Q2, §5.7 (rule `operator`).
+user, Dec 5 (the recommendation). *Source:* UPDATES §11 Q2, §5.7 (rule `operator`).
 
 **VW-13. Cargo after a commodity buy with no contract (Dec 5).** After a successful commodity buy
 with no contract held, Cargo shows where Now would, until the same commodity is sold, the session
 ends or two hours of event time pass; never while a plan run is current. *Who:* the user, Dec 5 (the
-recommendation). *Source:* [`UPDATES.md`][updates] §11 Q3, §5.7 (rule `bought`), §7.5.
+recommendation). *Source:* UPDATES §11 Q3, §5.7 (rule `bought`), §7.5.
 
 **VW-14. The user's rank with a giver stays out of the dashboard (Dec 5).** It is not set by hand
 and nothing is compared with it: the contract table shows each contract's rank requirement without
@@ -430,33 +447,33 @@ saying whether the user meets it. The plan's first version had a rank set by han
 payload, a "yours:" comparison and a count since the rank was set; all are withdrawn. *Who:* the
 user, Dec 5, against the plan's recommendation. *Turned down:* the rank set by hand, so that the
 table could say what is open to the user (the plan's recommendation). *Source:*
-[`UPDATES.md`][updates] §11 Q4.
+UPDATES §11 Q4.
 
 **VW-15. Crafting is a screen of its own, reached by hand (Dec 5).** Up to four picked blueprints as
 cards, each with what it needs and the contract families that award it, and two buttons, "Pick its
 ores" and "Start a timer". Reached by hand only: the log is silent on crafting, so no rule has
 evidence to bring it up. *Who:* the user, Dec 5 (the recommendation). *Source:*
-[`UPDATES.md`][updates] §11 Q5, §7.9.
+UPDATES §11 Q5, §7.9.
 
 **VW-16. The Contracts screen carries a last-7-days line (Dec 5).** Contracts completed, failed and
 abandoned in the last 7 days, the four givers with the most completed, and the pay the log printed,
 counted over the earlier sessions' summaries and the current session; "at least" when the files
 read do not reach back 7 days. SP-6 listed contract history as "only if asked": it is now asked.
-*Who:* the user, Dec 5 (the recommendation). *Source:* [`UPDATES.md`][updates] §11 Q7, §6.5.
+*Who:* the user, Dec 5 (the recommendation). *Source:* UPDATES §11 Q7, §6.5.
 
 **VW-17. The fleet block shows on Idle only (Dec 5).** The user's own ships as the log last saw them
 (seen, retrieved or destroyed; at most six) show on Idle and never during play, so the block cannot
 read as a reminder to claim or fetch a ship. It never says that a ship is aboard the carrier: the
 log does not record parking one inside another. *Who:* the user, Dec 5 (the recommendation), a
 question review T301 raised. *Turned down:* the block on Now as well as on Idle. *Source:*
-[`UPDATES.md`][updates] §11 (a), §7.12.
+UPDATES §11 (a), §7.12.
 
 **VW-18. A ship whose guns are all in turrets reads "turrets only" (Dec 6).** On Combat's ship
 block, the stock fit line's guns read "turrets only", with no figures, on a ship whose guns sit only
 in turrets (the Liberator; the Perseus and Ironclad Assault too); the line keeps three items (guns,
 missiles, shields). *Who:* the user, Dec 6, about 3:42 PM, as recommended (asked from ruling U56,
 `fit.turrets`). *Turned down:* the turrets' figures as a fourth item (e.g. "Turrets 4x S8, 8x S3").
-*Source:* [`UPDATES.md`][updates] §7.1 and §11 Q8.
+*Source:* UPDATES §7.1 and §11 Q8.
 
 **VW-19. The contract tracker leads with one full card (Dec 6).** The leading contract is a full card
 whose next objective is the largest text on screen; the other held contracts are compact rows in one
@@ -464,13 +481,13 @@ pane. Where a region cannot hold every held row, the rest are counted in "+N mor
 never the leading one (ruling U73). *Who:* the user, Dec 6, about 5:23 PM, as recommended, from the
 Designer's captures of stage TR-D (both options drawn at their best after review T413). *Turned down:*
 every contract as a card of the same size with the leading one only marked (it fits 8 in more regions,
-but its leading objective is row-sized). *Source:* [`UPDATES.md`][updates] §6; the mockup in the lead's
+but its leading objective is row-sized). *Source:* UPDATES §6; the mockup in the lead's
 git-ignored drafts, `data/design/updates/tracker/`.
 
 **VW-20. A tracker row that does not lead shows a short brief (Dec 6).** One line: the law, the shape,
 and how hard it is alone, or "Not soloable" in its place; always whole, and the first line to go when
 room is short. *Who:* the user, Dec 6, about 5:23 PM, as recommended. *Turned down:* the whole brief cut
-to one line (often cut mid-phrase at about 1,000 px). *Source:* [`UPDATES.md`][updates] §6.
+to one line (often cut mid-phrase at about 1,000 px). *Source:* UPDATES §6.
 
 The eleven entries below (VW-21 to VW-31) are the dashboard without a game plan (plan T277, in
 git-ignored notes), built in its stages P1 to P5 from Dec 5 to Dec 7 ([`CLAUDE.md`][claude], "The
@@ -592,8 +609,7 @@ ship ("Drake Golem" for a "Drake Golem OX" record) still changes nothing. *Who:*
 Architect of T442, after its review), open to change.
 
 **VW-36. Combat's look: the cautions in one band on foot, what the contract brings beside the objective
-in a ship (Dec 8).** The user chose from the CB-D captures (UPDATES phase 3; the filed design is
-`design/updates/combat/COMBAT.md`): on an on-foot contract the cautions sit in one band directly under
+in a ship (Dec 8).** The user chose from the CB-D captures: on an on-foot contract the cautions sit in one band directly under
 the contract card (option A); in a ship, the contract's records (what it brings) stand beside the
 objective and the tally comes after (option A). They also changed the lead's three calls: "Not
 soloable" is a caution on foot only, a plain line in a ship; "Partly indoors" is never toned; an
@@ -606,7 +622,7 @@ contract table is plain, and so is a ship family's card group line. *Who:* the u
 PM, through AskUserQuestion (the two layouts and the names as recommended; the three calls against the
 lead's drawing). *Turned down:* option B on foot (the cautions first inside the records pane: the view
 ran over in two landscape frames) and in a ship (the tally first: none of the contract's 12 record
-lines kept); the three calls as first drawn. *Source:* the design's review and confirming review, task
+lines kept); the three calls as first drawn. *Source:* `design/updates/combat/COMBAT.md`; the design's review and confirming review, task
 T470, and the rulings U82 to U96 (`.claude/scbot/notes/UPD3/`, git-ignored).
 
 **VW-37. Combat's cautions on an on-foot contract: the four facts the user named (Dec 8).** On an
@@ -628,7 +644,7 @@ read as the contract's setting, the lead, Dec 8, 12:22 PM ("the user's answer to
 family indoors at some of its sites toned, the lead, Dec 8, from the user's standing preference for
 the outdoors (not their words); a card's `marks` plain, the lead, Dec 8, 12:40 PM. *Turned down:*
 toning a card's `marks` (on foot every record of this build that marks gives a percent only, so
-every on-foot card would be toned). *Source:* [`UPDATES.md`][updates] §7.1, §7.2; the rulings U87
+every on-foot card would be toned). *Source:* UPDATES §7.1, §7.2; the rulings U87
 and U88 (`.claude/scbot/notes/UPD3/`, git-ignored).
 
 **VW-38. Cargo's one caution: more still to deliver than the ship's grid (Dec 9).** Cargo tones one
@@ -636,13 +652,13 @@ fact: the cargo the held hauls still have to deliver is more than the seated shi
 manifest's grid compares the grid with what is still to deliver (`left`: the open drop-offs not yet
 delivered), not with the hauls' whole size (`total`, which stays a fact about the hauls), so the
 caution goes once the load it warns about is delivered. "?" is never toned; an unlawful haul is
-marked by the block's own `brief.unlawful`, as on every view. The plan puts it in one table,
+marked by the block's own `brief.unlawful`, as on every view. It is one table,
 `views.CARGO_WARN` (stage CG1a), shaped as `COMBAT_WARN`. *Why:* three hauls of 72 SCU in a 64 SCU
 grid are flown in two trips; against the whole size the caution would stay on after the first trip's
 drops until a contract ended. *Who:* over the grid only, the user, Dec 9, about 6:15 AM, through the
 lead (the recommended option); the grid against what is still to deliver, the lead's ruling the
 same morning, on the plan review's finding 5. *Turned down:* the grid against the hauls' whole size
-(the plan's first ruling). *Source:* [`UPDATES.md`][updates] §7.3, UP-R37; the rulings U103 and U115
+(the first ruling). *Source:* UPDATES §7.3, UP-R37; the rulings U103 and U115
 (`.claude/scbot/notes/UPD4/`, git-ignored).
 
 **VW-39. A site that is both open ground and an enclosed part reads "Partly indoors", and is not
@@ -672,7 +688,7 @@ stage MIX, task T484 (on `main` Dec 9, `2dff1ad`; stage BUILD, the
 entries themselves, is still to come).
 
 **VW-40. Combat's blocks as built: the counted objective lines give way, a crime alone is drawn, the
-tally gives way for the records (Dec 8 and 9).** Stage CB2 part A (UPDATES phase 3) draws Combat's
+tally gives way for the records (Dec 8 and 9).** Stage CB2 part A draws Combat's
 records, cautions and picked families as VW-36 chose them; three rulings of the lead's settled the
 points its build and its review raised. **The counted objective lines:** in Combat only, the contract
 card's lines that count the objective rows the fit cut ("2 more above", "+ 1 more") give way at level
@@ -686,8 +702,8 @@ the crime line alone (`lawShown()`). **The 300-character objective stays cut** w
 design's s2 capture cut it (it is whole only in landscape with the terminal off); the review brief's
 "whole at 300 characters" contradicted both and `main`, and is void. One consequence the lead told the
 user: with a contract at 1920 x 1080, the terminal and the readings band on, the tally now gives way
-(at 4) so the records pane (2.7) stays, as the chosen design's order of giving way says
-(`design/updates/combat/COMBAT.md`); T108's promise that the tally is kept there no longer holds in
+(at 4) so the records pane (2.7) stays, as the chosen design's order of giving way says;
+T108's promise that the tally is kept there no longer holds in
 that one shape (`test_page_browser.ReadoutsOnCombat` accepts the tally cut only with the records pane
 drawn and the view fitting). *Why:* "Objective N of M" already says where the player stands, so the
 counted lines add nothing the card lacks; a crime is a fact the user needs; the cut is what PG-15, the
@@ -700,11 +716,11 @@ the review brief's whole 300-character objective; the tally kept ahead of the re
 card's counted lines in Combat" and "CB2 part A, review T489" (`.claude/scbot/notes/UPD3/RULINGS.md`,
 git-ignored); [`CLAUDE.md`][claude], "The page", "Combat's records".
 
-VW-38 and VW-41, with PG-19 and PG-17's widening, are UPDATES phase 4 (Dec 9): Cargo's one caution
-and Cargo's look.
+VW-38 and VW-41, with PG-19 and PG-17's widening, are Cargo's one caution and Cargo's look
+(Dec 9).
 
 **VW-41. Cargo's look: the stops by place, the picked goods as cards (Dec 9).** The user chose from
-the CG-D captures (UPDATES phase 4; the filed design is `design/updates/cargo/CARGO.md`). With cargo
+the CG-D captures. With cargo
 contracts held, every stop of every held haul stands in one list **by place**: a heading for each
 place, and each row tagged with its contract (option A). The picked goods stand as **cards**, half
 cards from four goods on (option A; PG-17, widened for it). The view's three large figures are the
@@ -722,8 +738,9 @@ about 7:53 AM and the empty line at about 8:05 AM, each as recommended. *Turned 
 stops by contract (option B: the place on every row in the small type, clamped first, and the stops
 at the place the user is at split between groups); the six goods as rows of a small table (option B:
 a new kind of block on Cargo, with the places clamped harder); the empty line keeping "aboard" with
-its second half corrected. *Not built yet:* stage CG2 (UPDATES §9) draws it, from the model of
-stages CG1a (on `main` Dec 9, `512361f`) and CG1b. *Source:* the design's review and confirming
+its second half corrected. *Built:* stage CG2 (parts A1, A2, B1 and B2, on `main` Dec 9
+and 10), from the models of stages CG1a (`512361f`) and CG1b. *Source:* `design/updates/cargo/CARGO.md`;
+the design's review and confirming
 review, task T500; the rulings U97 to U116 and "THE DESIGN filled (T513)"
 (`.claude/scbot/notes/UPD4/`, git-ignored).
 
@@ -764,8 +781,7 @@ review, task T500; the rulings U97 to U116 and "THE DESIGN filled (T513)"
 git-ignored); [`STATE.md`][state], "Best spots".
 
 **VW-44. Crafting's look: the materials first, cards for the picked blueprints (Dec 10).** The user
-chose from the AC-D captures (UPDATES phase 5; the filed design is
-`design/updates/crafting/CRAFTING.md`). Crafting shows each picked blueprint, up to four, as a
+chose from the AC-D captures. Crafting shows each picked blueprint, up to four, as a
 card that **leads with its materials** (option A): the name, its kind and its craft time, then
 every need with its amount and lowest quality, then what the quality moves, then the contract
 families that hand the blueprint out, then two actions, "Pick its ores" and "Start a timer". Under
@@ -775,7 +791,7 @@ needed whole. The families stand three ways: rows, each a way into the contract 
 family first; "No contract family hands it out" where the tables were read and none does; and
 nothing at all where the contract table is missing. "Pick its ores" adds the card's ores to the
 picked ores, and where the two together would pass six it reads "Pick its ores in place of yours"
-and replaces them, never dropping a picked ore unseen (UPDATES §7.9). When the view runs short, a
+and replaces them, never dropping a picked ore unseen. When the view runs short, a
 kind of line leaves every card at once (PG-16): the refinery lines first, then the found lines,
 what the quality moves, the families past the first, the families, and last the cards after the
 first; the first card's needs and actions never go. Blueprints are picked in a fourth table beside
@@ -803,7 +819,7 @@ U117 to U129 and `briefs/AC3.brief.md`, "THE DESIGN" (`.claude/scbot/notes/UPD5/
 and an injury that stands. Each picked blueprint is one line of Now's "Picked" block, at most two
 and then "+N more"; they are the first thing Now drops when it runs short, and with no ore or
 place picked the block holds them alone. Idle's "Picked" entry names the picked blueprints after
-the ores and the place (UPDATES §7.9, ruling U125). An injury is one line under Now's top row, in
+the ores and the place (ruling U125). An injury is one line under Now's top row, in
 the look Combat gives the same line (the caption "Health", the warning mark), and it outlasts the
 notes and the other timers; neither line moves the place, the next step or the timer. Idle gains
 the **fleet block**: for each ship of the fleet table, the last the log saw of it (the event, the
@@ -813,7 +829,7 @@ fact in the same quiet color as a ship that was seen. **With the fleet block dra
 draws the "Ships" entry of "Last session"** (option A): the block names the same ships with more.
 With no fleet row the entry is drawn as before. *Who:* the user, Dec 10, about 3:10 PM, through
 AskUserQuestion, as recommended (the "Ships" entry); Idle only, never a reminder to claim a ship, is
-their earlier answer (VW-17, UPDATES §11 (a)). The Designer's choices, open to change: the injury
+their earlier answer (VW-17). The Designer's choices, open to change: the injury
 line in Combat's warn look, where the brief said "quiet" (one look for one fact on both views); the
 craft lines inside "Picked", dropped first, instead of a block of their own (a pane's padding
 saved); the marks (a ship, a check, an x), all in one color; the fleet's rows past the third give
@@ -858,36 +874,149 @@ ship is aboard another, no word that asks for a claim. *Built:* AC2b (`f720a92`:
 `MAX_FLEET` 6, `FLEET_WORDS`) and AC2a (`09a599d`: `_fleet_candidates`). *Source:* the rulings
 (`.claude/scbot/notes/UPD5/RULINGS.md`, git-ignored); [`STATE.md`][state].
 
+**VW-48. What the activities build left out, and what it turned down (Dec 5 to 9).** The plan
+for every activity served combat first, then cargo and trade, then the rest by how likely a solo
+player with this fleet is to play them. Content that needs a group is marked in the contract table
+and gets no work of its own: the user plays alone. *Not planned:* offers on the contract board (the
+log's notices name no contract); the user's rank (VW-14) and reputation as a figure (never logged);
+hull and shields (no reading on 4.10); what is aboard (no source, VW-5); a route planner (the game
+plan's work); a map or positions (no position on the stream); the freight elevator (its line holds
+only a count); the members of a shared contract; a view of its own for medical, exploration,
+refueling or racing (their lines go where the user already looks). *Not served:* Arena Commander
+and Star Marine, engineering and damage control, insurance claims (kept off the page so nothing
+reads as a reminder to claim), shops and outfitting, looting, contested zones, smuggling and
+stealth: none leaves in the log or the stream what a view could stand on, or it is the game plan's.
+*Turned down:* a second object beside `picks`; one route per pick group; picking single contracts;
+a rank set by hand (VW-14); pay as "?" until the log prints it (DP-11); SCMDB's estimates as a
+tracked table (DP-6); the tracker up until a pin (VW-11); the tracker as a layer, not a view;
+contracts carried across launches as if held (not seen in a log); in the open or indoors per family
+by hand, and "surface" read as "in the open" (bunkers are surface sites); naming target ships from
+the spawn tags; a deadline from the record at once marked "est.", and `timeToComplete` as the time
+allowed (it is the pay calculation's expected duration); a rank estimated from reputation; a rule
+bringing Combat up from the stream's hit or missile light (the views would flap); a
+low-countermeasures alert (the band shows both counts); the operator rule for a ship with a job;
+trading runs as a view of their own; a Crafting rule by place; a quick timer on Refinery cleared by
+the "work order completed" notice (a timer already ends at its time, and the route takes exactly two
+fields); a "treated" mark from a med bed's surgery line (in none of the user's logs); the salvage line
+`SetSalvageRepairAmmoCount_NoTarget` as evidence of scraping (each of its 671 lines in the logs names
+another player's salvage head) [seen, Dec 5]; a "Solo" filter on a family's worst mental-load step,
+and group content from the mental scale alone (VW-50); the site cell's unlisted
+contracts counted from the rows; "est." only where an end of a pay span is an estimate. *Who:* the
+user for the order and the solo rule (Dec 5: "combat which i have not done yet", "including cargo
+delivery runs"), and for the rank, the pay and the stream's lights (VW-14, DP-11, TM-18); the rest
+Claude's design (plan T295, revised T304 after review T301), open to change. *Source:* UPDATES §1,
+§4, §13, §11 M8, M18.
+
+**VW-49. Contracts are picked by family, inside P1's `picks` (Dec 5).** The new pick groups
+(contract families, goods, blueprints, the pin) live inside the `picks` object stage P1 built, each a
+list set whole by one generic route. A contract pick is a family (one giver, one shape, one setting,
+one side of the law), not a single contract: 2,343 rows cannot be picked from, and the game offers a
+family's contracts by place and rank. A family's key holds a shape id that never changes; a pick may
+carry a hardest tier (`up_to`) from the tier words in the contracts' names, which says what the user
+is after, not what rank they hold (VW-14 stands). *Who:* Claude's design (plan T295), open to change.
+*Turned down:* a second object beside `picks`; one route per group. *Source:* UPDATES §11 M1, M2,
+M11; STATE.md, "`picks`".
+
+**VW-50. The contract table opens with "Solo" on, and group content is step 7 of three scales
+(Dec 6).** A contract is not soloable when its record puts its mental load, its risk or its skill at
+step 7, the step each scale words as needing help or a group; the knowledge scale's step 7 names
+neither and is not read. The "Solo" filter, on when the table opens, hides only a family all of
+whose contracts are so rated (2 of 170 on build 4.10.201.48085, each of one contract [game]); a
+family that holds such contracts beside others stays, marked with the share on its row and on the
+tier it sits in. *Why:* the user plays alone and wants anything that says it needs help marked.
+*Who:* the lead's ruling of Dec 6 on the three scales; the filter Claude's design, open to change.
+*Turned down:* the filter on a family's worst mental-load step (it would hide 20 families in which
+437 of 553 contracts are not so rated); the mental scale alone (17 rows reach step 7 only on risk or
+skill). *Source:* UPDATES §11 M4, §5.4.
+
+**VW-51. No time figure while its unit is unknown (Dec 5).** The records' `expected` and
+`deadline` figures and a crime's `lifetime` name no unit [game], so none is worded: a contract with a
+delivery window reads "Delivery window: ?", nothing counts down, and the crime line is the felony
+word alone. The unit is set only after two timed-out contracts in recordings agree on it (check K8);
+then `views.DEADLINE_CHECKED` turns true with it. *Who:* Claude's design (plan T295; the crime's
+lifetime ruling U58), open to change. *Turned down:* a deadline from the record at once, marked
+"est." (two unknowns stacked); `timeToComplete` as the time allowed. *Source:* UPDATES §11 M5, M21,
+§5.6.
+
+**VW-52. Which contract leads, and the pin across a launch (Dec 5).** The log does not say which
+contract the user is working, so a pinned contract leads while its pin stands; without one, the
+contract worked last since the newest accept leads (an objective notice, or a push that completes
+an objective: the push's ids are the notices' ids [seen]); else the most recently touched. A pin
+waits across a launch while its contract is a carried row, and is dropped when its contract ends or
+is neither held nor carried. *Who:* Claude's design (ruling U18), open to change. *Source:* UPDATES
+§11 M3, M13, §6.4.
+
+**VW-53. Carried contracts, and the activities' limits (Dec 5).** Contracts still active at the
+end of the last session in the game world, within 72 hours, show in a group of their own on the
+tracker and drive no rule: whether the game keeps them across a launch is not seen. The limits: 6
+contract families, 6 goods, 4 blueprints; `bought` holds two hours; 8 held rows; the history's 7
+days over at most 200 summaries. For the tracker's rows a count is the most a frame draws, and the
+page's fit counts the rest. *Who:* Claude's design, open to change. *Turned down:* carrying held
+contracts across launches as if held (a row saying "held" for a contract the game dropped would be
+confidently wrong). *Source:* UPDATES §11 M6, M7, §6.5.
+
+**VW-54. Pay: the log, then the record, then the estimate (Dec 5).** A contract's pay is the
+log's own "Awarded" figure, else the record's fixed figure, else SCMDB's estimate (DP-11), else "?".
+An estimate fetched for another build is never used. A family's pay span is worded "est." when any
+figure in it is an estimate, and only then. *Who:* Claude's design, open to change. *Turned down:*
+"est." only where an end of the span is an estimate, or before each end by its own source. *Source:*
+UPDATES §11 M14, §5.3.9.
+
+**VW-55. What the records may and may not be made to say (Dec 5 to 6).** Target ships are
+described by the records' tags (faction, combat class, pilot skill); no ship class is named until
+check K14's notes have been read, since the rule that turns tags into classes is assumed. Site facts
+are keyed by site; a family says all, some or none of its sites, and a held contract shows a fact
+only when every site it can be at agrees. A ship's stock `fit` says where its weapons sit and never
+who fires them, a turret's guns and racks apart; an empty missiles list reads "turrets only" where
+the turrets hold racks, VW-18's answer about guns carried over to missiles (the user was asked about
+guns only). *Who:* Claude's design (rulings U56, U57, U60 on the fit), open to change. *Source:*
+UPDATES §11 M10, M15, M20, M22.
+
+**VW-56. How the scan list is drawn, and what it leaves out.** Derelicts are named as the game
+names them, not "small / medium / large"; a reading that a pile of other things could equal is not
+marked (1,700 x 4 = 6,800 = Lindinium x2, computed: derelicts come one at a time by the records, so
+only cargo containers could add up, and that is unverified); a lone row has no mark of its own and no
+chance beside it. Left out: a row's chance and the ore's share (they would double the width of every
+row); the list inside the right-hand pane in place of the look-alike sentence (two columns there make
+it 100 px taller, and the fit drops that pane first); salvage rows in `ores.json`'s spots (salvage
+has its own table, `salvage.json`); a list for hand and ROC rocks (their clusters are 10 to 25 rocks
+and the sum rule is not known to hold for them: the foot gives the per-rock values); a chance beside
+a lone row (the scale of the game's value is not known for hull pieces); a "not yet seen in a ship"
+mark on the lone rows (every row rests on the sum rule, which is not seen either); a lone entry in a
+rock's `sizes[]` (it would reach the hero). *Who:* the scan design (T062) and its review T067, Nov
+29: Claude's, open to change. *Source:* `design/scan/SCAN.md`, "The user's decision", "Considered and
+left out".
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
 in every screen and both orientations. B: Bahnschrift, 1-pixel lines, bracketed panes, segmented
-meters, a dark ground, one accent, and status colors always with a shape and a word; tracked in
-`design/avionics/`. *Who:* the user, Nov 27 (Claude had recommended B). *Turned down:* A, "Cluster",
-and C, "Signal". *Source:* BUILD-HISTORY [§15][p15], [§11][p11].
+meters, a dark ground, one accent, and status colors always with a shape and a word; the look as built is the page's own stylesheet,
+`web/style.css` (BP-16). *Who:* the user, Nov 27 (Claude had recommended B). *Turned down:* A, "Cluster",
+and C, "Signal". *Source:* BUILD-HISTORY §15, §11; the mockup, `design/avionics/`.
 
 **PG-2. Nothing under 18 px.** The mockup's labels were 14 px. Tests check the tokens and every
 computed size. One exception came later: a forced layout drawn smaller (ST-8). *Who:* Claude's change
-to the chosen look; it stood. *Source:* BUILD-HISTORY [§11][p11].
+to the chosen look; it stood. *Source:* BUILD-HISTORY §11.
 
 **PG-3. One design system, and a page that does almost nothing.** Colors, type and spacing are
 named once, and no view names a color of its own; system fonts, inline icons, no outside resources,
 nothing moving at idle, the state pushed over one event stream. *Who:* Claude's design. *Source:*
-BUILD-HISTORY [§9][p9], [§11][p11].
+BUILD-HISTORY §9, §11.
 
 **PG-4. Two layouts, picked by the window's shape.** Landscape (1920x1080) and portrait (1080x1920),
 each designed and checked for itself; turning the display in Windows is all the user does. *Who:* the
 user, Nov 27 ("depending on my mood"); choosing by the window's shape is Claude's design. **Replaced:**
-a landscape-only plan. A setting to force one came later (ST-7). *Source:* BUILD-HISTORY [§2][p2], [§11][p11],
-[§15][p15].
+a landscape-only plan. A setting to force one came later (ST-7). *Source:* BUILD-HISTORY §2, §11,
+§15.
 
 **PG-5. Room for what is acted on, not a scale.** Type sizes are set per layout, never by the
 window's width, and the numbers acted on are the largest; a view drops its least important blocks to
 fit and says how many rows it cut ("+N more", T142, Dec 1). On Now a running countdown more than 3
 hours away steps back and the next step leads (`FAR_TIMER_HOURS` in `web/app.js`): a builder's choice,
 kept by the user, Dec 2 (OP-4). *Who:* Claude's design; the 3 hours, a builder's, kept by the user,
-Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§11][p11], [Questions
-waiting][pq]; [`CLAUDE.md`][claude], "The page (stage 3)".
+Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §11, "Questions
+waiting"; [`CLAUDE.md`][claude], "The page (stage 3)".
 
 **PG-6. The status strip keeps its names whole.** Two rows below 1554 px (the gear took 54 px of the
 old 1500 px edge): from 1500 to 1553 px two rows, nothing cut; with the balance shown, two rows
@@ -895,15 +1024,15 @@ below 1800 px. No strip text paints past its box (T142). The mockup's icons in t
 cells are not drawn (T142's choice, [`STATE.md`][state], "`strip`"), kept by the user, Dec 2 (OP-4).
 *Who:* the user, the two-row rules (Nov 29; Nov 30); the boxes rule, Claude's design; the icons left
 out, a builder's choice kept by the user, Dec 2, about 4:32 PM (the recommendation). *Turned down:*
-one row, long names cut; one row from 1554 px, the place cut. *Source:* BUILD-HISTORY [§15][p15];
+one row, long names cut; one row from 1554 px, the place cut. *Source:* BUILD-HISTORY §15;
 [`CLAUDE.md`][claude], "The arrangements" and "Known limits and open points".
 
 **PG-7. The side monitor at 100 % scale.** The layouts were designed for 1920x1080; at 125 % the
 window is 1536x864. *Who:* the user's plan (Nov 29), carried out on Nov 30, when Windows had put it at
-150 %. *Source:* BUILD-HISTORY [§15][p15].
+150 %. *Source:* BUILD-HISTORY §15.
 
 **PG-8. No sound.** Browsers block it until someone clicks the page. *Who:* Claude's design.
-*Source:* BUILD-HISTORY [§11][p11].
+*Source:* BUILD-HISTORY §11.
 
 **PG-9. Portrait on the side monitor is the layout that must be perfect.** The user runs the
 dashboard in portrait on the 15.6" side monitor (1080x1920 at 100 %, the window full screen there),
@@ -917,14 +1046,14 @@ The three entries below (PG-10 to PG-12) are the user's choices of the Designer'
 dashboard without a game plan (plan T277: up to six picked ores, each with a lowest quality, and a
 picked place), made from the design's sheets (portrait 1080x1920 with the terminal's band on, in a
 seat) after its confirming review T305, and answered through AskUserQuestion by about 7:24 AM on
-Dec 5. Each was the Designer's recommendation. All three are built (T277's stages P4a and P4b, Dec 6). *Source*
-for all three: the filed design, [`design/picks/PICKS.md`](design/picks/PICKS.md), with its captures in
+Dec 5. Each was the Designer's recommendation. All three are built (T277's stages P4a and P4b, Dec 6). *Source:*
+for all three, the filed design, `design/picks/PICKS.md`, with its captures in
 `design/picks/captures/`.
 
 **PG-10. Six picked ores as six half cards (Dec 5).** Mining shows every picked ore, up to six, and
 keeps its readings list in the user's frame (portrait, the terminal's band on, in a seat): past three
 picks the large cards give way to half cards. In landscape with the terminal on, five or six picks still cut
-the list, and the tightest region keeps four cards and names the rest on an "Also:" line (`design/picks/PICKS.md`).
+the list, and the tightest region keeps four cards and names the rest on an "Also:" line.
 *Why:* measured on the mockups, three large cards and three dense ones cut the
 readings list in portrait with the terminal's band on, and in landscape with it on showed three
 cards and an "Also:" line. *Who:* the user, Dec 5 (the recommendation). *Turned down:* three large
@@ -977,10 +1106,10 @@ one. *Widened the same day to every view with a controls block* (the five views 
 controls block: the steps come first in each, and the block still gives way at its own level, Travel 5,
 Mining 2.15, the others 3): the user spoke of "the controls section" in general; Claude's reading, on
 the Designer's and the design review's recommendation (tasks T384, T385), open to the user's change.
-The design is in [`design/picks/PICKS.md`](design/picks/PICKS.md) S1. *Confirmed by the user* (Dec 6, about 10 AM), told the feed lines are
+*Confirmed by the user* (Dec 6, about 10 AM), told the feed lines are
 18 px and asked whether that should be the floor everywhere: keep 12 px, the controls block only. With
-`page.controls` on "hide" (ST-11; the page's side, stage DX-P1, is not built yet) the block is not
-drawn at all.
+`page.controls` on "hide" (ST-11; the page's side, stage DX-P1, `511969a`) the block is not
+drawn at all. *Source:* `design/picks/PICKS.md` S1; tasks T384, T385.
 
 **PG-15. A view's main words are never cut (Dec 6).** When a view's main words (Travel's destination,
 the refinery's station, Now's place, the next step, the current objective) do not fit their line, they
@@ -1037,7 +1166,7 @@ line, whose number the stop list's tags refer to. On every other view the card i
 at its fullest the built card was 38 px taller than that region, and the view scrolled. *Who:* the
 Designer's choice (D8 of the Cargo design, its fix round 1), told to the user with the design's two
 questions on Dec 9; no objection. *Turned down:* a view that scrolls (the first draft); taking the
-card's count line instead (the pay estimate's source would go with it). *Not built yet:* stage CG2.
+card's count line instead (the pay estimate's source would go with it). *Built:* stage CG2.
 *Source:* `design/updates/cargo/CARGO.md`, "The order of giving way"; review T500.
 
 **PG-20. A box can be dismissed with an x, and stays hidden until it changes (Dec 9).** Alerts and
@@ -1057,17 +1186,19 @@ plain gray x at rest (option A of the design, stage DX-D, the Designer's pick). 
 open to the user's change:* no x on the "No connection" banner (it stands where stale figures would
 show), on "+N more" (it stands for alerts not read yet) or on the fit note; no undo. *Turned down:*
 the x in a 1 px frame at rest (the design's option B); the other answers the lead offered for how
-long (the plan's notes do not record them); by the design, the state kept in the page. *Built in
-part:* the service's side, stage DX-S (on `main` Dec 9, `8403657`: every alert's key, the plan
-note's key, `POST /api/dismiss`, the user block's `dismissed`); the page's x, stage DX-P2, not built
-yet. *Source:* plan DX (`.claude/scbot/notes/DX/PLAN.md` §4 and §5, and its `RULINGS.md`,
+long (the plan's notes do not record them); by the design, the state kept in the page. *Built:*
+the service's side, stage DX-S (on `main` Dec 9, `8403657`: every alert's key, the plan
+note's key, `POST /api/dismiss`, the user block's `dismissed`), and the page's x, stage DX-P2
+(`84b3dea`). *The Designer's choices, open to change:* the x in the box's top-right corner, above a
+full alert's title; the toast 20 px wider with its x, so its words keep their lines; a line alert's
+title ending 20 px sooner for the x's room. *Source:* plan DX (`.claude/scbot/notes/DX/PLAN.md` §4 and §5, and its `RULINGS.md`,
 git-ignored); the design, `data/design/dx/DISMISS.md` (git-ignored); VW-6 (the alert band);
 [`STATE.md`][state], `POST /api/dismiss`.
 
 **PG-21. Best spots per ore: the spot list (design option B), and the word GRADE (Dec 9).** The user asked
 (about 10:46 AM) for each ore's top three spots in the ore table and on Mining's picked-ore cards, each spot
 with its share, its quality odds, the nearest refinery with its bonus, and where the ore sells best; at about
-1:10 PM they chose option B of the design (`design/bestspots/DESIGN.md`): one new element, a three-row list
+1:10 PM they chose option B of the design: one new element, a three-row list
 (spot, system, share, odds, nearest refinery, distance, bonus) under a head "BEST SPOTS · 3 of 12 · GRADE
 553-1000"; on a card it stands under the facts in FOUND's place and gives way at FOUND's level (2.7); in the
 table it opens under one row at a time, by a click on the ore's name. Option A (three lines on every card and
@@ -1080,7 +1211,9 @@ list is drawn whether or not the ore is in the place's mix (the design's recomme
 chevron. In the table the list stands under the row's second line and above LOWEST, as the design draws it (a
 hook of its own, `under`; the contract table's `lines` stand before the second line). *Built:* the model by
 T534 (`scdash/bestspots.py`, VW-42, VW-43), the page by T536 (`web/app.js`, `web/style.css`, tests
-`tests/test_page_bestspots.py`). Not yet seen on the side monitor. *Source:* the design and its captures,
+`tests/test_page_bestspots.py`). Not yet seen on the side monitor. *Turned down:* the spot list
+outlasting CRAFTS (level 2.55): it kept the list in no new frame of the user's own, and cost CRAFTS
+too, because the list is four lines high and the kinds are one run. *Source:* the design and its captures,
 `design/bestspots/`; [`STATE.md`][state], "Best spots".
 
 **PG-22. Each ore's mining modules: the MODULES ladder under SELL (design option B), at 2.75 (Dec 9).**
@@ -1111,8 +1244,11 @@ build's test (`test_11`, the model's blocks and the design's two-rung ones): in 
 and with two, the controls' type and every other card line are the same with the key as without it. The
 price: the ladder shows in fewer frames than A's line did (with one pick in portrait with the terminal on, and
 the set on half cards with four picks in portrait with the terminal off; with two picks in portrait with the
-terminal off the spot list stays while the ladder gives way). Not yet seen on the side monitor. *Source:* the
-design and its captures, `design/modules/`; [`STATE.md`][state], "Mining modules".
+terminal off the spot list stays while the ladder gives way). Not yet seen on the side monitor.
+*Turned down:* the label FIT (it lines up with SELL but says less; MODULES starts 6 to 7 px further
+right); "1.4× mass" on the line (five more characters a rung); "2× Rieger-C3" for a twin pair (a
+second "×" beside the ratio); FIRED as a plain capital word (it reads as a label) or in brackets.
+*Source:* the design and its captures, `design/modules/`; [`STATE.md`][state], "Mining modules".
 
 **PG-23. The MODULES rule follows the user's mining ship: the MOLE's turret 1, Rieger-C3 + Focus III (Dec 9).**
 At about 7:10 PM the user, who had made an Argo MOLE their mining ship (flown alone from the pilot seat with one
@@ -1196,6 +1332,30 @@ ores where the laser keeps under a quarter of its power: Lindinium, Quantainium,
 The model and the page are unchanged. *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11;
 [`STATE.md`][state], "Mining modules".
 
+**PG-27. The Designers' smaller choices behind the built views (Dec 5 to Dec 10; open to change).**
+Choices the feature designs made that the user was not asked about, built as drawn. On Mining's
+picked-ore cards: a crowd figure's date stands right after the figure and the place after it is what a
+clamp cuts, so a cut never takes a date; the cards of one row line up (a subgrid of three rows per card);
+four to six half cards stand three to a row where the view region is 1,500 px or wider; a card's label
+column is a floor of four and a half label sizes that grows with a longer label (a fixed 76 px let
+QUALITY paint past its box, review T343's finding F-dt). On Now, a line with several dated figures dates
+each one when their dates differ, and puts one date at the end only when all share it. On Idle's "Last
+known" block: "Cut short <time>" in amber with the warning mark; the head's time only when the session
+was cut short (a clean quit's time is in the hello line); no other mark for a value from another day
+(the date is the mark). On the Contracts view: the title is never a lead (clamped to two lines on the
+card); reputation, blueprints and partial pay stand on the tracker only (the block on other views would
+grow by two lines); ended rows are counted one by one at 8.5 before their group goes at 8. On Combat:
+with no contract, the picked families' cards stand above the tally, as a contract does; the caution band
+flows in landscape, short lines sharing a row (two to a row there ran over in two frames); the contract
+table's bar takes two rows, Back ending the first (last in the bar it wrapped to a third row in
+portrait, about 52 px of table rows). *Why:* each is the reason given beside it. *Who:* the Designers of
+the picks (T296, T306, T382, T384), idle (T543), tracker (T410, T421) and combat (T470, T479) designs;
+Claude's design, open to the user's change. *Turned down:* on the tracker, a model limit of seven held
+rows (ruling U73 keeps 8 and the page counts what does not fit), and the leading title as a lead (it took
+three lines and a held row in portrait with the terminal). *Source:* the feature designs, now in the
+repo's history at the tag `dashboard-build-plans` (`design/picks/`, `design/idle/`,
+`design/updates/tracker/`, `design/updates/combat/`); [`CLAUDE.md`][claude], "The page".
+
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen
@@ -1204,52 +1364,51 @@ ground stays and the cyan accent gives way to the rig's blue (the theme designer
 user confirmed on Dec 2: "yea i want the default color to be the rigs blue i have in moza"; it was
 OP-1). *Who:* the user asked for it, Nov 28, about 10:25 AM; the blue default, the user, Dec 2, about
 4:30 PM, in a message (the recommendation). *Turned down:* cyan by default, the page not matching the
-rig's lights until a base is set. *Source:* BUILD-HISTORY [§15][p15], [§4 item 19][p4base], [Questions
-waiting][pq] row 5; [THEME.md][themeu], "Decided by the design session and the review".
+rig's lights until a base is set. *Source:* BUILD-HISTORY §15, §4 item 19, "Questions
+waiting" row 5; `design/theme/THEME.md`, "Decided by the design session and the review".
 
 **ST-2. How the base color works.** It gives a hue and a saturation; every token keeps its own
 luminance, so contrast is the same under every base; red, amber and green are fixed; `/theme.css` is
 the only carrier. **Replaced:** tokens sent in each message and set from script (review T017, Nov
 28). *Who:* the theme's design and review. *Turned down:* the LED's own color as the accent (2.3:1).
-*Source:* [THEME.md, "The user's decisions"][themeu]; BUILD-HISTORY [§11][p11].
+*Source:* `design/theme/THEME.md`, "The user's decisions"; BUILD-HISTORY §11.
 
 **ST-3. Near a status color the accent turns pale; changed numbers get a ring.** On a green, red,
 orange or yellow rig the accent keeps the rig's hue but loses strength so it cannot read as a
 status. The rig diagram's numbers that change in the mode carry a ring in both looks. *Who:* the
-user, Nov 28, about 2:15 PM, taking SETTINGS.md question 5's recommendation (the accent's rule
-unchanged, and the ring); the pale rule was the theme designer's. BUILD-HISTORY §15's 10:25 AM table still
-calls the accent open: a cell not updated. *Turned down:* no ring; a cyan accent on those rigs
-(SETTINGS.md, THEME.md; §15's 2:15 PM row names only the ring). *Source:* BUILD-HISTORY [§15][p15];
-[THEME.md][themeu]; [SETTINGS.md, "Questions"][setq].
+user, Nov 28, about 2:15 PM, taking the settings design's recommendation on its question 5
+(the accent's rule unchanged, and the ring); the pale rule was the theme designer's. *Turned down:*
+no ring; a cyan accent on those rigs. *Source:* BUILD-HISTORY §15;
+`design/theme/THEME.md`; `design/settings/SETTINGS.md`, "Questions".
 
 **ST-4. On a red, orange or pink rig, an alarm is told by border, mark and hatching**, its fill being
 close to the page's grounds there. *Who:* the user accepted it, Nov 28, about 7:50 PM (the
-recommendation). *Turned down:* grayer grounds on those rigs. *Source:* BUILD-HISTORY [§15][p15];
-[THEME.md][themeu].
+recommendation). *Turned down:* grayer grounds on those rigs. *Source:* BUILD-HISTORY §15;
+`design/theme/THEME.md`.
 
 **ST-5. Settings in a pop-up behind a gear.** Base color, appearance and layout, set from the page,
-with the alert colors the same in every theme. **Replaced:** THEME.md's stage B, a field on the desk
+with the alert colors the same in every theme. **Replaced:** the theme design's stage B, a field on the desk
 panel (Claude's recommendation; never built). *Who:* the user asked for it, Nov 28, about 11:03 AM.
-*Source:* BUILD-HISTORY [§15][p15]; [THEME.md, "Stage B"][themeb].
+*Source:* BUILD-HISTORY §15; `design/theme/THEME.md`, "Stage B".
 
 **ST-6. How settings are kept.** All in `config.json`, never in the browser; one route, one key a
 request; the service refuses a file it would have to repair rather than repair it (review T025
 replaced the first design's repairs); not written means not applied. An editor's save landing within
 milliseconds of a click can be overwritten: accepted and documented (the user, Nov 29, asked shortly
 before 6:42 PM, from review T081's F5; turned down: a Windows-only locked rename). *Who:* the settings design (T005)
-and its review. *Source:* [SETTINGS.md, "Decided by the design"][setd]; BUILD-HISTORY [§15][p15].
+and its review. *Source:* `design/settings/SETTINGS.md`, "Decided by the design"; BUILD-HISTORY §15.
 The dismissed boxes of PG-20 are not settings: they are in the user block of `data/state.json`, with
 the quick timers and the picks.
 
 **ST-7. A Layout setting: Follow the window, Landscape, Portrait.** Following the window stays the
 default (PG-4). *Who:* the user, Nov 28, about 12:05 PM (the recommendation). *Turned down:* the two
-fixed choices only; no setting. *Source:* BUILD-HISTORY [§15][p15].
+fixed choices only; no setting. *Source:* BUILD-HISTORY §15.
 
 **ST-8. A forced layout in a window of the other shape** is drawn smaller and whole, under 18 px
 only while forced, with the percentage said; Portrait never turns the picture (Windows turns the
 display); `open` and the shortcut make the window the forced shape (built as T059). *Who:* the user,
 Nov 29, about 5:07 AM, each as recommended. *Turned down:* full size and scrolled; a turned page.
-*Source:* BUILD-HISTORY [§15][p15]; [SETTINGS.md, "Questions"][setq].
+*Source:* BUILD-HISTORY §15; `design/settings/SETTINGS.md`, "Questions".
 
 **ST-9. A light look in the first version.** Dark stays the default (so the page does not change on
 a PC in light mode until the user chooses: the design's); the light look mirrors each color's
@@ -1260,15 +1419,15 @@ toast's shadow black at 55 % on the light page too, as S1 built it (review T049'
 design owner; it was OP-2, the history's question 12). *Who:* the user, Nov 28, about 12:05 PM; the
 toast's shadow, the user, Dec 2, about 4:32 PM (the recommendation). *Turned down:* Claude's
 recommendation of dark only, a light look later; the toast's shadow black in both looks. *Source:*
-BUILD-HISTORY [§15][p15], [Questions waiting][pq] row 12; [SETTINGS.md][setd]; the capture of F6,
+BUILD-HISTORY §15, "Questions waiting" row 12; `design/settings/SETTINGS.md`; the capture of F6,
 `.claude/scbot/notes/T049/captures/toast_light_0-255-0.png`, and T180's before and after,
 `.claude/scbot/notes/T180/captures/index.html` (both git-ignored).
 
 **ST-10. Status marks on the light ground at 4.6:1** (`#007845`, `#905E00`, `#D30013`); alerts, the
 failed preflight and the "no connection" banner keep their exact colors on their own dark fills.
 *Who:* the user, Nov 28, about 2:15 PM. **Replaced:** the first design's 7.6:1 shades, changed by
-review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* BUILD-HISTORY [§15][p15];
-[SETTINGS.md, "Questions"][setq].
+review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* BUILD-HISTORY §15;
+`design/settings/SETTINGS.md`, "Questions".
 
 **ST-11. A setting hides the controls block on the activity views (Dec 9).** `page.controls` in
 `config.json`, "show" (the default) or "hide", set from the settings pop-up by a two-cell part built
@@ -1282,11 +1441,37 @@ controls, "similar to how we have the toggle for the claude terminal". *Who:* th
 the user's change:* Travel's block is hidden with the other four; Cargo's "At a stop" line stays;
 the part's words ("Rig controls", "Hide", "Show"). *Turned down:* hiding the rig reference section
 (the user's answer); by the design, a setting for each view, and hiding the block in the service's
-models. *Built in part:* the setting in the service, stage DX-S (on `main` Dec 9, `8403657`: read
+models. *Built:* the setting in the service, stage DX-S (on `main` Dec 9, `8403657`: read
 live, written by `POST /api/settings`, sent as `service.page.controls`); the pop-up's part and the
-views without the block, stage DX-P1, not built yet. *Source:* plan DX
+views without the block, stage DX-P1 (`511969a`). *Source:* plan DX
 (`.claude/scbot/notes/DX/PLAN.md` §5.7 and §5.8, git-ignored); ST-6 (how settings are kept); PG-13
 and PG-14 (how the block gives way when shown).
+
+**ST-12. What the base color's design turned down.** Fixed lightness in HSL or OKLCH for every
+hue (equal lightness is not equal luminance, and the contrast rule is written in luminance);
+turning the accent's hue away from a status color, magenta on a red rig and cyan on a green one
+(the page would no longer show the rig's color where it shows most); a neutral white accent near a
+status color (only brightness would then tell an accented number from a plain one); moving the
+status colors away from the base instead (they are the look's fixed points); a second, deeper
+"lamp" tone for bars and lit meter cells (a new token and a dozen selectors, for a gain the blue
+captures did not show); deriving the colors in CSS with `oklch()` and relative colors (no test can
+sweep it without a browser, and a browser clips an out-of-range color instead of fitting it);
+reloading the page on a change (it would drop the open desk panel and the rig reference's place).
+*Who:* the theme's design and its review T017, Nov 28. *Source:* `design/theme/THEME.md`,
+"Considered and turned down".
+
+**ST-13. What the settings design turned down.** A forced layout at full size in a frame that
+follows the window (607 x 1080 for a portrait frame in a landscape window: the floor holds, but it is
+a layout nobody designed or tested); `zoom` in place of the transform (a zoom lays the page out again,
+so text wraps differently and "the same page, smaller" cannot hold); the appearance as an attribute
+on `<html>` with rules in `style.css` (a second carrier beside the stylesheet, and "System" would need
+its rules twice); the light tokens under a second set of names mapped by selector (twice the names,
+and every signal surface would map them all back); a preview from the service before Apply (a second
+route, for a change that takes a moment and is as easy to undo); a reset button and presets (not
+asked for); changing only the key's own characters in `config.json` to keep its layout (no safe way
+to find them in every file a person can write, and a miss would damage the file: the layout is
+rewritten instead). *Who:* the settings design (T005) and its review T025, Nov 28. *Source:*
+`design/settings/SETTINGS.md`, "Considered and turned down".
 
 ## 7. The window, the side monitor and autostart
 
@@ -1296,25 +1481,25 @@ window; "already open" from the shortcut is a message box and does not bring the
 window's icon is the dashboard's own: three builders' choices, kept by the user, Dec 2 (OP-4). *Why:*
 without its own profile the launch goes to the browser already running and the placement is dropped.
 *Who:* Claude's design, from Chromium's source; the three choices, builders', kept by the user, Dec 2,
-about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§11][p11], [§14][p14] item 2,
-[Questions waiting][pq]; [`CLAUDE.md`][claude], "Stage 4: the window".
+about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY §11, §14 item 2,
+"Questions waiting"; [`CLAUDE.md`][claude], "Stage 4: the window".
 
 **WN-2. The build did not wait for the side monitor.** Stage 4 was built and tested on the main
 screen at the monitor's pixel size (Claude's idea), then checked again once it was connected. *Who:*
 the user, Nov 28 (the monitor was a day late). **Replaced:** holding stage 4 for it. *Source:* BUILD-HISTORY
-[§15][p15], [§12][p12] stage 4.
+§15, §12 stage 4.
 
 **WN-3. Which monitor, and where.** The window goes to the display that is not the primary. The user
 set the side monitor left of the main screen, portrait, at 100 % on Nov 30 (about 8:10 AM), and
 asked for the window to start there; they confirmed the fix (T098, position and size together) at
 about 11:24 AM. A launch that a running Edge takes over is kept, and `open` says so. *Who:* the
 display rule, Claude's default (it stood); the monitor's place and the window starting there, the
-user; keeping a taken-over launch, the lead's choice over refusing it. *Source:* BUILD-HISTORY [§15][p15],
-[the top of BUILD-HISTORY][ptop].
+user; keeping a taken-over launch, the lead's choice over refusing it. *Source:* BUILD-HISTORY §15,
+the top of BUILD-HISTORY.
 
 **WN-4. No rotation check while the window is open.** Setting portrait right took a while, and the
 user does not want to change it; not to be asked again. *Who:* the user, Nov 30, about 11:28 AM.
-*Source:* BUILD-HISTORY [§15][p15].
+*Source:* BUILD-HISTORY §15.
 
 **WN-5. The window follows the game.** It opens when the game starts, and a window the service
 opened closes a few minutes after the game exits. It opens by itself only on a side display,
@@ -1323,34 +1508,34 @@ busy terminal holds it open (TL-9), but not once the RSI Launcher has exited (TL
 exit closes it whoever opened it (TL-13). *Who:* opening and closing with the game, Claude's defaults
 (they stood); "side", the user, Nov 28, about 2:15 PM (the recommendation); the code's default and
 the hold, Claude's design. *Turned down:* always, the main screen too; never by itself. *Source:*
-BUILD-HISTORY [§15][p15], [§6][p6].
+BUILD-HISTORY §15, §6.
 
 **WN-6. A service that starts while the game runs opens no window.** *Why:* the old page reconnects
 by itself, and a new window may take the focus. *Who:* review T037's recommendation, built by T041;
-the user agreed, Nov 28, about 7:50 PM. *Source:* BUILD-HISTORY [§15][p15], [§11][p11].
+the user agreed, Nov 28, about 7:50 PM. *Source:* BUILD-HISTORY §15, §11.
 
 **WN-7. Claude registers the logon task** once built and tested, then tells the user and shows them
 `uninstall`; done at 8:08 PM on Nov 28. *Who:* the user, Nov 27. *Turned down:* the user running
-`install`; no autostart. *Source:* BUILD-HISTORY [§15][p15].
+`install`; no autostart. *Source:* BUILD-HISTORY §15.
 
 **WN-8. Never take the focus.** The game should run borderless. Each launch took the foreground in
 T008's probe, without the game. With the game, the launch check is done (stage 5, Dec 2): the window
 the service opened held the foreground for under a second, the game took it back in the same second
 and held it (the lead's focus log), and the user noticed nothing. Still the user's checks: whether
 the game keeps the stick while another window has the keyboard, and a service started mid-flight.
-*Who:* Claude's design. *Source:* BUILD-HISTORY [§11][p11], [Only the user can do these][ponly].
+*Who:* Claude's design. *Source:* BUILD-HISTORY §11, "Only the user can do these".
 
 ## 8. The rig reference
 
 **RG-1. The rig's reference cards inside the dashboard**, in both orientations, every button and
 axis beside the manufacturer's diagrams. *Who:* the user asked for it, Nov 27, and left the layout to
 Claude ("ill let u sort that out"), to be shown to them. *Source:* BUILD-HISTORY
-[§15][p15], [§4 item 18][p4rig].
+§15, §4 item 18.
 
 **RG-2. Picked by hand, and it stays.** No rule chooses it and no change of context drops it; it is
 the one section built to be operated (it may scroll, page and filter); alerts show above it. *Who:*
 the user asked for a section picked with the mouse (Nov 27); that nothing drops it, and its
-scrolling and filter, are Claude's design. *Source:* BUILD-HISTORY [§4 item 18][p4rig], [§11][p11].
+scrolling and filter, are Claude's design. *Source:* BUILD-HISTORY §4 item 18, §11.
 
 **RG-3. It cannot drift from the cards or the profile.** Its rows come from the card generator's
 tables in `tools/regen_cards.py`, its diagrams are the generator's own crops, each row names the
@@ -1366,30 +1551,30 @@ band would push its rows out of sight too. Since VW-10 (Dec 3) the page draws no
 date beside one, so the exception changes nothing on screen; the data keeps it. *Who:* Claude's design, tightened by two reviews of the rig
 data; toggle A undated, T163's builder, kept by the lead, then by the user, Dec 2, about 4:32 PM (the
 recommendation; it was OP-5). *Turned down:* the date shown, with the dials page scrolling in that
-shape (as Grip front does by decision, [PASS.md, "Decisions"][passd], D1) or the layout given room.
-*Source:* BUILD-HISTORY [§4 item 18][p4rig]; root `CLAUDE.md` §8.5; `.claude/scbot/notes/T163/NOTES.md`
+shape (as Grip front does by the rig pass's decision D1) or the layout given room.
+*Source:* BUILD-HISTORY §4 item 18; `design/rig/PASS.md`, "Decisions"; root `CLAUDE.md` §8.5; `.claude/scbot/notes/T163/NOTES.md`
 (git-ignored); review T165, finding 1.
 
 **RG-4. Pages and filter.** Eight pages, one per diagram view, and Find. The filter (All, Flight,
 Mining, Salvage) takes the live views' mode at each open (a builder's departure from "first open
 only", kept); under Mining or Salvage a control that keeps its job is white, one that does nothing
 gray (settled by the data); no Missile entry, and one feed line under the section (settled by use).
-*Who:* Claude's design and builders, recorded in the T013 pass. *Source:* [PASS.md, "The five
-questions"][pass5].
+*Who:* Claude's design and builders, recorded in the T013 pass. *Source:* `design/rig/PASS.md`, "The five
+questions".
 
 **RG-5. The pass after use (Dec 1).** On the side monitor with the terminal on, five of the eight
 drawings sit above their rows, drawn larger (Q1); under Mining and Salvage the rows that do nothing
 take one line (Q2); unbound buttons stay dim, dashed numbers (Q3). *Who:* the user, Dec 1, about 4 PM,
 each as recommended. *Turned down:* drawings beside the rows; full gray rows; hollow marks or none.
-*Source:* BUILD-HISTORY [§15][p15]; [PASS.md, "Questions"][passq].
+*Source:* BUILD-HISTORY §15; `design/rig/PASS.md`, "Questions".
 
 **RG-6. How the drawings are sized.** The floor comes from the gaps between bound numbers, and rows
 in sight come before a larger drawing (the lead's rules after review T148); MOZA's captions are
 painted out, the device's engravings stay. *Who:* the pass's designer (D4 to D8) and the lead.
-*Turned down:* stacking every page; a 2x image set. *Source:* [PASS.md, "Decisions"][passd].
+*Turned down:* stacking every page; a 2x image set. *Source:* `design/rig/PASS.md`, "Decisions".
 
 **RG-7. The rig reference cuts none of its own words (Dec 6).** A control's name sits beside its job
-when it is whole there and on a line of its own when it is not (the stacked pages' rule, PASS.md D2,
+when it is whole there and on a line of its own when it is not (the stacked pages' rule,
 now every page's); a gray row that does nothing in the mode (RG-5) keeps one line when its job fits and
 takes a second when it does not, which changes RG-5 Q2's "one line" for a job wider than its line.
 Nothing is drawn smaller for it: the names are at the 18 px floor (PG-2), and PG-15's steps are for the
@@ -1420,37 +1605,56 @@ review (`.claude/scbot/notes/T407-review/`).
 **AC-1. Every action the game has, bound or not, from the game's own files**: its
 `defaultProfile.xml` and `global.ini` joined with `MOZA.xml`, so it follows each patch. *Who:* the
 user asked for it, Nov 28, about 10:40 AM. *Turned down:* a community site, database or API.
-*Source:* BUILD-HISTORY [§15][p15], [§4 item 20][p4act].
+*Source:* BUILD-HISTORY §15, §4 item 20.
 
 **AC-2. The service refreshes it by itself, at start only.** It compares six files' sizes and times
 with its record and runs the builder as a child only when one changed; a patch installed while the
 PC stays on is picked up at the next start. *Who:* the user, Nov 28, about 11:15 AM. *Turned down:*
 Claude's recommendation (a session refreshes it after a patch). **Replaced:** the designer's first
 draft (a refresh whenever the build changes). *Cost accepted:* a child process, and the zstd package
-before Python 3.14. *Source:* BUILD-HISTORY [§15][p15]; [ACTIONS.md §11][act11].
+before Python 3.14. *Source:* BUILD-HISTORY §15; `design/actions/ACTIONS.md` §11.
 
 **AC-3. Everything in scope, inside Find.** All 769 rows (753 named actions) on build
 4.10.201.48085; on foot, ground vehicles and menus are marked as played on the gamepad and folded
 away at first. *Who:* the user, Nov 28, about 11:15 AM. *Turned down:* the pilot's seat in full and
 the rest only where it touches the stick (the recommendation); a ninth tab. *Source:* BUILD-HISTORY
-[§15][p15]; [ACTIONS.md §11][act11].
+§15; `design/actions/ACTIONS.md` §11.
 
 **AC-4. The design's and the review's choices.** The builder lives in `tools/gamedata.py`, the list
 only in the data folder, the game's labels unworded. From review T018: a trigger and an analog value
 in place of one "kind", which would have called seven bound buttons axes; a cleared slot with no game
 default counts as not bound (Decoupled); the test switch in the environment, never in `config.json`.
-*Who:* the designer and the reviewer, accepted by the lead. *Source:* [ACTIONS.md §13][act13].
+*Who:* the designer and the reviewer, accepted by the lead. *Source:* `design/actions/ACTIONS.md` §13.
 
 **AC-5. Dimmed rail entries at 70 %.** **Replaced:** 55 % (2.6:1 in the light look), then 85 %.
-*Who:* the user, Dec 1, about 7:47 AM, from a sheet of the three. *Source:* BUILD-HISTORY [Where the build
-stands][pwhere]; [`CLAUDE.md`][claude], the rig reference.
+*Who:* the user, Dec 1, about 7:47 AM, from a sheet of the three. *Source:* BUILD-HISTORY "Where the build
+stands"; [`CLAUDE.md`][claude], the rig reference.
 
 **AC-6. No count in Find's bar.** It cut the hint in three of four shapes (review T064); since C2
 the Controls list starts with "N of 96 controls match". Two builders' choices, kept by the user, Dec
 2 (OP-4): no retry after a fetch that ran out of time; hiding the gamepad's groups while one is chosen
 chooses "On foot, ground, menus". *Who:* review T064 for the count; two builders for the rest, kept by
 the user, Dec 2, about 4:32 PM (the recommendation). *Source:* [`CLAUDE.md`][claude]; BUILD-HISTORY
-[Questions waiting][pq].
+"Questions waiting".
+
+**AC-7. A view, and what its design turned down.** The actions list changes nothing:
+nothing on the page writes `MOZA.xml`, and it does not advise what to bind (Room says which
+controls are free, no more). Turned down, each for its reason: a tracked copy of the list in
+`web/rig/` (two files that can disagree, and a 155 KB generated file moving in git at every binding
+change and patch); building inside the service's own process (the read's memory would enter the
+service, and a stall could not be ended); a zstd decoder written in Python (hundreds of lines to
+prove, for what Python 3.14 brings); hashing the inputs at every start (six stats do it, and a
+needless build costs under a second); building from the Markdown catalog in `reference/` (a
+rendering for people, and the user asked for the game's files); building it in
+`build_reference.py` (a minute and 520 MB for a list that needs a second); bound and not bound
+interleaved in the game's order (two sections per group show "clearly" which is which, as the user
+asked); suggesting tap / hold shares (`rig.json` does not say which controls are momentary); a
+hand-kept note per action (a second place for what root `CLAUDE.md` §4 and `reference/ISSUES.md`
+say; an idea for later, if the user wants the reasons on the page); waiting until the archive has
+sat unchanged for 60 s before reading it (the before / after check catches the same case from the
+other side; the next thing to add if the launcher turns out to write without moving the file's
+time); exit codes 1 to 6 (1 and 2 are Python's own). *Who:* the designer, and review T018,
+accepted by the lead, Nov 28. *Source:* `design/actions/ACTIONS.md` §1, §13.
 
 ## 10. Telemetry
 
@@ -1458,39 +1662,39 @@ the user, Dec 2, about 4:32 PM (the recommendation). *Source:* [`CLAUDE.md`][cla
 fuel, balance, gear, power; no position, shields or contracts in this build) got its own stage, and
 everything works without it. *Who:* the user, Nov 27, with 5.0 expected to widen the stream; the
 optional design is Claude's. *Turned down:* leaving it out. *Cautions kept:* undocumented, two terms
-of service clauses unsettled, it may vanish. *Source:* BUILD-HISTORY [§15][p15], [§3][p3].
+of service clauses unsettled, it may vanish. *Source:* BUILD-HISTORY §15, §3.
 
 **TM-2. Its layout is read from the installed game's program file**, read-only, at start, cached in
 `data/`, so it follows a patch by itself. *Who:* the user, Nov 27 ("most reliable"). *Turned down:*
-field numbers written by hand. *Source:* BUILD-HISTORY [§15][p15], [§12][p12] stage 6.
+field numbers written by hand. *Source:* BUILD-HISTORY §15, §12 stage 6.
 
 **TM-3. Switched on permanently by a launcher variable**, `GRPC_CLIENT_SERVER_ENABLED=true` for the
 user; no game file touched. Set on Nov 27 by about 1:28 PM (the commit that records it, `5d63066`)
 and again after the Windows reinstall later that day. While the game runs, any program on the PC can
 read the stream; deleting the variable undoes it. *Who:* the user, Nov 27. *Turned down:* Claude's
 recommendation, the variable for one session first; a line in `user.cfg`; off until 5.0. *Source:*
-BUILD-HISTORY [§15][p15].
+BUILD-HISTORY §15.
 
 **TM-4. One read-only method, enforced in the code.** One request built from one constant,
 everything capped at a real snapshot's scale, the program file read only while the game runs or once
 unchanged for 60 s. *Why:* the same file names services that act on the game, and review found three
-ways past an earlier test. *Who:* Claude's design, hardened by review. *Source:* BUILD-HISTORY [§8][p8].
+ways past an earlier test. *Who:* Claude's design, hardened by review. *Source:* BUILD-HISTORY §8.
 
 **TM-5. Readings stay beside the state, never in it**, so they cannot move the log's facts or reach
 the session records; the port comes from the log's own announcement; no text from the stream reaches
 the page. **Replaced:** a slot inside the state, and a port pattern that never matched the real line.
-*Who:* T029's design, Nov 28. *Source:* BUILD-HISTORY [§5][p5], [§12][p12] stage 6.
+*Who:* T029's design, Nov 28. *Source:* BUILD-HISTORY §5, §12 stage 6.
 
 **TM-6. A bad telemetry setting means off**, with the reason in `status`. *Who:* the user, Nov 29,
 asked shortly before 1:58 PM, from review T077's finding C. *Turned down:* the default (on) with a warning.
-*Source:* BUILD-HISTORY [§15][p15].
+*Source:* BUILD-HISTORY §15.
 
 **TM-7. Where the readings go.** The balance is a strip cell; the rest a band under the strip while
 seated; VTOL only on a ship whose VTOL the stream has shown moving (since Dec 4 remembered by its
 class for the service's run, TM-17; since Dec 8 moving is a change within one stay, TM-19). *Who:* T029's design; the VTOL
 rule, "the recommendation, kept, not formally asked" until it was put to the user with OP-4's builders'
-choices and kept by the user, Dec 2, about 4:32 PM. *Source:* BUILD-HISTORY [§4 item 14][p4tel], [the
-work queue][pqueue] item 9.
+choices and kept by the user, Dec 2, about 4:32 PM. *Source:* BUILD-HISTORY §4 item 14, "the
+work queue" item 9.
 
 **TM-8. The band's later cells and shape (Dec 1).** Lights, LAMP and a QT fuel bar under H2; the
 band wraps when values are long (since TM-9's rework that matters only past the values measured:
@@ -1503,8 +1707,8 @@ least room in portrait 13.4 px, the longest, and 54.8 in a coupled state). **Rep
 figures (Dec 1), kept because tabular ones measured wider (T142); under M3's design AB that no longer
 held (review T187). *Who:* the user, each change (the cells from their flight feedback); the figures,
 Claude's: proportional from T142's measurement, tabular by the lead's decision (Dec 2, 8:57 PM) on
-the condition that every state still fit, which T202 measured. *Source:* BUILD-HISTORY [Where the
-build stands][pwhere]; [`CLAUDE.md`][claude], "The ship band and the balance" and "Measured (the
+the condition that every state still fit, which T202 measured. *Source:* BUILD-HISTORY "Where the
+build stands"; [`CLAUDE.md`][claude], "The ship band and the balance" and "Measured (the
 band's figures tabular, T202)".
 
 **TM-9. A mode indicator in the band (Dec 2).** The band's first cell, MODE, shows the ship's master
@@ -1518,8 +1722,8 @@ longer changes height. *Who:* the user: the indicator and its place (Q2, about 8
 redesign, and AB, asked through the lead; T177's Architect recommended A (Flight under MODE alone),
 the lead AB under PG-9. The words' forms, the master rule and the ring's rule are Claude's design.
 *Turned down:* accepting the wrap; A; VTOL under Gear with MODE alone, other pairs of cells, tighter
-cells, and MODE outside the band. *Source:* [`design/modes/MODES.md`][modesd],
-[`design/modes/MODE-CELL.md`][modecell]; [`CLAUDE.md`][claude], "The ship band and the balance".
+cells, and MODE outside the band. *Source:* `design/modes/MODES.md`,
+`design/modes/MODE-CELL.md`; [`CLAUDE.md`][claude], "The ship band and the balance".
 
 **TM-10. The MODE cell checked in a ship (Dec 3).** The user flew the Golem on Daymar from 7:41 AM
 with the rig's reader on, and reported "when i switched modes the dashboard updated", with the mode
@@ -1541,7 +1745,7 @@ toggle with the knob on Scan or Mining), under investigation in task T216. A spl
 check by the press that set the mode was proposed, not built. While MAIN keeps `verified` false
 that costs nothing on the page (since VW-10 the page draws no ring for it at all); a test fails the day MAIN goes into `VERIFIED` with the toggle not settled (`operatormode.TOGGLE_REPORTED`, review T212). *Who:* the checks, the user's report;
 the flag and its reach, Claude's design (T209, from the lead's brief). *Source:*
-[`design/modes/MODES.md`][modesd] §2, "Checked in a ship"; [`CLAUDE.md`][claude], "Settled since
+`design/modes/MODES.md` §2, "Checked in a ship"; [`CLAUDE.md`][claude], "Settled since
 stage 5".
 
 **TM-11. The MODE cell's operator rule follows the seat's lists and the master word, and shows "?"
@@ -1564,7 +1768,7 @@ shows "?", not a guess; built without the in-game test T216 had planned. *Turned
 `masterModes` because CIG's Master Modes guide [ref] agrees with it (which list the seat uses is open
 until seen); waiting for the in-game test before building. *Who:* the words, the user (NAV/QTM, Dec
 3); building without the test, with "?" where the files leave it open, the user (Dec 3, about 11:57
-AM); the worlds, Claude's design (T218), reviewed by T235. *Source:* [`design/modes/MODES.md`][modesd]
+AM); the worlds, Claude's design (T218), reviewed by T235. *Source:* `design/modes/MODES.md`
 §2, "The operator rule" and "The open points"; [`CLAUDE.md`][claude], "The rig's inputs".
 
 **TM-12. Two unknown forms: the master alone, and the master with "?" (Dec 4).** "SCM" alone means
@@ -1574,7 +1778,7 @@ to the pilot: nothing to show yet, against a word lost. *Turned down:* one form 
 question review T235 note 6 raised: with the split, the same kind of press can read "NAV" in one
 ship and "NAV/?" in another). *Who:* the
 split, Claude's (T218), put to the user; kept by the user, Dec 4, about 10:45 AM ("keep both").
-*Source:* [`design/modes/MODES.md`][modesd] §2, the wording table.
+*Source:* `design/modes/MODES.md` §2, the wording table.
 
 **TM-13. The pilot seat by its port name, then by its item's name (T218, fix round T252).** Nothing in
 the seat item says pilot and the vehicle definitions are encrypted. A pilot port first
@@ -1592,14 +1796,14 @@ knob 19 (Scanning) reads SCN and knob 20 or 21 reads "?". With no table at all, 
 T218. *Why:* T216 §4.2's fallback (the knob's word, GUN and MSL "?" only in NAV) gave MINING and
 SALVAGE in seats that may not allow them (review T235 item 3). *Turned down:* that fallback. *Who:*
 the lead's decision under the user's rule that unknown shows "?" (Dec 4). *Source:*
-[`design/modes/MODES.md`][modesd] §2, "The operator rule".
+`design/modes/MODES.md` §2, "The operator rule".
 
 **TM-15. The session recording holds readings and the operator mode (Dec 3).** For every run of the
 game the service writes a file of its own under `data/record/` with the rig's presses, what it sent
 the page (the MODE word among it), the game's readings as they change and its own marks, so that
 Claude can settle afterwards, from the recording, `Game.log` and the user's captures, what the
-retired flight checklist asked. TM-5 ("Readings stay beside the state, never in it") and MODES.md
-§2 ("Nothing of it is stored or logged") still hold for `state.json`, the summaries, `status` and
+retired flight checklist asked. TM-5 ("Readings stay beside the state, never in it") and the mode
+design's "Nothing of it is stored or logged" still hold for `state.json`, the summaries, `status` and
 `service.log`: the recording is the one exception. The switch, `record.enabled`, is off in the code
 and on in the user's own `config.json`, judged alone and failing closed; it is not in the settings
 pop-up. *Who:* the user, Dec 3: "just record all the stuff i do in all the sessions and leave that
@@ -1610,7 +1814,8 @@ T220's design (DP-10). *Turned down:* on in the code (every clone and test insta
 the raw stream, axis values at the poll rate, rows in `service.log` or the summaries. *Built so
 far* (2026-12-04): the writer and the setting (stage R1), the rig reader's part (R2) and the
 service's part (R3), so a `config.json` with the switch on records each run of the game, and the
-reader (`scdash.py record`, R4); the MODES.md line holds everywhere but the recording. *Source:* T220's design (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder" and "The
+reader (`scdash.py record`, R4); the mode design's line holds everywhere but the recording. *Source:* T220's design (git-ignored notes);
+`design/modes/MODES.md` §2; [`CLAUDE.md`][claude], "The session recorder" and "The
 session recorder in the service". **Amended Dec 9 (T539):** the recording now also keeps the game's
 state for after the game (every reading as a value, and the closing state in `last.json` and
 `closings.jsonl`: TM-21), so it is the dashboard's memory of the last session; the user confirmed on
@@ -1651,9 +1856,9 @@ ship band and the balance".
 **TM-18. No dashboard alerts from the stream's warning lights (Dec 5).** The stream has ten warning
 lights, among them hit, missile and shields; the dashboard raises no alert from them. *Why:* the
 game's own HUD and sound say them sooner and closer to the eye. *Who:* the user, Dec 5, between
-about 6:00 and 6:45 AM (the recommendation), a question review T301 raised on the plan in
-[`UPDATES.md`][updates]. *Turned down:* missile, hit and shield warnings as alerts. *Source:*
-[`UPDATES.md`][updates] §11 (b), §13.
+about 6:00 and 6:45 AM (the recommendation), a question review T301 raised on the plan for every
+activity. *Turned down:* missile, hit and shield warnings as alerts. *Source:*
+UPDATES §11 (b), §13.
 
 **TM-19. The VTOL row only for a VTOL reading that changes within one stay (Dec 8).** TM-17's
 "shown moving" is now a change of the stream's `vtol` word between two messages of one stay (the
@@ -1690,7 +1895,7 @@ game never keeps a mode NAV allows is not seen [verify]. *Who:* the user's reque
 8:27 AM, to remove the "?" ("please get rid of that question mark"); the constant settled by the
 lead's ruling on it (task T507). **Replaced:** `KEEP_ON_SWITCH` open (None), with every switch into
 NAV reading `NAV/?`. *Source:* `scdash/operatormode.py`, `KEEP_ON_SWITCH`'s comment;
-[`design/modes/MODES.md`][modesd] §2, "The open points"; task T507 (on `main` Dec 9, `f4f0844`).
+`design/modes/MODES.md` §2, "The open points"; task T507 (on `main` Dec 9, `f4f0844`).
 
 **TM-21. The recorder keeps a closing state (Dec 9).** *What:* the last known value of each item (a
 `tel` reading under its name, the page line's state, place, ship, view and mode words as
@@ -1749,53 +1954,100 @@ Dec 10 having built (b) (task T599). *Turned down:* option (a), the
 new facts on RC1's existing log kinds, which changes what `record` prints and `--json` holds for every
 older recording. *Built:* RC2 (`c8685df`, Dec 11); over the 48 recordings on this PC no verdict of K1
 to K7 or the older checks changed. *Source:* [`CLAUDE.md`][claude], "The session recorder's reader";
-[`UPDATES.md`][updates] §8, §14.
+UPDATES §8, §14.
+
+**TM-24. The rest of the mode design's answers (Dec 2).** The band's QT row stays as built, so it
+appears by itself when a patch sends the quantum fuel; on 4.10 the game sends none, as far as the two
+recordings and the stream's layout show (Q5, the lead). After a quit from the game's menu the RSI
+Launcher comes back to the front with the focus on Launch, so a stray spacebar starts the game again:
+the dashboard closes the launcher's main window the polite way (`WM_CLOSE`, as a click on its X),
+once per quit, with `window.close_launcher_after_quit` (Q6, the user, about 9:01 AM; stage LW). It is
+the deliberate exception to SV-11's rule that the service closes only its own window, exactly as wide
+as `dashboard/CLAUDE.md`, "Closing the RSI Launcher's window after a quit", draws it. In Mining the
+MODE cell says `MINING`, and the laser's fracture or extract, which rests on an assumed start state,
+is built behind `operatormode.LASER_TRACKING`, off until checked (Q7, the user, by about 12:35 PM,
+from review T166's finding 2). *Turned down:* the master mode only, or nothing until the game sends a
+mode (the user chose the rig's controls; 5.0's layout adds a master mode only [ref]); the browser's
+Gamepad API for the rig (the window never has the focus in flight, and whether Chromium gives an
+unfocused window gamepad data is not known [verify]); a permanent QT dash, or no QT row (Q5).
+*Who:* the user (Q6, Q7) and the lead (Q5), each the recommendation, through the lead. *Source:*
+`design/modes/MODES.md`, "Decided (2026-12-02, about 8:55 AM)", §4, §7.
+
+**TM-25. The rig reader reads the MTQ and the AB6 as USB HID devices (Dec 2).** One overlapped
+`ReadFile` per device per poll, at 20 Hz, where every queued report's watched buttons count (two
+presses whose release the read got are two edges; what a full queue dropped stays unseen); the
+devices found through cfgmgr32's interface list, looked up every 10 s while one is missing; a settle
+window of 0.5 s from a device's first state; the thread started only once a log session that began
+after the game appeared has logged its joystick list, so the game opens its devices first; the cost
+target the lead's 0.5 % of one core. winmm's backend is removed, not kept unused. A press made while
+another window is in front shows the operator mode as unknown until the next press in the game
+("Show unknown", the user, Dec 2, about 5:52 PM; stage H2). `HidD_SetNumInputBuffers` is held back
+(the lead's): a queue of 64 to 128 is the change to try if a press is ever seen missed. *Why:*
+winmm cost 2 to 4.5 % of one core; the HID read was measured at 0.30 % beside it. *Turned down:*
+counting or dropping presses made outside the game (each wrong if the game does the other); a read
+always pending with a thread waiting on it, Raw Input, Windows.Gaming.Input and
+`HidD_GetInputReport`; SetupAPI for the lookup (2.4 times the CPU) and arrival notifications (a
+callback thread to test); 60 Hz newest-only (over the target alone), 30 Hz and 10 Hz (a gap of about
+68 ms a quick tap can fall in); every report parsed with `HidP_GetUsages` (about 2,000 parses a
+second while the stick moves); an outside library, hidapi or pywinusb (the standard library covers
+it, and an outside package needs the user's yes and a build from source). *Who:* the user (Q-H1);
+the design's other choices Claude's (T174), reviewed by T182; `HidD_SetNumInputBuffers` the lead's.
+*Source:* `design/modes/HID.md` §2, §9, §10.
+
+**TM-26. What the MODE cell's design also turned down (Dec 2).** A shorter word or an icon (the
+dash alone is 116 px of cell at 1920 against 17 px of room, so the label and padding are the cost,
+not the word, and icons would replace the user's own words); shrinking the key further (it already
+shrinks to nothing and never forces a line); MODE over Flight at Flight's place (MODE would not be
+first, against Q2); MODE with Speed (Speed's value changes every second, and its unit widens the
+value column by 30 px). A new MODE word is measured in the band before it ships. *Who:* the cell's
+design (T177), Claude's, open to change. *Source:* `design/modes/MODE-CELL.md`, "Considered and
+rejected", "Decisions".
 
 ## 11. The Claude terminal
 
 **TL-1. A real terminal in the page, running Claude Code and nothing else**, started by the dashboard
 in the project root, so the user can alt-tab to it in quantum and ask with nothing typed first. *Who:*
 the user asked for it, Nov 27, after the build had started. *Turned down:* a read-only question box; a
-separate Windows Terminal window. *Source:* BUILD-HISTORY [§15][p15], [§4 item 17][p4term].
+separate Windows Terminal window. *Source:* BUILD-HISTORY §15, §4 item 17.
 
 **TL-2. Claude starts with the window**, ready when the user looks, at about 200 MB for the session.
 *Who:* the user, Nov 27. *Turned down:* Claude's recommendation, start on first use to save the
-memory. *Source:* BUILD-HISTORY [§15][p15].
+memory. *Source:* BUILD-HISTORY §15.
 
 **TL-3. xterm.js as its authors' pinned release file**, with its license and SHA-256 checked by a
 test; nothing fetched at run time. *Why a library:* a hand-written terminal would be the riskiest code
 in the project. *Who:* the user, Nov 27: one case decided under SP-3, not a rule for other libraries. *Turned down:*
-Node.js and a build from source. *Source:* BUILD-HISTORY [§15][p15], [§5][p5].
+Node.js and a build from source. *Source:* BUILD-HISTORY §15, §5.
 
 **TL-4. What the dashboard's Claude knows at start.** First `SCBOT.md`, added to the system prompt
 with a line saying no ramp-up runs unless asked. **Replaced** (Nov 30): a prompt of its own,
 `prompts/SCBOT-DASHBOARD.md`; its three questions answered: it writes memory and the game plan page
 when asked, it keeps play notes, and the guard labels it DASH-N (T105). *Who:* the user, both times
-(Nov 27; Nov 30); loading the brief without a ramp-up is Claude's design. *Source:* BUILD-HISTORY [§15][p15],
-[§12][p12] stage 4b.
+(Nov 27; Nov 30); loading the brief without a ramp-up is Claude's design. *Source:* BUILD-HISTORY §15,
+§12 stage 4b.
 
 **TL-5. Only the dashboard's own window reaches the terminal.** The window the shortcut opens gets a
 one-time key, traded for a cookie; a plain tab keeps every view and its terminal region says to open
 the window. *Why:* the page's token stops web pages, not local programs (review, Nov 27), and a
 browser extension allowed on every site could type into Claude (T020's reasoning). *Who:* the user,
 Nov 28, about 2:15 PM (the recommendation). *Turned down:* any page with the token; the window plus a
-check of each connection's process; the repo folder locked to the user. *Source:* BUILD-HISTORY [§15][p15],
-[§8][p8].
+check of each connection's process; the repo folder locked to the user. *Source:* BUILD-HISTORY §15,
+§8.
 
 **TL-6. Its settings stay in `config.json`, trusted as the user's own**; the refusal of risky
 arguments is best effort. *Who:* the user, Nov 28, about 7:50 PM (the recommendation). *Turned
-down:* a private settings file with an allow-list. *Source:* BUILD-HISTORY [§15][p15].
+down:* a private settings file with an allow-list. *Source:* BUILD-HISTORY §15.
 
 **TL-7. After a restart, a waiting Claude.** After a Windows restart the first window shows a waiting
 Claude; "continue or start new" only when a page was open at the restart (within 120 s). A
 conversation is continued by its own id, never `--continue`, which could take another session's in
 this folder. *Who:* the user, Nov 28, about 7:50 PM (the recommendation); the id rule Claude's design.
-*Turned down:* asking after every cut-off run. *Source:* BUILD-HISTORY [§15][p15], [§12][p12] stage 4b.
+*Turned down:* asking after every cut-off run. *Source:* BUILD-HISTORY §15, §12 stage 4b.
 
 **TL-8. Fenced on every side.** The program and its arguments come only from the settings; never with
 approvals off; a job object ends all it started; nothing it shows is kept; its output comes by
 `fetch()` with the token in a header, not in an address (review of stage 2). *Who:* Claude's design.
-*Source:* BUILD-HISTORY [§8][p8], [§12][p12] stage 4b.
+*Source:* BUILD-HISTORY §8, §12 stage 4b.
 
 **TL-9. Its region, and the window it holds open.** A column down the right in landscape (41 %, at
 most 780 px); a band across the bottom in portrait. **Replaced:** a band of 720 px (37.5 %), which
@@ -1804,7 +2056,7 @@ the user found too large: now a quarter (T108, Nov 30), with a 300 px floor in s
 for the close the RSI Launcher's exit makes: that one is made with the terminal in use too (TL-12,
 Dec 7). *Who:* the user
 asked for 20 to 25 % (Nov 30); Claude chose a quarter and the 300 px floor; the column and the hold,
-Claude's design. *Source:* BUILD-HISTORY [§11][p11]; [`CLAUDE.md`][claude], "The arrangements".
+Claude's design. *Source:* BUILD-HISTORY §11; [`CLAUDE.md`][claude], "The arrangements".
 
 **TL-10. Cleared to be on, with a switch on the page (S4).** The user cleared it once the panel was
 reviewed, provided they had a toggle, and has since used the switch (off in the live settings on Dec
@@ -1812,11 +2064,11 @@ reviewed, provided they had a toggle, and has since used the switch (off in the 
 no confirmation; closer spacing below 1200 px high. *Who:* the user, Nov 30: the clearance about
 11:26 AM, the switch shortly before 11:59 AM (On and the spacing as recommended; Off against the
 designer's advice to confirm). *Turned down:* asking "continue or new" at On; a confirmation before
-Off; a switch that waits for a restart. *Source:* BUILD-HISTORY [§15][p15], [Where the build stands][pwhere];
-[S4-terminal-switch.md, "Decisions"][s4d].
+Off; a switch that waits for a restart. *Source:* BUILD-HISTORY §15, "Where the build stands";
+`design/settings/S4-terminal-switch.md`, "Decisions".
 
 **TL-11. A quieter start**: no working folder shown and no prompt suggestions (T110). *Who:* the
-user's ask, Nov 30. *Source:* [`CLAUDE.md`][claude], stage 4b-A; [the top of BUILD-HISTORY][ptop].
+user's ask, Nov 30. *Source:* [`CLAUDE.md`][claude], stage 4b-A; the top of BUILD-HISTORY.
 
 **TL-12. The window closes with the RSI Launcher, the terminal in use or not** (T447). When the
 user quits the game and the RSI Launcher exits, the window the service opened is asked to close
@@ -1831,7 +2083,7 @@ Dec 7 at 6:21:22 PM the launcher exited while the terminal counted as in use (a 
 that finding; that the game's own close keeps the hold is the lead's reading of the answer. Stage
 L1's rule was already theirs (Dec 2: "SC Dashboard should exit when RSI Launcher exits only at
 that time"). *Source:* [`CLAUDE.md`][claude], "Closing with the RSI Launcher";
-[`design/modes/MODES.md`][modesd] §3.
+`design/modes/MODES.md` §3.
 
 **TL-13. The window closes with the RSI Launcher whoever opened it, and at once** (T452). When the RSI
 Launcher exits, the dashboard's window is asked to close whether this run of the service opened it, an
@@ -1840,29 +2092,44 @@ from (Chromium's own marker for `window.profile`), never by a title or a command
 window can be taken for it; a dashboard tab in the user's own browser is left alone. The exit is the
 first look that finds no launcher process, and a wait on the launcher's processes (a handle that can
 only wait) makes that look happen as the last one ends: the close is asked within a second, where it
-was 5 to 10 s. **This entry supersedes MODES.md's Decided Q3 of Dec 2** ("Which window the launcher
+was 5 to 10 s. **This entry supersedes the mode design's Decided Q3 of Dec 2** ("Which window the launcher
 closes: Only the window the service opened", the user), for the launcher's close. **Also replaced:**
 the two looks 5 s apart that rode through a restart of the launcher (T170, T191): a launcher that
 closes and comes back now closes the window; and "no handle to any process", for the launcher's
 processes alone (SV-6, none to the game's, stands). **Kept:** the game's own close stays with a window
 this run opened; a launcher that exits while the game runs waits for the game's exit (Q4); TL-12.
 **Two things that follow, told to the user:** a window opened by hand before play closes when the
-launcher restarts itself at its own start (MODES.md §3 records one closing and coming back 3.4 s
-later), and comes back with the game; and a window stays open when the service started after the
+launcher restarts itself at its own start (the mode design recorded one closing and coming back
+3.4 s later), and comes back with the game; and a window stays open when the service started after the
 launcher had already gone, because that run never saw a launcher exit. *Why:* on Dec 7 a service
 restarted in play at 7:12 PM owned no window, and at 7:31 PM the launcher's exit closed nothing
 **[seen]**. *Who:* the user, Dec 7 at about 7:31 PM: "can we please fix this so SC dashboard exits at
 the exact same time we kill the RSI launcher"; that a window opened by hand closes too: the user's
 answer, Dec 7, 2026, by 8:36 PM: "Yes, always close"; the recognition rule, the wait and the end of
 the ride-through, Claude's design (plan T452). *Source:* [`CLAUDE.md`][claude], "Closing with the RSI
-Launcher"; [`design/modes/MODES.md`][modesd] §3.
+Launcher"; `design/modes/MODES.md` §3.
+
+**TL-14. What the terminal switch's design turned down.** The switch restarting the service (a
+restart costs the token, the catch-up, the actions step and the window opened with the game, and a
+stop would end Claude for every change); registering the terminal's routes when the switch turns on
+(routes registered while the server runs make the guard's rule a matter of timing: a gate after the
+guard gives the same refusal without it); a plain 404 while off (the routes exist, and 503 with a
+reason says what is going on to a page served on a moment ago); loading xterm.js into a page served
+off, with a nonce in every page's policy (it widens every page's policy for a page that may never
+turn the terminal on); a switch control (`role="switch"`) in place of the two cells (a new kind of
+control in a pop-up whose other choices are cells); whether Claude runs, sent on the state stream
+(every page with the token reads that stream, and nothing needs it since Off has no confirmation);
+making the other eleven terminal settings live at the switch-on (not asked for, and a running
+conversation's program could then differ from the one it started with). *Who:* the switch's design
+(T101) and its review T104, Nov 30. *Source:* `design/settings/S4-terminal-switch.md`, "Deliberately
+left out", "Considered and turned down".
 
 ## 12. Tests and the build process
 
 **BP-1. One lead, a crew, and decisions asked with a recommendation.** The lead tells crew members
 what to do, then reviews and approves; each decision goes to the user as a question, recommendation
-first, recorded in BUILD-HISTORY §15. *Who:* the user asked for it orchestrated, Nov 27. *Source:* BUILD-HISTORY [How
-the build is run][prun]; memory `sc-dashboard-project`.
+first, recorded in this file. *Who:* the user asked for it orchestrated, Nov 27. *Source:* BUILD-HISTORY "How
+the build is run"; memory `sc-dashboard-project`.
 
 **BP-2. The crew's model, and the lead's.** Opus 5.5 at xhigh for every SCBOT session and crew
 member, the Architect included; Fable 5.2 only when the user names it (Nov 29, about 6:20 PM; no
@@ -1880,14 +2147,14 @@ handing out the work, not doing it; no reason was given for the exact numbers. *
 28, about 7:35 AM; `/compact` left open, Claude's default from the review of the prompts (Nov 28),
 kept by the user, Dec 2, about 4:32 PM (the recommendation). *Turned down:* blocking a typed
 `/compact` too, so that a session at its line can only close. *Source:* memory
-`scbot-crew-and-context-limits`; BUILD-HISTORY [Questions waiting][pq] row 2; the rules as they stand:
+`scbot-crew-and-context-limits`; BUILD-HISTORY "Questions waiting" row 2; the rules as they stand:
 `SCBOT.md`, `prompts/`.
 
 **BP-4. One piece, one fresh builder, one reviewer, one commit.** Builder, the lead's checks, a
 reviewer that tries to break it on a frozen copy, a fix round, the reviewer's confirmation by running,
 one commit pushed at once. Every review found real faults the tests had missed. *Who:* Claude's way of
 running it; a commit per stage is the user's ("keep shipping to git as you approve the work so its not
-one huge commit", Nov 27). *Source:* BUILD-HISTORY [How the build is run][prun].
+one huge commit", Nov 27). *Source:* BUILD-HISTORY "How the build is run".
 
 **BP-5. Reviews go to the Architect; security code as conformance.** Reviews moved from Workers to
 the Architect on Nov 28, because the user's description of that role names review; the user kept that
@@ -1898,7 +2165,7 @@ against the written design. *Who:* the move, Claude's reading of the user's role
 by the user, Dec 2, about 4:32 PM (the recommendation); for
 that one review, the user chose a conformance review on a Worker (T083, Nov 29); briefing every
 security review as conformance from the start is Claude's rule drawn from it. *Turned down:* reviews
-back with Workers, as on every stage before Nov 28. *Source:* BUILD-HISTORY [Questions waiting][pq]
+back with Workers, as on every stage before Nov 28. *Source:* BUILD-HISTORY "Questions waiting"
 row 1; memory `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`. *Since Dec 4*
 (the user; SCBOT-2's crew-roles change, `6cec919`): anything built or drawn is reviewed by a
 Reviewer (`scbot-reviewer`, Opus 5.5), a plan by a second Architect (Fable 5.2), and a Worker no
@@ -1909,7 +2176,7 @@ the user", cites BP-5 as the record.
 
 **BP-6. Habits the build learned.** A fix round goes to a fresh builder once the old one is past
 about 60 % of its context; the lead tests exactly the tree it commits; parallel builders work in git
-worktrees. *Who:* the lead, from what went wrong. *Source:* BUILD-HISTORY [How the build is run][prun].
+worktrees. *Who:* the lead, from what went wrong. *Source:* BUILD-HISTORY "How the build is run".
 
 **BP-7. Unfinished work is snapshotted to a branch**, `wip-dashboard`, after the privacy scan, and
 the branch is deleted once all of it is on `main`. The remote branch was deleted only with the
@@ -1918,13 +2185,13 @@ user's OK (first given Nov 28, 11:27 AM, after the permission system declined it
 clean up anything"), so the work-in-progress branch on GitHub, worktrees and their branches and
 scratch copies are removed without asking (`SCBOT.md`, "What needs no approval, and what does").
 *Who:* the user, Nov 27 ("make sure we keep pushing to git so nothing is lost"), each remote
-deletion until Dec 2, and the Dec 2 rule; the mechanism is Claude's. *Source:* BUILD-HISTORY [How
-the build is run][prun]; memory `sc-dashboard-project`; `SCBOT.md`.
+deletion until Dec 2, and the Dec 2 rule; the mechanism is Claude's. *Source:* BUILD-HISTORY "How
+the build is run"; memory `sc-dashboard-project`; `SCBOT.md`.
 
 **BP-8. Tests never touch the live dashboard or the game.** Temporary folders and free ports, never
 port 47826, the live data or the real scheduler; no test reaches the real `claude` or the user's
 running game (T141); test browsers stay out of Alt+Tab (T114, from the user's counts). *Who:*
-Claude's design and the reviews. *Source:* BUILD-HISTORY [§13][p13], [How the build is run][prun].
+Claude's design and the reviews. *Source:* BUILD-HISTORY §13, "How the build is run".
 
 **BP-9. A parallel runner and the test routine.** For a small change, the files it touches; the whole
 suite through `tests/run_parallel.py` before any stage or fix round lands (about 4 minutes at -j 10,
@@ -1933,23 +2200,24 @@ suite through `tests/run_parallel.py` before any stage or fix round lands (about
 
 **BP-10. Restart the live service without asking**, even with the game or the panel's Claude
 running: read `status` first, tell the user after. *Who:* the user, Dec 1, about 12:50 PM. *Source:*
-BUILD-HISTORY [How the build is run][prun].
+BUILD-HISTORY "How the build is run".
 
 **BP-11. One session for this plan.** From Nov 29 one session works on this plan only, and another
 holds the game plan page and the game memory it writes from. *Who:* the user, Nov 29, at 11:36 AM.
-*Source:* BUILD-HISTORY [the work queue][pqueue].
+*Source:* BUILD-HISTORY "the work queue".
 
 **BP-12. The end of the build.** The in-game checks wait for one session once telemetry, the
 terminal and its switch are done ("no rush", Nov 30); the flown test session, stage 5, comes once
 every feature is built (Dec 1, about 7:50 AM). The plan is kept whole as the build's history under a
-new name, with this file as the record of decisions (Dec 2, about 5:31 AM). **Replaced:** §16's last
-item, which said to cut the plan to a short record or delete it. *Who:* the user, each part.
-*Source:* BUILD-HISTORY [§15][p15], [§16][p16], [the top of BUILD-HISTORY][ptop].
+new name, with this file as the record of decisions (Dec 2, about 5:31 AM). **Replaced:** BUILD-HISTORY §16's last
+item, which said to cut the plan to a short record or delete it. **Replaced** (Dec 11): the plan files
+and the design folder left the tree; BP-15. *Who:* the user, each part.
+*Source:* BUILD-HISTORY §15, §16, the top of BUILD-HISTORY.
 
 **BP-13. The set-up list reaches GitHub over HTTPS only.** Where `README.md`'s fresh-install list
 fetches the repo, it uses `gh repo clone` or the HTTPS address, never SSH. *Why:* since Nov 27 this
 PC reaches GitHub only over HTTPS, signed in through the GitHub CLI, and holds no SSH key. *Who:*
-the user's instruction. *Source:* BUILD-HISTORY [§16][p16].
+the user's instruction. *Source:* BUILD-HISTORY §16.
 
 **BP-14. The tests read a fixed test fleet (Dec 7).** The dashboard's tests do not read the user's
 fleet: `tests/scdash_testlib.py` sets `SCDASH_TEST_FLEET` to `tests/fleet_fixture.json` (the eleven
@@ -1965,6 +2233,46 @@ one. *Why:* the fleet changes whenever the user buys or melts a ship, and on Dec
 broke 79 behavior tests that were about something else. *Who:* Claude's design (the Architect of
 T442), open to change. *Turned down:* pointing the tests at each new fleet (the next change breaks
 them again); a fixture copy of every reference table (eleven files to keep in step with the game).
+
+**BP-15. The build's plans and designs leave the tree (Dec 11).** The first build's plan and record
+(`BUILD-HISTORY.md`), the plan for every activity (`UPDATES.md`), the survey of what each activity
+leaves in the log (`SURVEY.md`) and the features' designs with their mockups and captures (`design/`,
+192 files) left the tree. They are in the repo's history at the tag `dashboard-build-plans`, which
+this file's head and `dashboard/CLAUDE.md`, "Where the rest is", name. Before they left, each was
+audited section by section against the kept docs: what was still in force and in no kept doc went in
+as an addition, a rule or behavior to [`CLAUDE.md`][claude] or [`STATE.md`][state], a stage's name to
+`CLAUDE.md`'s table of them, a decision to an entry here (SV-13, VW-48 to VW-56, PG-27, ST-12,
+ST-13, AC-7, TM-24 to TM-26, TL-14). No other tracked file cites them now; this file keeps them in
+its `*Source:*` fields, as history. The user's answers of Dec 11, about 8:15 AM, each the
+recommendation, through the lead: the crew's own ids (task ids such as T452, rulings such as U85,
+"plan T277") stay in comments and Claude docs, since they resolve in the crew's git-ignored notes on
+this PC, and only citations of the removed files were rewritten (Q2); the pointer is a named tag,
+not a commit hash (Q3); the root `README.md`'s "Status" is two short lists, "Confirmed in a ship"
+and "Loaded, not yet tried", with the history left to the issue log (Q4); and designs are no longer
+tracked (Q1, BP-16). *Why:* the user, Dec 11, about 7:50 AM: "lets clean up and remove any old plan
+files or update files we made on building the dashboard features - those should all be folded into
+the dashboard readme docs or whatever as well as shoring up the repo readme so it includes al the
+dashboard docs and info how to use it etc. remember the reop README and other human docs are meant
+for humans"; earlier that morning: "this is the time to wrap everything up". *Who:* the user; the
+fold as an audit and then additions, one writer per kept doc, Claude's design (plan T604). *Turned
+down:* leaving the citations and only adding the pointer (about 900 comments would cite files that
+are not there); a commit hash in place of the tag; a second sweep that takes the crew's ids out of
+every tracked file (well over a thousand more edits, for nothing a reader of the READMEs would see).
+*Source:* plan T604, its questions and the four audits' tables (`.claude/scbot/notes/T604/`,
+`T604-A1/`, `T604-A2/`, `T607/`, `T608/`, git-ignored).
+
+**BP-16. Designs are not tracked (Dec 11).** A new feature's design, its mockup and its captures go
+under the git-ignored `dashboard/data/design/<feature>/`, on this PC only, where drafts already went;
+what the user chooses from a design is recorded here, and the look they chose is the page as built
+(`web/style.css`), not a mockup. A design file therefore exists only on this PC: in the backup of
+the git-ignored folders, or nowhere. **Replaced:** the tracked design folder, whose
+mockup of direction B was the reference for the look (PG-1). *Why:* with the folder gone and the
+crew's prompts still sending a design there, it would grow back. *Who:* the user, Dec 11, about
+8:15 AM ("Untracked, local only", the recommendation), through the lead. *Turned down:* keeping
+direction B's mockup as a Designer's tracked starting point (one mockup that no longer matches the
+built page in every detail would stay the reference); keeping the 20 design files and removing only
+the mockups and captures (their citations would stay, and most of what the user asked to clean up).
+*Source:* plan T604's question Q1 (`.claude/scbot/notes/T604/QUESTIONS.md`, git-ignored).
 
 ## 13. Standing by default, not yet put to the user
 
@@ -1985,7 +2293,7 @@ answer is in the entry it changes, with *Who:* the user, Dec 2:
   (`timeline` printing shard names), AC-6 (its two) and TM-7 (the VTOL rule).
 - OP-5, toggle A's rows on the rig reference kept undated: RG-3.
 
-The history's [Questions waiting][pq] keeps the table they came from. **A new question** is added here
+The history's "Questions waiting" keeps the table they came from. **A new question** is added here
 as the next number, OP-6 on (a number is not used twice), in the shape the five had: what stands, then
 *Who* made it, *Recommended* (and whose), *The other way* (and what it costs), *Waits on it* and
 *Source*. It stands by default meanwhile, in force as built, and goes to the user with
@@ -1995,57 +2303,10 @@ in the root `CLAUDE.md` §6.
 
 ## Link targets
 
-Every link to `BUILD-HISTORY.md` (until Dec 2 `PLAN.md`) and the design files is defined here, so a
-renamed file changes one block.
+Every reference link to another doc of the repo is defined here, so a renamed file changes one
+block. The removed plan and design files are named in plain text, never linked (BP-15).
 
-[plan]: BUILD-HISTORY.md
-[ptop]: BUILD-HISTORY.md#side-screen-dashboard-the-plan-and-build-history
-[pwhere]: BUILD-HISTORY.md#where-the-build-stands
-[pexist]: BUILD-HISTORY.md#what-exists-on-main
-[pqueue]: BUILD-HISTORY.md#the-work-queue-in-order
-[ponly]: BUILD-HISTORY.md#only-the-user-can-do-these
-[pq]: BUILD-HISTORY.md#questions-waiting-for-the-user
-[pleft]: BUILD-HISTORY.md#left-open-by-reviews-and-builders
-[pref]: BUILD-HISTORY.md#reference-data-what-a-reader-must-know
-[prun]: BUILD-HISTORY.md#how-the-build-is-run
-[p1]: BUILD-HISTORY.md#1-what-this-is
-[p2]: BUILD-HISTORY.md#2-what-the-user-asked-for
-[p3]: BUILD-HISTORY.md#3-what-it-can-and-cannot-know
-[p4first]: BUILD-HISTORY.md#first-version
-[p4tel]: BUILD-HISTORY.md#with-the-telemetry-stream-its-own-stage-12
-[p4term]: BUILD-HISTORY.md#the-claude-terminal-its-own-stage-12-stage-4b
-[p4rig]: BUILD-HISTORY.md#the-rig-reference-part-of-stage-3s-views
-[p4base]: BUILD-HISTORY.md#the-base-color-designed-2026-11-28-not-built
-[p4act]: BUILD-HISTORY.md#the-rig-reference-the-games-actions-bound-and-not-bound-designed-2026-11-28-not-built
-[p4later]: BUILD-HISTORY.md#later-each-only-if-the-user-asks
-[p5]: BUILD-HISTORY.md#5-shape
-[p6]: BUILD-HISTORY.md#6-the-service
-[p7]: BUILD-HISTORY.md#7-idempotence
-[p8]: BUILD-HISTORY.md#8-safety
-[p9]: BUILD-HISTORY.md#9-performance
-[p10]: BUILD-HISTORY.md#10-data
-[p11]: BUILD-HISTORY.md#11-the-page
-[p12]: BUILD-HISTORY.md#12-build-order
-[p13]: BUILD-HISTORY.md#13-tests
-[p14]: BUILD-HISTORY.md#14-to-check-before-relying-on-it
-[p15]: BUILD-HISTORY.md#15-the-users-decisions
-[p16]: BUILD-HISTORY.md#16-when-it-ships
-[p17]: BUILD-HISTORY.md#17-out-of-scope
 [claude]: CLAUDE.md
 [state]: STATE.md
 [readme]: README.md
-[updates]: UPDATES.md
 [promptsq]: ../prompts/CLAUDE.md#questions-waiting-for-the-user
-[themeu]: design/theme/THEME.md#the-users-decisions
-[themeb]: design/theme/THEME.md#stage-b-overtaken-by-the-settings-design
-[setd]: design/settings/SETTINGS.md#decided-by-the-design-open-to-change
-[setq]: design/settings/SETTINGS.md#questions-for-the-user
-[s4d]: design/settings/S4-terminal-switch.md#decisions
-[act11]: design/actions/ACTIONS.md#11-the-users-decisions
-[act13]: design/actions/ACTIONS.md#13-considered-and-rejected
-[scanu]: design/scan/SCAN.md#the-users-decision
-[passd]: design/rig/PASS.md#decisions
-[passq]: design/rig/PASS.md#questions-for-the-user
-[pass5]: design/rig/PASS.md#the-five-questions-of-2026-11-28-row-9
-[modesd]: design/modes/MODES.md#decided-2026-12-02-about-855-am
-[modecell]: design/modes/MODE-CELL.md#decisions

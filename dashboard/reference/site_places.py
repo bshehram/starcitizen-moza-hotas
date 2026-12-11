@@ -1,7 +1,7 @@
 """The place reader: what each contract site of briefs.json is built of, read from the level data.
 
 The dashboard says of an on-foot contract's site "In the open", "Partly indoors" or "Indoors" from
-briefs.hand.json `sites`, entries typed by hand (UPDATES.md section 5.3.7). This tool is the evidence
+briefs.hand.json `sites`, entries typed by hand. This tool is the evidence
 behind them: it finds each site template's places in the game's object containers, classes every
 container a place is built of, and gives each site key one word. tests/test_site_places.py holds the
 hand entries to it (OS-R5, OS-R10), without reading Data.p4k.

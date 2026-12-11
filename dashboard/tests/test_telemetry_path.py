@@ -1,4 +1,4 @@
-"""One request path, forever (BUILD-HISTORY §8, §12 stage 6). The game's program file names 12 other
+"""One request path, forever (stage 6). The game's program file names 12 other
 local gRPC paths besides the stream (an editor query engine and a bridge with pause and resume
 commands) and 5.0 test builds add methods that make the game act; the dashboard must never be
 able to call any of them.

@@ -1,4 +1,4 @@
-"""Record to event: one small typed record per log marker (BUILD-HISTORY §3).
+"""Record to event: one small typed record per log marker.
 
 Copyright (c) 2026 archelium (support@archelium.com) for the parts marked "From CSR" below,
 used under the MIT License (see dashboard/THIRD_PARTY_NOTICES): several line patterns and the
@@ -7,13 +7,13 @@ file is this project's own.
 
 Every pattern here was checked against the user's own logs [seen: the 69 logs of 2026-11 in
 LIVE\\logbackups plus Game.log, read 2026-11-27]; counts are physical lines unless they say
-notices. Markers BUILD-HISTORY §3 lists as absent from those logs (`granted control token`, `<Actor
-Death>`) are not built on. Stage 3 adds the notices SURVEY.md recommends (a failed or withdrawn
+notices. Markers absent from those logs (`granted control token`, `<Actor
+Death>`) are not built on. Stage 3 adds more notices (a failed or withdrawn
 contract or objective, the law group, pay): their texts are in the game's files and other tools
 read them, but no log here has shown them yet, so each is marked unverified where it is defined.
 
 Every event carries its session (the log's first line) and the byte offset of its first line:
-together they are its identity (BUILD-HISTORY §7). `t` is the line's own UTC time in seconds since the
+together they are its identity. `t` is the line's own UTC time in seconds since the
 epoch, never the time it was read.
 
 What an event may hold: other players' names (a killer, a ship channel's owner) stay in events
@@ -259,10 +259,10 @@ class MissionEnded(Event):          # `<EndMission> ... MissionId[..] ... Comple
     completion: str
     reason: Optional[str]
     # Nothing else of the line is kept: it also prints the user's handle and player id
-    # (`Player[..] PlayerId[..]`), which no event, sample or test holds (UPDATES §6.3).
+    # (`Player[..] PlayerId[..]`), which no event, sample or test holds.
 
 
-# Stage FW4 (UPDATES §6.3): the two push lines of the game's mission service [seen: 4.10.3 logs,
+# Stage FW4: the two push lines of the game's mission service [seen: 4.10.3 logs,
 # 2026-12-05]. Only the fields below are read; `created` and every other part of the line are not.
 @_event("objective_upserted")
 class ObjectiveUpserted(Event):     # `<ObjectiveUpserted> ... mission_id <id> - objective_id <id> - state <WORD> - ... flags=A|B|`
@@ -408,9 +408,9 @@ class ObjectiveComplete(Event):
     objective_id: Optional[str]
 
 
-# Stage 3, from dashboard/SURVEY.md. None of these is in the project's record of the user's logs:
+# Stage 3. None of these is in the project's record of the user's logs:
 # each text is in the game's global.ini [game] and read by other tools [ref], so every line shape
-# is unverified until a session logs it (SURVEY.md, "To check in the user's first real sessions").
+# is unverified until a session logs it.
 @_event("contract_failed")
 class ContractFailed(Event):        # "Contract Failed: <title>" (mobiGlas_ui_MissionEvent_Fail)
     title: str
@@ -625,8 +625,8 @@ NOTICE_RE = re.compile(r'^Added notification "(.*?)" \[(\d+)\]', re.S)
 NOTICE_OPEN_RE = re.compile(r'^Added notification "(.*)', re.S)
 # From CSR sc_livelog.py line 36 (NOTIF_MISSION_RE). Changed: upper-case hex accepted too.
 NOTICE_MISSION_RE = re.compile(r"MissionId: \[([0-9a-fA-F-]{1,40})\], ObjectiveId: \[([^\]]{0,200})\]")
-# From CSR sc_livelog.py lines 84-90 (`clean`): the markup a community language pack adds
-# (BUILD-HISTORY §3). Changed: the patterns joined into one, and the rank markup bounded (40 characters,
+# From CSR sc_livelog.py lines 84-90 (`clean`): the markup a community language pack adds.
+# Changed: the patterns joined into one, and the rank markup bounded (40 characters,
 # no "[" inside): unbounded, a notice of 60 KB of "[" took 43 s (stage 3 review).
 MARKUP_RE = re.compile(r"</?EM\d>|\[BP\]\*?|\[[^\]\[]{0,40}\bRep\]\*?")
 
@@ -965,7 +965,7 @@ def _h_end_mission(rec, base):
         return MissionEnded(*base, m.group(1), m.group(2), m.group(3))
 
 
-# Stage FW4 (UPDATES §6.3): the push lines, anchored on their own words. Ids are bounded runs with
+# Stage FW4: the push lines, anchored on their own words. Ids are bounded runs with
 # no space (an objective id can be `pickup_<uuid>_0` or `phase_<uuid>` [seen]); a state word is
 # upper case and underscores. Neither pattern reads anything else of the line.
 OBJECTIVE_PUSH_RE = re.compile(
@@ -1117,7 +1117,7 @@ NOTICE_KINDS = [
     (re.compile(r"^Contract Complete:\s*(.+)$"), lambda b, m, mid, oid: ContractComplete(*b, m.group(1), mid)),
     (re.compile(r"^New Objective:\s*(.+)$"), lambda b, m, mid, oid: ObjectiveNew(*b, m.group(1), mid, oid)),
     (re.compile(r"^Objective Complete:\s*(.+)$"), lambda b, m, mid, oid: ObjectiveComplete(*b, m.group(1), mid, oid)),
-    # Stage 3 (SURVEY.md §0.6): each of these has to be matched here, before the catch-all, or a
+    # Stage 3: each of these has to be matched here, before the catch-all, or a
     # long one would be taken for a tutorial tip and dropped from the feed. Unverified shapes.
     (re.compile(r"^Contract Failed:\s*(.+)$"), lambda b, m, mid, oid: ContractFailed(*b, m.group(1), mid)),
     (re.compile(r"^Contract Withdrawn:\s*(.+)$"), lambda b, m, mid, oid: ContractWithdrawn(*b, m.group(1), mid)),
@@ -1155,7 +1155,7 @@ NOTICE_KINDS = [
      lambda b, m, mid, oid: Injury(*b, m.group(1), m.group(2), _int(m.group(3)))),
     (re.compile(r"^Regeneration - Location"), lambda b, m, mid, oid: RegenSet(*b)),
     (re.compile(r"^Medical Bed:"), lambda b, m, mid, oid: MedicalBed(*b)),
-    # Stage FW4 (UPDATES §7.1, §7.3), anchored on the game's own words [game: global.ini of 4.10.3,
+    # Stage FW4, anchored on the game's own words [game: global.ini of 4.10.3,
     # read 2026-12-05; none seen in a log]: cargo_notify_transfer "Cargo Transfer Complete",
     # cargo_notify_interrupt_obstruction "Cargo Transfer Interrupted: Loading Area Obstruction",
     # cargo_notify_removal "Cargo Repossessed: Failure to Collect", hud_enter_hostile_territory
@@ -1580,7 +1580,7 @@ FAMILY_WORDS = {f: w for f, _, w, _ in FAMILIES}
 FAMILY_CANDIDATES = {f: c for f, _, _, c in FAMILIES}
 
 
-# The table (BUILD-HISTORY §9): key -> handler. Only lines whose key is here are ever decoded.
+# The table: key -> handler. Only lines whose key is here are ever decoded.
 TAG_HANDLERS = {
     "SHUDEvent_OnNotification": _h_notice,
     "CEntityComponentShipListProvider::SetVehicleSpawningInformations": _h_spawn_info,

@@ -1,6 +1,5 @@
-"""Cargo with trade on the page (dashboard/UPDATES.md phase 4, stage CG2 part A2; requirement UP-R45 for
-Cargo's trade blocks, Travel and Selling; the design dashboard/design/updates/cargo/CARGO.md, DECISIONS
-VW-41, PG-17 as widened; rulings U106 to U109).
+"""Cargo with trade on the page (stage CG2 part A2: Cargo's trade blocks, Travel and
+Selling; DECISIONS VW-41, PG-17 as widened; rulings U106 to U109).
 
 What is checked, in headless Edge over the DevTools protocol (started through tools/headless.py by the
 harness), on one service on run_a.log whose Cargo, Travel and Selling views are fed models made in-process
@@ -47,11 +46,11 @@ import test_page_browser as T
 import test_page_cargo as C
 
 BASE = "b5cf74d"                      # main when stage CG2 part A2 began (part A1 on it)
-BARE = {"P-on": (1080, 1103), "P-off": (1080, 1583), "L-on": (1140, 891), "L-off": (1920, 891)}   # no seat (CARGO.md)
+BARE = {"P-on": (1080, 1103), "P-off": (1080, 1583), "L-on": (1140, 891), "L-off": (1920, 891)}   # no seat
 CG1B = ("goods", "goods_from", "goods_line", "buy_here", "trades")
 
 # ---------------------------------------------------------------------------------- the design's words
-# (dashboard/design/updates/cargo/build.py, G1 to G7, H6, V1 to V4; every name and figure invented)
+# (the design's G1 to G7, H6, V1 to V4; every name and figure invented)
 RMC, PL40 = C.RMC, C.PL40
 FROM = "UEX, newest Dec 2"
 LINE = "Your picks · 4:11 PM"
@@ -282,7 +281,7 @@ BARE_IDS = {"g1-bare", "g2-bare", "g3-bare", "g4-bare", "v3", "v4"}
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class CargoTradeInTheBrowser(unittest.TestCase):
-    """UP-R45 for Cargo's trade blocks, Travel and Selling (stage CG2 part A2): the design's screens from models made in-process."""
+    """Cargo's trade blocks, Travel and Selling (stage CG2 part A2): the design's screens from models made in-process."""
 
     @classmethod
     def setUpClass(cls):

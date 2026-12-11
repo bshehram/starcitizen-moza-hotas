@@ -17,7 +17,7 @@ What a log line looks like [seen: 69 logs from 2026-11, 545,399 lines]:
   pieces of a record whose text held a line break.
 - 7,983 lines (1.5%) have no time at all: inner lines of multi-line debug dumps. Skipped.
 
-The one cheap test (BUILD-HISTORY §9): take the tag after the time prefix (or the first bracket name, or a
+The one cheap test: take the tag after the time prefix (or the first bracket name, or a
 fixed prefix for level-less markers) and look it up in a table. Every other line is dropped there,
 before any decoding or regular expression.
 

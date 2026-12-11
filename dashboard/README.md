@@ -312,7 +312,12 @@ The dashboard decides by a fixed order of rules, the first that fits winning:
 pick a place in the place chooser when the log does not say where you are; after a log-in it offers
 the place you were last seen at, which one click takes. Mining then shows your picked ores as cards
 (half cards from four picks on), or with nothing picked the place's rarest ores first, each with
-where else it is found, its best price, what it crafts and the refinery bonus; Travel says what the
+where else it is found, its best price, what it crafts and the refinery bonus. A picked ore's card
+(and its row in the ore table, opened) also has its **best spots**, its top three places to mine it
+with the share of rocks there and a refinery with its distance, and its **MODULES** line: the mining
+modules to fit for that ore, and the sets to change to when a rock reads impossible, with how much
+harder a rock each can break ("?" where it cannot be worked out). The MODULES line is worked out
+for the Drake Golem's Pitman laser. Travel says what the
 destination holds of them, Refinery and Selling list them with this station's bonus and price, Now
 gives a digest of the place, and Idle lists your picks. While a plan run gives Mining its targets, a
 switch over the cards shows your picks instead.
@@ -320,10 +325,11 @@ switch over the cards shows your picks instead.
 **The control blocks are the author's MOZA bindings.** Travel, Mining, Salvage, Combat and Cargo
 list the controls for the job in hand, and Travel's arrival steps can say, for example, "Turn the
 mode knob to Mining (knob detent 4)". Those controls are this repo's MOZA profile (`MOZA.xml`), the
-same on every PC, whatever hardware and bindings you fly with, and no setting hides them yet: on
-other hardware, read them as the author's, not yours.
+same on every PC, whatever hardware and bindings you fly with: on other hardware, read them as the author's, not yours, or hide them: **Rig controls**, Hide, in the
+settings pop-up leaves them off those views, and their other blocks get the room.
 
-You can always pick a view by hand ([The desk panel](#the-desk-panel-and-hand-picks)). Each view
+You can always pick a view by hand ([The desk panel](#the-desk-panel-and-hand-picks)), and one
+view, **Crafting**, is never chosen by a rule: you pick it yourself. Each view
 fits itself to its window: when room runs out it drops its least important blocks first, and a list
 it shortens says how many rows it left out ("+ 3 more"). Only a very small window makes a view
 scroll.
@@ -344,7 +350,8 @@ your plan's run legs.
 
 *From a real session with an example plan.*
 
-**Mining**, at a mining spot or in a mining ship: your plan's targets, and the scan readings the
+**Mining**, at a mining spot or in a mining ship: your plan's targets, or your picked ores as cards
+with their best spots and MODULES line (*Without a plan*, above), and the scan readings the
 place can give, from the game's own records, sorted so that a number on your ship's scanner can be
 looked up at a glance: each ore's rocks at each cluster size, with your targets and anything within
 1 % of them marked. The dashboard cannot read the scanner itself: you read the number off the
@@ -363,7 +370,18 @@ exists yet, so this view has been seen only staged.
 
 *Staged from one of the repo's test logs, with an example plan.*
 
-**Combat**, on a combat contract: the contract's current objective first, then the tally. Downed
+**Combat**, on a combat contract: the contract's current objective first, with its pay, marked
+"est." when it is a community estimate rather than the game's own figure (the line under it names
+the estimate's source and date). Beside it, what the game's records hold about the contract: whether
+it can be flown alone ("Not soloable" when not), what to expect (waves, the groups you will meet,
+how many people), when the targets are marked, and on foot the site, read "In the open", "Partly
+indoors", "Indoors" or "?" (not known), and whether its own people are hostile. In a ship it shows
+the tally of the fight (destroyed, crippled, lost, the newest three by name), your ship's stock
+guns, missiles and shields from the game's records, and, with the ship band, the countermeasures
+left; on foot, where you left your ship. Your newest crime shows with its weight, felony or
+misdemeanor. With no contract held, it shows a card for each contract family you picked in the
+contract table ([The desk panel](#the-desk-panel-and-hand-picks)), so you can see what each would
+bring before you accept one. Downed
 or dead on a combat contract, it turns to the downed screen under the red alert; with no combat
 contract the dashboard shows Now under that alert instead.
 
@@ -372,8 +390,14 @@ contract the dashboard shows Now under that alert instead.
 
 *Both staged from the repo's test logs.*
 
-**Cargo**, on a hauling or courier contract: the current stop (what to load or unload there),
-the contract's stops, your ship's cargo grid against the haul, and what you earned this session.
+**Cargo**, on a hauling or courier contract, or for two hours after a commodity buy: the current
+stop (what to load or unload there), the stops of every cargo contract you hold, grouped by place,
+with what is still to deliver against your ship's cargo grid, the haul the game's records give the
+contract shown, its pay ("est." as on Combat), and what you earned this session. For trading: a
+card for each good you picked in the goods table, with its buy and sell prices, the margin and an
+estimate for your ship's grid; with no good picked, what the terminal where you stand sells that
+pays more elsewhere; and this session's commodity buys and sales. Travel, in turn, says which
+drop-offs and pickups wait at the destination, and what its terminals buy and sell of your goods.
 
 <a href="screenshots/view-cargo-portrait.png"><img src="screenshots/view-cargo-portrait.png" width="360" alt="The Cargo view"></a>
 
@@ -382,17 +406,34 @@ the contract's stops, your ship's cargo grid against the haul, and what you earn
 **Mission**, on any other contract: the contract and its objectives with the current one marked,
 "Go next" (where the current objective sends you), and your other active contracts.
 
+**Contracts**, when you hold two or more contracts of different kinds and have worked none since
+the newest accept: the contract tracker. Every contract you hold, a row each: its objective, its
+progress, where it sends you, its pay and reputation, and the game's records on it (lawful or not,
+whether it can be flown alone). The one the dashboard follows is marked. **Pin** on a row makes the
+dashboard follow that contract, and its kind's view comes back; **Unpin** gives the choice back.
+
 <a href="screenshots/view-mission-portrait.png"><img src="screenshots/view-mission-portrait.png" width="360" alt="The Mission view"></a>
 
 *Staged from one of the repo's test logs.*
 
-**Refinery**, at a plan leg at a refinery: your refinery orders and their countdowns.
+**Refinery**, at a plan leg at a refinery, or at a station with a refinery after you mined (rule
+11): your refinery orders and their countdowns.
 
 <a href="screenshots/view-refinery-portrait.png"><img src="screenshots/view-refinery-portrait.png" width="360" alt="The Refinery view"></a>
 
 *From a real session with an example plan.*
 
-**Selling**, at a place your plan has a sell list for: the list, and what you sold there this
+**Crafting**, by hand only (the desk panel): a card for each blueprint you picked in the blueprint
+table, up to four. Each card gives the blueprint's kind and craft time, what it needs (each ore or
+part with its amount and lowest quality, where the ore is found and its refinery bonus, and the
+needs the recipe lets you choose between marked "A choice"), which qualities move which of the
+item's figures, and the contract families that hand the blueprint out, with the chance. Two
+buttons act on it: **Pick its ores** picks the card's ores for Mining and the ore table (in place of
+yours when that would pass six), and **Start a timer** adds a quick timer for the craft time. A
+contract family's row opens the contract table on it. With nothing picked, the view shows the
+blueprint table itself.
+
+**Selling**, at a place your plan has a sell list for, or after a sale (rule 11): the list, and what you sold there this
 session. The log gives a commodity sale's quantity as a bare number with no unit, so the view
 shows it "as logged" ("Sold Quantanium (12 as logged) for 104,300 aUEC").
 
@@ -402,9 +443,16 @@ shows it "as logged" ("Sold Quantanium (12 as logged) for 104,300 aUEC").
 
 **Now**, everywhere else: your plan's next step, the materials it needs, what the plan says to do
 here, and the soonest timer. Without a plan it shows where you are, your latest contract and your
-timers.
+timers. While you are injured, a line under its top row names the newest injury ("Severe injury:
+left arm, tier 2") until a med bed or a respawn clears it; and in its "Picked" block, the
+blueprints you picked get a line each with what they need ("+N more" past two).
 
-**Idle**, with no game running: a summary of your last session.
+**Idle**, with no game running: a summary of your last session (how long you played, the places,
+contracts done, aUEC from sales, deaths). With [the session recorder](#optional-the-session-recorder)
+on, a **Last known** block gives your balance and the ship you last sat in, with its fuel, each
+with the time it was last read. A fleet block says where each ship of the fleet was last seen in
+the log: retrieved, destroyed, or the place you left its seat, with the time. The fleet is the
+author's, the `fleet` list in `dashboard/reference/ships.hand.json`.
 
 <a href="screenshots/view-idle-portrait.png"><img src="screenshots/view-idle-portrait.png" width="360" alt="The Idle view with the last session's summary"></a>
 
@@ -425,6 +473,12 @@ committed or a fine (amber, 5 and 3 min), a vehicle impounded (amber, 10 min), a
 withdrawn (amber, 5 min), a severe or critical injury (amber, 5 min), a ship lost (amber, 5 min),
 a server crash (red) or an inactivity kick (amber, 5 min), a refinery work order complete (green,
 10 min), a blueprint received (green, 5 min), and pay received (green, 2 min).
+
+**The x.** An alert, the plan's note and a pop-up message each carry a small gray **x**: a click
+hides the box while the same thing still holds. It shows again when it changes or comes back later,
+and nothing new is ever hidden. The dashboard keeps
+what you dismissed in its saved state, so a reload, a restart and a second window all agree. The
+"+N more" line, the red "no connection" banner and the notes that belong to one screen have no x.
 
 **Timers** are of two kinds. Your plan's timers (a refinery order's ready time, for example) come
 from the plan file. **Quick timers** you add yourself from the desk panel, with a name if you like
@@ -451,6 +505,28 @@ The **menu** button in the status strip opens the desk panel:
   one way to the ore table and one **Clear**. Below them come the contract families, the goods and
   the blueprints you picked in their own tables, each with the way to its table and its own
   **Clear**, and the contract you pinned, if any, with the way to the Contracts view and a **Clear**.
+
+**What each pick does.** You pick in four tables, each opened from **Picked**:
+
+- **The ore table** (also **Ores** in Mining's head): every ore, with where it is found, its best
+  price, what it crafts and its refinery bonus. Tick up to six, each with a lowest quality (600 to
+  950, or any), and pick a place in the place chooser when the log does not say where you are. An
+  opened row shows the ore's best spots and its MODULES line. Mining shows your ores as cards, and
+  Travel, Refinery, Selling, Now and Idle say what they mean there
+  ([Without a plan](#the-views-and-when-each-shows), above).
+- **The contract table**: every contract family in the game's records, with who gives it, what it
+  needs, whether it can be flown alone, its risk and its pay ("est." where it is a community
+  estimate, with the source and date in the table's head). Tick up to six, each with a hardest tier
+  if you want one. The **Solo** filter, on when the table opens, hides the families that cannot be
+  flown alone at all. Combat shows the families you picked as cards while you hold no contract.
+- **The goods table** (also from Cargo's head when it has nothing else to show): every commodity,
+  with its buy and sell prices and their dates, and the filters **Sold here** and **Bought here**.
+  Cargo shows a card for each good you picked, and Travel and Selling say what the destination's
+  and this place's terminals pay for them.
+- **The blueprint table**: every player blueprint, with its kind and craft time, a name search, and
+  the filters by kind and **Has a contract family**. Pick up to four: the Crafting view shows them.
+
+And on the Contracts view, **Pin** on a contract makes the dashboard follow it.
 
 **Live**, in the strip, gives the choice back to the dashboard. A click the service could not
 take is said at the bottom right of the page for a few seconds, and the controls are free again.
@@ -687,6 +763,13 @@ player usually changes:
 | `rig_input.enabled` | `false` | `true` reads the MOZA rig's mode buttons ([Rig reader](#optional-the-rig-reader-moza-only)). |
 | `record.enabled` | `false` | `true` keeps a recording of each run of the game ([Session recorder](#optional-the-session-recorder)). |
 | `terminal.enabled` | `false` | The Claude terminal (also in the pop-up). `terminal.program`, `terminal.brief` and the rest are in [Claude terminal](#optional-the-claude-terminal). |
+
+The other keys of `config.example.json` are for tuning, and its own text explains each: the game's
+program name (`game_process`), how often the log is read, the game looked for and the state saved,
+the size of `data/service.log`, how many session summaries are kept (`sessions_keep`), and the
+Claude terminal's other settings. Only the five settings of the pop-up and `record.enabled` are
+taken while the service runs; for every other one, run `stop` and `start`
+after the change.
 
 ### Settings file details
 
@@ -1123,7 +1206,7 @@ line (`--no-validator` skips it).
 ```powershell
 python dashboard/scdash.py record                 # the newest recording: the merged timeline (LOG, RIG, RULE, PAGE, TEL, SVC, CAP)
 python dashboard/scdash.py record --list          # every recording: start, length, lines, dropped, how it ended, its log, captures
-python dashboard/scdash.py record --checks        # 54 checks of the rig and the dashboard against the game, each with its verdict and evidence
+python dashboard/scdash.py record --checks        # 69 checks of the rig and the dashboard against the game, over every recording, each with its verdict and evidence
 python dashboard/scdash.py record --checks --no-validator   # the same without running tools/validate_actionmaps.py
 python dashboard/scdash.py last                   # the game's state when it was last known: balance, ship, fuel, place, each with its time
 python dashboard/scdash.py last --all             # the same with every other value the recording kept
@@ -1176,7 +1259,7 @@ look when something else is wrong.
 Everything git tracks is on GitHub. These are not, and need a backup:
 
 - **`dashboard\data\`**, the whole folder: your settings (`config.json`), the saved state with your
-  quick timers, the session records, your plan (`plan.json`), the service's log and the record of
+  quick timers, picks and dismissed alerts, the session records and recordings, your plan (`plan.json`), the service's log and the record of
   what `install` did.
 - Anything else of your own you keep in the repo's git-ignored folders.
 
@@ -1186,6 +1269,10 @@ first (`python dashboard\scdash.py stop`), so no file is copied half written. Th
 
 If the repo sits inside the game's folder (step 2's second way), deleting the game's `USER` folder,
 which a game patch sometimes asks for, deletes the repo with it: back up first.
+
+If you use Claude Code in this repo, put the repo back at the same path: Claude Code keeps a
+project's memory in a folder named after the project's path, so a repo at a new path starts with
+none.
 
 On the new install, follow [Install](#install), and copy the backed-up `dashboard\data\` into the
 repo after step 2, before the service first starts. What in it refers to the old install sorts
@@ -1242,9 +1329,9 @@ another program holds it, the dashboard waits.
 The code that came from other open-source projects (CSR; xterm.js for the terminal; the Oklab color
 matrices behind the base color) is credited, with each license, in
 [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES). What was decided while the dashboard was built, and
-why, is in `DECISIONS.md` in this folder; the plan it was built from, with a record of each build
-session, is kept whole in `BUILD-HISTORY.md`; and the working notes for changing the code are in
-this folder's `CLAUDE.md`. How the screenshots in this guide are made, and checked for anything
+why, is in `DECISIONS.md` in this folder, and the working notes for changing the code are in this
+folder's `CLAUDE.md`. The plans and designs it was built from are in the repo's history, at the tag
+`dashboard-build-plans`. How the screenshots in this guide are made, and checked for anything
 personal before they are committed, is in [the screenshots' README](screenshots/README.md).
 
 Back to the [project README](../README.md).

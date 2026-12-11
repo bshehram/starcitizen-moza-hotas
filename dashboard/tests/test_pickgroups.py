@@ -1,8 +1,7 @@
-"""The pick groups beside P1's picks (dashboard/UPDATES.md §5.2, §5.5, §6.4; stage FW1): the stored
-groups and the pin read with bounds (UP-R3), the fullest block through P1's carry rule (UP-R3, §10
-item 9), a missing table judging nothing (UP-R4), goods' `over` (UP-R5), the pin's `waiting` and
-`dropped` (UP-R6), the payload keys in every build (UP-R7, R8), the hardest tier (UP-R55's first
-two clauses), a key read back in the table's spelling (§10 item 2), and the goods group's `here` and
+"""The pick groups beside P1's picks (stage FW1): the stored groups and the pin read with bounds,
+the fullest block through P1's carry rule, a missing table judging nothing, goods' `over`, the pin's
+`waiting` and `dropped`, the payload keys in every build, the hardest tier, a key read back in the
+table's spelling, and the goods group's `here` and
 `here_name` (stage CG1b part L, ruling U111). The three routes, the
 operations across the service and the service removing a dropped pin are in tests/test_wiring.py
 (`PickGroupRoutes`, `PickGroupsInService`).
@@ -136,7 +135,7 @@ def caught(**kw):
     return dict({"caught_up": True}, **kw)
 
 
-# ---------------------------------------------------------------------------- UP-R3: read with bounds
+# ---------------------------------------------------------------------------- read with bounds
 
 class CleanTest(unittest.TestCase):
     JUNK = (None, 0, 1.5, float("nan"), True, "x", "", [], [1], {}, {"items": "x"}, {"items": {}},
@@ -227,7 +226,7 @@ def fullest(ch):
 
 
 class FullestBlockTest(unittest.TestCase):
-    """UP-R3, §10 item 9: the fullest block of the four groups is far under P1's 16 KB, and P1's
+    """The fullest block of the four groups is far under P1's 16 KB, and P1's
     `clean` (as on `main`: KNOWN_KEYS cut back to its four) carries all four through unchanged."""
 
     def test_under_16_kb_and_carried_whole_by_p1s_clean(self):
@@ -249,7 +248,7 @@ class FullestBlockTest(unittest.TestCase):
             self.assertEqual([w for w in p1_left if w.startswith("a picks key")], [])
 
 
-# ---------------------------------------------------------------------------- UP-R4: a missing table
+# ---------------------------------------------------------------------------- a missing table
 
 class MissingTableTest(unittest.TestCase):
     STORED = {"contracts": group([{"key": FAM, "up_to": "Hard"}]), "goods": group([{"key": "Titanium"}], over=None),
@@ -293,7 +292,7 @@ class MissingTableTest(unittest.TestCase):
 
 class PayloadTest(unittest.TestCase):
     def test_every_new_key_in_every_build_never_null_and_pure(self):
-        """UP-R7, R8."""
+        """Every new payload key is present, and a user block without them reads as nothing picked."""
         log = Log()
         keys = {"contracts", "goods", "crafts", "pin", "catalog_revs"}
         for user in (None, {}, {"picks": {"ores": []}}, {"picks": {"goods": group([])}}):
@@ -351,7 +350,7 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual((ok, len(kept), left), (True, 1, 1))
 
 
-# ---------------------------------------------------------------------------- UP-R55, §10 item 2
+# ---------------------------------------------------------------------------- `up_to`, and a key in the table's spelling
 
 class TierTest(unittest.TestCase):
     def test_the_route_refuses_a_word_that_is_not_one_of_the_seven(self):
@@ -390,7 +389,7 @@ class TierTest(unittest.TestCase):
 
 
 class RefusalOrderTest(unittest.TestCase):
-    """§5.8's refusals after the body's fields, in order (the routes add the body's fields and
+    """The routes' refusals after the body's fields, in order (the routes add the body's fields and
     `no such group` in tests/test_wiring.py)."""
 
     def refused(self, name, items, ref=None):
@@ -449,7 +448,7 @@ class RefusalOrderTest(unittest.TestCase):
         return None
 
 
-# ---------------------------------------------------------------------------- UP-R5: goods' over
+# ---------------------------------------------------------------------------- goods' over
 
 class GoodsOverTest(unittest.TestCase):
     def test_picks_show_until_a_trade_run_is_current_then_the_switch_holds_while_it_is(self):
@@ -626,7 +625,7 @@ class GoodsHereTest(unittest.TestCase):
         self.assertNotRegex(g["here_name"], "[\x07\N{RIGHT-TO-LEFT OVERRIDE}]")
 
 
-# ---------------------------------------------------------------------------- UP-R6: the pin
+# ---------------------------------------------------------------------------- the pin
 
 def pinned(mid=M1, at_event=None):
     return {"picks": {"pin": {"mission": mid, "at": "2026-11-30T16:20:00.000Z", "at_event": at_event}}}

@@ -1,4 +1,4 @@
-"""`open` and `shortcut` (BUILD-HISTORY §6, §11 "Opening the window", §12 stage 4), and the opener they
+"""`open` and `shortcut` (stage 4), and the opener they
 share with the service (`window.open_window`).
 
 No test starts a real browser or shows a window: every `open` is given a stand-in "browser" (a
@@ -567,8 +567,8 @@ class TicketThroughOpen(OpenCase):
         self.assertEqual(h.request(self.inst.port, "POST", "/api/terminal/enter", hd, {"ticket": ticket})[0], 403)
 
     def test_with_the_terminal_off_the_address_carries_a_ticket_all_the_same(self):
-        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md, "The window's key,
-        whatever the switch"; T083's P2 stops holding): `open` writes a ticket whenever the instance
+        """Changed on purpose by stage S4 (T083's P2 stops holding):
+        `open` writes a ticket whenever the instance
         keeps a window key, the switch off included, and the ticket is good at `enter` while it is
         off, so the window works the moment the terminal is turned on."""
         r = self.open()
@@ -1217,7 +1217,7 @@ def at(place):
 
 
 class LayoutSetting(unittest.TestCase):
-    """T059 (SETTINGS.md question 4, answered yes by the user on 2026-11-29): with the Layout
+    """T059 (the user's yes of 2026-11-29): with the Layout
     setting forced to Landscape or Portrait, a window on the main screen takes that shape; the
     flags shape it whatever the setting says, and the page is then said to be drawn smaller; a
     second display is unchanged; anything else is today's window, byte for byte."""
@@ -1382,7 +1382,7 @@ class LayoutSetting(unittest.TestCase):
         self.assertIsNone(window.drawn_at("portrait", (1080, 1080)))
 
     def test_drawn_at_is_the_pages_own_percentage(self):
-        self.assertEqual(window.drawn_at("portrait", (1920, 1080)), 56)       # SETTINGS.md: 56 %
+        self.assertEqual(window.drawn_at("portrait", (1920, 1080)), 56)       # the design's 56 %
         self.assertEqual(window.drawn_at("landscape", (1080, 1920)), 56)
         self.assertIsNone(window.drawn_at("portrait", (1080, 1920)))
         self.assertIsNone(window.drawn_at("landscape", (1920, 1080)))

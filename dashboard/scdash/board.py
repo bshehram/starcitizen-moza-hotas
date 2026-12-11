@@ -32,7 +32,7 @@
   idle model's `last_known`; the payload that failed to build has `last` None.
 
 A pure function of those: the same inputs give the same payload. It reads no clock and no
-file except the reference tables (loaded once, BUILD-HISTORY §9). The payload changes with `now` only at
+file except the reference tables (loaded once). The payload changes with `now` only at
 the moments `next_change_ms` names (an alert expiring, a timer coming due), so the service
 rebuilds it when the state changed or when that moment has passed, and not every second.
 
@@ -45,7 +45,7 @@ route.
 
 Its keys are described in dashboard/STATE.md. Every text in it has gone through the state's
 scrubber: other players' names read "another player", the user's handle "you", and no control
-or bidi character survives (BUILD-HISTORY §8).
+or bidi character survives.
 """
 from . import alerts as alertlib
 from . import dismiss
@@ -68,7 +68,7 @@ MIN_NOW, MAX_NOW = 31536000.0, 4102444800.0      # 1971 to 2099: a time every da
 
 def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None, hints=None):
     if now is None:
-        raise ValueError("build() needs `now`: the state never reads the clock (PLAN §7)")
+        raise ValueError("build() needs `now`: the state never reads the clock")
     plan_obj, notice, judged = _plan_parts(plan)
     problems = []
     if not (isinstance(now, (int, float)) and math.isfinite(now) and MIN_NOW <= now <= MAX_NOW):
@@ -149,7 +149,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
     # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
     ctx.picks = _guarded(problems, "picks", lambda: pickslib.block(ctx, u["picks"], hints), pickslib.empty_block())
-    # Stage TR1 (UPDATES §6.5, ruling U72): the ledger hint and whether the log is caught up, for the
+    # Stage TR1 (ruling U72): the ledger hint and whether the log is caught up, for the
     # contract tracker's model (`views.contracts_view`). The hint is None before the service's first walk.
     led = hints.get("ledger") if isinstance(hints, dict) else None
     ctx.ledger = led if isinstance(led, dict) else None
@@ -207,7 +207,7 @@ def pick(state, plan, view, game_running=True, now=None, readouts=None, rig=None
     picked until the context changes (rules.choose); "reference" stays until "live" is picked.
     None for "live" (save None: the rules choose again) and for a name that is not a view.
     `readouts`: the same model the next `build()` gets; `rig` too (rule `operator` reads it, stage
-    FW6); `user` too, the user block with its pin (UPDATES ruling U12; the rules read the pin, FW6)."""
+    FW6); `user` too, the user block with its pin (ruling U12; the rules read the pin, FW6)."""
     plan_obj = plan.plan if isinstance(plan, PlanStore) else plan
     return rules.pick(state, plan_obj, view, game_running, at=iso(now) if now is not None else None,
                       readouts=readouts, rig=rig, pin=rules.pinned(clean_user(user)["picks"]))   # stage FW6: as build gives them

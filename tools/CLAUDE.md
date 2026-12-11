@@ -40,8 +40,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     have both, or neither). None of them says a button "cannot" fire an action.
   - `python tools/gamedata.py actions` (since 2026-11-28) writes the dashboard's list of every
     action, bound or not: `dashboard/data/rig/actions.json`, git-ignored, schema in
-    [`../dashboard/RIG.md`](../dashboard/RIG.md), design in
-    [`../dashboard/design/actions/ACTIONS.md`](../dashboard/design/actions/ACTIONS.md) §5.
+    [`../dashboard/RIG.md`](../dashboard/RIG.md), working notes in
+    [`../dashboard/CLAUDE.md`](../dashboard/CLAUDE.md), "The actions list's start-up step".
     `build_actions()` is its pure core (tested on an invented game part,
     `dashboard/tests/samples/actions_game.json`); `--check` writes nothing and exits 10 when the file
     would change; exit codes start at 10 (Python's own are 1 and 2), so that the dashboard's

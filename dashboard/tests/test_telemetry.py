@@ -1,5 +1,5 @@
-"""The telemetry reader against a fake game server over a real socket on 127.0.0.1 (BUILD-HISTORY §12
-stage 6): a normal stream, and every failure ending in a clean retry or a clean stop, never an
+"""The telemetry reader against a fake game server over a real socket on 127.0.0.1 (stage 6):
+a normal stream, and every failure ending in a clean retry or a clean stop, never an
 exception out of the reader and never a busy loop. All data is synthetic.
 
 Copyright (c) 2026 archelium (support@archelium.com) for the parts marked "From CSR" below,

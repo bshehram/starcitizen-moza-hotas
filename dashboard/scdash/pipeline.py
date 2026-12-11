@@ -9,7 +9,7 @@
 
 `read_whole(path)` reads a finished log in one go, for `timeline` and the tests.
 
-No line can stop or stall the reading (BUILD-HISTORY §7, §8): the follower settles its offset before it
+No line can stop or stall the reading: the follower settles its offset before it
 hands lines on, the record and event layers turn an unreadable line into an `unreadable` event,
 and a failure while applying an event is counted here. All of them show in
 `state.session["unreadable"]`.

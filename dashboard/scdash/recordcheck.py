@@ -1479,7 +1479,7 @@ def u13(ctx):
     acc = [e for e in ctx.log if e["kind"] == "contract_accepted"]
     if not acc:
         return NOT_YET
-    return R("seen", ["%s contract accepted (%d contract events in the log); SURVEY.md's checks are read with `timeline`"
+    return R("seen", ["%s contract accepted (%d contract events in the log); the log's own checks are read with `timeline`"
                       % (ctx.at(acc[0]["m"]), sum(1 for e in ctx.log if e["kind"].startswith(("contract_", "objective_"))
                                                  and e["kind"] != "objective_upserted"))])   # the count as before part R
 
@@ -1691,7 +1691,7 @@ def m13(ctx):
 
 # ---------------------------------------------------------------------------- checks K1 to K7 (stage RC1, part R)
 #
-# Plan UPDATES phase 6, §8's check table (UP-R47): each comes up at a log entry (recordread.LOG_FIELDS,
+# The check table: each comes up at a log entry (recordread.LOG_FIELDS,
 # its facts read from the state at that entry) and compares the page's projection (the `page` lines'
 # keys of stage RC1) within K_MS of the recording's clock after the entry's moment. Not judged (`not
 # yet`): a window the recording did not observe whole (`unseen`: it ends inside the window, or lines
@@ -2069,7 +2069,7 @@ def k7(ctx):
 
 # ---------------------------------------------------------------------------- checks K8 to K15 (stage RC2)
 #
-# Plan UPDATES phase 6, §8's check table and §14 (UP-R47). Five gather evidence and answer `noted` only,
+# Five gather evidence and answer `noted` only,
 # whatever they see (K8, K9, K13, K14, K15: they settle nothing by themselves, and no constant of scdash/
 # changes on them); three compare the page with the log (K10, K11, K12). Their facts are recordread's
 # K_FIELDS, in the checks' log only, and K9's namings (`ctx.again`). Each moment is judged, or noted, only
@@ -2244,7 +2244,7 @@ def _tracker_moments(ctx):
 
 
 def k12(ctx):
-    """Check K12 (UPDATES §11 Q1): with two contracts of different views held, no pin and none worked since
+    """Check K12: with two contracts of different views held, no pin and none worked since
     the newest accept, the page shows `view` "contracts" within 5 s; then, at the first objective event that
     works one of them, that contract's own view within 5 s. Each half is judged on its own window and named;
     `noted` when a rule above `contracts` held the view. `not yet` with `pinned` true or a pin mark in the span
@@ -2300,7 +2300,7 @@ def k13(ctx):
 
 
 def k14(ctx):
-    """Check K14 (S6, UPDATES §5.3.8): a vehicle destroyed by you while the leading contract's record has an
+    """Check K14: a vehicle destroyed by you while the leading contract's record has an
     encounter with `classes` (`listed` not null): whether its class is in one of the groups' lists.
     `noted` only, with the class named (a key of the game's records)."""
     if not _rc1(ctx):
@@ -2382,12 +2382,12 @@ CHECKS = (
     _c("M9", "What a SCM switch keeps (verify 9)", "Capture", m9), _c("M10", "What a NAV switch keeps (verify 10)", "Capture", m10),
     _c("M11", "Knob turns: a skipped detent", "Auto", m11), _c("M12", "Master flips with no NAV key", "Auto", m12),
     _c("M13", "A refresh changes the word?", "Ask", m13),
-    # Stage RC1 part R: the checks K1 to K7 (UPDATES §8)
+    # Stage RC1 part R: the checks K1 to K7
     _c("K1", "Accept: the held count rises", "Auto", k1), _c("K2", "A contract ends: count and end word", "Auto", k2),
     _c("K3", "A completed push: the done count", "Auto", k3), _c("K4", "A kill: Combat's tally rises", "Auto", k4),
     _c("K5", "A cargo objective: the done stops", "Auto", k5), _c("K6", "A buy, no contract: Cargo by bought", "Auto", k6),
     _c("K7", "A pin holds until the contract ends", "Auto", k7),
-    # Stage RC2: the checks K8 to K15 (UPDATES §8)
+    # Stage RC2: the checks K8 to K15
     _c("K8", "A time-out end: time beside the deadline", "Auto", k8),
     _c("K9", "A held contract named in the next log", "Auto", k9),
     _c("K10", "Knob 4 or 5, no table job: the view", "Auto", k10),

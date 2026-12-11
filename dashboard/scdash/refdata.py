@@ -1,6 +1,6 @@
-"""The reference tables stage 3 reads, loaded slim and only when something asks (BUILD-HISTORY §9, §10).
+"""The reference tables stage 3 reads, loaded slim and only when something asks.
 
-The service has to stay under 45 MB of private working set (UPDATES M19, ruling U40). A plain `json.load` of contracts.json
+The service has to stay under 45 MB of private working set (ruling U40). A plain `json.load` of contracts.json
 holds 2.3 MB, and that memory stays taken even after a slim copy is made and the big one dropped
 [seen 2026-11-27: the private working set did not come back down]. So every table here is read
 through a `json` object hook that turns each entry into a small tuple the moment it is parsed,
@@ -149,7 +149,7 @@ SUB_RE = re.compile(r"^(.+)_(0|[1-9][0-9]{0,2})$")
 def _ships_hook(d, fits=None):
     """The object hook of ships.json and of a fleet file: a fleet entry and a vehicle class each to a
     tuple ("F", ...) / ("S", name, cargo_scu, kind, variant, maker_code, operator_modes, fit), cargo
-    grids dropped. `fit` (UPDATES §5.3.10, stage CB1) is kept frozen (`_fit_frozen`), and rows with
+    grids dropped. `fit` (stage CB1) is kept frozen (`_fit_frozen`), and rows with
     equal fits share one object through `fits`, a dict the caller keeps for one read (None: no sharing).
     A mount of a fit (`{"size": 5, "n": 2}`, the only objects of the table with a `size` [seen
     2026-12-08]) is kept as it is: its values are all numbers, and the cargo-grid rule below would
@@ -316,7 +316,7 @@ def _amount_text(a, unit):
     return "%s %s" % (num, unit) if unit else num
 
 
-# ---------------------------------------------------------------------------- blueprints (UPDATES §7.9, stage AC1)
+# ---------------------------------------------------------------------------- blueprints (stage AC1)
 
 BP_KEY_CHARS = 120                 # a blueprint's key: a text of 1 to this many characters, or the row is left out
 BP_NEEDS = 20                      # needs kept per row (the first ones, in the recipe's order)
@@ -740,7 +740,7 @@ class RefData:
 
     def stock_fit(self, cls):
         """Where a vehicle class's default loadout puts its stock weapons and shields: ships.json's
-        `fit` for the class (UPDATES §5.3.10, ruling U83), {"guns": [{"size", "n"}], "racks": [...],
+        `fit` for the class (ruling U83), {"guns": [{"size", "n"}], "racks": [...],
         "shields": [...], "turrets": {"guns": [...], "racks": [...], "unlisted": n}}, as the table has
         it, in a new object each call (changing an answer changes no later one). The class is found as
         `ship()` finds it (exact, then without regard to case; not by a ship channel's name). None for
@@ -1506,7 +1506,7 @@ class RefData:
         return next((v for (b, _), v in by_body.items() if b == norm(body)), None)
 
     def spot_scan(self, spot):
-        """Every reading a ship's scanner can get from the ship rocks at a spot (design/scan/SCAN.md):
+        """Every reading a ship's scanner can get from the ship rocks at a spot:
         {"spot_known", "name", "groups": [{"label", "rows": [{"scan", "ore", "rocks", "alike"}]}],
         "hand": [signature, ...], "vehicle": [...]}. A row is one (ore, rocks) of a group: each cluster
         size of the rock the spot's row names (its own cluster preset), and the rock alone at 1 where
@@ -1676,7 +1676,7 @@ class RefData:
 
     def mining_spot(self, place):
         """The ores.json spot for a place: the place itself, or its asteroid field ('cru-l5' ->
-        'cru-l5-field': a leg to an L-point names the station's code, BUILD-HISTORY §10)."""
+        'cru-l5-field': a leg to an L-point names the station's code)."""
         if not place or not isinstance(place, str):
             return None
         spots = self._ore_table()["spots"]
@@ -1732,7 +1732,7 @@ class RefData:
                 "stats": _cut_line("Quality moves " + ", ".join(stats)) if stats else None,
                 "top": most}
 
-    # -- blueprints (UPDATES §7.9, stage AC1): blueprints.json, read at the first lookup ---------------
+    # -- blueprints (stage AC1): blueprints.json, read at the first lookup ---------------
 
     def _blueprint_table(self):
         """blueprints.json's rows by key, in the table's order, read on first use: a row of the wrong shape
@@ -1812,8 +1812,8 @@ class RefData:
         return bt["pools"]
 
     def families_awarding(self, key):
-        """The contract families whose contracts hand out a reward pool that holds the blueprint (§7.9,
-        UP-R56): one row a family, from its entry with the highest chance (a tie: the smaller pool, then
+        """The contract families whose contracts hand out a reward pool that holds the blueprint:
+        one row a family, from its entry with the highest chance (a tie: the smaller pool, then
         the pool's name), as [{"family", "giver", "shape", "chance", "pool_size"}], the highest chance
         first, then the smaller pool, then the family's key. `giver` and `shape` are the family row's
         `giver` and `shape_word`; `pool_size` the entry's `size`, None when not a whole number. A chance
@@ -1900,13 +1900,13 @@ class RefData:
         key = ore if ore in t["ores"] else t["norm"].get(norm(ore))
         return t["ores"].get(key) if key is not None else None
 
-    # -- the brief table, the pay estimates, the law table (UPDATES §5.3.10, stage FW3) ---------
+    # -- the brief table, the pay estimates, the law table (stage FW3) ---------
     #
     # briefs.json is read once, at the first lookup that needs it, through `_briefs_hook` (each
     # object kept as a `_Obj`, its site rows cut to what `site_for` answers with, no encounter's
-    # `classes`: UP-R12); pay.json (git-ignored, beside prices.json in data/reference/) and law.json
+    # `classes`); pay.json (git-ignored, beside prices.json in data/reference/) and law.json
     # each at their own first use. A file that is missing, not JSON or of the wrong shape gives an
-    # empty table: every lookup answers None (`has_briefs` false) and nothing raises (UP-R14). A
+    # empty table: every lookup answers None (`has_briefs` false) and nothing raises. A
     # table built before stage FW2b or FW2c (no `sites`, `encounters` empty, null keys) is normal:
     # those answers are None. Each answer is a new dict, the table's own spelling in it; nothing a
     # caller passes in reaches an answer but through the table's key.
@@ -1931,7 +1931,7 @@ class RefData:
         return t.norm_family.get(norm(key))
 
     def family(self, key):
-        """A family's row (UPDATES §5.3.5) with `key` (the table's own spelling; `key` is compared
+        """A family's row with `key` (the table's own spelling; `key` is compared
         through `names.norm()`, and two keys of the table that compare equal answer only to their
         own spelling), `shape_word` (from `shapes`) and `ladder_name` (the ladder's `name`) added,
         or None."""
@@ -1947,7 +1947,7 @@ class RefData:
         return out
 
     def family_span(self, key, up_to=None):
-        """The family's row (`family`) with every span and three-word flag of §5.3.5, `contracts`,
+        """The family's row (`family`) with every span and three-word flag, `contracts`,
         `tiers`, `systems`, `pay_kind` and `blueprints` worked out again over exactly its contracts
         (its rows, sub rows included, as the builder counts them) at or below `up_to` in `tiers`'
         order; the contracts with no tier word are then left out. `up_to` None is the whole family.
@@ -1993,7 +1993,7 @@ class RefData:
         return fam, tuple(names)
 
     def family_group(self, key, up_to=None):
-        """How many of a family's contracts the record rates not soloable (ruling U38, UP-R16), over
+        """How many of a family's contracts the record rates not soloable (ruling U38), over
         exactly the rows `family_span(key, up_to)` covers: {"of", "at", "unrated", "tiers": {tier:
         {"of", "at", "unrated"}}}. A row is not soloable when its `mental`, its `risk` or its `skill`
         is the rating 7 (`GROUP_STEP`), whatever the other two hold; with none of the three at 7 it is
@@ -2031,7 +2031,7 @@ class RefData:
     def brief(self, internal):
         """{"contract": the row (`brief_row`), "family": `family(row's family)`}, or None. The row's
         `encounter` is the object the table's `encounters` holds under its key, without `classes`
-        and `classes_src` (ruling U36, UP-R12), None where the key is null or names nothing."""
+        and `classes_src` (ruling U36), None where the key is null or names nothing."""
         row = self.brief_row(internal)
         if row is None:
             return None
@@ -2061,7 +2061,7 @@ class RefData:
         """{"where", "own_people", "own_not_hostile"} of one site of the table's `sites`, or None.
         `where` is "indoors", "open" or "mixed" (stage MIX, MX-R3: open ground and an enclosed part of
         the place's own, shown "Partly indoors"), None for any other word or none (a table from a later
-        build then reads "?", never an error); `own_people` (stage TR1, UP-R63, ruling U42) is True
+        build then reads "?", never an error); `own_people` (stage TR1, ruling U42) is True
         where the site's `own` is an object, False where it is null, None for a site row without
         `own` or with one of another type; `own_not_hostile` is the site's `own.not_hostile` (True,
         False, None), False for a site whose `own` is null (no own people: none of them is not
@@ -2084,7 +2084,7 @@ class RefData:
                 "own_not_hostile": nh}
 
     def site_for(self, internal, text=None):
-        """A held contract's site (UPDATES §5.3.7, the last bullet): of the contract's `sites`, the
+        """A held contract's site: of the contract's `sites`, the
         candidates are those whose `name` fits `text` (compared through `names.norm()`; the filler
         `~mission(...)` fits any text), or all of them while `text` is None. {"candidates": n,
         "where", "own_people", "own_not_hostile"}, each fact only when every candidate has the same
@@ -2157,7 +2157,7 @@ class RefData:
         return p if p["ok"] and p["change"] == self._contracts_change() else None
 
     def pay_estimate(self, internal):
-        """SCMDB's estimate for a contract (UPDATES §5.3.9), a number above 0, or None: only when
+        """SCMDB's estimate for a contract, a number above 0, or None: only when
         pay.json was read, is well formed (`_meta` with `change`, `source` and a `fetched` day, `pay`
         an object) and its `_meta.change` equals contracts.json's. A sub row without a figure of its
         own takes its parent's. Never worded here: whoever words it writes "est." and names
@@ -2202,7 +2202,7 @@ class RefData:
         return {"name": own if _text_ok(own) else k, "felony": felony if isinstance(felony, bool) else None,
                 "fine_x": _figure_or_none(fine_x), "lifetime": _figure_or_none(lifetime)}
 
-    # -- the goods catalog's reading of the price table (UPDATES §5.4, stage FW3) ---------------
+    # -- the goods catalog's reading of the price table (stage FW3) ---------------
 
     def price_commodities(self):
         """The price table's commodity names, A to Z; () with no table."""
@@ -2247,7 +2247,7 @@ class RefData:
         return {"buy": entry(buy, 2), "sell": entry(sell, 3), "at": at}
 
     def sells(self, place):
-        """What a terminal at `place` sells (UPDATES §7.5, stage CG1b, ruling U107): a tuple of
+        """What a terminal at `place` sells (stage CG1b, ruling U107): a tuple of
         {"commodity", "buy", "date"}, one for each commodity with a row at `place` that counts on the
         buy side exactly as `goods_prices` counts one (the place a text, the day 'YYYY-MM-DD', `buy` a
         finite number above 0): that place's lowest `buy` (among equal, the newer day), with that
@@ -2302,7 +2302,7 @@ _META_KEEP = ("build", "change", "units")
 _SITE_KEEP = ("name", "where", "own")
 SITE_WORDS = ("indoors", "open", "mixed")   # the `where` words `site_facts` passes (MX-R3); any other: None
 _SPAN_FIELDS = ("rank", "crimestat", "skill", "mental", "risk", "knowledge", "expected", "deadline", "buy_in",
-                "rep", "pay", "items", "waves")    # the builder's BRIEF_SPAN_FIELDS (§5.3.5)
+                "rep", "pay", "items", "waves")    # the builder's BRIEF_SPAN_FIELDS
 _HEAD = 65536                      # how much of contracts.json is read for its `_meta.change`
 _HEAD_RE = re.compile(r'\s*\{\s*"_meta"\s*:\s*')
 _DAY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
@@ -2485,8 +2485,8 @@ GROUP_STEP = 7                     # the step of the mental, risk and skill scal
 
 
 def _group_count(rows):
-    """{"of", "at", "unrated"} over frozen rows, by the three scales `mental`, `risk` and `skill`
-    (UP-R16). A rating is an int from 1 to 7; anything else is none (null, a bool, a text, 7.0, and a
+    """{"of", "at", "unrated"} over frozen rows, by the three scales `mental`, `risk` and `skill`.
+   A rating is an int from 1 to 7; anything else is none (null, a bool, a text, 7.0, and a
     whole number outside 1 to 7: the scales' eighth word "No content like this yet", or a 0). `at`
     counts the rows with any of the three at the rating 7 (`GROUP_STEP`), whatever the other two hold;
     `unrated` the rows with none at 7 and any of the three no rating. `knowledge` is not read."""

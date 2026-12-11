@@ -1,5 +1,5 @@
 {
- "_about": "An invented game part for dashboard/tests/test_actions.py (dashboard/design/actions/ACTIONS.md §10): a few actionmaps of each scope, named and unnamed actions, actions without a trigger, joystick defaults, an activation mode in each spelling. Shaped like the game's defaultProfile.xml (attributes as the game writes them; `children` are child elements) and global.ini (`labels`). Not the game's data: names and texts are made up or shortened.",
+ "_about": "An invented game part for dashboard/tests/test_actions.py: a few actionmaps of each scope, named and unnamed actions, actions without a trigger, joystick defaults, an activation mode in each spelling. Shaped like the game's defaultProfile.xml (attributes as the game writes them; `children` are child elements) and global.ini (`labels`). Not the game's data: names and texts are made up or shortened.",
  "manifest": {"Version": "9.9.1.100", "Branch": "sc-alpha-9.9.0", "RequestedP4ChangeNum": "100", "BuildDateStamp": "Mon Jan 01 2035"},
  "labels": {
   "ui_g_move": "Flight - Movement", "ui_g_mining": "Vehicles - Mining", "ui_g_salvage": "Vehicles - Salvage",

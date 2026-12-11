@@ -448,7 +448,7 @@ class StreamAlone(unittest.TestCase):
     def test_small_pieces_are_joined_so_the_bound_holds_in_memory(self):
         """T065 F4: what is kept was bounded in bytes, not in pieces: 262,144 one-byte pieces held
         25.8 MB for the default 256 KB, and a reader's turn scanned them all under the lock (191 ms).
-        BUILD-HISTORY §9 gives the terminal 5 MB in the service."""
+        The terminal's budget in the service is 5 MB."""
         import tracemalloc
         for replay, size, count in ((256 * 1024, 1, 300_000), (2048 * 1024, 37, 60_000)):
             with self.subTest(replay=replay, size=size):
@@ -464,7 +464,7 @@ class StreamAlone(unittest.TestCase):
                     tracemalloc.stop()
                 bound = ByteStream.HEAD_BYTES + replay + ByteStream.PIECE_BYTES
                 self.assertLess(used, bound * 1.25 + (64 << 10), "kept %d bytes of memory for a bound of %d" % (used, bound))
-                self.assertLess(used, 5 << 20, "PLAN §9: 5 MB")
+                self.assertLess(used, 5 << 20, "the terminal's budget: 5 MB")
                 self.assertLessEqual(len(bs._tail), (replay + ByteStream.PIECE_BYTES) // ByteStream.JOIN_BYTES + 2)
                 head, tail, cut = bs.kept()
                 self.assertEqual((len(head), cut), (ByteStream.HEAD_BYTES, True))
@@ -548,7 +548,7 @@ class Off(TermCase):
             self.assertEqual(self.post(svc, path, GOOD[path])[0], 404, path)
 
     def test_off_every_endpoint_refuses_after_the_guard(self):
-        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md): with the switch off
+        """Changed on purpose by stage S4: with the switch off
         the terminal exists and every route is registered behind its guard; without the window's key
         each is a 403 (the guard first), with it a 503 "the terminal is off". Nothing is made in the
         private folder until a window enters (`enter` works whatever the switch)."""

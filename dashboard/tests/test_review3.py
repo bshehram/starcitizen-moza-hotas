@@ -1,6 +1,6 @@
 """The faults the stage 3 review found, one test each (the review's numbers in the names), and
-the reference view. Every built line here is invented and its shape unverified, as in
-SURVEY.md: the tests say so in their names where they lean on such a shape."""
+the reference view. Every built line here is invented and its shape unverified:
+the tests say so in their names where they lean on such a shape."""
 import json
 import os
 import re
@@ -690,7 +690,7 @@ class Round3Test(unittest.TestCase):
         self.assertEqual((st.ship["name"], st.ship["own"]), (ship, True))
 
     def test_every_pattern_for_a_named_notice_is_bounded(self):
-        # No unbounded repeat: with a text of MAX_TEXT, each costs a bounded time (BUILD-HISTORY §8)
+        # No unbounded repeat: with a text of MAX_TEXT, each costs a bounded time
         pats = ([p for p, _ in E.NAMED_NOTICES] + [p for p, _ in E.BEFORE_KINDS] + [f[1] for f in E.FAMILIES]
                 + [E.TOAST_TITLE_RE, E.MARKUP_RE, law.NAMELESS_NUMBER_RE, law.BEACON_MARKER_RE, law.BOUNTY_MARKER_RE]
                 + E._SOCIAL_NAME_RES + [p for _, p, _ in law.PLAYER_TITLES]
@@ -1224,7 +1224,7 @@ class Round4Test(unittest.TestCase):
 
 
 class ReferenceViewTest(unittest.TestCase):
-    """The reference cards (BUILD-HISTORY §4 item 18): only a hand pick shows them, and no change of
+    """The reference cards: only a hand pick shows them, and no change of
     context, restart or session end drops that pick."""
 
     def test_it_stays_until_live_is_picked(self):

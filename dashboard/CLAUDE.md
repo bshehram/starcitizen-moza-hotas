@@ -1,114 +1,26 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-11, about 6:00 AM).** UPDATES phases 5 and 6 are on `main` whole, so every stage of
-[`UPDATES.md`](UPDATES.md) is built. Phase 5, on Dec 10: AC1 `57285f3` (the tracked blueprint table,
-`python tools/gameplan_catalog.py blueprints`, `RefData`'s blueprint lookups and the blueprint
-catalog's route), AC2b `f720a92` (Idle's `fleet`, Now's `health`), AC-D's design as the user chose it
-(`5ad06d8`; DECISIONS VW-44, VW-45, PG-17), AC2a `09a599d` (the Crafting view's model, Now's
-`crafts`, Idle's "Picked" line), and AC3's page in three parts: T `0d9efc7` (the blueprint table and
-"Picked"'s BLUEPRINTS group), V `23254b0` (the Crafting view: `crafting` is in `plan.VIEWS`) and L
-`30147ed` (Now's two lines, Idle's fleet block; DECISIONS VW-46, VW-47). Phase 6: RC1 `f5b3b0f` and
-`b0c429c` (twelve projection keys, the log's new kinds, checks K1 to K7), its review's fixes `210c431`
-(DECISIONS TM-22), RC2 `c8685df` on Dec 11 (checks K8 to K15, TM-23), and stage DOC's docs (T601).
-Built and tested, not yet seen in a session: the Crafting view, the blueprint table, Now's two lines
-and Idle's fleet block (*What is still open*). AC3's follow-up (task T595, `7b77c9d`: the
-page tests after AC3; the page was right in each case) and the fix of the older check c9 (task T600,
-`3b3ab45`) are on main; Idle's 11 px in landscape at a balance of a billion aUEC or more is accepted
-(the user, Dec 11, DECISIONS VW-46). The README images were re-captured (T434, `61ccc27`) and the suite's one real failure fixed (T602, `8ef87a5`); T459 and T436 are done. The lean routine (`../SCBOT.md`) holds,
-and the lead compacts near 75 percent.
+**Where it stands (2026-12-11).** Every stage of the dashboard's plans is built and on `main`, but
+the base color's stage B, which the settings pop-up overtook (*The build's stage names* below). The
+whole suite (`python dashboard/tests/run_parallel.py`, *Running*) ran 4,792 tests on 2026-12-11,
+and that day's one real failure is fixed (T602). Built and tested, not yet seen in a session: the
+Crafting view, the blueprint table, Now's two lines, Idle's fleet block, and four page parts of Dec 9
+(*Only the user can check*). Open tasks, each with its brief and notes: `python tools/scbot.py queue
+list`. Keep this block true by correcting the part a new fact touches; `git log` has the order things
+happened in.
 
-**Earlier (2026-12-10, about 12:55 PM).** On `main` since SCBOT-1's close: CG2 part A1, Cargo with contracts
-on the page (T550, `b1ee5c7`); the MODULES line on Mining's cards and the ore table's open row (T552,
-`891cae4`, design option A), switched to option B, the ladder, by T559 (the user's choice of about
-6:15 PM, DECISIONS PG-22: A cost the controls' type in the user's own frame, B costs nothing); the
-guard's labels, one plain SCBOT, role sessions by their role and DASH for this terminal's session
-(T557, `fa8c3d9`, which also settled T546); and the band's planet and the closing state's VTOL (T555,
-`81c7c2b`). Then the MODULES rule followed the user's mining ship through the Argo MOLE's turret 1 (T564,
-DECISIONS PG-23) and the MISC Prospector's Hofstede-S1 and Helix I (T571 and T572, PG-24 and PG-25; the model
-reads a set of one name, and `mining.hand.json` keeps `laser` and a rule for each head under `rules`). On
-Dec 10 the user turned the Prospector down, and the Golem Teach's Special is the mining ship again (T573,
-DECISIONS PG-26: its Pitman, Rieger-C3 + Focus III by default, then two Rieger-C3, then two Surge, fired; the
-Sabir on four ores; `rules` keeps the Pitman's alone). CG2 parts A1 to B2 are on `main`: `b1ee5c7`, `8560336`, `9e98dd3`,
-`451396d`, so UPDATES phases 3 and 4 are complete.
-
-**Earlier (2026-12-09, about 4:20 PM, at SCBOT-1's close).** On `main` from Dec 9 afternoon: the ore
-best spots (the model `f605685`, the page `f8ed0dd`; DECISIONS PG-21, VW-42, VW-43), each ore's
-mining modules, the table and the model (`ac73f69`; the user's rule: Rieger-C3 x2 by default, the next
-pair only if a rock reads impossible; plan `.claude/scbot/notes/T544/`), the recorder keeping every
-reading and a closing state (`e2d0ac6`, `fcc42f4`; `scdash.py last`; DECISIONS TM-21) and the idle
-view's "Last known" block with the strip's hand-over of the last balance (`45224f4`), CB2 parts B1
-and B2 (`44bb081`, `2ef88de`: UPDATES phase 3, Combat, is complete on the page), Cargo's trade model
-(`c5818c3`), and fixes: the catalog refetch loop (`597712e`), a bad cargo figure (`8a3b665`), the
-suite's tests after best spots and DK2 (`92025a2`).
-
-**Earlier (2026-12-09, about 10:15 AM).** The user's routine changed on Dec 9: commit first, tests and
-reviews only after and only if needed, small changes done by the lead directly (`../SCBOT.md`, "The
-lean routine"). On `main` from Dec 9: the MTQ keypad's press modes and their flight evidence (root
-`../reference/ISSUES.md` items 34 closed and 35 open only for a press past 0.25 s firing on FD or ALT; `7bef78c`, `06d1f4c`), MIX and BUILD
-(on-foot sites read "In the open", "Partly indoors", "Indoors" or "?": `2dff1ad`, `3b00a05`, the place
-reader `reference/site_places.py`), CB2 part A (Combat's blocks on the page, `e3baf56`), the band's
-NAV/QTM instead of NAV/? (`f4f0844`, DECISIONS TM-20), phase 4's CG1a (Cargo's model for contracts,
-`512361f`), CG1b part L (the trade lookups, `88643b3`), CG1b's DK2/DK3 and part M (Cargo's model for
-trade, T520, `c5818c3`; not drawn yet, stage CG2) and the chosen Cargo design (`ac9f95c`,
-DECISIONS VW-41), plan DX: the service side (`8403657`), the settings pop-up's Rig controls switch
-(`511969a`, ST-11) and the dismiss x on alerts, the plan note and pop-ups (`84b3dea`, PG-20), and the fit giving the freed room back when the controls are hidden (`15bafb4`).
-`python tools/scbot.py queue list` has each open task with its brief.
-
-**Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
-each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
-count from here (memory `no-checklists-self-checking`). **The dashboard without a game plan** (plan T277, in git-ignored
-notes) is built in all its stages, each reviewed before it landed: P1 (`428d3ef`, the picks in the service), PC
-(`e6ccf96`, the crafting table), PR (`e353e13`, Selling and Refinery by themselves, "Last seen"), P2 (the catalog, `b6b63e9`), PG (the chooser's planet groups, `c81b365`), P3 (the views without a plan, `19a6d48`), P4a (the Mining cards, `475526b`, Dec 6), P4b (the ore table, the place chooser, the desk panel's Picked, `5e2e79e`, Dec 6), P5 (the other views' new blocks, `dc7fef3`, Dec 7) and P6 (these docs); UPDATES phase 1's FW4 (`d4b716d`) is on `main` too; the user chose the design on 2026-12-05 ([`DECISIONS.md`](DECISIONS.md)
-PG-10 to PG-12: six half cards, the table, two to a row in wide regions; PG-13 and PG-14 on Dec 6), filed in
-[`design/picks/PICKS.md`](design/picks/PICKS.md); what was built is "The dashboard without a game plan" below; phase 1 of UPDATES.md (briefs in `.claude/scbot/notes/UPD1/`): FW4, FW1, FW2a, FW5, FW6, FW2e, FW3, FW3b and FW2b are on `main` (Dec 6: `33c9531` pay estimates, `663e13e` the contract and goods catalogs, then FW3b: group content from three scales, any one at 7, and the site cell's unlisted contracts; then FW2b: the sites of on-foot contracts, rulings U47 to U50 in `.claude/scbot/notes/UPD1/RULINGS-FW2b.md`; then FW2c: the encounters, who a contract brings), then FW2c-b: rulings U51 to U55 on the tag rule and the people figures, in `.claude/scbot/notes/UPD1/RULINGS-FW2c.md`, is on `main` too, and so is FW2d (`law.json` and ships.json's `fit`; its open points in queue T401): the builder side of phase 1 is complete; the font sizing of DECISIONS PG-15 (`design/type/TYPE.md`) is planned in `.claude/scbot/notes/T390/` and builds in stages W1 to W3 (queue T399 first); T321's fix is on `main` (Dec 6: a respawn starts the new stay at its `Spawned!` line and no landing from before it counts as made in play, plan round 5d NP-R59 and NP-R60), and so is T373's (a straight change of the landing id makes no landing, round 5e NP-R61 and NP-R62), and T377's (Refinery by itself needs a pilot seat left since the stay's arrival, so a fly-through of a gateway cannot bring it up, round 5f NP-R63). The band's
-jump rule now needs NAV with the engines on, and item 26 uses it (T292, Dec 5). The flight checklist below is retired: what it asked is read from
-recordings (`scdash.py record --checks`; the user's rule of 2026-12-03).
-
-**The plan for every activity (2026-12-05).** [`UPDATES.md`](UPDATES.md) is the dashboard's plan,
-and its work queue from here on, for every activity in Star Citizen and not only mining: hand
-choices, views, a contract tracker, alerts and timers, in phases 0 to 6, where phase 0 is T277
-above. Written by T295, reviewed by T301 (round 2: ready to commit after small text changes),
-revised by T304 and T308; the user's answers to it are in [`DECISIONS.md`](DECISIONS.md) (VW-11 to
-VW-17, DP-11, TM-18). Its phase 1 is built (above), with a stage brief per stage: its §9 has the
-stages, §14 what is still open, and the end of §14 the review's findings left for the stage briefs.
-
-**Where the build stood (2026-12-02, about 9:20 PM).** Every feature is built and on `main`, and so
-are stage 7's docs and routines (`T011`). Stage 5, the user's final test session, was flown on
-2026-12-02 (8:00 to 8:25 AM, the Golem OX); their verdict, "Done, with changes I want", asked for a mode
-indicator and the dashboard ending with the RSI Launcher. Those are built from
-[`design/modes/MODES.md`](design/modes/MODES.md) and all on `main` since the twelfth session
-(2026-12-02 evening): M1, L1, M2, LW, M3 (the band's MODE cell, design AB, `674dbf5`), the rig reader
-read as USB HID (H1, `32d7d43`) with presses outside the game shown as unknown (H2, `9b856a6`), switched
-on in the live config (the user's approval), and L1 closing the window 5 to 10 s after the launcher
-exits (`599d0c8`). Also that evening: a death needs the user's own body (`a9aee61`, a false death at
-7:40 PM), the Selling view's sale quantities "as logged" (`bb08e71`), and `timeline` finding the current
-`Game.log` by its session's name (`44208af`). Left:
-
-- **The user's next flight** with `data/flight-checklist.md` (git-ignored; written 2026-12-02 by T200):
-  the faster close at a real quit, the missile toggle in the MODE cell (on 2026-12-03, at some point
-  in many knob and toggle presses, the cell did not reflect the game [user]; task T216), and what
-  stage 5 left (*Only the user can check* below). The MODE cell against the knob and the NAV key is settled since the
-  flight of 2026-12-03 (*Settled since stage 5* below), and so are the rig reader's first counters
-  with the game running (*Known limits* below).
-- **Still owed from stage 5** (BUILD-HISTORY, "The work queue, in order", item 8): as chances come,
-  the 16 checks at the end of [`SURVEY.md`](SURVEY.md) (a hauling contract, a salvage contract, a
-  bounty, and a contract allowed to fail). The summary check against Claude's own reading was met
-  (T179, fixed by T183 and T186).
+- **Still owed from stage 5:** as chances come, the contract and law lines not yet seen in the user's
+  logs (a hauling contract, a salvage contract, a bounty, a contract allowed to fail; *Only the user
+  can check*).
 - **The 5.0 watch** (memory `sc-5-0-watch`): Star Citizen 5.0 is on the PTU, with no LIVE date; on
-  LIVE day, its routine.
-
-Open tasks, each with its brief and notes: `python tools/scbot.py queue list`. Keep this block true
-by correcting the part a new fact touches; `git log` has the order things happened in.
+  LIVE day, its routine. What 5.0 may change for the dashboard is in *Known limits and open points*,
+  under "Star Citizen 5.0".
 
 **Where the rest is.** What was decided while the dashboard was built, and why, is in
 [`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
-the user (none since 2026-12-02, when the user answered the last five). The plan for what the
-dashboard still has to learn, every activity and a contract tracker, is [`UPDATES.md`](UPDATES.md)
-(2026-12-05; its phase 1 is built, and so is phase 2: TR1, the contract tracker's model, and TR2,
-the page that draws it, which turned the view on; "UPDATES §n" is its section n). The plan the build followed, with every session's account, measurement and review, is
-[`BUILD-HISTORY.md`](BUILD-HISTORY.md): kept whole and no longer kept current (it was `PLAN.md`
-until 2026-12-02; "BUILD-HISTORY §n" in this folder's code and docs, and "PLAN §n" in older notes,
-is its section n). How a crew build is run, and its traps, is in
+the user (none since 2026-12-02, when the user answered the last five).
+The plans the dashboard was built from (`BUILD-HISTORY.md`, `UPDATES.md`, `SURVEY.md`) and the designs and captures of its features (`design/`) left the tree on 2026-12-11. They are in the repo's history at the tag `dashboard-build-plans`: `git show dashboard-build-plans:dashboard/UPDATES.md` prints one.
+How a crew build is run, and its traps, is in
 [`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#how-a-crew-build-is-run). What is still open (checks
 only the user can make, known limits) is in [What is still open](#what-is-still-open) below.
 
@@ -149,7 +61,8 @@ What exists, each with its section below:
   about 5.5 minutes after it exits (stage R3, "The session recorder in the service"), and the
   reader `scdash.py record` with the retired flight checklist's 54 items as checks (stage R4, "The
   session recorder's reader"). The switch is off in the code and in `config.example.json`, so only
-  a `config.json` that turns it on records. Not yet run with the game.
+  a `config.json` that turns it on records. It has recorded the user's sessions with the game since
+  2026-12-04 [seen: root `../CLAUDE.md` §2.3 counts presses from those recordings].
 - **The dashboard without a game plan** (plan T277, stages P1 to P6, 2026-12-05 to 12-07; the user
   asked on 2026-12-04 that the dashboard not be "beholden to our game plan"): the user's picks, up to
   six ores, each with an optional lowest quality, and a place picked by hand, kept in the user block
@@ -177,16 +90,171 @@ Four rules that hold for everything in this folder:
   not docs, not test samples. Play data goes in `dashboard/data/`, which git ignores.
   `tests/test_privacy.py` checks every publishable file under `dashboard/`.
 - **Read-only toward the game.** Nothing under `LIVE\` outside this folder is written, moved,
-  renamed or locked, and `Game.log` is never held open between polls (BUILD-HISTORY §8).
+  renamed or locked, and `Game.log` is never held open between polls.
 - **Play data stays in `data/`.** It is the only place the program may write private data.
+
+## The build's stage names
+
+The code's comments and this file's headings name the stage that built a thing ("stage 3", "stage
+4b-C", "stage FW3", "stage CG2 part A1"). The plans that defined the names left the tree (*Where the
+rest is* above), so this table defines them: one row per name, in build order, grouped by plan. The
+date is the day the stage reached `main`; `git log` has the commits. Stages of the crew's own plans,
+which live in git-ignored notes (T277, T390, T539, T544, plan DX), are named here with their plan, as
+the code names them. A part of a stage keeps the stage's row ("CG2 part A1", "CB2 part B1").
+
+**The first build** (Nov 26 to Dec 2):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| 1 | the log reader: follower, records, events, state, the printed `timeline` | Nov 27 |
+| 2 | the background service, its local server and request guard, `start`/`stop`/`status`, `replay` | Nov 27 |
+| 3 | the logic behind the page (`board.build`, the view rules, alerts, `plan.json`), its wiring into the service, the page's views and the rig reference section | Nov 27 to 28 |
+| 4 | the window that opens and closes with the game (`open`, `shortcut`), then the logon task (`install`, `uninstall`) | Nov 28 |
+| 4b | the Claude terminal, in the four parts 4b-A to 4b-D | Nov 28 to 30 |
+| 4b-A | the terminal's program under a pseudo-console, in a job object | Nov 28 |
+| 4b-B | the terminal in the server and the service: the output stream and its four routes | Nov 29 |
+| 4b-C | the window's key: only the dashboard's own window reaches the terminal | Nov 30 |
+| 4b-D | the terminal panel in the page (xterm.js) | Nov 30 |
+| 5 | a flown session and the user's verdict (a session, not a commit) | Dec 2 |
+| 6 | the telemetry stream's reader (its first half) | Nov 27 |
+| 6b-A, 6b-A2 | the stream's readings on the board, behind a gate | Nov 28 |
+| 6b-B | the reader run by the service | Nov 29 |
+| 6b-C | the ship band and the balance cell | Nov 30 |
+| 6b-D | the band's Lights, LAMP and QT fuel cells | Dec 1 |
+| 7 | the docs and the fresh-install list | Dec 1 |
+
+**The base color** (Nov 28):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| A (the base color's) | one base color colors the page: `theme.base`, `scdash/theme.py`, `/theme.css`, the masked diagrams | Nov 28 |
+| B (the base color's) | a field on the desk panel; overtaken by the settings pop-up and never built | - |
+
+**The game's actions list** (Nov 28 to Dec 1):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| 0 (the actions list's) | `tools/gamedata.py` reads the activation mode in any letter case | Nov 28 |
+| A (the actions list's) | the builder, `python tools/gamedata.py actions` | Nov 28 |
+| B (the actions list's) | the service's start-up step keeps the list current (`scdash/actions.py`) | Nov 28 |
+| C1 | Find's second list, the game's actions, inside the rig reference: rows, Room, the bridge | Nov 29 |
+| C2 | the list's states, notices and narrow layout | Dec 1 |
+
+**Settings** (Nov 29 to 30):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| S1 | the light look (`theme.appearance`): a second `Look` record, the status inks at 4.6:1 | Nov 29 |
+| S2 | the frame (`page.orientation`): a forced layout drawn smaller and whole | Nov 29 |
+| S3 | the gear, the settings pop-up and `POST /api/settings` | Nov 30 |
+| S4-A | the Claude terminal's switch, the service's side (`terminal.enabled` read live, the gate) | Nov 30 |
+| S4-B | the switch in the pop-up | Nov 30 |
+
+**The mode indicator, the launcher, the rig reader** (Dec 2, after stage 5's verdict):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| M1 | the master mode from the stream (`ship.mode`) and the seat-entry count | Dec 2 |
+| L1 | the window closed when the RSI Launcher exits | Dec 2 |
+| M2 | the rig's inputs (`scdash/riginput.py`) and the operator tracker (`scdash/operatormode.py`) | Dec 2 |
+| LW | the RSI Launcher's window closed after a quit | Dec 2 |
+| M3 | the band's MODE cell (design AB) and the key ring's shown set | Dec 2 |
+| H1 | the rig reader's HID backend in place of winmm's, the game gate, 20 Hz | Dec 2 |
+| H2 | a press made while another window is in front shown as unknown | Dec 2 |
+
+**The session recorder** (T220's design, Dec 4):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| R1 | the writer, `scdash/recorder.py`, and its switch `record.enabled` | Dec 4 |
+| R2 | the rig reader's part: every press and release, with a sink | Dec 4 |
+| R3 | the service's part: a recording opened when the game starts, closed about 5.5 minutes after it exits | Dec 4 |
+| R4 | the reader, `scdash.py record`, with the retired flight checklist's 54 items as checks | Dec 4 |
+
+**The dashboard without a game plan** (plan T277, Dec 5 to 7; phase 0 of the activities plan):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| P1 | the picks in the service: up to six ores, each with a lowest quality, and a place picked by hand | Dec 5 |
+| PC | the crafting table (`reference/crafting.json`) | Dec 5 |
+| PR | Selling and Refinery brought up by themselves with no plan run, and "Last seen" | Dec 5 |
+| P2 | the catalog of every ore and mining spot (`GET /api/catalog`) | Dec 5 |
+| PG | the place chooser's planet groups | Dec 5 |
+| P3 | what every view says with no plan | Dec 5 |
+| P4a | Mining's picked-ore cards, with the controls' type steps | Dec 6 |
+| P4b | the ore table, the place chooser, the desk panel's "Picked" | Dec 6 |
+| P5 | the other views' new blocks | Dec 7 |
+| P6 | the docs | Dec 7 |
+
+**The type scale** (plan T390, DECISIONS PG-15, Dec 6):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| W1 | a view's main names are never cut: they step down the type scale until whole | Dec 6 |
+| W2 | the next step and the current objective as sentence leads | Dec 6 |
+| W3 | the chosen type look: no name starts above `--t-4xl` | Dec 6 |
+
+**Every activity** (the activities plan, Dec 5 to 11: phase 1 the FW stages, 2 TR, 3 CB, 4 CG, 5 AC,
+6 RC; a "-D" stage is a design the user chose):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| FW4 | the state's push events (`objective_upserted`, `mission_ended_push`), `worked_t`, `unknown_states`, the `bought` fact, the cargo-deck and hostile-territory alerts, the summaries' new fields | Dec 5 |
+| FW1 | the pick groups (`contracts`, `goods`, `crafts`, `pin`): storage, the routes `picks/group`, `picks/group/show`, `picks/pin`, the payload keys (`scdash/pickgroups.py`) | Dec 5 |
+| FW2a | the brief table without sites and encounters (`reference/briefs.json`, `briefs.hand.json` `shapes`, `localities`) | Dec 5 |
+| FW5 | the ledger of earlier sessions (`scdash/ledger.py`), the hints `ledger` and `carried_ids`, the dismiss route | Dec 5 |
+| FW6 | the rules `contracts` (behind `rules.TRACKER_ON`), `operator` and `bought` | Dec 5 |
+| FW2e | SCMDB's pay estimates (`build_reference.py --fetch-pay`, `data/reference/pay.json`) | Dec 6 |
+| FW3 | `RefData`'s brief lookups, the contract and goods catalogs and the three catalog routes | Dec 6 |
+| FW3b | FW3's follow-up: group content from three scales, the site cell's `no_list` | Dec 6 |
+| FW2b | the sites of on-foot contracts (`sites`, each family's `site`, the faction reactions) | Dec 6 |
+| FW2c, FW2c-b | the encounters: ship groups, people, the `classes` kept for check K14 | Dec 6 |
+| FW2d, FW2d-b | `reference/law.json` and `ships.json`'s stock `fit` | Dec 6 |
+| TR1 | the contract tracker's model (`contract_row`, `leading_contract`, the brief on every contract block) | Dec 6 |
+| TR-D | the tracker's design (DECISIONS VW-19, VW-20) | Dec 6 |
+| TR2 | the tracker's page, the pin, dismiss, the contract line on every view; turned the `contracts` view on | Dec 8 |
+| CB1 | Combat's model in a ship and on foot (part L the lookups, part M the model) | Dec 8 |
+| CB-D | Combat's design (DECISIONS VW-36) | Dec 8 |
+| CB2 | Combat's page and the contract table (parts A, B1, B2) | Dec 9 |
+| CG1a | Cargo's model for contracts: the manifest, Cargo's brief, the pickup line, Travel's `stops_there` | Dec 9 |
+| CG1b | Cargo's model for trade (part L the lookups, DK2, DK3, part M the model) | Dec 9 |
+| CG-D | Cargo's design (DECISIONS VW-41) | Dec 9 |
+| CG2 | Cargo's page, Travel's and Selling's goods, the goods table (parts A1, A2, B1, B2) | Dec 9 to 10 |
+| AC1 | `reference/blueprints.json`, `families_awarding`, the blueprint catalog | Dec 10 |
+| AC2b | Idle's fleet block and Now's health line | Dec 10 |
+| AC-D | the design of Crafting, the blueprint table, Now's and Idle's new lines (DECISIONS VW-44, VW-45) | Dec 10 |
+| AC2a | the Crafting view's model, Now's digest of picked blueprints, Idle's "Picked" line | Dec 10 |
+| AC3 | the page of Crafting (parts T the blueprint table, V the view, which turned `crafting` on, L Now's and Idle's lines) | Dec 10 |
+| RC1 | the recorder's new page keys and log kinds, checks K1 to K7 (parts P and R) | Dec 10 |
+| RC2 | checks K8 to K15 | Dec 11 |
+| DOC | the docs brought up to date for phases 5 and 6 (task T601) | Dec 11 |
+
+**Beside phases 3 and 4** (Dec 9; on-foot sites, plan DX, T544, T539):
+
+| Stage | What it built | On `main` |
+| --- | --- | --- |
+| BUILD | on-foot sites read "In the open", "Partly indoors", "Indoors" or "?" from cited entries; the place reader `reference/site_places.py` | Dec 9 |
+| MIX | an on-foot site partly indoors reads "Partly indoors" and is never toned (T468) | Dec 9 |
+| DX-S | the service's side of dismissing a box by its key (`POST /api/dismiss`) and the controls setting | Dec 9 |
+| DX-P1 | the settings pop-up's Rig controls switch (DECISIONS ST-11) | Dec 9 |
+| DX-P2 | the x that dismisses an alert, the plan note or a pop-up message (DECISIONS PG-20) | Dec 9 |
+| R, M (T544's) | each ore's mining modules: the table (`reference/mining.json`) and the model (`scdash/modules.py`) | Dec 9 |
+| D, P (T544's) | the MODULES line's design and its page, on Mining's cards and in the ore table's open row (DECISIONS PG-22) | Dec 9 |
+| K1 (T539's) | the closing state and its reader, `scdash.py last` | Dec 9 |
+| K2 (T539's) | the idle view's "Last known" block and the strip's hand-over of the last balance | Dec 9 |
+
+A bare letter names a stage of the plan its text is about: beside the terminal, "stage C" and "stage
+D" are 4b-C and 4b-D; in the base color's or the actions list's text, that plan's own (above); beside
+`tools/gameplan.py` and its tests, the game plan knowledge base's own stages (task T055); T350's
+stages E, S and P are the headless browser helper's (*Running*). "Check K5" is a check of the
+recorder's reader, not a stage.
 
 ## What is still open
 
 Moved here on 2026-12-02 from the plan's "Only the user can do these", "Questions waiting for the
-user", "Left open by reviews and builders" and the live items of "The work queue, in order"
-([`BUILD-HISTORY.md`](BUILD-HISTORY.md), which keeps them in full with their history), together
-with this file's own open points and unverified list.
-Only what is still open came over: what was settled stays in the history. Correct an item when a new
+user", "Left open by reviews and builders" and the live items of "The work queue, in order",
+together with this file's own open points and unverified list.
+Only what is still open came over: what was settled stays in git history. Correct an item when a new
 fact touches it, and take it out when it is settled.
 
 **Questions for the user** live in one place each: the dashboard's in [`DECISIONS.md`](DECISIONS.md)
@@ -229,7 +297,7 @@ below, and what it left is here. The profile's own flight reports are in the roo
   correctly"). The case is not pinned down (their closest guess when asked: the stick's missile
   toggle, AB6 4, with the knob on Scan or Mining); under investigation, task T216. The toggle is
   under the same `operatormode.CHECKED` as the knob, now True; `operatormode.TOGGLE_REPORTED` stays
-  False. Also left: a quantum jump and a ground vehicle showing what MODES.md §2 says, and the master
+  False. Also left: a quantum jump and a ground vehicle showing what the MODE cell's design says, and the master
   word in a ship other than the Golem. The payload's `verified` stays false in every ship, for MAIN
   (the ship band's item above), not for the MODE cell; since T221 (2026-12-03, [`DECISIONS.md`](DECISIONS.md)
   VW-10) the page draws no ring for it. The day MAIN is checked, `verified` turns true for a MSL the
@@ -242,8 +310,8 @@ below, and what it left is here. The profile's own flight reports are in the roo
   stands in portrait, where it was seen).
 - **The terminal and the window:** the S4 switch worked on and off in the user's own use on
   2026-12-01 (their report of 2026-12-02: "from the testing i did yesterday with the terminal claude
-  switch, it was working fine"), but its six checks (`design/settings/S4-terminal-switch.md`, "The
-  user's checks after the build") were not walked one by one: left are those plain use does not
+  switch, it was working fine"), but the design's six checks for the user were not walked one by
+  one: left are those plain use does not
   cover, no `claude.exe` left after Off (Task Manager), `/resume` after On listing the conversation
   from before the switch, the switch from a plain tab, and the pop-up at the side monitor (all four
   parts in sight, the switch readable from the seat). Also: the panel's Claude with no working
@@ -253,7 +321,7 @@ below, and what it left is here. The profile's own flight reports are in the roo
 - **Not yet looked at by the user:** the theme's captures (`data/design/theme/`, `index.html` lists
   them); the light look; the game's actions in Find (`data/design/actions/c1/fix1/index.html`); the
   4K tab by eye.
-- **UPDATES phases 5 and 6, built and not yet seen in a session** (on `main` Dec 10 and 11; nothing
+- **Stages AC1 to AC3, RC1 and RC2, built and not yet seen in a session** (on `main` Dec 10 and 11; nothing
   for the user to do: a session with the page open shows them, and the recording checks what it
   can): the Crafting view with its two actions ("Pick its ores", "Start a timer"), the blueprint table
   and "Picked"'s BLUEPRINTS group, Now's lines for the picked blueprints and for an injury, and Idle's
@@ -266,11 +334,29 @@ below, and what it left is here. The profile's own flight reports are in the roo
   salvages). Beside them on main: AC3's follow-up (task T595, `7b77c9d`; Idle's 11 px in landscape at a
   balance of a billion aUEC or more accepted by the user, [`DECISIONS.md`](DECISIONS.md) VW-46), and
   the fix of check c9 (task T600, `3b3ab45`).
+- **Four page parts of Dec 9 with no record of being seen on the side monitor** [verify]: each ore's
+  best spots (PG-21) and its MODULES line (PG-22) on Mining's cards and in the ore table's open row, the
+  x that dismisses a box (PG-20), and the idle view's "Last known" block with the strip's hand-over
+  (TM-21). Each is built and tested in a headless browser; no report of the user's, capture or recording
+  check in these docs says it was seen in a session, and no real pointer has opened a spot list, hovered a
+  MODULES title or clicked an x. Nothing for the user to do: a session with the page open shows them.
 - **The actions list's start-up step, timed three times:** right after a Windows restart (a cold
   cache), while the game is loading, and in the PU. Each: `python dashboard/scdash.py stop`, delete
   `dashboard/data/rig/actions.state.json`, `python dashboard/scdash.py start`, then read
   `actions.took_ms` from `status --json` and the "actions list: built" line in
   `dashboard/data/service.log`. Targets: under 3 s and 100 MB (over 3 s is reported, not a failure).
+- **The contract and law lines not yet seen** (*Line shapes not yet seen in the user's logs*, under
+  *What the logs showed that the plan did not say*): after a session with one of these, grep its
+  `Game.log` for the line that settles it. A contract that fails or is withdrawn (`Contract Failed:` /
+  `Withdrawn:` and the `CompletionType` and `Reason` of its `<EndMission>`; whether a haul's time-out
+  reads `Delivery Window Expired`); `<MissionEnded>` and `<ObjectiveUpserted>` near an `<EndMission>`;
+  a haul in the Golem OX (a `Deliver 0/<N> SCU` objective per drop, its completion, no pickup notice,
+  `<CreateHaulingObjectiveHandler> Dropoff created`, the freight elevator's `FillUnstowRequest`);
+  `Awarded <n> aUEC` after a haul, a courier run and a salvage contract; an RMC sale's
+  `quantity[...]` against the SCU sold; a salvage contract's generator and contract names; a ship
+  the user destroys (`killer` with the user's id, the `reason` word, one line or two); a crime, a
+  fine and an attack by a player; a death on foot; a bounty's objectives; an insurance claim
+  (`<CWallet::ProcessClaimToNextStep>`); monitored space going down.
 
 **Settled by stage 5**, flown on 2026-12-02 from 8:00:57 to 8:25:54 AM in the Golem OX, MIC-L1 to
 New Babbage with a quantum jump (arrival 8:10:50 AM **[seen in `Game.log`]**), the dashboard running
@@ -322,12 +408,11 @@ relaunches **[seen in `data/service.log`]**), and a sign-in brings the service b
 
 ### Known limits and open points
 
-None of these blocked a commit. Grouped as the history grouped them; its "Left open" names the
-notes each came from.
+None of these blocked a commit. Grouped by the part they are in.
 
 **The service and the logic:**
 
-- **The rig's inputs are on in the live config since 2026-12-02, about 9:20 PM** (the user's approval, 6:58 PM: "if the new rig reader is optimized and ready to go, we can turn it switching on", read as on once H1 and H2 are reviewed and on `main`): the HID backend (stage H1, `32d7d43`) at 0.18 to 0.25 % of one core by the PC's load, game closed (T174, review T188), and stage H2 (`9b856a6`, a press made while another window is in front shown as unknown, HID.md §6). Seen with the game running since the flight of 2026-12-03 (7:41 to 8:11 AM): with the mode knob and the NAV key, "when i switched modes the dashboard updated" (the user's report; *Settled since stage 5* above), the reader logged "reading (MTQ found, AB6 found)" at 7:41:27 AM and "idle" at 8:11:52 AM in `data/service.log` **[seen, T208]**, and `status --json`'s `rig_input.outside` read 0 after the session (read by the lead at 8:14 AM **[seen]**; the first game-running run's counters, HID.md §4). Still open: the missile toggle in the MODE cell (at some point in many knob and toggle presses the cell did not reflect the game [user], the case not pinned down: task T216; *Only the user can check* above), and presses made outside the game in real use beyond that one session (`data/flight-checklist.md`).
+- **The rig's inputs are on in the live config since 2026-12-02, about 9:20 PM** (the user's approval, 6:58 PM: "if the new rig reader is optimized and ready to go, we can turn it switching on", read as on once H1 and H2 are reviewed and on `main`): the HID backend (stage H1, `32d7d43`) at 0.18 to 0.25 % of one core by the PC's load, game closed (T174, review T188), and stage H2 (`9b856a6`, a press made while another window is in front shown as unknown). Seen with the game running since the flight of 2026-12-03 (7:41 to 8:11 AM): with the mode knob and the NAV key, "when i switched modes the dashboard updated" (the user's report; *Settled since stage 5* above), the reader logged "reading (MTQ found, AB6 found)" at 7:41:27 AM and "idle" at 8:11:52 AM in `data/service.log` **[seen, T208]**, and `status --json`'s `rig_input.outside` read 0 after the session (read by the lead at 8:14 AM **[seen]**; the first game-running run's counters). Still open: the missile toggle in the MODE cell (at some point in many knob and toggle presses the cell did not reflect the game [user], the case not pinned down: task T216; *Only the user can check* above), and presses made outside the game in real use beyond that one session (`data/flight-checklist.md`).
 - **Liveness costs a little at idle** (T141, measured by its review T143 **[seen]**): about 3 more
   wake-ups a second, 0.16 % of one core quiet against 0.08 % before, within "effectively zero". One
   timer doing both jobs would take one back ("Liveness follows the main loop").
@@ -392,7 +477,7 @@ notes each came from.
     notice without gap characters does not show. The class is narrow: the bare view must be a kind
     with a free-text field and the text as written a family's cue. `test_learn_gaps` C19 pins it.
 - `timeline`, the local console tool, still prints shard names, by decision.
-- Left by 6b-B's review (BUILD-HISTORY, "The work queue, in order", item 9; read from the code on
+- Left by 6b-B's review (read from the code on
   2026-12-02, not run): a misspelled top-level key such as `"Telemetry"` in `config.json` is only an
   unknown setting, so the reader stays on (`config.telemetry_setting` looks for `"telemetry"`
   alone); and no test pins that the reader's reason is cleaned and cut to 120 characters before it
@@ -418,6 +503,10 @@ notes each came from.
   that service's run (the recording's check U1 read `differed`); since TM-19 only a change within one
   stay counts, so no rule read from the stream gives the Liberator a row ("When the VTOL row is
   drawn" above). Whether the VTOL switch does anything else in the Liberator is **[verify]**.
+- **The faction "Salamanders"** keeps its tag words (`catalogs.FACTION_NAMES`): the game has no text of
+  that name [game, build 4.10.201.48085], and its "Claw Salamanders"
+  (`factions_clawsalamander_displayname`) is likely the same gang [verify]. "People's Alliance" rests on a
+  match by key (the tag lacks the s) [verify], as the code's comment says.
 
 **The page:**
 
@@ -454,15 +543,18 @@ notes each came from.
   change that is never answered (an 8 s limit).
 - Salvage has no real data: no log of a salvage session exists, so it is seen only as a hand pick.
   No real mouse beyond the user's own use (which found the rig head's overlap, fixed in `6fa5dd9`).
+- **The toast over the terminal band** [verify: seen in the design's mockup on Dec 9, not re-checked on
+  the built page]: in portrait with the terminal's band on, the toast (bottom 24 px, right-aligned under
+  the switcher's menu button) is drawn over the band, so its x sits a hand's width from the terminal's
+  "Click to type". A near miss only gives the terminal the focus. Whether the toast should stand above
+  the band is open (the design left it to the lead; no ruling is recorded).
 
-**The rig reference** ([`design/rig/PASS.md`](design/rig/PASS.md) has every decision with its
-measurement):
+**The rig reference:**
 
-- Nothing seen on the real panel, and not shown to the user in both orientations (BUILD-HISTORY §4
-  item 18); no real three-line band (a 48 px alert stood in). Since T144 (headless, band on): Grip
+- Nothing seen on the real panel, and not shown to the user in both orientations; no real three-line band (a 48 px alert stood in). Since T144 (headless, band on): Grip
   front's rows are all in sight on the side monitor with the terminal on under Flight, Mining and
   Salvage (with 80 px or more less height, 19 to 22 of 22, beside the diagram: T150), and still
-  scroll on the main screen with the terminal on (accepted, PASS.md D1); the small tabs (1280x720,
+  scroll on the main screen with the terminal on (accepted); the small tabs (1280x720,
   820x1000) scroll as a whole with the diagram at its floor or larger.
 - Left by review T148, low: on the main screen with the terminal off, a page's first layout at a new
   size takes 260 to 440 ms where the wide fallback searches widths (9 to 20 ms before; the side
@@ -472,7 +564,7 @@ measurement):
   where the width would allow more.
 - Kept by decision: text inside the art stays raster (the device's own engravings; every fact is
   also in type at 18 px or more); diagrams at 2x stay soft; Grip front on the main screen with the
-  terminal on scrolls by a few rows (PASS.md D1).
+  terminal on scrolls by a few rows.
 
 **The window and the logon task:**
 
@@ -499,8 +591,7 @@ measurement):
   layouts the reviewer ran; under Chromium's rule 6,414, with 18 ties (main 100 %, side 200 %, ends
   lined up) that a nearest-display tie-break could send to the main screen; with the main at 125 to
   200 %, full screen still lands on the side but the window after F11 runs off the side's bottom.
-  Whether Chromium reads the switches in physical or scaled pixels is still open (BUILD-HISTORY §14
-  item 2; "Stage 4: the window"): read in physical pixels, 1,440 layouts would go full screen on the
+  Whether Chromium reads the switches in physical or scaled pixels is still open ("Stage 4: the window"): read in physical pixels, 1,440 layouts would go full screen on the
   main screen. If the user ever changes a display's scale: make `_scaled_rect` follow Chromium's
   rule, and check on the real displays.
 - The task's accepted limits (T051): "Stage 4: the logon task", **Known limits**.
@@ -548,13 +639,58 @@ measurement):
   `--separate-git-dir`) names no checkout, and nothing is found through it. A clone or export
   outside the game install still finds no log, and then its three log tests skip with the places
   looked at in the reason and on stderr (`*** test_privacy: the log tests SKIP, ... ***`).
+- **The actions list during a game patch.** How the launcher holds `Data.p4k` and orders its writes
+  while it patches, and whether the archive's last-write time moves while a writer still has it
+  open, are not known [verify]. The builder's before / after check (exit 15) rests on that time: if
+  it does not move, a read in the middle of a patch can pass the check, and opening the archive with
+  full sharing is what is left.
+- **The scan readings are not seen in a ship.** Each row rests on the sum rule (a cluster reads one
+  rock's value times the rocks, Iron x4 = 17,080), which is [ref] (the Salvage readings' row in
+  "Reference data: what a reader must know"). Also not known: whether a cluster someone has mined
+  part of reads less; what a 1,700 to 3,000 "derelict" reading is when found; and the lone readings'
+  values (a lone hull piece 2,000; a lone Legendary or Epic rock its bare value, Quantainium 3,170).
+  A value read off the ship's scanner, in a screenshot or a report, settles each [verify].
+
+**Star Citizen 5.0:**
+
+- **What 5.0 may change for the dashboard** [5.0, provisional: read on the PTU build
+  5.0.203.25460, and reported by community sources]: guild contract boards and reputation; about
+  361 more contracts and no new mission type (the contract tables grow by rows); the contract
+  banner may show only the contract's name, so the log's marker line may change; the telemetry
+  stream is reported to add shields, hull, master mode, quantum state, a named location, the
+  jurisdiction and the tracked contract. Nothing is built on a 5.0 value: Combat's hull and
+  shield cells stay absent until 5.0's readings are seen on LIVE, and a tracked-contract reading
+  may lead where nothing is pinned only once it has been seen on LIVE (a later change, not built).
+
+**Waiting on evidence from play.** None of these blocks anything: each shows as "?" or is not used
+until its evidence comes. `python dashboard/scdash.py record --checks` prints what each check has
+gathered.
+
+| Open | What settles it |
+| --- | --- |
+| The unit of a contract's `expected` and `deadline` figures, and whether the delivery window counts from the accept [verify] | Check K8, from two timed-out contracts that agree on the unit and on counting from the accept. An Architect then writes the unit into `briefs.hand.json` `units` and turns `views.DEADLINE_CHECKED` true in the same change; until then no time figure is worded and nothing counts down. |
+| Whether a timed-out contract's `<EndMission>` line prints the time-out text (`recordread.TIMEOUT_REASONS`) or a key [verify] | The first such line in a log; if it prints a key, an Architect corrects K8's list. |
+| Whether a held contract outlives a launch [verify] | Check K9, from the logs of two launches with a contract held between them. |
+| `ACCEPT_BURST_S` (60 s): that a contract's first objective always comes within it of the accept [verify] | Check K13's notes; the constant is set from what the recordings show. |
+| Which ship classes answer a spawn option's tags (`briefs.json` `classes`, "tags, unverified") [verify] | Check K14's notes; no view names a class until an Architect has read them. |
+| What a hauling order's `max_scu` of 0 means (read as "no upper bound") [verify] | Check K5's notes: the SCU a recorded haul asked for beside its record's least. |
+| Whether a haul prints every drop at the accept or one at a time [verify] | Check K5's notes; until then the manifest's `short` keeps a total from reading whole. |
+| Whether "You have joined channel '<ship> : <owner>'" marks walking aboard [verify] | Check K15's notes; if it does, an Architect adds it as evidence of boarding. |
+| The site of the 32 on-foot contracts whose search finds no site (a parent location or produced tags) [verify] | A further read of the game's files, when a family the user picks has such contracts. |
+| That an interior type tag means indoors, and that a site group's faction is read rightly [verify] | Narrowed by the sites' review (Dec 6); the hand entries of `site_places.py` read the rest from the level data. |
+| The med bed's surgery line [ref: another tool's parser] | The first log of the user's that holds one; nothing is built on it before. |
+| What a race logs | A recording of one race, if the user flies one. |
+
+Seen so far [seen, Dec 10]: K9's, K13's and K15's notes came up (one held contract named again by a
+marker line, five accepts each followed within 1 ms by its first objective notice, five own-ship
+channels joined before the pilot's seat); none settles its point yet.
 
 ## Module map
 
 | File | What it does |
 | --- | --- |
 | `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`, `install`, `uninstall` (the logon task, with `scdash/task.py`). `start` and `open` share `_ensure_running()`, which asks the scheduler to start the instance when the task is installed (`_through_the_task`); with the instance's terminal on, `open` hands the window a one-time ticket (stage 4b-C, `windowkey.write_ticket`). `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. The game's LIVE folder comes from `config.live_folder()` alone (T248; `_live_folder()` until then), in one order (`--live`, config.json's `live`, `SCDASH_LIVE`, the repo's place): `_resolve()` (run, start, stop, status, open) and `timeline`, `replay` and `record` through `_live_for_logs()`, as do `open`'s profile check, the service's actions step and the window that follows the game; `telemetry.default_exe()` calls `config.live_folder()` with no settings (`SCDASH_LIVE`, else the repo's place: no `--live` and no config.json there, as before T248). `LIVE_DEFAULT` is every `--live`'s help (T222). Only `screenshots/capture.py`'s wrapper `default_live()` calls `config.default_live()` itself (its `--live`, else `SCDASH_LIVE`, else the repo's place: it skips config.json on purpose). `test_live_folder.OneFunction` reads the code of every module under dashboard/ (not tests/, data/ or tools/) and fails on any mention of `default_live` (a name, an attribute, an import, a string), any use of the word `"live"` as a string (a constant or one built of constants: a key read by any method or subscript, a variable, a comparison, a `match`), any mention of `LIVE_ENV` or `SCDASH_LIVE`, `REPO_ROOT.parents` and `gamedata.LIVE`, outside a named allow list (`ALLOWED` in the test: `config.live_folder`, `config.default_live`, the messages that name the variable, the few places where "live" is another word, capture.py's wrapper and its call, and `reference/build_reference.py`'s `--p4k` default, which finds Data.p4k as tools/gamedata.py does); "live" as a key written (a dict literal, an assignment), compared with a mode, a `mode` parameter's default or `getattr(args, ...)` reads no setting and is let through. Each allowed place must still be found. It reads names, not values: a folder worked out through a name it does not know (a module's own copy of the repo's place under another name, say) passes it, and `EveryCallerUsesIt` and the order's tests are what catch a caller that drifts. A plain `timeline` reads the joystick list before the LIVE folder; `--list` reads only the folder. `record` (T220 stage R4: `recordread.command`; `--data`, `--live`, `--captures`; `--checks` runs the validator unless `--no-validator`; "The session recorder's reader"). `last` (plan T539 §5.6: `lastread.command`; `--list`, `--all`, `--json`, `--data`; "The closing state's reader"). |
-| `scdash/theme.py` | The base color (`design/theme/THEME.md`) and the light look (`design/settings/SETTINGS.md`, stage S1): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), the light look's record `LIGHT` (the dark one mirrored in contrast, `MIRROR_K`; its status inks are `fit(INK_Y, INK_C, hue)`), `SCHEMES` / `APPEARANCES`, `sheet(dark, light, appearance)` (the text of `/theme.css`: every token a `light-dark()` pair under the appearance's `color-scheme`, and its revision). THEME.md's reference module but for the light look's additions and `sheet()` (`test_theme.TheReferenceModule` checks the rest word for word); pure. |
+| `scdash/theme.py` | The base color (stage A) and the light look (stage S1): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), the light look's record `LIGHT` (the dark one mirrored in contrast, `MIRROR_K`; its status inks are `fit(INK_Y, INK_C, hue)`), `SCHEMES` / `APPEARANCES`, `sheet(dark, light, appearance)` (the text of `/theme.css`: every token a `light-dark()` pair under the appearance's `color-scheme`, and its revision); pure. |
 | `scdash/config.py` | Paths (`live_folder(settings)`, since T248 the one function for the game's LIVE folder: the `live` setting, which holds `--live` over config.json's, else `SCDASH_LIVE`, else the repo's place, through `default_live()`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, `window.close_with_launcher` and `window.launcher_process` (stage L1, the second checked by `bare_file_name`), and `theme.base` and `theme.appearance`, `page.orientation` (stage S2: `ORIENTATIONS`, `page_setting`), and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look; its `doubled=` list, settings stage S3, gets every key written twice); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). Stage M2: `rig_input` (`{"enabled": False}`) and `rig_input_setting`, which judges the block alone and fails closed as `telemetry_setting` does ("The rig's inputs"). The session recorder (stage R1): `record` (`{"enabled": False}`) and `record_setting`, judged alone in `load_settings` and failing closed as `rig_input_setting` does ("The session recorder"). T207: `joysticks` (`{"expected": [...]}`, the MOZA pair `EXPECTED_JOYSTICKS` by default) and its judges, `judge_joysticks` (a list of at most `JOYSTICKS_MAX` = 8 entries, each `label`, `name`, `guid_prefix`: bounded, a prefix of 8 hex digits or null, labels unique; refused whole), `joysticks_setting` (the block judged alone in `load_settings`, one note per refused value), `expected_joysticks(settings)` (the service's list), `load_joysticks(data_dir)` (`timeline`'s), `default_joysticks()` and `is_default_joysticks()` (the MOZA pair keeps its words), `joysticks_refused(settings)` (a refused block is marked `"refused": true`, for the Preflight view's quiet line: review T210 N1). |
 | `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened, and since T452, at the RSI Launcher's exit, of the dashboard's browser found by its profile folder), `visible_window_count()` (stage L1: how many visible top-level windows some processes have, read only), in a block of its own after it (stage LW) `launcher_look()` (read only: one process snapshot and one `EnumWindows` pass: the game's and the launcher's processes, the launcher's main windows shown, the foreground window through the seam `_foreground_window()`) and `close_launcher_window()` (`WM_CLOSE` once to the launcher's main window when a fresh look finds it the foreground window, not minimized, of a process with the launcher's name, no game process running; the second and last caller of `PostMessageW`), in a block of its own after that (T452, DECISIONS TL-13) `profile_browser(profile)` (read only: the ids of the processes that own Chromium's singleton window for a profile folder, a message-only `Chrome_MessageWindow` titled with the folder; never 0, 4 or this process; called from `GameWindow._found` alone) and the wait's handle API, `open_to_wait(pid)` (`OpenProcess` with `SYNCHRONIZE` and nothing else, the one place `OpenProcess` is named, called from `window.EndWatch` alone), `new_event()`, `set_event()`, `wait_any()` (`WaitForMultipleObjects`) and `close_wait()` (the wait's handles are closed with it, never with the terminal's `close_handle()`), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `startup_folder()` (`SCDASH_TEST_STARTUP` first; the logon task's fallback), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell), `current_user_sid()` (from this process's own token, through its pseudo-handle) and `account_sid(name)`; for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
 | `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main, landscape, layout)` (pure: a centered window on the main screen, shaped by a flag, else by a forced Layout setting (T059), or a window lying wholly on the second display, `side_rect()`, and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()` (with `layout_note()`, T059), `opened_text()` (`describe()`, or `HANDED_TEXT` for a launch handed to a running browser, T098, or `ENDED_TEXT` when `ended_at_start()`: the started browser had ended by the end of the opener's wait, `LOCKFILE_WAIT`, with a code other than 0, T099), `needs_telling()` (whether `open` also puts its line in a box under pythonw); `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership, `handed`; stage 4b-C: `ticket=`, asked for under the lock only when a launch follows, the address then `<url>#t=<ticket>`, `res["ticket"]` a yes or no), and `GameWindow` (the service's half: open with the game, close the window it opened; stage 4b-C, through its constructor: `ticket` handed on to `open_window`, `drop_ticket` for a ticket no launch carried, `hold` keeps a due close while the terminal is in use, `HOLD_SECONDS`, `status()`'s `held`; T059: `orientation`, the service's live Layout setting, for a window on the main screen; stage L1, in a block of its own at the end: `launcher_seen(pids, waited=False)`, the RSI Launcher's exit (since T452 the first look that finds none, DECISIONS TL-13) asking the dashboard's window to close once: the one `_found()` finds by its profile folder when the close is made (`winutil.profile_browser`, never stored; under the tests' `SCDASH_TEST_NO_GAME` never looked up for the default folder, nor for the user's real one however LOCALAPPDATA is set: `FENCE_ENV`, `profile_fenced()`, `real_default_profiles()`, line F), else the one it opened, else nothing (line L3); the line for a launcher with no window (`LAUNCHER_BARE_SECONDS`), `status()`'s `launcher` with `watched`); T452, in a block of its own at the end, after stage LW's: `EndWatch` (the wait on the launcher's processes: `watch(pids)`, `clear()`, `stop()`, `status()`; wait-only handles, at most `END_WATCH_MAX` (62); ids remembered at most `END_WATCH_REMEMBER` (256); one daemon thread, `scdash-launcher-end`, calls `on_end()` when the last held process ends; the process table alone decides the exit); stage LW, in a block of its own at the end: `LauncherWatch` (after a game quit read live in the log: a thread looking every `AFTER_QUIT_LOOK_SECONDS` for at most `AFTER_QUIT_WATCH_SECONDS`, `QUIT_FRESH_SECONDS`, `AFTER_QUIT_GAME_GONE_SECONDS`, `AFTER_QUIT_LINES`; the setting `window.close_launcher_after_quit` in `config.py`; made by the service's `_setup_after_quit` and fed by its `_quit_look`, in a block of their own after stage L1's) and `GameWindow.after_quit` (its `status()` as the `window` block's `after_quit`, its `stop()`). T215: after a close, `_look_after_close` looks every `CLOSE_LOOK_SECONDS` (1 s) until the window has gone (its process, or its visible windows through the seam `browser_windows`), at most `CLOSE_CHECK_SECONDS` (15 s), and its line says how long after the request. Stage R3: `on_event=` on `GameWindow` and `LauncherWatch`, the recorder's marks (window opened, close asked, held, closed, launcher gone, launcher post), each through the guard `_event` (a raise counted in `event_errors`) ("The session recorder in the service"). |
@@ -563,17 +699,17 @@ measurement):
 | `scdash/windowkey.py` | Stage 4b-C, the terminal's window key (standard library only): `write_ticket()` and `remove_ticket()` (`open`'s ticket: its hash and the time in `ticket.json`; removed when nothing was opened, only if the file is still its ticket), `WindowKey` (the service's half: `attach(server, stream)` reads `window.json` at the start, `make_ticket()` for a window the service opens itself, kept in memory, and `drop_ticket()` when that window's launch failed; `enter(ticket)` the route's answer: one lock from the read of a ticket to its use, a good one used up first, a new key whose hash goes to `window.json` (or, when that cannot be written, the old file removed; when neither, a 503 and no key: `_keep`) and to the server's guard, the old key's stream readers ended; five refused in a row drop both tickets), `cookie_name()`, `READ_FAULTS`. Its other halves: in `server.py` the guards `WINDOW_PRIVATE` and `WINDOW_CHANGE`, `window_ok()` (the cookie `scdash_term_<port>` once, its SHA-256 against `window_key_sha256`; fails closed), `ByteStream`'s `admit` and `end_readers()`, `serve_xterm()` and `page_csp(nonce)`; in `service.py`, in a block of its own after the terminal's routes, `_setup_window_key`, `_register_window_key`, `_terminal_enter`, and `PrivateFiles.remove` ("Stage 4b-C" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`; stage 4b-C's `WINDOW_PRIVATE`, `WINDOW_CHANGE` and `window_ok()`: the window's key as the cookie `scdash_term_<port>`, its SHA-256 against `window_key_sha256`, failing closed), `Hub` (one event stream, with its own cap; `stalled`, T141: while it says True the stream ends and new ones get 503), `ByteStream` (stage 4b-B: a `Hub` subclass with its own `serve()`, the terminal's output in order: the first 16 KB and the last `replay_kb` kept, pieces under 4 KB joined so the bound holds in memory, one reader, `reset` / `out` / `live` / `taken`, the status beside the bytes; stage 4b-C: `admit`, the key looked at again when a reader attaches, and `end_readers()`), `serve_xterm()` and `page_csp(nonce)` (stage 4b-C, only with the terminal on: `VENDOR_FILES` in the table and a fresh style nonce in each page), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
-| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed); T141, in a block of its own after `_server_gone`: the main loop's heartbeat (`_beat` at each turn and each read piece, the watchdog `_watchdog_run` / `_watch` and its verdict `_stalled`, `_loop_stalled` as the state Hub's `stalled`, `LOOP_STALE_SECONDS`, `LOOP_CONFIRM_SECONDS`, `WATCH_SECONDS`, `_wait`'s `WAIT_SLICE_SECONDS`, `status`'s `loop`; a start-up warning when the tests' `SCDASH_TEST_NO_GAME` fences the probe), `user_block_from_file()` (the block as stored, bounded), `ProcessProbe` with `fenced_game_name()` (T141: under the tests' `SCDASH_TEST_NO_GAME` a probe never looks for the real game's name), and with `fenced_launcher_name()` (stage L1: the RSI Launcher's name fenced the same way, `Service.launcher_process`; `ProcessProbe(launcher=)` gives its processes' ids from the game check's own snapshot, `launcher_pids`, which `Service._launcher_look`, in a block of its own after the summaries, hands to the window; T452: `Service._launcher_ended`, called by the window's wait on the launcher's processes, sets `_l_now` and `_wake`, so the main loop makes the whole process check at once, the game's change first, and the exit is never taken on a stale game state), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). Stage M2, in a block of its own after `_telemetry_status`: the rig's reader and the operator mode (`_setup_rig`, `_rig_model`, `_rig_at_start`, `_rig_turn`, `_rig_condition_of`, `_rig_note`, `_rig_detail`, `_rig_status`, `_stop_rig`, `_join_rig`; `RIG_JOIN_SECONDS`, `RIG_LOG_LINES`, `RIG_PRESS_WAIT_SECONDS`), with one line each in `_run`, `_tick`, `_board_inputs`, `_build_board`, `_api_view`, `_next_wait` and `status` ("The rig's inputs"). Stage R3, in a block of its own (`_setup_record` to `_rec_status`, `page_projection`, `iso_ms`, `REC_OFF_WORDS`, `REC_LOOK_SECONDS`, `REC_KEYS_SECONDS`, `REC_EVENT_WORDS`): the session recorder's wiring: the switch read at the start and live (`_rec_take_switch`), the rig reader made again to follow it (`_rec_follow_reader`), the emits, open and close by run of the game with the tail, the marks of window.py and terminal.py (`_rec_event`), the stop and join, `status.record` ("The session recorder in the service"). T207: `expected_joysticks`, from the settings at the start, handed to the reader; a list other than the MOZA pair is said once in the log at the start ("preflight: the joysticks expected are ..." or "... the joystick check is off"). Plan T277 ("The dashboard without a game plan" below): the picks routes `POST /api/picks/ores`, `/api/picks/place` and `/api/picks/show` (stage P1), `GET /api/catalog` with the catalog built once at the start (`_build_catalog`, stage P2), and `board_hints`, what the service works out beside the state and hands to `board.build` as `hints`: T277's `last_seen`, the place suggestion (`last_seen()` over at most 20 session summaries, worked out at the start and at each session start by `_refresh_last_seen`, stage PR), and `catalog_rev` (stage P2); its other keys are UPDATES phase 1's. |
+| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed); T141, in a block of its own after `_server_gone`: the main loop's heartbeat (`_beat` at each turn and each read piece, the watchdog `_watchdog_run` / `_watch` and its verdict `_stalled`, `_loop_stalled` as the state Hub's `stalled`, `LOOP_STALE_SECONDS`, `LOOP_CONFIRM_SECONDS`, `WATCH_SECONDS`, `_wait`'s `WAIT_SLICE_SECONDS`, `status`'s `loop`; a start-up warning when the tests' `SCDASH_TEST_NO_GAME` fences the probe), `user_block_from_file()` (the block as stored, bounded), `ProcessProbe` with `fenced_game_name()` (T141: under the tests' `SCDASH_TEST_NO_GAME` a probe never looks for the real game's name), and with `fenced_launcher_name()` (stage L1: the RSI Launcher's name fenced the same way, `Service.launcher_process`; `ProcessProbe(launcher=)` gives its processes' ids from the game check's own snapshot, `launcher_pids`, which `Service._launcher_look`, in a block of its own after the summaries, hands to the window; T452: `Service._launcher_ended`, called by the window's wait on the launcher's processes, sets `_l_now` and `_wake`, so the main loop makes the whole process check at once, the game's change first, and the exit is never taken on a stale game state), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). Stage M2, in a block of its own after `_telemetry_status`: the rig's reader and the operator mode (`_setup_rig`, `_rig_model`, `_rig_at_start`, `_rig_turn`, `_rig_condition_of`, `_rig_note`, `_rig_detail`, `_rig_status`, `_stop_rig`, `_join_rig`; `RIG_JOIN_SECONDS`, `RIG_LOG_LINES`, `RIG_PRESS_WAIT_SECONDS`), with one line each in `_run`, `_tick`, `_board_inputs`, `_build_board`, `_api_view`, `_next_wait` and `status` ("The rig's inputs"). Stage R3, in a block of its own (`_setup_record` to `_rec_status`, `page_projection`, `iso_ms`, `REC_OFF_WORDS`, `REC_LOOK_SECONDS`, `REC_KEYS_SECONDS`, `REC_EVENT_WORDS`): the session recorder's wiring: the switch read at the start and live (`_rec_take_switch`), the rig reader made again to follow it (`_rec_follow_reader`), the emits, open and close by run of the game with the tail, the marks of window.py and terminal.py (`_rec_event`), the stop and join, `status.record` ("The session recorder in the service"). T207: `expected_joysticks`, from the settings at the start, handed to the reader; a list other than the MOZA pair is said once in the log at the start ("preflight: the joysticks expected are ..." or "... the joystick check is off"). Plan T277 ("The dashboard without a game plan" below): the picks routes `POST /api/picks/ores`, `/api/picks/place` and `/api/picks/show` (stage P1), `GET /api/catalog` with the catalog built once at the start (`_build_catalog`, stage P2), and `board_hints`, what the service works out beside the state and hands to `board.build` as `hints`: T277's `last_seen`, the place suggestion (`last_seen()` over at most 20 session summaries, worked out at the start and at each session start by `_refresh_last_seen`, stage PR), and `catalog_rev` (stage P2); its other keys are the FW stages'. |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
-| `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
-| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the rule of the payload's `verified` (`design/modes/MODES.md` §2; the band key's ring until T221, which the page no longer draws, `DECISIONS.md` VW-10): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's six readings (`JUMP_RULE`: since T292, 2026-12-05, the limiter on and ESP off with the quantum drive's light lit, the engines powered and both shield flags off, seen to hold only in the recordings of 2026-11-27, 2026-12-04 and 2026-12-05, in three ships [seen, T292], where the short hops to a marker, which log no arrival, count as jumps by inference [inferred]; `jump` None, the speed's dash, when the pair holds and one of the other four is not sent), and, while the MODE cell draws a master word, `MASTER_FIELD`, or `MASTER_RULE` while `MASTER_RULE_CHECKED` is not True (True since T209, 2026-12-03: the rule's word counts as checked, its readings only where `BAND` draws them); `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". Stage R3: `Readouts.readings()`, the newest snapshot's readings dict, its withheld `vtol` and (T539) its `other` tree from one `latest()`, for the recorder's `tel` line ("The session recorder in the service"). |
-| `scdash/riginput.py` | Stage M2, the rig's own buttons, read only; since stage H1 (`design/modes/HID.md`) as USB HID devices (ctypes on cfgmgr32, hid and kernel32; standard library only): the backend interface `find(names)`, `buttons(key)` (a mask, `NOT_YET` or a failure), `release(key)`, `close()`, `fenced`; `HidBackend` (MOZA paths only, by the path's text; opened shared, read only; one overlapped `ReadFile` a poll, the newest report of the watched buttons' report id the state, the watched buttons' changes inside a batch handed on in order (fix round 1); the DLLs loaded at the first `find()` through its `loader` seam, every signature in `_SIGNATURES`; cancelled reads that never complete kept in `_LEAKED`, at most `MAX_LEAKED`; since stage H2 `foreground()`, the foreground window's process id through user32, loaded at the first look through the same seam), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ` 20, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` from a device's first state, rising edges of `WATCHED` into a queue of `MAX_PRESSES`, each with its poll's foreground look (stage H2: one look at a poll with an edge, none at any other), the backend closed once at its end; `start`, `stop`, `join`, `take`, `pending`, `status`, and for a measurement only `interval_stats()`) ("The rig's inputs"). `WinmmBackend` is gone (its code: `5f0e1d5`). Stage R2 (the session recorder), only with a sink (`RigReader(..., sink=, classify=, clock_ns=, say=)`): every button's press and release of both devices in report order (`HidBackend.record_all()`, `changes(key)`, `recorded(key)` giving `(words, axes, why)`, `axis_value(key, name)`; the span finder `_take_span` over one run of 128 bits, `RECORD_BUTTONS`, `_ALL_BUTTONS`; a backend without `changes` gives its masks' edges), the settle window's `held` line, `found` and `lost`, axis spans (`AXIS_QUIET_SECONDS`), `rigstat` (`RIGSTAT_SECONDS`), the mute (`MUTE_EDGES`, `MUTE_WINDOW`, `MUTE_QUIET`) and the rate bound (`RECORD_BTN_RATE`), the stamps (`REPORT_NS`), `fg` a word from `classify` (`FG_WORDS`), all in `_Recording`; the recording's three functions in `_RECORD_SIGNATURES` (looked up at the first open with a sink); `take(with_seq=True)`; `status()["record"]` and `say_once` (`LEARN_FAULT`, at most 50 kinds). Without a sink the reader runs as before ("The rig's inputs", "The recording (stage R2)"). |
-| `scdash/recorder.py` | The session recorder's writer (T220's design; stage R1, "The session recorder" below): `Recorder(data_dir, log, clock, mono_ns)` with `emit(kind, mono_ns, fields)`, `open(why, head_fields)` and `close(why)` (each only an append to a deque under its own lock: never blocks, never raises), `stop()`, `join(timeout)`, `status()` (`open`, `file`, `lines`, `bytes`, `dropped`, `errors`, `refused`, `wakeups`, and since T539 `closing_written`) and `closing()` (T539: the closing state as last written); the writer thread `scdash-record`, started at the first `open()`, the only code that touches `data/record/`: one JSON-lines file per run (`run-<UTC ms>Z[-n].jsonl`, `O_EXCL`, never through a link), every line judged by its kind (`RIG_FIELDS`; the reading whitelist `TEL_*` and `keep_readings`; the page's `_page` with `PAGE_KEYS` and `BAND_KEYS`; the service kinds' `_generic` with `KEY_RE` and `WORD_RE`; `PATH_RE` for words and page texts), `tel` and `page` as changes with a keyframe, `sync` lines, the bounds and the rotation, `index.json` through `atomic_write`; since T539 every reading of the table as a value (`TEL_BALANCE`, `TEL_STEPS` with `_stepped_moved`, `TEL_CIRCLE`, `TEL_MAX`) and the `other` tree's numbers and flags under `o.` names (`keep_other`, `OTHER_*`, `TEL_OTHER_STEPS`), and the closing state (`_start_closing`, `_take`, `_end_closing`, `_read_last`, `_save_last`, `_append_closing`, `_cut_closings`; `last.json`, `closings.jsonl`, `RECORD_LAST_SECONDS`, `LAST_MAX_BYTES`, `CLOSINGS_MAX_BYTES`, `RECORD_CLOSINGS`, `KEEP`); the constants `RECORD_TAIL_SECONDS` to `RECORD_MAX_AGE_DAYS`, `RECORD_WRITE_SECONDS` (the beat), `RECORD_FAILED_WRITES` and `RECORD_COMMANDS`. Standard library only; `service`'s helpers are imported inside the writer's functions, so that the service can import this module (it does since stage R3). Since stage RC1 (UPDATES phase 6, ruling U126) `PAGE_KEYS` holds 29 keys: the twelve contract and cargo keys (`held`, `pinned`, `obj`, `ended`, `tally`, `brief`, `site`, `manifest`, `trades`, `bought`, `cards`, and `run`), counts, bools and the board's own words only; `PAGE_FIELDS` (40) held. |
+| `scdash/actions.py` | The actions list's start-up step: `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
+| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the rule of the payload's `verified` (the band key's ring until T221, which the page no longer draws, `DECISIONS.md` VW-10): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's six readings (`JUMP_RULE`: since T292, 2026-12-05, the limiter on and ESP off with the quantum drive's light lit, the engines powered and both shield flags off, seen to hold only in the recordings of 2026-11-27, 2026-12-04 and 2026-12-05, in three ships [seen, T292], where the short hops to a marker, which log no arrival, count as jumps by inference [inferred]; `jump` None, the speed's dash, when the pair holds and one of the other four is not sent), and, while the MODE cell draws a master word, `MASTER_FIELD`, or `MASTER_RULE` while `MASTER_RULE_CHECKED` is not True (True since T209, 2026-12-03: the rule's word counts as checked, its readings only where `BAND` draws them); `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". Stage R3: `Readouts.readings()`, the newest snapshot's readings dict, its withheld `vtol` and (T539) its `other` tree from one `latest()`, for the recorder's `tel` line ("The session recorder in the service"). |
+| `scdash/riginput.py` | Stage M2, the rig's own buttons, read only; since stage H1 as USB HID devices (ctypes on cfgmgr32, hid and kernel32; standard library only): the backend interface `find(names)`, `buttons(key)` (a mask, `NOT_YET` or a failure), `release(key)`, `close()`, `fenced`; `HidBackend` (MOZA paths only, by the path's text; opened shared, read only; one overlapped `ReadFile` a poll, the newest report of the watched buttons' report id the state, the watched buttons' changes inside a batch handed on in order (fix round 1); the DLLs loaded at the first `find()` through its `loader` seam, every signature in `_SIGNATURES`; cancelled reads that never complete kept in `_LEAKED`, at most `MAX_LEAKED`; since stage H2 `foreground()`, the foreground window's process id through user32, loaded at the first look through the same seam), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ` 20, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` from a device's first state, rising edges of `WATCHED` into a queue of `MAX_PRESSES`, each with its poll's foreground look (stage H2: one look at a poll with an edge, none at any other), the backend closed once at its end; `start`, `stop`, `join`, `take`, `pending`, `status`, and for a measurement only `interval_stats()`) ("The rig's inputs"). `WinmmBackend` is gone (its code: `5f0e1d5`). Stage R2 (the session recorder), only with a sink (`RigReader(..., sink=, classify=, clock_ns=, say=)`): every button's press and release of both devices in report order (`HidBackend.record_all()`, `changes(key)`, `recorded(key)` giving `(words, axes, why)`, `axis_value(key, name)`; the span finder `_take_span` over one run of 128 bits, `RECORD_BUTTONS`, `_ALL_BUTTONS`; a backend without `changes` gives its masks' edges), the settle window's `held` line, `found` and `lost`, axis spans (`AXIS_QUIET_SECONDS`), `rigstat` (`RIGSTAT_SECONDS`), the mute (`MUTE_EDGES`, `MUTE_WINDOW`, `MUTE_QUIET`) and the rate bound (`RECORD_BTN_RATE`), the stamps (`REPORT_NS`), `fg` a word from `classify` (`FG_WORDS`), all in `_Recording`; the recording's three functions in `_RECORD_SIGNATURES` (looked up at the first open with a sink); `take(with_seq=True)`; `status()["record"]` and `say_once` (`LEARN_FAULT`, at most 50 kinds). Without a sink the reader runs as before ("The rig's inputs", "The recording (stage R2)"). |
+| `scdash/recorder.py` | The session recorder's writer (T220's design; stage R1, "The session recorder" below): `Recorder(data_dir, log, clock, mono_ns)` with `emit(kind, mono_ns, fields)`, `open(why, head_fields)` and `close(why)` (each only an append to a deque under its own lock: never blocks, never raises), `stop()`, `join(timeout)`, `status()` (`open`, `file`, `lines`, `bytes`, `dropped`, `errors`, `refused`, `wakeups`, and since T539 `closing_written`) and `closing()` (T539: the closing state as last written); the writer thread `scdash-record`, started at the first `open()`, the only code that touches `data/record/`: one JSON-lines file per run (`run-<UTC ms>Z[-n].jsonl`, `O_EXCL`, never through a link), every line judged by its kind (`RIG_FIELDS`; the reading whitelist `TEL_*` and `keep_readings`; the page's `_page` with `PAGE_KEYS` and `BAND_KEYS`; the service kinds' `_generic` with `KEY_RE` and `WORD_RE`; `PATH_RE` for words and page texts), `tel` and `page` as changes with a keyframe, `sync` lines, the bounds and the rotation, `index.json` through `atomic_write`; since T539 every reading of the table as a value (`TEL_BALANCE`, `TEL_STEPS` with `_stepped_moved`, `TEL_CIRCLE`, `TEL_MAX`) and the `other` tree's numbers and flags under `o.` names (`keep_other`, `OTHER_*`, `TEL_OTHER_STEPS`), and the closing state (`_start_closing`, `_take`, `_end_closing`, `_read_last`, `_save_last`, `_append_closing`, `_cut_closings`; `last.json`, `closings.jsonl`, `RECORD_LAST_SECONDS`, `LAST_MAX_BYTES`, `CLOSINGS_MAX_BYTES`, `RECORD_CLOSINGS`, `KEEP`); the constants `RECORD_TAIL_SECONDS` to `RECORD_MAX_AGE_DAYS`, `RECORD_WRITE_SECONDS` (the beat), `RECORD_FAILED_WRITES` and `RECORD_COMMANDS`. Standard library only; `service`'s helpers are imported inside the writer's functions, so that the service can import this module (it does since stage R3). Since stage RC1 (ruling U126) `PAGE_KEYS` holds 29 keys: the twelve contract and cargo keys (`held`, `pinned`, `obj`, `ended`, `tally`, `brief`, `site`, `manifest`, `trades`, `bought`, `cards`, and `run`), counts, bools and the board's own words only; `PAGE_FIELDS` (40) held. |
 | `scdash/recordread.py` | The session recorder's reader (T220 stage R4, "The session recorder's reader" below): `recordings`, `find_recording` (a name or a piece of one, an exact name or stem first, the newest by default), `read_index`, `Recording` (one file read whole: its lines in `m` order, `problems` (a torn last line, unreadable lines, lines of the wrong shape (`SHAPES`), no head, no end with the index's `why` (only the writer's words, `INDEX_WHYS`, else "other"), each clock step), `steps`, `wall(m)`, `place(walls)` (a log's times in order), `to_m(wall)` (a capture), `covers(wall)`, `length_ms`, the series `tel` and `page` (band keys as `band.<k>`) that `value_at` and `changes` walk, `presses` paired with their releases, `orphans`, `axes` and `mutes` with `cut`, `rules`, `resets`, `masters`, `svcs`, `logs`, `held`, `found`, `lost`, `rigstats`, `drops`), `log_for` (the matching Game.log or backup: by the recording's `log` lines, else by time), `log_entries` (`timeline.run` cut to `LOG_FIELDS`), `captures` (Game Bar names, `CAPTURE_RE`, `TITLES`), `entries` (the merged timeline), `capture_context`, `stats`, `render_list`, `render_text`, `render_checks`, `as_json`, `command` (what `scdash.py record` prints; `tz` for the tests; `validator` for item 28), `vtol_history` (the classes whose VTOL reading went out in earlier recordings), `run_validator` and `parse_validator` (item 28: `tools/validate_actionmaps.py` as a child process, no window, 30 s, its counts line and NOTE alone kept), `SVC_WORDS`. `TEL_SHOWN` (the 44 readings a TEL line shows without `--all`: the writer's names before plan T539, fixed; `entries(..., all_names=)`). Read only. Since stage RC1 part R the log is read by `_FactReader` (the facts of `LOG_FIELDS`' new kinds, from the state before and after each event) and `SHAPES["page"]` knows RC1's keys; `PLAIN_HIDDEN` keeps "objective upserted" out of the plain printout (review T591 G1). Since stage RC2 the facts of checks K8 to K15 are `K_FIELDS`, kept only in the checks' log (`log_read`'s third value), with `TIMEOUT_REASONS`, `_log_before`, `_tracker_now`, `load_briefs` and one new printed kind, `channel_joined` ("The session recorder's reader" below). |
-| `scdash/recordcheck.py` | The checks (T220 DESIGN §7, §8; "The session recorder's reader" below): `BINDINGS` (21 controls against their readings; `confirmed` False on Flight Ready, the speed limiter and G-safe; `differed_ok` False on boost), `preconditions` and `unseen` (DESIGN §7.2's shared preconditions, the window observed whole), `guard` (T262 R10: a power-plant change or a master flip near a press, `OWN`, `GUARD_WHY`; round 3: from `SLOW_MS` before it, and `SLOW`, `SLOW_WHY`: a press of power off, Flight Ready or the NAV key that long before), `muted` (a listed control muted near a press), `evaluate` (§7.2's verdicts, on the recording's clock; a press of the same control again inside one window by T262 R5), `no_change` (what a no-change verdict needs: T262 §1, the watch to `WATCH_MS`; the rule's `nochange`), `watch_why` (T262 R9: the page fresh and the recording unbroken to `FRESH_GUARD_MS` past a moment, for every verdict that rests on a reading not changing), `Context` (one recording, its log and captures placed on its clock, `master_series` by `readouts._master`, every listed press evaluated, `taken` for item 21(a)), `CHECKS` (the 54 items: the 28, U1 to U13, M1 to M13, each `bucket` as §8), `run_checks` (with `validator` for item 28), `rollup` (a toggle agreed only both ways), `binding_verdicts` (§7.3, with `note`), `covering` (a capture of the game's window covering an ask's moment), `knob_skips`, `knob_unjudged` (`KNOB_SKIP_CONFIRMED`), `flips` (T262 R6: each master flip, judged or not, explained or not; `FLIP_NONE_MS`), `unexplained_flips`, `flips_unjudged`, `stays` (spells in one vehicle, begun inside the recording or not), `vtol_went_out` (the classes whose VTOL reading made an outgoing move, the ship powered at both values: `_vtol_moves`, `_outgoing`), `vtol_stats`, `stats_extra`, `moment_after`, `word_after` and `page_why` (a page word is read only when page lines exist and the page was fresh with the band drawn then: M1, U3). Since stages RC1 and RC2 `CHECKS` has 69 rows: the checks K1 to K15 after M13 (`k1` to `k15`, bucket "Auto"), each reading the page within `K_MS` of its log moment, asking `unseen` first and then `k_why`, and `not yet` on a recording without RC1's keys (`_rc1`); K7 reads the pin on the pinned contract's own block (`_pin_read`, `LEAD_VIEWS`, `OWN_VIEWS`). A K name is a check, not plan T539's stage (UPDATES ruling U117). |
+| `scdash/recordcheck.py` | The checks (T220 DESIGN §7, §8; "The session recorder's reader" below): `BINDINGS` (21 controls against their readings; `confirmed` False on Flight Ready, the speed limiter and G-safe; `differed_ok` False on boost), `preconditions` and `unseen` (DESIGN §7.2's shared preconditions, the window observed whole), `guard` (T262 R10: a power-plant change or a master flip near a press, `OWN`, `GUARD_WHY`; round 3: from `SLOW_MS` before it, and `SLOW`, `SLOW_WHY`: a press of power off, Flight Ready or the NAV key that long before), `muted` (a listed control muted near a press), `evaluate` (§7.2's verdicts, on the recording's clock; a press of the same control again inside one window by T262 R5), `no_change` (what a no-change verdict needs: T262 §1, the watch to `WATCH_MS`; the rule's `nochange`), `watch_why` (T262 R9: the page fresh and the recording unbroken to `FRESH_GUARD_MS` past a moment, for every verdict that rests on a reading not changing), `Context` (one recording, its log and captures placed on its clock, `master_series` by `readouts._master`, every listed press evaluated, `taken` for item 21(a)), `CHECKS` (the 54 items: the 28, U1 to U13, M1 to M13, each `bucket` as §8), `run_checks` (with `validator` for item 28), `rollup` (a toggle agreed only both ways), `binding_verdicts` (§7.3, with `note`), `covering` (a capture of the game's window covering an ask's moment), `knob_skips`, `knob_unjudged` (`KNOB_SKIP_CONFIRMED`), `flips` (T262 R6: each master flip, judged or not, explained or not; `FLIP_NONE_MS`), `unexplained_flips`, `flips_unjudged`, `stays` (spells in one vehicle, begun inside the recording or not), `vtol_went_out` (the classes whose VTOL reading made an outgoing move, the ship powered at both values: `_vtol_moves`, `_outgoing`), `vtol_stats`, `stats_extra`, `moment_after`, `word_after` and `page_why` (a page word is read only when page lines exist and the page was fresh with the band drawn then: M1, U3). Since stages RC1 and RC2 `CHECKS` has 69 rows: the checks K1 to K15 after M13 (`k1` to `k15`, bucket "Auto"), each reading the page within `K_MS` of its log moment, asking `unseen` first and then `k_why`, and `not yet` on a recording without RC1's keys (`_rc1`); K7 reads the pin on the pinned contract's own block (`_pin_read`, `LEAD_VIEWS`, `OWN_VIEWS`). A K name is a check, not plan T539's stage (ruling U117). |
 | `scdash/closing.py` | The closing state's fold (plan T539 §5.4), pure, standard library only (`math`, `re`), importing nothing of the service: `Closing(base)` with `take(line)` (the eight rules in its docstring: `head`, `tel` while running, `page`'s `PAGE_ITEMS` as `page.<key>` while running, `svc` "game gone" stopping all and the fold, "game appeared" / "service started" running it again, `end`; never raises), `items(at=None)` (`{name: {"v", "t", "s"}}`: a stopped item with the time it stopped, a held one with `at`, by default the last line's `t`; since stage K2 `s`, since when the value holds), `glance(items, recording)` (stage K2: the page's few figures, or None; "The closing state on the page"), `recording()` (`name`, `start`, `tz`, `game_gone`, `end`, `why`), `set_name`, `as_dict(written_ms)` (the object of `last.json`, items in name order) and `changed`; `load(obj)` (a parsed `last.json` judged, each bad part dropped alone; `({}, None)` for anything else), `merge(a, b)` (per name the newer `t`, equal: b's), `fold(lines, base, name)`. Bounds: `MAX_ITEMS` 1024 names (a new name past it replaces the oldest carried name not seen, review K1 F1), `MAX_TEXT` 120, `NAME_MAX` 160, times and int values within 2**53; `full` counts only as the int 1, a bool is never a count or a time. `NAME_RE` is a copy of `recorder.NAME_RE`'s pattern (a test holds them equal). The writer (`recorder.py`) and the readers (`lastread.py`) share it, so `last.json` and a fold of the recording agree by construction. Tests: `tests/test_closing.py`. |
 | `scdash/lastread.py` | `scdash.py last`, the closing state's reader (plan T539 §5.6; "The closing state's reader" below): `read_last` (`last.json` through `closing.load`: missing, a link or a second name, unreadable), `read_closings` (`closings.jsonl`, the last line of a name winning), `find_summary` (the session summary in `data/sessions/` whose `start` is within 60 s of one of the recording's `log` lines' `first`, the newest first, and that did not end more than 60 s before the recording began), `summary_part` (the log's part, texts cleaned), `gather` (the data: `recording`, `items`, `summary`, `problems`, and since T555 `vtol_moved`), `vtol_moved` (T555: the classes whose VTOL word changed within one stay of the lines read), `render` (the text), `list_rows` and `render_list` (`--list`), `command` (`(text, exit code)`; `tz` and `now_ms` for the tests). Read only; console only. Tests: `tests/test_lastread.py`. |
-| `scdash/operatormode.py` | Stage M2, the operator rule (`design/modes/MODES.md` §2), pure; master- and seat-aware since T218 and its fix round T252: worlds per open point (`LIST`, `KEEP_ON_SWITCH`, `TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS`, each None until settled), per seat record and per master while it is not known, "?" where they disagree: `step()` and `master()` (the events in its docstring), `Tracker` (`press`, `master`, `reset`, `outside` (stage H2: a press made while another window is in front, as `reset`, the master word kept), `seat`, `state` (the rule's whole model), `model` (the board's part, `{"operator", "laser"}`)), `CHECKED` (True since T209: the user's flight of 2026-12-03, the mode knob; the missile toggle not settled, task T216), `TOGGLE_REPORTED` (False: the toggle's GUN/MSL flip not yet reported; `test_readouts` fails when MAIN enters `VERIFIED` while it is False, review T212), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
+| `scdash/operatormode.py` | Stage M2, the operator rule, pure; master- and seat-aware since T218 and its fix round T252: worlds per open point (`LIST`, `KEEP_ON_SWITCH`, `TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS`, each None until settled), per seat record and per master while it is not known, "?" where they disagree: `step()` and `master()` (the events in its docstring), `Tracker` (`press`, `master`, `reset`, `outside` (stage H2: a press made while another window is in front, as `reset`, the master word kept), `seat`, `state` (the rule's whole model), `model` (the board's part, `{"operator", "laser"}`)), `CHECKED` (True since T209: the user's flight of 2026-12-03, the mode knob; the missile toggle not settled, task T216), `TOGGLE_REPORTED` (False: the toggle's GUN/MSL flip not yet reported; `test_readouts` fails when MAIN enters `VERIFIED` while it is False, review T212), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
 | `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens; since plan T277 the design's `picks.css`, taken in whole). Since plan T277 `app.js` also holds the ore table (one component, `otab*`, fed by a column list, `ORE_TABLE`), its two homes and its draft (`pk`), since stage CB2 part B1 the contract table (the same component over `CONTRACT_TABLE`, its state `ct`), since stage CG2 part B1 the goods table (the same component over `GOODS_TABLE`, its state `gt`: a layer, kind "goods", opened by `gtOpenTable()` from "Picked"'s button "Goods table"; the catalog `GET /api/catalog/goods` held by `picks.catalog_revs.goods`; the here line and the filters "Sold here" and "Bought here" by `picks.goods.here`; no door and no table without a `picks.goods` group or a `goods` key in `picks.catalog_revs`; since part B2 its other ways in, Cargo's quiet "Goods table" in the head with nothing else on the view (no contract, no trade, no card, no buy-here) and the same control in buy-here's head, both through `gtFromView` and only while `picks.catalog_revs.goods` is not null (`gtCatalogNamed`; the service sends it null before the catalogs are built and when the goods catalog could not be), and "Picked"'s GOODS group whole (`goodsGroup`: the keys, `text`, the left-out line, "Goods table", Clear as the group sent with `[]`, and part A2's switch through `cgSwitchFor` while `can_switch`)), since stage AC3 part T the blueprint table (the same component over `BLUEPRINT_TABLE`, its state `bt`: a layer, kind "blueprints", opened by `btOpenTable()` from "Picked"'s button "Blueprint table"; the catalog `GET /api/catalog/blueprints` held by `picks.catalog_revs.blueprints`, fetched when the table is shown and the page holds none or the rev names another, never again after a failure but by "Try again"; the filters the kind (All, the four kinds some row has, Other), the name search (one input an opening, `bt.find`: a draw keeps its focus, text and caret, its keys reach no other handler, a letter redraws the heads and rows only, `btRows`) and "Has a contract family", all on all at every opening; at most `picks.crafts.max` (4), the fifth refused in its row with the spec's word `most: "Four"` (a spec without `most` reads "Six"); no door, no group and no table without a `picks.crafts` object) and "Picked"'s BLUEPRINTS group (`blueprintsGroup()`, after the goods group: the names, `text`, "Not in the blueprint table" with `left_out`, "Blueprint table" and "Clear"), since stage AC3 part V the Crafting view (`vCrafting` and its `crf*` helpers; picked by hand only: `crafting` is in `VIEW_LIST` and `plan.VIEWS`, and no rule chooses it; the model is `views.crafting_view`'s, every word and figure drawn as sent: the cards, full with one or two and half cards exactly from three (`.bpcs--half`), each its head, its needs (a need with `alt` true drawn as a choice: the ring, the tag "A choice" and its title), FOUND and REFINE, "Quality moves", FROM and the two actions; a kind of line leaves every card at once at `CRF_CUT`'s levels (REFINE 2.9, FOUND 2.8, "Quality moves" 2.7, FROM's rows past the first 2.6, the whole FROM 2.55, a card after the first 2.1, counted on "+N more picked"); `table_missing` the empty block; `nothing_picked` the blueprint table in the view's place (`bt.viewRoot`, `btViewOpening`, `v--table`, no Back: `btTop(inView)`; the desk panel's door then opens no second table, `btFromPanel`); "Pick its ores" (`POST /api/picks/ores`: the message's own `picks.ores`, then the card's `pick_ores` not among them, while that stays within `max_ores`; past it the words "Pick its ores in place of yours" and the card's alone; disabled when every ore of the card is picked) and "Start a timer" (`POST /api/timers/add` with the card's name and `timer_min`; its words carry `time`); a FROM row opens the contract table with its family's row first (`ctOpenTable(view, family)`, below); the head's quiet "Blueprint table" opens the blueprint table as a layer (`headBlock`'s tool "blueprints", only with a `picks.crafts` group); `writeMoreOne` counts, in a `data-more-scope` that holds others, only the rows whose nearest scope it is, as a card's FROM and needs sit inside the cards'), since stage AC3 part L Now's `health` and `crafts` and Idle's `fleet`, each drawn only when its key is there (an older service's views draw as before): the injury line is Combat's own (`healthLine`, which `vCombat` calls too), on Now a block of its own right after the top row (`.now__health`, `data-cut` 3.1); the craft lines (`nowCrafts`, `craftLines`, `craftKind`) are lines of the "Picked" block (the icon `doc`, one line, whole in the title, then "+N more" with the model's `more` alone), one kind (`data-group` "crafts") at 6.7 that is also `data-fresh`, so it comes back only when nothing more important stays dropped; with no ore or place picked the block holds them alone, with no "as of", and is the kind itself, so it never stands as an empty head; the fleet block (`fleetOf`, `drawFleet`, `.fleet`) between "Last known" and the bottom row: a row's mark by `state` (check, x, ship; the titles "Retrieved", "Destroyed", "Seen"), the ship on one line, the text on at most two (never cut: the time is its end), no row toned, rows past the third (`FLEET_FOLD`) at 3.5 and rows 2 and 3 at 2.5, under "Last session" (the user's choice of Dec 10, 7:36 PM), the last first, counted on "+N more" with `more`, the head and the first row (`FLEET_KEEP`) never; while it is drawn "Last session" leaves out its "Ships" entry (the user's answer of Dec 10), the place chooser (`placesDraw`), the desk panel's Picked (`renderPicked`), the picked-ore cards (`oreCard`) and the other views' new blocks, and since plan T539 stage K2 the idle view's "Last known" block (`lastKnown`, `drawLastKnown`) and the strip's hand-over (`roHandOver`, `roBalKey`), and since T552 the cards' and the open row's MODULES line (`modWords`, `modValue`, `oreMods`) ("The page", "The dashboard without a game plan on the page"). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
 | `scdash/tail.py` | `Follower`: each poll opens the log, compares its first line, reads past the saved offset in pieces of at most 1 MB, closes it. Holds a partial last line; cuts lines over 64 KB. Part adapted from CSR. |
@@ -581,19 +717,19 @@ measurement):
 | `scdash/events.py` | Record to typed event, one kind per marker; the key table; `EventParser`; `session_id()`. Several line patterns and the notice cleaning adapted from CSR. |
 | `scdash/state.py` | Events to state (`State.apply`, `build_state`), `clock_facts(state, now)`. Part adapted from CSR. Since T207 `State(names, ref, joysticks=None)` holds the preflight check's devices (`expected_joysticks`, never in `to_dict()`); `match_joysticks(joysticks, expected)` (one listed joystick per entry at most, augmenting paths, a free joystick taken first; the MOZA pair's match as before), `expected_of(state)`, `JOY_OFF_TEXT`, and the word helpers `_and`, `_all_of`. T215: `place_word(code, short=False)`, a location code in words (a parked ship's marker by the ship this state saw at its id, "your parked Anvil Liberator"), used for every feed text, `to_dict()`'s and the summary's place names, the views' place names (`views.alone` gives it a capital where it stands alone) and the downed alert; and the refinery kiosk's answer (`refinery_result`), tied to the newest request only, when it has no answer yet and is at most `REFINERY_ANSWER_SECONDS` old (never an older one: a doubled answer would turn a sale into a refusal, review T224): a refusal is kept in the row's `result` and changes that request's feed line in place. Plan T277: `stay` (stage P1), the unbroken time at one place key, `{"place", "t", "docked_t"}`, whose `docked_t` is its arrival, a landing made in play (`_arrive`; a log-in at a station, a return from the menu and a respawn are none), ended when the location is left, when the user leaves the world and at every respawn (which starts a new one at its own time); and `mined_t` (stage PR), the event time of the session's first mining evidence, never moved once set ("The dashboard without a game plan" below). Stage CB1 (ruling U83): `tally_recent(n=3)`, copies of the tally's rows at crippled or more (`{"t", "class", "level", "side"}`, one row per vehicle at its highest level, with the time of the line that raised it), the newest first, at most `n`; never in `to_dict()`. T555: `_drop_far_body(code)`, called where `_arrive` sets a location, drops `body` (a physics stats block's planet or moon) and `near` (a terrain line's) when the place is in another star system by the location table, and `_respawn` drops either when read before the death, as it does the location; `tests/test_stale_body.py` over `tests/samples/stale_body/nyx_respawn.log` (the Dec 9, 2:40 PM session's lines, sanitized). |
 | `scdash/names.py` | `LocationNames`: display names from `reference/locations.json` (owned by another agent), raw code when unknown, a fixed name for the codes made per mission or player (`DYNAMIC_NAMES`). T215: a parked ship's marker, `UnattendedVehicleMarker_<id>` (`MARKER_PREFIX`), is "your parked ship", never its id, and `marker_vehicle(code)` gives the id of the vehicle it stands for (its own less one, a pattern read from 38 log-and-marker pairs), which `State.place_word` names. |
-| `reference/` | Generic game data, generated by `reference/build_reference.py` from the installed game's files (`--check` says whether it is current; a run takes about a minute and peaks near 520 MB). `<name>.json` is output only, `<name>.hand.json` is the only place anything is typed. Tables: `locations` (codes, names, positions), `resources`, `ores` (each cluster preset's `clustering`, and `alone`: the reading of a ship rock that does not always cluster), `salvage` (since T063: what the same placement presets put out for salvage, and the readings a scan can give at each spot of `ores`; no hand file; see design/scan/SCAN.md), `refineries` (yields, and `places` with a refinery), `controls` (per operator mode, from the card tables), `ships` (classes as the log prints them, cargo, the fleet's jobs), `contracts` (kind, view and on-foot or in-ship per contract; **`_meta.lookup` is the order a reader must follow**), `shops` (kind, and a place only when the name is unique to one), `mining` (plan T544: the Pitman laser, the 29 ship mining modules, and per ore the default module pair, the pairs to change to when a rock reads impossible with how much heavier a rock each breaks, and a gadget note; the rule's constants are in `mining.hand.json`). Two tables here are not this script's: `crafting.json` (plan T277 stage PC, what each ore crafts) is written by `python tools/gameplan_catalog.py dashboard`, and `blueprints.json` (stage AC1, one row per player blueprint) by `python tools/gameplan_catalog.py blueprints`. Prices are built too but live in the git-ignored `data/reference/prices.json`; only `--fetch` (UEX's prices) and `--fetch-pay` (SCMDB's pay estimates into the git-ignored `data/reference/pay.json` and `data/reference/scmdb/`, joined by internal name; nothing written under its floor of 95 % of the calculated contracts; DECISIONS DP-11) go online. Loaded sizes after `json.load`: ships 1.1 MB, contracts 2.3 MB (1.2 MB slimmed), shops 0.3 MB, prices 1.0 MB. `scdash/refdata.py` loads the second-round tables, each when first needed. Each table's caveats: "Reference data: what a reader must know" below. |
-| `SURVEY.md` | What salvage, hauling, combat and missions leave in the log, with how each item is known, and the checks to run on new sessions. Stage 3's events come from it. |
+| `reference/` | Generic game data, generated by `reference/build_reference.py` from the installed game's files (`--check` says whether it is current; a run takes about a minute and peaks near 520 MB). `<name>.json` is output only, `<name>.hand.json` is the only place anything is typed. Tables: `locations` (codes, names, positions), `resources`, `ores` (each cluster preset's `clustering`, and `alone`: the reading of a ship rock that does not always cluster), `salvage` (since T063: what the same placement presets put out for salvage, and the readings a scan can give at each spot of `ores`; no hand file), `refineries` (yields, and `places` with a refinery), `controls` (per operator mode, from the card tables), `ships` (classes as the log prints them, cargo, the fleet's jobs), `contracts` (kind, view and on-foot or in-ship per contract; **`_meta.lookup` is the order a reader must follow**), `shops` (kind, and a place only when the name is unique to one), `mining` (plan T544: the Pitman laser, the 29 ship mining modules, and per ore the default module pair, the pairs to change to when a rock reads impossible with how much heavier a rock each breaks, and a gadget note; the rule's constants are in `mining.hand.json`). Two tables here are not this script's: `crafting.json` (plan T277 stage PC, what each ore crafts) is written by `python tools/gameplan_catalog.py dashboard`, and `blueprints.json` (stage AC1, one row per player blueprint) by `python tools/gameplan_catalog.py blueprints`. Prices are built too but live in the git-ignored `data/reference/prices.json`; only `--fetch` (UEX's prices) and `--fetch-pay` (SCMDB's pay estimates into the git-ignored `data/reference/pay.json` and `data/reference/scmdb/`, joined by internal name; nothing written under its floor of 95 % of the calculated contracts; DECISIONS DP-11) go online. Loaded sizes after `json.load`: ships 1.1 MB, contracts 2.3 MB (1.2 MB slimmed), shops 0.3 MB, prices 1.0 MB. `scdash/refdata.py` loads the second-round tables, each when first needed. Each table's caveats: "Reference data: what a reader must know" below. |
+
 | `scdash/refdata.py` | `RefData`: loaders for the second-round reference tables, each read when first needed and kept slim (contracts by the lookup order in `_meta.lookup`, ships, shops, resources, controls, ores, salvage, refineries, and prices when the git-ignored file exists, or the file the environment's `SCDASH_TEST_PRICES` (`refdata.PRICES_ENV`) names when it is set and not empty: only the tests' `Instance.spawn` sets it, T368). About 2.5 MB in all. `spot_scan(spot)` and `salvage_scan(spot)` (T063) are the scan readings lists' lookups, cached per spot: salvage.json read slim is about 110 KB (146 KB peak while read, 3 ms, 2026-12-01), and `spot_scan` over all 79 spots 15 ms. The Salvage view now loads the ores table too, to find its spot (`views._spot`). Plan T277: the pick lookups (`ore_pick`, `spot_info`, `spot_by_places`, `spot_by_body`, `mining_spot`); the one index of the slim ore table that the catalog and `mining` read (`ore_names`, `spot_keys`, `ore_spots`, `spot_mix`, `ore_reading`, stage P2-fix); `system_planets` and `planet_moons` (stage PG); `best_refinery`; the price table's only readers, `price`, `best_prices`, `best_price` (the first entry of `best_prices`) and `pays_most` (stage P3-fix: no view reads prices any other way, and a price is dated by its own row); and `crafts(ore, card=False)` (stage PC: `reference/crafting.json` worded for the catalog's rows and for a Mining card, read at the service's start). Plan T442 (Dec 7): `ship_fit(name, cls)`, the one name rule for ships (2 for the class's own name in `ships.json` by `names.norm`, else `words.fit`), which the state, `rules.same_ship` and `views._seat_ship_name` ask; and the fleet's source, settled in `__init__` into `fleet_file`: `RefData(fleet=<path>)` reads that fleet file, `fleet=refdata.OWN_FLEET` the table's own `fleet` block, and the default the file the environment's `SCDASH_TEST_FLEET` (`refdata.FLEET_ENV`) names, else the table's block; a fleet file that cannot be read, or has no `fleet` object, gives an empty fleet and `"fleet (missing)"` in `loaded`, never the table's block (`DECISIONS.md` BP-14). Stage CB1 (Dec 8, ruling U83): `stock_fit(cls)`, ships.json's `fit` for a class (found as `ship()` finds it, a new object each call, None for a class the table lacks or a row without one; never in `ship()`'s dict, which reaches the state's snapshot). The slim ship table keeps each `fit` frozen as the brief table freezes its objects, rows with equal fits sharing one object (169 over 1,008 rows): about 156 KB more once the ship table is read, which the service does not do at its start. Its hook keeps a mount (an object with a `size`) as it is, because the cargo-grid rule (an object whose values are all numbers) would make it None. And `family_contracts(key, up_to)`: with `up_to`, exactly the rows `family_span(key, up_to)` covers (`_span_names`, the one selection `family_span`, `family_group` and `family_contracts` read). Stage AC1 (Dec 10): the blueprint lookups `has_blueprints`, `blueprint`, `blueprint_keys` and `families_awarding`, over `reference/blueprints.json`, read at the first of them (STATE.md, "The blueprint catalog"). |
-| `scdash/catalogs.py` | The contract and goods catalogs (UPDATES §5.4, stage FW3), each built once per service run and served whole. Since stage CB1 (rulings U83, U86, U89) also the Combat view's picked-family card, `family_card(ref, key, up_to)`: every figure over `RefData.family_span(key, up_to)`, worded by the functions the catalog's row uses (`_family_words`, `pay_cell(fam, ref, up_to)`, `scale_cell`, `group_word`, `site_cell`), so a card and a row never differ in a word; it sets no tone and no `up_to` (Combat's model adds them). The wording functions the row, the card and Combat's held contract share: `tag_words` (a group's name or a faction in words, 40 characters), `own_text` (the site cell's new `own_text`), `harm_text` (the row's new `harm`), `offered_text` (whole pieces within `CARD_CHARS` = 160, then "; +N more"), and the card's own, private: `_encounter_text` (a people count of the part that is unknown is said: "People: up to 20, some ?", "People: ?") and `_needs_text`; `faction_words` (a faction tag by the game's own name, `FACTION_NAMES`, else in tag words; Combat's lines use it too) and `GROUP_WARN` (the row's `group_tone`, which `views.COMBAT_WARN["card.group"]` reads). The catalog also says `families_text`; a card `contracts_text`. `CARD_CHARS` equals `views.MAX_LINE`, by a test of the views. The contract catalog's answer: 115,572 bytes with no pay table, 120,028 with this PC's (Dec 8, after fix 2; 108,636 and 113,092 before CB1). Since stage CG1b (T520, on `main` Dec 9, `c5818c3`) the goods catalog's `at` entries carry `buy_date` and `sell_date` (DK2), its `prices_from` counts those days, and it says `goods_text` (DK3). `goods_row` and `goods_card` give the row and a Cargo card from one maker (`_goods_row`), so the two cannot differ, and `prices_from(days)` gives the words. Since stage AC1 (UPDATES §5.4, §7.9) the blueprint catalog: `build_blueprints` and `blueprints_doc` over `RefData`'s blueprint table (`reference/blueprints.json`), a row by `blueprint_row`, its kind in words by `kind_text`, its craft time by `time_text` ("28 min", "2 h 05 min"), its needs by `blueprint_needs_text`; served at `GET /api/catalog/blueprints`. AC2a's Crafting cards take the same words. |
+| `scdash/catalogs.py` | The contract and goods catalogs (stage FW3), each built once per service run and served whole. Since stage CB1 (rulings U83, U86, U89) also the Combat view's picked-family card, `family_card(ref, key, up_to)`: every figure over `RefData.family_span(key, up_to)`, worded by the functions the catalog's row uses (`_family_words`, `pay_cell(fam, ref, up_to)`, `scale_cell`, `group_word`, `site_cell`), so a card and a row never differ in a word; it sets no tone and no `up_to` (Combat's model adds them). The wording functions the row, the card and Combat's held contract share: `tag_words` (a group's name or a faction in words, 40 characters), `own_text` (the site cell's new `own_text`), `harm_text` (the row's new `harm`), `offered_text` (whole pieces within `CARD_CHARS` = 160, then "; +N more"), and the card's own, private: `_encounter_text` (a people count of the part that is unknown is said: "People: up to 20, some ?", "People: ?") and `_needs_text`; `faction_words` (a faction tag by the game's own name, `FACTION_NAMES`, else in tag words; Combat's lines use it too) and `GROUP_WARN` (the row's `group_tone`, which `views.COMBAT_WARN["card.group"]` reads). The catalog also says `families_text`; a card `contracts_text`. `CARD_CHARS` equals `views.MAX_LINE`, by a test of the views. The contract catalog's answer: 115,572 bytes with no pay table, 120,028 with this PC's (Dec 8, after fix 2; 108,636 and 113,092 before CB1). Since stage CG1b (T520, on `main` Dec 9, `c5818c3`) the goods catalog's `at` entries carry `buy_date` and `sell_date` (DK2), its `prices_from` counts those days, and it says `goods_text` (DK3). `goods_row` and `goods_card` give the row and a Cargo card from one maker (`_goods_row`), so the two cannot differ, and `prices_from(days)` gives the words. Since stage AC1 the blueprint catalog: `build_blueprints` and `blueprints_doc` over `RefData`'s blueprint table (`reference/blueprints.json`), a row by `blueprint_row`, its kind in words by `kind_text`, its craft time by `time_text` ("28 min", "2 h 05 min"), its needs by `blueprint_needs_text`; served at `GET /api/catalog/blueprints`. AC2a's Crafting cards take the same words. |
 | `scdash/law.py` | The shapes of the notices and contracts that can name a player (law, comms, party and group, the party and friend toasts, money transfers, service beacons and their objectives, player bounties), read from the game's own text and marked seen or not; the game's crime names; the game's nameless texts of these families (`NAMELESS_TEXTS`, keyed by `global.ini` key); which contracts name a player (`player_contract()`: "beacon", "bounty", False or None when nothing is known) and how their titles and objectives are worded (`PLAYER_TITLES`, `PLAYER_OBJECTIVES`, `NEUTRAL_OBJECTIVES`); and the rules for what may be learned as a handle: `learnable()` for a name slot (handle-shaped, `HANDLE_CHARS`, which the scrubber's lookup of forgotten names uses too; not a word of the game or a plural of one; not on a short stoplist), `guessable()` for a guess (also no word of the game's notices). A text with gap characters is read by its bare view (`words.bare`, T416): `token()` takes them out of a word, so `learnable()` and `guessable()` give the name without them, and `player_contract()` reads a title and a marker name both as written and bare. The parser's patterns are `events.NAMED_NOTICES` (worded without the name), `events.TOAST_TITLES` (every title's family) and `events.FAMILIES` (an unknown shape: the family's neutral text, counted). |
 | `scdash/notice_words.txt` | The words of the game's notice texts (3,189, from `global.ini` of 4.10.3, lower case): a word only guessed to be a name is never learned when it is one of them (`law.NOTICE_WORDS`). Regenerate after a patch from the notice keys its header names. |
 | `scdash/plan.py` | `PlanStore(path).refresh()` and `normalize()`: `data/plan.json` read with bounds on everything, the last good copy kept, and a short notice that counts what was left out. `clean_user()` for the user block. `plan.example.json` has one run of each kind. |
-| `scdash/picks.py` | Plan T277 stage P1, the user's picks in the user block's `picks`: up to `MAX_PICK_ORES` (6) ores, each with a lowest quality from `QUALITY_STEPS` (600 to 950) or none, the plan key the switch shows them over (`over`), and the place picked by hand with its anchor. `clean` (shape and bounds, for `plan.clean_user` and the service; keys this build does not know are carried through), `plan_key`, `place_record` and `place_dropped` (the place pick goes on a docked arrival, `state.stay["docked_t"]`, never at a log-in, a return from the menu or a respawn), `ores_from_request` (the checks of `POST /api/picks/ores`), and `block`, the payload's `picks` block for `board.build`. Whether a name is an ore or a spot is judged only by an ore table that was read: a missing one judges nothing. The pick groups and the pin beside these keys are `pickgroups.py`'s (UPDATES stage FW1). |
+| `scdash/picks.py` | Plan T277 stage P1, the user's picks in the user block's `picks`: up to `MAX_PICK_ORES` (6) ores, each with a lowest quality from `QUALITY_STEPS` (600 to 950) or none, the plan key the switch shows them over (`over`), and the place picked by hand with its anchor. `clean` (shape and bounds, for `plan.clean_user` and the service; keys this build does not know are carried through), `plan_key`, `place_record` and `place_dropped` (the place pick goes on a docked arrival, `state.stay["docked_t"]`, never at a log-in, a return from the menu or a respawn), `ores_from_request` (the checks of `POST /api/picks/ores`), and `block`, the payload's `picks` block for `board.build`. Whether a name is an ore or a spot is judged only by an ore table that was read: a missing one judges nothing. The pick groups and the pin beside these keys are `pickgroups.py`'s (stage FW1). |
 | `scdash/catalog.py` | Plan T277 stages P2, P2-fix and PG, the catalog: every ore and every mining spot worded for the page's ore table and place chooser. `make(ref, names)` builds it once per service run, as bytes with a 12-character `rev`, served whole on `GET /api/catalog`. It opens no file: every figure comes through the `RefData` the views use, from its one index of the slim ore table (`ore_names`, `spot_keys`, `ore_spots`, `spot_mix`, `ore_reading`, `spot_info`), the places grouped by planet with its moons in orbit order (`system_planets`, `planet_moons`), `best_refinery`, the first dated entry of `best_prices`, and `crafts`, so the table and the cards cannot show two figures for one thing. An ore table that judges nothing raises `TableError`, and the route answers 503 naming it; a missing price or crafting table only nulls its fields. The answer's shape is in [`STATE.md`](STATE.md), "The endpoints". |
-| `scdash/rules.py` | The view rules as a table (`RULES`, first fit wins), the hand pick and the context that keeps or drops it, and the "reference" pick, which nothing drops. Plan T277 stage PR: `sold_here` and `refinery_here`, in that order below every older rule (UPDATES' `bought` follows them, then `else`), with Now's context key, fitting only with no plan run current ("The dashboard without a game plan" below). |
+| `scdash/rules.py` | The view rules as a table (`RULES`, first fit wins), the hand pick and the context that keeps or drops it, and the "reference" pick, which nothing drops. Plan T277 stage PR: `sold_here` and `refinery_here`, in that order below every older rule (stage FW6's `bought` follows them, then `else`), with Now's context key, fitting only with no plan run current ("The dashboard without a game plan" below). |
 | `scdash/alerts.py` | Alerts (held while their condition holds, or timed from their event's own time) and timers (the plan's and the user's quick ones; a completion notice clears the earliest refinery timer it can belong to). Since T207 `preflight_alert(pf, state)`, `missing_labels`, `missing_why`, `JOY_OFF_WHY` and `JOY_REFUSED_LINE`: the MOZA pair's words as before; any other list names one missing device by its label and counts two or more (review T210 S1). |
 | `scdash/dismiss.py` | Plan DX, stage DX-S (Dec 9; DECISIONS PG-20): the keys of the boxes the user can dismiss. `key(kind, *parts)` is `"a"` (an alert) or `"n"` (the plan's note) and 24 hex digits of a SHA-256 (`KEY_RE`): for an alert over its `id`, `level`, `kind` and `title`, and for the preflight alert the missing devices' names and labels; for the note over its text; never over `text` or `do`. `clean` reads the user block's `dismissed` with bounds (the last `KEY_TAIL` entries, at most `MAX_KEYS` 200 kept, newest last); `added` and `notes_kept` are the lists of the operations `("dismiss", key)` and `("dismiss_notes", key)`. Pure and standard library only. Tests: `tests/test_dismiss.py`. |
-| `scdash/views.py` | One ready-to-draw model per view, already worded and in display units. Since stage M3 `readouts(ctx)` also words the MODE cell (`_mode`: the master part from the stream's model, the operator part from `ctx.rig`, through `MASTER_WORDS`, `OPERATOR_WORDS`, `MODE_WORDS` for the joined words such as "SCM/GUN", and `LASER_WORDS` while `operatormode.LASER_TRACKING` is on) and sets `verified` from `readouts.shown()` and `readouts.verified()` over what the band draws. `preflight_view` words the check from the state's list (T207): the MOZA pair as before, another list by one label or a count with an order note that makes no claim, an empty one as verdict "off", and a refused one with the quiet `setting` line (review T210 S1, S2, N1). Plan T277 stage P3: every view's model with no plan run current, looked up by `effective_place(ctx)` (the plan leg's spot, the place picked by hand, the log's place as a spot, through a spot's `places`, or through its body) and the picks in `ctx.picks` ("The dashboard without a game plan" below). Stage CB1 (UPDATES phase 3, §7.1 and §7.2, rulings U85 to U91): Combat's `brief` beside the contract block (`caption`, `group`, `expect` with `expect_more`, and on foot `site`, `marks`, `harm`), `after` with `after_more` and `after_est_from` (the picked combat families' cards: `catalogs.family_card` over the pick's part, with its `up_to` words and four tones added), `tally.recent` (`State.tally_recent`), `ship.fit` (`RefData.stock_fit`) and `law.crime` (on Combat's law block only), each in a guard of its own; which facts carry "warn" is one table, `COMBAT_WARN` (the user's answer of 2026-12-08 and the lead's rulings, U87), with `CARD_INDOORS_WARN`, and since stage MIX (T468) `WHERE_WARN` and `CARD_PARTLY_WARN`, by which a "Partly indoors" site is never toned. `_site` reads its lookup through `_site_lookup` and words it with `_site_words`, which Combat's `brief.site` shares, so the two say the same three words. Since stage CG1a (T497, UPDATES phase 4; on `main` Dec 9, `512361f`) Cargo's model gains `manifest` (every held cargo contract's stops by place, `total`, `left`, the seated ship's grid against what is still to deliver, the counts `no_stops`, `short`, `unsized` and `no_pickup` and their worded `notes`; `unsized` counts an open drop-off whose SCU is not known, in boxes or with no unit and no item, ruling U116), `brief` (the shown contract's haul from its record) and `pickup` ("Pickup: ?"); Travel's gains `stops_there`, whose figure reads "at least" when a drop-off counted in boxes is among them (review T501, F-C). Cargo's one caution is `CARGO_WARN` (`"grid"`, DECISIONS VW-38). Bounds `MAX_MANIFEST_STOPS` 16, `MAX_MANIFEST_PLACES` 8, `MAX_STOPS_THERE` 3. Tests: `tests/test_views_cargo.py`; [`STATE.md`](STATE.md) (`cargo`, `travel`) describes every key; the samples' digests are unchanged (the four paths are in `tests/views_baseline.py`'s `STRIP_TABLE`). Not drawn yet (stage CG2). Since stage CG1b (T520, UPDATES phase 4; on `main` Dec 9, `c5818c3`) Cargo's model gains `goods` (a card per picked good: `catalogs.goods_card`'s key, buy, sell and margin, `for_ship` "est. ... for 64 SCU", `at_here` from `RefData.goods_prices`' `at`), `goods_from`, `goods_line` ("Your picks · 4:11 PM"), `buy_here` (what the terminal here sells that pays more elsewhere, `RefData.sells`) and `trades` (this session's counted commodity buys and sales, the sums, `open`, `last_session` from the ledger hint); Travel's gains `goods_there`, Selling's `goods`. Each in a guard of its own (`views._cargo_trade`). Bounds `MAX_GOODS` 6, `MAX_BUY_HERE` 8, `MAX_TRADE_ROWS` 6, `MAX_OPEN` 3, `MAX_GOODS_THERE` 6, `MAX_SELL_GOODS` 7. Tests: `tests/test_views_trade.py`; [`STATE.md`](STATE.md) (`cargo`, `travel`, `selling`) describes every key; the seven paths are in `tests/views_baseline.py`'s `STRIP_TABLE` (`CG1B_*_PATHS`). Not drawn yet either (stage CG2). Stage AC2b (UPDATES phase 5, §7.12, §7.13, UP-R42; rulings U122 to U125): Idle's `fleet` (`fleet_block`, in a guard of its own: where each ship of the fleet was last seen, from the state's own vehicles and the ledger hint's `ships`; only a class `RefData.ship` marks `fleet`, one row a class by the newest, the state's on a tie, the words in `FLEET_WORDS`, at most `MAX_FLEET` = 6 rows with `more`) and Now's `health` (`injury_words`, the newest injury in the words Combat's `health` also takes from it; null with no injury). Neither was drawn until AC3; both are drawn since its part L (`30147ed`). Since stage AC2a (UPDATES §7.9, rulings U120, U125) `crafting_view` is the Crafting view's model (`MODELS["crafting"]`; in `plan.VIEWS` since stage AC3 part V, picked by hand only and chosen by no rule, UP-R58): a card per picked blueprint (`craft_card`, each in a guard of its own), its name, kind and time in the blueprint catalog's own words (`catalogs.kind_text`, `time_text`), its needs with Mining's `found` and refine words, its contract families (`RefData.families_awarding`: null for a missing table, `[]` for none), and what its two actions would send (`pick_ores` for `POST /api/picks/ores`, `timer_min` for `POST /api/timers/add`; `CARD_PICK_ORES` and `CARD_TIMER_MAX` are the routes' bounds, and `test_views_crafting` holds them equal). Now's `crafts` is `now_crafts`; Idle's "Picked" entry names the picked blueprints after the ores and the place. `_fleet_candidates` leaves out a place that names the user's own parked ship (T582; `PARKED_WORDS`). `test_views_crafting.py` (stage AC2a, 37 tests, about 1 s): the Crafting view's model, Now's `crafts`, Idle's "Picked" line and the fleet row's parked-ship rule, over invented tables in a temporary folder (a blueprint table, `test_catalogs.briefs_doc` with six families added, an ore table and a refinery table); its `Case.view` checks every model it builds against `MAX_LINE` and the four words of owning ("owned", "you have", "missing", "still needed"). Idle's entry with no blueprint picked, and Now's `picked`, are held to literals taken from an export of 57285f3. `views_baseline.AC2A_NOW_PATHS` takes Now's `crafts` out of the samples' digests. |
+| `scdash/views.py` | One ready-to-draw model per view, already worded and in display units. Since stage M3 `readouts(ctx)` also words the MODE cell (`_mode`: the master part from the stream's model, the operator part from `ctx.rig`, through `MASTER_WORDS`, `OPERATOR_WORDS`, `MODE_WORDS` for the joined words such as "SCM/GUN", and `LASER_WORDS` while `operatormode.LASER_TRACKING` is on) and sets `verified` from `readouts.shown()` and `readouts.verified()` over what the band draws. `preflight_view` words the check from the state's list (T207): the MOZA pair as before, another list by one label or a count with an order note that makes no claim, an empty one as verdict "off", and a refused one with the quiet `setting` line (review T210 S1, S2, N1). Plan T277 stage P3: every view's model with no plan run current, looked up by `effective_place(ctx)` (the plan leg's spot, the place picked by hand, the log's place as a spot, through a spot's `places`, or through its body) and the picks in `ctx.picks` ("The dashboard without a game plan" below). Stage CB1 (rulings U85 to U91): Combat's `brief` beside the contract block (`caption`, `group`, `expect` with `expect_more`, and on foot `site`, `marks`, `harm`), `after` with `after_more` and `after_est_from` (the picked combat families' cards: `catalogs.family_card` over the pick's part, with its `up_to` words and four tones added), `tally.recent` (`State.tally_recent`), `ship.fit` (`RefData.stock_fit`) and `law.crime` (on Combat's law block only), each in a guard of its own; which facts carry "warn" is one table, `COMBAT_WARN` (the user's answer of 2026-12-08 and the lead's rulings, U87), with `CARD_INDOORS_WARN`, and since stage MIX (T468) `WHERE_WARN` and `CARD_PARTLY_WARN`, by which a "Partly indoors" site is never toned. `_site` reads its lookup through `_site_lookup` and words it with `_site_words`, which Combat's `brief.site` shares, so the two say the same three words. Since stage CG1a (T497; on `main` Dec 9, `512361f`) Cargo's model gains `manifest` (every held cargo contract's stops by place, `total`, `left`, the seated ship's grid against what is still to deliver, the counts `no_stops`, `short`, `unsized` and `no_pickup` and their worded `notes`; `unsized` counts an open drop-off whose SCU is not known, in boxes or with no unit and no item, ruling U116), `brief` (the shown contract's haul from its record) and `pickup` ("Pickup: ?"); Travel's gains `stops_there`, whose figure reads "at least" when a drop-off counted in boxes is among them (review T501, F-C). Cargo's one caution is `CARGO_WARN` (`"grid"`, DECISIONS VW-38). Bounds `MAX_MANIFEST_STOPS` 16, `MAX_MANIFEST_PLACES` 8, `MAX_STOPS_THERE` 3. Tests: `tests/test_views_cargo.py`; [`STATE.md`](STATE.md) (`cargo`, `travel`) describes every key; the samples' digests are unchanged (the four paths are in `tests/views_baseline.py`'s `STRIP_TABLE`). Drawn since stage CG2 part A1 (Dec 9). Since stage CG1b (T520; on `main` Dec 9, `c5818c3`) Cargo's model gains `goods` (a card per picked good: `catalogs.goods_card`'s key, buy, sell and margin, `for_ship` "est. ... for 64 SCU", `at_here` from `RefData.goods_prices`' `at`), `goods_from`, `goods_line` ("Your picks · 4:11 PM"), `buy_here` (what the terminal here sells that pays more elsewhere, `RefData.sells`) and `trades` (this session's counted commodity buys and sales, the sums, `open`, `last_session` from the ledger hint); Travel's gains `goods_there`, Selling's `goods`. Each in a guard of its own (`views._cargo_trade`). Bounds `MAX_GOODS` 6, `MAX_BUY_HERE` 8, `MAX_TRADE_ROWS` 6, `MAX_OPEN` 3, `MAX_GOODS_THERE` 6, `MAX_SELL_GOODS` 7. Tests: `tests/test_views_trade.py`; [`STATE.md`](STATE.md) (`cargo`, `travel`, `selling`) describes every key; the seven paths are in `tests/views_baseline.py`'s `STRIP_TABLE` (`CG1B_*_PATHS`). Drawn since stage CG2 part A2 (Dec 9). Stage AC2b (rulings U122 to U125): Idle's `fleet` (`fleet_block`, in a guard of its own: where each ship of the fleet was last seen, from the state's own vehicles and the ledger hint's `ships`; only a class `RefData.ship` marks `fleet`, one row a class by the newest, the state's on a tie, the words in `FLEET_WORDS`, at most `MAX_FLEET` = 6 rows with `more`) and Now's `health` (`injury_words`, the newest injury in the words Combat's `health` also takes from it; null with no injury). Neither was drawn until AC3; both are drawn since its part L (`30147ed`). Since stage AC2a (rulings U120, U125) `crafting_view` is the Crafting view's model (`MODELS["crafting"]`; in `plan.VIEWS` since stage AC3 part V, picked by hand only and chosen by no rule): a card per picked blueprint (`craft_card`, each in a guard of its own), its name, kind and time in the blueprint catalog's own words (`catalogs.kind_text`, `time_text`), its needs with Mining's `found` and refine words, its contract families (`RefData.families_awarding`: null for a missing table, `[]` for none), and what its two actions would send (`pick_ores` for `POST /api/picks/ores`, `timer_min` for `POST /api/timers/add`; `CARD_PICK_ORES` and `CARD_TIMER_MAX` are the routes' bounds, and `test_views_crafting` holds them equal). Now's `crafts` is `now_crafts`; Idle's "Picked" entry names the picked blueprints after the ores and the place. `_fleet_candidates` leaves out a place that names the user's own parked ship (T582; `PARKED_WORDS`). `test_views_crafting.py` (stage AC2a, 37 tests, about 1 s): the Crafting view's model, Now's `crafts`, Idle's "Picked" line and the fleet row's parked-ship rule, over invented tables in a temporary folder (a blueprint table, `test_catalogs.briefs_doc` with six families added, an ore table and a refinery table); its `Case.view` checks every model it builds against `MAX_LINE` and the four words of owning ("owned", "you have", "missing", "still needed"). Idle's entry with no blueprint picked, and Now's `picked`, are held to literals taken from an export of 57285f3. `views_baseline.AC2A_NOW_PATHS` takes Now's `crafts` out of the samples' digests. |
 | `scdash/board.py` | **Stage 3's entry point:** `board.build(state, plans, user, now, game_running, tz=None, readouts=None, rig=None, hints=None)` (stage 6b-B's stream model; stage M2's operator mode, put in the views' context as `ctx.rig` and nothing more; plan T277 stage P1's `hints`, the service's `board_hints`, read by the payload's `picks` block) returns the chosen view and why, its model, the strip, alerts, timers, the plan notice and the unmapped contracts. Pure, no clock, scrubbed, every text bounded; a part that fails is left empty and named in `problems`. `pick()`, `add_quick_timer()` and `remove_quick_timer()` make what the service saves in the user block. **[`STATE.md`](STATE.md) describes the payload exactly, with what is unverified:** the page is built from it. Called by the service (`Service._update_board`). |
 | `web/rig/` | The rig reference section's data and diagram images, written by `../tools/regen_cards.py` (root [`../CLAUDE.md`](../CLAUDE.md) §8.5): `rig.json` (schema 2; every field is described in [`RIG.md`](RIG.md)) and eight PNGs named after their views (`grip_front`, `grip_side`, `base`, `keypad`, `dials`, `levers`, `right_module`, `left_module`). `tests/test_rig.py` fails until they are regenerated after a card change. Served under `/rig/` by the folder's own contents (`server.rig_files()`): **a new or renamed image needs a restart of the service**. Read by the page's rig reference section, which fetches `rig.json` when it is first opened and an image when its page is drawn. |
 | `scdash/words.py` | Local time, durations, money, ship class names, `fit` and `compatible` (channel name against class; Mk forms normalized), `clean_text`/`clean_all` (control and bidi characters out). |
@@ -601,7 +737,7 @@ measurement):
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. Both take `joysticks=` (T207), and `LogReader` `joysticks_refused=` (review T210 N1), handed to every `State` they make. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). `run(path, names, joysticks=None)`: None is the default list, so an in-process call never reads a config.json; the command (`scdash.py`'s `cmd_timeline`) passes `config.load_joysticks(config.DATA_DIR)`'s list, a refused one said on stderr. The header prints `OFF:` with the check off. |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); a refused body's drain is `test_refused_body.py` (T444, 25 tests, about 20 s: clients that read late get their 413, 403 or 415 whole, in the cases that lost it before T444; which lengths drain; and the drain held to its bytes, its time and the request's deadline, with the worker slots given back, at the drain's time for clients silent after the head and at once for half-closed ones and ones that sent their whole body); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4's logon task is `test_task.py` (70 tests, about 70 s, one skipped where the account cannot make a symbolic link: no real scheduler, a stand-in that records its calls; "Stage 4: the logon task" below). Stage 4b-A's is `test_terminal.py` (91 tests since T131, about 20 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw); the helper writes its progress as it goes, so a helper that hangs or ends early is named with its scenario, that scenario's output and its threads' stacks, and its rename is tried again while the test reads the file (`TheHelpersProgress`, T131: on Windows a rename onto a file another process has open fails, and before T131 that ended the helper, the test then waiting out its 180 s: 4 runs in 170 on an idle PC, by the builder and the review T132 **[seen 2026-12-01]**). Stage 4b-B's is `test_terminal_service.py` (73 tests, about 75 s): the stream alone on a `Server`, the endpoints off and on, the guard, the program a request cannot choose, keys and output end to end, the life cycle, resume, interrupted and the clean stop in instances of their own (`terminal_host.py`, which gives the service the stand-in's lead in code and runs `scdash.py`'s command line; `Instance.spawn(terminal=...)` starts one), the brief, missing, `status --json`, nothing kept at DEBUG, stage A's ordering and the deciding object's rules one by one with a made-up `Session` and a clock the test moves (`StageAOrdering`, `TheRules`), the stream's two callbacks with real readers (`CallbackOrder`), the settings and the private folder; with `KeyBytes` and `TheStuckWriter` in `test_terminal.py`. Stage 4b-C's is `test_window_key.py` (41 tests since its fix round, about 40 s, two of them in headless Edge, skipped without it): the key on every route from outside (raw requests), `enter` (the cookie's exact attributes, used once, 120 s, five in a row, a `ticket.json` that is a junction, too large, not a record or holds a time too large for a float, twenty posts of one ticket at once), a second window, the service's wiring of the stream's second look (`NewKey.test_5b`), a restart, a `window.json` that cannot be written (`NewKey.test_6d`), only the private folder, the key in no file, log, status or stream, `window_ok` and the stream's second look alone (`GuardAlone`, with a static check for `hmac.compare_digest`; `StreamKey`), the keeper with no server (`WindowKeyAlone`), off and a replay, the nonce, the vendor files with a web folder of its own; with `OpenerTicket` and `TicketThroughOpen` in `test_open.py` and `TicketWithTheGame`, `HeldWithTheGame`, `Hold` and `OwnTicketOfAFailedLaunch` in `test_window_game.py`. Stage B's tests get the key the way a window does (`test_service_helpers.window_cookie`, `TermCase.cookie`). `scdash_testlib` sets `SCDASH_PRIVATE` to a temporary folder for the whole run, and drops every PATH folder holding a `claude.exe`, so no test can reach the real one through `terminal.program` null (`TheRealClaudeIsFenced`); since T141 it also sets `SCDASH_TEST_NO_GAME`, so no test instance (in process, spawned or run, with or without `--process`) can take the user's running game for its own: its probe looks for a name no program has instead of StarCitizen.exe, and a stand-in game is looked for by its own name (`test_service.GameFence`; before, about two dozen instances started without `--process` looked for the real game). Since T442 (Dec 7) it also sets `SCDASH_TEST_FLEET` to `tests/fleet_fixture.json`, the fixed test fleet (the eleven ships of 2026-11-23, each by the game's name of its class), so every `RefData` a test or a process it starts builds without a `fleet` argument reads that fleet and not the user's, and a fleet change breaks only the tests about the fleet; `tests/views_baseline.py`, which imports no `scdash_testlib`, names the file itself, and `screenshots/capture.py` runs on it too. Since T368 (Dec 8) `test_service_helpers.Instance.spawn` also sets `SCDASH_TEST_PRICES` (`refdata.PRICES_ENV`) to `tests/prices_fixture.json`, a tracked price table of invented figures under the game's own commodity and place names, for every instance it starts (a caller's `env` may name the variable itself), so a scene's service draws the same prices in every checkout: before, it read the checkout's git-ignored `data/reference/prices.json` (RefData takes `config.DATA_DIR`, not the instance's data folder), and a browser class could pass in the main checkout and fail in a worktree or a fresh clone. No `pay.json` sits beside the fixture, so those instances have no pay table. Tests in the test process that build `RefData()` still read the checkout's file (`test_catalog`'s real-table tests want it). `test_page_browser.ScenePrices` holds the seam (unset or empty: the old path), a scene's Selling drawn from the fixture alone, and a caller's `env` naming a table of its own. Stage CB1's Combat model is `test_views_combat.py` (about 1 s: invented tables in a temporary folder, and the tracked `reference/` folder with a price path in an empty temporary folder, never `data/`; `views_baseline.STRIP_TABLE["combat"]` takes CB1's seven paths out of the samples' digests, `CB1_COMBAT_PATHS`). `test_fleet.py` holds the seam (`SeamTest`), the cases of the one name rule on a two-ship fleet of its own (`VariantTest`, `ShipFitTest`), and `RealFleetTest`, which ties every ship of the user's real fleet by its own name (`RefData(fleet=refdata.OWN_FLEET)`) without naming one; `test_reference.py`'s fleet tests read the real fleet from the JSON files, as before. The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. Stage 6b-B's is `test_readouts_service.py` (44 tests since its fix round, about 70 s): the service in this process with a stand-in for `Readouts` (`Scripted`, or the real one holding `test_readouts.StandIn`), and two kinds of background instance with the real reader against `test_service_helpers.PlayedStream` (a `FakeServer` in the test process, a synthetic program file at `<log's folder>/Bin64/<FakeGame.name>`, the log line that announces its port; `seat()`, `foot()`, `silent()`, `resume()`, `close()`, `reopen()`), which stage 6b-C's page tests use too; `FakeServer` gained `port=`, `play()` and `hold()` for it ("Stage 6 in the service" below). The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile; `LightLookHarness` beside it, the light-look pixel test's tolerance, its alerts' fixed time and its retakes. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes; since T144 each row's words on its page against `row_as_drawn`, and `RigLayoutWithTheBand`: the floor and the numbers' gaps in eight shapes, the rows in sight with the band and without, the five drawings above their rows, the one-line gray rows, Grip front with less room (48, 80 and 120 px alerts, 1080x1700), Right module scrolled with less room (T151), the terminal-off give-way at 1280x1024 and 1000x1200 (T151), the scrolled section's place (opened row, a new layout, each page at its top); `TheLayoutHelpersInOrder` reads the floor helpers' comments as text). Its last block is the Actions list (stage C1): `TheListAsThePageReadsIt` (the cases the list holds, no browser) and `ActionsInTheBrowser` (41 tests, about 3 minutes): a list built, when a test of it first runs (not at import), from test_actions' invented game part (as build B of its patch path, plus a few actions the page needs: one with no trigger and no analog value, a long name, a second "On Foot - All" group, an emote, a gamepad group with all three of its states), test_actions' profile and the real `web/rig/rig.json`, served by a real instance whose `SCDASH_ACTIONS` names `actions_standin.py` (`ActScene`; the instance gets an empty `live` folder in its `config.json`, because a service started from a worktree finds no LIVE folder from its own place and reports `no-game` without starting the stand-in). Expected values come from the file through small Python copies of the page's rules (`act_matches`, `act_dead`, `act_mark`); lists the builder never writes (a group named "constructor", text with no space, no group, schema 2, room on a gamepad group, a rail of 71 groups) are written over the instance's list for a second page (`alt_page`), and a fetch that never answers is a stub put in with `Edge.new_page(url, before=(...))`. `test_page_static.ActionsList` reads the section as text: one fetch of the list, made only where Find is drawn; no room computed; never "free" or "cannot fire"; only `--fill` set as a style; no `append()` of a child that can be null; the rules' floor and colors. The two browser files skip without Edge (`SCDASH_EDGE` names it). Stage M2's are `test_riginput.py` (the operator rule's table, the reader's edges, baseline, reacquire and lookups driven step by step, the new interface, the thread, the HID backend over fakes of its three DLLs and, since stage H2, user32's two calls (`World`, `Fn`: a fake refuses a call without the probe's signature, and a function it does not define is a fault), the loader seam, the fence, the foreground look (`TheForegroundLook`, `TheLookOverFakes`); the tests numbered after HID.md §5), stage R2's `test_riginput_record.py` (112 tests, about 6 s: test_riginput.py's reader and HID classes run again with a recorder sink that checks every line against T220's DESIGN §4.4 table and every `take()` edge's `seq`, subclassed, the old file untouched; three tests whose premise a sink changes are replaced in the subclass, each saying so; then the recording over `RecWorld`, the fakes with the three value functions: every button in report order, the stamps, `held`, the AB6's run that starts inside a byte (`TheAB6sRun`), no span (`NoSpan`), axis spans and a value that cannot be read, the bounds, the contract, one finder (`OneFinder`), the order of the `btn` lines before `take()`'s edges (`TheOrder`), the no-sink path (`TheNoSinkPath`), the foreground word, a sink that raises, the learning fault said once, `say_once`'s rules (`TheSayOnce`), the words for a backend of another form (`TheRecordedWords`)) and `test_riginput_service.py` (the setting, the thread following the game, the resets, the press reaching the page with the stream held still, `status` and the log, the fence in a service; stage H1's game gate, `TheGate`, and no key anywhere, `NoKeyAnywhere`; stage H2's presses made outside the game, `PressesOutsideTheGame`, and the probe's game ids, `TheProbesGameIds`) ("The rig's inputs"). T207's is `test_joysticks.py` (the default pinned by digests made with the code before it, a list of invented devices passing and failing, the check off, refused values, `timeline` and its command with `config.DATA_DIR` patched). T211's is `test_preflight_title.py` (the Preflight verdict's title for nine outcomes: the default words, the check off, and a refused list's two, drawn whole with their note lines and the title the view's largest text, at the eight shapes of its brief and six between them, one where the view must not scroll; the models from `board.build` over invented logs, put on a real page through `test_page_browser.EDIT`; skips without Edge). T466's is `test_page_mining_mixed.py` (2 tests, about 13 s, skips without Edge): Mining's fit with one ore priced and one not (a copy of the price fixture without Tungsten, through SCDASH_TEST_PRICES), both orders of the two ores, the four shapes: each unit's level against the order (PICKS.md S1; a control past the sixth at 2.45 since Dec 8), PG-13's block and first six controls drawn and no control given way while a card line is drawn, every unit that gave way tried back with all that goes before it gone and the text at 12 px (it must still not fit), PG-14's text no smaller than fits; in the tall shape with the terminal off, all eight controls drawn and both cards' MOST and QUALITY lines gone. Stage CB2 part A's is `test_page_combat.py` (23 tests, about 8 minutes, skips without Edge): `MarksByAKeyTest` reads the section "Combat's records" of `web/app.js` as text (no model word as a string of its own, no comparison with a word, no class built from a model value, model text only through `h()`/`t()`); `CombatRecordsInTheBrowser` shows the design's screens (`s1` to `s8-*`, `f1` to `f5`, `f1-bare`, `f2-bare`; `design/updates/combat/COMBAT.md`) through `__trk.show`, from models of `views` made in-process (test_views_combat's tables, with the design's words in their keys, three objective rows and the ship's controls as the design draws them): every line in the model's order, a tone and only a tone moving a line between the band and the records pane (U87), the "+N more" figure the model's and the fit's together (U86), `after_est_from` once, a card's facts, a crime alone (no jurisdiction, no marks) drawing the law pane, no empty foot block beside picked cards, the cards as the region shrinks (a kind of fact or untoned line leaves every drawn card at once, "+N more picked" the model's and the cut cards together, the estimates' source in sight exactly while a drawn card's PAY estimate is), Combat's counted objective lines giving way at 1.9 and every other view keeping them, and `test_the_frames`: each screen in the four frames, the bar off and drawn (the page's own hand-pick bar, the window made as tall as gives the tightest region), no text under 18 px, nothing past its box, nothing scrolls, the objective whole (the 300-character one only in L-off, at the design's sizes elsewhere, as in the design's captures) and nothing as large as it, the records pane's lines per frame not below the design's measured table (`DESIGN_RECORDS`; `COMBAT.md`, "Captures and measurements"), its "+N more" in every frame, and no empty side column drawn; `CB2_CAPTURES=<folder>` saves a capture of each frame and `CB2_MEASURED=<file>` the measured rows; `OldAndNewMeetInTheBrowser` serves main's `app.js` and `style.css` at the commit part A began from (read with `git show`, served through the Fetch domain to a second page; skips without git) and compares the two drawings of a model without CB1's keys, element by element. Stage CB2 part B1's is `test_page_contracts_table.py` (14 tests, about 4 minutes, skips without Edge): the contract table as a layer, its catalog never the scene's own but `catalogs.contracts_doc` over test_views_tracker's invented tables (with the invented pay table, so a pay reads "est."), given a revision of the test's own and fed for `GET /api/catalog/contracts` by a fetch stub (`CT_FEED`, U95), which also answers `POST /api/picks/group` (an answer held until `release()` is the one set at the release); the picks group put over the board's through `TRK_FEED`. It checks one table function with three specs (static; the third, the goods table's, since CG2 part B1), the desk panel's door and Back, `window.scdash.openContracts("combat")` starting the view filter on Combat and the door on all, "Solo" hiding exactly the rows whose `group` is "all" and a ticked row staying under every filter, a draft of two families (one with a tier) through three messages and a view change, the send's one request and exact body, a click under way sending nothing, a 400 and a 409 showing the toast and keeping the draft, a tick past `max` refused in place, the group mark toned by `group_tone` alone (a row with the setting "On foot" and `group_tone` null plain), "est." and `est_from` once, loading, failed (the service's words), an older service (no door, nothing opens), a failed catalog fetched again only by "Try again", a catalog of a revision other than the message's fetched once per revision (T533; `PickerInTheBrowser` holds the same for the ores), an ore draft and a family draft not mixing, and `test_the_frames`: T2 and T4 with the design brief's longest values (`long_doc`), T3 and T6's loading state, in the four frames with and without the hand-pick bar: no text under 18 px, nothing past the layer, only the rows scroll; `CB2_CAPTURES=<folder>` saves each frame and `CB2_MEASURED=<file>` the rows wholly in sight. Stage CB2 part B2's is `test_page_contracts_ways.py` (7 tests, about 7 minutes, skips without Edge): the desk panel's CONTRACTS group (each picked family's `giver`, `shape` and `up_to_word` joined by " · ", the group's `text`, the left-out line "Not in this build's table: N" only above 0, in the group and in the table; empty, "Nothing picked" and "Contract table" alone), "Clear" sending one `POST /api/picks/group` with `items: []` and none while a change is under way, the three ways in (Combat's quiet "Contract table" on the view filter Combat, the empty tracker's "What I'm after" and the desk panel's on all, each opened from a screen where another is drawn, Back to the view under the layer), Combat's control drawn only with no contract, no card and a `catalog_revs.contracts` (none on `s1`, `s3`, `s6`), no way in against an older service, a static count of the one opening function's callers, and `test_the_frames`: every T screen (`t1` to `t8`, `t6-loading` and the failed state) in the four frames at both regions with the catalog built from the tracked `reference/briefs.json` (170 families; an invented pay table whose `_meta.change` is copied from `reference/contracts.json` at test time, so rows read "est.") and with the design brief's longest values (`t2`, `t4`), each on a fresh page: nothing under 18 px, nothing past the layer, only the rows scroll, the rows wholly in sight at least the design's figure on the real table (two on the longest values); then the group in the open panel (`c-full`), the empty tracker (`a1-empty`), `s4` and `s6`; `CB2_CAPTURES` and `CB2_MEASURED` as part B1's. Stage CG2 part A1's is `test_page_cargo.py` (13 tests, about 4 minutes, skips without Edge): Cargo with contracts from models made in-process by `views` over test_views_cargo's invented session, with the design's words (`design/updates/cargo/build.py`, H1 to H8) in the keys: the hero's Still to deliver ("at least" by `left.at_least` alone, `left.text` alone where `left.scu` is null, absent with `left` null) and the manifest's grid in the top-level one's place, toned exactly when its `tone` is "warn" (the same model with the key null draws it plain), `contract_total` drawn nowhere with a manifest; the manifest's places, stops, figures, contract tag (from two contracts), state looks and notes (the `no_pickup` line left out exactly with `pickup` set and one contract); the record's line and orders, `orders_line` nowhere; "+N more" the stops not drawn and `more` together; the card's title giving way only on Cargo, in `h6` L-on with the bar (none on Combat's and Mission's card); every A1 screen (`h1` to `h8`, `v1`, `v2`) in the four frames with and without the hand-pick bar: nothing scrolls or is painted past the view, nothing under 18 px, no figure, "at least" or "?" cut, the objective, the stop under way and the grid's line in sight, the design's `st` and `th` met from below; Travel's "Your stops there"; and an older service (no `manifest`, `brief`, `pickup`, `stops_there`) drawn exactly as main's page at 2ef88de (served from git through the Fetch domain) and as a literal pinned from it. `CG2_CAPTURES=<folder>` writes every capture under the design's names, `CG2_MEASURED=<file>` the counts (`st`, `rec`, `nt`, `th`). Stage CG2 part A2's is `test_page_cargo_trade.py` (15 tests, about 7 minutes, skips without Edge): Cargo with trade, Travel's and Selling's new lines from the same models with the design's words (G1 to G7, H6, V1 to V4) in CG1b's keys: each card state, half cards exactly from four, `goods_line` as sent and never made from `picks.goods.text`, the margin muted by its value alone, "here" by `here` true alone, every estimate the model's "est.", buy-here, the trades (quantity, sums only when sent, `last_session` alone), the switch's exact body through a spy on fetch and nothing new drawn until the next message, the user's empty line; every A2 screen in the four frames, bar off and on, at the design's regions (bare ones for G1 to G4 bare, V3, V4), with the design's `cd`, `bh`, `tr`, `th`, `sr` (and `st` on H6) met from below, the trade blocks giving way before the controls under a haul, no estimate clamped, and no screen saying "aboard" or "loaded"; old models (and Cargo's keys sent empty) drawn as main at `b5cf74d` with the text pinned. `CG2_CAPTURES` and `CG2_MEASURED` as above. Stage CG2 part B1's is `test_page_goods_table.py` (14 tests, about 11 minutes, skips without Edge): the goods table as a layer, its catalog `catalogs.goods_doc` over a price table invented in the file (with a place-name stub; `GT_FEED` serves it for `GET /api/catalog/goods` and answers `POST /api/picks/group`). It checks the third spec (static), the door and Back, the top line (`goods_text` as sent, " · at " and `here_name` only with `picks.goods.here`, `prices_from` once), the opening order (the margin from the highest, no margin last), a margin below 0 muted with its text as sent, the here line (each figure with its day, a null half left out) and from 1700 px its two columns with quiet heads, "Sold here" and "Bought here" on the row `{"buy": "7,300", "sell": null}`, the system filter on either side, a ticked row under every filter, a draft through three messages and a view change, the send's exact body with one and six goods, a seventh refused, a row that cannot be picked, a click made before a message re-sorted the rows ticking no other row (UPDATES §10 item 11, through `Input.dispatchMouseEvent`), loading, failed (the answer's own `error`), an older service (no door: no goods group, no `goods` key in `catalog_revs`, no `catalog_revs`), no price table (the heads and the fixed line), `left_out` above 0 only, and a catalog without the addendum's keys (no count, no day, never "()" or "undefined"); then every T screen over Cargo and over Now in the four frames, bar off and on, with the design's `rows` met from below, nothing under 18 px, nothing past the layer, only the rows scrolling and no figure or day cut. `CG2_CAPTURES` and `CG2_MEASURED` as above (`t2_P-on.png`, `t4-now_L-off_bar.png`). Stage CG2 part B2's is `test_page_goods_ways.py` (9 tests, about 14 minutes, skips without Edge): "Picked"'s GOODS group with six goods (the keys joined by ", " on up to two lines, whole in the title), with `left_out` 1 (the fixed caption and its figure) and empty ("Nothing picked" and "Goods table" alone; Clear with `left_out` above 0), the switch's words by `showing` and drawn exactly while `can_switch`; Clear's one `POST /api/picks/group` with `items: []` and none while it is under way; the switch's exact body from "Picked" with nothing new drawn until the next message; each of the three ways in (the desk panel, Cargo's quiet control on g6 and g7, buy-here's head on g3) opening the table with the stored pick ticked and Back returning to Cargo; the quiet control on g6 and g7 only, not with a contract (h1), a trade (g4, g5-plan), cards (g1) or buy-here (g3), and neither control while `picks.catalog_revs.goods` is null; an older service (no goods group, or no `goods` key in `catalog_revs`) with no way in anywhere; one opening function (static); then p1 and p1-leftout (the panel over Now, scrolled to the group where the built panel is taller than the window), g6, g7, g3 and g3-bare in the four frames, bar off and on (nothing under 18 px, nothing past its box, no view scrolling, the control in sight, g3's `bh` met from below). Its second class runs part B1's frames test again over a catalog of 124 rows (part B1's price table grown by the same rule), so that the T captures show the design's catalog size; part B1's other tests are not run again. Cargo's models are part A2's; the stubs are part B1's `GT_FEED` and part A2's spy. `CG2_CAPTURES` and `CG2_MEASURED` as above (`p1_L-on_bar.png`, `g6_P-on.png`). Stage AC3 part T's is `test_page_blueprints_table.py` (12 tests, about 5 minutes, skips without Edge): the blueprint table and the BLUEPRINTS group over an invented catalog fed by a fetch stub (`BT_FEED`); `AC3_CAPTURES=<folder>` writes the design's T screens (`t1_P-on_bar.png`, `t1-seat_...`, `t1-now_...`, `p1_...`), `AC3_MEASURED=<file>` the rows wholly in sight per screen and frame. Stage AC3 part V's is `test_page_crafting.py` (9 tests, about 4 minutes, skips without Edge): the view on (the view picker offers it, its own renderer draws it, the head's "Blueprint table" opens the layer and Back returns, no such control against an older service); the cards (full with one or two, half cards exactly from three, the column heads on a full card only, a need's lines, `needs_more`, a null drawing nothing, the left-out caption and its figure, "+N more picked"); the three states (`c5`: the table in the view's place with no Back, the desk panel's door opening no second table, a tick there sending the crafts list; `c6`: the empty block; a model with no `cards`: the head alone); a choice (the ring, the tag and its title, a quieter name); each kind of line at its level, and in L-on with the bar two cards and "+2 more picked" with no drawn card keeping a kind another lost; FROM three ways and its door (the family first though "Solo" would hide it and a sort was chosen, Back to Crafting, the desk panel's door then in the table's own order, rows as text with no contract catalog); "Pick its ores" (adding, replacing past six, disabled, absent) and "Start a timer", each one request with exactly its body, recorded by a fetch stub (`CR_FEED`); then every C screen (`c1` to `c8` and their `-seat` twins) with the hand-pick bar in the four frames: nothing under 18 px, nothing past its box, no figure cut, the view never scrolling, and the cards, needs and actions drawn no fewer than the design's (`c5`: the table's rows wholly in sight). `AC3_CAPTURES` and `AC3_MEASURED` as above (`c2_L-on_bar.png`, `c3-seat_P-on_bar.png`). Stage AC3 part L's is `test_page_now_idle_lines.py` (5 tests, about 2 minutes, skips without Edge): Now's craft lines (a line each after the ore and place lines, "+N more" with the model's `more` alone, the kind's level, group and fresh mark, the block alone with no "as of", none with `crafts` null or missing); Now's injury line right after the top row at 3.1, and Combat's block with the same markup and no level; the top row's box the same with and without the two keys; Idle's fleet block (between "Last known" and the bottom row, the marks and their titles, any other state the ship, no row toned by computed color, rows 4 to 6 at 3.5 and "+2 more", no "Ships" entry beside it, the entry and no block with `fleet` null, missing or without a row, no fleet row on Now); then `n1` to `n3`, their `-bare` twins and `i1` to `i3` in the four frames at the design's regions: nothing under 18 px, nothing past its box, the view never scrolling, the craft lines among whatever of Now gave way and the injury line and contract standing (`n3`), three fleet rows on `i1`, no fewer than three on `i2` and all six with "+2 more" and nothing gone in P-off, the 60-character place's row on two lines in portrait and whole everywhere; and the longest Idle (a one-column "Last known", the plan's next step, six rows) at L-on and lower: no scroll at 891 px, and rows 2 and 3 giving way last, the last first, after rows 4 to 6 and "Last session". `AC3_CAPTURES` (`n3_P-on.png`, `i2_L-off.png`) and `AC3_MEASURED` as above. T222's is `test_live_folder.py` (31 tests since T248, about 6 s): the LIVE folder's order place by place, `_live_for_logs` against `_resolve`; T248's `OneFunction` (the `ast` of every module under dashboard/ but tests/ and data/, what it catches under `scdash.py` above, its finder tried on review T275's probes) and `EveryCallerUsesIt` (each caller run with `config.live_folder` replaced: the service's actions step and its window, `GameWindow`'s open, `profile_dir` with no folder, `open`, `telemetry.default_exe`); `timeline`, `replay` and `record` (its reader's `live`, T275 S1) through `main()` with `config.DATA_DIR` and `config.REPO_ROOT` patched (a replay is stopped by the live port, which it refuses only after finding its log); the same from a copy of the code in a temporary folder outside any game install, a real replay included; and a refused `live` read from a real instance's log against `timeline`'s stderr. `test_timeline.FindByNameTest.test_the_command_line_finds_the_current_session` runs its SCDASH_LIVE case in this process with `config.DATA_DIR` an empty folder (review T236 S1: a `live` in the checkout's own config.json now comes before the variable). R1's is `test_recorder.py` (78 tests since T539 K2, about 10 s: the writer with a clock the test moves and a temporary data folder: every kind's line as T220's DESIGN §4.2 writes it, the `sync` re-base, `tel` and `page` changes and keyframes, refused fields and the `refused` count apart from `errors`, the path-like texts (every form of `PATH_RE`), the page's keys, an alert's kind that reads as a path or holds a bidi character, a band of the wrong shape, an emit of no known kind or one that cannot be judged, a failed fsync or close; the folder's junctions, a taken name, a name taken between the look and the open, two opens in one millisecond, a recording read while written, the index; each bound; the drop line's place; the canaries; `os.open` held on an event while two threads call, the bounded stop, no wake-up with nothing open, the disk on the writer thread only; the setting; since T539 `TheValues` (the balance and the stepped readings against the value last written), `TheOtherTree` (`keep_other`'s walk, its bounds, a tree of every kind at every depth writing no string) and `TheClosingState` (the file read back folding to `last.json`, its three moments, the items carried forward within a recorder and across one, `closings.jsonl` with the line of a recording the service died in and its cut, a failed write said once and closing nothing, junctions, no value in `status` or the log, no text of the stream in any of the three files)). R3's is `test_recorder_service.py` (22 tests since T539, about 22 s; T539: the `other` tree's canaries, the balance only in the recording and `last.json`, `closing_written`, the triple of `readings()`, and nothing read or written with the switch off: the recorder in the service, its switch, emits, marks, `status.record` and stop, in this process with a stand-in stream that hands out readings dicts and a real `RigReader` over `test_riginput`'s `Live` backend, never the real stick or throttle; "The session recorder in the service"). R4's is `test_recordread.py` (131 tests since T539 K2, with `ListReadings`: a list of numbers in a `tel` line's `r`, 5.0's `shield_faces`, read with its line, review K1 F2; about 2 s: the outputs pinned on `samples/record/` (an invented recording, a log with canaries, empty files named as Game Bar names them; `.gitattributes` keeps them byte-exact), no canary in any output, the log's whitelist, the captures, a torn line, no end, a cut span, a clock step forward and back, a recording made by `recorder.Recorder`; every rule of `BINDINGS` agreed, differed and each precondition broken; the 54 items' buckets, each came up and not yet; MODE 11 and 12; review T258's findings; T262's rulings with their numbered tests, the validator run with a stand-in script, never the real one; review T272's findings, and a test for each mutation T272 found no test catching, but two no recording can tell apart; T452's items U12 and 27 after TL-12 (`QuitAfterTL12`); "The session recorder's reader"). Plan T539 K1A's are `test_closing.py` (52 tests since stage K2, under 1 s: the fold's eight rules, its times, its base, `load`, `merge` and hostile input; K2's `Since`, `Glance` and the cap's F1 cases) and `test_lastread.py` (20 tests since T555, about 1 s: `scdash.py last` over recordings, `last.json` files and session summaries made in temporary folders, one recording made by `recorder.Recorder` and the sample of `samples/record/`; two run the real command line), with `TelShownNames` in `test_recordread.py`. Plan T539 stage K2 part B's is `test_page_last.py` (12 tests, about 55 s, skips without Edge): `LastKnownInTheBrowser`, one service on `run_a.log` with no game and `RUN_A_PLAN`, the `last` object put on the page through `test_page_browser.EDIT` (the same object at the top level and as the idle model's `last_known`, invented values): the states of IDLE-LAST.md (none and objects the page does not take, each leaving the idle view's nodes exactly as with no key; Fresh; Old with mixed ages and the warn tone; balance only, ship without fuel, ship only, each alone at full width; cut short with the bad tone and with no time; Longest, and `lastk--long` exactly past 11 characters), values the page does not take, a block kept when the same object comes again, the hand-over as a sequence (no game: no cell; "menu": the cell with `si--last` and its key, the cut-short words in amber; the stream with no balance yet; the live balance in place; the game gone: no cell) and what it does not take, and K2-R8 measured in the four frames with Fresh and Longest (texts at 18 px or more, nothing wider than its box or past the block, the view's scrollHeight within `overflows()`'s 1 px and nothing past its bottom padding, the block never given way; the figures printed); `TheServicesOwnPayload`, a scene with `record.enabled` on and a `last.json` in its data folder, the block drawn from the service's own payload with no edit, the idle model's copy equal to the top-level one and the hello's `last` still a string. `K2B_CAPTURES=<folder>` saves a capture of each state in each frame. And `test_page_dismiss.TheX` (two fixes, T551): its set-up waits until the page draws Now before the tests start, and `test_dx_r51_a_click_the_band_moved_under_is_not_taken` draws another band before B1, so that B1 at its t0 is a rebuild whatever an earlier test left. Both failed in every checkout without the base commit 511969a (an export, a frozen copy: no base page, so nothing gave the Now message time to come, and with r47 skipped r46 left B1 drawn), from the test's own commit 84b3dea on. T552's is `test_page_modules.py` (11 tests, about 60 s, skips without Edge; taught design option B, the ladder, by T559): the MODULES line on Mining's cards and in the ore table's open row against the words `want()` makes from the block the page was given in each form (the design's invented blocks put on the page through `test_page_browser.EDIT` and `PICKER_HOOK`, and the model's own): the ladder at the end of a one-pick card's first column, under SELL, in P-on, the set on its line and each rung on a line of its own; the ladder made narrower two pixels at a time down to its widest name, tag or figure, every rung in sight, whole and below the one before, no piece cut or past the box, and a rung wrapping on the way; the FIRED tag (one after a twin pair both fired, one after a single fired name, none for an always-on pair; the label type in a 1 px box); half cards with the set alone after BEST and the rungs in the title; a hand, ROC and unknown ore, a mass and no rung; the hover text with the Sabir in it and never on the line; the four frames with one to four picks (kinds a leading part of the order with MODULES at 2.75, the ladder whole on a full card and the set alone on a half card, no text under 18 px outside the controls block, nothing scrolls; one pick in P-on draws the ladder with both rungs); the open row (under the list, above LOWEST, a picked ore's own block, the line form narrowed as A's line was: the rungs on the line a leading part, each whole, the set whole, two, one and no rungs met); an older payload with no `modules` key drawn as before (no node, the facts' other nodes and the grid's columns the same, LOWEST right under an open row's list); with no SELL, MODULES alone in the first column, the card one column when it gives way; and the measured cost (test_11): in the four frames with one pick and with two, the model's blocks and the design's two-rung ones, the controls' type step and every other kind of card line the same as without the key, where the line shows printed. `T552_CAPTURES=<folder>` saves the frames, the cost test's frames (`cost<picks>_<frame>`) and the open rows. `test_wiring.ThemeSettings`' two tests of a damaged or unreadable `config.json` leave `record` out of the settings they compare with `DEFAULTS`, as `telemetry` and `rig_input`: it fails closed there with a `refused` key. `test_views_fleet.py` (stage AC2b, 25 tests, about 3 s): Idle's `fleet` and Now's `health` over an invented fleet file (`RefData(fleet=<path>)`) and invented places; its `Case.fleet` checks every block it builds against `MAX_LINE` and the five words §7.12 rules out. Combat's `health` for five states is held to literals printed from `main` at `02c4271`. `test_views_crafting.py` (stage AC2a, 37 tests, about 1 s): the Crafting view's model, Now's `crafts`, Idle's "Picked" line and the fleet row's parked-ship rule, over invented tables in a temporary folder (a blueprint table, `test_catalogs.briefs_doc` with six families added, an ore table and a refinery table); its `Case.view` checks every model it builds against `MAX_LINE` and the four words of owning ("owned", "you have", "missing", "still needed"). Idle's entry with no blueprint picked, and Now's `picked`, are held to literals taken from an export of 57285f3. `views_baseline.AC2A_NOW_PATHS` takes Now's `crafts` out of the samples' digests. |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); a refused body's drain is `test_refused_body.py` (T444, 25 tests, about 20 s: clients that read late get their 413, 403 or 415 whole, in the cases that lost it before T444; which lengths drain; and the drain held to its bytes, its time and the request's deadline, with the worker slots given back, at the drain's time for clients silent after the head and at once for half-closed ones and ones that sent their whole body); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4's logon task is `test_task.py` (70 tests, about 70 s, one skipped where the account cannot make a symbolic link: no real scheduler, a stand-in that records its calls; "Stage 4: the logon task" below). Stage 4b-A's is `test_terminal.py` (91 tests since T131, about 20 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw); the helper writes its progress as it goes, so a helper that hangs or ends early is named with its scenario, that scenario's output and its threads' stacks, and its rename is tried again while the test reads the file (`TheHelpersProgress`, T131: on Windows a rename onto a file another process has open fails, and before T131 that ended the helper, the test then waiting out its 180 s: 4 runs in 170 on an idle PC, by the builder and the review T132 **[seen 2026-12-01]**). Stage 4b-B's is `test_terminal_service.py` (73 tests, about 75 s): the stream alone on a `Server`, the endpoints off and on, the guard, the program a request cannot choose, keys and output end to end, the life cycle, resume, interrupted and the clean stop in instances of their own (`terminal_host.py`, which gives the service the stand-in's lead in code and runs `scdash.py`'s command line; `Instance.spawn(terminal=...)` starts one), the brief, missing, `status --json`, nothing kept at DEBUG, stage A's ordering and the deciding object's rules one by one with a made-up `Session` and a clock the test moves (`StageAOrdering`, `TheRules`), the stream's two callbacks with real readers (`CallbackOrder`), the settings and the private folder; with `KeyBytes` and `TheStuckWriter` in `test_terminal.py`. Stage 4b-C's is `test_window_key.py` (41 tests since its fix round, about 40 s, two of them in headless Edge, skipped without it): the key on every route from outside (raw requests), `enter` (the cookie's exact attributes, used once, 120 s, five in a row, a `ticket.json` that is a junction, too large, not a record or holds a time too large for a float, twenty posts of one ticket at once), a second window, the service's wiring of the stream's second look (`NewKey.test_5b`), a restart, a `window.json` that cannot be written (`NewKey.test_6d`), only the private folder, the key in no file, log, status or stream, `window_ok` and the stream's second look alone (`GuardAlone`, with a static check for `hmac.compare_digest`; `StreamKey`), the keeper with no server (`WindowKeyAlone`), off and a replay, the nonce, the vendor files with a web folder of its own; with `OpenerTicket` and `TicketThroughOpen` in `test_open.py` and `TicketWithTheGame`, `HeldWithTheGame`, `Hold` and `OwnTicketOfAFailedLaunch` in `test_window_game.py`. Stage B's tests get the key the way a window does (`test_service_helpers.window_cookie`, `TermCase.cookie`). `scdash_testlib` sets `SCDASH_PRIVATE` to a temporary folder for the whole run, and drops every PATH folder holding a `claude.exe`, so no test can reach the real one through `terminal.program` null (`TheRealClaudeIsFenced`); since T141 it also sets `SCDASH_TEST_NO_GAME`, so no test instance (in process, spawned or run, with or without `--process`) can take the user's running game for its own: its probe looks for a name no program has instead of StarCitizen.exe, and a stand-in game is looked for by its own name (`test_service.GameFence`; before, about two dozen instances started without `--process` looked for the real game). Since T442 (Dec 7) it also sets `SCDASH_TEST_FLEET` to `tests/fleet_fixture.json`, the fixed test fleet (the eleven ships of 2026-11-23, each by the game's name of its class), so every `RefData` a test or a process it starts builds without a `fleet` argument reads that fleet and not the user's, and a fleet change breaks only the tests about the fleet; `tests/views_baseline.py`, which imports no `scdash_testlib`, names the file itself, and `screenshots/capture.py` runs on it too. Since T368 (Dec 8) `test_service_helpers.Instance.spawn` also sets `SCDASH_TEST_PRICES` (`refdata.PRICES_ENV`) to `tests/prices_fixture.json`, a tracked price table of invented figures under the game's own commodity and place names, for every instance it starts (a caller's `env` may name the variable itself), so a scene's service draws the same prices in every checkout: before, it read the checkout's git-ignored `data/reference/prices.json` (RefData takes `config.DATA_DIR`, not the instance's data folder), and a browser class could pass in the main checkout and fail in a worktree or a fresh clone. No `pay.json` sits beside the fixture, so those instances have no pay table. Tests in the test process that build `RefData()` still read the checkout's file (`test_catalog`'s real-table tests want it). `test_page_browser.ScenePrices` holds the seam (unset or empty: the old path), a scene's Selling drawn from the fixture alone, and a caller's `env` naming a table of its own. Stage CB1's Combat model is `test_views_combat.py` (about 1 s: invented tables in a temporary folder, and the tracked `reference/` folder with a price path in an empty temporary folder, never `data/`; `views_baseline.STRIP_TABLE["combat"]` takes CB1's seven paths out of the samples' digests, `CB1_COMBAT_PATHS`). `test_fleet.py` holds the seam (`SeamTest`), the cases of the one name rule on a two-ship fleet of its own (`VariantTest`, `ShipFitTest`), and `RealFleetTest`, which ties every ship of the user's real fleet by its own name (`RefData(fleet=refdata.OWN_FLEET)`) without naming one; `test_reference.py`'s fleet tests read the real fleet from the JSON files, as before. The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. Stage 6b-B's is `test_readouts_service.py` (44 tests since its fix round, about 70 s): the service in this process with a stand-in for `Readouts` (`Scripted`, or the real one holding `test_readouts.StandIn`), and two kinds of background instance with the real reader against `test_service_helpers.PlayedStream` (a `FakeServer` in the test process, a synthetic program file at `<log's folder>/Bin64/<FakeGame.name>`, the log line that announces its port; `seat()`, `foot()`, `silent()`, `resume()`, `close()`, `reopen()`), which stage 6b-C's page tests use too; `FakeServer` gained `port=`, `play()` and `hold()` for it ("Stage 6 in the service" below). The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile; `LightLookHarness` beside it, the light-look pixel test's tolerance, its alerts' fixed time and its retakes. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes; since T144 each row's words on its page against `row_as_drawn`, and `RigLayoutWithTheBand`: the floor and the numbers' gaps in eight shapes, the rows in sight with the band and without, the five drawings above their rows, the one-line gray rows, Grip front with less room (48, 80 and 120 px alerts, 1080x1700), Right module scrolled with less room (T151), the terminal-off give-way at 1280x1024 and 1000x1200 (T151), the scrolled section's place (opened row, a new layout, each page at its top); `TheLayoutHelpersInOrder` reads the floor helpers' comments as text). Its last block is the Actions list (stage C1): `TheListAsThePageReadsIt` (the cases the list holds, no browser) and `ActionsInTheBrowser` (41 tests, about 3 minutes): a list built, when a test of it first runs (not at import), from test_actions' invented game part (as build B of its patch path, plus a few actions the page needs: one with no trigger and no analog value, a long name, a second "On Foot - All" group, an emote, a gamepad group with all three of its states), test_actions' profile and the real `web/rig/rig.json`, served by a real instance whose `SCDASH_ACTIONS` names `actions_standin.py` (`ActScene`; the instance gets an empty `live` folder in its `config.json`, because a service started from a worktree finds no LIVE folder from its own place and reports `no-game` without starting the stand-in). Expected values come from the file through small Python copies of the page's rules (`act_matches`, `act_dead`, `act_mark`); lists the builder never writes (a group named "constructor", text with no space, no group, schema 2, room on a gamepad group, a rail of 71 groups) are written over the instance's list for a second page (`alt_page`), and a fetch that never answers is a stub put in with `Edge.new_page(url, before=(...))`. `test_page_static.ActionsList` reads the section as text: one fetch of the list, made only where Find is drawn; no room computed; never "free" or "cannot fire"; only `--fill` set as a style; no `append()` of a child that can be null; the rules' floor and colors. The two browser files skip without Edge (`SCDASH_EDGE` names it). Stage M2's are `test_riginput.py` (the operator rule's table, the reader's edges, baseline, reacquire and lookups driven step by step, the new interface, the thread, the HID backend over fakes of its three DLLs and, since stage H2, user32's two calls (`World`, `Fn`: a fake refuses a call without the probe's signature, and a function it does not define is a fault), the loader seam, the fence, the foreground look (`TheForegroundLook`, `TheLookOverFakes`)), stage R2's `test_riginput_record.py` (112 tests, about 6 s: test_riginput.py's reader and HID classes run again with a recorder sink that checks every line against T220's DESIGN §4.4 table and every `take()` edge's `seq`, subclassed, the old file untouched; three tests whose premise a sink changes are replaced in the subclass, each saying so; then the recording over `RecWorld`, the fakes with the three value functions: every button in report order, the stamps, `held`, the AB6's run that starts inside a byte (`TheAB6sRun`), no span (`NoSpan`), axis spans and a value that cannot be read, the bounds, the contract, one finder (`OneFinder`), the order of the `btn` lines before `take()`'s edges (`TheOrder`), the no-sink path (`TheNoSinkPath`), the foreground word, a sink that raises, the learning fault said once, `say_once`'s rules (`TheSayOnce`), the words for a backend of another form (`TheRecordedWords`)) and `test_riginput_service.py` (the setting, the thread following the game, the resets, the press reaching the page with the stream held still, `status` and the log, the fence in a service; stage H1's game gate, `TheGate`, and no key anywhere, `NoKeyAnywhere`; stage H2's presses made outside the game, `PressesOutsideTheGame`, and the probe's game ids, `TheProbesGameIds`) ("The rig's inputs"). T207's is `test_joysticks.py` (the default pinned by digests made with the code before it, a list of invented devices passing and failing, the check off, refused values, `timeline` and its command with `config.DATA_DIR` patched). T211's is `test_preflight_title.py` (the Preflight verdict's title for nine outcomes: the default words, the check off, and a refused list's two, drawn whole with their note lines and the title the view's largest text, at the eight shapes of its brief and six between them, one where the view must not scroll; the models from `board.build` over invented logs, put on a real page through `test_page_browser.EDIT`; skips without Edge). T466's is `test_page_mining_mixed.py` (2 tests, about 13 s, skips without Edge): Mining's fit with one ore priced and one not (a copy of the price fixture without Tungsten, through SCDASH_TEST_PRICES), both orders of the two ores, the four shapes: each unit's level against the order (a control past the sixth at 2.45 since Dec 8), PG-13's block and first six controls drawn and no control given way while a card line is drawn, every unit that gave way tried back with all that goes before it gone and the text at 12 px (it must still not fit), PG-14's text no smaller than fits; in the tall shape with the terminal off, all eight controls drawn and both cards' MOST and QUALITY lines gone. Stage CB2 part A's is `test_page_combat.py` (23 tests, about 8 minutes, skips without Edge): `MarksByAKeyTest` reads the section "Combat's records" of `web/app.js` as text (no model word as a string of its own, no comparison with a word, no class built from a model value, model text only through `h()`/`t()`); `CombatRecordsInTheBrowser` shows the design's screens (`s1` to `s8-*`, `f1` to `f5`, `f1-bare`, `f2-bare`) through `__trk.show`, from models of `views` made in-process (test_views_combat's tables, with the design's words in their keys, three objective rows and the ship's controls as the design draws them): every line in the model's order, a tone and only a tone moving a line between the band and the records pane (U87), the "+N more" figure the model's and the fit's together (U86), `after_est_from` once, a card's facts, a crime alone (no jurisdiction, no marks) drawing the law pane, no empty foot block beside picked cards, the cards as the region shrinks (a kind of fact or untoned line leaves every drawn card at once, "+N more picked" the model's and the cut cards together, the estimates' source in sight exactly while a drawn card's PAY estimate is), Combat's counted objective lines giving way at 1.9 and every other view keeping them, and `test_the_frames`: each screen in the four frames, the bar off and drawn (the page's own hand-pick bar, the window made as tall as gives the tightest region), no text under 18 px, nothing past its box, nothing scrolls, the objective whole (the 300-character one only in L-off, at the design's sizes elsewhere, as in the design's captures) and nothing as large as it, the records pane's lines per frame not below the design's measured table (`DESIGN_RECORDS`), its "+N more" in every frame, and no empty side column drawn; `CB2_CAPTURES=<folder>` saves a capture of each frame and `CB2_MEASURED=<file>` the measured rows; `OldAndNewMeetInTheBrowser` serves main's `app.js` and `style.css` at the commit part A began from (read with `git show`, served through the Fetch domain to a second page; skips without git) and compares the two drawings of a model without CB1's keys, element by element. Stage CB2 part B1's is `test_page_contracts_table.py` (14 tests, about 4 minutes, skips without Edge): the contract table as a layer, its catalog never the scene's own but `catalogs.contracts_doc` over test_views_tracker's invented tables (with the invented pay table, so a pay reads "est."), given a revision of the test's own and fed for `GET /api/catalog/contracts` by a fetch stub (`CT_FEED`, U95), which also answers `POST /api/picks/group` (an answer held until `release()` is the one set at the release); the picks group put over the board's through `TRK_FEED`. It checks one table function with three specs (static; the third, the goods table's, since CG2 part B1), the desk panel's door and Back, `window.scdash.openContracts("combat")` starting the view filter on Combat and the door on all, "Solo" hiding exactly the rows whose `group` is "all" and a ticked row staying under every filter, a draft of two families (one with a tier) through three messages and a view change, the send's one request and exact body, a click under way sending nothing, a 400 and a 409 showing the toast and keeping the draft, a tick past `max` refused in place, the group mark toned by `group_tone` alone (a row with the setting "On foot" and `group_tone` null plain), "est." and `est_from` once, loading, failed (the service's words), an older service (no door, nothing opens), a failed catalog fetched again only by "Try again", a catalog of a revision other than the message's fetched once per revision (T533; `PickerInTheBrowser` holds the same for the ores), an ore draft and a family draft not mixing, and `test_the_frames`: T2 and T4 with the design brief's longest values (`long_doc`), T3 and T6's loading state, in the four frames with and without the hand-pick bar: no text under 18 px, nothing past the layer, only the rows scroll; `CB2_CAPTURES=<folder>` saves each frame and `CB2_MEASURED=<file>` the rows wholly in sight. Stage CB2 part B2's is `test_page_contracts_ways.py` (7 tests, about 7 minutes, skips without Edge): the desk panel's CONTRACTS group (each picked family's `giver`, `shape` and `up_to_word` joined by " · ", the group's `text`, the left-out line "Not in this build's table: N" only above 0, in the group and in the table; empty, "Nothing picked" and "Contract table" alone), "Clear" sending one `POST /api/picks/group` with `items: []` and none while a change is under way, the three ways in (Combat's quiet "Contract table" on the view filter Combat, the empty tracker's "What I'm after" and the desk panel's on all, each opened from a screen where another is drawn, Back to the view under the layer), Combat's control drawn only with no contract, no card and a `catalog_revs.contracts` (none on `s1`, `s3`, `s6`), no way in against an older service, a static count of the one opening function's callers, and `test_the_frames`: every T screen (`t1` to `t8`, `t6-loading` and the failed state) in the four frames at both regions with the catalog built from the tracked `reference/briefs.json` (170 families; an invented pay table whose `_meta.change` is copied from `reference/contracts.json` at test time, so rows read "est.") and with the design brief's longest values (`t2`, `t4`), each on a fresh page: nothing under 18 px, nothing past the layer, only the rows scroll, the rows wholly in sight at least the design's figure on the real table (two on the longest values); then the group in the open panel (`c-full`), the empty tracker (`a1-empty`), `s4` and `s6`; `CB2_CAPTURES` and `CB2_MEASURED` as part B1's. Stage CG2 part A1's is `test_page_cargo.py` (13 tests, about 4 minutes, skips without Edge): Cargo with contracts from models made in-process by `views` over test_views_cargo's invented session, with the design's words (H1 to H8) in the keys: the hero's Still to deliver ("at least" by `left.at_least` alone, `left.text` alone where `left.scu` is null, absent with `left` null) and the manifest's grid in the top-level one's place, toned exactly when its `tone` is "warn" (the same model with the key null draws it plain), `contract_total` drawn nowhere with a manifest; the manifest's places, stops, figures, contract tag (from two contracts), state looks and notes (the `no_pickup` line left out exactly with `pickup` set and one contract); the record's line and orders, `orders_line` nowhere; "+N more" the stops not drawn and `more` together; the card's title giving way only on Cargo, in `h6` L-on with the bar (none on Combat's and Mission's card); every A1 screen (`h1` to `h8`, `v1`, `v2`) in the four frames with and without the hand-pick bar: nothing scrolls or is painted past the view, nothing under 18 px, no figure, "at least" or "?" cut, the objective, the stop under way and the grid's line in sight, the design's `st` and `th` met from below; Travel's "Your stops there"; and an older service (no `manifest`, `brief`, `pickup`, `stops_there`) drawn exactly as main's page at 2ef88de (served from git through the Fetch domain) and as a literal pinned from it. `CG2_CAPTURES=<folder>` writes every capture under the design's names, `CG2_MEASURED=<file>` the counts (`st`, `rec`, `nt`, `th`). Stage CG2 part A2's is `test_page_cargo_trade.py` (15 tests, about 7 minutes, skips without Edge): Cargo with trade, Travel's and Selling's new lines from the same models with the design's words (G1 to G7, H6, V1 to V4) in CG1b's keys: each card state, half cards exactly from four, `goods_line` as sent and never made from `picks.goods.text`, the margin muted by its value alone, "here" by `here` true alone, every estimate the model's "est.", buy-here, the trades (quantity, sums only when sent, `last_session` alone), the switch's exact body through a spy on fetch and nothing new drawn until the next message, the user's empty line; every A2 screen in the four frames, bar off and on, at the design's regions (bare ones for G1 to G4 bare, V3, V4), with the design's `cd`, `bh`, `tr`, `th`, `sr` (and `st` on H6) met from below, the trade blocks giving way before the controls under a haul, no estimate clamped, and no screen saying "aboard" or "loaded"; old models (and Cargo's keys sent empty) drawn as main at `b5cf74d` with the text pinned. `CG2_CAPTURES` and `CG2_MEASURED` as above. Stage CG2 part B1's is `test_page_goods_table.py` (14 tests, about 11 minutes, skips without Edge): the goods table as a layer, its catalog `catalogs.goods_doc` over a price table invented in the file (with a place-name stub; `GT_FEED` serves it for `GET /api/catalog/goods` and answers `POST /api/picks/group`). It checks the third spec (static), the door and Back, the top line (`goods_text` as sent, " · at " and `here_name` only with `picks.goods.here`, `prices_from` once), the opening order (the margin from the highest, no margin last), a margin below 0 muted with its text as sent, the here line (each figure with its day, a null half left out) and from 1700 px its two columns with quiet heads, "Sold here" and "Bought here" on the row `{"buy": "7,300", "sell": null}`, the system filter on either side, a ticked row under every filter, a draft through three messages and a view change, the send's exact body with one and six goods, a seventh refused, a row that cannot be picked, a click made before a message re-sorted the rows ticking no other row (through `Input.dispatchMouseEvent`), loading, failed (the answer's own `error`), an older service (no door: no goods group, no `goods` key in `catalog_revs`, no `catalog_revs`), no price table (the heads and the fixed line), `left_out` above 0 only, and a catalog without the addendum's keys (no count, no day, never "()" or "undefined"); then every T screen over Cargo and over Now in the four frames, bar off and on, with the design's `rows` met from below, nothing under 18 px, nothing past the layer, only the rows scrolling and no figure or day cut. `CG2_CAPTURES` and `CG2_MEASURED` as above (`t2_P-on.png`, `t4-now_L-off_bar.png`). Stage CG2 part B2's is `test_page_goods_ways.py` (9 tests, about 14 minutes, skips without Edge): "Picked"'s GOODS group with six goods (the keys joined by ", " on up to two lines, whole in the title), with `left_out` 1 (the fixed caption and its figure) and empty ("Nothing picked" and "Goods table" alone; Clear with `left_out` above 0), the switch's words by `showing` and drawn exactly while `can_switch`; Clear's one `POST /api/picks/group` with `items: []` and none while it is under way; the switch's exact body from "Picked" with nothing new drawn until the next message; each of the three ways in (the desk panel, Cargo's quiet control on g6 and g7, buy-here's head on g3) opening the table with the stored pick ticked and Back returning to Cargo; the quiet control on g6 and g7 only, not with a contract (h1), a trade (g4, g5-plan), cards (g1) or buy-here (g3), and neither control while `picks.catalog_revs.goods` is null; an older service (no goods group, or no `goods` key in `catalog_revs`) with no way in anywhere; one opening function (static); then p1 and p1-leftout (the panel over Now, scrolled to the group where the built panel is taller than the window), g6, g7, g3 and g3-bare in the four frames, bar off and on (nothing under 18 px, nothing past its box, no view scrolling, the control in sight, g3's `bh` met from below). Its second class runs part B1's frames test again over a catalog of 124 rows (part B1's price table grown by the same rule), so that the T captures show the design's catalog size; part B1's other tests are not run again. Cargo's models are part A2's; the stubs are part B1's `GT_FEED` and part A2's spy. `CG2_CAPTURES` and `CG2_MEASURED` as above (`p1_L-on_bar.png`, `g6_P-on.png`). Stage AC3 part T's is `test_page_blueprints_table.py` (12 tests, about 5 minutes, skips without Edge): the blueprint table and the BLUEPRINTS group over an invented catalog fed by a fetch stub (`BT_FEED`); `AC3_CAPTURES=<folder>` writes the design's T screens (`t1_P-on_bar.png`, `t1-seat_...`, `t1-now_...`, `p1_...`), `AC3_MEASURED=<file>` the rows wholly in sight per screen and frame. Stage AC3 part V's is `test_page_crafting.py` (9 tests, about 4 minutes, skips without Edge): the view on (the view picker offers it, its own renderer draws it, the head's "Blueprint table" opens the layer and Back returns, no such control against an older service); the cards (full with one or two, half cards exactly from three, the column heads on a full card only, a need's lines, `needs_more`, a null drawing nothing, the left-out caption and its figure, "+N more picked"); the three states (`c5`: the table in the view's place with no Back, the desk panel's door opening no second table, a tick there sending the crafts list; `c6`: the empty block; a model with no `cards`: the head alone); a choice (the ring, the tag and its title, a quieter name); each kind of line at its level, and in L-on with the bar two cards and "+2 more picked" with no drawn card keeping a kind another lost; FROM three ways and its door (the family first though "Solo" would hide it and a sort was chosen, Back to Crafting, the desk panel's door then in the table's own order, rows as text with no contract catalog); "Pick its ores" (adding, replacing past six, disabled, absent) and "Start a timer", each one request with exactly its body, recorded by a fetch stub (`CR_FEED`); then every C screen (`c1` to `c8` and their `-seat` twins) with the hand-pick bar in the four frames: nothing under 18 px, nothing past its box, no figure cut, the view never scrolling, and the cards, needs and actions drawn no fewer than the design's (`c5`: the table's rows wholly in sight). `AC3_CAPTURES` and `AC3_MEASURED` as above (`c2_L-on_bar.png`, `c3-seat_P-on_bar.png`). Stage AC3 part L's is `test_page_now_idle_lines.py` (5 tests, about 2 minutes, skips without Edge): Now's craft lines (a line each after the ore and place lines, "+N more" with the model's `more` alone, the kind's level, group and fresh mark, the block alone with no "as of", none with `crafts` null or missing); Now's injury line right after the top row at 3.1, and Combat's block with the same markup and no level; the top row's box the same with and without the two keys; Idle's fleet block (between "Last known" and the bottom row, the marks and their titles, any other state the ship, no row toned by computed color, rows 4 to 6 at 3.5 and "+2 more", no "Ships" entry beside it, the entry and no block with `fleet` null, missing or without a row, no fleet row on Now); then `n1` to `n3`, their `-bare` twins and `i1` to `i3` in the four frames at the design's regions: nothing under 18 px, nothing past its box, the view never scrolling, the craft lines among whatever of Now gave way and the injury line and contract standing (`n3`), three fleet rows on `i1`, no fewer than three on `i2` and all six with "+2 more" and nothing gone in P-off, the 60-character place's row on two lines in portrait and whole everywhere; and the longest Idle (a one-column "Last known", the plan's next step, six rows) at L-on and lower: no scroll at 891 px, and rows 2 and 3 giving way last, the last first, after rows 4 to 6 and "Last session". `AC3_CAPTURES` (`n3_P-on.png`, `i2_L-off.png`) and `AC3_MEASURED` as above. T222's is `test_live_folder.py` (31 tests since T248, about 6 s): the LIVE folder's order place by place, `_live_for_logs` against `_resolve`; T248's `OneFunction` (the `ast` of every module under dashboard/ but tests/ and data/, what it catches under `scdash.py` above, its finder tried on review T275's probes) and `EveryCallerUsesIt` (each caller run with `config.live_folder` replaced: the service's actions step and its window, `GameWindow`'s open, `profile_dir` with no folder, `open`, `telemetry.default_exe`); `timeline`, `replay` and `record` (its reader's `live`, T275 S1) through `main()` with `config.DATA_DIR` and `config.REPO_ROOT` patched (a replay is stopped by the live port, which it refuses only after finding its log); the same from a copy of the code in a temporary folder outside any game install, a real replay included; and a refused `live` read from a real instance's log against `timeline`'s stderr. `test_timeline.FindByNameTest.test_the_command_line_finds_the_current_session` runs its SCDASH_LIVE case in this process with `config.DATA_DIR` an empty folder (review T236 S1: a `live` in the checkout's own config.json now comes before the variable). R1's is `test_recorder.py` (78 tests since T539 K2, about 10 s: the writer with a clock the test moves and a temporary data folder: every kind's line as T220's DESIGN §4.2 writes it, the `sync` re-base, `tel` and `page` changes and keyframes, refused fields and the `refused` count apart from `errors`, the path-like texts (every form of `PATH_RE`), the page's keys, an alert's kind that reads as a path or holds a bidi character, a band of the wrong shape, an emit of no known kind or one that cannot be judged, a failed fsync or close; the folder's junctions, a taken name, a name taken between the look and the open, two opens in one millisecond, a recording read while written, the index; each bound; the drop line's place; the canaries; `os.open` held on an event while two threads call, the bounded stop, no wake-up with nothing open, the disk on the writer thread only; the setting; since T539 `TheValues` (the balance and the stepped readings against the value last written), `TheOtherTree` (`keep_other`'s walk, its bounds, a tree of every kind at every depth writing no string) and `TheClosingState` (the file read back folding to `last.json`, its three moments, the items carried forward within a recorder and across one, `closings.jsonl` with the line of a recording the service died in and its cut, a failed write said once and closing nothing, junctions, no value in `status` or the log, no text of the stream in any of the three files)). R3's is `test_recorder_service.py` (22 tests since T539, about 22 s; T539: the `other` tree's canaries, the balance only in the recording and `last.json`, `closing_written`, the triple of `readings()`, and nothing read or written with the switch off: the recorder in the service, its switch, emits, marks, `status.record` and stop, in this process with a stand-in stream that hands out readings dicts and a real `RigReader` over `test_riginput`'s `Live` backend, never the real stick or throttle; "The session recorder in the service"). R4's is `test_recordread.py` (131 tests since T539 K2, with `ListReadings`: a list of numbers in a `tel` line's `r`, 5.0's `shield_faces`, read with its line, review K1 F2; about 2 s: the outputs pinned on `samples/record/` (an invented recording, a log with canaries, empty files named as Game Bar names them; `.gitattributes` keeps them byte-exact), no canary in any output, the log's whitelist, the captures, a torn line, no end, a cut span, a clock step forward and back, a recording made by `recorder.Recorder`; every rule of `BINDINGS` agreed, differed and each precondition broken; the 54 items' buckets, each came up and not yet; MODE 11 and 12; review T258's findings; T262's rulings with their numbered tests, the validator run with a stand-in script, never the real one; review T272's findings, and a test for each mutation T272 found no test catching, but two no recording can tell apart; T452's items U12 and 27 after TL-12 (`QuitAfterTL12`); "The session recorder's reader"). Plan T539 K1A's are `test_closing.py` (52 tests since stage K2, under 1 s: the fold's eight rules, its times, its base, `load`, `merge` and hostile input; K2's `Since`, `Glance` and the cap's F1 cases) and `test_lastread.py` (20 tests since T555, about 1 s: `scdash.py last` over recordings, `last.json` files and session summaries made in temporary folders, one recording made by `recorder.Recorder` and the sample of `samples/record/`; two run the real command line), with `TelShownNames` in `test_recordread.py`. Plan T539 stage K2 part B's is `test_page_last.py` (12 tests, about 55 s, skips without Edge): `LastKnownInTheBrowser`, one service on `run_a.log` with no game and `RUN_A_PLAN`, the `last` object put on the page through `test_page_browser.EDIT` (the same object at the top level and as the idle model's `last_known`, invented values): the design's states (none and objects the page does not take, each leaving the idle view's nodes exactly as with no key; Fresh; Old with mixed ages and the warn tone; balance only, ship without fuel, ship only, each alone at full width; cut short with the bad tone and with no time; Longest, and `lastk--long` exactly past 11 characters), values the page does not take, a block kept when the same object comes again, the hand-over as a sequence (no game: no cell; "menu": the cell with `si--last` and its key, the cut-short words in amber; the stream with no balance yet; the live balance in place; the game gone: no cell) and what it does not take, and K2-R8 measured in the four frames with Fresh and Longest (texts at 18 px or more, nothing wider than its box or past the block, the view's scrollHeight within `overflows()`'s 1 px and nothing past its bottom padding, the block never given way; the figures printed); `TheServicesOwnPayload`, a scene with `record.enabled` on and a `last.json` in its data folder, the block drawn from the service's own payload with no edit, the idle model's copy equal to the top-level one and the hello's `last` still a string. `K2B_CAPTURES=<folder>` saves a capture of each state in each frame. And `test_page_dismiss.TheX` (two fixes, T551): its set-up waits until the page draws Now before the tests start, and `test_dx_r51_a_click_the_band_moved_under_is_not_taken` draws another band before B1, so that B1 at its t0 is a rebuild whatever an earlier test left. Both failed in every checkout without the base commit 511969a (an export, a frozen copy: no base page, so nothing gave the Now message time to come, and with r47 skipped r46 left B1 drawn), from the test's own commit 84b3dea on. T552's is `test_page_modules.py` (11 tests, about 60 s, skips without Edge; taught design option B, the ladder, by T559): the MODULES line on Mining's cards and in the ore table's open row against the words `want()` makes from the block the page was given in each form (the design's invented blocks put on the page through `test_page_browser.EDIT` and `PICKER_HOOK`, and the model's own): the ladder at the end of a one-pick card's first column, under SELL, in P-on, the set on its line and each rung on a line of its own; the ladder made narrower two pixels at a time down to its widest name, tag or figure, every rung in sight, whole and below the one before, no piece cut or past the box, and a rung wrapping on the way; the FIRED tag (one after a twin pair both fired, one after a single fired name, none for an always-on pair; the label type in a 1 px box); half cards with the set alone after BEST and the rungs in the title; a hand, ROC and unknown ore, a mass and no rung; the hover text with the Sabir in it and never on the line; the four frames with one to four picks (kinds a leading part of the order with MODULES at 2.75, the ladder whole on a full card and the set alone on a half card, no text under 18 px outside the controls block, nothing scrolls; one pick in P-on draws the ladder with both rungs); the open row (under the list, above LOWEST, a picked ore's own block, the line form narrowed as A's line was: the rungs on the line a leading part, each whole, the set whole, two, one and no rungs met); an older payload with no `modules` key drawn as before (no node, the facts' other nodes and the grid's columns the same, LOWEST right under an open row's list); with no SELL, MODULES alone in the first column, the card one column when it gives way; and the measured cost (test_11): in the four frames with one pick and with two, the model's blocks and the design's two-rung ones, the controls' type step and every other kind of card line the same as without the key, where the line shows printed. `T552_CAPTURES=<folder>` saves the frames, the cost test's frames (`cost<picks>_<frame>`) and the open rows. `test_wiring.ThemeSettings`' two tests of a damaged or unreadable `config.json` leave `record` out of the settings they compare with `DEFAULTS`, as `telemetry` and `rig_input`: it fails closed there with a `refused` key. `test_views_fleet.py` (stage AC2b, 25 tests, about 3 s): Idle's `fleet` and Now's `health` over an invented fleet file (`RefData(fleet=<path>)`) and invented places; its `Case.fleet` checks every block it builds against `MAX_LINE` and the five words the design rules out. Combat's `health` for five states is held to literals printed from `main` at `02c4271`. `test_views_crafting.py` (stage AC2a, 37 tests, about 1 s): the Crafting view's model, Now's `crafts`, Idle's "Picked" line and the fleet row's parked-ship rule, over invented tables in a temporary folder (a blueprint table, `test_catalogs.briefs_doc` with six families added, an ore table and a refinery table); its `Case.view` checks every model it builds against `MAX_LINE` and the four words of owning ("owned", "you have", "missing", "still needed"). Idle's entry with no blueprint picked, and Now's `picked`, are held to literals taken from an export of 57285f3. `views_baseline.AC2A_NOW_PATHS` takes Now's `crafts` out of the samples' digests. |
 | `screenshots/` | The two READMEs' 26 screenshots (T204's design, built by T205 on 2026-12-03), made again by `screenshots/capture.py` from the manifest `shots.json`: each shot a `test_page_browser.Scene` (a real session given on the command line by slot, never named in a tracked file, or a sample log) with the invented `plan.screens.json`, drawn by the harness's headless Edge, its view checked against `/api/state`, re-encoded to 256 colors with only IHDR, PLTE, IDAT and IEND, held to its budget, and its page text checked against `test_privacy.identifiers()`; `--find` prints when each view shows in a log; `--install` copies a checked run's images in. The Claude panel there runs `tests/terminal_standin.py` in its `screen` mode on `terminal-screen.txt`. Checked by `tests/test_screenshots.py` (no browser: the manifest, the images' sizes, chunks and budgets, the READMEs' image links, nothing personal in the folder's files, the stand-in's `screen` mode); `test_privacy.py` reads a PNG without its image data (`scannable`). Its [`screenshots/CLAUDE.md`](screenshots/CLAUDE.md) has the manifest's fields, the privacy procedure and the traps. Nothing in `scdash/` or `web/` knows it. |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
@@ -612,7 +748,7 @@ and from inside `dashboard/` to prove it.
 ## Reference data: what a reader must know
 
 The caveats of each table `reference/build_reference.py` writes (moved here on 2026-12-02 from the
-plan's section of the same name, now in [`BUILD-HISTORY.md`](BUILD-HISTORY.md)). Everything
+plan's section of the same name). Everything
 committed is read from the game's own files, except the UEX yield rows named below.
 
 **After a game patch**, with the game closed: `python dashboard/reference/build_reference.py` first
@@ -640,11 +776,11 @@ entries before committing `reference/site_places.json`.
 | Contract kinds | **The lookup order is in the file's `_meta.lookup`, and readers must follow it** (`refdata.contract()` does): the contract name, then the generator when all its contracts agree, then the title, then the rules, then "mission" and the unmapped list. Unverified: that a legacy contract prints its generator's name in the marker line. |
 | Ships | Cargo is counted in 1.25 m grid cells. Many ships carry their grid outside the default loadout, in a vehicle definition this build stores encrypted; there the cargo comes from the one cargo-grid record named for the class (`cargo_how` says which) **[verify]**. All 5 fleet ships of 2026-12-07 resolve (the 11 of 2026-11-23 did too). 226 classes have several grids named for them and carry no figure. `operator_modes` (T218, fix round T252): the name of the pilot's seat's record, a key of the table's top-level `operator_records` (each record's lists once: `SCM`/`NAV` from `masterModes`, `by_master` from `operatorModeByMasterMode`); `pilot_seat` the seat item. The pilot's seat is the loadout's seat item on a port named hardpoint_seat_pilot, hardpoint_pilot_seat, hardpoint_seat_pilot_left or hardpoint_pilot_chair; with no such port, the seat item whose name ends in `_Pilot` (not a co-pilot's: the Ironclad and Ironclad Assault, the CRUS Starfighter Ion and Inferno); with none, one record carried by every seat not named for a turret (no class in 4.10) **[verify: the vehicle definitions that name the seats are encrypted]**. 1,008 of 1,099 classes have one, 14 records; the Ursa Medivac (a ground vehicle) has none. ships.json: 343 KB before T218, 713 KB with T218, 455 KB now; held in memory by RefData 0.22 MB before T218, 2.58 MB with T218, 0.26 MB now (load 16 / 70 / 19 ms; tracemalloc, T235's mem.py). |
 | Shops | Of 310 shop names, 110 are shared across a chain, so for those the place is the last inventory location in the log. |
-| Refining | The game's records hold no numeric cost or time for a method, only a speed and a yield grade with text; nothing was invented. Levski has the shop but not the amenity. `refineries.json` carries UEX yield rows in git, and the user decided on 2026-11-27 that they stay (BUILD-HISTORY §15). |
+| Refining | The game's records hold no numeric cost or time for a method, only a speed and a yield grade with text; nothing was invented. Levski has the shop but not the amenity. `refineries.json` carries UEX yield rows in git, and the user decided on 2026-11-27 that they stay. |
 | Prices | `data/reference/prices.json`, git-ignored because prices age by the day: built from UEX's tables saved on 2026-11-27. A copied snapshot file gets a new date, and `--check` then says the prices would change. |
 | Controls per mode | The choice of controls is in `controls.hand.json`, each marked flown, unverified or trial as root [`../CLAUDE.md`](../CLAUDE.md) has it. The wording is read from `tools/regen_cards.py` without running it. |
 | What an ore crafts (`crafting.json`, plan T277 stage PC) | Written by `python tools/gameplan_catalog.py dashboard` from the game's blueprint records (`Data\Game2.dcb` and `global.ini` in `Data.p4k`), never with the SCMDB extract, so it is game data alone and the same on a clone with no `gameplan/` folder. Per ore, over the player blueprints that take it: how many, of which kinds (the dashboard's words for the category records: armor, personal weapons, ship weapons, ship components; a category with no word keeps its record name and is listed in `_meta.unmapped_kinds`), up to four stats its quality moves, and up to three items that take the most of it (`top`); an ore no player blueprint takes has no entry. An item with no name, or with a name made from its record, is never in `top`. 18,433 bytes for build 4.10.201.48085 (36 ores, 4,341 uses; the Yormandi eye is listed as no ore) [game, written 2026-12-05]. `--check` answers 0 when the table is current and 1 when it would change, and writes nothing; `_meta.generator` is the hash of the whole tool, so **any edit to `tools/gameplan_catalog.py` makes `dashboard --check` answer 1 until the table is written again with the game closed**. `RefData.crafts` reads it at the service's start and words it; a missing or damaged table only leaves the crafts lines out. `tests/test_reference.py` checks it. |
-| The blueprint table (`blueprints.json`, stage AC1) | `reference/blueprints.json` is the dashboard's blueprint table, written by `python tools/gameplan_catalog.py blueprints` from the game's records alone, never with the SCMDB extract (game closed or not; about 20 s, 42 s seen on Dec 10 with the game running); `RefData` reads it at the first blueprint lookup (`has_blueprints`, `blueprint`, `blueprint_keys`, `families_awarding`) and the service builds `GET /api/catalog/blueprints` from it at its start (`_build_catalogs`; the route's body is `_api_catalog_blueprints`, its revision in `board_hints["catalog_revs"]`: UPDATES ruling U121). Its row and the lookups are in STATE.md, "The blueprint catalog". Game data alone: it is built with `Builder(src, ores, {})`, so nothing of SCMDB's and nothing of `gameplan/` reaches it (UPDATES ruling U119). **A second file has the same name:** `gameplan/data/ref/blueprints.json` (git-ignored, written by `gameplan_catalog.py build`) is the game plan page's whole catalog, with pools, awards and SCMDB's extract where the user fetched one; the dashboard never reads it. Which blueprints the user owns (`gameplan/data/state.json`) is private and read by nothing in the dashboard: no blueprint is marked owned. After a patch: `build_reference.py`, then `dashboard` and `blueprints`. `--check` answers 0 when the table is current and 1 when it would change, and writes nothing; an edit to `tools/gameplan_catalog.py` moves the `_meta.generator` of this table and of `crafting.json` alike, so after one run both commands. 1,627 rows, 1,038,277 bytes for build 4.10.201.48085 [game, written 2026-12-10]. The service with it, measured on Dec 10 (UP-R61): 39.0 to 40.8 MB private working set, against 37.3 to 39.1 MB on `main` at 02c4271 (the slim table about 1.5 MB, its read's peak 4.2 MB, the catalog's bytes 0.53 MB). `tests/test_reference.py` checks it; the tool's own tests read five invented player blueprints, `tools/gameplan_catalog_fixture/blueprints_records.json` ([`../tools/CLAUDE.md`](../tools/CLAUDE.md)). |
+| The blueprint table (`blueprints.json`, stage AC1) | `reference/blueprints.json` is the dashboard's blueprint table, written by `python tools/gameplan_catalog.py blueprints` from the game's records alone, never with the SCMDB extract (game closed or not; about 20 s, 42 s seen on Dec 10 with the game running); `RefData` reads it at the first blueprint lookup (`has_blueprints`, `blueprint`, `blueprint_keys`, `families_awarding`) and the service builds `GET /api/catalog/blueprints` from it at its start (`_build_catalogs`; the route's body is `_api_catalog_blueprints`, its revision in `board_hints["catalog_revs"]`: ruling U121). Its row and the lookups are in STATE.md, "The blueprint catalog". Game data alone: it is built with `Builder(src, ores, {})`, so nothing of SCMDB's and nothing of `gameplan/` reaches it (ruling U119). **A second file has the same name:** `gameplan/data/ref/blueprints.json` (git-ignored, written by `gameplan_catalog.py build`) is the game plan page's whole catalog, with pools, awards and SCMDB's extract where the user fetched one; the dashboard never reads it. Which blueprints the user owns (`gameplan/data/state.json`) is private and read by nothing in the dashboard: no blueprint is marked owned. After a patch: `build_reference.py`, then `dashboard` and `blueprints`. `--check` answers 0 when the table is current and 1 when it would change, and writes nothing; an edit to `tools/gameplan_catalog.py` moves the `_meta.generator` of this table and of `crafting.json` alike, so after one run both commands. 1,627 rows, 1,038,277 bytes for build 4.10.201.48085 [game, written 2026-12-10]. The service with it, measured on Dec 10: 39.0 to 40.8 MB private working set, against 37.3 to 39.1 MB on `main` at 02c4271 (the slim table about 1.5 MB, its read's peak 4.2 MB, the catalog's bytes 0.53 MB). `tests/test_reference.py` checks it; the tool's own tests read five invented player blueprints, `tools/gameplan_catalog_fixture/blueprints_records.json` ([`../tools/CLAUDE.md`](../tools/CLAUDE.md)). |
 | Mining modules (`mining.json`, plan T544) | The laser's and the 29 modules' figures are the records' [game]; the formulas (resistance walk, reach, window, seconds) were read in `StarCitizen.exe` for plan T544, not seen in play (`_meta.lookup` has them). The rule's constants are typed in `mining.hand.json`: the fitted laser by its record (`laser`: since Dec 10 the Golem Teach's Special's Pitman, DECISIONS PG-26; the Prospector's Helix I and Hofstede-S1 earlier that day, PG-25 and PG-24; the MOLE's Hofstede-S2 from Dec 9, PG-23; the Pitman before), and under `rules` a rule for each head the user can fit (the Pitman's alone since PG-26), so a switch changes `laser` once the head's rule is there: the default set (a set names one module for each of its laser's slots: Rieger-C3 + Focus III in the Pitman, which has two), the harder rungs in order (two Rieger-C3, then two Surge, fired); then the gadget and its threshold, the target mass, `mass_proven`. A `laser` with no rule, a rule with a key other than `default` and `harder`, a name that is no module (the menu name without " Module"), a set that is not one name for each of its laser's slots or an empty `default` stops the run, nothing written; the rule of a head not fitted is checked against that head's own record at every build. `reach`, `bare_reach` and `computed` are rock masses and **unproven** while `mass_proven` is false (the player met rocks that read impossible below the computed reach): show the `ratio`s, which need no mass. A ship ore's figures are those of its least-reach ship rock at the middle of each composition part (no ship rock's part has a `chance` under 1 in 4.10.3; the rule does not read it). The rule is pure (`mining_table` and below): `tests/test_reference.py` `MiningTable` and `MiningRule` run it with no `Data.p4k` and hold plan T544's expected figures. |
 
 **Positions and nearest refineries (T534).** `locations.json` `pos` (meters, system coordinates [game]) is
@@ -999,7 +1135,7 @@ Every event is a frozen dataclass with `session` (the backup name the game gives
 **Life cycle** (`Service.run()`, the docstring of `service.py` has it in full):
 
 1. `run --background` with `data/stopped.json` present exits 0 at once: a `stop` stays stopped
-   until `start` removes the marker (BUILD-HISTORY §6). A foreground `run` ignores the marker.
+   until `start` removes the marker. A foreground `run` ignores the marker.
 2. The named mutex (`Local\scdash-<hash of the data folder>`) or exit 1. The OS drops it when the
    holder dies, so a crash never blocks a start; a stale `run.json` decides nothing.
 3. Something answering on 127.0.0.1:<port> before the bind, or a failed bind: exit 2, with the
@@ -1050,7 +1186,7 @@ When the lock is held but nothing answers,
 `status` checks run.json's process: a live python(w).exe created at the recorded time (to the
 millisecond, both read from one snapshot of the process table) is "ours, not answering" (hung,
 suspended or busy), and `stop` and `start` refuse to act on it. No handle is opened to another
-process but one kind (since T452, DECISIONS TL-13: `winutil.open_to_wait`, `SYNCHRONIZE` and nothing else, to the RSI Launcher's processes, so it can only wait for their end; never kept to the game's), and nothing in scdash ever signals, suspends or ends one (the messages it sends other programs are two, both `WM_CLOSE`: the service's to the dashboard's window, the one it opened itself (stage 4) or, at the RSI Launcher's exit, the one found by its profile folder (T452), and one to the RSI Launcher's main window after a game quit read in the log, with `window.close_launcher_after_quit` (stage LW, `design/modes/MODES.md` §3b); a `schtasks` that `task.run` started itself and that has not ended within 30 s is ended by `subprocess.run`'s own timeout, through the handle it holds); a test scans the source for
+process but one kind (since T452, DECISIONS TL-13: `winutil.open_to_wait`, `SYNCHRONIZE` and nothing else, to the RSI Launcher's processes, so it can only wait for their end; never kept to the game's), and nothing in scdash ever signals, suspends or ends one (the messages it sends other programs are two, both `WM_CLOSE`: the service's to the dashboard's window, the one it opened itself (stage 4) or, at the RSI Launcher's exit, the one found by its profile folder (T452), and one to the RSI Launcher's main window after a game quit read in the log, with `window.close_launcher_after_quit` (stage LW); a `schtasks` that `task.run` started itself and that has not ended within 30 s is ended by `subprocess.run`'s own timeout, through the handle it holds); a test scans the source for
 both. The tests end only processes they started, through their Popen handles, and stop `start`ed
 instances through the shutdown endpoint; one that will not stop fails the test.
 A killed run runs none of that (no tearDown, cleanup or atexit), and `start` launches out of the
@@ -1091,7 +1227,7 @@ the first copy never replaced),
 `sessions/<start>_<build>.json` (newest 500 kept; an undated `session-<hash>` name counts by its
 file time), `service.log` (1 MB, one rotated copy), `config.json` (the user's: read, and since
 settings stage S3 one key of it written on `POST /api/settings`, "The settings pop-up" below),
-`plan.json` (Claude's, read only, BUILD-HISTORY §10). Every JSON file goes through `server.json_text()`,
+`plan.json` (Claude's, read only). Every JSON file goes through `server.json_text()`,
 so no text it holds can make it unsaveable (a lone surrogate becomes U+FFFD, a NaN null).
 
 **Nothing is written through a link.** No write, sweep or prune goes through a junction or
@@ -1196,7 +1332,7 @@ verdict on a fresh stamp (review T143's confirming round, shown with a forced in
 **What it costs at idle [seen, T143, a real `run`, no game, no page]:** about 3 more wake-ups a
 second (the watchdog's look and the wait's slices): over 60 s quiet, 0.08 % of one core and 6.2
 context switches a second before, 0.16 % and 8.9 after; over 240 s with tests running beside it,
-0.15 % against 0.18 %. Still within BUILD-HISTORY §9's "effectively zero"; one timer doing both jobs (a
+0.15 % against 0.18 %. Still within the build's budget of "effectively zero"; one timer doing both jobs (a
 watchdog that notices its own gap after a sleep, instead of the slices) would take one wake-up back.
 
 **Where later stages hook in:**
@@ -1220,8 +1356,8 @@ watchdog that notices its own gap after a sleep, instead of the slices) would ta
   region (`data-terminal` on `<html>`). Stage C put the window's key in front of them ("Stage 4b-C"
   below).
 
-**The page** (direction B, "Avionics"; the chosen mockup is tracked in `design/avionics/`, and the
-working folder with all three directions and their captures is the git-ignored `data/design/`): the strip (time and date, state,
+**The page** (direction B, "Avionics"; the working folder with all three directions and their captures is the git-ignored
+`data/design/`): the strip (time and date, state,
 joystick pass or fail with a quiet "other order" note, session, location, ship), alerts across the
 top of the view, the view region (a "Now" placeholder in stage 2, the views since stage 3), the
 feed (major and alert lines; how many depends on the view and the window, stage 3 below; minor
@@ -1232,11 +1368,11 @@ covers nothing else. A stream that stays open but carries neither a state nor a 
 33 s (two keepalive intervals and 3 s) counts as gone too: the banner goes up at once and the
 page opens a new stream 5 s later.
 
-**The follower across a real game launch** (BUILD-HISTORY §8, §12 stage 2) was proved with the stage 1
+**The follower across a real game launch** (stage 2) was proved with the stage 1
 follower on 2026-11-27 at 12:57 PM, and with the service itself that evening: it followed a
 first launch that began with no `Game.log` at all, and a second launch at 6:13 PM where the game
 emptied the log in place under the same file id and the backup appeared at the old session's
-full size (BUILD-HISTORY §8 has the figures and the lines). The service logs what the proof needs to `data/service.log`: `log facts (...)` lines with the log's size, file
+full size. The service logs what the proof needs to `data/service.log`: `log facts (...)` lines with the log's size, file
 id, volume, created and modified times and first line, at start, when the game appears and ends,
 when the log is emptied and when a new session begins; `the session ... ends in the same file,
 read to offset N`; `a new session starts in the log at offset 0: first line ... (was ...)`; and
@@ -1253,7 +1389,7 @@ Windows' own counters (`Win32_PerfFormattedData_PerfProc_Process`) gave the same
 set to the kilobyte. Each run used a temporary data folder, a free port and a stand-in "game"
 process (a renamed copy of `PING.EXE`). Scripts were scratch files.
 
-| What | Measured | Budget (BUILD-HISTORY §9) |
+| What | Measured | Budget |
 | --- | --- | --- |
 | Idle, no game, one page connected, 10 min | 0.47 s CPU = **0.078%** of one core; **23.4 MB** private working set, 35.0 MB working set, 25.2 MB committed | effectively zero; 30 MB |
 | Game "running": the afternoon log of 2026-11-26 written at its real pace (766 KB, 47 events, 30 state sends in the window), one page, 10 min | 0.69 s = **0.115%** of one core; **21.6 MB** private working set, 33.2 MB working set | 0.2%; 30 MB |
@@ -1378,7 +1514,7 @@ or None)`, `("add", timer)`, `("remove", "quick:<id>")`, applied by `apply_user_
     folder: a key nested 20 deep, a 70-character name and a 20 KB value were left out in one log
     line, an unshowable timer and an unusable pick were dropped, and `q1`, `q1`, `bad id!` were
     shown and stored as `q1`, `q1-2`, `q2`.]
-- **Saved at once after a change** (it is the only record, BUILD-HISTORY §7), **except while saves are
+- **Saved at once after a change** (it is the only record), **except while saves are
   failing**: then only the loop tries again, every `state_save_seconds` (`_save_due`). Before,
   each change retried the save under the lock; a file held without delete sharing costs a save
   about 2 s of `atomic_write` retries, so changes made one after another waited on each other,
@@ -1544,7 +1680,7 @@ not called); "after" is this tree. The scripts are in the git-ignored
 `data/handoff/session4/wiring/` (`replay_run.py`, `rig_mem.py`) and `data/handoff/review/fix-stage2/`
 (`measure_idle.py`).
 
-| What | Before | After | Budget (BUILD-HISTORY §9) |
+| What | Before | After | Budget |
 | --- | --- | --- | --- |
 | Idle, no game for the instance, one page connected, 300 s (both at once) | 0.39 s CPU = 0.130% of one core; 24.4 -> 24.3 MB private | 0.25 s = 0.083%; 24.2 -> 24.1 MB | effectively zero; 30 MB |
 | Replay of the 5:20 PM session of 2026-11-27 (744 KB, 46 min) at 20x, one page, both at once | 0.46% of one core over 138 s; 23.8 MB at start, 25.1 peak | 0.59%; 24.5 MB at start, 26.8 peak, 26.0 at the end (the Mining view's tables loaded) | none set |
@@ -1588,8 +1724,8 @@ cards, the same for the other views, so that the dashboard is "not beholden to o
 Plan T277 (git-ignored notes) answered it in nine building stages and one of docs: P1, PC, PR, P2,
 PG and P3 here in the service, P4a, P4b and P5 on the page (its part of "The page" below), and P6,
 these docs. Each was built in a worktree and reviewed before it landed; PG and P3 were built side by
-side on Dec 5, and P6 was written while P5 was in its confirming review. The design the user chose is [`design/picks/PICKS.md`](design/picks/PICKS.md)
-([`DECISIONS.md`](DECISIONS.md) PG-10 to PG-14); the user's answers to the plan are VW-21 to VW-25,
+side on Dec 5, and P6 was written while P5 was in its confirming review. The design the user chose is
+[`DECISIONS.md`](DECISIONS.md) PG-10 to PG-14; the user's answers to the plan are VW-21 to VW-25,
 and the plan's own choices that shape what the user sees VW-26 to VW-31, DP-12, DP-13 and PG-16 to
 PG-18. Every
 shape below is in [`STATE.md`](STATE.md) ("`picks`", "The endpoints", each view's keys); this
@@ -1648,7 +1784,7 @@ it never moves once set. Mining in the Hyūn is no evidence while its table job 
 
 **The two rules** (stage PR, option O3, DECISIONS VW-24, VW-25, VW-28; `scdash/rules.py`). `sold_here`
 brings up Selling and `refinery_here` Refinery, in that order (a sale just made is the newer
-evidence), below every older rule and above UPDATES' `bought` and `else`. Five limits hold them to the
+evidence), below every older rule and above stage FW6's `bought` and `else`. Five limits hold them to the
 place of Now: they stand below every older rule; they carry Now's own context key (`now:<here>`), so
 a view picked by hand outlives them; each needs evidence, not a location, and no plan run current (the
 user's answer, Q7); each needs the user in the game world, on foot, at a known place; and each ends by
@@ -1714,7 +1850,7 @@ lists under `reference_tables`; nothing is written to `service.log`. The same th
 picks block's `ores` and Mining's cards (each in a guard of its own). Shapes: STATE.md, "Mining modules".
 Tests: `tests/test_modules.py` (invented table `tests/mining_fixture.json`; `RealTable` reads the committed
 table and skips while it is absent). `tests/views_baseline.py` takes each card's key out before hashing
-(`ores.*.modules`). Not drawn yet: the look is the Designer's (T544 stage D), the page stage P's.
+(`ores.*.modules`). Drawn since T544's stage P (T552, Dec 9; DECISIONS PG-22).
 
 **What each view says with no plan** (stage P3 and its fix round; `scdash/views.py`; the page's part is
 stage P5's, below). The views read the price table only through `RefData`'s lookups, and a price is
@@ -1732,7 +1868,7 @@ dated by its own row (DECISIONS DP-13); a view names its spot by one rule (VW-29
 - **Selling**: `rows_from` "picks" or "place" (what, this place's price and the best price elsewhere,
   `best`, on every row; with no place known, `best` alone), and `prices_note`, one line when there is
   no price table.
-- **Salvage**: its scan readings list by the effective place (NP-R43, which settled UPDATES §12 item 3),
+- **Salvage**: its scan readings list by the effective place (NP-R43),
   and `sell.lines`.
 - **Cargo**: `trade.best`, the three best dated prices for the commodity the log saw bought, with the
   gain. **Now**: the digest `here` (at most four lines on the effective place: its rocks, its refinery
@@ -1756,7 +1892,7 @@ dated by its own row (DECISIONS DP-13); a view names its spot by one rule (VW-29
 
 ## The page (stage 3, 2026-11-28)
 
-Built from [`STATE.md`](STATE.md) alone, in the tracked mockup's look (`design/avionics/`), with
+Built from [`STATE.md`](STATE.md) alone, in the chosen mockup's look, with
 nothing under 18 px, then reviewed (the page review) and fixed the same day. The renderers, the
 arrangements and the choices are all in `web/`; the scratch scripts that drove it (captures,
 replays, the probe, the cost measurement, the mutations) are in the git-ignored
@@ -1815,7 +1951,7 @@ than built (`LEADS.sentence`); where its own size is `--t-xl` already (Now's nex
 compact card outside P-off, the objective of Cargo's and Salvage's cards [seen, W2]; Mining's
 compact card by the stylesheet, `.obj--now` at `--t-xl`) it
 only gains the fourth line. Since stage W3 no name starts above `--t-4xl` (92 px, 112 in the *tall*
-region; DECISIONS PG-15, the user's pick of `design/type/TYPE.md`): `.dest__name` and `.refhero__name`
+region; DECISIONS PG-15, the user's pick of the type design): `.dest__name` and `.refhero__name`
 take it in every region, and `--t-5xl` is gone from the scale (`:root`, the *tall* and *large wide*
 blocks); `.dest__name--none` stays at `--t-3xl`. In portrait (keyed by `@container page (orientation:
 portrait)`, the page's orientation, not the view's shape: P-on's region is wider than tall) Travel's
@@ -1845,7 +1981,19 @@ plan's note has one too (`board.notice_key`, `"n"`). The user dismisses a box wi
 only the box with that very key (H1); whatever is lost shows a box again (H2). Alert keys are
 removed only by the cap; note keys are forgotten by `_update_board`'s fourth step when
 `plan.notice_dropped` is true. Tests: `tests/test_dismiss.py` (DX-R1 to R19). The page's x is stage
-DX-P2, not built yet: until then nothing on the page changes.
+DX-P2 (`84b3dea`, T523; `tests/test_page_dismiss.py`, DX-R40 to R51): `dismissButton`
+puts one button, `.dismiss`, as the last child of each drawn alert that has a `key` (in full or as a line),
+of the plan note with a `notice_key`, and of the toast; a click asks the service through `change()`
+(`POST /api/dismiss`), and the box goes when a message without it arrives, while the toast's x only hides
+the toast. The glyph is the page's `#i-x` at 24 px with a 2 px stroke (as `.set__x`), gray
+(`--c-text-3`) on every box, a red alert's included, with no cell at rest (option A); under the mouse a
+cell (`--c-pane-2`, a 1 px `--c-br` line) and the glyph in `--c-text`; pressed `--c-line-2`; busy the
+page's `[aria-busy]` dimming; keyboard focus a 2 px accent ring inside the cell. Its hit area is 44 px
+wide and placed where no text of the box is, so no box grows and no word moves: on a full alert in the
+top padding above the title, on a line alert in its right padding (24 to 44 px, so the already cut title
+ends 20 px sooner), on the toast in its right padding (the toast 20 px wider, 640 px at most, so its
+words keep their lines), at the plan note's end. Every rule that moves anything holds only while the
+box has its x (`:has(> .dismiss)`).
 
 **The arrangements.** The page layout (strip, alerts, view, feed, terminal) is chosen by
 orientation as in stage 2: since settings stage S2, the frame's orientation ("The frame" below),
@@ -1855,8 +2003,8 @@ across the bottom in portrait, a quarter of the frame's height (`--term-h: max(2
 value to change for another share: 480 of 1920, which leaves the view region 1080 px wide and 1,103
 tall with the strip, the alerts and the feed, 1,006 in a seat (under the ship band), 1,017 with the hand-pick bar and
 920 with both, still *square* [seen 2026-12-05, measured in the built page; the four frames'
-regions, landscape too, are in [`design/picks/PICKS.md`](design/picks/PICKS.md), "Frames and
-regions"]). The band was 720 px (37.5 %) until T108 (2026-11-30): the user found it too large and asked
+regions, landscape too, are "The regions" under *Measured (the dashboard without a game plan on the
+page, stages P4a to P5, 2026-12-06 and 12-07)* below]). The band was 720 px (37.5 %) until T108 (2026-11-30): the user found it too large and asked
 for 20 to 25 %. Its floor of 300 px (T142, 2026-12-01) holds only in portrait frames under 1200 px
 tall: there a quarter cut the "missing" state's "Enter: look again" by 13 px (900x1000, 700x1000;
 `test_page_terminal.PortraitBand`). The side monitor's band is 480 px as before.
@@ -1951,7 +2099,7 @@ whole contract with it, before trying them). In Combat
 with a contract the contract comes first and has no `data-cut`, its objective the largest type on
 the view; the tally follows in smaller figures and is dropped at 4, before the controls (3).
 Without a contract the tally is the hero. A downed view draws no controls and drops its tally at 3.
-The scan readings list (T063, design/scan/SCAN.md; `scanBlock()`, block key `scan`) is 2 on Mining,
+The scan readings list (T063; `scanBlock()`, block key `scan`) is 2 on Mining,
 after the hero and before the main pair, so the pair goes first and the list before the second and
 third ore; its foot is 5, and the one-line note at a spot the ore table lacks (`scanNote()`) is 2.
 On Salvage it is 3 (with `scan--words`), after "Next": the sell pane (4) and the controls (3,
@@ -2025,13 +2173,39 @@ stands on both cards and the Readings foot gives way, by the kinds' level; Show 
 nothing, so their spare room stays empty. Tests: `SwitchInTheBrowser.test_t524_*` in
 `tests/test_page_controls.py`.
 
-**Combat's records (stage CB2 part A, Dec 8 and 9; `design/updates/combat/COMBAT.md`, DECISIONS VW-36 and VW-40, rulings U85 to U90):** the section "Combat's records" of `app.js` draws CB1's keys and words nothing: a line is toned exactly when its `tone` key is "warn" (or "bad"), never by its words. Toned lines stand in the caution band (`ul.cwarn`) under the contract card and never give way; the same lines untoned stand in the records pane (`section.ref.cbr`, "From the game's records"), beside the contract in a ship and first in the reference row on foot, which gives way at 2.7, unless it holds an untoned site line: then it is held and its other lines go one by one, the last first, counted on its "+N more" with `expect_more` as the base. Past the third `expect` line a line goes at 6.5, the partial-pay line at 6.6; FIT 6.4, RECENT rows 6.3 (the oldest first), `law.crime` in the law pane, which a crime alone draws too (`lawShown()`: a jurisdiction, a mark or a crime; the lead's ruling on review T489, fix round T499). On foot with the cards drawn, the block beside them is drawn only when it holds something (`ship_left`, `health` or a law pane); without the cards a `law` object keeps main's "No contract" block. The cards (`.fams`, with no contract) take a kind of fact off every card at once (OFFERED 6.9 to PAY 6.0), then the untoned card lines (5.5 to 5.3), then the cards after the first (2.9, counted); the estimates' source (`after_est_from`) is in sight only while a drawn card's PAY estimate is drawn (`style.css`, `.fams:not(:has(.fam:not(.is-cut) [data-est]:not(.is-cut)))`); a card with its eight fact keys null carries the held line "?: solo, risk, rep, pay, marked". PG-15's cap is built in `fit()` (`uncap()` first, `capBelow()` after `fitText()` and again after `growLeads()`, Combat only): a tally figure, the ship's name, the contract title or Health's and Your ship's big line as large as the current objective drops to the largest type token below it, never under 18 px, and carries `data-capped`. Combat's contract card's counted objective lines ("2 more above", "+ 1 more") give way at 1.9, one level after the rows they count (`cbCounted()`, the lead's ruling of Dec 8: "Objective N of M" already says where the player stands); every other view's card keeps them. While they stood, an on-foot contract in L-on with the hand-pick bar overflowed by 5 to 51 px; with them gone the spare is 12 px (f2, f3), 28 px (f3-open) and 16 px (f5) [seen, Dec 8]. With a contract at 1920 x 1080, the terminal and the readings band on, the tally (4) gives way and the records pane (2.7) stays, the design's order (`test_page_browser.ReadoutsOnCombat`; DECISIONS VW-40). A model without CB1's keys draws Combat as before (`OldAndNewMeetInTheBrowser`).
+**The Contracts view, the contract tracker** (stage TR2; DECISIONS VW-19, VW-20; the model is STATE.md,
+"`contracts`"). The section "the contract tracker (stage TR2)" of `app.js` draws the model and words
+nothing but the fixed captions. The leading contract (`held[0]`) is one full card, whose objective is the
+view's main words (PG-15: it steps down the type scale, then takes a line, then is cut); every other held
+contract is a row of one pane with its number, title and objective line, drawn whole or not at all. The
+title is never a lead (clamped to two lines on the card, one on a row). Strong words come from keys,
+never from words: `brief.law` while `brief.unlawful` is true, `brief.group` whenever set, an ended row's
+end word colored by its `tone`. What gives way, highest first: the history 9; ended rows 8.5, then the
+ended group 8; carried rows 7.6, then the carried group 7.5 (never while one of its rows is pinned); the
+rows' short brief 7 and meta line 6 (each one kind of line); the card's payout parts 5, site 4.8, brief
+4.6, place 4.4; last of all the held rows after the first at 1, the last first. A carried, `last` or
+ended group is drawn with its first row or not at all (U79). The head's count is the held rows drawn plus
+the "+N more held" figure (the model's `more_held` and the rows the fit put away), so it always adds up.
+Its classes are prefixed (`.trk__*`, `.trk-trow`, `.trk-crow`, `.trk-erow`): `.trow` is Idle's timers.
+"WAITING" stands only on a carried row, from `picks.pin.waiting`. The Pin and Dismiss buttons take a
+click through `notTaken()` (review T453, finding 4). Its region figures are held by
+`test_page_browser.py` (`TRK_DESIGN_HELD`: held rows drawn of eight at the longest and usual values,
+P-off 8 and 8, L-off 8 and 8, P-on 7 and 8, L-on 5 and 6, in a seat).
 
-**Cargo with contracts (stage CG2 part A1, Dec 9; `design/updates/cargo/CARGO.md`, DECISIONS VW-41, PG-19, rulings U98 to U104, U115):** the section "Cargo's manifest and record" of `app.js` draws CG1a's keys and words nothing but its captions. With `manifest` set (from one contract on) the hero's middle figure is Still to deliver (`cgLeftFig`: `left.scu` and "SCU", "at least" before it on the figure's own line exactly when `left.at_least` is true, `left.text` alone where `left.scu` is null, "In all" and `total.text` under it; absent with `left` null) and its third the manifest's own grid (`cgGridFig`; the top-level `grid` and `contract_total` are not drawn), whose answer is the records' toned line (`.fig__sub--warn.cln--warn`) exactly when `grid.tone` is "warn". With no stop under way the two stand in the built lead's `.cargo__figs`. The row (`.act__main.cg-main`, no level: it holds the current objective) holds the contract card, drawn without its stop list (its objectives as for a contract with no stops; its title a fit unit at 1.9, on Cargo only, PG-19), and the side pane `.act__ref.cg-side`: the manifest (`cgManifest`, `.cman`: "Pickup: ?", the places in the model's order with "?" for a null place and "you are here", each stop by `cgStop` in the built `.stop` row's three columns, its look by its `state` word alone, the contract tag only from two contracts; "+N more" with `manifest.more` as the base; the notes but the `no_pickup` line while `pickup` stands and one contract is held) and the record under it (`cgRecord`, `.cbr.cg-rec`: the line, then one line per order; `lines` and `orders_line` not drawn). The built trade pane's lines (`trade`, `earned`), when the model sends them with a manifest, stand in the side pane after the record as one unit at 4 (a state the design did not draw). What gives way: the record's orders 6.6, counted on its "+N more" with `orders_more`; its line 6.5; done and failed stops 6.4, counted; the notes 6.3; open stops 2.4, counted; the card's title 1.9. The hero, the stop marked "now", "Pickup: ?" and a place's name while one of its stops is drawn never go (the stylesheet hides a place whose stops all went). Travel draws `stops_there` as the small block "Your stops there" (the destination's name as its asof, the box icon, one line each) in `.cg-there`, after the plan's list and before the place's own "On arrival", at 7.3. A model without these keys draws Cargo and Travel as main did (`test_page_cargo.OldAndNewMeetInTheBrowser`).
+**Combat's records (stage CB2 part A, Dec 8 and 9; DECISIONS VW-36 and VW-40, rulings U85 to U90):** the section "Combat's records" of `app.js` draws CB1's keys and words nothing: a line is toned exactly when its `tone` key is "warn" (or "bad"), never by its words. Toned lines stand in the caution band (`ul.cwarn`) under the contract card and never give way; the same lines untoned stand in the records pane (`section.ref.cbr`, "From the game's records"), beside the contract in a ship and first in the reference row on foot, which gives way at 2.7, unless it holds an untoned site line: then it is held and its other lines go one by one, the last first, counted on its "+N more" with `expect_more` as the base. Past the third `expect` line a line goes at 6.5, the partial-pay line at 6.6; FIT 6.4, RECENT rows 6.3 (the oldest first), `law.crime` in the law pane, which a crime alone draws too (`lawShown()`: a jurisdiction, a mark or a crime; the lead's ruling on review T489, fix round T499). On foot with the cards drawn, the block beside them is drawn only when it holds something (`ship_left`, `health` or a law pane); without the cards a `law` object keeps main's "No contract" block. The cards (`.fams`, with no contract) take a kind of fact off every card at once (OFFERED 6.9 to PAY 6.0), then the untoned card lines (5.5 to 5.3), then the cards after the first (2.9, counted); the estimates' source (`after_est_from`) is in sight only while a drawn card's PAY estimate is drawn (`style.css`, `.fams:not(:has(.fam:not(.is-cut) [data-est]:not(.is-cut)))`); a card with its eight fact keys null carries the held line "?: solo, risk, rep, pay, marked". PG-15's cap is built in `fit()` (`uncap()` first, `capBelow()` after `fitText()` and again after `growLeads()`, Combat only): a tally figure, the ship's name, the contract title or Health's and Your ship's big line as large as the current objective drops to the largest type token below it, never under 18 px, and carries `data-capped`. Combat's contract card's counted objective lines ("2 more above", "+ 1 more") give way at 1.9, one level after the rows they count (`cbCounted()`, the lead's ruling of Dec 8: "Objective N of M" already says where the player stands); every other view's card keeps them. While they stood, an on-foot contract in L-on with the hand-pick bar overflowed by 5 to 51 px; with them gone the spare is 12 px (f2, f3), 28 px (f3-open) and 16 px (f5) [seen, Dec 8]. With a contract at 1920 x 1080, the terminal and the readings band on, the tally (4) gives way and the records pane (2.7) stays, the design's order (`test_page_browser.ReadoutsOnCombat`; DECISIONS VW-40). A model without CB1's keys draws Combat as before (`OldAndNewMeetInTheBrowser`).
 
-**Cargo with trade (stage CG2 part A2, Dec 9; `design/updates/cargo/CARGO.md`, DECISIONS VW-41, PG-17 as widened, rulings U106 to U109):** the section "Cargo with trade" of `app.js` draws CG1b's keys and words nothing but its captions. `cgTradeBlocks` makes, in this order, the goods cards (`.act__hero.gcards`: the line `goods_line` with `goods_from` once at its right and the switch while `picks.goods.can_switch`; one to three full cards, half cards (`.gcards--half`, `.ore--half`) exactly from four; a card by `cgCard`: the name, `margin.text` at the head's right, muted (`.gc__m--neg`) exactly when `margin.value` is below 0, `for_ship` whole and unclamped, then BUY AT, SELL AT, BUY HERE, SELL HERE from `buy`, `sell`, `at_here.buy`, `at_here.sell`, each through `cgPrice` (datedLine: the figure, its day and the accent "here" when `here` is true never shrink, the place and system after them do), a row absent where its source is null), or with no card the switch alone (`.cg-sw`); then `buy_here` (`cgBuyHere`, `.selltab.cg-bh` with `.bhr` rows: "Sold here, pays more elsewhere", `from` once, WHAT with `for_ship` under it, BUY HERE, SELL AT, MARGIN as the model's text; "+N more" with `more`). With no haul (no `contract` and no `manifest`) they stand before the built trade pane; under a haul after the contract row. Then the trades (`cgTrades`, `.cg-trades`: "Trades this session" and "as logged", a `.trow2` row per `rows` entry with the quantity `scu` "SCU", else `logged`, else nothing; "+N more" with `more`; Spent, Earned and Net each only when sent, no `.tsum` line when all three are null; `open` as "what: text" and `last_session`'s text alone, as `.cln` lines). The switch (`cgSwitch`) reads "Show my picks" while `picks.goods.showing` is "plan" and "Show the plan" while it is "picks", and sends one `POST /api/picks/group/show` with `{"group": "goods", "show": ...}` through `change()`: the page changes on the next message. The empty block's second line is the user's ("Stops come from contracts and trades from the log; the log cannot see the cargo grid.") and stands with the trades but not with a card, buy-here or the switch. What gives way, with no haul: buy-here rows past the third 6.8 and the trades' rows past the third 6.0, counted; on every card at once (`data-group` `cg-here`, `cg-est`, `cg-buy`, `cg-sell`) BUY HERE and SELL HERE 5.9, the estimate 5.7 (a buy-here row's too), BUY AT 5.6, SELL AT 5.5; the cards after the first 2.9, the last first, counted on "+N more picked". Under a haul (D4): the same rows and kinds, the cards after the first 4.6, the cards block (or buy-here, or the switch alone) 4.5, the trades 4.4, all before the controls (3). Travel draws `goods_there` beside "Your stops there" in `.cg-there` as the small block "What terminals there buy and sell" (asof "each dated", the sell icon, two lines each), at 7.4. Selling draws `goods` as "Your goods" (`.selltab.cg-goods`) right after the head, each row the built picks row (`sellPickRow`, which the place's table also uses now) with "Bought" or "Picked" (`.sr__why`) under the name by `why`; while it stands, the rows of both tables past the second give way at 4, counted (`sellCut`), and the plan's figure (`.sellhero`) at 4.5. A model without these keys draws the three views as main did (`test_page_cargo_trade.OldAndNewMeetInTheBrowser`). One count of the design is not met: g4-nosum in P-on with the bar draws 5 trade rows where the mockup measured 6.
+Combat's caution band (`ul.cwarn`) holding four lines or more stands two to a row from a view region of
+1,000 px, and from 1,050 px (every landscape frame) flows instead: each line as wide as its words, short
+lines sharing a row, 4 px apart (`style.css`, the two `@container view` rules; one to a row lost a line in
+L-on with the bar, and two to a row ran over there). With no contract, the picked families' cards stand
+above the tally, as a contract does (the tally first is kept only with nothing picked), and two to a row
+where the view region is 1,500 px or wider (`.fams__cards`, a container query, never the window).
 
-**The idle view's "Last known" block** (plan T539 stage K2, `design/idle/IDLE-LAST.md`, variant 2,
+**Cargo with contracts (stage CG2 part A1, Dec 9; DECISIONS VW-41, PG-19, rulings U98 to U104, U115):** the section "Cargo's manifest and record" of `app.js` draws CG1a's keys and words nothing but its captions. With `manifest` set (from one contract on) the hero's middle figure is Still to deliver (`cgLeftFig`: `left.scu` and "SCU", "at least" before it on the figure's own line exactly when `left.at_least` is true, `left.text` alone where `left.scu` is null, "In all" and `total.text` under it; absent with `left` null) and its third the manifest's own grid (`cgGridFig`; the top-level `grid` and `contract_total` are not drawn), whose answer is the records' toned line (`.fig__sub--warn.cln--warn`) exactly when `grid.tone` is "warn". With no stop under way the two stand in the built lead's `.cargo__figs`. The row (`.act__main.cg-main`, no level: it holds the current objective) holds the contract card, drawn without its stop list (its objectives as for a contract with no stops; its title a fit unit at 1.9, on Cargo only, PG-19), and the side pane `.act__ref.cg-side`: the manifest (`cgManifest`, `.cman`: "Pickup: ?", the places in the model's order with "?" for a null place and "you are here", each stop by `cgStop` in the built `.stop` row's three columns, its look by its `state` word alone, the contract tag only from two contracts; "+N more" with `manifest.more` as the base; the notes but the `no_pickup` line while `pickup` stands and one contract is held) and the record under it (`cgRecord`, `.cbr.cg-rec`: the line, then one line per order; `lines` and `orders_line` not drawn). The built trade pane's lines (`trade`, `earned`), when the model sends them with a manifest, stand in the side pane after the record as one unit at 4 (a state the design did not draw). What gives way: the record's orders 6.6, counted on its "+N more" with `orders_more`; its line 6.5; done and failed stops 6.4, counted; the notes 6.3; open stops 2.4, counted; the card's title 1.9. The hero, the stop marked "now", "Pickup: ?" and a place's name while one of its stops is drawn never go (the stylesheet hides a place whose stops all went). Travel draws `stops_there` as the small block "Your stops there" (the destination's name as its asof, the box icon, one line each) in `.cg-there`, after the plan's list and before the place's own "On arrival", at 7.3. A model without these keys draws Cargo and Travel as main did (`test_page_cargo.OldAndNewMeetInTheBrowser`).
+
+**Cargo with trade (stage CG2 part A2, Dec 9; DECISIONS VW-41, PG-17 as widened, rulings U106 to U109):** the section "Cargo with trade" of `app.js` draws CG1b's keys and words nothing but its captions. `cgTradeBlocks` makes, in this order, the goods cards (`.act__hero.gcards`: the line `goods_line` with `goods_from` once at its right and the switch while `picks.goods.can_switch`; one to three full cards, half cards (`.gcards--half`, `.ore--half`) exactly from four; a card by `cgCard`: the name, `margin.text` at the head's right, muted (`.gc__m--neg`) exactly when `margin.value` is below 0, `for_ship` whole and unclamped, then BUY AT, SELL AT, BUY HERE, SELL HERE from `buy`, `sell`, `at_here.buy`, `at_here.sell`, each through `cgPrice` (datedLine: the figure, its day and the accent "here" when `here` is true never shrink, the place and system after them do), a row absent where its source is null), or with no card the switch alone (`.cg-sw`); then `buy_here` (`cgBuyHere`, `.selltab.cg-bh` with `.bhr` rows: "Sold here, pays more elsewhere", `from` once, WHAT with `for_ship` under it, BUY HERE, SELL AT, MARGIN as the model's text; "+N more" with `more`). With no haul (no `contract` and no `manifest`) they stand before the built trade pane; under a haul after the contract row. Then the trades (`cgTrades`, `.cg-trades`: "Trades this session" and "as logged", a `.trow2` row per `rows` entry with the quantity `scu` "SCU", else `logged`, else nothing; "+N more" with `more`; Spent, Earned and Net each only when sent, no `.tsum` line when all three are null; `open` as "what: text" and `last_session`'s text alone, as `.cln` lines). The switch (`cgSwitch`) reads "Show my picks" while `picks.goods.showing` is "plan" and "Show the plan" while it is "picks", and sends one `POST /api/picks/group/show` with `{"group": "goods", "show": ...}` through `change()`: the page changes on the next message. The empty block's second line is the user's ("Stops come from contracts and trades from the log; the log cannot see the cargo grid.") and stands with the trades but not with a card, buy-here or the switch. What gives way, with no haul: buy-here rows past the third 6.8 and the trades' rows past the third 6.0, counted; on every card at once (`data-group` `cg-here`, `cg-est`, `cg-buy`, `cg-sell`) BUY HERE and SELL HERE 5.9, the estimate 5.7 (a buy-here row's too), BUY AT 5.6, SELL AT 5.5; the cards after the first 2.9, the last first, counted on "+N more picked". Under a haul (D4): the same rows and kinds, the cards after the first 4.6, the cards block (or buy-here, or the switch alone) 4.5, the trades 4.4, all before the controls (3). Travel draws `goods_there` beside "Your stops there" in `.cg-there` as the small block "What terminals there buy and sell" (asof "each dated", the sell icon, two lines each), at 7.4. Selling draws `goods` as "Your goods" (`.selltab.cg-goods`) right after the head, each row the built picks row (`sellPickRow`, which the place's table also uses now) with "Bought" or "Picked" (`.sr__why`) under the name by `why`; while it stands, the rows of both tables past the second give way at 4, counted (`sellCut`), and the plan's figure (`.sellhero`) at 4.5. A model without these keys draws the three views as main did (`test_page_cargo_trade.OldAndNewMeetInTheBrowser`). One count of the design is not met: g4-nosum in P-on with the bar draws 5 trade rows where the mockup measured 6.
+
+**The idle view's "Last known" block** (plan T539 stage K2, the design's variant 2,
 the user's choice of Dec 9). With no game running, `vIdle` draws one block after the facts and before
 the bottom row (which keeps `margin-top: auto`, so the block takes room from the empty band, never from
 the bottom row), from the idle model's `last_known` (the payload's `last` object; the model's `last`
@@ -2046,8 +2220,8 @@ of `RO_FIGURE`'s form, a percent of `RO_PERCENT`'s, a time of 1 to `RO_WORD_MAX`
 name of 1 to `LK_NAME_MAX` (64), a fill a number from 0 to 1, a tone "warn" or "bad" or none; a part
 with anything else (a value with no time of its own included) is not drawn, and with neither a
 balance nor a ship there is no block at all, the view's nodes exactly as with no key. The block has
-no `data-cut`: the fit drops the bottom row's lists before it. Its rules are `design/idle/
-idle-last.css`'s, moved into `style.css` after `.idle__last` as they are. Measured by
+no `data-cut`: the fit drops the bottom row's lists before it. Its rules are the design's,
+moved into `style.css` after `.idle__last` as they are. Measured by
 `tests/test_page_last.py` (headless, 2026-12-09): 145 px high in P-on, L-on and L-off and 175 px in
 P-off with the design's Fresh values; 284 px (339 px in P-off) at the longest values; no text under
 18 px (20 px in the tall shape); nothing wider than its box; at the longest values in landscape with
@@ -2068,12 +2242,12 @@ figures. With no game there is no cell: the idle block has the figure. The compa
 
 **The dashboard without a game plan on the page** (plan T277 stages P4a, P4b and P5, 2026-12-06 to
 12-07; the service's side is "The dashboard without a game plan" above). Built from
-[`design/picks/PICKS.md`](design/picks/PICKS.md) and nothing beside it: its classes and markup, its
+the chosen design and nothing beside it: its classes and markup, its
 `picks.css` taken into `style.css`, no new color, type size or line width. The mockup's `fit.js` is not
 the page's code: the page's `fit()` keeps its own second pass. A message with no `picks` block (an
 older service) draws every view as before ("No plan loaded" on Now).
 
-- **The picked-ore cards on Mining** (stage P4a; PICKS.md S1 and S4; DECISIONS PG-10, PG-12 to PG-14,
+- **The picked-ore cards on Mining** (stage P4a; DECISIONS PG-10, PG-12 to PG-14,
   PG-16, PG-17; `oreCard(o, half)`, `oreFacts`). One to three picks are full cards; four to six are
   half cards, and only picks are ever half cards. A full card's new lines are kinds: SELL and FOUND in
   its first column, CRAFTS, QUALITY and MOST in its second; a half card carries SELL, FOUND and CRAFTS
@@ -2091,7 +2265,7 @@ older service) draws every view as before ("No plan loaded" on Now).
   (PG-14: `data-shrink`, `CTL_STEPS` "18 16 14 12", each a unit at `CTL_SHRINK` (8), above every
   `data-cut`; taken largest first, given back last in the second pass, smallest first, the stylesheet
   re-scoping the block's type tokens by `data-step`).
-- **The ore table** (stage P4b; PICKS.md S2; PG-11). One component, the `otab*` functions, fed by a
+- **The ore table** (stage P4b; PG-11). One component, the `otab*` functions, fed by a
   column list (`ORE_TABLE`, `ORE_COLUMNS`): its builders name no column, and each column carries its
   head, its sort, the region width from which it stands on the first line and its cell (the comment
   `<otab>` in `app.js` has the whole spec). Two homes: in Mining's place while Mining has nothing to draw
@@ -2106,7 +2280,27 @@ older service) draws every view as before ("No plan loaded" on Now).
   fetched the first time a home is on screen, with a loading state and, after a failure, "Try again"
   (NP-R48), and again once per revision a message names (`catEnsure`, `pk.asked`; T533). A send refused
   or unanswered sets the send button's words back ("Show N ores"; T533, as the contract table's). Only the rows scroll.
-- **Each ore's best spots** (T536, the page's part of T525; design option B, `design/bestspots/DESIGN.md`;
+- **Mining's picked cards, the rules the code holds** (stages P4a to P5; PG-10, PG-12 to PG-14, PG-16).
+  Mining's whole order of giving way, the highest first (`vMining`, `FACT_CUT`, `controlsBlock(m.controls,
+  2.15, 2.45)`): the controls' type steps (8), the head's chip (6), the readings list's foot (5), the
+  refine pane (4), the card kinds MOST 2.9, QUALITY 2.8, MODULES 2.75, the spot list or FOUND 2.7, CRAFTS
+  2.6, SELL 2.5, a control past the sixth (2.45), the compact contract (2.4), the goal pane (2.3), the row
+  that holds them (2.2), the controls block (2.15), the readings list (2), the cards after the first, the
+  last first, named on "Also:" (1). Never dropped: the head with "Ores" and the switch, the line over the
+  cards, and the first card's name, tier line, Take / Skip and readings. Half cards (four to six picks)
+  stand two to a row, and three to a row where the view region is 1,500 px or wider (`.ores--half` in
+  `@container view (min-width: 1500px)`; the Designer's choice, open to change). The cards of one row line
+  up: full cards two to a row and half cards each span three rows of the cards' grid as a `subgrid`, so
+  heads, readings and lines start at one height across a row. A card's label column is
+  `minmax(calc(4.5 * var(--t-cap)), max-content)` (`.ofact`): a floor of four and a half label sizes that
+  grows with a longer label, so no label paints past its box. Every crowd figure (a price, a refinery
+  bonus, a "here" figure) keeps its date beside it (`.fdate`, `nowrap`), and the place after it is what a
+  clamp cuts, with the whole value in `title`. The ore table opens (`oreOpen`) with a place's ores first
+  (its ship ores, then its ROC and hand ores, each by share, the largest first), then every other ore, the
+  rarest tier first, an ore with no tier after those with one, the rows that cannot be picked last, ties
+  by name; without a place the same without the first run. With no place the "Here" filter is drawn and
+  cannot be chosen, and the Here column's head cannot be chosen either (`can: (ctx) => !!ctx.spot`).
+- **Each ore's best spots** (T536, the page's part of T525; design option B;
   DECISIONS PG-21; the shapes in STATE.md, "Best spots"). One element, the spot list `.bsl` (`spotList`): a
   head (BEST SPOTS, the model's `count`, GRADE with its range, and a spot's own range beside it where a
   location changes it), "Not in <system>: the best spots elsewhere" when `in_system` is false, then one row
@@ -2130,7 +2324,7 @@ older service) draws every view as before ("No plan loaded" on Now).
   half cards' BEST line, the order of giving way in the four frames with one to four picks (no text under 18
   px, nothing cut or scrolling), and the table's one open row; `T536_CAPTURES=<folder>` saves the frames.
 - **Each ore's mining modules, the MODULES line** (T552, Dec 9; design option B "ladder" since T559, the user's
-  choice of Dec 9 over A "across"; `design/modules/DESIGN.md`; DECISIONS PG-22; the block in STATE.md, "Mining
+  choice of Dec 9 over A "across"; DECISIONS PG-22; the block in STATE.md, "Mining
   modules"). The model's `modules` carries no words: the page writes them (`modWords`, `modRungTitle`, `modPair`,
   `modValue`, before `oreFacts`). The value (`.omod__v`) has three forms (`modValue(w, form)`, the class
   `omod__v--<form>`), each first with the set (`setup`, the two names joined by " + ", never cut; "to 8,800 mass"
@@ -2160,7 +2354,7 @@ older service) draws every view as before ("No plan loaded" on Now).
   frames it gives way, with two picks in portrait with the terminal off while the spot list stays. Option A, as
   T552 built it, cost the controls' type in the two frames with the terminal on (18 to 12 px in portrait, 16 to
   12 in landscape).
-- **The contract table** (stage CB2 part B1; `design/updates/combat/COMBAT.md`, "Layout"; UP-R44, U93, U95). The ore
+- **The contract table** (stage CB2 part B1; U93, U95). The ore
   table's component over a second spec (`CONTRACT_TABLE`, `CONTRACT_COLUMNS`), with the contract catalog's own state
   `ct` beside the ores' `pk`: the catalog held, its fetch, the draft, the sort, the filters and the send are per catalog,
   and the ores behave as before. Both catalogs are fetched through `catFetch` and show their loading and failed states
@@ -2176,22 +2370,22 @@ older service) draws every view as before ("No plan loaded" on Now).
   `[{id, q}]`; the send is one `POST /api/picks/group` with exactly `{"group": "contracts", "items": [...]}`, an item
   `{"key": k}` or `{"key": k, "up_to": tier}` (the tier's key). A tick past `picks.contracts.max` is refused in place,
   as the ore table refuses a seventh. Against a payload with no `contracts` group (an older service) the table is not
-  drawn and no way in is (not the desk panel's, the tracker's or Combat's: `ctWay`, `ctCatalogNamed`). Picks the table no longer has are said under the bar by the fixed caption "Not in this build's table" with `left_out` as its figure, only above 0 (`ctLeftOut`, `.otab__left`; COMBAT.md `t7`; the brief's ruling over the mockup's sentence). Since stage AC3 part V a
+  drawn and no way in is (not the desk panel's, the tracker's or Combat's: `ctWay`, `ctCatalogNamed`). Picks the table no longer has are said under the bar by the fixed caption "Not in this build's table" with `left_out` as its figure, only above 0 (`ctLeftOut`, `.otab__left`; the brief's ruling over the mockup's sentence). Since stage AC3 part V a
   Crafting card's FROM row is a fourth door: `ctOpenTable(view, family)` with a family key sets `ct.lead`, which clears
   the sort, puts that family's row first (before the ticked rows) and keeps "Solo" from hiding it; Back clears it, so
   the other doors open the table in its own order. Since stage AC3 part T a spec may carry `most`, the refused row's
   word (the blueprint table's "Four"; a spec without it reads "Six"), and a cell whose class holds `clamp2` has its
   whole text in its title (only the blueprint table's Needs cell uses it).
-- **The place chooser** (stage P4b; PICKS.md S3; PG-18; `placesDraw`): a second layer, the places of a
+- **The place chooser** (stage P4b; PG-18; `placesDraw`): a second layer, the places of a
   system grouped by planet with its moons, then belts and bases; a click sends `POST /api/picks/place`,
   "Clear" sends null. While no place is known it offers the suggestion, "Last seen: <place>, <date>,
   <time>", with Use (`pkSuggest`).
-- **The desk panel's "Picked"** (stage P4b; PICKS.md S5; `renderPicked`): the picks as a list of groups
+- **The desk panel's "Picked"** (stage P4b; `renderPicked`): the picks as a list of groups
   (the ores with their lowest quality, the place with where it comes from: `PICK_SOURCE`, "picked by
   hand", "from the log", "nearby, from the log", "from the plan"), each with its way to the table and a
-  "Clear", drawn to grow with UPDATES' pick groups. Since stage CB2 part B1 a CONTRACTS group stands after the place,
-  before the pin, while the payload has a `picks.contracts` group (`contractsGroup`; TRACKER.md `c-full`, stage CB2 part B2): one line per picked family, its `giver`, `shape` and `up_to_word` joined by " · " (a null part left out), the group's `text` and the left-out line in the muted `.ppick__when`, then "Contract table" and "Clear" (one `POST /api/picks/group` with `items: []`); empty, "Nothing picked" and "Contract table" alone, with Clear while `left_out` counts stored picks the table lacks.
-- **The other views' new blocks** (stage P5; PICKS.md S6; `fresh(node, n)`). Now: with a `picks` block
+  "Clear", drawn to grow with stage FW1's pick groups. Since stage CB2 part B1 a CONTRACTS group stands after the place,
+  before the pin, while the payload has a `picks.contracts` group (`contractsGroup`; stage CB2 part B2): one line per picked family, its `giver`, `shape` and `up_to_word` joined by " · " (a null part left out), the group's `text` and the left-out line in the muted `.ppick__when`, then "Contract table" and "Clear" (one `POST /api/picks/group` with `items: []`); empty, "Nothing picked" and "Contract table" alone, with Clear while `left_out` counts stored picks the table lacks.
+- **The other views' new blocks** (stage P5; `fresh(node, n)`). Now: with a `picks` block
   and no place, "Place not known" and "Pick a place"; a place picked by hand and none from the log under
   "Place", its name, and "<system> · picked by hand"; Here (`here`, at most four lines, a line of
   `.pieces` when it holds several figures) and Picked side by side in `.now__duo`, stacked below 1,100
@@ -2210,8 +2404,8 @@ older service) draws every view as before ("No plan loaded" on Now).
   controls stayed dropped).
 - **Tests**: `test_page_browser.py`'s `PicksOnMiningInTheBrowser` (P4a), `PickerInTheBrowser` (P4b),
   `SmallBlocksInTheBrowser` and `SmallBlocksModelKeys` (P5; its captures only with `SCDASH_P5_SHOTS`
-  set), each in the governing and the tightest region of the four frames (PICKS.md "Frames and
-  regions"); `test_page_static.py`'s checks of the table component and the controls' steps.
+  set), each in the governing and the tightest region of the four frames ("The regions" under *Measured (the
+  dashboard without a game plan on the page, ...)*); `test_page_static.py`'s checks of the table component and the controls' steps.
 
 **The switcher and the desk panel.** "Live" (pressed while the rules choose), a menu button, "Rig
 reference". The menu opens the desk panel: the twelve views to pick by hand (Contracts since
@@ -2293,7 +2487,7 @@ shown part so its words end at `--pad` (measured with the ring, "Measured (the s
 line counts, fresh with no key and stale with the key's three widths, each seen,
 `test_the_band_s_lines_at_1920_and_1080_nothing_cut`, and the rules as text,
 `test_page_static.ShipBand`).
-The MODE cell (stage M3, 2026-12-02, the user's choice of place: `design/modes/MODES.md` §2) is the
+The MODE cell (stage M3, 2026-12-02, the user's choice of place) is the
 band's first, made once with the others and always drawn while the band is: `mode.text` as the block
 sends it ("SCM/GUN", "MINING", "NAV"), or the band's dimmed dash; it takes no tone and no triangle
 (a mode is never a fault: it is not a `word()` cell, and `drawBand` sets no class on it), and it dims
@@ -2301,7 +2495,7 @@ with the band when stale. With the rig's reader off (`rig_input`, until an HID b
 carries the master part alone, so the cell shows SCM, NAV or the dash. As first built, a cell of its
 own (116 px with the dash at 1920, 195 with FRACTURE) cost a VTOL ship's everyday states a line at
 1920 and most of them one at 1080; the user chose (2026-12-02, about 4:20 PM) to redesign it to fit,
-and then (about 5:52 PM) design AB of [`design/modes/MODE-CELL.md`](design/modes/MODE-CELL.md): Flight
+and then (about 5:52 PM) design AB: Flight
 is a row under MODE in the first cell, and VTOL a row under Gear, both in the H2 cell's form. Each of
 the two cells (`.rd--mode`, `.rd--gear`) is a grid of two columns, label and value, with H2's row gap
 and the cell's own `--s-3` between the columns, so its labels share a column and its words start at
@@ -2315,7 +2509,7 @@ with FRACTURE, its widest word, the longest values at 1,888 m/s and at 1,444 ("4
 widest proportional digit, not "8": review T187; since T202 every figure is 10.00 px wide)
 (`test_the_band_s_lines_at_1920_and_1080_nothing_cut`), and the
 rows' geometry and tones (`test_the_two_row_cells`, `test_page_static.ShipBand.test_two_cells_of_two_rows`).
-Measure any new MODE word over T177's matrix before it ships (`MODE-CELL.md`, "The design", 10): a
+Measure any new MODE word over T177's matrix before it ships: a
 word wider than Flight's value (81 px coupled, 132 with the triangle and Decoupled, at 1920) widens
 the first cell, and the coupled states' least room in portrait is 54.8 px (T202, tabular figures:
 gear and VTOL moving with H2 at 100%, FRACTURE; 64.8 with H2 under 100%, where review T187 measured
@@ -2409,7 +2603,7 @@ and nothing in the section runs on the tick.
 - Find opens on what the filter changes (under Flight the missile and scan jobs, nothing first
   under All), then everything else; a number matches button numbers, words
   are tried as a phrase first, then each word anywhere in a row's texts.
-- **The layout** (`design/rig/PASS.md` D1, D2, D4, built by T144 on 2026-12-01, with the lead's
+- **The layout** (built by T144 on 2026-12-01, with the lead's
   three decisions on it). The diagram's floor (`p.floor`) is the largest of `RIG_ART_MIN` and the
   smallest scale at which every two numbers the page draws keep apart, each mark at the size
   `fit()` draws it: two bound round numbers `RIG_DISC_GAP` (14 px), two bound numbers of which one
@@ -2504,7 +2698,7 @@ and nothing in the section runs on the tick.
   key and the filter fit, else the key and the filter on a second row, right-aligned. Before
   `6fa5dd9` the key slid over the Find tab at about 1920 wide (found by the user).
 - The section's taste choices are the 23 `RIG_*` constants at its head, each commented.
-- **Find's second list: the game's actions** (`design/actions/ACTIONS.md` §6, stage C1, 2026-11-29).
+- **Find's second list: the game's actions** (stage C1, 2026-11-29).
   A switch in Find's bar, Controls (the rig's 96) and Actions (`/rig/actions.json`, schema 1,
   every action the game lists: 772 on 4.10.201.48085); the switch carries both counts, and the bar
   has no other count (with one, the hint was cut in three of the four shapes: review T064). The
@@ -2524,7 +2718,13 @@ and nothing in the section runs on the tick.
   Name, On the rig, and, when nothing is bound, Room: the file's `room` drawn as it is (the page
   computes none, says "not known" for a `maybe`, never "free"), its chips grouped by device; a
   chip opens its control's page with the row open; a drag that selects text in a row (its
-  internal name, to copy it) does not close it. The rail moves only when the chosen entry changes
+  internal name, to copy it) does not close it. Names that repeat are told apart by the game's
+  internal names: two groups that share a menu name show the internal name after it ("On Foot - All ·
+  player"), a group with no menu name shows its internal name alone, and an action whose label
+  repeats in its group shows its internal name after the label, in the row and in its tooltip (the
+  game names both `v_pitch` and `v_pitch_mouse` "Pitch" [game, 4.10]). With text typed, the list
+  shows every group's matches and no rail entry is marked until one is clicked, which narrows the
+  list to that entry. The rail moves only when the chosen entry changes
   or the fold line is clicked (it stays in sight with the groups it showed); a key, a row, the mode
   filter leave a rail the user scrolled where it is. Hiding the gamepad's groups while one of
   them is chosen chooses "On foot, ground, menus". An empty list says why: no action matches the
@@ -2537,7 +2737,7 @@ and nothing in the section runs on the tick.
   typed text is shared by both lists. `window.scdash.rig()` reports `actions` (the list's totals,
   or whether it is loading or failed; since C2 also `wanted`, the `rev` it was fetched under, and
   the service's last word, `heard` and `version`).
-- **The list's states** (`design/actions/ACTIONS.md` §6.6, stage C2, 2026-12-01). `vReference`
+- **The list's states** (stage C2, 2026-12-01). `vReference`
   hands each message's `service.actions` and `state.session.version` to the section (`rigHear`,
   then the mounted section's `hear`, `actHear`): nothing is added to `render()` or the tick, and a
   message that changes neither redraws nothing. Nothing is fetched while the service says it has
@@ -2584,6 +2784,36 @@ and nothing in the section runs on the tick.
   own six are kept in `BUILDER_PROBLEMS`, and one test draws them), so C1's tests see the plain
   state. `ACT_STUB` can also hold the list's answer (`hold`, ms) to make a rev move during a fetch.
 
+### The layout rules a design works inside
+
+Every view and every change to one is designed inside these rules. Most are decisions with an
+entry of their own; the rest are stated here.
+
+- **A glance from the seat.** The page is read at arm's length and beyond, by someone whose hands
+  are on a stick and throttle: if a view cannot be read in about two seconds, it has too much on
+  it. The numbers the user acts on (scan readings, quality figures, countdowns) get the largest
+  type (DECISIONS PG-5).
+- **The regions** are the strip, the alerts, the view, the feed and the terminal's region, laid out
+  as *The arrangements* above says; alerts sit across the top of the view and timers live inside
+  the views (VW-6); the terminal takes a column in landscape and a band in portrait (TL-9).
+- **Portrait first** on the 1080x1920 side monitor, terminal band on and off; landscape kept
+  working (PG-9, PG-4). Type sizes are set per layout, never scaled with the window (PG-5).
+- **Nothing under 18 px** (PG-2), but for a forced layout drawn smaller (ST-8).
+- **What a view may carry:** what fits whole. A view drops its least important blocks first and
+  says how many rows it cut (PG-5); its main words are never cut (PG-15). The live views do not
+  scroll by design: scrolling is only a fallback when nothing else fits. The rig reference is the
+  one section built to be operated with the mouse, so it may scroll, page and filter (RG-2, RG-4).
+- **One design system:** colors, type and spacing come from the stylesheet's tokens, and no view
+  names a color of its own (PG-3; `tests/test_page_static.py`, `COLOR_LITERAL`). Red, amber and
+  green always come with a shape and a word (PG-1). The faces are Bahnschrift for the page and
+  Cascadia Mono, then Consolas, for the terminal (`--f-ui` and `--f-mono` in `web/style.css`).
+- **Nothing that asks for attention by itself:** no sound (PG-8), nothing moving while idle (PG-3),
+  and the window never takes the focus (WN-8).
+- **Times are local, dates month first**, in American spelling, as everywhere in the project.
+- **Looked at, not only tested.** Every view a change touches is captured in both orientations,
+  with the terminal on and off, and looked at by its builder and its reviewer: alignment, spacing,
+  hierarchy, nothing clipped. A view that works but looks rough is not done.
+
 ### Measured (the page, 2026-11-28) [seen]
 
 By the page's builder: headless Edge (`--headless=new`, a profile of its own) showing the page of
@@ -2592,7 +2822,7 @@ the stream connected), 60 s, the whole Edge process tree read from Windows' proc
 and after (`data/handoff/session4/views/measure_idle.py`), with the game running on the PC and
 other agents at work:
 
-| View | CPU | Private working set, whole tree | Budget (BUILD-HISTORY §9) |
+| View | CPU | Private working set, whole tree | Budget |
 | --- | --- | --- | --- |
 | Now | 0.41 s = 0.63% of one core | 132 MB (9 processes; 302 MB private bytes) | 250 MB |
 | Mining | 0.59 s = 0.93% of one core | 133 MB | 250 MB |
@@ -2627,14 +2857,28 @@ and nothing else until the reference is opened.
 
 ### Measured (the dashboard without a game plan on the page, stages P4a to P5, 2026-12-06 and 12-07) [seen]
 
-- **The regions.** The view region of each of the four frames, bare, with the hand-pick bar, in a seat
-  (under the ship band) and with both, is the table in PICKS.md, "Frames and regions", measured in the
-  built page on 2026-12-05; portrait with the terminal's band on is in "The arrangements" above. Which
-  region governs each screen, and which is its tightest, is there too.
+- **The regions** [seen, measured in the built page through a test instance with a played stream,
+  2026-12-05]. The view region is the part of the page a view draws in: below the strip and the ship
+  band, above the feed and the terminal band. Its size in the four frames (width x height, in px):
+
+  | Frame | Bare | Bare + hand-pick bar | In a seat | In a seat + bar |
+  | --- | --- | --- | --- | --- |
+  | P-on (1080 x 1920, terminal band on) | 1080 x 1103 | 1080 x 1017 | 1080 x 1006 | 1080 x 920 |
+  | P-off (1080 x 1920, band off) | 1080 x 1583 | 1080 x 1497 | 1080 x 1486 | 1080 x 1400 |
+  | L-on (1920 x 1080, terminal column on) | 1140 x 891 | 1140 x 805 | 1140 x 838 | 1140 x 752 |
+  | L-off (1920 x 1080, column off) | 1920 x 891 | 1920 x 805 | 1920 x 838 | 1920 x 752 |
+
+  Now's feed is one line longer in landscape (`SHORT_FEED`), so Now's landscape regions are 27 px lower
+  (in a seat 811, in a seat + bar 725, bare + bar 778); a layer opened over Now is measured in Now's
+  regions. A screen is checked in the region it is met in (its governing region) and again in its
+  tightest: Mining with picks, Travel, Salvage, Cargo, the ore table, the place chooser, Now and the desk
+  panel over Now are met in a seat (tightest: in a seat + bar); Selling and Refinery bare (tightest: bare +
+  bar); Refinery with no place known only bare + bar (it is reached by hand only); Idle bare. The tests
+  hold these as `PICK_REGIONS`, `NOW_REGIONS`, `P5_GOVERN` and `P5_TIGHT` in `tests/test_page_browser.py`.
 - **Which kinds of line each frame keeps** (measured by stage P4a's fix round 2, 2026-12-06). The
   design's table, cards in sight, the kinds every card keeps and the controls' step for one to six
-  picks in the four frames, is PICKS.md's "Measured". With one plan target and the mockup's card values
-  set on the page, the built page keeps exactly what PICKS.md says in all eight frames (four, each with
+  picks in the four frames, was the design's "Measured" table. With one plan target and the mockup's card values
+  set on the page, the built page keeps exactly what the design's table says in all eight frames (four, each with
   and without the bar, in a seat); with the test scene's own data in four of eight, because its CRAFTS
   line wraps to two lines (46.8 px against the mockup's 23.4). With three picks it matches in P-on, L-on
   and L-off, and differs in P-off (eight controls at their own 21 px, the design's 18) and in the four
@@ -2642,7 +2886,7 @@ and nothing else until the reference is opened.
   holds the switch: 48 px against 27). The table P4a's first build measured on Dec 6 predates PG-13
   and PG-14 and no longer holds.
 - **Table rows wholly in sight as it opens** (measured by stage P4b, 2026-12-06; in a seat / in a seat
-  with the bar; the page, then PICKS.md):
+  with the bar; the page, then the design):
 
   | Case | P-on | P-off | L-on | L-off |
   | --- | --- | --- | --- | --- |
@@ -2672,7 +2916,7 @@ with the stream silent past its hold (no band, no balance). 60 s each, two runs 
 Edge process tree read with psutil (user plus system CPU, private working set as its USS), another
 builder's tests running beside it:
 
-| Page | CPU | Private working set, whole tree (private bytes) | Budget (BUILD-HISTORY §9) |
+| Page | CPU | Private working set, whole tree (private bytes) | Budget |
 | --- | --- | --- | --- |
 | Now, the band changing once a second | 0.77 s = 1.28%, then 0.55 s = 0.91% of one core | 135 MB, 139 MB (344, 347 MB) | 250 MB |
 | Now, no readings | 0.23 s = 0.39%, then 0.36 s = 0.60% | 140 MB, 140 MB (352, 351 MB) | 250 MB |
@@ -2747,7 +2991,7 @@ digits in coupled states (gear and VTOL moving at 1,888 m/s with 96 / 96 and wit
 at 1,888 m/s, 188 / 188, Lights and LAMP on; no VTOL, gear moving, decoupled, 1,888 m/s, 188 / 188;
 128 probes, the dark look, the terminal on): 1 line at 1920 and 2 at 1080 for every word, with 116 px
 or more of room at 1920 and 26 or more at 1080. These are the figures T177 measured on its AB mockup
-(`design/modes/MODE-CELL.md`, "Measured"), to the pixel. Review T187 (2026-12-02, evening) then found "4"
+(the design's "Measured"), to the pixel. Review T187 (2026-12-02, evening) then found "4"
 this face's widest digit (10.72 px against 10.43 for "8"): the longest with QT keeps 15 px at 1080
 at 1,444 m/s (16 at 1,888), and the coupled states' least room in portrait is 66 px with H2 under 100 % (gear and VTOL
 moving, 1,444 m/s, FRACTURE; 56.1 px with H2 at 100 %: T202); every count held, at 1,111, 1,236, 1,444 and 1,888 m/s, with counts
@@ -2858,9 +3102,9 @@ points still open, this section's among them, are in "What is still open" at the
 
 ## Stage 4: the window (`open`, `shortcut`, the window with the game), 2026-11-28
 
-The window half of stage 4 (BUILD-HISTORY §6, §11 "Opening the window", §12 stage 4): `open` and
+The window half of stage 4: `open` and
 `shortcut`, and since T007 the service opening the window when the game starts and closing the
-one it opened itself after the game exits (BUILD-HISTORY §6 "Follows the game", §8, §15). The logon task
+one it opened itself after the game exits. The logon task
 (`install`, `uninstall`) is not part of it.
 
 **One way to open the window** (`window.open_window`). `open` and the service both call it, so
@@ -3005,7 +3249,7 @@ monitor left of the main screen in portrait: `--window-position=-980,340 --windo
   **[seen 2026-11-30, T008: `--main` gave a 1936x1119 window and a 1920x1080 page, `--main
   --portrait` 1096x1959 and 1080x1920, and a 1905x2092 window a 1889x2053 page; Windows 11 build
   26300, 100 %]**.
-- **Its shape (T059, the user's "yes" to SETTINGS.md's question 4, 2026-11-29):** `--portrait`
+- **Its shape (T059, the user's "yes" to the settings design's question 4, 2026-11-29):** `--portrait`
   (1080x1920) or `--landscape` (1920x1080, new; the two are refused together) shapes it whatever
   the setting says; without a flag, a forced Layout setting (Landscape or Portrait) does, so the
   forced page fills its window at full size; with "Follow the window" it is 1920x1080, as before.
@@ -3050,7 +3294,7 @@ monitor left of the main screen in portrait: `--window-position=-980,340 --windo
   went full screen on the side display and the page got 1080x1920, from a fresh profile and from
   profiles remembering a window on the main screen (normal or maximized) or the real profile's
   placement **[seen 2026-11-30, T008]**. Whether Chromium reads the switches in physical or scaled
-  pixels is still open (BUILD-HISTORY §14 item 2): both displays were at 100 %, where the two readings
+  pixels is still open: both displays were at 100 %, where the two readings
   agree. `--main` keeps a window on the main screen. `inside_point()`, the point it used before,
   was removed (T098). The Layout setting changes nothing here (T059): the window is the display,
   full screen, the setting only picks the page's layout, and "Follow the window" is the one that
@@ -3091,7 +3335,7 @@ the process's creation), so a left-over file does not spoil ownership.
   bad key in a settings block takes its own default with a note and keeps the rest of the block
   (`config._check`); before, the whole block took its defaults. A key a block does not have
   (`"with_gmae"`) is ignored with a note, as one at the top level is; before T041 it was dropped
-  without a word (T037 finding 5). The user's choice (BUILD-HISTORY §15: yes
+  without a word (T037 finding 5). The user's choice (yes
   to both) is set in the live `data/config.json` by the lead. With one display: the user's answer
   (2026-11-28, about 2:15 PM, through the lead) is "Only on a side display", so the live config
   gets `"side"` once this stage is reviewed; on one screen they open the window with the
@@ -3120,7 +3364,7 @@ the process's creation), so a left-over file does not spoil ownership.
     sees opens a window. T037 recommended it: whether a window opened then takes the focus from
     the game has not been checked, and after minutes of flying Windows' foreground lock may have
     run out; the lead restarts the live service after commits. It is put to the user; `True`
-    brings back the opening, with its reconnect wait for the old page (BUILD-HISTORY §11), and the tests
+    brings back the opening, with its reconnect wait for the old page, and the tests
     of that path run with it switched on (`GameCase.open_at_service_start`).
   - **"An opener is deciding"** is a flag (`_opening`), set by `game_started()` and cleared in
     the opener's own last locked step (or, on an early way out or an error, in its `finally`,
@@ -3132,7 +3376,7 @@ the process's creation), so a left-over file does not spoil ownership.
   ownership (it finds the dashboard's window by its profile folder, "Closing with the RSI Launcher",
   DECISIONS TL-13), and the game's own close still goes only to a window this run opened. A record on
   disk was considered and
-  dropped: `data/` is writable by every account (BUILD-HISTORY §8), and the record would choose whose
+  dropped: `data/` is writable by every account, and the record would choose whose
   windows get closed. A launch that is not its own leaves an earlier record as it was.
 - **Closing,** `close_after_game_minutes` after the game process went; the game coming back drops
   the pending close. `tick()`, each turn of the main loop (which wakes for it: `next_due()`):
@@ -3159,8 +3403,8 @@ the process's creation), so a left-over file does not spoil ownership.
   - What is left [by reasoning]: between that second look and `PostMessageW` the process could
     end and its id go to a new process owning a window with the same handle value. Without a
     handle to the process, which would pin the id, it cannot be closed off entirely.
-- **Held while the terminal is in use** (stage 4b-C, BUILD-HISTORY §12 "The window must not close under a
-  conversation"): the service gives `GameWindow` the terminal's `busy()` as `hold`, through its
+- **Held while the terminal is in use** (stage 4b-C: the window must not close under a
+  conversation): the service gives `GameWindow` the terminal's `busy()` as `hold`, through its
   constructor (the window is made after the terminal); since stage S4 in every live instance, the
   terminal's switch on or off, and `busy()` says no while it is off (a replay has no `hold`). A
   close that is due while it says yes sends nothing, is looked at again `HOLD_SECONDS` (60 s)
@@ -3171,8 +3415,7 @@ the process's creation), so a left-over file does not spoil ownership.
   no change. `status()` has `held`. **Not the RSI Launcher's close** (T447, the user's decision of
   Dec 7, DECISIONS TL-12): the close the launcher's exit makes is never held (below, "Closing with
   the RSI Launcher").
-- **Closing with the RSI Launcher** (stage L1, 2026-12-02, [`design/modes/MODES.md`](design/modes/MODES.md)
-  §3; the user's words: "SC Dashboard should exit when RSI Launcher exits only at that time"; Q3
+- **Closing with the RSI Launcher** (stage L1, 2026-12-02; the user's words: "SC Dashboard should exit when RSI Launcher exits only at that time"; Q3
   and Q4 decided that morning). Built (T168), reviewed (T170: "commit after three small fixes")
   and fixed in a worktree; seen working with the real launcher at two real quits (below), its
   timing cut to 5 to 10 s since (T191). **Since T452** (plan in `.claude/scbot/notes/T452/`, git-ignored;
@@ -3275,7 +3518,7 @@ the process's creation), so a left-over file does not spoil ownership.
     refused, not in the process list, the game's or the launcher's name): one line per kind. The
     close's mark `window close asked` carries `own` (the record was the window this run opened) and
     `in_use`. Until T452 a window this run had not opened (one `open` or the shortcut started, or
-    one a restarted service found open) was never closed (MODES.md's Q3, the user, Dec 2; replaced by
+    one a restarted service found open) was never closed (the user's answer to the mode design's Q3, Dec 2; replaced by
     their "Yes, always close", Dec 7). No hold applies (T447, the user's decision of Dec 7, DECISIONS
     TL-12; until then TL-9's hold did, with a note naming the launcher): the close is made with the
     terminal in use too, and in place of a close for the game's exit that a busy terminal holds.
@@ -3334,8 +3577,8 @@ the process's creation), so a left-over file does not spoil ownership.
     launcher's parent alone takes its children with it (Chromium's behavior **[ref, not produced
     here]**; line E's count shows it); and, with a window opened by hand, the close's mark with `own`
     false. Until T452 the check was the window gone 5 to 10 s after the launcher's last process ended.
-- **Closing the RSI Launcher's window after a quit** (stage LW, 2026-12-02,
-  [`design/modes/MODES.md`](design/modes/MODES.md) §3b; the user's Q6: after a quit from the game's
+- **Closing the RSI Launcher's window after a quit** (stage LW, 2026-12-02;
+  the user's Q6: after a quit from the game's
   menu the launcher comes back to the front about a second later with the focus on Launch, so a stray
   spacebar starts the game again). Built by T172 in a worktree, reviewed by T176 ("commit after named fixes") and fixed there; seen working at two
   real quits (below). **A deliberate exception, exactly this wide:** the second message scdash sends another
@@ -3372,7 +3615,7 @@ the process's creation), so a left-over file does not spoil ownership.
     foreground window itself** (the lead's direction after T172's probe, the builder's choice between
     the two readings): other shown main windows are counted in the lines but do not stop the post,
     since only the window in the front can take a stray key, and `GetForegroundWindow` names one
-    window, so "exactly one" holds for the target by construction. MODES.md §3b says so since review T176 (it first said "exactly one such window": two or more, no post).
+    window, so "exactly one" holds for the target by construction.
   - **Seen on the real launcher** (T172's read-only probe, 1:50 PM on 2026-12-02, the game not
     running; `.claude/scbot/notes/T172/probe_output.json`) **[seen]:** seven `RSI Launcher.exe`
     processes and one main window by the rule, `Chrome_WidgetWin_1` (1040x908 on the main screen);
@@ -3523,7 +3766,7 @@ are in `.claude/scbot/notes/T008/`):
 - **Memory [seen]:** the window's whole tree (8 processes) had 117 MB private working set on Now
   and 130 to 132 MB on the rig reference (a scratch profile's window, full screen on the side,
   150 s each), the user's own window 130 to 140 MB over 335 s; private bytes 294 to 338 MB.
-  BUILD-HISTORY §9's budget is 250 MB.
+  The build's budget is 250 MB.
 - **Online [seen]:** a fresh profile held TCP 443 connections to four outside addresses (listed
   in T008's notes; not in Windows' DNS cache, so their names were not read) from about 10 s to
   2 min after its start, and none later; the user's long-used profile had none over 335 s (only
@@ -3533,7 +3776,7 @@ are in `.claude/scbot/notes/T008/`):
 check", at the top of this file):
 
 - With the game in front: that the window the service opens takes neither focus nor stick input
-  (BUILD-HISTORY §12 stage 4). Nothing in `launch()` is about focus (no start-up show state). **[seen
+  (stage 4). Nothing in `launch()` is about focus (no start-up show state). **[seen
   2026-11-30, T008, the game not running: started from the crew's shell, every window took the
   foreground, from another Edge window and from a plain Tk window, also with a `SW_SHOWNOACTIVATE`
   start-up state, so that is not the remedy. The Tk window, started the same way, took it too:
@@ -3546,7 +3789,7 @@ check", at the top of this file):
   that case before switching it on.
 - The second display: full screen in landscape (the side monitor stood in portrait, where it was
   seen): the user's check. Whether a full-screen window follows a rotation made while it is open
-  (BUILD-HISTORY §11) is not checked, by the user's choice (2026-11-30). Whether Chromium reads the
+  is not checked, by the user's choice (2026-11-30). Whether Chromium reads the
   switches in physical or scaled pixels (above).
 - Pinning the shortcut to the taskbar, and the message box under pythonw (the tests patch it).
 
@@ -3579,16 +3822,16 @@ browsers' documented behavior, not tried in a tab yet]:
   itself if the browser dropped it. Exempting `127.0.0.1` from sleeping tabs in Edge's settings
   avoids the freeze.
 - **The viewport is smaller than the screen** by the browser's own bars (about 130 px of
-  1080), and the user's extensions run in the page and can read it, token included (BUILD-HISTORY §9).
+  1080), and the user's extensions run in the page and can read it, token included.
   The page's builders captured it at tab sizes too (1920x950, 2560x1300, 1280x720, 820x1000 and
   a 4K tab, headless), and a window of 3000x1700 or more is zoomed 1.5 as a whole ("The page
   (stage 3)" below).
 
 ## Stage 4: the logon task (`install`, `uninstall`, `start` through it), 2026-11-28
 
-BUILD-HISTORY §6 "Starts by itself" and "One way in", §7, §14 item 1, §15 (the user agreed on 2026-11-27
+The user agreed on 2026-11-27
 that Claude registers the task once it is built and tested, tells them, and shows them
-`uninstall`). `scdash/task.py` and four commands of `scdash.py`. Built and tested against a
+`uninstall`. `scdash/task.py` and four commands of `scdash.py`. Built and tested against a
 stand-in scheduler (T022). **Registered for real on 2026-11-28 at 8:08 PM** ("SC Dashboard"): the
 service runs through it, and on 2026-11-29 it started the service 12 s after the 5:00 AM sign-in
 **[seen: the process table, parent `svchost.exe`]**. What the real scheduler does beyond that (the
@@ -3607,7 +3850,7 @@ read-back of this definition, the priority it gives, a `stop` that stays stopped
 - `Settings`: `ExecutionTimeLimit` PT0S, `DisallowStartIfOnBatteries` and
   `StopIfGoingOnBatteries` false, `MultipleInstancesPolicy` IgnoreNew, `AllowStartOnDemand` true
   (`start` needs `/Run`), `Enabled` true. No `Priority`: the scheduler's default is said to be
-  below normal (BUILD-HISTORY §14 item 1, [verify]); the service sets its own below-normal priority anyway.
+  below normal ([verify]); the service sets its own below-normal priority anyway.
 - One `Exec`: `pythonw.exe` beside the running Python (no `pythonw.exe`: refused, since
   `python.exe` would open a console window at every sign-in), arguments
   `dashboard\scdash.py run --background` (plus `--data "<folder>"` for another data folder, quoted
@@ -3652,7 +3895,7 @@ non-ASCII path is [verify]: a path the scheduler cannot write back would read as
 - The read-back differs (or cannot be read): each field named, intended against found; the task
   is deleted again and a `task.json` that names a task removed, so nothing half right stays
   registered. Exit 1.
-- `/Create` refused (any non-zero exit: refused without elevation is the case BUILD-HISTORY §6 expects, but
+- `/Create` refused (any non-zero exit: refused without elevation is the expected case, but
   the exit code cannot tell it from a definition the scheduler rejects): a shortcut
   `<task name> service.lnk` in the user's Startup folder (`winutil.startup_folder()`,
   FOLDERID_Startup, [seen] to be `%APPDATA%\...\Startup` here), same target, arguments and working
@@ -4017,7 +4260,7 @@ the two).
 through `terminal_host.py`, the stand-in in `raw` mode as the program, a reader attached; private
 working set from `status`) [seen]:
 
-| What | Measured | BUILD-HISTORY §9 |
+| What | Measured | Budget |
 | --- | --- | --- |
 | The service, terminal on, no program yet | 23.4 MB (the terminal-off instance beside it: 25.9 MB; two processes differ by more than the terminal) | - |
 | The same instance with the stand-in running and quiet, a reader attached | 23.6 MB (+0.2 MB) | the terminal adds 5 MB at most |
@@ -4030,7 +4273,7 @@ working set from `status`) [seen]:
 
 ## Stage 4b-C: the window's key (2026-11-29)
 
-Only the dashboard's own window may reach the terminal (BUILD-HISTORY §15). **[`STATE.md`](STATE.md), "The
+Only the dashboard's own window may reach the terminal. **[`STATE.md`](STATE.md), "The
 terminal", "The window's key", describes what a page must do to enter, each refusal and what the
 key does not stop**; this section is how the code keeps it. Built in a worktree (T027) beside
 settings S3, reviewed (T083: conformance, tests and mutations) and fixed the same day.
@@ -4248,7 +4491,7 @@ changes. app.js names no token and writes no color.
 **Measured** (2026-11-30, about 10:30 AM, the game not running, headless Edge, a real instance with the
 stand-in; scratch scripts in the T028 notes) [seen]:
 
-| What | Measured | Budget (BUILD-HISTORY §9) |
+| What | Measured | Budget |
 | --- | --- | --- |
 | The Edge tree's private working set, the Idle view, terminal off | 123.3 MB (8 processes) | - |
 | The same, terminal on and quiet | 139.5 MB: **+16 MB** | 40 MB added |
@@ -4296,8 +4539,7 @@ the game reads the stick while the dashboard has the keyboard.
 
 ## Stage S4-A: the terminal's switch, the service's side (2026-11-30)
 
-`terminal.enabled` is live (design: [`design/settings/S4-terminal-switch.md`](design/settings/S4-terminal-switch.md),
-"The design" and "The brief for S4-A"; what a page gets is in [`STATE.md`](STATE.md), "The terminal",
+`terminal.enabled` is live (what a page gets is in [`STATE.md`](STATE.md), "The terminal",
 "The switch"). Built in a worktree (T106) from `main` at `6e396f5`. The page's half (the pop-up's
 fourth part, the reload rule, the ticket posted whatever the switch) is stage S4-B, in "The settings
 pop-up" below. Since S4-B (review T112's nits) the terminal logs no line of its own for a flip (the
@@ -4621,7 +4863,7 @@ at. The script is `.claude/scbot/notes/T031/measure.py`, its output `measure.jso
 | C. On, `PlayedStream` at 15 a second, a new speed in every message (a message a second) | 0.589; again 0.523 | 26.8 to 27.0 MB; again 26.9 to 27.0 MB | 296; 296 | 0; 0 | `streaming`, 1 connection, 4,660 and 4,659 messages read |
 | D. On, `capture-20261128-013116.sctlm` (the first recording, on foot then in the Golem) at its recorded times, its first 300 s | 0.223 | 26.9 to 27.1 MB | 45 | 0 | `streaming`, 1 connection, 4,643 messages read |
 
-**Inside the budget** (BUILD-HISTORY §9: at most 1% of one core and 5 MB over A): the worst case, C, adds
+**Inside the budget** (at most 1% of one core and 5 MB over A): the worst case, C, adds
 0.41 to 0.48% of one core (C's two runs against A's two) and 0.0 to 0.3 MB. A stream that is
 announced but refused (B) costs nothing measurable (0.117% against 0.110 to 0.113%), and the real
 recording (D) adds about 0.11%: its model changed 45 times in 300 s. No run wrote `state.json`
@@ -4636,7 +4878,7 @@ and the setting since the fix round.
 ## The rig's inputs (stage M2, 2026-12-02; the HID backend, stage H1, the same day)
 
 The operator part of the band's coming `MODE` cell (guns, missile, scan, mining, salvage), read from
-the rig's own controls, as the user chose (`design/modes/MODES.md`, Q1): read only, shown only after
+the rig's own controls, as the user chose (the mode design's Q1): read only, shown only after
 a press in the current seat, cleared at a seat change, marked not yet checked (until the user's
 flight of 2026-12-03: `operatormode.CHECKED`). Built in a worktree
 (T171) from `.claude/scbot/notes/T164/briefs/M2.brief.md`. Since stage M3 the band's MODE cell draws
@@ -4646,16 +4888,16 @@ it (`mode.operator`).
 code and in `config.example.json`, and stays false in the live config, "until a cheaper reader is
 designed, built and measured". The first backend, Windows' joystick functions (winmm), cost about 2
 to 4.5 % of one core while its thread ran: Windows' joystick layer's own cost, measured 2026-12-02
-(below), not the poll rate's. Stage H1 (T174, [`design/modes/HID.md`](design/modes/HID.md), reviewed
+(below), not the poll rate's. Stage H1 (T174, reviewed
 by T182) replaced it with `HidBackend` and removed `WinmmBackend` (its code is in `5f0e1d5`).
-The hands-on check (HID.md §7: the knob and AB6 4 and 24 pressed while a read-only probe prints
+The hands-on check (the knob and AB6 4 and 24 pressed while a read-only probe prints
 them, game closed) was done on 2026-12-02; switching it on was approved by the user (2026-12-02, 6:58
 PM) once H1 and H2 are reviewed and on `main`, then a flight and the first game-running run's
-counters. H2 (presses made with another window in front: "Show unknown", HID.md §6) is built (T189,
+counters. H2 (presses made with another window in front: "Show unknown") is built (T189,
 below), not yet reviewed.
 
 **Two modules.** `scdash/riginput.py` reads the buttons (`RigReader`, its thread, and a backend behind
-five members, HID.md §3.1, and a sixth since stage H2: `find(names)` for the names given only, a held
+five members, and a sixth since stage H2: `find(names)` for the names given only, a held
 one answered with its key and never opened again; `buttons(key)`, a mask, `NOT_YET` (held, no state
 yet) or a failure; `release(key)` at every drop; `close()` once at the thread's end; `fenced`; and
 `foreground()`, the foreground window's process id or None. A key is any hashable
@@ -4664,7 +4906,7 @@ turns rising edges into the mode, pure (its docstring has the rule's whole table
 `operator.py`, the design's first name: that shadowed the standard library's `operator` for any Python
 started in `scdash/` (`ImportError: cannot import name 'or_'`, seen 2026-12-02; the lead's decision).
 
-**The HID backend** (`HidBackend`, HID.md §3.3; ctypes on cfgmgr32, hid and kernel32, loaded at the
+**The HID backend** (`HidBackend`; ctypes on cfgmgr32, hid and kernel32, loaded at the
 first `find()` on the reader's thread through its `loader` seam, each DLL its own instance with
 `use_last_error=True`, every signature set from `_SIGNATURES`, pointer-wide handles). Finding:
 cfgmgr32's list of present HID interface paths, read again when it grew between the size call and
@@ -4690,7 +4932,7 @@ closed; a record whose cancel never completes stays whole in the module's `_LEAK
 while the records kept and the ones held reach `MAX_LEAKED` (4), `find()` opens nothing. Never
 called: `WriteFile`, `HidD_SetOutputReport`, `HidD_SetFeature`, `HidD_GetFeature`,
 `HidD_GetInputReport`, `HidD_SetNumInputBuffers` (not in H1, the lead's D7), `HidD_FlushQueue`,
-`DeviceIoControl`. Known limit (HID.md §3.3 step 7): what the full queue dropped (about 18 ms of
+`DeviceIoControl`. Known limit: what the full queue dropped (about 18 ms of
 each 50 ms poll) is never seen, so a press, or a release between two taps, wholly inside it is lost.
 A full leak list is said in `status`'s `detail` and logged once (`RIG_LEAK_WORDS`, review T188
 finding 3).
@@ -4701,7 +4943,7 @@ with `rig_input.enabled`), stopped in the turn that sees the game gone or the ga
 within one poll; the stop never blocks; the service's own stop joins it for at most
 `RIG_JOIN_SECONDS`, after the last save; the backend's `close()` runs once in a `finally`). At
 `POLL_HZ` (20: the thread's own wake-ups were most of the cost, and the backend's seen buttons catch
-a press shorter than a poll; HID.md D2) it reads the MTQ and the AB6, found by USB ids alone
+a press shorter than a poll) it reads the MTQ and the AB6, found by USB ids alone
 (`DEVICES`), never by name or order; a device missing, or whose read failed (dropped with
 `release(key)`), is looked up again every `LOOKUP_SECONDS` (10), only the missing one. Rising
 edges only, of the knob's detents 17 to 21 and the AB6's 4 and 24 (`WATCHED`), queued (at most
@@ -4712,7 +4954,7 @@ own reader over a stand-in backend, `poll_seconds` and `process_check_seconds` 5
 so it fails without the wake or without `_next_wait`'s line (review T175 finding 2; its probe: 0.11 s
 with the wake, 4.5 s without, the next regular turn).
 
-**The game gate** (stage H1, HID.md §3.5, `_rig_turn` and `_rig_condition_of`): the thread starts
+**The game gate** (stage H1, `_rig_turn` and `_rig_condition_of`): the thread starts
 only once the log session being read began after the game process appeared (the stream's rule:
 `follower.sessions` past `_ro_base`, which `_game_appeared` sets whatever `telemetry.enabled`; a
 service started with the game running has no base, and the log read from the top counts) and that
@@ -4726,7 +4968,7 @@ state for `SETTLE_SECONDS` (0.5) from the first state the backend gives replaces
 edge counts, so a knob resting on a detent is never a press, at the start or after a USB drop, even
 from a device whose first state comes late (`NOT_YET` until then is neither a failure nor a
 baseline). The HID first report comes within about 1 ms of the open and carries the held buttons
-[seen, HID.md §1]; the window was first made for winmm, whose first `joyGetPosEx` in a fresh process
+[seen]; the window was first made for winmm, whose first `joyGetPosEx` in a fresh process
 returned success with no button held in 4 of 5 processes [seen 2026-12-02, T171's probe], and it
 still covers a device that sends odd reports after a reconnect [verify: not seen]. A press made
 within half a second of a device's first state is lost with it.
@@ -4755,8 +4997,8 @@ stream's seat is the pilot's (`_rig_seat`, through `RefData.operator_modes`, kep
 (`RefData.operator_records`), and the stream model's master word (None in a class the ships table
 calls a ground vehicle). Each of the rule's worlds keeps the record it was made with.
 `Tracker.state` is the rule's whole model (master, worlds); `Tracker.model` stays the board's part,
-`{"operator", "laser"}`, and moves only when that part does. The open points and the "?" are in
-MODES.md §2 (`design/modes/MODES.md`). Tests: `test_riginput.TheSeatAwareRule` (every cell of T216
+`{"operator", "laser"}`, and moves only when that part does.
+Tests: `test_riginput.TheSeatAwareRule` (every cell of T216
 §1 for the Golem as literals, every master switch, the repro cases R1 to R6, each open point
 settled, `test_presses_before_the_first_master_are_read_in_it`,
 `test_a_seat_whose_record_is_not_known_follows_every_record`,
@@ -4766,7 +5008,7 @@ settled, `test_presses_before_the_first_master_are_read_in_it`,
 `test_views.ModeCellWordsT218Test`, and the new words in `test_page_browser.py`'s
 `test_the_mode_cell`. T252's 14 mutations each fail a test (re-run on T253's merged tree, 2026-12-04).
 
-**A press made outside the game** (stage H2, HID.md §6, the user's "Show unknown", 2026-12-02; built
+**A press made outside the game** (stage H2, the user's "Show unknown", 2026-12-02; built
 by T189, not yet reviewed). Whether the game takes the stick's and the throttle's buttons while
 another window is in front is not known (*Only the user can check* above), so such a press makes the
 operator part unknown. At a poll that found one or more rising edges the reader's thread asks the
@@ -4785,7 +5027,7 @@ made while another window was in front: ...` with no id. That the game's window 
 `StarCitizen.exe`'s process is [seen 2026-12-02 8:00:59 to 8:14:05, T008's focus log]. Still to see
 in the first flight: with the reader on, `outside` stays 0 while every press is made with the game in
 front (`python dashboard/scdash.py status --json`, `rig_input.outside`).
-Cost [seen 2026-12-02, game closed; HID.md §6, "The cost"]: no call at a poll without an edge; a look
+Cost [seen 2026-12-02, game closed]: no call at a poll without an edge; a look
 about 1 us (`GetForegroundWindow` 0.22 us, `GetWindowThreadProcessId` 0.52 us, each timed alone), so a
 turn of the knob through its five detents costs at most four looks, about 4 us, against about 140
 us for one poll of the HID read.
@@ -4827,7 +5069,7 @@ each after 10 s of warm-up; outputs in `measure300/`]:
 
 Against the brief's line (0.3 % of one core and 3 MB over the service without the reader): the
 stand-in is inside it (+0.17 %, +0.1 MB); winmm is 12 times over it in CPU (+3.6 to 3.7 %), and over
-BUILD-HISTORY §9's 1 %, while its memory (+0.4 to 0.6 MB) is inside. Shorter runs gave the same
+the build's budget of 1 %, while its memory (+0.4 to 0.6 MB) is inside. Shorter runs gave the same
 picture: winmm at 1 Hz 2.0 to 4.3 %, at 10 Hz 3.0 %, at 60 Hz 2.3 to 4.8 %, and 4.2 % with no MOZA
 device found at all; a bare process that made one `joyGetDevCapsW(0)` or `joyGetPosEx(0)` call and
 slept spent 1.1 to 1.5 % (one `joyGetNumDevs`: nothing). So the cost is Windows' joystick layer's,
@@ -4837,8 +5079,7 @@ thread too, for the rest of the service's life [inferred from the bare process; 
 stop].
 
 **Measured, the HID backend** [seen 2026-12-02, 6:32 to 6:38 PM, game closed; the same way, four side
-by side, the built backend; `.claude/scbot/notes/T174/build/measure_hid.py`, outputs in `batch1/`;
-HID.md §4 has the rest]:
+by side, the built backend; `.claude/scbot/notes/T174/build/measure_hid.py`, outputs in `batch1/`]:
 
 | Run | CPU, % of one core | Private working set | Reads a second |
 | --- | --- | --- | --- |
@@ -4847,7 +5088,7 @@ HID.md §4 has the rest]:
 | HID, both devices found | 0.177 | 23.7 MB | 40 |
 | HID, the AB6 looked for under a product id no device has (a lookup every 10 s) | 0.156 | 23.7 MB | 20 |
 
-Against the lead's target (HID.md §4: at most 0.43 points over the baseline beside it, and 0.5 %
+Against the lead's target (at most 0.43 points over the baseline beside it, and 0.5 %
 absolute): 0.125 and 0.104 points over it, about twenty times cheaper than winmm. No error; 12,374 of
 12,400 batches full (the normal case); the poll interval's 95th percentile 63 ms, its maximum 78 ms
 (a measurement's counters, `RigReader.interval_stats()` and the backend's, never in `status`). After a
@@ -4877,7 +5118,7 @@ alone in a scratch copy, both test files run there; `.claude/scbot/notes/T171/mu
 | No reader with the setting off | the setting read as on | `TheSetting`, `StatusAndLog` |
 | The reset before the turn's presses | after them | `TheResets.test_a_reset_comes_before_the_turn_s_presses` |
 
-**Stage H1's rules** (HID.md §5's mutations, and a few of the thread's) [seen 2026-12-02: each alone
+**Stage H1's rules** (the design's mutations, and a few of the thread's) [seen 2026-12-02: each alone
 in a scratch copy, both test files run there; `.claude/scbot/notes/T174/build/mutate.py` and
 `mutations.json`; 28 mutations, every one caught; the unmutated copy passed]:
 
@@ -4902,14 +5143,14 @@ in a scratch copy, both test files run there; `.claude/scbot/notes/T174/build/mu
 | A completed read followed by a new one in the same call | left to the next poll | `Reading.test_22`, `test_09` |
 | Rising edges; keys only for names asked for; lookups only for the missing; `POLL_HZ` 20 | level; every name; every device; 60 | `Reading` and `TheEdges` (22); `TheNewInterface.test_a_key_only_for_a_name_asked_for`; `TheBaseline` (3); `TheEdges.test_the_watched_lists` |
 
-**Stage H2's rules** (HID.md §6) [seen 2026-12-02, 8:28 to 8:45 PM, game closed: each alone in a
+**Stage H2's rules** [seen 2026-12-02, 8:28 to 8:45 PM, game closed: each alone in a
 scratch copy, both test files run there; `.claude/scbot/notes/T189/mutate.py`, `mutations.json`;
 29 mutations of H2 and H1's 33 again, every one caught (X16 after its test was made able to see it,
 `mutations_x16.json`); the unmutated copy passed]:
 
 | Rule | Mutation | Fails (among others) |
 | --- | --- | --- |
-| A look only at a poll with an edge, one for the poll's edges | at every poll; one per edge (the builder's choice, HID.md §6) | `TheForegroundLook.test_no_look_at_a_poll_without_an_edge`, `test_the_edges_of_one_poll_share_one_look` |
+| A look only at a poll with an edge, one for the poll's edges | at every poll; one per edge (the builder's choice) | `TheForegroundLook.test_no_look_at_a_poll_without_an_edge`, `test_the_edges_of_one_poll_share_one_look` |
 | Every edge carries its poll's look | the id dropped; only the first edge's | `TheForegroundLook.test_each_edge_carries_its_poll_s_look`, `TheLookOverFakes.test_a_quick_turn_is_one_look` |
 | "Show unknown" (not B, not C) | a press outside taken as in front; dropped; `Tracker.outside` doing nothing | `PressesOutsideTheGame` (12, 6 and 6 tests) |
 | Rule 1: no window, game ids not known, count as outside | either counted as in front | `PressesOutsideTheGame.test_no_foreground_window_counts_as_outside`, `test_game_ids_not_known_count_as_outside` |
@@ -5013,7 +5254,7 @@ recording's functions never looked up (`TheNoSinkPath`), and `take()` gives toda
 - **No new call to a device:** the three functions (`HidP_GetValueCaps`, `HidP_SetUsageValue`,
   `HidP_GetUsageValue`, in `_RECORD_SIGNATURES`) parse a blank report or one received.
 
-**Measured** [seen 2026-12-04, 10:59 to 11:04 AM, the game closed, hands off the rig] as HID.md §4:
+**Measured** [seen 2026-12-04, 10:59 to 11:04 AM, the game closed, hands off the rig] as H1 was:
 three processes side by side for 300 s after 10 s of warm-up (`.claude/scbot/notes/T226/run_measure.py`
 and `measure_rec.py`; a stand-in sink, a deque append under a lock, as R1's `emit`): the service with
 no reader 0.0156 % of one core, the HID reader 0.2187 %, the same with a sink 0.2240 %, so the
@@ -5367,7 +5608,7 @@ All of it is one block of `service.py` (`_setup_record` to `_rec_status`, `page_
     `alerts` are the alerts that hold, dismissed on the page or not: the service writes the
     `kind:level` of the alerts it sent, then those of `alerts_dismissed` not in the list yet, so check
     C5 still sees a failed preflight the user dismissed.
-    Since stage RC1 (UPDATES phase 6, ruling U126; parts P and R) the projection has twelve more keys,
+    Since stage RC1 (ruling U126; parts P and R) the projection has twelve more keys,
     made by `service.contract_projection(model)` from the model that was sent, each null where its source
     is absent; 29 keys in all (`recorder.PAGE_KEYS`):
     - `held`: the drawn contract block's `of`; on the tracker its `held` rows and `more_held` together.
@@ -5392,7 +5633,7 @@ All of it is one block of `service.py` (`_setup_record` to `_rec_status`, `page_
     - `run` (part R, the lead's word of Dec 10): whether a plan run is current on the board (its
       `plan.run` not null; never the run's name); null on a board with no `plan`. Check K6 reads it.
 
-    The writer judges each by its own rule (`recorder.PAGE_RULES`, UP-R46): `held`, `trades`, `cards` a
+    The writer judges each by its own rule (`recorder.PAGE_RULES`): `held`, `trades`, `cards` a
     whole number 0 to `PAGE_COUNT` (9999); `pinned`, `brief`, `bought`, `run` a bool; `obj`, `tally`,
     `manifest` lists of 2, 3 and 4 such numbers; `ended` one of `ENDED_WORDS`; `site` at most
     `PAGE_SITE` (8) texts, cleaned, cut to PAGE_TEXT and refused when one reads as a path; each also
@@ -5656,7 +5897,7 @@ right since [seen, the game closed]):
     see. Item 10's key part, like every toggle rule, is `agreed` only both ways; item 10's "SHD off in
     NAV" is `seen` on 4.10, where the master word comes from the rule that reads the shield flags
     itself (it is checked only with 5.0's `master_mode` reading); U13 (a contract) is `seen`
-    (SURVEY.md's checks are read with `timeline`); M2 to M5 are the toggle from GUN or SCN (verify 2),
+    (the log's own checks are read with `timeline`); M2 to M5 are the toggle from GUN or SCN (verify 2),
     from MSL (3), from MINE (4), from a MSL the knob set (5).
   - Item 12 (T278, T299): the page shows the master alone from a seat reset to the first knob press,
     the first master switch (`master_switch_after`, which gives its moment and new word: the `master`
@@ -5840,7 +6081,7 @@ right since [seen, the game closed]):
   **What K6 can and cannot tell:** with `run` recorded it knows whether a plan run was current; it
   cannot see the rule's other inputs (the game state, `BOUGHT_HOLD_S`), so any rule above `bought` after
   the buy is `noted`, not `differed`. Recordings from part P alone (no `run`) are `not yet`.
-- **Checks K8 to K15 (stage RC2, UPDATES phase 6, `c8685df`).** Five gather evidence and answer
+- **Checks K8 to K15 (stage RC2, `c8685df`).** Five gather evidence and answer
   `noted` only, whatever they see (K8, K9, K13, K14, K15); three compare the page with the log (K10,
   K11, K12). Every one is `not yet` on a recording without RC1's `held` key (`_rc1`), and for any
   moment whose window `k_why` refuses (the recording did not observe it whole, no page open, the page
@@ -5886,8 +6127,8 @@ right since [seen, the game closed]):
 - **The names.** A K name in this file is a check: `recordcheck.CHECKS` ids "K1" to "K15", functions
   `k1` to `k15`, beside the ids "1" to "28", "U1" to "U13" and "M1" to "M13". Plan T539 named its two
   build stages K1 and K2 (the closing state; *The closing state's reader* below), and code comments
-  still say "stage K2": in words, "check K5" is a check and "plan T539's stage K1" a stage (UPDATES
-  ruling U117).
+  still say "stage K2": in words, "check K5" is a check and "plan T539's stage K1" a stage (ruling
+  U117).
 - **`record --checks` prints at most `CHECK_LINES` (8) evidence lines** of an item and then "... N more
   lines (--json lists them)"; a multi-part item lists its firm part's lines first, and over several
   recordings a recording's firm verdict's lines come first (the parts are merged as before). Found on
@@ -5989,12 +6230,12 @@ sample recording of `test_recordread.py` and a recording made by `recorder.Recor
 
 ## The base color (2026-11-28)
 
-Built from [`design/theme/THEME.md`](design/theme/THEME.md), stage A (its stage B, the setting on
-the desk panel, is overtaken by the settings pop-up, `design/settings/`). One setting,
+Built in stage A (its stage B, the setting on
+the desk panel, is overtaken by the settings pop-up). One setting,
 `theme.base` in `data/config.json` (an RGB triple as MOZA Cockpit writes an LED color, default
 `0,0,255`), from which the page takes every color but the fixed ones.
 
-- **`scdash/theme.py`** is THEME.md's reference module (the vectors under it are exact, so do not
+- **`scdash/theme.py`** is the reference module (the vectors under it are exact, so do not
   "tidy" it): `parse_base`, `derive(base, look=DARK)`. The light look added a second `Look`
   record and rewrote `sheet()` ("The light look" below).
 - **One reader of `config.json`**, `config.read_config`: at most 1 MB and one byte, read binary,
@@ -6025,9 +6266,8 @@ the desk panel, is overtaken by the settings pop-up, `design/settings/`). One se
   size less than about 1 ms apart can share (size, `st_mtime_ns`) on this PC (242 of 300
   back-to-back rewrites did; none of 100 with 1 ms or more between them), so a change written
   that soon after a look's read is not seen until the file changes again. By hand that cannot
-  happen. The settings pop-up's own write of `config.json` (`design/settings/`) must therefore not
-  rely on the look to see it; how it does without is that design's to settle (THEME.md, "Stage
-  B: overtaken").
+  happen. The settings pop-up's own write of `config.json` must therefore not
+  rely on the look to see it; how it does without is the settings pop-up's to settle.
 - **`Theme`** (in `service.py`) holds one base's tokens in both looks, the appearance, the sheet's
   bytes and its revision; it is replaced whole, never changed in place, because a worker thread
   serves `/theme.css` from it.
@@ -6058,10 +6298,9 @@ mockup's. Not seen: the side monitor beside the lit rig, which only the user can
 
 ## The actions list's start-up step (2026-11-28)
 
-Stage B of the actions view ([`design/actions/ACTIONS.md`](design/actions/ACTIONS.md) §5.5, §5.6,
-§12): the list of every action of the game, bound or not, that the rig reference's Find page
+Stage B of the actions view: the list of every action of the game, bound or not, that the rig reference's Find page
 shows (stage C1, the lists, is built: "The rig reference" under "The page (stage 3)" above;
-stage C2, the states of ACTIONS.md §6.6, is not). The list is `data/rig/actions.json`
+stage C2, the list's states, is built too, since 2026-12-01). The list is `data/rig/actions.json`
 (git-ignored, about 165 KB), written by `python tools/gamedata.py actions` (its schema in
 [`RIG.md`](RIG.md), "actions.json"); what the page gets is in [`STATE.md`](STATE.md),
 `service.actions` and `GET /rig/actions.json`.
@@ -6089,7 +6328,7 @@ when it first starts up"). Nothing watches the list while the service runs.
   they were **before** the child started, so a file changed during the build makes the next start
   build again. After `kept-game` (the archive missing, the old list's game part kept) or `failed`,
   the record keeps the inputs of the last `built`, so the next start builds again: a list whose
-  game part was not read is never current (ACTIONS.md rule 3).
+  game part was not read is never current.
 - **The child:** `[sys.executable, tools/gamedata.py, "actions", "--p4k", <LIVE>/Data.p4k,
   "--mapping", MOZA.xml, "--rig", web/rig/rig.json, "--out", data/rig/actions.json, "--time-limit",
   "30"]`, no shell, stdin closed, stdout and stderr to pipes whose last 2 KB go to the service's
@@ -6112,7 +6351,7 @@ when it first starts up"). Nothing watches the list while the service runs.
   5.06 s, until the child wrote again]. A child that has exited closes its ends, so the readers
   end at once; a child that ignores its time limit keeps its two daemon readers until it is ended
   by hand, and if such a child writes the list late, the block says `failed` until the next start
-  (accepted, ACTIONS.md §7: the real builder ends itself).
+  (accepted: the real builder ends itself).
 - **The result reaches the page by itself:** each change of the block (`checking`, `building`,
   then `ready` or `failed`) is stored and published under the lock from the step's thread
   (`Service._actions_changed` calls `_after_change`), except before the first read and while the
@@ -6133,7 +6372,7 @@ and `Instance.spawn()` pass `actions="off"` (or a stand-in's path) to the proces
 **no test runs the real builder through the service**. A replay runs no step: with the variable
 unset it serves `config.DATA_DIR`'s list read-only and sends a `ready` block read from it at its
 start; with `off` or a path, nothing (no block, a 404). It is not a `config.json` key on purpose
-(ACTIONS.md §5.5: the data folder is writable by every account, and the key would name a program).
+(the data folder is writable by every account, and the key would name a program).
 
 **To rerun it** (the list after a binding change while the service runs, or a fresh measurement):
 `python dashboard/scdash.py stop`, delete `dashboard/data/rig/actions.state.json` only to force a
@@ -6162,15 +6401,15 @@ scripts are scratch files of that session.
 | The service's private working set | 25.2 MB at its first answer, 26.0 MB three seconds after a build; 25.2 MB with the step `off` | 30 MB |
 
 Python 3.12.10 and its `pythonw` (what `start` runs) both import `zstandard` 0.25.0. Not measured
-here, and the user's to arrange (ACTIONS.md §12, stage B, "With the user"): a cold cache (the first
+here, and the user's to arrange (stage B): a cold cache (the first
 start after Windows restarts), the game loading, the game in the PU. A second start in any data
 folder showed a peak working set near 70 MB (the private working set stayed at 25 MB) with the
 step `off` too, so that peak is not the step's [seen; its cause not looked into].
 
 ## The light look (2026-11-28, settings stage S1)
 
-Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), stage S1, with the user's
-answers of about 2:15 PM (BUILD-HISTORY §15): the small status marks on the light ground are the 4.6:1
+Built in stage S1, with the user's
+answers of about 2:15 PM: the small status marks on the light ground are the 4.6:1
 shades, the alerts keep their own colors on their dark fills, and the diagram's changed numbers
 get a ring in both looks. One more key, `theme.appearance` in `data/config.json`: `"dark"` (the
 default), `"light"` or `"system"`. The pop-up that will set it is stage S3; today it is set in the
@@ -6238,9 +6477,7 @@ file.
 the git-ignored `.claude/scbot/notes/T006/`): `LightRecord`, `DeriveLight`, `LightSweep` and `Sheet`
 in `test_theme.py` (the mirror, the inks, the light vectors, the sweep under `LIGHT` with the inks
 at 4.5:1 and the accent 0.200 or more from the text, the two-look sheet byte for byte);
-`TheReferenceModule` there now checks THEME.md's module word for word up to `sheet()`, with the
-light look's block cut out (THEME.md's owner has its update to make, SETTINGS.md "What changes in
-THEME.md" 2); the appearance cases among the `Theme*` classes of `test_wiring.py` (each key alone,
+the appearance cases among the `Theme*` classes of `test_wiring.py` (each key alone,
 the start's appearance, the appearance live in process and over HTTP, `--base` with the file's
 appearance, the `Theme` line); five rules in `BaseColor` of `test_page_static.py` (the pairs, the
 dark fallback, the two surface rules, every fixed fill inside a surface, the ring; each checker
@@ -6326,10 +6563,7 @@ each with a test that fails without it; the mutation run is in the git-ignored
   changes during the shot.
 
 F6 (the toast's dark shadow on the light page) was left for the user's call, and settled on
-2026-12-02: the shadow follows the look ("The toast's shadow is the page's" above). Not done here:
-THEME.md's reference module is still stage A's, so `TheReferenceModule` still
-compares only up to `sheet()`; the day THEME.md is brought up to date (SETTINGS.md "What changes in
-THEME.md" 2), restore its whole-text comparison in the same change.
+2026-12-02: the shadow follows the look ("The toast's shadow is the page's" above).
 
 **Measured and seen** [seen 2026-11-28, the game running]: `derive(base, LIGHT)` takes 0.6 to
 1.9 ms (the dark one 0.6 to 21 ms, red and orange the dearest), so a `Theme` costs up to about
@@ -6347,13 +6581,13 @@ on 11 to 43 pixels by at most 2 of 255 (the renderer's own noise); and the desk 
 timer list long enough to scroll, only in its two native scroll bars, which are now dark. Under
 `"system"` a headless page with no emulated scheme showed the dark look on this PC
 (`prefers-color-scheme: dark`; Windows' app mode is dark): headless Edge follows the system
-setting, not the light look SETTINGS.md expected. Not seen: the real app window (not opened
+setting, not the light look the settings design expected. Not seen: the real app window (not opened
 while the game ran), the side monitor, a change of Windows' app mode.
 
 ## The frame (2026-11-29, settings stage S2)
 
-Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "Layout" and stage S2, to
-the user's answers of 2026-11-29 (BUILD-HISTORY §15): a layout forced on a window of the other shape is
+Built in stage S2, to
+the user's answers of 2026-11-29: a layout forced on a window of the other shape is
 drawn smaller and whole, with a note giving the percentage (question 2), and "Portrait" never turns
 the picture (question 3). One more key, `page.orientation` in `data/config.json`: `"auto"` (the
 default), `"landscape"` or `"portrait"`. The pop-up that will set it is stage S3; today it is set
@@ -6362,7 +6596,7 @@ in the file. [`STATE.md`](STATE.md), `service.page`, has what the page gets.
 - **The frame.** `index.html` wraps `.app` in `<div class="stage" id="stage">`, the query
   container `page` (`container: page / size`), and carries `data-orient="__SCDASH_ORIENT__"` on
   `<html>`. Every page-level query of `style.css` became a container query on `page`, by rule
-  (the notes' `rewrite_css.py`): on `2109eb8` they were 17, not the 13 of SETTINGS.md's table (12
+  (the notes' `rewrite_css.py`): on `2109eb8` they were 17, not the 13 of the settings design's table (12
   `orientation` queries, one of them the portrait `--pad` and `--t-hero`, which moved from `:root`
   to `.app` because a container query cannot style its container or anything above it; two
   `portrait, max-width`; one `portrait and max-height`; two `max-width`). The window's lengths
@@ -6414,7 +6648,7 @@ in the file. [`STATE.md`](STATE.md), `service.page`, has what the page gets.
   off at the side monitor's sizes, 36 px at 700 x 900); and it divides every box it measures on the screen by
   `drawnScale()`: the root's zoom times the frame's scale, exactly `zoom()` while the frame has no
   transform. Five places measure today (the desk panel and the toast, now from the frame's own box;
-  the rig reference's two scrolls into sight; the actions rail, stage C1's, which SETTINGS.md did
+  the rig reference's two scrolls into sight; the actions rail, stage C1's, which the settings design did
   not know of). `zoom()` is read only by `drawnScale()` and the note.
 - **The service** holds `page_orientation`, judged by `config.page_setting()` in the same live look
   as the theme (`_look_at_theme`, then `_take_page`; not renamed `_refresh_settings`, to keep the
@@ -6478,13 +6712,13 @@ takes `tan(` for the color tan.
 
 ## The settings pop-up (2026-11-29, settings stage S3)
 
-Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "The gear", "The pop-up",
-"The endpoint" and stage S3: a gear at the end of the status strip opens a modal pop-up with the
+Built in stage S3: a gear at the end of the status strip opens a modal pop-up with the
 three settings of `config.json` (`theme.base`, `theme.appearance`, `page.orientation`; a fourth,
 `terminal.enabled`, since stage S4-B: "Stage S4-B" at the end of this section; and a fifth,
 `page.controls` (plan DX, stage DX-P1)), and the
 service writes each through one `CHANGE` route, `POST /api/settings` ([`STATE.md`](STATE.md), "The
-settings write", has its answers). The user has seen none of it.
+settings write", has its answers). The user has used it since: the terminal's switch, on and off
+(DECISIONS TL-10).
 A fifth key, `page.controls` ("show", the default, or "hide": the controls block on each activity
 view; DECISIONS ST-11), is taken by `POST /api/settings` since plan DX's stage DX-S (Dec 9), read
 live as `page.orientation` is and sent as `service.page.controls`; its part in the pop-up and the
@@ -6540,7 +6774,7 @@ views without the block are stage DX-P1's (the fifth part, below, and "Rig contr
   `json.dumps(indent=2)` writes it (so `config.example.json` lost its blank lines and comes back byte
   for byte but for the key's line); the signature looked at before each try of the rename; then the
   live look on the file just written, its recorded signature dropped first. A key written twice
-  anywhere is refused, not only at the top or in the key's group as SETTINGS.md has it: the whole
+  anywhere is refused, not only at the top or in the key's group as the settings design has it: the whole
   file is written again, so json's choice of the last would drop the first. A text to be written
   over `config.MAX_CONFIG_BYTES` is refused too (409), for the value already held as well: the
   indent made a one-line file of 400 KB 2.6 MB, which `read_config` then refused, so every setting
@@ -6566,9 +6800,9 @@ layout that matches the window, a short and a narrow window and the dimmed page)
 
 ### Stage S4-B: the Claude terminal's switch in the pop-up (2026-11-30)
 
-Built from [`design/settings/S4-terminal-switch.md`](design/settings/S4-terminal-switch.md), "The
-page" and "The brief for S4-B", in a worktree (T107) from `main` at `fcc5d2a`; the service's half is
-"Stage S4-A" above. The user has seen none of it in the real window.
+Built in a worktree (T107) from `main` at `fcc5d2a`; the service's half is
+"Stage S4-A" above. The user used the switch on and off in the real window on 2026-12-01 (their
+report of 2026-12-02, *Only the user can check*).
 
 - **The fourth part**, "Claude terminal", after Layout: two joined cells, Off then On (`.seg`, the
   radio name `terminal`, the key `terminal.enabled`), one line for what comes back (`#set-term-err`,
@@ -6674,9 +6908,12 @@ on another instance.
 ## What the logs showed that the plan did not say
 
 Counts are from the 69 logs of 2026-11 (2026-11-05 to Game.log of 2026-11-27), marked [seen];
-my own readings are marked as such.
+my own readings are marked as such. Those logs, and every log from before the evening of 2026-11-27,
+were lost with the Windows reinstall of that day [seen]: the counts drawn from them stand as a record
+and cannot be checked again, and a new line shape can only be learned from a session played since,
+from the game's own files, or second-hand from other tools' parsers.
 
-- **Notice counts in BUILD-HISTORY §3 are physical lines.** Each notice is logged up to three times, so
+- **Notice counts read off the log are physical lines.** Each notice is logged up to three times, so
   "272 Contract Accepted" is 39 notices; Contract Complete 13, New Objective 85, Objective Complete
   33, refinery notices 8 single and 1 plural.
 - **`Spawned!` also marks the main menu**, at every launch and after every return to the menu. The
@@ -6748,7 +6985,7 @@ my own readings are marked as such.
   nothing moved. It is not the stock.
 - **`<SystemQuit>` reasons:** "Quit via console command" and "User closed the application" (12
   logs). 68 of 69 logs have one; the other is a 243-line launch that died at once.
-- **Disconnect causes** besides BUILD-HISTORY's: 41058 "Player Query failed" (once).
+- **A disconnect cause seen once:** 41058 "Player Query failed".
 - **Quantum codes** come in more families than two: `NewBabbage_LOC`, `NavPoint_Dynamic_<n>`
   and `MISSION_QT_Quantum_Beacon_LongRange_<n>` (made per mission, never "unmapped"),
   `ObjectContainer_RestStop`, and `rs_ext_...` (gateways and stations). 4 of 83 arrival lines
@@ -6780,6 +7017,38 @@ my own readings are marked as such.
   February to April the keyboard did not enumerate at all, so the MTQ became joystick 1.
 - **`LOC_RR_*` quantum codes are the station's marker.** A mining run to "ARC-L4" arrives at the
   marker named for the station; the field is thousands of km further.
+
+### Line shapes not yet seen in the user's logs
+
+`scdash/events.py` reads these, but each rests on the game's text or another tool's parser, not on a
+log of the user's (as of 2026-11-27; a later session may have shown one: check `NOTICE_KINDS` and
+the samples before relying on it).
+
+- **Contracts:** `Contract Failed:`, `Contract Withdrawn:` (two spaces after the colon),
+  `Objective Failed:` and `Objective Withdrawn:` are the game's own notice texts [game]; other tools
+  parse them [ref: CSR, QuantumWake, sc-log-tracker]. `<EndMission>` with `CompletionType[Fail]` or
+  `[Deactivate]` [ref: QuantumWake, star-citizen-live]; the second end signal `<MissionEnded> ...
+  mission_state MISSION_STATE_...` and `<ObjectiveUpserted>` [ref: QuantumWake]. Each new notice
+  kind must be an entry of `NOTICE_KINDS`: the catch-all would take a long one for a tutorial tip.
+- **The marker's names:** `generator name [X]` is a `ContractGenerator` record's short name [game];
+  twelve are a giver's catch-all with mixed kinds, so the kind comes from the `contract [...]` name,
+  whose trailing `_<digits>` is a sub-contract index [seen once; game].
+- **Hauling:** a drop-off reads `New Objective: Deliver 0/<N> SCU of <commodity> to <place>:`
+  [game], logged on only about half the hauls, and a haul's pickup has no notice at all [ref:
+  QuantumWake]; a courier's pickup and drop-off both have one [seen]. `"Awarded <n> aUEC: "` is
+  logged for legacy contracts only [game; ref: QuantumWake].
+- **Law:** `CrimeStat Rating Increased:`, `Crime Committed:` (the victim on a second line),
+  `<name> committed <crime> against you:`, `Fined <n> UEC:`, `Vehicle Impounded:`, `Monitored Space
+  Down:` / `Restored:` [game; ref: sc-log-tracker, CSR].
+- **Ship combat:** a kill is a `<Vehicle Destroyed>` line whose killer id is the user's player id
+  and whose owner is not [seen in samples; ref]; level 1 is crippled, 2 destroyed [seen].
+- **On foot:** a death's item burst starts with the body (`body_01_noMagicPocket_<id>`), and whose
+  body is read from the id the user's last `<AttachmentReceived> ... Port[Body_ItemPort]` gave
+  [seen 2026-12-02]; a burst for another character can also start with a body [seen 2026-12-02].
+- **Not in the log at all** [ref: QuantumWake, CSR, sc-log-tracker]: salvage amounts, cargo aboard,
+  damage, missile warnings and nearby hostiles, kills on foot since 4.3, kill counts inside a
+  contract, the pay of a generator contract, reputation, and which contract is tracked. The
+  dashboard shows a gap for each (DECISIONS VW-5).
 
 ## Making test samples
 

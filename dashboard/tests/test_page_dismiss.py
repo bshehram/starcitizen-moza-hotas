@@ -1,5 +1,5 @@
 """Plan DX, stage DX-P2: the x that dismisses a box, on the page (`.claude/scbot/notes/DX/PLAN.md` §5.8,
-requirements DX-R40 to DX-R51; DECISIONS PG-20; the design design/dismiss/DISMISS.md, option A). Each
+requirements DX-R40 to DX-R51; DECISIONS PG-20; the design's option A). Each
 drawn alert the service sent a `key` with, and the plan note with a `notice_key`, carry an x that asks the
 service to dismiss the box by its key (`POST /api/dismiss`, `{"key": ...}`) through change(); the box goes
 when a message without it arrives. The toast's x hides the toast. The service side is stage DX-S's

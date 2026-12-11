@@ -135,7 +135,7 @@ The PNGs are 4-bit palette images: one color (`#E4ECF2`) in 16 opacity steps on 
 ground, made for the page's dark panel. MOZA's sample readings are painted out: the numbers
 ("65535", "0", "32767"; the axis words X and Y beside two of them stay), and the two lit level bars
 are dimmed to match the unlit ones. So are MOZA's captions "Right Module" and "Left Module"
-(since 2026-12-01, `design/rig/PASS.md` D6): the page prints its own above each diagram. The
+(since 2026-12-01): the page prints its own above each diagram. The
 printed cards keep them all (`READINGS` in `tools/regen_cards.py` lists what is painted out). The
 device's own engravings stay as drawing: A1 to A4, the knob's 1 to 5, the lever detents, "Slider"
 and "Dial" are raster and under 18 px at some scales, and each fact they carry is also in the page's
@@ -280,8 +280,8 @@ After the second review (2026-11-28); no field changed meaning, so still schema 
 
 Every action of the installed game, grouped as its Keybindings menu groups them, each marked bound
 (and to which control of the rig) or not, and for the ship groups the controls with room for one
-more. The design and its reasons are in [`design/actions/ACTIONS.md`](design/actions/ACTIONS.md) (§5);
-this is the file as built.
+more. Its decisions and their reasons are in [`DECISIONS.md`](DECISIONS.md), section 9 (AC-1 to
+AC-7); this is the file as built.
 
 - **Written by** `python tools/gamedata.py actions` (`--check` builds in memory, writes nothing, and
   exits 10 when the file would change; `--p4k`, `--mapping`, `--rig`, `--out`, `--time-limit`). From
@@ -333,7 +333,7 @@ this is the file as built.
 `unnamed: true`), `scope`, `counts`, then, except on `off` groups, `modes` (`{live, dead, unknown}`
 copied from `rig.json`'s `maps`, or null when it has no entry) and `room`, then `actions`.
 
-**`room`** (ACTIONS.md §5.4): `{known, buttons: {free, maybe}, axes: {free, maybe}}`, rig row ids, a
+**`room`**: `{known, buttons: {free, maybe}, axes: {free, maybe}}`, rig row ids, a
 `maybe` as `{row, modes}`. `free` is a row with nothing bound, or one idle in every mode the group is
 live in; `maybe` hangs on a cell the docs leave unknown; `known` is false when the rig data knows no
 live mode for the group, and then only the rows with nothing bound are listed. A row that carries a

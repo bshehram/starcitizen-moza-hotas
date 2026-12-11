@@ -1,6 +1,6 @@
 /* The dashboard's stylesheet: direction B, "Avionics" (the user's pick, 2026-11-27).
 
-   From the tracked mockup (dashboard/design/avionics/): its custom properties, fonts, status strip,
+   From the chosen mockup: its custom properties, fonts, status strip,
    alerts, feed, corner-bracketed panes, segmented meters, the views and the terminal pane. Changed
    from the mockup: nothing is smaller than 18 px (its 14 px capital labels are 18 px here), meters
    are set from script (`--v`, the content policy forbids inline styles), and the views are laid
@@ -11,7 +11,7 @@
    amber, red and green only for states, always with a shape and a word. Two looks, dark and
    light, from the same tokens (light-dark() pairs in /theme.css); alerts keep the dark one.
 
-   The page, chosen by the frame's shape (BUILD-HISTORY §11; the frame is the window unless page.orientation
+   The page, chosen by the frame's shape (the frame is the window unless page.orientation
    forces a layout on a window of the other shape: "The frame" below):
      landscape (1920x1080)  the strip runs the full width; alerts across the top of the view; the
                             view; the feed at the bottom. Terminal on: a 780 px column down the
@@ -36,7 +36,7 @@
 
   /* color. The 13 derived colors are theme.derive((0, 0, 255)) in scdash/theme.py, the default
      base, in the dark look. /theme.css, linked after this sheet, sets them again for the base and
-     the appearance in data/config.json (design/theme/THEME.md, design/settings/SETTINGS.md): each
+     the appearance in data/config.json: each
      as light-dark(<light look>, <dark look>), with the color-scheme of the appearance on :root, so
      these values and this color-scheme show only when that sheet did not load. A test compares
      them with the module: change them by running it, not by hand. Every text color is 7:1 or
@@ -206,7 +206,7 @@ button, input { font: inherit; color: inherit; }
 }
 
 /* ------------------------------------------------------------------- shell */
-/* The frame (design/settings/SETTINGS.md, "Layout"). The page is laid out in ".stage", the query
+/* The frame. The page is laid out in ".stage", the query
    container "page": every page-level query below asks the frame, never the window, for its shape,
    and lengths that follow the window are lengths of the frame (cqw, cqh). Normally the frame is the
    window. With a layout forced on a window of the other shape it is the side monitor's page that
@@ -307,7 +307,7 @@ body { position: relative; }
 .sw__b[aria-busy="true"], .pick[aria-busy="true"], .qmin[aria-busy="true"], .qdel[aria-busy="true"], .pbtn[aria-busy="true"] { opacity: .55; cursor: progress; }
 .sw__b:focus-visible, .pick:focus-visible, .qmin:focus-visible, .qdel:focus-visible, .pbtn:focus-visible, .qinput:focus-visible {
   outline: 2px solid var(--c-accent); outline-offset: 2px; }
-/* The settings gear (design/settings/SETTINGS.md, "The gear", stage S3): the last thing in the strip,
+/* The settings gear (stage S3): the last thing in the strip,
    after the switcher and 10 px apart from it, since it is not a view. The strip's cell stays .sw (a
    <div> now); the <nav> of views inside it takes no box, so every rule above for .sw holds, and the
    gear's previous sibling is the <nav>, so .sw__b + .sw__b does not join it to the switcher. Quiet
@@ -404,7 +404,7 @@ body { position: relative; }
    ship's everyday states keep one line), 24 px (--s-5) in the narrow block below. The band's own
    padding moves with it, so the first cell's words stay at --pad, in line with the strip's. The
    first cell is MODE's (stage M3), with Flight in it as a second row, and Gear holds VTOL's row (M3's
-   rework, design AB: design/modes/MODE-CELL.md), so the band keeps the lines above for every MODE
+   rework, design AB), so the band keeps the lines above for every MODE
    word, the longest values included (dashboard/CLAUDE.md, "Measured (the ship band, stage M3)"). */
 .band { grid-area: band; display: flex; flex-wrap: wrap; align-items: stretch; min-width: 0;
         --rd-pad: 20px;
@@ -542,7 +542,7 @@ body.is-offline .band { display: none; }
 .toast .i { font-size: 24px; color: var(--c-warn); stroke-linejoin: round; margin-top: 1px; }
 
 /* ------------------------------------------------------- the settings pop-up
-   design/settings/SETTINGS.md, "The pop-up" (stage S3; settings.css part 4 there is the reference).
+   Stage S3.
    A modal <dialog> outside the frame: always drawn at full size, in the middle of the window, so it
    is sized by the window, through --win-w and --win-h (the window, divided by the very large
    window's zoom, which the pop-up is drawn at as the rest of the page is). The desk panel's surface
@@ -619,7 +619,7 @@ body.is-offline .band { display: none; }
 /* a short window: the parts sit closer, so the whole pop-up (four parts since stage S4) is in sight on
    the side monitor in landscape (1080 px high), the "No connection" notice included, and without the
    notice in a 950 px browser tab; shorter, it scrolls inside itself (stage S4 moved the line from
-   800 px to 1200 px: the user's answer, design/settings/S4-terminal-switch.md, "Decisions" 3) */
+   800 px to 1200 px: the user's answer) */
 @media (max-height: 1200px) {
   .set__part { padding: var(--s-4) var(--s-5); gap: var(--s-2); }
   .set__head { padding: var(--s-2) var(--s-4) var(--s-2) var(--s-5); }
@@ -675,7 +675,7 @@ body.is-offline .band { display: none; }
 /* ------------------------------------------------------------- signal surfaces
    A part of the page drawn on one of the fixed fills: an alert of any tone (the "no connection"
    banner is one), the refused-change toast, the strip's red cell, the failed-preflight view and its
-   feed. They keep the dark look in both looks (design/settings/SETTINGS.md): inside them every
+   feed. They keep the dark look in both looks: inside them every
    token resolves to its dark half, so red, amber and green, their fills and the text are exactly
    the dark look's, to the pixel. A fixed fill (--c-warn-tint, --c-bad-tint, the hatching, the
    failed-preflight colors, --c-on-bad) belongs only inside one of these: a static test says so.
@@ -728,7 +728,7 @@ body.is-offline .band { display: none; }
 .plan-note span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
 /* ------------------------------------------- the x that dismisses a box (plan DX, stage DX-P2)
-   The design: design/dismiss/DISMISS.md and dismiss.css there, option A (the user's choice, Dec 9: the
+   The design's option A (the user's choice, Dec 9: the
    gray glyph alone at rest, its cell under the mouse); DECISIONS PG-20. One button style, .dismiss, the
    last child of the box it closes: an alert of the band (in full or as a line), the toast, the plan note.
    Its hit area is 44 px wide, placed where no text of the box is, so no box grows and no text moves; the
@@ -987,7 +987,7 @@ body.is-offline .band { display: none; }
                     border-bottom: 2px dotted var(--c-line-2); transform: translateY(-4px); }
 .ctl__item dd { order: 2; flex: 0 1 auto; min-width: 0; font-size: var(--t-s); font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
                 font-stretch: var(--w-cond); text-align: right; overflow-wrap: break-word; }
-/* the controls block's type steps (DECISIONS PG-14; PICKS.md "The controls block's type steps"): when a
+/* the controls block's type steps (DECISIONS PG-14): when a
    view runs short of room, app.js fit() writes data-step="18", "16", "14" or "12" on the block (its
    data-shrink, CTL_SHRINK, is the steps' level, above every data-cut) before anything else gives way,
    and each step re-scopes the block's two type tokens, so the title, the "+N more" count, each control's
@@ -1028,8 +1028,8 @@ body.is-offline .band { display: none; }
 .read__sub .meter { width: 70px; height: 8px; --seg: 5px; --gap: 2px; flex: none; }
 .read__sub .num { color: var(--c-text-3); }
 
-/* Mining's cards without a plan (plan T277 §4.6; the rules of design/picks/picks.css this markup
-   uses, PICKS.md S1 and S4): the line over the cards with the switch, a card's new lines, the half
+/* Mining's cards without a plan (plan T277 §4.6; the rules of the design's stylesheet this markup
+   uses): the line over the cards with the switch, a card's new lines, the half
    card, two or three cards to a row by the view region's width (never the window's), the cards of
    one row lined up (subgrid), and with no place the note and the look-alike sentence. */
 .ores__top { display: flex; align-items: center; gap: var(--s-4); min-width: 0; min-height: 44px; margin-top: calc(-1 * var(--s-2)); }
@@ -1055,7 +1055,7 @@ body.is-offline .band { display: none; }
 .ofacts__col:not(:has(.ofact:not(.is-cut))) { display: none; }
 .ofacts:has(> .ofacts__col:only-child) { grid-template-columns: minmax(0, 1fr); }
 
-/* T536: an ore's best spots (DECISIONS PG-21; design/bestspots/DESIGN.md, option B, its bestspots.css taken
+/* T536: an ore's best spots (DECISIONS PG-21; the design's option B, its stylesheet taken
    in, with the build's wrapper): the spot list across a card under the two columns (in FOUND's place, a kind
    the fit drops and puts back whole at FOUND's level), and in the ore table under an open row's second line.
    No new color, type size or line width: every value is a token the stylesheet already has. */
@@ -1090,8 +1090,8 @@ body.is-offline .band { display: none; }
 .bsl__share { color: var(--c-text); }
 .bsl__ref { overflow: hidden; text-overflow: ellipsis; }
 
-/* T552, T559: an ore's mining modules, the MODULES line (DECISIONS PG-22; design/modules/DESIGN.md, option B
-   "ladder", its modules.css taken in). On a card an .ofact (the label column and value type of SELL, CRAFTS,
+/* T552, T559: an ore's mining modules, the MODULES line (DECISIONS PG-22; the design's option B
+   "ladder", its stylesheet taken in). On a card an .ofact (the label column and value type of SELL, CRAFTS,
    QUALITY, MOST), a kind of line the fit drops and puts back whole at 2.75, the first column's last line. On a
    full card the ladder: the set on its line, then each rung on a line of its own; a rung too long for the
    column wraps between words, never inside a name, a tag or a figure. On a half card the set alone. Under the
@@ -1281,7 +1281,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .dest__since { margin-top: var(--s-2); color: var(--c-text-3); font-size: var(--t-s); }
 /* In portrait (the page's orientation, not the view's shape: P-on's view is wider than tall) the clock goes
    under the name and its sub lines, on one row under a hairline (label, figure, "since ..."), so the name has
-   the pane's whole width (DECISIONS PG-15, design/type/TYPE.md "Portrait (C)"; plan T390 TY-R13). The row wraps
+   the pane's whole width (DECISIONS PG-15; plan T390 TY-R13). The row wraps
    only where it is narrower than its three parts; the figure keeps its size. In landscape the clock stays beside. */
 @container page (orientation: portrait) {
   .dest { flex-direction: column; align-items: stretch; gap: var(--s-4); }
@@ -1439,7 +1439,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .idle__next .next { margin-top: var(--s-3); }
 .idle__none { margin-top: var(--s-3); color: var(--c-text-3); }
 .idle__last { padding: var(--s-4) var(--s-5); --fill: var(--c-pane); min-width: 0; }
-/* The last known values (T539 stage K2), as drawn in design/idle/idle-last.css (T543, variant 2, the
+/* The last known values (T539 stage K2), as the design drew them (T543, variant 2, the
    user's choice of Dec 9), its rules moved here as they are. The strip's aUEC cell while the game
    starts (the hand-over): the last figure one step down from live text, the time in its key. */
 .si--last > b { color: var(--c-text-2); }
@@ -1509,7 +1509,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .app[data-view="reference"] .view { padding-top: 12px; padding-bottom: 12px; }
 .app[data-view="reference"]:not(.has-alerts) .tops { padding-top: 0; }   /* no alert: the rows get the room */
 .v.v--reference { height: 100%; min-height: 0; gap: 0; }
-/* --rig-arr names the arrangement for app.js's fit() (design/rig/PASS.md, D2 and D4): duo (terminal
+/* --rig-arr names the arrangement for app.js's fit(): duo (terminal
    on: the diagram beside its rows, or above them where that draws it larger), wide (landscape, terminal
    off), tall (portrait, terminal off), narrow (under 860 px) */
 .rig { --t-cap: 18px; --t-s: 18px; --t-m: 21px; --t-l: 26px; --rig-arr: duo;
@@ -1592,7 +1592,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .dn.is-sel:not(.dn--em) { background: var(--c-text); color: var(--c-bg); outline: 0; }
 /* A number whose job changes in the chosen mode also gets a ring, 2 px of the accent 2 px off the
    disc: a cue that is not a color, so the mark holds on a rig near a status color and in both looks
-   (the user's yes, 2026-11-28; design/settings/SETTINGS.md, "The rest of the light look"). Pointed
+   (the user's yes, 2026-11-28). Pointed
    at or opened, its ring is 4 px, a step wider than a plain number's 3 px. An axis word keeps its box. */
 .dn--em:not(.dn--axis) { box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 4px var(--c-accent); }
 .dn--em.is-hot:not(.dn--axis), .dn--em.is-sel:not(.dn--axis) { box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 6px var(--c-accent); }
@@ -1629,7 +1629,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
          min-height: var(--bh); line-height: var(--bh); }
 .rr__f { min-width: 0; font-size: var(--rr-f); font-stretch: var(--w-semi); color: var(--c-text); }
 /* where the control is: on the job's line when it is whole there, else on a line of its own, never
-   cut (plan T395, DECISIONS RG-7; design/rig/PASS.md D2's rule for stacked rows, now every row's). A
+   cut (plan T395, DECISIONS RG-7; once the rule for stacked rows, now every row's). A
    name wider than the row's whole line wraps onto a second line. */
 .rr__h { flex: 0 1 auto; max-width: 100%; min-width: 0; overflow-wrap: break-word;
          font-size: var(--rr-h); line-height: 20px; font-stretch: var(--w-cond); letter-spacing: .02em; color: var(--c-text-3); }
@@ -1661,8 +1661,8 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rr--sel, .rr--sel.is-hot { background: var(--c-pane-2); outline: 1px solid var(--c-accent); outline-offset: -1px; }
 .rr--sel .rr__f { color: var(--c-text); }
 .rr--sel .rr__n { box-shadow: 0 0 0 2px var(--c-accent); }
-/* under Mining or Salvage, a row that does nothing there (rr--line) shows no place and no mode's name
-   (design/rig/PASS.md, D1); its job takes one line where it fits and more lines where it does not,
+/* under Mining or Salvage, a row that does nothing there (rr--line) shows no place and no mode's name;
+   its job takes one line where it fits and more lines where it does not,
    never cut (plan T395, DECISIONS RG-7); opened, it is drawn with them */
 
 /* a page's notes: under the diagram in the near-square shapes, under the rows in the two roomy
@@ -1698,7 +1698,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .fg .rr:hover { background: var(--c-pane-2); }
 .find__none { padding: var(--s-5) 10px; color: var(--c-text-2); font-size: var(--t-l); font-stretch: var(--w-semi); }
 
-/* The diagram above its rows (app.js fit(), design/rig/PASS.md D2): in the terminal-on arrangement,
+/* The diagram above its rows (app.js fit()): in the terminal-on arrangement,
    where it draws the diagram larger. fit() measures it with the rows' own height, then holds the
    diagram's row at its art (--dg-h) and gives the rows the rest (--rows-h). A hint is never cut: it
    takes a line of its own. The page's notes go under the rows, where they fit. */
@@ -1709,7 +1709,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   .rig__body--stack .rr-list { columns: 2; column-gap: var(--s-6); }
   .rig__body--stack .rr-list .rr--brk::before { display: none; }
 }
-/* No arrangement holds the diagram's floor (app.js fit(), PASS.md D4): the section scrolls as a whole,
+/* No arrangement holds the diagram's floor (app.js fit()): the section scrolls as a whole,
    the diagram at its floor or larger (its row held at the art, --dg-h), its rows under it, as under
    860 px (where fit() always does this) */
 :root[data-terminal] .rig.rig--scroll { overflow-y: auto; }
@@ -1728,7 +1728,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   .tabs { gap: 8px; }
 }
 @container page (orientation: landscape) {                                     /* landscape, terminal off: wide and short */
-  /* only with the room for it: a view region 640 px high or more (PASS.md D4); under that (a 1280x720
+  /* only with the room for it: a view region 640 px high or more; under that (a 1280x720
      tab) the section is laid out and set as with the terminal on */
   @container view (height >= 640px) {
     /* the rows column 60 % (the diagram 40 %) unless fit() narrows it to give a diagram under its
@@ -1787,7 +1787,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 }
 
 /* THE RIG REFERENCE: THE GAME'S ACTIONS (Find's second list) ------------------------------------ */
-/* design/actions/ACTIONS.md §6 and its mockup's actions.css, in the page's tokens: no new color,
+/* As the design drew it, in the page's tokens: no new color,
    nothing under 18 px, no inline style (a rail bar's --fill is set from script). */
 /* Find's bar: the two lists it can show */
 .seg { flex: none; display: flex; }
@@ -1926,7 +1926,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rr__chips--col .rchip__dev { margin: 4px 0 0; }
 .rr__chips--col .rchip__dev:first-child { margin-top: 0; }
 
-/* the list's states (ACTIONS.md §6.6, stage C2): the source line amber with its triangle, the
+/* the list's states (stage C2): the source line amber with its triangle, the
    notices under the keys (amber with the triangle, red with the octagon, each with its sentence),
    the "gone since" line, and the Controls list's count of what matches */
 .act__src--warn { color: var(--c-warn); }
@@ -2000,7 +2000,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   .step, .obj, .ref, .leg__why { line-height: 1.35; }
 }
 /* ---- the roomy shapes, view by view: the panes take the room, the figures the user acts on grow
-   first (BUILD-HISTORY §11: numbers acted on get the largest type). Steps by the region's shape, never a
+   first (numbers acted on get the largest type). Steps by the region's shape, never a
    scale that follows the window. */
 /* tall (portrait, terminal off, about 1000 x 1300 to 1700): one column where two sat side by side */
 @container view (aspect-ratio <= .85) {
@@ -2197,7 +2197,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 }
 
 /* ----------------------------------------------------------- the scan readings list
-   design/scan/SCAN.md, the stylesheet design/scan/scan.css as it is: one block, used on the Mining
+   The design's stylesheet as it is: one block, used on the Mining
    view and on the Salvage view. A sorted list in columns: the number, what it is, how many. It uses
    the page's tokens only (no color or size of its own), and nothing in it is under 18 px. */
 
@@ -2342,8 +2342,8 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 body.is-offline .app > :not(.offline) { opacity: .3; }
 
 /* ------------------------------------------------------------- the picker (plan T277 stage P4b)
-   PICKS.md S2 (the ore table), S3 (the place chooser) and S5 (the desk panel's Picked), taken from
-   design/picks/picks.css as drawn: no new color, type size or line width. */
+   The ore table, the place chooser and the desk panel's Picked, taken from
+   the design's stylesheet as drawn: no new color, type size or line width. */
 /* the view's head tools: the "Ores" button; the small and quiet buttons */
 .act__tools { display: flex; align-items: center; gap: var(--s-3); flex: none; margin-left: auto; }
 .act__head .chip + .act__tools { margin-left: 0; }
@@ -2482,8 +2482,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 @container view (min-width: 1040px) { .colh1 { display: inline-flex; } .colh2-crafts { display: none; } }
 @container view (min-width: 1700px) { .colhw { display: inline-flex; } }
 
-/* ------------------------------------------------------------- the contract table (stage CB2 part B1;
-   design/updates/combat/COMBAT.md, "Layout"): the ore table's component (.otab, .orow, .colh, .tick, .seg)
+/* ------------------------------------------------------------- the contract table (stage CB2 part B1):
+   the ore table's component (.otab, .orow, .colh, .tick, .seg)
    with its own columns, as a layer over the view region only (U93) */
 .otab--fam .otab__bar { row-gap: var(--s-2); }
 .otab--fam .otab__cols, .otab--fam .orow {
@@ -2506,7 +2506,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .otab--fam .orow__q .seg { max-width: none; flex-wrap: wrap; }
 .otab--fam .orow__q .seg__b { gap: var(--s-1); }
 .seg__b .crow__mark { margin-left: 2px; }
-/* stage CB2 part B2: the table's line for picks it no longer has (COMBAT.md `t7`): the fixed caption and `left_out` */
+/* stage CB2 part B2: the table's line for picks it no longer has: the fixed caption and `left_out` */
 .otab__left { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); display: flex; align-items: center; gap: var(--s-2); }
 .otab__left .i { font-size: 20px; color: var(--c-text-3); }
 @container view (min-width: 1040px) {
@@ -2530,8 +2530,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .otab__brk { flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--s-2)); }
 .otab--fam .otab__bar > .pbtn--quiet { margin-left: auto; }
 
-/* ------------------------------------------------------------- the goods table (stage CG2 part B1;
-   design/updates/cargo/CARGO.md, "Each element": the goods table; its cargo.css): the ore table's component with
+/* ------------------------------------------------------------- the goods table (stage CG2 part B1):
+   the ore table's component with
    its own columns, as a layer over the view region only (U111). Line 1: tick, Goods, Margin, Buy at, Sell at; line 2
    the here line (at a place) and the systems. From 1700 px the here line stands as two columns, Buy here and Sell
    here, on line 1 (`.otab--here`: only at a place); the second line keeps the systems. */
@@ -2565,8 +2565,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .otab--goods .otab__bar > .pbtn--quiet { margin-left: auto; }
 
 /* ------------------------------------------------------------- AC3 part T: the blueprint table (the component's fourth spec)
-   design/updates/crafting/crafting.css, the block "the blueprint table" (the two rules of an open row left out: rows do not
-   open, D2). Columns: the tick | Blueprint (name, under it kind · slot · size) | Needs (two lines) | Quality | Time | From.
+   The design's stylesheet for the table (the two rules of an open row left out: rows do not
+   open). Columns: the tick | Blueprint (name, under it kind · slot · size) | Needs (two lines) | Quality | Time | From.
    The search box in the bar is the rig Find's `.find__box`. Needs and Quality are quiet heads that cannot be chosen. */
 .otab--bp .otab__cols, .otab--bp .orow {
   grid-template-columns: 48px minmax(0, 1.15fr) minmax(0, 1.35fr) calc(4 * var(--t-cap)) calc(5 * var(--t-cap)) minmax(calc(8 * var(--t-cap)), .6fr); }
@@ -2583,8 +2583,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .otab__find { flex: 1 1 260px; height: 44px; }
 .otab__find input { flex: 1; min-width: 0; border: 0; background: none; color: var(--c-text); font: inherit; font-size: var(--t-s); outline: none; }
 
-/* ------------------------------------------------------------- AC3 part V: the Crafting view (CRAFTING.md "Layout":
-   Crafting, a card). design/updates/crafting/crafting.css, the blocks "the Crafting view", "the needs", "FROM", "the
+/* ------------------------------------------------------------- AC3 part V: the Crafting view (a card)
+   The design's stylesheet, the blocks "the Crafting view", "the needs", "FROM", "the
    two actions" and the file's last block (a full card's fourth column), as written. A card is a sibling of Mining's
    .ore: the line over the cards, full cards (one or two, side by side from 1500 px), half cards from three (two to a
    row, four from 1500 px); a FROM row drawn as text (no way into the contract table) is quiet and takes no click. */
@@ -2668,8 +2668,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .frow--text { cursor: default; }
 .frow--text:hover { color: var(--c-text-2); }
 
-/* ------------------------------------------------------------- AC3 part L: Now's and Idle's new lines (CRAFTING.md
-   "Layout": Now, Idle). design/updates/crafting/crafting.css, the blocks "Now" and "Idle", as written. Now's injury
+/* ------------------------------------------------------------- AC3 part L: Now's and Idle's new lines
+   The design's stylesheet, the blocks "Now" and "Idle", as written. Now's injury
    line is Combat's own line (`act__next act__next--warn`), here a block of its own with no padding; the craft lines
    sit in the "Picked" block's list. The fleet block has the "Last known" pane's look, its rows on one three-column
    grid (the mark, the ship, the text). A row's text wraps onto a second line and is never cut (the AC3 brief wins
@@ -2733,9 +2733,9 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 /* T296: a spot 2 px shorter, so Pyro's 38 spots fit landscape with the terminal on in a seat without scrolling */
 .spot { padding: 2px 8px 3px; }
 
-/* ------------------------------------------------------------- S6: the small blocks (plan T277 stage P5)
-   From dashboard/design/picks/picks.css "S6: the small blocks", the rules this markup uses, and the two
-   kinds of line P5 adds so that a date is never what a cut takes (PICKS.md S6). */
+/* ------------------------------------------------------------- the small blocks (plan T277 stage P5)
+   From the design's stylesheet, "the small blocks", the rules this markup uses, and the two
+   kinds of line P5 adds so that a date is never what a cut takes. */
 .hlist { display: grid; gap: 4px; margin-top: var(--s-2); font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-2); }
 .hlist li { display: flex; gap: var(--s-2); align-items: baseline; min-width: 0; }
 .hlist li > span { min-width: 0; }
@@ -2795,7 +2795,7 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .cargo__best .num { color: var(--c-text); font-weight: 500; }
 
 /* ================================================================== the contract tracker (stage TR2)
-   The design's tracker.css (dashboard/design/updates/tracker/), taken in whole but for the ended row's end
+   The design's tracker.css, taken in whole but for the ended row's end
    word, colored by the row's `tone` (ruling U80: --ok, --bad, else muted), never by a class made from a word.
    No new color, size, line width or container. */
 /* ------------------------------------------------------------------ the view */
@@ -2921,8 +2921,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .ppick__when { color: var(--c-text-3); }
 .ppick__wait { color: var(--c-text-2); }
 
-/* ---- Combat with the game's records (UPDATES phase 3, stage CB2 part A; the design
-   dashboard/design/updates/combat/COMBAT.md and combat.css, DECISIONS VW-36): the records' lines, the caution
+/* ---- Combat with the game's records (stage CB2 part A;
+   DECISIONS VW-36): the records' lines, the caution
    band, the records pane, the contract's column, the tally's FIT and RECENT rows, the crime line, the picked
    families' cards. Toned by the model's `tone` keys only (the page's classes, never a word). */
 /* ---- a line of the records: one fact. Toned "warn" by the model's `tone` key, never by a word.
@@ -3034,8 +3034,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
   .cwarn:has(> :nth-child(4)) > .cln { flex: 1 1 auto; max-width: 100%; padding-top: 6px; padding-bottom: 6px; }
 }
 
-/* ================================================================== Cargo with contracts (UPDATES phase 4, stage CG2 part A1)
-   The design dashboard/design/updates/cargo/CARGO.md (DECISIONS VW-41, PG-19), its cargo.css: the hero's two manifest figures,
+/* ================================================================== Cargo with contracts (stage CG2 part A1)
+   The design (DECISIONS VW-41, PG-19), its stylesheet: the hero's two manifest figures,
    the side pane with the manifest and the record, Travel's "Your stops there". Built tokens only. */
 /* ---- the hero's two manifest figures (U100, U115) ---------------------------------------------------- */
 /* T504 (fix 2): "at least" on the figure's own line, before the number, in the text color and the unit's size: "at least 46 SCU".
@@ -3116,8 +3116,8 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
    second line instead of the built one-line cut ("STILL TO DELIV...", "DRAKE GOLE...") */
 .cargo__figs .fig > .cap { white-space: normal; text-overflow: clip; }
 
-/* ================================================================== Cargo with trade (UPDATES phase 4, stage CG2 part A2)
-   The design dashboard/design/updates/cargo/CARGO.md (DECISIONS VW-41, PG-17 as widened), its cargo.css: the goods cards
+/* ================================================================== Cargo with trade (stage CG2 part A2)
+   The design (DECISIONS VW-41, PG-17 as widened), its stylesheet: the goods cards
    (half cards from four goods), buy-here, the session's trades, the plan's switch alone, Selling's row tag. Travel's
    .cg-there is part A1's (above). Built tokens only. */
 /* ---- the goods cards (U106): the picks' card (.ore), a good's lines in .ofacts ------------------------- */

@@ -15,9 +15,8 @@ ran or waiting when it ended reach nothing, and a reset is drawn where it stands
 J, F5: `NewRun`); a pair at a piece's edge and a lone half (D, E: `Pieces`); five failures, and a
 count of failures that ends with its program (H, F6: `Failures`). T108 (2026-11-30): the region in
 portrait is a quarter of the frame's height, from one value of the stylesheet, and landscape is as it
-was (`StaticRules.test_the_portrait_band_is_one_share_of_the_frame_s_height`, `PortraitBand`). Stage S4-B
-(design/settings/S4-terminal-switch.md, tests 15 to 21): the ticket posted with the terminal off (test 1,
-changed on purpose: the design's 16), the reload rule (`SwitchReload`), the switch in the settings pop-up
+was (`StaticRules.test_the_portrait_band_is_one_share_of_the_frame_s_height`, `PortraitBand`). Stage S4-B:
+the ticket posted with the terminal off (test 1, changed on purpose), the reload rule (`SwitchReload`), the switch in the settings pop-up
 (`SwitchInThePopUp`) and its room (`SwitchRoom`).
 
 Every instance is a real service started through `terminal_host.py`, so the program is the running
@@ -1654,8 +1653,8 @@ class PortraitBand(BrowserCase):
 
 # ---------------------------------------------------------------- S4-B: the switch in the settings pop-up
 
-# Stage S4-B (design/settings/S4-terminal-switch.md, "The page", "Tests that must exist" 15 to 21; 16 is
-# TerminalOff.test_1, changed on purpose; 22 is test_page_static.TerminalSwitch). Every scene runs the
+# Stage S4-B (TerminalOff.test_1 changed on purpose; the static part is test_page_static.TerminalSwitch).
+# Every scene runs the
 # stand-in as its program; a scene "off" is one whose config.json says `"enabled": false` beside it.
 SWITCH_HELP = {
     "off": "Off: no Claude, and the views take the terminal's room. On starts Claude in the dashboard's own window. "

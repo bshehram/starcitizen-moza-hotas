@@ -1724,7 +1724,7 @@ def fullest():
 
 
 class ProjectionGate(Case):
-    """UP-R46 (stage RC1): the writer refuses a value of another type or out of bounds in each of the
+    """Stage RC1: the writer refuses a value of another type or out of bounds in each of the
     eleven keys of ruling U126, counts it, and writes the line's other keys; the fullest projection is
     written whole."""
 

@@ -1,5 +1,5 @@
-"""The game's telemetry stream, cleaned into the few readings the page shows (BUILD-HISTORY §4 items 14
-and 15, §5, §12 stage 6).
+"""The game's telemetry stream, cleaned into the few readings the page shows
+(stage 6).
 
 This project's own. It is the one module outside `telemetry*.py` that imports a telemetry
 module, so that the service, which has its own reasons to call `getattr`, can import this one
@@ -26,7 +26,7 @@ never in `State`, `to_dict()`, `state.json` or a session summary, so it cannot m
 session's last-event time or event count (dashboard/CLAUDE.md, "Interfaces from stage 1").
 
 How things are known: what the two recordings of 2026-11-27 show is marked [seen 2026-11-27,
-recordings] (the Golem, the pilot's seat, one quantum jump; BUILD-HISTORY §3). Leaving a seat is in
+recordings] (the Golem, the pilot's seat, one quantum jump). Leaving a seat is in
 neither, so the model is built for both a vehicle part that stops and one that lingers.
 """
 import hashlib
@@ -46,7 +46,7 @@ SETTLE_S = 1.0
 HOLD_S = 10.0
 # The VTOL row (under Gear in the band since M3's rework; a cell of its own before), on a vehicle
 # whose VTOL the stream has shown moving. The one switch for it: the
-# Architect's reading of BUILD-HISTORY §4 item 14, which the lead puts to the user (False hides it).
+# Architect's reading, which the lead puts to the user (False hides it).
 SHOW_VTOL = True
 # "Moving" is a change of the VTOL word within one stay (the vehicle's part, from its first message to
 # the seat left, the stream lost or another vehicle's key): two VTOL words read past the stay's settle
@@ -89,7 +89,7 @@ VTOL = {"RETRACTED": "in", "DEPLOYED": "out", "RETRACTING": "moving", "DEPLOYING
 POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
          ("thrusters", ("power_engines",)),
          ("shields", ("power_shield_generators", "power_shield_emitters")))
-# The master mode (stage M1, dashboard/design/modes/MODES.md §2, "The master rule"). This build's
+# The master mode (stage M1). This build's
 # stream has no field for it [game: the layout of 4.10.201], so it is read from the quantum drive's
 # warning light and the power flags: `warn_qdrv` lit with both shield power flags off and the
 # engines or the power plant on is NAV; `warn_qdrv` OFF with the shield generators, the shield
@@ -145,7 +145,7 @@ MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
 #   a jump.
 JUMP_RULE = ("speed_limiter", "esp", "warn_qdrv", "power_engines", "power_shield_generators",
              "power_shield_emitters")
-# The stream's event that starts the operator mode afresh (MODES.md §2, "The operator rule"; read
+# The stream's event that starts the operator mode afresh (read
 # by stage M2): counted in the model as `seat_entries`, never kept.
 SEAT_EVENT = "ACTOR_ENTER_SEAT"
 # Every reading the model is made from. Since stage M3 the band's key ring no longer counts them all:
@@ -159,8 +159,8 @@ USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class"
         "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
         "power_shield_emitters", "decoys", "noise", "warn_qdrv", "master_mode")
-# The key ring's shown set (stage M3, dashboard/design/modes/MODES.md §2, "The key ring follows what
-# the band shows"): the readings behind the cells the band always draws while it is there (H2, Gear,
+# The key ring's shown set (stage M3; the key ring follows
+# what the band shows): the readings behind the cells the band always draws while it is there (H2, Gear,
 # Flight, Lights, LAMP, Pwr's four lamps, Decoy, Noise), ...
 BAND = ("fuel_hydrogen_frac", "gear", "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
@@ -189,7 +189,7 @@ MASTER_FIELD = ("master_mode",)
 # (relayed by the lead). One ship; a quantum jump and a ground vehicle were not reported.
 MASTER_RULE_CHECKED = True
 # ... and never these, which choose whether the band is drawn and which ship the strip names but
-# show no value of their own (MODES.md §2: a wrong class shows as a wrong name, which the user sees).
+# show no value of their own (a wrong class shows as a wrong name, which the user sees).
 NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class")
 
 
@@ -303,7 +303,7 @@ def _clean(snapshot, vtol_ok, hide_ship):
 # --------------------------------------------------------------------------- the key ring
 
 def shown(model, balance=False, qt=False, vtol=False, master=False):
-    """The names of the readings the band shows for `model` (one `clean()` made), as MODES.md §2's
+    """The names of the readings the band shows for `model` (one `clean()` made), as the design's
     table counts them (stage M3): BAND always while the ship part is there; `balance_auec` while
     the balance is drawn; `fuel_quantum_frac` only while QT's row is drawn; `speed_mps` while the
     ship part's `jump` is False and, while it is not (True, or None: not known), JUMP_RULE's readings
@@ -386,8 +386,8 @@ def _fraction(v):
 
 def _above_zero(v):
     """A fraction that is above 0 once rounded, else None: the quantum fuel, which reads 0 on
-    4.10 when it is sent at all [ref: Starglance FIELDS.md, via BUILD-HISTORY §3] and was never sent in
-    the recordings of 2026-11-27, a quantum jump included [seen, BUILD-HISTORY §3]. So 0 is "not sent",
+    4.10 when it is sent at all [ref: Starglance FIELDS.md] and was never sent in
+    the recordings of 2026-11-27, a quantum jump included [seen]. So 0 is "not sent",
     never an empty tank, and the page draws no QT row for it."""
     return v if v is not None and v > 0 else None
 
@@ -443,7 +443,7 @@ class Readouts:
         self._vtol_moved = False      # the stream has shown this stay's VTOL word change (TM-19)
         self._vtol_word = None        # this stay's last VTOL word read past its settle second
         self._vtol_classes = {}       # the classes whose VTOL it has shown so, oldest first (kept for life)
-        self._events = 0              # stream events taken (counted, not used: BUILD-HISTORY §4 item 15)
+        self._events = 0              # stream events taken (counted, not used)
         self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
         if reader is None:
             reader = telemetry.TelemetryReader(exe_path=exe_path, cache_path=cache_path,

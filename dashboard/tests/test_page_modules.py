@@ -1,5 +1,5 @@
 """Each ore's mining modules on the page, the MODULES line (T552, T559; DECISIONS PG-22;
-design/modules/DESIGN.md, option B "ladder", the user's choice of Dec 9 over A "across"): on a full Mining
+the design's option B "ladder", the user's choice of Dec 9 over A "across"): on a full Mining
 card the ladder at the end of the first column, under SELL (the set on its line, each rung on a line of its
 own), the set alone on a half card, and the line under the ore table's open row. The line gives way at 2.75,
 before the spot list, and costs nothing: in each frame, with one pick and with two, the controls' type and
@@ -8,7 +8,7 @@ every other kind of card line are what they are without the `modules` key (test_
 One service on samples/run_a.log at the arrival at ARC-L4, with no plan; Mining is hand-picked and the ores
 are picked through the service, so the cards and the catalog carry the model's own `modules`
 (scdash/modules.py, T544 stage M). EDIT and PICKER_HOOK (test_page_browser) put on the page the blocks the
-design draws and the service does not send today: the design's invented ones (DESIGN.md, "The words"), a
+design draws and the service does not send today: the design's invented ones, a
 hand, ROC and unknown ore, a mass, and an older payload with no `modules` at all. Each check compares the
 drawing with the words want() makes from the block the page was given (the design's words): the page
 ranks nothing and invents no figure.
@@ -38,7 +38,7 @@ HAND = "Mined by hand, not with the ship laser: no module applies"
 VEHICLE = "Mined with a ROC or ATLS GEO, not with the ship laser: no module applies"
 R = "Rieger-C3"
 
-# The design's blocks (DESIGN.md, "The words"; invented, as the design's capture used them)
+# The design's blocks (invented, as the design's capture used them)
 GOLD = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None,
         "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 1.38, "fire": None},
                    {"modules": ["Surge", "Surge"], "ratio": 2.46, "fire": ["Surge", "Surge"]}]}
@@ -370,7 +370,7 @@ class ModulesInTheBrowser(unittest.TestCase):
         """The ladder made narrower, a pixel step at a time, from the column's width to its widest piece:
         every rung stays in sight, whole and on a line of its own below the one before; no name, tag or
         figure is cut or painted past the value's box; the set stays whole and first; and on the way down a
-        rung wraps onto a second line (as in a two-card row's first column, DESIGN.md). In P-on, where one
+        rung wraps onto a second line (as in a two-card row's first column of the design). In P-on, where one
         pick draws the ladder."""
         self.frame(*FRAMES[0][1:])
         for name, block in (("two rungs", GOLD), ("longest names", LONG)):
@@ -495,7 +495,7 @@ class ModulesInTheBrowser(unittest.TestCase):
                                                                    " (rungs %s)" % ",".join(rungs) if rungs else "", r["step"]))
                 self.snap("mining%d_%s" % (picks, name))
                 if picks == 1 and name == "P-on":
-                    # the user's own frame (portrait, the terminal on): the line with both rungs (DESIGN.md, the fit table)
+                    # the user's own frame (portrait, the terminal on): the line with both rungs (the design's fit table)
                     self.assertIn("modules", on, "one pick, P-on: the line gave way")
                     self.assertEqual(rungs, ["2/2"], "one pick, P-on: both rungs")
 
@@ -637,7 +637,7 @@ class ModulesInTheBrowser(unittest.TestCase):
     def test_11_the_line_costs_nothing_in_any_frame(self):
         """In the four frames, with one pick and with two, with the model's own blocks and with the design's
         two-rung ones: the controls block's type is what it is without the `modules` key, and every other
-        kind of card line drawn without the key is drawn with it, no more and no fewer (DESIGN.md, B at 2.75:
+        kind of card line drawn without the key is drawn with it, no more and no fewer (the design's B at 2.75:
         the ladder stands beside the second column and gives way before the spot list). Where the line itself
         shows is printed, not asserted."""
         variants = (("without", ["older"]), ("the model's", None), ("two rungs", [GOLD, QUAN]))

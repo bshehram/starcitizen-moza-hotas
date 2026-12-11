@@ -3,7 +3,7 @@
     python dashboard/tests/sanitize.py <log> --lines 1-30,3473-3480 [--grep REGEX] [--after N] > sample.log
 
 A log line can carry the user's handle, the Windows user name, the PC's name, the account id,
-the character and player ids, session ids, server addresses and other players' names (BUILD-HISTORY §8).
+the character and player ids, session ids, server addresses and other players' names.
 This replaces all of them, and every other id too:
 
 - player names (the user's and anyone else's, learned from the whole log) -> Pilot_Example,
@@ -66,7 +66,7 @@ NAME_CONTEXTS = [
     r"<Actor Position Divergence> \[([^\]]+)\]",
     r"child id = \d+ name = (\S+) to unblock",
     r"localClient \[([^\]]+)\]",
-    # Stage 3, the law notices (SURVEY.md §4) [game text, not yet seen in a log]: a player who
+    # Stage 3, the law notices [game text, not yet seen in a log]: a player who
     # commits a crime against the user, and the victim of the user's own crime, which the game
     # puts on the notice's second line ("Crime Committed: Assault" / "against <name>: ").
     r"\"([^\"\s:]+) committed [^\"\n]*? against you",

@@ -1,5 +1,4 @@
-"""Stage CG2 part B2 (dashboard/UPDATES.md phase 4, UP-R44's ways in; design/updates/cargo/CARGO.md "Each element":
-Buy here and "Picked"; design/updates/tracker/TRACKER.md "C, Picked" `c-full`; rulings U111, U113): the goods table's
+"""Stage CG2 part B2 (rulings U111, U113): the goods table's
 ways in, and "Picked"'s GOODS group whole.
 
 - "Picked"'s GOODS group: the picked goods' keys joined by ", " on up to two lines (whole in the line's title), the
@@ -204,7 +203,7 @@ class GoodsWaysInTheBrowser(unittest.TestCase):
         self.assertEqual(self.page.js("window.__trk.errs"), [], "no error on the page")
         self.assertEqual(self.page.js("window.__guard.markup"), [], "no markup from text")
 
-    # --- "Picked"'s GOODS group (TRACKER.md c-full, CARGO.md "Picked")
+    # --- "Picked"'s GOODS group
     def test_picked_draws_the_goods_the_text_and_the_left_out_line(self):
         words = ", ".join(SIX)
         self.show("now", self.now, self.picks(SIX))

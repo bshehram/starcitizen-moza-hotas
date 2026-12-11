@@ -34,9 +34,9 @@
   const QUICK_LABEL = "Timer";         // a quick timer's name when none is typed
   const MAX_OTHER_TIMERS = 3;          // timers listed under the Now view's countdown
   const MAX_ORES = 3;                  // ores drawn on the Mining view (the rest are named)
-  const MAX_PICKS = 6;                 // picked ores, all drawn: past MAX_ORES as half cards (PICKS.md S1)
+  const MAX_PICKS = 6;                 // picked ores, all drawn: past MAX_ORES as half cards
   const CTL_KEEP = 6;                  // controls kept in a crowded view (the table's order); the rest go first (Mining: after its cards' lines)
-  // The controls block's type steps (DECISIONS PG-14, PICKS.md "The controls block's type steps"): before
+  // The controls block's type steps (DECISIONS PG-14): before
   // anything else gives way the fit steps the block's text down through these sizes, the 12 px floor the
   // user's; each step is a unit of the fit at CTL_SHRINK, above every data-cut of a view with the block.
   // style.css holds a `.ctl[data-step="N"]` rule for each N, and the static tests hold the two together.
@@ -352,7 +352,7 @@
 
   // ---------------------------------------------------------------- the base color
 
-  /* The page's colors come from /theme.css alone (design/theme/THEME.md): the message names the
+  /* The page's colors come from /theme.css alone: the message names the
      current sheet's revision (service.theme.rev) and carries no color, and the page derives
      nothing. The applied revision is the --theme-rev the applied sheet sets (style.css sets
      none, so a /theme.css that did not load reads as ""). When the wanted one differs, a link to
@@ -412,7 +412,7 @@
 
   // ---------------------------------------------------------------- the frame
 
-  /* The page's layout, page.orientation (design/settings/SETTINGS.md, "Layout", stage S2). The
+  /* The page's layout, page.orientation (stage S2). The
      stylesheet lays the page out in the frame (.stage) and fits a layout forced on a window of the
      other shape by itself, from data-orient on <html>, which the served page already carries: so
      the first paint is fitted, and a fault here cannot leave the page blank. The script only sets
@@ -619,7 +619,7 @@
      says only "No new readings", with the triangle, while the block is stale; the block's `verified`
      is not drawn (T221, DECISIONS VW-10: the page shows what things do, never whether they were
      checked in a ship). Since M3's rework
-     (design/modes/MODE-CELL.md, the user's choice AB) two cells hold two rows each, in the H2 cell's
+     (the user's choice) two cells hold two rows each, in the H2 cell's
      form: Flight is a row under MODE in the first cell, and VTOL a row under Gear, shown and hidden
      as QT's is, so the band keeps the line counts it had before MODE came. A row (`rd__row`, a span
      with display: contents) takes its own tone class, never its cell's. The band is drawn before the view, whose
@@ -659,7 +659,7 @@
     box.classList.toggle("rd__v--none", !text);
   }
 
-  /* The hand-over (T539 stage K2: PLAN §5.8 part 5, design/idle/IDLE-LAST.md "The hand-over", the
+  /* The hand-over (T539 stage K2: PLAN §5.8 part 5, the
      user's yes of Dec 9): while the game runs and no live balance is drawn (the game starting, the
      main menu, a stream that is off or has not sent it yet), the strip's aUEC cell carries the last
      known balance from the payload's top-level `last`, one step down from live text (`si--last`),
@@ -853,7 +853,7 @@
 
   // ---------------------------------------------------------------- alerts (board.alerts only)
 
-  /* The x of a box (plan DX §5.8, DECISIONS PG-20; the look: design/dismiss/DISMISS.md, option A): the
+  /* The x of a box (plan DX §5.8, DECISIONS PG-20; the look: the design's option A): the
      page's #i-x in a 44 px hit area, the last child of the box it closes. The toast's x hides the toast
      (the page's own box). An alert's and the plan note's x ask the service to dismiss the box by the key
      it was sent with (dismissX): the box goes when a message without it arrives, so the page hides
@@ -1026,7 +1026,7 @@
      `data-shrink` (the controls block) has type steps (`data-steps`, CTL_STEPS), each a unit at the
      `data-shrink` level (CTL_SHRINK, above every `data-cut`): taking one writes `data-step="N"` on the
      block and the stylesheet re-scopes its type tokens; a block's steps are taken largest first and
-     are one run, tried back last in the second pass, the smallest first (PICKS.md, PG-14). A block of
+     are one run, tried back last in the second pass, the smallest first (PG-14). A block of
      the view left with nothing to draw takes no room (hollow()). When something stays dropped, the
      view's bottom padding may give up to SNUG_PX so that a dropped block or line comes back whole, and
      never gives for nothing (T524). */
@@ -1270,8 +1270,8 @@
     const cs = getComputedStyle(n), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
     return n.scrollHeight - n.clientHeight < lh / 2;
   }
-  /* Nothing as large as the current objective (DECISIONS PG-15; stage CB2 part A, the design
-     design/updates/combat/COMBAT.md, "Rules a build could get wrong"), on Combat: after the text fit,
+  /* Nothing as large as the current objective (DECISIONS PG-15; stage CB2 part A),
+     on Combat: after the text fit,
      and again after the leads grow back, a tally figure, the tally's ship name, the contract's title
      and the big line of Health or Your ship that is as large as the objective drops to the largest
      type token below the objective's size (read on the objective, so a region's tokens apply), never
@@ -1337,9 +1337,9 @@
                   h("h1", "act__kind", icon(VIEW_ICON[d.name] || "dot"), VIEW_LABEL[d.name] || d.name),
                   d.where ? t("p", "act__where", d.where) : null);
       if (d.tm) n.appendChild(timerChip(d.tm, live));
-      // stage P4b: Mining's way to the ore table, only with a `picks` block (PICKS.md S1); stage CB2 part B2:
-      // Combat's quiet way to the contract table in the same place (COMBAT.md `s4`), opening on the view filter Combat;
-      // stage CG2 part B2: Cargo's quiet way to the goods table (CARGO.md G6, G7)
+      // stage P4b: Mining's way to the ore table, only with a `picks` block; stage CB2 part B2:
+      // Combat's quiet way to the contract table in the same place, opening on the view filter Combat;
+      // stage CG2 part B2: Cargo's quiet way to the goods table
       if (d.tools === "contracts") {
         n.appendChild(h("div", "act__tools", pkButton("pbtn--sm pbtn--quiet", "find", "Contract table", (e) => { if (e.detail < 2) ctOpenTable("combat"); })));
       } else if (d.tools === "goods") {
@@ -1401,7 +1401,7 @@
   /* The contract, as every view draws it. `kind`: "compact" (only the current objective),
      "normal" or "full" (Mission: the current one larger). `stops` replaces the objectives with
      a checklist of a haul's stops (Cargo). */
-  /* Stage TR2 (TRACKER.md, "B"): a block with the tracker's keys gains its first line (`line`, a button
+  /* Stage TR2: a block with the tracker's keys gains its first line (`line`, a button
      that picks the Contracts view by hand; absent with one contract), the pay as the model words it
      (`payout.pay`, its own "aUEC" and "est." in it) in the reward's place, `time.text` and the
      estimate's source once (`est_from`, after the fixed caption "est.:") in the count line, and the
@@ -1557,19 +1557,19 @@
 
   // ---------------------------------------------------------------- the small blocks (stage P5)
   /* With no plan, or where the plan gives no list, Now, Travel, Refinery, Selling, Salvage, Cargo
-     and Idle draw what their models carry from the tables and the picks (plan T277 §4.5, stage P5;
-     the design dashboard/design/picks/PICKS.md S6). Every line, figure and date is the model's; the
+     and Idle draw what their models carry from the tables and the picks (plan T277 §4.5, stage P5).
+     Every line, figure and date is the model's; the
      page adds only its fixed words ("better:", "best", "at", "about", "Sells best:") and the heads.
      Each new block goes before anything its view drew before (NP-R22): its `data-cut` is above the
      view's highest level today and under the controls' type steps (CTL_SHRINK, PG-14). */
-  const HERE_MAX = 4;                  // Now's Here: at most four lines (PICKS.md S6)
+  const HERE_MAX = 4;                  // Now's Here: at most four lines
   const ARRIVE_MAX = 5;                // Travel's On arrival: at most five
   const BEST_MAX = 3;                  // Cargo's Sells best: at most three
   const strList = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string" && x) : []);
   /* One line of a list. `parts` (the model's pieces of a line with several dated figures, which joined
      give the line) draws the line as its pieces, each unbreakable, in a box one line high that wraps
      and hides what wraps: a piece that does not fit whole is not shown at all, so a cut never takes a
-     date (PICKS.md S6); the whole line is the title. Without pieces the line is drawn as given. */
+     date; the whole line is the title. Without pieces the line is drawn as given. */
   function pieceLine(text, parts) {
     const ps = strList(parts);
     if (ps.length < 2 || ps.join("") !== text) return t("span", "", text, 1);
@@ -1592,12 +1592,12 @@
              h("h2", "hblk__h", h("span", "cap", head), asof ? t("span", "asof", asof) : null), kids);
   }
   /* The injury line: the warn icon, "Health" and the model's words on up to two lines. Combat's `health` block is
-     this line, and since stage AC3 part L Now's is too (UPDATES §7.13, UP-R42; CRAFTING.md "Layout": Now): one
+     this line, and since stage AC3 part L Now's is too: one
      function, so the two never drift apart. */
   function healthLine(text) {
     return h("p", "", icon("warn"), h("span", "cap", "Health"), t("span", "", text, 2));
   }
-  /* Now's picked blueprints (stage AC3 part L: UPDATES §7.9, ruling U125; CRAFTING.md "Layout": Now): the model's
+  /* Now's picked blueprints (stage AC3 part L, ruling U125): the model's
      `crafts` (dashboard/STATE.md), its `lines` each one line of the "Picked" block's list (the icon `doc`, cut at its
      end, whole in the title), then "+N more" with the model's `more` alone, only above 0. The lines and their "+N
      more" are one kind (`data-group` "crafts") at 6.7, the first thing Now drops, and a gain from the tables
@@ -1619,7 +1619,7 @@
     return fresh(node, 6.7);
   }
   /* A dated figure and then its place, on one line: the figure and its date never shrink, the place
-     after them is what an ellipsis shortens (PICKS.md, "Rules a build could get wrong"); the whole
+     after them is what an ellipsis shortens; the whole
      line is the title. `keep`: the texts and nodes before the place, spaces included; `at`: the place
      or null (then nothing is shortened). */
   function datedLine(tag, cls, keep, at) {
@@ -1662,7 +1662,7 @@
 
   // ---------------------------------------------------------------- the views
 
-  /* Now (stage P5 adds, PICKS.md S6): with no plan the view leads with the place: the log's ("You are
+  /* Now (stage P5 adds): with no plan the view leads with the place: the log's ("You are
      at"), else, while the message has a `picks` block, the effective place under "Place" with its system
      and its source's words, or "Place not known" and a way to pick one (T435 ruling P1); then the contract and the timers as
      built, then Here (the model's digest `here`, told from the plan's `here` by its `lines` list) and
@@ -1728,7 +1728,7 @@
       }
       return row;
     }));
-    // stage AC3 part L (UPDATES §7.13, UP-R42): an injury that stands, Combat's own line, a block of its own right
+    // stage AC3 part L: an injury that stands, Combat's own line, a block of its own right
     // after the top row; it gives way at 3.1, after the notes and the other timers and before the contract
     if (pkStr(m.health)) out.push(B("health", "act__next act__next--warn now__health", m.health, (d) => cut(healthLine(d), 3.1)));
     const digest = m.here && Array.isArray(m.here.lines) ? m.here : null;      // the tables' digest (stage P5), not the plan's
@@ -1861,7 +1861,7 @@
     return out;
   }
 
-  /* Mining (plan T277 §4.6, the design dashboard/design/picks/PICKS.md S1 and S4). Picked ores
+  /* Mining (plan T277 §4.6). Picked ores
      (`ores_from` "picks"): one to three are full cards, four to six half cards, all drawn. Any other
      list (the plan's targets, the place's own ores): full cards, the first MAX_ORES, the rest named
      on "Also:". The line over the cards is the model's `ores_line`, with the switch between the picks
@@ -1945,7 +1945,7 @@
     return out;
   }
 
-  /* The switch over Mining's cards (PICKS.md S4): the other list, while both a plan's targets and
+  /* The switch over Mining's cards: the other list, while both a plan's targets and
      picks stand (`picks.can_switch`). Null otherwise, and with no `picks` block (an older service). */
   function switchOf(pk) {
     if (!pk || typeof pk !== "object" || pk.can_switch !== true) return null;
@@ -1964,7 +1964,7 @@
   }
 
   /* An ore's card: the built card (name, tier line, Take / Skip, the readings) and its new lines.
-     `half`: the dense form of four to six picks (PICKS.md S1). A hand or ROC ore has one reading
+     `half`: the dense form of four to six picks. A hand or ROC ore has one reading
      with no chance: no meter. */
   function oreCard(o, half) {
     const rule = o.take || o.skip ? h("div", "ore__rule",
@@ -1983,7 +1983,7 @@
       oreFacts(o, half));
   }
 
-  /* A card's new lines (PICKS.md S1): SELL and FOUND in the first column, CRAFTS, QUALITY and MOST
+  /* A card's new lines: SELL and FOUND in the first column, CRAFTS, QUALITY and MOST
      in the second; a half card has SELL, FOUND and CRAFTS only, in one column. MODULES (T552, T559)
      is the first column's last line: the ladder under SELL on a full card, the set alone after BEST
      on a half card (oreFacts below). Each is a kind
@@ -1992,7 +1992,7 @@
      figure, date and name is the model's: the page lays them out with its fixed words. */
   const FACT_CUT = { most: 2.9, quality: 2.8, modules: 2.75, found: 2.7, best: 2.7, spots: 2.7, crafts: 2.6, sell: 2.5 };
 
-  /* An ore's best spots (T525, T536; DECISIONS PG-21; design/bestspots/DESIGN.md, option B), as the
+  /* An ore's best spots (T525, T536; DECISIONS PG-21, option B), as the
      model sends them (`best_spots`, STATE.md "Best spots"): ranked by the model, the page ranks
      nothing and words only its fixed labels. bsOf(x): the block with its spots (three at most), or
      null when it has none to draw (a null, a missing key, no spot), and then the card keeps FOUND as
@@ -2064,7 +2064,7 @@
     v.title = lead + text;
     return v;
   }
-  /* An ore's mining modules (T552, T559; DECISIONS PG-22; design/modules/DESIGN.md, option B), as the model
+  /* An ore's mining modules (T552, T559; DECISIONS PG-22, option B), as the model
      sends them (`modules`, STATE.md "Mining modules"): the modules to fit in the laser
      reference/mining.hand.json names as fitted, one for each of its slots (the Golem Teach's Special's
      Pitman since Dec 10, 2026: two, DECISIONS PG-26; a laser of one slot, as the Hofstede-S1 of PG-24, one), and up to two sets to change to when a rock reads impossible,
@@ -2189,7 +2189,7 @@
   }
 
   /* With no place: the note where the readings list would stand, and the look-alike sentence with
-     it; one block, so the two go together (PICKS.md S1, "No place"). */
+     it; one block, so the two go together. */
   function noPlaceBlock(note, alike, prio, pick) {
     return B("scan", "noplace", { note: note, alike: alike || null, pick: !!pick }, (d) => cut(h("div", "",
       h("div", "oreline frame", icon("pin"), t("p", "", d.note, 2),
@@ -2197,7 +2197,7 @@
       d.alike ? t("p", "alike", d.alike, 3) : null), prio));
   }
 
-  /* The scan readings list (design/scan/SCAN.md), one block for the Mining and the Salvage view: a
+  /* The scan readings list, one block for the Mining and the Salvage view: a
      title with its key on the right, the rows as a sorted list that runs down each column and on to
      the next (number, what it is, how many), a caption opening each place's rows where a spot is
      two places, and a quiet foot the fit drops first. A key explains each mark on screen; it is
@@ -2282,9 +2282,9 @@
              s.foot ? t("p", "ref__foot", s.foot) : null);
   }
 
-  // ---- Combat's records (UPDATES phase 3, stage CB2 part A) ---------------------------------------
-  /* What the game's records say about the contract Combat shows, and the picked families' cards (the
-     design dashboard/design/updates/combat/COMBAT.md, DECISIONS VW-36; rulings U85 to U90). Every word
+  // ---- Combat's records (stage CB2 part A) ---------------------------------------
+  /* What the game's records say about the contract Combat shows, and the picked families' cards (DECISIONS
+     VW-36; rulings U85 to U90). Every word
      is the model's: the page places it, under the design's fixed captions ("Site", "Site's people",
      "Can be at", "Fit", "Recent", the cards' fact names). A line is toned exactly when its `tone` key is
      "warn" (or "bad"), never by its words (U87): a toned line stands in the caution band under the
@@ -2346,7 +2346,7 @@
      Held while it holds an untoned site line (the lead's ruling, Dec 8: a site line that vanished
      would read as all clear): then that line never gives way and each other line goes where the pane
      would, at 2.7, counted. Past the third `expect` line a line goes at 6.5, the partial-pay line at
-     6.6 (COMBAT.md, "The order of giving way"). Null when it would hold no line. */
+     6.6. Null when it would hold no line. */
   function cbRecords(br) {
     const g = cbObj(br.group), s = cbObj(br.site), mk = cbObj(br.marks);
     const where = s && cbStr(s.where) && !cbToned(s.where_tone) ? s.where : null;
@@ -2392,7 +2392,7 @@
     });
     return rows.length ? h("dl", "tally__x", rows) : null;
   }
-  /* A picked family's card (ruling U89; COMBAT.md, "a family card"): the head (giver, `up_to` as the
+  /* A picked family's card (ruling U89): the head (giver, `up_to` as the
      tracker's tag, shape · setting · law · `contracts_text`), the lines (`group_text`, the site's
      `text` and `own_text`, `harm`, each toned by its own tone key), then the facts. SOLO, RISK, REP, PAY
      and MARKED always, "?" for a null key; NEEDS, BLUEPRINTS, FACES, SYSTEMS and OFFERED only when not
@@ -2495,7 +2495,7 @@
     }
     // With a contract its objective leads (the largest type on the view), and the session's tally
     // follows it in smaller figures; without one the tally is the view's hero, but under the picked
-    // families' cards, which stand above it as a contract does (COMBAT.md, "Layout").
+    // families' cards, which stand above it as a contract does.
     // (`contractLeads`, not `lead`: that name is the builder lead(), plan T390 stage W2)
     const contractLeads = !!m.contract;
     const minor = contractLeads || !!fams;
@@ -2551,8 +2551,8 @@
     return out;
   }
 
-  // ---- Cargo's manifest and record (UPDATES phase 4, stage CG2 part A1) ------------------------------
-  /* What Cargo draws of stage CG1a's keys (the design dashboard/design/updates/cargo/CARGO.md, DECISIONS
+  // ---- Cargo's manifest and record (stage CG2 part A1) ------------------------------
+  /* What Cargo draws of stage CG1a's keys (DECISIONS
      VW-41, PG-19; rulings U98 to U104, U115). Every word is the model's but the design's captions ("Still
      to deliver", "In all", "Stops by place", "Pick up", "Drop off", "Contract", "you are here", "at least",
      "SCU"). The manifest (`manifest`, from one contract on) stands in the side pane beside the contract
@@ -2665,7 +2665,7 @@
   }
   // ---- end of Cargo's manifest and record --------------------------------------------------------------
 
-  /* Cargo with trade (UPDATES phase 4, stage CG2 part A2; the design dashboard/design/updates/cargo/CARGO.md,
+  /* Cargo with trade (stage CG2 part A2;
      DECISIONS VW-41 and PG-17 as widened; rulings U106 to U108). What CG1b's model sends: `goods`, the
      picked goods as cards (one to three full cards, four to six half cards: CG_HALF) under the line
      `goods_line`, with `goods_from` once at its right and the switch while `picks.goods.can_switch`; with
@@ -2765,7 +2765,7 @@
     return out;
   }
   // buy-here: what the terminal here sells, its price and day, where it sells best (the place last), the margin (a text here);
-  // its head carries the quiet way to the goods table (`way`; CARGO.md G3, stage CG2 part B2)
+  // its head carries the quiet way to the goods table (`way`; stage CG2 part B2)
   function cgBuyHere(bh, way) {
     const rows = cbList(bh.rows).map((r, i) => {
       const s = cgPriceOk(r.sell);
@@ -2809,7 +2809,7 @@
   function vCargo(m, b) {
     const man = cbObj(m.manifest);
     // stage CG2 part B2: the quiet way to the goods table in the head, only with nothing on the view to start from (no
-    // contract, no trade, no card, no buy-here: CARGO.md G6, G7) and while the goods catalog has a revision
+    // contract, no trade, no card, no buy-here) and while the goods catalog has a revision
     const quiet = !m.contract && !man && !m.trade && !cgGoodsOf(m).length && !cgBuyHereOf(m) && gtCatalogNamed(b);
     const out = [headBlock("cargo", m.head, b, undefined, quiet ? "goods" : null)];
     // stage CG2 part A1: with a manifest (from one contract on) its figures, its stops and the record
@@ -2991,7 +2991,7 @@
     return out;
   }
 
-  /* The Crafting view (design/updates/crafting/CRAFTING.md, "Layout": Crafting, a card; UPDATES §7.9; the AC3 brief's
+  /* The Crafting view (a card; the AC3 brief's
      "THE DESIGN", part V), picked by hand only. The model is views.crafting_view's (STATE.md, "`crafting`"): every word,
      figure and time is the model's, drawn as text; the page adds only its fixed captions, and words the two actions from
      the card and the message's picks. Three states: `table_missing`, the head and the empty block; `nothing_picked`, the
@@ -3119,7 +3119,7 @@
     btn.addEventListener("click", (e) => { if (e.detail < 2) ctOpenTable(null, family); });
     return btn;
   }
-  /* The two actions (UPDATES §7.9, UP-R45). "Pick its ores" stands exactly when `pick_ores` is not empty and the message
+  /* The two actions. "Pick its ores" stands exactly when `pick_ores` is not empty and the message
      has its ore picks: the stored picks as they are, then the card's ores not among them (compared exactly), while that
      stays within `max_ores`; past it the words say its ores replace yours and the request holds `pick_ores` alone; with
      every ore already picked, disabled. "Start a timer" stands exactly when `timer_min` is a whole number of 1 or more: the
@@ -3149,7 +3149,7 @@
     return acts.length ? h("div", "bpc__acts", acts) : null;
   }
 
-  /* Selling (stage P5 adds, PICKS.md S6): rows from the tables (`rows_from` "picks" or "place") are the
+  /* Selling (stage P5 adds): rows from the tables (`rows_from` "picks" or "place") are the
      table "Your picked ores" or "This terminal pays most for": What, Here (the price here and its
      date, empty with none) and Best elsewhere ("best", the price, its date, "at" and the place, which
      alone shortens). The rows keep the plan rows' levels (3 + their place past the fourth). With no
@@ -3262,8 +3262,8 @@
     return out;
   }
 
-  /* The idle view's "Last known" block (T539 stage K2: PLAN §5.8 part 5, design/idle/IDLE-LAST.md,
-     variant 2, the user's choice of Dec 9): what the dashboard last held when the game closed, each
+  /* The idle view's "Last known" block (T539 stage K2: PLAN §5.8 part 5,
+     the design's variant 2, the user's choice of Dec 9): what the dashboard last held when the game closed, each
      value with its own time ("As of 1:11 PM", "As of Dec 8, 8:03 PM"), so an old balance is never read
      as the current one. From the idle model's `last_known` (the model's `last` is the hello's since
      line), the payload's `last` object (dashboard/STATE.md). Taken as renderReadouts takes a value: a
@@ -3317,7 +3317,7 @@
     return n;
   }
 
-  /* Idle's fleet block (stage AC3 part L: UPDATES §7.12, ruling U124; CRAFTING.md "Layout": Idle): where each ship of
+  /* Idle's fleet block (stage AC3 part L, ruling U124): where each ship of
      the fleet was last seen, from the idle model's `fleet` (dashboard/STATE.md), between "Last known" and the bottom
      row. The head "Fleet" and its words; a row is its mark by `state` ("retrieved" the check, "destroyed" the x, any
      other word the ship; the mark's title "Retrieved", "Destroyed" or "Seen"), the ship (one line) and the model's
@@ -3393,7 +3393,7 @@
 
   // ================================================================ the rig reference
   /* The MOZA stick and throttle, every control with its job beside the manufacturer's numbered
-     diagrams (BUILD-HISTORY §4 item 18), read from /rig/rig.json: schema 2, written with the diagram PNGs
+     diagrams, read from /rig/rig.json: schema 2, written with the diagram PNGs
      by tools/regen_cards.py (dashboard/web/rig/). Eight pages, one per piece of hardware, plus
      Find; a mode filter (all, flight, mining, salvage) decides which job each control shows.
 
@@ -3421,7 +3421,7 @@
   const RIG_ROWS_MIN = 400;            // px the rows column beside the diagram may narrow to, to keep the diagram at its floor
   const RIG_STACK_GAIN = 1.1;          // the diagram above its rows when that draws it this much larger, every row in sight (terminal on)
   const RIG_FITTED = ["flight", "mining", "salvage"];   // the filters a page's layout is decided under, one layout for all
-  // The floor, the smallest scale a diagram is drawn at (design/rig/PASS.md, D4): RIG_ART_MIN and the
+  // The floor, the smallest scale a diagram is drawn at: RIG_ART_MIN and the
   // scale at which the numbers the page draws keep apart (the file's scale_18 no longer counts: the
   // page draws its own discs, never under RIG_DISC_MIN, over the art's):
   const RIG_ART_MIN = 1;
@@ -3457,13 +3457,13 @@
     return [B("ref", "", null, () => root)];
   }
 
-  /* How the section hears of a message (ACTIONS.md §6): vReference is called on every message while
+  /* How the section hears of a message: vReference is called on every message while
      the reference is the view, and `payload` is that message. The service's word on the actions
      list (`service.actions`, STATE.md) and the running game's build (`state.session.version`) are
      read here and handed to the mounted section, which redraws its source line and notices, or
      fetches the list again when its `rev` went up. Nothing else calls it: not render(), not the
-     tick. A block of a shape the page does not know is no block (an older service: ACTIONS.md
-     §6.6, its last row). */
+     tick. A block of a shape the page does not know is no block
+     (an older service). */
   function rigHear() {
     const o = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
     const p = o(payload), svc = o(p && p.service), st = o(p && p.state), se = o(st && st.session);
@@ -3625,7 +3625,7 @@
     }
     return hi;
   }
-  /* How a page is laid out in the terminal-on shape (PASS.md D2, the lead's Q-C as amended after
+  /* How a page is laid out in the terminal-on shape (the lead's Q-C as amended after
      review T148): above its rows when, every row in sight under each filter (`ss`: the stacked
      scale under each of RIG_FITTED, the rows at their own height), stacking draws the diagram
      RIG_STACK_GAIN times larger than beside under its best filter and no smaller under its worst;
@@ -3762,7 +3762,7 @@
   }
 
   /* One row: the number as the diagram prints it, the job, where the control is, a mark; then
-     more lines (other modes, every mode when opened). `line` (a part's page, PASS.md D1): under
+     more lines (other modes, every mode when opened). `line` (a part's page): under
      Mining or Salvage a row that does nothing there leaves out its place and its mode's name, its
      job on one line where it fits and on more lines where it does not, never cut (plan T395,
      DECISIONS RG-7), its title the job; opened, it shows them again. */
@@ -3827,7 +3827,7 @@
     return o.kind === "change" || o.kind === "own";
   }
 
-  /* ---- the game's actions: Find's second list (design/actions/ACTIONS.md §6, stage C1)
+  /* ---- the game's actions: Find's second list (stage C1)
      /rig/actions.json, schema 1 (dashboard/RIG.md, "actions.json"), written into the service's data
      folder by `tools/gamedata.py actions`: every action of the game, bound on the rig or not, in
      the game's own groups. Fetched the first time the Actions list or the bridge from Controls
@@ -3846,7 +3846,7 @@
   const ACT_NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
   // the bridge from Controls into Actions shows every match: key All, no entry clicked (review T064, F1)
   const ACT_BRIDGED = Object.freeze({ list: "actions", key: "all", qgrp: null });
-  /* The list's states (ACTIONS.md §6.6, stage C2): what the service says of it (`service.actions`,
+  /* The list's states (stage C2): what the service says of it (`service.actions`,
      STATE.md) and what the page says for each word. A word the page does not know is the reader's
      own failure: its sentence is `error`'s. The page cannot start the step, so no state offers a
      button for it; only a fetch that failed has Try again. */
@@ -3865,7 +3865,7 @@
   const ACT_GONE_TIP = 40;             // the labels a "Gone since" line names in its tooltip, at most
 
   /* actions.json -> what the list draws. Rows of rig.json are looked up in the rig's model M: an id
-     the rig does not have is left out (a bound action then shows its input, ACTIONS.md §7).
+     the rig does not have is left out (a bound action then shows its input).
        model  {groups [group], parts {1, 2, 3: [group]}, all [action], meta {build, generated, source,
                activation}, total {listed, bound, unbound, stock, cleared, new}}
        group  {id, name, sub (its internal name, when another group shares its name), unnamed, scope,
@@ -3939,7 +3939,7 @@
     const b = obj(meta.build) || {}, src = obj(meta.sources) || {}, acts = obj(meta.activation) || {};
     const activation = new Map();
     for (const name of Object.keys(acts)) activation.set(name, str(obj(acts[name]) && acts[name].words));
-    // stage C2: what the list says of itself (§6.6's second table): kept, gone since, problems
+    // stage C2: what the list says of itself: kept, gone since, problems
     const nameOf = new Map(groups.map((G) => [G.id, G.name + (G.sub ? " · " + G.sub : "")]));
     const removed = list(meta.removed).filter(obj).map((x) => ({ label: str(x.label) || str(x.id), group: nameOf.get(str(x.group)) || str(x.group) }))
       .filter((x) => x.label);
@@ -4033,7 +4033,7 @@
     if (v) return { press: "", status: v.status, when: v.when };
     return { press: "", status: r.status, when: r.when };
   }
-  /* A problem of the list (`_meta.problems`, RIG.md) as the red notice says it (ACTIONS.md §6.6):
+  /* A problem of the list (`_meta.problems`, RIG.md) as the red notice says it:
      the parts of one sentence, the action's name in the terminal's type face. The design words
      `unknown` and `no-row`; the other kinds say what tools/gamedata.py found, and what root
      CLAUDE.md §2.5 and §10 record the game doing with it. */
@@ -4216,7 +4216,7 @@
         const dnotes = RIG_NOTES && p.notes.length ? fig.appendChild(rigNotes(p, "rnote rnote--dg")) : null;
         wrap.appendChild(fig);
 
-        /* The layout and the diagram's scale (design/rig/PASS.md, D2 and D4): the diagram at the
+        /* The layout and the diagram's scale: the diagram at the
            largest scale its place allows (up to --dg-max), the numbers over it, never under the
            page's floor (p.floor). One layout serves the page under every filter, decided with the
            rows as each of RIG_FITTED draws them (none opened). The stylesheet names the view region's
@@ -4528,7 +4528,7 @@
           });
           bar.appendChild(h("label", "find__box", icon("find"), findInput));
         }
-        // the two lists Find can show (ACTIONS.md §6.1)
+        // the two lists Find can show
         const seg = h("div", "seg");
         seg.setAttribute("role", "group");
         seg.setAttribute("aria-label", "List");
@@ -4600,13 +4600,13 @@
       return wrap;
     }
 
-    // ---- the game's actions (ACTIONS.md §6.2 to §6.6)
+    // ---- the game's actions
     function actWant() {
       acts.wanted = true;
       if (!acts.model && !acts.loading && !acts.error && actOnDisk()) actLoad();
     }
     /* Is there a list to fetch? Not while the service says it has none (`has_list` false) and is
-       still reading the game's files, or failed to (§6.6: the list's place says so instead, and a
+       still reading the game's files, or failed to (the list's place says so instead, and a
        fetch would only find no file). Without a word from the service (an older one), there may be. */
     function actOnDisk() {
       const b = heard.block;
@@ -4618,7 +4618,7 @@
        redrawn when the answer is in, if Find is still shown. A fetch is made under the service's
        `rev` of that moment; when the service replaced the list while it ran, it is made again. A
        list that comes in keeps the group, the clicked entry and the open action where they are
-       still in it (§6.6), and the key and the text always. */
+       still in it, and the key and the text always. */
     function actLoad() {
       const late = (err) => !!err && err.name === "TimeoutError";
       const one = () => fetch("/rig/actions.json", { cache: "no-cache", signal: AbortSignal.timeout(REQUEST_SECONDS * 1000) })
@@ -4691,7 +4691,7 @@
     }
 
     /* The Actions list: the state keys and the source line, the notices, the rail, the rows. In
-       the list's place, until there is one (§6.6): "Reading the game's actions…" while it is
+       the list's place, until there is one: "Reading the game's actions…" while it is
        fetched or the service is still reading the game's files for a first list; a pane when the
        service could not make one (no button: the page cannot start the step), or when the fetch
        failed (Try again). */
@@ -4807,7 +4807,7 @@
         listEl.appendChild(ag);
       }
       if (!drawn) actNone(listEl, X, q, tokens, hit, inView, groups, cur, key);
-      // what the game no longer has since the build before (§6.6): a quiet line at the foot of All
+      // what the game no longer has since the build before: a quiet line at the foot of All
       // ship groups, its labels in the tooltip. It counts every group's (the line is the list's only
       // word on them), and says so: under All ship groups a bare count read as theirs (review T133, F5)
       const gone = X.meta.removed;
@@ -4839,7 +4839,7 @@
       }
       if (none) listEl.appendChild(h("p", "find__none", none));
     }
-    /* The source line, right of the keys, and the notices under them (ACTIONS.md §6.6): from the
+    /* The source line, right of the keys, and the notices under them: from the
        list and the service's last word. Drawn with the keys, and alone when only that word
        changed. One line, in this order of precedence: the service is checking the list; it could
        not check it ("Not checked"); the running game is another build ("Out of date": not said
@@ -4900,7 +4900,7 @@
       return G ? G.name + (G.sub ? " · " + G.sub : "") : "this group";
     }
 
-    /* The rail: the game's groups in three parts (ACTIONS.md §6.2). */
+    /* The rail: the game's groups in three parts. */
     function drawRail(rail, X, tokens, hit, cur) {
       const top = rail.scrollTop;
       rail.textContent = "";
@@ -4984,8 +4984,8 @@
       else if (a && a.top < b.top) rail.scrollTop -= (b.top - a.top) / z;
     }
 
-    /* An action's row (ACTIONS.md §6.3): the control's label in the badge, the game's label, the
-       device and the place in the hint, its mark; opened, its lines (§6.4). In the bridge the
+    /* An action's row: the control's label in the badge, the game's label, the
+       device and the place in the hint, its mark; opened, its lines. In the bridge the
        hint starts with the group's name. */
     function actRow(A, opened, bridge) {
       const r = A.row, G = A.g;
@@ -4996,7 +4996,7 @@
       if (A.state === "bound" && r) {
         badge = h("b", "rr__n" + (/^\d{1,2}$/.test(r.label) ? "" : " rr__n--wide"), rigDashes(r.label));
         hint = dev(r) + " · " + rigWhere(r.where);
-      } else if (A.state === "bound") {                // a bound input no rig row carries (ACTIONS.md §7)
+      } else if (A.state === "bound") {                // a bound input no rig row carries
         const dn = /^(js\d+)_(.*)$/.exec(A.input);
         badge = h("b", "rr__n rr__n--wide ar__n--stock", dn ? dn[2].replace(/^button/, "") : "?");
         hint = (dn && M.devName[dn[1]] ? M.devName[dn[1]] + " · " : "") + actInput(A.input) + ", which the rig reference has no control for";
@@ -5037,7 +5037,7 @@
     const actText = (text, quiet) => h("span", "rr__vt" + (quiet ? " ar__quiet" : ""), text);
 
     /* An opened action: what it is, how it is fired, the game's defaults, its name for MOZA.xml,
-       what the rig does with it, and room for it when nothing is bound (ACTIONS.md §6.4). */
+       what the rig does with it, and room for it when nothing is bound. */
     function actLines(A) {
       const X = acts.model, out = [];
       out.push(actLine("What", A.desc ? actText(A.desc) : actText("The game gives no description", true)));
@@ -5076,7 +5076,7 @@
       return out;
     }
 
-    /* Room: the file's `room` for the action's group, drawn as it is (ACTIONS.md §5.4, §6.4). The
+    /* Room: the file's `room` for the action's group, drawn as it is. The
        page adds nothing to it: "free" is the file's, a `maybe` is "not known". */
     function actRoom(A) {
       const G = A.g, R = G.room;
@@ -5253,7 +5253,7 @@
 
   // ---------------------------------------------------------------- the picker (plan T277 stage P4b)
 
-  /* PICKS.md S2, S3 and S5 (plan T277 §4.6). The ore table is one component in two homes: in
+  /* The ore table, the place chooser and the desk panel's Picked (plan T277 §4.6). The ore table is one component in two homes: in
      Mining's place while `picks.showing` is null (no Back), else a layer over the view region
      (`#layer`), opened from Mining's "Ores" or the desk panel's Picked part, with Back. The place
      chooser is a second layer. Both are page state, not views: they send no hand pick, a message
@@ -5367,7 +5367,7 @@
              places: a.places.filter((s) => pkObj(s) && pkStr(s.system) && Array.isArray(s.groups)) };
   }
 
-  /* <otab> The table component (PICKS.md S2, "One component fed by a column list"; NP-R47). Its
+  /* <otab> The table component (NP-R47). Its
      builders name no column: they read a spec {columns, id(row), name(row), can(row), open(rows, ctx),
      marked(ctx)} whose columns each carry `key` (what a click on its head sorts by), `head` (its words),
      `dir` (its own direction: 1 ascending, -1 descending), `sort(row, ctx)` (the value sorted; null or
@@ -5590,7 +5590,7 @@
     for (const x of Array.isArray(xs) ? xs : []) if (pkObj(x) && pkStr(x.ore) && k in x) m.set(x.ore, x[k]);
     return m;
   }
-  /* The MODULES line under an open row's spot list (T552; design/modules/DESIGN.md, the open row): a
+  /* The MODULES line under an open row's spot list (T552, the open row): a
      picked ore's own block (`picks.ores[i].modules`), else the row's; the label in the list head's
      type, the line form with its rungs. None when neither sends the key (a model from before T544). */
   function oreMods(r, ctx) {
@@ -6021,7 +6021,7 @@
   }
 
   // ---------------------------------------------------------------- the contract table (stage CB2 part B1)
-  /* design/updates/combat/COMBAT.md ("Layout", the contract table); UPDATES §5.4, §5.8, UP-R44; rulings
+  /* The contract table: rulings
      U93, U95. The ore table's component (`otabTable`) over a second spec, CONTRACT_TABLE, with the
      contract catalog's own state `ct` beside the ores' `pk` (one state per catalog: the catalog held,
      its fetch through `catFetch`, the draft, the sort, the filters, the send). A layer only, over the
@@ -6165,7 +6165,7 @@
   function ctTopKey() {
     return JSON.stringify([ct.cstate, ct.draft ? ct.draft.length : 0, !!ct.refused, ct.sending, ctStored().length === 0, ctMax(), ctLeftOut()]);
   }
-  /* Picks the table does not have (stage CB2 part B2; COMBAT.md `t7`, TRACKER.md `c-full`): the fixed caption with the
+  /* Picks the table does not have (stage CB2 part B2): the fixed caption with the
      group's `left_out` as its figure, only above 0, in the table and in "Picked" (the brief's ruling: the mockup's
      sentence is false when `left_out` counts a tier a family no longer has). */
   const CT_LEFT_OUT = "Not in this build's table";
@@ -6388,10 +6388,10 @@
     ui.ppick.textContent = "";
     ui.ppick.append(list, h("div", "ppick__do", open, clear), pk.clearing ? h("p", "ppick__busy", "Clearing…") : "");
   }
-  /* The pin's row (stage TR2, U70; TRACKER.md "C", screen c-pin-tr2): the pinned title, the model's
+  /* The pin's row (stage TR2, U70): the pinned title, the model's
      "Pinned 4:20 PM", or while `waiting` is true the design's fixed caption in its place (U74); a button
      that picks the Contracts view by hand and one that clears the pin. */
-  /* The CONTRACTS group (TRACKER.md "C", `c-full`; stage CB2 parts B1 and B2): one line for each picked family, its
+  /* The CONTRACTS group (stage CB2 parts B1 and B2): one line for each picked family, its
      `giver`, `shape` and `up_to_word` joined by " · " (a null part left out), then the group's `text` ("Picked 4:10 PM")
      and the left-out line in the pin row's muted `.ppick__when`, then "Contract table" and "Clear" (the group's whole
      list sent as `[]`, through change()). Empty: "Nothing picked" and "Contract table" alone; Clear stays while
@@ -6425,7 +6425,7 @@
   }
 
   // ---------------------------------------------------------------- the goods table (stage CG2 part B1)
-  /* design/updates/cargo/CARGO.md ("Each element": the goods table; "How many fit"); UPDATES §5.4, §5.8, UP-R44;
+  /* The goods table:
      rulings U111, U113. The ore table's component (`otabTable`) over a third spec, GOODS_TABLE, with the goods
      catalog's own state `gt` beside the ores' `pk` and the contracts' `ct` (one state per catalog: the catalog held,
      its fetch through `catFetch`, the draft, the sort, the filters, the send). A layer only, over the view region
@@ -6737,7 +6737,7 @@
     const p = picksOf(b), revs = p ? pkObj(p.catalog_revs) : null;
     return !!(p && pkObj(p.goods) && revs && pkStr(revs.goods));
   }
-  /* "Picked"'s GOODS group (TRACKER.md "C", `c-full`; CARGO.md "Picked"; stage CG2 part B2): one line of the picked goods'
+  /* "Picked"'s GOODS group (stage CG2 part B2): one line of the picked goods'
      `key`s joined by ", " (on up to two lines, whole in its title), the group's `text` ("Picked 4:11 PM") and the left-out
      line (the table's fixed caption with `left_out` as its figure, only above 0) in the pin row's muted `.ppick__when`,
      then "Goods table", "Clear" (the group's whole list sent as `[]`, through change()) and, exactly while
@@ -6765,7 +6765,7 @@
   }
 
   // ---------------------------------------------------------------- the blueprint table (stage AC3 part T)
-  /* design/updates/crafting/CRAFTING.md ("Layout": the blueprint table, Picked); UPDATES §5.4, §7.9, UP-R44; the
+  /* The blueprint table: the
      AC3 brief's "THE DESIGN", part T. The ore table's component (`otabTable`) over a fourth spec, BLUEPRINT_TABLE,
      with the blueprint catalog's own state `bt` beside `pk`, `ct` and `gt` (one state per catalog: the catalog held,
      its fetch through `catFetch`, the draft, the sort, the filters, the send). A layer over the view region (`#layer`,
@@ -7090,7 +7090,7 @@
     }
     guarded("picker", pkRefresh);
   }
-  /* "Picked"'s BLUEPRINTS group (CRAFTING.md "Picked", screen `p1`; the goods group's shape): one line of the picked
+  /* "Picked"'s BLUEPRINTS group (the goods group's shape): one line of the picked
      blueprints' `name`s joined by ", " (on up to two lines, whole in its title), the group's `text` ("Picked 4:12 PM")
      and the left-out line (the table's fixed caption with `left_out` as its figure, only above 0) in the pin row's muted
      `.ppick__when`, then "Blueprint table" and "Clear" (the group's whole list sent as `[]`, through change()). Empty:
@@ -7114,7 +7114,7 @@
   }
 
   // ---------------------------------------------------------------- the contract tracker (stage TR2)
-  /* The Contracts view (dashboard/design/updates/tracker/TRACKER.md; DECISIONS VW-19, VW-20; rulings
+  /* The Contracts view (DECISIONS VW-19, VW-20; rulings
      U73 to U81). The model is views.contracts_view's (STATE.md, "`contracts`"): every word, figure and
      time is the model's; the page places them and adds only the design's fixed captions. The leading
      contract is held[0] (U73), one card; every other held contract is a row of one pane. Strong words
@@ -7288,7 +7288,7 @@
       const last = d.last && typeof d.last === "object" ? trkGroup(d.last, false, "As the last session ended", false) : null;
       const ended = d.ended && typeof d.ended === "object" ? trkEnded(d.ended) : null;
       const hist = d.history && typeof d.history === "object" ? trkHistory(d.history) : null;
-      // the empty tracker's way to the contract table (TRACKER.md `a1-empty`, stage CB2 part B2): the view filter on all
+      // the empty tracker's way to the contract table (stage CB2 part B2): the view filter on all
       const empty = !d.held.length && !carried && !last && !ended
         ? h("div", "trk__empty frame", h("p", "trk__sub", "Nothing held and nothing carried from the last session."),
             d.ways ? pkButton("", "find", "What I'm after", (e) => { if (e.detail < 2) ctOpenTable(null); }) : null) : null;
@@ -7430,7 +7430,7 @@
     const z = parseFloat(getComputedStyle(document.documentElement).zoom);
     return z > 0 ? z : 1;
   }
-  /* Screen pixels per layout pixel inside the frame (design/settings/SETTINGS.md, "The frame"):
+  /* Screen pixels per layout pixel inside the frame:
      the root's zoom times the frame's own scale, which is 1 unless a layout forced on a window of
      the other shape is drawn smaller (or larger). Every position measured on the screen is divided
      by it before it is set as a length; a static test holds every getBoundingClientRect to that. */
@@ -7467,11 +7467,11 @@
 
   // ---------------------------------------------------------------- the settings pop-up
 
-  /* The settings pop-up (design/settings/SETTINGS.md, "The pop-up", stage S3): a modal <dialog>
+  /* The settings pop-up (stage S3): a modal <dialog>
      outside the frame, drawn at full size whatever the layout setting does to the page, opened by
      the gear and by the note's Settings button. Its four settings are the service's
-     (data/config.json; the fourth, the Claude terminal on or off, since stage S4,
-     design/settings/S4-terminal-switch.md): a choice goes out with POST /api/settings, and the controls show what the
+     (data/config.json; the fourth, the Claude terminal on or off, since stage S4):
+     a choice goes out with POST /api/settings, and the controls show what the
      message says the service runs with, never only what was clicked. A choice on its way keeps its
      control busy until a message carries it (SET_HOLD_MS at most); one that was refused goes back,
      with the reason under the control (the toast is on the page, behind the modal), and in the
@@ -8173,7 +8173,7 @@
     termBoot();
   }
 
-  /* Stage S4, the reload rule (design/settings/S4-terminal-switch.md, "The page"): a live page whose
+  /* Stage S4, the reload rule: a live page whose
      message carries the other switch than the one it was served with (TERM_ON, read once at the load)
      closes its streams and loads again, so its policy, its region and xterm.js are a fresh page's. A
      page younger than TERM_RELOAD_MS waits until it is that old and looks again at the newest message:
@@ -8509,7 +8509,7 @@
   }
   /* Where the keyboard is, and the caution: the window holds it, the status says `caution`, the game
      runs and the strip names a ship (whether the game reads the stick without the focus is not known
-     for 4.10: BUILD-HISTORY §11, §14). */
+     for 4.10). */
   function termHint() {
     if (!TERM_ON) return;
     const win = document.hasFocus();

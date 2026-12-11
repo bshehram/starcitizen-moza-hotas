@@ -2,7 +2,7 @@
 alerts and timers by event time (a restart raises nothing old), the hand pick, and the models.
 
 Tests on a `built_*.log` say "unverified" in their names: those line shapes come from the
-game's text and other tools' parsers, not from a log of the user's (dashboard/SURVEY.md)."""
+game's text and other tools' parsers, not from a log of the user's."""
 import itertools
 import json
 import unittest
@@ -139,7 +139,7 @@ class RunAViewsTest(unittest.TestCase):
 
 
 class RestartTest(unittest.TestCase):
-    """BUILD-HISTORY §7 and §13: rereading a session raises no old alert, and an old completion notice
+    """Rereading a session raises no old alert, and an old completion notice
     does not clear a newer timer."""
 
     def test_reread_two_hours_later(self):
@@ -593,8 +593,8 @@ def raw_groups(ores, sp):
 
 
 class ScanReadingsTest(unittest.TestCase):
-    """The scan readings list on the Mining and Salvage views (design/scan/SCAN.md, "Done when" 3
-    to 5): the rows against the raw table, the marks, the bounds, and a fault costing only its part."""
+    """The scan readings list on the Mining and Salvage views:
+    the rows against the raw table, the marks, the bounds, and a fault costing only its part."""
 
     @classmethod
     def setUpClass(cls):

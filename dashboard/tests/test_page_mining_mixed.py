@@ -10,13 +10,13 @@ controls *block* (2.15) past the card lines. With Tungsten unpriced its card has
 cards are shorter, and dropping MOST was enough once the text was at 12 px and the two controls gone.
 The user's answer (Dec 8, about 2:47 PM, DECISIONS PG-13): in Mining a control past the sixth gives way
 at 2.45, after every card line and before the compact contract (2.4), so all eight controls outlast the
-cards' extra lines; the other views keep 7. design/picks/PICKS.md S1 gives the order.
+cards' extra lines; the other views keep 7.
 
 What is held here, in the mixed case, in every shape:
 - the view's units carry the levels the order gives them (ORDER: a unit the order does not name fails);
 - PG-13: the controls block and its first six controls are drawn, and a control is given way only when
   every card line is (the controls outlast the cards' extra lines);
-- the order, as fit() applies it (its comment, PICKS.md S1): every unit that gave way still does not fit
+- the order, as fit() applies it (its comment): every unit that gave way still does not fit
   when every unit that goes before it is gone and the controls' text is at 12 px; a run (the controls
   past the sixth, the cards' kinds of line, the text's steps) is judged by its unit nearest the drawn ones;
 - PG-14: the controls' text is no smaller than fits: one step larger overflows;
@@ -48,13 +48,13 @@ SCENES = {
     "mixed2": PB.scan_plan([(PRICED, 700), (UNPRICED, 600)], name="Mixed two"),
 }
 
-# The Mining view's levels (`data-cut`; the higher goes first): app.js vMining's comment and
-# design/picks/PICKS.md S1, "What gives way first". "steps" is the controls block's type steps
+# The Mining view's levels (`data-cut`; the higher goes first): app.js vMining's comment.
+# "steps" is the controls block's type steps
 # (`data-shrink`, CTL_SHRINK), the rest are `data-cut`. Not every unit is in every frame. A control
 # past the sixth ("control") at 2.45, after every card line: the user's answer of Dec 8 (it was 7).
 # A full card's best-spots list ("spots", `.bsl`) and a half card's BEST line ("best") stand in FOUND's
-# place and give way at its level, 2.7, as kinds of card line (T536; DECISIONS PG-21, design/bestspots
-# DESIGN.md "What gives way"). The MODULES line ("modules", T552, T559; DECISIONS PG-22, design option B)
+# place and give way at its level, 2.7, as kinds of card line (T536; DECISIONS PG-21).
+# The MODULES line ("modules", T552, T559; DECISIONS PG-22, design option B)
 # gives way at 2.75, after QUALITY and before the spot list, as a kind of card line.
 ORDER = {"steps": 8, "chip": 6, "foot": 5, "refine": 4,
          "most": 2.9, "quality": 2.8, "modules": 2.75, "found": 2.7, "spots": 2.7, "best": 2.7, "crafts": 2.6, "sell": 2.5, "control": 2.45,

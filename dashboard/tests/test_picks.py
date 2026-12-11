@@ -204,7 +204,7 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(P.clean_user({"timers": []})["picks"], picks.empty(), "no picks key: no picks")
 
     def test_keys_it_does_not_know_are_carried_through_unchanged_by_the_service_rule(self):
-        """dashboard/UPDATES.md §12 item 1 (plan review T301): a pick group a later build stores in
+        """Plan review T301: a pick group a later build stores in
         `picks` survives this build, within the user block's other-key rule, and never reaches the
         payload."""
         later = {"items": [{"name": "Hull scrap", "at": "2026-12-05T06:00:00.000Z"}], "over": None}

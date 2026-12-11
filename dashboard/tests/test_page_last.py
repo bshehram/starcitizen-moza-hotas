@@ -1,5 +1,5 @@
 """The last known values on the page (T539 stage K2 part B; PLAN §5.8 part 5; K2-R5, K2-R6, K2-R8;
-design/idle/IDLE-LAST.md, variant 2, the user's choice of Dec 9): the idle view's "Last known" block,
+the design's variant 2, the user's choice of Dec 9): the idle view's "Last known" block,
 drawn from the idle model's `last_known`, and the strip's aUEC cell while the game starts (the
 hand-over), drawn from the payload's top-level `last`.
 
@@ -20,7 +20,7 @@ from pathlib import Path
 import browser_gate
 import test_page_browser as PB
 
-# the four frames of the design (IDLE-LAST.md, "States"): portrait and landscape, the terminal's band on and off
+# the four frames of the design: portrait and landscape, the terminal's band on and off
 FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 1920, 1080, "on"), ("L-off", 1920, 1080, "off"))
 SHIP = "MISC Prospector"
 LONG_SHIP = "Anvil F7C-M Super Hornet Heartseeker Mk II"
@@ -40,7 +40,7 @@ def last(bal=("1,284,350", "1:11 PM"), ship=(SHIP, "1:11 PM"), fuel=("97%", 0.97
             "ship": None if ship is None else {"name": ship[0], "as_of": ship[1], "fuel": part(fuel), "qt_fuel": part(qt)}}
 
 
-# The states of IDLE-LAST.md, "States"
+# The design's states
 FRESH = last()
 OLD = last(bal=("1,284,350", "Dec 8, 8:03 PM"), ship=(SHIP, "Dec 5, 6:47 PM"), fuel=("14%", 0.14, "warn", "Dec 5, 6:40 PM"),
            when="Dec 8, 8:03 PM")

@@ -1,4 +1,4 @@
-"""Idempotence (BUILD-HISTORY §7): random-sized pieces, small read pieces, a restart, and a rotation all
+"""Idempotence: random-sized pieces, small read pieces, a restart, and a rotation all
 give the same events and state as one pass over the same bytes."""
 import json
 import random
@@ -51,7 +51,7 @@ def grown(data, seed, max_piece, read_piece, path=None):
 
 class IncrementalTest(unittest.TestCase):
     def test_random_pieces_equal_one_pass(self):
-        """Also on the built samples, whose line shapes are unverified (SURVEY.md): this checks only
+        """Also on the built samples, whose line shapes are unverified: this checks only
         that any reading order gives the same result, not what the lines mean."""
         for name in SAMPLES:
             data = lib.sample_bytes(name)

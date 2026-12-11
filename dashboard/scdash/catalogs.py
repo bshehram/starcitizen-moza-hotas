@@ -1,4 +1,4 @@
-"""The contract and goods catalogs (UPDATES §5.4, stage FW3): every contract family and every
+"""The contract and goods catalogs (stage FW3): every contract family and every
 commodity with a price, worded for the page's two pick tables, each built once per service run and
 served whole on `GET /api/catalog/contracts` and `GET /api/catalog/goods`, the way plan T277's ore
 catalog (`scdash/catalog.py`) is built and served.
@@ -14,7 +14,7 @@ plan names as values, for sorting and filtering: `rank_min`, `solo.worst`, `risk
 `value`. A null stays a null (the page draws nothing or "?"), a three-word flag stays "all", "some",
 "none" or "?", and an estimate is always worded "est." with its source and day named once for the table
 (`est_from`); a figure of the record never is. No time figure is worded (a delivery window is
-"Delivery window", §5.6) and no ship class is named. `rank` is the record's requirement only:
+"Delivery window") and no ship class is named. `rank` is the record's requirement only:
 nothing here knows or compares the user's rank.
 
 A brief table that judges nothing (missing, not JSON, or with no `families` object:
@@ -29,7 +29,7 @@ a card and the table's row never differ in a word; Combat's model adds the card'
 `tag_words` (ruling U86), `own_text`, `harm_text` and `offered_text` (U89) are the wording functions
 the card, the row and Combat's held contract share.
 
-The blueprint catalog (stage AC1, UPDATES §7.9, §5.4): `build_blueprints(ref)` gives one row per player
+The blueprint catalog (stage AC1): `build_blueprints(ref)` gives one row per player
 blueprint of reference/blueprints.json (`RefData.blueprint_keys`, `blueprint`), in the table's order, with
 `from` counting the contract families `RefData.families_awarding` names ("?" while the brief table is
 missing). With no blueprint table (`RefData.has_blueprints()` false) it raises `catalog.TableError`, and
@@ -49,14 +49,14 @@ SCHEMA = 1
 NOT_BUILT = "the catalog is not built yet"
 SETTING_WORDS = {"ship": "Ship", "foot": "On foot", "vehicle": "Vehicle"}
 LAW_WORDS = {True: "Lawful", False: "Unlawful"}
-VIEW_ORDER = ("combat", "cargo", "mission", "mining", "salvage")   # §5.4's filters; any other after, A to Z
+VIEW_ORDER = ("combat", "cargo", "mission", "mining", "salvage")   # the catalog's filters; any other after, A to Z
 VIEW_CHARS = 20                       # a family's view word (the board's view names)
 CARD_CHARS = 160                      # a card's long texts (`needs`, `encounter`, `offered`, `harm`, the site
                                       # cell's `own_text`): equal to views.MAX_LINE, by a test of the views
                                       # (ruling U89; this module cannot import views)
 TAG_CHARS = 40                        # a group's name or a faction in words (`tag_words`, ruling U86)
 CARD_NAMES = 3                        # factions named on a line before ", +N more" (ruling U86)
-CLASS_ORDER = TIERS + ("EndGame",)    # an encounter's combat classes in the scale's order (§5.3.8)
+CLASS_ORDER = TIERS + ("EndGame",)    # an encounter's combat classes in the scale's order
 OWN_WORDS = "The site's own people are not hostile by default"
 
 
@@ -166,7 +166,7 @@ def tiers_cell(fam, group):
 
 
 def _flag_word(has, unknown, n):
-    """all, some or none over `n` members (§5.4's flag rule): all when every one has the fact, some
+    """all, some or none over `n` members: all when every one has the fact, some
     when one does, none only when every member's fact is known and none has it, "?" otherwise, which
     includes no member at all."""
     if n and has == n:
@@ -178,7 +178,7 @@ def _flag_word(has, unknown, n):
 
 def _no_list(site):
     """(how many unknown members, its words) for the family's on-foot contracts whose search found
-    no site: its own `site.no_list` (UPDATES §5.3.7, ruling U44), never counted from the rows (a
+    no site: its own `site.no_list` (ruling U44), never counted from the rows (a
     contract that is not on foot has a null list too). A whole number from 0 up is that count, worded
     (None for 0); one that is missing or anything else is one unknown member, worded "?"."""
     v = _int(site.get("no_list")) if isinstance(site, dict) else None
@@ -188,7 +188,7 @@ def _no_list(site):
 
 
 def site_cell(fam, ref):
-    """§5.4's `site` for a family with on-foot contracts (its `site` not null), UP-R62:
+    """The catalog's `site` for a family with on-foot contracts (its `site` not null):
     {"sites", "indoors", "mixed", "open", "own_not_hostile", "no_list", "text", "own_text"}. The members
     of each fact are the different sites its contracts' lists name and the family's unlisted on-foot
     contracts (`_no_list`), each of those an unknown member; each fact worded all, some or none, or "?"
@@ -221,7 +221,7 @@ def site_cell(fam, ref):
 
 
 def site_text(indoors, mixed, open_, n):
-    """The site cell's `text` (UP-R62; stage MIX, MX-R4) over `n` listed sites, `indoors`, `mixed`
+    """The site cell's `text` (stage MIX, MX-R4) over `n` listed sites, `indoors`, `mixed`
     and `open_` of them reading each word: the counts that are not 0, in that order, joined by ", ",
     the first with a capital, then " of N sites", the mixed part "Partly indoors at N" when it comes
     first and "partly at N" after "Indoors at N" ("Indoors at 6, partly at 13, open at 33 of 54 sites");
@@ -463,12 +463,12 @@ def marks_text(fam):
 
 def window_text(fam):
     """'Delivery window' when every contract of the family has a deadline, 'Delivery window on some'
-    when some do, None when none does or the record does not say. No figure (§5.6)."""
+    when some do, None when none does or the record does not say. No figure."""
     return {"all": "Delivery window", "some": "Delivery window on some"}.get(fam.get("has_deadline"))
 
 
 def pay_cell(fam, ref, up_to=None):
-    """(text, pay_from) by §5.3.9's order without the log, per contract of the family: the record's
+    """(text, pay_from) in this order, without the log, per contract of the family: the record's
     figure (`pay`), else SCMDB's estimate (`RefData.pay_estimate`), else nothing. The span over the
     figures: '50,250 aUEC', '33,250 to 711,750 aUEC', 'est. 12,000 to 45,000 aUEC' when any figure in
     it is an estimate (pay_from "estimate"), else pay_from "record"; (None, None) with no figure. With
@@ -522,7 +522,7 @@ def _family_words(fam):
 
 
 def contract_row(fam, ref):
-    """One family's row of the contract catalog (§5.4). `group` and `group_text` (ruling U38) are
+    """One family's row of the contract catalog. `group` and `group_text` (ruling U38) are
     worded from `RefData.family_group` over the whole family; group content is `group` "all". `harm`
     (`harm_text`) and the site cell's `own_text` (`own_text`) since stage CB1 (ruling U89)."""
     key = fam["key"]
@@ -568,7 +568,7 @@ def family_card(ref, key, up_to=None):
     "marks", "encounter", "site", "harm"}. `unlawful` is True where the family's `lawful` is False,
     False where True, None otherwise; `solo` and `risk` are `scale_cell`'s `text`; `group` and
     `group_text` come from `family_group(key, up_to)`; `pay` from `pay_cell(fam, ref, up_to)`;
-    `offered` and `site` are the whole family's (§5.3.5). The card sets no tone and has no `up_to`:
+    `offered` and `site` are the whole family's. The card sets no tone and has no `up_to`:
     Combat's model adds those (rulings U87, U89)."""
     fam = ref.family_span(key, up_to)
     if fam is None:
@@ -597,7 +597,7 @@ def _row_order(row):
 
 
 def contracts_doc(ref):
-    """The contract catalog's answer (§5.4), `rev` "" (`encode` puts it in). Raises TableError for a
+    """The contract catalog's answer, `rev` "" (`encode` puts it in). Raises TableError for a
     brief table that judges nothing (`RefData.has_briefs()` false). One row per family whose key a
     page can send back (`pickgroups.valid_key`); group content (`group` "all": every contract at step 7
     of its mental, risk or skill scale, ruling U38) is listed last, the others A to Z by giver (none last),
@@ -745,12 +745,12 @@ def prices_from(days):
 
 
 def goods_doc(ref, names=None):
-    """The goods catalog's answer (§5.4), `rev` "". One row per commodity of the price table with a
+    """The goods catalog's answer, `rev` "". One row per commodity of the price table with a
     price that counts (`RefData.goods_prices`: a place, a day and a figure above 0), A to Z, leaving
     out a name a page could not send back (`pickgroups.valid_key`). `buy` is the lowest dated buy
     price anywhere, `sell` the highest dated sell price anywhere, each null when the table has none;
     `margin` is absent when either is; `at` gives each place key its own prices; `legal` is null on
-    every row: the price table's builder carries neither stock nor a legal flag (§14 T7). With no
+    every row: the price table's builder carries neither stock nor a legal flag. With no
     price table: no rows and `prices_from` null. Each row is `goods_row`'s (made by `_goods_row`, as a
     card's is), and `prices_from` is `prices_from`'s words over the days of every figure the rows
     hold, the `at` entries' with the rest (stage CG1b, the addendum's DK2). `goods_text` words how
@@ -907,7 +907,7 @@ def blueprint_count_text(n):
 
 
 def blueprints_doc(ref):
-    """The blueprint catalog's answer (§5.4, §7.9), `rev` "". Raises TableError with no blueprint table
+    """The blueprint catalog's answer, `rev` "". Raises TableError with no blueprint table
     (`RefData.has_blueprints()` false). One row per row of the table, in its order (`blueprint_row`)."""
     if not ref.has_blueprints():
         raise TableError("blueprints.json: missing, not JSON, or rows not a list")

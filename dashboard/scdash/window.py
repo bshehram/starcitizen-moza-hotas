@@ -1,9 +1,9 @@
 """The dashboard's own window: what `scdash.py open` starts, and what the service opens when the
-game starts and closes after it exits (BUILD-HISTORY §6, §11 "Opening the window", §12 stage 4, §15).
+game starts and closes after it exits (stage 4).
 
 The page is shown in a Chromium browser's app mode (Edge first, Chrome as the fallback): a window
 with no tabs, address bar or toolbar. It runs from a profile folder of its own,
-`%LOCALAPPDATA%\\scdash\\browser`, for two reasons (BUILD-HISTORY §10, §11): without it the launch is handed
+`%LOCALAPPDATA%\\scdash\\browser`, for two reasons: without it the launch is handed
 to the browser the user already runs and the placement switches are dropped, and the switches that
 keep a new profile from going online by itself apply to it alone.
 
@@ -17,7 +17,7 @@ keep a new profile from going online by itself apply to it alone.
   whichever way it stands; its bounds are read from Windows each time, never stored. Full screen
   goes to the display the window overlaps most, so a position alone is not enough [seen
   2026-11-30, T008]. Whether Chromium reads the switches in physical or in scaled pixels is not
-  known (BUILD-HISTORY §14 item 2; both displays were at 100 % when it was seen), so the window is chosen
+  known (both displays were at 100 % when it was seen), so the window is chosen
   to lie inside the display under both readings when it can.
 
 **One way to open it** (`open_window`), used by the command and by the service alike, so the two
@@ -46,7 +46,7 @@ Stage 4b-C (the terminal's window key, dashboard/STATE.md "The terminal"): a lau
 one-time ticket in the address's fragment (`open_window(ticket=)`), and a close that is due waits
 while the terminal is in use (`GameWindow(hold=)`), but for the RSI Launcher's (T447, below).
 
-Stage L1 (design/modes/MODES.md §3): with `window.close_with_launcher`, the dashboard's window is
+Stage L1: with `window.close_with_launcher`, the dashboard's window is
 also asked to close, once, when the RSI Launcher exits (`GameWindow.launcher_seen`). Since T447 (the
 user's decision of 2026-12-07) that close is made with the terminal in use too: a conversation there
 can be picked up again with /resume. Since plan T452 (DECISIONS TL-13, the user's "Yes, always
@@ -55,7 +55,7 @@ browser runs from (`winutil.profile_browser`, `GameWindow._found`), and it is as
 launcher's last process ends (`EndWatch`, a wait on its processes), within a second where it was 5
 to 10 s. Under the tests' variable the default profile folder is never looked up (`FENCE_ENV`).
 
-Stage LW (design/modes/MODES.md §3b): with `window.close_launcher_after_quit`, after a game quit the
+Stage LW: with `window.close_launcher_after_quit`, after a game quit the
 service read live in the log, the RSI Launcher's main window is asked to close, once, when it is the
 foreground window (`LauncherWatch`, `winutil.close_launcher_window`): the one message the service
 sends a window it did not open.
@@ -74,7 +74,7 @@ from pathlib import Path
 from . import config, winutil
 from .words import iso
 
-LANDSCAPE = (1920, 1080)          # the side monitor's pixel size (BUILD-HISTORY §11)
+LANDSCAPE = (1920, 1080)          # the side monitor's pixel size
 PORTRAIT = (1080, 1920)
 # What the app window adds around its page, in CSS pixels: the left and right borders, and the
 # title bar plus the bottom border. Exact for Edge on Windows 11 here [seen 2026-11-30, T008].
@@ -82,7 +82,7 @@ FRAME = (16, 39)
 SIDE_SIZES = {(1920, 1080), (1080, 1920)}   # a second display of this size is taken for the side monitor
 INSIDE_MARGIN = 100               # a window opened for full screen stays this far from its display's edges
 
-# Every launch: no first-run pages, and nothing that goes online by itself (BUILD-HISTORY §8, §11).
+# Every launch: no first-run pages, and nothing that goes online by itself.
 QUIET = ("--no-first-run", "--no-default-browser-check", "--disable-background-networking",
          "--disable-component-update", "--disable-sync")
 
@@ -114,7 +114,7 @@ WITH_GAME = ("off", "side", "always")
 # of the live service after a commit) opens no window by itself: only a game start the service
 # sees itself opens one. Whether a window opened then takes the focus from the game has not been
 # checked, and after minutes of flying Windows may let it (T037; put to the user). True brings the
-# opening back, with its wait for the old page to reconnect (BUILD-HISTORY §11).
+# opening back, with its wait for the old page to reconnect.
 OPEN_AT_SERVICE_START = False
 
 # Stage L1, plan T452 (DECISIONS TL-13): the RSI Launcher's exit is the first look that finds no
@@ -192,7 +192,7 @@ def profile_dir(setting=None, live=None, repo=None):
 
     Refused (`Refused`, naming the setting): a value that is not a full path (it would land in
     whatever the current folder is: the repo root, from the shortcut), one inside the repo or the
-    game's LIVE folder (the browser writes there for as long as the window is open, BUILD-HISTORY §10), and
+    game's LIVE folder (the browser writes there for as long as the window is open), and
     a browser's own everyday profile (the window would run in the user's own browser profile,
     with its sign-ins and extensions). A `\\\\?\\` or `\\\\.\\` prefix is taken off the folder
     returned, and the comparisons ignore it (`_plain`, in `_inside`).
@@ -431,7 +431,7 @@ def side_rect(m, prim):
     return (l + margin, t + margin, r - l - 2 * margin, b - t - 2 * margin)
 
 
-FORCED = {"landscape": LANDSCAPE, "portrait": PORTRAIT}   # a forced layout's frame (SETTINGS.md, "The frame")
+FORCED = {"landscape": LANDSCAPE, "portrait": PORTRAIT}   # a forced layout's frame
 
 
 def forced_layout(word):
@@ -443,8 +443,8 @@ def forced_layout(word):
 
 def drawn_at(layout, page):
     """The percentage of full size a forced `layout` is drawn at in a page of `page` (w, h) CSS
-    pixels, as the page works it out and rounds it (SETTINGS.md, "A forced layout that does not
-    fit is drawn smaller, whole": s = min(W / frame width, H / frame height), Math.round), or None
+    pixels, as the page works it out and rounds it (a forced layout that does not
+    fit is drawn smaller, whole: s = min(W / frame width, H / frame height), Math.round), or None
     when the layout fits the page at full size: no forced layout, or a page of the layout's own
     shape (portrait when the height is at least the width, as the `orientation` query has it: the
     exact square is portrait, web/style.css's two `@media (orientation: ...)` blocks of the fit).
@@ -478,7 +478,7 @@ def placement(monitors, portrait=False, main=False, landscape=False, layout=None
 
     A second display is used unless `main` is set; the shape then means nothing, because full
     screen takes the display's own shape: the setting only picks the page's layout there, and
-    "Follow the window" is the one that fits (T059, the user's answer to SETTINGS.md's question 4).
+    "Follow the window" is the one that fits (T059, the user's answer).
 
     On the main screen (T059): the flags `portrait` and `landscape` shape the window whatever the
     setting says; without one, a forced `layout` (the page's `page.orientation`, live) shapes it;
@@ -517,7 +517,7 @@ def placement(monitors, portrait=False, main=False, landscape=False, layout=None
 
 
 def command(browser, profile, url, place):
-    """The browser's command line (BUILD-HISTORY §11): its own profile, app mode at `url`, the placement,
+    """The browser's command line: its own profile, app mode at `url`, the placement,
     and the switches that keep the profile quiet. Never `--kiosk`: it ignores placement and is
     awkward to leave. Full screen keeps the size: without it the window has the size it would
     have on the main screen, and can lie mostly there (`side_rect`)."""
@@ -610,7 +610,7 @@ def describe(place, label):
     return text + layout_note(place)
 
 
-# T059: what `open` adds about the page's Layout setting (SETTINGS.md, "With `open` and the shortcut").
+# T059: what `open` adds about the page's Layout setting.
 LAYOUT_CHOSE = " The window is %s because the Layout setting is %s."
 LAYOUT_SMALLER = " The Layout setting is %s, so the page is drawn smaller in this %s window: about %d %% of full size."
 LAYOUT_FLAG = " Without --%s the window would be %s."
@@ -993,7 +993,7 @@ def hide_home(text):
 
 
 class GameWindow:
-    """The service's half of the window (BUILD-HISTORY §6 "Follows the game", §8, §15): the `window`
+    """The service's half of the window: the `window`
     settings `with_game` ("off", "side": only on a display besides the main one that has the side
     monitor's size, "always": also on the main screen) and `close_after_game_minutes` (0: never).
 
@@ -1003,7 +1003,7 @@ class GameWindow:
       starts with the game already running opens nothing by itself (`OPEN_AT_SERVICE_START`).
     - The window is the service's own only if `open_window` says so (`owned`): kept in memory as
       (pid, creation time, name); a restarted service owns nothing. A record on disk was dropped
-      on purpose: `data/` is writable by every account (BUILD-HISTORY §8), and it would choose whose
+      on purpose: `data/` is writable by every account, and it would choose whose
       windows get closed.
     - `game_ended()` sets the close for `close_after_game_minutes` later; the game coming back
       drops it. `tick()` (each turn of the main loop) carries it out: the recorded process looked
@@ -1039,7 +1039,7 @@ class GameWindow:
     second display nothing changes. None (the default), a function that raises (logged once) or a
     word that is not a forced layout is "Follow the window": today's landscape window.
 
-    Stage L1 (design/modes/MODES.md §3), with `close_with_launcher` true (false, the default, does
+    Stage L1, with `close_with_launcher` true (false, the default, does
     nothing): `launcher_seen(pids, waited=False)` after each look at the process list, given the
     processes of the launcher's name in that look. Plan T452 (DECISIONS TL-13): its exit is the
     first look with none after this service saw one; it counts once, and only a launcher seen again
@@ -1499,7 +1499,7 @@ class GameWindow:
     # -------------------------------------------------------------- stage L1: the RSI Launcher
 
     def launcher_seen(self, pids, waited=False):
-        """Stage L1 (design/modes/MODES.md §3): one look at the process list, the game check's own
+        """Stage L1: one look at the process list, the game check's own
         snapshot, found these processes with the launcher's name (`pids`; empty: none). Nothing with
         `close_with_launcher` off, or in a replay. Plan T452: the exit is the first look that finds
         none after a look that found one (the two looks 5 s apart that rode through a restart of the
@@ -1705,7 +1705,7 @@ class GameWindow:
 
 # ---------------------------------------------------------------------------- stage LW: the launcher's window after a quit
 
-# design/modes/MODES.md §3b (the user's Q6, 2026-12-02; amended after review T166, finding 1, and
+# Stage LW (the user's answer of 2026-12-02; amended after review T166, finding 1, and
 # by the lead after T172's probe). After a game quit the RSI Launcher comes back to the front with the
 # focus on Launch, so a stray spacebar starts the game again. The service asks its main window to
 # close (WM_CLOSE, a click on its X), once per quit it read live in the log, and only while that
@@ -1720,7 +1720,7 @@ AFTER_QUIT_LINES = 20              # at most this many lines of one watch in ser
 
 
 class LauncherWatch:
-    """Stage LW (design/modes/MODES.md §3b): the RSI Launcher's main window after a game quit.
+    """Stage LW: the RSI Launcher's main window after a game quit.
 
     `quit_read(t)`: the service read a quit of the session it follows, live (the game followed, past
     the first read), whose log time is `t` (UTC seconds). In a live instance only (an explicit check:

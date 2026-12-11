@@ -1,7 +1,6 @@
 """Each ore's best spots (T525, built by T534): the top three places to mine an ore, each with its
 share of the rocks, the odds of reaching a quality floor there, and the nearest refinery with its
-bonus for the ore. The model only: the page draws it (design option B, the spot list,
-`dashboard/design/bestspots/DESIGN.md`).
+bonus for the ore. The model only: the page draws it (design option B, the spot list).
 
 The user's choices of Dec 9, 2026 (DECISIONS.md, "Best spots per ore"):
 

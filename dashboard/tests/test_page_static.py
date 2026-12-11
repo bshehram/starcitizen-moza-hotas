@@ -15,12 +15,12 @@ policy and its type floor, proven from the source.
   wherever it is set; no zoom under 1, no font-size-adjust, no scale() under 1 on anything but an
   icon, and no size set from script without the floor.
 
-- The base color (design/theme/THEME.md): the stylesheet's 13 derived colors are the module's for
+- The base color: the stylesheet's 13 derived colors are the module's for
   0,0,255, every fixed one keeps its value, no color is written outside the `:root` block (the
   shadows included: `--c-shadow`), the stylesheet never sets `--theme-rev`, app.js holds no token
   name, sets an `href` only for an icon or the theme sheet with a checked revision, and builds the
   diagram's mask address from `p.image` alone.
-- The light look (design/settings/SETTINGS.md, stage S1): red, amber and green, the shadow and the
+- The light look (stage S1): red, amber and green, the shadow and the
   scrim are light-dark() pairs whose halves are the module's (the dark halves unchanged), the
   :root block falls back to the dark scheme, one rule makes the signal surfaces dark and a second
   says their text color again, every fixed fill is used only inside a signal surface, the toast's
@@ -133,13 +133,13 @@ def css_tokens(css):
     return out
 
 
-# The controls block's type steps (DECISIONS PG-14; PICKS.md "The controls block's type steps"): the one
+# The controls block's type steps (DECISIONS PG-14): the one
 # exception to the floor. A rule whose selector is exactly `.ctl[data-step="N"]` sets the block's two type
 # tokens to N px, N one of app.js's CTL_STEPS, never under CTL_FLOOR_PX; the title's icon under
 # `.ctl[data-step]` follows the token (CTL_ICON). Everything else keeps 18 px.
 CTL_FLOOR_PX = 12
 CTL_ICON = "calc(var(--t-cap) + 2px)"
-CTL_LIFT = "translateY(calc(var(--t-s) * -2 / 9))"      # the leader dots' lift, 2/9 of the text (PICKS.md)
+CTL_LIFT = "translateY(calc(var(--t-s) * -2 / 9))"      # the leader dots' lift, 2/9 of the text
 RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 CTL_STEP_SEL = re.compile(r'\.ctl\[data-step="(\d+)"\]')
 
@@ -377,7 +377,7 @@ class TypeFloor(unittest.TestCase):
 
 
 class CtlSteps(unittest.TestCase):
-    """The controls block's type steps (DECISIONS PG-14, PICKS.md "The controls block's type steps"):
+    """The controls block's type steps (DECISIONS PG-14):
     app.js's CTL_STEPS and the stylesheet's `.ctl[data-step="N"]` rules hold the same sizes both ways
     round, each rule sets only the block's two type tokens to its own N, never under 12 px; the title's
     icon and the leader dots' lift step with the text; the block carries the steps from `controlsBlock`,
@@ -430,7 +430,7 @@ class CtlSteps(unittest.TestCase):
                          "and a control past the sixth at 2.45, after every card line (PG-13, Dec 8)")
 
     def test_the_title_s_icon_and_the_leader_dots_step_with_the_text(self):
-        """PICKS.md "What steps with the text": under `.ctl[data-step]` the title's icon stands 2 px over
+        """What steps with the text: under `.ctl[data-step]` the title's icon stands 2 px over
         the title (CTL_ICON: 20, 18, 16, 14 px) and the leader dots are lifted by 2/9 of the text
         (CTL_LIFT: 4 px at 18, 2.7 at 12). Each is set by its one rule and by no other rule for the same
         selector (review acdb3bc4e7708caca L1: with the icon's rule taken out, the icon stayed 20 px beside
@@ -443,7 +443,7 @@ class CtlSteps(unittest.TestCase):
                 if sel in (" ".join(x.split()) for x in sels.split(",")):
                     got += [" ".join(v.split()) for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)
                             if k.lower() == prop]
-            self.assertEqual(got, [value], "%s { %s } steps with the text (PICKS.md): %s" % (sel, prop, got))
+            self.assertEqual(got, [value], "%s { %s } steps with the text: %s" % (sel, prop, got))
 
     def test_mining_s_empty_row_gives_way_at_2_2_before_the_block(self):
         """Mining's row of cards (goal, contract, look-alikes and refinery) is dropped whole at 2.2 once
@@ -458,7 +458,7 @@ class CtlSteps(unittest.TestCase):
         self.assertGreater(float(rows[0]), float(block[0]), "the empty row goes before the controls block")
 
 
-# ---------------------------------------------------------------- the base color (design/theme/THEME.md)
+# ---------------------------------------------------------------- the base color
 
 DERIVED = ("--c-bg", "--c-pane", "--c-pane-2", "--c-term", "--c-line", "--c-line-2", "--c-br", "--c-text",
            "--c-term-text", "--c-text-2", "--c-text-3", "--c-accent", "--c-accent-dim")
@@ -479,7 +479,7 @@ ANSI = {"--c-ansi-black": ("#24292F", "#3B4252"), "--c-ansi-red": ("#B42318", "#
         "--c-ansi-bright-blue": ("#1F4FB8", "#8EC6FF"), "--c-ansi-bright-magenta": ("#7B2AA0", "#E3AEF2"),
         "--c-ansi-bright-cyan": ("#0A6270", "#8EE0EA"), "--c-ansi-bright-white": ("#EEF1F5", "#EEF1F5")}
 FIXED.update({k: v[1] for k, v in ANSI.items()})
-# The fixed tokens that are light-dark() pairs (design/settings/SETTINGS.md, "Appearance"), and
+# The fixed tokens that are light-dark() pairs, and
 # their light halves: the status inks (theme.LIGHT.status, the user's 4.6:1 pick), the shadow and
 # the scrim. Every other fixed token has one value: it is used only on a signal surface.
 LIGHT_HALVES = {"--c-ok": "#007845", "--c-warn": "#905E00", "--c-bad": "#D30013",
@@ -487,7 +487,7 @@ LIGHT_HALVES = {"--c-ok": "#007845", "--c-warn": "#905E00", "--c-bad": "#D30013"
 LIGHT_HALVES.update({k: v[0] for k, v in ANSI.items()})
 # The fills used only on a signal surface (they are dark in both looks).
 FIXED_FILL = re.compile(r"var\(\s*--c-(?:warn-tint|bad-tint|bad-hatch(?:-2)?|fail-[\w-]+|on-bad)\s*[,)]")
-# What the signal-surface rule must name (SETTINGS.md, "Signal surfaces keep the dark look"); the
+# What the signal-surface rule must name (signal surfaces keep the dark look); the
 # settings pop-up's notice of no connection since stage S3 ("Its states").
 SURFACES = (".alert", ".toast", ".si--bad", ".app.is-fail .view", ".app.is-fail .feed", ".set__gone")
 
@@ -651,8 +651,7 @@ def unset_tokens(css, js):
     return out
 
 
-# Which rule takes each token the base color added or named (THEME.md, "What changes, file by
-# file": style.css (1) and (2)). A token swapped for another in one of these rules is a color
+# Which rule takes each token the base color added or named. A token swapped for another in one of these rules is a color
 # that no longer follows the design, and nothing else would notice: the value is still a token.
 TOKEN_USES = {
     "--c-term": {(".term", "--fill"), ('.term__probes [data-c="background"]', "color"),
@@ -703,7 +702,7 @@ class BaseColor(unittest.TestCase):
 
     def test_the_status_tokens_are_pairs_of_the_module_s_colors(self):
         """--c-ok, --c-warn, --c-bad: the dark halves are theme.DARK's status, the light halves
-        theme.LIGHT's (SETTINGS.md, S1's static tests)."""
+        theme.LIGHT's (stage S1)."""
         for key, token in (("ok", "--c-ok"), ("warn", "--c-warn"), ("bad", "--c-bad")):
             light, dark = halves(self.root[token])
             self.assertEqual(dark.upper(), self.theme.DARK.status[key], token)
@@ -858,7 +857,7 @@ class BaseColor(unittest.TestCase):
 
     def test_each_new_token_is_taken_by_its_rules(self):
         """The terminal's two tokens and the five fixed ones that replaced literals, each in exactly
-        the rules THEME.md names (the review, T034: swapping one for another token went unseen)."""
+        the rules the design named (the review, T034: swapping one for another token went unseen)."""
         for token, want in TOKEN_USES.items():
             self.assertEqual(token_uses(self.rest, token), want, token)
         self.assertEqual(token_uses(".a, .b c { color: var(--c-x); } @media (x) { .d { --f: var(--c-x, red); } }", "--c-x"),
@@ -896,7 +895,7 @@ class BaseColor(unittest.TestCase):
         self.assertIn("RIG_IMAGE.test(", self.js)
 
 
-# ---------------------------------------------------------------- the frame (SETTINGS.md, stage S2)
+# ---------------------------------------------------------------- the frame (stage S2)
 
 def at_rules(css):
     """(kind, condition, body) of every @media and @container block of a comment-free stylesheet,
@@ -924,7 +923,7 @@ ABOVE_THE_FRAME = re.compile(r"^(?::root|html|body|\.stage|#stage|\.fitnote|#fit
 
 
 def frame_problems(css):
-    """What breaks the frame's rules in a stylesheet (SETTINGS.md, S2's static test): a @media but
+    """What breaks the frame's rules in a stylesheet (stage S2): a @media but
     the window's own and the fit's two, a fit block with a rule that is not `:root[data-orient=` the
     other shape, a window length outside the declarations of --win-w and --win-h, a container query
     with no name or an unknown one, and a rule in a `page` query that styles the frame or what is
@@ -1109,7 +1108,7 @@ def view_frame_lengths(css):
 
 
 class TheFrame(unittest.TestCase):
-    """The frame (design/settings/SETTINGS.md, "Layout", stage S2), read as text: the stylesheet
+    """The frame (stage S2), read as text: the stylesheet
     asks the frame, never the window, for the page's shape; app.js divides every box it measures on
     the screen by drawnScale(); index.html has the frame around .app and data-orient on <html>.
     Each check is run first on made-up text that breaks it."""
@@ -1151,7 +1150,7 @@ class TheFrame(unittest.TestCase):
         self.assertEqual(frame_problems(self.css), [])
 
     def test_the_fit_and_the_very_large_window_are_in_the_stylesheet(self):
-        """The frame's own rules as SETTINGS.md gives them: the query container `page`, the window's
+        """The frame's own rules: the query container `page`, the window's
         size in --win-w / --win-h (divided by the zoom in the very large window, whose zoom stays on
         :root), the side monitor's size for a forced frame, and its scale from the ratio of two lengths."""
         css = " ".join(strip_css_comments(self.css).split())
@@ -1314,7 +1313,7 @@ class TheFrame(unittest.TestCase):
         self.assertEqual(note["attrs"].get("id"), "fitnote")
         # Settings stage S3: the pop-up is a <dialog> outside the frame, as the note is; the note has
         # its Settings button; the strip's last cell is still .sw, a <div> now, with the <nav> of views
-        # and then the gear in it (SETTINGS.md, "The gear").
+        # and then the gear in it.
         (dlg, where), = t.found["set"]
         self.assertIs(where, body, "the pop-up is a child of <body>, outside the frame")
         self.assertEqual((dlg["tag"], dlg["attrs"].get("id")), ("dialog", "settings"))
@@ -1330,7 +1329,7 @@ class TheFrame(unittest.TestCase):
 
 
 class ActionsList(unittest.TestCase):
-    """The rig reference's Actions list (design/actions/ACTIONS.md §6, §8; stage C1), read as text."""
+    """The rig reference's Actions list (stage C1), read as text."""
 
     @classmethod
     def setUpClass(cls):
@@ -1401,13 +1400,13 @@ class ActionsList(unittest.TestCase):
         self.assertFalse(COLOR_LITERAL.search(block), "a color written in the actions rules")
         for m in re.finditer(r"font-size:\s*(\d+)px", block):
             self.assertGreaterEqual(int(m.group(1)), 18)
-        # a dimmed rail entry (ACTIONS.md §6.2): .55 until stage C2 (under 3:1: review T064, round 2), then
+        # a dimmed rail entry: .55 until stage C2 (under 3:1: review T064, round 2), then
         # .85, then .70, the user's choice of 2026-12-01 (about 7:47 AM) from c2/sheets/dim_compare.png
         self.assertIn(".rail__b--dim { opacity: .70; }", block)
 
     def test_a_dimmed_rail_entry_keeps_3_4_to_1_in_both_looks_on_every_ground(self):
         """The third text color at the dimmed entry's opacity, composited over each of the three
-        grounds as the browser does (in sRGB), for the default base, the bases SETTINGS.md tables as
+        grounds as the browser does (in sRGB), for the default base, the bases the design tabled as
         the hard ones and the worst of 4,096 bases, in the dark and the light look. The floor, 3.4:1,
         is the worst over the 4,096 bases (every channel 0, 17, ... 255) at the user's .70, rounded
         down: 3.47:1, base 51,238,255, light look, on --c-pane-2 (computed 2026-12-01; the run takes
@@ -1430,7 +1429,7 @@ class ActionsList(unittest.TestCase):
         low = min(worst)
         self.assertGreaterEqual(low[0], 3.4, "a dimmed entry at %.2f: %.2f:1 (base %s, light %s, on %s)" % ((alpha,) + low))
 
-    # ---- stage C2: the states (ACTIONS.md §6.6, §10 "The page, the states")
+    # ---- stage C2: the states
     REASONS = {
         "no-game": "Data.p4k was not found",
         "no-zstd": "Python has no zstd decoder (install the zstandard package)",
@@ -1481,7 +1480,7 @@ class ActionsList(unittest.TestCase):
 
     def test_the_state_rules_take_the_page_s_tokens(self):
         raw = read("style.css")
-        block = strip_css_comments(raw[raw.index("/* the list's states (ACTIONS.md §6.6, stage C2)"):raw.index("the arrangements, by the region's shape")])
+        block = strip_css_comments(raw[raw.index("/* the list's states (stage C2)"):raw.index("the arrangements, by the region's shape")])
         self.assertIn(".act__src--warn { color: var(--c-warn); }", block)
         self.assertIn(".act__note--bad { border-left-color: var(--c-bad); }", block)
         self.assertFalse(COLOR_LITERAL.search(block), "a color written in the state rules")
@@ -1538,7 +1537,7 @@ class ShipBand(unittest.TestCase):
         self.assertIn('if (text === "0%" && !zero) text = null;', function_at(self.js, self.js.index("function drawGauge("))[1])
 
     def test_the_mode_cell_is_a_word_with_no_tone(self):
-        """Stage M3 (design/modes/MODES.md §2, "Marks"): the MODE cell is made once in makeBand,
+        """Stage M3: the MODE cell is made once in makeBand,
         labeled Mode, and drawn from the block's word with no tone and no triangle: a mode is never a
         fault. A word the page does not take (over RO_WORD_MAX, not a text) is the dimmed dash."""
         make = function_at(self.js, self.js.index("function makeBand("))[1]
@@ -1555,7 +1554,7 @@ class ShipBand(unittest.TestCase):
         self.assertEqual([tuple(sel) for sel, body in decl], [(".rd--mode", ".rd--gear")], decl)
 
     def test_two_cells_of_two_rows(self):
-        """M3's rework (design/modes/MODE-CELL.md, the user's choice AB, 2026-12-02): Flight is a row
+        """M3's rework (the user's choice AB, 2026-12-02): Flight is a row
         under MODE in the first cell and VTOL a row under Gear, in the H2 cell's form. Each cell is a
         grid of two columns (label, value) with H2's row gap; a row is a span with display: contents
         whose tone class is its own (`rd__row ...`, set by drawWord), and the tone rules color a direct
@@ -1589,7 +1588,7 @@ class ShipBand(unittest.TestCase):
 
     def test_the_line_test_draws_the_widest_mode_word(self):
         """The band's line test must draw each state with MODE's widest measured word as well as the dash
-        (MODE-CELL.md, "How it will be attacked", 1): the played stream sends no warning lights, so
+        (the design's first attack): the played stream sends no warning lights, so
         without it the test sees the dash alone."""
         src = (lib.DASHBOARD / "tests" / "test_page_browser.py").read_text(encoding="utf-8")
         body = src[src.index("    def test_the_band_s_lines_at_1920_and_1080_nothing_cut(self):"):]
@@ -1716,7 +1715,7 @@ class ShipBand(unittest.TestCase):
 
 
 class TerminalSwitch(unittest.TestCase):
-    """Stage S4-B (design/settings/S4-terminal-switch.md, "The page"; test 22 and the rules read as
+    """Stage S4-B (the rules read as
     text): the fourth part of the settings pop-up, after Layout; the pop-up's closer spacing from
     1200 px high; no color literal and no token name in the new code; the help lines and the reasons
     set as text; the ticket taken before any request and posted whatever the switch; the reload rule
@@ -1890,13 +1889,13 @@ class NoCheckMarks(unittest.TestCase):
 
 # ---------------------------------------------------------------- the ore table (plan T277 stage P4b)
 
-# The table component stands between these two comments in app.js (PICKS.md S2, "One component fed by a
-# column list"); the ore table follows it, up to the end of the statement `const ORE_TABLE = {...};`: the
+# The table component stands between these two comments in app.js (one component fed by a
+# column list); the ore table follows it, up to the end of the statement `const ORE_TABLE = {...};`: the
 # helpers its cells use, ORE_COLUMNS, the opening order and the spec that joins them.
 OTAB_OPEN, OTAB_CLOSE = "/* <otab>", "/* </otab> */"
 ORE_TABLE_DEF = "const ORE_TABLE = {"
 PICKER_HEADING = re.compile(r"(?m)^[ \t]*// -+ the picker \(")
-# The ore table's heads (brief P4b item 2, PICKS.md S2).
+# The ore table's heads (brief P4b item 2).
 ORE_HEADS = {"Ore", "Mode", "Tier", "One rock", "Likeliest", "Here", "Best price", "Crafts", "Found", "Best refinery"}
 # The catalog row's fields the cells read (brief P4b item 2: "Cells, from the catalog row").
 ORE_CELL_FIELDS = {"ore", "mode", "tier", "rock", "top", "top_rocks", "at", "sell", "crafts", "found_text", "refine"}
@@ -1963,7 +1962,7 @@ def named(js):
 
 
 class OreTable(unittest.TestCase):
-    """NP-R47 (plan T277 stage P4b; PICKS.md S2, "One component fed by a column list"): the table is drawn
+    """NP-R47 (plan T277 stage P4b; one component fed by a column list): the table is drawn
     from one list of columns. The component's builders (heads, first-line cells, second-line fields, the
     tick, the quality, the order) read a spec and name no column: no column's key, head or label and no
     field of a catalog row is a property, an object key or a string in them, and they reach neither
@@ -2137,7 +2136,7 @@ class Leads(unittest.TestCase):
         self.assertIsNone(re.search(r't\("p", "next"', self.js), "a next step still built by t()")
         self.assertRegex(self.js, r'st === "now" \? lead\("span", "obj__t", o\.text, "sentence", 3\) : t\("span", "obj__t", o\.text, 2\)')
         self.assertRegex(self.js, r'h\("span", "obj__n", "•"\), lead\("span", "obj__t", c\.current, "sentence", 3\)')
-        # stage TR2: the tracker's leading card, its objective a sentence lead built on 2 lines (TRACKER.md); its
+        # stage TR2: the tracker's leading card, its objective a sentence lead built on 2 lines; its
         # number the model's `obj_n` (T456), "•" without one
         self.assertRegex(self.js, r'h\("span", "obj__n", num\(o\.obj_n\) && o\.obj_n > 0 \? two\(o\.obj_n\) : "•"\),\s*'
                                   r'lead\("span", "obj__t", o\.text, "sentence", 2\)')
@@ -2208,7 +2207,7 @@ class Leads(unittest.TestCase):
 
 
 class ContractTracker(unittest.TestCase):
-    """Stage TR2 (dashboard/UPDATES.md phase 2; rulings U75, U76, U80; UP-R54): the page places the
+    """Stage TR2 (rulings U75, U76, U80): the page places the
     tracker's words and makes none. Its behavior in the browser is test_page_browser.ContractsInTheBrowser."""
 
     @classmethod
@@ -2219,7 +2218,7 @@ class ContractTracker(unittest.TestCase):
         cls.tracker = cls.js[start:cls.js.index("const RENDERERS", start)]
 
     def test_no_est_put_before_a_figure(self):
-        # UP-R54: "est." is the model's, inside its pay text; the page's one caption is "est.:" before the source
+        # "est." is the model's, inside its pay text; the page's one caption is "est.:" before the source
         said = [s for s in string_literals(self.js) if "est." in s]
         self.assertEqual(sorted(set(said)), ["est.: "], "only the source's caption says est.")
 

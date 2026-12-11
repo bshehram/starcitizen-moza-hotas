@@ -23,7 +23,8 @@ in-game.
 [`prompts/`](prompts/README.md) · [`dashboard/`](dashboard/README.md).
 
 The repo also holds **SC Dashboard**, a side-screen companion for any Star Citizen player on
-Windows, MOZA rig or not: see [SC Dashboard](#sc-dashboard) below. It is not needed to use the profile.
+Windows, MOZA rig or not: see [SC Dashboard](#sc-dashboard) below, and
+[the dashboard's own guide](dashboard/README.md) for every detail. It is not needed to use the profile.
 
 ---
 
@@ -153,27 +154,84 @@ word and the Claude panel are staged.*
 <tr>
 <td><a href="dashboard/screenshots/view-travel-portrait.png"><img src="dashboard/screenshots/view-travel-portrait.png" width="240" alt="The Travel view during a quantum jump"></a></td>
 <td><a href="dashboard/screenshots/view-now-portrait.png"><img src="dashboard/screenshots/view-now-portrait.png" width="240" alt="The Now view: the plan's next step and a timer"></a></td>
+<td><a href="dashboard/screenshots/view-combat-portrait.png"><img src="dashboard/screenshots/view-combat-portrait.png" width="240" alt="The Combat view with a contract"></a></td>
 <td><a href="dashboard/screenshots/rig-reference-portrait.png"><img src="dashboard/screenshots/rig-reference-portrait.png" width="240" alt="The rig reference: the MOZA grip's diagram beside its list of controls"></a></td>
 </tr>
 <tr>
 <td>Travel</td>
 <td>Now</td>
+<td>Combat</td>
 <td>Rig reference</td>
 </tr>
 </table>
 
-- **Views that choose themselves:** Preflight, Travel, Mining, Salvage, Combat, Cargo, Mission,
-  Refinery, Selling, Now and Idle, each picked from what the log says; any of them by hand too.
-- **Alerts and timers:** a missing joystick, downed, a crime, a finished refinery order; your
-  plan's timers and quick timers you add with a click.
-- **The rig reference and Find:** this repo's MOZA rig, control by control, and every action the
-  installed game lists, bound or not.
+### What it shows
+
+One view at a time, under a status strip (the time, the game's state, the joystick check, where
+you are, your ship) and the alerts. These twelve views choose themselves from what the log says,
+and each can also be picked by hand:
+
+- **Preflight**, at the main menu: the joystick check, PASS or FAIL, with the devices the game found.
+- **Travel**, during a quantum jump: the destination, the time since the target was set, and the
+  legs of your plan's run.
+- **Mining**, at a mining spot or in a mining ship: the ores you picked (or the place's rarest),
+  each with its best spots and the mining modules to fit, and the scan readings to look for.
+- **Salvage**, at a salvage spot or in a salvage ship: the scan readings for hull pieces, scrap
+  fields and derelicts.
+- **Combat**, on a combat contract: the objective, what the game's records say to expect there
+  (waves, people, whether the site is indoors), the tally of the fight, and your ship's stock
+  weapons.
+- **Cargo**, on a hauling or courier contract, or after a commodity buy: the stop in hand, every
+  stop by place against your ship's cargo grid, and the prices of the goods you picked.
+- **Mission**, on any other contract: its objectives, and where the current one sends you.
+- **Contracts**, when you hold two or more contracts of different kinds: every contract, the one
+  the dashboard follows, and what each wants next. Pin one to have the dashboard follow it.
+- **Refinery**, at a station with a refinery, after you mined: your refinery orders and their
+  countdowns.
+- **Selling**, after a sale, or where your plan sells: what you sold there, and the prices.
+- **Now**, everywhere else: your plan's next step or where you are, your latest contract, the
+  soonest timer, and a line each for the blueprints you picked and an injury.
+- **Idle**, with no game running: your last session, the last balance and ship the dashboard
+  knew (with the session recorder), and where each ship of my fleet was last seen.
+
+Two more are picked by hand only, from the menu button or the strip:
+
+- **Crafting**: a card for each blueprint you picked, with what it needs, where its ores are found,
+  which contracts hand it out, and two buttons, *Pick its ores* and *Start a timer*.
+- **The rig reference and Find**: my MOZA rig, control by control, beside the manufacturer's
+  diagrams; and every action the installed game lists, bound or not, with its default binding.
+
+Around the views:
+
+- **Alerts and timers.** Alerts run across the top: a missing joystick, downed or dead, a crime, a
+  contract failed, a finished refinery order, a blueprint or pay received, and others. Each has a
+  small x that hides it until it changes. Timers are your plan's, and quick timers you add from the
+  menu (5 to 120 minutes).
+- **Your picks.** No plan file is needed: you pick what you are after, and the views follow it.
+  Ores (up to six, each with a lowest quality) and a place, in the ore table: Mining shows them as
+  cards with their best spots and a MODULES line (the mining modules to fit, and what to change to
+  when a rock reads impossible). Contract families (up to six, each with a hardest tier) in the
+  contract table, with each family's pay ("est." where it is an estimate) and a *Solo* filter:
+  Combat shows them as cards while you hold no contract. Goods in the goods table: Cargo shows
+  their buy and sell prices. Blueprints (up to four) in the blueprint table: the Crafting view
+  shows them. The menu button's desk panel lists every pick, with the way to its table.
 - **The ship band (optional):** fuel, speed, gear, power, countermeasures and your aUEC balance,
-  from the game's local telemetry stream.
+  from the game's local telemetry stream, with a MODE cell for the ship's mode.
 - **The Claude terminal (optional):** Claude Code in a panel beside the views.
 
-**Quick install**, from a fresh clone (the full steps, with a check for each, are in
-[the dashboard's README](dashboard/README.md)):
+### What you need
+
+- **Windows 11** (Windows 10 has not been tried) and **Star Citizen**, started once so that its
+  `LIVE` folder holds a `Game.log`.
+- **Python 3.12 or newer**, from python.org, and the two packages in `tools/requirements.txt`.
+- **Microsoft Edge** (it comes with Windows) or **Google Chrome**: the dashboard's window is one of
+  them in app mode, and any browser tab can show the page too.
+- No MOZA hardware and no second monitor: without one, the window opens on your main screen.
+
+### Install
+
+From a fresh clone (the full steps, with a check for each, are in
+[the dashboard's README](dashboard/README.md#install)):
 
 1. Install Python 3.12 or newer from [python.org](https://www.python.org/downloads/), with
    **Add python.exe to PATH** ticked.
@@ -194,21 +252,99 @@ word and the Claude panel are staged.*
    has; a second `"window"` block makes the settings pop-up refuse to save), then
    `python dashboard/scdash.py stop` and `start`.
 
-**Everyday use.** Start the game: the window opens by itself (with `with_game` set) or from the
-shortcut. Then look, don't touch: the dashboard changes the view as you play. The menu button in
-the status strip picks a view by hand and adds a quick timer, and *Rig reference* shows the MOZA
-rig's controls.
+### Use it
 
-The optional parts each need a step of their own: the telemetry stream for the ship band is
-undocumented by the game's publisher, so read the dashboard README's note on it before you switch
-it on; the Claude terminal needs Claude Code, and its default brief is my own session brief, so set
-`"brief": null` in the `"terminal"` block of `dashboard/data/config.json` (or name a brief of your
-own) before you turn it on; the rig reader needs the MOZA throttle and stick.
+- **Start it** with the **SC Dashboard** shortcut, or with `python dashboard/scdash.py start` and
+  then http://127.0.0.1:47826/ in any browser. With no game running it shows Idle; start the game,
+  and it follows you from the main menu on. Then look, don't touch: it changes the view as you play.
+- **The window** is Edge (or Chrome) in app mode: no tabs or address bar. With a second display
+  connected it fills that display, in whichever way it stands; with one screen it opens in the
+  middle of it. The page has a portrait and a landscape layout and takes the one that fits its
+  window: I run it full screen in portrait on a 1080 x 1920 side monitor at 100 % scale.
+- **The status strip's controls**, at its right end: **Live** gives the choice of view back to the
+  dashboard, the **menu** button opens the desk panel (every view by hand, quick timers, your
+  picks), **Rig reference** opens the rig's pages, and the **gear** opens the settings pop-up.
+- **The settings pop-up** holds five settings, each taken at once with no restart: the base color
+  (red, green and blue, as MOZA Cockpit writes an LED color, so the page can match your rig's
+  lights), Dark, Light or System, the layout (Follow the window, Landscape or Portrait), Rig
+  controls (Hide leaves my MOZA controls off the activity views), and the Claude terminal, Off or On.
 
-**Not on a MOZA rig?** The joystick check at launch expects my MOZA stick base and throttle by
-default, so on other hardware its Preflight screen stays red until you change one setting: list
-your own devices in it, or empty the list to turn the check off
-([the dashboard's README](dashboard/README.md#the-joystick-check) has both).
+### Settings and your data
+
+- **Settings** live in `dashboard/data/config.json`. `dashboard/config.example.json` lists every
+  setting with its default and what it does; copy it there (Install, step 4) and change only what
+  you need: a key you leave out takes its default. The settings pop-up writes to the same file.
+  Every setting the pop-up does not hold is read when the service starts, so after an edit run
+  `python dashboard/scdash.py stop` and then `start`.
+- **Your data** is all in `dashboard/data/`: your settings, the saved state (quick timers, picks,
+  dismissed alerts), the session summaries, the recordings, your plan file, the list of the game's
+  actions and the service's own log, `dashboard/data/service.log`, the first place to look when
+  something seems wrong. Git ignores the folder, so nothing in it is ever committed.
+- **Outside the repo** the dashboard keeps only the logon task (from `install`), its window's
+  browser profile in `%LOCALAPPDATA%\scdash\browser`, the terminal's folder under
+  `%LOCALAPPDATA%\scdash\instances\`, and the Desktop shortcut.
+- **Moving to a new PC:** stop the service and back up the whole `dashboard\data\` folder; on the
+  new PC, follow Install and copy the folder back before the service first starts.
+  `git status --ignored --short` lists everything in the repo that is not on GitHub.
+
+### Commands
+
+Run from the repo's root folder; `python dashboard/scdash.py <command> --help` gives each one's
+options.
+
+| Command | What it does |
+| --- | --- |
+| `start` | Starts the service in the background (no window) and waits until it answers. |
+| `stop` | Stops it; it stays stopped until the next `start`. |
+| `status` | Says whether it runs, on which port, whether the game is seen, and what each part is doing. |
+| `run` | Runs the service in the foreground until Ctrl+C. |
+| `open` | Opens the dashboard's window, starting the service first if it is not running. |
+| `shortcut` | Writes `dashboard/SC Dashboard.lnk`, which runs `open` with no console; `--desktop` also puts it on your Desktop. |
+| `install` | Registers the logon task: the service starts when you sign in, and again within five minutes if it stopped. |
+| `uninstall` | Removes the logon task (or the Startup shortcut) that `install` made. |
+| `timeline` | Prints a short account of a session from the game's log, or lists the sessions (`--list`). |
+| `replay` | Serves the dashboard from a past session's log, at speed, on a port of its own (47827). |
+| `record` | Reads the session recordings: what happened in a run of the game, or every recording (`--list`). |
+| `last` | Prints the game's state as it was last known, each value with its time: your balance, ship and fuel. |
+
+### Optional parts
+
+The game's log is all the dashboard needs. Each of these takes a step of its own, in
+[the dashboard's README](dashboard/README.md#install):
+
+- **The telemetry stream** (the ship band and your balance): one environment variable for the RSI
+  Launcher. The stream is undocumented by the game's publisher, so read the README's note on it
+  before you switch it on.
+- **The rig reader** (the band's MODE cell): reads the MOZA throttle's and stick's mode buttons;
+  MOZA hardware only. Off until `rig_input.enabled` is `true`.
+- **The session recorder:** keeps a recording of each run of the game on your PC, for `record` and
+  `last` to read afterwards. Off until `record.enabled` is `true`.
+- **The Claude terminal:** Claude Code in a panel beside the views, switched on in the settings
+  pop-up. Its default brief is my own session brief, so set `"brief": null` in the `"terminal"`
+  block of `dashboard/data/config.json` (or name a brief of your own) before you turn it on.
+- **A plan file**, `dashboard/data/plan.json`: your runs, legs, sell lists and timers, which the
+  views then follow. `dashboard/plan.example.json` shows the format.
+
+### Not on a MOZA rig?
+
+The joystick check at launch expects my MOZA stick base and throttle by default, so on other
+hardware its Preflight screen stays red until you change one setting: list your own devices in it,
+or empty the list to turn the check off
+([the dashboard's README](dashboard/README.md#the-joystick-check) has both). The controls that
+Travel, Mining, Salvage, Combat and Cargo list are my MOZA bindings; *Rig controls: Hide* in the
+settings pop-up leaves them off.
+
+### The full guide
+
+[The dashboard's README](dashboard/README.md) has the rest, step by step:
+[Install](dashboard/README.md#install) ·
+[The views](dashboard/README.md#the-views-and-when-each-shows) ·
+[Alerts and timers](dashboard/README.md#alerts-and-timers) ·
+[Hand picks](dashboard/README.md#the-desk-panel-and-hand-picks) ·
+[Settings](dashboard/README.md#settings) ·
+[Troubleshooting](dashboard/README.md#troubleshooting) ·
+[Moving to a new PC](dashboard/README.md#moving-to-a-new-pc-or-reinstalling-windows) ·
+[Uninstalling](dashboard/README.md#uninstalling).
 
 ---
 
@@ -268,57 +404,51 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   profile was checked against the game's own `defaultProfile.xml` for build `4.10.201.48085`
   (`python tools/gamedata.py check`): no unknown actions, none in a wrong actionmap. The action
   catalog in [`reference/`](reference/README.md) is generated from the same file.
-- **In-game testing.** The core layout was flown and verified in Alpha 4.8 (June 2026),
-  including the mining-laser and salvage-spacing slider axes, confirmed in a Golem and a
-  Salvation. The November 2026 changes — the 10 cleared defaults, *Docking* on the AP key,
-  *Request Cargo Loading* on the ALT key and proportional reverse — were loaded in Alpha 4.10.3 and
-  the game accepted every entry; proportional reverse was flown in an Avenger Titan. Docking and
-  cargo loading were never exercised on those keys, and came off the rig on December 8. On November 26 the decoupled toggle moved back to the
-  MTQ's COM hat press (a hold there pins the target), the AB6 wings became the power panel, the
-  mining and salvage banks moved to the stick's right hat, and shield faces went on the MTQ's WPN
-  hat as a trial. That version was loaded the same day and the wing power panel worked. The load
-  also showed that the game keeps only one joystick input per action: a stick-press "full
-  reverse" added beside the throttle's reverse axis had replaced it. The throttle axis was
-  restored and the stick press was tried on a separate action. Flown that afternoon, the
-  throttle's reverse worked and the press did nothing, because that action takes no button. That
-  evening reverse moved to the stick press alone, held for full reverse, and the throttle's
-  reverse axis was left unbound so the lever can rest in its idle detent. That last change was
-  loaded the same evening, the game accepted every entry, and the press reversed as intended in
-  flight. On November 27 the throttle was recalibrated on the device so that the forward detent is
-  full power; the profile itself did not change. Since then the shield faces (raises and reset)
-  have been confirmed in a Corsair, and the right hat's mining module slots 1 and 2 in a Golem;
-  module slot 3 and the right hat's salvage bank have not been tried in a ship yet. On November
-  28 the top three buttons of the two AB6 wings swapped places, so the power-assignment taps sit
-  together with the reset on the left wing and the power toggles above shields-to-max on the
-  right. The same day the decoupled toggle came off the rig (it was too easy to hit while pinning
-  a target), and the COM hat press went back to pinning the target with a quick tap. Both changes
-  were loaded that afternoon and the game accepted every entry; neither has been reported from a
-  flight yet. The same day the scan-angle buttons were tried in a ship: the stick's lower hat up
-  narrows the scan cone and down widens it, the opposite of what the game's labels suggest.
-  On December 1 the MTQ's toggle A gained the ports: up now also unlocks all ports, and down
-  also locks them, beside the doors it already unlocked and opened, or closed and locked. That
-  change was loaded and the game accepted it, and on December 2 it worked in a ship, doors and
-  ports both. On December 5 three tractor-beam actions went on, as a trial for the Golem OX: in
-  salvage mode the stick's lower-center face button detaches, its top-left face button throws
-  and the MTQ's COM hat press resets the held object's rotation. The game's stock tractor-beam
-  distance defaults on the stick's pinky and upper thumb buttons were cleared at the same time.
-  This change was loaded that afternoon and the game accepted it; whether these actions reach a
-  ship's tractor beam at all is untried. On December 8 the MTQ's NAV and SPD keys were set to fire
-  the moment they are pressed: the NAV key's master-mode switch no longer waits for a release
-  within a quarter second, which a normal press often missed, and a quick tap of SPD now engages
-  the quantum drive, which used to need a hold. That change was loaded the same afternoon and the
-  game accepted it, and both keys were confirmed in a ship that evening by the dashboard's
-  recording: NAV switched the master mode both ways, and quick taps of SPD engaged the quantum
-  drive; a press of SPD during a jump drops out of it, as the user confirmed on December 9.
-  That evening the FD, ALT and AP keys were set to fire on the press as well, one function each:
-  FD requests an inter-system jump, ALT requests landing (at a station that also reserves a
-  docking tube, which is how the Liberator docks) and AP starts Autoland. The two functions that
-  shared those keys left the rig: requesting cargo loading, which serves only the Hull series'
-  cargo spindles, and requesting ship-to-ship docking; both stay on the keyboard. That change is
-  loaded in the game (2026-12-08). ALT and AP were confirmed in flight the same evening (ALT only on
-  presses short enough that they may have worked before the change), and FD on the morning of
-  December 9, when a press took the Golem OX through a jump point (again a press short enough that
-  it may have worked before the change). A longer press firing on FD or ALT is still to be seen.
+- **In-game testing.** A binding is only *confirmed* once it has worked in a ship, by my own
+  report or by the dashboard's session recording showing the press and the game's reading change
+  together. Loading the profile shows less: that the game accepted the entry. The dated history of
+  every change, with what was tried and why, is in the issue log, `reference/ISSUES.md`.
+
+  **Confirmed in a ship:**
+
+  - The core layout, flown since Alpha 4.8 (June 2026): the stick's axes, the trigger's two
+    stages, the hats and rocker, and the two side levers, mining-laser power on FLAPS and salvage
+    beam spacing on SPEEDBRAKE (in a Golem and a Salvation).
+  - Reverse on the stick's top mini-stick press, held for full reverse, with the throttle lever
+    resting in its idle detent; and the four strafe directions on the same mini-stick.
+  - The AB6 wings as a power panel (in their first arrangement), and master power off on the MTQ's
+    rocker.
+  - The landing-gear lever both ways, headlights on, LAMP night vision both ways, the VTOL switch,
+    and boost.
+  - The MTQ's toggle A: up unlocks and opens all doors and unlocks the ports, down closes and locks
+    them.
+  - Shield faces on the MTQ's WPN hat: the four raises and the reset, in a Corsair.
+  - Mining: laser power on FLAPS, the fracture and extraction switch on the rocker's center, and
+    module slots 1 and 2 on the stick's right hat, in a Golem.
+  - The scan angle on the stick's lower hat: up narrows the scan cone and down widens it, the
+    opposite of what the game's labels suggest.
+  - The MTQ keypad's right-hand keys, each firing the moment it is pressed: NAV switches the master
+    mode both ways, a quick tap of SPD engages the quantum drive (and a press during a jump drops
+    out of it), FD requests an inter-system jump, ALT requests landing (at a station that also
+    reserves a docking tube, which is how the Liberator docks), and AP starts Autoland.
+  - Look behind, held on the stick's pinky button.
+
+  **Loaded and accepted by the game, not yet confirmed in a ship:**
+
+  - The AB6 wings' present arrangement: the power-assignment taps and the reset together on the
+    left wing, the power toggles and shields-to-max on the right.
+  - Target acquisition on the MTQ's COM hat, and pinning a target with a quick tap of its press.
+  - The salvage bank on the stick's right hat, firing the left and right beams on MTQ A2 and A3, the
+    structural field's mode on the rocker's center, and the cargo jettison held on MTQ A1.
+  - A trial for the Golem OX's tractor beam in salvage mode: the beam's distance on the stick's
+    lower hat, and detach, throw and reset rotation on three buttons that do nothing else there.
+    Whether these actions reach a ship's tractor beam at all is untried.
+  - The game's stock joystick defaults this profile clears (twelve of them): accepted, not checked
+    in flight one by one.
+  - Flight / Systems Ready on the MTQ's rocker: seen powering a ship up, not yet seen spinning one
+    down. Headlights off: one press once left the lights on, not yet explained.
+  - Holding the missile-launch button with missiles fitted, and a press of FD or ALT held past a
+    quarter second (what firing on the press adds over the old tap).
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

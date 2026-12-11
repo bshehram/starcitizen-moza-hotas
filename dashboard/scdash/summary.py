@@ -1,7 +1,7 @@
 """The compact record of one session: what `timeline` prints at the end, and what stage 2 writes
-to data/sessions/ when a session ends (BUILD-HISTORY §4, item 11).
+to data/sessions/ when a session ends.
 
-It holds no player's name: not the user's handle, not other players' (BUILD-HISTORY §8). The handle and
+It holds no player's name: not the user's handle, not other players'. The handle and
 player id live in `State.me`, which this never touches; and every other player's name the
 session saw (killers, ship channel owners, actors) is replaced in every text by "another
 player", so a contract title or an objective cannot carry one either.
@@ -83,7 +83,7 @@ def build_summary(state, complete=False, last_line_t=None):
         last = v.get("last")
         ships.append({"vehicle_id": vid, "name": v["name"], "class": v["class"],
                       "retrieved": iso(v["retrieved"]), "hangar": v["hangar"], "status": v["status"],
-                      # stage FW4 (UPDATES §7.12, ruling U9): the user's own, and the last event
+                      # stage FW4 (ruling U9): the user's own, and the last event
                       # that named it, its place worded
                       "own": bool(v.get("own")),
                       "last": {"event": last["event"], "t": iso(last["t"]),
@@ -132,7 +132,7 @@ def build_summary(state, complete=False, last_line_t=None):
                        # stage 3: from reference/contracts.json, and the pay when the log printed it
                        "kind": c["kind"], "view": c["view"], "setting": c["setting"],
                        "giver_name": c["giver_name"], "lookup": c["lookup"], "reward": c["reward"],
-                       # stage FW4 (UPDATES §6.5): the objectives by state (a withdrawn one in
+                       # stage FW4: the objectives by state (a withdrawn one in
                        # none), the pushes' distinct ids, and when it was last worked
                        "objectives": objective_counts(c), "pushes": dict(c["pushes"]),
                        "worked": iso(c["worked_t"])}
@@ -143,7 +143,7 @@ def build_summary(state, complete=False, last_line_t=None):
         "pushes_unheld": s.get("pushes_unheld", 0),
         "bought": bought,
         "unmapped_contracts": state.unmapped_contracts(),
-        # The session's tally (SURVEY.md §4): your kills are read from the killer's id on the
+        # The session's tally: your kills are read from the killer's id on the
         # destroyed line [unverified: no kill by the user is in the project's record yet].
         "tally": dict(state.tally, kills_verified=False),
         "law": [{"t": iso(x["t"]), "kind": x["kind"], "text": x["text"]} for x in state.law],

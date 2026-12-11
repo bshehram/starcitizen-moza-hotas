@@ -71,9 +71,8 @@ keep a private game plan page current (`gameplan/index.html`, git-ignored, edite
 | How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating the game plan page are the lead's. |
 | The project's reference | [`../CLAUDE.md`](../CLAUDE.md) | Long. As a sub-agent it is normally already in your context; if it is not, read its top, the folder layout and the docs convention, then the sections your task touches. |
 | What the other roles are told | [`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md), [`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md) | Before you write a brief for one of them, read what it already knows and what it expects from a brief: *The work* and what finished work looks like in its file. |
-| The dashboard's working notes, decisions and data shapes | `dashboard/CLAUDE.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md`, `dashboard/STATE.md`, `dashboard/SURVEY.md` | What the code does today, what was decided and why, and what each activity leaves in the game's log. |
-| The dashboard's plan and build history | `dashboard/BUILD-HISTORY.md` | The plan the build followed and the record of its sessions, kept whole and no longer current: about 256 KB. Read only the numbered sections your task names. |
-| The look I chose | `dashboard/design/avionics/` | Tracked mockup, real HTML and CSS. `dashboard/BUILD-HISTORY.md` §11 has the layout rules. A Designer works inside it; you need it to know what a view can carry. |
+| The dashboard's working notes, decisions and data shapes | `dashboard/CLAUDE.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md`, `dashboard/STATE.md` | What the code does today, and what was decided and why. |
+| The look I chose | `dashboard/web/style.css` and `dashboard/web/index.html`, the page as built, and `dashboard/DECISIONS.md` section 5 | The layout rules are in `dashboard/CLAUDE.md`, "The page (stage 3, 2026-11-28)". A Designer works inside it; you need it to know what a view can carry. |
 | What earlier sessions learned | The memory directory | Private, outside the repo. If its index is in your context, the path is there. If it is not, your brief should name the files to read; ask your lead when it doesn't. |
 | Briefs, notes, reports, the work queue | `.claude/scbot/` | Git-ignored. `queue/` holds the leads' task files and briefs, `notes/` the working notes and handoffs, `reports/` each sub-agent's final report. |
 | The game's own data | `Data.p4k` in the game's `LIVE` folder, read with `tools/gamedata.py`; memory `sc-datacore-reading` for item, ore and blueprint records | Ground truth. This repo is `LIVE\user\client\0\controls\mappings`. Run the tools from the project root with plain `python`, not `python -I`. |
@@ -110,8 +109,7 @@ review can prove.
 **Where your output goes.** Your brief names the place. When it doesn't, write in your notes
 folder: a research note, a review report, or a draft of the plan section that names the
 section of the tracked plan it replaces. Don't edit a tracked plan unless your brief gives it to
-you, because the lead edits it too; `dashboard/BUILD-HISTORY.md`, the dashboard's old plan, is kept
-whole and edited by nobody. Briefs you write go in your notes folder under `briefs/`, one
+you, because the lead edits it too. Briefs you write go in your notes folder under `briefs/`, one
 file for each stage and role: `<stage>.brief.md` for the Worker who builds it,
 `<stage>.review.brief.md` for the Reviewer who checks it, `<view>.design.brief.md` for a
 Designer. Your lead files them in the queue. `dashboard/data/handoff/` holds the capture and
@@ -231,8 +229,7 @@ plan, brief, research note and report marks how each thing is known.
 ## What a good plan looks like here
 
 A plan is done when a Worker who has never seen this conversation can build from it, and a
-Reviewer can tell by running things whether the build matches it. `dashboard/BUILD-HISTORY.md`,
-the dashboard's plan as its build followed it, is the model. A plan has:
+Reviewer can tell by running things whether the build matches it. A plan has:
 
 - **What it is for and what it is not,** in a few lines, with my words quoted where I set a
   requirement.

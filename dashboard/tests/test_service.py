@@ -1,4 +1,4 @@
-"""The service, in process (BUILD-HISTORY §6, §7, §13 "Service"): atomic writes, the settings, session
+"""The service, in process: atomic writes, the settings, session
 summaries (on a quit, on a crash, on a new session in the same file, never twice), a restart
 mid-session arriving at the same state, the clock kept out of the state, state.json at most every
 10 seconds and only on change, unmapped.json, the bounded service log, errors carried over, and
@@ -1007,7 +1007,7 @@ class GameFence(Case):
                                 "without the fence the same table is the game: the mock is what the probe reads")
 
     def test_an_instance_never_looks_for_the_real_launcher(self):
-        """Stage L1 (design/modes/MODES.md §3): the RSI Launcher's name is fenced as the game's is, so
+        """Stage L1: the RSI Launcher's name is fenced as the game's is, so
         no test instance with window.close_with_launcher can take the user's launcher for its own.
         The table lists it (mocked: no process of that name is ever started)."""
         table = self.TABLE + [(5151, "RSI Launcher.exe"), (5152, "rsi launcher.exe"), (5153, "scdashfake0000l1.exe"),
@@ -1223,7 +1223,7 @@ class Bounds(unittest.TestCase):
 
 
 class NothingEndsAProcess(unittest.TestCase):
-    """Nothing in scdash signals, suspends or ends another program's process (BUILD-HISTORY §8). The
+    """Nothing in scdash signals, suspends or ends another program's process. The
     one thing scdash ends is the Claude terminal's job: the program it started itself in a
     pseudo-console, and everything that program started (stage 4b). The calls that start and end it
     (CreateProcessW, CreatePseudoConsole, TerminateJobObject; and AssignProcessToJobObject, which
@@ -1238,8 +1238,8 @@ class NothingEndsAProcess(unittest.TestCase):
     at the game's exit the browser the service started itself, stage 4; at the RSI Launcher's exit, since
     plan T452, the browser running from the dashboard's profile folder, whoever started it), and by
     `winutil.close_launcher_window` to the RSI Launcher's main window, once, after a game quit read in
-    the log, with `window.close_launcher_after_quit` (`window.LauncherWatch`, stage LW,
-    design/modes/MODES.md §3b). Each is called from one place. The window decides, and nothing waits
+    the log, with `window.close_launcher_after_quit` (`window.LauncherWatch`, stage LW).
+    Each is called from one place. The window decides, and nothing waits
     for it. No other way of sending a window or a thread a message is used."""
 
     def test_the_one_process_handle_is_a_wait_on_the_launcher(self):

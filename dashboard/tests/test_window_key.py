@@ -926,7 +926,7 @@ class OffAndReplay(KeyCase):
         self.assertFalse(svc.server.style_nonce)
 
     def test_13_off(self):
-        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md; T083's M46, W1 and
+        """Changed on purpose by stage S4 (T083's M46, W1 and
         R10 stop holding): with the switch off the key, the window's ticket, drop and hold exist and
         the vendor routes are registered, but the vendor files are 404s and no page has a nonce,
         and the hold says no."""

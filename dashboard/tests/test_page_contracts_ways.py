@@ -1,6 +1,5 @@
-"""Stage CB2 part B2 (dashboard/UPDATES.md phase 3, UP-R44's ways in and UP-R45 for the table's frames;
-design/updates/combat/COMBAT.md "Layout" and the screens `t1` to `t8`, `s4`, `s6`; design/updates/tracker/TRACKER.md
-"C, Picked" `c-full` and the empty tracker `a1-empty`; rulings U93, U95): the contract table's ways in.
+"""Stage CB2 part B2 (the design's screens `t1` to `t8`, `s4`, `s6`, `c-full` and the empty tracker
+`a1-empty`; rulings U93, U95): the contract table's ways in.
 
 - "Picked"'s CONTRACTS group whole: one line per picked family (its `giver`, `shape` and `up_to_word` joined by " · "),
   the group's `text`, the left-out line (the fixed caption with `left_out` as its figure, only above 0, in the group
@@ -217,7 +216,7 @@ class ContractWaysInTheBrowser(unittest.TestCase):
         self.assertEqual(self.page.js("window.__trk.errs"), [], "no error on the page")
         self.assertEqual(self.page.js("window.__guard.markup"), [], "no markup from text")
 
-    # --- "Picked"'s CONTRACTS group (TRACKER.md c-full)
+    # --- "Picked"'s CONTRACTS group
     def test_picked_draws_each_family_the_text_and_the_left_out_line(self):
         two = [item(self.SHIP, "Hard"), item(self.FOOT)]
         assert two[0]["up_to_word"] == "up to Hard", two[0]
@@ -318,7 +317,7 @@ class ContractWaysInTheBrowser(unittest.TestCase):
         self.assertEqual(src.count('"What I\'m after"'), 1)
         self.assertEqual(src.count("Not in this build's table"), 1, "the fixed caption, once")
 
-    # --- the frames (UP-R45 for the table): every T screen, the group, the empty tracker, s4 and s6
+    # --- the table's frames: every T screen, the group, the empty tracker, s4 and s6
     def test_the_frames(self):
         real, long_ship, long_foot = self.real, CT.long_doc(self.doc), CT.long_doc(self.doc, foot=True)
         caps, measured = os.environ.get("CB2_CAPTURES"), os.environ.get("CB2_MEASURED")

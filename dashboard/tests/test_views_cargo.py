@@ -1,4 +1,4 @@
-"""Stage CG1a: Cargo's model for contracts (UPDATES §7.3, §7.4, §7.11; rulings U98 to U104, U115).
+"""Stage CG1a: Cargo's model for contracts (rulings U98 to U104, U115).
 
 Cargo's three new keys, `manifest`, `brief` and `pickup`, and Travel's `stops_there`, each built from
 an invented session over invented tables written to a temporary folder (ruling U113: nothing
@@ -42,7 +42,7 @@ def mid(i):
 
 
 def haul_row(**haul):
-    """A brief row of the cargo family with `haul`'s fields over the example's (UPDATES §5.3.2)."""
+    """A brief row of the cargo family with `haul`'s fields over the example's."""
     h = {"route": "Interstellar", "grade": "Bulk", "max_box_scu": 32, "drops": 2, "pickups": 1,
          "orders": [{"what": "Titanium", "min_scu": 48, "max_scu": None, "max_box_scu": 16},
                     {"what": "Hydrogen", "min_scu": 8, "max_scu": 24, "max_box_scu": 2}],
@@ -137,7 +137,7 @@ class Case(unittest.TestCase):
         return [r for pl in man["places"] for r in pl["stops"]]
 
 
-# ---------------------------------------------------------------------------- UP-R37, one contract (U98)
+# ---------------------------------------------------------------------------- one contract (U98)
 
 def one_haul(ref):
     """The one-contract state: a haul with two drop-offs logged at two places, docked at the first."""
@@ -148,7 +148,7 @@ def one_haul(ref):
 
 
 def old_keys(model):
-    # Stage CG1b's five keys (UPDATES phase 4, U98; `views_baseline.CG1B_CARGO_PATHS`) are new too.
+    # Stage CG1b's five keys (U98; `views_baseline.CG1B_CARGO_PATHS`) are new too.
     return {k: v for k, v in model.items() if k not in NEW_CARGO + ("goods", "goods_from", "goods_line", "buy_here", "trades")}
 
 
@@ -316,7 +316,7 @@ class OneContractTest(Case):
         self.assertEqual(old_keys(m), MAIN_ONE_HAUL)
 
 
-# ---------------------------------------------------------------------------- UP-R37, several
+# ---------------------------------------------------------------------------- several contracts
 
 class SeveralTest(Case):
     def three(self, log_b=False):

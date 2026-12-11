@@ -37,7 +37,7 @@ DARK = Look(
     own_accent="#46D3E6", own_accent_dim="#1D5560",        # the look's own cyan, used when the base has no color
 )
 
-# The light look (design/settings/SETTINGS.md, "Appearance"): the dark look mirrored in contrast
+# The light look: the dark look mirrored in contrast
 # around the ground, (Y' + 0.05) * (Y + 0.05) = K, so every pair of tokens has the same contrast
 # ratio in both looks. Chosen, not mirrored: the ground (0.90), the accent's chroma (0.25), one
 # accent luminance for every hue (the mirror of the dark accent_y_min), the status inks and the
