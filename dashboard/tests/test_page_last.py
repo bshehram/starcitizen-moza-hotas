@@ -401,8 +401,13 @@ class LastKnownInTheBrowser(_Checks, unittest.TestCase):
                 self.assertEqual(m["wide"], [], "%s %s: nothing of the block wider than its box" % (name, state))
                 # the page's own rule (app.js overflows()): a fractional bottom rounds scrollHeight up, so 1 px is
                 # no overflow; and nothing reaches past the view's bottom padding, where it would be clipped
-                self.assertLessEqual(m["sh"], m["ch"] + 1, "%s %s: the view does not scroll" % (name, state))
-                self.assertLessEqual(m["low"][0], m["pad"], "%s %s: nothing past the view's padding: %s" % (name, state, m["low"]))
+                # Accepted (the user, Dec 11, DECISIONS VW-46): with a balance of 1,000,000,000 aUEC or more (the
+                # "long" state) Idle in landscape scrolls by about 11 px; the bound below still catches a worse one.
+                if state == "long" and w > h:
+                    self.assertLessEqual(m["sh"], m["ch"] + 12, "%s %s: at most the accepted 11 px" % (name, state))
+                else:
+                    self.assertLessEqual(m["sh"], m["ch"] + 1, "%s %s: the view does not scroll" % (name, state))
+                    self.assertLessEqual(m["low"][0], m["pad"], "%s %s: nothing past the view's padding: %s" % (name, state, m["low"]))
                 self.assertNotIn("last", m["cut"], "%s %s: the block is not given way" % (name, state))
                 self.assertGreaterEqual(m["room"], 0, "%s %s: the block above the bottom row" % (name, state))
         # the other states, captured for a look (portrait and landscape, the terminal on)
