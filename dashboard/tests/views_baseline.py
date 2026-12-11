@@ -48,7 +48,11 @@ How it lives on:
   nothing else of any model changed.
 - **A stage that changes a tracked table** (`dashboard/reference/`) **or a sample** writes them again
   with `--write`, in a tree whose `scdash/` is `main`'s (so that only the table or the sample moves
-  the digests), and says so in its report.
+  the digests), and says so in its report. A binding's status in `reference/controls.hand.json`,
+  rebuilt into `controls.json`, is such a change: Travel's and Cargo's `controls` blocks carry it
+  (`controls.items.*.status`). Commit efbd49c (T598) set three to "flown" (Travel's Left Module
+  button, Cargo's gear lever and Right Module switch) without writing the digests again, and the
+  test failed on `main` until T602 wrote them from 61ccc27's code.
 
 The word "strip" in `STRIP_TABLE` means taking keys out; the status strip is `views.strip`.
 """
