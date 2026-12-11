@@ -752,12 +752,39 @@ def c8(ctx):
 
 
 def c9(ctx):
+    """Item 9: the rocker's two rules, and the page part: the band's Main lamp FOLLOW_MS after each change
+    of `power_powerplants` (after its first value) against that change's value. A change is judged only
+    when the recording observed its window whole (`unseen`), the band is drawn at its end, and the reading
+    held through it (T600): one replaced at or before the band is read is not judged, because the band may
+    already show the replacement with less than FOLLOW_MS to follow it, and the replacement is judged in its
+    own window. Seen on Dec 10 (the 3:21 PM recording, the C8R Pisces): the seat taken at 4:06:17.537 PM
+    with the reading off, the reading on at 4:06:19.522, 15 ms before the band was read, and the band on in
+    the same ms, which the old comparison called differed. The window's end stays the moment the band is
+    read, not the reading then, so a band that lags a late change is never compared with it. With no change
+    judged there is no page part (before T600 it said consistent with nothing compared)."""
     page = None
-    main = ctx.rec.tel.get("power_powerplants")
-    if main and len(main) > 1 and ctx.rec.page.get("band.power"):
-        bad = [m for m, v in main[1:] if isinstance(value_at(ctx.rec.page.get("band.power"), m + FOLLOW_MS), list)
-               and bool(value_at(ctx.rec.page.get("band.power"), m + FOLLOW_MS)[0]) != bool(v)]
-        page = R("differed" if bad else "consistent", ["page Main follows power_powerplants" + (" except at %s" % ctx.at(bad[0]) if bad else "")])
+    main, band = ctx.rec.tel.get("power_powerplants"), ctx.rec.page.get("band.power")
+    if main and len(main) > 1 and band:
+        judged, bad, skipped = 0, [], []
+        for i in range(1, len(main)):
+            m, v = main[i]
+            why = unseen(ctx, m, m + FOLLOW_MS)
+            got = value_at(band, m + FOLLOW_MS)
+            if why is None and not (isinstance(got, list) and got):
+                continue                                    # the band not drawn: nothing to compare
+            if why is None and i + 1 < len(main) and main[i + 1][0] <= m + FOLLOW_MS:
+                why = "changed again %d ms later" % (main[i + 1][0] - m)
+            if why is not None:
+                skipped.append("%s (%s)" % (ctx.at(m), why))
+                continue
+            judged += 1
+            if bool(got[0]) != bool(v):
+                bad.append(m)
+        if judged:
+            ev = ["page Main follows power_powerplants" + (" except at %s" % ctx.at(bad[0]) if bad else "")]
+            if skipped:
+                ev.append("page Main not judged at %s" % ", ".join(skipped))
+            page = R("differed" if bad else "consistent", ev)
     return _parts(left=_rules(ctx, "js2_button23"), right=_rules(ctx, "js2_button24"), page=page)
 
 

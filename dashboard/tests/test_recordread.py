@@ -2116,3 +2116,82 @@ class RC1PageKeys(Case):
                 rec = recordread.Recording(Build().page(1000, view="cargo", **{key: bad}).write(self.folder()))
                 self.assertTrue(any("unexpected type" in p for p in rec.problems), rec.problems)
                 self.assertEqual(recordread.value_at(rec.page.get("view"), 1500), "now", "the line skipped whole")
+
+class C9PageWindow(Case):
+    """Item 9's page part (T600): the band's Main lamp FOLLOW_MS after each change of `power_powerplants`,
+    judged only when the reading held through that window and the recording observed it whole."""
+
+    @staticmethod
+    def band(*power):
+        return dict(BASE_BAND, power=list(power))
+
+    def page_part(self, b):
+        r = recordcheck.c9(self.ctx(b))
+        return (r or {}).get("parts", {}).get("page"), (r or {}).get("evidence", [])
+
+    def test_a_reading_replaced_inside_the_window_is_not_judged(self):
+        # Dec 10, the 3:21 PM recording, the C8R Pisces, on this clock: the seat left at 4:04:36.107 PM (the
+        # reading gone, the band gone), the seat taken at 4:06:17.537 with the reading off, Flight Ready
+        # pressed at .908, the band off at 4:06:18.569, the reading on at 4:06:19.522 and the band on in the
+        # same ms, 15 ms before the band was read for the entry's change (FOLLOW_MS after it); then the band's
+        # shields on at 4:06:20.553 [seen]. Before T600 the entry's change was judged by that band: differed.
+        e = PRESS + 101_430
+        b = (Build().tel(PRESS, power_powerplants=None).page(PRESS + 15, band=None)
+             .tel(e, power_powerplants=False).press("MTQ", 24, e + 371).page(e + 1032, band=self.band(0, 0, 0, 0))
+             .tel(e + 1985, power_powerplants=True).page(e + 1985, band=self.band(1, 1, 0, 1))
+             .page(e + 3016, band=self.band(1, 1, 1, 1)))
+        part, ev = self.page_part(b)
+        self.assertEqual(part, "consistent", ev)
+        self.assertTrue(any("not judged" in x and "changed again 1985 ms later" in x for x in ev), ev)
+
+    def test_a_band_still_following_a_late_replacement_is_not_a_fault(self):
+        # why the replaced change is skipped, not compared with the reading in force when the band is read:
+        # off at PRESS and the band off, on 1,990 ms later and the band on 510 ms after that, within its own
+        # FOLLOW_MS; at PRESS + FOLLOW_MS the band still shows off while the reading is already on
+        b = (Build().tel(PRESS, power_powerplants=False).page(PRESS + 1000, band=self.band(0, 1, 1, 1))
+             .tel(PRESS + 1990, power_powerplants=True).page(PRESS + 2500, band=self.band(1, 1, 1, 1)))
+        part, ev = self.page_part(b)
+        self.assertEqual(part, "consistent", ev)
+
+    def test_a_real_mismatch_still_differs(self):
+        cases = {
+            "the band stays off 2 s after power on": Build(tel={"power_powerplants": False}).page(300, band=self.band(0, 0, 0, 0))
+                .tel(PRESS, power_powerplants=True),
+            "the band stays on 2 s after power off": Build().tel(PRESS, power_powerplants=False),
+            "the band follows 1 ms late": Build().tel(PRESS, power_powerplants=False).page(PRESS + 2001, band=self.band(0, 1, 1, 1)),
+            "a replaced change, its replacement not followed": Build().tel(PRESS, power_powerplants=False)
+                .page(PRESS + 900, band=self.band(0, 1, 1, 1)).tel(PRESS + 1985, power_powerplants=True),
+        }
+        for name, b in cases.items():
+            with self.subTest(name):
+                part, ev = self.page_part(b)
+                self.assertEqual(part, "differed", ev)
+                self.assertIn("except at", ev[0])
+
+    def test_the_window_ends_where_the_band_is_read(self):
+        # the band never follows (Main stays on). Replaced at FOLLOW_MS: the band read then may already show
+        # the replacement, so the off is not judged, and the on is; replaced 1 ms later: the band had the
+        # whole window for the off and did not follow it
+        for after, want in ((recordcheck.FOLLOW_MS, "consistent"), (recordcheck.FOLLOW_MS + 1, "differed")):
+            with self.subTest(after=after):
+                b = Build().tel(PRESS, power_powerplants=False).tel(PRESS + after, power_powerplants=True)
+                part, ev = self.page_part(b)
+                self.assertEqual(part, want, ev)
+
+    def test_a_window_the_recording_did_not_see_whole_is_not_judged(self):
+        ends = Build(end=False).tel(PRESS, power_powerplants=False)                  # the change is the last line
+        dropped = Build().tel(PRESS, power_powerplants=False).add(PRESS + 800, "drop", n=12, why="queue full")
+        for name, b in (("ends", ends), ("dropped", dropped)):
+            with self.subTest(name):
+                part, ev = self.page_part(b)
+                self.assertIsNone(part, ev)
+        both = dropped.tel(PRESS + 20_000, power_powerplants=True).page(PRESS + 20_500, band=self.band(1, 1, 1, 1))
+        part, ev = self.page_part(both)
+        self.assertEqual(part, "consistent", ev)
+        self.assertTrue(any("not judged" in x and "lines were dropped" in x for x in ev), ev)
+
+    def test_with_no_change_judged_there_is_no_page_part(self):
+        # the band not drawn FOLLOW_MS after the change (the seat left): nothing compared, so no "consistent"
+        b = Build().tel(PRESS, power_powerplants=None).page(PRESS + 15, band=None)
+        self.assertIsNone(recordcheck.c9(self.ctx(b)))
+        self.assertEqual(self.page_part(Build().tel(PRESS, power_powerplants=True))[0], None, "no change at all")
