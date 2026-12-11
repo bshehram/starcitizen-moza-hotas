@@ -32,6 +32,12 @@ working guidance for editing or relying on these files.
   (`'In': 'reference/ISSUES.md item N'`) and checked by `dashboard/tests/test_rig.py`: rewrite a
   quoted sentence only with its quote, then regenerate (root `CLAUDE.md` §8.3).
 
+- **[`PERFORMANCE.md`](PERFORMANCE.md) is the frame-rate note** (2026-12-11): the measuring tools
+  with their commands, how to read a capture, and the owner's rules for this work. It names no part
+  of the PC: the parts, the settings and the power-off history stay in memory
+  (`pc-performance-setup`, `pc-usb-dropouts`), because the repo is public. The PC is set by the
+  owner's private system-refresh kit, so change settings through it, not by hand.
+
 ## Where the detail lives
 
 - Catalog generation and why starbinder was dropped: [`../CLAUDE.md` §7](../CLAUDE.md) and
