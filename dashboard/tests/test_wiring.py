@@ -2571,8 +2571,7 @@ class ThemeFlag(WiringCase):
         proc = subprocess.Popen(cmd, cwd=str(h.REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, **kw)
         self.inst.procs.append(proc)
-        self.assertTrue(h.wait_until(lambda: (answers(self.inst.port) or {}).get("service"), 20))
-        self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], GREEN)
+        self.assertEqual(h.first_state(self.inst.port)["service"]["theme"]["base"], GREEN)
         write_config(self.inst.data, {"theme": {"base": RED}})
         time.sleep(1.5)
         self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], GREEN, "the file is not read")
@@ -2586,9 +2585,8 @@ class ThemeFlag(WiringCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         try:
             # `start` returns before the first read has sent a state (CLAUDE.md, "Stage 3 in the
-            # service"): wait for one (failed once under load in T141's run, 2026-12-01).
-            self.assertTrue(h.wait_until(lambda: answers(self.inst.port), 10), "a state within 10 s")
-            self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], RED)
+            # service"): the first one is waited for (failed once under load in T141's run, 2026-12-01).
+            self.assertEqual(h.first_state(self.inst.port)["service"]["theme"]["base"], RED)
             st = h.cli("status", "--data", self.inst.data)
             self.assertRegex(st.stdout, r"Theme +255,0,0 \(flag\)")
         finally:
@@ -2607,9 +2605,8 @@ class ThemeFlag(WiringCase):
             self.assertIn("--base 255,0,0 was not applied", again.stdout)
             self.assertIn("stop", again.stdout.split("not applied", 1)[1], "and how to apply it")
             # The first `start` returns before the first read has sent a state, as in the test
-            # above: wait for one (failed 2 runs in 6 under load, T616's run, 2026-12-11).
-            self.assertTrue(h.wait_until(lambda: answers(self.inst.port), 10), "a state within 10 s")
-            self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], BLUE)
+            # above: the first one is waited for (failed 2 runs in 6, T616's run, 2026-12-11).
+            self.assertEqual(h.first_state(self.inst.port)["service"]["theme"]["base"], BLUE)
             plain = h.cli("start", *self.inst.args())
             self.assertNotIn("not applied", plain.stdout, "nothing to say without the flag")
         finally:
@@ -2640,6 +2637,9 @@ class ThemeFlag(WiringCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         try:
             self.assertRegex(h.cli("status", "--data", self.inst.data).stdout, r"Theme +0,0,255 \(default\), dark\n")
+            # `status` has the theme from the start. The state comes with the first read, which
+            # `start` does not wait for: the read below failed 2 runs in 14 on that (T618).
+            h.first_state(self.inst.port)
             write_config(self.inst.data, {"theme": {"base": "0 255 0", "appearance": "light"}})
             self.assertTrue(h.wait_until(lambda: answers(self.inst.port)["service"]["theme"]["base"] == GREEN, 20),
                             "picked up within a loop turn, with no game process")

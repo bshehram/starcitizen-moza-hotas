@@ -1671,9 +1671,11 @@ and `data_dir` both began with `%USERPROFILE%` on a temporary instance.]
 check and `run.json`), and the server answers before `start_reading()` has read the last log,
 written its summary and logged the plan's notice [seen 2026-11-28: 7 log lines when `start`
 returned, 9 at the first message, none more in the next 10 s]. A test or script that reads
-`service.log` or the state right after `start` waits for `/api/state` to answer first
-(`test_replay` was failing now and then on exactly this). A change sent before then gets a 503
-("still reading the log").
+`service.log` or the state right after `start` waits for `/api/state` to answer first: a test
+calls `first_state(port)` (`tests/test_service_helpers.py`), which waits for that first message
+and returns it (`test_replay` was failing now and then on exactly this, and `test_wiring`'s
+`ThemeFlag` three times, until T618 gave the tests the one helper). `Instance.spawn` returns at
+the same point as `start`. A change sent before then gets a 503 ("still reading the log").
 
 ### Measured (stage 3 wiring, 2026-11-28) [seen]
 

@@ -22,6 +22,7 @@ scdash_testlib sets SCDASH_SCHTASKS to "refuse" on import, and `start` through t
 (stage 4) is tested only with a stand-in scheduler that starts the instance as its own child,
 inside this job (test_task.py)."""
 import ctypes
+import http.client
 import json
 import os
 import shutil
@@ -424,7 +425,8 @@ class Instance:
 
     def spawn(self, process=None, actions="off", terminal=None, env=None):
         """Start an instance as a child of this test (`run --background`), so the test holds its
-        handle and can crash it with `crash()`. Waits until it answers. SCDASH_ACTIONS is `actions`
+        handle and can crash it with `crash()`. Waits until it answers its health check, which is
+        before its first message (`first_state` waits for that one). SCDASH_ACTIONS is `actions`
         (`off`, or the stand-in's path). `terminal` (stage 4b-B): the stand-in's mode, or (mode,
         code), given to the service as the terminal's lead through `terminal_host.py`; `env`: more
         variables for the instance (SCDASH_TEST_PRICES is the test price table, PRICES_ENV, unless `env`
@@ -617,8 +619,47 @@ class PlayedStream:
 
 
 def state(port):
+    """/api/state's message, or None while the instance has sent none (503, as right after a start:
+    `first_state`). Raises service.NotListening when nothing listens on the port."""
     status, raw = service.http_call(port, "GET", "/api/state")
     return json.loads(raw.decode("utf-8")) if status == 200 else None
+
+
+FIRST_STATE_SECONDS = 30.0
+
+
+def first_state(port, seconds=FIRST_STATE_SECONDS):
+    """The instance's first message, waited for: what /api/state answers once it has a state.
+
+    An instance answers its health check, and `start` and `Instance.spawn` return, before its first
+    read of the log has sent a state. Until then /api/state answers 503 "no state yet", which `state`
+    gives as None (dashboard/CLAUDE.md, "`start` returns before the first read is done"). How long
+    that lasts is the start-up's own work (the catalogs, the log's read) at below-normal priority:
+    it grows with the service and with the PC's load, and it has outgrown a test's next line again
+    and again (test_cli in T014, test_replay, test_wiring's ThemeFlag in T141, T616 and T618). So a
+    test that starts an instance and then reads its state, or the first read's lines in
+    service.log, calls this first, and reads the message it returns.
+
+    Raises AssertionError when no message came within `seconds`, with what the port answered last:
+    nothing listening, the 503, or a request that failed."""
+    last = ["it was never asked"]
+
+    def look():
+        try:
+            status, raw = service.http_call(port, "GET", "/api/state")
+            if status == 200:
+                return json.loads(raw.decode("utf-8"))
+            last[0] = "HTTP %d %s" % (status, raw[:120].decode("utf-8", "replace"))
+        except service.NotListening:
+            last[0] = "nothing listens there"
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            last[0] = "the request failed (%s: %s)" % (e.__class__.__name__, e)
+        return None
+
+    message = wait_until(look, seconds)
+    if not message:
+        raise AssertionError("no state from port %d within %.0f s: %s" % (port, seconds, last[0]))
+    return message
 
 
 def status(port):
