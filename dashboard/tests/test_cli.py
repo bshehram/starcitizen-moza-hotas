@@ -451,6 +451,94 @@ class StatusLayout(CliCase):
         self.assertIn("\n  Layout    follow the window (default)\n", text)
 
 
+# ---------------------------------------------------------------------------------- T619 stage F3: status's Frames line
+# T626 (review T625, finding 4; mutation M18): `status` prints its Frames line, one test per state word of
+# dashboard/CLAUDE.md "The frame capture" (off, waiting, starting, capturing, unavailable, failed), each from
+# a made-up `status.frames` block shaped as `Service._fr_status` makes it, through `cmd_status` itself; and
+# the line of a real instance, whose switch is off by default.
+
+class FramesLine(unittest.TestCase):
+    """`cmd_status`'s Frames line for each state, the instance's answer made up."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("scdash_cli_frames_test", str(h.SCRIPT))
+        cls.cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.cli)
+
+    def line(self, frames):
+        import contextlib
+        import io
+        import tempfile
+        from scdash import task
+        data = tempfile.mkdtemp(prefix="scdash-frames-line-")
+        self.addCleanup(shutil.rmtree, data, True)
+        info = {"healthy": True, "hung": False, "port": 47999, "run": {"pid": 4242}, "lock_held": True,
+                "port_user": "scdash", "port_note": None, "health": {"pid": 4242}}
+        st = {"mode": "live", "uptime_s": 5, "frames": frames}
+        out = io.StringIO()
+        with mock.patch.object(service, "instance_info", return_value=info), \
+                mock.patch.object(service, "instance_status", return_value=st), \
+                mock.patch.object(task, "autostart", return_value={}), \
+                mock.patch.object(self.cli, "_autostart_words", return_value="(not looked at)"), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(self.cli.main(["status", "--data", data]), 0)
+        text = out.getvalue()
+        self.assertTrue(text.startswith("Running: pid 4242"), text)
+        return [ln for ln in text.splitlines() if ln.startswith("  Frames")]
+
+    @staticmethod
+    def block(state, text, enabled=True, why_off=None, run=None, rows=0, since=None):
+        return {"enabled": enabled, "why_off": why_off, "state": state, "text": text, "since": since,
+                "run": run, "rows": rows}
+
+    def test_off(self):
+        self.assertEqual(self.line(self.block("off", None, enabled=False, why_off=service.FRAMES_OFF_WORDS)),
+                         ["  Frames    off (frames.enabled is false in config.json)"])
+        self.assertEqual(self.line(self.block("off", None, enabled=False, why_off="a replay")),
+                         ["  Frames    off (a replay)"])
+
+    def test_waiting(self):
+        self.assertEqual(self.line(self.block("waiting", "Waiting for the game")),
+                         ["  Frames    on: Waiting for the game"])
+
+    def test_starting(self):
+        for text in ("Starting: waiting for the game's display line in Game.log",
+                     "Starting: the last run is still being written"):
+            self.assertEqual(self.line(self.block("starting", text)), ["  Frames    on: " + text])
+
+    def test_capturing_names_the_run_file_and_its_rows(self):
+        run = "run-2026-12-11T19-30-00-000Z.jsonl"
+        self.assertEqual(self.line(self.block("capturing", "Capturing since 7:30 PM", run=run, rows=600,
+                                              since="2026-12-11T19:30:00Z")),
+                         ["  Frames    on: Capturing since 7:30 PM (%s, 600 rows)" % run])
+
+    def test_unavailable(self):
+        text = "PresentMon is not installed (its SDK was not found)"
+        self.assertEqual(self.line(self.block("unavailable", text, run="run-x.jsonl", rows=0)),
+                         ["  Frames    on: " + text])
+
+    def test_failed(self):
+        for text in ("Stopped: the frame source stopped answering",
+                     "The game's process id is not known: nothing is captured yet"):
+            self.assertEqual(self.line(self.block("failed", text)), ["  Frames    on: " + text])
+
+    def test_no_frames_block_no_line(self):
+        self.assertEqual(self.line(None), [], "an older instance's status has no frames block")
+
+
+class FramesLineOfAnInstance(CliCase):
+    def test_a_real_instance_with_the_switch_off(self):
+        self.inst.write_log(h.log_bytes())
+        self.assertEqual(self.start().returncode, 0)
+        self.first_message()
+        st = json.loads(self.cli("status", "--data", self.inst.data, "--json").stdout)
+        self.assertEqual((st["status"]["frames"]["enabled"], st["status"]["frames"]["state"]), (False, "off"))
+        text = self.cli("status", "--data", self.inst.data).stdout
+        self.assertIn("\n  Frames    off (frames.enabled is false in config.json)\n", text)
+
+
 class HeadFlood(CliCase):
     def test_huge_request_heads_cost_little_and_leave_no_memory_behind(self):
         """Review round 2: two local clients without the token sending the largest heads the

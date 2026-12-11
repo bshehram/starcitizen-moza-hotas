@@ -752,7 +752,9 @@ class PmApiSource:
       in this process (DECISIONS SV-6): `pmStartTrackingProcess` gives PresentMon's own service the
       process id, and the service follows the process. The count of this process's handles to the
       followed one was the same before `open`, while tracking and after `close` [seen, T624's proof,
-      2026-12-11, against the D3D11 test program].
+      2026-12-11, against the D3D11 test program]. PresentMon's own service holds one
+      PROCESS_QUERY_LIMITED_INFORMATION handle to each process it tracks, while it tracks it [seen,
+      review T625]; the user accepted that on Dec 11 (DECISIONS SV-6).
     - The API says nothing when the process ends [seen, T620]: `ProcessWatch` reads the system's
       process table once every EXIT_CHECK_S, and once a look finds the process gone the frames are
       drained for EXIT_DRAIN_S (the last rows arrive up to ~1.4 s after the exit [seen, T620]; the exit

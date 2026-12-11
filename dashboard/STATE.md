@@ -2396,8 +2396,9 @@ in the table's order, each text cut and cleaned as the goods catalog's are (an i
 T619 stage F3 (dashboard/CLAUDE.md, "The frame capture"). The message's `service` block carries
 `frames`: `{"on", "state", "text"}`. `on` is the switch in force (false in a replay). `state` is one of
 `off`, `waiting`, `starting`, `capturing`, `unavailable`, `failed`; `text` the pop-up's words for it
-("Waiting for the game", "Starting: waiting for the game's display line in Game.log", "Capturing since
-7:30 PM", the source's words such as "PresentMon is not installed (its SDK was not found)", or
+("Waiting for the game", "Starting: waiting for the game's display line in Game.log", "Starting: the
+last run is still being written" (T626), "Capturing since 7:30 PM", the source's words such as
+"PresentMon is not installed (its SDK was not found)", or
 "Stopped: ..."), null when off; at most 200 characters. It changes only with the state, never with the
 rows, so it sends no message a second. The settings pop-up's *Frame rate capture* row draws `on` as its
 choice and, while on, `text` after its help sentence. `POST /api/settings` takes `frames.enabled`, "on" or

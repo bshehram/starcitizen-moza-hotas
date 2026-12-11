@@ -3868,6 +3868,8 @@ class Service:
         cap = self.framecap
         st = cap.status() if cap is not None else None
         state = st["state"] if st else "idle"
+        if self._fr_phase == "finishing":                # T626: the last run, still being written, holds this start
+            return "starting", "Starting: the last run is still being written", st
         if state == "capturing":
             return "capturing", "Capturing since %s" % self._fr_clock(st["since"]), st
         if self._fr_phase == "starting":
@@ -3956,11 +3958,24 @@ class Service:
         game empties it in place at its launch, and the follower compares its first line at every poll, SV-6),
         and the picture is left null; a run that starts so after the wait has no refresh rate. With no base
         (a service started with the game running) the log read from the top counts, as for the stream's gate
-        (`_ro_announced`). The count is an int the loop's thread alone changes, read here without the lock."""
+        (`_ro_announced`). The count is an int the loop's thread alone changes, read here without the lock.
+
+        T626 (review T625, finding 3): when the last run is still being written (its stop timed out, a write
+        stuck on the disk), this start waits for it to end, polling every FRAMES_HEAD_POLL_SECONDS and never
+        past a stop, the pop-up saying so (`_fr_phase` "finishing"); then the last run is read (`_fr_end`
+        left it unread) and this run of the game starts as any other. Before, the start returned: the run
+        stayed asked for (`_fr_asked`), so this run of the game was never captured, and the pop-up showed
+        the last run's "Capturing since"."""
         cur = self.framecap
         if cur is not None and cur.status()["state"] == "capturing":
-            self.log.warning("frame capture: not started, the last run is still being written")
-            return
+            last = cur.status()["run"]
+            self._fr_phase = "finishing"
+            self.log.warning("frame capture: %s is still being written; this run starts once it has ended", last)
+            while cur.status()["state"] == "capturing":
+                if self._fr_cancel.wait(FRAMES_HEAD_POLL_SECONDS):
+                    return                             # a stop: this run of the game is over; read at the next start
+            if last:
+                self._fr_read([last])
         self._fr_phase = "starting"
         live = self.log_path.parent if self.log_path is not None else None
         waited = 0.0

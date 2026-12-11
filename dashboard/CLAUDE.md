@@ -6263,17 +6263,24 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
   polling every `FRAMES_HEAD_POLL_SECONDS` for at most `FRAMES_HEAD_WAIT_SECONDS` (180 s), never past a
   stop; then one `FrameCapture` for the run, its row maker `functools.partial(frames.second_row,
   refresh_ms=1000 / hz)` when the log gave a rate, else `frames.second_row`, its head
-  `frames.graphics_settings(<the log's folder>)` with `rules` = `frames.RULES`. The picture (the display
+  `frames.graphics_settings(<the log's folder>)` with `rules` = `frames.RULES` (it reads `Game.log` and
+  `attributes.xml` only through `winutil.open_shared`, which shares delete, so a read of ours never stops
+  the game renaming or replacing either: SV-6, review T625, T626). The picture (the display
   line, the renderer, the scale) is read only from the log the service has seen begin for this run (T624):
   the follower's session count is taken when the game process appears (`_fr_game_appeared`, before that
   turn's read, as `_ro_base` and `_rec_log_base` are), goes with the start job, and until a session starts
   past it the picture stays null, because the file still holds the last run's lines (the game empties it in
   place at its launch); a run that starts so after the wait has no refresh rate. A service started with the
   game running has no such count, and the log read from the top counts, as for the stream's gate
-  (`_ro_announced`).
+  (`_ro_announced`). When the last run is still being written as the start begins (its stop gave up after
+  2 s, a write stuck on the disk), the start first waits for it to end, polling the same way and never past
+  a stop, with the words "Starting: the last run is still being written"; then it reads that run and goes
+  on as above (T626, review T625; before, the start returned and that run of the game was never captured).
 - **No handle to the game** (DECISIONS SV-6, T624): `framecap.PmApiSource` gives PresentMon's own service
   the game's process id (`pmStartTrackingProcess`), and the service follows the process; no handle to it is
-  opened in the dashboard's process, by our code or, at the proof's count, by the SDK. The source notices
+  opened in the dashboard's process, by our code or, at the proof's count, by the SDK. PresentMon's own
+  service holds one `PROCESS_QUERY_LIMITED_INFORMATION` handle to each process it tracks, while it tracks
+  it (review T625; any PresentMon capture does), which the user accepted on Dec 11 (DECISIONS SV-6). The source notices
   the exit itself from the system's process table (`framecap.ProcessWatch`: `winutil.process_table` once
   every `EXIT_CHECK_S`, 1 s, about 2.4 ms of CPU a look; the id gone, or held by a process created at
   another time), reads on for `EXIT_DRAIN_S` (1.5 s) and ends the run "game gone" about 1.6 to 3 s after
@@ -6291,7 +6298,8 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
   on) every `run-*.jsonl` neither in the readings file's `run`s nor in the list is read (a run cut by a
   power loss, a stop before its reading); when either file cannot be read nothing is read, never twice.
 - **The state words** (`_fr_state`, the message's `service.frames` and `status.frames`, [`STATE.md`](STATE.md)):
-  `off`, `waiting` ("Waiting for the game"), `starting` (waiting for the display line), `capturing`
+  `off`, `waiting` ("Waiting for the game"), `starting` (waiting for the display line, or for the last
+  run still being written), `capturing`
   ("Capturing since 7:30 PM"), `unavailable` (the source's words: "PresentMon is not installed (its SDK
   was not found)", "PresentMon's service is not running (...)"; a run file with a head and an end is
   still written, and read: no reading line), `failed` ("Stopped: ..." for `source failed`, "Stopped by a
@@ -6299,10 +6307,12 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
   game whose process id is not known). An unavailable or failed state stays until the next run starts.
 - **Commands:** `python dashboard/scdash.py frames last` (the newest run's readings), `frames compare
   [code]` (the gain verdicts), `frames read <run file or CSV>` (one run's figures per place), and
-  `status`'s line `Frames    on: <words>`.
-- **Tests:** `python -m unittest discover -s dashboard/tests -p "test_frames_service.py"` (24 tests,
-  about 40 s: a fake source on a clock 40 times faster than the wall), beside `test_frames.py` (F1) and
-  `test_framecap.py` (F2).
+  `status`'s line `Frames    on: <words>` (with the run file and its rows while capturing), or
+  `Frames    off (<why>)`.
+- **Tests:** `python -m unittest discover -s dashboard/tests -p "test_frames_service.py"` (25 tests,
+  about 40 s: a fake source on a clock 40 times faster than the wall), beside `test_frames.py` (F1),
+  `test_framecap.py` (F2), and `status`'s Frames line in `test_cli.py` (`FramesLine`, one test a state
+  word, and `FramesLineOfAnInstance`).
 
 ## The base color (2026-11-28)
 

@@ -133,7 +133,13 @@ the game in the few milliseconds between a look and the open, that handle then c
 snapshot that follows); `Game.log` is opened with full sharing and closed on every poll, and its first
 line is compared each time. The frame capture tracks the game through PresentMon's service and opens
 no handle of its own (T624: the game's exit is read from the process table, `framecap.ProcessWatch`,
-and the refresh rate only from the log the service has seen begin for this run). *Why:* the game
+and the refresh rate only from the log the service has seen begin for this run; `Game.log` and
+`attributes.xml` read through `winutil.open_shared`, T626). PresentMon's own service, which runs as
+the system, holds one `PROCESS_QUERY_LIMITED_INFORMATION` handle to each process it tracks while it
+tracks it, and none after: seen by review T625 (the count rose by one per tracked process and fell to 0
+at the close), that it points at the tracked process inferred. Every PresentMon capture works so, the
+capture app and the console too. *Who:* the user, Dec 11, about 1:50 PM: "Accept it" (the
+recommendation). *Why:* the game
 empties the log in place at each launch, and the
 publisher's anti-cheat notices are aimed at programs that change game files. Proved across real
 launches on Nov 27. *Who:* Claude's design. *Source:* BUILD-HISTORY §8.

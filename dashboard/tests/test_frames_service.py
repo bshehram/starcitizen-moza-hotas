@@ -12,6 +12,7 @@ seconds is written in about two. All data is invented."""
 import functools
 import json
 import os
+import threading
 import time
 import types
 import unittest
@@ -428,6 +429,57 @@ class ARun(FrCase):
         self.assertTrue(got[0]["why"].startswith("source failed: "))
         self.assertTrue(until(lambda: svc.status()["frames"]["state"] == "unavailable", svc=svc))
         self.assertIn("tests' fence", svc.status()["frames"]["text"])
+
+    def test_a_run_still_being_written_holds_the_next_start_then_both_are_kept(self):
+        """T626 (review T625, finding 3): the last run's stop timed out (a write stuck on the disk) when the
+        game appears again. The start waits for that run to end, the pop-up saying so rather than the last
+        run's "Capturing since"; then the last run is read and this run of the game is captured. On the code
+        before the fix the start returned at once and this run of the game was never captured."""
+        stuck, free = threading.Event(), threading.Event()
+        real_write = framecap._os_write
+
+        def write(fd, data):                       # a disk that stops answering while `stuck` is set
+            if stuck.is_set():
+                free.wait(30)
+            return real_write(fd, data)
+
+        with mock.patch.object(framecap, "_os_write", write), \
+                mock.patch.object(service, "FRAMES_HEAD_POLL_SECONDS", 0.05):
+            try:                                   # a failure still frees the stuck write, or the folder stays held
+                svc = self.svc()
+                self.assertTrue(self.rows(2, svc))
+                last = self.runs()[-1].name
+                stuck.set()
+                svc.probe.on = False                   # the game exits; the stop gives up after STOP_LIMIT_S
+                svc._next_probe = 0.0
+                svc.tick()
+                self.assertTrue(until(lambda: svc._fr_run is None, svc=svc), "the stop gave the run up")
+                self.assertEqual(svc.framecap.status()["state"], "capturing", "the last run is still being written")
+                self.inst.write_log(this_run(RES_LINE))
+                self.appear(svc)                       # the game again, while the last run is still being written
+                self.assertTrue(until(lambda: svc._fr_jobs.empty(), svc=svc), "the worker took the start")
+                time.sleep(0.3)
+                for _ in range(2):
+                    svc._next_probe = 0.0
+                    svc.tick()
+                during = svc.status()["frames"]        # the words while the last run is still being written
+                shown = json.loads(svc.hub.latest)["service"]["frames"]["text"]
+                self.assertEqual(self.opened, [GAME], "nothing new opened while the last run is written")
+                free.set()                             # the disk answers: the last run ends, then this one starts
+                self.assertTrue(until(lambda: len(self.runs()) == 2 and self.run_lines()
+                                      and self.run_lines()[0]["k"] == "head", svc=svc), "this run of the game is captured")
+                self.assertTrue(self.rows(2, svc))
+            finally:
+                free.set()
+        self.assertEqual(self.opened, [GAME, GAME])
+        self.assertEqual((during["state"], during["text"]), ("starting", "Starting: the last run is still being written"))
+        self.assertEqual(shown, during["text"], "the pop-up said so, not the last run's \"Capturing since\"")
+        self.assertEqual(self.runs()[0].name, last)
+        self.assertEqual([x["why"] for x in lines(self.runs()[0]) if x["k"] == "end"], ["game gone"])
+        self.assertEqual(self.run_lines()[0]["picture"]["hz"], 120.0)
+        self.assertEqual(svc.status()["frames"]["state"], "capturing")
+        listed = (self.folder / service.FRAMES_READ_LIST).read_text(encoding="utf-8").split()
+        self.assertEqual(listed, [last], "the last run is read once it has ended")
 
 
 # ---------------------------------------------------------------------------- runs left unread

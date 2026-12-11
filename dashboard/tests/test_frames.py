@@ -5,8 +5,10 @@ no figure comes from a real capture. Run with
 `python -m unittest discover -s dashboard/tests -p "test_frames.py"`.
 """
 import scdash_testlib  # noqa: F401  (the browser tripwire and the service fence)
+import builtins
 import json
 import math
+import os
 import random
 import shutil
 import subprocess
@@ -14,8 +16,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from scdash import frames  # noqa: E402
+from scdash import frames, winutil  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scdash.py"
 T0 = 1765510205                      # an invented start, whole seconds, UTC
@@ -522,6 +525,52 @@ class Settings(Folder):
         got = frames.graphics_settings(self.live(attrs="<Attributes><Attr name=", log=log))
         self.assertIsNone(got["settings"]["SysSpec"])
         self.assertEqual(got["picture"]["renderer"], "D3D11")
+
+    def test_the_game_can_rename_either_file_while_it_is_read(self):
+        """SV-6 (review T625, finding 1): a read of ours never stops the game renaming or replacing
+        `Game.log` or `attributes.xml`. The hook is the opening: every opening of a file in the test's
+        LIVE folder, through `frames.open_shared` or through Python's own `open` (which `ET.parse`
+        uses too), is followed at once, with its handle still held, by a rename of the file and a
+        rename back. On Windows a handle that does not share delete makes the rename fail with
+        PermissionError (winerror 32), and Windows judges that per handle, whichever process
+        renames [seen 2026-12-11: this test failed so on the code before the fix]. Off Windows a
+        rename always succeeds, and the test checks only that both files were read through a hook
+        and read right."""
+        live = self.live()
+        tried = []
+        real_open, real_shared = builtins.open, winutil.open_shared
+
+        def rename_while_held(path):
+            path = Path(path)
+            if Path(os.path.abspath(path)).parent not in (live, live.joinpath(*frames.ATTRIBUTES[:-1])):
+                return
+            moved = path.with_name(path.name + ".moved")
+            try:
+                os.rename(path, moved)
+                os.rename(moved, path)
+                tried.append((path.name, "renamed"))
+            except OSError as e:
+                tried.append((path.name, "refused: %r" % e))
+
+        def own_open(file, *args, **kwargs):
+            f = real_open(file, *args, **kwargs)
+            if isinstance(file, (str, bytes, os.PathLike)):
+                rename_while_held(os.fsdecode(file))
+            return f
+
+        def shared(path):
+            f = real_shared(path)
+            rename_while_held(path)
+            return f
+
+        with mock.patch.object(frames, "open_shared", shared, create=True), \
+                mock.patch.object(builtins, "open", own_open):
+            got = frames.graphics_settings(live)
+        self.assertEqual(sorted({name for name, _ in tried}), ["Game.log", "attributes.xml"], tried)
+        self.assertEqual([t for t in tried if t[1] != "renamed"], [], "a held read stopped a rename")
+        self.assertEqual(got["settings"]["SysSpec"], "3")
+        self.assertEqual(got["picture"], {"renderer": "Vulkan", "mode": "Borderless", "hz": 143.9, "scale": 0.67})
+        self.assertTrue((live / "Game.log").is_file() and live.joinpath(*frames.ATTRIBUTES).is_file())
 
 
 # ---------------------------------------------------------------------------- the gain rule

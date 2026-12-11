@@ -2,7 +2,10 @@
 
 The plan is `reference/PERFORMANCE.md` (*Reading a capture*, *What counts as a real gain*); the
 data shapes (the run file, the readings file) are the crew's design for T619. Standard library only,
-pure functions and file reads: no thread, no service, no PresentMon. The command line
+pure functions and file reads: no thread, no service, no PresentMon. The game's own files (`Game.log`,
+`attributes.xml`) are read only through `winutil.open_shared`, which shares delete too, so a read of
+ours never stops the game renaming or replacing one (SV-6, review T625; off Windows it is a plain
+open). The command line
 (`python dashboard/scdash.py frames read|last|compare`), the capture (`framecap.py`) and the
 service call it. Tests: `python -m unittest discover -s dashboard/tests -p "test_frames.py"`.
 
@@ -63,6 +66,7 @@ line of an unknown kind (skipped), a row whose fields are not usable numbers (sk
 columns.
 """
 import csv
+import io
 import json
 import math
 import re
@@ -70,6 +74,8 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+
+from .winutil import open_shared
 
 # The numbers (the design's; do not change them without the plan).
 GPU_BOUND = 0.90        # GPU busy / frame time at or over it: GPU-bound
@@ -554,11 +560,16 @@ def graphics_settings(live):
     when not in the file (the game's default). Picture: `renderer`, `mode`, `hz` (the refresh rate) and
     `scale` from the last matching start lines of Game.log, null when not found. Reads only; a missing
     or unreadable file gives nulls. No width, height or device name goes into the result (the refresh
-    rate does, by the ruling of 2026-12-11: the run file is private)."""
+    rate does, by the ruling of 2026-12-11: the run file is private). Both files are opened through
+    `open_shared` (SV-6): the settings file read whole and closed before it is parsed, the log read a
+    line at a time through the shared handle; never Python's own open, whose handle does not share
+    delete and so stops the game renaming or replacing the file while it is held."""
     live = Path(live)
     attrs = {}
     try:
-        root = ET.parse(str(live.joinpath(*ATTRIBUTES))).getroot()
+        with open_shared(live.joinpath(*ATTRIBUTES)) as f:
+            data = f.read()
+        root = ET.fromstring(data)
         for attr in root.iter("Attr"):
             name, value = attr.get("name"), attr.get("value")
             if name is not None:
@@ -569,7 +580,8 @@ def graphics_settings(live):
     settings = {name: attrs.get(name) for name in names}
     picture = {"renderer": None, "mode": None, "hz": None, "scale": None}
     try:
-        with open(live / "Game.log", "r", encoding="utf-8", errors="replace") as f:
+        with open_shared(live / "Game.log") as raw, \
+                io.TextIOWrapper(io.BufferedReader(raw), encoding="utf-8", errors="replace") as f:
             for text in f:
                 if _VULKAN.search(text):
                     picture["renderer"] = "Vulkan"
