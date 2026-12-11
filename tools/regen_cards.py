@@ -851,22 +851,14 @@ STATUS = [
                                      'mode on all three ARC-L4 runs of 2026-11-27 in the Golem.')}]},
     {'Control': 'js1 24', 'Part': 'salvage', 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 19', 'Text': 'Not yet tried in-ship.'}]},
-    {'Control': 'js1 25', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
-                                     'of that day, §10.3).')},
-        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
-    {'Control': 'js1 26', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
-                                     'of that day, §10.3).')},
-        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
-    {'Control': 'js1 27', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
-                                     'of that day, §10.3).')},
-        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
-    {'Control': 'js1 28', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
-                                     'of that day, §10.3).')},
-        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
+    {'Control': 'js1 25', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "The four strafe directions on the mini-stick are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
+    {'Control': 'js1 26', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "The four strafe directions on the mini-stick are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
+    {'Control': 'js1 27', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "The four strafe directions on the mini-stick are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
+    {'Control': 'js1 28', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "The four strafe directions on the mini-stick are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js1 29', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
         {'In': 'reference/ISSUES.md item 24', 'Text': 'Confirmed in flight (user, 2026-11-26 night): "pressing the coolie hat button goes in reverse now".'}]},
     {'Control': 'js1 49', 'Part': None, 'Status': 'unverified', 'Quote': [
@@ -897,6 +889,8 @@ STATUS = [
                                      'left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right '
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
+    {'Control': 'js2 4', 'Part': None, 'Status': 'flown', 'When': '2026-12-10', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Light Amplification on A4 is confirmed in a ship both ways by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 5', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
         {'In': '§4 Flight & movement',
          'Text': "The NAV key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the dashboard's recording of that evening."},
@@ -931,6 +925,10 @@ STATUS = [
          'Text': "The AP key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the user's report of 2026-12-09."},
         {'In': 'reference/ISSUES.md item 35',
          'Text': "The AP key is confirmed working in a ship by the user's report of 2026-12-09, the log and the telemetry agreeing."}]},
+    {'Control': 'js2 23', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Set Power Off is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
+    {'Control': 'js2 27', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Headlights on is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     # js2 25 / 26: flown on 2026-12-02 (the quotes say so) and left without a When on purpose, as the user
     # kept it that day: why, and what showing the date would take, is dashboard/DECISIONS.md RG-3.
     {'Control': 'js2 25', 'Part': None, 'Status': 'flown', 'Quote': [
@@ -941,6 +939,14 @@ STATUS = [
         {'In': '§4 Ship systems', 'Text': 'Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.'},
         {'In': 'reference/ISSUES.md item 32', 'Text': ('Loaded, accepted by the game, and confirmed in flight by the user on 2026-12-02: '
                                      '"Worked", the doors and the ports both.')}]},
+    {'Control': 'js2 29', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Both gear actions are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
+    {'Control': 'js2 30', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Both gear actions are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
+    {'Control': 'js2 49', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Both VTOL actions are confirmed in a ship by the dashboard's recordings of 2026-12-09, VTOL off in the Argo MOLE only."}]},
+    {'Control': 'js2 50', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Both VTOL actions are confirmed in a ship by the dashboard's recordings of 2026-12-09, VTOL off in the Argo MOLE only."}]},
     {'Control': 'js2 52', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},
@@ -989,6 +995,8 @@ STATUS = [
         {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
         {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
+    {'Control': 'js2 65', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Boost is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 RY', 'Part': None, 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
         {'In': 'reference/ISSUES.md item 25', 'Text': ('Flown in the 6:13 PM and 7:14 PM sessions that day (two more trips to ARC-L4 in the '
                                      'Golem), and confirmed by the user at the end of the night: "throttle is good".')}]},
