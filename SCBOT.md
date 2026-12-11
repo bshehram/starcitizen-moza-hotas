@@ -146,6 +146,11 @@ at `LIVE\user\client\0\controls\mappings`.
 - **The dashboard runs in portrait.** I use it on the 15.6" side monitor turned upright, a
   1080x1920 page, so every dashboard design, measurement and capture is made for portrait first,
   and landscape is kept working (`dashboard/DECISIONS.md` PG-9).
+- **No VS Code or Claude while I play** (since 2026-12-10). The PC lost power three times in two
+  days during play, twice while the crew ran test suites on top of the game. I close VS Code, and
+  with it this session and its crew, before I start the game, so when I say I'm going to play,
+  wind down first. If a session ever finds the game running, its crew runs no test suite and
+  starts no browser until I quit.
 - **My fleet changes often.** I melt and re-pledge ships regularly. Treat the fleet list as a
   snapshot, and change the docs when I confirm a change, not while I'm considering one. I don't
   want housekeeping reminders about claiming, retrieving or refitting ships. A step in a plan we
