@@ -784,7 +784,8 @@ class PageInTheBrowser(unittest.TestCase):
     def pick(self, name):
         a = self.post("/api/view", {"view": name})
         self.assertTrue(a.get("ok"), a)
-        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10),
+        # the view's own class, whatever else the host carries (Crafting with nothing picked adds v--table: AC3 part V, c5)
+        self.assertTrue(self.page.wait("document.getElementById('view-host').classList.contains('v--%s')" % name, 10),
                         "the page did not draw %s (it shows %s)" % (name, self.shown()))
 
     def unbusy(self):
@@ -844,7 +845,10 @@ class PageInTheBrowser(unittest.TestCase):
         """Each view picked shows its own pieces, not the empty frame and not another view's."""
         own = {"now": ".now__top", "travel": ".dest", "mining": ".ores, .empty", "salvage": ".act__head",
                "combat": ".act__head", "cargo": ".act__head", "mission": ".act__head", "contracts": ".trk__head", "refinery": ".refhero",
-               "selling": ".act__head", "preflight": ".fail__head", "idle": ".idle__hello", "reference": ".rig"}
+               "selling": ".act__head", "preflight": ".fail__head", "idle": ".idle__hello", "reference": ".rig",
+               # AC3 part V: the blueprint table in the view's place with nothing picked (c5), the cards, or the empty
+               # block of a service with no blueprint table (c6)
+               "crafting": ".otab, .bpcs, .empty"}
         for name in view_names():
             self.pick(name)
             self.assertTrue(self.page.wait("!!document.querySelector('#view-host > %s')" % own[name].replace(", ", ", #view-host > "), 5),
@@ -854,7 +858,11 @@ class PageInTheBrowser(unittest.TestCase):
                              "%s drew the empty frame" % name)
             kind = self.page.js("(document.querySelector('#view-host .act__kind') || {}).textContent || null")
             if kind is not None:
-                self.assertEqual(kind.lower(), name, "the %s view is headed %s" % (name, kind))
+                # a table in the view's place heads with its own title, as the layer does (Mining's "Ores", stage
+                # P4b; Crafting's "Blueprints" with nothing picked, AC3 part V c5)
+                table = self.page.js("document.getElementById('view-host').classList.contains('v--table')")
+                want = {"mining": "ores", "crafting": "blueprints"}.get(name, name) if table else name
+                self.assertEqual(kind.lower(), want, "the %s view is headed %s" % (name, kind))
 
     def test_the_one_second_tick_moves_every_countdown(self):
         """The tick keeps going between messages, and every countdown on the view follows it (the
@@ -1758,7 +1766,8 @@ class LightLookInTheBrowser(unittest.TestCase):
     def pick(self, name):
         a = self.post("/api/view", {"view": name})
         self.assertTrue(a.get("ok"), a)
-        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10), name)
+        # the view's own class, whatever else the host carries (Crafting with nothing picked adds v--table: AC3 part V, c5)
+        self.assertTrue(self.page.wait("document.getElementById('view-host').classList.contains('v--%s')" % name, 10), name)
         time.sleep(0.3)
 
     def shot(self, selector):
@@ -2330,7 +2339,8 @@ class FrameInTheBrowser(unittest.TestCase):
     def pick(self, name):
         a = self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
         self.assertTrue(a.get("ok"), a)
-        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10))
+        # the view's own class, whatever else the host carries (Crafting with nothing picked adds v--table: AC3 part V, c5)
+        self.assertTrue(self.page.wait("document.getElementById('view-host').classList.contains('v--%s')" % name, 10))
         time.sleep(SETTLE)
 
     def frame(self):
@@ -5929,9 +5939,19 @@ class LiveTextsBeforeTheFit(unittest.TestCase):
             p.js("window.__fitEmpty.clear()")
             a = p.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
             self.assertTrue(a.get("ok"), a)
-            self.assertTrue(p.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10), name)
+            # the view's own class, whatever else the host carries (Crafting with nothing picked adds v--table: AC3 part V, c5)
+            self.assertTrue(p.wait("document.getElementById('view-host').classList.contains('v--%s')" % name, 10), name)
             time.sleep(1.2)
-            got = p.js(LATE_TEXT)
+            # A table in the view's place (Crafting with nothing picked, AC3 part V c5; Mining's ore table, stage P4b) is
+            # the picker's home: renderPicker fills it after the view's fit, at its catalog's arrival and at every
+            # keystroke, and its rows scroll inside a box the view's height bounds (.v--table, .otab). So it is left out
+            # of the late texts, and the view is held to the rule this watch stands for: it does not overflow.
+            got = p.js("Array.from(window.__fitEmpty).filter((n) => n.isConnected && n.textContent.trim()"
+                       " && !n.closest('#view-host.v--table > .otab')).map((n) => n.className)")
+            if p.js("document.getElementById('view-host').classList.contains('v--table')"):
+                self.assertFalse(p.js("(() => { const v = document.getElementById('view');"
+                                      " return v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1; })()"),
+                                 "%s: the view overflows with its table drawn" % name)
             if got:
                 late[name] = got
             if name == "selling":
@@ -8751,11 +8771,32 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
             for name in view_names():
                 a = self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
                 self.assertTrue(a.get("ok"), a)
-                self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10), name)
+                # the view's own class, whatever else the host carries: Crafting with nothing picked draws the blueprint
+                # table in the view's place, and the host then carries `v--table` too (AC3 part V, c5), as Mining's does
+                self.assertTrue(self.page.wait("document.getElementById('view-host').classList.contains('v--%s')" % name, 10), name)
                 for w, h, term in SHAPES:
                     self.shape(w, h, term)
                     yield name, "%dx%d %s" % (w, h, term)
+            # Crafting with its cards, still the service's own model (picked through its own routes): the catalog's four
+            # longest names (half cards), then its longest alone (a full card). With nothing picked, as above, Crafting
+            # draws only the blueprint table (AC3 part V, c5), so the cards would go unchecked.
+            rows = self.page.js("fetch('/api/catalog/blueprints', { cache: 'no-store' }).then((r) => r.json())"
+                                ".then((c) => c.rows.map((r) => [r.key, r.name]))")
+            rows.sort(key=lambda r: (-len(r[1]), r[0]))
+            self.assertGreaterEqual(len(rows), 4, "the service's blueprint table")
+            for n in (4, 1):
+                a = self.page.js("window.scdash.post('/api/picks/group', %s)"
+                                 % json.dumps({"group": "crafts", "items": [{"key": k} for k, _ in rows[:n]]}))
+                self.assertTrue(a.get("ok"), a)
+                a = self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": "crafting"}))
+                self.assertTrue(a.get("ok"), a)
+                self.assertTrue(self.page.wait("document.querySelectorAll('#view-host .bpc').length === %d" % n, 10),
+                                "crafting with %d cards" % n)
+                for w, h, term in SHAPES:
+                    self.shape(w, h, term)
+                    yield "crafting+%d" % n, "%dx%d %s" % (w, h, term)
         finally:
+            self.page.js("window.scdash.post('/api/picks/group', {group: 'crafts', items: []})")
             self.page.js("window.scdash.post('/api/view/live', {})")
 
     # TY-R5: only the leads and the scan figures are sized by script
@@ -10429,7 +10470,9 @@ class ContractsInTheBrowser(unittest.TestCase):
         self.assertEqual(self.text(grp + " .ppick__when"), "Pinned 4:20 PM")
         self.assertEqual(self.text(grp + " .ppick__acts .pbtn", True), ["Contracts", "Clear"])
         self.assertEqual(self.page.js("Array.from(document.querySelectorAll('#panel .ppick__grp')).map((g) => g.dataset.group)"),
-                         ["ores", "place", "contracts", "goods", "pin"])  # the goods group since CG2 part B2
+                         ["ores", "place", "contracts", "goods", "blueprints", "pin"])
+        # the goods group since CG2 part B2; the blueprints group since AC3 part T, after the goods group and before the
+        # pin's, drawn exactly when picks.crafts is an object (the service's picks carry it)
         self.assertEqual(self.click(grp + " .ppick__acts .pbtn:first-child"), [{"path": "/api/view", "body": {"view": "contracts"}}])
         self.show("contracts", self.two, {"pin": dict(pin, waiting=True, title="Invented Carried Haul")})
         self.assertEqual(self.text(grp + " .ppick__when"), "Waiting: not held in this session")
