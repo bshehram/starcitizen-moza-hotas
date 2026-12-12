@@ -22,7 +22,10 @@ reasoning that no capture has confirmed yet.
 
 - **Done:** the tools are installed; the game's settings and logs are read (below). The reading
   helper and the automatic capture are built and live (the dashboard's switch on since 2026-12-11).
-- **Decided (2026-12-11):** all five questions in *Decisions for the owner* are answered. The
+  The comparison by group (decision 6, `frames compare`) is built (2026-12-12); tagging each second
+  with the activity (on-foot combat, EVA, mining) is not.
+- **Decided (2026-12-11):** the first five questions in *Decisions for the owner* are answered
+  (the sixth, judging by group, is the owner's own of 2026-12-12). The
   owner wants the work as automatic as possible: the dashboard captures every session by itself, and
   Claude reads the captures afterward, so the owner presses nothing.
 - **Baseline read (2026-12-12), steps 1 and 2 of *The order after the baseline*:** two sessions with
@@ -43,15 +46,34 @@ reasoning that no capture has confirmed yet.
   the default 0), the lighter of DLSS's models on this GPU `[ref]`; `attributes.xml` after that
   session's quit still holds `UpscalingTechnique` 2. That session (7:27 AM) is the first of the two
   that measure the change against the baseline; CIG TSR comes back if no real gain shows.
-- **Change 2 after its two sessions (2026-12-12, 7:27 AM and 9:36 AM): kept, one place still to
-  see.** Where a like-for-like place exists, DLSS shows a real gain and no loss `[seen, the
-  dashboard's reading]`: seated at the Pyro Gateway (Nyx side) the median frame time fell from
-  22.4 ms to 17.5 and 16.7 ms, about 24 % in both sessions against noise of 9 %, and the 1 % low rose
-  from 26.1 to 28.8 and 40.5 fps; on foot there it was unchanged, and seated in open space it read
-  about 8 % worse, inside the 10 % bar. The baseline's busy places (Port Tressler, the Stanton
-  Gateway on the Nyx side) were not visited with DLSS on, so the verdict at the busy place is still
-  open: the next DLSS session there settles it. Every place read GPU-bound (78 to 94 %), capped
-  0 %. The next change waits for that reading.
+- **Change 2 after its two sessions, read place by place (2026-12-12, 7:27 AM and 9:36 AM; replaced
+  the same day by the reading by group below, decision 6).** Seated at the Pyro Gateway (Nyx side)
+  the median frame time fell from 22.4 ms to 17.5 and 16.7 ms, about 24 % in both sessions against
+  noise of 9 %; on foot there it was unchanged, and seated in open space about 8 % worse `[seen, the
+  dashboard's reading]`. Every place read GPU-bound (78 to 94 %), capped 0 %.
+- **Change 2 read by group (2026-12-12, decision 6): no real gain shown where like meets like; the
+  owner decides between taking it back and two more sessions.** `frames compare` on the two
+  baseline runs against the two DLSS runs `[seen, the dashboard's reading]`, the median frame time
+  before and after, pooled:
+  - The one row with a minute or more on both sides and the same ship on both is *Nyx stations, in
+    a seat, the C8R Pisces*: 18.4 to 16.7 ms (-9 %; 626 s in two runs before, 194 s in one after),
+    under the 10 % bar. In the Pisces with no place (flying between places) it was -5 %.
+  - *Nyx stations, in a seat* (every ship): -9 %, two runs on each side: no gain shown.
+  - *Stanton stations, on foot*: -36 %, a real gain on the rule, but on one run each side, Port
+    Tressler before and MIC-L5 after, no ship channel open before and the Golem's after.
+  - *Stanton stations, in a seat*: 0 % (the Pisces before, the Golem after).
+  - *No place, in a seat*: +10 %, a loss on the rule, but the ships differ (the Pisces before; the
+    M80 and the Golem after).
+  - *Nyx stations, on foot*: +28 %, one run after against noise of 22 %: not enough samples.
+    *Stanton cities, on foot*: +48 % on 67 s after.
+
+  Read with the rule: no group shows a real gain with the same ship and situation on both sides,
+  and every gain or loss that shows rests on one run or on rows whose ships differ. The rule takes a
+  change back when it shows no real gain; whether that is now or after two more DLSS sessions that
+  fill the busy groups (stations and cities, in the Pisces, the M80 and the Golem) is the owner's
+  call. Every group read GPU-bound, capped 0 %. The next change waits for that call. The medians
+  are read from 5 % bands (*The two helpers*, A3), so a change under about 5 % is inside the
+  reading's own step.
 
 ## Rules for this work
 
@@ -60,7 +82,7 @@ reasoning that no capture has confirmed yet.
 - The owner follows no steps in the game. What the plan asks of them in a session is at most "press
   the capture key here, and once more there". The place, the ship, the time and the settings are
   read afterward from the capture file, `Game.log` and the game's settings file.
-- One change at a time, each judged against the same place.
+- One change at a time, each judged within the same group (decision 6).
 - The GPU's power limit stays at its default, and the BIOS stays as it is.
 - A PC-level setting (Windows, the GPU driver's control panel, a user group) is a proposal for the
   owner and their kit, never a step for Claude.
@@ -249,6 +271,10 @@ against the first capture: Intel's own wording is only "GPU busy close to the fr
 A capture is called GPU-bound, CPU-bound, capped or unknown when one reading holds 60 % or more
 of its time, and **mixed** otherwise.
 
+A run is still read place by place (`frames read`, `frames last`), but places are judged in
+**groups** (decision 6): every second at the stations of one system, in a seat or on foot, and in
+which ship, counts together, whichever station it was (*What counts as a real gain*).
+
 **Two more signs to look for:**
 
 - Frame times that bunch at whole multiples of the screen's refresh interval, with a large capped
@@ -261,19 +287,34 @@ of its time, and **mixed** otherwise.
 The game's frame rate moves by itself from session to session (the server, the number of players,
 what is streaming in), so a single better number proves nothing.
 
-- **Like with like.** Two captures are compared only when `Game.log` puts them in the same place:
-  the same station or landing zone on foot, or the pilot's seat in open space in the same system.
-- **The noise comes first.** The noise at a place is the largest difference in median frame time
-  between two captures of it with nothing changed, as a share of the larger one. Until two such
-  captures exist, the two halves of the one capture stand in, and the noise is taken as at least
-  5 %.
-- **A real gain** at a place is a median frame time lower by 10 % or more **and** by more than the
-  noise, seen in two sessions after the change, with the 1 % low no worse than before by more than
-  the noise. A fall of 20 % or more, and of more than twice the noise, counts after one session.
+- **Like with like, by group (decision 6).** Seconds are compared within a **group**: one star
+  system and one kind of place, read from the dashboard's location table (stations, gateways
+  included; cities; outposts; planets and moons; fields, belts and jump points; "mission sites"
+  and "no place", whose system the code does not give, under "system not known"). Inside a group,
+  **in a seat** and **on foot** are separate rows, and under each, the **ship**: the one the
+  dashboard's reading of that session's `Game.log` has the owner aboard at that second, by the ship's
+  channel ("unknown ship" in a seat when none is open). On foot the row says only whose channel is
+  open ("... channel open" or "no ship channel open"), never "aboard": the channel stays open on
+  foot outside the ship (448 s in the Moraine base on 2026-12-12 with the M80's open `[seen]`). Every second a
+  run spent in a row counts, in every run of the same settings, so a group's verdict firms up as
+  sessions add to it. Which station it was does not count: the stations share their assets, and
+  what differs between them is the server's player load, which pooling averages out.
+- **The noise comes first.** The noise of a row is the largest difference in median frame time
+  between the runs before the change that spent a minute or more in it, as a share of the larger.
+  With one such run, its two halves stand in. It is never taken as less than 5 %.
+- **A real gain** in a row is a pooled median frame time lower by 10 % or more **and** by more than
+  the noise, with two runs of a minute or more there after the change, and the pooled 1 % low no
+  worse than before by more than the noise. A fall of 20 % or more, and of more than twice the
+  noise, counts with one such run. Each side needs a minute pooled, and the side before one run of a
+  minute (for the noise); with less it is **"not enough samples"**. A rise by the same rule is a
+  **"loss shown"**.
 - **Anything less is "no gain shown",** and the setting goes back to what it was. So the list of
   changes kept stays short, and each one has its captures.
-- **A change that helps one place and costs another** is reported as that, and the owner decides.
-- The numbers that decide are the busy place's first: it is where the frame rate is lowest.
+- **Like meets like only down to the ship.** A row that pools several ships can show a gain or a
+  loss that is only a change of ship (the M80 before, the Golem after): the rows per ship say which.
+- **A change that helps one group and costs another** is reported as that, and the owner decides.
+- The numbers that decide are the busy groups' first (stations and cities, decision 1): it is where
+  the frame rate is lowest.
 
 ## The changes, ranked
 
@@ -317,26 +358,28 @@ automatic capture's fallback).
 
 ## The order after the baseline
 
-1. **Read the baseline:** both captures, by the rules above. Write the figures and the reading for
-   each place into the private note. Update *Where it stands*.
-2. **A second session with nothing changed,** the same two presses. It gives the noise at each
-   place. It can be the next session the owner plays anyway.
-3. **Pick the first change by the busy place's reading:**
+1. **Read the baseline:** the runs, by the rules above. Write the figures and the reading for each
+   group into the private note. Update *Where it stands*.
+2. **A second session with nothing changed.** It gives the noise of each group. It can be the next
+   session the owner plays anyway.
+3. **Pick the first change by the busy groups' reading** (stations and cities):
    - a capped share of 15 % or more anywhere: change 1;
    - `PresentMode` composed: change 10;
-   - then, where the busy place reads GPU-bound or mixed: changes 2, 3, 4, 5, 8 in that order;
-   - where it reads CPU-bound: changes 9, 4, 6, 7 in that order.
-   The quiet place decides only when the busy place shows no gain either way.
-4. **One change, then two sessions** with the same two presses (one session when the gain is
-   beyond doubt, as *What counts as a real gain* says). A change that shows no real gain is taken
-   back before the next one goes in.
+   - then, where the busy groups read GPU-bound or mixed: changes 2, 3, 4, 5, 8 in that order;
+   - where they read CPU-bound: changes 9, 4, 6, 7 in that order.
+   The quiet groups (in a seat with no place, fields and belts) decide only when the busy groups show
+   no gain either way.
+4. **One change, then sessions until its groups have samples:** two runs of a minute or more in a
+   group after the change (one when the gain is beyond doubt, as *What counts as a real gain* says),
+   with the same ship and situation as before it. A change that shows no real gain is taken back
+   before the next one goes in.
 5. **After each change,** Claude checks from files that the change took hold: the value in
    `attributes.xml` after the game quit, the start lines of `Game.log`, and the capture's
    `SyncInterval` or the reading it was meant to move.
 6. **Changes 11 and 12 come last,** and only on the owner's word: one costs picture, the other is
    expected to do nothing.
-7. **Stop** when no change left on the list acts on the busy place's reading, or the owner is
-   content. If the busy place still reads CPU-bound then, the frame rate there is the game's and
+7. **Stop** when no change left on the list acts on the busy groups' reading, or the owner is
+   content. If the busy groups still read CPU-bound then, the frame rate there is the game's and
    the server's, and the GPU's slack can be spent on picture instead (a higher upscaling preset),
    which is the owner's call.
 
@@ -364,10 +407,15 @@ rules, used by the command line and by the service):
   ignores, `dashboard/data/frames/readings.jsonl`, and no figure is written anywhere git tracks.
   An example line, with invented values:
   `{"run": "run-2026-12-12T03-30-05Z.jsonl", "code": "Stanton2_Orison", "name": "Orison", "seat": false, "seconds": 1260, "frames": 58300, "fps": 46.3, "median_ms": 20.6, "low1_fps": 29.4, "gpu_share": 0.18, "cpu_share": 0.74, "capped_share": 0.08, "reading": "CPU-bound", "settings": {"SysSpec": "3", "Upscaling": "2", "VSync": null}}`
-- **H5.** `python dashboard/scdash.py frames compare` applies *What counts as a real gain* to that
-  file, place by place, between two states of the settings that differ in one setting, and prints
-  "real gain", "no gain shown" or "not enough captures", with the figures. `frames last` prints
-  the newest run's readings.
+- **H5.** `python dashboard/scdash.py frames compare` applies *What counts as a real gain* by group
+  (decision 6), between the two newest states of the settings, from the run files themselves: per
+  group, the row in a seat, on foot and seat not known, each with every ship pooled, and under each
+  a row per ship; each row with its seconds and runs on both sides, the median frame time and the
+  1 % low before and after, the change, the noise and "real gain", "loss shown", "no gain shown",
+  "not enough samples" or "more than one change". The ships come from the session logs in the
+  game's `logbackups` folder. `frames compare places` and `frames compare <code>` still give the
+  verdicts place by place from the readings file (the rule before decision 6). `frames last`
+  prints the newest run's readings.
 - **H6.** Its tests run on small invented data: one frame per reading, both CSV spellings, a file
   with a column missing, a run cut short.
 
@@ -391,8 +439,9 @@ rules, used by the command line and by the service):
   time, also in the middle of a session. In the code's defaults it is off, as the session
   recorder is, so a copy of this public repo and every test captures nothing unless told to. It
   runs inside the dashboard's service, so nothing new starts with Windows.
-- **A5.** Like with like is a place and a seat: the same location, on foot or in a ship's seat. A
-  place needs a minute of rows in a run to be read.
+- **A5.** The readings file keeps a place and a seat per line (the same location, on foot or in a
+  ship's seat); a place needs a minute of rows in a run to have a line. The judging is by group
+  (decision 6, H5), from the run files' rows, with no minute per place.
 
 ## Decisions for the owner
 
@@ -405,10 +454,12 @@ Each is asked once, the recommendation first. An answer goes into this table.
 | 3 | Build the reading helper? | **Yes.** One Worker stage. Every capture is then read the same way, and the comparisons are a command instead of a script written each time. | *No:* Claude reads each capture with a throwaway script by the same rules; slower, and easier to get subtly different between sessions. | **Yes** (the owner, 2026-12-11). |
 | 4 | Build the automatic capture? | **Yes, started by the dashboard's service when it sees the game start,** and switched off in its configuration once the plan is done. No key presses at all, every session counts, and places are matched from the log. | *A small task of its own at sign-in:* one more thing that starts with Windows. *No, the capture key only:* nothing new runs during play; two presses a session, and about two sessions per change. | **Yes, started by the dashboard's service,** as a switch in the dashboard's settings pop-up that is **on by default** (the owner, 2026-12-11). |
 | 5 | May the capture app run during play? | **Yes, for the sessions that capture.** It is one more program beside the game, the same in every capture, so the comparisons hold. | *No:* the console tool instead, with an administrator prompt at its start before each session. | **Automate as much as possible:** the dashboard captures by itself and Claude reads it, so the owner presses nothing and starts nothing (the owner, 2026-12-11). The capture app and its key are the fallback only. |
+| 6 | Judge by place or by group? (raised by the owner, 2026-12-12) | Asked by the owner, not by the plan. | *By single place*, the rule until then: a station with many players on the server reads slower than an empty one for reasons no setting touches, and each place gathers few samples. | **By group, with more samples per group** (the owner, 2026-12-12, about 11:17 to 11:22 AM, in short): there is no difference on the client side between Port Tressler, the Stanton Gateway on the Nyx side and MIC-L5; the station interiors are all very similar, slightly different layouts of the same assets, and what differs is how many players are there; so group by system and kind ("Stanton stations", "Pyro stations"), and the more samples a group has the better. What does matter is **what they are in**: the cockpit of the M80 against the Golem's, being inside the Liberator against flying it, because the client draws a different model and interior. The owner also asked that the **activity** be accounted for (on-foot combat in the Ship in Distress and asteroid-base missions, EVA in the Missing Mining Team searches, which much of the recorded play was), and flying through the gateways' wormholes between Stanton, Nyx and Pyro, which is heavy on the GPU; that tagging is not built yet. **In a seat and on foot as separate rows** inside a group are the lead's call, open to the owner's change. |
 
 **Decided by the Architect, open to change:** the two thresholds and the 60 % rule in *Reading a
-capture*; the gain rule's 10 %, 20 % and 5 %; captures of 180 seconds; the busy place before the
-quiet one; the ranking.
+capture*; the gain rule's 10 %, 20 % and 5 %; captures of 180 seconds; the busy groups before the
+quiet ones; the ranking. **Decided by the lead (2026-12-12), open to change:** in a seat and on foot
+as separate rows inside a group; the kinds a group is made of (*What counts as a real gain*).
 
 ## Considered and rejected
 

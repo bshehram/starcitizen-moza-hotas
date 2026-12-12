@@ -725,6 +725,8 @@ class Cli(Folder):
         self.assertEqual(len(r.stdout.splitlines()), 4)
         self.assertIn("Stanton1_Lorville", r.stdout)
         r = self.run_cli("compare", "--data", str(data))
+        self.assertEqual(r.stdout, "no captures yet\n")                # the grouped table reads run files only
+        r = self.run_cli("compare", "places", "--data", str(data))
         self.assertIn("Orison, on foot (Stanton2_Orison): real gain", r.stdout)
         self.assertIn("change: Upscaling 1 -> 2", r.stdout)
         self.assertIn("Orison, on foot (Stanton1_Lorville): not enough captures", r.stdout)
@@ -733,6 +735,231 @@ class Cli(Folder):
         r = self.run_cli("compare", "Nowhere", "--data", str(data))
         self.assertEqual((r.returncode, r.stdout), (0, "no captures of Nowhere yet\n"))
 
+
+    def test_compare_prints_the_grouped_table_from_the_run_files(self):
+        data, live = self.folder(), self.folder()
+        (data / "frames").mkdir()
+        for name, start, settings, ms in (("run-1.jsonl", T0, BASE, 20.0), ("run-2.jsonl", T0 + 5000, DLSS, 15.0)):
+            write_lines(data / "frames" / name, run_of(name, start, settings, [("RR_MIC_LEO", False, 100, ms, "cpu")]))
+        env = dict(os.environ, SCDASH_LIVE=str(live))
+        r = subprocess.run([sys.executable, str(SCRIPT), "frames", "compare", "--data", str(data)], capture_output=True,
+                           text=True, encoding="utf-8", timeout=60, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("groups pooled over every run of a settings state"), r.stdout)
+        self.assertIn("ships read from the session logs for 0 of 2 runs", r.stdout)
+        self.assertIn("\nStanton stations\n", r.stdout)                 # the real table names RR_MIC_LEO's system
+        self.assertIn("\n    channel not known ", r.stdout)
+
+
+# ---------------------------------------------------------------------------- groups (T659)
+
+from scdash.names import LocationNames  # noqa: E402
+from scdash.records import parse_ts  # noqa: E402
+
+SAMPLES = Path(__file__).resolve().parent / "samples"
+TABLE = LocationNames({
+    "RR_MIC_LEO": {"name": "Port Tressler", "kind": "station", "system": "Stanton"},
+    "RR_MIC_L5": {"name": "MIC-L5", "kind": "station", "system": "Stanton"},
+    "RR_JP_NyxPyro": {"name": "Pyro Gateway", "kind": "gateway", "system": "Nyx"},
+    "Stanton4_NewBabbage": {"name": "New Babbage", "kind": "landing zone", "system": "Stanton"},
+    "pyro5c": {"name": "Adir", "kind": "moon", "system": "Pyro"},
+    "Base_1": {"name": "A base", "kind": "asteroid base", "system": "Nyx"},
+    "Odd_1": {"name": "Odd", "kind": "none", "system": "Stanton"},
+    "NoSystem_1": {"name": "Somewhere", "kind": "station"}})
+BASE = {"SysSpec": "2", "UpscalingTechnique": None}
+DLSS = {"SysSpec": "2", "UpscalingTechnique": "2"}
+
+
+def run_of(name, start, settings, stretches):
+    """A run (as `grouped`'s runs) from stretches (code, seat, seconds, ms, kind), one after another."""
+    h = head(settings)
+    h["start"] = start
+    lines, t = [h], start
+    for code, seat, seconds, ms, kind in stretches:
+        lines.append(place(t, code, None, seat))
+        lines.extend(rows_of(seconds, ms, kind, t))
+        t += seconds
+    lines.append({"k": "end", "t": t})
+    return lines
+
+
+def runs_of(specs, ships=None):
+    """`group_compare`'s runs from (name, start, settings, stretches), each with its ships' marks."""
+    out = []
+    for name, start, settings, stretches in specs:
+        _h, _e, parts = frames.run_parts(run_of(name, start, settings, stretches), TABLE, (ships or {}).get(name))
+        out.append({"run": name, "start": start, "settings": settings, "parts": parts})
+    return out
+
+
+def row_of(result, system, kind, seat, ship=None):
+    found = [r for r in result["rows"] if (r["system"], r["kind"], r["seat"], r["ship"]) == (system, kind, seat, ship)]
+    return found[0] if found else None
+
+
+class WhereOf(unittest.TestCase):
+    def test_system_and_kind_from_the_table_and_never_a_guess(self):
+        w = frames.where_of
+        self.assertEqual(w("RR_MIC_LEO", TABLE), ("Stanton", "stations"))
+        self.assertEqual(w("RR_JP_NyxPyro", TABLE), ("Nyx", "stations"))         # a gateway is a station
+        self.assertEqual(w("Stanton4_NewBabbage", TABLE), ("Stanton", "cities"))
+        self.assertEqual(w("pyro5c", TABLE), ("Pyro", "planets and moons"))
+        self.assertEqual(w("Base_1", TABLE), ("Nyx", "outposts"))
+        self.assertEqual(w("Odd_1", TABLE), ("Stanton", "other places"))
+        self.assertEqual(w("NoSystem_1", TABLE), (frames.NO_SYSTEM, "stations"))
+        self.assertEqual(w(None, TABLE), (frames.NO_SYSTEM, "no place"))
+        self.assertEqual(w("MISSION_QT_Quantum_Beacon_ShortRange_1", TABLE), (frames.NO_SYSTEM, "mission sites"))
+        self.assertEqual(w("Stanton_Somewhere_Station", TABLE), (frames.NO_SYSTEM, "places not in the table"))
+        self.assertEqual(w("RR_MIC_LEO", None), (frames.NO_SYSTEM, "places not in the table"))
+        self.assertEqual(frames.group_title("Nyx", "stations"), "Nyx stations")
+        self.assertEqual(frames.group_title(frames.NO_SYSTEM, "no place"), "no place (system not known)")
+
+
+class Ships(unittest.TestCase):
+    def test_the_words_for_a_seat_and_for_foot(self):
+        w = frames.ship_word
+        self.assertEqual(w(True, ("Origin M80", True)), "Origin M80")
+        self.assertEqual(w(True, ("Origin M80", False)), "unknown ship")   # the channel left: not shown
+        self.assertEqual(w(True, None), "unknown ship")                    # no log for the run
+        self.assertEqual(w(False, ("Anvil Liberator", True)), "Anvil Liberator's channel open")
+        self.assertEqual(w(False, ("Anvil Liberator", False)), "no ship channel open")
+        self.assertEqual(w(False, None), "channel not known")
+        self.assertIsNone(w(None, ("Origin M80", True)))
+
+    def test_ship_at_takes_the_last_mark_at_or_before_the_second(self):
+        marks = [(100.0, "Origin M80", True), (200.0, "Origin M80", False)]
+        self.assertEqual(frames.ship_at(marks, 99), (None, False))
+        self.assertEqual(frames.ship_at(marks, 100), ("Origin M80", True))
+        self.assertEqual(frames.ship_at(marks, 250), ("Origin M80", False))
+        self.assertIsNone(frames.ship_at(None, 150))
+        self.assertIsNone(frames.ship_at(marks, None))
+
+    def test_the_ship_timeline_of_a_log_is_the_dashboards_own_reading(self):
+        marks = frames.ship_timeline(SAMPLES / "carried_ship.log", LocationNames())
+        at = lambda ts: frames.ship_at(marks, parse_ts(ts))  # noqa: E731
+        self.assertEqual(at("2026-12-01T23:12:00.000"), (None, False))
+        self.assertEqual(at("2026-12-01T23:14:00.000"), ("Anvil C8R Pisces Rescue", True))
+        self.assertEqual(at("2026-12-01T23:16:00.000"), ("Anvil C8R Pisces Rescue", False))   # its channel left
+        # the Liberator joined while the Pisces's channel was still open: the last one joined is the ship
+        self.assertEqual(at("2026-12-01T23:28:30.000"), ("Anvil Liberator", True))
+        self.assertEqual(at("2026-12-01T23:29:30.000"), ("Anvil Liberator", True))
+
+
+class GroupCompare(unittest.TestCase):
+    def test_two_stations_pool_into_one_group_with_no_minimum_per_place(self):
+        runs = runs_of([("r1", T0, BASE, [("RR_MIC_LEO", True, 40, 20.0, "gpu"), ("RR_MIC_L5", True, 40, 20.0, "gpu"),
+                                          ("RR_JP_NyxPyro", True, 70, 20.0, "gpu")])])
+        res = frames.group_compare(runs)
+        stanton = row_of(res, "Stanton", "stations", True)
+        self.assertEqual((stanton["after"]["seconds"], stanton["after"]["runs"]), (80, 1))
+        self.assertEqual(row_of(res, "Nyx", "stations", True)["after"]["seconds"], 70)
+        self.assertEqual(stanton["verdict"], "not enough samples")       # one settings state: nothing to compare
+        self.assertIsNone(res["before"])
+
+    def test_a_seat_and_foot_are_rows_and_each_ship_a_row_under_its_situation(self):
+        t1 = T0 + 1000
+        ships = {"r1": [(T0, "Origin M80", True), (T0 + 100, "Origin M80", False)],
+                 "r2": [(t1, "Drake Golem", True)]}
+        runs = runs_of([("r1", T0, BASE, [("RR_MIC_LEO", True, 100, 20.0, "gpu"), ("RR_MIC_LEO", False, 90, 20.0, "cpu")]),
+                        ("r2", t1, BASE, [("RR_MIC_L5", True, 60, 20.0, "gpu"), ("RR_MIC_L5", None, 30, 20.0, "gpu")])],
+                       ships)
+        res = frames.group_compare(runs)
+        self.assertEqual(row_of(res, "Stanton", "stations", True)["after"]["seconds"], 160)
+        self.assertEqual(row_of(res, "Stanton", "stations", True, "Origin M80")["after"]["seconds"], 100)
+        self.assertEqual(row_of(res, "Stanton", "stations", True, "Drake Golem")["after"]["seconds"], 60)
+        self.assertEqual(row_of(res, "Stanton", "stations", False, "no ship channel open")["after"]["seconds"], 90)
+        self.assertEqual(row_of(res, "Stanton", "stations", None)["after"]["seconds"], 30)
+        self.assertEqual([r["ship"] for r in res["rows"] if r["seat"] is None], [None])   # no ship row without a seat
+        order = [(r["seat"], r["ship"]) for r in res["rows"]]
+        self.assertEqual(order, [(True, None), (True, "Drake Golem"), (True, "Origin M80"),
+                                 (False, None), (False, "no ship channel open"), (None, None)])
+
+    def pair(self, before_ms, after_ms, after_runs, before_runs=2, seconds=100):
+        specs = [("b%d" % i, T0 + i * 1000, BASE, [("RR_MIC_LEO", True, seconds, before_ms, "gpu")])
+                 for i in range(before_runs)]
+        specs += [("a%d" % i, T0 + (10 + i) * 1000, DLSS, [("RR_MIC_L5", True, seconds, after_ms, "gpu")])
+                  for i in range(after_runs)]
+        return frames.group_compare(runs_of(specs))
+
+    def test_a_real_gain_on_pooled_seconds_in_two_runs_and_one_run_not_enough(self):
+        res = self.pair(20.0, 17.0, 2)
+        row = row_of(res, "Stanton", "stations", True)
+        self.assertEqual(res["change"], {"setting": "UpscalingTechnique", "from": None, "to": "2"})
+        self.assertEqual((row["before"]["runs"], row["after"]["runs"]), (2, 2))
+        self.assertLess(row["change"], -0.10)
+        self.assertEqual(row["verdict"], "real gain")
+        self.assertEqual(row_of(self.pair(20.0, 17.0, 1), "Stanton", "stations", True)["verdict"], "not enough samples")
+        self.assertEqual(row_of(self.pair(20.0, 15.0, 1), "Stanton", "stations", True)["verdict"], "real gain")
+        self.assertEqual(row_of(self.pair(20.0, 19.5, 2), "Stanton", "stations", True)["verdict"], "no gain shown")
+
+    def test_a_loss_is_the_same_rule_the_other_way(self):
+        self.assertEqual(row_of(self.pair(15.0, 20.0, 1), "Stanton", "stations", True)["verdict"], "loss shown")
+        self.assertEqual(row_of(self.pair(17.5, 20.0, 1), "Stanton", "stations", True)["verdict"], "not enough samples")
+        self.assertEqual(row_of(self.pair(17.5, 20.0, 2), "Stanton", "stations", True)["verdict"], "loss shown")
+
+    def test_a_side_under_a_minute_pooled_or_with_no_run_of_a_minute_is_not_enough(self):
+        self.assertEqual(row_of(self.pair(20.0, 15.0, 1, seconds=59), "Stanton", "stations", True)["verdict"],
+                         "not enough samples")
+        res = self.pair(20.0, 15.0, 2, seconds=40)                # 80 s pooled after, but no run of 60 s
+        self.assertEqual(row_of(res, "Stanton", "stations", True)["after"]["seconds"], 80)
+        self.assertEqual(row_of(res, "Stanton", "stations", True)["verdict"], "not enough samples")
+
+    def test_the_noise_is_the_spread_of_the_runs_before_or_one_runs_halves_never_under_the_floor(self):
+        self.assertAlmostEqual(frames.side_noise({"run_medians": [20.0, 18.0], "halves_ms": None}), 0.10)
+        self.assertAlmostEqual(frames.side_noise({"run_medians": [20.0], "halves_ms": [20.0, 17.0]}), 0.15)
+        self.assertEqual(frames.side_noise({"run_medians": [20.0, 19.9], "halves_ms": None}), frames.NOISE_FLOOR)
+        # a wide spread before stops a fall a quiet one would count
+        specs = [("b0", T0, BASE, [("RR_MIC_LEO", True, 100, 20.0, "gpu")]),
+                 ("b1", T0 + 1000, BASE, [("RR_MIC_LEO", True, 100, 15.0, "gpu")]),
+                 ("a0", T0 + 9000, DLSS, [("RR_MIC_L5", True, 100, 13.5, "gpu")]),
+                 ("a1", T0 + 9900, DLSS, [("RR_MIC_L5", True, 100, 13.5, "gpu")])]
+        row = row_of(frames.group_compare(runs_of(specs)), "Stanton", "stations", True)
+        self.assertGreater(row["noise"], 0.2)
+        self.assertEqual(row["verdict"], "no gain shown")
+
+    def test_more_than_one_change_is_never_judged_and_null_is_the_same_as_absent(self):
+        other = dict(DLSS, SysSpec="3")
+        specs = [("b0", T0, BASE, [("RR_MIC_LEO", True, 100, 20.0, "gpu")]),
+                 ("a0", T0 + 5000, other, [("RR_MIC_LEO", True, 100, 10.0, "gpu")])]
+        res = frames.group_compare(runs_of(specs))
+        self.assertEqual(res["changes"], ["SysSpec", "UpscalingTechnique"])
+        self.assertEqual({r["verdict"] for r in res["rows"]}, {"more than one change"})
+        self.assertEqual(frames.state_key({"A": "1", "B": None}), frames.state_key({"A": "1"}))
+
+
+class Grouped(Folder):
+    def write_run(self, folder, name, start, settings, stretches):
+        return write_lines(folder / name, run_of(name, start, settings, stretches))
+
+    def test_only_the_two_newest_states_are_read_and_a_bad_head_is_noted(self):
+        d = self.folder()
+        self.write_run(d, "run-1.jsonl", T0, {"SysSpec": "1"}, [("RR_MIC_LEO", True, 100, 30.0, "gpu")])
+        self.write_run(d, "run-2.jsonl", T0 + 1000, BASE, [("RR_MIC_LEO", True, 100, 20.0, "gpu")])
+        self.write_run(d, "run-3.jsonl", T0 + 2000, DLSS, [("RR_MIC_LEO", True, 100, 15.0, "gpu")])
+        write_lines(d / "run-4.jsonl", [head(v=2)] + rows_of(2, 20.0, "gpu"))
+        res, notes = frames.grouped(d, TABLE, ships={"run-2.jsonl": [], "run-3.jsonl": []})
+        self.assertEqual((res["before"], res["after"]), (["run-2.jsonl"], ["run-3.jsonl"]))
+        self.assertIn("run-4.jsonl left out: no head this reader reads", notes)
+        self.assertIn("ships read from the session logs for 2 of 2 runs", notes)
+        self.assertEqual(row_of(res, "Stanton", "stations", True, "unknown ship")["before"]["seconds"], 100)
+        text = frames.render_groups(res, notes)
+        self.assertIn("change: UpscalingTechnique - -> 2", text)
+        self.assertIn("\nStanton stations\n", text)
+        self.assertRegex(text, r"\n  in a seat +100 s 1 run +100 s 1 run +20\.\d > 15\.\d .* real gain\n")
+        self.assertIn("\n    unknown ship ", text)
+
+    def test_the_ship_of_a_run_comes_from_the_session_log_that_overlaps_it(self):
+        d, live = self.folder(), self.folder()
+        (live / "logbackups").mkdir()
+        shutil.copy(SAMPLES / "carried_ship.log", live / "logbackups" / "Game Build(1) 01 Dec 26 (14 57 44).log")
+        start = int(parse_ts("2026-12-01T23:13:00.000"))
+        self.write_run(d, "run-1.jsonl", start, BASE, [("RR_MIC_LEO", True, 60, 20.0, "gpu")])
+        res, notes = frames.grouped(d, TABLE, live=live)
+        self.assertIn("ships read from the session logs for 1 of 1 runs", notes)
+        self.assertEqual(row_of(res, "Stanton", "stations", True, "Anvil C8R Pisces Rescue")["after"]["seconds"], 60)
+        res, notes = frames.grouped(d, TABLE, live=self.folder())          # no log: no ship named
+        self.assertIn("ships read from the session logs for 0 of 1 runs", notes)
+        self.assertIsNotNone(row_of(res, "Stanton", "stations", True, "unknown ship"))
 
 if __name__ == "__main__":
     unittest.main()

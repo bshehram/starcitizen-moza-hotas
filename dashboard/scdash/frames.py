@@ -60,6 +60,21 @@ more and by more than twice the noise, in one. One run after the change that pas
 only is "not enough captures". Two settings groups that differ in more than one attribute are "more
 than one change", never judged.
 
+**The groups** (`grouped`, `group_compare`, the owner's rule of 2026-12-12, PERFORMANCE.md decision 6):
+`frames compare` judges groups, not single places. A group is a star system and a kind of place
+(`where_of`, from dashboard/reference/locations.json: stations, cities, outposts, planets and moons,
+fields, belts and jump points; a mission's made-up code "mission sites", a null code "no place", a
+code not in the table "places not in the table", each with "system not known"). Inside a group, in a
+seat, on foot and seat not known are rows, and under each a row per ship: the ship the dashboard's
+own reading of the run's session log (`ship_timeline`, the log of LIVE that overlaps the run most)
+has the user aboard (its channel open) at each second, "unknown ship" in a seat with none; on foot
+"<ship>'s channel open" or "no ship channel open" (the channel stays open on foot outside the ship,
+so on foot it never says aboard), "channel not known" with no log. Every second of a row in every run of a
+settings state pools (no MIN_STRETCH per place), and `group_verdict` applies the gain rule to the
+pooled figures: two runs of MIN_STRETCH seconds or more there after the change, or one for a fall of
+GAIN_ONCE; the noise from the state before (`side_noise`); "loss shown" the same rule the other way.
+`frames compare places` and `frames compare <code>` still give the verdicts place by place.
+
 **What a reader takes:** a run file with no `end` line and a last line cut short (a power loss), a
 line of an unknown kind (skipped), a row whose fields are not usable numbers (skipped, `row_ok`). A
 `head` of another version is an error that names it. A PresentMon CSV in either spelling of the
@@ -696,6 +711,354 @@ def compare(readings, code, seat):
     return out
 
 
+# ---------------------------------------------------------------------------- groups (T659)
+
+# The owner's rule of 2026-12-12 (PERFORMANCE.md, decision 6): judge by group, not by single place. A
+# group is a star system and a kind of place; inside it, in a seat and on foot are separate rows, and
+# under each the ship (the client draws each ship's model and interior, and the stations share their
+# assets). A place's kind is its kind in dashboard/reference/locations.json, read only.
+KIND_WORDS = (("stations", ("station", "gateway")),
+              ("cities", ("landing zone",)),
+              ("outposts", ("outpost", "asteroid base", "point of interest", "comm array")),
+              ("planets and moons", ("planet", "moon")),
+              ("fields, belts and jump points", ("field", "asteroid cluster", "belt", "jump point",
+                                                 "transit point", "orbital marker", "star", "system")))
+MISSION_SITES = "mission sites"          # a code made up per mission or player (names.DYNAMIC_RE): in no table
+BETWEEN = "no place"                     # a null code: in transit, in open space, or before the first place
+NOT_IN_TABLE = "places not in the table"
+OTHER_KIND = "other places"              # a table kind KIND_WORDS does not name
+NO_SYSTEM = "system not known"
+SITUATIONS = ((True, "in a seat"), (False, "on foot"), (None, "seat not known"))
+PLACES = "places"                        # `frames compare places`: the verdicts place by place (readings file)
+RUN_GLOB = "run-*.jsonl"
+
+
+def where_of(code, names=None):
+    """(system, kind) of a place code, the group it belongs to: the system and the kind word from the
+    location table `names` (a names.LocationNames); NO_SYSTEM where the table gives no system; a null
+    code BETWEEN, a code made up per mission MISSION_SITES, a code the table does not hold
+    NOT_IN_TABLE. Never a guess from the code's spelling."""
+    if not isinstance(code, str) or not code:
+        return NO_SYSTEM, BETWEEN
+    from .names import DYNAMIC_RE
+    if DYNAMIC_RE.match(code):
+        return NO_SYSTEM, MISSION_SITES
+    entry = names.entry(code) if names is not None else {}
+    if not entry:
+        return NO_SYSTEM, NOT_IN_TABLE
+    system = entry.get("system") if isinstance(entry.get("system"), str) and entry.get("system") else NO_SYSTEM
+    kind = entry.get("kind")
+    return system, next((word for word, kinds in KIND_WORDS if kind in kinds), OTHER_KIND)
+
+
+def state_key(settings):
+    """A settings state's key: its attributes with a value, sorted (an attribute absent from the game's
+    file and one read as null are the same state)."""
+    return json.dumps({k: v for k, v in (settings or {}).items() if v is not None}, sort_keys=True)
+
+
+def group_title(system, kind):
+    return "%s %s" % (system, kind) if system != NO_SYSTEM else "%s (%s)" % (kind, NO_SYSTEM)
+
+
+def ship_timeline(log_path, names=None):
+    """The ship the dashboard's own log reading (scdash/state.py) has the user aboard, through one
+    session log: [(t, ship name or None, aboard)], one entry each time either changes. Aboard is the
+    ship's channel joined and not left (`State.ship`); the log never records sitting down, and a
+    channel notice can be missing [ref, state.py], so `aboard` is the log's word, no more."""
+    from .pipeline import LogReader
+    marks = []
+
+    class _Reader(LogReader):
+        def _new_state(self):
+            st = LogReader._new_state(self)
+            apply = st.apply
+
+            def tracked(ev):
+                out = apply(ev)
+                sh = st.ship if isinstance(st.ship, dict) else {}
+                name = sh.get("name") if isinstance(sh.get("name"), str) and sh.get("name") else None
+                now = (name, bool(sh.get("aboard")) and name is not None)
+                t = getattr(ev, "t", None)
+                if isinstance(t, (int, float)) and not isinstance(t, bool) and (not marks or marks[-1][1:] != now):
+                    marks.append((float(t),) + now)
+                return out
+            st.apply = tracked
+            return st
+
+    reader = _Reader(log_path, names)
+    while reader.poll() == "read":
+        pass
+    reader.finish()
+    return marks
+
+
+def ship_at(marks, t):
+    """(ship name or None, aboard) at time `t` from `ship_timeline`'s marks; None when `marks` is None
+    (no log for the run) or `t` is not a number."""
+    if marks is None or isinstance(t, bool) or not isinstance(t, (int, float)):
+        return None
+    now = (None, False)
+    for mark in marks:
+        if mark[0] > t:
+            break
+        now = mark[1:]
+    return now
+
+
+def ship_word(seat, now):
+    """The ship row's words for a second: in a seat, the ship whose channel is open, else "unknown
+    ship"; on foot, "<ship>'s channel open" or "no ship channel open", never "aboard": the channel stays
+    open on foot outside the ship [seen: Dec 12, 448 s on foot in the Moraine base with the M80's
+    channel open]; with no log "channel not known"; no ship row for a seat not known (None)."""
+    if seat is None:
+        return None
+    name, aboard = now if now is not None else (None, False)
+    if seat is True:
+        return name if (now is not None and aboard and name) else "unknown ship"
+    if now is None:
+        return "channel not known"
+    return "%s's channel open" % name if aboard and name else "no ship channel open"
+
+
+def run_parts(lines, names=None, marks=None):
+    """(head, end, parts) of a run's lines: parts maps (system, kind, seat, ship words) to the `s` rows
+    there, every row of the run (no MIN_STRETCH here: a group pools every second). `marks` is the
+    run's `ship_timeline`, or None when no log was found for it."""
+    head, end, groups = gather(lines)
+    parts = {}
+    for (code, seat), group in groups.items():
+        system, kind = where_of(code, names)
+        for row in group["rows"]:
+            ship = ship_word(seat, ship_at(marks, row.get("t")))
+            parts.setdefault((system, kind, seat, ship), []).append(row)
+    return head, end, parts
+
+
+def _side(runs, key):
+    """The pooled figures of one row (key: system, kind, seat, ship words, ship None for every ship
+    together) over the runs of one settings state, or None when no run has a second there."""
+    per = []
+    for r in runs:
+        rows = [row for k, part in r["parts"].items()
+                if k[:3] == key[:3] and (key[3] is None or k[3] == key[3]) for row in part]
+        if rows:
+            per.append((r["run"], sorted(rows, key=lambda row: row.get("t") if _count(row.get("t"), 0) else 0)))
+    if not per:
+        return None
+    f = figures([row for _, rows in per for row in rows])
+    counted = [rows for _, rows in per if len(rows) >= MIN_STRETCH]
+    half = len(counted[0]) // 2 if len(counted) == 1 else 0
+    return {"seconds": f["seconds"], "runs": len(per), "counted": len(counted), "median_ms": f["median_ms"],
+            "low1_fps": f["low1_fps"], "reading": f["reading"], "gpu_share": f["gpu_share"],
+            "run_medians": [round(rank_ms(histogram(rows), 0.50), 1) for rows in counted],
+            "halves_ms": ([round(rank_ms(histogram(part), 0.50), 1) for part in (counted[0][:half], counted[0][half:])]
+                          if half else None)}
+
+
+def side_noise(side):
+    """The noise of a row with nothing changed: the largest difference between the median frame times of
+    its runs of MIN_STRETCH seconds or more, as a share of the larger; with one such run, its two halves;
+    never under NOISE_FLOOR."""
+    meds = side["run_medians"] if side else []
+    spread = 0.0
+    if len(meds) >= 2:
+        spread = (max(meds) - min(meds)) / max(meds)
+    elif side and side.get("halves_ms") and all(h > 0 for h in side["halves_ms"]):
+        spread = abs(side["halves_ms"][0] - side["halves_ms"][1]) / max(side["halves_ms"])
+    return max(spread, NOISE_FLOOR)
+
+
+def group_verdict(before, after, noise):
+    """*What counts as a real gain*, on pooled seconds: "real gain", "loss shown", "no gain shown" or
+    "not enough samples". A side needs MIN_STRETCH seconds pooled, and the state before one run of
+    MIN_STRETCH seconds or more there (for the noise). A real gain: the pooled median lower by GAIN or
+    more and by more than the noise, with two runs of MIN_STRETCH seconds or more after the change, and
+    the pooled 1 % low no worse by more than the noise; or lower by GAIN_ONCE or more and by more than
+    twice the noise, with one. A loss shown is the same rule the other way (the median higher)."""
+    if (before is None or after is None or before["seconds"] < MIN_STRETCH or after["seconds"] < MIN_STRETCH
+            or not before["counted"] or not after["counted"]):
+        return "not enough samples"
+    fall = (before["median_ms"] - after["median_ms"]) / before["median_ms"]
+    low_ok = (before["low1_fps"] - after["low1_fps"]) / before["low1_fps"] <= noise
+    runs = after["counted"]
+    for change, word, ok in ((fall, "real gain", low_ok), (-fall, "loss shown", True)):
+        if ok and change >= GAIN_ONCE and change > 2 * noise:
+            return word
+        if ok and change >= GAIN and change > noise:
+            return word if runs >= 2 else "not enough samples"
+    return "no gain shown"
+
+
+def group_compare(runs):
+    """The grouped verdicts from runs ({"run", "start", "settings", "parts"}, `parts` from `run_parts`):
+    the runs grouped by their `settings`, the newest state against the one before it (states ordered by
+    their newest run's start), every second of a row in a state pooled. A dict: `before` / `after`
+    (the states' runs, None for a state that is not there), `change` and `changes` as `compare` has
+    them, and `rows`, one per group, situation and ship: {"system", "kind", "seat", "ship" (None for
+    the situation's row, every ship pooled), "before", "after" (`_side`), "noise", "change" (the
+    median's change, after over before less 1), "verdict"}. Two states that differ in more than one
+    setting are "more than one change", never judged."""
+    states = {}
+    for r in sorted(runs, key=lambda r: r["start"] if _count(r.get("start"), 0) else 0):
+        states.setdefault(state_key(r["settings"]), []).append(r)
+    ordered = sorted(states.values(), key=lambda g: g[-1]["start"] if _count(g[-1].get("start"), 0) else 0)
+    out = {"before": None, "after": None, "change": None, "changes": [], "rows": []}
+    if not ordered:
+        return out
+    newer = ordered[-1]
+    older = ordered[-2] if len(ordered) >= 2 else []
+    out["after"] = [r["run"] for r in newer]
+    if older:
+        out["before"] = [r["run"] for r in older]
+        old, new = older[-1]["settings"] or {}, newer[-1]["settings"] or {}
+        out["changes"] = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+        if len(out["changes"]) == 1:
+            name = out["changes"][0]
+            out["change"] = {"setting": name, "from": old.get(name), "to": new.get(name)}
+    keys = set()
+    for r in older + newer:
+        for system, kind, seat, ship in r["parts"]:
+            keys.add((system, kind, seat, None))
+            if ship is not None:
+                keys.add((system, kind, seat, ship))
+    seat_order = {seat: i for i, (seat, _) in enumerate(SITUATIONS)}
+    for key in sorted(keys, key=lambda k: (k[0] == NO_SYSTEM, k[0], k[1], seat_order[k[2]], k[3] is not None,
+                                           k[3] or "")):
+        before, after = _side(older, key), _side(newer, key)
+        noise = side_noise(before) if before else None
+        row = {"system": key[0], "kind": key[1], "seat": key[2], "ship": key[3], "before": before, "after": after,
+               "noise": round(noise, 3) if noise is not None else None, "change": None}
+        if before and after:
+            row["change"] = round(after["median_ms"] / before["median_ms"] - 1, 3)
+        if not older:
+            row["verdict"] = "not enough samples"
+        elif out["change"] is None:
+            row["verdict"] = "more than one change"
+        else:
+            row["verdict"] = group_verdict(before, after, noise)
+        out["rows"].append(row)
+    return out
+
+
+def _run_head(path):
+    """A run file's head line, or None when its first line is not a head of VERSION."""
+    with open(path, "rb") as f:
+        first = f.readline()
+    try:
+        line = json.loads(first.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(line, dict) or line.get("k") != "head" or not (type(line.get("v")) is int and line["v"] == VERSION):
+        return None
+    return line
+
+
+def _log_finder(live):
+    """A function (start, end) -> the session log of `live` that overlaps that span most, or None."""
+    from . import config, timeline
+    sessions = timeline.list_sessions(live) if live is not None else []
+
+    def find(start, end):
+        best, most = None, 0
+        for row in sessions:
+            s, e = row.get("start"), row.get("end")
+            if s is None or e is None:
+                continue
+            overlap = min(e, end) - max(s, start)
+            if overlap > most:
+                best, most = row, overlap
+        if best is None:
+            return None
+        return config.game_log(live) if best.get("current") else config.backups_dir(live) / best["file"]
+    return find
+
+
+def grouped(folder, names=None, live=None, ships=None):
+    """`group_compare` over the run files in `folder`, and notes: (result, notes). Only the runs of the
+    two newest settings states are read whole. `ships`: run name -> marks (tests); else each run's
+    ship timeline is read from the session log of `live` that overlaps it most (none: no ship rows
+    are named, "channel not known" on foot and "unknown ship" in a seat)."""
+    folder = Path(folder)
+    notes = []
+    heads = []
+    for path in sorted(folder.glob(RUN_GLOB)):
+        h = _run_head(path)
+        if h is None or not isinstance(h.get("settings"), dict) or not _count(h.get("start"), 0):
+            notes.append("%s left out: no head this reader reads" % path.name)
+            continue
+        heads.append((h["start"], path, h))
+    states = {}
+    for start, path, h in sorted(heads, key=lambda x: x[0]):
+        states.setdefault(state_key(h["settings"]), []).append((start, path, h))
+    ordered = sorted(states.values(), key=lambda g: g[-1][0])[-2:]
+    find = None
+    runs = []
+    found = 0
+    for start, path, h in [x for g in ordered for x in g]:
+        lines = list(read_run(path))
+        end = gather(lines)[1] or start
+        if ships is not None:
+            marks = ships.get(path.name)
+        else:
+            if find is None:
+                find = _log_finder(live)
+            log = find(start, end)
+            try:
+                marks = ship_timeline(log, names) if log is not None else None
+            except (OSError, ValueError):
+                marks = None
+        found += marks is not None
+        head, end, parts = run_parts(lines, names, marks)
+        runs.append({"run": path.name, "start": start, "settings": h["settings"], "parts": parts})
+    if runs:
+        notes.append("ships read from the session logs for %d of %d runs" % (found, len(runs)))
+    return group_compare(runs), notes
+
+
+def _side_words(side):
+    if not side:
+        return "-", "-", "-"
+    return ("%d s %d run%s" % (side["seconds"], side["runs"], "" if side["runs"] == 1 else "s"),
+            "%.1f" % side["median_ms"], "%.1f" % side["low1_fps"])
+
+
+def render_groups(result, notes=()):
+    """`frames compare`: the grouped table: per group (system and kind), the situation's row (every ship
+    pooled), and under it a row per ship, each with its seconds and runs on both sides."""
+    if not result["rows"]:
+        return "no captures yet\n"
+    out = ["groups pooled over every run of a settings state (PERFORMANCE.md, decision 6)"]
+    if result["change"]:
+        c = result["change"]
+        out.append("change: %s %s -> %s" % (c["setting"], "-" if c["from"] is None else c["from"],
+                                             "-" if c["to"] is None else c["to"]))
+    elif len(result["changes"]) > 1:
+        out.append("changed: %s (more than one change: not judged)" % ", ".join(result["changes"]))
+    elif result["before"] is None:
+        out.append("one settings state only: nothing to compare yet")
+    for words, runs in (("before", result["before"]), ("after", result["after"])):
+        if runs:
+            out.append("%s: %s" % (words, ", ".join(runs)))
+    out.extend(notes)
+    out.append("change = the median frame time after over before, less 1 (lower is faster); noise from before")
+    out.append("%-46s %15s %15s %13s %13s %6s %5s  %s" % ("group / situation / ship", "before", "after",
+                                                          "median ms", "1% low fps", "change", "noise", "verdict"))
+    title = None
+    for row in result["rows"]:
+        t = group_title(row["system"], row["kind"])
+        if t != title:
+            out.append(t)
+            title = t
+        b, a = _side_words(row["before"]), _side_words(row["after"])
+        label = ("  " + dict(SITUATIONS)[row["seat"]]) if row["ship"] is None else "    " + row["ship"]
+        out.append("%-46s %15s %15s %13s %13s %6s %5s  %s" % (
+            label[:46], b[0], a[0], "%s > %s" % (b[1], a[1]), "%s > %s" % (b[2], a[2]),
+            "%+d %%" % round(100 * row["change"]) if row["change"] is not None else "-",
+            _pct(row["noise"]) if row["noise"] is not None else "-", row["verdict"]))
+    return "\n".join(out) + "\n"
+
+
 # ---------------------------------------------------------------------------- the command line
 
 
@@ -849,13 +1212,23 @@ def render_compare(readings, code=None):
     return "\n".join(out) + "\n"
 
 
-def command(data, what, target=None, hz=None):
-    """`scdash.py frames read|last|compare`: (text, exit code). Errors raise ValueError or OSError."""
+def command(data, what, target=None, hz=None, live=None):
+    """`scdash.py frames read|last|compare`: (text, exit code). Errors raise ValueError or OSError.
+    `compare` alone is the grouped table (`grouped`, the run files, the ships from the session logs of
+    `live`, else of `config.live_folder`); `compare places` the verdicts place by place, and
+    `compare <code>` one place's, both from the readings file."""
     if what == "read":
         return render_read(find_file(data, target), hz), 0
+    if what == "compare" and target is None:
+        from . import config
+        from .names import LocationNames
+        if live is None:
+            live = config.live_folder(config.load_settings(Path(data))[0])
+        result, notes = grouped(Path(data) / FOLDER, LocationNames.load(config.LOCATIONS_FILE), live)
+        return render_groups(result, notes), 0
     readings = read_readings(Path(data) / FOLDER / READINGS)
     if what == "last":
         return render_last(readings), 0
     if what == "compare":
-        return render_compare(readings, target), 0
+        return render_compare(readings, None if target == PLACES else target), 0
     raise ValueError("no such frames command: %s" % what)
