@@ -29,12 +29,17 @@ reasoning that no capture has confirmed yet.
   nothing changed (2026-12-11 evening and 2026-12-12 morning), both runs read cleanly. Every place
   reads **GPU-bound**, capped 0 % `[seen, the dashboard's reading]`. The figures per place are in
   the private note.
-- **Next (step 3): change 2, the upscaling model, approved by the owner on 2026-12-12.** Not made
-  yet: the game's files name the *Upscaling Technique* and *Upscaling Model* rows but not their
-  values (both at the default, 0, and absent from `attributes.xml`), so which number is the lighter
-  model is not known `[game]`. At the next launch the owner takes one capture of each of the two
-  menu lists open; after that session Claude writes the change, and that session counts as a third
-  baseline.
+- **Change 2 made (step 4), 2026-12-12, on the owner's OK: NVIDIA DLSS at the same preset.** The
+  owner's captures of the graphics menu that morning `[seen]`: with *Upscaling Technique* on CIG
+  TSR (Recommended) the menu has **no Upscaling Model row**, so change 2 is its other branch, the
+  GPU maker's technique at the same preset. The technique list reads CIG TSR (Recommended), AMD
+  FSR, NVidia DLSS/DLAA; the *Upscaling* list reads Native AA, Auto, Quality (66%), Balanced (57%),
+  Performance (50%), and the file's `Upscaling` 4 is the fifth, Performance (50%) `[seen]`, so a
+  value is the item's place in the list counted from 0 `[inferred for the technique list]`.
+  `UpscalingTechnique` 2 was written to `attributes.xml` with the game closed, a dated copy kept
+  outside the game's folders. Next: after the next session, check that the value held and that the
+  menu shows DLSS (and which models a Model row offers, if one appears), then two sessions measure
+  it against the baseline; CIG TSR comes back if no real gain shows.
 
 ## Rules for this work
 
