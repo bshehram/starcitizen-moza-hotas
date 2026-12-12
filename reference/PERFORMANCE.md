@@ -106,6 +106,11 @@ reasoning that no capture has confirmed yet.
   only the two newest states, so it no longer prints that comparison once a change-5 run exists.
   The next session's first check: the three values held after the quit.
 
+- **Queued after change 5's verdict (the owner, 2026-12-12): FOV about 78 horizontal** (`FOV` about 49 in
+  `attributes.xml`, which stores the vertical angle; 86 now). The owner's screen and distance (in the private
+  note) give a real angle of about 50 to 70 degrees, so 86 draws a wider slice than the screen covers; 78 is
+  the compromise. Made with the game closed once change 5 has its verdict, then measured as any change.
+
 ## Rules for this work
 
 - Nobody runs VS Code or Claude while the owner plays. So no capture is driven by Claude: a capture
