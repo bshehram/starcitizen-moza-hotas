@@ -1183,5 +1183,186 @@ class EventStream(ServerCase):
         self.srv = Server(h.free_port(), TOKEN)          # tearDown stops something harmless
 
 
+# ---------------------------------------------------------------------------------- T658 stage S2: side events
+# `Hub.publish_side` (plan T658 R11): the stats panel's event rides the state stream. No `id:` line; none
+# at a connect; a page gets one within 0.25 s; a side write neither delays nor replaces a keepalive and is
+# not counted in `sent`; while stalled a stream ends with no side event after it. The tests above pass
+# unchanged with the side events in the code.
+
+class SideStream(Stream):
+    """A raw client that also tells events apart by name: `events` holds (time, kind, text) as `Stream`'s
+    does, with kind "side" for a block whose `event:` is neither the state's nor the keepalive's, and
+    `blocks` every whole block's lines."""
+
+    def _read(self):
+        self.blocks = []
+        try:
+            while True:
+                b = self.sock.recv(65536)
+                if not b:
+                    break
+                self.buf += b
+                if self.status is None and b"\r\n\r\n" in self.buf:
+                    head, _, self.buf = self.buf.partition(b"\r\n\r\n")
+                    self.status = int(head.split()[1])
+                while self.status is not None and b"\n\n" in self.buf:
+                    block, _, self.buf = self.buf.partition(b"\n\n")
+                    lines = block.decode("utf-8").split("\n")
+                    self.blocks.append((time.monotonic(), lines))
+                    name = next((ln[7:] for ln in lines if ln.startswith("event: ")), None)
+                    data = next((ln[6:] for ln in lines if ln.startswith("data: ")), "")
+                    if lines[0].startswith("retry:"):
+                        kind = "retry"
+                    elif name == "keepalive":
+                        kind = "keepalive"
+                    elif name == "state":
+                        kind = "data"
+                    else:
+                        kind = "side"
+                    self.events.append((time.monotonic(), kind, data))
+        except OSError:
+            pass
+        self.closed = True
+
+    def sides(self):
+        return [e[2] for e in self.events if e[1] == "side"]
+
+
+class SideEvents(ServerCase):
+    def test_a_side_event_is_named_has_no_id_and_is_not_counted_in_sent(self):
+        self.hub.publish('{"n":0}')
+        c = SideStream(self.port)
+        try:
+            self.assertTrue(h.wait_until(lambda: c.data() == ['{"n":0}'], 3))
+            self.hub.publish_side("stats", '{"v":1,"x":"a"}')
+            self.assertTrue(h.wait_until(lambda: c.sides() == ['{"v":1,"x":"a"}'], 3))
+            block = [b[1] for b in c.blocks if "event: stats" in b[1]]
+            self.assertEqual(block, [["event: stats", 'data: {"v":1,"x":"a"}']], "no id: line, nothing else")
+            states = [b[1] for b in c.blocks if "event: state" in b[1]]
+            self.assertTrue(states[0][0].startswith("id: "), "the state keeps its id")
+            self.assertEqual((self.hub.sent, self.hub.side_sent), (1, 1), "sent counts states only")
+            self.assertEqual(self.hub.latest, '{"n":0}', "the state's payload is untouched")
+        finally:
+            c.close()
+
+    def test_none_at_a_connect_just_after_a_publish_then_the_next_within_a_quarter_second(self):
+        self.hub.publish('{"n":0}')
+        self.hub.publish_side("stats", '{"old":1}')
+        c = SideStream(self.port)
+        try:
+            self.assertTrue(h.wait_until(lambda: c.data() == ['{"n":0}'], 3))
+            time.sleep(0.6)
+            self.assertEqual(c.sides(), [], "the text published before the connect is not sent")
+            self.assertEqual([e[1] for e in c.events[:3]], ["retry", "keepalive", "data"], "the connect as before")
+            for i in range(5):
+                t0 = time.monotonic()
+                self.hub.publish_side("stats", '{"i":%d}' % i)
+                self.assertTrue(h.wait_until(lambda: c.sides()[-1:] == ['{"i":%d}' % i], 2))
+                got = [e[0] for e in c.events if e[1] == "side" and e[2] == '{"i":%d}' % i][0]
+                self.assertLess(got - t0, 0.25, "within 0.25 s of its publish")
+                time.sleep(0.15)
+        finally:
+            c.close()
+
+    def test_a_publisher_at_20_a_second_neither_delays_nor_replaces_a_keepalive(self):
+        """keepalive 0.4 s: with side events every 50 ms and no state, a keepalive still comes about every
+        0.4 s; a side write is not a write for its clock."""
+        self.hub.publish('{"n":0}')
+        c = SideStream(self.port)
+        try:
+            self.assertTrue(h.wait_until(lambda: c.data() == ['{"n":0}'], 3))
+            t0 = time.monotonic()
+            for i in range(44):                          # 2.2 s
+                self.hub.publish_side("stats", '{"i":%d}' % i)
+                time.sleep(0.05)
+            self.assertTrue(h.wait_until(lambda: c.sides()[-1:] == ['{"i":43}'], 2), "the newest arrives")
+            alive = [e for e in c.events if e[1] == "keepalive" and e[0] > t0]
+            self.assertGreaterEqual(len(alive), 4, "keepalives go on beside the side events")
+            gaps = [b[0] - a[0] for a, b in zip(alive, alive[1:])]
+            self.assertLessEqual(max(gaps), 0.6, "never delayed by the side writes")
+            self.assertGreaterEqual(min(gaps), 0.3, "never more often than the interval")
+            self.assertEqual(c.data(), ['{"n":0}'], "no state was made up")
+            self.assertEqual(self.hub.sent, 1)
+            self.assertGreaterEqual(len(c.sides()), 20, "about one per publish while the page reads")
+        finally:
+            c.close()
+
+    def test_a_page_that_stops_reading_holds_up_no_publish_and_no_other_page(self):
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        sock.sendall(("GET /api/stream HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % self.port).encode())
+        c = SideStream(self.port)
+        try:
+            self.assertTrue(h.wait_until(lambda: self.hub.clients == 2, 3))
+            big = '{"pad":"%s","i":%%d}' % ("x" * 20000)
+            slowest = 0.0
+            for i in range(60):                          # 3 s at 20 a second, 1.2 MB the stuck page never reads
+                t0 = time.monotonic()
+                self.hub.publish_side("stats", big % i)
+                slowest = max(slowest, time.monotonic() - t0)
+                time.sleep(0.05)
+            self.assertLess(slowest, 0.05, "a publish never waits on a page")
+            self.assertTrue(h.wait_until(lambda: c.sides()[-1:] == [big % 59], 3), "the reading page gets the newest")
+            self.hub.publish('{"n":1}')
+            self.assertTrue(h.wait_until(lambda: c.data()[-1:] == ['{"n":1}'], 3), "and its states")
+        finally:
+            sock.close()
+            c.close()
+
+    def test_a_stalled_stream_ends_with_no_side_event_after_it(self):
+        stalled = {"on": False}
+        hub = Hub("state", min_interval=0.05, keepalive=0.4, retry_ms=1234, max_clients=4,
+                  stalled=lambda: stalled["on"])
+        self.srv.stream("/api/stalled-side", hub, READ)
+        hub.publish('{"n":1}')
+        c = SideStream(self.port, "/api/stalled-side")
+        try:
+            self.assertTrue(h.wait_until(lambda: c.data() == ['{"n":1}'], 3))
+            hub.publish_side("stats", '{"i":0}')
+            self.assertTrue(h.wait_until(lambda: c.sides() == ['{"i":0}'], 3))
+            stalled["on"] = True
+            t0 = time.monotonic()
+            for i in range(1, 30):                       # the sampler keeps publishing while the loop hangs
+                hub.publish_side("stats", '{"i":%d}' % i)
+                time.sleep(0.05)
+            self.assertTrue(h.wait_until(lambda: c.closed, 3), "the stream ends")
+            self.assertEqual([e for e in c.events if e[0] > t0 + 0.05], [], "nothing after the stall, no side event")
+            self.assertEqual(c.sides(), ['{"i":0}'])
+            r = SideStream(self.port, "/api/stalled-side")
+            self.assertTrue(h.wait_until(lambda: r.closed, 3))
+            self.assertEqual((r.status, r.events), (503, []), "a new page is refused before anything is written")
+            r.close()
+        finally:
+            c.close()
+
+    def test_two_names_each_their_newest(self):
+        c = SideStream(self.port)
+        try:
+            self.assertTrue(h.wait_until(lambda: self.hub.clients == 1, 3))
+            time.sleep(0.1)
+            with self.hub._cond:                         # all three land before the page's thread wakes
+                self.hub.publish_side("stats", '{"a":1}')
+                self.hub.publish_side("other", '{"b":1}')
+                self.hub.publish_side("stats", '{"a":2}')
+            self.assertTrue(h.wait_until(lambda: len(c.sides()) >= 2, 3))
+            time.sleep(0.3)
+            self.assertEqual(sorted(c.sides()), ['{"a":2}', '{"b":1}'], "each name once, its newest: never a queue")
+            names = [ln[7:] for _, lines in c.blocks for ln in lines if ln.startswith("event: ")
+                     and ln[7:] not in ("keepalive", "state")]
+            self.assertEqual(sorted(names), ["other", "stats"])
+        finally:
+            c.close()
+
+    def test_a_name_or_text_with_a_line_break_or_a_name_it_could_be_read_as_is_refused(self):
+        for name, text in (("stats", '{"a":\n1}'), ("stats", "a\rb"), ("st\nats", "{}"), ("keepalive", "{}"),
+                           ("state", "{}"), ("Stats", "{}"), ("", "{}"), (None, "{}"), ("stats", None),
+                           ("a" * 40, "{}")):
+            with self.assertRaises(ValueError, msg=repr((name, text))):
+                self.hub.publish_side(name, text)
+        self.assertEqual(self.hub._side, {}, "nothing kept from a refused publish")
+        self.hub.publish_side("stats", '{"t":"a\ud800b"}')
+        self.assertEqual(self.hub._side["stats"][1], '{"t":"a�b"}', "made encodable as the state is")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -539,6 +539,82 @@ class FramesLineOfAnInstance(CliCase):
         self.assertIn("\n  Frames    off (frames.enabled is false in config.json)\n", text)
 
 
+# ---------------------------------------------------------------------------------- T658 stage S2: status's Stats line
+# `status` prints its Stats line from `status.stats` (dashboard/STATE.md, "The stats event"), through `cmd_status`
+# itself, for each form; and the line of a real instance, whose switch is off by default.
+
+class StatsLine(unittest.TestCase):
+    """`cmd_status`'s Stats line, the instance's answer made up (FramesLine's harness)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("scdash_cli_stats_test", str(h.SCRIPT))
+        cls.cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.cli)
+
+    def line(self, stats):
+        import contextlib
+        import io
+        import tempfile
+        from scdash import task
+        data = tempfile.mkdtemp(prefix="scdash-stats-line-")
+        self.addCleanup(shutil.rmtree, data, True)
+        info = {"healthy": True, "hung": False, "port": 47999, "run": {"pid": 4242}, "lock_held": True,
+                "port_user": "scdash", "port_note": None, "health": {"pid": 4242}}
+        st = {"mode": "live", "uptime_s": 5, "stats": stats}
+        out = io.StringIO()
+        with mock.patch.object(service, "instance_info", return_value=info), \
+                mock.patch.object(service, "instance_status", return_value=st), \
+                mock.patch.object(task, "autostart", return_value={}), \
+                mock.patch.object(self.cli, "_autostart_words", return_value="(not looked at)"), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(self.cli.main(["status", "--data", data]), 0)
+        return [ln for ln in out.getvalue().splitlines() if ln.startswith("  Stats")]
+
+    @staticmethod
+    def stats(enabled=True, why_off=None, sampling=True, pages=1, samples=5120, last_ms=0.9, sources=None):
+        return {"enabled": enabled, "why_off": why_off, "sampling": sampling, "pages": pages, "samples": samples,
+                "last_ms": last_ms, "sources": sources or {"cpu": "ok", "mem": "ok", "gpu": "ok", "cpu_power": "ok"}}
+
+    def test_off(self):
+        self.assertEqual(self.line(self.stats(enabled=False, why_off=service.STATS_OFF_WORDS, sampling=False)),
+                         ["  Stats     off (stats.enabled is false in config.json)"])
+        self.assertEqual(self.line(self.stats(enabled=False, why_off="a replay", sampling=False)),
+                         ["  Stats     off (a replay)"])
+
+    def test_sampling(self):
+        self.assertEqual(self.line(self.stats()),
+                         ["  Stats     on: sampling for 1 page, 0.9 ms a sample (gpu ok, cpu power ok)"])
+        self.assertEqual(self.line(self.stats(pages=2, last_ms=1.26)),
+                         ["  Stats     on: sampling for 2 pages, 1.3 ms a sample (gpu ok, cpu power ok)"])
+
+    def test_a_source_not_read_is_named(self):
+        src = {"cpu": "ok", "mem": "unavailable: no memory figures", "gpu": "unavailable: nvml.dll was not found",
+               "cpu_power": "ok"}
+        self.assertEqual(self.line(self.stats(sources=src)),
+                         ["  Stats     on: sampling for 1 page, 0.9 ms a sample (gpu unavailable: nvml.dll was not "
+                          "found, cpu power ok, memory unavailable: no memory figures)"])
+
+    def test_no_page_open(self):
+        self.assertEqual(self.line(self.stats(sampling=False, pages=0)), ["  Stats     on: no page open, not sampling"])
+
+    def test_no_stats_block_no_line(self):
+        self.assertEqual(self.line(None), [], "an older instance's status has no stats block")
+
+
+class StatsLineOfAnInstance(CliCase):
+    def test_a_real_instance_with_the_switch_off(self):
+        self.inst.write_log(h.log_bytes())
+        self.assertEqual(self.start().returncode, 0)
+        self.first_message()
+        st = json.loads(self.cli("status", "--data", self.inst.data, "--json").stdout)["status"]["stats"]
+        self.assertEqual((st["enabled"], st["sampling"], st["samples"], st["last_ms"]), (False, False, 0, None))
+        self.assertEqual(sorted(st["sources"]), sorted(["cpu", "mem", "gpu", "cpu_power"]))
+        text = self.cli("status", "--data", self.inst.data).stdout
+        self.assertIn("\n  Stats     off (stats.enabled is false in config.json)\n", text)
+
+
 class HeadFlood(CliCase):
     def test_huge_request_heads_cost_little_and_leave_no_memory_behind(self):
         """Review round 2: two local clients without the token sending the largest heads the

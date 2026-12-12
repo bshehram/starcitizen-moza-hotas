@@ -80,6 +80,7 @@ from . import pickgroups                                     # stage FW1: the pi
 from . import ledger as ledgerlib                            # stage FW5: the ledger
 from . import dismiss as dismisslib                          # plan DX: the keys of the boxes the user dismissed
 from . import frames as frameslib, framecap as framecaplib  # T619 stage F3: the frame capture
+from . import sysstats as sysstatslib                        # T658 stage S2: the stats panel's sampler
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -181,6 +182,12 @@ FRAMES_HEAD_POLL_SECONDS = 2.0
 FRAMES_JOIN_SECONDS = 4.0
 FRAMES_READ_LIST = "runs-read.txt"
 FRAMES_WORDS_MAX = 200                           # characters of a failure's words in the pop-up and `status`
+# T658 stage S2, the stats panel: why it is off with the code's default; the side event's name on the state
+# stream; the stats state word for each of the frame capture's states while the game runs (`_st_snapshot`).
+STATS_OFF_WORDS = "stats.enabled is false in %s" % config.CONFIG_NAME
+STATS_EVENT = "stats"
+STATS_GAME_STATES = {"waiting": "starting", "starting": "starting", "capturing": "capturing",
+                     "unavailable": "unavailable", "failed": "failed"}
 RIG_LEAK_WORDS = "stopped reading: a read could not be cancelled, restart the service to read the devices again"
 TEMP_PREFIX = ".scdash-tmp-"                      # atomic_write's temporary files, and only theirs
 _UNREADABLE = object()                            # Service._read_data_file: the file cannot be read now
@@ -555,6 +562,24 @@ class FencedFrameSource:
 
     def close(self):
         pass
+
+
+class FencedStatsSource:
+    """T658 stage S2: a stats source under the tests' fence (GAME_FENCE_ENV) when a test gives none, so no
+    test instance ever reaches NVML or the performance counters: it cannot be opened."""
+
+    def open(self):
+        raise sysstatslib.SourceGone("not in a test")
+
+    def read(self):
+        raise sysstatslib.SourceGone("not in a test")
+
+    def close(self):
+        pass
+
+
+def fenced_stats_sources():
+    return {name: FencedStatsSource() for name in sysstatslib.SOURCE_NAMES}
 
 
 def fr_failure_words(why):
@@ -1197,9 +1222,10 @@ class Theme:
 
 SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation", "terminal.enabled",   # terminal: stage S4
                 "page.controls",                                                          # plan DX §5.7
-                "frames.enabled")                                                         # T619 stage F3
-SWITCH_WORDS = ("on", "off")            # terminal.enabled and frames.enabled on the wire; the file holds true or false
-SWITCH_KEYS = ("terminal.enabled", "frames.enabled")
+                "frames.enabled",                                                         # T619 stage F3
+                "stats.enabled")                                                          # T658 stage S2
+SWITCH_WORDS = ("on", "off")            # the switches' words on the wire; the file holds true or false
+SWITCH_KEYS = ("terminal.enabled", "frames.enabled", "stats.enabled")
 SETTING_VALUE_MAX = 32                  # characters of a value the endpoint takes
 CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
 CONFIG_SHOWN = "data/config.json"       # how the answers name the file: never by its path
@@ -1522,7 +1548,7 @@ class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
                  exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None,
-                 readouts=None, riginput=None, frame_source=None, gamepad=None):
+                 readouts=None, riginput=None, frame_source=None, gamepad=None, stats_sources=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color and the appearance.
@@ -1700,6 +1726,7 @@ class Service:
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
         self._setup_record()             # stage R3: the session recorder's switch (before anything gets on_event)
         self._setup_frames(frame_source)  # T619 stage F3: the frame capture's switch (no thread while off)
+        self._setup_stats(stats_sources)  # T658 stage S2: the stats panel's switch (no thread while off)
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
         # Stage S4: the terminal's switch in force, from
         # terminal.enabled at the start (load_settings' judgment), then from the live look in a live
@@ -1757,6 +1784,8 @@ class Service:
         return lg
 
     def close(self):
+        if getattr(self, "_st_sampler", None) is not None:
+            self._st_stop()                            # T658 stage S2: no sampling thread outlives the service
         for h in list(self.log.handlers):
             try:
                 h.close()
@@ -1884,6 +1913,7 @@ class Service:
                 self._error("the last save")
             self._rec_stop()                           # stage R3: the close queued, the writer asked to end (no wait)
             self._fr_stop()                            # T619 stage F3: the capture's end and reading queued (no wait)
+            self._st_stop()                            # T658 stage S2: the sampler stopped (at most sysstats.STOP_S)
             self._join_readouts()                      # stage 6b-B: at most READOUTS_JOIN_SECONDS, outside the lock
             self._join_rig()                           # stage M2: at most RIG_JOIN_SECONDS, outside the lock
             self._rec_join()                           # stage R3: at most RECORD_JOIN_SECONDS, outside the lock
@@ -2421,6 +2451,8 @@ class Service:
                 return 409, {"error": "a replay has no terminal"}
             if key == "frames.enabled" and self.mode != "live":       # T619 stage F3: a replay never captures
                 return 409, {"error": "a replay captures no frames"}
+            if key == "stats.enabled" and self.mode != "live":        # T658 stage S2: a replay never samples
+                return 409, {"error": "a replay samples no stats"}
             try:
                 changed = self._write_setting(key, value)
                 self._rec_mark("setting", {"key": key, "value": value})   # stage R3: a key and a value
@@ -2505,15 +2537,16 @@ class Service:
         return self._settings_in_force()[key]
 
     def _settings_in_force(self):
-        """The five settings the service runs with now (the answer's `settings`; page.controls since
-        plan DX §5.7). The terminal's
+        """The settings the service runs with now (the answer's `settings`; page.controls since
+        plan DX §5.7, frames.enabled since T619 F3, stats.enabled since T658 S2). The terminal's
         switch as its word on the wire: "on" only in a live instance with it on (a replay runs no
         terminal, whatever `--terminal` lays out)."""
         return {"theme.base": self.theme.text, "theme.appearance": self.theme.appearance,
                 "page.orientation": self.page_orientation,
                 "terminal.enabled": "on" if self.term_on and self.terminal is not None else "off",
                 "page.controls": self.page_controls,                    # plan DX §5.7
-                "frames.enabled": "on" if self._fr_on else "off"}       # T619 stage F3: only in a live instance
+                "frames.enabled": "on" if self._fr_on else "off",       # T619 stage F3: only in a live instance
+                "stats.enabled": "on" if self._st_on else "off"}        # T658 stage S2: the same
 
     def _theme_block(self):
         """`service.theme`: the theme's own block and `fixed`, true when --base fixes the base."""
@@ -2605,6 +2638,7 @@ class Service:
             "rig_input": self._rig_status(),            # stage M2: never a button state
             "record": self._rec_status(),              # stage R3: the switch and counts, never a recorded value
             "frames": self._fr_status(),               # T619 stage F3: the switch and the capture's state
+            "stats": self._st_status(),                # T658 stage S2: the switch and the sampler's figures
         }))
 
     # ------------------------------------------------------------------ the actions list
@@ -3732,6 +3766,7 @@ class Service:
         self._fr_log_base = None         # follower.sessions when the game process last appeared (None: a service
                                          # started with the game running, whose log read from the top is this run's)
         self._fr_last_block = None       # the message's block last sent
+        self._fr_head = None             # T658 stage S2: (the FrameCapture, its run head), for the stats sampler
 
     def _fr_folder(self):
         return self.paths.data / frameslib.FOLDER
@@ -4015,6 +4050,7 @@ class Service:
         else:
             make_row = frameslib.second_row
         cap = framecaplib.FrameCapture(self._fr_folder(), self.log, make_row, self._fr_factory())
+        self._fr_head = (cap, head)                    # T658 stage S2: one reference, read by the loop's turn
         self.framecap = cap
         if cap.start(pid, dict(head, rules=dict(frameslib.RULES))):
             self._fr_run = cap.status()["run"]
@@ -4117,6 +4153,161 @@ class Service:
             return
         self.log.info("frame capture: %s read: %d place(s) in %s", read[0] if len(read) == 1 else "%d runs" % len(read),
                       len(lines), frameslib.READINGS)
+
+    # -- T658 stage S2: the stats panel's sampler ---------------------------------------------------
+
+    def _setup_stats(self, sources):
+        """T658 stage S2 (dashboard/STATE.md, "The stats event"): the switch, `stats.enabled`, as
+        `config.stats_setting` judged it at the start, then as the live look reads it (`_st_take_switch`),
+        with the limits beside it. Off (the code's default, a refused block, a replay, or switched off): no
+        sampler and no thread. On, in a live instance: one `sysstats.Sampler` for the service's life, its
+        thread started and stopped by the loop to match the switch (`_st_apply`, outside the main lock);
+        it publishes the `stats` side event on the state stream while a page is open, and reads nothing
+        while none is. It takes no lock of the loop's: each turn hands it a new snapshot of the game
+        (`_st_turn`), and the loop waits for it only in `stop`, at most sysstats.STOP_S, at a switch-off
+        and at the service's stop. `sources`: name -> source (the tests'); None is the system's own
+        (`sysstats.real_sources`), or `fenced_stats_sources` under the tests' fence."""
+        block = self.settings.get("stats") if isinstance(self.settings.get("stats"), dict) else {}
+        refused = block.get("refused") if isinstance(block.get("refused"), str) else None
+        limits = block.get("limits")
+        self._st_sources = sources
+        self._st_limits = limits if isinstance(limits, dict) else config.stats_limits(None)[0]
+        self._st_problems = None         # the limits' problem lines last logged
+        self._st_on = False              # the switch in force
+        self._st_why_off = None          # fixed words while off
+        self._st_sampler = None          # made at the first switch-on in a live instance
+        self._st_started = False         # its thread started and not stopped since (the loop's own)
+        self._st_snap = {"state": "off", "recent": None, "head": None}   # replaced whole each turn
+        if self.mode != "live":
+            self._st_why_off = "a replay"
+        elif refused:
+            self._st_why_off = refused
+            self.log.warning("stats: off (%s)", refused)
+        elif block.get("enabled") is True:
+            self._st_on = True
+        else:
+            self._st_why_off = STATS_OFF_WORDS
+        if self.mode == "live":
+            self._st_say_problems(block.get("problems"))
+
+    def _st_say_problems(self, problems):
+        """The limits' problem lines (`config.stats_setting`), logged once each time they change."""
+        problems = list(problems) if isinstance(problems, list) else []
+        if problems == self._st_problems or (not problems and self._st_problems is None):
+            self._st_problems = problems
+            return
+        self._st_problems = problems
+        for line in problems:
+            self.log.warning("stats: %s", line)
+
+    def _st_factory(self):
+        if self._st_sources is not None:
+            return dict(self._st_sources)
+        if os.environ.get(GAME_FENCE_ENV):
+            return fenced_stats_sources()
+        return sysstatslib.real_sources()
+
+    def _st_make(self):
+        live = self.log_path.parent if self.log_path is not None else None
+        return sysstatslib.Sampler(self._st_factory(), publish=self._st_publish, pages=self._st_pages,
+                                   game=self._st_game, limits=self._st_limits_now, live=live, log=self.log)
+
+    def _st_publish(self, text):
+        """The sampler's `publish`, on its own thread: the side event on the state stream."""
+        self.hub.publish_side(STATS_EVENT, text)
+
+    def _st_pages(self):
+        """The sampler's `pages`: the pages on the state stream."""
+        return self.hub.clients
+
+    def _st_game(self):
+        """The sampler's `game`: the last turn's snapshot (one reference, replaced whole)."""
+        return self._st_snap
+
+    def _st_limits_now(self):
+        """The sampler's `limits`: the limits in force (one reference, replaced whole by the live look)."""
+        return self._st_limits
+
+    def _st_take_switch(self, value):
+        """From the live look (`_look_at_theme`), with the judged file's object (None for a missing file,
+        which changes nothing, as for the frame capture): the switch and the limits, in a live instance.
+        The sampler itself is started or stopped by the loop's next `_st_apply`."""
+        if self.mode != "live" or value is None:
+            return
+        block = config.stats_setting("object", value)
+        limits = block.get("limits")
+        self._st_limits = limits if isinstance(limits, dict) else config.stats_limits(None)[0]
+        self._st_say_problems(block.get("problems"))
+        on = block.get("enabled") is True
+        refused = block.get("refused")
+        why = refused if refused else (None if on else STATS_OFF_WORDS)
+        if on == self._st_on:
+            self._st_why_off = None if on else why
+            return
+        self._st_on, self._st_why_off = on, (None if on else why)
+        if on:
+            self.log.info("stats: on (was off)")
+        else:
+            self.log.info("stats: off (was on)%s", " (%s)" % refused if refused else "")
+        self._dirty = True
+
+    def _st_turn(self):
+        """Each turn, under the main lock, no I/O: the sampler's snapshot of the game, replaced whole."""
+        if self.mode != "live" or not self._st_on:
+            return
+        self._st_snap = self._st_snapshot()
+
+    def _st_snapshot(self):
+        """{"state", "recent", "head"} for the sampler: the state word of dashboard/STATE.md ("off" with the
+        game not running, "capture_off" with the frame capture switched off, then the capture's own state:
+        waiting or starting as "starting", "capturing", "unavailable", "failed"), and while capturing the
+        capture's `recent` and its run head. `no_frames` is the sampler's to tell, from the rows."""
+        if self.game_running is not True:
+            return {"state": "off", "recent": None, "head": None}
+        if not self._fr_on:
+            return {"state": "capture_off", "recent": None, "head": None}
+        state, _, _ = self._fr_state()
+        cap = self.framecap
+        if state == "capturing" and cap is not None:
+            held = self._fr_head
+            head = held[1] if isinstance(held, tuple) and held[0] is cap else None
+            return {"state": "capturing", "recent": cap.recent, "head": head}
+        return {"state": STATS_GAME_STATES.get(state, "failed"), "recent": None, "head": None}
+
+    def _st_apply(self):
+        """On the loop's thread, outside the main lock: the sampler's thread started or stopped to match the
+        switch. A start refused while a stopped thread is still held in a source call is tried again at
+        the next turn; a stop is asked once per start (so a hung source costs the loop STOP_S once)."""
+        if self.mode != "live":
+            return
+        if self._st_on and not self._stop.is_set():
+            if not self._st_started:
+                if self._st_sampler is None:
+                    self._st_snap = self._st_snapshot()
+                    self._st_sampler = self._st_make()
+                self._st_started = bool(self._st_sampler.start())
+        elif self._st_started:
+            self._st_stop()
+
+    def _st_stop(self):
+        """The sampler stopped, if it runs: at most sysstats.STOP_S (a switch-off, the service's stop)."""
+        if not self._st_started or self._st_sampler is None:
+            return
+        self._st_started = False
+        self._st_sampler.stop()
+
+    def _st_block(self):
+        """`service.stats` in the message: the switch in force alone (it changes only with the switch)."""
+        return {"on": bool(self._st_on)}
+
+    def _st_status(self):
+        """`status.stats`: the switch, why it is off, whether it samples, the pages open, the samples so far,
+        the mean CPU time of a sample and each source's state (dashboard/STATE.md)."""
+        st = self._st_sampler.status() if self._st_sampler is not None else None
+        return {"enabled": bool(self._st_on), "why_off": self._st_why_off,
+                "sampling": bool(st and st["sampling"] and self._st_started), "pages": self.hub.clients,
+                "samples": st["samples"] if st else 0, "last_ms": st["last_ms"] if st else None,
+                "sources": dict(st["sources"]) if st else {name: "not read yet" for name in sysstatslib.SOURCE_NAMES}}
 
     # -- plan T539 §5.8: the closing state on the page ---------------------------------------------
 
@@ -4718,6 +4909,7 @@ class Service:
             seq = self._take_pending_save()
         if seq:
             self._write_snapshot(seq)
+        self._st_apply()                               # T658 stage S2: the sampler started or stopped, outside the lock
         if self._refresh_last_seen():
             busy = True                                # the next turn at once: it sends the new hint
         if self._refresh_ledger():
@@ -4897,6 +5089,7 @@ class Service:
         # says now) and before a catch-up's early return (so the gate follows the log while it is read).
         self._readouts_turn()
         self._fr_turn(busy)                            # T619 stage F3: the place stamped into the run (no I/O), the pop-up's words
+        self._st_turn()                                # T658 stage S2: the sampler's snapshot of the game (no I/O)
         self._rec_turn()                               # stage R3: the recorder's emits and its tail (enqueues only; before the rig's turn, so a recording is asked for before the reader starts)
         self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
         self._last_turn()                              # plan T539 §5.8: the closing state's hint, before the board is judged
@@ -5349,6 +5542,7 @@ class Service:
             self._take_terminal(*term)
         self._rec_take_switch(None if kind == "missing" else value)   # stage R3: record.enabled, read live
         self._fr_take_switch(None if kind == "missing" else value)    # T619 stage F3: frames.enabled, read live
+        self._st_take_switch(None if kind == "missing" else value)    # T658 stage S2: stats.enabled and the limits
 
     def _take_terminal(self, on, given, refused=None):
         """Stage S4: terminal.enabled from a
@@ -5430,7 +5624,7 @@ class Service:
         an object is digested whole, as before."""
         out = {}
         for k in config.DEFAULTS:
-            if k in ("theme", "page", "record", "frames") or k not in obj:  # read live: no restart
+            if k in ("theme", "page", "record", "frames", "stats") or k not in obj:  # read live: no restart
                 continue
             val = obj[k]
             if k == "terminal" and isinstance(val, dict):
@@ -5594,6 +5788,7 @@ class Service:
                "log_found": self.log_status not in ("missing", None),
                "replay": self._replay_block(), "terminal": bool(self.term_on),   # the switch in force (S4)
                "frames": self._fr_block(),              # T619 stage F3: the switch and the pop-up's state words
+               "stats": self._st_block(),               # T658 stage S2: the switch alone
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation,    # with `controls` (plan DX §5.7)
                         "controls": self.page_controls}}

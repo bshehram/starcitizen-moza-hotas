@@ -1899,6 +1899,16 @@ When a message is sent:
   take the banner down. The page's own code then shows the banner about 2 s after the stream ends
   and keeps it up, retrying every 5 s, until the loop turns again and a stream is accepted; it does
   not flap [seen in headless Edge, T141's probe]. The terminal's stream is not affected.
+- **Side events** (T658 stage S2): the state stream also carries the stats panel's `stats` event
+  (the section "The stats event" below), from `Hub.publish_side`. Latest only: the service keeps the
+  newest text per name, and each page's thread writes it as `event: stats` / `data: <one line of JSON>`
+  once it is newer than the one that page last got, within a few milliseconds of its publish (no
+  `push_min_seconds` merging, no queue: a page that falls behind gets the newest). It has **no `id:`
+  line**, is **not sent at a connect** (a page waits at most a second for the next), is **not counted**
+  in the hub's `sent` (`side_sent` counts it), and **never moves the keepalive's clock**: a keepalive
+  comes after `keepalive_seconds` without a state or a keepalive, side events or not, so a page that
+  takes only states and keepalives as proof of life still tells a hung service from a quiet one. While
+  the loop is stalled a stream ends with no side event after it, as with no state.
 - The board is built again only when one of its inputs changed (an event applied to the state, a
   session that ended in the same file, `plan.json`'s plan or notice, the user block, whether the
   game runs) or when the service's clock has reached the last payload's `next_change_ms`. Bytes
@@ -2412,6 +2422,93 @@ The files, under `data/frames/` (git-ignored): `run-<UTC>.jsonl`, one per run of
 run file: `head`, `place`, `s` and `end` lines; `frames.py`'s docstring has the fields), `readings.jsonl`,
 one line per place a run spent 60 s of rows in (`frames.reading_line`), and `runs-read.txt`, the names of
 the run files read, one a line.
+
+### The stats event: `stats`, `service.stats`, `status.stats`, `stats.enabled`
+
+T658 (the plan is `.claude/scbot/notes/T658/PLAN.md`, git-ignored; the sampler is `scdash/sysstats.py`,
+its wiring `Service._setup_stats` and the `_st_` methods). The PC's load, temperatures, power and memory,
+the game's frame rate and its graphics settings, once a second, beside the Events feed.
+
+**The switch** `stats.enabled`: false in the code (`config.DEFAULTS`) and in `config.example.json`, so a
+clone, a replay and every test instance sample nothing; `config.stats_setting` judges the `stats` block
+alone and fails closed (a `stats` that is not an object, a key other than `enabled`, `limits` and `_...`,
+an `enabled` that is not true or false: off, with the words why). It is read live, as `frames.enabled`:
+a hand edit of `config.json` is followed at the service's next look at the file, and so are the limits.
+`POST /api/settings` takes `stats.enabled`, "on" or "off" (anything else 400; 409 in a replay, "a replay
+samples no stats"), writes true or false, and its answer's `settings` holds it. The message's `service`
+block carries `stats`: `{"on": <bool>}`, the switch in force (false in a replay); it changes only with
+the switch.
+
+**The sampler** (`sysstats.Sampler`, one thread `scdash-stats`): only a live instance with the switch on
+has one. Each turn of the loop, under the main lock and with no I/O, hands it a new snapshot of the game
+(`_st_turn`, replaced whole); after the turn, outside the lock, the loop starts or stops its thread to
+match the switch (`_st_apply`). The loop waits on it only in `stop`, at most 1.9 s (`sysstats.STOP_S`),
+at a switch-off and at the service's stop, and once per start: a source call that never returns (a GPU
+driver reset) leaves that thread behind, a new start is refused while it is held and tried again each
+turn, and the event goes stale on the page. The sampler takes no lock the loop holds. Every second it
+asks for the pages on the state stream (`hub.clients`): with none it calls no source at all; with one or
+more it reads its four sources, builds the event and publishes it as the side event `stats`. A test
+instance given no sources (`Service(stats_sources=...)` gives them) gets `FencedStatsSource`s under the
+tests' fence, which cannot be opened ("not in a test"), so no test reaches NVML or the performance
+counters. Nothing is written under `data/`, and nothing is logged per sample: one line when a source
+changes state, one when the switch changes, and the limits' problem lines once each time they change.
+
+**The game's state word** (the event's `game.state`), from the service: `off` while the game is not
+running; `capture_off` while it runs with `frames.enabled` false; then the frame capture's own state
+(`service.frames.state`): `waiting` or `starting` as `starting`, `capturing`, `unavailable`, `failed`.
+While capturing the sampler gets the capture's `recent` rows (`FrameCapture.recent()`) and the run's
+head (its picture gives the renderer and the refresh rate); `no_frames` is the sampler's own, when the
+newest row's second ended more than 10 s ago. The page draws `–` for `off` and `capture_off`, `?` for the
+rest but `capturing`.
+
+**The event's data**, one line of ASCII JSON (invented values; shown wrapped):
+
+```json
+{"v": 1, "t": 1797103445,
+ "game": {"state": "capturing", "word": null},
+ "fps": {"text": "57", "level": "ok", "word": null, "low": "33", "ms": "17.5", "limit": "GPU-bound"},
+ "graph": {"step_s": 5, "top": 60, "fps": [58, 57, null, 44, 43, 57]},
+ "gpu": {"load": {"text": "92", "fill": 0.92},
+         "temp": {"text": "71", "level": "ok", "word": null},
+         "power": {"text": "298", "of": "320", "fill": 0.93, "level": "ok", "word": null},
+         "vram": {"text": "7.9", "of": "10.0", "fill": 0.79, "level": "ok", "word": null}},
+ "cpu": {"load": {"text": "31", "fill": 0.31, "level": "ok", "word": null},
+         "power": {"text": "112"}, "temp": null},
+ "mem": {"text": "26.3", "of": "63.9", "fill": 0.41, "level": "ok", "word": null},
+ "settings": {"text": "Vulkan · 3840x2160 · DLSS Performance · Medium · VSync on · 120 Hz",
+              "parts": ["Vulkan", "3840x2160", "DLSS Performance", "Medium", "VSync on", "120 Hz"]}}
+```
+
+- Every number is worded by the service (a string); the page adds only fixed labels and units. A value
+  that cannot be read has `"text": null` (with `"fill"`, `"level"` and `"word"` null, `"of"` kept when
+  known): the page draws `?`. `settings` unreadable is `{"text": null, "parts": []}`. `cpu.temp` is
+  always null: there is no CPU temperature (the user's answer of 2026-12-12), and the page ignores it.
+- `game.word` is the state's words ("Game not running", "Capture off", "Starting", "No frames",
+  "Capture unavailable", "Capture failed"), null while capturing. Outside `capturing` every `fps` field
+  and `graph` are null.
+- `fps.text` is the frame rate of the last 3 rows (`frames.figures`), taken only when the newest row's
+  second ended at most 10 s ago; `low` the 1 % low over the last 60 rows (null under 10); `limit` what
+  held the frame over the last 10 rows: `GPU-bound`, `CPU-bound`, `Capped`, `Mixed`, or null.
+- `graph.fps`: 60 whole numbers or nulls, oldest first, one per 5 s on Unix seconds divisible by 5.
+- `level` is `ok`, `warn` or `bad` (null without a value); `word` the level's word at warn and bad
+  (the frame rate `LOW` / `VERY LOW`, the GPU's temperature `WARM` / `HOT`, its power `NEAR LIMIT` /
+  `AT LIMIT`, its memory and the PC's `NEAR FULL` / `FULL`, the CPU load `HIGH` / `MAXED`). A level is entered at its number and left for a better one only
+  once the value is back past it by 2. `gpu.load`, `cpu.power` and the plain `fps` fields have no level.
+
+**The limits** (`stats.limits` in `config.json`; each a `warn` and a `bad` number): the recommended ones
+are `fps` 45 / 30 (low is bad), `gpu_power_pct` 95 / 100, `vram_pct` 90 / 97, `cpu_load` 85 / 95,
+`mem_pct` 85 / 95, and `gpu_temp` from the card itself (10 under its "GPU max" threshold, and that
+threshold; 83 / 93 when the card gives none). `config.stats_limits` is their one reader: a pair that is
+not two numbers in the right order takes its recommended one, with a problem line in the log. They are
+in force from the next sample after a hand edit. The pop-up does not change them yet (a later stage).
+
+**`status.stats`**: `{"enabled", "why_off", "sampling", "pages", "samples", "last_ms", "sources"}`:
+`sampling` true while the thread runs and a page was open at its last sample, `pages` the pages on the
+state stream, `samples` the samples since the sampler was made, `last_ms` the mean CPU time of the last
+60 samples (null before the first), `sources` each of `cpu`, `mem`, `gpu`, `cpu_power` as `ok`,
+`unavailable: <words>` or `not read yet`. `scdash.py status` prints it as one line:
+`Stats     on: sampling for 1 page, 0.9 ms a sample (gpu ok, cpu power ok)` (CPU load and memory added
+when they are not read), `Stats     on: no page open, not sampling`, or `Stats     off (<why>)`.
 
 ## The terminal
 

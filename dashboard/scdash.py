@@ -631,6 +631,9 @@ def cmd_status(args):
     fr = s.get("frames")
     if isinstance(fr, dict):                       # T619 stage F3: the frame capture's switch and state
         print("  Frames    %s" % _frames_words(fr))
+    sx = s.get("stats")
+    if isinstance(sx, dict):                       # T658 stage S2: the stats panel's switch and sampler
+        print("  Stats     %s" % _stats_words(sx))
     print("  " + _taskbar_line())
     print(auto)
     if out["stop_marker"]:
@@ -701,6 +704,36 @@ def _frames_words(f):
     if f.get("state") == "capturing" and f.get("run"):
         text += " (%s, %s rows)" % (f["run"], f.get("rows", 0))
     return "on: %s" % text
+
+
+STATS_SOURCE_WORDS = (("gpu", "gpu"), ("cpu_power", "cpu power"), ("cpu", "cpu load"), ("mem", "memory"))
+
+
+def _stats_words(x):
+    """`status`'s line for the stats panel (T658 stage S2): the switch and why it is off; while on, whether
+    it samples, for how many pages, the mean CPU time of a sample, and the GPU and CPU power sources (the
+    two another PC may lack), with CPU load and memory added when they are not read:
+
+        on: sampling for 1 page, 0.9 ms a sample (gpu ok, cpu power ok)
+        on: no page open, not sampling
+        off (stats.enabled is false in config.json)"""
+    if not x.get("enabled"):
+        why = x.get("why_off")
+        return "off" + (" (%s)" % why if why else "")
+    pages = x.get("pages") if isinstance(x.get("pages"), int) and not isinstance(x.get("pages"), bool) else 0
+    if not x.get("sampling"):
+        return "on: no page open, not sampling" if pages <= 0 else "on: not sampling yet (%d page%s open)" % (
+            pages, "" if pages == 1 else "s")
+    ms = x.get("last_ms")
+    cost = ("%.1f ms a sample" % ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) else "no sample timed yet"
+    sources = x.get("sources") if isinstance(x.get("sources"), dict) else {}
+    parts = []
+    for key, word in STATS_SOURCE_WORDS:
+        state = sources.get(key)
+        if key in ("gpu", "cpu_power") or (state is not None and state != "ok"):
+            parts.append("%s %s" % (word, state if isinstance(state, str) else "?"))
+    return "on: sampling for %d page%s, %s%s" % (pages, "" if pages == 1 else "s", cost,
+                                                  " (%s)" % ", ".join(parts) if parts else "")
 
 
 def _terminal_words(t, mode=None):

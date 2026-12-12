@@ -66,6 +66,13 @@ is noticed by the next failed write or, within a second, by peeking at its socke
 within a second of it saying so and refuses new ones with 503, so nothing (no keepalive, no stale
 state) tells a page that a hung service is live.
 
+Side events (T658 stage S2, the stats panel): `Hub.publish_side(name, text)` keeps the newest text per
+name, and each page's thread writes it as `event: <name>` and `data: <text>` once it is newer than the
+one that page last got (latest only, never a queue). A side event has no `id:` line, is not sent to a
+page at its connect, is not counted in `sent` (`side_sent` counts them), never moves the clock the
+keepalive is timed from (so it neither delays nor replaces one: a page still tells a hung service from
+a quiet one by the keepalives and the states alone), and stops with the stream when it is stalled.
+
 Ideas taken (not code) from sc-log-tracker's server: the Host check on every request,
 a custom header on writes, no address reuse on Windows, and peeking at a page's socket.
 """
@@ -412,9 +419,20 @@ class Hub:
     it) and a new one is refused with 503 before anything is written: a page that reconnects gets
     neither a keepalive nor the stale payload, the two things that take its "no connection" banner
     down, so it stays offline until the loop turns again instead of flapping every ~38 s. A
-    `stalled` that raises counts as False (as before T141)."""
+    `stalled` that raises counts as False (as before T141).
+
+    Side events (T658 stage S2): `publish_side(name, text)` keeps the newest `text` per `name` (the
+    stats panel's `stats`, once a second). A page's thread writes each name whose text is newer than
+    the one it last wrote to that page, as `event: <name>` / `data: <text>` with no `id:` line, as soon
+    as it wakes (within a few milliseconds of the publish; the state's `min_interval` does not apply).
+    None is written at a connect: a page gets the next one. A side write is not a write for the
+    keepalive's clock and is not counted in `sent` (`side_sent` counts them, all pages together), so
+    the state stream's own rules (T141) are untouched; while stalled, a stream ends before any side
+    event, as before any state. Only this class's `serve` delivers them (the terminal's `ByteStream`
+    has its own serve and sends none)."""
 
     STALLED = "the service's main loop is not turning: try again in a moment"
+    SIDE_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}\Z")   # a side event's name: plain lower-case words
 
     def __init__(self, event="state", min_interval=0.5, keepalive=15.0, retry_ms=3000, max_clients=4,
                  stalled=None):
@@ -431,6 +449,9 @@ class Hub:
         self._clients = 0
         self._closed = False
         self.sent = 0                          # messages written, all pages together (for tests)
+        self._side = {}                        # T658 stage S2: name -> (seq, text), the newest per name
+        self._side_seq = 0                     # bumped by every publish_side
+        self.side_sent = 0                     # side events written, all pages together (for tests and status)
 
     @property
     def clients(self):
@@ -451,6 +472,20 @@ class Hub:
         with self._cond:
             self._payload = text
             self._version += 1
+            self._cond.notify_all()
+
+    def publish_side(self, name, text):
+        """T658 stage S2: replace the side event `name`'s text (one line, as `publish` takes). `name` is
+        plain lower-case words (SIDE_NAME), never the stream's own event or `keepalive`, so a side event
+        can never be read as either. Raises ValueError as `publish` does."""
+        if not isinstance(name, str) or not self.SIDE_NAME.match(name) or name in (self.event, "keepalive"):
+            raise ValueError("a side event's name must be plain lower-case words, not %r" % (name,))
+        if not isinstance(text, str) or "\n" in text or "\r" in text:
+            raise ValueError("an event payload must be one line")
+        text = encodable(text)                 # each page's thread encodes it: it must never raise there
+        with self._cond:
+            self._side_seq += 1
+            self._side[name] = (self._side_seq, text)
             self._cond.notify_all()
 
     def close(self):
@@ -503,20 +538,28 @@ class Hub:
             sock = handler.connection
             last_v, last_send = 0, 0.0
             last_write = time.monotonic()
+            with self._cond:
+                last_side = self._side_seq      # T658 stage S2: no side event at a connect, only newer ones
             while True:
                 with self._cond:
                     now = time.monotonic()
                     due = self._version != last_v and now - last_send >= self.min_interval
-                    if not due and not self._closed:
+                    side_due = self._side_seq != last_side
+                    if not due and not side_due and not self._closed:
                         wait = 1.0
                         if self._version != last_v:
                             wait = min(wait, self.min_interval - (now - last_send))
                         self._cond.wait(max(0.01, min(wait, self.keepalive - (now - last_write))))
                         now = time.monotonic()
                         due = self._version != last_v and now - last_send >= self.min_interval
+                        side_due = self._side_seq != last_side
                     if self._closed:
                         return
                     payload, v = (self._payload, self._version) if due else (None, None)
+                    sides = []
+                    if side_due:                        # each name newer than this page's last, its newest text
+                        sides = [(name, text) for name, (seq, text) in self._side.items() if seq > last_side]
+                        last_side = self._side_seq
                 if self._is_stalled():                  # looked at least once a second (the wait's bound)
                     with self._cond:
                         self.ended_stalled += 1
@@ -531,6 +574,12 @@ class Hub:
                     w.write(self.keepalive_event())
                     w.flush()
                     last_write = now
+                if sides:                               # T658 stage S2: after the state or the keepalive;
+                    w.write(b"".join(b"event: %s\ndata: %s\n\n" % (name.encode("ascii"), text.encode("utf-8"))
+                                     for name, text in sides))
+                    w.flush()                           # not a write for the keepalive's clock, not in `sent`
+                    with self._cond:
+                        self.side_sent += len(sides)
                 if _peer_closed(sock):
                     return
         except OSError:
