@@ -320,8 +320,10 @@ below, and what it left is here. The profile's own flight reports are in the roo
   from before the switch, the switch from a plain tab, and the pop-up at the side monitor (all four
   parts in sight, the switch readable from the seat). Also: the panel's Claude with no working
   folder and no prompt suggestions (T110); a second panel conversation closing the first (T105);
-  `open --main` with Layout forced each way (T059); pinning the shortcut to the taskbar; the message
-  box under pythonw (the tests patch it).
+  `open --main` with Layout forced each way (T059); the message box under pythonw (the tests patch
+  it). (Pinning the shortcut to the taskbar was seen on Dec 11, 3:39 PM: plan T627's stage R, one
+  pinned button for SC Dashboard and one for SC Game Plan, each with its own icon and running; the
+  capture is in the crew's notes, `notes/T627/R/`.)
 - **Not yet looked at by the user:** the theme's captures (`data/design/theme/`, `index.html` lists
   them); the light look; the game's actions in Find (`data/design/actions/c1/fix1/index.html`); the
   4K tab by eye.

@@ -1584,7 +1584,9 @@ and the folder would follow Edge's rule, which nobody documents and which cuts l
 cure is `shortcut --desktop`, unpin, pin again. *Who:* Claude's design, T627. *Turned down:* setting
 the id on the window (kept as the fallback if the pinned button and the window do not share one), an
 installed web app (no `file://`, no ticket in its launch). *Source:* `.claude/scbot/notes/T627/PLAN.md`
-§4.1 (git-ignored).
+§4.1 (git-ignored). *Seen:* Dec 11, 3:39 PM (stage R): with the user's pins, one taskbar button each for SC Dashboard
+(`MSEdge.127.0.0.1_/.browser.Default`) and SC Game Plan, each with its own icon and running; the
+fallback was not needed.
 
 ## 8. The rig reference
 

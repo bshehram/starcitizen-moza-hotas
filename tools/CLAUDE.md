@@ -645,7 +645,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     line over the Desktop's link, the one beside the page (`gameplan/SC Game Plan.lnk`) and every
     pinned link that runs this script's `open` or opens the page itself; a fault while reading
     prints `Taskbar   could not be read (<kind>)` and `status` still exits 0. Nothing here pins,
-    unpins or writes among the pinned links.
+    unpins or writes among the pinned links. Seen on Dec 11, 3:39 PM (plan T627 stage R): with the
+    user's pin, `status` read `one button` for the id `MSEdge._/C:/Progrindex.html.gameplan.Default`,
+    and the taskbar showed one SC Game Plan button with the compass icon; the user confirmed the
+    view coming back after a close (T646).
   - **`icon-link`** prints `window.icon_link` of `gameplan/icon/gameplan.ico` (beside the page);
     `--check` exits 0 only when the page has exactly one icon line and it is that one. The page's
     line goes after `<title>`, pasted by hand; after the icon is drawn again, paste it again.
