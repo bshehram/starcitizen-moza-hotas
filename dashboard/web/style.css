@@ -2732,6 +2732,10 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .pgroups__in { columns: 196px; column-gap: var(--s-3); }
 /* T296: a spot 2 px shorter, so Pyro's 38 spots fit landscape with the terminal on in a seat without scrolling */
 .spot { padding: 2px 8px 3px; }
+/* T670: a system with one group (Nyx: 12 spots, 848 px in one column) has no other group to balance it
+   against, so its spots flow into the columns in the catalog's order, the head over the first; the group
+   breaks only between its grid rows, so no spot is cut (seen in all eight frames of the picker test) */
+.pgroup:only-child { break-inside: auto; }
 
 /* ------------------------------------------------------------- the small blocks (plan T277 stage P5)
    From the design's stylesheet, "the small blocks", the rules this markup uses, and the two

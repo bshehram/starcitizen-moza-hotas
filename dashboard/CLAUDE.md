@@ -2414,7 +2414,7 @@ older service) draws every view as before ("No plan loaded" on Now).
   word (the blueprint table's "Four"; a spec without it reads "Six"), and a cell whose class holds `clamp2` has its
   whole text in its title (only the blueprint table's Needs cell uses it).
 - **The place chooser** (stage P4b; PG-18; `placesDraw`): a second layer, the places of a
-  system grouped by planet with its moons, then belts and bases; a click sends `POST /api/picks/place`,
+  system grouped by planet with its moons, then belts and bases; a system with one group (Nyx) flows its places into the columns (T670); a click sends `POST /api/picks/place`,
   "Clear" sends null. While no place is known it offers the suggestion, "Last seen: <place>, <date>,
   <time>", with Use (`pkSuggest`).
 - **The desk panel's "Picked"** (stage P4b; `renderPicked`): the picks as a list of groups
