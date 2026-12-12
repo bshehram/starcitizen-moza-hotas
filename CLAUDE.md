@@ -1126,7 +1126,8 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 The profile is tuned for this fleet. Current lineup **2026-12-10** (five ships): the five of 2026-12-07,
 with the **Drake Golem Teach's Special** as the mining ship again. The **MISC Prospector**, pledged on
 2026-12-10 in place of the **Argo MOLE** of 2026-12-09, was tried at Wala the same day and turned down; the
-user will melt the MOLE and the Prospector on 2026-12-11 (their word, 2026-12-10). Both are in the list of
+user melted the MOLE and the Prospector on 2026-12-11 (their word, 2026-12-12; the game's ship list went from 12 to 10
+that day **[seen]**). Both are in the list of
 ships that left, at the end of §11.1. The lineup of **2026-12-07** (five ships), by the user's word
 and their hangar screenshots of that day **[seen]**: they melted every pledge but the **Anvil
 Liberator** and the **Origin M80**, which stay their pledge ships, and buy the other three in game:
@@ -1219,13 +1220,13 @@ the evidence flown in them and for when one comes back. Their rows of both table
 **[game]** and **[ref]** fact read for them, are in this file's git history (commit `95989ba`; the MOLE's,
 commit `451396d`; the Prospector's, commit `7ea496a`).
 
-- **Argo MOLE (mining, crew of 4; in the fleet 2026-12-09 to 12-10, to be melted on 2026-12-11).** Its pilot
+- **Argo MOLE (mining, crew of 4; in the fleet 2026-12-09 to 12-10, melted on 2026-12-11).** Its pilot
   cannot fire any of its three lasers: each sits in a turret cab with its own seat **[game]**, and the
   pilot does not fire them, by CIG's Q&A of 2019 **[ref]** and as the user found in play on 2026-12-09
   (their report). The lesson: a mining mode in a seat's record (its pilot seat has one) does not show
   that the seat fires a laser. The Hofstede-S2 bought for its turret 1 (2026-12-09) fits no mining
   mount left in the fleet **[game]** and stays in the New Babbage inventory.
-- **MISC Prospector (mining, single seat; pledged 2026-12-10 in the MOLE's place, to be melted on
+- **MISC Prospector (mining, single seat; pledged 2026-12-10 in the MOLE's place, melted on
   2026-12-11).** By the records its pilot fires the laser: the ship has one seat, and the laser hangs on a
   mining arm on the hull with one mining controller, not in a turret **[game]**. The user took it to Wala
   on 2026-12-10, flew around and tried to mine a little, and turned it down ("its not for me either", their
