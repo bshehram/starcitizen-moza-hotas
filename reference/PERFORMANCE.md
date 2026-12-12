@@ -106,10 +106,12 @@ reasoning that no capture has confirmed yet.
   only the two newest states, so it no longer prints that comparison once a change-5 run exists.
   The next session's first check: the three values held after the quit.
 
-- **Queued after change 5's verdict (the owner, 2026-12-12): FOV about 78 horizontal** (`FOV` about 49 in
-  `attributes.xml`, which stores the vertical angle; 86 now). The owner's screen and distance (in the private
-  note) give a real angle of about 50 to 70 degrees, so 86 draws a wider slice than the screen covers; 78 is
-  the compromise. Made with the game closed once change 5 has its verdict, then measured as any change.
+- **FOV made 2026-12-12, about 3:15 PM, on the owner's word ("yes i think we should update the FOV now"),
+  before change 5's verdict:** `FOV` 55 to 49 in `attributes.xml` (the file keeps the vertical angle: 49 is
+  about 78 horizontal at 16:9, was about 86), the game closed, a dated copy kept. The owner's screen and
+  distance (in the private note) give a real angle of about 50 to 70 degrees; 78 is the compromise. From the
+  next session the settings differ from the DLSS-only runs in the film effects AND the FOV, so the two are
+  judged together as one step, or `frames compare` reports more than one change until a change set covers both.
 
 ## Rules for this work
 
