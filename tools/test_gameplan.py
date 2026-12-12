@@ -1353,6 +1353,44 @@ class TestOreCatalog(Refuses):
         self.assertIn("No place in the spawn tables of this build has a rock of Carbide (Pure). Rocks of Ferrite carry it as a trace.", b)
         self.assertNotIn("<table", b)
 
+    def test_places_of_a_slot_preset_are_inside_and_marked_public_or_by_contract(self):
+        # T655: an ore no spawn table places, held by the own slots of a station (on the map), a hidden group, and
+        # a cave under a moon that also has a spawn mix for that way of mining
+        def slots(d):
+            slot = {"slots": ["Carbide minable"], "mix": "SlotX"}
+            d["spots"]["st-a"] = {"name": "Station A", "system": "Testa", "kind": "station", "placed": "slots",
+                                  "on_starmap": True, "rocks": {"hand": [dict(slot, ore="Carbide (Pure)", share=1.0,
+                                                                              rock="Rock_CP", inside=["station"])]}}
+            d["spots"]["st-hid"] = {"name": "Stations in Testa, off the star map (4)", "system": "Testa",
+                                    "kind": "station", "placed": "slots", "on_starmap": False,
+                                    "rocks": {"hand": [dict(slot, ore="Carbide (Pure)", share=1.0, rock="Rock_CP")]}}
+            d["spots"]["moon-b"]["rocks"]["hand"].append(dict(slot, ore="Carbide (Pure)", share=0.25, rock="Rock_CP",
+                                                              mix="CaveX", inside=["cave"]))
+            d["spots"]["moon-b"]["rocks"]["hand"].append(dict(slot, ore="Ferrite", share=0.75, rock="Rock_F",
+                                                              mix="CaveX", inside=["cave"]))
+            d["ores"]["Carbide (Pure)"]["found"] = [
+                {"spot": "st-a", "share": 1.0, "mode": "hand", "rock": "Rock_CP", "slots": ["Carbide minable"],
+                 "inside": ["station"], "on_starmap": True},
+                {"spot": "st-hid", "share": 1.0, "mode": "hand", "rock": "Rock_CP", "slots": ["Carbide minable"],
+                 "inside": ["station"], "on_starmap": False},
+                {"spot": "moon-b", "share": 0.25, "mode": "hand", "rock": "Rock_CP", "slots": ["Carbide minable"],
+                 "inside": ["cave"], "on_starmap": True}]
+        self.edit_json("ores", slots)
+        p = self.built()
+        b = blk(p, "ore-places Carbide-Pure").group(0)
+        self.assertNotIn("No place in the spawn tables", b)
+        rows = [words(r) for r in cell_rows(b)]
+        self.assertEqual([r[0] for r in rows], ["Station A", "Stations in Testa, off the star map (4) worked out · contract only",
+                                                "Moon B"])
+        self.assertEqual([r[2] for r in rows], ["Inside the station · public", "Inside the station · contract only",
+                                                "In a cave"])
+        self.assertEqual([r[3] for r in rows], ["100%", "100%", "25%"])
+        self.assertEqual(rows[2][4], "Ferrite 75%")          # the cave's own slots, not the moon's spawn mix
+        self.assertIn("reached through a contract", b)        # the hidden row's mark says why
+        self.assertIn("Inside: the place’s own slots hold it", b)
+        # the moon's spawn rows read only its spawn mix: Glimmer keeps "Moon B", with no "(surface)"
+        self.assertNotIn("(surface)", blk(p, "ore-places Glimmer").group(0))
+
     def test_found_left_the_rock_and_the_explosion_multiplier_joined_it(self):
         p = self.built()
         f = blk(p, "ore-facts Ferrite").group(0)

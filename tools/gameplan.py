@@ -1400,6 +1400,9 @@ SYSTEM_ORDER = {"Stanton": 0, "Pyro": 1, "Nyx": 2}
 # the Pyro Lagrange fields spawn Agricium from a MineableRock_Surface... class [game], which would call a field "surface".
 SETTING = {"field": "Asteroid field", "belt": "Belt", "asteroid bases": "Near asteroid bases", "station": "Near a station",
            "moon": "Moon surface", "planet": "Planet surface"}
+INSIDE_WORD = {"cave": "In a cave", "station": "Inside the station", "location": "Inside"}   # ores.json found `inside`
+HIDDEN_NOTE = ("Hidden on the star map and in the world (its star-map record) [game]; such a place is reached "
+               "through a contract's marker [inferred].")
 PLACES_SHOWN, USES_SHOWN, SELLS_SHOWN, BUYS_SHOWN = 12, 10, 5, 3
 # An item's finishes fold into one row (DESIGN-CATALOG §5 rule 3): armor <set>_<piece>_<model>_<finish>, a personal weapon
 # <maker>_<kind>_<type>_<NN> (its magazine apart); anything else is its own item. Besides the design's six piece words, a
@@ -1494,7 +1497,9 @@ def place_rows(ctx, ore, o):
     for f in found:
         sp = spots.get(f.get("spot")) or {}
         mode = f.get("mode") or mode_of(o)
-        mix_rows = [x for x in (sp.get("rocks") or {}).get(mode) or [] if isinstance(x, dict)]
+        slots = bool(f.get("slots"))
+        # a place's own slots and its spawn table are told apart: each row reads only the mixes of its own kind (T655)
+        mix_rows = [x for x in (sp.get("rocks") or {}).get(mode) or [] if isinstance(x, dict) and bool(x.get("slots")) == slots]
         mixes = sorted({x.get("mix") for x in mix_rows if x.get("mix")})
         mine = next((x.get("mix") for x in mix_rows if f.get("rock") and x.get("rock") == f.get("rock")), None)
         if len(mixes) > 1 and mine:
@@ -1510,7 +1515,15 @@ def place_rows(ctx, ore, o):
         kind = sp.get("kind")
         setting = SETTING.get(kind) or (kind[:1].upper() + kind[1:] if isinstance(kind, str) else "")
         name = f.get("name") or sp.get("name") or f.get("spot") or "?"
-        if len(mixes) > 1 and mine:
+        hidden = slots and f.get("on_starmap") is False
+        if slots:
+            # a place whose own slots hold the rock (T655): inside a cave, a station or another location, and for a
+            # place listed for its slots, public (on the star map) or by contract (hidden on it)
+            inside = [w for w in f.get("inside") or [] if isinstance(w, str)]
+            setting = " / ".join(INSIDE_WORD.get(w, "Inside") for w in inside) or "Inside"
+            if sp.get("placed") == "slots":
+                setting += " · contract only" if hidden else " · public"
+        elif len(mixes) > 1 and mine:
             # rule 6, amended: the setting of a row is its mix's when the spot holds two (a *_Belt mix is a belt)
             belt = mine.endswith("_Belt")
             setting = "Belt" if belt else setting
@@ -1522,8 +1535,11 @@ def place_rows(ctx, ore, o):
         # a place the game files link only by name is an inference: worked out, the spot's own note says why (M6)
         mk = "" if src == "game" else (mark_titled("inf", note, "by name") if src == "ref" and "[inference]" in note
                                        else mark_titled(src, note))
+        if hidden and sp.get("placed") == "slots" and not mk:
+            mk = mark_titled("inf", HIDDEN_NOTE, "contract only")
         rows.append({"name": name, "system": sp.get("system") or "", "setting": setting,
-                     "share": f.get("share") if _number(f.get("share")) else 0, "also": tuple(also), "src": src, "mark": mk})
+                     "share": f.get("share") if _number(f.get("share")) else 0, "also": tuple(also), "src": src, "mark": mk,
+                     "slots": slots})
     merged = {}
     for r in rows:
         m = re.match(r"(.*\S)\s?L([0-9])\Z", r["name"])
@@ -1561,6 +1577,9 @@ def b_ore_places(ctx, arg):
         trs.append(f'    <tr><td class="cname">{esc(r["name"])}{mk}</td><td{NOWRAP}>{esc(r["system"] or "–")}</td><td>{esc(r["setting"] or "–")}</td>'
                    f'<td class="n">{pct(r["share"])}</td><td>{esc(", ".join(r["also"]) or "–")}</td></tr>')
     notes = ["Share: its rock’s share of the rock spawns at that place."]
+    if any(r["slots"] for r in rows):
+        notes.append("Inside: the place’s own slots hold it, and the share is of the slots that can hold it; how many "
+                     "slots a place has is not in the records read.")
     if any(r["count"] > 1 for r in rows):
         notes.append("Places that differ only by the Lagrange number are merged.")
     rest = rows[PLACES_SHOWN:]

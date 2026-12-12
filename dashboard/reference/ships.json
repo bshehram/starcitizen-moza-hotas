@@ -2,8 +2,8 @@
   "_meta": {
     "build": "4.10.201.48085",
     "change": "13220821",
-    "generated": "2026-12-11",
-    "generator": "dc064617a140",
+    "generated": "2026-12-12",
+    "generator": "a38aad86024f",
     "inputs": "6baad9f84373",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ships.hand.json)",
     "sources": {

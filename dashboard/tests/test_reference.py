@@ -2873,7 +2873,8 @@ class Salvage(unittest.TestCase):
                           (2000, 'derelict', 'Redeemer'), (2000, 'hull piece', None), (2400, 'derelict', 'C2'),
                           (3000, 'derelict', '890'), (4000, 'hull piece', None), (6000, 'hull piece', None),
                           (6000, 'scrap', None)])
-        self.assertEqual(len([s for s in self.ore_spots if s not in d['spots']]), 23)
+        # 30 since T655: the seven spots of the breaker stations' own slots have no salvage group
+        self.assertEqual(len([s for s in self.ore_spots if s not in d['spots']]), 30)
 
 
 class _FakeDC:
@@ -4380,7 +4381,7 @@ class MiningTable(_MiningBase):
                                          'ores'})
         self.assertEqual(len(self.doc['modules']), 29)
         self.assertEqual(sorted(self.doc['ores']), sorted(n for n, o in self.ores.items() if o.get('found')))
-        self.assertEqual(len(self.doc['ores']), 33)
+        self.assertEqual(len(self.doc['ores']), 38)   # 38 since T655: five ores placed only by slot presets
         self.assertEqual(self.doc['target_mass'], self.hand['target_mass'])
         self.assertIs(self.doc['mass_proven'], self.hand['mass_proven'])
         self.assertIn('mining.hand.json', self.doc['_meta']['generated_by'])
@@ -4623,6 +4624,118 @@ class MiningRule(_MiningBase):
         src = (REF / 'build_reference.py').read_text(encoding='utf-8')
         main = src[src.index('\ndef main('):]
         self.assertLess(main.index('mining_or_exit('), main.index('write_outputs('))
+
+
+# ====================================================================== slot presets (T655)
+class _SlotDC:
+    """A DataCore stand-in: `recs` maps a full record name to (struct, data)."""
+    def __init__(self, recs):
+        self.recs = recs
+        self.records = [{'name': n, 'struct': s} for n, (s, _d) in recs.items()]
+
+    def record(self, rec, depth=8):
+        name = rec if isinstance(rec, str) else rec['name']
+        return self.recs.get(name, (None, None))[1]
+
+
+class SlotPresets(unittest.TestCase):
+    """The places whose own harvestable slots hold a rock (T655): the slot presets' mixes, the filter to ores no
+    spawn table places, the spots made for them, and what the committed ores.json says of Sadaryx."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.br = import_generator()
+
+    def rocks(self):
+        return {'Rock_S': {'ore': 'Sadarite', 'mode': 'hand'}, 'Rock_A': {'ore': 'Aphite', 'mode': 'hand'},
+                'Rock_V': {'ore': 'Sadarite', 'mode': 'vehicle'}}
+
+    def test_a_config_shares_its_slots_with_everything_it_holds(self):
+        cfg = {'subHarvestables': [
+            {'harvestableEntityClass': 'EntityClassDefinition.Rock_S', 'relativeProbability': 1.0},
+            {'harvestableEntityClass': 'EntityClassDefinition.Crate', 'relativeProbability': 3.0},   # not a rock
+            {'harvestable': 'HarvestablePreset.HP_A', 'relativeProbability': 4.0},
+            {'harvestableEntityClass': 'EntityClassDefinition.Rock_A', 'relativeProbability': 0.0},   # never
+            {'harvestableEntityClass': 'EntityClassDefinition.Rock_V', 'relativeProbability': True}]}  # not a weight
+        got = self.br.slot_config_items(cfg, self.rocks(), {'HarvestablePreset.HP_A': 'Rock_A'})
+        self.assertEqual(got, [('Rock_S', 1 / 8), ('Rock_A', 4 / 8)])
+
+    def test_a_preset_reads_its_own_configs_and_the_records_they_name(self):
+        manual = {'_type': 'SubHarvestableConfigSingleManual', 'subConfigManual': {'subHarvestables': [
+            {'harvestableEntityClass': 'EntityClassDefinition.Rock_S', 'relativeProbability': 1.0}]}}
+        ref = {'_type': 'SubHarvestableConfigSingleRef', 'subConfigRef': 'SubHarvestableConfigRecord.Common'}
+        dc = _SlotDC({
+            'SubHarvestableMultiConfigRecord.Slot_X': ('SubHarvestableMultiConfigRecord', {'multiConfig': {
+                'defaultConfig': None, 'taggedConfigs': [{'name': 'S minable', 'subConfig': manual},
+                                                         {'name': 'Common', 'subConfig': ref}, None]}}),
+            'SubHarvestableMultiConfigRecord.Slot_Test': ('SubHarvestableMultiConfigRecord', {'multiConfig': {
+                'taggedConfigs': [{'name': 'S minable', 'subConfig': manual}]}}),
+            'SubHarvestableMultiConfigRecord.Slot_Empty': ('SubHarvestableMultiConfigRecord', {'multiConfig': {
+                'taggedConfigs': [{'name': 'Loot', 'subConfig': {'_type': 'Other'}}]}}),
+            'SubHarvestableConfigRecord.Common': ('SubHarvestableConfigRecord', {'subConfig': {'subHarvestables': [
+                {'harvestableEntityClass': 'EntityClassDefinition.Rock_S', 'relativeProbability': 1.0},
+                {'harvestableEntityClass': 'EntityClassDefinition.Rock_V', 'relativeProbability': 1.0}]}})})
+        got = self.br.slot_preset_mixes(dc, self.rocks(), {})
+        self.assertEqual(sorted(got), ['Slot_X'])           # a test record and one with no rock are left out
+        self.assertEqual(got['Slot_X']['hand'], [{'ore': 'Sadarite', 'rock': 'Rock_S', 'share': 1,
+                                                 'slots': ['Common', 'S minable']}])   # the largest share
+        self.assertEqual(got['Slot_X']['vehicle'], [{'ore': 'Sadarite', 'rock': 'Rock_V', 'share': 0.5,
+                                                    'slots': ['Common']}])
+
+    def test_only_ores_no_spawn_table_places_keep_their_slots(self):
+        slot = {'Slot_X': {'hand': [{'ore': 'Sadarite', 'rock': 'Rock_S'}, {'ore': 'Aphite', 'rock': 'Rock_A'}]},
+                'Slot_A': {'hand': [{'ore': 'Aphite', 'rock': 'Rock_A'}]}}
+        provider = {'HPP_1': {'ship': [{'ore': 'Iron'}], 'hand': [{'ore': 'Aphite'}]}}
+        self.assertEqual(self.br.only_unplaced(slot, provider),
+                         {'Slot_X': {'hand': [{'ore': 'Sadarite', 'rock': 'Rock_S'}]}})
+
+    def test_the_folder_says_what_holds_the_slots(self):
+        self.assertEqual(self.br.slot_inside('data\\objectcontainers\\pu\\loc\\mod\\cave\\sand01\\a.socpak'), 'cave')
+        self.assertEqual(self.br.slot_inside('data\\objectcontainers\\pu\\loc\\mod\\nyx\\station\\b.socpak'), 'station')
+        self.assertEqual(self.br.slot_inside('data\\objectcontainers\\pu\\loc\\mod\\outpost\\c.socpak'), 'location')
+        self.assertEqual(self.br.slot_inside('data\\objectcontainers\\pu\\loc\\mod\\cavern\\d.socpak'), 'location')
+
+    def test_places_on_the_map_stand_alone_and_hidden_ones_are_grouped(self):
+        def place(name, kind='station', place_id=None, body='Belt K'):
+            return {'name': name, 'kind': kind, 'body': body, 'system': 'Nyx', 'place': place_id or name.lower()}
+        places = {'S1': place('QV Station BRK-1', place_id='brk-1'), 'S2': place('QV Station BRK-2', place_id='brk-2'),
+                  'H1': place('QV Station BRK-9'), 'H2': place('QV Station'), 'H3': place('QV Station'),
+                  'M': place('Moon M', 'moon', 'moon-m', 'Moon M')}
+        spots = {'moon-m': {'name': 'Moon M', 'mixes': ['HPP_M'], 'src': 'game'},
+                 'qv-stations-in-nyx-off-the-star-map-3': {'name': 'taken'}}
+        members = {'S1': {'Slot_X': {'station'}}, 'S2': {'Slot_X': {'station'}, 'Slot_Y': {'station'}},
+                   'H1': {'Slot_X': {'station'}}, 'H2': {'Slot_X': {'station'}}, 'H3': {'Slot_X': {'station'}},
+                   'M': {'Slot_C': {'cave'}}}
+        self.br.add_slot_spots(spots, places, members, lambda code: code not in ('H1', 'H2', 'H3'))
+        self.assertEqual(spots['brk-1'], {'name': 'QV Station BRK-1', 'kind': 'station', 'body': 'Belt K',
+                                          'planet': None, 'system': 'Nyx', 'places': ['brk-1'], 'mixes': ['Slot_X'],
+                                          'src': 'game', 'placed': 'slots', 'on_starmap': True,
+                                          'slot_inside': {'Slot_X': ['station']}})
+        self.assertEqual(spots['brk-2']['mixes'], ['Slot_X', 'Slot_Y'])
+        # a spot the spawn tables made takes the slot preset into its mixes, and is not `placed` for its slots
+        self.assertEqual(spots['moon-m']['mixes'], ['HPP_M', 'Slot_C'])
+        self.assertEqual(spots['moon-m']['slot_inside'], {'Slot_C': ['cave']})
+        self.assertNotIn('placed', spots['moon-m'])
+        self.assertIs(spots['moon-m']['on_starmap'], True)
+        hid = spots['qv-stations-in-nyx-off-the-star-map-3-2']      # the key taken by another spot gets a number
+        self.assertEqual(hid['name'], 'QV Stations in Nyx, off the star map (3)')
+        self.assertEqual(hid['places'], ['qv station', 'qv station', 'qv station brk-9'])
+        self.assertEqual((hid['on_starmap'], hid['placed'], hid['kind'], hid['body']), (False, 'slots', 'station', 'Belt K'))
+
+    def test_the_table_places_sadaryx_at_its_breaker_stations_each_once(self):
+        doc = json.loads((REF / 'ores.json').read_text(encoding='utf-8'))
+        found = doc['ores']['Sadaryx']['found']
+        spots = [f['spot'] for f in found]
+        self.assertEqual(len(spots), len(set(spots)))                # two slot presets of one place: one row
+        public = sorted(f['name'] for f in found if f.get('on_starmap'))
+        self.assertEqual(public, ['QV Breaker Station BRK-%s' % n for n in ('127', '204', '320', '425', '546')])
+        self.assertTrue(any(f.get('on_starmap') is False for f in found))
+        for f in found:
+            self.assertEqual((f['mode'], f['slots'], f['inside']), ('hand', ['Sadaryx minable'], ['station']))
+        for s in doc['spots'].values():                               # no slot rock beside a spawn-table place of it
+            for items in s['rocks'].values():
+                rocks = [(it['rock'], bool(it.get('slots'))) for it in items if it.get('slots')]
+                self.assertEqual(len(rocks), len(set(rocks)))
 
 
 if __name__ == '__main__':

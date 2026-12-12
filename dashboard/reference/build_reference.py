@@ -631,6 +631,58 @@ def find_provider_presets(game, preset_guids):
     return found
 
 
+def find_slot_presets(game, paks, slot_guids):
+    """{container (lower, backslashes): sorted slot preset names} for every container in `paks` one of whose entities
+    names a slot preset (`slot_guids`: GUID -> name) by its HarvestableComponent's `multiConfigRef`. The entity data
+    sits in the container's `entdata/*.entxml` files (CryXmlB, the GUID as text after `SubHarvestableMultiConfigRef`;
+    T655 scanned every container in Data.p4k and found every binding there)."""
+    found = {}
+    for key in sorted(paks):
+        base, inner = game.arc.socpak_files(key)
+        if not inner:
+            continue
+        hits = set()
+        for iname, ie in sorted(inner.items()):
+            if not iname.endswith('.entxml'):
+                continue
+            body = game.arc.socpak_read(base, ie)
+            if b'SubHarvestableMultiConfigRef' not in body:
+                continue
+            for m in GUID_RE.finditer(body):
+                g = m.group(0).decode()
+                if g in slot_guids:
+                    hits.add(slot_guids[g])
+        if hits:
+            found[key] = sorted(hits)
+    return found
+
+
+def slot_inside(pak):
+    """What a container that binds a slot preset is, by the folder it sits in: "cave" (`\\cave\\`), "station"
+    (`\\station\\`), else "location" [game: the container's path]."""
+    return 'cave' if '\\cave\\' in pak else 'station' if '\\station\\' in pak else 'location'
+
+
+def slot_places(game, ents, locs, slot_info):
+    """{place code: {slot preset: set of `slot_inside` words}}: where the hierarchy puts each container that binds a
+    slot preset holding a rock (`slot_info`'s keys), by `container_places` (the nearest star-map record above the
+    container, at every place the container is used)."""
+    slot_guids = {r['guid']: short_record(r['name']) for r in game.dc.records
+                  if r['struct'] == SLOT_PRESET_STRUCT and short_record(r['name']) in slot_info}
+
+    def code_of_ent(e):
+        a = locs.by_guid.get(e['smr']) if e['smr'] else None
+        return a['code'] if a and a['code'] in locs.places else None
+
+    cplaces = container_places(ents, code_of_ent)
+    members = defaultdict(lambda: defaultdict(set))
+    for pak, names in find_slot_presets(game, cplaces, slot_guids).items():
+        for code in cplaces.get(pak, ()):
+            for name in names:
+                members[code][name].add(slot_inside(pak))
+    return {code: dict(v) for code, v in members.items()}
+
+
 # =========================================================================== locations
 STAR_SYSTEM = {'StantonStar': 'Stanton', 'PyroStar': 'Pyro', 'NyxStar': 'Nyx'}
 LPOINT_RE = re.compile(r'^((?:Stanton|Pyro)\d+)_L(\d)$')
@@ -1304,8 +1356,80 @@ def build_ores(game, locs, ents, presets_by_pak):
                 spot_members[code].update(presets)
             else:
                 unplaced.append((pak, presets))
-    extra = {'clustering': clustering, 'salvage': dict(salvage), 'salvage_clusters': salvage_clusters}
+    extra = {'clustering': clustering, 'salvage': dict(salvage), 'salvage_clusters': salvage_clusters,
+             'slot_info': slot_preset_mixes(dc, rocks, harvest_to_rock)}
     return elements, rocks, preset_info, cluster_defs, spot_members, unplaced, extra
+
+
+# Slot presets (T655): rocks a location places in its own harvestable slots, inside a station, a cave or a
+# facility, rather than through a HarvestableProviderPreset. A SubHarvestableMultiConfigRecord picks a config per
+# slot by the slot's tags; a config is written in the record (SubHarvestableConfigSingleManual) or names a
+# SubHarvestableConfigRecord (SubHarvestableConfigSingleRef) [game]. Which tag each slot of a place carries, and so
+# how many slots hold a rock, is in the place's entity data, which is not read: a rock's share is of the slots of
+# its own config.
+SLOT_PRESET_STRUCT = 'SubHarvestableMultiConfigRecord'
+SLOT_PRESET_SKIP = re.compile(r'test', re.I)
+
+
+def slot_config_items(cfg, rocks, harvest_to_rock):
+    """[(rock, share)] of one SubHarvestableConfig: each mineable rock (a key of `rocks`) its slots can hold, with
+    its weight over the config's total (every harvestable with a weight above zero counts, rock or not)."""
+    rows = []
+    for h in (cfg or {}).get('subHarvestables') or []:
+        if not h or isinstance(h.get('relativeProbability'), bool):
+            continue
+        rp = h.get('relativeProbability')
+        if not isinstance(rp, (int, float)) or rp <= 0:
+            continue                    # a weight of 0 means it never spawns there
+        rock = harvest_to_rock.get(h.get('harvestable')) or (
+            short_record(h['harvestableEntityClass']) if h.get('harvestableEntityClass') else None)
+        rows.append((rock, rp))
+    tot = sum(rp for _r, rp in rows) or 1.0
+    return [(rock, rp / tot) for rock, rp in rows if rock in rocks]
+
+
+def slot_preset_mixes(dc, rocks, harvest_to_rock):
+    """{slot preset: {mode: [{'ore', 'rock', 'share', 'slots'}]}} for every SubHarvestableMultiConfigRecord (test
+    records left out) one of whose configs can put a mineable rock in a slot. `share` is the rock's share of the
+    slots of its config (the largest where several configs hold it); `slots` names those configs, as the record
+    names them ("Sadaryx minable"). The mode is the rock's (hand, vehicle or ship)."""
+    refs = {}
+
+    def ref_config(name):
+        if name not in refs:
+            refs[name] = (dc.record(name, 5) or {}).get('subConfig')
+        return refs[name]
+
+    out = {}
+    for r in dc.records:
+        if r['struct'] != SLOT_PRESET_STRUCT or SLOT_PRESET_SKIP.search(r['name']):
+            continue
+        mc = (dc.record(r, 7) or {}).get('multiConfig') or {}
+        configs = [('default', mc.get('defaultConfig'))] + [
+            (tc.get('name') or '', tc.get('subConfig')) for tc in mc.get('taggedConfigs') or [] if tc]
+        best = {}
+        for name, sc in configs:
+            if not sc:
+                continue
+            if sc.get('_type') == 'SubHarvestableConfigSingleManual':
+                cfg = sc.get('subConfigManual')
+            elif sc.get('_type') == 'SubHarvestableConfigSingleRef' and sc.get('subConfigRef'):
+                cfg = ref_config(sc['subConfigRef'])
+            else:
+                continue
+            for rock, share in slot_config_items(cfg, rocks, harvest_to_rock):
+                b = best.setdefault(rock, {'share': share, 'slots': set()})
+                b['share'] = max(b['share'], share)
+                b['slots'].add(name)
+        if not best:
+            continue
+        mix = {}
+        for rock, b in best.items():
+            mix.setdefault(rocks[rock]['mode'], []).append(
+                {'ore': rocks[rock]['ore'], 'rock': rock, 'share': r3(b['share']), 'slots': sorted(b['slots'])})
+        out[short_record(r['name'])] = {m: sorted(v, key=lambda x: (-x['share'], x['ore'], x['rock']))
+                                        for m, v in sorted(mix.items())}
+    return out
 
 
 def not_always(value):
@@ -1316,9 +1440,85 @@ def not_always(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value < 100
 
 
-def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots, clustering=None):
+def only_unplaced(slot_info, preset_info):
+    """`slot_info` with only the rocks of ores that no provider preset's mix holds, and only the slot presets left
+    with a rock (T655). A slot's share counts the slots of one config, not the spawns of a place, so it is not set
+    beside a spawn share: an ore the spawn tables place keeps only those places (Aphorite, Hadanite, Janalite and
+    Dolivine are in many cave, facility and station slot presets too, which are left out [game, T655])."""
+    placed = {it['ore'] for mix in preset_info.values() for items in mix.values() for it in items}
+    out = {}
+    for name, mix in slot_info.items():
+        kept = {m: [it for it in items if it['ore'] not in placed] for m, items in mix.items()}
+        kept = {m: items for m, items in kept.items() if items}
+        if kept:
+            out[name] = kept
+    return out
+
+
+def on_starmap(dc, code):
+    """Whether a place's star-map record is shown on the star map and in the world (neither hideInStarmap nor
+    hideInWorld) [game]; True when the record cannot be read."""
+    d = dc.record('StarMapObject.' + code, 0) or {}
+    return not (d.get('hideInStarmap') or d.get('hideInWorld'))
+
+
+def add_slot_spots(spots, places, slot_members, shown):
+    """The spots of the places whose slot presets hold a rock (T655), added to `spots` in place. A place on the star
+    map (`shown(code)`) is a spot of its own, keyed by its place id: a provider spot already there takes the slot
+    presets into its `mixes`. The places off the star map are grouped by system and slot presets into one spot,
+    "<name>s in <system>, off the star map (<n>)". Each new spot has `placed` "slots" and `on_starmap`; every spot
+    with a slot preset has `slot_inside` (slot preset -> the `slot_inside` words of its containers there).
+    `slot_members`: place code -> {slot preset: words}."""
+    def take_inside(s, presets):
+        si = s.setdefault('slot_inside', {})
+        for name, words in presets.items():
+            si[name] = sorted(set(si.get(name, [])) | set(words))
+
+    hidden = defaultdict(list)
+    for code, presets in sorted(slot_members.items()):
+        p = places[code]
+        if not shown(code):
+            hidden[(tuple(sorted(presets)), p['system'])].append(code)
+            continue
+        sid = p['place']
+        if sid in spots:
+            spots[sid]['mixes'] = sorted(set(spots[sid]['mixes']) | set(presets))
+            spots[sid]['on_starmap'] = True
+            take_inside(spots[sid], presets)
+            continue
+        spots[sid] = {'name': p['name'], 'kind': p['kind'], 'body': p['body'], 'planet': None, 'system': p['system'],
+                      'places': [sid], 'mixes': sorted(presets), 'src': 'game', 'placed': 'slots', 'on_starmap': True}
+        take_inside(spots[sid], presets)
+    for (presets, system), codes in sorted(hidden.items()):
+        names = sorted(set(places[c]['name'] for c in codes))
+        words = names[0].split()
+        for n in names[1:]:                 # the words every name starts with ("QV Breaker Station")
+            w = n.split()
+            k = 0
+            while k < min(len(words), len(w)) and words[k] == w[k]:
+                k += 1
+            words = words[:k]
+        label = (' '.join(words) + 's') if words else 'Places'
+        name = '%s in %s, off the star map (%d)' % (label, system, len(codes))
+        sid = base = slug(name)
+        n = 2
+        while sid in spots:
+            sid = '%s-%d' % (base, n)
+            n += 1
+        spots[sid] = {'name': name, 'kind': places[codes[0]]['kind'] if len({places[c]['kind'] for c in codes}) == 1
+                      else 'places', 'body': places[codes[0]]['body'] if len({places[c]['body'] for c in codes}) == 1
+                      else None, 'planet': None, 'system': system, 'places': sorted(places[c]['place'] for c in codes),
+                      'mixes': list(presets), 'src': 'game', 'placed': 'slots', 'on_starmap': False}
+        for c in codes:
+            take_inside(spots[sid], slot_members[c])
+
+
+def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots, clustering=None,
+                  slot_members=None, slot_info=None):
     """Spots (grouping asteroid bases), found-lists, look-alikes and quality per ore. `clustering`
-    maps a cluster preset to its probabilityOfClustering as the record gives it."""
+    maps a cluster preset to its probabilityOfClustering as the record gives it. `slot_members` (place code -> slot
+    presets) and `slot_info` (slot preset -> rock mix) add the places whose own slots hold a rock (T655): their found
+    entries carry `slots`, the slot configs that hold the rock, and `on_starmap`."""
     dc = game.dc
     clustering = clustering or {}
     places = locs.places
@@ -1345,11 +1545,25 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
         if 'planet' not in s:          # a hand spot's planet: its body, when that is a planet of its system
             pc = locs.planet_named(s.get('body'), s.get('system'))
             spots[sid]['planet'] = locs.smo[pc]['name'] if pc else None
+    slot_info = only_unplaced(slot_info or {}, preset_info)
+    add_slot_spots(spots, places, {c: {p: w for p, w in ps.items() if p in slot_info}
+                                   for c, ps in (slot_members or {}).items() if any(p in slot_info for p in ps)},
+                   lambda code: on_starmap(dc, code))
+    mixes_info = dict(preset_info)
+    mixes_info.update(slot_info)
     for s in spots.values():
         s['rocks'] = {}
+        in_slots = set()                # (mode, rock) already listed from a slot preset of this spot
         for mix in s['mixes']:
-            for mode, items in sorted(preset_info.get(mix, {}).items()):
-                s['rocks'].setdefault(mode, []).extend(dict(it, mix=mix) for it in items)
+            for mode, items in sorted(mixes_info.get(mix, {}).items()):
+                for it in items:
+                    if it.get('slots'):
+                        # two slot presets of one place holding the same rock are one place for it, not two
+                        if (mode, it['rock']) in in_slots:
+                            continue
+                        in_slots.add((mode, it['rock']))
+                        it = dict(it, inside=s.get('slot_inside', {}).get(mix, []))
+                    s['rocks'].setdefault(mode, []).append(dict(it, mix=mix))
     # found-lists per ore, and which spots carry each rock
     rock_spots = defaultdict(set)
     found = defaultdict(list)
@@ -1359,9 +1573,13 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
                 rock_spots[it['rock']].add(sid)
                 if it.get('cluster'):
                     rocks[it['rock']]['clusters'][it['cluster']] = cluster_defs[it['cluster']]
-                found[it['ore']].append({'spot': sid, 'name': s['name'], 'mode': mode,
-                                         'setting': rocks[it['rock']]['setting'], 'share': it['share'],
-                                         'rock': it['rock'], 'src': s['src']})
+                f = {'spot': sid, 'name': s['name'], 'mode': mode, 'setting': rocks[it['rock']]['setting'],
+                     'share': it['share'], 'rock': it['rock'], 'src': s['src']}
+                if it.get('slots'):
+                    f['slots'] = it['slots']
+                    f['inside'] = it.get('inside', [])
+                    f['on_starmap'] = s.get('on_starmap', True)
+                found[it['ore']].append(f)
     # Scan readings and look-alikes, for ship rocks only: "reading = signature x rocks in the cluster"
     # is attested for a ship's scanner [ref]; for ROC and hand rocks it is not, so none is computed.
     # A rock whose cluster preset does not always cluster also reads alone: its bare signature, at 1.
@@ -5106,8 +5324,11 @@ def main(argv=None):
     # ---- ores
     ho = hand['ores']
     hand_spots = ho.get('spots') or {}
+    slot_info = ore_extra.get('slot_info') or {}
+    slot_members = slot_places(game, ents, locs, slot_info) if slot_info else {}
+    print('  places with a slot preset that holds a rock: %d' % len(slot_members))
     ores, spots = assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots,
-                                ore_extra['clustering'])
+                                ore_extra['clustering'], slot_members, slot_info)
     for k, v in (ho.get('ores') or {}).items():
         ores.setdefault(k, {}).update(v)          # field-level: hand fields replace generated ones
     hand_keys['ores'] = set((ho.get('ores') or {}).keys())
@@ -5123,7 +5344,14 @@ def main(argv=None):
                   'draw is a normal distribution clipped at `min`..`max`, applied to the composition parts with '
                   'quality_scale 1.0 and scaled down for the others. `found` lists the spots where the ore has its '
                   'own rock, with that rock\'s share of the spawns there; `traces` lists other ores\' rocks that '
-                  'contain it. `spots` (below) gives the full rock mix of each place. Each clusters[] entry '
+                  'contain it. A `found` entry with `slots` is a place whose own harvestable slots hold the rock '
+                  '(a slot preset bound in a container there, listed only for an ore no spawn table places): '
+                  '`slots` names the slot configs that hold it, `share` is its share of those configs\' slots '
+                  '(how many slots a place has is not read), `inside` says what the container is ("cave", '
+                  '"station" or "location", by its folder) and `on_starmap` whether the place\'s star-map record '
+                  'is shown (false: hidden on the map and in the world) [game]; such a spot has `slot_inside`, and '
+                  'one made for its slots `placed` "slots" and `on_starmap`. '
+                  '`spots` (below) gives the full rock mix of each place. Each clusters[] entry '
                   'also has `clustering`, the cluster preset\'s probabilityOfClustering as the record gives it '
                   '(its scale is not stated); a ship rock whose value is under 100 does not always come in a '
                   'cluster, and then `alone` gives the reading of the rock on its own (`scan` = signature) '
