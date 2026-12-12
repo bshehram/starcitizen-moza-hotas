@@ -116,7 +116,7 @@ def main(argv=None):
                                                 "a CSV's frames neither GPU-bound nor waiting read as unknown)")
     frl = fsub.add_parser("last", help="the newest run's lines of data/frames/readings.jsonl, as a table")
     frc = fsub.add_parser("compare", help="what counts as a real gain, grouped by system, kind of place, seat or "
-                                          "foot and ship, every run's seconds pooled (PERFORMANCE.md decision 6); "
+                                          "foot, ship and activity, every run's seconds pooled (PERFORMANCE.md decision 6); "
                                           "`places`, or a place code, for the verdicts place by place")
     frc.add_argument("code", nargs="?", help="a place code, or `places` for every place (default: the grouped table)")
     for p in (frr, frl, frc):

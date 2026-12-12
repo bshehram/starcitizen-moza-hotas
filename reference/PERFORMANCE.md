@@ -22,8 +22,9 @@ reasoning that no capture has confirmed yet.
 
 - **Done:** the tools are installed; the game's settings and logs are read (below). The reading
   helper and the automatic capture are built and live (the dashboard's switch on since 2026-12-11).
-  The comparison by group (decision 6, `frames compare`) is built (2026-12-12); tagging each second
-  with the activity (on-foot combat, EVA, mining) is not.
+  The comparison by group (decision 6, `frames compare`) is built (2026-12-12), and the same day
+  each group was split by **activity** too (mining, flying, EVA, on-foot combat, jump-point
+  transit and the rest: *Reading a capture*).
 - **Decided (2026-12-11):** the first five questions in *Decisions for the owner* are answered
   (the sixth, judging by group, is the owner's own of 2026-12-12). The
   owner wants the work as automatic as possible: the dashboard captures every session by itself, and
@@ -74,6 +75,36 @@ reasoning that no capture has confirmed yet.
   call. Every group read GPU-bound, capped 0 %. The next change waits for that call. The medians
   are read from 5 % bands (*The two helpers*, A3), so a change under about 5 % is inside the
   reading's own step.
+- **Change 2 read again with the activity rows (2026-12-12, the same four runs): still no real gain
+  where like meets like.** `[seen, the dashboard's reading]`, median frame time before and after:
+  - *Nyx stations, in a seat*, **flying**: 18.4 to 16.7 ms (-9 %; 500 s in two runs before, 153 s in
+    two after) against noise of 18 %: no gain shown. **Seated, rig idle** there: 18.4 to 17.5 ms
+    (-5 %; 126 s, 84 s).
+  - *No place, in a seat*, **seated, rig idle** (hands off between places, quantum travel among it),
+    the largest row with two runs on each side: 14.4 to 15.1 ms (+5 %; 574 s, 918 s): no gain shown.
+  - **Jump-point transits** (a group of their own): 16.7 to 17.5 ms (+5 %; 101 s in one transit
+    before, the C8R Pisces; 194 s in two after, the Pisces at 16.7 ms and the Golem Teach's Special
+    at 24.7 ms): no gain shown, on one run a side.
+  - *Stanton stations, in a seat*, **flying**: 21.3 to 16.7 ms (-22 %) against noise of 32 %: no gain
+    shown. *Stanton stations, on foot, other*: -36 %, the real gain of the reading by group, still
+    on one run a side at different stations.
+  - The two states did different things: the baseline's play was the search jobs (2,540 s of
+    **EVA** at mission sites, none after), the DLSS runs' Idea for Isaac (444 s of **on-foot combat
+    job**, none before) and mining at Adir (1,620 s **mining** and 697 s **scanning**, none before).
+    None of those activities has seconds on both sides, so none can speak for or against the change.
+
+  The call is unchanged: no group shows a real gain with the same activity on both sides.
+- **Change 5 made (2026-12-12, about 11:45 AM, on the owner's word): Motion Blur, Film Grain and
+  Chromatic Aberration off,** while change 2 is still being measured: two changes stacked, the
+  owner's choice. `MotionBlur`, `FilmGrain` and `ChromaticAberration` 0 were written to
+  `attributes.xml` with the game closed; all three were absent before, the game's default, on
+  `[game, the table above]`; a dated copy is kept outside the game's folders. `frames compare`
+  counts the three as **one change, "film effects"** (*What counts as a real gain*), so from the
+  next session on it judges the newest state, DLSS with the film effects off, against the
+  **DLSS-only state** (the 7:27 and 9:36 AM runs): that is change 5 alone. Change 2 stays judged
+  against the TSR baseline from its own two runs (the two readings above); `frames compare` judges
+  only the two newest states, so it no longer prints that comparison once a change-5 run exists.
+  The next session's first check: the three values held after the quit.
 
 ## Rules for this work
 
@@ -82,7 +113,8 @@ reasoning that no capture has confirmed yet.
 - The owner follows no steps in the game. What the plan asks of them in a session is at most "press
   the capture key here, and once more there". The place, the ship, the time and the settings are
   read afterward from the capture file, `Game.log` and the game's settings file.
-- One change at a time, each judged within the same group (decision 6).
+- One change at a time, each judged within the same group (decision 6). Change 5's three film
+  effects are one change in the plan, and `frames compare` counts them as one.
 - The GPU's power limit stays at its default, and the BIOS stays as it is.
 - A PC-level setting (Windows, the GPU driver's control panel, a user group) is a proposal for the
   owner and their kit, never a step for Claude.
@@ -275,6 +307,43 @@ A run is still read place by place (`frames read`, `frames last`), but places ar
 **groups** (decision 6): every second at the stations of one system, in a seat or on foot, and in
 which ship, counts together, whichever station it was (*What counts as a real gain*).
 
+**Activity** (the owner's words of 2026-12-12; `activity_at` in `dashboard/scdash/frames.py`):
+inside each group, after the ship rows, a row per activity, every ship pooled, so a verdict
+compares like with like. Each second gets the first that fits:
+
+- **Jump-point transit:** from a press of the MTQ's "FD" key (*Jump Drive - Request Jump*) to the
+  run's first place in another star system, within 300 s. The log has no line for the tunnel
+  itself `[seen: 2026-12-12, nothing between the request and the arrival]`, so the span starts at
+  the request. Its seconds form a group of their own, **jump-point transits (between systems)**,
+  whatever the gateway. The three seen lasted 101, 97 and 98 s `[seen, the dashboard's reading]`.
+- **In a seat:** the operator mode the dashboard showed (the recording's `page` lines): **mining**,
+  **salvage** or **scanning** in those modes. **Ship combat** in Guns or Missile mode with a fire
+  press (trigger stages 1 and 2, missile launch) within 60 s either side. Otherwise **flying** when
+  a strafe, reverse or boost press, or the stick, twist or throttle moving, falls within 10 s either
+  side, else **seated, rig idle** (hands off: parked, waiting, quantum travel). In Mining mode the
+  mode alone counts: the laser's fire is a toggle, so its presses do not show when it is on.
+- **On foot:** a **combat job** in progress (Ship In Distress, Idea for Isaac, a stronghold: the owner's list;
+  and Moraine Data Retrieval, the Moraine asteroid base's job `[inferred]`), then **EVA** (the game's telemetry says so directly), then a
+  **search job** in progress (Missing Mining Team, Crew Hasn't Checked In, Missing Persons), then
+  **on foot, other** (the telemetry's on foot). A job counts only away from a station or a city:
+  walking a station with a job open is not the job's work. The jobs come from the session log's
+  contracts, from the accept to the end (one with no end runs to the log's end).
+- **Activity unknown:** anything the sources do not show: no recording for the run, the telemetry
+  silent, a seat not known. Never a guess.
+
+The sources are the dashboard's session recording of the run (`dashboard/data/record/`: the rig's
+presses and axis movements, the telemetry's locomotion, the page's operator mode), the session log
+and the run's own place lines. The Xbox controller's presses are not recorded (the dashboard reads
+only whether the pad is there), so the telemetry's locomotion stands in for it.
+
+**The windows were checked against the recordings `[seen, 2026-12-12]`:** of the 4,059 gaps between
+the rig's fly inputs in every recording on disk (December 4 to 12), 86 % were under 10 s, and the
+long ones carry the time (48,320 s in gaps of a minute or more against 5,274 s in gaps of 20 s to a
+minute), so a window of 10 s bridges the short pauses of active flying; at 30 s the share of seated
+time read as flying rises by about a quarter (from 46 to 58 % in one run). The fire window of 60 s
+could not be checked: no recording has a fire press in Guns or Missile mode (923 in Mining mode; 32
+with the mode shown as not known, 31 of them in the Idea for Isaac session; 167 with no mode shown).
+
 **Two more signs to look for:**
 
 - Frame times that bunch at whole multiples of the screen's refresh interval, with a large capped
@@ -298,7 +367,12 @@ what is streaming in), so a single better number proves nothing.
   foot outside the ship (448 s in the Moraine base on 2026-12-12 with the M80's open `[seen]`). Every second a
   run spent in a row counts, in every run of the same settings, so a group's verdict firms up as
   sessions add to it. Which station it was does not count: the stations share their assets, and
-  what differs between them is the server's player load, which pooling averages out.
+  what differs between them is the server's player load, which pooling averages out. Inside each
+  situation a row per **activity** (*Reading a capture*) compares what the owner was doing with the
+  same activity before the change.
+- **One change, or one set.** Two states that differ in more than one setting are "more than one
+  change", never judged, except the three film effects (change 5: `MotionBlur`, `FilmGrain`,
+  `ChromaticAberration`), which count as one change, "film effects" (the lead's call of 2026-12-12).
 - **The noise comes first.** The noise of a row is the largest difference in median frame time
   between the runs before the change that spent a minute or more in it, as a share of the larger.
   With one such run, its two halves stand in. It is never taken as less than 5 %.
@@ -410,10 +484,12 @@ rules, used by the command line and by the service):
 - **H5.** `python dashboard/scdash.py frames compare` applies *What counts as a real gain* by group
   (decision 6), between the two newest states of the settings, from the run files themselves: per
   group, the row in a seat, on foot and seat not known, each with every ship pooled, and under each
-  a row per ship; each row with its seconds and runs on both sides, the median frame time and the
+  a row per ship, then a row per activity (*Reading a capture*), with the jump-point transits a
+  group of their own; each row with its seconds and runs on both sides, the median frame time and the
   1 % low before and after, the change, the noise and "real gain", "loss shown", "no gain shown",
-  "not enough samples" or "more than one change". The ships come from the session logs in the
-  game's `logbackups` folder. `frames compare places` and `frames compare <code>` still give the
+  "not enough samples" or "more than one change". The ships and the jobs come from the session
+  logs in the game's `logbackups` folder, the rest of the activity from the dashboard's recording
+  of the run (`dashboard/data/record/`). `frames compare places` and `frames compare <code>` still give the
   verdicts place by place from the readings file (the rule before decision 6). `frames last`
   prints the newest run's readings.
 - **H6.** Its tests run on small invented data: one frame per reading, both CSV spellings, a file
@@ -454,7 +530,7 @@ Each is asked once, the recommendation first. An answer goes into this table.
 | 3 | Build the reading helper? | **Yes.** One Worker stage. Every capture is then read the same way, and the comparisons are a command instead of a script written each time. | *No:* Claude reads each capture with a throwaway script by the same rules; slower, and easier to get subtly different between sessions. | **Yes** (the owner, 2026-12-11). |
 | 4 | Build the automatic capture? | **Yes, started by the dashboard's service when it sees the game start,** and switched off in its configuration once the plan is done. No key presses at all, every session counts, and places are matched from the log. | *A small task of its own at sign-in:* one more thing that starts with Windows. *No, the capture key only:* nothing new runs during play; two presses a session, and about two sessions per change. | **Yes, started by the dashboard's service,** as a switch in the dashboard's settings pop-up that is **on by default** (the owner, 2026-12-11). |
 | 5 | May the capture app run during play? | **Yes, for the sessions that capture.** It is one more program beside the game, the same in every capture, so the comparisons hold. | *No:* the console tool instead, with an administrator prompt at its start before each session. | **Automate as much as possible:** the dashboard captures by itself and Claude reads it, so the owner presses nothing and starts nothing (the owner, 2026-12-11). The capture app and its key are the fallback only. |
-| 6 | Judge by place or by group? (raised by the owner, 2026-12-12) | Asked by the owner, not by the plan. | *By single place*, the rule until then: a station with many players on the server reads slower than an empty one for reasons no setting touches, and each place gathers few samples. | **By group, with more samples per group** (the owner, 2026-12-12, about 11:17 to 11:22 AM, in short): there is no difference on the client side between Port Tressler, the Stanton Gateway on the Nyx side and MIC-L5; the station interiors are all very similar, slightly different layouts of the same assets, and what differs is how many players are there; so group by system and kind ("Stanton stations", "Pyro stations"), and the more samples a group has the better. What does matter is **what they are in**: the cockpit of the M80 against the Golem's, being inside the Liberator against flying it, because the client draws a different model and interior. The owner also asked that the **activity** be accounted for (on-foot combat in the Ship in Distress and asteroid-base missions, EVA in the Missing Mining Team searches, which much of the recorded play was), and flying through the gateways' wormholes between Stanton, Nyx and Pyro, which is heavy on the GPU; that tagging is not built yet. **In a seat and on foot as separate rows** inside a group are the lead's call, open to the owner's change. |
+| 6 | Judge by place or by group? (raised by the owner, 2026-12-12) | Asked by the owner, not by the plan. | *By single place*, the rule until then: a station with many players on the server reads slower than an empty one for reasons no setting touches, and each place gathers few samples. | **By group, with more samples per group** (the owner, 2026-12-12, about 11:17 to 11:22 AM, in short): there is no difference on the client side between Port Tressler, the Stanton Gateway on the Nyx side and MIC-L5; the station interiors are all very similar, slightly different layouts of the same assets, and what differs is how many players are there; so group by system and kind ("Stanton stations", "Pyro stations"), and the more samples a group has the better. What does matter is **what they are in**: the cockpit of the M80 against the Golem's, being inside the Liberator against flying it, because the client draws a different model and interior. The owner also asked that the **activity** be accounted for (on-foot combat in the Ship in Distress and asteroid-base missions, EVA in the Missing Mining Team searches, which much of the recorded play was), and flying through the gateways' wormholes between Stanton, Nyx and Pyro, which is heavy on the GPU; built the same day as the activity rows of *Reading a capture*, with the jump-point transits a group of their own. **In a seat and on foot as separate rows** inside a group are the lead's call, open to the owner's change. |
 
 **Decided by the Architect, open to change:** the two thresholds and the 60 % rule in *Reading a
 capture*; the gain rule's 10 %, 20 % and 5 %; captures of 180 seconds; the busy groups before the

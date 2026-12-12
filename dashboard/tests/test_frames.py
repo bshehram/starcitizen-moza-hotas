@@ -792,8 +792,9 @@ def runs_of(specs, ships=None):
     return out
 
 
-def row_of(result, system, kind, seat, ship=None):
-    found = [r for r in result["rows"] if (r["system"], r["kind"], r["seat"], r["ship"]) == (system, kind, seat, ship)]
+def row_of(result, system, kind, seat, ship=None, activity=None):
+    found = [r for r in result["rows"]
+             if (r["system"], r["kind"], r["seat"], r["ship"], r.get("activity")) == (system, kind, seat, ship, activity)]
     return found[0] if found else None
 
 
@@ -869,8 +870,9 @@ class GroupCompare(unittest.TestCase):
         self.assertEqual(row_of(res, "Stanton", "stations", True, "Drake Golem")["after"]["seconds"], 60)
         self.assertEqual(row_of(res, "Stanton", "stations", False, "no ship channel open")["after"]["seconds"], 90)
         self.assertEqual(row_of(res, "Stanton", "stations", None)["after"]["seconds"], 30)
-        self.assertEqual([r["ship"] for r in res["rows"] if r["seat"] is None], [None])   # no ship row without a seat
-        order = [(r["seat"], r["ship"]) for r in res["rows"]]
+        self.assertEqual([r["ship"] for r in res["rows"] if r["seat"] is None and r["activity"] is None],
+                         [None])                                                       # no ship row without a seat
+        order = [(r["seat"], r["ship"]) for r in res["rows"] if r["activity"] is None]
         self.assertEqual(order, [(True, None), (True, "Drake Golem"), (True, "Origin M80"),
                                  (False, None), (False, "no ship channel open"), (None, None)])
 
@@ -960,6 +962,189 @@ class Grouped(Folder):
         res, notes = frames.grouped(d, TABLE, live=self.folder())          # no log: no ship named
         self.assertIn("ships read from the session logs for 0 of 1 runs", notes)
         self.assertIsNotNone(row_of(res, "Stanton", "stations", True, "unknown ship"))
+
+def rec_of(start, end, rig=True, loco=(), op=(), presses=(), moving=()):
+    """A recording as `read_recording` returns it, from (time, word) marks, ((device, button), t) presses
+    and (start, end) axis spans."""
+    pr = {}
+    for key, t in presses:
+        pr.setdefault(key, []).append(t)
+    return {"start": start, "end": end, "rig": rig, "loco": list(loco), "op": list(op),
+            "presses": {k: sorted(v) for k, v in pr.items()}, "moving": sorted(moving)}
+
+
+FD = ("MTQ", 9)
+TRIGGER = ("AB6", 1)
+STRAFE = ("AB6", 25)
+
+
+class Activity(Folder):
+    def at(self, t, seat, kind, rec=None, jobs=None, where=()):
+        return frames.activity_at(t, seat, kind, frames.activity_source(rec, jobs, where, TABLE))
+
+    def test_read_recording_takes_the_recorders_lines(self):
+        d = self.folder()
+        ms = T0 * 1000
+        lines = [{"t": ms, "m": 0, "k": "head", "v": 1, "rig": "on"},
+                 {"t": ms + 1000, "k": "tel", "r": {"locomotion": "SEATED", "speed_mps": 3}},
+                 {"t": ms + 1500, "k": "tel", "r": {"speed_mps": 4}},
+                 {"t": ms + 2000, "k": "page", "op": "MINING"},
+                 {"t": ms + 2500, "k": "page", "view": "x"},
+                 {"t": ms + 3000, "k": "btn", "d": "AB6", "b": 1, "v": 1},
+                 {"t": ms + 3100, "k": "btn", "d": "AB6", "b": 1, "v": 0},
+                 {"t": ms + 4000, "k": "axis", "d": "AB6", "a": "X", "s": 1},
+                 {"t": ms + 6000, "k": "axis", "d": "AB6", "a": "X", "s": 0, "pos": 0.5},
+                 {"t": ms + 7000, "k": "axis", "d": "MTQ", "a": "X", "s": 1},          # the camera stick: not flying
+                 {"t": ms + 8000, "k": "axis", "d": "MTQ", "a": "RY", "s": 1},         # still moving at the end
+                 {"t": ms + 9000, "k": "tel", "r": {"locomotion": None}},
+                 {"t": ms + 10000, "k": "end"}]
+        path = d / "run-r.jsonl"
+        write_lines(path, lines, tail='{"t": 1, "k": "bt')                          # a line cut short
+        rec = frames.read_recording(path)
+        self.assertEqual((rec["start"], rec["end"], rec["rig"]), (T0, T0 + 10, True))
+        self.assertEqual(rec["loco"], [(T0 + 1, "SEATED"), (T0 + 9, None)])
+        self.assertEqual(rec["op"], [(T0 + 2, "MINING")])
+        self.assertEqual(rec["presses"], {("AB6", 1): [T0 + 3]})
+        self.assertEqual(rec["moving"], [(T0 + 4, T0 + 6), (T0 + 8, T0 + 10)])
+        lines[0]["rig"] = "off"
+        write_lines(path, lines[:-1])                                                  # no end line: the last line's time
+        rec = frames.read_recording(path)
+        self.assertEqual((rec["rig"], rec["end"]), (False, T0 + 9))
+
+    def test_in_a_seat_the_mode_then_fire_then_the_rig_decide(self):
+        rec = rec_of(T0, T0 + 1000, op=[(T0, "MINING"), (T0 + 100, "SCN"), (T0 + 200, "GUN"), (T0 + 400, "?"),
+                                        (T0 + 900, "SALV")],
+                     presses=[(TRIGGER, T0 + 300), (STRAFE, T0 + 500)], moving=[(T0 + 600, T0 + 620)])
+        cases = {50: "mining", 150: "scanning", 250: "ship combat", 360: "ship combat", 361: "seated, rig idle",
+                 505: "flying", 510: "flying", 511: "seated, rig idle", 590: "flying", 589: "seated, rig idle",
+                 630: "flying", 631: "seated, rig idle", 950: "salvage", 1001: "activity unknown"}
+        for dt, word in cases.items():
+            self.assertEqual(self.at(T0 + dt, True, "outposts", rec), word, dt)
+        rec["rig"] = False                                     # the rig not recorded: flying or idle not shown
+        self.assertEqual(self.at(T0 + 505, True, "outposts", rec), "activity unknown")
+        self.assertEqual(self.at(T0 + 50, True, "outposts", rec), "mining")
+        self.assertEqual(self.at(T0 + 50, True, "outposts", None), "activity unknown")
+        self.assertEqual(self.at(T0 + 50, None, "outposts", rec), "activity unknown")
+
+    def test_on_foot_the_job_and_the_telemetry_decide_and_not_at_a_station_or_city(self):
+        rec = rec_of(T0, T0 + 1000, loco=[(T0, "ON_FOOT"), (T0 + 100, "EVA"), (T0 + 200, "ON_FOOT")])
+        jobs = [(T0 + 150, T0 + 250, "search"), (T0 + 300, T0 + 400, "combat"), (T0 + 120, T0 + 180, "combat")]
+        cases = {(50, "outposts"): "on foot, other", (110, "mission sites"): "EVA",
+                 (130, "mission sites"): "on-foot combat job", (190, "mission sites"): "EVA",
+                 (220, "mission sites"): "on foot, search job", (220, "stations"): "on foot, other",
+                 (350, "outposts"): "on-foot combat job", (350, "cities"): "on foot, other",
+                 (350, "no place"): "on-foot combat job", (1001, "outposts"): "activity unknown"}
+        for (dt, kind), word in cases.items():
+            self.assertEqual(self.at(T0 + dt, False, kind, rec, jobs), word, (dt, kind))
+        self.assertEqual(self.at(T0 + 50, False, "outposts", rec_of(T0, T0 + 1000)), "activity unknown")
+        self.assertEqual(self.at(T0 + 350, False, "outposts", None, jobs), "on-foot combat job")   # the log alone
+
+    def test_the_jobs_are_the_owners_lists_and_an_open_one_runs_to_the_logs_end(self):
+        k = frames.job_kind
+        for title in ("Ship In Distress", "Idea for Isaac", "Disable Outlaw Stronghold", "Moraine Data Retrieval"):
+            self.assertEqual(k(title), "combat", title)
+        for title in ("Missing Mining Team", "Crew Hasn't Checked In", "Missing Persons"):
+            self.assertEqual(k(title), "search", title)
+        self.assertIsNone(k("Ore Needs Gathering"))
+        self.assertIsNone(k(None))
+        contracts = [{"title": "Missing Mining Team", "accepted": 10.0, "ended": 20.0},
+                     {"title": "Idea for Isaac", "accepted": 30.0, "ended": None},
+                     {"title": "Ore Needs Gathering", "accepted": 1.0, "ended": 2.0},
+                     {"title": "Missing Persons", "accepted": None}]
+        self.assertEqual(frames.jobs_of(contracts, 50.0), [(10.0, 20.0, "search"), (30.0, 50.0, "combat")])
+        self.assertEqual(frames.jobs_of(contracts, None), [(10.0, 20.0, "search")])
+
+    def test_a_transit_runs_from_the_fd_press_to_a_place_in_another_system(self):
+        where = [(T0, "RR_JP_NyxPyro"), (T0 + 100, None), (T0 + 150, "pyro5c")]
+        self.assertEqual(frames.transits_of([T0 + 50], where, TABLE), [(T0 + 50, T0 + 150)])
+        self.assertEqual(frames.transits_of([T0 - 10], where, TABLE), [])                # no place at the press
+        late = [(T0, "RR_JP_NyxPyro"), (T0 + 50 + frames.JUMP_MAX + 1, "pyro5c")]
+        self.assertEqual(frames.transits_of([T0 + 50], late, TABLE), [])
+        same = [(T0, "RR_MIC_LEO"), (T0 + 50, "RR_MIC_L5")]
+        self.assertEqual(frames.transits_of([T0 + 10], same, TABLE), [])
+        rec = rec_of(T0, T0 + 1000, presses=[(FD, T0 + 50)])
+        for seat in (True, False, None):
+            self.assertEqual(self.at(T0 + 120, seat, "no place", rec, None, where), "jump-point transit")
+        self.assertEqual(self.at(T0 + 150, True, "planets and moons", rec, None, where), "seated, rig idle")
+
+    def run_with(self, name, start, settings, stretches, rec, jobs=None):
+        _h, _e, parts = frames.run_parts(run_of(name, start, settings, stretches), TABLE, None, rec, jobs)
+        return {"run": name, "start": start, "settings": settings, "parts": parts}
+
+    def test_activity_rows_split_each_situation_and_transits_are_a_group_of_their_own(self):
+        runs = []
+        for i, (name, settings, ms) in enumerate((("b0", BASE, 20.0), ("b1", BASE, 20.0), ("a0", DLSS, 15.0),
+                                                   ("a1", DLSS, 15.0))):
+            s = T0 + i * 10000
+            rec = rec_of(s, s + 400, op=[(s, "?"), (s + 100, "MINING"), (s + 200, "?")],
+                         presses=[(FD, s + 280)], moving=[(s, s + 100)])
+            runs.append(self.run_with(name, s, settings, [("pyro5c", True, 200, ms, "gpu"),
+                                                          ("RR_JP_NyxPyro", True, 100, ms, "gpu"),
+                                                          ("RR_MIC_LEO", True, 100, ms, "gpu")], rec))
+        res = frames.group_compare(runs)
+        sides = {(r["system"], r["kind"], r["ship"], r["activity"]): (r["before"]["seconds"], r["after"]["seconds"])
+                 for r in res["rows"] if r["before"] and r["after"]}
+        self.assertEqual(sides[("Pyro", "planets and moons", None, None)], (400, 400))
+        self.assertEqual(sides[("Pyro", "planets and moons", None, "flying")], (200, 200))       # 0-99 s, 2 runs
+        self.assertEqual(sides[("Pyro", "planets and moons", None, "mining")], (200, 200))       # 100-199 s: the mode wins
+        self.assertEqual(sides[("Nyx", "stations", None, "seated, rig idle")], (160, 160))
+        self.assertEqual(sides[(frames.NO_SYSTEM, frames.TRANSITS, None, "jump-point transit")], (40, 40))
+        self.assertEqual(sides[("Stanton", "stations", None, None)], (200, 200))                 # 300-400 s: the arrival
+        mining = row_of(res, "Pyro", "planets and moons", True, activity="mining")
+        self.assertEqual(mining["verdict"], "real gain")
+        order = [(r["ship"], r["activity"]) for r in res["rows"] if r["kind"] == "planets and moons"]
+        self.assertEqual(order, [(None, None), ("unknown ship", None), (None, "mining"), (None, "flying")])
+        text = frames.render_groups(res)
+        self.assertIn("\njump-point transits (between systems)\n", text)
+        self.assertIn("\n    activity: mining ", text)
+
+    def test_grouped_reads_the_recording_that_overlaps_the_run_most(self):
+        d = self.folder()
+        (d / "frames").mkdir()
+        (d / "record").mkdir()
+        write_lines(d / "frames" / "run-1.jsonl", run_of("run-1", T0, BASE, [("pyro5c", True, 100, 20.0, "gpu")]))
+        head_line = {"k": "head", "v": 1, "rig": "on"}
+        write_lines(d / "record" / "run-old.jsonl", [dict(head_line, t=(T0 - 500) * 1000),
+                                                     {"t": (T0 - 400) * 1000, "k": "end"}])
+        write_lines(d / "record" / "run-new.jsonl", [dict(head_line, t=(T0 - 5) * 1000),
+                                                     {"t": (T0 - 4) * 1000, "k": "page", "op": "MINING"},
+                                                     {"t": (T0 + 200) * 1000, "k": "end"}])
+        res, notes = frames.grouped(d / "frames", TABLE, ships={"run-1.jsonl": []})
+        self.assertIn("activity: recordings found for 1 of 1 runs (PERFORMANCE.md, *Reading a capture*)", notes)
+        self.assertEqual(row_of(res, "Pyro", "planets and moons", True, activity="mining")["after"]["seconds"], 100)
+        (d / "record" / "run-new.jsonl").unlink()
+        res, notes = frames.grouped(d / "frames", TABLE, ships={"run-1.jsonl": []})
+        self.assertIn("activity: recordings found for 0 of 1 runs (PERFORMANCE.md, *Reading a capture*)", notes)
+        self.assertEqual(row_of(res, "Pyro", "planets and moons", True, activity="activity unknown")["after"]["seconds"],
+                         100)
+
+
+class FilmEffects(unittest.TestCase):
+    EFFECTS = dict(DLSS, MotionBlur="0", FilmGrain="0", ChromaticAberration="0")
+
+    def test_the_three_film_effects_are_one_change_and_with_another_more_than_one(self):
+        specs = [("b0", T0, DLSS, [("RR_MIC_LEO", True, 100, 20.0, "gpu")]),
+                 ("b1", T0 + 1000, DLSS, [("RR_MIC_LEO", True, 100, 20.0, "gpu")]),
+                 ("a0", T0 + 5000, self.EFFECTS, [("RR_MIC_LEO", True, 100, 15.0, "gpu")])]
+        res = frames.group_compare(runs_of(specs))
+        self.assertEqual(res["change"], {"setting": "film effects (MotionBlur, FilmGrain, ChromaticAberration)",
+                                         "from": "-/-/-", "to": "0/0/0"})
+        self.assertEqual(row_of(res, "Stanton", "stations", True)["verdict"], "real gain")
+        self.assertIn("change: film effects (MotionBlur, FilmGrain, ChromaticAberration) -/-/- -> 0/0/0",
+                      frames.render_groups(res))
+        two = dict(DLSS, MotionBlur="0", FilmGrain="0")
+        self.assertEqual(frames.settings_change(DLSS, two)[1]["to"], "0/0/-")
+        self.assertIsNone(frames.settings_change(BASE, self.EFFECTS)[1])               # with DLSS too: not judged
+        self.assertEqual(frames.settings_change(BASE, DLSS)[1], {"setting": "UpscalingTechnique", "from": None, "to": "2"})
+        self.assertEqual(frames.settings_change(DLSS, DLSS), ([], None))
+
+    def test_the_place_by_place_compare_counts_them_as_one_change_too(self):
+        readings = [reading("r1", T0, 20.0, 40.0, DLSS, halves=[20.0, 20.0]),
+                    reading("r2", T0 + 100, 15.0, 50.0, self.EFFECTS)]
+        c = frames.compare(readings, "Stanton2_Orison", False)
+        self.assertEqual(c["change"]["setting"], "film effects (MotionBlur, FilmGrain, ChromaticAberration)")
+        self.assertNotEqual(c["verdict"], "more than one change")
+
 
 if __name__ == "__main__":
     unittest.main()

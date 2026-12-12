@@ -58,7 +58,9 @@ under NOISE_FLOOR). A real gain: a median lower by GAIN or more and by more than
 runs after the change, with the 1 % low no worse by more than the noise; or lower by GAIN_ONCE or
 more and by more than twice the noise, in one. One run after the change that passes the first test
 only is "not enough captures". Two settings groups that differ in more than one attribute are "more
-than one change", never judged.
+than one change", never judged, except a difference wholly inside one CHANGE_SETS set (the film effects,
+PERFORMANCE.md change 5: MotionBlur, FilmGrain, ChromaticAberration), which is one change named for the
+set (`settings_change`, the lead's word of 2026-12-12, T662).
 
 **The groups** (`grouped`, `group_compare`, the owner's rule of 2026-12-12, PERFORMANCE.md decision 6):
 `frames compare` judges groups, not single places. A group is a star system and a kind of place
@@ -75,11 +77,28 @@ pooled figures: two runs of MIN_STRETCH seconds or more there after the change, 
 GAIN_ONCE; the noise from the state before (`side_noise`); "loss shown" the same rule the other way.
 `frames compare places` and `frames compare <code>` still give the verdicts place by place.
 
+**Activity** (`activity_at`, T662, the owner's words of 2026-12-12; PERFORMANCE.md decision 6 and
+*Reading a capture*): inside each situation, after the ship rows, a row per activity, every ship
+pooled. Each second gets one, the first that fits: a jump-point transit (from a press of the MTQ's
+"FD" key, *Request Jump*, to the first place line in another system within JUMP_MAX: the log has no
+line for the tunnel), whose seconds go to a group of their own, TRANSITS, whatever the gateway; in a
+seat, the operator mode of the page (`page` lines' `op`): mining, salvage or scanning; Guns or Missile
+mode with a fire press within FIRE_WINDOW, ship combat; with the rig recorded, flying (a strafe,
+reverse or boost press, or a stick, twist or throttle axis moving, within FLY_WINDOW) or "seated, rig
+idle"; on foot, a combat job of the owner's list in progress (from the session log's contracts, never
+at a station or a city), EVA (the telemetry's `locomotion`), a search job in progress, or "on foot,
+other" (the telemetry's ON_FOOT); anything else "activity unknown" (no recording, the telemetry silent,
+a seat not known). The recording is the one in data/record that overlaps the run most
+(`_record_finder`, `read_recording`); the Xbox pad's presses are not recorded, so the telemetry's
+locomotion stands for it. The windows were checked against the recordings of December (PERFORMANCE.md,
+*Reading a capture*); FIRE_WINDOW could not be: no recording has a fire press in Guns or Missile mode.
+
 **What a reader takes:** a run file with no `end` line and a last line cut short (a power loss), a
 line of an unknown kind (skipped), a row whose fields are not usable numbers (skipped, `row_ok`). A
 `head` of another version is an error that names it. A PresentMon CSV in either spelling of the
 columns.
 """
+import bisect
 import csv
 import io
 import json
@@ -656,6 +675,30 @@ def _summary(group):
             "settings": _settings_of(group[-1])}
 
 
+# The plan's changes that are one change made of several attributes (PERFORMANCE.md, *The changes,
+# ranked*): a difference wholly inside one of these sets is judged as one change, named so (the lead's
+# word of 2026-12-12, ~11:46 AM, T662: change 5 was made while change 2 was still measured, and the
+# DLSS-only runs are its before state).
+CHANGE_SETS = (("film effects", ("MotionBlur", "FilmGrain", "ChromaticAberration")),)
+
+
+def settings_change(old, new):
+    """(changes, change) between two settings dicts: `changes` every attribute that differs, sorted;
+    `change` {"setting", "from", "to"} when they differ in one attribute, or only in attributes of one
+    CHANGE_SETS set (then `setting` is the set's name with its attributes, and `from` / `to` the set's
+    values in its order joined by "/", "-" for an attribute not set); else None."""
+    old, new = old or {}, new or {}
+    changes = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+    if len(changes) == 1:
+        return changes, {"setting": changes[0], "from": old.get(changes[0]), "to": new.get(changes[0])}
+    for word, names in CHANGE_SETS:
+        if changes and set(changes) <= set(names):
+            def values(s):
+                return "/".join("-" if s.get(n) is None else str(s.get(n)) for n in names)
+            return changes, {"setting": "%s (%s)" % (word, ", ".join(names)), "from": values(old), "to": values(new)}
+    return changes, None
+
+
 def compare(readings, code, seat):
     """*What counts as a real gain* at the place (code, seat), from readings-file lines: a dict with
     `verdict` ("real gain", "no gain shown", "not enough captures" or "more than one change"),
@@ -681,12 +724,10 @@ def compare(readings, code, seat):
     out["before"] = _summary(older)
     old = _settings_of(older[-1]) or {}
     new = _settings_of(newer[-1]) or {}
-    out["changes"] = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
-    if len(out["changes"]) != 1:
+    out["changes"], out["change"] = settings_change(old, new)
+    if out["change"] is None:
         out["verdict"] = "more than one change"
         return out
-    name = out["changes"][0]
-    out["change"] = {"setting": name, "from": old.get(name), "to": new.get(name)}
     noise = noise_of(older)
     before_ms = sum(r["median_ms"] for r in older) / len(older)
     before_low = sum(r["low1_fps"] for r in older) / len(older)
@@ -758,6 +799,8 @@ def state_key(settings):
 
 
 def group_title(system, kind):
+    if kind == TRANSITS:
+        return "%s (between systems)" % TRANSITS
     return "%s %s" % (system, kind) if system != NO_SYSTEM else "%s (%s)" % (kind, NO_SYSTEM)
 
 
@@ -766,8 +809,17 @@ def ship_timeline(log_path, names=None):
     session log: [(t, ship name or None, aboard)], one entry each time either changes. Aboard is the
     ship's channel joined and not left (`State.ship`); the log never records sitting down, and a
     channel notice can be missing [ref, state.py], so `aboard` is the log's word, no more."""
+    return log_timeline(log_path, names)[0]
+
+
+def log_timeline(log_path, names=None):
+    """One read of a session log: (`ship_timeline`'s marks, `jobs_of` the log's contracts), the
+    contracts as the dashboard's own reading keeps them (`State.contracts`: title, accepted, ended), a
+    contract with no end running to the log's last event."""
     from .pipeline import LogReader
     marks = []
+    states = []
+    last = [None]
 
     class _Reader(LogReader):
         def _new_state(self):
@@ -780,17 +832,21 @@ def ship_timeline(log_path, names=None):
                 name = sh.get("name") if isinstance(sh.get("name"), str) and sh.get("name") else None
                 now = (name, bool(sh.get("aboard")) and name is not None)
                 t = getattr(ev, "t", None)
+                if _time(t):
+                    last[0] = t if last[0] is None else max(last[0], t)
                 if isinstance(t, (int, float)) and not isinstance(t, bool) and (not marks or marks[-1][1:] != now):
                     marks.append((float(t),) + now)
                 return out
             st.apply = tracked
+            states.append(st)
             return st
 
     reader = _Reader(log_path, names)
     while reader.poll() == "read":
         pass
     reader.finish()
-    return marks
+    contracts = [c for st in states for c in (st.contracts.values() if isinstance(st.contracts, dict) else ())]
+    return marks, jobs_of(contracts, last[0])
 
 
 def ship_at(marks, t):
@@ -821,27 +877,305 @@ def ship_word(seat, now):
     return "%s's channel open" % name if aboard and name else "no ship channel open"
 
 
-def run_parts(lines, names=None, marks=None):
-    """(head, end, parts) of a run's lines: parts maps (system, kind, seat, ship words) to the `s` rows
-    there, every row of the run (no MIN_STRETCH here: a group pools every second). `marks` is the
-    run's `ship_timeline`, or None when no log was found for it."""
+# What the user was doing, second by second (T662, the owner's words of 2026-12-12, PERFORMANCE.md
+# decision 6 and *Reading a capture*): a split inside each group, so a verdict compares like with like.
+# The sources: the session recording of the run (data/record, recorder.py: the rig's presses and axis
+# spans, the telemetry's locomotion, the page's operator mode), the session log's contracts (the
+# dashboard's own reading, state.py), and the run's own place lines. Anything they do not show is
+# ACT_UNKNOWN, never a guess.
+RECORD_FOLDER = "record"                 # beside the frames folder: the session recorder's files
+ACT_UNKNOWN = "activity unknown"
+TRANSITS = "jump-point transits"         # the group the transit seconds are pooled in, whatever the gateway
+ACT_TRANSIT = "jump-point transit"
+ACT_MINING = "mining"
+ACT_SALVAGE = "salvage"
+ACT_SCAN = "scanning"
+ACT_SHIP_COMBAT = "ship combat"
+ACT_FLYING = "flying"
+ACT_IDLE = "seated, rig idle"
+ACT_FOOT_COMBAT = "on-foot combat job"
+ACT_EVA = "EVA"
+ACT_SEARCH = "on foot, search job"
+ACT_FOOT = "on foot, other"
+ACTIVITIES = (ACT_TRANSIT, ACT_MINING, ACT_SALVAGE, ACT_SCAN, ACT_SHIP_COMBAT, ACT_FLYING, ACT_IDLE,
+              ACT_FOOT_COMBAT, ACT_EVA, ACT_SEARCH, ACT_FOOT, ACT_UNKNOWN)
+# The owner's classification of the jobs (Dec 12, ~11:22 AM): matched in the contract's title, case
+# ignored. "Moraine Data Retrieval" is the Moraine asteroid base's job [inferred: the base Story 2 was
+# fought in]; a stronghold's title holds the word.
+COMBAT_JOBS = ("ship in distress", "idea for isaac", "stronghold", "moraine data retrieval")
+SEARCH_JOBS = ("missing mining team", "crew hasn't checked in", "missing persons")
+# The page's operator word (service.py's `op`: MINING in Mining mode while the laser is not tracked,
+# operatormode.py) and the rule's (MINE, SALV) both counted.
+OP_ACTIVITY = {"MINING": ACT_MINING, "MINE": ACT_MINING, "FRACTURE": ACT_MINING, "EXTRACT": ACT_MINING,
+               "SALV": ACT_SALVAGE, "SALVAGE": ACT_SALVAGE, "SCN": ACT_SCAN}
+COMBAT_OPS = ("GUN", "MSL")
+JUMP_BUTTON = ("MTQ", 9)                 # the "FD" key: Jump Drive - Request Jump (root CLAUDE.md, section 4)
+FIRE_BUTTONS = (("AB6", 1), ("AB6", 6), ("AB6", 2))      # guns group 1, group 2, launch missiles
+FLY_BUTTONS = (("AB6", 25), ("AB6", 26), ("AB6", 27), ("AB6", 28), ("AB6", 29), ("MTQ", 65))   # strafes, reverse, boost
+FLY_AXES = (("AB6", "X"), ("AB6", "Y"), ("AB6", "RZ"), ("MTQ", "RX"), ("MTQ", "RY"))         # stick, twist, throttle
+# The windows, checked against the recordings of Dec 9 to 12 (PERFORMANCE.md, *Reading a capture*).
+JUMP_MAX = 300           # seconds from the FD press to the arrival in another system, at most
+FIRE_WINDOW = 60         # a fire press this near (either side) makes a second in Guns or Missile mode combat
+FLY_WINDOW = 10          # a fly press or a moving axis this near (either side) makes a seated second flying
+STAY_KINDS = ("stations", "cities")      # on foot here, a job in progress is not taken for the job's work
+
+
+def read_recording(path):
+    """The activity sources of one session recording (recorder.py's lines; a line it cannot read is
+    skipped): {"start", "end" (epoch seconds), "rig" (the head's `rig` "on"), "loco" [(t, the
+    telemetry's locomotion word or None)], "op" [(t, the page's operator word or None)], "presses"
+    {(device, button): [t of each press]}, "moving" [(start, end) of each FLY_AXES span, from its
+    `s` 1 line to its `s` 0 line, or the recording's end]}."""
+    out = {"start": None, "end": None, "rig": False, "loco": [], "op": [], "presses": {}, "moving": []}
+    spans = {}
+    last = None
+    with open(path, "rb") as f:
+        for raw in f:
+            try:
+                d = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                continue
+            if not isinstance(d, dict) or not _time(d.get("t")):
+                continue
+            t = d["t"] / 1000.0
+            last = t if last is None else max(last, t)
+            k = d.get("k")
+            if k == "head" and out["start"] is None:
+                out["start"], out["rig"] = t, d.get("rig") == "on"
+            elif k == "end":
+                out["end"] = t
+            elif k == "tel" and isinstance(d.get("r"), dict) and "locomotion" in d["r"]:
+                word = d["r"]["locomotion"]
+                out["loco"].append((t, word if isinstance(word, str) else None))
+            elif k == "page" and "op" in d:
+                out["op"].append((t, d["op"] if isinstance(d["op"], str) else None))
+            elif k == "btn" and d.get("v") == 1 and isinstance(d.get("d"), str) and type(d.get("b")) is int:
+                out["presses"].setdefault((d["d"], d["b"]), []).append(t)
+            elif k == "axis" and (d.get("d"), d.get("a")) in FLY_AXES:
+                key = (d["d"], d["a"])
+                if d.get("s") == 1:
+                    spans.setdefault(key, t)
+                elif d.get("s") == 0 and key in spans:
+                    out["moving"].append((spans.pop(key), t))
+    if out["end"] is None:
+        out["end"] = last
+    for begin in spans.values():
+        out["moving"].append((begin, out["end"]))
+    for times in out["presses"].values():
+        times.sort()
+    out["moving"].sort()
+    return out
+
+
+def _time(v):
+    """A time or a count: a finite number, not a bool, not below 0."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+
+
+def job_kind(title):
+    """"combat" or "search" for a contract title of the owner's lists, else None."""
+    low = title.lower() if isinstance(title, str) else ""
+    if any(w in low for w in COMBAT_JOBS):
+        return "combat"
+    if any(w in low for w in SEARCH_JOBS):
+        return "search"
+    return None
+
+
+def jobs_of(contracts, end=None):
+    """[(accepted, ended, kind)] of the contracts (state.py's dicts) whose title is a job of the owner's
+    lists; one not ended runs to `end` (the log's last event), or is left out without one."""
+    out = []
+    for c in contracts:
+        kind = job_kind(c.get("title")) if isinstance(c, dict) else None
+        start = c.get("accepted") if kind else None
+        if not _time(start):
+            continue
+        stop = c.get("ended") if _time(c.get("ended")) else end
+        if _time(stop) and stop >= start:
+            out.append((float(start), float(stop), kind))
+    return out
+
+
+def transits_of(presses, where, names=None):
+    """[(press, arrival)]: each FD press followed, within JUMP_MAX seconds, by a place line (`where`:
+    [(t, code)] in order) whose system is known and differs from the system of the place at the press.
+    The log has no line for the tunnel itself [seen: Dec 12, nothing between the request and the
+    arrival], so the span runs from the request to the arrival on the other side."""
+    out = []
+    for p in presses:
+        here = None
+        for t, code in where:
+            if t > p:
+                break
+            here = code
+        system = where_of(here, names)[0]
+        if system == NO_SYSTEM:
+            continue
+        for t, code in where:
+            if t <= p:
+                continue
+            if t - p > JUMP_MAX:
+                break
+            other = where_of(code, names)[0]
+            if other not in (NO_SYSTEM, system):
+                out.append((p, t))
+                break
+    return out
+
+
+def activity_source(rec=None, jobs=None, where=(), names=None):
+    """What `activity_at` reads for one run: the recording (`read_recording`) or None, the log's jobs or
+    None, and the jump-point transits worked out from the recording's FD presses and the run's place
+    lines `where`."""
+    presses = rec["presses"] if rec else {}
+
+    def times(keys):
+        return sorted(t for key in keys for t in presses.get(key, ()))
+    return {"rec": rec, "jobs": jobs, "fire": times(FIRE_BUTTONS), "fly": times(FLY_BUTTONS),
+            "transits": transits_of(presses.get(JUMP_BUTTON, ()), list(where), names) if rec else [],
+            "loco_t": [m[0] for m in rec["loco"]] if rec else [], "op_t": [m[0] for m in rec["op"]] if rec else [],
+            "moving_start": [s for s, _e in rec["moving"]] if rec else [],
+            "moving_end": _running_max(rec["moving"]) if rec else []}
+
+
+def _running_max(spans):
+    """The spans' ends as a running maximum, in the spans' order (by start): for `_moving_near`."""
+    out, top = [], None
+    for _s, e in spans:
+        top = e if top is None else max(top, e)
+        out.append(top)
+    return out
+
+
+def _step(marks, times, t):
+    """The value of the last mark at or before `t` (marks and their times in order), None before the
+    first."""
+    i = bisect.bisect_right(times, t)
+    return marks[i - 1][1] if i else None
+
+
+def _near(times, t, w):
+    i = bisect.bisect_left(times, t - w)
+    return i < len(times) and times[i] <= t + w
+
+
+def _moving_near(src, t, w):
+    i = bisect.bisect_right(src["moving_start"], t + w)       # spans starting by t + w
+    return i > 0 and src["moving_end"][i - 1] >= t - w
+
+
+def activity_at(t, seat, kind, src):
+    """What the user was doing in the second at `t`, the first that fits (`seat` the run's seat, `kind`
+    the group's kind word, `src` from `activity_source`; None: ACT_UNKNOWN):
+    - inside a jump-point transit (`transits_of`): ACT_TRANSIT;
+    - in a seat, inside the recording: in Mining, Salvage or Scan mode, that mode's activity; in Guns or
+      Missile mode with a fire press within FIRE_WINDOW, ACT_SHIP_COMBAT; with the rig recorded, a fly
+      press or a stick or throttle axis moving within FLY_WINDOW ACT_FLYING, else ACT_IDLE;
+    - on foot: a combat job in progress, away from a station or a city, ACT_FOOT_COMBAT; the telemetry
+      saying EVA, ACT_EVA; a search job in progress away from a station or a city, ACT_SEARCH; the
+      telemetry saying on foot, ACT_FOOT;
+    - else ACT_UNKNOWN (no recording, the telemetry silent, a seat not known)."""
+    if src is None or not _time(t):
+        return ACT_UNKNOWN
+    rec = src["rec"]
+    if any(a <= t < b for a, b in src["transits"]):
+        return ACT_TRANSIT
+    inside = rec is not None and _time(rec["start"]) and _time(rec["end"]) and rec["start"] <= t <= rec["end"]
+    if seat is True:
+        if not inside:
+            return ACT_UNKNOWN
+        op = _step(rec["op"], src["op_t"], t)
+        if op in OP_ACTIVITY:
+            return OP_ACTIVITY[op]
+        if op in COMBAT_OPS and _near(src["fire"], t, FIRE_WINDOW):
+            return ACT_SHIP_COMBAT
+        if not rec["rig"]:
+            return ACT_UNKNOWN
+        return ACT_FLYING if _near(src["fly"], t, FLY_WINDOW) or _moving_near(src, t, FLY_WINDOW) else ACT_IDLE
+    if seat is False:
+        away = kind not in STAY_KINDS
+        job = {k for a, b, k in (src["jobs"] or ()) if a <= t <= b} if away else set()
+        if "combat" in job:
+            return ACT_FOOT_COMBAT
+        loco = _step(rec["loco"], src["loco_t"], t) if inside else None
+        if loco == "EVA":
+            return ACT_EVA
+        if "search" in job:
+            return ACT_SEARCH
+        if loco == "ON_FOOT":
+            return ACT_FOOT
+    return ACT_UNKNOWN
+
+
+def _record_finder(folder):
+    """A function (start, end) -> the recording in `folder` that overlaps that span most, or None. A
+    recording's span: its head's time to its last line's."""
+    found = []
+    for path in sorted(Path(folder).glob(RUN_GLOB)) if Path(folder).is_dir() else []:
+        try:
+            with open(path, "rb") as f:
+                first = json.loads(f.readline().decode("utf-8"))
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - 65536))
+                tail = f.read().decode("utf-8", "replace").splitlines()
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+        end = None
+        for text in reversed(tail):
+            try:
+                d = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(d, dict) and _time(d.get("t")):
+                end = d["t"] / 1000.0
+                break
+        if isinstance(first, dict) and first.get("k") == "head" and _time(first.get("t")) and end is not None:
+            found.append((first["t"] / 1000.0, end, path))
+
+    def find(start, end):
+        best, most = None, 0
+        for s, e, path in found:
+            overlap = min(e, end) - max(s, start)
+            if overlap > most:
+                best, most = path, overlap
+        return best
+    return find
+
+
+def run_parts(lines, names=None, marks=None, rec=None, jobs=None):
+    """(head, end, parts) of a run's lines: parts maps (system, kind, seat, ship words, activity) to the
+    `s` rows there, every row of the run (no MIN_STRETCH here: a group pools every second; a second of
+    jump-point transit goes to the group TRANSITS, system not known, whatever the gateway). `marks` is
+    the run's `ship_timeline`, or None when no log was found for it; `rec` the run's recording
+    (`read_recording`) or None, `jobs` the log's `jobs_of` or None (`activity_at`)."""
     head, end, groups = gather(lines)
+    where = [(line["t"], _place_key(line)[0]) for line in lines
+             if isinstance(line, dict) and line.get("k") == "place" and _count(line.get("t"), 0)]
+    src = activity_source(rec, jobs, where, names)
     parts = {}
     for (code, seat), group in groups.items():
         system, kind = where_of(code, names)
         for row in group["rows"]:
             ship = ship_word(seat, ship_at(marks, row.get("t")))
-            parts.setdefault((system, kind, seat, ship), []).append(row)
+            act = activity_at(row.get("t"), seat, kind, src)
+            if act == ACT_TRANSIT:            # a group of its own: the tunnel is the same whichever gateway
+                parts.setdefault((NO_SYSTEM, TRANSITS, seat, ship, act), []).append(row)
+            else:
+                parts.setdefault((system, kind, seat, ship, act), []).append(row)
     return head, end, parts
 
 
 def _side(runs, key):
-    """The pooled figures of one row (key: system, kind, seat, ship words, ship None for every ship
-    together) over the runs of one settings state, or None when no run has a second there."""
+    """The pooled figures of one row (key: system, kind, seat, ship words or None for every ship
+    together, activity or None for every activity together) over the runs of one settings state, or
+    None when no run has a second there."""
     per = []
     for r in runs:
         rows = [row for k, part in r["parts"].items()
-                if k[:3] == key[:3] and (key[3] is None or k[3] == key[3]) for row in part]
+                if k[:3] == key[:3] and (key[3] is None or k[3] == key[3]) and (key[4] is None or k[4] == key[4])
+                for row in part]
         if rows:
             per.append((r["run"], sorted(rows, key=lambda row: row.get("t") if _count(row.get("t"), 0) else 0)))
     if not per:
@@ -895,10 +1229,11 @@ def group_compare(runs):
     the runs grouped by their `settings`, the newest state against the one before it (states ordered by
     their newest run's start), every second of a row in a state pooled. A dict: `before` / `after`
     (the states' runs, None for a state that is not there), `change` and `changes` as `compare` has
-    them, and `rows`, one per group, situation and ship: {"system", "kind", "seat", "ship" (None for
-    the situation's row, every ship pooled), "before", "after" (`_side`), "noise", "change" (the
-    median's change, after over before less 1), "verdict"}. Two states that differ in more than one
-    setting are "more than one change", never judged."""
+    them, and `rows`, one per group, situation, ship and activity: {"system", "kind", "seat", "ship"
+    (None for the situation's row and the activity rows, every ship pooled), "activity" (None for the
+    situation's row and the ship rows, every activity pooled), "before", "after" (`_side`), "noise",
+    "change" (the median's change, after over before less 1), "verdict"}. Two states that differ in
+    more than one setting (`settings_change`) are "more than one change", never judged."""
     states = {}
     for r in sorted(runs, key=lambda r: r["start"] if _count(r.get("start"), 0) else 0):
         states.setdefault(state_key(r["settings"]), []).append(r)
@@ -911,23 +1246,23 @@ def group_compare(runs):
     out["after"] = [r["run"] for r in newer]
     if older:
         out["before"] = [r["run"] for r in older]
-        old, new = older[-1]["settings"] or {}, newer[-1]["settings"] or {}
-        out["changes"] = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
-        if len(out["changes"]) == 1:
-            name = out["changes"][0]
-            out["change"] = {"setting": name, "from": old.get(name), "to": new.get(name)}
+        out["changes"], out["change"] = settings_change(older[-1]["settings"], newer[-1]["settings"])
     keys = set()
     for r in older + newer:
-        for system, kind, seat, ship in r["parts"]:
-            keys.add((system, kind, seat, None))
+        for system, kind, seat, ship, act in r["parts"]:
+            keys.add((system, kind, seat, None, None))
             if ship is not None:
-                keys.add((system, kind, seat, ship))
+                keys.add((system, kind, seat, ship, None))
+            keys.add((system, kind, seat, None, act))
     seat_order = {seat: i for i, (seat, _) in enumerate(SITUATIONS)}
-    for key in sorted(keys, key=lambda k: (k[0] == NO_SYSTEM, k[0], k[1], seat_order[k[2]], k[3] is not None,
-                                           k[3] or "")):
+    act_order = {a: i for i, a in enumerate(ACTIVITIES)}
+    for key in sorted(keys, key=lambda k: (k[0] == NO_SYSTEM, k[0], k[1], seat_order[k[2]],
+                                           0 if k[3] is None and k[4] is None else 1 if k[4] is None else 2,
+                                           k[3] or "", act_order.get(k[4], len(ACTIVITIES)), k[4] or "")):
         before, after = _side(older, key), _side(newer, key)
         noise = side_noise(before) if before else None
-        row = {"system": key[0], "kind": key[1], "seat": key[2], "ship": key[3], "before": before, "after": after,
+        row = {"system": key[0], "kind": key[1], "seat": key[2], "ship": key[3], "activity": key[4],
+               "before": before, "after": after,
                "noise": round(noise, 3) if noise is not None else None, "change": None}
         if before and after:
             row["change"] = round(after["median_ms"] / before["median_ms"] - 1, 3)
@@ -974,11 +1309,13 @@ def _log_finder(live):
     return find
 
 
-def grouped(folder, names=None, live=None, ships=None):
+def grouped(folder, names=None, live=None, ships=None, acts=None):
     """`group_compare` over the run files in `folder`, and notes: (result, notes). Only the runs of the
     two newest settings states are read whole. `ships`: run name -> marks (tests); else each run's
     ship timeline is read from the session log of `live` that overlaps it most (none: no ship rows
-    are named, "channel not known" on foot and "unknown ship" in a seat)."""
+    are named, "channel not known" on foot and "unknown ship" in a seat). `acts`: run name -> (rec,
+    jobs) (tests); else the recording is the one in `folder`'s sibling RECORD_FOLDER that overlaps the
+    run most (`_record_finder`), and the jobs come from the same session log as the ships."""
     folder = Path(folder)
     notes = []
     heads = []
@@ -993,11 +1330,13 @@ def grouped(folder, names=None, live=None, ships=None):
         states.setdefault(state_key(h["settings"]), []).append((start, path, h))
     ordered = sorted(states.values(), key=lambda g: g[-1][0])[-2:]
     find = None
+    find_rec = None
     runs = []
-    found = 0
+    found = recorded = 0
     for start, path, h in [x for g in ordered for x in g]:
         lines = list(read_run(path))
         end = gather(lines)[1] or start
+        jobs = rec = None
         if ships is not None:
             marks = ships.get(path.name)
         else:
@@ -1005,14 +1344,27 @@ def grouped(folder, names=None, live=None, ships=None):
                 find = _log_finder(live)
             log = find(start, end)
             try:
-                marks = ship_timeline(log, names) if log is not None else None
+                marks, jobs = log_timeline(log, names) if log is not None else (None, None)
             except (OSError, ValueError):
-                marks = None
+                marks = jobs = None
+        if acts is not None:
+            rec, jobs = acts.get(path.name, (None, jobs))
+        else:
+            if find_rec is None:
+                find_rec = _record_finder(folder.parent / RECORD_FOLDER)
+            rpath = find_rec(start, end)
+            try:
+                rec = read_recording(rpath) if rpath is not None else None
+            except OSError:
+                rec = None
         found += marks is not None
-        head, end, parts = run_parts(lines, names, marks)
+        recorded += rec is not None
+        head, end, parts = run_parts(lines, names, marks, rec, jobs)
         runs.append({"run": path.name, "start": start, "settings": h["settings"], "parts": parts})
     if runs:
         notes.append("ships read from the session logs for %d of %d runs" % (found, len(runs)))
+        notes.append("activity: recordings found for %d of %d runs (PERFORMANCE.md, *Reading a capture*)"
+                     % (recorded, len(runs)))
     return group_compare(runs), notes
 
 
@@ -1025,7 +1377,8 @@ def _side_words(side):
 
 def render_groups(result, notes=()):
     """`frames compare`: the grouped table: per group (system and kind), the situation's row (every ship
-    pooled), and under it a row per ship, each with its seconds and runs on both sides."""
+    and activity pooled), and under it a row per ship, then a row per activity (every ship pooled),
+    each with its seconds and runs on both sides."""
     if not result["rows"]:
         return "no captures yet\n"
     out = ["groups pooled over every run of a settings state (PERFORMANCE.md, decision 6)"]
@@ -1051,7 +1404,10 @@ def render_groups(result, notes=()):
             out.append(t)
             title = t
         b, a = _side_words(row["before"]), _side_words(row["after"])
-        label = ("  " + dict(SITUATIONS)[row["seat"]]) if row["ship"] is None else "    " + row["ship"]
+        if row.get("activity") is not None:
+            label = "    activity: " + row["activity"]
+        else:
+            label = ("  " + dict(SITUATIONS)[row["seat"]]) if row["ship"] is None else "    " + row["ship"]
         out.append("%-46s %15s %15s %13s %13s %6s %5s  %s" % (
             label[:46], b[0], a[0], "%s > %s" % (b[1], a[1]), "%s > %s" % (b[2], a[2]),
             "%+d %%" % round(100 * row["change"]) if row["change"] is not None else "-",
