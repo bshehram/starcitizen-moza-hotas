@@ -1549,7 +1549,9 @@ Game.log's display line before a run starts, the list of runs read (`runs-read.t
 as null where neither the stream nor the log says it (dashboard/CLAUDE.md, "The frame capture").
 In landscape (1920 x 1080) the pop-up, which already scrolled, now holds the new row and its Done button
 below the fold; portrait shows everything. *Who:* the user, Dec 11, about 1:05 PM: "Leave it" (the
-recommendation), over a tighter landscape pop-up drawn by a Designer.
+recommendation), over a tighter landscape pop-up drawn by a Designer. **In portrait too (Dec 12):** the stats
+panel's rows (plan T658, *System stats* and *Stats colors*) make the pop-up scroll in the portrait page as
+well, Done below the fold; the user, Dec 12, about 12:09 PM: "oh thats fine the pop up settings box can scroll".
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
