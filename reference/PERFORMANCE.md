@@ -114,7 +114,7 @@ reasoning that no capture has confirmed yet.
   about 78 horizontal at 16:9, was about 86), the game closed, a dated copy kept. The owner's screen and
   distance (in the private note) give a real angle of about 50 to 70 degrees; 78 is the compromise. From the
   next session the settings differ from the DLSS-only runs in the film effects AND the FOV, so the two are
-  judged together as one step, or `frames compare` reports more than one change until a change set covers both.
+  judged together as one step, `frames compare` names it "film effects + FOV" (T675); runs recorded before T675 carry no FOV.
 
 ## Rules for this work
 
@@ -382,7 +382,7 @@ what is streaming in), so a single better number proves nothing.
   same activity before the change.
 - **One change, or one set.** Two states that differ in more than one setting are "more than one
   change", never judged, except the three film effects (change 5: `MotionBlur`, `FilmGrain`,
-  `ChromaticAberration`), which count as one change, "film effects" (the lead's call of 2026-12-12).
+  `ChromaticAberration`), which count as one change, "film effects" (the lead's call of 2026-12-12), and the three with the FOV, "film effects + FOV" (T675).
 - **The noise comes first.** The noise of a row is the largest difference in median frame time
   between the runs before the change that spent a minute or more in it, as a share of the larger.
   With one such run, its two halves stand in. It is never taken as less than 5 %.

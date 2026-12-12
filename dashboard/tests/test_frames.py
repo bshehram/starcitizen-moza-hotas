@@ -475,6 +475,7 @@ ATTRS = """<Attributes Version="35">
  <Attr name="SysSpec_Fog" value="1"/>
  <Attr name="Upscaling" value="2"/>
  <Attr name="WindowMode" value="2"/>
+ <Attr name="FOV" value="49"/>
  <Attr name="Width" value="1234"/>
  <Attr name="Height" value="567"/>
  <Attr name="Resolution" value="9"/>
@@ -504,6 +505,7 @@ class Settings(Folder):
         s = got["settings"]
         self.assertEqual(list(s)[:3], ["SysSpec", "SysSpec_Fog", "SysSpec_Shading"])
         self.assertEqual((s["SysSpec"], s["SysSpec_Fog"], s["Upscaling"], s["WindowMode"]), ("3", "1", "2", "2"))
+        self.assertEqual(s["FOV"], "49", "T675: the FOV is read, so a change of it shows in the settings")
         for name in ("UpscalingTechnique", "UpscalingModel", "VSync", "HDR", "MotionBlur", "FilmGrain",
                      "ChromaticAberration", "Sharpening"):
             self.assertIsNone(s[name], name)
@@ -1144,6 +1146,57 @@ class FilmEffects(unittest.TestCase):
         c = frames.compare(readings, "Stanton2_Orison", False)
         self.assertEqual(c["change"]["setting"], "film effects (MotionBlur, FilmGrain, ChromaticAberration)")
         self.assertNotEqual(c["verdict"], "more than one change")
+
+
+class FilmEffectsAndFov(unittest.TestCase):
+    """T675: the FOV was made 55 to 49 on 2026-12-12 before change 5's verdict, so the next session's
+    settings differ from the DLSS-only runs in the film effects and the FOV: one change, "film effects +
+    FOV", in both compares. The DLSS-only runs were recorded before FOV was read, so they carry no FOV."""
+    EFFECTS = dict(DLSS, MotionBlur="0", FilmGrain="0", ChromaticAberration="0")
+    BOTH = dict(EFFECTS, FOV="49")
+    NAME = "film effects + FOV (MotionBlur, FilmGrain, ChromaticAberration, FOV)"
+
+    def test_the_film_effects_and_the_fov_are_one_change_in_the_group_compare(self):
+        specs = [("b0", T0, DLSS, [("RR_MIC_LEO", True, 100, 20.0, "gpu")]),
+                 ("b1", T0 + 1000, DLSS, [("RR_MIC_LEO", True, 100, 20.0, "gpu")]),
+                 ("a0", T0 + 5000, self.BOTH, [("RR_MIC_LEO", True, 100, 15.0, "gpu")])]
+        res = frames.group_compare(runs_of(specs))
+        self.assertEqual(res["changes"], ["ChromaticAberration", "FOV", "FilmGrain", "MotionBlur"])
+        self.assertEqual(res["change"], {"setting": self.NAME, "from": "-/-/-/-", "to": "0/0/0/49"})
+        self.assertEqual(row_of(res, "Stanton", "stations", True)["verdict"], "real gain")
+        text = frames.render_groups(res)
+        self.assertIn("change: %s -/-/-/- -> 0/0/0/49" % self.NAME, text)
+        self.assertNotIn("more than one change", text)
+
+    def test_the_place_by_place_compare_counts_them_as_one_change_too(self):
+        readings = [reading("r1", T0, 20.0, 40.0, DLSS, halves=[20.0, 20.0]),
+                    reading("r2", T0 + 100, 15.0, 50.0, self.BOTH)]
+        c = frames.compare(readings, "Stanton2_Orison", False)
+        self.assertEqual(c["change"], {"setting": self.NAME, "from": "-/-/-/-", "to": "0/0/0/49"})
+        self.assertEqual(c["verdict"], "real gain")
+        self.assertIn("change: %s -/-/-/- -> 0/0/0/49" % self.NAME, frames.render_compare(readings))
+
+    def test_each_part_alone_keeps_its_own_name_and_anything_more_is_not_judged(self):
+        self.assertEqual(frames.settings_change(DLSS, self.EFFECTS)[1]["setting"],
+                         "film effects (MotionBlur, FilmGrain, ChromaticAberration)", "the film effects alone")
+        self.assertEqual(frames.settings_change(dict(DLSS, FOV="55"), dict(DLSS, FOV="49"))[1],
+                         {"setting": "FOV", "from": "55", "to": "49"}, "the FOV alone: one attribute")
+        self.assertEqual(frames.settings_change(dict(DLSS, FOV="55"), dict(DLSS, FOV="49", MotionBlur="0"))[1],
+                         {"setting": self.NAME, "from": "-/-/-/55", "to": "0/-/-/49"}, "one effect and the FOV")
+        self.assertIsNone(frames.settings_change(BASE, self.BOTH)[1], "with DLSS too: not judged")
+        self.assertIsNone(frames.settings_change(DLSS, dict(DLSS, FOV="49", Sharpening="1"))[1], "with another")
+
+    def test_a_reading_without_the_fov_and_one_with_it_null_are_one_state_in_both_compares(self):
+        readings = [reading("r1", T0, 20.0, 40.0, DLSS, halves=[20.0, 20.0]),
+                    reading("r2", T0 + 100, 15.0, 50.0, dict(DLSS, FOV=None))]
+        c = frames.compare(readings, "Stanton2_Orison", False)
+        self.assertIsNone(c["before"], "one settings state: the game's file without FOV is the old state")
+        self.assertEqual(c["after"]["captures"], 2)
+        specs = [("b0", T0, DLSS, [("RR_MIC_LEO", True, 100, 20.0, "gpu")]),
+                 ("a0", T0 + 5000, dict(DLSS, FOV=None), [("RR_MIC_LEO", True, 100, 15.0, "gpu")])]
+        res = frames.group_compare(runs_of(specs))
+        self.assertIsNone(res["before"])
+        self.assertEqual(res["after"], ["b0", "a0"])
 
 
 if __name__ == "__main__":

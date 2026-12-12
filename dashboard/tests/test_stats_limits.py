@@ -216,7 +216,7 @@ class R25Refusals(LimitsCase):
 class R26TheFile(LimitsCase):
     def start(self):
         self.put({"theme": {"appearance": "dark", "_c": "invented"}, "_top": "a comment",
-                  "stats": {"_note": "kept", "enabled": True}, "window": {"with_game": True}})
+                  "stats": {"_note": "kept", "enabled": True}, "window": {"with_game": "off"}})
         return self.svc(stats_block=config.stats_setting("object", json.loads(self.raw())))
 
     def held(self):

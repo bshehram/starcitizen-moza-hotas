@@ -58,9 +58,12 @@ under NOISE_FLOOR). A real gain: a median lower by GAIN or more and by more than
 runs after the change, with the 1 % low no worse by more than the noise; or lower by GAIN_ONCE or
 more and by more than twice the noise, in one. One run after the change that passes the first test
 only is "not enough captures". Two settings groups that differ in more than one attribute are "more
-than one change", never judged, except a difference wholly inside one CHANGE_SETS set (the film effects,
-PERFORMANCE.md change 5: MotionBlur, FilmGrain, ChromaticAberration), which is one change named for the
-set (`settings_change`, the lead's word of 2026-12-12, T662).
+than one change", never judged, except a difference wholly inside one CHANGE_SETS set, which is one
+change named for the set (`settings_change`): the film effects (PERFORMANCE.md change 5: MotionBlur,
+FilmGrain, ChromaticAberration; the lead's word of 2026-12-12, T662), and the film effects with the FOV
+(the FOV was made 55 to 49 on 2026-12-12 before change 5's verdict, so the two are one step; T675). An
+attribute absent from a reading's settings and one read as null are the same state, in both compares
+(`state_key`).
 
 **The groups** (`grouped`, `group_compare`, the owner's rule of 2026-12-12, PERFORMANCE.md decision 6):
 `frames compare` judges groups, not single places. A group is a star system and a kind of place
@@ -138,7 +141,8 @@ UNKNOWN = "unknown"                          # the name of a place with no code
 
 # graphics_settings: the attributes of the game's settings file that touch the frame rate.
 SETTINGS = ("SysSpec", "Upscaling", "UpscalingTechnique", "UpscalingModel", "VSync", "WindowMode", "HDR",
-            "MotionBlur", "FilmGrain", "ChromaticAberration", "Sharpening")
+            "MotionBlur", "FilmGrain", "ChromaticAberration", "Sharpening",
+            "FOV")    # the vertical angle (T675): runs recorded by a service from before T675 do not carry it
 SETTINGS_PREFIX = "SysSpec_"                 # and every attribute named so
 ATTRIBUTES = ("user", "client", "0", "Profiles", "default", "attributes.xml")   # under the LIVE folder
 
@@ -678,8 +682,12 @@ def _summary(group):
 # The plan's changes that are one change made of several attributes (PERFORMANCE.md, *The changes,
 # ranked*): a difference wholly inside one of these sets is judged as one change, named so (the lead's
 # word of 2026-12-12, ~11:46 AM, T662: change 5 was made while change 2 was still measured, and the
-# DLSS-only runs are its before state).
-CHANGE_SETS = (("film effects", ("MotionBlur", "FilmGrain", "ChromaticAberration")),)
+# DLSS-only runs are its before state). The first set that holds every difference names it, so the film
+# effects alone stay "film effects". "film effects + FOV" (T675): the FOV was made 55 to 49 on
+# 2026-12-12, ~3:15 PM, before change 5's verdict, so from the next session the settings differ from the
+# DLSS-only runs in both; the runs before T675 carry no FOV, so its "from" reads "-".
+CHANGE_SETS = (("film effects", ("MotionBlur", "FilmGrain", "ChromaticAberration")),
+               ("film effects + FOV", ("MotionBlur", "FilmGrain", "ChromaticAberration", "FOV")))
 
 
 def settings_change(old, new):
@@ -713,7 +721,7 @@ def compare(readings, code, seat):
            "noise": None, "fall": None, "falls": []}
     groups = {}
     for r in mine:
-        groups.setdefault(json.dumps(_settings_of(r), sort_keys=True), []).append(r)
+        groups.setdefault(state_key(_settings_of(r)), []).append(r)    # absent == null, as group_compare
     ordered = sorted(groups.values(), key=lambda g: _when(g[-1]))
     if not ordered:
         return out
