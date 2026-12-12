@@ -43,6 +43,15 @@ reasoning that no capture has confirmed yet.
   the default 0), the lighter of DLSS's models on this GPU `[ref]`; `attributes.xml` after that
   session's quit still holds `UpscalingTechnique` 2. That session (7:27 AM) is the first of the two
   that measure the change against the baseline; CIG TSR comes back if no real gain shows.
+- **Change 2 after its two sessions (2026-12-12, 7:27 AM and 9:36 AM): kept, one place still to
+  see.** Where a like-for-like place exists, DLSS shows a real gain and no loss `[seen, the
+  dashboard's reading]`: seated at the Pyro Gateway (Nyx side) the median frame time fell from
+  22.4 ms to 17.5 and 16.7 ms, about 24 % in both sessions against noise of 9 %, and the 1 % low rose
+  from 26.1 to 28.8 and 40.5 fps; on foot there it was unchanged, and seated in open space it read
+  about 8 % worse, inside the 10 % bar. The baseline's busy places (Port Tressler, the Stanton
+  Gateway on the Nyx side) were not visited with DLSS on, so the verdict at the busy place is still
+  open: the next DLSS session there settles it. Every place read GPU-bound (78 to 94 %), capped
+  0 %. The next change waits for that reading.
 
 ## Rules for this work
 
