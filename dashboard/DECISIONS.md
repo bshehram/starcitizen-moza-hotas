@@ -44,7 +44,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-56
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-27
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13
-7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-9
+7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
 10. [Telemetry](#10-telemetry): TM-1 to TM-26
@@ -1587,6 +1587,22 @@ installed web app (no `file://`, no ticket in its launch). *Source:* `.claude/sc
 §4.1 (git-ignored). *Seen:* Dec 11, 3:39 PM (stage R): with the user's pins, one taskbar button each for SC Dashboard
 (`MSEdge.127.0.0.1_/.browser.Default`) and SC Game Plan, each with its own icon and running; the
 fallback was not needed.
+
+**WN-10. The window's profile is seeded before every launch (Dec 11).** Before the dashboard's
+browser starts from its profile folder, and the folder is not in use, `open_window` gives the
+folder's `Local State` the answer that keeps Chromium from trying a Windows sign-in with an empty
+password, and reads it back (`window.seed_for_launch`: `tools/headless.py`'s `seed_profile` and
+`seed_ok`, as for the test browsers and the game plan's window). When it does not hold, nothing is
+started and the reason is said. One place covers both ways the browser starts, `open` (the shortcut
+and the pinned button run it) and the window that opens with the game. It writes two keys in
+`Local State` and an empty `First Run`, nothing else (`CLAUDE.md`, "One way to open the window",
+step 3). A profile in use is not seeded, and under the tests' fence the default folder is not
+either. *Why:* the profile held only the answer Edge wrote when the folder was made, so a Windows
+password change, or a new folder (`window.profile` moved, the folder deleted), would have cost one
+counted failed sign-in at the next start: not a lockout, but on Dec 5 such sign-ins from fresh test
+profiles locked the user's account (T345). *Who:* the user's yes to plan T627's question U1 ("Yes,
+after the icons", Dec 11, about 2:06 PM); built by T647. *Turned down:* leaving the profile as it
+was (U1's other option). *Source:* `.claude/scbot/notes/T627/PLAN.md` §3.4 and §9 (git-ignored).
 
 ## 8. The rig reference
 

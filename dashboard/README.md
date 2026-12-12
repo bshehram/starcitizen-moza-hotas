@@ -917,7 +917,18 @@ for example in PowerShell:
 Remove-Item -Recurse -Force "$env:LOCALAPPDATA\scdash\browser"
 ```
 
-The next `open` makes a fresh one. A `window.profile` setting must be a full path outside this repo
+The next `open` makes a fresh one.
+
+Before each start of the window's browser, when no browser is running from the profile, `open` and
+the service write two entries into the profile's `Local State` file, and an empty `First Run` file
+when there is none. They record, as the browser itself would, that your Windows password is not
+blank, dated 2100 so that the answer is never older than your password. Without them the browser
+finds out by trying a Windows sign-in with an empty password: a Chromium browser does that on a
+new profile, and again after a password change, and each try counts as a failed sign-in. Nothing else in the profile is touched: the window's place and the page's own
+settings stay as they are. If the file cannot be prepared (it is not valid JSON, say), nothing is
+started and the message says why.
+
+A `window.profile` setting must be a full path outside this repo
 and the game folder, and not your browser's own profile (the `User Data` folder of Edge, Chrome,
 Brave, Vivaldi or Chromium, or any `User Data` folder a Chromium browser has used): anything else is
 refused with a message that names the setting. The window's browser starts below normal priority,

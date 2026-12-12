@@ -30,7 +30,14 @@ can never disagree about whether a window is open:
    the last Windows start (a power cut leaves the file behind). In use and a page connected:
    already open. In use and no page: wait as long as a page can take to come back
    (`reconnect_wait`), then decide. Not in use: open; a connected page is a tab elsewhere.
-3. The launch, and whether the window is ours: only when the process started was still running
+3. The seed (T647, the user's yes to plan T627's question U1): just before a launch, a profile
+   folder not in use is given the answer that keeps Chromium from trying a Windows sign-in with an
+   empty password (`seed_for_launch`: tools/headless.py's `seed_profile`, read back with
+   `seed_ok`, as the test browsers and the game plan's window get it). When it does not hold,
+   nothing is started ("refused", with the reason). A profile in use is not seeded (its browser
+   keeps `Local State` itself, and the launch is handed to it), nor, under the tests' fence
+   (`FENCE_ENV`), the default profile folder.
+4. The launch, and whether the window is ours: only when the process started was still running
    when a fresh lock file appeared. A launch handed to a browser already running from the profile
    ends within seconds, and that window is not ours to close.
 
@@ -62,10 +69,12 @@ sends a window it did not open.
 """
 import hashlib
 import importlib
+import importlib.util
 import math
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -739,6 +748,98 @@ def _plural(n, word="page"):
     return "%d %s%s" % (n, word, "" if n == 1 else "s")
 
 
+# ---------------------------------------------------------------------------- the sign-in seed (T647)
+
+# A Chromium browser starting from a profile folder whose `Local State` holds no answer newer than
+# the Windows password asks Windows whether the password is blank by trying a sign-in with an empty
+# one (T345; memory browser-tests-lock-windows-account): one counted failed sign-in. The window's own
+# profile held only the answer Edge wrote when the folder was made, so a Windows password change, or
+# a new folder, would cost one such sign-in at the next start (plan T627 §3.4). The user's yes to
+# plan T627's question U1 (Dec 11, about 2:06 PM): seed it before every launch from a profile not
+# in use, with the same helper as the test browsers and the game plan's window (T632, T644).
+HEADLESS = config.REPO_ROOT / "tools" / "headless.py"
+_HEADLESS_LOCK = threading.Lock()
+SEED_REFUSED = ("Nothing was started: the window's browser profile %s could not be prepared for the browser's "
+                "Windows sign-in check, and without that the browser would try a Windows sign-in with an empty "
+                "password (%s).")
+SEED_FENCED = ("%s is set: the default profile folder is not prepared for the Windows sign-in check (the tests' "
+               "fence)")
+
+
+def _same_module_file(a, b):
+    try:
+        return os.path.normcase(os.path.realpath(str(a))) == os.path.normcase(os.path.realpath(str(b)))
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def headless_module():
+    """This repo's tools/headless.py as a module: the `headless` already imported when it is that file
+    (tools/gameplan_window.py imports it, and so do the tests' browser gate and tools), else loaded
+    from that file under that name, so that every importer in a process shares one module. The
+    dashboard's package does not put tools/ on the import path for it. Raises ImportError when
+    another file is loaded as `headless`, and whatever loading the file raises."""
+    with _HEADLESS_LOCK:
+        mod = sys.modules.get("headless")
+        if mod is not None:
+            if _same_module_file(getattr(mod, "__file__", None) or "", HEADLESS):
+                return mod
+            raise ImportError("another file is loaded as headless (%s)" % getattr(mod, "__file__", None))
+        spec = importlib.util.spec_from_file_location("headless", str(HEADLESS))
+        if spec is None or spec.loader is None:
+            raise ImportError("no loader for %s" % HEADLESS)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["headless"] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            if sys.modules.get("headless") is mod:
+                del sys.modules["headless"]
+            raise
+        return mod
+
+
+def _seed_words(e):
+    """The reason in a failure of `seed_profile`, without the helper's own frame around it."""
+    if isinstance(e, OSError) and not str(e).startswith("headless: "):
+        return "the folder could not be made or written (%s%s)" % (e.__class__.__name__,
+                                                                    ": %s" % e.strerror if e.strerror else "")
+    text = str(e).strip()
+    if text.startswith("headless: "):
+        text = text[len("headless: "):]
+    for tail in ("; nothing was started", ", nothing was started"):
+        if text.endswith(tail):
+            text = text[:-len(tail)]
+    return text or e.__class__.__name__
+
+
+def seed_for_launch(profile):
+    """Seed the profile folder `profile` (made when missing) against the Windows sign-in check and
+    read the seed back, as tools/gameplan_window.py does before its launch: `headless.seed_profile`
+    sets two keys in `Local State`, `password_manager.os_password_blank` false and
+    `password_manager.os_password_last_changed` a date in 2100, keeping every other key, and makes
+    an empty `First Run` when there is none; `headless.seed_ok` reads the two keys back. Nothing
+    else in the folder is touched (the window's place and the page's own settings are in
+    `Default`). Off Windows the helper only makes the folder (the check is in Windows' build alone),
+    and nothing is read back. Returns None when the seed holds, else the words why not; never
+    raises. The caller has made sure no browser runs from the folder."""
+    try:
+        hl = headless_module()
+    except Exception as e:                             # noqa: BLE001 - no helper: no seed, so no launch
+        return "tools/headless.py, which prepares it, could not be loaded (%s)" % e.__class__.__name__
+    try:
+        hl.seed_profile(profile)
+    except Exception as e:                             # noqa: BLE001 - NotSeeded, or the folder not made
+        return _seed_words(e)
+    if not winutil.IS_WINDOWS:
+        return None
+    try:
+        ok, why = hl.seed_ok(profile)
+    except Exception as e:                             # noqa: BLE001
+        return "its Local State could not be read back (%s)" % e.__class__.__name__
+    return None if ok is True else str(why)
+
+
 TICKET_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")   # stage 4b-C: what a terminal ticket may be, in the fragment
 
 
@@ -768,7 +869,13 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     the command line without the fragment, "ticket" says only whether one went on the command line
     started, and no `say` line holds it. A ticket function that raises (or gives something that is
     not a ticket) does not stop the window: it is started with no fragment, and one `say` line
-    names the fault's kind."""
+    names the fault's kind.
+
+    T647: after the batch-file check and before the ticket, a profile folder not in use at that
+    moment (read again there) is seeded against the Windows sign-in check (`seed_for_launch`); a
+    seed that does not hold ends with "refused" and `SEED_REFUSED`, and nothing is started. A
+    profile in use is not seeded, nor, with FENCE_ENV set, one `profile_fenced` names (one `say`
+    line, `SEED_FENCED`)."""
     say = say or (lambda text: None)
     clock = clock or time.monotonic
     sleep = sleep or time.sleep
@@ -829,6 +936,15 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
         problem = batch_problem(cmd)
         if problem:
             return done("refused", problem)
+        # T647: the seed, read on the profile as it is now, just before the launch.
+        if profile_in_use(profile, boot):
+            pass                                       # its browser runs and keeps Local State: the launch goes to it
+        elif profile_fenced(profile):
+            say(SEED_FENCED % FENCE_ENV)               # the tests' fence: the user's real folder is never written
+        else:
+            why = seed_for_launch(profile)
+            if why is not None:
+                return done("refused", SEED_REFUSED % (profile, why))
         started = cmd
         if ticket is not None:                         # stage 4b-C: the terminal's ticket, at the last moment
             try:
