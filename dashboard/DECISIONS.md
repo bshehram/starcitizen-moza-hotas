@@ -1411,7 +1411,14 @@ questions (about 11:30 AM) [told] set the rest. So `reference/mining.hand.json` 
 - Every hand or vehicle ore's entry gains `modes` (Carinite both).
 
 The dashboard's MODULES line shows the new pairs with no change to its code (its rung titles read "against two
-Overrun" on the four hardest); its words for a vehicle ore are stage W's (plan T657 5.5). *Source:*
+Overrun" on the four hardest); its words for a vehicle ore are stage W's (plan T657 5.5). Stage W (T668, the user's
+yes to Q3 about 11:30 AM): a vehicle ore's line reads "None mined with the ATLS GEO", and a hand ore's title "Mined
+by hand (the Multi-Tool with the OreBit), or with the ATLS GEO at reduced power: no module applies", the name from
+the block's `tool` (the table's `tools.vehicle.name`; for a hand ore whenever `tools.vehicle` has a `low_power`,
+whatever `hand_first` says, the user's words "list both and indicate the atls geo at low power can do it along with
+the orebit hand thing", where plan 5.5 gave it only with `hand_first` "vehicle"), and the Sabir's title names it the
+last resort with the set its `with` names ("Last resort: a Sabir on the rock, with Surge + Surge fired, breaks a rock
+2.9 times as heavy."). *Source:*
 `reference/mining.hand.json`; plan T657 (`.claude/scbot/notes/T657/PLAN.md`, git-ignored); [`STATE.md`][state],
 "Mining modules".
 

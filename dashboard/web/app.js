@@ -2070,9 +2070,14 @@
      Pitman since Dec 10, 2026: two, DECISIONS PG-26; a laser of one slot, as the Hofstede-S1 of PG-24, one), and up to two sets to change to when a rock reads impossible,
      each with how much heavier a rock it breaks than the default set. The block carries no words: the page writes them, rounds each ratio
      to one decimal and writes "×". modWords(m): {kind, title, set, reach, rungs, how}, kind "ship",
-     "none" (mined by hand or with a ROC: no module applies) or "unknown" (null, or a block of another
-     shape: "?", the reason in the title, never the default pair in its place). The gadget (the Sabir)
-     is in the title only, never on the line. */
+     "none" (mined by hand or with a ground vehicle: no module applies) or "unknown" (null, or a block of
+     another shape: "?", the reason in the title, never the default pair in its place). A hand or vehicle
+     ore's block names the vehicle the user owns for it (`tool`, the ATLS GEO; T657 plan 5.5, stage W,
+     the user's yes of Dec 12): "None mined with the ATLS GEO" for a vehicle ore, and in a hand ore's
+     title the vehicle at reduced power after the hand tool; the name is the block's, never the page's.
+     An older block with no `tool` keeps the words from before ("None mined with a ROC"). The gadget
+     (the Sabir) is in the title only, never on the line: the last resort, with the set its `with` names
+     (DECISIONS PG-28), or "A Sabir on the rock: N times." for an older block with no `with`. */
   const MOD_UNKNOWN = "Not known: the module table has no entry for this ore, or it did not load";
   const modR1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
   const modNames = (x) => Array.isArray(x) && x.length > 0 && x.every((s) => typeof s === "string" && s);
@@ -2083,8 +2088,13 @@
   }
   function modWords(m) {
     if (!m || typeof m !== "object" || Array.isArray(m)) return { kind: "unknown", title: MOD_UNKNOWN };
-    if (m.mode === "hand") return { kind: "none", how: "mined by hand", title: "Mined by hand, not with the ship laser: no module applies" };
+    const tool = typeof m.tool === "string" && m.tool ? m.tool : null;
+    if (m.mode === "hand") {
+      return { kind: "none", how: "mined by hand", title: "Mined by hand (the Multi-Tool with the OreBit)" +
+               (tool ? ", or with the " + tool + " at reduced power" : "") + ": no module applies" };
+    }
     if (m.mode === "vehicle") {
+      if (tool) return { kind: "none", how: "mined with the " + tool, title: "Mined with the " + tool + ", not with the ship laser: no module applies" };
       return { kind: "none", how: "mined with a ROC", title: "Mined with a ROC or ATLS GEO, not with the ship laser: no module applies" };
     }
     if (m.mode !== "ship" || !modNames(m.setup)) return { kind: "unknown", title: MOD_UNKNOWN };
@@ -2096,7 +2106,17 @@
     let title = "Fit " + set + (reach ? ": it breaks a rock " + reach : "") + ".";
     if (rungs.length) title += " If a rock reads impossible: " + rungs.map(modRungTitle).join("; then ") + ", against " + base + ".";
     const g = m.gadget && typeof m.gadget === "object" ? m.gadget : null;
-    if (g && typeof g.name === "string" && g.name && num(g.ratio)) title += " A " + g.name + " on the rock: " + modR1(g.ratio).replace(/\.0$/, "") + " times.";
+    if (g && typeof g.name === "string" && g.name && num(g.ratio)) {
+      if (modNames(g.with)) {
+        // the last resort (PG-28): the gadget on the rock with the rung `with` names in the laser, fired as that rung fires
+        const r = rungs.find((x) => x.modules.join(" + ") === g.with.join(" + "));
+        const f = r ? r.fire.length : 0;
+        const fired = !f ? "" : f >= g.with.length ? " fired" : " (" + r.fire.join(" and ") + " fired)";
+        title += " Last resort: a " + g.name + " on the rock, with " + g.with.join(" + ") + fired + ", breaks a rock " + modR1(g.ratio) + " times as heavy.";
+      } else {
+        title += " A " + g.name + " on the rock: " + modR1(g.ratio).replace(/\.0$/, "") + " times.";
+      }
+    }
     return { kind: "ship", set: set, reach: reach, rungs: rungs, title: title };
   }
   /* A pair as drawn: the names joined by " + ", a FIRED tag after each fired name; two of one name, both

@@ -1842,16 +1842,16 @@ class RefData:
     #
     # mining.json (T544 stage R, written by reference/build_reference.py from mining.hand.json and
     # the game's records) holds each ore's module setup for the Golem's laser: the default pair, the
-    # harder rungs, the gadget. Kept: `_meta.build`, `mass_proven`, and each ore's `mode`, `setup`,
-    # `harder` and `gadget` as the table has them (`MINING_KEEP`; `modules.block` reads and checks
-    # them). The table is set aside whole, judging no ore, when it is missing or not JSON
+    # harder rungs, the gadget. Kept: `_meta.build`, `mass_proven`, the table's `tools` (the tool for
+    # each rock class, T657 stage D; `mining_tools`), and each ore's `mode`, `modes`, `setup`, `harder`
+    # and `gadget` as the table has them (`MINING_KEEP`; `modules.block` reads and checks them). The table is set aside whole, judging no ore, when it is missing or not JSON
     # ("missing"), has no `ores` object or no `_meta.build` ("unreadable"), or is of another build
     # than ores.json's `_meta.build`, or ores.json's build cannot be read ("stale: ..."): its rungs
     # were worked out from other records. The reason is noted once in `loaded` ("mining (stale: built
     # for 4.10.1, ores.json for 4.10.2)"), which the service's status lists as `reference_tables`;
     # never per ore. Nothing here raises.
 
-    MINING_KEEP = ("mode", "setup", "harder", "gadget")
+    MINING_KEEP = ("mode", "modes", "setup", "harder", "gadget")
 
     def _mining_table(self):
         t = getattr(self, "_mining", None)
@@ -1875,7 +1875,9 @@ class RefData:
                     why = None
             rows = {} if why else {k: {f: v[f] for f in self.MINING_KEEP if f in v}
                                    for k, v in ores.items() if isinstance(k, str) and isinstance(v, dict)}
+            tools = None if why else data.get("tools")
             t = self._mining = {"why": why, "mass_proven": not why and data.get("mass_proven") is True,
+                                "tools": tools if isinstance(tools, dict) else {},
                                 "ores": rows, "norm": {norm(k): k for k in rows}}
             self.loaded.append("mining (%s)" % why if why else "mining")
         return t
@@ -1889,6 +1891,15 @@ class RefData:
         """True only when mining.json is in use and its `mass_proven` is exactly true: only then is a
         mass from it shown (T544 PLAN 4.1: the scale of its masses is not yet confirmed in play)."""
         return self._mining_table()["mass_proven"]
+
+    def mining_tools(self):
+        """mining.json's `tools` (the tool for each rock class: `ship`, `vehicle`, `hand`, and `hand_first`;
+        T657 stage D) as the table has it (the table's own: a caller copies before it changes anything),
+        when it is an object and the table is in use (`mining_why()` is None); else {}. Never raises."""
+        try:
+            return self._mining_table()["tools"]
+        except Exception:                # noqa: BLE001 - a fault costs the tools ({}), never the caller's
+            return {}
 
     def mining_entry(self, ore):
         """mining.json's entry for an ore (matched as `norm()` matches names): a dict of the

@@ -34,8 +34,11 @@ FRAMES = (("P-on", 1080, 1920, "on"), ("P-off", 1080, 1920, "off"), ("L-on", 192
 LEVEL = {"sell": 2.5, "crafts": 2.6, "spots": 2.7, "best": 2.7, "found": 2.7, "modules": 2.75, "quality": 2.8, "most": 2.9}
 
 UNKNOWN = "Not known: the module table has no entry for this ore, or it did not load"
-HAND = "Mined by hand, not with the ship laser: no module applies"
-VEHICLE = "Mined with a ROC or ATLS GEO, not with the ship laser: no module applies"
+# a hand ore's title (T657 plan 5.5, stage W): the vehicle at reduced power after the hand tool, when the block names one
+HAND = "Mined by hand (the Multi-Tool with the OreBit): no module applies"
+HAND_GEO = "Mined by hand (the Multi-Tool with the OreBit), or with the ATLS GEO at reduced power: no module applies"
+VEHICLE = "Mined with a ROC or ATLS GEO, not with the ship laser: no module applies"     # an older block, no `tool`
+GEO_TITLE = "Mined with the ATLS GEO, not with the ship laser: no module applies"
 R = "Rieger-C3"
 
 # The design's blocks (invented, as the design's capture used them)
@@ -55,8 +58,16 @@ TIN = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None, "harder":
 LONG = {"mode": "ship", "setup": [R, R], "reach": None, "gadget": None,
         "harder": [{"modules": ["Torrent III", "Torrent III"], "ratio": 1.21, "fire": None},
                    {"modules": ["Stampede", "Stampede"], "ratio": 10.55, "fire": ["Stampede", "Stampede"]}]}
-HANDB = {"mode": "hand", "setup": None}
+HANDB = {"mode": "hand", "setup": None}          # the older blocks (before T657 stage W): no `modes`, no `tool`
 ROC = {"mode": "vehicle", "setup": None}
+# the model's blocks since stage W (modules.py, the table of Dec 12)
+GEO = {"mode": "vehicle", "setup": None, "modes": ["vehicle"], "tool": "ATLS GEO"}
+HAND_T = {"mode": "hand", "setup": None, "modes": ["hand"], "tool": "ATLS GEO"}
+CARINITE = {"mode": "hand", "setup": None, "modes": ["hand", "vehicle"], "tool": "ATLS GEO"}
+# a trip ore with the last resort (DECISIONS PG-28; Lindinium's block as the table of Dec 12 has it)
+LIND = {"mode": "ship", "setup": ["Overrun", "Overrun"], "reach": None,
+        "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.66, "fire": ["Surge", "Surge"]}],
+        "gadget": {"name": "Sabir", "ratio": 2.87, "with": ["Surge", "Surge"]}}
 
 
 def r1(x):
@@ -76,9 +87,14 @@ def want(m, form="ladder"):
     FIRED tags. The set form has no rung."""
     if not isinstance(m, dict):
         return {"set": "?", "rungs": [], "title": UNKNOWN}
+    tool = m.get("tool") if isinstance(m.get("tool"), str) and m.get("tool") else None
     if m.get("mode") == "hand":
-        return {"set": "None mined by hand", "rungs": [], "title": HAND}
+        return {"set": "None mined by hand", "rungs": [],
+                "title": "Mined by hand (the Multi-Tool with the OreBit)" + (", or with the %s at reduced power" % tool if tool else "")
+                         + ": no module applies"}
     if m.get("mode") == "vehicle":
+        if tool:
+            return {"set": "None mined with the " + tool, "rungs": [], "title": "Mined with the %s, not with the ship laser: no module applies" % tool}
         return {"set": "None mined with a ROC", "rungs": [], "title": VEHICLE}
     if m.get("mode") != "ship" or not names(m.get("setup")):
         return {"set": "?", "rungs": [], "title": UNKNOWN}
@@ -86,10 +102,11 @@ def want(m, form="ladder"):
     reach = m.get("reach")
     reach = ("to {:,} mass".format(int(math.floor(reach / 100 + 0.5)) * 100)
              if isinstance(reach, (int, float)) and not isinstance(reach, bool) and reach > 0 else None)
-    out, titles = [], []
+    out, titles, kept = [], [], []
     for i, r in enumerate([r for r in (m.get("harder") or []) if isinstance(r, dict) and names(r.get("modules"))
                            and isinstance(r.get("ratio"), (int, float))][:2]):
         mods, fire = r["modules"], (r["fire"] if names(r.get("fire")) else [])
+        kept.append((mods, fire))
         fired = list(fire)
         if len(mods) == 2 and mods[0] == mods[1] and fired.count(mods[0]) >= 2:
             text, tags = " + ".join(mods) + " Fired", 1
@@ -112,7 +129,14 @@ def want(m, form="ladder"):
         title += " If a rock reads impossible: " + "; then ".join(titles) + ", against " + base + "."
     g = m.get("gadget")
     if isinstance(g, dict) and isinstance(g.get("name"), str) and g["name"] and isinstance(g.get("ratio"), (int, float)):
-        title += " A %s on the rock: %s times." % (g["name"], r1(g["ratio"])[:-2] if r1(g["ratio"]).endswith(".0") else r1(g["ratio"]))
+        if names(g.get("with")):
+            # the last resort (DECISIONS PG-28): with the rung `with` names, fired as that rung fires
+            fire = next((f for mods, f in kept if mods == g["with"]), [])
+            fired = "" if not fire else " fired" if len(fire) >= len(g["with"]) else " (%s fired)" % " and ".join(fire)
+            title += " Last resort: a %s on the rock, with %s%s, breaks a rock %s times as heavy." % (
+                g["name"], " + ".join(g["with"]), fired, r1(g["ratio"]))
+        else:
+            title += " A %s on the rock: %s times." % (g["name"], r1(g["ratio"])[:-2] if r1(g["ratio"]).endswith(".0") else r1(g["ratio"]))
     return {"set": " + ".join(setup) + (" " + reach if reach else ""), "rungs": out if form != "set" else [], "title": title}
 
 
@@ -441,6 +465,96 @@ class ModulesInTheBrowser(unittest.TestCase):
                                               "harder": [{"modules": ["Surge", "Surge"], "ratio": 3, "fire": ["Surge"]}]}])
         self.assertEqual(cards[0]["mod"]["v"]["title"], "Fit Rieger-C3 + Surge. If a rock reads impossible: Surge + Surge (Surge fired)"
                                                        " breaks a rock 3.0 times as heavy, against Rieger-C3 + Surge.")
+
+    def test_5b_the_ground_vehicle_and_the_last_resort(self):
+        """W2 (T657 plan 5.5, stage W; the user's yes to Q3, Dec 12): a vehicle ore's line names the ATLS GEO, a hand
+        ore's title names the hand tool, then the GEO at reduced power; an older block keeps "a ROC"; the name is the
+        block's, never the page's. The gadget's `with` words the last resort (PG-28); the line never shows the Sabir."""
+        m, cards = self.show(self.ores[:3], [GEO, HAND_T, CARINITE])
+        for o, c in zip(m["ores"], cards):
+            self.check_value(c["mod"]["v"], o["modules"], o["name"])
+        self.assertEqual([c["mod"]["v"]["set"] for c in cards], ["None mined with the ATLS GEO", "None mined by hand", "None mined by hand"])
+        self.assertEqual([c["mod"]["v"]["title"] for c in cards], [GEO_TITLE, HAND_GEO, HAND_GEO])
+        m, cards = self.show(self.ores[:2], [ROC, HANDB])
+        self.assertEqual([(c["mod"]["v"]["set"], c["mod"]["v"]["title"]) for c in cards],
+                         [("None mined with a ROC", VEHICLE), ("None mined by hand", HAND)], "an older block, no tool")
+        other = dict(GEO, tool="Greycat ROC")
+        _, cards = self.show(self.ores[:2], [other, dict(HAND_T, tool="Greycat ROC")])
+        self.assertEqual([(c["mod"]["v"]["set"], c["mod"]["v"]["title"]) for c in cards],
+                         [("None mined with the Greycat ROC", "Mined with the Greycat ROC, not with the ship laser: no module applies"),
+                          ("None mined by hand", "Mined by hand (the Multi-Tool with the OreBit), or with the Greycat ROC at reduced"
+                                                 " power: no module applies")], "the block's name, not the page's")
+        m, cards = self.show(self.ores[:1], [LIND])
+        self.check_value(cards[0]["mod"]["v"], m["ores"][0]["modules"], m["ores"][0]["name"])
+        self.assertEqual(cards[0]["mod"]["v"]["title"], "Fit Overrun + Overrun. If a rock reads impossible: Surge + Surge, fired, breaks a"
+                                                        " rock 1.7 times as heavy, against two Overrun. Last resort: a Sabir on the rock,"
+                                                        " with Surge + Surge fired, breaks a rock 2.9 times as heavy.")
+        line = self.page.js("Array.from(document.querySelectorAll('#view-host .omod__v')).map((v) => v.textContent).join(' | ')")
+        self.assertNotIn("Sabir", line, "the gadget is in the title only")
+        # a vehicle ore picked through the service: the model's own block (the committed mining.json), in the user's frame
+        geo = sorted(o for o, r in self.catalog.items() if r.get("pickable") is True and isinstance(r.get("modules"), dict)
+                     and r["modules"].get("mode") == "vehicle")
+        self.assertTrue(geo, "the catalog has no vehicle ore")
+        m, cards = self.show(geo[:1])
+        self.assertEqual(m["ores"][0]["modules"], GEO, "the model's own block for %s" % geo[0])
+        self.assertEqual((cards[0]["mod"]["label"], cards[0]["mod"]["v"]["set"]), ("Modules", "None mined with the ATLS GEO"))
+        self.frame(*FRAMES[0][1:])
+        self.assertTrue(self.page.js(MEASURE)["cards"][0]["kinds"].get("modules"), "drawn in the user's frame (P-on)")
+        self.snap("vehicle-ore_P-on")
+        self.frame(*FRAMES[3][1:])
+        always = dict(LIND, harder=[{"modules": ["Surge", "Surge"], "ratio": 1.66, "fire": None}])
+        _, cards = self.show(self.ores[:1], [always])
+        self.assertTrue(cards[0]["mod"]["v"]["title"].endswith(" Last resort: a Sabir on the rock, with Surge + Surge, breaks a rock"
+                                                              " 2.9 times as heavy."), "an always-on set is not fired")
+
+    def test_7b_the_vehicle_words_move_no_frame(self):
+        """W2: "None mined with the ATLS GEO" (7 characters longer than "None mined with a ROC") changes no measured frame:
+        in each frame, with one to four picks, the kinds drawn, each card's MODULES line (its form, lines, the set whole
+        and inside its card), the text sizes, the view's overflow and the controls' step are what they are with the
+        older words; and the open row of the ore table holds the line on one line. If this fails, the words are a
+        Designer's (brief W): report the frame, do not shorten them."""
+        def measure(r):
+            return {"kinds": [sorted(k for k, on in c["kinds"].items() if on) for c in r["cards"] if c["drawn"]],
+                    "mods": [(c["mod"]["form"], c["mod"]["lines"], c["mod"]["setWhole"], c["mod"]["inCard"]) if c["mod"] else None
+                             for c in r["cards"] if c["drawn"]],
+                    "small": r["small"], "over": r["over"], "step": r["step"]}
+        for picks in (1, 2, 3, 4):
+            seen = {}
+            for words, block in (("ROC", ROC), ("GEO", GEO)):
+                self.show(self.ores[:picks], [block])
+                for name, w, h, term in FRAMES:
+                    self.frame(w, h, term)
+                    seen[(words, name)] = measure(self.page.js(MEASURE))
+            for name, _, _, _ in FRAMES:
+                with self.subTest(picks=picks, frame=name):
+                    self.assertEqual(seen[("GEO", name)], seen[("ROC", name)], "%d picks, %s: the frame moved" % (picks, name))
+                    type(self).kept.append("W2 %d, %-5s: modules lines %s (ROC %s)" % (
+                        picks, name, [x[1] if x else None for x in seen[("GEO", name)]["mods"]],
+                        [x[1] if x else None for x in seen[("ROC", name)]["mods"]]))
+        # the ore table's open row: the line on one line, the set whole, in landscape and in the user's portrait frame
+        row = self.ores[3]
+        rows = {}
+        for words, block in (("ROC", ROC), ("GEO", GEO)):
+            rev = json.dumps("T668 " + words)          # a catalog of its own revision, so the page fetches it again
+            self.show(self.ores[:1], [IRON], "if (p.board.picks) p.board.picks.catalog_rev = %s;" % rev)
+            self.page.js("window.__pk.catEdit = (a) => { for (const r of a.ores) if (r.ore === %s) r.modules = %s; a.rev = %s; return a; }"
+                         % (json.dumps(row), json.dumps(block), rev))
+            try:
+                self.open_table()
+                self.click_name(row)
+                for name, w, h, term in (FRAMES[3], FRAMES[0]):
+                    self.frame(w, h, term)
+                    time.sleep(0.3)
+                    v = self.rows()["mods"][0]["v"]
+                    rows[(words, name)] = (v["set"], v["lines"], v["setWhole"])
+                self.click_name(row)
+            finally:
+                self.page.js("window.__pk.catEdit = null")
+                self.close_table()
+                self.frame(*FRAMES[3][1:])
+        for name in ("L-off", "P-on"):
+            self.assertEqual(rows[("GEO", name)], ("None mined with the ATLS GEO", 1, True), "the open row, %s" % name)
+            self.assertEqual(rows[("ROC", name)], ("None mined with a ROC", 1, True), "the open row, %s (before)" % name)
 
     def test_6b_a_laser_of_one_slot(self):
         """DECISIONS PG-24 (a laser of one slot, as the Prospector's Hofstede-S1 was): a set of one name draws as a pair does,

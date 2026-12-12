@@ -30,6 +30,18 @@ REAL = HERE.parent / "reference"
 BUILD = "4.10.201.48085"
 BLOCK_KEYS = ["mode", "setup", "reach", "harder", "gadget"]
 RUNG_KEYS = ["modules", "ratio", "fire"]
+NONE_KEYS = ["mode", "setup", "modes", "tool"]       # a hand or vehicle ore's block (T657 stage W)
+# the fixture is a table from before Dec 12 (no `tools`, no `modes`, no gadget `with`): these are its blocks
+HAND = {"mode": "hand", "setup": None, "modes": ["hand"], "tool": None}
+# mining.json's `tools` as T657 plan 5.3 has it (stage D), with the user's answer to Q2 (`hand_first` "hand")
+TOOLS = {"ship": {"name": "Golem Teach's Special", "record": "DRAK_Golem_Teach", "laser": "Mining_Laser_DRAK_Golem_S1",
+                  "laser_name": "Pitman Mining Laser"},
+         "vehicle": {"name": "ATLS GEO", "record": "ARGO_ATLS_GEO", "laser": "Mining_Laser_SHIN_Klein_S0",
+                     "laser_name": "Lawson Mining Laser", "power": 0.8, "resistance": -40, "instability": 30, "window": 40,
+                     "rate": 0, "slots": 0, "low_power": {"record": "Mining_Modules_VehicleMod_ARGOGeo", "factor": 0.15}},
+         "hand": {"name": "Pyro RYT Multi-Tool with the OreBit Mining Attachment", "record": "grin_multitool_01",
+                  "head": "grin_multitool_01_mining", "power": 0.1},
+         "hand_first": "hand"}
 
 
 def mining_doc():
@@ -87,14 +99,16 @@ class TheFourCases(Case):
         self.assertEqual(b, {"mode": "ship", "setup": ["Rieger-C3", "Rieger-C3"], "reach": None,
                              "harder": [{"modules": ["Overrun", "Overrun"], "ratio": 7.03, "fire": None},
                                         {"modules": ["Surge", "Surge"], "ratio": 10.5, "fire": ["Surge", "Surge"]}],
-                             "gadget": {"name": "Sabir", "ratio": 12.0}})
+                             "gadget": {"name": "Sabir", "ratio": 12.0, "with": None}})
         for r in b["harder"]:
             self.assertEqual(list(r), RUNG_KEYS)
 
     def test_a_hand_or_vehicle_ore(self):
-        self.assertEqual(modules.block(self.ref, "Hadanite"), {"mode": "hand", "setup": None})
+        b = modules.block(self.ref, "Hadanite")
+        self.assertEqual(list(b), NONE_KEYS)
+        self.assertEqual(b, HAND, "a table with no `tools` and no `modes`: the one mode, no tool")
         ref = self.edited("Hadanite", mode="vehicle")
-        self.assertEqual(modules.block(ref, "Hadanite"), {"mode": "vehicle", "setup": None})
+        self.assertEqual(modules.block(ref, "Hadanite"), {"mode": "vehicle", "setup": None, "modes": ["vehicle"], "tool": None})
 
     def test_an_ore_the_table_does_not_have(self):
         self.assertIsNone(modules.block(self.ref, "Jaclium"), "in ores.json, not in mining.json")
@@ -149,7 +163,7 @@ class TheFourCases(Case):
 
     def test_a_name_as_norm_matches_it(self):
         self.assertEqual(modules.block(self.ref, "gold"), modules.block(self.ref, "Gold"))
-        self.assertEqual(modules.block(self.ref, "  HADANITE "), {"mode": "hand", "setup": None})
+        self.assertEqual(modules.block(self.ref, "  HADANITE "), HAND)
 
 
 # ---------------------------------------------------------------------------- harder, reach
@@ -190,7 +204,7 @@ class Reach(Case):
         self.assertTrue(ref.mining_mass_proven())
         self.assertEqual(modules.block(ref, "Gold")["reach"], 1325)
         self.assertEqual(modules.block(ref, "Ice")["reach"], 30469)
-        self.assertEqual(modules.block(ref, "Hadanite"), {"mode": "hand", "setup": None})
+        self.assertEqual(modules.block(ref, "Hadanite"), HAND)
 
     def test_only_true_proves(self):
         for value in ("true", 1, "yes", None):
@@ -253,7 +267,7 @@ class DamagedEntries(Case):
         self.assertIsNone(modules.block(self.edited("Gold", setup=None), "Gold"))
 
     def test_a_hand_ore_with_no_setup_is_still_hand(self):
-        self.assertEqual(modules.block(self.edited("Hadanite", setup=None), "Hadanite"), {"mode": "hand", "setup": None})
+        self.assertEqual(modules.block(self.edited("Hadanite", setup=None), "Hadanite"), HAND)
 
     def test_shapes_it_cannot_read(self):
         good = mining_doc()["ores"]["Gold"]
@@ -271,7 +285,11 @@ class DamagedEntries(Case):
                        ("harder", [{"modules": ["Surge"], "ratio": 1.4, "fire": None}]),
                        ("harder", copy.deepcopy(good["harder"]) + ["Surge + Surge"])],
             "gadget": [("gadget", "Sabir"), ("gadget", {"name": "Sabir"}), ("gadget", {"name": "", "ratio": 2}),
-                       ("gadget", {"name": "Sabir", "ratio": 0})],
+                       ("gadget", {"name": "Sabir", "ratio": 0}),
+                       ("gadget", {"name": "Sabir", "ratio": 2, "with": "Surge + Surge"}),
+                       ("gadget", {"name": "Sabir", "ratio": 2, "with": []}),
+                       ("gadget", {"name": "Sabir", "ratio": 2, "with": ["Surge", "Surge", "Surge"]}),
+                       ("gadget", {"name": "Sabir", "ratio": 2, "with": ["Surge", 5]})],
         }
         for part, edits in cases.items():
             for key, value in edits:
@@ -329,6 +347,121 @@ class DamagedEntries(Case):
                         walk(v)
             walk(b)
             self.assertEqual([x for x in texts if x not in names and x not in modules.MODES], [], ore)
+
+
+# ---------------------------------------------------------------------------- W1: the tool for a hand or vehicle ore
+
+class ToolsAndModes(Case):
+    """T657 plan 5.5, stage W (the user's yes to Q3, Dec 12): a hand or vehicle ore's block carries `modes` (the
+    entry's list) and `tool`, the table's `tools.vehicle.name`, when "vehicle" is among the modes, or when the
+    mode is hand and the vehicle has a `low_power` (the lead's answer of Dec 12, the user's words "list both and
+    indicate the atls geo at low power can do it along with the orebit hand thing": brief W gave it only with
+    `hand_first` "vehicle"). A table with no `tools`, or one of a wrong shape, gives `tool` null, never no block."""
+
+    def with_tools(self, tools=None, **changes):
+        doc = mining_doc()
+        doc["tools"] = copy.deepcopy(TOOLS) if tools is None else tools
+        for k, v in changes.items():
+            doc["ores"]["Hadanite"][k] = v
+        return self.ref_of(doc)
+
+    def test_a_vehicle_ore(self):
+        b = modules.block(self.with_tools(mode="vehicle", modes=["vehicle"]), "Hadanite")
+        self.assertEqual(list(b), NONE_KEYS)
+        self.assertEqual(b, {"mode": "vehicle", "setup": None, "modes": ["vehicle"], "tool": "ATLS GEO"})
+        no_low = copy.deepcopy(TOOLS)
+        del no_low["vehicle"]["low_power"]
+        self.assertEqual(modules.block(self.with_tools(no_low, mode="vehicle"), "Hadanite")["tool"], "ATLS GEO",
+                         "a vehicle ore needs no low power")
+
+    def test_a_hand_ore_with_either_tool_first(self):
+        for first in ("hand", "vehicle"):
+            with self.subTest(hand_first=first):
+                tools = copy.deepcopy(TOOLS)
+                tools["hand_first"] = first
+                b = modules.block(self.with_tools(tools, modes=["hand"]), "Hadanite")
+                self.assertEqual(b, {"mode": "hand", "setup": None, "modes": ["hand"], "tool": "ATLS GEO"})
+
+    def test_a_hand_ore_needs_the_low_power(self):
+        for low in (None, "0.15", {"factor": 0}, {"factor": "0.15"}, {"record": "x"}, [0.15]):
+            with self.subTest(low_power=low):
+                tools = copy.deepcopy(TOOLS)
+                if low is None:
+                    del tools["vehicle"]["low_power"]
+                else:
+                    tools["vehicle"]["low_power"] = low
+                self.assertEqual(modules.block(self.with_tools(tools), "Hadanite"), HAND)
+
+    def test_carinites_two_modes(self):
+        b = modules.block(self.with_tools(modes=["hand", "vehicle"]), "Hadanite")
+        self.assertEqual(b, {"mode": "hand", "setup": None, "modes": ["hand", "vehicle"], "tool": "ATLS GEO"})
+        no_low = copy.deepcopy(TOOLS)
+        del no_low["vehicle"]["low_power"]
+        self.assertEqual(modules.block(self.with_tools(no_low, modes=["hand", "vehicle"]), "Hadanite")["tool"], "ATLS GEO",
+                         "its vehicle rocks name the vehicle without the low power")
+
+    def test_modes_of_another_shape_are_the_one_mode(self):
+        for modes in ("hand", [], ["hand", "roc"], ["hand", "hand"], ["hand", 5], ["hand", "vehicle", "ship", "hand"], {"hand": 1}):
+            with self.subTest(modes=modes):
+                b = modules.block(self.with_tools(modes=modes), "Hadanite")
+                self.assertEqual(b["modes"], ["hand"])
+                self.assertEqual(b["tool"], "ATLS GEO", "from the mode and the low power")
+
+    def test_a_table_without_tools(self):
+        doc = mining_doc()
+        doc["ores"]["Hadanite"]["modes"] = ["hand", "vehicle"]
+        b = modules.block(self.ref_of(doc), "Hadanite")
+        self.assertEqual(b, {"mode": "hand", "setup": None, "modes": ["hand", "vehicle"], "tool": None})
+        self.assertEqual(self.ref_of(doc).mining_tools(), {})
+
+    def test_tools_of_a_wrong_shape(self):
+        for tools in ([], "ATLS GEO", 5, {"vehicle": "ATLS GEO"}, {"vehicle": None}, {"vehicle": {"name": 5}},
+                      {"vehicle": {"name": "  "}}, {"vehicle": ["ATLS GEO"]}, {"hand": {"name": "x"}}):
+            for modes in (["hand"], ["vehicle"], ["hand", "vehicle"]):
+                with self.subTest(tools=tools, modes=modes):
+                    b = modules.block(self.with_tools(tools, modes=modes), "Hadanite")
+                    self.assertEqual(b, {"mode": "hand", "setup": None, "modes": modes, "tool": None}, "the tool alone is lost")
+                    self.assertIsNotNone(modules.block(self.with_tools(tools), "Gold"), "a ship ore is untouched")
+
+    def test_a_fault_costs_the_tool_never_the_block(self):
+        ref = self.with_tools(modes=["vehicle"])
+        with mock.patch.object(RefData, "mining_tools", side_effect=RuntimeError("boom")):
+            self.assertEqual(modules.block(ref, "Hadanite"), {"mode": "hand", "setup": None, "modes": ["vehicle"], "tool": None})
+        with mock.patch.object(RefData, "mining_tools", return_value=["ATLS GEO"]):
+            self.assertIsNone(modules.block(ref, "Hadanite")["tool"])
+
+    def test_the_name_is_cleaned_and_cut(self):
+        tools = copy.deepcopy(TOOLS)
+        tools["vehicle"]["name"] = "ATLS\u202e GEO\u200b" + "X" * 80
+        name = modules.block(self.with_tools(tools), "Hadanite")["tool"]
+        self.assertTrue(name.startswith("ATLS GEO"), name)
+        self.assertEqual(len(name), modules.NAME_CHARS)
+
+    def test_mining_tools_reads_the_table(self):
+        self.assertEqual(self.with_tools().mining_tools(), TOOLS)
+        for tools in ([], "x", None):
+            with self.subTest(tools=tools):
+                doc = mining_doc()
+                doc["tools"] = tools
+                self.assertEqual(self.ref_of(doc).mining_tools(), {})
+        doc = mining_doc()
+        doc["tools"] = copy.deepcopy(TOOLS)
+        self.assertEqual(self.ref_of(doc, ores_build="4.11.0.1").mining_tools(), {}, "a stale table: no tools")
+        self.assertEqual(self.ref_of(False).mining_tools(), {}, "no table")
+        ref = self.with_tools()
+        with mock.patch.object(RefData, "_mining_table", side_effect=RuntimeError("boom")):
+            self.assertEqual(ref.mining_tools(), {}, "never raises")
+
+    def test_the_block_carries_no_words_but_the_name(self):
+        b = modules.block(self.with_tools(modes=["hand", "vehicle"]), "Hadanite")
+        self.assertEqual({k: v for k, v in b.items() if isinstance(v, str)}, {"mode": "hand", "tool": TOOLS["vehicle"]["name"]})
+
+    def test_the_gadgets_with(self):
+        doc = mining_doc()
+        doc["ores"]["Gold"]["gadget"]["with"] = ["Surge\u200b", "Surge"]
+        self.assertEqual(modules.block(self.ref_of(doc), "Gold")["gadget"], {"name": "Sabir", "ratio": 12.0, "with": ["Surge", "Surge"]})
+        doc["ores"]["Gold"]["gadget"]["with"] = None
+        self.assertEqual(modules.block(self.ref_of(doc), "Gold")["gadget"]["with"], None, "a table from before Dec 12")
 
 
 # ---------------------------------------------------------------------------- the three places, as the page reads them
@@ -411,7 +544,10 @@ class RealTable(unittest.TestCase):
                 b = modules.block(self.ref, ore)
                 self.assertIsNotNone(b)
                 if e["mode"] != "ship":
-                    self.assertEqual(b, {"mode": e["mode"], "setup": None})
+                    modes = e.get("modes") or [e["mode"]]
+                    vehicle = (self.doc.get("tools") or {}).get("vehicle") or {}
+                    tool = vehicle.get("name") if "vehicle" in modes or (e["mode"] == "hand" and vehicle.get("low_power")) else None
+                    self.assertEqual(b, {"mode": e["mode"], "setup": None, "modes": modes, "tool": tool})
                     continue
                 ship += 1
                 self.assertEqual(b["setup"], ["Overrun", "Overrun"] if e.get("trip") else ["Rieger-C3", "Rieger-C3"],
@@ -432,14 +568,32 @@ class RealTable(unittest.TestCase):
 
     def test_the_sabir_on_the_hardest_ores(self):
         """DECISIONS PG-26, kept by PG-28: the Pitman's resistance is +25 percent, so the ores where it keeps under a
-        quarter of its power name the Sabir (since PG-28 the last resort, on top of the last rung: the table's `with`,
-        which the block does not carry), and the block carries the table's name and ratio as it has them."""
+        quarter of its power name the Sabir (since PG-28 the last resort, on top of the last rung: the table's `with`),
+        and the block carries the table's name, ratio and `with` as it has them (T668: the page words the last resort
+        from `with`)."""
         named = {ore: e["gadget"] for ore, e in self.doc["ores"].items() if e.get("gadget")}
         self.assertTrue(named, "no ore names the gadget")
         for ore, g in named.items():
             with self.subTest(ore=ore):
-                self.assertEqual(modules.block(self.ref, ore)["gadget"], {"name": g["name"], "ratio": g["ratio"]})
+                b = modules.block(self.ref, ore)
+                self.assertEqual(b["gadget"], {"name": g["name"], "ratio": g["ratio"], "with": g.get("with")})
                 self.assertEqual(g["name"], "Sabir")
+                if g.get("with") is not None:
+                    self.assertEqual(g["with"], b["harder"][-1]["modules"], "the last rung, which the cut keeps")
+
+    def test_the_vehicle_for_every_hand_or_vehicle_ore(self):
+        """T657 stage W, the user's yes of Dec 12: with the table's `tools`, every ore mined by hand or with a
+        ground vehicle names the ATLS GEO (a vehicle ore for its rocks, a hand ore for its beam at low power)."""
+        if not isinstance(self.doc.get("tools"), dict):
+            self.skipTest("the table has no `tools` yet (T657 stage D writes it)")
+        self.assertEqual(self.ref.mining_tools(), self.doc["tools"])
+        rest = [ore for ore, e in self.doc["ores"].items() if e["mode"] != "ship"]
+        self.assertTrue(rest)
+        for ore in rest:
+            with self.subTest(ore=ore):
+                self.assertEqual(modules.block(self.ref, ore)["tool"], "ATLS GEO")
+        if "Carinite" in self.doc["ores"]:
+            self.assertEqual(modules.block(self.ref, "Carinite")["modes"], ["hand", "vehicle"])
 
     def test_every_pickable_ore_of_the_catalog(self):
         doc = json.loads(catalog.make(self.ref)[0])
