@@ -158,7 +158,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   blank-password Windows sign-ins and locked the user's account 13 times. `headless.start` (a browser
   that stays up, for DevTools) and `headless.run` (one that runs to its exit: `--screenshot`,
   `--dump-dom`) seed the profile's `Local State` with an answer dated 2100 before every launch, read
-  it back (`NotSeeded`, nothing started, when it does not hold) and build the command line themselves
+  it back (`NotSeeded`, nothing started, when it does not hold; every read of a `Local State` is strict,
+  `_local_state`: NaN, Infinity or a number that reads as infinity is not JSON, so the seed refuses it
+  and `seed_ok` answers no, T649) and build the command line themselves
   (`headless.command`: `--headless=new`, the profile, `--disable-gpu`, one merged `--disable-features`
   that always holds `msWindowTabManagerPublic`; a caller's arg that restates or undoes that part is a
   `ValueError`). Callers hand over only their own switches. On Windows a guard reads the account's

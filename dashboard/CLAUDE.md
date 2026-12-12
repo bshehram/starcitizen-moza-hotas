@@ -3194,10 +3194,16 @@ the two cannot disagree about whether a window is open.
    "refused" and `window.SEED_REFUSED`, which names the profile and the reason: nothing is started,
    and no ticket is made. `open` prints it and exits 1 (an error box under pythonw); the service
    logs "the window was not opened (refused): ..." and shows it in `status`. Not seeded: a profile
-   in use (its browser keeps `Local State` and rewrites it; the launch is handed to it), and, under
-   the tests' fence (`FENCE_ENV`), the default profile folder or the user's real one however it is
-   spelled (`profile_fenced`; one line, `SEED_FENCED`, and the launch goes on: under the fence only
-   stand-ins are started). The helper is loaded by its file, `<repo>/tools/headless.py`
+   in use (its browser keeps `Local State` and rewrites it; the launch is handed to it). Under the
+   tests' fence (`FENCE_ENV`) a browser is never started on the user's real default profile folder,
+   however it is spelled (`window.launch_fenced`, T649, review T648 F1): `open_window` ends with
+   "refused" and `window.FENCE_REFUSED` before anything else, in use or not (no lock, no seed, no
+   ticket, no launch); a real folder that cannot be worked out is refused too. The real folder is
+   `real_default_profiles()`, the start environment's and Windows' known folder's, less one case:
+   the start environment's when it lies inside the temporary folder and is not the known folder's,
+   which is a process a test started with LOCALAPPDATA moved there (test_open's `scdash.py open`).
+   Every other folder, a test's moved default included, is seeded and launched as without the
+   fence. The helper is loaded by its file, `<repo>/tools/headless.py`
    (`window.headless_module`): the `headless` already imported when it is that file, else loaded
    under that name; the dashboard's package puts nothing on the import path for it.
    **What it writes into the real profile** (`%LOCALAPPDATA%\scdash\browser`): in `Local State`,
@@ -3726,19 +3732,26 @@ the process's creation), so a left-over file does not spoil ownership.
   under it, and until T041 a refused `window.profile` put the Windows user name in
   `/api/status` (T037 finding 4). The log line keeps the full words (`data/` is local).
 
-**The seed's tests** (T647): `test_window_seed.py`, 28 tests, about 7 s, no real browser. The opener
+**The seed's tests** (T647, T649): `test_window_seed.py`, 37 tests, about 10 s, no real browser. The opener
 with a recording launcher (the seed, its check, then the launch, in that order; the seed held when
 the launcher was called; every launch seeds again; only the two keys and `First Run` change, a
 `Default` folder left byte for byte; a `Local State` that is not JSON, a check that fails, raises or
 answers oddly, a folder that cannot be made, no helper: "refused", nothing started, no ticket; a
 batch problem refused first), a profile in use (no page: handed, not seeded; in use only at the
 launch: not seeded; its browser ended during the wait, or a stale lock file: seeded), the fence (the
-default folder with LOCALAPPDATA moved, and a stand-in for the real one, not seeded; the same folder
-without the fence, and another folder under it, seeded), the helper's loading, the service's opener
+default folder with LOCALAPPDATA moved: seeded and opened; a stand-in for the real one, however
+spelled, in use or not, or a real folder that cannot be worked out: refused, nothing seeded or
+started; without the fence both seeded; another folder under it seeded), the user's real folder
+itself (`TheRealFolder`: each spelling, each source alone, LOCALAPPDATA moved or not, refused, with the
+seed and the launch replaced by recorders that touch nothing), a process started with LOCALAPPDATA
+moved (`TheMovedStart`: inside the temporary folder seeded and opened; outside it, or the known
+folder's, refused), the helper's loading, the service's opener
 (`GameWindow._open_for_game_inner` with nothing reaching Windows: seeded before its launch; a
-`Local State` with a BOM: nothing launched, no ticket, the `status` and log lines), and `open` as the
+`Local State` with a BOM: nothing launched, no ticket, the `status` and log lines; the moved default
+seeded; a stand-in for the real folder refused), and `open` as the
 command against a real instance with a stand-in that records the `Local State` it found (seeded
-before it started; not JSON: exit 1, the message, the stand-in never started).
+before it started, the default moved too; not JSON: exit 1, the message, the stand-in never
+started). Each rule of T649 was taken out by hand: 8 of 8 caught.
 
 **The tests.** `test_open.py`: `open` through the CLI with a stand-in browser behind a `.cmd` (it
 records its command line; `behave()` makes it hold the profile's lock file delete-on-close, as

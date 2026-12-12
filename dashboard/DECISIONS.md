@@ -1596,8 +1596,10 @@ password, and reads it back (`window.seed_for_launch`: `tools/headless.py`'s `se
 started and the reason is said. One place covers both ways the browser starts, `open` (the shortcut
 and the pinned button run it) and the window that opens with the game. It writes two keys in
 `Local State` and an empty `First Run`, nothing else (`CLAUDE.md`, "One way to open the window",
-step 3). A profile in use is not seeded, and under the tests' fence the default folder is not
-either. *Why:* the profile held only the answer Edge wrote when the folder was made, so a Windows
+step 3). A profile in use is not seeded. Under the tests' fence a browser is never started on the
+user's real default folder (refused, nothing touched), and every other folder, a test's moved
+default included, is seeded (T649, review T648 F1; until then the fenced default was launched
+unseeded). *Why:* the profile held only the answer Edge wrote when the folder was made, so a Windows
 password change, or a new folder (`window.profile` moved, the folder deleted), would have cost one
 counted failed sign-in at the next start: not a lockout, but on Dec 5 such sign-ins from fresh test
 profiles locked the user's account (T345). *Who:* the user's yes to plan T627's question U1 ("Yes,

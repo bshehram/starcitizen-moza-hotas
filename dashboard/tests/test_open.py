@@ -235,6 +235,9 @@ class Opening(OpenCase):
         self.assertEqual(len(calls), 1, r.stdout)
         argv = calls[0]["argv"]
         self.assertEqual(argv[0], "--user-data-dir=%s" % (lad / "scdash" / "browser"))
+        if winutil.IS_WINDOWS:                               # T649: the moved default is seeded, then opened
+            self.assertEqual(window.headless_module().seed_ok(lad / "scdash" / "browser"),
+                             (True, "the two keys hold the seed"))
         # Stage S4: every window carries a ticket now (changed on purpose: the address before it is the same).
         self.assertEqual(argv[1].split("#t=", 1)[0], "--app=http://127.0.0.1:%d/" % self.inst.port)
         for switch in window.QUIET:

@@ -125,12 +125,44 @@ def _replace_bytes(path, data):
         _unlink_quiet(tmp)
 
 
+class _NotPlainJSON(ValueError):
+    """A `Local State` holding NaN, Infinity or -Infinity, or a number too large for a float (it
+    reads as infinity): Python's JSON parser takes them, JSON does not, and the seed would write them
+    back as NaN or Infinity (review T648, item 3; T649)."""
+
+
+def _no_constant(name):
+    raise _NotPlainJSON("it holds %s, which JSON does not allow" % name)
+
+
+def _finite(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise _NotPlainJSON("it holds the number %s, too large to read back" % text[:40])
+    return value
+
+
+def _local_state(path):
+    """The file `path` (a profile's `Local State`) as JSON, read strictly: raises OSError when it
+    cannot be read, ValueError when it is not UTF-8 JSON (a BOM included), and _NotPlainJSON (a
+    ValueError) when it holds NaN, Infinity or a number that reads as infinity. Every read of a
+    `Local State` in this helper goes through it."""
+    return json.loads(Path(path).read_bytes().decode("utf-8"), parse_constant=_no_constant, parse_float=_finite)
+
+
+def _json_why(e):
+    """The words in brackets after "cannot be read as JSON": the reason for _NotPlainJSON, else the
+    error's kind (JSONDecodeError, UnicodeDecodeError, an OSError's)."""
+    return str(e) if isinstance(e, _NotPlainJSON) else e.__class__.__name__
+
+
 def seed_profile(path):
     """Make the folder `path` and, on Windows, seed it: `Local State` with
     password_manager.os_password_blank false and password_manager.os_password_last_changed the
     constant. A new file is exactly `_SEED_BYTES`; an existing one keeps every other key and gets the
-    two set (the browser's own write-back is replaced). An existing file that is not a JSON object,
-    or a file that cannot be written, raises NotSeeded. `First Run` is made empty when absent. Off
+    two set (the browser's own write-back is replaced). An existing file that is not a JSON object
+    (NaN or Infinity in it included, `_local_state`), or a file that cannot be written, raises
+    NotSeeded and leaves the file as it was. `First Run` is made empty when absent. Off
     Windows the folder is only made (the sign-in and its pref exist only in the Windows build).
     Returns the folder as a Path. `start` and `run` call it before every launch."""
     p = Path(path)
@@ -140,10 +172,10 @@ def seed_profile(path):
     ls = p / "Local State"
     if os.path.lexists(ls):
         try:
-            doc = json.loads(ls.read_bytes().decode("utf-8"))   # a BOM fails here: no guessing
+            doc = _local_state(ls)              # a BOM fails here: no guessing; NaN and Infinity too
         except (OSError, ValueError) as e:
             raise NotSeeded("headless: the profile's Local State %s cannot be read as JSON (%s); nothing was "
-                            "started" % (ls, e.__class__.__name__))
+                            "started" % (ls, _json_why(e)))
         if not isinstance(doc, dict):
             raise NotSeeded("headless: the profile's Local State %s is not a JSON object; nothing was started" % ls)
         pm = doc.get("password_manager")
@@ -182,9 +214,9 @@ def seed_ok(path):
     must be a JSON string (the browser reads a number as absent and asks Windows again), and
     os_password_blank must be false. Nothing else is asked: no date arithmetic."""
     try:
-        doc = json.loads((Path(path) / "Local State").read_bytes().decode("utf-8"))
+        doc = _local_state(Path(path) / "Local State")
     except (OSError, ValueError) as e:
-        return False, "the profile's Local State cannot be read as JSON (%s)" % e.__class__.__name__
+        return False, "the profile's Local State cannot be read as JSON (%s)" % _json_why(e)
     pm = doc.get("password_manager") if isinstance(doc, dict) else None
     if not isinstance(pm, dict):
         return False, "the profile's Local State has no password_manager object"
@@ -784,7 +816,10 @@ def _print_status(st, out=print):
 
 def _pref_value(profile):
     """The profile's os_password_last_changed string, or None when it cannot be read as one."""
-    doc = _read_json(Path(profile) / "Local State")
+    try:
+        doc = _local_state(Path(profile) / "Local State")
+    except (OSError, ValueError):
+        return None
     pm = doc.get("password_manager") if isinstance(doc, dict) else None
     v = pm.get("os_password_last_changed") if isinstance(pm, dict) else None
     return v if isinstance(v, str) else None

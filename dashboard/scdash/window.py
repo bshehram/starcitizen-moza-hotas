@@ -35,8 +35,10 @@ can never disagree about whether a window is open:
    empty password (`seed_for_launch`: tools/headless.py's `seed_profile`, read back with
    `seed_ok`, as the test browsers and the game plan's window get it). When it does not hold,
    nothing is started ("refused", with the reason). A profile in use is not seeded (its browser
-   keeps `Local State` itself, and the launch is handed to it), nor, under the tests' fence
-   (`FENCE_ENV`), the default profile folder.
+   keeps `Local State` itself, and the launch is handed to it). Under the tests' fence
+   (`FENCE_ENV`) the user's real default profile folder, however spelled, is refused before
+   step 1, in use or not, and nothing is started (`launch_fenced`, T649); every other folder,
+   a test's moved default included, is seeded and launched as without the fence.
 4. The launch, and whether the window is ours: only when the process started was still running
    when a fresh lock file appeared. A launch handed to a browser already running from the profile
    ends within seconds, and that window is not ours to close.
@@ -762,8 +764,8 @@ _HEADLESS_LOCK = threading.Lock()
 SEED_REFUSED = ("Nothing was started: the window's browser profile %s could not be prepared for the browser's "
                 "Windows sign-in check, and without that the browser would try a Windows sign-in with an empty "
                 "password (%s).")
-SEED_FENCED = ("%s is set: the default profile folder is not prepared for the Windows sign-in check (the tests' "
-               "fence)")
+FENCE_REFUSED = ("Nothing was started: %s is set (the tests' fence), and the window's browser profile %s is "
+                 "the user's own default profile folder, on which a test never starts a browser.")
 
 
 def _same_module_file(a, b):
@@ -874,8 +876,12 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     T647: after the batch-file check and before the ticket, a profile folder not in use at that
     moment (read again there) is seeded against the Windows sign-in check (`seed_for_launch`); a
     seed that does not hold ends with "refused" and `SEED_REFUSED`, and nothing is started. A
-    profile in use is not seeded, nor, with FENCE_ENV set, one `profile_fenced` names (one `say`
-    line, `SEED_FENCED`)."""
+    profile in use is not seeded.
+
+    T649 (review T648 F1): with FENCE_ENV set, a profile folder that is the user's real default
+    one (`launch_fenced`) ends with "refused" and `FENCE_REFUSED` before anything else, in use or
+    not: no lock, no seed, no ticket, no launch. Any other folder, a test's moved default included,
+    is seeded and launched as without the fence."""
     say = say or (lambda text: None)
     clock = clock or time.monotonic
     sleep = sleep or time.sleep
@@ -891,6 +897,8 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     def cancelled():
         return cancel is not None and cancel.is_set()
 
+    if launch_fenced(profile):                         # T649: the tests' fence, before anything is touched
+        return done("refused", FENCE_REFUSED % (FENCE_ENV, profile))
     lock = OpenerLock(profile)
     if not lock.acquire(0.0, clock, sleep):
         say("Another opener of the dashboard window is deciding; waiting for it ...")
@@ -939,8 +947,6 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
         # T647: the seed, read on the profile as it is now, just before the launch.
         if profile_in_use(profile, boot):
             pass                                       # its browser runs and keeps Local State: the launch goes to it
-        elif profile_fenced(profile):
-            say(SEED_FENCED % FENCE_ENV)               # the tests' fence: the user's real folder is never written
         else:
             why = seed_for_launch(profile)
             if why is not None:
@@ -1040,17 +1046,64 @@ def real_default_profiles():
     which reads no environment variable). A source that has nothing (the variable unset, off
     Windows) gives nothing; a source that raises raises (the fence then holds)."""
     out = []
+    start = _start_default_profile()
+    if start is not None:
+        out.append(start)
+    known = _known_default_profile()
+    if known is not None:
+        out.append(known)
+    return out
+
+
+def _start_default_profile():
+    """`real_default_profiles`' first source: the default folder as the environment this process
+    started with gives it (LOCALAPPDATA, else the home folder's `.scdash`), or None."""
     base = _start_variable("LOCALAPPDATA")
     if base:
-        out.append(Path(base) / "scdash" / "browser")
-    else:
-        home = _start_variable("USERPROFILE") or _start_variable("HOME")
-        if home:
-            out.append(Path(home) / ".scdash" / "browser")
+        return Path(base) / "scdash" / "browser"
+    home = _start_variable("USERPROFILE") or _start_variable("HOME")
+    return Path(home) / ".scdash" / "browser" if home else None
+
+
+def _known_default_profile():
+    """`real_default_profiles`' second source: the default folder under Windows' known folder
+    LocalAppData, or None (off Windows, or none given)."""
     known = winutil._known_folder(_FOLDERID_LOCAL_APPDATA)
-    if known:
-        out.append(Path(known) / "scdash" / "browser")
-    return out
+    return Path(known) / "scdash" / "browser" if known else None
+
+
+def _temp_folder():
+    """The temporary folder, where the tests make their folders (a seam for the tests)."""
+    return tempfile.gettempdir()
+
+
+def launch_fenced(folder):
+    """T649 (review T648 F1): may no browser be started on `folder` because the tests' fence is up?
+    False when FENCE_ENV is unset or empty. With it set: True when `folder` is the user's real
+    default profile folder, however it is spelled (`real_default_profiles`, compared as
+    `_folder_key` compares folders: letter case, a separator at the end, a `\\\\?\\` prefix), and
+    True as well when that cannot be worked out (a source raises, or the folder cannot be compared).
+
+    One folder of the list does not count: the start environment's (`_start_default_profile`) when
+    it lies inside the temporary folder and is not the known folder's. Such a process was started
+    by a test with LOCALAPPDATA moved into a temporary folder (test_open's `scdash.py open` runs so),
+    and that folder is the test's, not the user's: it is seeded and launched. So is any other
+    folder, a default moved within this process (a patched LOCALAPPDATA) included: unlike
+    `profile_fenced`, the lookup's fence, this one does not cover the default as moved."""
+    if not os.environ.get(FENCE_ENV):
+        return False
+    try:
+        key = _folder_key(folder)
+        if key not in [_folder_key(p) for p in real_default_profiles()]:
+            return False
+        start, known = _start_default_profile(), _known_default_profile()
+        if start is None or key != _folder_key(start):
+            return True
+        if known is not None and key == _folder_key(known):
+            return True
+        return not _inside(key, _folder_key(_temp_folder()))
+    except Exception:                                  # noqa: BLE001 - what cannot be worked out is fenced
+        return True
 
 
 def profile_fenced(folder, live=None):

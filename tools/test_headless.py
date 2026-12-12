@@ -241,6 +241,42 @@ class Seed(Base):
         with self.assertRaises(H.NotSeeded):
             H.seed_profile(self.prof)
 
+    def test_t649_nan_or_infinity_in_local_state_is_not_seeded_nor_read_back(self):
+        """Review T648 item 3: Python's parser takes NaN and Infinity (and reads 1e999 as infinity),
+        JSON does not, and the seed would write them back. Every read of a Local State refuses them:
+        the seed (NotSeeded, the file left as it was), its read-back and prove's read of the pref."""
+        seeded = json.loads(SEED)["password_manager"]
+        cases = {"NaN": (b"NaN", "it holds NaN"), "Infinity": (b"Infinity", "it holds Infinity"),
+                 "-Infinity": (b"-Infinity", "it holds -Infinity"),
+                 "1e999": (b"1e999", "it holds the number 1e999"), "-1e999": (b"-1e999", "it holds the number -1e999")}
+        for name, (raw, words) in cases.items():
+            for where in ("top", "inside password_manager"):
+                with self.subTest(name, where=where):
+                    pm = b'"os_password_blank":false,"os_password_last_changed":"%s"' % H.SEED_LAST_CHANGED.encode()
+                    if where == "top":
+                        data = b'{"x":%s,"password_manager":{%s}}' % (raw, pm)
+                    else:
+                        data = b'{"password_manager":{"y":[1,%s],%s}}' % (raw, pm)
+                    ls = self.prof / "Local State"
+                    ls.write_bytes(data)
+                    with self.assertRaises(H.NotSeeded) as cm:
+                        H.seed_profile(self.prof)
+                    self.assertIn("cannot be read as JSON (%s" % words, str(cm.exception))
+                    self.assertEqual(ls.read_bytes(), data, "the file is left as it was")
+                    ok, why = H.seed_ok(self.prof)
+                    self.assertFalse(ok)
+                    self.assertIn(words, why)
+                    self.assertIsNone(H._pref_value(self.prof))
+        # a finite float, a big integer and the word NaN inside a string are plain JSON: seeded as before
+        ls = self.prof / "Local State"
+        ls.write_bytes(b'{"f":1.5e300,"n":123456789012345678901234567890,"s":"NaN Infinity","password_manager":{}}')
+        H.seed_profile(self.prof)
+        doc = json.loads(ls.read_bytes())
+        self.assertEqual((doc["f"], doc["n"], doc["s"]), (1.5e300, 123456789012345678901234567890, "NaN Infinity"))
+        self.assertEqual(doc["password_manager"], seeded)
+        self.assertEqual(H.seed_ok(self.prof), (True, "the two keys hold the seed"))
+        self.assertEqual(H._pref_value(self.prof), H.SEED_LAST_CHANGED)
+
     def test_r1_an_unwritable_local_state_is_not_seeded(self):
         ls = self.prof / "Local State"
         ls.write_text('{"password_manager": {}}')

@@ -13,7 +13,10 @@ records the command line and reads the profile's seed at that moment; the servic
 runs as the command, against a real instance, with a stand-in "browser" behind a `.cmd` that
 records the profile's `Local State` as it found it when it started. Every profile folder is a
 temporary one. The default profile folder is only ever looked at with LOCALAPPDATA moved to a
-temporary folder, and the user's real one is stood in for (`window.real_default_profiles`)."""
+temporary folder, and the user's real one is stood in for (`window.real_default_profiles`), except
+in `TheRealFolder`, which hands the real one to the opener with the seed and the launch replaced by
+recorders that touch nothing, to see it refused under the tests' fence (T649)."""
+import contextlib
 import json
 import os
 import subprocess
@@ -269,8 +272,10 @@ class InUse(SeedCase):
 
 
 class TheFence(SeedCase):
-    """Under the tests' fence (SCDASH_TEST_NO_GAME, set for every test process) the default profile
-    folder is never seeded: no profile given means the user's own folder unless a test moved it."""
+    """Under the tests' fence (SCDASH_TEST_NO_GAME, set for every test process) a browser is never
+    started on the user's real default profile folder, however it is spelled: `open_window` refuses
+    it before anything else (T649, review T648 F1). Every other folder is seeded and launched as
+    without the fence, the default moved to a temporary folder included."""
 
     def setUp(self):
         super().setUp()
@@ -281,34 +286,67 @@ class TheFence(SeedCase):
         self.addCleanup(self.env.stop)
         self.default = window.profile_dir(None)
 
-    def test_the_default_profile_is_not_seeded_under_the_fence(self):
+    def test_a_moved_default_profile_is_seeded_and_opened_under_the_fence(self):
         self.assertEqual(self.default, self.lad / "scdash" / "browser")
         rec = Recorder(self.default)
         with rec.watch():
             res = self.run_opener(rec, profile=self.default)
         self.assertEqual(res["outcome"], "opened", res)
-        self.assertEqual(rec.calls, ["launch"])
-        self.assertFalse((self.default / "Local State").exists())
-        self.assertIn(window.SEED_FENCED % window.FENCE_ENV, self.said)
+        if winutil.IS_WINDOWS:
+            self.assertEqual(rec.calls, ["seed_profile", "seed_ok", "launch"])
+            self.assertEqual(rec.seed_at_launch, [True])
+        else:
+            self.assertEqual(rec.calls, ["seed_profile", "launch"])
+        self.assertTrue(self.default.is_dir())
 
-    def test_the_real_folder_spelled_out_is_not_seeded_either(self):
+    def test_a_stand_in_for_the_real_folder_is_refused_however_spelled(self):
         real = self.d / "real-localappdata" / "scdash" / "browser"   # stands in for the user's real folder
-        rec = Recorder(real)
-        with mock.patch.object(window, "real_default_profiles", return_value=[real]), rec.watch():
-            res = self.run_opener(rec, profile=real)
-        self.assertEqual(res["outcome"], "opened", res)
-        self.assertEqual(rec.calls, ["launch"])
-        self.assertFalse(real.exists())
+        spellings = [real, str(real), str(real).upper(), str(real).lower(), str(real) + os.sep]
+        if winutil.IS_WINDOWS:
+            spellings += ["\\\\?\\" + str(real), str(real).replace("\\", "/")]
+        for spelled in spellings:
+            with self.subTest(spelled=spelled):
+                rec = Recorder(real)
+                self.said.clear()
+                with mock.patch.object(window, "real_default_profiles", return_value=[real]), rec.watch():
+                    res = self.run_opener(rec, profile=spelled)
+                self.assertEqual(res["outcome"], "refused", res)
+                self.assertEqual(res["text"], window.FENCE_REFUSED % (window.FENCE_ENV, spelled))
+                self.assertEqual((rec.calls, rec.cmds, res["cmd"]), ([], [], None), "nothing seeded or started")
+                self.assertEqual(self.said, [])
+                self.assertFalse(real.parent.parent.exists(), "nothing made")
+
+    def test_a_stand_in_for_the_real_folder_in_use_is_refused_too(self):
+        """In use, a launch would be handed to the browser running from it: refused all the same."""
+        real = self.d / "real-localappdata" / "scdash" / "browser"
+        for pages in (0, 1):
+            with self.subTest(pages=pages):
+                rec = Recorder(real)
+                with mock.patch.object(window, "real_default_profiles", return_value=[real]), \
+                        mock.patch.object(window, "profile_in_use", return_value=True), rec.watch():
+                    res = self.run_opener(rec, profile=real, pages=lambda: pages)
+                self.assertEqual(res["outcome"], "refused", res)
+                self.assertEqual((rec.calls, rec.cmds), ([], []))
+
+    def test_a_real_folder_that_cannot_be_worked_out_is_refused(self):
+        rec = Recorder(self.profile)
+        with mock.patch.object(window, "real_default_profiles", side_effect=OSError("no known folder")), rec.watch():
+            res = self.run_opener(rec)
+        self.assertEqual(res["outcome"], "refused", res)
+        self.assertEqual((rec.calls, rec.cmds), ([], []))
 
     @unittest.skipUnless(winutil.IS_WINDOWS, "the seed's keys")
-    def test_without_the_fence_the_default_profile_is_seeded(self):
-        """The fence is what stops it: the live service and `open` seed the default folder."""
-        rec = Recorder(self.default)
-        with mock.patch.dict(os.environ, {window.FENCE_ENV: ""}):
-            res = self.run_opener(rec, profile=self.default)
-        self.assertEqual(res["outcome"], "opened", res)
-        self.assertEqual(rec.seed_at_launch, [True])
-        self.assertNotIn(window.SEED_FENCED % window.FENCE_ENV, self.said)
+    def test_without_the_fence_the_default_and_the_stand_in_are_seeded(self):
+        """The fence is what refuses: the live service and `open` seed and open the default folder."""
+        real = self.d / "real-localappdata" / "scdash" / "browser"
+        for folder in (self.default, real):
+            with self.subTest(folder=folder):
+                rec = Recorder(folder)
+                with mock.patch.dict(os.environ, {window.FENCE_ENV: ""}), \
+                        mock.patch.object(window, "real_default_profiles", return_value=[real]):
+                    res = self.run_opener(rec, profile=folder)
+                self.assertEqual(res["outcome"], "opened", res)
+                self.assertEqual(rec.seed_at_launch, [True])
 
     @unittest.skipUnless(winutil.IS_WINDOWS, "the seed's keys")
     def test_another_folder_is_seeded_under_the_fence(self):
@@ -316,6 +354,121 @@ class TheFence(SeedCase):
         res = self.run_opener(rec)
         self.assertEqual(res["outcome"], "opened", res)
         self.assertEqual(rec.seed_at_launch, [True])
+
+
+class NoWrite:
+    """A launcher, and the helper's two seed calls, that record and touch nothing: for the user's real
+    folder, which no test may write or start a browser on, even with the code under test broken."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, cmd):
+        self.calls.append(("launch", cmd))
+        return to.FakeProc(alive=False)
+
+    def watch(self):
+        def seed(path):
+            self.calls.append(("seed_profile", str(path)))
+            return Path(path)
+
+        def ok(path):
+            self.calls.append(("seed_ok", str(path)))
+            return True, "the two keys hold the seed"
+        return mock.patch.multiple(HL, seed_profile=seed, seed_ok=ok)
+
+
+class TheRealFolder(SeedCase):
+    """T649: the user's own default profile folder, as `real_default_profiles` finds it (the
+    environment this process started with, and Windows' known folder; no stand-in), is never launched
+    on under the fence, however it is spelled, with LOCALAPPDATA moved or not, from either source
+    alone. Nothing here can write in it or start anything: the seed and the launch are recorders."""
+
+    def spellings(self, folder):
+        text = str(folder)
+        out = [folder, text, text.upper(), text.lower(), text + os.sep]
+        if winutil.IS_WINDOWS:
+            out += ["\\\\?\\" + text, text.replace("\\", "/")]
+        return out
+
+    def refused(self, folder):
+        nw = NoWrite()
+        with nw.watch():
+            res = self.run_opener(nw, profile=folder)
+        self.assertEqual(res["outcome"], "refused", res)
+        self.assertEqual(res["text"], window.FENCE_REFUSED % (window.FENCE_ENV, folder))
+        self.assertEqual(nw.calls, [], "the user's real folder was seeded or launched on")
+
+    def test_the_real_folder_is_never_launched_on_under_the_fence(self):
+        self.assertTrue(os.environ.get(window.FENCE_ENV), "scdash_testlib sets the fence")
+        reals = window.real_default_profiles()
+        self.assertTrue(reals, "a real default folder is known here")
+        moved = {"as started": {}, "LOCALAPPDATA moved": {"LOCALAPPDATA": str(self.d / "lad")}}
+        for case, env in moved.items():
+            for real in reals:
+                for spelled in self.spellings(real):
+                    with self.subTest(case, spelled=spelled), mock.patch.dict(os.environ, env):
+                        self.refused(spelled)
+
+    def test_each_source_alone_still_refuses(self):
+        alone = {"the start environment": (winutil, "_known_folder", None),
+                 "the known folder": (window, "_start_variable", None)}
+        if not winutil.IS_WINDOWS:
+            del alone["the known folder"]
+        for source, (obj, name, value) in alone.items():
+            with mock.patch.object(obj, name, return_value=value), \
+                    mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.d / "lad")}):
+                reals = window.real_default_profiles()
+                self.assertEqual(len(reals), 1, source)
+                with self.subTest(source=source):
+                    self.refused(reals[0])
+
+
+class TheMovedStart(SeedCase):
+    """T649: a process started with LOCALAPPDATA moved into the temporary folder (test_open's
+    `scdash.py open` runs so) has that folder as its start environment's default; it is the test's,
+    and is seeded and launched. Stood in for here by `_start_variable` and the known folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.lad = self.d / "lad"
+        self.moved = self.lad / "scdash" / "browser"
+        self.elsewhere = self.d / "known-localappdata"
+
+    def start_env(self, known):
+        return [mock.patch.object(window, "_start_variable",
+                                  side_effect=lambda name: str(self.lad) if name.upper() == "LOCALAPPDATA" else None),
+                mock.patch.object(winutil, "_known_folder", return_value=None if known is None else str(known)),
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.lad)})]
+
+    def opener(self, known, *extra):
+        rec = Recorder(self.moved)
+        with contextlib.ExitStack() as stack:
+            for p in self.start_env(known) + list(extra):
+                stack.enter_context(p)
+            self.assertIn(window._folder_key(self.moved), [window._folder_key(p) for p in window.real_default_profiles()])
+            stack.enter_context(rec.watch())
+            res = self.run_opener(rec, profile=self.moved)
+        return res, rec
+
+    def test_the_moved_start_default_inside_the_temporary_folder_is_seeded_and_opened(self):
+        for known in (self.elsewhere, None):
+            with self.subTest(known=known):
+                res, rec = self.opener(known)
+                self.assertEqual(res["outcome"], "opened", res)
+                self.assertEqual(rec.calls, ["seed_profile", "seed_ok", "launch"] if winutil.IS_WINDOWS
+                                 else ["seed_profile", "launch"])
+
+    def test_outside_the_temporary_folder_it_is_the_users_and_refused(self):
+        res, rec = self.opener(self.elsewhere, mock.patch.object(window, "_temp_folder",
+                                                                 return_value=str(self.d / "other-temp")))
+        self.assertEqual(res["outcome"], "refused", res)
+        self.assertEqual((rec.calls, rec.cmds), ([], []))
+
+    def test_when_it_is_also_the_known_folders_it_is_refused(self):
+        res, rec = self.opener(self.lad)
+        self.assertEqual(res["outcome"], "refused", res)
+        self.assertEqual((rec.calls, rec.cmds), ([], []))
 
 
 class TheHelper(unittest.TestCase):
@@ -400,14 +553,25 @@ class TheServicesOpener(unittest.TestCase):
             self.assertTrue(any("window: the game started: the window was not opened (refused)" in line
                                 for line in gw.log.lines), gw.log.lines)
 
-    def test_the_default_profile_is_not_seeded_under_the_fence(self):
+    def test_a_moved_default_profile_is_seeded_by_the_service_under_the_fence(self):
         with lib.TempDir() as d, mock.patch.dict(os.environ, {"LOCALAPPDATA": str(d / "lad")}):
             rec = Recorder(d / "lad" / "scdash" / "browser", proc=twg.Ended())
             with rec.watch():
-                gw, _ = self.opener(None, rec)
-            self.assertEqual(rec.calls, ["launch"])
-            self.assertFalse((d / "lad" / "scdash" / "browser" / "Local State").exists())
-            self.assertIn("window: " + window.SEED_FENCED % window.FENCE_ENV, gw.log.lines)
+                gw, made = self.opener(None, rec)
+            self.assertEqual(rec.calls, ["seed_profile", "seed_ok", "launch"])
+            self.assertEqual(rec.seed_at_launch, [True])
+            self.assertEqual(len(made), 1)
+
+    def test_the_service_refuses_the_real_folder_under_the_fence(self):
+        with lib.TempDir() as d:
+            real = d / "real-localappdata" / "scdash" / "browser"    # stands in for the user's real folder
+            rec = Recorder(real, proc=twg.Ended())
+            with mock.patch.object(window, "real_default_profiles", return_value=[real]), rec.watch():
+                gw, made = self.opener(real, rec)
+            self.assertEqual((rec.calls, rec.cmds, made), ([], [], []), "nothing seeded, started or ticketed")
+            last = gw.status()["last"]
+            self.assertIn("the window was not opened (refused): Nothing was started: %s is set" % window.FENCE_ENV, last)
+            self.assertFalse(real.parent.parent.exists())
 
 
 # ---------------------------------------------------------------------------- `open`, the command
@@ -466,6 +630,23 @@ class TheCommand(to.OpenCase):
         self.assertTrue(h.wait_until(lambda: len(self.stand_in.calls()) == 1, 15, 0.1), r.stdout)
         call = self.stand_in.calls()[0]
         self.assertEqual(call["argv"][0], "--user-data-dir=%s" % self.profile)
+        self.assertIsNotNone(call["local_state"], "the browser found a Local State when it started")
+        pm = json.loads(call["local_state"])["password_manager"]
+        self.assertEqual((pm["os_password_blank"], pm["os_password_last_changed"]), (False, HL.SEED_LAST_CHANGED))
+
+    def test_open_with_the_default_moved_seeds_it_before_the_browser_starts(self):
+        """T649: under the fence, `open` started with LOCALAPPDATA moved into a temporary folder and no
+        profile setting (test_open's opening test runs so) seeds that default folder, then starts the
+        browser on it: it is the test's, not the user's."""
+        lad = self.inst.dir / "localappdata"
+        self.write_config()                                  # no profile setting: the default one
+        cmd = self.open_cmd(browser=False) + ["--browser", str(self.stand_in.program)]
+        r = subprocess.run(cmd, cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=90, env=to.open_env({"LOCALAPPDATA": str(lad)}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(h.wait_until(lambda: len(self.stand_in.calls()) == 1, 15, 0.1), r.stdout)
+        call = self.stand_in.calls()[0]
+        self.assertEqual(call["argv"][0], "--user-data-dir=%s" % (lad / "scdash" / "browser"))
         self.assertIsNotNone(call["local_state"], "the browser found a Local State when it started")
         pm = json.loads(call["local_state"])["password_manager"]
         self.assertEqual((pm["os_password_blank"], pm["os_password_last_changed"]), (False, HL.SEED_LAST_CHANGED))
