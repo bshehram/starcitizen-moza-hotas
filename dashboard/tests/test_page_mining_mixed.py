@@ -196,7 +196,7 @@ class MiningMixedPricesInTheBrowser(unittest.TestCase):
         prices = cls.folder / "prices.json"
         prices.write_text(json.dumps(table), encoding="utf-8")
         cls.scene = PB.Scene("run_a.log", until=PB.SCAN_UNTIL, plan=SCENES["mixed"], terminal=True,
-                             env={H.PRICES_ENV: str(prices)})
+                             env={H.PRICES_ENV: str(prices)}, settings=PB.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.edge = cls.page = None
         try:
             cls.scene.start()

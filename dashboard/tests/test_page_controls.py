@@ -7,7 +7,9 @@ stage DX-S's, tested in test_controls_setting.py.
 
 `Static` reads app.js and index.html (DX-R33, and the part's markup and words of DX-R34). The browser
 class runs one real service on run_a.log at the arrival at ARC-L4 in the Golem with a played stream
-(in a seat, so Combat has its controls), Laranite 600+ and Titanium picked, and headless Edge started
+(in a seat, so Combat has its controls), its config.json with `page.controls` "show" (the default is
+"hide" since Dec 12, DECISIONS ST-11: a missing key hides the block, in the service and on the page;
+task T673), Laranite 600+ and Titanium picked, and headless Edge started
 through `test_page_browser.Edge` (so through tools/headless.py); a script installed before the page's
 own (CTL_HOOK) writes the word into each message the page receives (`window.__ctl.word`: "hide",
 "show", "no key" for a `service.page` without `controls`, "no page" for a `service` without `page`,
@@ -70,7 +72,8 @@ class Static(unittest.TestCase):
     def test_dx_r33_one_variable_set_in_applypage_read_in_controlsblock(self):
         uses = [m.start() for m in re.finditer(r"\b%s\b" % WORD_VAR, self.js)]
         where = [(S.function_at(self.js, p)[0], self.js[p:p + len(WORD_VAR) + 3]) for p in uses]
-        self.assertEqual(len(re.findall(r'\blet %s = "show";' % WORD_VAR, self.js)), 1, "declared once, showing")
+        self.assertEqual(len(re.findall(r'\blet %s = "hide";' % WORD_VAR, self.js)), 1,
+                         "declared once, hiding: the service's default since Dec 12 (ST-11)")
         sets = [w for w, txt in where if re.match(r"%s\s*=[^=]" % WORD_VAR, txt)]
         self.assertEqual(sets, [None, "applyPage"], "assigned at its declaration and in applyPage only")
         reads = [w for w, txt in where if not re.match(r"%s\s*=[^=]" % WORD_VAR, txt)]
@@ -82,11 +85,13 @@ class Static(unittest.TestCase):
             self.assertNotIn("page.controls", self.body(name), name)
             self.assertNotIn(".controls ===", self.body(name), name)
 
-    def test_dx_r33_only_the_text_hide_hides_and_it_is_read_before_the_layout_returns(self):
+    def test_dx_r33_only_the_text_show_shows_and_it_is_read_before_the_layout_returns(self):
+        """Since Dec 12 (ST-11, task T673) a missing or other word hides the block, as the service's own
+        default does; until then only "hide" hid it."""
         ap = self.body("applyPage")
         line = [x for x in ap.splitlines() if WORD_VAR + " =" in x]
         self.assertEqual(len(line), 1)
-        self.assertIn('pg.controls === "hide" ? "hide" : "show"', line[0], "fail open: any other value shows")
+        self.assertIn('pg.controls === "show" ? "show" : "hide"', line[0], "any other value hides, as the service's default")
         self.assertLess(ap.index(WORD_VAR + " ="), ap.index("return"), "before applyPage's first return")
         cb = self.body("controlsBlock")
         self.assertRegex(cb, r'if \(%s === "hide"\) return null;' % WORD_VAR)
@@ -101,10 +106,11 @@ class Static(unittest.TestCase):
     def test_dx_r34_the_fifth_part_after_layout_before_the_terminal(self):
         dlg = self.html[self.html.index('<dialog class="set"'):self.html.index("</dialog>")]
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
-        # Since stage F3 (DECISIONS ST-14) a sixth part, Frame rate capture, follows the terminal's.
+        # Since stage F3 (DECISIONS ST-14) a sixth part, Frame rate capture, follows the terminal's; since
+        # T658 stage S3 a seventh, System stats.
         self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
                                  ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
-                                 ("set-fr-h", "Frame rate capture")])
+                                 ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats")])
         part = dlg[dlg.index('<section class="set__part" aria-labelledby="set-ctl-h">'):]
         part = part[:part.index("</section>")]
         self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-ctl-h">', part)
@@ -120,7 +126,8 @@ class Static(unittest.TestCase):
         self.assertIn('controls: "page.controls"', groups)
         names = self.js[self.js.index("const SET_NAMES ="):self.js.index("};", self.js.index("const SET_NAMES ="))]
         self.assertIn('"page.controls": "Rig controls"', names)
-        self.assertIn('controls: pg.controls === "hide" ? "hide" : "show"', self.body("settingsOf"), "no key reads as Show")
+        self.assertIn('controls: pg.controls === "show" ? "show" : "hide"', self.body("settingsOf"),
+                      "no key reads as Hide, the service's default since Dec 12 (ST-11)")
         self.assertIn('key === "page.controls" ? sp.ctlErr', self.body("lineOf"))
         self.assertIn('key === "page.controls" ? setNow.controls', self.body("settingNow"))
         self.assertNotIn(WORD_VAR, self.body("settingsOf"), "the pop-up reads the message's word, not the page's variable")
@@ -269,7 +276,7 @@ class SwitchInTheBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scene = T.Scene("run_a.log", until=T.SCAN_UNTIL, plan=T.PICK_NO_PLAN, terminal=True, stream=True,
-                            settings={"keepalive_seconds": 2})
+                            settings=dict(T.CONTROLS_SHOWN, keepalive_seconds=2))     # the service's own word: "show"
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())
@@ -355,7 +362,9 @@ class SwitchInTheBrowser(unittest.TestCase):
                                                 "body": base64.b64encode(json.dumps(body).encode()).decode()})
 
     # --- DX-R30
-    def test_dx_r30_no_block_with_hide_one_with_show_and_without_the_key(self):
+    def test_dx_r30_one_block_with_show_none_with_hide_or_without_the_key(self):
+        """Since Dec 12 a message without the key, or without `service.page`, hides the block, as the
+        service's own default does (ST-11, task T673); until then it showed it."""
         problems = []
         for name in VIEWS:
             self.view(name)
@@ -363,7 +372,7 @@ class SwitchInTheBrowser(unittest.TestCase):
                 last = self.message(word)
                 self.assertEqual(last["model"], name)
                 self.assertTrue(last["controls"], "the %s model has controls" % name)
-                want = 0 if word == "hide" else 1
+                want = 1 if word == "show" else 0
                 if last["ctl"] != want:
                     problems.append("%s %s: %d blocks in the message's render" % (name, word, last["ctl"]))
                 for w, h, term in T.FOUR_SHAPES:
@@ -394,6 +403,36 @@ class SwitchInTheBrowser(unittest.TestCase):
             a = self.page.js("window.scdash.post('/api/settings', {key: 'page.controls', value: 'show'})")
         self.assertTrue(a and a.get("ok"), a)
         self.assertEqual(self.wait_word("show")["ctl"], 1)
+        self.assertEqual(self.page.js("performance.getEntriesByType('navigation').length"), 1)
+
+    # --- ST-11: the default
+    def test_st11_a_config_without_the_key_hides_the_block(self):
+        """The default since Dec 12 (the user: the rig controls not shown unless enabled; DECISIONS ST-11,
+        task T673): with `page.controls` gone from config.json the service sends its default, "hide", and
+        the page draws no controls block; with it back ("show") the block comes back, with no reload."""
+        self.view("mining")
+        self.shape(1080, 1920, "on")
+        self.page.js("window.__ctl.word = null")
+        path = self.scene.inst.data / "config.json"
+        given = path.read_text(encoding="utf-8")
+        conf = json.loads(given)
+        self.assertEqual(conf["page"].get("controls"), "show", "the class's scene shows the block")
+        self.assertEqual(self.wait_word("show")["ctl"], 1)
+
+        def write(text):                                     # whole, as an editor saves it
+            tmp = path.with_name("config.json.edit")
+            tmp.write_text(text, encoding="utf-8")
+            tmp.replace(path)
+
+        try:
+            write(json.dumps(dict(conf, page={k: v for k, v in conf["page"].items() if k != "controls"})))
+            last = self.wait_word("hide")
+            self.assertEqual((last["model"], last["controls"], last["ctl"]), ("mining", True, 0),
+                             "the model has controls, and none is drawn")
+            self.assertEqual(self.page.js("document.querySelectorAll('#view-host .ctl').length"), 0)
+        finally:
+            write(given)
+        self.assertEqual(self.wait_word("show")["ctl"], 1, "back with the key")
         self.assertEqual(self.page.js("performance.getEntriesByType('navigation').length"), 1)
 
     # --- DX-R32
@@ -531,9 +570,10 @@ class SwitchInTheBrowser(unittest.TestCase):
                         "only its own line")
 
     # --- DX-R35
-    def test_dx_r35_the_six_parts_and_done_in_the_box(self):
+    def test_dx_r35_the_seven_parts_and_done_in_the_box(self):
         """The pop-up's parts and Done, in portrait all in sight; since stage F3 six parts, the sixth
-        Frame rate capture (DECISIONS ST-14: in landscape the box scrolls and Done is below the fold)."""
+        Frame rate capture (DECISIONS ST-14: in landscape the box scrolls and Done is below the fold);
+        since T658 stage S3 seven, the seventh System stats."""
         self.message(None)
         self.open_popup()
         got = {}
@@ -543,7 +583,7 @@ class SwitchInTheBrowser(unittest.TestCase):
                 got[(w, h, term)] = self.page.js(POPUP_BOX)
         for k, g in got.items():
             self.assertEqual(g["items"], ["Base color", "Appearance", "Layout", "Rig controls", "Claude terminal",
-                                          "Frame rate capture", "Done"], k)
+                                          "Frame rate capture", "System stats", "Done"], k)
             self.assertTrue(g["inWindow"], (k, g))
         for term in ("on", "off"):
             g = got[(1080, 1920, term)]

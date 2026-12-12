@@ -7080,7 +7080,7 @@ report of 2026-12-02, *Only the user can check*).
   two joined cells, Hide then Show (radios named `controls`), a refusal line `#set-ctl-err` and a
   help line `#set-ctl-help`, built as the Claude terminal's part. `SET_GROUPS` has
   `controls: "page.controls"`, `SET_NAMES` "Rig controls"; `settingsOf` reads `svc.page.controls`
-  (anything but `"hide"`, no key included, reads as Show); a click goes through `sendSetting` like
+  (anything but `"show"`, no key included, reads as Hide, since Dec 12); a click goes through `sendSetting` like
   the other groups, so the clicked cell is busy while the choice is on its way and the cells show
   what a message carries. Help with Show in force: "The stick and throttle controls for the mode
   are listed on Travel, Mining, Salvage, Combat and Cargo."; with Hide: "Not listed on the views;

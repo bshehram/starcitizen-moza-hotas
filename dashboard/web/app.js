@@ -425,11 +425,12 @@
   /* page.controls (plan DX §5.8, stage DX-P1): the controls block on Travel, Mining, Salvage, Combat
      and Cargo hidden or shown. The page's one copy of the word: set only in applyPage, read only in
      controlsBlock, which returns no block while it is "hide", so the views' other blocks get the room
-     in the render that carries the change (applyPage runs before renderView; no reload). Fail open:
-     only the text "hide" hides; a message without `service.page` or without the key shows it. */
-  let ctlWord = "show";
+     in the render that carries the change (applyPage runs before renderView; no reload). Only the
+     text "show" shows it; a message without `service.page` or without the key hides it, as the
+     service's own default does since Dec 12 (DECISIONS ST-11; until then any other value showed it). */
+  let ctlWord = "hide";
   function applyPage(pg) {
-    ctlWord = pg && typeof pg === "object" && pg.controls === "hide" ? "hide" : "show";   // before the layout's early returns
+    ctlWord = pg && typeof pg === "object" && pg.controls === "show" ? "show" : "hide";   // before the layout's early returns
     const want = pg && typeof pg === "object" ? pg.orientation : null;
     if (typeof want !== "string" || !ORIENTS.has(want)) return;
     if (document.documentElement.dataset.orient === want) return;
@@ -7825,15 +7826,16 @@
 
   /* The six settings (frames.enabled since T619 stage F3) and what the service made of the base, from a message; its mode (a replay has
      no terminal). The terminal's switch is `service.terminal`, a boolean (stage S4): a message without
-     one is not used. The Rig controls' word is `service.page.controls`: only "hide" reads as Hide, a
-     message without it reads as Show (plan DX §5.8; the page's own copy is ctlWord, set in applyPage). */
+     one is not used. The Rig controls' word is `service.page.controls`: only "show" reads as Show, a
+     message without it reads as Hide, the service's default since Dec 12 (ST-11; plan DX §5.8; the
+     page's own copy is ctlWord, set in applyPage). */
   function settingsOf(svc) {
     const th = svc && svc.theme, pg = svc && svc.page, fr = svc && svc.frames, ss = svc && svc.stats;
     if (!th || typeof th !== "object" || !pg || typeof pg !== "object") return null;
     if (typeof th.base !== "string" || !SET_BASE.test(th.base)) return null;
     if (!["dark", "light", "system"].includes(th.appearance) || !ORIENTS.has(pg.orientation)) return null;
     if (typeof svc.terminal !== "boolean") return null;
-    return { base: th.base, appearance: th.appearance, orientation: pg.orientation, controls: pg.controls === "hide" ? "hide" : "show",
+    return { base: th.base, appearance: th.appearance, orientation: pg.orientation, controls: pg.controls === "show" ? "show" : "hide",
              fixed: th.fixed === true,
              look: th.accent === "look", pale: num(th.pale) ? th.pale : 0, paleLight: num(th.pale_light) ? th.pale_light : 0,
              terminal: svc.terminal ? "on" : "off", live: svc.mode === "live",

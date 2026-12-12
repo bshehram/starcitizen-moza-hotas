@@ -2025,7 +2025,7 @@ class SwitchInThePopUp(SwitchCase):
         self.drawn(page)
         s = self.popup(page)
         self.assertEqual(s["focus"], "set-h")
-        once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "controls:show", "terminal:on",
+        once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "controls:hide", "terminal:on",   # Hide: the default (ST-11)
                 "frames:off", "stats:off", "set-done"]     # frames: T619 stage F3, the sixth part; stats: T658 S3
         seen = []
         for _ in range(2 * len(once)):                    # 14 since plan DX's fifth part (Rig controls, stage DX-P1)
@@ -2037,9 +2037,11 @@ class SwitchInThePopUp(SwitchCase):
         press(page, "Tab", shift=True)
         self.assertEqual(page.js(POPUP)["focus"], "stats:off", "one stop going back from Done")
         press(page, "Tab", shift=True)
+        self.assertEqual(page.js(POPUP)["focus"], "frames:off")
+        press(page, "Tab", shift=True)
         self.assertEqual(page.js(POPUP)["focus"], "terminal:on")
         press(page, "Tab", shift=True)
-        self.assertEqual(page.js(POPUP)["focus"], "controls:show")
+        self.assertEqual(page.js(POPUP)["focus"], "controls:hide")
 
 
 class SwitchRoom(SwitchCase):

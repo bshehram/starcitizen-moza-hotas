@@ -523,6 +523,13 @@ class Scene:
                 raise AssertionError("could not remove %s" % self.inst.dir)
 
 
+# The rig controls block on Travel, Mining, Salvage, Combat and Cargo (`page.controls`) is hidden by
+# default since Dec 12 (the user; DECISIONS ST-11). A scene whose tests are about that block, or
+# measure a view with it drawn (as every view was measured until then), shows it with this setting
+# (task T673); the other scenes run with the default. test_page_controls has the default's tests.
+CONTROLS_SHOWN = {"page": {"controls": "show"}}
+
+
 class ScenePrices(unittest.TestCase):
     """T368: a scene's service reads its prices from tests/prices_fixture.json, a tracked table of invented
     figures, through SCDASH_TEST_PRICES, which test_service_helpers.Instance.spawn sets for every instance
@@ -1044,7 +1051,7 @@ class CombatInTheBrowser(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.scene = Scene("built_bounty.log", terminal=True).start()
+        cls.scene = Scene("built_bounty.log", terminal=True, settings=CONTROLS_SHOWN).start()
         cls.edge = None
         try:
             cls.edge = Edge(find_edge())
@@ -4909,7 +4916,7 @@ class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.scene = Scene("built_bounty.log", terminal=True, stream=True)
+        cls.scene = Scene("built_bounty.log", terminal=True, stream=True, settings=CONTROLS_SHOWN)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = Edge(find_edge())
@@ -5031,7 +5038,8 @@ class ChecksAreNotDrawn(unittest.TestCase):
                 "combat": (("built_bounty.log",), dict(until="2026-11-28T03:10:00.000Z")),
                 "cargo": (("built_hauling.log",), dict(until="2026-11-28T02:20:00.000Z")),
                 "idle": (("run_a.log",), dict(game=False))}[key]
-        sc = Scene(*args[0], terminal=True, **args[1])
+        kw = dict(args[1], settings=dict(CONTROLS_SHOWN, **args[1].get("settings", {})))   # the views' controls drawn
+        sc = Scene(*args[0], terminal=True, **kw)
         type(self).addClassCleanup(sc.stop)
         sc.start()
         # every message the page draws kept as window.__seen, from the first (EDIT, then this, before the page's script)
@@ -5763,7 +5771,8 @@ class CountedRowsInTheBrowser(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True).start()
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True,
+                          settings=CONTROLS_SHOWN).start()
         cls.edge = None
         try:
             cls.edge = Edge(find_edge())
@@ -6117,7 +6126,7 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=SCAN_SCENES["m1"], terminal=True)
+        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=SCAN_SCENES["m1"], terminal=True, settings=CONTROLS_SHOWN)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = Edge(find_edge())
@@ -6505,7 +6514,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=PICK_PLAN, terminal=True, stream=True,
-                          settings={"keepalive_seconds": 2})
+                          settings=dict(CONTROLS_SHOWN, keepalive_seconds=2))
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = Edge(find_edge())
@@ -8409,7 +8418,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True, stream=True,
-                          settings={"keepalive_seconds": 2})
+                          settings=dict(CONTROLS_SHOWN, keepalive_seconds=2))
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = Edge(find_edge())
@@ -9330,7 +9339,7 @@ class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=PICK_NO_PLAN, terminal=True, stream=True)
+        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=PICK_NO_PLAN, terminal=True, stream=True, settings=CONTROLS_SHOWN)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = Edge(find_edge())
@@ -10045,6 +10054,13 @@ class SmallBlocksModelKeys(_TV.PlanFreeCase):
 # The page fed boards of the test's own (as LEAD_FEED), its three changing routes of the tracker answered
 # here and recorded (`reqs`; `answer` is what they get back), and every warning, error and unhandled
 # rejection the page logs kept in `errs` (a view that throws is logged by guarded() with console.warn).
+# For a page served with an older commit's app.js and style.css (the OldAndNewMeet classes of test_page_cargo,
+# test_page_cargo_trade and test_page_combat): the tree's index.html has #feed inside the bottom row (#botrow,
+# T658 stage S3), which an older style.css does not know. Put the feed back in the row's place and drop the row
+# (and #stats in it), as the older index.html had it (T673). True when the page has a feed.
+OLD_PAGE_ROW = """(() => { const r = document.getElementById('botrow'), f = document.getElementById('feed');
+  if (r && f) r.replaceWith(f); return !!f && !document.getElementById('botrow'); })()"""
+
 TRK_FEED = r"""
 (() => {
   const g = window.__trk = { last: null, fn: null, edit: null, reqs: [], errs: [],

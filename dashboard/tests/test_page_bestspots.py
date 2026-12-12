@@ -129,7 +129,8 @@ class BestSpotsInTheBrowser(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.scene = PB.Scene("run_a.log", until=PB.SCAN_UNTIL, plan=PB.PICK_NO_PLAN, settings={"keepalive_seconds": 2})
+        cls.scene = PB.Scene("run_a.log", until=PB.SCAN_UNTIL, plan=PB.PICK_NO_PLAN,
+                             settings=dict(PB.CONTROLS_SHOWN, keepalive_seconds=2))   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = PB.Edge(PB.find_edge())

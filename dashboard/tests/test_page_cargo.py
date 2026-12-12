@@ -358,7 +358,7 @@ class CargoContractsInTheBrowser(unittest.TestCase):
         cls.cargo, cls.travel = base_models(holder)
         cls.sc = screens(cls.cargo)
         cls.tv = travel_screens(cls.travel)
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())
@@ -649,7 +649,7 @@ class OldAndNewMeetInTheBrowser(unittest.TestCase):
         for k in ("stops_there", "goods_there"):
             v2.pop(k)
         cls.models = {"cargo": h1, "travel": v2}
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())
@@ -682,6 +682,13 @@ class OldAndNewMeetInTheBrowser(unittest.TestCase):
         p.call("Fetch.disable")
         if served != {"js", "css"}:
             raise AssertionError("main's files were not served: %s" % sorted(served))
+        # T673: since T658 stage S3 (3054f9f) the tree's index.html wraps #feed in the bottom row (#botrow,
+        # `display: contents` by the tree's style.css, with #stats in it). BASE's style.css does not know the
+        # row, so it would be a grid item of its own and move the view: the feed goes back where BASE's
+        # index.html had it.
+        p.wait("document.readyState === 'complete'", 10)
+        if not p.js(T.OLD_PAGE_ROW):
+            raise AssertionError("the old page has no #feed")
 
     def drawing(self, p, view, frame):
         p.call("Page.bringToFront")             # a page behind the other one is not painted

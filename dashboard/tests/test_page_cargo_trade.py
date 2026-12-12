@@ -289,7 +289,7 @@ class CargoTradeInTheBrowser(unittest.TestCase):
         cargo, travel, selling = base_models(holder)
         cls.sc = trade_screens(cargo)
         cls.sc.update(other_screens(travel, selling))
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())
@@ -623,7 +623,7 @@ class OldAndNewMeetInTheBrowser(C.OldAndNewMeetInTheBrowser):
         v2.pop("goods_there")
         v3.pop("goods")
         cls.models = {"cargo": h1, "cargo-empty": empty, "travel": v2, "selling": v3}
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())

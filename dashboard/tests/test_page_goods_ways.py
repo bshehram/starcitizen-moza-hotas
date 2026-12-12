@@ -134,7 +134,7 @@ class GoodsWaysInTheBrowser(unittest.TestCase):
         keys = {r["key"] for r in cls.doc["rows"]}
         assert set(SIX) <= keys, "the picks are rows of the table"
         cls.now = TVT.models(TVT.Play(TVT.tables(holder)).st)["now"]
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())

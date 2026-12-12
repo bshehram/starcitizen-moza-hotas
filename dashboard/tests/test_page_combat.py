@@ -363,7 +363,7 @@ class CombatRecordsInTheBrowser(unittest.TestCase):
         for m, what in ((cls.ship, "a ship contract"), (cls.foot, "an on-foot contract")):
             assert m["contract"] and m["brief"] and any(o["state"] == "now" for o in m["contract"]["objectives"]), what
         assert len(cls.cards["after"]) == 3 and cls.cards["after_more"] == 1, cls.cards["after"]
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())
@@ -972,7 +972,7 @@ class OldAndNewMeetInTheBrowser(unittest.TestCase):
         for k in ("brief", "after", "after_more", "after_est_from"):
             del f[k]
         cls.foot_old = f
-        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.scene = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", settings=T.CONTROLS_SHOWN)   # the controls drawn (T673)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = T.Edge(T.find_edge())
@@ -1005,6 +1005,13 @@ class OldAndNewMeetInTheBrowser(unittest.TestCase):
         p.call("Fetch.disable")
         if served != {"js", "css"}:
             raise AssertionError("main's files were not served: %s" % sorted(served))
+        # T673: since T658 stage S3 (3054f9f) the tree's index.html wraps #feed in the bottom row (#botrow,
+        # `display: contents` by the tree's style.css, with #stats in it). BASE's style.css does not know the
+        # row, so it would be a grid item of its own and move the view: the feed goes back where BASE's
+        # index.html had it.
+        p.wait("document.readyState === 'complete'", 10)
+        if not p.js(T.OLD_PAGE_ROW):
+            raise AssertionError("the old page has no #feed")
 
     def drawing(self, p, model, frame):
         p.call("Page.bringToFront")             # a page behind the other one is not painted
