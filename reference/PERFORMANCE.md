@@ -106,6 +106,9 @@ reasoning that no capture has confirmed yet.
   only the two newest states, so it no longer prints that comparison once a change-5 run exists.
   The next session's first check: the three values held after the quit.
 
+- **Change 5 kept by preference (the owner, 2026-12-12, about 3:16 PM):** Motion Blur, Film Grain and Chromatic
+  Aberration stay off whatever the frames show ("its the normal gaming settings most people do and is what i
+  prefer also"); its measurement is information only, never a reason to turn them back on.
 - **FOV made 2026-12-12, about 3:15 PM, on the owner's word ("yes i think we should update the FOV now"),
   before change 5's verdict:** `FOV` 55 to 49 in `attributes.xml` (the file keeps the vertical angle: 49 is
   about 78 horizontal at 16:9, was about 86), the game closed, a dated copy kept. The owner's screen and
