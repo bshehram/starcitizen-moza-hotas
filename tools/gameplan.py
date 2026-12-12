@@ -3773,6 +3773,135 @@ def b_jump(ctx, arg):
     return "\n".join(opts)
 
 
+# ====================================================================== the blocks: Back and Forward (T672)
+# The page opens in an Edge app window, which has no Back or Forward of its own on screen. Every move inside the page
+# is a step of the window's history; `steps` draws the two buttons at the top of the side list, hidden until the
+# script shows them (the page reads the same with scripts off), and `steps-script`, after it, walks the steps and puts
+# the view back at each. Both are the same on every page: the tool writes them so that a test can read them and the
+# check can say when one is missing, doubled, edited, or the script comes before its buttons.
+STEPS_HTML = (
+    '<div class="backfwd" data-steps role="group" aria-label="Back and forward" hidden>\n'
+    '  <button type="button" data-step="back" title="Back (Alt+Left, or the mouse\'s back button)" disabled>'
+    '&larr; Back</button>\n'
+    '  <button type="button" data-step="forward" title="Forward (Alt+Right, or the mouse\'s forward button)" disabled>'
+    'Forward &rarr;</button>\n'
+    '</div>')
+
+STEPS_SCRIPT = """<script>
+/* Back and forward (T672, written by tools/gameplan.py). Every move inside the page (a link in the side list or in
+   the page, the Jump box) is one step of the window's own history, so Back and Forward (the two buttons above,
+   Alt+Left and Alt+Right, the mouse's side buttons) walk the moves. Leaving a step keeps its place in the step: the
+   element with an id at the top of the main column and how far into it. Coming back to a step opens the folds around
+   that place and around the step's #target and puts the view back; a step with no place kept shows its #target. A
+   link to a fold opens it. A click on a link to the #target already in the address is a new step too, unless the
+   view already stands at it. Built on the Navigation API (Edge, Chrome); without it the buttons stay hidden and the
+   page behaves as before. The view script above keeps the view between visits; this one leaves the load to it. */
+(function () {
+  var nav = window.navigation;
+  if (!nav || typeof nav.addEventListener !== 'function' || !nav.currentEntry || typeof nav.updateCurrentEntry !== 'function') return;
+  var main = null;
+  function column() { return main || (main = document.querySelector('main')); }
+  function target(url) {
+    var i = url.indexOf('#');
+    if (i < 0 || i === url.length - 1) return null;
+    try { return document.getElementById(decodeURIComponent(url.slice(i + 1))); } catch (e) { return null; }
+  }
+  /* Open the folds around an element, and the element itself too when it is a fold and self is set. */
+  function reveal(el, self) {
+    for (var p = self ? el : el.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open) p.open = true;
+  }
+  /* Where the view stands: the element with an id at the top of the main column, how far into it, and the scroll. */
+  function where() {
+    var m = column(), at = { y: Math.round(window.scrollY) };
+    if (!m || !document.elementFromPoint) return at;
+    var r = m.getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, 1);
+    while (el && el !== m && !el.id) el = el.parentElement;
+    if (el && el !== m && m.contains(el)) { at.at = el.id; at.d = Math.round(-el.getBoundingClientRect().top); }
+    return at;
+  }
+  /* The place of the step being left, kept in that step. */
+  function keep() {
+    try {
+      var s = nav.currentEntry.getState();
+      if (!s || typeof s !== 'object' || Array.isArray(s)) s = {};
+      s.gpPlace = where();
+      nav.updateCurrentEntry({ state: s });
+    } catch (e) {}
+  }
+  /* Back at a step: its folds open, then its place, else its #target, in view. */
+  function show(state, url) {
+    var t = target(url), p = state && typeof state === 'object' ? state.gpPlace : null, m = column(), top = null;
+    if (t) reveal(t, true);
+    if (p && typeof p === 'object') {
+      var a = typeof p.at === 'string' && p.at ? document.getElementById(p.at) : null;
+      if (a && m && m.contains(a)) {
+        reveal(a, false);
+        if (a.getClientRects().length && typeof p.d === 'number' && isFinite(p.d)) top = a.getBoundingClientRect().top + window.scrollY + p.d;
+      }
+      if (top === null && typeof p.y === 'number' && isFinite(p.y)) top = p.y;
+    }
+    if (top !== null) window.scrollTo({ top: Math.max(0, top), left: 0, behavior: 'instant' });
+    else if (t) t.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+  /* The view already stands at the element: its top within the first lines of the window. */
+  function standing(el) {
+    var top = el.getBoundingClientRect().top;
+    return top > -2 && top < 80;
+  }
+  function quiet(r) {
+    if (r && r.committed) r.committed.catch(function () {});
+    if (r && r.finished) r.finished.catch(function () {});
+  }
+  nav.addEventListener('navigate', function (e) {
+    var to = e.destination;
+    if (!to || !to.sameDocument) return;
+    if (e.navigationType === 'traverse') {
+      keep();
+      if (!e.canIntercept) return;
+      var state = to.getState(), url = to.url;
+      e.intercept({ scroll: 'manual', focusReset: 'manual', handler: function () { show(state, url); } });
+      return;
+    }
+    var t = target(to.url);
+    if (!e.hashChange) {
+      /* The address does not change: a click on a link to the #target already in it (the browser would only replace
+         the step), or a script's history.replaceState, which is no move. The click is a step of its own when the view
+         stands elsewhere. */
+      if (e.navigationType !== 'replace' || !e.userInitiated || !t || to.url !== location.href) return;
+      if (e.cancelable && !standing(t)) {
+        e.preventDefault();
+        keep();
+        reveal(t, true);
+        try { quiet(nav.navigate(to.url, { history: 'push' })); } catch (x) {}
+      } else reveal(t, true);
+      return;
+    }
+    if (e.navigationType === 'push') keep();
+    if (t) reveal(t, true);                          /* the browser then scrolls to it */
+  });
+  var bar = document.querySelector('[data-steps]');
+  if (!bar) return;
+  var back = bar.querySelector('[data-step="back"]'), fwd = bar.querySelector('[data-step="forward"]');
+  if (!back || !fwd) return;
+  function mark() { back.disabled = !nav.canGoBack; fwd.disabled = !nav.canGoForward; }
+  back.addEventListener('click', function () { if (nav.canGoBack) history.back(); });
+  fwd.addEventListener('click', function () { if (nav.canGoForward) history.forward(); });
+  nav.addEventListener('currententrychange', mark);
+  window.addEventListener('pageshow', mark);
+  mark();
+  bar.hidden = false;
+})();
+</script>"""
+
+
+def b_steps(ctx, arg):
+    return STEPS_HTML
+
+
+def b_steps_script(ctx, arg):
+    return STEPS_SCRIPT
+
+
 BLOCKS = {
     "stamp": b_stamp, "now-next": b_now_next, "now-objectives": b_now_objectives, "now-orders": b_now_orders,
     "now-where": b_now_where, "ore-facts": b_ore_facts, "ore-refine": b_ore_refine, "ore-held": b_ore_held,
@@ -3784,7 +3913,7 @@ BLOCKS = {
     "now-calls": b_now_calls, "now-checks": b_now_checks,
     "bp-owned": b_bp_owned, "bp-reach": b_bp_reach, "bp-craftable": b_bp_craftable, "bp-catalog": b_bp_catalog,
     "bp-group": b_bp_group, "bp-pools": b_bp_pools,
-    "toc": b_toc, "jump": b_jump,
+    "steps": b_steps, "steps-script": b_steps_script, "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
 # The eight blocks every ore card holds, once each, for its own ore.
@@ -3796,7 +3925,7 @@ NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing", "bp-gr
 # group of the blueprint catalog its bp-group (BP_GROUPS).
 REQUIRED = ("stamp", "now-next", "now-objectives", "now-orders", "now-where", "now-calls", "now-checks", "now-latest",
             "methods", "refineries", "lookalikes", "controls-open", "held-other", "ore-index", "bp-owned", "bp-reach", "bp-craftable",
-            "bp-catalog", "bp-pools", "toc", "jump")
+            "bp-catalog", "bp-pools", "steps", "steps-script", "toc", "jump")
 
 
 # ====================================================================== finding and rewriting the blocks
@@ -4361,6 +4490,12 @@ def check_required(tree, blocks, state):
         n = names.count(name)
         if n != 1:
             probs.append(f"blocks: the page needs the block {name} exactly once, and has it {n} times")
+    if names.count("steps") == 1 and names.count("steps-script") == 1:
+        at = {b[0]: b[2] for b in blocks if b[0] in ("steps", "steps-script")}
+        if at["steps-script"] < at["steps"]:
+            probs.append(f"blocks: steps-script at line {tree.line_of(at['steps-script'])} comes before steps at line "
+                         f"{tree.line_of(at['steps'])}: the script finds the Back and Forward buttons as it runs, so it "
+                         f"goes after them (at the end of the page, after the other scripts)")
 
     def inside(node, name, arg):
         return [b for b in blocks if b[0] == name and b[1] == arg and node.start <= b[2] < node.end]

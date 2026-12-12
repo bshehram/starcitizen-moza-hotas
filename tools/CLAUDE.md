@@ -394,7 +394,21 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     says so. `--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`, `--dashboard`, `--prices`, `--blueprints`, `--manifest` (refresh) and
     `--out` move any path; `shots --widths 3840,1080` replaces the two widths (the knowledge-base build used `--page gameplan/index.new.html`).
   - **Blocks:** `stamp`, `toc`, `jump` (the side list and the Jump box, from the page's own sections
-    and headings), `now-next`, `now-objectives`, `now-orders`, `now-where` (from the state file),
+    and headings), `steps` and `steps-script` (Back and Forward, T672: `STEPS_HTML`, the two buttons at the top of
+    the side list, hidden and off until the script shows them, their titles naming Alt+Left, Alt+Right and the mouse's
+    side buttons; `STEPS_SCRIPT`, the script, at the end of the page after the view script of T646, and after the buttons,
+    which `check` requires. Both are the same on every page. The script rests on the Navigation API, which Edge gives a
+    `file://` page [seen, T672]: every move inside the page (a link, the Jump box) stays the browser's own step; at each
+    move it keeps the place being left in that step (`updateCurrentEntry`: the element with an id at the top of `<main>`
+    and how far into it, and the scroll); a link to a fold opens it; a click on a link to the `#target` already in the
+    address is a step of its own unless the view stands at it (the browser would only replace the step); a step back or
+    forward is intercepted with `scroll: 'manual'` and put back at once: the folds around the kept place and the step's
+    `#target` opened, the place in view, else the target. The view script keeps the scroll restoration manual, so without
+    this the browser moved nothing on Back or Forward [seen, T672]. The buttons are off where `navigation.canGoBack` /
+    `canGoForward` say there is nowhere to go; Alt+Left, Alt+Right and the mouse's buttons are the browser's own and walk
+    the same steps. Without the API the buttons stay hidden and the page behaves as before. The proof, real headless
+    Edge through `headless.py` on the real page: `.claude/scbot/notes/T672/proof/prove.py <scratch folder> [--shots]`
+    (git-ignored; 19 checks), with the class `.backfwd`'s rules in the page's own stylesheet), `now-next`, `now-objectives`, `now-orders`, `now-where` (from the state file),
     `now-calls`, `now-checks` (collected from the page), `now-latest`, `journal-day MMDD`,
     `ore-facts ORE` (scan, quality, the rock; a single-part rock, as every hand and ground-vehicle rock is,
     gets a plain "Quality" heading and no "big part"; every quality override is printed), `ore-refine ORE`
@@ -465,7 +479,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     names a link or a label (`Ctx.by_hand`), so the page is parsed once per build and a second build
     changes nothing; the jump list, which also lists the headings other blocks write, is made last.
     **Required, each exactly once:** `stamp`, the seven `now-*`, `methods`, `refineries`, `lookalikes`,
-    `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-reach`, `bp-craftable`, `bp-catalog`, `bp-pools`, the four `bp-group`, `toc`, `jump`; besides them every ore of `ores.json` has
+    `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-reach`, `bp-craftable`, `bp-catalog`, `bp-pools`, the four `bp-group`, `steps`, `steps-script` (after `steps`), `toc`, `jump`; besides them every ore of `ores.json` has
     exactly one card (`article.ore#ore-<slug>`, in its mode group, in alphabetical order; `check_cards`), each
     holding its own eight (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-loadout`, `ore-facts`, `ore-refine`,
     `ore-prices`, `ore-uses`, `ore-held`; `cards` adds a missing `ore-loadout` pair on its own lines directly before
@@ -539,7 +553,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. The dashboard keeps at most 12 objectives (plan.py's `MAX_LIST`; the tool's `MAX_OBJECTIVES`, which a test holds equal), so plan.json gets every objective not done, then the newest done ones by the day their `done` names (the state file's order is not the order they were done in; a done objective naming no day counts as the oldest), kept in the state file's order, with a `cut` line for each one left out; the page keeps them all, and more than 12 not done writes nothing (T249). No
     input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
     of 1 MB, a page of 32 MB.
-  - **Tests:** `python tools/test_gameplan.py` (260 tests, about 57 s on 2026-12-12; T666 added `TestOreLoadout`, 13 tests, and 16 of 16 hand mutations of its rules were caught), on the invented
+  - **Tests:** `python tools/test_gameplan.py` (268 tests, about 75 s on 2026-12-12; T666 added `TestOreLoadout`, 13 tests, and 16 of 16 hand mutations of its rules were caught; T672 added `TestSteps`, 8 tests of the two blocks, the script's brackets (`js_balance`, no JavaScript engine needed) and what it rests on, and 14 of 14 hand mutations were caught, `GAMEPLAN_TOOL` naming the changed copy), on the invented
     `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
     Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
     after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29. C2, the ore catalog (T119, reviewed by T122):

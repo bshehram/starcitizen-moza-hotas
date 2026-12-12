@@ -1185,7 +1185,8 @@ class TestCheckFailsMore(Base):                       # the page checks, each ru
                                 ("<!-- gp:begin ore-held Ferrite -->", "<!-- gp:begin ore-held -->", "needs an argument"),
                                 ("<!-- gp:begin stamp -->", "<!-- gp:begin stamp now -->", "takes no argument"),
                                 ("<!-- gp:begin stamp -->", "<!--gp:begin stamp-->", "a gp marker that is not"),
-                                ("<!-- gp:end journal-day 0103 -->", "", "gp:begin journal-day is never ended"),
+                                # the last block of the page, so no later marker reads as inside it (T672)
+                                ("<!-- gp:end steps-script -->", "", "gp:begin steps-script is never ended"),
                                 ("<!-- gp:begin stamp -->", "", "gp:end stamp with no begin")):
             with self.subTest(words=words):
                 self.fresh()
@@ -3278,6 +3279,145 @@ class TestOreLoadout(Base):
         (self.paths.ref / "mining.json").unlink()
         self.assertNotEqual(self.build(), 0)
         self.assertTrue(any("mining.json" in line for line in self.log), self.log)
+
+
+def js_balance(code):
+    """The script's brackets, outside its strings and comments, as a list of problems (empty when they pair up). A
+    syntax check short of running the script: no JavaScript engine is needed for the tests."""
+    probs, stack, i, n = [], [], 0, len(code)
+    pairs = {")": "(", "]": "[", "}": "{"}
+    while i < n:
+        c = code[i]
+        if code.startswith("/*", i):
+            j = code.find("*/", i + 2)
+            if j < 0:
+                return probs + [f"a comment at {i} is never closed"]
+            i = j + 2
+            continue
+        if code.startswith("//", i):
+            j = code.find("\n", i)
+            i = n if j < 0 else j + 1
+            continue
+        if c in "'\"":
+            j = i + 1
+            while j < n and code[j] != c:
+                if code[j] == "\n":
+                    return probs + [f"a string at {i} runs past its line"]
+                j += 2 if code[j] == "\\" else 1
+            i = j + 1
+            continue
+        if c in "([{":
+            stack.append((c, i))
+        elif c in ")]}":
+            if not stack or stack[-1][0] != pairs[c]:
+                probs.append(f"{c!r} at {i} closes nothing open")
+            else:
+                stack.pop()
+        i += 1
+    return probs + [f"{c!r} at {at} is never closed" for c, at in stack]
+
+
+class TestSteps(Refuses):                             # T672: Back and Forward on the page
+    def setUp(self):
+        super().setUp()
+        self.p = self.built()
+
+    def body(self, name):
+        m = re.search(r"<!-- gp:begin %s -->\n(.*?)\n[ \t]*<!-- gp:end %s -->" % (re.escape(name), re.escape(name)), self.p, re.S)
+        self.assertIsNotNone(m, name)
+        return m.group(1)
+
+    def script(self):
+        s = gp.STEPS_SCRIPT
+        self.assertTrue(s.startswith("<script>\n") and s.endswith("\n</script>"), s[:20])
+        return s[len("<script>\n"):-len("\n</script>")]
+
+    def test_the_build_writes_the_buttons(self):
+        b = self.body("steps")
+        self.assertEqual(b, gp.STEPS_HTML)
+        self.assertRegex(b, r'^<div class="backfwd" data-steps role="group" aria-label="Back and forward" hidden>')
+        buttons = re.findall(r"<button ([^>]*)>([^<]*)</button>", b)
+        self.assertEqual([t for _a, t in buttons], ["&larr; Back", "Forward &rarr;"])
+        back, fwd = (dict(re.findall(r'([\w-]+)="([^"]*)"', a)) for a, _t in buttons)
+        self.assertEqual((back["data-step"], fwd["data-step"]), ("back", "forward"))
+        self.assertTrue(all(re.search(r"\bdisabled\b", a) and 'type="button"' in a for a, _t in buttons))
+        self.assertIn("Alt+Left", back["title"])                    # the keyboard keys, named in the titles
+        self.assertIn("Alt+Right", fwd["title"])
+        self.assertIn("mouse's back button", back["title"])
+        self.assertIn("mouse's forward button", fwd["title"])
+        # the group's class is its own: the page styles .steps already (Now's numbered steps), seen on T672's first try
+        self.assertEqual(len(re.findall(r'class="[^"]*\bbackfwd\b', TOOL.read_text(encoding="utf-8"))), 1)
+        self.assertNotIn('class="steps"', b)
+
+    def test_the_script_is_written_whole_after_the_buttons(self):
+        s = self.body("steps-script")
+        self.assertEqual(s, gp.STEPS_SCRIPT)
+        self.assertEqual((s.count("<script"), s.count("</script")), (1, 1))
+        self.assertLess(self.p.index("<!-- gp:begin steps -->"), self.p.index("<!-- gp:begin steps-script -->"))
+        self.assertEqual(self.build(), 0)                             # a second build changes nothing
+        self.assertEqual(self.page(), self.p)
+
+    def test_the_script_reads_whole(self):
+        code = self.script()
+        self.assertEqual(js_balance(code), [])
+        self.assertFalse("`" in code, "a backtick in the script")    # no template strings: js_balance does not read them
+        self.assertIsNone(gp.SCRIPT_NET_RE.search(code))             # the page's rule: no script that fetches
+        self.assertEqual(js_balance("(function () { var a = [1, '(']; }"), ["'(' at 0 is never closed"])
+        self.assertEqual(js_balance("a /* ( */ ) // ]\n"), ["')' at 10 closes nothing open"])
+
+    def test_the_script_finds_the_buttons_the_block_draws(self):
+        code = self.script()
+        for sel, attr in (("'[data-steps]'", "data-steps"), ("""'[data-step="back"]'""", 'data-step="back"'),
+                          ("""'[data-step="forward"]'""", 'data-step="forward"')):
+            self.assertIn(sel, code)
+            self.assertIn(attr, gp.STEPS_HTML)
+
+    def test_what_the_script_rests_on(self):
+        code = self.script()
+        # the browser's own history, through the Navigation API; without it nothing changes and the buttons stay hidden
+        self.assertIn("if (!nav || typeof nav.addEventListener !== 'function'", code)
+        self.assertLess(code.index("if (!nav ||"), code.index("bar.hidden = false"))
+        # a step back or forward is put back by the script, never by the browser's scroll (the view script sets the
+        # history's scroll to manual), and at once: the page scrolls smoothly by its stylesheet
+        self.assertIn("e.intercept({ scroll: 'manual', focusReset: 'manual'", code)
+        self.assertIn("behavior: 'instant'", code)
+        self.assertNotIn("scrollRestoration", code)                  # the view script's to set, not this one's
+        # the place of the step being left is kept in that step, before the browser moves
+        self.assertIn("nav.updateCurrentEntry({ state: s })", code)
+        self.assertGreaterEqual(code.count("keep();"), 3)
+        # a click on a link to the #target already in the address is a step of its own
+        self.assertIn("e.userInitiated", code)
+        self.assertIn("nav.navigate(to.url, { history: 'push' })", code)
+        # the buttons: off where there is nowhere to go, as the window's history says
+        self.assertIn("back.disabled = !nav.canGoBack; fwd.disabled = !nav.canGoForward;", code)
+        self.assertIn("nav.addEventListener('currententrychange', mark)", code)
+
+    def test_each_is_required_once(self):
+        for name in ("steps", "steps-script"):
+            with self.subTest(name=name):
+                self.fresh()
+                p = self.built()
+                m = blk(p, name)
+                self.set_page(p[:m.start()] + p[m.end():])
+                self.fails_with(f"the page needs the block {name} exactly once, and has it 0 times")
+                self.refuses(f"needs the block {name} exactly once")
+                self.set_page(p[:m.end()] + m.group(0) + p[m.end():])
+                self.fails_with(f"the page needs the block {name} exactly once, and has it 2 times")
+
+    def test_the_script_before_its_buttons(self):
+        m = blk(self.p, "steps-script")
+        p = self.p[:m.start()] + self.p[m.end():]
+        i = p.index("<!-- gp:begin steps -->")
+        self.set_page(p[:i] + m.group(0) + p[i:])
+        self.fails_with("steps-script at line")
+        self.fails_with("comes before steps at line")
+        self.refuses("comes before steps")
+
+    def test_a_block_changed_by_hand(self):
+        for name, old, new in (("steps", " hidden>", ">"), ("steps-script", "bar.hidden = false;", "")):
+            with self.subTest(name=name):
+                self.set_page(self.p.replace(old, new, 1))
+                self.fails_with(f"{name} is out of date or was edited by hand")
 
 
 if __name__ == "__main__":
