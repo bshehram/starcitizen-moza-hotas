@@ -18,16 +18,23 @@ reasoning that no capture has confirmed yet.
 
 ## Where it stands
 
-*Kept current. Last change: 2026-12-11.*
+*Kept current. Last change: 2026-12-12.*
 
-- **Done:** the tools are installed; the game's settings and logs are read (below).
+- **Done:** the tools are installed; the game's settings and logs are read (below). The reading
+  helper and the automatic capture are built and live (the dashboard's switch on since 2026-12-11).
 - **Decided (2026-12-11):** all five questions in *Decisions for the owner* are answered. The
   owner wants the work as automatic as possible: the dashboard captures every session by itself, and
   Claude reads the captures afterward, so the owner presses nothing.
-- **Being built:** the reading helper and the automatic capture (*The two helpers, inside the
-  dashboard*). The baseline is
-  the first session played once the automatic capture is live. The key-press capture in *The
-  baseline capture* is the fallback if the automatic capture cannot work.
+- **Baseline read (2026-12-12), steps 1 and 2 of *The order after the baseline*:** two sessions with
+  nothing changed (2026-12-11 evening and 2026-12-12 morning), both runs read cleanly. Every place
+  reads **GPU-bound**, capped 0 % `[seen, the dashboard's reading]`. The figures per place are in
+  the private note.
+- **Next (step 3): change 2, the upscaling model, approved by the owner on 2026-12-12.** Not made
+  yet: the game's files name the *Upscaling Technique* and *Upscaling Model* rows but not their
+  values (both at the default, 0, and absent from `attributes.xml`), so which number is the lighter
+  model is not known `[game]`. At the next launch the owner takes one capture of each of the two
+  menu lists open; after that session Claude writes the change, and that session counts as a third
+  baseline.
 
 ## Rules for this work
 
