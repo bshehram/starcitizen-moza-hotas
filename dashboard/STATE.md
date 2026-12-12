@@ -719,15 +719,15 @@ of PG-24 did: `"setup": ["Rieger-C3"]`, a rung `{"modules": ["Surge"], "ratio": 
 
 | Key | Notes |
 | --- | --- |
-| `mode` | `"ship"`. A hand or vehicle ore's block is `{"mode": "hand", "setup": null}` (or `"vehicle"`) and nothing more: no module applies. |
+| `mode` | `"ship"`. A hand or vehicle ore's block is `{"mode": "hand", "setup": null, "modes": ["hand", "vehicle"], "tool": "ATLS GEO"}` (or `"vehicle"`): no module applies. `modes` is the table entry's list of its rocks' classes (each of the three words, once; Carinite's both), `[mode]` when the table has none or another shape. `tool` is the table's `tools.vehicle.name` (cleaned, cut to 40 characters) when "vehicle" is among the modes, or when the mode is hand and `tools.vehicle` has a `low_power` with a factor (the vehicle's beam turned down for small rocks, listed beside the hand tool: the user's words of Dec 12, DECISIONS PG-28; T657 plan 5.5, stage W, T668); else null, and null for a table with no `tools` or one `modules.py` cannot read: a fault there costs `tool`, never the block. Read through `RefData.mining_tools()` (the table's `tools` when it is an object and the table is in use, else `{}`). With the table of Dec 12 every hand or vehicle ore names the ATLS GEO. |
 | `setup` | The default set, one name for each of the laser's slots (one or two): the user's rule, two Rieger-C3 on every ship ore in the Golem Teach's Special's Pitman since Dec 12, 2026 (DECISIONS PG-28), and two Overrun on the four hardest ores, where the table's entry has `trip` true (the pair the user fits for a trip to them, PG-28); Rieger-C3 + Focus III from Dec 10 (PG-26; the same pair in the Prospector's Helix I earlier that day, PG-25, and one Rieger-C3 in its Hofstede-S1, PG-24; Rieger-C3 + Focus III in the MOLE's Hofstede-S2 from Dec 9, PG-23; two Rieger-C3 before, T544 PLAN 4.2). A set of another size is no block (null). |
 | `reach` | The largest rock mass the default set breaks, the table's figure, only when the table's `mass_proven` is exactly true; null until then (the scale of the masses is not confirmed in play, PLAN 4.1). The page shows no mass while it is null. |
 | `harder` | The sets to change to when a rock reads impossible, in the table's order, cut to at most two: the first that fires nothing (an always-on set), if there is one, and the last (the most reach); `[]` for none. Each: `modules` (as many names as `setup`; a rung of another size makes the whole block null), `ratio` (how much heavier a rock it breaks than the default set, a number over 1, no mass needed) and `fire` (the active modules to fire for it, one to as many names as `modules`, or null). |
-| `gadget` | `{"name": "Sabir", "ratio": 3.1}` for the hardest ores, else null: since PG-28 the last resort, the last rung (two Surge, fired; the table's `with`, which the block does not carry) with the gadget on the rock, its ratio over the fitted set. With the Pitman (PG-26, PG-28): Lindinium, Quantainium, Riccite and Savrilium. |
+| `gadget` | `{"name": "Sabir", "ratio": 2.87, "with": ["Surge", "Surge"]}` for the hardest ores, else null: since PG-28 the last resort, the rung `with` names (the last, two Surge, fired) with the gadget on the rock, its ratio over the fitted set. `with` is one name to as many as `setup` (cleaned and cut), null in a table from before Dec 12; a `with` of another shape makes the whole block null, as any gadget fault. With the Pitman (PG-26, PG-28): Lindinium, Quantainium, Riccite and Savrilium. |
 
 Null for an ore the table does not have, and for an entry it cannot give whole (a mode not one of the three,
-a ship ore with no `setup` or a pair not of two names, a rung or gadget of another shape): never a part
-alone. Null for every ore while `mining.json` is missing, unreadable, or of another build than `ores.json`'s
+a ship ore with no `setup` or a set not of one or two names, a rung or gadget of another shape, a gadget's
+`with` not of one to as many names as `setup`): never a part alone. Null for every ore while `mining.json` is missing, unreadable, or of another build than `ores.json`'s
 `_meta.build` (stale); the reason is noted once in `RefData.loaded`, which `status --json` lists as
 `reference_tables` ("mining (missing)", "mining (unreadable)", "mining (stale: built for ..., ores.json for
 ...)"). The catalog row's `modules` is null for an ore that cannot be picked, as its `best_spots` is. In
@@ -1755,7 +1755,7 @@ on `GET /api/state`:
              "game_since": "2026-11-26T23:11:20.000Z", "log_found": true, "replay": null, "terminal": false,
              "theme": {"base": "0,0,255", "rev": "r0f89c01b895e", "accent": "base", "pale": 0.0,
                        "pale_light": 0.0, "appearance": "dark", "fixed": false},
-             "page": {"orientation": "auto", "controls": "show"},
+             "page": {"orientation": "auto", "controls": "hide"},
              "actions": {"state": "ready", "rev": 1, "has_list": true, "build": "4.10.201.48085",
                          "generated": "2026-11-28", "reason": null}},
  "clock": {"rate": 1.0, "real": 0, "virtual": 0, "session_end": null},
@@ -1828,7 +1828,8 @@ with no message and no new revision.
 **`service.page`** (since the frame, stage S2):
 `{"orientation", "controls"}`. `controls` (since plan DX §5.7) is `page.controls` in force, `"show"` or
 `"hide"`, read live as `orientation` is (a judged file only: a file that cannot be read or is damaged
-leaves the word in force; a missing file, group or key, or a wrong word, is `"show"`); it is not a
+leaves the word in force; a missing file, group or key, or a wrong word, is the default, `"hide"` since
+2026-12-12, the user's choice in DECISIONS ST-11, `"show"` before); it is not a
 board input and not a page variable. `orientation` is `page.orientation` of `config.json`: `"auto"` (the default: the layout follows the
 shape of its window), `"landscape"` or `"portrait"` (that layout whatever the window's shape). The
 page takes it only when it is one of the three words and sets `data-orient` on `<html>`; the
@@ -1956,7 +1957,7 @@ object names a key twice, at any depth (400 `a field is named twice`; stage FW1)
 | `POST /api/view/live` | `{}` | `{"ok": true, "had_pick": <bool>, "view": {...}}`: the hand pick (the reference cards included) is forgotten and the rules choose again. `had_pick` says whether the user block held now had a pick; while `state.json` is unread, the change is recorded anyway and applies to the file's pick once it is read, so `false` then does not mean nothing will be dropped. |
 | `POST /api/timers/add` | `{"label": "<1 to 60 characters>", "minutes": <0.5 to 1440>}` (a number; `true` is not one) | `{"ok": true, "timer": {"id", "label", "ready_at"}, "view": {...}}`. The `id` is `quick:q<ms>`, or `quick:q<ms>-<n>` when that one is taken: keep the one the answer or the payload gives. Lone surrogates are taken out of the label, and control and bidi characters too (the answer's `label` is the cleaned one). 400 `"label must be a text of 1 to 60 characters"` for one longer, empty or only spaces (before or after the surrogates go); 400 `"label must have at least one visible character"` for one with no letter, digit, punctuation or symbol (only zero-width characters, a soft hyphen, tag characters or a combining mark alone, for example). At most 10 quick timers: the oldest goes. |
 | `POST /api/timers/remove` | `{"id": "quick:<id>"}`, the `id` the payload's timer carries (`quick:` and 1 to 48 of `A-Z a-z 0-9 _ . : -`, else a 400) | `{"ok": true, "removed": <bool>, "view": {...}}`. Removing one that is not there is no error. `removed` says whether the user block held now had it; while `state.json` is unread, the removal is recorded anyway and applies to the file's timers once it is read. |
-| `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance`, `page.orientation`, (stage S4) `terminal.enabled` (`"on"` or `"off"`, stored as JSON `true` or `false`) or (plan DX) `page.controls` (`"show"` or `"hide"`); `value` a text of at most 32 characters (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation", "terminal.enabled", "page.controls"}, "theme": {...}, "page": {...}, "view": {...}}`; `page` is `{orientation, controls}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
+| `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance`, `page.orientation`, (stage S4) `terminal.enabled` (`"on"` or `"off"`, stored as JSON `true` or `false`), (plan DX) `page.controls` (`"show"` or `"hide"`), (T619 F3, T658 S2) `frames.enabled` and `stats.enabled` (as `terminal.enabled`), or (T658 S5) `stats.limits` (`"recommended"` or an object of one to six pairs: "The stats event" below, *The limits' write*); `value` a text of at most 32 characters, but for `stats.limits` (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation", "terminal.enabled", "page.controls", "frames.enabled", "stats.enabled", "stats.limits"}, "theme": {...}, "page": {...}, "view": {...}}`; `settings["stats.limits"]` is the six pairs in force, `{"fps": {"warn", "bad"}, ...}`; `page` is `{orientation, controls}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
 | `POST /api/picks/ores` | `{"ores": [{"ore": "<name>", "min_quality": <1 to 1000 or null>}, ...]}`, 0 to 6 entries; each entry has `ore` and may have `min_quality`, nothing else | `{"ok": true, "view": {...}}`; the picks are in the next message. Sets the whole list (`[]` clears it), stamps `ores_at`, sets `over` to the current plan key. A name is matched as `names.norm()` matches names and stored as `ores.json`'s own key ("laranite" is stored as "Laranite"). 400s: `ores must be a list of at most 6`; `each entry of ores must be {"ore": <name>, "min_quality": <1 to 1000 or null>}`; `no such ore: <name>` (the name cut to 40 characters, control and bidi characters out; a name over 40 characters or holding such a character matches none); `<name> has no spawn record in this build`; `an ore is listed twice: <name>`; `min_quality must be a whole number from 1 to 1000 or null` (`true` is not one; 600.0 is). |
 | `POST /api/picks/place` | `{"spot": "<ores.json spot key>"}` or `{"spot": null}` | `{"ok": true, "view": {...}}`. Sets the place pick (the spot's own key, the service's clock, the log's last event time, the anchor) or clears it. 400 `no such place: <key>` (cut and cleaned as above). **503** `still reading the log: pick again in a moment` while catching up on a large log, as `/api/view`: a pick anchored to a half-read state would be dropped at once. |
 | `POST /api/picks/show` | `{"show": "picks"}` or `{"show": "plan"}` | `{"ok": true, "view": {...}}`. `"picks"` sets `over` to the current plan key, `"plan"` sets it to null; the ores are kept either way. 400 `show must be one of: picks, plan`. |
@@ -2069,7 +2070,7 @@ disk yet when the answer goes out:
 | Status | When |
 | --- | --- |
 | 400 | A bad target; a body cut short, not JSON, nested too deeply, not an object; a field missing, unknown or out of range (the reason names it); a timer label with no visible character. |
-| 409 | `POST /api/settings` only: the base fixed by `--base`, `terminal.enabled` in a replay, or a `config.json` the service will not change (the table above). |
+| 409 | `POST /api/settings` only: the base fixed by `--base`, `terminal.enabled`, `frames.enabled`, `stats.enabled` or `stats.limits` in a replay, or a `config.json` the service will not change (the table above). |
 | 403 | A wrong or doubled `Host`; a `Sec-Fetch-Site` from another site; a wrong, doubled or (on a change) missing `Origin`; the token missing, doubled or wrong. |
 | 404 | No such path (a request path is only looked up in a fixed table: no file outside it can be reached). |
 | 405 | A method the path does not take (`HEAD` included). |
@@ -2436,8 +2437,8 @@ an `enabled` that is not true or false: off, with the words why). It is read liv
 a hand edit of `config.json` is followed at the service's next look at the file, and so are the limits.
 `POST /api/settings` takes `stats.enabled`, "on" or "off" (anything else 400; 409 in a replay, "a replay
 samples no stats"), writes true or false, and its answer's `settings` holds it. The message's `service`
-block carries `stats`: `{"on": <bool>}`, the switch in force (false in a replay); it changes only with
-the switch.
+block carries `stats`: `{"on": <bool>, "custom": <bool>, "limits": [...]}`, the switch in force (false
+in a replay) and, since T658 stage S5, the limits' rows (*The limits in the message* below).
 
 **The sampler** (`sysstats.Sampler`, one thread `scdash-stats`): only a live instance with the switch on
 has one. Each turn of the loop, under the main lock and with no I/O, hands it a new snapshot of the game
@@ -2499,8 +2500,62 @@ rest but `capturing`.
 are `fps` 45 / 30 (low is bad), `gpu_power_pct` 95 / 100, `vram_pct` 90 / 97, `cpu_load` 85 / 95,
 `mem_pct` 85 / 95, and `gpu_temp` from the card itself (10 under its "GPU max" threshold, and that
 threshold; 83 / 93 when the card gives none). `config.stats_limits` is their one reader: a pair that is
-not two numbers in the right order takes its recommended one, with a problem line in the log. They are
-in force from the next sample after a hand edit. The pop-up does not change them yet (a later stage).
+not two whole numbers within its range in the right order (`config.stats_pair_fault`, the write's rule
+since T658 stage S5) takes its recommended one, with a problem line in the log. They are in force from
+the next sample after a write or a hand edit (*In force at once* below).
+
+**The limits in the message** (T658 stage S5, plan section 9): `service.stats` is (invented values)
+
+```json
+{"on": true, "custom": true,
+ "limits": [{"key": "fps", "label": "Frame rate", "unit": "fps", "low": true,
+             "warn": 50, "bad": 35, "rec": {"warn": 45, "bad": 30}, "min": 1, "max": 1000},
+            {"key": "gpu_temp", "label": "GPU temperature", "unit": "°C", "low": false,
+             "warn": 83, "bad": 93, "rec": {"warn": 83, "bad": 93}, "min": 30, "max": 120}, ...]}
+```
+
+- Six entries, always, in this order (`config.STATS_LIMIT_ROWS`, the one table of labels, units and
+  ranges): `fps` "Frame rate", "fps", 1 to 1000, low is bad; `gpu_temp` "GPU temperature", "°C", 30 to
+  120; `gpu_power_pct` "GPU power", "% of limit", 10 to 110; `vram_pct` "GPU memory", `cpu_load` "CPU
+  load" and `mem_pct` "Memory", each "%", 1 to 100. Every number is a whole number.
+- `warn` and `bad` are the numbers in force (the file's usable pair, else the recommended one); `rec` the
+  recommended pair, by the levels' own rule (`sysstats.limit_pair` with no limits, rounded half up):
+  `config.DEFAULTS`' for five, and `gpu_temp`'s from the card's threshold once the GPU source has read it
+  (83 / 93 before and without one). `custom` is true exactly when a pair in force differs from its
+  recommended one, so a pair the file holds equal to it, or one the reader refused, does not count.
+- The same block in a replay, with `on` false. The message is sent again when the switch, the limits in
+  force or `gpu_temp`'s recommended pair change (`_st_take_switch`, `_st_turn`), and at no other time
+  because of this block.
+
+**The limits' write** (T658 stage S5): `POST /api/settings` with `{"key": "stats.limits", "value": ...}`,
+the value the word `"recommended"` (exactly) or an object of one to six pairs, `{"fps": {"warn": 50,
+"bad": 35}}`. It is judged before the lock (`service.stats_limits_value`), the pairs in the six's order,
+and the first fault answers 400 with nothing written. The `error`'s exact words:
+
+| What | `error` |
+| --- | --- |
+| Another word or type (`"Recommended"`, `5`, `null`, a list), `{}`, more than six entries | `limits must be "recommended" or an object of one to 6 pairs, like {"fps": {"warn": 45, "bad": 30}}` |
+| A name not among the six | `a pair's name must be one of: fps, gpu_temp, gpu_power_pct, vram_pct, cpu_load, mem_pct` |
+| A pair that is not an object of exactly `warn` and `bad` | `Frame rate: give warn and bad, and nothing else` (the pair's label) |
+| A number that is not a whole number within the range: a bool, a text, `45.5`, `45.0`, `1e3` (JSON floats), past `min` or `max` | `GPU memory: whole numbers from 1 to 100` (the label, `min`, `max`) |
+| Amber not above red for the frame rate, or not below it for the rest (equal included) | `Frame rate: amber must be above red`, `GPU memory: amber must be below red` |
+
+409 in a replay ("a replay samples no stats"). The write goes through the settings' own path (the lock,
+the signature, every refusal of "The settings write" above): the pairs named replace theirs in place
+and a new one goes last; then every pair equal to its recommended numbers is taken out of the file (so
+it follows them if they change); with none left, or with `"recommended"`, the key `stats.limits` is taken
+out, and `stats.enabled` and every other key stay as they were (an empty `stats` group too). An entry
+the pop-up does not write (a `_` comment, a pair a hand edit left unusable) is kept. A `stats.limits`
+that is not an object is a 409 for a write of pairs ("is there and is not an object"), and taken out by
+`"recommended"`. `changed` is false when the file held that already, and then nothing is written. The
+answer's `value` is the word or the pairs given, in the six's order; `settings["stats.limits"]` the six
+pairs in force; `applied` true when each pair named (every pair, for the word) is in force. The log line
+and the recorder's `setting` mark carry the value as names and numbers ("fps 50/35, cpu_load 70/90").
+
+**In force at once** (R27): the live look after the write, and after a hand edit, hands the sampler the
+new limits; at its next sample `sysstats.Sampler` sees other limits than at its last one and drops the
+levels' memory first, so no level is held by an old number's margin. Checked by
+`tests/test_stats_limits.py` (R24 to R28).
 
 **`status.stats`**: `{"enabled", "why_off", "sampling", "pages", "samples", "last_ms", "sources"}`:
 `sampling` true while the thread runs and a page was open at its last sample, `pages` the pages on the

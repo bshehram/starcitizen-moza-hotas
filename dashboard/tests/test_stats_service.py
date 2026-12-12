@@ -110,7 +110,7 @@ class TheSwitch(StCase):
         st = svc.status()["stats"]
         self.assertEqual((st["enabled"], st["why_off"], st["sampling"], st["samples"]),
                          (False, service.STATS_OFF_WORDS, False, 0))
-        self.assertEqual(self.message(svc)["stats"], {"on": False})
+        self.assertIs(self.message(svc)["stats"]["on"], False)
         self.assertEqual(svc._settings_in_force()["stats.enabled"], "off")
         self.assertEqual(config.DEFAULTS["stats"]["enabled"], False, "off in the code")
         example = json.loads((Path(service.__file__).resolve().parents[1] / "config.example.json")
@@ -126,7 +126,7 @@ class TheSwitch(StCase):
         self.assertIsNone(svc._st_sampler)
         self.assertEqual(reads(self.sources), 0)
         self.assertEqual(svc.status()["stats"]["why_off"], "a replay")
-        self.assertEqual(self.message(svc)["stats"], {"on": False})
+        self.assertIs(self.message(svc)["stats"]["on"], False)
         status, answer = self.post(svc, "on")
         self.assertEqual((status, answer["error"]), (409, "a replay samples no stats"))
         self.assertFalse((Path(self.inst.data) / config.CONFIG_NAME).exists(), "nothing written")
@@ -137,7 +137,7 @@ class TheSwitch(StCase):
         self.assertEqual(status, 200, answer)
         self.assertEqual((answer["value"], answer["applied"], answer["settings"]["stats.enabled"]), ("on", True, "on"))
         self.assertIs(self.held()["stats"]["enabled"], True)
-        self.assertEqual(self.message(svc)["stats"], {"on": True})
+        self.assertIs(self.message(svc)["stats"]["on"], True)
         svc.tick()
         self.assertIsNotNone(svc._st_sampler, "the loop's next turn starts it")
         self.assertTrue(svc._st_started)
@@ -148,7 +148,7 @@ class TheSwitch(StCase):
         status, answer = self.post(svc, "off")
         self.assertEqual((status, answer["settings"]["stats.enabled"]), (200, "off"))
         self.assertIs(self.held()["stats"]["enabled"], False)
-        self.assertEqual(self.message(svc)["stats"], {"on": False})
+        self.assertIs(self.message(svc)["stats"]["on"], False)
         svc.tick()
         self.assertFalse(svc._st_started, "the loop's next turn stops it")
         self.assertTrue(until(lambda: not stats_threads()), "its thread ends")
@@ -160,7 +160,7 @@ class TheSwitch(StCase):
         path.write_text('{"stats": {"enabled": true, "limits": {"fps": {"warn": 50, "bad": 40}}}}', encoding="utf-8")
         self.assertTrue(until(lambda: svc._st_started, svc=svc), "switched on by the file")
         self.assertEqual(svc._st_limits_now()["fps"], {"warn": 50, "bad": 40}, "the hand edit's limits")
-        self.assertEqual(self.message(svc)["stats"], {"on": True}, "the message carries the switch alone")
+        self.assertIs(self.message(svc)["stats"]["on"], True, "the message carries the switch")
         time.sleep(0.05)
         path.write_text('{"stats": {"enabled": true, "limits": {"fps": {"warn": 2, "bad": 40}}}}', encoding="utf-8")
         self.assertTrue(until(lambda: svc._st_limits_now()["fps"] == {"warn": 45, "bad": 30}, svc=svc),
@@ -176,7 +176,7 @@ class TheSwitch(StCase):
         path.write_text('{"stats": {"enabled": "yes"}}', encoding="utf-8")
         self.assertTrue(until(lambda: not svc._st_started, svc=svc), "a wrong value means off")
         self.assertIn("not true or false", svc.status()["stats"]["why_off"])
-        self.assertEqual(self.message(svc)["stats"], {"on": False})
+        self.assertIs(self.message(svc)["stats"]["on"], False)
         self.assertNotIn("a restart is needed for stats", self.log_text(svc), "stats is read live")
 
     def test_a_refused_block_at_the_start_is_off_and_says_why(self):

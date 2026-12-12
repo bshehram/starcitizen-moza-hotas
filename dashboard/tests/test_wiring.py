@@ -2676,49 +2676,49 @@ class PageLayoutSettings(unittest.TestCase):
             return config.load_settings(d)
 
     def test_its_three_words_and_its_default(self):
-        self.assertEqual(config.DEFAULTS["page"], {"orientation": "auto", "controls": "show"})   # plan DX §5.7
+        self.assertEqual(config.DEFAULTS["page"], {"orientation": "auto", "controls": "hide"})   # plan DX §5.7; "hide" since Dec 12 (ST-11)
         self.assertEqual(config.ORIENTATIONS, ("auto", "landscape", "portrait"))
         for word in config.ORIENTATIONS:
             s, notes = self.load({"page": {"orientation": word}})
-            self.assertEqual(s["page"], {"orientation": word, "controls": "show"})
+            self.assertEqual(s["page"], {"orientation": word, "controls": "hide"})
             self.assertEqual(notes, [], word)
         s, notes = self.load({"page": {}})
-        self.assertEqual((s["page"], notes), ({"orientation": "auto", "controls": "show"}, []), "absent: the default")
+        self.assertEqual((s["page"], notes), ({"orientation": "auto", "controls": "hide"}, []), "absent: the default")
         s, notes = self.load({})
-        self.assertEqual((s["page"], notes), ({"orientation": "auto", "controls": "show"}, []))
+        self.assertEqual((s["page"], notes), ({"orientation": "auto", "controls": "hide"}, []))
 
     def test_any_other_value_is_auto_with_a_note_and_leaves_the_theme(self):
         for bad in ("Portrait", "PORTRAIT", " portrait", "follow", "", None, 1, True, ["portrait"], {"portrait": 1}):
             s, notes = self.load({"page": {"orientation": bad}, "theme": {"base": GREEN, "appearance": "light"}})
-            self.assertEqual(s["page"], {"orientation": "auto", "controls": "show"}, repr(bad))
+            self.assertEqual(s["page"], {"orientation": "auto", "controls": "hide"}, repr(bad))
             self.assertEqual(s["theme"], {"base": GREEN, "appearance": "light"}, repr(bad))
             self.assertEqual(notes, ["setting 'page.orientation' must be one of 'auto', 'landscape', 'portrait'; using 'auto'"],
                              repr(bad))
         s, notes = self.load({"page": "portrait", "theme": {"base": GREEN}})
-        self.assertEqual((s["page"], s["theme"]["base"]), ({"orientation": "auto", "controls": "show"}, GREEN),
+        self.assertEqual((s["page"], s["theme"]["base"]), ({"orientation": "auto", "controls": "hide"}, GREEN),
                          "a page that is not an object")
         self.assertEqual(notes, ["setting 'page' has the wrong type or is out of range; using "
-                                 "{'orientation': 'auto', 'controls': 'show'}"])
+                                 "{'orientation': 'auto', 'controls': 'hide'}"])
         s, notes = self.load({"page": {"orientation": "portrait", "rotate": True}})
-        self.assertEqual(s["page"], {"orientation": "portrait", "controls": "show"})
+        self.assertEqual(s["page"], {"orientation": "portrait", "controls": "hide"})
         self.assertEqual(notes, ["unknown setting 'page.rotate' ignored"])
 
     def test_a_refused_theme_leaves_the_layout(self):
         s, notes = self.load({"page": {"orientation": "landscape"}, "theme": {"base": "blue", "appearance": "nope"}})
-        self.assertEqual(s["page"], {"orientation": "landscape", "controls": "show"})
+        self.assertEqual(s["page"], {"orientation": "landscape", "controls": "hide"})
         self.assertEqual(len(notes), 2)
 
     def test_page_setting_judges_it_alone(self):
-        auto = {"orientation": "auto", "controls": "show"}                  # plan DX §5.7: with controls
+        auto = {"orientation": "auto", "controls": "hide"}                  # plan DX §5.7: with controls
         self.assertEqual(config.page_setting({}), (auto, False, []))
         self.assertEqual(config.page_setting({"page": {"orientation": "portrait"}}),
-                         ({"orientation": "portrait", "controls": "show"}, True, []))
+                         ({"orientation": "portrait", "controls": "hide"}, True, []))
         self.assertEqual(config.page_setting({"page": {"orientation": "auto"}}), (auto, True, []))
         self.assertEqual(config.page_setting({"page": {"orientation": "sideways"}, "theme": {"base": GREEN}}),
                          (auto, False, ["setting 'page.orientation' must be one of 'auto', 'landscape', 'portrait'; using 'auto'"]))
         self.assertEqual(config.page_setting({"page": [1]}),
                          (auto, False, ["setting 'page' has the wrong type or is out of range; using "
-                                        "{'orientation': 'auto', 'controls': 'show'}"]))
+                                        "{'orientation': 'auto', 'controls': 'hide'}"]))
         self.assertEqual(config.page_setting({"theme": "nonsense"}), (auto, False, []), "the theme is not its business")
 
 
@@ -2943,7 +2943,9 @@ class SettingsEndpoint(WiringCase):
                               "terminal.enabled": "on" if msg["terminal"] else "off",     # stage S4: the fourth key
                               "page.controls": msg["page"]["controls"],                 # plan DX §5.7: the fifth
                               "frames.enabled": "on" if msg["frames"]["on"] else "off",   # T619 stage F3: the sixth
-                              "stats.enabled": "on" if msg["stats"]["on"] else "off"},    # T658 stage S2: the seventh
+                              "stats.enabled": "on" if msg["stats"]["on"] else "off",     # T658 stage S2: the seventh
+                              "stats.limits": {row["key"]: {"warn": row["warn"], "bad": row["bad"]}   # T658 S5: the eighth
+                                               for row in msg["stats"]["limits"]}},
                              answer["settings"], "the next message")
             self.assertIn("view", answer, "the view, as every change's answer carries it")
         self.assertFalse(json.loads(svc.hub.latest)["service"]["theme"]["fixed"])
@@ -3208,7 +3210,7 @@ class SettingsEndpoint(WiringCase):
         write_config(self.inst.data, {"theme": {"base": BLUE}})
         before = config_bytes(self.inst.data)
         keys = ("key must be one of: theme.base, theme.appearance, page.orientation, terminal.enabled, "   # S4: the fourth
-                "page.controls, frames.enabled, stats.enabled")                     # plan DX §5.7; T619 stage F3; T658 S2
+                "page.controls, frames.enabled, stats.enabled, stats.limits")       # plan DX §5.7; T619 stage F3; T658 S2, S5
         base = "three whole numbers from 0 to 255, like 0,0,255"
         cases = [({"key": k, "value": "light"}, keys) for k in ("theme", "theme.colour", "THEME.BASE", 5, None, ["theme.base"])]
         cases += [({"key": "theme.base", "value": v}, base)

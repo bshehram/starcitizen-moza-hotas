@@ -6925,7 +6925,7 @@ three settings of `config.json` (`theme.base`, `theme.appearance`, `page.orienta
 service writes each through one `CHANGE` route, `POST /api/settings` ([`STATE.md`](STATE.md), "The
 settings write", has its answers). The user has used it since: the terminal's switch, on and off
 (DECISIONS TL-10).
-A fifth key, `page.controls` ("show", the default, or "hide": the controls block on each activity
+A fifth key, `page.controls` ("hide", the default since 2026-12-12, or "show": the controls block on each activity
 view; DECISIONS ST-11), is taken by `POST /api/settings` since plan DX's stage DX-S (Dec 9), read
 live as `page.orientation` is and sent as `service.page.controls`; its part in the pop-up and the
 views without the block are stage DX-P1's (the fifth part, below, and "Rig controls" in "The page"). Tests: `tests/test_controls_setting.py`

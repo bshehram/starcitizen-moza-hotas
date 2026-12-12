@@ -5,7 +5,6 @@ found from this file's location: four folders above the repo root (the same rule
 tools/gamedata.py). A clone outside a game install (the repo's tools are also used from a Mac)
 has no LIVE there; set the environment variable SCDASH_LIVE, or pass --live, to point at one.
 """
-import math
 import os
 import stat
 from pathlib import Path
@@ -126,11 +125,12 @@ CHOICES = {
 # window's shape, drawn smaller and whole in a window of the other shape). Like the theme it is
 # looked at while the service runs (Service._refresh_theme), and every open page follows it.
 ORIENTATIONS = ("auto", "landscape", "portrait")
-# Plan DX §5.7: page.controls, "show" (the default) or "hide": the controls block on each activity
-# view drawn or not. Judged in the same group, read live the same way, sent as service.page.controls;
-# a wrong word takes "show" with a note and leaves the layout as the file has it.
+# Plan DX §5.7: page.controls, "hide" (the default since 2026-12-12, the user's choice; DECISIONS ST-11)
+# or "show": the controls block on each activity view drawn or not. Judged in the same group, read live
+# the same way, sent as service.page.controls; a wrong word takes the default with a note and leaves the
+# layout as the file has it.
 CONTROLS = ("show", "hide")
-DEFAULTS["page"] = {"orientation": "auto", "controls": "show"}
+DEFAULTS["page"] = {"orientation": "auto", "controls": "hide"}
 CHOICES["page.orientation"] = ORIENTATIONS
 CHOICES["page.controls"] = CONTROLS
 
@@ -181,7 +181,7 @@ DEFAULTS["frames"] = {"enabled": False}
 # Off in the code and in config.example.json, so a clone of the public repo, a replay and every test
 # instance sample nothing; on in the user's own config.json. `limits` are the numbers at which a value
 # turns amber (`warn`) and red (`bad`): the recommended ones are these, the plan's (T658 PLAN.md,
-# *Levels*), and a later stage lets the settings pop-up change them and put them back to these.
+# *Levels*); the settings pop-up changes them and puts them back to these (`stats.limits`, stage S5).
 # `fps` is low-is-bad (amber under 45, red under 30); the rest are high-is-bad, in percent but for
 # `gpu_temp` (degrees C); `gpu_temp` null is read from the card itself (10 under its "GPU max"
 # threshold, and that threshold), 83 / 93 when the card gives none. Every limit is read through
@@ -195,6 +195,17 @@ DEFAULTS["stats"] = {"enabled": False,
                                 "vram_pct": {"warn": 90, "bad": 97},
                                 "cpu_load": {"warn": 85, "bad": 95},
                                 "mem_pct": {"warn": 85, "bad": 95}}}
+# The limits' rows (T658 stage S5, plan section 9): each pair's name, its label and unit as the settings
+# pop-up shows them, and the whole numbers it may hold, both ends included, in the pop-up's order (the
+# service's `service.stats.limits`). The one table of them; the recommended numbers stay in DEFAULTS above
+# (and `gpu_temp`'s with the card, `sysstats.limit_pair`). A pair is judged by `stats_pair_fault`.
+STATS_LIMIT_ROWS = (("fps", "Frame rate", "fps", 1, 1000),
+                    ("gpu_temp", "GPU temperature", "\u00b0C", 30, 120),
+                    ("gpu_power_pct", "GPU power", "% of limit", 10, 110),
+                    ("vram_pct", "GPU memory", "%", 1, 100),
+                    ("cpu_load", "CPU load", "%", 1, 100),
+                    ("mem_pct", "Memory", "%", 1, 100))
+_STATS_ROWS = {row[0]: row for row in STATS_LIMIT_ROWS}
 
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
@@ -516,20 +527,39 @@ def frames_setting(kind, raw):
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
-def _limit_number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+def _limit_whole(name, v):
+    """A limit's number: a whole number (an int, never a bool: JSON's 45.0 and 1e3 are floats) from the
+    pair's min to its max (STATS_LIMIT_ROWS)."""
+    lo, hi = _STATS_ROWS[name][3:5]
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def stats_pair_fault(name, warn, bad):
+    """None when `warn` and `bad` are a usable pair for the limit `name` (a name of STATS_LIMIT_ROWS):
+    whole numbers from its min to its max, amber (`warn`) above red (`bad`) for the frame rate (low is
+    bad) and below red for the rest, never equal. Else the fault in words that name the pair by its label:
+    "GPU memory: whole numbers from 1 to 100", "Frame rate: amber must be above red". T658 stage S5: the
+    settings endpoint answers with them; `stats_limits` judges a pair of the file by the same rule."""
+    _, label, _, lo, hi = _STATS_ROWS[name]
+    if not (_limit_whole(name, warn) and _limit_whole(name, bad)):
+        return "%s: whole numbers from %d to %d" % (label, lo, hi)
+    low = name in STATS_LOW_IS_BAD
+    if not (warn > bad if low else warn < bad):
+        return "%s: amber must be %s red" % (label, "above" if low else "below")
+    return None
 
 
 def stats_limits(block):
     """(limits, problems): the stats panel's limits from a `stats.limits` value (None when the file
     gives none), each entry over its recommended pair in DEFAULTS["stats"]["limits"]. An entry is a
     `{"warn": <number>, "bad": <number>}` object (keys starting with "_" are comments); a number left out
-    is the recommended one. The pair is kept only when both numbers are finite and in the right order:
-    for `fps` (low is bad) warn above bad, for the rest warn below bad. `gpu_temp` is null (from the
+    is the recommended one. The pair is kept only when `stats_pair_fault` finds no fault (since T658 stage
+    S5, the settings endpoint's rule): whole numbers within the pair's range of STATS_LIMIT_ROWS, for
+    `fps` (low is bad) warn above bad, for the rest warn below bad. `gpu_temp` is null (from the
     card) unless both its numbers are given. Anything else takes the recommended pair (or null) with one
     problem line; an unknown entry is ignored with one. The words name no value from the file and no
-    key but the limits' own names. This is the one reader of the limits: the service, the settings
-    pop-up of a later stage and `python -m scdash.sysstats` all go through it."""
+    key but the limits' own names. This is the one reader of the limits: the service (its message's
+    rows and the sampler, T658 stage S5) and `python -m scdash.sysstats` go through it."""
     recommended = DEFAULTS["stats"]["limits"]
     limits = {name: (dict(pair) if isinstance(pair, dict) else pair) for name, pair in recommended.items()}
     problems = []
@@ -562,8 +592,8 @@ def stats_limits(block):
                     pair[key] = default[key]
             if len(pair) < 2:
                 why = "needs both warn and bad"
-            elif not all(_limit_number(pair[key]) for key in ("warn", "bad")):
-                why = "has a number that is not a finite number"
+            elif not all(_limit_whole(name, pair[key]) for key in ("warn", "bad")):
+                why = "has a number that is not a whole number from %d to %d" % _STATS_ROWS[name][3:5]
             elif not (pair["warn"] > pair["bad"] if name in STATS_LOW_IS_BAD else pair["warn"] < pair["bad"]):
                 why = "has warn and bad the wrong way round" if name not in STATS_LOW_IS_BAD else \
                     "needs warn above bad (a low frame rate is the bad one)"

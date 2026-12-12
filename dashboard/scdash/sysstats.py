@@ -42,7 +42,9 @@ time comes in as `now`).
 calls no source at all. Otherwise it reads each source alone (a source that raises gives nulls, is
 closed and is tried again no sooner than RETRY_S later, with one log line when its state changes),
 reads the settings at its first sample, when the game's state moves between "off" and anything else,
-and every SETTINGS_S, builds the event and hands its text to `publish`. `stop()` returns within STOP_S
+and every SETTINGS_S, builds the event and hands its text to `publish`. When `limits()` gives other
+limits than at its last sample, the levels' memory is dropped first (T658 stage S5, R27), so no level is
+held by an old number's margin. `stop()` returns within STOP_S
 even when a source call never returns; that thread is then left behind, publishes nothing more, and
 closes its sources when the call returns; a new `start()` waits for it to end.
 
@@ -50,6 +52,7 @@ closes its sources when the call returns; a new `start()` waits for it to end.
 time of a sample.
 """
 import collections
+import copy
 import ctypes
 import json
 import math
@@ -566,9 +569,11 @@ def _default_limits():
     return config.stats_limits(None)[0]
 
 
-def _pair(name, limits, static):
-    """(warn, bad) for a level row: the limits' own pair; `gpu_temp` null from the card's maximum, else
-    GPU_TEMP_FALLBACK; a pair that is not two numbers takes the recommended one."""
+def limit_pair(name, limits, static):
+    """(warn, bad) for a level row (a name of LEVELS): the limits' own pair; `gpu_temp` null from the
+    card's maximum, else GPU_TEMP_FALLBACK; a pair that is not two numbers takes the recommended one.
+    With `limits` {} it is the recommended pair: the service words the settings pop-up's `rec` with it
+    (T658 stage S5), so the pop-up and the levels use one rule."""
     key = LEVELS[name][0]
     given = limits.get(key) if isinstance(limits, dict) else None
     if isinstance(given, dict) and _num(given.get("warn")) is not None and _num(given.get("bad")) is not None:
@@ -635,7 +640,7 @@ def build(now, readings, static, game, attrs, limits, prev):
         if value is None:
             levels[name] = None
             return None, None
-        warn, bad = _pair(name, limits, static)
+        warn, bad = limit_pair(name, limits, static)
         lvl = level(value, warn, bad, prev.get(name), MARGIN, LEVELS[name][1])
         levels[name] = lvl
         words = LEVELS[name][2]
@@ -754,6 +759,7 @@ class Sampler:
         self._status = {name: "not read yet" for name in self._sources}
         self._static = None                     # the GPU's static values from its last good open
         self._prev = None
+        self._prev_limits = None                # the limits the last sample used (a copy), for R27
         self._attrs = None
         self._attrs_at = None
         self._attrs_off = None
@@ -840,6 +846,9 @@ class Sampler:
             limits = self._limits()
         except Exception:                                               # noqa: BLE001
             limits = None
+        if limits != self._prev_limits:                                 # T658 stage S5 (R27): new numbers
+            self._prev = None                                           # drop the levels' memory
+            self._prev_limits = copy.deepcopy(limits)
         event, self._prev = build(self._clock(), readings, self._static, game, attrs, limits, self._prev)
         text = dumps(event)
         if halt is not None and halt.is_set():

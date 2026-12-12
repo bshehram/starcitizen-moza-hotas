@@ -1223,12 +1223,19 @@ class Theme:
 SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation", "terminal.enabled",   # terminal: stage S4
                 "page.controls",                                                          # plan DX §5.7
                 "frames.enabled",                                                         # T619 stage F3
-                "stats.enabled")                                                          # T658 stage S2
+                "stats.enabled",                                                          # T658 stage S2
+                "stats.limits")                                                           # T658 stage S5
 SWITCH_WORDS = ("on", "off")            # the switches' words on the wire; the file holds true or false
 SWITCH_KEYS = ("terminal.enabled", "frames.enabled", "stats.enabled")
 SETTING_VALUE_MAX = 32                  # characters of a value the endpoint takes
 CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
 CONFIG_SHOWN = "data/config.json"       # how the answers name the file: never by its path
+# T658 stage S5 (plan section 9): `stats.limits`' one word, every pair back to its recommended numbers, and
+# the endpoint's words for a value of another shape and for a pair's name it does not know.
+STATS_RESET = "recommended"
+STATS_LIMITS_SHAPE = ('limits must be "recommended" or an object of one to %d pairs, like '
+                      '{"fps": {"warn": 45, "bad": 30}}' % len(config.STATS_LIMIT_ROWS))
+STATS_LIMITS_NAMES = "a pair's name must be one of: %s" % ", ".join(row[0] for row in config.STATS_LIMIT_ROWS)
 
 
 class SettingRefused(Exception):
@@ -1255,6 +1262,8 @@ def setting_value(key, value):
         if rgb is None:
             raise BadRequest("three whole numbers from 0 to 255, like 0,0,255")
         return "%d,%d,%d" % tuple(rgb)
+    if key == "stats.limits":                           # T658 stage S5: the word, or one to six pairs
+        return stats_limits_value(value)
     if key in SWITCH_KEYS:                              # stage S4 (F3 too): a text on the wire, true or false in the file
         if not isinstance(value, str) or value not in SWITCH_WORDS:
             raise BadRequest("enabled must be one of: %s" % ", ".join(SWITCH_WORDS))
@@ -1267,6 +1276,49 @@ def setting_value(key, value):
     if not isinstance(value, str) or value not in words:
         raise BadRequest("%s must be one of: %s" % (key.split(".")[1], ", ".join(words)))
     return value
+
+
+def stats_limits_value(value):
+    """T658 stage S5 (plan section 9): `stats.limits`' value, judged before the lock as every setting's
+    is (no file read): STATS_RESET as it is, or the pairs given as {name: {"warn": int, "bad": int}} in
+    the pop-up's order (config.STATS_LIMIT_ROWS). BadRequest, with nothing written, for: another word
+    or type, an empty object or one of more than six entries (STATS_LIMITS_SHAPE), a name not among the
+    six (STATS_LIMITS_NAMES), a pair that is not an object of exactly `warn` and `bad` ("Frame rate:
+    give warn and bad, and nothing else"), and a pair `config.stats_pair_fault` refuses (a number that
+    is not a whole number within the pair's range, the wrong order, equal numbers), in its words, which
+    name the pair by its label. The pairs are judged in the six's order, and the first fault answers."""
+    if isinstance(value, str) and value == STATS_RESET:
+        return value
+    if not isinstance(value, dict) or not 1 <= len(value) <= len(config.STATS_LIMIT_ROWS):
+        raise BadRequest(STATS_LIMITS_SHAPE)
+    names = [row[0] for row in config.STATS_LIMIT_ROWS]
+    if any(not isinstance(name, str) or name not in names for name in value):
+        raise BadRequest(STATS_LIMITS_NAMES)
+    out = {}
+    for name, label, _unit, _lo, _hi in config.STATS_LIMIT_ROWS:
+        if name not in value:
+            continue
+        pair = value[name]
+        if not isinstance(pair, dict) or len(pair) != 2 or set(pair) != {"warn", "bad"}:
+            raise BadRequest("%s: give warn and bad, and nothing else" % label)
+        fault = config.stats_pair_fault(name, pair["warn"], pair["bad"])
+        if fault is not None:
+            raise BadRequest(fault)
+        out[name] = {"warn": pair["warn"], "bad": pair["bad"]}
+    return out
+
+
+def stats_limits_words(value):
+    """T658 stage S5: `stats.limits`' value (as `stats_limits_value` gave it) in fixed words and numbers,
+    for the log line and the recorder's mark: "recommended", or "fps 50/35, cpu_load 70/90"."""
+    if not isinstance(value, dict):
+        return STATS_RESET
+    return ", ".join("%s %d/%d" % (name, pair["warn"], pair["bad"]) for name, pair in value.items())
+
+
+def _whole_half_up(x):
+    """A number rounded half up to a whole number (T658 stage S5: a recommended limit as the pop-up shows it)."""
+    return int(math.floor(x + 0.5))
 
 
 def _shown_key(path):
@@ -1577,7 +1629,7 @@ class Service:
         # Plan DX §5.7: page.controls, held and sent the same way (service.page.controls); not a board
         # input and not a page variable.
         pc = (self.settings.get("page") or {}).get("controls")
-        self.page_controls = pc if pc in config.CONTROLS else "show"
+        self.page_controls = pc if pc in config.CONTROLS else config.DEFAULTS["page"]["controls"]
         self.notes = list(notes)
         self.mode = mode
         self.log_path = Path(log_path) if log_path else None
@@ -2433,6 +2485,8 @@ class Service:
         one of theme.base, theme.appearance, page.orientation and (stage S4)
         terminal.enabled, "on" or "off" on the wire and true
         or false in the file (409 in a replay), and (plan DX §5.7) page.controls, "show" or "hide",
+        (T619 F3, T658 S2) frames.enabled and stats.enabled as terminal.enabled, and (T658 S5)
+        stats.limits, "recommended" or one to six pairs merged pair by pair (`_write_limits`),
         written into config.json,
         then read back through the live look, which is the one way a setting takes effect. Not
         written means not applied: nothing is set from the request itself. The write runs under the
@@ -2451,18 +2505,19 @@ class Service:
                 return 409, {"error": "a replay has no terminal"}
             if key == "frames.enabled" and self.mode != "live":       # T619 stage F3: a replay never captures
                 return 409, {"error": "a replay captures no frames"}
-            if key == "stats.enabled" and self.mode != "live":        # T658 stage S2: a replay never samples
+            if key in ("stats.enabled", "stats.limits") and self.mode != "live":   # T658 S2, S5: a replay never samples
                 return 409, {"error": "a replay samples no stats"}
             try:
                 changed = self._write_setting(key, value)
-                self._rec_mark("setting", {"key": key, "value": value})   # stage R3: a key and a value
+                self._rec_mark("setting", {"key": key, "value": stats_limits_words(value)   # stage R3: a key and a value
+                                           if key == "stats.limits" else value})            # (S5: in words and numbers)
             except SettingRefused as e:
                 return e.status, {"error": e.error}
             except OSError as e:                       # the write itself: held past 2 s, a full disk
                 return 503, {"error": "%s could not be written (%s): nothing was changed"
                                       % (CONFIG_SHOWN, e.__class__.__name__)}
             self._look_now()
-            return 200, {"ok": True, "value": value, "changed": changed, "applied": self._running_setting(key) == value,
+            return 200, {"ok": True, "value": value, "changed": changed, "applied": self._setting_applied(key, value),
                          "settings": self._settings_in_force(), "theme": self._theme_block(),
                          "page": {"orientation": self.page_orientation, "controls": self.page_controls}}
         return self._locked_change(do)
@@ -2503,6 +2558,8 @@ class Service:
         if group in obj and not isinstance(obj[group], dict):
             raise not_a_settings_file("%s is there and is not an object" % _shown_key(group))
         held = obj[group].get(name) if group in obj else None
+        if key == "stats.limits":                      # T658 stage S5: pair by pair, never the whole key
+            return self._write_limits(path, obj, crlf, sig, held, group in obj and name in obj[group], value)
         stored = value
         if key == "theme.base":
             parsed = themelib.parse_base(held) if held is not None else None
@@ -2522,6 +2579,48 @@ class Service:
                       json.dumps(stored) if isinstance(stored, bool) else stored)   # as the file holds it
         return True
 
+    def _write_limits(self, path, obj, crlf, sig, held, had, value):
+        """T658 stage S5 (plan section 9): `stats.limits` in `obj` (config.json as read, `held` its
+        `stats.limits`, `had` whether the key is there), under the lock, through the settings' own
+        write path: the pairs named replace theirs in place, a new one goes last; then every pair equal to
+        its recommended numbers (`_st_recommended`, `gpu_temp`'s with the card) is taken out, so it
+        follows them; with no entry left, or with STATS_RESET, the key itself is taken out, and
+        `stats.enabled` and every other key stay as they were (an empty `stats` group too). An entry the
+        pop-up does not write (a "_" comment, a pair a hand edit left unusable) is kept. A `stats.limits`
+        that is not an object is refused as not a settings file, but for STATS_RESET, which takes it out.
+        True when the file was written, False when it held that already (nothing written)."""
+        group, name = "stats", "limits"
+        if value == STATS_RESET:
+            limits = None
+        else:
+            if had and not isinstance(held, dict):
+                raise not_a_settings_file("%s is there and is not an object" % _shown_key("stats.limits"))
+            rec = self._st_recommended()
+            merged = dict(held) if had else {}
+            merged.update(value)
+            limits = {k: v for k, v in merged.items() if not (k in rec and v == rec[k])} or None
+        if (limits is None and not had) or (limits is not None and had and held == limits):
+            settings_text(obj, crlf)                   # refused as any other change would be
+            return False
+        if limits is None:
+            del obj[group][name]
+        else:
+            obj.setdefault(group, {})[name] = limits
+        data = settings_text(obj, crlf)
+        replace_if_unchanged(path, data, sig)
+        self.log.info("%s: stats.limits set to %s from the page", config.CONFIG_NAME, stats_limits_words(value))
+        return True
+
+    def _setting_applied(self, key, value):
+        """The answer's `applied`: the setting in force is the value written. For `stats.limits` (T658
+        stage S5), each pair named is in force, and with STATS_RESET every pair is at its recommended
+        numbers."""
+        running = self._running_setting(key)
+        if key != "stats.limits":
+            return running == value
+        want = self._st_recommended() if value == STATS_RESET else value
+        return all(running.get(name) == pair for name, pair in want.items())
+
     def _look_now(self):
         """The live look on the file just written, at once and whatever its signature (two writes of
         one size within about 1 ms can share one), so what the service runs with is what
@@ -2538,7 +2637,8 @@ class Service:
 
     def _settings_in_force(self):
         """The settings the service runs with now (the answer's `settings`; page.controls since
-        plan DX §5.7, frames.enabled since T619 F3, stats.enabled since T658 S2). The terminal's
+        plan DX §5.7, frames.enabled since T619 F3, stats.enabled since T658 S2, stats.limits since
+        T658 S5: the six pairs in force, {name: {"warn", "bad"}}). The terminal's
         switch as its word on the wire: "on" only in a live instance with it on (a replay runs no
         terminal, whatever `--terminal` lays out)."""
         return {"theme.base": self.theme.text, "theme.appearance": self.theme.appearance,
@@ -2546,7 +2646,8 @@ class Service:
                 "terminal.enabled": "on" if self.term_on and self.terminal is not None else "off",
                 "page.controls": self.page_controls,                    # plan DX §5.7
                 "frames.enabled": "on" if self._fr_on else "off",       # T619 stage F3: only in a live instance
-                "stats.enabled": "on" if self._st_on else "off"}        # T658 stage S2: the same
+                "stats.enabled": "on" if self._st_on else "off",        # T658 stage S2: the same
+                "stats.limits": self._st_in_force()}                    # T658 stage S5: the pairs in force
 
     def _theme_block(self):
         """`service.theme`: the theme's own block and `fixed`, true when --base fixes the base."""
@@ -4178,6 +4279,8 @@ class Service:
         self._st_sampler = None          # made at the first switch-on in a live instance
         self._st_started = False         # its thread started and not stopped since (the loop's own)
         self._st_snap = {"state": "off", "recent": None, "head": None}   # replaced whole each turn
+        self._st_gpu = None              # T658 stage S5: the sampler's GPU source, for the card's threshold
+        self._st_rec_temp = self._st_recommended()["gpu_temp"]   # gpu_temp's recommended pair last sent
         if self.mode != "live":
             self._st_why_off = "a replay"
         elif refused:
@@ -4209,7 +4312,9 @@ class Service:
 
     def _st_make(self):
         live = self.log_path.parent if self.log_path is not None else None
-        return sysstatslib.Sampler(self._st_factory(), publish=self._st_publish, pages=self._st_pages,
+        sources = self._st_factory()
+        self._st_gpu = sources.get("gpu")              # T658 stage S5: its `static` once it has opened (R28)
+        return sysstatslib.Sampler(sources, publish=self._st_publish, pages=self._st_pages,
                                    game=self._st_game, limits=self._st_limits_now, live=live, log=self.log)
 
     def _st_publish(self, text):
@@ -4236,7 +4341,10 @@ class Service:
             return
         block = config.stats_setting("object", value)
         limits = block.get("limits")
-        self._st_limits = limits if isinstance(limits, dict) else config.stats_limits(None)[0]
+        limits = limits if isinstance(limits, dict) else config.stats_limits(None)[0]
+        if limits != self._st_limits:
+            self._dirty = True                         # T658 stage S5: the message's limits block (R24, R27)
+        self._st_limits = limits
         self._st_say_problems(block.get("problems"))
         on = block.get("enabled") is True
         refused = block.get("refused")
@@ -4252,7 +4360,13 @@ class Service:
         self._dirty = True
 
     def _st_turn(self):
-        """Each turn, under the main lock, no I/O: the sampler's snapshot of the game, replaced whole."""
+        """Each turn, under the main lock, no I/O: the sampler's snapshot of the game, replaced whole; and
+        (T658 stage S5, R28) the message sent again when `gpu_temp`'s recommended pair moved with the card."""
+        if self._st_gpu is not None:
+            rec = self._st_recommended()["gpu_temp"]
+            if rec != self._st_rec_temp:
+                self._st_rec_temp = rec
+                self._dirty = True
         if self.mode != "live" or not self._st_on:
             return
         self._st_snap = self._st_snapshot()
@@ -4296,9 +4410,42 @@ class Service:
         self._st_started = False
         self._st_sampler.stop()
 
+    def _st_recommended(self):
+        """T658 stage S5: each pair's recommended numbers, whole (rounded half up), by the levels' own rule
+        (`sysstats.limit_pair` with no limits): config.DEFAULTS' for five, and `gpu_temp`'s from the card's
+        threshold once the GPU source has read it, 83 and 93 before and without one (R28)."""
+        static = getattr(self._st_gpu, "static", None)
+        static = static if isinstance(static, dict) else None
+        out = {}
+        for level_name, (name, _low, _words) in sysstatslib.LEVELS.items():
+            warn, bad = sysstatslib.limit_pair(level_name, {}, static)
+            out[name] = {"warn": _whole_half_up(warn), "bad": _whole_half_up(bad)}
+        return out
+
+    def _st_in_force(self, rec=None):
+        """T658 stage S5: the six pairs in force, {name: {"warn", "bad"}} in the pop-up's order: the file's
+        usable pair (`config.stats_limits`), else the recommended one."""
+        rec = rec if rec is not None else self._st_recommended()
+        held = self._st_limits if isinstance(self._st_limits, dict) else {}
+        out = {}
+        for name, *_rest in config.STATS_LIMIT_ROWS:
+            given = held.get(name)
+            out[name] = {"warn": given["warn"], "bad": given["bad"]} if isinstance(given, dict) else dict(rec[name])
+        return out
+
     def _st_block(self):
-        """`service.stats` in the message: the switch in force alone (it changes only with the switch)."""
-        return {"on": bool(self._st_on)}
+        """`service.stats` in the message: the switch in force, and (T658 stage S5, plan section 9) the
+        limits' rows the settings pop-up draws, in its order (config.STATS_LIMIT_ROWS): each with its
+        label, unit, whether low is bad, the numbers in force, the recommended pair and its range; `custom`
+        true when a pair in force is not its recommended one (a pair of the file that differs: one the
+        reader refused is not in force). The same in a replay, with `on` false. It changes with the
+        switch, the limits (the live look) and `gpu_temp`'s recommended pair (`_st_turn`)."""
+        rec = self._st_recommended()
+        force = self._st_in_force(rec)
+        rows = [{"key": name, "label": label, "unit": unit, "low": name in config.STATS_LOW_IS_BAD,
+                 "warn": force[name]["warn"], "bad": force[name]["bad"], "rec": dict(rec[name]), "min": lo, "max": hi}
+                for name, label, unit, lo, hi in config.STATS_LIMIT_ROWS]
+        return {"on": bool(self._st_on), "custom": force != rec, "limits": rows}
 
     def _st_status(self):
         """`status.stats`: the switch, why it is off, whether it samples, the pages open, the samples so far,
@@ -5579,7 +5726,7 @@ class Service:
         # Plan DX §5.7: page.controls first, before the return for an unchanged layout word (a change
         # of the controls alone must not be lost).
         controls = page.get("controls") if isinstance(page, dict) else None
-        controls = controls if controls in config.CONTROLS else "show"
+        controls = controls if controls in config.CONTROLS else config.DEFAULTS["page"]["controls"]
         if controls != self.page_controls:
             self.log.info("page controls %s (was %s)", controls, self.page_controls)
             self.page_controls = controls
@@ -5788,7 +5935,7 @@ class Service:
                "log_found": self.log_status not in ("missing", None),
                "replay": self._replay_block(), "terminal": bool(self.term_on),   # the switch in force (S4)
                "frames": self._fr_block(),              # T619 stage F3: the switch and the pop-up's state words
-               "stats": self._st_block(),               # T658 stage S2: the switch alone
+               "stats": self._st_block(),               # T658 stage S2: the switch; S5: the limits' rows
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation,    # with `controls` (plan DX §5.7)
                         "controls": self.page_controls}}

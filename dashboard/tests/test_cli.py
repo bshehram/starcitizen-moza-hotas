@@ -441,7 +441,7 @@ class StatusLayout(CliCase):
         self.first_message()
         st = json.loads(self.cli("status", "--data", self.inst.data, "--json").stdout)
         self.assertEqual(st["status"]["page"], {"orientation": "portrait", "from": "config.json",
-                                                "controls": "show"})               # plan DX §5.7
+                                                "controls": "hide"})               # plan DX §5.7; the default since Dec 12 (ST-11)
         text = self.cli("status", "--data", self.inst.data).stdout
         self.assertIn("\n  Layout    portrait (config.json)\n", text)
         # the file changed under the running instance: the next look takes it, and status says so

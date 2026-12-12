@@ -1495,12 +1495,11 @@ failed preflight and the "no connection" banner keep their exact colors on their
 review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* BUILD-HISTORY §15;
 `design/settings/SETTINGS.md`, "Questions".
 
-**ST-11. A setting hides the controls block on the activity views (Dec 9).** `page.controls` in
-`config.json`, "show" (the default) or "hide", set from the settings pop-up by a two-cell part built
+**ST-11. A setting hides the controls block on the activity views (Dec 9).** **Hidden by default since Dec 12** (the user, about 12:30 PM: "i think the default setting should be to not show the rig controls and i can enable it if i want"): `DEFAULTS["page"]["controls"]` is "hide", and a missing key now hides the block. `page.controls` in
+`config.json`, "show" or "hide" (the default since Dec 12; "show" before), set from the settings pop-up by a two-cell part built
 as the Claude terminal's (TL-10). Hidden, the block of stick and throttle controls is not drawn on
 Travel, Mining, Salvage, Combat and Cargo, and each view's other blocks get its room; the rig
-reference section keeps every control. It acts at once on every open window, with no reload; a
-missing file or key and a wrong word show the controls, and a file that cannot be read for a moment
+reference section keeps every control. It acts at once on every open window, with no reload; a missing file or key and a wrong word take the default (the controls hidden since Dec 12), and a file that cannot be read for a moment
 changes nothing, as for the layout. *Why:* the user's request: a show/hide toggle for the rig
 controls, "similar to how we have the toggle for the claude terminal". *Who:* the user, Dec 9, about
 7:18 AM: the controls block on each activity view, not the rig reference. *Claude's design, open to

@@ -380,6 +380,40 @@ class R6Levels(unittest.TestCase):
         self.assertEqual(ev["cpu"]["load"]["level"], "warn")
 
 
+class R27NewLimitsDropTheLevelsMemory(unittest.TestCase):
+    """T658 stage S5 (R27): the sampler's first sample with other limits judges every value afresh; with
+    the same limits the memory stays (the margin of section 3)."""
+
+    def test_r27_a_change_of_limits_drops_the_memory_and_the_same_limits_keep_it(self):
+        src = {"cpu": Fake({"load": 86})}
+        limits = [{"cpu_load": {"warn": 85, "bad": 95}}]
+        out = []
+        s = sysstats.Sampler(src, out.append, lambda: 1, lambda: {"state": "off"}, lambda: limits[0], None,
+                             mono=Clock(), clock=lambda: NOW, settings=lambda live: None)
+
+        def level():
+            s.sample()
+            return json.loads(out[-1])["cpu"]["load"]["level"]
+        self.assertEqual(level(), "warn", "86 is at or over 85")
+        src["cpu"].values = {"load": 84}
+        self.assertEqual(level(), "warn", "84 is held: not 2 under 85")
+        limits[0] = {"cpu_load": {"warn": 85, "bad": 95}}           # the same numbers in a new object
+        self.assertEqual(level(), "warn", "the same limits keep the memory")
+        src["cpu"].values = {"load": 86}
+        self.assertEqual(level(), "warn")
+        limits[0] = {"cpu_load": {"warn": 87, "bad": 95}}
+        self.assertEqual(level(), "ok", "86 under the new 87, judged afresh (held by the margin with memory)")
+        src["cpu"].values = {"load": 88}
+        self.assertEqual(level(), "warn")
+        src["cpu"].values = {"load": 86}
+        self.assertEqual(level(), "warn", "the memory is kept again under the new limits")
+
+    def test_limit_pair_is_the_recommended_pair_with_no_limits(self):
+        self.assertEqual(sysstats.limit_pair("gpu_temp", {}, {"temp_max": 90.0}), (80.0, 90.0))
+        self.assertEqual(sysstats.limit_pair("gpu_temp", {}, None), sysstats.GPU_TEMP_FALLBACK)
+        self.assertEqual(sysstats.limit_pair("vram", {}, None), (90.0, 97.0))
+
+
 # ================================================================================ R7
 
 class R7FrameRateFromTheCaptureOnly(unittest.TestCase):
