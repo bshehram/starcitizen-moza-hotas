@@ -37,9 +37,12 @@ reasoning that no capture has confirmed yet.
   Performance (50%), and the file's `Upscaling` 4 is the fifth, Performance (50%) `[seen]`, so a
   value is the item's place in the list counted from 0 `[inferred for the technique list]`.
   `UpscalingTechnique` 2 was written to `attributes.xml` with the game closed, a dated copy kept
-  outside the game's folders. Next: after the next session, check that the value held and that the
-  menu shows DLSS (and which models a Model row offers, if one appears), then two sessions measure
-  it against the baseline; CIG TSR comes back if no real gain shows.
+  outside the game's folders. **It took** `[seen]`: the owner's capture at the start of the next
+  session (2026-12-12, 7:28 AM) shows *Upscaling Technique* NVidia DLSS/DLAA and a new *Upscaling
+  Model* row on "Convolutional Neural Network", the first of its list (no value written for it, so
+  the default 0), the lighter of DLSS's models on this GPU `[ref]`; `attributes.xml` after that
+  session's quit still holds `UpscalingTechnique` 2. That session (7:27 AM) is the first of the two
+  that measure the change against the baseline; CIG TSR comes back if no real gain shows.
 
 ## Rules for this work
 
