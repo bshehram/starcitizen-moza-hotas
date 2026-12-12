@@ -634,7 +634,14 @@ SMALL_TYPE = r"""
     // the controls block's type steps (DECISIONS PG-14): inside a .ctl with a data-step, every text is
     // exactly that step's size, never under 12 px; nowhere else under the floor
     const stepped = el.closest(".ctl[data-step]");
-    if (own && stepped) {
+    // the settings pop-up's steps (T674, DECISIONS PG-2's exception for the pop-up): inside a .set with a
+    // data-step, no text under that step's size, and the step never under 12 px
+    const setStep = el.closest(".set[data-step]");
+    if (own && setStep) {
+      const n = +setStep.dataset.step, fs = parseFloat(cs.fontSize) * drawn(el);
+      if (!(n >= 12) || fs < n - 0.01)
+        out.push("set step " + setStep.dataset.step + ": " + Math.round(fs * 10) / 10 + "px " + what + ": " + el.textContent.trim().slice(0, 40));
+    } else if (own && stepped) {
       const n = +stepped.dataset.step, px = parseFloat(cs.fontSize);
       if (!(n >= 12) || Math.abs(px - n) > 0.01 || px * drawn(el) < 12 - 0.01)
         out.push("step " + stepped.dataset.step + ": " + px + "px " + what + ": " + el.textContent.trim().slice(0, 40));
@@ -3585,6 +3592,7 @@ class SettingsInTheBrowser(unittest.TestCase):
             other.close()
 
     def test_no_text_under_18_px_inside_it(self):
+        # T674: drawn smaller to fit, under the step's size and never under 12 px (SMALL_TYPE's .set[data-step])
         problems = []
         self.open_by_gear()
         for w, h in ((1920, 1080), (1080, 1920), (1280, 720)):

@@ -7765,6 +7765,10 @@
      are written when it opens, with each message, when the window is resized or the layout changes
      (writeFitNote hands on the frame's percentage) and when the browser's scheme changes. */
   const SET_HOLD_MS = 15000;           // a choice saved and not picked up yet keeps its control busy at most this long
+  // The pop-up drawn smaller to fit (T674, the user's word of Dec 12; DECISIONS PG-2's exception for the pop-up,
+  // ST-14): its small text's sizes, largest first, down to the 12 px floor. style.css holds a `.set[data-step="N"]`
+  // rule for each N, and the static tests hold the two together. fitSettings picks the step.
+  const SET_STEPS = "17 16 15 14 13 12";
   const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", controls: "page.controls", terminal: "terminal.enabled",
                        frames: "frames.enabled", stats: "stats.enabled" };   // radio name -> key (frames: T619 stage F3; stats: T658 stage S3)
   // The Claude terminal's help line (stage S4, "What the user sees"): the user's to change. Both "on"
@@ -7809,6 +7813,8 @@
     termErr: $("set-term-err"), termHelp: $("set-term-help"),
     frErr: $("set-fr-err"), frHelp: $("set-fr-help"),
     stErr: $("set-st-err"), stHelp: $("set-st-help"),
+    box: $("settings").querySelector(".set__box"),
+    lim: $("set-lim"), limReset: $("set-lim-reset"), limHelp: $("set-lim-help"), limErr: $("set-lim-err"),
   };
   let setNow = null;                  // what the last message says the service runs with (settingsOf), or null
   let setTyped = false;               // the color field holds text typed and not applied
@@ -7822,7 +7828,7 @@
   let setGoing = null;                // {key, value}: the choice on its way, from the click until its control is free
   const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout",
                       "page.controls": "Rig controls", "terminal.enabled": "Claude terminal",
-                      "frames.enabled": "Frame rate capture", "stats.enabled": "System stats" };   // in the toast
+                      "frames.enabled": "Frame rate capture", "stats.enabled": "System stats", "stats.limits": "Stats colors" };   // in the toast
 
   /* The six settings (frames.enabled since T619 stage F3) and what the service made of the base, from a message; its mode (a replay has
      no terminal). The terminal's switch is `service.terminal`, a boolean (stage S4): a message without
@@ -7855,11 +7861,12 @@
     return m ? m.slice(1, 4).map((x) => parseInt(x, 16)) : null;
   }
   function say(el, tone, text) {      // a line under a control: "bad" (the octagon), "warn" (the triangle), or hidden
-    if (!tone) { show(el, false); return; }
+    if (!tone) { show(el, false); if (sp.dlg.open) fitSettings(); return; }
     setClass(el, "set__msg" + (tone === "warn" ? " set__msg--warn" : ""));
     el.textContent = "";
     el.append(icon(tone === "warn" ? "warn" : "stop"), h("span", "", text));
     show(el, true);
+    if (sp.dlg.open) fitSettings();
   }
   function lineOf(key) {
     return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : key === "terminal.enabled" ? sp.termErr
@@ -7880,6 +7887,9 @@
 
   function renderSettings(svc) {      // a message: what the service runs with now
     setNow = settingsOf(svc);
+    limNow = limitsOf(svc);
+    if (limWait && limWait.timer !== null && limCarried(limWait.want)) limRelease();   // answered, and now in force
+    if (limSaved && limCarried(limSaved.want)) { say(limSaved.line, null); limSaved = null; }
     if (setNow && setWait && settingNow(setWait.key) === setWait.value) releaseSetting();
     if (setNow && setSaved && settingNow(setSaved.key) === setSaved.value) { say(setSaved.line, null); setSaved = null; }
     if (sp.dlg.open) fillSettings();
@@ -7909,6 +7919,7 @@
     }
     if (setNow && !setTyped) sp.field.value = setNow.base;
     sp.field.disabled = lost || (!!setNow && setNow.fixed);
+    limFill(lost);
     show(sp.baseHelp, !(setNow && setNow.fixed));
     show(sp.baseFixed, !!(setNow && setNow.fixed));
     if (setNow && setNow.fixed) setText(sp.baseFixed, "This service was started with --base " + setNow.base +
@@ -7948,6 +7959,7 @@
     writeSetTerm();
     writeSetFrames();
     writeSetStats();
+    fitSettings();
   }
   /* The frame capture's help line (T619 stage F3): what it does, and while it is on, the state the
      message words (`service.frames.text`); in a replay, that a replay captures nothing. */
@@ -7961,6 +7973,226 @@
   function writeSetStats() {
     if (!setNow) return;
     setText(sp.stHelp, setNow.live ? SET_ST_HELP.what : SET_ST_HELP.replay);
+  }
+
+  /* The stats panel's amber and red numbers, "Stats colors" (T658 stage S6: plan section 9, R29 and R30; the
+     design is STATS.md, "Settings pop-up"). The rows are built from the message alone (`service.stats.limits`:
+     each entry's key, label, unit, `low`, the pair in force and `rec`), in its order: no table of labels, units
+     or ranges here. A row is sent when Enter is pressed in one of its fields, or when the focus leaves the row
+     (not when the window loses it), with both fields holding digits and a pair other than the one in force;
+     the fields take digits only, four at most (typed or pasted, the rest is dropped), and the service decides the rest. Nothing changes until a
+     message carries it: a row sent keeps what was typed, busy, until a message has its pair (SET_HOLD_MS at
+     most); a refused one shows the service's words on its line, as text, marks the fields that were changed,
+     and goes back to the numbers in force. A row typed in and not sent keeps what was typed when a message
+     comes. One change at a time with the other settings (`busy`, heldBack). The reset sends "recommended" and
+     is disabled while `custom` is false. In a replay the fields and the reset are disabled, and the help line
+     says why, as the other rows' do. */
+  const LIM_DIGITS = /^\d{1,4}$/;
+  let limNow = null;                  // the message's block: {custom, rows: [{key, label, unit, low, warn, bad, rec}]}, or null
+  const limEls = new Map();           // key -> the row drawn: {row, name, warn, bad, units, sub, msg, typed, invalid}
+  let limWait = null;                 // {want, key, timer}: a change on its way ("" the reset's key; timer null until answered)
+  let limSaved = null;                // {want, line}: saved and not read back yet, said on its line until a message has it
+
+  function limitsOf(svc) {            // the message's block, each row checked; null when it has none
+    const ss = svc && svc.stats;
+    if (!ss || typeof ss !== "object" || !Array.isArray(ss.limits)) return null;
+    const whole = (n) => Number.isInteger(n) && n >= 0;
+    const rows = [], seen = new Set();
+    for (const r of ss.limits) {
+      if (!r || typeof r !== "object" || typeof r.key !== "string" || !r.key || seen.has(r.key)) continue;
+      if (typeof r.label !== "string" || typeof r.unit !== "string" || !whole(r.warn) || !whole(r.bad)) continue;
+      seen.add(r.key);
+      const rec = r.rec && typeof r.rec === "object" && whole(r.rec.warn) && whole(r.rec.bad) ? { warn: r.rec.warn, bad: r.rec.bad } : null;
+      rows.push({ key: r.key, label: r.label, unit: r.unit, low: r.low === true, warn: r.warn, bad: r.bad, rec: rec });
+    }
+    return { custom: ss.custom === true, rows: rows };
+  }
+  function limRow(key) {
+    return limNow ? limNow.rows.find((r) => r.key === key) || null : null;
+  }
+  function limCarried(want) {         // the numbers in force are the ones sent
+    if (!limNow) return false;
+    if (want === "recommended") return !limNow.custom;
+    return Object.keys(want).every((k) => { const r = limRow(k); return !!r && r.warn === want[k].warn && r.bad === want[k].bad; });
+  }
+  function limBuild() {               // the rows: built again only when the message's keys or their order change
+    const keys = limNow ? limNow.rows.map((r) => r.key) : [];
+    if (keys.join("\n") === Array.from(limEls.keys()).join("\n")) return;
+    for (const ed of limEls.values()) ed.row.remove();
+    limEls.clear();
+    for (const r of limNow ? limNow.rows : []) {
+      const field = (which) => {
+        const inp = h("input", "");
+        inp.type = "text";
+        inp.inputMode = "numeric";
+        inp.autocomplete = "off";
+        inp.spellcheck = false;
+        inp.dataset.lim = which;
+        return inp;
+      };
+      const ed = { name: h("b", ""), sub: h("span", ""), warn: field("warn"), bad: field("bad"), units: [h("span", ""), h("span", "")],
+                   msg: h("p", "set__msg"), typed: false, invalid: [] };
+      ed.msg.setAttribute("role", "alert");
+      ed.msg.hidden = true;
+      ed.row = h("div", "lim__r", h("span", "lim__name", ed.name, ed.sub),
+                 h("label", "lim__in", ed.warn, ed.units[0]), h("label", "lim__in", ed.bad, ed.units[1]), ed.msg);
+      ed.row.dataset.key = r.key;
+      sp.lim.append(ed.row);
+      limEls.set(r.key, ed);
+    }
+  }
+  /* The rows from the message: the numbers in force in every field not typed in, the changed mark on a field
+     that is not its recommended number, the refused mark, the busy row; the reset; the help line. */
+  function limFill(lost) {
+    if (lost === undefined) lost = setNow === null || !ui.offline.hidden;
+    limBuild();
+    const replay = !!setNow && !setNow.live;
+    let differ = 0;
+    for (const r of limNow ? limNow.rows : []) {
+      const ed = limEls.get(r.key);
+      const going = !!limWait && limWait.key === r.key;
+      const unit = r.unit.split(" ")[0];           // in the field: the unit's first word ("%" of "% of limit")
+      setText(ed.name, r.label);
+      for (const u of ed.units) setText(u, unit);
+      const off = !!r.rec && (r.warn !== r.rec.warn || r.bad !== r.rec.bad);
+      if (r.rec) differ += (r.warn !== r.rec.warn ? 1 : 0) + (r.bad !== r.rec.bad ? 1 : 0);
+      setText(ed.sub, r.unit + ", " + (r.low ? "below" : "above") + (off ? " · recommended " + r.rec.warn + " / " + r.rec.bad : ""));
+      for (const inp of [ed.warn, ed.bad]) {
+        const which = inp.dataset.lim, box = inp.parentNode;
+        if (!ed.typed && !going && inp.value !== String(r[which])) inp.value = String(r[which]);
+        inp.disabled = lost || replay;
+        inp.readOnly = going;
+        const label = r.label + ", " + (which === "warn" ? "amber" : "red");
+        if (inp.getAttribute("aria-label") !== label) inp.setAttribute("aria-label", label);
+        const changed = !!r.rec && inp.value !== String(r.rec[which]);
+        if (changed) box.dataset.changed = "1"; else delete box.dataset.changed;
+        if (ed.invalid.includes(which)) box.setAttribute("aria-invalid", "true"); else box.removeAttribute("aria-invalid");
+        if (going) box.setAttribute("aria-busy", "true"); else box.removeAttribute("aria-busy");
+      }
+    }
+    const resetGoing = !!limWait && limWait.key === "";
+    sp.limReset.disabled = lost || replay || !limNow || !limNow.custom || resetGoing;
+    if (resetGoing) sp.limReset.setAttribute("aria-busy", "true"); else sp.limReset.removeAttribute("aria-busy");
+    if (!setNow) return;
+    setText(sp.limHelp, replay ? SET_ST_HELP.replay + " Its colors cannot be changed here."
+      : !limNow ? "This dashboard service sends no stats colors."
+      : (differ === 0 ? "Every number is the recommended one." : (differ === 1 ? "One number differs" : differ + " numbers differ") +
+         " from the recommended ones.") + " A pair is saved on Enter, or when you leave its row.");
+  }
+  function limInput(e) {              // typed: digits only, four at most; the row keeps it until it is sent or left unchanged
+    const inp = e.target, row = inp.closest(".lim__r");
+    const ed = row ? limEls.get(row.dataset.key) : null;
+    if (!ed || !inp.dataset.lim) return;
+    const clean = inp.value.replace(/\D+/g, "").slice(0, 4);
+    if (clean !== inp.value) inp.value = clean;
+    ed.typed = true;
+    ed.invalid = [];
+    limFill();
+  }
+  function limTry(key) {              // Enter, or the focus left the row: send its pair when it is whole and changed
+    const ed = limEls.get(key), r = limRow(key);
+    if (!ed || !r || !setNow || !setNow.live || ed.warn.disabled) return;
+    if (limWait && limWait.key === key) return;    // its own pair is on its way
+    const w = ed.warn.value, b = ed.bad.value;
+    if (!LIM_DIGITS.test(w) || !LIM_DIGITS.test(b)) return;     // a field empty: nothing is sent
+    const pair = { warn: Number(w), bad: Number(b) };
+    if (pair.warn === r.warn && pair.bad === r.bad) {            // the pair in force: nothing to send
+      ed.typed = false;
+      limFill();
+      return;
+    }
+    if (busy || setWait || limWait) { heldBack(ed.msg); return; }
+    const want = {};
+    want[key] = pair;
+    sendLimits(want, key);
+  }
+  function limReset() {
+    if (sp.limReset.disabled || !setNow) return;
+    if (busy || setWait || limWait) { heldBack(sp.limErr); return; }
+    sendLimits("recommended", "");
+  }
+  /* One change of the limits: `want` the pairs, or "recommended" (`key` ""). As sendSetting: busy until a
+     message carries it; a refusal worded on the row's line (the reset's under it), and in the toast too when
+     the pop-up was closed meanwhile. */
+  async function sendLimits(want, key) {
+    const ed = key ? limEls.get(key) : null;
+    const line = ed ? ed.msg : sp.limErr;
+    busy = true;
+    setGoing = { key: "stats.limits", value: want };
+    limWait = { want: want, key: key, timer: null };
+    if (ed) ed.invalid = [];
+    say(line, null);
+    if (limSaved && limSaved.line === line) limSaved = null;
+    limFill();
+    let res = null, timedOut = false;
+    try {
+      res = await request("/api/settings", { key: "stats.limits", value: want });
+    } catch (err) {
+      res = null;
+      timedOut = !!err && err.name === "TimeoutError";   // then the write may have been made
+    }
+    const a = res && res.answer;
+    if (res && res.status === 200 && a && a.ok === true) {
+      if (a.applied === false) {
+        limSaved = { want: want, line: line };
+        say(line, "warn", "Saved. The service has not picked it up yet.");
+      }
+      limWait.timer = setTimeout(() => guarded("settings", limRelease), SET_HOLD_MS);
+      if (limCarried(want)) { limRelease(); return; }     // the message came first
+      if (sp.dlg.open) fillSettings();
+      return;
+    }
+    const r = ed ? limRow(key) : null;
+    const changed = ed && res && res.status === 400
+      ? [ed.warn, ed.bad].filter((inp) => !r || inp.value !== String(r[inp.dataset.lim])).map((inp) => inp.dataset.lim) : [];
+    limWait = null;
+    limFree();
+    if (ed) { ed.typed = false; ed.invalid = changed; }    // back to the numbers in force
+    const text = settingRefusal(res, "stats.limits", timedOut);
+    say(line, "bad", text);
+    if (sp.dlg.open) fillSettings();
+    else toast("Settings, " + SET_NAMES["stats.limits"] + ": " + text);
+  }
+  function limFree() {                // as releaseControl, for the limits' rows and the reset (their busy marks are limFill's)
+    busy = false;
+    setGoing = null;
+    for (const line of setHeldLines) say(line, null);
+    setHeldLines = [];
+  }
+  function limRelease() {             // the message carried the change, or SET_HOLD_MS passed: free again
+    const w = limWait;
+    if (!w) return;
+    limWait = null;
+    clearTimeout(w.timer);
+    const ed = w.key ? limEls.get(w.key) : null;
+    if (ed) ed.typed = false;
+    limFree();
+    // "Saved, not picked up yet" goes too: after SET_HOLD_MS the rows show only the numbers in force
+    if (limSaved && limSaved.want === w.want) { say(limSaved.line, null); limSaved = null; }
+    if (sp.dlg.open) fillSettings();
+    else limFill();
+  }
+
+  /* The pop-up drawn smaller to fit (T674; DECISIONS PG-2's exception for the pop-up, ST-14): at full size
+     while its box holds everything, otherwise at the largest of SET_STEPS at which it does, and at the last
+     (12 px) it scrolls inside itself. Run when it opens, when the window is resized, after each fill and when
+     a line under a control is shown or hidden; when nothing moved (the step, the box's size, which follows the
+     window, and its content's height) it measures once and changes nothing. */
+  let setFitKey = null;
+  function fitSettings() {
+    if (!sp.dlg.open) { setFitKey = null; return; }
+    const box = sp.box, d = sp.dlg;
+    const keyNow = () => (d.dataset.step || "") + " " + box.clientWidth + " " + box.clientHeight + " " + box.scrollHeight;
+    if (keyNow() === setFitKey) return;
+    const fits = () => box.scrollHeight <= box.clientHeight + 1;
+    delete d.dataset.step;
+    if (!fits()) {
+      for (const n of SET_STEPS.split(" ")) {
+        d.dataset.step = n;
+        if (fits()) break;
+      }
+    }
+    setFitKey = keyNow();
   }
   function writeSetLayout() {         // the layout's help line, and the amber note when the frame is drawn to fit
     if (!setNow) return;
@@ -8000,8 +8232,15 @@
     setTyped = false;
     sp.field.removeAttribute("aria-invalid");
     for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr, sp.stErr]) if (!setSaved || el !== setSaved.line) say(el, null);
+    for (const [key, ed] of limEls) {              // the limits' rows start from the numbers in force
+      if (!limWait || limWait.key !== key) ed.typed = false;
+      ed.invalid = [];
+      if (!limSaved || ed.msg !== limSaved.line) say(ed.msg, null);
+    }
+    if (!limSaved || sp.limErr !== limSaved.line) say(sp.limErr, null);
     fillSettings();
     sp.dlg.showModal();
+    fitSettings();
     sp.gear.setAttribute("aria-expanded", "true");
   }
   function closedSettings() {         // the dialog's own close (X, Done, Escape, the dimmed page)
@@ -8139,6 +8378,21 @@
     sp.field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyBase(); } });
     sp.apply.addEventListener("click", applyBase);
     sp.dlg.addEventListener("change", (e) => { if (e.target.type === "radio") guarded("settings", () => chooseSetting(e)); });
+    // the limits' rows (T658 stage S6): typed, Enter, the focus leaving a row; the reset
+    sp.lim.addEventListener("input", (e) => guarded("settings", () => limInput(e)));
+    sp.lim.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !e.target.dataset || !e.target.dataset.lim) return;
+      e.preventDefault();
+      const row = e.target.closest(".lim__r");
+      if (row) guarded("settings", () => limTry(row.dataset.key));
+    });
+    sp.lim.addEventListener("focusout", (e) => {
+      const row = e.target.closest ? e.target.closest(".lim__r") : null;
+      if (!row || (e.relatedTarget && row.contains(e.relatedTarget)) || !document.hasFocus()) return;   // still in the row, or the window left
+      guarded("settings", () => limTry(row.dataset.key));
+    });
+    sp.limReset.addEventListener("click", () => guarded("settings", limReset));
+    window.addEventListener("resize", () => { if (sp.dlg.open) guarded("settings", fitSettings); });
     if (SCHEME_DARK && SCHEME_DARK.addEventListener) {
       SCHEME_DARK.addEventListener("change", () => { if (sp.dlg.open) guarded("settings", writeSetHelp); });
     }

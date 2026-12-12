@@ -107,10 +107,11 @@ class Static(unittest.TestCase):
         dlg = self.html[self.html.index('<dialog class="set"'):self.html.index("</dialog>")]
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
         # Since stage F3 (DECISIONS ST-14) a sixth part, Frame rate capture, follows the terminal's; since
-        # T658 stage S3 a seventh, System stats.
+        # T658 stage S3 a seventh, System stats; since stage S6 (T674) an eighth, Stats colors.
         self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
                                  ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
-                                 ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats")])
+                                 ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats"),
+                                 ("set-lim-h", "Stats colors")])
         part = dlg[dlg.index('<section class="set__part" aria-labelledby="set-ctl-h">'):]
         part = part[:part.index("</section>")]
         self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-ctl-h">', part)
@@ -573,7 +574,8 @@ class SwitchInTheBrowser(unittest.TestCase):
     def test_dx_r35_the_seven_parts_and_done_in_the_box(self):
         """The pop-up's parts and Done, in portrait all in sight; since stage F3 six parts, the sixth
         Frame rate capture (DECISIONS ST-14: in landscape the box scrolls and Done is below the fold);
-        since T658 stage S3 seven, the seventh System stats."""
+        since T658 stage S3 seven, the seventh System stats; since stage S6 (T674) eight, Stats colors, with the
+        pop-up drawn smaller to fit (DECISIONS ST-16), so portrait still shows all with no scroll."""
         self.message(None)
         self.open_popup()
         got = {}
@@ -583,7 +585,7 @@ class SwitchInTheBrowser(unittest.TestCase):
                 got[(w, h, term)] = self.page.js(POPUP_BOX)
         for k, g in got.items():
             self.assertEqual(g["items"], ["Base color", "Appearance", "Layout", "Rig controls", "Claude terminal",
-                                          "Frame rate capture", "System stats", "Done"], k)
+                                          "Frame rate capture", "System stats", "Stats colors", "Done"], k)
             self.assertTrue(g["inWindow"], (k, g))
         for term in ("on", "off"):
             g = got[(1080, 1920, term)]

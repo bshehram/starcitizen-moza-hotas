@@ -142,6 +142,13 @@ CTL_ICON = "calc(var(--t-cap) + 2px)"
 CTL_LIFT = "translateY(calc(var(--t-s) * -2 / 9))"      # the leader dots' lift, 2/9 of the text
 RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 CTL_STEP_SEL = re.compile(r'\.ctl\[data-step="(\d+)"\]')
+# The settings pop-up's steps (T674, DECISIONS PG-2's exception for the pop-up and ST-14): a rule whose selector is
+# exactly `.set[data-step="N"]` sets the pop-up's type tokens, its fields' height and its spacing to N / 18 of their
+# full size (SET_SCALED, rounded half up), N one of app.js's SET_STEPS, never under 12 px. They are taken out of
+# the stylesheet with the controls block's before the floor is read.
+SET_STEP_SEL = re.compile(r'\.set\[data-step="(\d+)"\]')
+SET_SCALED = {"--t-cap": 18, "--t-s": 18, "--t-m": 21, "--t-l": 26, "--set-row": 48,
+              "--s-1": 4, "--s-2": 8, "--s-3": 12, "--s-4": 16, "--s-5": 24}
 
 
 def ctl_steps(js):
@@ -161,8 +168,10 @@ def ctl_step_rules(css):
 
 
 def without_ctl_steps(css):
-    """The stylesheet without those rules (they are checked on their own, against CTL_STEPS)."""
-    return RULE.sub(lambda m: "" if CTL_STEP_SEL.fullmatch(m.group(1).strip()) else m.group(0), css)
+    """The stylesheet without those rules, and without the settings pop-up's (they are checked on their own,
+    against CTL_STEPS and SET_STEPS)."""
+    return RULE.sub(lambda m: "" if (CTL_STEP_SEL.fullmatch(m.group(1).strip()) or SET_STEP_SEL.fullmatch(m.group(1).strip()))
+                    else m.group(0), css)
 
 
 def px_of(value, tokens, seen=()):
@@ -376,6 +385,54 @@ class TypeFloor(unittest.TestCase):
         self.assertIn(("body", "var(--t-m)"), sizes)
 
 
+class SetSteps(unittest.TestCase):
+    """The settings pop-up drawn smaller to fit (T674; DECISIONS PG-2's exception for the pop-up, ST-14):
+    app.js's SET_STEPS and the stylesheet's `.set[data-step="N"]` rules hold the same sizes both ways round,
+    going down to 12 px and no further; each rule sets exactly the pop-up's type tokens, --set-row and the
+    spacing to N / 18 of their full size; the pop-up's fields and cells take their height from --set-row;
+    fitSettings tries the steps in order and stops at the first that fits."""
+
+    def setUp(self):
+        self.css = strip_css_comments(read("style.css"))
+        self.js = strip_js_comments(read("app.js"))
+
+    def steps(self):
+        m = re.search(r'\bconst\s+SET_STEPS\s*=\s*"([\d ]+)"', self.js)
+        self.assertTrue(m, "app.js has no SET_STEPS")
+        return [int(x) for x in m.group(1).split()]
+
+    def test_the_steps_and_their_rules_agree_both_ways(self):
+        steps = self.steps()
+        self.assertEqual(steps, sorted(steps, reverse=True), "the steps go down: %s" % steps)
+        self.assertEqual(len(set(steps)), len(steps))
+        self.assertEqual(steps[-1], CTL_FLOOR_PX, "the last step is the 12 px floor")
+        self.assertTrue(all(CTL_FLOOR_PX <= n < FLOOR_PX for n in steps), steps)
+        rules = [(int(m.group(1)), body) for sel, body in RULE.findall(self.css) for m in [SET_STEP_SEL.fullmatch(sel.strip())] if m]
+        self.assertEqual(sorted(n for n, _ in rules), sorted(steps), "one rule for each step, and none other")
+        for n, body in rules:
+            decl = dict((k.strip(), v.strip()) for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body))
+            want = {k: "%dpx" % int(v * n / FLOOR_PX + 0.5) for k, v in SET_SCALED.items()}
+            self.assertEqual(decl, want, '.set[data-step="%d"]' % n)
+            self.assertEqual(decl["--t-s"], "%dpx" % n)
+            self.assertTrue(all(int(decl[k][:-2]) >= CTL_FLOOR_PX for k in ("--t-cap", "--t-s", "--t-m", "--t-l")))
+
+    def test_full_size_is_today_s_and_the_heights_follow_the_row(self):
+        tokens = css_tokens(without_ctl_steps(self.css))
+        self.assertEqual(tokens.get("--set-row"), ["48px"], "48 px fields and cells at full size, set once (on .set)")
+        for sel in (".set__x", ".set__in", ".set .pbtn", ".set .seg__b", ".lim__in"):
+            body = " ".join(b for s, b in RULE.findall(self.css) if sel in [" ".join(x.split()) for x in s.split(",")])
+            self.assertIn("var(--set-row)", body, sel)
+            self.assertNotRegex(body, r"(?<![\w-])(min-)?height\s*:\s*4[89]px", sel)
+
+    def test_the_fit_tries_the_steps_in_order(self):
+        name, text = function_at(self.js, self.js.index("function fitSettings("))
+        self.assertEqual(name, "fitSettings")
+        self.assertIn("delete d.dataset.step;", text, "full size first")
+        self.assertIn("for (const n of SET_STEPS.split(\" \"))", text)
+        self.assertIn("if (fits()) break;", text)
+        self.assertIn("box.scrollHeight <= box.clientHeight + 1", text)
+
+
 class CtlSteps(unittest.TestCase):
     """The controls block's type steps (DECISIONS PG-14):
     app.js's CTL_STEPS and the stylesheet's `.ctl[data-step="N"]` rules hold the same sizes both ways
@@ -408,7 +465,7 @@ class CtlSteps(unittest.TestCase):
         """Taking the exact step rules out leaves no type token under the floor anywhere (TypeFloor
         reads the stylesheet so), and no step-like selector sets one either."""
         for sel, body in RULE.findall(self.css):
-            if "data-step" in sel and not CTL_STEP_SEL.fullmatch(sel.strip()):
+            if "data-step" in sel and not (CTL_STEP_SEL.fullmatch(sel.strip()) or SET_STEP_SEL.fullmatch(sel.strip())):
                 for name, value in re.findall(r"(--t-[\w-]+)\s*:\s*([^;]+)", body):
                     self.assertTrue(all(s >= FLOOR_PX for s in px_of(value.strip(), {})),
                                     "%s sets %s: %s" % (sel.strip(), name, value))
@@ -1738,7 +1795,8 @@ class TerminalSwitch(unittest.TestCase):
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
         self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
                                  ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
-                                 ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats")])
+                                 ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats"),
+                                 ("set-lim-h", "Stats colors")])
         # Rig controls: plan DX, stage DX-P1; System stats: T658 stage S3, after Frame rate capture
         part = dlg[dlg.index('aria-labelledby="set-term-h"'):dlg.index('<footer class="set__foot">')]
         self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-term-h">', part)

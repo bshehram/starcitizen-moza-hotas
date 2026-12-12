@@ -2189,8 +2189,8 @@ not fitted: it scrolls its own rows.
 
 **Rig controls (plan DX, stage DX-P1).** `service.page.controls` hides the controls block on Travel,
 Mining, Salvage, Combat and Cargo. `applyPage(pg)` keeps the word in one variable, `ctlWord`, set
-there before the layout's early returns (only the text `"hide"` hides: a message without
-`service.page` or without `controls` shows the block), and `controlsBlock()` returns null while it is
+there before the layout's early returns (only the text `"show"` shows, since Dec 12, T673: a message
+without `service.page` or without `controls` hides the block, the service's default since then), and `controlsBlock()` returns null while it is
 `"hide"`, so no call site changes and a renderer added later follows by itself: `drawBlocks` drops the
 block and `fit()` gives its room to the view in the render of the message that carries the word (no
 reload; `applyPage` runs before `renderView`). Cargo's "At a stop" line (`m.keys`) is its own block and
@@ -6480,8 +6480,43 @@ The page's side of plan T658 (the service's side is `scdash/sysstats.py` in the 
   no event for 3.5 s and every value is `?`, no level, the graph empty, until the next event (R19).
 - **The pop-up's row** *System stats*, Off / On after *Frame rate capture*, is a radio group like the
   frame capture's (`SET_GROUPS.stats`, `settingsOf().stats` from `service.stats.on`; disabled in a
-  replay and with a message that has no `service.stats`). The *Stats colors* rows (the limits) are
-  stage S6's.
+  replay and with a message that has no `service.stats`).
+- **The pop-up's *Stats colors*** (stage S6, T674; DECISIONS ST-16; plan section 9, R29 and R30): after
+  *System stats*, `#set-lim` holds one row per entry of `service.stats.limits`, built by `limBuild` in the
+  message's order (built again only when its keys or their order change) and filled by `limFill` (called by
+  `fillSettings`): the label, a line of the unit and its direction ("fps, below", with " · recommended W / B"
+  while the pair in force is not the recommended one), the amber and the red field (the unit's first word
+  inside), a field that is not its recommended number marked `data-changed` (the `--c-accent-dim` border),
+  and the row's own `.set__msg` line. `limitsOf` reads the block (the page holds no table of labels, units or
+  ranges). A field takes digits only, four at most, typed or pasted (`limInput`); `limTry` sends a row on
+  Enter or when the focus leaves the row (`focusout` on `#set-lim`; not when the window loses the focus) when
+  both fields hold digits and the pair is not the one in force: `sendLimits` posts `{"key": "stats.limits",
+  "value": {"<key>": {"warn", "bad"}}}` through the pop-up's one-change-at-a-time `busy` (another change on
+  its way: the row's line says "Not sent", `heldBack`). Until a message carries the pair (`limCarried`;
+  `SET_HOLD_MS` at most, `limRelease`) the row keeps what was typed, read-only and `aria-busy`; a row typed
+  in and not sent keeps its text through messages (`typed`). A refusal: `settingRefusal`'s words on the row's
+  line, the changed fields `aria-invalid`, the row back to the numbers in force; closed meanwhile, the toast.
+  *Reset to recommended* (`#set-lim-reset`, `limReset`) sends "recommended", disabled while `custom` is false.
+  In a replay the fields and the reset are disabled and the help line says "No system stats in a replay. Its
+  colors cannot be changed here."
+- **The pop-up drawn smaller to fit** (T674; DECISIONS ST-16, PG-2's exception, ST-14 amended): `fitSettings`
+  (after each fill, at a resize, when a line is shown or hidden, at the opening) keeps the pop-up at full size
+  while `.set__box` holds everything, else sets `data-step` on the dialog to the first of `SET_STEPS`
+  ("17 16 15 14 13 12") that fits; each `.set[data-step="N"]` rule sets `--t-cap` and `--t-s` to N px and
+  `--t-m`, `--t-l`, `--set-row` (the fields' and cells' height, 48 px at full size) and `--s-1` to `--s-5` to
+  N / 18 of theirs, rounded half up; at 12 it scrolls. It measures once and changes nothing when the step,
+  the box's size and its content's height are as at the last fit. Measured [seen, T674, Dec 12, headless]:
+  1080 x 1920 fits at step 16 (smallest text 16 px), 1920 x 1080 and 1280 x 720 scroll at step 12 (content
+  1,174 px). The static tests are `test_page_static.SetSteps` (the steps and rules agree, the proportions,
+  `--set-row`), and `SMALL_TYPE` (test_page_browser) holds text inside `.set[data-step]` to its step.
+- **Tests of S6:** `tests/test_page_stats_limits.py` (13 tests, about 45 s): as text (the section's place, no
+  table in the page, digits only, text as text) and in headless Edge on a real instance whose `config.json`
+  the pop-up writes, with a hook that records each POST (`window.__posts`) and can rewrite each state message
+  (`window.__limOver`): the rows from the message, a send on Enter and on leaving the row, none with an empty
+  field or the pair in force, a refusal, a message while typing, a replay, digits only, the fit just small
+  enough, and a pair in the file and in force within 2 s with the reset taking it out. The panel's level is
+  not read there: a test instance's sampler reads no source (every cell "?"), and the service side of R27 is
+  `tests/test_stats_limits.py`'s.
 - **Tests:** `tests/test_page_stats.py`: as text (R14, R17, R18, R19, R20, R21, R22) and in headless
   Edge with a hook that sets `service.stats.on` in each state message and hands the page's own listener
   known events (the halves and the row's height in the four frames, the forms, the 18 px floor, levels,

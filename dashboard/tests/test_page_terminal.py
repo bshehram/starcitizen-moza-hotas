@@ -2026,7 +2026,8 @@ class SwitchInThePopUp(SwitchCase):
         s = self.popup(page)
         self.assertEqual(s["focus"], "set-h")
         once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "controls:hide", "terminal:on",   # Hide: the default (ST-11)
-                "frames:off", "stats:off", "set-done"]     # frames: T619 stage F3, the sixth part; stats: T658 S3
+                "frames:off", "stats:off"] + ["INPUT"] * 12 + ["set-done"]   # frames: T619 stage F3, the sixth part; stats: T658 S3;
+        # the twelve: Stats colors' amber and red fields, six rows (T658 S6, T674); its reset is disabled (nothing changed)
         seen = []
         for _ in range(2 * len(once)):                    # 14 since plan DX's fifth part (Rig controls, stage DX-P1)
             press(page, "Tab")
@@ -2034,8 +2035,11 @@ class SwitchInThePopUp(SwitchCase):
             self.assertTrue(s["inside"], "Tab left the pop-up for %s" % s["focus"])
             seen.append(s["focus"])
         self.assertEqual(seen, once * 2, "the group is one stop, between Rig controls and Done")
+        for _ in range(12):                               # back through Stats colors' fields
+            press(page, "Tab", shift=True)
+            self.assertEqual(page.js(POPUP)["focus"], "INPUT")
         press(page, "Tab", shift=True)
-        self.assertEqual(page.js(POPUP)["focus"], "stats:off", "one stop going back from Done")
+        self.assertEqual(page.js(POPUP)["focus"], "stats:off", "one stop going back from the fields")
         press(page, "Tab", shift=True)
         self.assertEqual(page.js(POPUP)["focus"], "frames:off")
         press(page, "Tab", shift=True)
@@ -2051,7 +2055,11 @@ class SwitchRoom(SwitchCase):
 
     BOX = """(() => { const d = document.getElementById('settings'), b = d.querySelector('.set__box'), r = d.getBoundingClientRect();
       return { scrolls: b.scrollHeight > b.clientHeight + 1, top: r.top, bottom: r.bottom, h: Math.round(r.height), ih: innerHeight,
-               pad: getComputedStyle(d.querySelector('.set__part')).paddingTop }; })()"""
+               pad: getComputedStyle(d.querySelector('.set__part')).paddingTop, step: d.dataset.step || null }; })()"""
+    # T674 (DECISIONS ST-16): the pop-up is drawn smaller to fit, its spacing in proportion to its step: --s-4
+    # (the closer spacing, up to 1200 px high) and --s-5 (above) at each step, from style.css's .set[data-step] rules
+    S4 = {None: "16px", "17": "15px", "16": "14px", "15": "13px", "14": "12px", "13": "12px", "12": "11px"}
+    S5 = {None: "24px", "17": "23px", "16": "21px", "15": "20px", "14": "19px", "13": "17px", "12": "16px"}
 
     def floor(self, page, where):
         out = []
@@ -2073,13 +2081,14 @@ class SwitchRoom(SwitchCase):
         page.size(1920, 1080)
         time.sleep(0.3)
         g = page.js(self.BOX)
-        self.assertEqual(g["pad"], "16px", "the closer spacing at 1080 px high (S3 drew 24 px there: its line was 800 px)")
+        self.assertEqual(g["pad"], self.S4[g["step"]], "the closer spacing at 1080 px high, at its step (S3 drew 24 px there: its line was 800 px)")
         # since plan DX's fifth part (Rig controls, stage DX-P1) its content scrolls inside the box at 1080 px
         # high, as in a short window: the box itself stays in the window
         self.assertTrue(g["top"] >= 0 and g["bottom"] <= g["ih"], g)
         page.size(1920, 1300)
         time.sleep(0.3)
-        self.assertEqual(page.js(self.BOX)["pad"], "24px", "S3's spacing above 1200 px")
+        g = page.js(self.BOX)
+        self.assertEqual(g["pad"], self.S5[g["step"]], "S3's spacing above 1200 px, at its step")
         H.end_instance(sc.inst.data, sc.inst.procs)
         self.assertTrue(page.wait("!document.getElementById('set-gone').hidden", 20), "the notice")
         problems += self.floor(page, "the notice")

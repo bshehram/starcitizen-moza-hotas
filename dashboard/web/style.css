@@ -548,8 +548,14 @@ body.is-offline .band { display: none; }
    window's zoom, which the pop-up is drawn at as the rest of the page is). The desk panel's surface
    (--c-pane-2, a 1-pixel border, the accent line along the top), 48-pixel fields and cells, nothing
    under 18 pixels. Its content is one box (.set__box) that scrolls in a short window, so the dialog
-   itself is only its border and the dimmed page around it. */
-.set { width: min(680px, calc(var(--win-w) - 32px)); max-width: none; max-height: none; margin: auto; padding: 0;
+   itself is only its border and the dimmed page around it.
+   Drawn smaller to fit (T674, the user's word of Dec 12; DECISIONS PG-2's exception and ST-14): when the
+   box does not hold everything at full size, app.js (fitSettings) sets `data-step` to the largest of
+   SET_STEPS at which it does, and the rule for that step sets the pop-up's small text to N px (never under
+   12), its other type, the height of its fields and cells (--set-row) and its spacing in proportion (N / 18).
+   At 12 px it scrolls inside itself, as before. */
+.set { --set-row: 48px;
+       width: min(680px, calc(var(--win-w) - 32px)); max-width: none; max-height: none; margin: auto; padding: 0;
        overflow: visible; border: 1px solid var(--c-line-2); border-radius: 0; background: var(--c-pane-2); color: var(--c-text);
        font: 400 var(--t-m)/1.3 var(--f-ui); font-variant-numeric: tabular-nums;
        box-shadow: 0 18px 48px var(--c-shadow), inset 0 2px 0 var(--c-accent-dim); }
@@ -560,7 +566,7 @@ body.is-offline .band { display: none; }
 .set__h { display: flex; align-items: center; gap: var(--s-3); flex: 1 1 auto; margin: 0; outline: 0;
           font: 600 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em; text-transform: uppercase; }
 .set__h .i { font-size: 26px; color: var(--c-accent); stroke-width: 1.6; stroke-linejoin: round; }
-.set__x { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0; padding: 0;
+.set__x { display: flex; align-items: center; justify-content: center; width: var(--set-row); height: var(--set-row); margin: 0; padding: 0;
           border: 1px solid var(--c-line-2); border-radius: 0; background: transparent; color: var(--c-text-3); cursor: pointer; }
 .set__x .i { font-size: 24px; stroke-width: 2; }
 .set__x:hover { color: var(--c-text); border-color: var(--c-br); }
@@ -569,15 +575,15 @@ body.is-offline .band { display: none; }
 .set__help { margin: 0; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; }
 .set__help b { font-weight: 600; color: var(--c-text); }
 /* the base color: what was typed (its own color), the field, Apply */
-.set__base { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s-3); align-items: stretch; }
+.set__base { display: grid; grid-template-columns: var(--set-row) minmax(0, 1fr) auto; gap: var(--s-3); align-items: stretch; }
 .set__sw { border: 1px solid var(--c-line-2); background: var(--typed, transparent); }
 .set__sw--none { background: repeating-linear-gradient(135deg, var(--c-line) 0 6px, transparent 6px 12px); }
-.set__in { width: 100%; min-height: 48px; margin: 0; padding: 0 var(--s-3); border: 1px solid var(--c-line-2); border-radius: 0;
+.set__in { width: 100%; min-height: var(--set-row); margin: 0; padding: 0 var(--s-3); border: 1px solid var(--c-line-2); border-radius: 0;
            background: var(--c-bg); color: var(--c-text); font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi);
            letter-spacing: .04em; }
 .set__in[aria-invalid="true"] { border-color: var(--c-bad); box-shadow: inset 3px 0 0 var(--c-bad); }
 .set__in:disabled { color: var(--c-text-3); background: var(--c-pane); }
-.set .pbtn { min-height: 48px; padding: 0 var(--s-5); justify-content: center; text-transform: uppercase;
+.set .pbtn { min-height: var(--set-row); padding: 0 var(--s-5); justify-content: center; text-transform: uppercase;
              font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em; }
 .set .pbtn[disabled] { color: var(--c-text-3); border-color: var(--c-line-2); cursor: default; }
 .set__msg { display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; color: var(--c-bad); font-size: var(--t-s);
@@ -616,6 +622,47 @@ body.is-offline .band { display: none; }
 .set__foot { display: flex; align-items: center; gap: var(--s-5); padding: var(--s-4) var(--s-5); border-top: var(--hair-2);
              background: var(--c-pane); }
 .set__where { flex: 1 1 auto; margin: 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.3; }
+/* a cell of the pop-up's choices is as tall as its other controls (the rig reference's Find bar sets .seg__b's
+   height to 50 px for itself, and the pop-up's cells were 50 px until T674) */
+.set .seg__b { height: auto; min-height: calc(var(--set-row) + 2px); }
+/* the stats panel's amber and red numbers (T658 stage S6; design STATS.md, "Settings pop-up"): a grid of the
+   name with its unit line, the amber field and the red field, under heads with the triangle and the octagon;
+   each row's refusal line under it, across the three columns; then the reset and its help line */
+.lim { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--set-row) * 2) calc(var(--set-row) * 2);
+       column-gap: var(--s-3); row-gap: var(--s-2); align-items: center; }
+.lim__h, .lim__r { display: contents; }
+.lim__h > span { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .12em; text-transform: uppercase;
+                 color: var(--c-text-3); }
+.lim__h > .lim__hw { display: inline-flex; align-items: center; gap: var(--s-1); }
+.lim__h .i { font-size: 20px; stroke-width: 2; stroke-linejoin: round; }
+.lim__h .i--warn { color: var(--c-warn); }
+.lim__h .i--bad { color: var(--c-bad); }
+.lim__name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lim__name > b { font-weight: 500; font-size: var(--t-m); color: var(--c-text); }
+.lim__name > span { font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-3); }
+.lim__in { display: flex; align-items: stretch; min-height: var(--set-row); border: 1px solid var(--c-line-2); background: var(--c-bg);
+           cursor: text; }
+.lim__in input { width: 100%; min-width: 0; margin: 0; padding: 0 0 0 var(--s-3); border: 0; border-radius: 0; outline: 0;
+                 background: transparent; color: var(--c-text); font: 500 var(--t-m)/1 var(--f-ui);
+                 font-variant-numeric: tabular-nums; text-align: right; }
+.lim__in > span { display: flex; align-items: center; padding: 0 var(--s-2) 0 var(--s-1); color: var(--c-text-3); font-size: var(--t-s);
+                  white-space: nowrap; }
+.lim__in[data-changed="1"] { border-color: var(--c-accent-dim); }
+.lim__in[aria-invalid="true"] { border-color: var(--c-bad); box-shadow: inset 3px 0 0 var(--c-bad); }
+.lim__in:has(input:focus-visible) { outline: 2px solid var(--c-accent); outline-offset: 2px; z-index: 2; }
+.lim__in:has(input:disabled) { background: var(--c-pane); cursor: default; }
+.lim__in input:disabled { color: var(--c-text-3); }
+.lim__in[aria-busy="true"] { opacity: .55; cursor: progress; }
+.lim__r > .set__msg { grid-column: 1 / -1; }
+.lim__foot { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
+.lim__foot .set__help { flex: 1 1 200px; }
+/* the steps (fitSettings, SET_STEPS): N px for the small text, the rest in proportion to N / 18, rounded */
+.set[data-step="17"] { --t-cap: 17px; --t-s: 17px; --t-m: 20px; --t-l: 25px; --set-row: 45px; --s-1: 4px; --s-2: 8px; --s-3: 11px; --s-4: 15px; --s-5: 23px; }
+.set[data-step="16"] { --t-cap: 16px; --t-s: 16px; --t-m: 19px; --t-l: 23px; --set-row: 43px; --s-1: 4px; --s-2: 7px; --s-3: 11px; --s-4: 14px; --s-5: 21px; }
+.set[data-step="15"] { --t-cap: 15px; --t-s: 15px; --t-m: 18px; --t-l: 22px; --set-row: 40px; --s-1: 3px; --s-2: 7px; --s-3: 10px; --s-4: 13px; --s-5: 20px; }
+.set[data-step="14"] { --t-cap: 14px; --t-s: 14px; --t-m: 16px; --t-l: 20px; --set-row: 37px; --s-1: 3px; --s-2: 6px; --s-3: 9px; --s-4: 12px; --s-5: 19px; }
+.set[data-step="13"] { --t-cap: 13px; --t-s: 13px; --t-m: 15px; --t-l: 19px; --set-row: 35px; --s-1: 3px; --s-2: 6px; --s-3: 9px; --s-4: 12px; --s-5: 17px; }
+.set[data-step="12"] { --t-cap: 12px; --t-s: 12px; --t-m: 14px; --t-l: 17px; --set-row: 32px; --s-1: 3px; --s-2: 5px; --s-3: 8px; --s-4: 11px; --s-5: 16px; }
 /* a short window: the parts sit closer, so the whole pop-up (four parts since stage S4) is in sight on
    the side monitor in landscape (1080 px high), the "No connection" notice included, and without the
    notice in a 950 px browser tab; shorter, it scrolls inside itself (stage S4 moved the line from

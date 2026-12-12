@@ -1019,7 +1019,8 @@ and C, "Signal". *Source:* BUILD-HISTORY §15, §11; the mockup, `design/avionic
 
 **PG-2. Nothing under 18 px.** The mockup's labels were 14 px. Tests check the tokens and every
 computed size. One exception came later: a forced layout drawn smaller (ST-8). *Who:* Claude's change
-to the chosen look; it stood. *Source:* BUILD-HISTORY §11.
+to the chosen look; it stood. *Source:* BUILD-HISTORY §11. **A third exception (Dec 12): the settings pop-up**
+is drawn smaller, just enough to hold everything without scrolling, never under 12 px (ST-16).
 
 **PG-3. One design system, and a page that does almost nothing.** Colors, type and spacing are
 named once, and no view names a color of its own; system fonts, inline icons, no outside resources,
@@ -1558,6 +1559,41 @@ below the fold; portrait shows everything. *Who:* the user, Dec 11, about 1:05 P
 recommendation), over a tighter landscape pop-up drawn by a Designer. **In portrait too (Dec 12):** the stats
 panel's rows (plan T658, *System stats* and *Stats colors*) make the pop-up scroll in the portrait page as
 well, Done below the fold; the user, Dec 12, about 12:09 PM: "oh thats fine the pop up settings box can scroll".
+**Amended Dec 12 (ST-16):** the whole pop-up is now drawn smaller to fit, and the scroll is the fallback when even
+12 px does not fit: in the 1080 x 1920 portrait page it fits at 16 px with nothing scrolled; in a 1920 x 1080 window
+it still scrolls by about 130 px at 12 px [seen, T674, Dec 12].
+
+**ST-15. The stats panel beside the Events feed: the split row, design B, levels in the status colors, off in the
+code (Dec 12; plan T658, stage S3).** The bottom row holds the Events feed and the panel (`#stats`), hidden while
+the switch is off, so the page is as before (R14). In portrait the full form, design **B** of the Designer's two
+(the taller row: 304 px, the feed 10 lines), chosen by the user on Dec 12 over A (the feed's height kept, which
+dropped GPU power, GPU memory, memory, CPU power and the settings line in portrait); B takes 120 px from every
+portrait view, and in a seat in portrait the view region goes from 920 to 800 px (Travel's "On arrival" and
+Mining's "Best spots" drop a block: `.claude/scbot/notes/T671/R31.md`). In landscape the row form, priority 2 only
+from a 760 px panel (under it, with the terminal's column, priority 1 alone, which the user accepted); under the
+rig reference the line form, ordered by level with a measured `+N`. A level is drawn in the dashboard's own status
+tokens, numeral, meter fill and word: green (`--c-ok`, no mark), amber (`--c-warn`, the triangle) and red (`--c-bad`,
+the octagon); `?` and `–` in `--c-text-3` with an empty meter. The switch `stats.enabled` (the pop-up's *System
+stats* Off / On) is off in the code's `DEFAULTS` and in `config.example.json`, as the frame capture's (ST-14); the
+lead turns it on in the user's own file once stage S6 is on `main`. The panel's cost, measured: +1.15 ms/s of page
+work with it on (the limit was 2; R8). *Who:* the user's choices of Dec 12 (B, the row form as drawn, the 760 px
+rule); the rest the plan's (T658) and the Designer's (T663, `data/design/stats/STATS.md`), open to change.
+
+**ST-16. The stats colors in the pop-up, and the whole pop-up drawn smaller to fit (Dec 12; plan T658, stage S6;
+task T674).** *Stats colors*, after *System stats*: one row per entry of the message's `service.stats.limits`, in
+its order, with the amber and the red number in force; the page holds no table of labels, units or ranges. A row
+is sent on Enter or when the focus leaves the row (not when the window loses it), with both fields whole and the
+pair changed; nothing changes on the page until a message carries it; a refusal shows the service's words on the
+row and the row goes back to the numbers in force; *Reset to recommended* sends "recommended" and is disabled while
+nothing differs. The user, Dec 12, about 11:35 AM, asked for the numbers editable "with a reset to default or
+recommendationss button"; then, after accepting the scroll (ST-14), "ideally it should probably be a smaller font?".
+So the **whole pop-up is drawn smaller, just enough to fit without scrolling, never under 12 px**: `fitSettings`
+tries full size, then the steps of `SET_STEPS` (17 to 12 px for the small text; the rest of the type, the fields'
+and cells' height `--set-row` and the spacing in proportion, the `.set[data-step]` rules), and keeps the first that
+fits; at 12 px it scrolls (ST-14's fallback). An exception to PG-2, as the controls block's 12 px floor (PG-14), which
+the user confirmed on Dec 6: the pop-up is read at the desk, not in flight. *Who:* the user's words above, worded by
+the lead (the addendum to stage S6's brief); built by T674. Left to the user: in a 1920 x 1080 window the pop-up
+still scrolls at 12 px; a wider or two-column pop-up there would be a Designer's change.
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the

@@ -1097,7 +1097,10 @@ minutes, and the game's graphics settings (renderer, resolution, upscaler, prese
 The frame rate needs the frame rate capture on and the game running; until then it shows "–" and why.
 
 A value is green while healthy, amber with a triangle and a word near its limit, and red with an octagon
-and a word at it. A value that cannot be read shows "?", and if the panel hears nothing for a few
+and a word at it. The amber and red numbers are changed in Settings, under **Stats colors**: type a number
+and press Enter, or leave the row, and it is saved; **Reset to recommended** puts every one back to the
+recommended numbers. The settings box is drawn smaller when it would not fit the window (never under 12 px);
+only in a short window does it still scroll. A value that cannot be read shows "?", and if the panel hears nothing for a few
 seconds every value turns to "?" rather than show an old number. There is no processor temperature:
 Windows does not offer one without a driver.
 
