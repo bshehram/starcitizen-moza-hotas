@@ -471,6 +471,82 @@ class Sweep(Base):
         self.assertTrue((self.folder / "notes.txt").exists())
 
 
+class Recent(Base):
+    """`recent()` (T658 stage S1, R9): the open run's rows from memory; the run file as it was."""
+
+    def test_r9_recent_read_all_through_a_run_leaves_the_run_file_byte_for_byte(self):
+        # The same frames as test_invented_frames_give_the_designs_four_kinds_exactly, whose expected
+        # bytes were pinned before recent() existed; here a second thread reads recent() all the while.
+        seen, done = [], threading.Event()
+
+        def reader():
+            while not done.is_set():
+                seen.append(self.cap.recent())
+                time.sleep(0.001)
+        self.assertEqual(self.cap.recent(), [])
+        head = {"settings": {"SysSpec": "3", "Upscaling": "2", "VSync": None},
+                "picture": {"renderer": "Vulkan", "mode": "Borderless", "scale": 0.67},
+                "rules": {"gpu": 0.9, "wait": 0.1}, "other": "left out"}
+        th = threading.Thread(target=reader)
+        th.start()
+        try:
+            src = self.started(head)
+            self.cap.place("Stanton2_Orison", "Orison", False)
+            src.push(frame(T0 + 1.1, 20.0), frame(T0 + 1.6, 30.0, shown=False))
+            src.push(frame(T0 + 2.2, 25.0))
+            src.push(frame(T0 + 3.0, 10.0))
+            self.assertTrue(wait_for(lambda: len(self.cap.recent()) == 1))      # T0 + 1 is finished
+            self.assertEqual(self.cap.recent(), [fake_row(T0 + 1, [f[1:] for f in (frame(T0 + 1.1, 20.0),
+                                                                                    frame(T0 + 1.6, 30.0, shown=False))])])
+            self.clock.now = T0 + 9.9
+            self.cap.stop("game gone")
+        finally:
+            done.set()
+            th.join()
+        expected = [
+            '{"k":"head","v":1,"start":%d,"pid":4242,"source":"pmapi","settings":{"SysSpec":"3",'
+            '"Upscaling":"2","VSync":null},"picture":{"renderer":"Vulkan","mode":"Borderless","scale":0.67},'
+            '"rules":{"gpu":0.9,"wait":0.1}}' % T0,
+            '{"k":"place","t":%d,"code":"Stanton2_Orison","name":"Orison","seat":false}' % T0,
+            '{"k":"s","t":%d,"n":2,"ms":50.0,"max":30.0,"gpu":0.0,"cpu":20.0,"cap":0.0,"drop":1,"h":{"45":2}}' % (T0 + 1),
+            '{"k":"s","t":%d,"n":1,"ms":25.0,"max":25.0,"gpu":0.0,"cpu":25.0,"cap":0.0,"drop":0,"h":{"45":1}}' % (T0 + 2),
+            '{"k":"s","t":%d,"n":1,"ms":10.0,"max":10.0,"gpu":0.0,"cpu":10.0,"cap":0.0,"drop":0,"h":{"45":1}}' % (T0 + 3),
+            '{"k":"end","t":%d,"why":"game gone","seconds":3,"frames":4}' % (T0 + 9),
+        ]
+        self.assertEqual(self.raw().decode("ascii"), "\n".join(expected) + "\n")
+        self.assertEqual(self.cap.status()["rows"], 3)
+        self.assertEqual(self.cap.recent(), [])              # after the end
+        self.assertTrue(any(seen))
+        for got in seen:                                     # oldest first, each a prefix of the run's rows
+            self.assertEqual([r["t"] for r in got], [T0 + 1, T0 + 2, T0 + 3][:len(got)])
+
+    def test_r9_recent_holds_the_newest_300_newest_last_and_a_new_run_starts_empty(self):
+        src = self.started()
+        self.clock.now = T0 + 401                            # no frame is ahead of the wall clock
+        for i in range(305):
+            src.push(frame(T0 + 1 + i + 0.5))
+        src.push(frame(T0 + 400.5))
+        self.assertTrue(wait_for(lambda: self.cap.status()["rows"] == 305))
+        got = self.cap.recent()
+        self.assertEqual(len(got), framecap.RECENT_ROWS)
+        self.assertEqual(framecap.RECENT_ROWS, 300)
+        self.assertEqual([r["t"] for r in got], list(range(T0 + 6, T0 + 306)))
+        got.clear()                                          # a copy: the ring is not touched
+        self.assertEqual(len(self.cap.recent()), 300)
+        self.cap.stop("game gone")
+        self.assertEqual(self.cap.recent(), [])
+        self.assertTrue(self.cap.start(4243, {}))
+        self.assertEqual(self.cap.recent(), [])
+
+    def test_r9_a_run_that_ends_by_itself_leaves_recent_empty(self):
+        src = self.started()
+        src.push(frame(T0 + 1.5), frame(T0 + 3.5))
+        self.assertTrue(wait_for(lambda: len(self.cap.recent()) == 1))
+        src.ended = True
+        self.assertTrue(wait_for(lambda: self.cap.status()["state"] == "idle"))
+        self.assertEqual(self.cap.recent(), [])
+
+
 class WithTheRealRowMaker(Base):
     """The capture with `frames.second_row` (F1), as the service passes it: the tuples fit its fixed
     signature, and the rows are its rows. framecap.py itself does not import frames.py."""

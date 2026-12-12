@@ -57,6 +57,33 @@
   "frames": {
     "enabled": false
   },
+  "_stats": "The stats panel beside the Events feed: the frame rate (from the frame rate capture above, while it runs), GPU load, temperature, power and memory (from NVIDIA's own nvml.dll), CPU load, CPU power (Windows' Energy Meter counter) and memory, and the game's graphics settings from its attributes.xml. Sampled once a second, and only while a dashboard page is open; nothing is written to disk and nothing is sent anywhere. No CPU temperature: Windows has none on this kind of board. enabled: false here and in the code, so nothing is sampled unless you turn it on. A value that cannot be used leaves it off: enabled other than true or false, a key other than enabled and limits, stats not an object, or a config.json that cannot be read when the service starts; `status` and the service's log then say why. limits: where a value turns amber (warn) and red (bad), these being the recommended ones. fps is the frame rate, low is bad: amber under warn, red under bad, so warn must be above bad. The rest are high is bad, amber from warn and red from bad, so warn must be below bad: gpu_power_pct (percent of the card's own power limit), vram_pct (GPU memory, percent used), cpu_load (percent of all logical processors), mem_pct (memory, percent used), gpu_temp (degrees C; null takes the card's own threshold: amber 10 under its maximum, red at it). A number left out takes the recommended one (gpu_temp needs both); a pair that is not two finite numbers in the right order takes the recommended pair, with a note in the log, and never turns the panel off. A value leaves amber or red only once it is back past the number by 2.",
+  "stats": {
+    "enabled": false,
+    "limits": {
+      "fps": {
+        "warn": 45,
+        "bad": 30
+      },
+      "gpu_temp": null,
+      "gpu_power_pct": {
+        "warn": 95,
+        "bad": 100
+      },
+      "vram_pct": {
+        "warn": 90,
+        "bad": 97
+      },
+      "cpu_load": {
+        "warn": 85,
+        "bad": 95
+      },
+      "mem_pct": {
+        "warn": 85,
+        "bad": 95
+      }
+    }
+  },
   "_terminal": "The Claude terminal panel: Claude Code running in the dashboard's window. enabled is the switch: it is also read while the service runs, and the settings pop-up writes it (Claude terminal, Off or On); every open dashboard page reloads itself when it changes. false (the default) leaves the page without a terminal region, the terminal's endpoints refusing and no Claude running: turning it off ends a running Claude at once, and its conversation stays in Claude Code's own /resume list. Only true is on: any other value is off, with a note in the log. The other keys are read when the service starts, so run `stop` and `start` after changing one (the service's log names a changed key). A wrong value takes its own default with a note in the log and keeps the rest. program: null looks for claude.exe in the PATH's folders (full-path folders only, never the current folder) each time Claude starts; otherwise the full path of a .exe. arguments: extra arguments for Claude, put before the dashboard's own, at most 16 texts of at most 200 characters; the first must be an option (starting with -), and the ones that turn approvals off, bring settings, hooks or commands of their own, start another kind of run, or that the dashboard sets itself are refused (best effort: an option it does not know passes). brief: the session brief (the dashboard's own prompt by default), a path relative to the repo root and inside it, given to Claude with its note in front (brief_note, at most 600 characters); null gives none. autostart: start Claude when the dashboard's window connects, once per visit. linger_seconds: end Claude this long after the window that showed it is gone. Allowed: 10 to 3,600. priority: \"below_normal\" or \"normal\". scrollback: lines the page keeps. Allowed: 500 to 20,000. replay_kb: recent output the service keeps in memory, besides the first 16 KB, to redraw a page that reloads. Allowed: 16 to 2,048. caution: the panel's line \"Keyboard is here, not in the game\". non_ascii_keys: how a typed character outside ASCII reaches Claude: \"utf8\" as text, or \"key_records\" as one key record each, for a program that loses some characters as text.",
   "terminal": {
     "enabled": false,

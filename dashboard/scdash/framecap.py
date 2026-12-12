@@ -46,6 +46,11 @@ plain files whose name starts `run-` and ends `.jsonl` in the folder itself, nev
 never the open run, and a file that cannot be removed is left for the next run. A folder that is a link
 or a junction is refused.
 
+`recent()` (T658 stage S1, for the stats panel) is the open run's newest rows as the row maker made
+them, at most RECENT_ROWS, oldest first: a copy of a ring filled where `_collect` makes each row, so it
+reads nothing from the file and changes nothing in it; `[]` before the first run and once a run has
+ended.
+
 `status()` is `{"state", "since", "run", "rows", "words"}`: "capturing" (since the start), "idle"
 (before any run, or since a run ended by `stop` or by the game's end), "unavailable" (the source's
 `open` raised `SourceUnavailable`; `words` are its words) or "failed" (any other end; `words` are the
@@ -83,6 +88,7 @@ STOP_WAIT_S = 1.8           # how long `stop` waits for the thread
 STOP_LIMIT_S = 1.95         # `stop`'s whole time
 MAX_NAME_TRIES = 1000       # names tried for one run file (-1 ... -999)
 EXIT_CHECK_S = 1.0          # seconds between looks at the process table for the followed process's exit
+RECENT_ROWS = 300           # `recent()`: the newest rows of the open run kept in memory (T658 stage S1)
 
 OPEN_FLAGS = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | getattr(os, "O_BINARY", 0)
               | getattr(os, "O_NOINHERIT", 0))
@@ -153,6 +159,7 @@ class _Run:
         self.stop_why = None
         self.ended = False
         self.thread = None
+        self.recent = collections.deque(maxlen=RECENT_ROWS)    # the rows made, under the capture's `_lock`
 
 
 class FrameCapture:
@@ -273,6 +280,15 @@ class FrameCapture:
                         self._end(run, run.stop_why, "idle")
                 finally:
                     run.wlock.release()
+
+    def recent(self):
+        """The open run's rows made so far, newest last, at most RECENT_ROWS (each the row maker's dict,
+        not to be changed); [] before the first run and once a run has ended. Any thread."""
+        with self._lock:
+            run = self._run
+            if run is None or run.ended:
+                return []
+            return list(run.recent)
 
     def status(self):
         with self._lock:
@@ -402,6 +418,8 @@ class FrameCapture:
                 data = None
             if data is not None:
                 items.append((data, len(frames)))
+                with self._lock:
+                    run.recent.append(row)
         while run.places and (final or run.places[0][0] <= through + 1):
             items.append((run.places.popleft()[1], None))
         if not final:
@@ -485,6 +503,7 @@ class FrameCapture:
         run.ended = True
         words = words or why
         with self._lock:
+            run.recent.clear()
             if self._run is run:
                 self._state, self._since, self._words = state, int(math.floor(self._clock())), words
         self._say("frame capture: %s ended (%s), %d rows, %d frames", run.name, why, run.rows, run.frames)

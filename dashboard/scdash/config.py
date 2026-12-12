@@ -5,6 +5,7 @@ found from this file's location: four folders above the repo root (the same rule
 tools/gamedata.py). A clone outside a game install (the repo's tools are also used from a Mac)
 has no LIVE there; set the environment variable SCDASH_LIVE, or pass --live, to point at one.
 """
+import math
 import os
 import stat
 from pathlib import Path
@@ -174,6 +175,26 @@ DEFAULTS["record"] = {"enabled": False}
 # test instance capture nothing; on in the user's own config.json. Judged alone by `frames_setting`,
 # failing closed, as `record`.
 DEFAULTS["frames"] = {"enabled": False}
+
+# The stats panel (T658 stage S1; scdash/sysstats.py): the PC's load, temperatures, power and memory and
+# the game's frame rate, sampled once a second while a dashboard page is open, beside the Events feed.
+# Off in the code and in config.example.json, so a clone of the public repo, a replay and every test
+# instance sample nothing; on in the user's own config.json. `limits` are the numbers at which a value
+# turns amber (`warn`) and red (`bad`): the recommended ones are these, the plan's (T658 PLAN.md,
+# *Levels*), and a later stage lets the settings pop-up change them and put them back to these.
+# `fps` is low-is-bad (amber under 45, red under 30); the rest are high-is-bad, in percent but for
+# `gpu_temp` (degrees C); `gpu_temp` null is read from the card itself (10 under its "GPU max"
+# threshold, and that threshold), 83 / 93 when the card gives none. Every limit is read through
+# `stats_limits`, which `stats_setting` calls. No CPU temperature: the user's answer of 2026-12-12 to the
+# plan's Q1. Judged alone by `stats_setting`, failing closed as `frames`.
+STATS_LOW_IS_BAD = ("fps",)
+DEFAULTS["stats"] = {"enabled": False,
+                     "limits": {"fps": {"warn": 45, "bad": 30},
+                                "gpu_temp": None,
+                                "gpu_power_pct": {"warn": 95, "bad": 100},
+                                "vram_pct": {"warn": 90, "bad": 97},
+                                "cpu_load": {"warn": 85, "bad": 95},
+                                "mem_pct": {"warn": 85, "bad": 95}}}
 
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
@@ -495,6 +516,98 @@ def frames_setting(kind, raw):
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
+def _limit_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def stats_limits(block):
+    """(limits, problems): the stats panel's limits from a `stats.limits` value (None when the file
+    gives none), each entry over its recommended pair in DEFAULTS["stats"]["limits"]. An entry is a
+    `{"warn": <number>, "bad": <number>}` object (keys starting with "_" are comments); a number left out
+    is the recommended one. The pair is kept only when both numbers are finite and in the right order:
+    for `fps` (low is bad) warn above bad, for the rest warn below bad. `gpu_temp` is null (from the
+    card) unless both its numbers are given. Anything else takes the recommended pair (or null) with one
+    problem line; an unknown entry is ignored with one. The words name no value from the file and no
+    key but the limits' own names. This is the one reader of the limits: the service, the settings
+    pop-up of a later stage and `python -m scdash.sysstats` all go through it."""
+    recommended = DEFAULTS["stats"]["limits"]
+    limits = {name: (dict(pair) if isinstance(pair, dict) else pair) for name, pair in recommended.items()}
+    problems = []
+    if block is None:
+        return limits, problems
+    if not isinstance(block, dict):
+        return limits, ["stats.limits in %s is not an object; the recommended limits are used" % CONFIG_NAME]
+    for name, given in block.items():
+        if not isinstance(name, str) or name.startswith("_"):
+            if not isinstance(name, str):
+                problems.append("stats.limits in %s has an entry that is not named; it is ignored" % CONFIG_NAME)
+            continue
+        if name not in recommended:
+            problems.append("stats.limits in %s has an entry it does not know; it is ignored" % CONFIG_NAME)
+            continue
+        default = recommended[name]
+        why = None
+        if given is None and default is None:
+            continue
+        if not isinstance(given, dict):
+            why = "is not an object"
+        elif any(not (isinstance(k, str) and (k in ("warn", "bad") or k.startswith("_"))) for k in given):
+            why = "has a key other than warn and bad"
+        else:
+            pair = {}
+            for key in ("warn", "bad"):
+                if key in given:
+                    pair[key] = given[key]
+                elif default is not None:
+                    pair[key] = default[key]
+            if len(pair) < 2:
+                why = "needs both warn and bad"
+            elif not all(_limit_number(pair[key]) for key in ("warn", "bad")):
+                why = "has a number that is not a finite number"
+            elif not (pair["warn"] > pair["bad"] if name in STATS_LOW_IS_BAD else pair["warn"] < pair["bad"]):
+                why = "has warn and bad the wrong way round" if name not in STATS_LOW_IS_BAD else \
+                    "needs warn above bad (a low frame rate is the bad one)"
+            else:
+                limits[name] = {"warn": pair["warn"], "bad": pair["bad"]}
+        if why is not None:
+            problems.append("stats.limits.%s in %s %s; %s used" % (
+                name, CONFIG_NAME, why,
+                "the recommended limit is" if default is not None else "the card's own threshold is"))
+    return limits, problems
+
+
+# The stats panel (T658 stage S1): judged alone and failing closed as `frames_setting`, with its limits.
+def stats_setting(kind, raw):
+    """The `stats` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool, "limits":
+    {...}}, every limit filled in (`stats_limits`); "refused" (a few fixed words on why it is off) when
+    the switch's value could not be used, and "problems" (a list of words) when a limit could not.
+    Off, with "refused", for: a file that could not be read or is damaged; a `stats` that is not an
+    object; a key in it other than `enabled` and `limits` (keys starting with "_" are comments); an
+    `enabled` that is not true or false. No `stats`, or one with no `enabled` key, is the default (off).
+    A wrong limit never turns the switch off: it takes its recommended pair, with a problem line."""
+    limits = stats_limits(None)[0]
+    if kind in ("unreadable", "damaged"):
+        return {"enabled": False, "limits": limits,
+                "refused": "%s could not be read at the start (%s); with the file unusable "
+                           "no stats are sampled" % (CONFIG_NAME, raw)}
+    if kind != "object" or not isinstance(raw, dict) or "stats" not in raw:
+        return {"enabled": DEFAULTS["stats"]["enabled"], "limits": limits}
+    block = raw["stats"]
+    if not isinstance(block, dict):
+        why = "stats in %s is not an object" % CONFIG_NAME
+    elif any(not (isinstance(k, str) and (k in ("enabled", "limits") or k.startswith("_"))) for k in block):
+        why = "stats in %s has a key other than enabled and limits" % CONFIG_NAME
+    elif "enabled" in block and not isinstance(block["enabled"], bool):
+        why = "stats.enabled in %s is not true or false" % CONFIG_NAME
+    else:
+        limits, problems = stats_limits(block.get("limits"))
+        out = {"enabled": block.get("enabled", DEFAULTS["stats"]["enabled"]), "limits": limits}
+        if problems:
+            out["problems"] = problems
+        return out
+    return {"enabled": False, "limits": limits, "refused": why + "; a wrong value means off"}
+
+
 def _refused(key):
     return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
@@ -638,6 +751,7 @@ def load_settings(data_dir, overrides=None):
     rig_input = rig_input_setting(kind, raw)          # stage M2: judged alone too, failing closed
     record = record_setting(kind, raw)                # the session recorder: the same
     frames = frames_setting(kind, raw)                # the frame capture (T619 stage F3): the same
+    stats = stats_setting(kind, raw)                  # the stats panel (T658 stage S1): the same
     if kind != "object":
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
@@ -645,7 +759,7 @@ def load_settings(data_dir, overrides=None):
     joysticks, joy_notes = joysticks_setting(raw)     # T207: judged alone, a refused list noted once
     notes.extend(joy_notes)
     for k, v in (raw or {}).items():
-        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record", "frames"):    # each judged alone
+        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record", "frames", "stats"):    # each judged alone
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -659,6 +773,7 @@ def load_settings(data_dir, overrides=None):
     s["rig_input"] = rig_input
     s["record"] = record
     s["frames"] = frames
+    s["stats"] = stats
     s["joysticks"] = joysticks
     for k, v in (overrides or {}).items():
         if v is None:
