@@ -727,6 +727,153 @@ body.is-offline .band { display: none; }
 .plan-note .i { font-size: 20px; color: var(--c-warn); margin-top: 1px; stroke-linejoin: round; }
 .plan-note span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
+/* ------------------------------------------- the bottom row and the stats panel (T658 stage S3)
+   The design is dashboard/data/design/stats/STATS.md (option B, the user's choice of Dec 12). Off (the
+   app without data-stats="on": service.stats.on false, a replay) the row is `display: contents`, so the
+   feed is the grid's item exactly as before and the panel is hidden. On, the row takes the grid area
+   `feed` and its rule and fill, in two equal halves. The panel's form follows the conditions that set the
+   feed's lines, never a size query of its own: the row form by default (landscape, and a portrait frame
+   1400 px tall or less), where the panel adds no height (size containment: the row is the feed's height);
+   the full form in a portrait frame over 1400 px, where the row is 304 px and the feed shows 10 lines (8
+   under the plan note); the line form under the rig reference's one feed line. Nothing here animates. */
+.botrow { display: contents; }
+.app[data-stats="on"] .botrow { grid-area: feed; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                                min-width: 0; border-top: var(--hair-2); background: var(--c-pane); }
+.app[data-stats="on"] .botrow > .feed { grid-area: auto; border-top: 0; padding-right: var(--s-5); }
+.app[data-view="reference"][data-rig-feed="0"] .botrow { display: none; }
+
+.st { display: flex; align-items: flex-start; gap: var(--s-5); position: relative; min-width: 0; overflow: hidden;
+      contain: size; border-left: var(--hair); padding: var(--s-3) var(--pad) var(--s-4) var(--s-5);
+      font-stretch: var(--w-semi); color: var(--c-text); }
+.st[hidden] { display: none; }
+
+/* shared parts */
+.st__k { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em;
+         text-transform: uppercase; color: var(--c-text-3); white-space: nowrap; }
+.st__num { font-weight: 500; letter-spacing: .01em; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.st__u { font: 400 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); letter-spacing: 0; margin-left: var(--s-1); }
+.st__of { font: 400 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); margin: 0 var(--s-1); }
+.st__u:empty, .st__of:empty { display: none; }
+/* a level's mark and word: the triangle at warn, the octagon at bad, never color alone (PG-1) */
+.st__w { display: inline-flex; align-items: center; gap: var(--s-1); font: 600 var(--t-cap)/1 var(--f-ui);
+         font-stretch: var(--w-cond); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.st__w .i { font-size: 20px; stroke-width: 2; stroke-linejoin: round; }
+.st__w:empty { display: none; }
+/* the plain words of a state: "Game not running", "Capture off", "Starting", ... */
+.st__say { font: 500 var(--t-s)/1.1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); white-space: normal;
+           overflow-wrap: break-word; }   /* "Game not running" takes two lines beside the dash, whole */
+/* levels: the numeral, its word and its meter take the level's color; no level = the ordinary text */
+.lv-ok .st__num, .lv-ok > .st__w { color: var(--c-ok); }
+.lv-warn .st__num, .lv-warn .st__w { color: var(--c-warn); }
+.lv-bad .st__num, .lv-bad .st__w { color: var(--c-bad); }
+.st .lv-ok .meter > i { background: repeating-linear-gradient(90deg, var(--c-ok) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+.st .lv-warn .meter > i { background: repeating-linear-gradient(90deg, var(--c-warn) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+.st .lv-bad .meter > i { background: repeating-linear-gradient(90deg, var(--c-bad) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+/* "?" (should be known, is not) and "–" (known to be nothing): never a level's color, an empty meter */
+.st .is-unk .st__num, .st .is-none .st__num { color: var(--c-text-3); }
+.st .is-unk .meter > i, .st .is-none .meter > i { width: 0; }
+.st .meter { height: 8px; --seg: 5px; --gap: 2px; }
+
+/* the frame-rate block */
+.st__fps { flex: none; min-width: 130px; display: grid; grid-template-columns: auto auto; align-content: start; column-gap: var(--s-3); }
+.st__head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 20px; }
+.st__big { font-size: var(--t-2xl); }
+.st__side { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--s-1); min-width: 0; padding-bottom: 2px;
+            font: 400 var(--t-s)/1.15 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); white-space: nowrap; }
+/* the graph: the frame rate each 5 s over the last 5 minutes, one path; a gap where no data came */
+.st__graph { position: relative; grid-column: 1 / -1; min-width: 0; height: 40px; margin-top: var(--s-2); display: none; }
+.st__graph svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.st__graph .g-base { stroke: var(--c-line-2); stroke-width: 1; fill: none; }
+.st__graph .g-top { stroke: var(--c-line); stroke-width: 1; stroke-dasharray: 2 4; fill: none; }
+.st__graph .g-line { stroke: var(--c-text-2); stroke-width: 1.5; fill: none; stroke-linejoin: round; stroke-linecap: round;
+                     vector-effect: non-scaling-stroke; }
+.st__gk { position: absolute; right: 0; top: -2px; font: 400 var(--t-s)/1 var(--f-ui); color: var(--c-text-3);
+          background: var(--c-pane); padding-left: var(--s-1); }
+.st__gk:empty { display: none; }
+
+/* the three tiles (priority 1): GPU temperature, GPU load, CPU load */
+.st__tiles { flex: none; width: 300px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s-3); min-width: 0; }
+.st__t { display: grid; grid-template-rows: auto auto auto auto; row-gap: 4px; min-width: 0; align-content: start; }
+.st__t > .st__num { font-size: var(--t-l); }
+.st__t > .st__k { letter-spacing: .1em; }
+.st__t > .st__w { min-height: 20px; }
+.st__t > .st__w:empty { display: block; }
+
+/* priority 2: the limit line and the table (GPU power, GPU memory, memory, CPU power) */
+.st__p2w { flex: 1 1 auto; align-self: stretch; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px var(--s-4);
+           min-width: 0; overflow: hidden; }
+.st__sub { display: contents; font: 400 var(--t-s)/1.15 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text-2); white-space: nowrap; }
+.st__sub > span { line-height: 23px; white-space: nowrap; }
+.st__sub b { font-weight: 500; color: var(--c-text); font-variant-numeric: tabular-nums; }
+.st__lim { font: 600 var(--t-cap)/23px var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .08em; text-transform: uppercase;
+           color: var(--c-text-2); white-space: nowrap; }
+.st__lim:empty { display: none; }
+.st__p2 { display: contents; }
+.st__r { display: inline-flex; align-items: center; gap: var(--s-2); height: 23px; min-width: 0; }
+.st__r > .st__k { letter-spacing: .1em; }
+.st__r > .st__num { font-size: var(--t-s); }
+.st__r > .meter, .st__r > i:not(.meter) { display: none; }
+.st__r > .st__w:empty { display: none; }
+/* Priority 2 in the row form only where the panel is 760 px wide or more: landscape with the terminal's
+   column off, in a frame 1520 px wide or more (the panel is half of it). Beside the terminal's column (570 px)
+   and in a short portrait frame (540 px) it is left out whole: priority 1 only (the user, Dec 12). */
+@container page ((orientation: portrait) or (max-width: 1519.98px)) { .st__p2w { display: none; } }
+@container page (orientation: landscape) { :root:not([data-terminal="off"]) .st__p2w { display: none; } }
+
+/* the settings line (full form only): whole parts, the ones that do not fit dropped from the end */
+.st__set { display: none; flex-wrap: wrap; height: 23px; overflow: hidden; font: 400 var(--t-s)/23px var(--f-ui);
+           font-stretch: var(--w-semi); color: var(--c-text-2); min-width: 0; }
+.st__set > span { white-space: nowrap; }
+.st__set > span + span::before { content: "\00B7"; padding: 0 var(--s-2); color: var(--c-text-3); }
+.st__set.is-unk { color: var(--c-text-3); }
+
+/* the line form (under the rig reference): items at a level first, an item that does not fit left out whole
+   and counted (app.js measures it: an item whose box starts below the first one's wrapped out of sight) */
+.st__line { display: none; }
+.st__i { display: inline-flex; align-items: baseline; gap: var(--s-2); }
+.st__i .st__num { font-size: var(--t-m); }
+.st__i .st__k { letter-spacing: .1em; }
+.st__i .st__w { align-self: center; }
+.st__i + .st__i { padding-left: var(--s-3); border-left: var(--hair); }
+.st__more { position: absolute; right: var(--pad); top: var(--s-3); font: 500 var(--t-s)/23px var(--f-ui); color: var(--c-text-2); }
+.st__more:empty { display: none; }
+
+/* the full form: a portrait frame over 1400 px tall. The row is 304 px, the feed's ten lines; the panel keeps its
+   size containment, so no value it draws can move the row or the view above it (R20). */
+@container page (orientation: portrait) and (height > 1400px) {
+  .app[data-stats="on"]:not([data-view="reference"]) .botrow { min-height: 304px; }
+  .app[data-stats="on"]:not([data-view="reference"]) .ev:nth-child(n + 7),
+  .app[data-stats="on"]:not([data-view="reference"]) .feed--short .ev:nth-child(n + 7) { display: grid; }
+  .app[data-stats="on"]:not([data-view="reference"]) .ev:nth-child(n + 11),
+  .app[data-stats="on"]:not([data-view="reference"]) .feed--short .ev:nth-child(n + 11),
+  .app[data-stats="on"]:not([data-view="reference"]) .feed:has(> .plan-note:not([hidden])) .ev:nth-child(n + 9) { display: none; }
+  .st { display: grid; grid-template-columns: 150px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+        column-gap: var(--s-5); row-gap: var(--s-3); }
+  .st__fps { grid-column: 1; grid-row: 1 / 3; grid-template-columns: auto minmax(0, 1fr); min-width: 0; }
+  .st__big { font-size: var(--t-3xl); }
+  .st__graph { display: block; }
+  .st__tiles { grid-column: 2; grid-row: 1; width: auto; }
+  .st__t { row-gap: 6px; }
+  .st__t > .st__num { font-size: var(--t-xl); }
+  .st__p2w { display: contents; }
+  .st__sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-4); grid-column: 2; grid-row: 2; min-width: 0; }
+  .st__sub .st__lim { align-self: center; }
+  .st__p2 { display: grid; grid-column: 1 / -1; grid-row: 3; align-self: start; grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+            column-gap: var(--s-3); row-gap: 5px; align-items: center; min-width: 0; }
+  .st__r { display: contents; }
+  .st__r > .st__num { font-size: var(--t-m); }
+  .st__r > .meter { display: block; align-self: center; min-width: 40px; }
+  .st__r > i:not(.meter) { display: block; }
+  .st__r > .st__w { justify-self: end; }
+  .st__r > .st__w:empty { display: block; }
+  .st__set { display: flex; grid-column: 1 / -1; grid-row: 4; }
+}
+/* the line form wins over both: one row of items, nothing else */
+.app[data-stats="on"][data-view="reference"][data-rig-feed="1"] .st { display: block; padding-right: calc(var(--pad) + 40px); }
+.app[data-stats="on"][data-view="reference"][data-rig-feed="1"] .st > :not(.st__line):not(.st__more) { display: none; }
+.app[data-stats="on"][data-view="reference"][data-rig-feed="1"] .st__line { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start;
+                                                           gap: 60px var(--s-3); white-space: nowrap; }
+
 /* ------------------------------------------- the x that dismisses a box (plan DX, stage DX-P2)
    The design's option A (the user's choice, Dec 9: the
    gray glyph alone at rest, its cell under the mouse); DECISIONS PG-20. One button style, .dismiss, the

@@ -1085,6 +1085,28 @@ or why it cannot ("PresentMon is not installed ..."). `python dashboard/scdash.p
 the newest readings, and `status` has a `Frames` line. It is off in a fresh copy; `"frames": {"enabled":
 true}` in `data/config.json` turns it on, as the row does.
 
+## Optional: the stats panel
+
+Settings has a **System stats** row, Off or On, after Frame rate capture. On, the bottom row splits in
+two: the Events feed on the left, and on the right a panel that tells at a glance how the game runs and
+how hard the PC works, sampled once a second while a dashboard window is open. It shows the frame rate
+(largest), the graphics card's temperature and load and the processor's load, then what holds the frame
+rate back (GPU-bound or CPU-bound), the 1 % low and the frame time, the card's power against its limit,
+its memory, the PC's memory, the processor's power, a graph of the frame rate over the last five
+minutes, and the game's graphics settings (renderer, resolution, upscaler, preset, VSync, refresh rate).
+The frame rate needs the frame rate capture on and the game running; until then it shows "–" and why.
+
+A value is green while healthy, amber with a triangle and a word near its limit, and red with an octagon
+and a word at it. A value that cannot be read shows "?", and if the panel hears nothing for a few
+seconds every value turns to "?" rather than show an old number. There is no processor temperature:
+Windows does not offer one without a driver.
+
+In portrait the bottom row is taller with the panel on (the views above it give up 120 px) and the feed
+shows ten lines. In landscape the panel fits the feed's own height: the frame rate and the three main
+values, and without the Claude terminal's column also the rest as one line of items. Under the rig
+reference it is a single line. Nothing is written to disk. It is off in a fresh copy; `"stats":
+{"enabled": true}` in `data/config.json` is the same as On.
+
 ## Optional: the Claude terminal
 
 The terminal region beside the views (below them in portrait) can run Claude Code in the repo's

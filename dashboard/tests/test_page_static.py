@@ -1738,7 +1738,8 @@ class TerminalSwitch(unittest.TestCase):
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
         self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
                                  ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
-                                 ("set-fr-h", "Frame rate capture")])   # Rig controls: plan DX, stage DX-P1
+                                 ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats")])
+        # Rig controls: plan DX, stage DX-P1; System stats: T658 stage S3, after Frame rate capture
         part = dlg[dlg.index('aria-labelledby="set-term-h"'):dlg.index('<footer class="set__foot">')]
         self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-term-h">', part)
         self.assertEqual(re.findall(r'<input type="radio" name="terminal" value="(\w+)"><span>(\w+)</span>', part),

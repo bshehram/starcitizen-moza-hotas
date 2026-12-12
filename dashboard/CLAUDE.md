@@ -76,6 +76,12 @@ What exists, each with its section below:
   panel's "Picked", the picked-ore cards on Mining (full and half) and the other views' new blocks
   ("The dashboard without a game plan" below, and its part of "The page"). Built and tested; not yet
   seen on the side monitor.
+- **The stats panel** (plan T658, Dec 12; `.claude/scbot/notes/T658/PLAN.md`, git-ignored): the
+  service samples the PC's load, temperatures, power and memory with the game's frame rate and
+  settings once a second while a page is open (`scdash/sysstats.py`, stages S1, S2 and S5), and the
+  page splits the bottom row into the Events feed and the panel (stage S3). Its switch is
+  `stats.enabled`, off by default, set from the pop-up's System stats Off / On ("The stats panel"
+  below). Built and tested; not yet seen on the side monitor.
 
 A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the terminal ("A
 browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the
@@ -709,6 +715,7 @@ channels joined before the pilot's seat); none settles its point yet.
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step: `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the rule of the payload's `verified` (the band key's ring until T221, which the page no longer draws, `DECISIONS.md` VW-10): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's six readings (`JUMP_RULE`: since T292, 2026-12-05, the limiter on and ESP off with the quantum drive's light lit, the engines powered and both shield flags off, seen to hold only in the recordings of 2026-11-27, 2026-12-04 and 2026-12-05, in three ships [seen, T292], where the short hops to a marker, which log no arrival, count as jumps by inference [inferred]; `jump` None, the speed's dash, when the pair holds and one of the other four is not sent), and, while the MODE cell draws a master word, `MASTER_FIELD`, or `MASTER_RULE` while `MASTER_RULE_CHECKED` is not True (True since T209, 2026-12-03: the rule's word counts as checked, its readings only where `BAND` draws them); `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". Stage R3: `Readouts.readings()`, the newest snapshot's readings dict, its withheld `vtol` and (T539) its `other` tree from one `latest()`, for the recorder's `tel` line ("The session recorder in the service"). |
+| `scdash/sysstats.py` | T658 (stages S1, S2, S5; DECISIONS ST-11), the stats panel's sampler, standard library and `ctypes` only, no handle to any process: four sources, each alone (one that fails gives nulls, is closed and is tried again after 60 s): `CpuSource` (`GetSystemTimes`), `MemSource` (`GlobalMemoryStatusEx`), `GpuSource` (NVML) and `CpuPowerSource` (the Energy Meter counter); `read_settings` (the game's `attributes.xml`, through `winutil.open_shared`) and `settings_parts`; the pure `level`, `limit_pair` and `build` (the `stats` event's data, `dumps` its one line); and `Sampler`, one thread `scdash-stats` that reads nothing while no page is on the state stream and publishes the event through `server.Hub.publish_side`. Wired in `service.py` by `Service._setup_stats` and the `_st_` methods: `_st_turn` hands it a snapshot of the game each turn, under the lock and with no I/O; `_st_apply` starts or stops its thread to match `stats.enabled`, outside the lock; `_st_block` is the message's `service.stats` (the switch, the limits' rows, `custom`); `_st_status` is `status.stats`. Shapes: `STATE.md`, "The stats event". Tests: `test_sysstats.py`, `test_stats_service.py`, `test_stats_limits.py`. The page's side is "The stats panel" below. |
 | `scdash/riginput.py` | Stage M2, the rig's own buttons, read only; since stage H1 as USB HID devices (ctypes on cfgmgr32, hid and kernel32; standard library only): the backend interface `find(names)`, `buttons(key)` (a mask, `NOT_YET` or a failure), `release(key)`, `close()`, `fenced`; `HidBackend` (MOZA paths only, by the path's text; opened shared, read only; one overlapped `ReadFile` a poll, the newest report of the watched buttons' report id the state, the watched buttons' changes inside a batch handed on in order (fix round 1); the DLLs loaded at the first `find()` through its `loader` seam, every signature in `_SIGNATURES`; cancelled reads that never complete kept in `_LEAKED`, at most `MAX_LEAKED`; since stage H2 `foreground()`, the foreground window's process id through user32, loaded at the first look through the same seam), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ` 20, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` from a device's first state, rising edges of `WATCHED` into a queue of `MAX_PRESSES`, each with its poll's foreground look (stage H2: one look at a poll with an edge, none at any other), the backend closed once at its end; `start`, `stop`, `join`, `take`, `pending`, `status`, and for a measurement only `interval_stats()`) ("The rig's inputs"). `WinmmBackend` is gone (its code: `5f0e1d5`). Stage R2 (the session recorder), only with a sink (`RigReader(..., sink=, classify=, clock_ns=, say=)`): every button's press and release of both devices in report order (`HidBackend.record_all()`, `changes(key)`, `recorded(key)` giving `(words, axes, why)`, `axis_value(key, name)`; the span finder `_take_span` over one run of 128 bits, `RECORD_BUTTONS`, `_ALL_BUTTONS`; a backend without `changes` gives its masks' edges), the settle window's `held` line, `found` and `lost`, axis spans (`AXIS_QUIET_SECONDS`), `rigstat` (`RIGSTAT_SECONDS`), the mute (`MUTE_EDGES`, `MUTE_WINDOW`, `MUTE_QUIET`) and the rate bound (`RECORD_BTN_RATE`), the stamps (`REPORT_NS`), `fg` a word from `classify` (`FG_WORDS`), all in `_Recording`; the recording's three functions in `_RECORD_SIGNATURES` (looked up at the first open with a sink); `take(with_seq=True)`; `status()["record"]` and `say_once` (`LEARN_FAULT`, at most 50 kinds). Without a sink the reader runs as before ("The rig's inputs", "The recording (stage R2)"). |
 | `scdash/recorder.py` | The session recorder's writer (T220's design; stage R1, "The session recorder" below): `Recorder(data_dir, log, clock, mono_ns)` with `emit(kind, mono_ns, fields)`, `open(why, head_fields)` and `close(why)` (each only an append to a deque under its own lock: never blocks, never raises), `stop()`, `join(timeout)`, `status()` (`open`, `file`, `lines`, `bytes`, `dropped`, `errors`, `refused`, `wakeups`, and since T539 `closing_written`) and `closing()` (T539: the closing state as last written); the writer thread `scdash-record`, started at the first `open()`, the only code that touches `data/record/`: one JSON-lines file per run (`run-<UTC ms>Z[-n].jsonl`, `O_EXCL`, never through a link), every line judged by its kind (`RIG_FIELDS`; the reading whitelist `TEL_*` and `keep_readings`; the page's `_page` with `PAGE_KEYS` and `BAND_KEYS`; the service kinds' `_generic` with `KEY_RE` and `WORD_RE`; `PATH_RE` for words and page texts), `tel` and `page` as changes with a keyframe, `sync` lines, the bounds and the rotation, `index.json` through `atomic_write`; since T539 every reading of the table as a value (`TEL_BALANCE`, `TEL_STEPS` with `_stepped_moved`, `TEL_CIRCLE`, `TEL_MAX`) and the `other` tree's numbers and flags under `o.` names (`keep_other`, `OTHER_*`, `TEL_OTHER_STEPS`), and the closing state (`_start_closing`, `_take`, `_end_closing`, `_read_last`, `_save_last`, `_append_closing`, `_cut_closings`; `last.json`, `closings.jsonl`, `RECORD_LAST_SECONDS`, `LAST_MAX_BYTES`, `CLOSINGS_MAX_BYTES`, `RECORD_CLOSINGS`, `KEEP`); the constants `RECORD_TAIL_SECONDS` to `RECORD_MAX_AGE_DAYS`, `RECORD_WRITE_SECONDS` (the beat), `RECORD_FAILED_WRITES` and `RECORD_COMMANDS`. Standard library only; `service`'s helpers are imported inside the writer's functions, so that the service can import this module (it does since stage R3). Since stage RC1 (ruling U126) `PAGE_KEYS` holds 29 keys: the twelve contract and cargo keys (`held`, `pinned`, `obj`, `ended`, `tally`, `brief`, `site`, `manifest`, `trades`, `bought`, `cards`, and `run`), counts, bools and the board's own words only; `PAGE_FIELDS` (40) held. |
 | `scdash/recordread.py` | The session recorder's reader (T220 stage R4, "The session recorder's reader" below): `recordings`, `find_recording` (a name or a piece of one, an exact name or stem first, the newest by default), `read_index`, `Recording` (one file read whole: its lines in `m` order, `problems` (a torn last line, unreadable lines, lines of the wrong shape (`SHAPES`), no head, no end with the index's `why` (only the writer's words, `INDEX_WHYS`, else "other"), each clock step), `steps`, `wall(m)`, `place(walls)` (a log's times in order), `to_m(wall)` (a capture), `covers(wall)`, `length_ms`, the series `tel` and `page` (band keys as `band.<k>`) that `value_at` and `changes` walk, `presses` paired with their releases, `orphans`, `axes` and `mutes` with `cut`, `rules`, `resets`, `masters`, `svcs`, `logs`, `held`, `found`, `lost`, `rigstats`, `drops`), `log_for` (the matching Game.log or backup: by the recording's `log` lines, else by time), `log_entries` (`timeline.run` cut to `LOG_FIELDS`), `captures` (Game Bar names, `CAPTURE_RE`, `TITLES`), `entries` (the merged timeline), `capture_context`, `stats`, `render_list`, `render_text`, `render_checks`, `as_json`, `command` (what `scdash.py record` prints; `tz` for the tests; `validator` for item 28), `vtol_history` (the classes whose VTOL reading went out in earlier recordings), `run_validator` and `parse_validator` (item 28: `tools/validate_actionmaps.py` as a child process, no window, 30 s, its counts line and NOTE alone kept), `SVC_WORDS`. `TEL_SHOWN` (the 44 readings a TEL line shows without `--all`: the writer's names before plan T539, fixed; `entries(..., all_names=)`). Read only. Since stage RC1 part R the log is read by `_FactReader` (the facts of `LOG_FIELDS`' new kinds, from the state before and after each event) and `SHAPES["page"]` knows RC1's keys; `PLAIN_HIDDEN` keeps "objective upserted" out of the plain printout (review T591 G1). Since stage RC2 the facts of checks K8 to K15 are `K_FIELDS`, kept only in the checks' log (`log_read`'s third value), with `TIMEOUT_REASONS`, `_log_before`, `_tracker_now`, `load_briefs` and one new printed kind, `channel_joined` ("The session recorder's reader" below). |
@@ -1876,10 +1883,13 @@ Special's Pitman by the user's rule since Dec 12, and two Overrun on the four ha
 Hofstede-S1 of PG-24), the harder
 sets for a rock that reads
 impossible cut to at most two (the first that fires nothing, if any, and the last), the mass the default
-breaks (`reach`, null while the table's `mass_proven` is not true) and a gadget; `{"mode": "hand", "setup":
-null}` (or "vehicle") for an ore no module applies to; null for an ore the table does not have or cannot
+breaks (`reach`, null while the table's `mass_proven` is not true) and a gadget (with the set its `with`
+names, the last resort since PG-28); `{"mode": "hand", "setup": null, "modes": [...], "tool": "ATLS GEO"}`
+(or "vehicle") for an ore no module applies to, `tool` the table's `tools.vehicle.name` or null (T657 stage
+W, T668); null for an ore the table does not have or cannot
 give whole. It carries no words: the page writes the line. It reads `reference/mining.json` (stage R)
-through `RefData.mining_entry`, once per run; a table that is missing, unreadable or of another build than
+through `RefData.mining_entry` and `RefData.mining_tools`, once per run; a table that is missing, unreadable or of another build than
+
 `ores.json` (`_meta.build`, read from the head of `ores.json`) gives null for every ore, and the reason is
 noted once in `RefData.loaded` ("mining (stale: built for ..., ores.json for ...)"), which `status --json`
 lists under `reference_tables`; nothing is written to `service.log`. The same three places carry it as
@@ -2374,8 +2384,11 @@ older service) draws every view as before ("No plan loaded" on Now).
   open row): one line high (`overflow: hidden`), "if impossible:" inside the first rung and "·" before the
   second; a rung the width cannot hold wraps out of sight, the last first. **The set** (`set`, a half card): the
   set alone, the rungs in the title. The title holds the whole line in words, the rungs as "breaks a rock 1.3
-  times as heavy, against Rieger-C3" (a default of two of one name reads "against two Rieger-C3"), and the gadget (the Sabir) only there. A hand ore draws "None mined by
-  hand", a vehicle ore "None mined with a ROC", and a null block or one of another shape "?" with the reason in
+  times as heavy, against Rieger-C3" (a default of two of one name reads "against two Rieger-C3"), and the gadget (the Sabir) only there: "Last resort: a Sabir on the rock, with Surge + Surge fired, breaks a rock 2.9 times as heavy." from the block's `with` (DECISIONS PG-28), "A Sabir on the rock: N times." for an older block with none. A hand ore draws "None mined by
+  hand" (title "Mined by hand (the Multi-Tool with the OreBit), or with the ATLS GEO at reduced power: no module
+  applies", the second half only when the block has a `tool`), a vehicle ore "None mined with the ATLS GEO" (the
+  block's `tool`, never a name in the page; an older block with no `tool` keeps "None mined with a ROC"; T657 plan
+  5.5, stage W, T668), and a null block or one of another shape "?" with the reason in
   the title, never the default pair in its place. On every card the line is an `.ofact` (kind
   `data-group="modules"`, 2.75 in `FACT_CUT`: after QUALITY, before the spot list) and the first column's last
   line: after SELL (and FOUND, on a card with no spots) on a full card, after BEST (or FOUND) on a half card. With
@@ -6433,6 +6446,52 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
   about 40 s: a fake source on a clock 40 times faster than the wall), beside `test_frames.py` (F1),
   `test_framecap.py` (F2), and `status`'s Frames line in `test_cli.py` (`FramesLine`, one test a state
   word, and `FramesLineOfAnInstance`).
+
+## The stats panel (T658 stage S3, 2026-12-12)
+
+The page's side of plan T658 (the service's side is `scdash/sysstats.py` in the module map, its data
+`STATE.md`, "The stats event"). The design is the Designer's option B,
+`data/design/stats/STATS.md` (git-ignored, with its mockup and captures), chosen by the user on Dec 12.
+
+- **The row.** `index.html` wraps the feed in `.botrow` with `<section class="st" id="stats">`. While
+  `service.stats.on` is not true, and always in a replay, `.botrow` is `display: contents` and the panel
+  is hidden, so the feed is the grid's item exactly as before and the page is unchanged (R14). On,
+  `renderStats` (in `render`, before the feed) sets `.app[data-stats="on"]`: the row takes the grid area
+  `feed`, its rule and fill, in two equal halves (540 / 540 portrait, 570 / 570 landscape beside the
+  terminal, 960 / 960 without).
+- **Three forms, by the conditions that set the feed's lines** (style.css, "the bottom row and the stats
+  panel"), never a size query of the panel's own: **row** by default (landscape, and a portrait frame
+  1400 px tall or less): the frame rate and the three tiles, and only where the panel is 760 px or wider
+  (landscape, terminal off, a frame 1520 px wide or more) the limit line and the table's values as items,
+  cut by whole lines; **full** in a portrait frame over 1400 px: the row is 304 px, the feed shows 10
+  lines (8 under the plan note), and the panel adds the graph, the table with its meters and the settings
+  line, which drops whole parts from its end; **line** under the rig reference's one feed line: four
+  items, those at a level first (bad, then warn), the ones that wrapped out of sight counted `+N`
+  (`stLine`, measured only in that form and only after a change). The panel keeps its size containment
+  in every form, so nothing it draws moves the row or the view above it.
+- **The event** (`source.addEventListener("stats")` in `connect`): `onStats` parses it and `drawStats`
+  writes the cells `buildStats` made once. Only changed texts, classes and `--v` values are written;
+  the graph's one `path` only when the graph changed (a gap starts a new subpath, a point alone is a
+  `h0` dot with round caps); a level's mark and word are made again only when they change. A stats
+  event touches nothing outside `#stats`: no view block, no fit, and it is not proof of life for the
+  lost-connection rule (only `state` and `keepalive` are). Every number is the service's text; the page
+  adds the labels and units. `–` for the frame rate while the game is off or the capture is off, `?` for
+  any value that should be known and is not; neither takes a level. `statsTick`, on the one-second tick:
+  no event for 3.5 s and every value is `?`, no level, the graph empty, until the next event (R19).
+- **The pop-up's row** *System stats*, Off / On after *Frame rate capture*, is a radio group like the
+  frame capture's (`SET_GROUPS.stats`, `settingsOf().stats` from `service.stats.on`; disabled in a
+  replay and with a message that has no `service.stats`). The *Stats colors* rows (the limits) are
+  stage S6's.
+- **Tests:** `tests/test_page_stats.py`: as text (R14, R17, R18, R19, R20, R21, R22) and in headless
+  Edge with a hook that sets `service.stats.on` in each state message and hands the page's own listener
+  known events (the halves and the row's height in the four frames, the forms, the 18 px floor, levels,
+  `–` / `?` and the stale rule, that an event mutates nothing outside the panel and nothing at all when
+  it repeats, the graph's gaps and dot, markup as text, and the pop-up's row writing `config.json`
+  through the real service).
+- **Measured (R8, 2026-12-12, game closed) [seen]:** one event a second for 120 s, portrait Idle with
+  the terminal's band, the browser's own counters: the panel on costs 1.15 ms a second more main-thread
+  time than off (`TaskDuration`; layout 0.35, style 0.16, script 0.16), under the plan's 2 ms. The script
+  is `.claude/scbot/notes/T671/r8_cost.py` (git-ignored).
 
 ## The base color (2026-11-28)
 

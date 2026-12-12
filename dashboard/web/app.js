@@ -85,6 +85,7 @@
     view: $("view"), host: $("view-host"),
     planNote: $("plan-note"), planNoteT: $("plan-note-t"),
     feed: $("feed"), feedList: $("feed-list"), feedEmpty: $("feed-empty"),
+    stats: $("stats"),                // the stats panel beside the feed (T658 stage S3)
   };
 
   let payload = null;                 // the last message the service sent
@@ -319,6 +320,7 @@
     const resized = liveResized;
     liveResized = null;
     if (resized) queueFit();
+    guarded("stats", statsTick);      // the stats panel's 3.5 s rule (T658 stage S3)
     if (toastUntil && Date.now() > toastUntil) hideToast();
     const wall = Date.now();
     const slept = wall - lastTickAt > 5000;   // a frozen or throttled tab: let the stream catch up first
@@ -465,6 +467,9 @@
       showOffline(false);
       render(p);
     });
+    // The stats panel's side event (T658 stage S3): drawn into the panel alone, and not proof of life (only
+    // `state` and `keepalive` are), so a service that sends stats but no keepalive still counts as hung.
+    source.addEventListener("stats", (e) => guarded("stats", () => onStats(e.data)));
     // The service's keepalive (data: its interval in seconds): proof of life, nothing to draw.
     source.addEventListener("keepalive", (e) => {
       const every = parseFloat(e.data);
@@ -529,6 +534,7 @@
     guarded("readouts", () => renderReadouts(b));   // the balance and the ship band (stage 6b-C), before the view's fit
     guarded("switcher", () => renderSwitcher(b));
     guarded("alerts", () => renderAlerts(b));
+    guarded("stats", () => renderStats(svc));   // the row split or not (T658 stage S3), before the view's fit
     guarded("feed", () => renderFeed(Array.isArray(st.feed) ? st.feed : [], svc));   // before the view: it is fitted to what is left
     guarded("plan note", () => renderPlanNote(b));
     guarded("view", () => renderView(b));
@@ -7397,6 +7403,254 @@
     else if (!noteKey && x) x.remove();
   }
 
+  // ---------------------------------------------------------------- the stats panel (T658 stage S3)
+
+  /* The panel beside the feed: the frame rate, the PC's load, temperature, power and memory, and the
+     graphics settings (the design is dashboard/data/design/stats/STATS.md, option B; the plan is T658's
+     section 10). It shows while the message's `service.stats.on` is true, never in a replay; then the
+     bottom row is split in two (.app[data-stats="on"], style.css "the bottom row and the stats panel").
+     Its data is the stream's `stats` event (dashboard/STATE.md, "The stats event"), a side event the
+     service sends about once a second; every number in it is worded by the service, and this code adds
+     only the fixed labels and units.
+     - The cells are made once and kept. An event writes only the texts, classes and `--v` values that
+       changed; the graph's path is set only when the graph did. A `stats` event draws nothing else: no
+       view block, no fit, and it is not proof of life for the lost connection (only `state` and
+       `keepalive` are). The panel's size containment keeps what it draws from moving the row.
+     - `–` is "known to be nothing" (the game is not running, the capture is off), `?` "should be known
+       and is not"; neither takes a level. With no event for STATS_STALE_MS (checked on the one-second
+       tick) every value is `?`, no level is drawn and the graph is empty, until the next event.
+     - The line form (under the rig reference) puts the items at a level first, bad then warn, and counts
+       the ones that wrapped out of sight as "+N": measured after a change, only in that form. */
+  const STATS_STALE_MS = 3500;         // no stats event for this long: every value "?"
+  const STATS_LEVEL = { ok: "lv-ok", warn: "lv-warn", bad: "lv-bad" };   // a level -> its class
+  const STATS_MARK = { warn: "warn", bad: "stop" };                       // the triangle, the octagon (PG-1)
+  const STATS_STATES = new Set(["off", "capture_off", "starting", "capturing", "no_frames", "unavailable", "failed"]);
+  const STATS_DASH_STATES = new Set(["off", "capture_off"]);              // the frame rate is "–" in these
+  const STATS_GRAPH = { w: 590, h: 100 };                                 // the graph's own units (viewBox)
+  const stp = { on: false, at: 0, stale: true, cells: null, lineKey: null, lineForm: false };
+
+  function stObj(x) { return x && typeof x === "object" && !Array.isArray(x) ? x : null; }
+  function stStr(x) { return typeof x === "string" && x ? x : null; }
+
+  /* One value: the numeral (its text, "of" a total, the unit), a meter or none, the level's mark and word. */
+  function stValue(cls, unit, withTotal, bar) {
+    const c = { cls: cls, unit: unit, fill: null, mark: null };
+    c.v = h("span");
+    c.of = h("span", "st__of");
+    c.tot = withTotal ? h("span") : null;
+    c.u = h("span", "st__u");
+    c.num = h("b", "st__num", c.v, c.of, c.tot, c.u);
+    c.meter = bar === "fill" ? meter(0) : bar === "track" ? h("i", "meter") : null;
+    c.w = h("span", "st__w");
+    return c;
+  }
+  function buildStats() {
+    const NS = "http://www.w3.org/2000/svg";
+    const line = (cls, y) => {         // the graph's top or base: a line across at y
+      const n = document.createElementNS(NS, "line");
+      n.setAttribute("class", cls);
+      n.setAttribute("x1", "0");
+      n.setAttribute("x2", String(STATS_GRAPH.w));
+      n.setAttribute("y1", String(y));
+      n.setAttribute("y2", String(y));
+      return n;
+    };
+    const x = {};
+    // the frame-rate block: its head (the key and the level's word), the numeral, "fps" or the state's words, the graph
+    x.fps = stValue("st__fps", "", false, null);
+    x.fps.num.classList.add("st__big");
+    x.fpsUnit = h("span", "", "fps");
+    x.fpsSay = h("span", "st__say");
+    x.path = document.createElementNS(NS, "path");
+    x.path.setAttribute("class", "g-line");
+    const graph = document.createElementNS(NS, "svg");
+    graph.setAttribute("viewBox", "0 0 " + STATS_GRAPH.w + " " + STATS_GRAPH.h);
+    graph.setAttribute("preserveAspectRatio", "none");
+    graph.setAttribute("aria-hidden", "true");
+    graph.append(line("g-top", 0), line("g-base", STATS_GRAPH.h), x.path);
+    x.gk = h("span", "st__gk");
+    x.graphKey = null;
+    const graphBox = h("div", "st__graph", graph, x.gk);
+    graphBox.title = "Frame rate, last 5 minutes";
+    x.fps.box = h("div", "st__fps", h("div", "st__head", h("span", "st__k", "FPS"), x.fps.w), x.fps.num,
+                  h("div", "st__side", x.fpsUnit, x.fpsSay), graphBox);
+    // the three tiles
+    const tile = (key, unit, bar) => {
+      const c = stValue("st__t", unit, false, bar);
+      c.box = h("div", "st__t", h("span", "st__k", key), c.num, c.meter, c.w);
+      return c;
+    };
+    x.temp = tile("GPU temp", "°C", "track");
+    x.gload = tile("GPU load", "%", "fill");
+    x.cload = tile("CPU load", "%", "fill");
+    // priority 2: the limit line and the table
+    x.lim = h("span", "st__lim");
+    x.low = h("b");
+    x.ms = h("b");
+    const row = (key, unit, total, bar) => {
+      const c = stValue("st__r", unit, total, bar);
+      c.box = h("div", "st__r", h("span", "st__k", key), c.num, c.meter || h("i"), c.w);
+      return c;
+    };
+    x.power = row("GPU power", "W", true, "fill");
+    x.vram = row("GPU memory", "GB", true, "fill");
+    x.mem = row("Memory", "GB", true, "fill");
+    x.cpow = row("CPU power", "W", false, null);
+    x.set = h("div", "st__set");
+    x.setKey = null;
+    // the line form's four items, in priority order; drawn at a level first
+    const item = (name, key, unit) => {
+      const c = stValue("st__i", unit, false, null);
+      c.name = name;
+      c.box = h("span", "st__i", h("span", "st__k", key), c.num, c.w);
+      return c;
+    };
+    x.items = [item("fps", "FPS", ""), item("temp", "GPU", "°C"), item("gload", "GPU", "%"), item("cload", "CPU", "%")];
+    x.line = h("div", "st__line", x.items.map((c) => c.box));
+    x.more = h("span", "st__more");
+    ui.stats.append(x.fps.box, h("div", "st__tiles", x.temp.box, x.gload.box, x.cload.box),
+                    h("div", "st__p2w", h("div", "st__sub", x.lim, h("span", "", "1% low ", x.low), h("span", "", x.ms, " ms")),
+                      h("div", "st__p2", x.power.box, x.vram.box, x.mem.box, x.cpow.box)),
+                    x.set, x.line, x.more);
+    return x;
+  }
+
+  /* `service.stats.on` from a message: the row split or not. In a replay `on` is false (the service's). */
+  function renderStats(svc) {
+    const st = svc && stObj(svc.stats);
+    const on = !!st && st.on === true && svc.mode !== "replay";
+    if (on && !stp.cells) stp.cells = buildStats();
+    if (on !== stp.on) {
+      stp.on = on;
+      if (on) ui.app.dataset.stats = "on";
+      else delete ui.app.dataset.stats;
+      show(ui.stats, on);
+      if (on) drawStats(null);         // "?" until the first event
+    }
+    if (on) stLine(false);              // the view may have gone to or from the rig reference
+  }
+  function onStats(data) {             // the stream's `stats` event
+    if (!stp.on) return;
+    let d;
+    try { d = JSON.parse(data); } catch (err) { return; }
+    if (!stObj(d) || d.v !== 1) return;
+    stp.at = Date.now();
+    drawStats(d);
+  }
+  function statsTick() {               // on the one-second tick: an old number is never shown as live
+    if (stp.on && !stp.stale && Date.now() - stp.at > STATS_STALE_MS) drawStats(null);
+  }
+
+  /* One value written: `v` is the event's {text, of, fill, level, word}, or null; `none` draws "–". */
+  function stWrite(c, v, none) {
+    const text = v ? stStr(v.text) : null;
+    const lv = text !== null && STATS_LEVEL[v.level] ? v.level : null;
+    setText(c.v, text !== null ? text : none ? "–" : "?");
+    const tot = text !== null && c.tot ? stStr(v.of) : null;
+    setText(c.of, tot !== null ? "of" : "");
+    if (c.tot) setText(c.tot, tot !== null ? tot : "");
+    setText(c.u, text !== null ? c.unit : "");
+    setClass(c.box, c.cls + (text === null ? (none ? " is-none" : " is-unk") : lv ? " " + STATS_LEVEL[lv] : ""));
+    if (c.meter && c.meter.firstChild) {
+      const fill = text !== null && num(v.fill) ? String(Math.max(0, Math.min(1, v.fill))) : "0";
+      if (c.fill !== fill) { c.fill = fill; c.meter.style.setProperty("--v", fill); }
+    }
+    const word = lv && lv !== "ok" ? stStr(v.word) : null;
+    const mark = word ? lv + "|" + word : null;
+    if (c.mark !== mark) {             // the mark and its word, made again only when they change
+      c.mark = mark;
+      c.w.textContent = "";
+      if (word) c.w.append(icon(STATS_MARK[lv]), document.createTextNode(word));
+    }
+    return lv;
+  }
+  function drawStats(d) {
+    const x = stp.cells;
+    stp.stale = !d;
+    ui.stats.classList.toggle("is-stale", !d);
+    const g = d ? stObj(d.game) : null;
+    const state = g && STATS_STATES.has(g.state) ? g.state : null;
+    const none = !!state && STATS_DASH_STATES.has(state);          // "–": known to be nothing
+    const f = state === "capturing" ? stObj(d.fps) : null;
+    const gpu = d ? stObj(d.gpu) : null, cpu = d ? stObj(d.cpu) : null;
+    // the frame rate
+    const fpsV = f ? { text: f.text, level: f.level, word: f.word } : null;
+    stWrite(x.fps, fpsV, none);
+    show(x.fpsUnit, !!f && stStr(f.text) !== null);
+    setText(x.fpsSay, state && state !== "capturing" && g ? stStr(g.word) || "" : "");
+    setText(x.lim, f ? stStr(f.limit) || "" : "");
+    setText(x.low, f && stStr(f.low) !== null ? f.low : none ? "–" : "?");
+    setText(x.ms, f && stStr(f.ms) !== null ? f.ms : none ? "–" : "?");
+    stGraph(f && d ? stObj(d.graph) : null);
+    // the system's values
+    stWrite(x.temp, gpu ? stObj(gpu.temp) : null, false);
+    stWrite(x.gload, gpu ? stObj(gpu.load) : null, false);
+    stWrite(x.cload, cpu ? stObj(cpu.load) : null, false);
+    stWrite(x.power, gpu ? stObj(gpu.power) : null, false);
+    stWrite(x.vram, gpu ? stObj(gpu.vram) : null, false);
+    stWrite(x.mem, d ? stObj(d.mem) : null, false);
+    stWrite(x.cpow, cpu ? stObj(cpu.power) : null, false);
+    stSettings(d ? stObj(d.settings) : null);
+    // the line form's items: the same values
+    const vals = { fps: fpsV, temp: gpu ? stObj(gpu.temp) : null, gload: gpu ? stObj(gpu.load) : null, cload: cpu ? stObj(cpu.load) : null };
+    for (const c of x.items) c.level = stWrite(c, vals[c.name], c.name === "fps" && none);
+    stLine(true);
+  }
+  /* The graph: one path, a gap where a bucket had no row, a point alone a dot (a zero-length segment with
+     round caps); set only when the graph changed. The top's value at the right. */
+  function stGraph(gr) {
+    const x = stp.cells;
+    const pts = gr && Array.isArray(gr.fps) ? gr.fps : null;
+    const top = gr && num(gr.top) && gr.top > 0 ? gr.top : null;
+    const key = pts && top !== null ? top + ":" + pts.join(",") : "";
+    if (key === x.graphKey) return;
+    x.graphKey = key;
+    let path = "";
+    if (key) {
+      const step = pts.length > 1 ? STATS_GRAPH.w / (pts.length - 1) : 0;
+      const at = (v) => Math.round(10 * STATS_GRAPH.h * (1 - Math.max(0, Math.min(1, v / top)))) / 10;
+      let run = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const v = pts[i];
+        if (!num(v)) { run = 0; continue; }
+        path += (run ? "L" : "M") + Math.round(10 * i * step) / 10 + " " + at(v);
+        run += 1;
+        if (run === 1 && !num(pts[i + 1])) path += "h0";
+      }
+    }
+    x.path.setAttribute("d", path);
+    setText(x.gk, key ? String(top) : "");
+  }
+  function stSettings(s) {             // the settings line: its parts as text, whole; "Settings ?" when unreadable
+    const x = stp.cells;
+    const parts = s && Array.isArray(s.parts) ? s.parts.filter((p) => stStr(p) !== null) : [];
+    const key = parts.length ? JSON.stringify(parts) : "";
+    if (key === x.setKey) return;
+    x.setKey = key;
+    x.set.textContent = "";
+    for (const p of parts.length ? parts : ["Settings ?"]) x.set.appendChild(h("span", "", p));
+    setClass(x.set, "st__set" + (parts.length ? "" : " is-unk"));
+  }
+  /* The line form: the items at a level first (bad, then warn), the rest in priority order; those that
+     wrapped out of sight counted "+N". Measured only in that form and only after something it shows
+     changed (`changed` false: a message, which measures only when the form just began). */
+  function stLine(changed) {
+    const x = stp.cells;
+    const form = ui.app.dataset.view === "reference" && ui.app.dataset.rigFeed === "1";
+    const began = form && !stp.lineForm;
+    stp.lineForm = form;
+    if (!form) { setText(x.more, ""); stp.lineKey = null; return; }
+    const rank = (c) => (c.level === "bad" ? 0 : c.level === "warn" ? 1 : 2);
+    const order = x.items.map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((a) => a[2]);
+    order.forEach((c, i) => { if (x.line.children[i] !== c.box) x.line.insertBefore(c.box, x.line.children[i] || null); });
+    const key = order.map((c) => c.name + c.v.textContent + c.box.className + c.mark).join("|");
+    if (!began && (!changed || key === stp.lineKey)) return;
+    stp.lineKey = key;
+    const first = order[0].box.offsetTop;
+    const out = order.filter((c) => c.box.offsetTop !== first).length;
+    setText(x.more, out ? "+" + out : "");
+  }
+
   // ---------------------------------------------------------------- the desk panel
 
   function buildPanel() {
@@ -7511,7 +7765,7 @@
      (writeFitNote hands on the frame's percentage) and when the browser's scheme changes. */
   const SET_HOLD_MS = 15000;           // a choice saved and not picked up yet keeps its control busy at most this long
   const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", controls: "page.controls", terminal: "terminal.enabled",
-                       frames: "frames.enabled" };   // radio name -> key (frames: T619 stage F3)
+                       frames: "frames.enabled", stats: "stats.enabled" };   // radio name -> key (frames: T619 stage F3; stats: T658 stage S3)
   // The Claude terminal's help line (stage S4, "What the user sees"): the user's to change. Both "on"
   // wordings say that Off ends Claude's conversation at once, and where it is kept: there is no other
   // warning (no confirmation, the user's answer).
@@ -7532,6 +7786,11 @@
     what: "Measures the game's frame rate while you play and reads it per place when you quit. Kept on this PC.",
     replay: "No frame capture in a replay.",
   };
+  // The stats panel's help line (T658 stage S3, the plan's words).
+  const SET_ST_HELP = {
+    what: "Live frame rate, load, temperature and power beside the Events feed. Samples once a second while a dashboard window is open.",
+    replay: "No system stats in a replay.",
+  };
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
   // typed, and the service decides (theme.parse_base).
@@ -7548,6 +7807,7 @@
     ctlErr: $("set-ctl-err"), ctlHelp: $("set-ctl-help"),
     termErr: $("set-term-err"), termHelp: $("set-term-help"),
     frErr: $("set-fr-err"), frHelp: $("set-fr-help"),
+    stErr: $("set-st-err"), stHelp: $("set-st-help"),
   };
   let setNow = null;                  // what the last message says the service runs with (settingsOf), or null
   let setTyped = false;               // the color field holds text typed and not applied
@@ -7561,14 +7821,14 @@
   let setGoing = null;                // {key, value}: the choice on its way, from the click until its control is free
   const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout",
                       "page.controls": "Rig controls", "terminal.enabled": "Claude terminal",
-                      "frames.enabled": "Frame rate capture" };   // in the toast
+                      "frames.enabled": "Frame rate capture", "stats.enabled": "System stats" };   // in the toast
 
   /* The six settings (frames.enabled since T619 stage F3) and what the service made of the base, from a message; its mode (a replay has
      no terminal). The terminal's switch is `service.terminal`, a boolean (stage S4): a message without
      one is not used. The Rig controls' word is `service.page.controls`: only "hide" reads as Hide, a
      message without it reads as Show (plan DX §5.8; the page's own copy is ctlWord, set in applyPage). */
   function settingsOf(svc) {
-    const th = svc && svc.theme, pg = svc && svc.page, fr = svc && svc.frames;
+    const th = svc && svc.theme, pg = svc && svc.page, fr = svc && svc.frames, ss = svc && svc.stats;
     if (!th || typeof th !== "object" || !pg || typeof pg !== "object") return null;
     if (typeof th.base !== "string" || !SET_BASE.test(th.base)) return null;
     if (!["dark", "light", "system"].includes(th.appearance) || !ORIENTS.has(pg.orientation)) return null;
@@ -7579,7 +7839,9 @@
              terminal: svc.terminal ? "on" : "off", live: svc.mode === "live",
              // T619 stage F3: `service.frames`, {on, state, text}; a message without it leaves the row disabled
              frames: fr && typeof fr.on === "boolean" ? (fr.on ? "on" : "off") : null,
-             framesText: fr && typeof fr.text === "string" ? fr.text : null };
+             framesText: fr && typeof fr.text === "string" ? fr.text : null,
+             // T658 stage S3: `service.stats.on`; a message without it leaves the row disabled
+             stats: ss && typeof ss === "object" && typeof ss.on === "boolean" ? (ss.on ? "on" : "off") : null };
   }
   function typedColor(text) {         // [r, g, b] the field's text reads as, or null
     let m = SET_TRIPLE.exec(text) || SET_RGB.exec(text);
@@ -7599,12 +7861,12 @@
   }
   function lineOf(key) {
     return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : key === "terminal.enabled" ? sp.termErr
-      : key === "page.controls" ? sp.ctlErr : key === "frames.enabled" ? sp.frErr : sp.layErr;
+      : key === "page.controls" ? sp.ctlErr : key === "frames.enabled" ? sp.frErr : key === "stats.enabled" ? sp.stErr : sp.layErr;
   }
   function settingNow(key) {
     return !setNow ? null : key === "theme.base" ? setNow.base : key === "theme.appearance" ? setNow.appearance
       : key === "terminal.enabled" ? setNow.terminal : key === "page.controls" ? setNow.controls
-      : key === "frames.enabled" ? setNow.frames : setNow.orientation;
+      : key === "frames.enabled" ? setNow.frames : key === "stats.enabled" ? setNow.stats : setNow.orientation;
   }
   function radios(name) {
     return Array.from(sp.dlg.querySelectorAll('input[type="radio"][name="' + name + '"]'));
@@ -7635,8 +7897,8 @@
     const waiting = setWait ? setWait.key : setGoing ? setGoing.key : null;
     for (const name of Object.keys(SET_GROUPS)) {
       const key = SET_GROUPS[name];
-      const replay = (key === "terminal.enabled" || key === "frames.enabled") && !!setNow && !setNow.live;
-      const none = key === "frames.enabled" && !!setNow && setNow.frames === null;   // an older service: no switch to show
+      const replay = (key === "terminal.enabled" || key === "frames.enabled" || key === "stats.enabled") && !!setNow && !setNow.live;
+      const none = !!setNow && ((key === "frames.enabled" && setNow.frames === null) || (key === "stats.enabled" && setNow.stats === null));   // an older service: no switch to show
       for (const r of radios(name)) {
         if (waiting !== key && setNow) r.checked = r.value === settingNow(key);
         r.disabled = lost || waiting === key || replay || none;
@@ -7683,6 +7945,7 @@
     if (setNow) setText(sp.ctlHelp, SET_CTL_HELP[setNow.controls]);   // the word in force, not the click
     writeSetTerm();
     writeSetFrames();
+    writeSetStats();
   }
   /* The frame capture's help line (T619 stage F3): what it does, and while it is on, the state the
      message words (`service.frames.text`); in a replay, that a replay captures nothing. */
@@ -7691,6 +7954,11 @@
     if (!setNow.live) { setText(sp.frHelp, SET_FR_HELP.replay); return; }
     const state = setNow.frames === "on" && setNow.framesText ? " " + setNow.framesText + "." : "";
     setText(sp.frHelp, SET_FR_HELP.what + state);
+  }
+  /* The stats panel's help line (T658 stage S3): what it does; in a replay, that a replay has none. */
+  function writeSetStats() {
+    if (!setNow) return;
+    setText(sp.stHelp, setNow.live ? SET_ST_HELP.what : SET_ST_HELP.replay);
   }
   function writeSetLayout() {         // the layout's help line, and the amber note when the frame is drawn to fit
     if (!setNow) return;
@@ -7729,7 +7997,7 @@
     setOpener = e && e.currentTarget ? e.currentTarget : sp.gear;
     setTyped = false;
     sp.field.removeAttribute("aria-invalid");
-    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr]) if (!setSaved || el !== setSaved.line) say(el, null);
+    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr, sp.stErr]) if (!setSaved || el !== setSaved.line) say(el, null);
     fillSettings();
     sp.dlg.showModal();
     sp.gear.setAttribute("aria-expanded", "true");

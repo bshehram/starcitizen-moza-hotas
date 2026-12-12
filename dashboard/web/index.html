@@ -130,12 +130,18 @@
   <!-- Stage P4b: the ore table or the place chooser as a layer over the view region (page state, not a view). -->
   <section class="layer" id="layer" aria-label="Ores" hidden></section>
 
+  <!-- T658 stage S3: the bottom row. The stats panel is off (service.stats.on false, a replay): the row is
+       `display: contents` and the feed is the grid's item as it always was. On (.app[data-stats="on"]): the row
+       takes the grid area, the feed its left half and the panel (#stats, filled by app.js) its right. -->
+  <div class="botrow" id="botrow">
   <section class="feed" id="feed" aria-label="Events">
     <h2 class="cap feed__title">Events</h2>
     <p class="plan-note" id="plan-note" hidden><svg class="i"><use href="#i-warn"/></svg><span id="plan-note-t"></span></p>
     <ol id="feed-list"></ol>
     <p class="feed__empty" id="feed-empty">No events yet</p>
   </section>
+  <section class="st" id="stats" aria-label="System and game stats" hidden></section>
+  </div>
 
   <!-- The Claude terminal (stage 4b-D): app.js fills it only when the page was served with the terminal
        on, in live mode. The bar: the mark (a green check while Claude runs), the folder, where the
@@ -251,6 +257,16 @@
       </div>
       <p class="set__msg" id="set-fr-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-fr-err-t"></span></p>
       <p class="set__help" id="set-fr-help"></p>
+    </section>
+    <!-- T658 stage S3: the stats panel on or off, applied on the click as the frame capture is (no reload). -->
+    <section class="set__part" aria-labelledby="set-st-h">
+      <h3 class="cap" id="set-st-h">System stats</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-st-h">
+        <label class="seg__b"><input type="radio" name="stats" value="off"><span>Off</span></label>
+        <label class="seg__b"><input type="radio" name="stats" value="on"><span>On</span></label>
+      </div>
+      <p class="set__msg" id="set-st-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-st-err-t"></span></p>
+      <p class="set__help" id="set-st-help"></p>
     </section>
     <footer class="set__foot">
       <p class="set__where">Kept by the dashboard service in data/config.json. Every open dashboard window follows.</p>
