@@ -3059,5 +3059,226 @@ class TestShotWidths(unittest.TestCase):
             self.assertEqual(gp.main(["shots", "--widths", "100"]), 2)
 
 
+class TestOreLoadout(Base):
+    """T666 (plan T657 5.4, L4 to L7): the ore-loadout block, from the fixture's invented mining.json."""
+
+    def table(self, name):
+        return json.loads((self.paths.ref / f"{name}.json").read_text(encoding="utf-8"))
+
+    def put(self, name, data):
+        (self.paths.ref / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def edit(self, name, change):
+        d = self.table(name)
+        change(d)
+        self.put(name, d)
+
+    def block(self, arg):
+        return gp.b_ore_loadout(gp.Ctx(self.state(), self.paths, self.page()), arg)
+
+    def rows(self, arg):
+        """[(label, value as text with marks as [word])] and the note, of the block as written."""
+        from html import unescape
+        b = unescape(self.block(arg))
+        out = []
+        for label, value in re.findall(r'<tr><th scope="row">(.*?)</th><td>(.*?)</td></tr>', b):
+            value = re.sub(r'<span class="k [a-z]+">(.*?)</span>', r"[\1]", value)
+            out.append((label, re.sub(r"<(?!br)[^>]+>", "", value)))
+        note = re.search(r'<p class="note">(.*?)</p>', b, re.S).group(1)
+        return out, re.sub(r'<span class="k [a-z]+">(.*?)</span>', r"[\1]", note)
+
+    def test_s1_a_ship_ore(self):
+        self.edit("mining", lambda d: d.pop("flown"))
+        rows, note = self.rows("Ferrite")
+        self.assertEqual([r[0] for r in rows], ["Mine it with", "Modules", "If a rock reads impossible"])
+        self.assertEqual(rows[0][1], "Test Hauler, Test Laser [you]")
+        self.assertEqual(rows[1][1], "Kestrel + Kestrel [you]")
+        self.assertEqual(rows[2][1], "Overrun + Overrun (always on, crafted): a rock 1.3 times as heavy [worked out]<br>"
+                                     "Flare + Flare, fired: a rock 2.3 times as heavy [worked out]")
+        self.assertIn("a resistance of 0.52, so the laser keeps 35 % of its power on it; instability 300; the green window "
+                      "is 7.3 % of the bar with this pair [game] [worked out].", note)
+        self.assertIn("the mass a set breaks is not confirmed in play.", note)
+        self.edit("mining", lambda d: d.update(mass_proven=True))
+        self.assertNotIn("not confirmed in play", self.rows("Ferrite")[1])
+        self.assertIn('<h4>Recommended loadout</h4>', self.block("Ferrite"))
+
+    def test_s2_the_gadget_comes_last(self):
+        self.edit("mining", lambda d: d["ores"]["Ferrite"].update(gadget={"name": "Wedge", "ratio": 4.04, "with": ["Flare", "Flare"]}))
+        rows, _ = self.rows("Ferrite")
+        labels = [r[0] for r in rows]
+        self.assertEqual(labels, ["Mine it with", "Modules", "If a rock reads impossible", "Last resort", "Your report"])
+        self.assertEqual(rows[3][1], "a Wedge on the rock, with Flare + Flare fired: a rock 4.0 times as heavy [worked out]")
+        self.edit("mining", lambda d: d["ores"]["Ferrite"].update(harder=[], gadget={"name": "Wedge", "ratio": 1.9, "with": ["Kestrel", "Kestrel"]}))
+        rows, _ = self.rows("Ferrite")
+        self.assertEqual(rows[2][1], "no set of the rule reaches further than this one [worked out]")
+        self.assertEqual(rows[3][1], "a Wedge on the rock, with Kestrel + Kestrel: a rock 1.9 times as heavy [worked out]")
+
+    def test_trip_the_pair_for_a_trip_named_with_the_default(self):
+        def trip(d):
+            d["ores"]["Ferrite"].update(trip=True, resistance=0.7, harder=[{"modules": ["Flare", "Flare"], "ratio": 1.66, "fire": ["Flare", "Flare"]}])
+            d["ores"]["Ferrite"]["setup"]["modules"] = ["Overrun", "Overrun"]
+        self.edit("mining", trip)
+        rows, note = self.rows("Ferrite")
+        self.assertEqual(rows[1][1], "Overrun + Overrun (crafted), fitted for a trip to this ore; your default is Kestrel + Kestrel [you · Jan 2]")
+        self.assertEqual(rows[2][1], "Flare + Flare, fired: a rock 1.7 times as heavy [worked out]")
+        self.assertIn("the laser keeps 13 % of its power on it", note)   # 12.5, half up
+        self.assertIn("Under 25 % of its power, the rule fits the pair for a trip.", note)
+
+    def test_s3_the_report_and_its_day(self):
+        p = self.built()
+        b = blk(p, "ore-loadout Ferrite").group(0)
+        self.assertIn('<th scope="row">Your report</th><td>Mined in the test field with two Kestrel: no damage to the hauler. '
+                      '<span class="k you">you · Jan 2</span></td>', b)
+        self.assertIn('<b>Kestrel + Kestrel</b> <span class="k you">you · Jan 2</span>', b)
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+
+    def test_s4_a_vehicle_ore(self):
+        self.edit("ores", lambda d: d["ores"]["Glimmer"].update(modes=["vehicle"], found=[dict(d["ores"]["Glimmer"]["found"][0], mode="vehicle")]))
+        rows, note = self.rows("Glimmer")
+        self.assertEqual(rows, [("Mine it with", "Test Suit, Test Suit Laser at full power [game] [ref · CIG Q&A · Mar 2025]"),
+                                ("Modules", "none fits this laser [game]")])
+        self.assertEqual(note, "Not tried in play yet. The records hold no mass for this rock, so whether the laser breaks every one is not worked out.")
+        self.edit("mining", lambda d: d["tools"]["vehicle"].update(slots=2))
+        rows, note = self.rows("Glimmer")
+        self.assertEqual(rows[-1], ("Modules", "?"))
+        self.assertIn("Not worked out: the module table gives the Test Suit Laser module ports a player can use", note)
+
+    def test_s5_a_hand_ore_on_open_ground_in_the_order_of_hand_first(self):
+        rows, note = self.rows("Glimmer")
+        multi = "Test Multi-Tool with the Test Head (beam 0.05) [game]"
+        suit = "Test Suit with its power reduced (beam 0.12) [game] [worked out] [ref · CIG Q&A · Mar 2025]"
+        self.assertEqual(rows, [("Mine it with", multi), ("Or", suit), ("Modules", "none [game]")])
+        self.assertEqual(note, "Not tried in play yet. The suit’s laser has a wider window (+35 %) and more instability (+20 %) "
+                               "than the hand tool [game]. Which control reduces the suit’s power was not read.")
+        self.edit("mining", lambda d: d["tools"].update(hand_first="vehicle"))
+        self.assertEqual(self.rows("Glimmer")[0][:2], [("Mine it with", suit), ("Or", multi)])
+
+    def test_s6_a_hand_ore_found_only_inside_or_nowhere(self):
+        self.edit("ores", lambda d: d["ores"]["Glimmer"]["found"][0].update(inside=["cave"]))
+        rows, note = self.rows("Glimmer")
+        self.assertEqual(rows, [("Mine it with", "Test Multi-Tool with the Test Head (beam 0.05) [game]"), ("Modules", "none [game]")])
+        self.assertEqual(note, "Not tried in play yet. The Test Suit mines hand rocks too [ref · CIG Q&A · Mar 2025]; whether the "
+                               "suit reaches a rock inside a cave is not known.")
+        self.edit("ores", lambda d: d["ores"]["Glimmer"].update(found=[]))
+        self.assertEqual(self.rows("Glimmer")[1], "Not tried in play yet. The Test Suit mines hand rocks too [ref · CIG Q&A · Mar 2025].")
+
+    def test_s7_an_ore_of_both_classes(self):
+        rows, note = self.rows("Carbide-Pure")
+        self.assertEqual([r[0] for r in rows], ["Larger rocks", "Hand rocks", "Modules"])
+        self.assertEqual(note.count("Not tried in play yet."), 1)
+        self.assertIn("The records hold no mass for the larger rocks", note)
+        self.edit("ores", lambda d: d["ores"]["Carbide (Pure)"].update(found=[{"spot": "x", "name": "X", "mode": "hand", "share": 1, "rock": "R"},
+                                                                              {"spot": "y", "name": "Y", "mode": "vehicle", "share": 1, "rock": "S", "inside": ["cave"]}]))
+        rows, note = self.rows("Carbide-Pure")
+        self.assertEqual([r[0] for r in rows], ["Larger rocks", "Hand rocks", "Or", "Modules"])
+        self.assertTrue(note.endswith("Whether the suit reaches a rock inside a cave is not known."), note)
+
+    def test_s8_never_the_default_in_place_of_an_answer(self):
+        cases = [(lambda d: d["ores"].pop("Ferrite"), "Not worked out: the module table has no entry for this ore."),
+                 (lambda d: d["ores"]["Ferrite"]["setup"].update(modules="Kestrel"),
+                  "Not worked out: the module table’s entry for this ore cannot be read whole (setup holds no modules or no window)."),
+                 (lambda d: d["ores"]["Ferrite"]["harder"][0].pop("ratio"), "cannot be read whole (a set of harder lacks"),
+                 (lambda d: d["flown"]["Ferrite"].update(when="soon"), "cannot be read whole (the report in flown lacks"),
+                 (lambda d: d["_meta"].update(build="9.9"), "Not worked out: the module table is from build 9.9, the ore table from build 1.0.0.1.")]
+        for change, words in cases:
+            with self.subTest(words=words):
+                self.fresh()
+                self.edit("mining", change)
+                rows, note = self.rows("Ferrite")
+                self.assertEqual(rows, [("Mine it with", "Test Hauler, Test Laser [you]"), ("Modules", "?")])
+                self.assertIn(words, note.replace("'", "’"))
+                self.assertNotIn("Kestrel", self.block("Ferrite"))
+        self.fresh()
+        self.edit("mining", lambda d: d["tools"]["ship"].pop("laser_name"))
+        self.assertEqual(self.rows("Ferrite")[0], [("Modules", "?")])
+        self.fresh()
+        self.edit("mining", lambda d: d["_meta"].update(build="9.9"))
+        rows, note = self.rows("Glimmer")
+        self.assertEqual(rows, [("Mine it with", "?"), ("Modules", "?")])
+        self.assertNotIn("Test Multi-Tool", self.block("Glimmer"))
+        self.fresh()
+        self.edit("mining", lambda d: d["tools"].pop("hand"))
+        self.assertIn("Not worked out: the module table’s tools cannot be read whole.", self.rows("Glimmer")[1])
+
+    def test_l7_every_name_comes_from_the_table(self):
+        def rename(d):
+            d["ores"]["Ferrite"]["setup"]["modules"] = ["Zed-1", "Zed-2"]
+            d["ores"]["Ferrite"]["harder"] = [{"modules": ["Yod", "Yod"], "ratio": 1.5, "fire": ["Yod"]}]
+            d["tools"]["ship"].update(name="Other Ship", laser_name="Other Laser")
+            d["tools"]["hand"]["name"] = "Other Hand Tool"
+            d["tools"]["vehicle"]["name"] = "Other Suit"
+        self.edit("mining", rename)
+        p = self.built()
+        b = blk(p, "ore-loadout Ferrite").group(0)
+        self.assertIn("Other Ship, Other Laser", b)
+        self.assertIn("<b>Zed-1 + Zed-2</b>", b)
+        self.assertIn("Yod + Yod, Yod fired: a rock 1.5 times as heavy", b)
+        self.assertIn("Other Hand Tool", blk(p, "ore-loadout Glimmer").group(0))
+        self.assertIn("Other Suit with its power reduced", blk(p, "ore-loadout Glimmer").group(0))
+        import io
+        import tokenize
+        names = ("Rieger", "Surge", "Sabir", "ATLS", "GEO", "Pitman", "Golem", "Lawson", "OreBit", "Multi-Tool", "Kestrel")
+        with open(TOOL, "rb") as f:
+            for tok in tokenize.tokenize(f.readline):
+                if tok.type == tokenize.STRING:
+                    hit = [n for n in names if n in tok.string]
+                    self.assertFalse(hit, f"gameplan.py line {tok.start[0]} types {hit} in a string")
+
+    def test_l4_cards_adds_the_pair_and_check_wants_it(self):
+        p = self.page()
+        for ore in ("Ferrite", "Glimmer", "Carbide-Pure"):
+            p = p[:blk(p, f"ore-loadout {ore}").start()] + p[blk(p, f"ore-loadout {ore}").end():]
+        self.set_page(p)
+        self.fails_with("the ore card #ore-glimmer needs ore-loadout Glimmer once")
+        self.log = []
+        self.assertEqual(gp.cards(self.paths, self.out), 0, "\n".join(self.log))
+        new = self.page()
+        for ore in ("Ferrite", "Glimmer", "Carbide-Pure"):
+            places, load, facts = (new.index(f"<!-- gp:begin {n} {ore} -->") for n in ("ore-places", "ore-loadout", "ore-facts"))
+            self.assertLess(places, load)
+            self.assertLess(load, facts)
+            self.assertIn(f"<!-- gp:end ore-loadout {ore} -->\n", new)
+        added = re.compile(r"[ ]*<!-- gp:(?:begin|end) ore-loadout [A-Za-z-]+ -->\n")
+        for sid in ("ferrite", "glimmer", "carbide-pure"):
+            self.assertEqual(added.sub("", TestCardsCommand.card_text(new, sid)), TestCardsCommand.card_text(p, sid), sid)
+        self.log = []
+        self.assertEqual(gp.cards(self.paths, self.out), 0)
+        self.assertIn("cards: nothing to do: every ore has its card, in its group", self.log)
+        self.assertEqual(self.build(), 0, "\n".join(self.log))
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+
+    def test_l4_places_and_loadout_both_missing_land_in_order(self):
+        p = self.page()
+        for n in ("ore-places", "ore-loadout"):
+            m = blk(p, f"{n} Carbide-Pure")
+            p = p[:m.start()] + p[m.end():]
+        self.set_page(p)
+        self.assertEqual(gp.cards(self.paths, self.out), 0, "\n".join(self.log))
+        new = self.page()
+        order = [new.index(f"<!-- gp:begin {n} Carbide-Pure -->") for n in ("ore-places", "ore-loadout", "ore-facts")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("        <!-- gp:begin ore-loadout Carbide-Pure -->\n        <!-- gp:end ore-loadout Carbide-Pure -->\n", new)
+        self.fresh()
+        p = self.page()
+        m = blk(p, "ore-places Glimmer")
+        self.set_page(p[:m.start()] + p[m.end():])
+        self.assertEqual(gp.cards(self.paths, self.out), 0, "\n".join(self.log))
+        new = self.page()
+        order = [new.index(f"<!-- gp:begin {n} Glimmer -->") for n in ("ore-places", "ore-loadout", "ore-facts")]
+        self.assertEqual(order, sorted(order), "ore-places goes before an ore-loadout already there")
+        shell = gp.card_shell("Azurite", {"modes": ["ship"]})
+        self.assertLess(shell.index("ore-places Azurite"), shell.index("ore-loadout Azurite"))
+        self.assertLess(shell.index("gp:end ore-loadout Azurite"), shell.index("ore-facts Azurite"))
+
+    def test_the_module_table_is_a_page_table(self):
+        said = []
+        self.assertNotIn("mining", gp._stale_tables(self.paths, "1.0.0.1", said.append, gp.DASHBOARD_TABLES))
+        self.edit("mining", lambda d: d["_meta"].update(build="9.9"))
+        self.assertIn("mining", gp._stale_tables(self.paths, "1.0.0.1", said.append, gp.DASHBOARD_TABLES))
+        (self.paths.ref / "mining.json").unlink()
+        self.assertNotEqual(self.build(), 0)
+        self.assertTrue(any("mining.json" in line for line in self.log), self.log)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

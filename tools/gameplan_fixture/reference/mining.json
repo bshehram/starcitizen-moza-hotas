@@ -1,0 +1,150 @@
+{
+ "_meta": {
+  "build": "1.0.0.1",
+  "generated": "2027-01-01",
+  "lookup": "Test fixture: an invented module table in the shape of dashboard/reference/mining.json (plan T657 5.3); every name and figure is made up."
+ },
+ "laser": {
+  "record": "Test_Laser_S1",
+  "name": "Test Laser",
+  "power": 1000,
+  "resistance": 25,
+  "slots": 2
+ },
+ "rule": {
+  "default": [
+   "Kestrel",
+   "Kestrel"
+  ],
+  "harder": [
+   [
+    "Overrun",
+    "Overrun"
+   ],
+   [
+    "Flare",
+    "Flare"
+   ]
+  ],
+  "trip": {
+   "modules": [
+    "Overrun",
+    "Overrun"
+   ],
+   "under": 0.25
+  },
+  "gadget": {
+   "name": "Wedge",
+   "record": "Test_Gadget",
+   "resistance": -50,
+   "under": 0.25
+  }
+ },
+ "tools": {
+  "ship": {
+   "name": "Test Hauler",
+   "record": "TEST_Hauler",
+   "laser": "Test_Laser_S1",
+   "laser_name": "Test Laser"
+  },
+  "vehicle": {
+   "name": "Test Suit",
+   "record": "TEST_Suit",
+   "laser": "Test_Suit_Laser",
+   "laser_name": "Test Suit Laser",
+   "power": 0.6,
+   "resistance": -30,
+   "instability": 20,
+   "window": 35,
+   "rate": 0,
+   "slots": 0,
+   "low_power": {
+    "record": "Test_Suit_Module",
+    "factor": 0.2
+   }
+  },
+  "hand": {
+   "name": "Test Multi-Tool with the Test Head",
+   "record": "test_multitool",
+   "head": "test_multitool_head",
+   "power": 0.05
+  },
+  "hand_first": "hand"
+ },
+ "flown": {
+  "Ferrite": {
+   "when": "2027-01-02",
+   "text": "Mined in the test field with two Kestrel: no damage to the hauler."
+  }
+ },
+ "target_mass": 12000,
+ "mass_proven": false,
+ "ores": {
+  "Ferrite": {
+   "bare_reach": 4000,
+   "computed": {
+    "target_mass": 12000,
+    "modules": [
+     "Flare",
+     "Flare"
+    ]
+   },
+   "gadget": null,
+   "harder": [
+    {
+     "modules": [
+      "Overrun",
+      "Overrun"
+     ],
+     "ratio": 1.26,
+     "fire": null
+    },
+    {
+     "modules": [
+      "Flare",
+      "Flare"
+     ],
+     "ratio": 2.31,
+     "fire": [
+      "Flare",
+      "Flare"
+     ]
+    }
+   ],
+   "instability": 300,
+   "mode": "ship",
+   "resistance": 0.52,
+   "rock": "TestRock_Ferrite",
+   "setup": {
+    "modules": [
+     "Kestrel",
+     "Kestrel"
+    ],
+    "reach": 6000,
+    "reach_active": null,
+    "seconds": 30,
+    "window_pct": 7.3,
+    "fire": null
+   },
+   "trip": false,
+   "window_pct": 7.3
+  },
+  "Glimmer": {
+   "gadget": null,
+   "mode": "hand",
+   "modes": [
+    "hand"
+   ],
+   "setup": null
+  },
+  "Carbide (Pure)": {
+   "gadget": null,
+   "mode": "hand",
+   "modes": [
+    "hand",
+    "vehicle"
+   ],
+   "setup": null
+  }
+ }
+}

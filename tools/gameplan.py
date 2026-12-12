@@ -1592,6 +1592,215 @@ def b_ore_places(ctx, arg):
             f'  <p class="note">{" ".join(notes)}</p>\n</div>')
 
 
+# ====================================================================== the recommended loadout (plan T657 5.4)
+# Every name the block prints comes from dashboard/reference/mining.json (its `tools`, `rule`, each ore's sets); this
+# list is the one exception, since no table says where a module is sold [ref: UEX rows of Sep to Nov 2026, plan T544 3.1].
+CRAFTED = ("Overrun", "Deluge", "Clearcut")
+QA_MARK = ("ref", "CIG Q&A", "Mar 2025")       # starcitizen.tools/Comm-Link:Q&A_-_Argo_ATLS_GEO, read Dec 12 (plan T657 3.5)
+INSIDE_PLACE = {"cave": "a cave", "station": "a station"}     # ores.json found `inside`; anything else: "a place"
+
+
+def _names(v):
+    return isinstance(v, list) and bool(v) and all(isinstance(x, str) and x.strip() for x in v)
+
+
+def _text(v):
+    return isinstance(v, str) and bool(v.strip())
+
+
+def _pair(mods):
+    return " + ".join(mods)
+
+
+def _loadout_entry_fault(mining, ore, e):
+    """What keeps a ship ore's entry of mining.json from being read whole, or None."""
+    if not isinstance(e, dict):
+        return "it is not an object"
+    if e.get("mode") != "ship":
+        return f'its mode is {e.get("mode")!r}, not "ship"'
+    for k in ("resistance", "instability"):
+        if not _number(e.get(k)):
+            return f"{k} is not a number"
+    setup = e.get("setup")
+    if not isinstance(setup, dict) or not _names(setup.get("modules")) or not _number(setup.get("window_pct")):
+        return "setup holds no modules or no window"
+    if not isinstance(e.get("harder"), list):
+        return "harder is not a list"
+    for r in e["harder"]:
+        if not isinstance(r, dict) or not _names(r.get("modules")) or not _positive(r.get("ratio")) \
+                or not (r.get("fire") is None or _names(r.get("fire"))):
+            return "a set of harder lacks its modules, its ratio or its fire list"
+    g = e.get("gadget")
+    if g is not None and (not isinstance(g, dict) or not _text(g.get("name")) or not _positive(g.get("ratio")) or not _names(g.get("with"))):
+        return "gadget lacks its name, its ratio or its set"
+    if e.get("trip", False) not in (True, False):
+        return "trip is not true or false"
+    if e.get("trip") and not _names((mining.get("rule") or {}).get("default") if isinstance(mining.get("rule"), dict) else None):
+        return "the rule names no default set"
+    if not _number((mining.get("laser") or {}).get("resistance") if isinstance(mining.get("laser"), dict) else None):
+        return "the laser has no resistance figure"
+    f = (mining.get("flown") or {}).get(ore) if isinstance(mining.get("flown"), dict) else None
+    if f is not None and (not isinstance(f, dict) or not _text(f.get("text")) or not _day(f.get("when"))):
+        return "the report in flown lacks its text or its date"
+    return None
+
+
+def _tool(tools, cls, keys):
+    """tools[cls] when it holds every key of `keys` (a name: text; anything else: a number), else None."""
+    t = tools.get(cls) if isinstance(tools, dict) else None
+    if not isinstance(t, dict):
+        return None
+    for k in keys:
+        if not (_text(t.get(k)) if k in ("name", "laser_name") else _number(t.get(k))):
+            return None
+    return t
+
+
+def _rung(r):
+    """'A + A, fired', 'B + B (always on, crafted)': a set of the rule's ladder, in words."""
+    mods, fire = r["modules"], r.get("fire") or []
+    crafted = all(m in CRAFTED for m in mods)
+    if not fire:
+        return _pair(mods) + (" (always on, crafted)" if crafted else " (always on)")
+    said = ", fired" if sorted(fire) == sorted(mods) else f", {_pair(fire)} fired"
+    return _pair(mods) + said + (" (crafted)" if crafted else "")
+
+
+def _keeps(resistance, laser_pct):
+    """The share of its power the laser keeps on the rock, as a whole percent: 1 - R x (1 + laser %), clamped."""
+    v = Decimal(str(100 * (1 - resistance * (1 + laser_pct / 100))))
+    return int(min(Decimal(100), max(Decimal(0), v)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _beam(v):
+    return f"{round(v, 4):g}"
+
+
+def b_ore_loadout(ctx, arg):
+    """Recommended loadout (plan T657 5.4): which of the player's tools mines the ore and, for a ship ore, the fitted
+    module set, the sets to change to when a rock reads impossible and the gadget last, all from mining.json; "?" and
+    the reason where the table does not answer (S8), never the default set in its place."""
+    ore, o = ctx.ore(arg)
+    mining = ctx.ref("mining")
+    modes = [m for m in MODE_ORDER if m in (o.get("modes") or [])]
+    tools = mining.get("tools") if isinstance(mining, dict) else None
+    rows, notes = [], []
+
+    def row(label, value):
+        rows.append(f'    <tr><th scope="row">{esc(label)}</th><td>{value}</td></tr>')
+
+    mb = ((mining.get("_meta") or {}).get("build") if isinstance(mining, dict) else None) or None
+    ob = (ctx.ref("ores").get("_meta") or {}).get("build") or None
+    unknown = None
+    if mb != ob:
+        unknown = f"the module table is from build {mb or 'not stated'}, the ore table from build {ob or 'not stated'}"
+    ship_t = _tool(tools, "ship", ("name", "laser_name"))
+    if "ship" in modes:
+        e = (mining.get("ores") or {}).get(ore) if isinstance(mining.get("ores"), dict) else None
+        if unknown is None and e is None:
+            unknown = "the module table has no entry for this ore"
+        elif unknown is None:
+            why = _loadout_entry_fault(mining, ore, e)
+            unknown = f"the module table’s entry for this ore cannot be read whole ({why})" if why else None
+        if unknown is None and ship_t is None:
+            unknown = "the module table’s ship tool cannot be read whole"
+        if ship_t is not None:
+            row("Mine it with", f'{esc(ship_t["name"])}, {esc(ship_t["laser_name"])} {mark("you")}')
+        if unknown is not None:
+            row("Modules", "?")
+            notes.append(f"Not worked out: {unknown}.")
+        else:
+            flown = (mining.get("flown") or {}).get(ore) if isinstance(mining.get("flown"), dict) else None
+            when = _day(flown["when"]) if flown else ""
+            fitted = e["setup"]["modules"]
+            crafted = " (crafted)" if all(m in CRAFTED for m in fitted) else ""
+            if e.get("trip"):
+                row("Modules", f'<b>{esc(_pair(fitted))}</b>{crafted}, fitted for a trip to this ore; your default is '
+                               f'{esc(_pair(mining["rule"]["default"]))} {mark("you", "", when)}')
+            else:
+                row("Modules", f'<b>{esc(_pair(fitted))}</b>{crafted} {mark("you", "", when)}')
+            lines = [f'{esc(_rung(r))}: a rock {r["ratio"]:.1f} times as heavy {mark("inf")}' for r in e["harder"]]
+            row("If a rock reads impossible", "<br>".join(lines) if lines else
+                f'no set of the rule reaches further than this one {mark("inf")}')
+            g = e.get("gadget")
+            if g:
+                last = e["harder"][-1] if e["harder"] else None
+                fire = last.get("fire") if last is not None and last["modules"] == g["with"] else None
+                with_ = _pair(g["with"]) + ("" if not fire else " fired" if sorted(fire) == sorted(g["with"]) else f", {_pair(fire)} fired")
+                row("Last resort", f'a {esc(g["name"])} on the rock, with {esc(with_)}: a rock {g["ratio"]:.1f} times as heavy {mark("inf")}')
+            if flown:
+                row("Your report", f'{esc(flown["text"])} {mark("you", "", when)}')
+            keeps = _keeps(e["resistance"], mining["laser"]["resistance"])
+            trip = (f" Under {round(mining['rule']['trip']['under'] * 100):g} % of its power, the rule fits the pair for a trip."
+                    if e.get("trip") and isinstance((mining["rule"].get("trip") or {}).get("under"), (int, float)) else "")
+            notes.append(f'Why: this ore’s rock has a resistance of {e["resistance"]:.2f}, so the laser keeps {keeps} % of its '
+                         f'power on it; instability {e["instability"]:g}; the green window is {e["setup"]["window_pct"]:.1f} % '
+                         f'of the bar with this pair {mark("game")} {mark("inf")}.{trip} Times as heavy compares two sets on one rock'
+                         + ("; the mass a set breaks is not confirmed in play." if mining.get("mass_proven") is not True else "."))
+    others = [m for m in modes if m != "ship"]
+    if others:
+        veh = _tool(tools, "vehicle", ("name", "laser_name", "power", "window", "instability"))
+        hand = _tool(tools, "hand", ("name", "power"))
+        first = tools.get("hand_first") if isinstance(tools, dict) else None
+        low = (veh or {}).get("low_power")
+        factor = low.get("factor") if isinstance(low, dict) and _number(low.get("factor")) else None
+        if unknown is None and (("vehicle" in others and veh is None) or ("hand" in others and (hand is None or veh is None
+                                or factor is None or first not in ("hand", "vehicle")))):
+            unknown = "the module table’s tools cannot be read whole"
+        if unknown is not None:
+            if "ship" not in modes:
+                row("Mine it with", "?")
+                row("Modules", "?")
+                notes.append(f"Not worked out: {unknown}.")
+        else:
+            found = [r for r in o.get("found") or [] if isinstance(r, dict)]
+            open_ground = any(r.get("mode") == "hand" and not r.get("inside") for r in found)
+            inside = {i for r in found if r.get("mode") in others for i in (r.get("inside") or [])}
+            places = " or ".join(sorted({INSIDE_PLACE.get(i, "a place") for i in inside}))
+            two = len(others) > 1
+            qa = mark(*QA_MARK)
+            notes.append("Not tried in play yet.")
+            slots_ok = True
+            if "vehicle" in others:
+                row("Larger rocks" if two else "Mine it with",
+                    f'{esc(veh["name"])}, {esc(veh["laser_name"])} at full power {mark("game")} {qa}')
+                slots_ok = veh.get("slots") == 0
+                notes.append(f'The records hold no mass for {"the larger rocks" if two else "this rock"}, so whether the laser '
+                             'breaks every one is not worked out.')
+            if "hand" in others:
+                multi = f'{esc(hand["name"])} (beam {_beam(hand["power"])}) {mark("game")}'
+                if open_ground:
+                    suit = f'{esc(veh["name"])} with its power reduced (beam {_beam(veh["power"] * factor)}) {mark("game")} {mark("inf")} {qa}'
+                    pair = (multi, suit) if first == "hand" else (suit, multi)
+                    row("Hand rocks" if two else "Mine it with", pair[0])
+                    row("Or", pair[1])
+                    w, i = veh["window"], veh["instability"]
+                    if w > 0 and i > 0:
+                        notes.append(f"The suit’s laser has a wider window (+{w:g} %) and more instability (+{i:g} %) than the hand tool "
+                                     f"{mark('game')}.")
+                    else:
+                        notes.append(f"The suit’s laser changes the window by {w:+g} % and the instability by {i:+g} % {mark('game')}.")
+                    notes.append("Which control reduces the suit’s power was not read.")
+                else:
+                    row("Hand rocks" if two else "Mine it with", multi)
+                    notes.append(f'The {esc(veh["name"])} mines hand rocks too {qa}'
+                                 + (f"; whether the suit reaches a rock inside {places} is not known." if places else "."))
+                    places = ""
+            if places:                       # a vehicle rock inside, said nowhere above
+                notes.append(f"Whether the suit reaches a rock inside {places} is not known.")
+            if not slots_ok:
+                row("Modules", "?")
+                notes.append(f"Not worked out: the module table gives the {esc(veh['laser_name'])} module ports a player can use, "
+                             "and no rule for them.")
+            elif "ship" not in modes:
+                row("Modules", f'{"none fits this laser" if others == ["vehicle"] else "none"} {mark("game")}')
+    if not rows:
+        row("Mine it with", "?")
+        notes.append("Not worked out: the ore table gives no way to mine this ore.")
+    return (f'<div class="part">\n  <h4>Recommended loadout</h4>\n  <table class="mini">\n    <tbody>\n' + "\n".join(rows)
+            + '\n    </tbody>\n  </table>\n' + f'  <p class="note">{" ".join(notes)}</p>\n</div>')
+
+
 def _commodity(prices, ore, o):
     """(name, rows, how) of the ore in the price snapshot: the refined ore, or the ore as it is mined; "<ore> (Ore)"
     when only the raw ore is listed. ("", [], "") when no terminal trades it."""
@@ -3568,7 +3777,7 @@ BLOCKS = {
     "stamp": b_stamp, "now-next": b_now_next, "now-objectives": b_now_objectives, "now-orders": b_now_orders,
     "now-where": b_now_where, "ore-facts": b_ore_facts, "ore-refine": b_ore_refine, "ore-held": b_ore_held,
     "ore-places": b_ore_places, "ore-prices": b_ore_prices, "ore-uses": b_ore_uses, "ore-index": b_ore_index,
-    "ore-chips": b_ore_chips,
+    "ore-chips": b_ore_chips, "ore-loadout": b_ore_loadout,
     "recipe-held": b_recipe_held, "held-other": b_held_other, "standing": b_standing, "methods": b_methods,
     "refineries": b_refineries, "lookalikes": b_lookalikes,
     "controls-open": b_controls_open, "journal-day": b_journal_day, "now-latest": b_now_latest,
@@ -3578,8 +3787,8 @@ BLOCKS = {
     "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
-# The seven blocks every ore card holds, once each, for its own ore.
-CARD_BLOCKS = ("ore-chips", "ore-places", "ore-facts", "ore-refine", "ore-prices", "ore-uses", "ore-held")
+# The eight blocks every ore card holds, once each, for its own ore.
+CARD_BLOCKS = ("ore-chips", "ore-places", "ore-loadout", "ore-facts", "ore-refine", "ore-prices", "ore-uses", "ore-held")
 NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing", "bp-group"}
 # The blocks the page cannot do without, each exactly once: without one, its figures would be typed by hand.
 # Besides these: every ore of ores.json has one card, and every card holds its own CARD_BLOCKS; every journal day its
@@ -4433,7 +4642,7 @@ def table_builds(paths):
     out = []
     for name, path, optional in (("ores", paths.ref / "ores.json", False), ("refineries", paths.ref / "refineries.json", False),
                                  ("locations", paths.ref / "locations.json", False),
-                                 ("contracts", paths.ref / "contracts.json", False),
+                                 ("contracts", paths.ref / "contracts.json", False), ("mining", paths.ref / "mining.json", False),
                                  ("blueprints", paths.blueprints, True), ("prices", paths.prices, True)):
         if not path.exists():
             out.append((name, path, None, False, optional))
@@ -4488,7 +4697,7 @@ def _stale_tables(paths, ver, out, which):
     return stale
 
 
-DASHBOARD_TABLES = ("ores", "refineries", "locations", "contracts", "prices")
+DASHBOARD_TABLES = ("ores", "refineries", "locations", "contracts", "mining", "prices")
 
 
 def refresh(paths, out=print, manifest=None):
@@ -4531,7 +4740,7 @@ def refresh(paths, out=print, manifest=None):
 
 # ====================================================================== cards: a card for every ore
 # `cards` writes what the page needs before `build` can fill the ore catalog: the index's shell, one group per way an ore
-# is mined (div.block#ores-<mode>), and every card the page lacks (its shell: article, header, the two columns, the six
+# is mined (div.block#ores-<mode>), and every card the page lacks (its shell: article, header, the two columns, the eight
 # block markers), all cards in their group in alphabetical order. A card already on the page is moved whole: its text
 # is kept byte for byte, and only the marker pairs of CARD_BLOCKS it lacks are added to it. A shell is hand territory
 # once written; a second run changes nothing.
@@ -4545,7 +4754,7 @@ def card_shell(name, o, lead="  "):
               f'  <header><h3>{esc(name)} <a class="anc" href="#ore-{s}">#</a></h3>',
               '    <div class="uses">'] + _markers("ore-chips", a, "      ") + ['    </div>', '  </header>',
               '  <div class="ore-body">', '    <div class="ore-col">']
-             + _markers("ore-places", a, "      ") + _markers("ore-facts", a, "      ")
+             + _markers("ore-places", a, "      ") + _markers("ore-loadout", a, "      ") + _markers("ore-facts", a, "      ")
              + ['    </div>', '    <div class="ore-col">', '      <div class="part">', '        <h4>Where to refine</h4>']
              + _markers("ore-refine", a, "        ") + ['      </div>']
              + _markers("ore-prices", a, "      ") + _markers("ore-uses", a, "      ")
@@ -4581,7 +4790,8 @@ def _lead(text, pos):
 
 def add_markers(card, name):
     """The text of an existing card with the marker pairs of CARD_BLOCKS it lacks added; nothing else changes. Where:
-    ore-places before ore-facts (or at the top of the first column, or under the header); ore-prices and ore-uses
+    ore-places before ore-loadout or ore-facts (or at the top of the first column, or under the header); ore-loadout
+    on its own line directly before ore-facts (or after ore-places, or where ore-places would go); ore-prices and ore-uses
     after the part that holds ore-refine (or after ore-refine itself); anything else before </article>."""
     blocks, errs = find_blocks(card)
     if errs:
@@ -4607,10 +4817,13 @@ def add_markers(card, name):
                 card = card[:art.inner] + f'<header><div class="uses">{pair}</div></header>' + card[art.inner:]
             have[want] = True
             continue
-        if want == "ore-places" and "ore-facts" in blocks:
-            pos = card.rfind("\n", 0, blocks["ore-facts"][2]) + 1
-            lead = _lead(card, blocks["ore-facts"][2])
-        elif want == "ore-places":
+        nxt = next((blocks[n] for n in (("ore-loadout", "ore-facts") if want == "ore-places" else ("ore-facts",)) if n in blocks), None)
+        if want in ("ore-places", "ore-loadout") and nxt is not None:
+            pos = card.rfind("\n", 0, nxt[2]) + 1
+            lead = _lead(card, nxt[2])
+        elif want == "ore-loadout" and "ore-places" in blocks:
+            pos, lead = _line_span(card, blocks["ore-places"][2], blocks["ore-places"][5])[1], _lead(card, blocks["ore-places"][2])
+        elif want in ("ore-places", "ore-loadout"):
             col = t.root.first(lambda n: n.tag == "div" and "ore-col" in n.classes) or t.root.first(lambda n: n.tag == "header")
             if col is not None and col.tag == "div":
                 pos, lead = _line_span(card, col.start, col.inner)[1], _lead(card, col.start) + "  "

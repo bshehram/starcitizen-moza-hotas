@@ -364,7 +364,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `dashboard/data/plan.json` whole from the state file, keeps copies in `gameplan/history/`, then
     checks; `check` changes nothing; `refresh` is the game plan's one command after a game patch (C5; the dashboard's tables come first, below): it reads the game's
     `build_manifest.id` (`--manifest`) and first compares the dashboard's tables the page reads (`ores`,
-    `refineries`, `locations`, `contracts`, the price snapshot) with it: one from another build, or stating none,
+    `refineries`, `locations`, `contracts`, `mining`, the price snapshot) with it: one from another build, or stating none,
     is a `STALE` line and it stops before step 1 with exit 1 (those tables have their own routine, the dashboard's
     `build_reference.py`, which `refresh` never runs, and neither does it run `gameplan_catalog.py dashboard`
     or `blueprints`: after a patch, with the game closed, run `python dashboard/reference/build_reference.py`
@@ -410,7 +410,19 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     marked with its row's day; the refined ore, else the raw "(Ore)" row, labeled "as ore"),
     `ore-uses ORE` (every item a player blueprint makes from the ore, from `gameplan/data/ref/blueprints.json`,
     finishes folded), `ore-chips ORE` (the card header's chips: how it is mined, its tier, how many
-    player blueprints take it), `ore-index` (one row per ore in the three groups; raw-ore prices labeled),
+    player blueprints take it), `ore-loadout ORE` (Recommended loadout, plan T657 5.4, from
+    `dashboard/reference/mining.json`, a page table since T666: for a ship ore the user's ship and laser, the fitted
+    module set (on a `trip` ore the trip set, with the rule's default named beside it), the sets to change to when a
+    rock reads impossible with each ratio to one place, the gadget last as "Last resort" (never first), and the
+    user's report from `flown` with its day; for a ground-vehicle ore the suit's laser at full power and "none fits
+    this laser" (its `slots` 0); for a hand ore on open ground the two hand tools in the order of `tools.hand_first`
+    (the suit's reduced beam is the table's power times `low_power.factor`, worked out); for a hand ore found only
+    inside, or nowhere, the hand tool and a line that the suit mines hand rocks too; an ore of both classes gets
+    "Larger rocks" and "Hand rocks" rows, each note once. Where the table does not answer for a ship ore (no
+    entry, an entry it cannot read whole, a table of another build than `ores.json`, the ship tool unreadable), it
+    prints "?" and the reason, never the default set (S8). Every name comes from the table; the only names typed in
+    the tool are `CRAFTED` ("crafted" after a rung all of whose modules no shop sells), and a test reads the tool's
+    string tokens for the real ones), `ore-index` (one row per ore in the three groups; raw-ore prices labeled),
     `bp-owned` (the blueprints owned, from the state file's `blueprints`, each linking to its entry; a name that
     matches no record, or several and names none in `record`, stops the build), `bp-catalog` (each group with
     its count, the pools, the records left out by class), `bp-group GROUP` (`armor`, `personal-weapons`,
@@ -455,8 +467,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     **Required, each exactly once:** `stamp`, the seven `now-*`, `methods`, `refineries`, `lookalikes`,
     `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-reach`, `bp-craftable`, `bp-catalog`, `bp-pools`, the four `bp-group`, `toc`, `jump`; besides them every ore of `ores.json` has
     exactly one card (`article.ore#ore-<slug>`, in its mode group, in alphabetical order; `check_cards`), each
-    holding its own seven (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-facts`, `ore-refine`, `ore-prices`,
-    `ore-uses`, `ore-held`; an ore whose name has a space or a parenthesis takes a slug-like argument,
+    holding its own eight (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-loadout`, `ore-facts`, `ore-refine`,
+    `ore-prices`, `ore-uses`, `ore-held`; `cards` adds a missing `ore-loadout` pair on its own lines directly before
+    `ore-facts`, after `ore-places`, and a missing `ore-places` before `ore-loadout`; an ore whose name has a space or a parenthesis takes a slug-like argument,
     `Carinite-Pure`); the Ores eyebrow's "N cards" must be the count; every journal day its `journal-day`, every
     recipe of the state file has a `recipe-held`, and every standing with an `id` its `standing` block
     (`REQUIRED`, `check_required`). A cut-out block is a problem.
@@ -526,7 +539,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. The dashboard keeps at most 12 objectives (plan.py's `MAX_LIST`; the tool's `MAX_OBJECTIVES`, which a test holds equal), so plan.json gets every objective not done, then the newest done ones by the day their `done` names (the state file's order is not the order they were done in; a done objective naming no day counts as the oldest), kept in the state file's order, with a `cut` line for each one left out; the page keeps them all, and more than 12 not done writes nothing (T249). No
     input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
     of 1 MB, a page of 32 MB.
-  - **Tests:** `python tools/test_gameplan.py` (247 tests, about 54 s on 2026-12-12), on the invented
+  - **Tests:** `python tools/test_gameplan.py` (260 tests, about 57 s on 2026-12-12; T666 added `TestOreLoadout`, 13 tests, and 16 of 16 hand mutations of its rules were caught), on the invented
     `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
     Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
     after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29. C2, the ore catalog (T119, reviewed by T122):
