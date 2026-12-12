@@ -3369,7 +3369,7 @@ class PicksRoutes(WiringCase):
         ({"ores": ["Gold"]}, "each entry of ores"),
         ({"ores": [{"ore": "Unobtainium"}]}, "no such ore: Unobtainium"),
         ({"ores": [{"ore": "x" * 10000}]}, "no such ore: " + "x" * 40),
-        ({"ores": [{"ore": "Jaclium"}]}, "Jaclium has no spawn record in this build"),
+        ({"ores": [{"ore": "Vlk Limpet"}]}, "Vlk Limpet has no spawn record in this build"),
         ({"ores": [{"ore": "Gold"}, {"ore": "gold"}]}, "an ore is listed twice: Gold")],
         "/api/picks/place": [
         ({"spot": "lyria", "x": 1}, "unexpected field"),
