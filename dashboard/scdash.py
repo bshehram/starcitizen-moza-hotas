@@ -115,9 +115,10 @@ def main(argv=None):
     frr.add_argument("--hz", type=_hz_arg, help="a CSV's screen refresh rate, for the refresh lock (without it, "
                                                 "a CSV's frames neither GPU-bound nor waiting read as unknown)")
     frl = fsub.add_parser("last", help="the newest run's lines of data/frames/readings.jsonl, as a table")
-    frc = fsub.add_parser("compare", help="what counts as a real gain, place by place: real gain, no gain shown, "
-                                          "not enough captures, or more than one change")
-    frc.add_argument("code", nargs="?", help="only this place's code (default: every place)")
+    frc = fsub.add_parser("compare", help="what counts as a real gain, grouped by system, kind of place, seat or "
+                                          "foot and ship, every run's seconds pooled (PERFORMANCE.md decision 6); "
+                                          "`places`, or a place code, for the verdicts place by place")
+    frc.add_argument("code", nargs="?", help="a place code, or `places` for every place (default: the grouped table)")
     for p in (frr, frl, frc):
         p.add_argument("--data", help="the data folder holding frames/ (default dashboard/data)")
 

@@ -6425,8 +6425,8 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
   still written, and read: no reading line), `failed` ("Stopped: ..." for `source failed`, "Stopped by a
   fault in the capture: ..." for `capture failed`, the size limit and a failed write each in words; also a
   game whose process id is not known). An unavailable or failed state stays until the next run starts.
-- **Commands:** `python dashboard/scdash.py frames last` (the newest run's readings), `frames compare
-  [code]` (the gain verdicts), `frames read <run file or CSV>` (one run's figures per place), and
+- **Commands:** `python dashboard/scdash.py frames last` (the newest run's readings), `frames compare`
+  (the grouped table, decision 6), `frames compare places|<code>` (place by place), `frames read <run file or CSV>` (one run's figures per place), and
   `status`'s line `Frames    on: <words>` (with the run file and its rows while capturing), or
   `Frames    off (<why>)`.
 - **Tests:** `python -m unittest discover -s dashboard/tests -p "test_frames_service.py"` (25 tests,
