@@ -202,8 +202,13 @@ def _ore_row(name, ref, names):
 
 def _spot_ores(mix):
     """A spot's three most common ship ores, and how many more: 'Iron, Quartz, Laranite +2', from
-    `RefData.spot_mix` (the larger share of an ore listed twice; ties by name)."""
+    `RefData.spot_mix` (the larger share of an ore listed twice; ties by name). A spot with no ship ore
+    names its other ores by the same rule, each with its mode word (MODE_WORDS): 'Sadaryx (Hand)' (T661:
+    the QV Breaker Stations of T655, where Sadaryx is mined by hand, would otherwise show a blank line in
+    the place chooser). Null only for a spot with no ore at all."""
     order = [e[0] for e in mix if e[2] == "ship"]
+    if not order:
+        order = ["%s (%s)" % (e[0], MODE_WORDS[e[2]]) for e in mix]   # e[2] is one of SPAWN_MODES
     if not order:
         return None
     text = ", ".join(order[:3])

@@ -1,7 +1,7 @@
 """The catalog (PLAN T277 §4.4, stage P2): `scdash/catalog.py`, `GET /api/catalog`, and the two
 `RefData` lookups it reads through (`best_price`, `best_refinery(system=)`).
 
-Requirements: NP-R8 (the shape, all 39 ores and 79 spots of the real table, every text bounded, every
+Requirements: NP-R8 (the shape, all 39 ores and 86 spots of the real table (79 until T655), every text bounded, every
 figure worded, `pickable` false exactly for the ores with no spawn record), NP-R9 (no price table; no
 ore table, a damaged one), NP-R10 (one catalog per run, `rev` a hash of its bytes, in the payload from
 the first message), NP-R11 (nothing in the message but `picks.catalog_rev`; built with the loop's lock
@@ -518,6 +518,30 @@ class Places(TablesCase):
         self.assertEqual(nyx["system"], "Nyx")
         self.assertEqual([(g["body"], [s["spot"] for s in g["spots"]]) for g in nyx["groups"]],
                          [(None, ["ring", "ring-station"])])
+
+    def test_a_spot_with_no_ship_ore_names_its_other_ores_with_their_mode(self):
+        """T661: the QV Breaker Stations (T655's slot presets) hold only Sadaryx, mined by hand, and their
+        chooser line would be blank. A spot with no ship ore names its other ores by the ship rule (the
+        largest share first, ties by name, three and a count), each with its mode word; a spot with a ship
+        ore still names ship ores only, and a spot with no ore at all stays null."""
+        ores = dict(ORES)
+        ores["Sadaryx"] = (None, ["hand"], {"FPS_Sad": _rock("hand", None, 3000)}, [("breaker", "hand", 0.5, "FPS_Sad")])
+        ores["Beradom"] = ORES["Beradom"][:3] + (ORES["Beradom"][3] + [("breaker", "vehicle", 0.3, "GV_Ber")],)
+        ores["Hadanite"] = ORES["Hadanite"][:3] + (ORES["Hadanite"][3] + [("breaker", "hand", 0.3, "FPS_Had")],)
+        ores["Jaclium"] = ORES["Jaclium"][:3] + ([("breaker", "hand", 0.1, "FPS_Jac")],)
+        spots = dict(SPOTS, breaker={"name": "QV Breaker Station", "kind": "station", "body": "Glaciem Ring",
+                                     "system": "Nyx"})
+        doc = answer(self.tables(ores=ores_doc(ores, spots)))[0]
+        by_spot = {s["spot"]: s for p in doc["places"] for g in p["groups"] for s in g["spots"]}
+        self.assertEqual(by_spot["breaker"]["ores"], "Sadaryx (Hand), Beradom (ROC), Hadanite (Hand) +1",
+                         "Sadaryx 0.5 first; Beradom and Hadanite tie at 0.3, by name; Jaclium counted")
+        self.assertEqual(by_spot["lyria"]["ores"], "Copper, Iron, Laranite",
+                         "Copper and Iron tie at 0.348, by name; Beradom 0.48 and Hadanite at Lyria left out: ship only")
+        self.assertIsNone(by_spot["ring-station"]["ores"], "no ore at all")
+        one = dict(ores, Beradom=ORES["Beradom"], Hadanite=ORES["Hadanite"], Jaclium=ORES["Jaclium"])
+        doc = answer(self.tables(ores=ores_doc(one, spots)))[0]
+        by_spot = {s["spot"]: s for p in doc["places"] for g in p["groups"] for s in g["spots"]}
+        self.assertEqual(by_spot["breaker"]["ores"], "Sadaryx (Hand)", "the real stations' line")
 
     def test_a_spot_key_a_page_could_not_send_back_is_left_out(self):
         """A spot's key goes back to POST /api/picks/place as it is: one with a control character, over
@@ -1071,23 +1095,29 @@ class RealTable(unittest.TestCase):
         with open(config.REFERENCE_DIR / "ores.json", encoding="utf-8") as f:
             cls.table = json.load(f)
 
-    def test_all_39_ores_and_79_spots(self):
-        """NP-R8."""
+    def test_all_39_ores_and_86_spots(self):
+        """NP-R8. 86 spots: the 79 of the spawn tables, and since T655 (Dec 12) the seven places the slot
+        presets give that no spawn table had, all Sadaryx's in Nyx: the five public QV Breaker Stations
+        (BRK-127, -204, -320, -425, -546) and the two groups of stations off the star map (31 and 5).
+        The Orbageddon cave preset of T655 adds no spot: its ores are placed at Aberdeen and Daymar,
+        spots already there. So Stanton and Pyro are as before, and Nyx has 5 + 7."""
         self.assertEqual([r["ore"] for r in self.doc["ores"]], list(self.table["ores"]))
         self.assertEqual(len(self.doc["ores"]), 39)
         spots = [s["spot"] for p in self.doc["places"] for g in p["groups"] for s in g["spots"]]
         self.assertEqual(sorted(spots), sorted(self.table["spots"]))
-        self.assertEqual(len(spots), 79)
+        self.assertEqual(len(spots), 86)
         self.assertEqual([(p["system"], sum(len(g["spots"]) for g in p["groups"])) for p in self.doc["places"]],
-                         [("Stanton", 36), ("Pyro", 38), ("Nyx", 5)])
+                         [("Stanton", 36), ("Pyro", 38), ("Nyx", 12)])
 
-    def test_the_six_ores_with_no_spawn_record(self):
-        """NP-R8: `pickable` false exactly for them, each reading "no spawn record"."""
-        six = {"Carinite", "Carinite (Pure)", "Jaclium", "Sadaryx", "Saldynium", "Vlk Limpet"}
-        self.assertEqual({r["ore"] for r in self.doc["ores"] if not r["pickable"]}, six)
+    def test_the_one_ore_with_no_spawn_record(self):
+        """NP-R8: `pickable` false exactly for it, reading "no spawn record". Six until T655 (Dec 12): the
+        slot presets place Sadaryx at the QV Breaker Stations and Carinite, Carinite (Pure), Jaclium and
+        Saldynium in the Orbageddon cave preset at Aberdeen and Daymar. Vlk Limpet is still nowhere."""
+        none = {"Vlk Limpet"}
+        self.assertEqual({r["ore"] for r in self.doc["ores"] if not r["pickable"]}, none)
         for r in self.doc["ores"]:
-            self.assertEqual(r["found_text"] == "no spawn record", r["ore"] in six, r["ore"])
-            self.assertEqual(r["mode"] is None, r["ore"] in six, r["ore"])
+            self.assertEqual(r["found_text"] == "no spawn record", r["ore"] in none, r["ore"])
+            self.assertEqual(r["mode"] is None, r["ore"] in none, r["ore"])
             self.assertEqual(r["pickable"], self.ref.ore_pick(r["ore"])["pickable"], r["ore"])
             self.assertEqual(r["pickable"], bool(r["at"]), r["ore"])
 
@@ -1121,7 +1151,8 @@ class RealTable(unittest.TestCase):
 
     def test_the_groups(self):
         """NP-R53 (stage PG): each planet with its moons and its fields, in orbit order, the group with
-        no planet last; Nyx is one group with no body, of its five spots (round 5b, ruling 3). Each moon
+        no planet last; Nyx is one group with no body, of its twelve spots (round 5b, ruling 3; five until
+        T655 added the seven QV Breaker Station spots, whose `body` is the Keeger Belt). Each moon
         under the planet it orbits, the moons in orbit order (the lead's ruling of Dec 5): Stanton's by the game's place codes (OOC_Stanton_1a_Ariel is
         Hurston's), Pyro's six under Pyro V as the chooser's capture draws them [ref]."""
         by_sys = {p["system"]: p["groups"] for p in self.doc["places"]}
@@ -1130,7 +1161,7 @@ class RealTable(unittest.TestCase):
             "Stanton": [("Hurston", 10), ("Crusader", 8), ("ArcCorp", 7), ("microTech", 9), (None, 2)],
             "Pyro": [("Pyro I", 6), ("Monox", 6), ("Bloom", 6), ("Pyro IV", 1), ("Pyro V", 11), ("Terminus", 6),
                      (None, 2)],
-            "Nyx": [(None, 5)]})
+            "Nyx": [(None, 12)]})
         moons = {"Hurston": ["arial", "aberdeen", "magda", "ita"], "Crusader": ["cellin", "daymar", "yela"],
                  "ArcCorp": ["lyria", "wala"], "microTech": ["calliope", "clio", "euterpe"],
                  "Pyro V": ["ignis", "vatra", "adir", "fairo", "fuego", "vuur"]}     # orbit order: Pyro5a .. Pyro5f
@@ -1152,6 +1183,23 @@ class RealTable(unittest.TestCase):
         self.assertEqual(sorted(s["spot"] for s in by_sys["Pyro"][-1]["spots"]),
                          ["akiro-cluster", "pyro-asteroid-mining-bases"])
 
+    def test_the_breaker_stations_name_sadaryx(self):
+        """T661: the seven spots T655's slot presets added (Sadaryx's, in Nyx) have no ship ore, so the
+        place chooser names their hand ore with its mode word, "Sadaryx (Hand)", where it showed a blank
+        line; they are the only spots with no ship ore, and every spot's line names something."""
+        spots = [s for p in self.doc["places"] for g in p["groups"] for s in g["spots"]]
+        no_ship = sorted(s["name"] for s in spots if not any(e[2] == "ship" for e in self.ref.spot_mix(s["spot"])))
+        self.assertEqual(no_ship, ["QV Breaker Station BRK-127", "QV Breaker Station BRK-204", "QV Breaker Station BRK-320",
+                                   "QV Breaker Station BRK-425", "QV Breaker Station BRK-546",
+                                   "QV Breaker Stations in Nyx, off the star map (31)",
+                                   "QV Breaker Stations in Nyx, off the star map (5)"])
+        for s in spots:
+            with self.subTest(spot=s["spot"]):
+                self.assertTrue(s["ores"])
+                self.assertEqual(s["ores"] == "Sadaryx (Hand)", s["name"] in no_ship)
+                if s["name"] not in no_ship:
+                    self.assertNotRegex(s["ores"], r"\((Hand|ROC|Ship)\)", "a spot with a ship ore names ship ores only")
+
     def test_modes_tiers_and_cluster_readings(self):
         by_mode = {}
         for r in self.doc["ores"]:
@@ -1162,10 +1210,17 @@ class RealTable(unittest.TestCase):
                 self.assertIn(r["tier_rank"], range(1, 6))
             else:
                 self.assertEqual((r["top"], r["top_rocks"], r["tier"], r["tier_rank"]), (None, None, None, 0), r["ore"])
-        self.assertEqual({k: len(v) for k, v in by_mode.items()}, {"Ship": 26, "Hand": 4, "ROC": 3, None: 6})
+        # Hand 4, ROC 3 and six with none until T655 (Dec 12): its slot presets gave Carinite (Pure),
+        # Jaclium, Saldynium and Sadaryx a hand rock and Carinite a ROC deposit; Vlk Limpet still has none.
+        self.assertEqual({k: len(v) for k, v in by_mode.items()}, {"Ship": 26, "Hand": 8, "ROC": 4, None: 1})
+        self.assertEqual({r["ore"] for r in by_mode["Hand"]},
+                         {"Aphorite", "Carinite (Pure)", "Dolivine", "Hadanite", "Jaclium", "Janalite", "Sadaryx", "Saldynium"})
+        self.assertEqual({r["ore"] for r in by_mode["ROC"]}, {"Beradom", "Carinite", "Feynmaline", "Glacosite"})
         self.assertEqual({r["rock"] for r in by_mode["Hand"]}, {"3,000"})
         self.assertEqual({r["rock"] for r in by_mode["ROC"]}, {"4,000"})
-        self.assertEqual(sum(len(r["at"]) for r in self.doc["ores"]), 508, "the (ore, spot) pairs")
+        # 508 until T655, which added 15: Sadaryx at its seven Nyx spots, and Carinite, Carinite (Pure),
+        # Jaclium and Saldynium each at Aberdeen and Daymar (the Orbageddon cave preset).
+        self.assertEqual(sum(len(r["at"]) for r in self.doc["ores"]), 523, "the (ore, spot) pairs")
 
     def test_every_text_bounded_and_every_figure_worded(self):
         figure = r"^\d{1,3}(,\d{3})*$"

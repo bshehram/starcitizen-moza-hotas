@@ -238,7 +238,7 @@ class CleanTest(unittest.TestCase):
 class JudgedTest(unittest.TestCase):
     def test_unknown_ores_are_left_out_of_the_payload_and_counted_the_stored_list_untouched(self):
         log = Log().dock("Somewhere_Else")
-        user = user_with([("Laranite", 600), ("Unobtainium", None), ("Jaclium", None), ("Titanium", None)])
+        user = user_with([("Laranite", 600), ("Unobtainium", None), ("Vlk Limpet", None), ("Titanium", None)])
         kept = copy.deepcopy(user)
         b = block(log, user)
         self.assertEqual([{k: v for k, v in o.items() if k not in ("best_spots", "modules")} for o in b["ores"]],
@@ -246,7 +246,8 @@ class JudgedTest(unittest.TestCase):
         self.assertTrue(all("modules" in o for o in b["ores"]), "T544: each picked ore's modules (test_modules)")
         # T534: each picked ore carries its best spots at its own floor (Any: 800); test_bestspots has the rest
         self.assertEqual([o["best_spots"]["floor"] for o in b["ores"]], [600, 800])
-        self.assertEqual(b["left_out"], 2, "an ore the table lacks, and one with no spawn record")
+        self.assertEqual(b["left_out"], 2,
+                         "an ore the table lacks, and one with no spawn record (Vlk Limpet, the only one since T655)")
         self.assertEqual(user, kept)
 
     def test_a_missing_table_judges_nothing(self):
@@ -263,10 +264,11 @@ class JudgedTest(unittest.TestCase):
 
     def test_a_hand_ore_and_a_roc_ore_with_a_spawn_record_can_be_picked(self):
         """Hadanite is mined by hand only and Beradom by a ground vehicle (ROC) only; each has a
-        spawn record in reference/ores.json. Jaclium (by hand) has none."""
+        spawn record in reference/ores.json. Vlk Limpet has none: the only ore without one since T655's
+        slot presets placed Jaclium (by hand) and four others (Jaclium was this test's example until then)."""
         for name in ("Hadanite", "Beradom"):
             self.assertEqual(REF.ore_pick(name.lower()), {"ore": name, "pickable": True}, name)
-        self.assertEqual(REF.ore_pick("Jaclium"), {"ore": "Jaclium", "pickable": False})
+        self.assertEqual(REF.ore_pick("Vlk Limpet"), {"ore": "Vlk Limpet", "pickable": False})
         self.assertEqual(picks.ores_from_request([{"ore": "hadanite", "min_quality": 700}, {"ore": "BERADOM"}], REF),
                          [{"ore": "Hadanite", "min_quality": 700}, {"ore": "Beradom", "min_quality": None}])
         b = block(Log(), user_with([("Hadanite", None), ("Beradom", None)]))
