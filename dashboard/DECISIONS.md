@@ -42,7 +42,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-13
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-56
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-27
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-28
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
@@ -1353,7 +1353,7 @@ ores (computed, unproven in play: PLAN 4.1). Its +25 % resistance makes the Sabi
 ores where the laser keeps under a quarter of its power: Lindinium, Quantainium, Riccite and Savrilium (3.45 to
 12.12 times). The hand file keeps PG-25's shape, `laser` and `rules`, so a later head is one rule and one field.
 The model and the page are unchanged. *Source:* `reference/mining.hand.json`; the root `CLAUDE.md`, section 11;
-[`STATE.md`][state], "Mining modules".
+[`STATE.md`][state], "Mining modules". **Its default and rungs superseded Dec 12 by PG-28** (two Rieger-C3).
 
 **PG-27. The Designers' smaller choices behind the built views (Dec 5 to Dec 10; open to change).**
 Choices the feature designs made that the user was not asked about, built as drawn. On Mining's
@@ -1378,6 +1378,42 @@ rows (ruling U73 keeps 8 and the page counts what does not fit), and the leading
 three lines and a held row in portrait with the terminal). *Source:* the feature designs, now in the
 repo's history at the tag `dashboard-build-plans` (`design/picks/`, `design/idle/`,
 `design/updates/tracker/`, `design/updates/combat/`); [`CLAUDE.md`][claude], "The page".
+
+**PG-28. Two Rieger-C3 again, the user's ladder for every ore, and a tool for every rock class (Dec 12).**
+On Dec 12 the user wrote: "my default loadout on golem is 2 x rieger-3's and that worked really really well for
+iron ... i had zero damage on the golem throughout the entire mining for iron", and asked for a recommended loadout
+under every ore, on the game plan page and in the dashboard's data (plan T657). Their answers to the plan's four
+questions (about 11:30 AM) [told] set the rest. So `reference/mining.hand.json` (built by T660):
+- **The default is two Rieger-C3** on every ship ore of the Golem Teach's Special's Pitman; PG-26's Rieger-C3 +
+  Focus III is superseded.
+- **The rungs, when a rock reads impossible:** two Overrun (crafted, always on; the user holds the blueprint),
+  listed only where they reach further than the fitted pair (8 ores, 1.04 to 1.38 times); then two Surge, fired, on
+  all 26 (1.44 to 2.46 times on the 22 others). "Times" is how much heavier a rock a set breaks than the fitted
+  pair, as before.
+- **The four hardest ores** (Lindinium, Quantainium, Riccite and Savrilium, where the laser alone keeps under a
+  quarter of its power): the user fits two Overrun "just for those 4 rocks on that specific trip out", so the rule
+  has an optional `trip` (`{"modules", "under"}`), and on those ores `setup` is that pair and the entry's `trip` is
+  true; the Surge rung is measured against it (1.49 to 1.66 times).
+- **The Sabir is the last resort, never first:** "i really hate having to get out and put a sabir on a rock". It
+  stays named on the four hardest ores, and its ratio is now the last rung (two Surge, fired) with the Sabir on the
+  rock, over the fitted pair (2.87 to 3.10 times; the gadget's `with` names the rung). Claude's choice of measure:
+  the Sabir over the fitted Overruns alone is under the Surge rung on Lindinium (1.44 against 1.66), which would
+  make a last resort weaker than the rung before it.
+- **`tools`**, one per rock class [game, read by T660]: the ship's Pitman; for ground-vehicle rocks the ATLS GEO,
+  whose Lawson Mining Laser (fracture 0.8, resistance -40 %, instability +30 %, window +40 %) has no module port a
+  player can use, with the "ATLS GEO Module" cutting its fracture beam to 15 % for small rocks; for hand rocks the
+  Pyro RYT Multi-Tool with the OreBit Mining Attachment (mining beam 0.1; the OreBit fits its `module_attach` port).
+  `hand_first` is "hand": the user always carries the multi-tool, and the suit must be carried in a ship ("if
+  something can be mined with the orebit i would prefer that"); the ATLS GEO at low power is listed beside it. No
+  record says which tool breaks which small rock: no small rock has a mass.
+- **`flown`**: the user's own reports per ship ore, Iron's first ("Mined at Adir with two Rieger-C3: no damage to
+  the Golem."), a report and never a proof of the reach scale (`mass_proven` stays false).
+- Every hand or vehicle ore's entry gains `modes` (Carinite both).
+
+The dashboard's MODULES line shows the new pairs with no change to its code (its rung titles read "against two
+Overrun" on the four hardest); its words for a vehicle ore are stage W's (plan T657 5.5). *Source:*
+`reference/mining.hand.json`; plan T657 (`.claude/scbot/notes/T657/PLAN.md`, git-ignored); [`STATE.md`][state],
+"Mining modules".
 
 ## 6. Settings: color, light look, layout
 

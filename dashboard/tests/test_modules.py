@@ -414,7 +414,8 @@ class RealTable(unittest.TestCase):
                     self.assertEqual(b, {"mode": e["mode"], "setup": None})
                     continue
                 ship += 1
-                self.assertEqual(b["setup"], ["Rieger-C3", "Focus III"], "the user's default (DECISIONS PG-26)")
+                self.assertEqual(b["setup"], ["Overrun", "Overrun"] if e.get("trip") else ["Rieger-C3", "Rieger-C3"],
+                                 "the user's default, or the trip pair on the hardest ores (DECISIONS PG-28)")
                 self.assertLessEqual(len(b["harder"]), 2)
                 self.assertEqual(b["harder"], modules.cut_harder([modules._rung(r, 2) for r in e["harder"]]))
                 self.assertEqual(b["harder"][-1]["modules"], ["Surge", "Surge"], "the last rung everywhere")
@@ -426,17 +427,18 @@ class RealTable(unittest.TestCase):
         if "Beryl" not in self.doc["ores"]:
             self.skipTest("no Beryl in the table")
         b = modules.block(self.ref, "Beryl")
-        self.assertEqual([r["modules"] for r in b["harder"]], [["Rieger-C3", "Rieger-C3"], ["Surge", "Surge"]])
+        self.assertEqual([r["modules"] for r in b["harder"]], [["Overrun", "Overrun"], ["Surge", "Surge"]])   # PG-28
         self.assertEqual([r["fire"] for r in b["harder"]], [None, ["Surge", "Surge"]])
 
     def test_the_sabir_on_the_hardest_ores(self):
-        """DECISIONS PG-26: the Pitman's resistance is +25 percent, so the ores where it keeps under a quarter of
-        its power name the Sabir, and the block carries the table's gadget as it has it."""
+        """DECISIONS PG-26, kept by PG-28: the Pitman's resistance is +25 percent, so the ores where it keeps under a
+        quarter of its power name the Sabir (since PG-28 the last resort, on top of the last rung: the table's `with`,
+        which the block does not carry), and the block carries the table's name and ratio as it has them."""
         named = {ore: e["gadget"] for ore, e in self.doc["ores"].items() if e.get("gadget")}
         self.assertTrue(named, "no ore names the gadget")
         for ore, g in named.items():
             with self.subTest(ore=ore):
-                self.assertEqual(modules.block(self.ref, ore)["gadget"], g)
+                self.assertEqual(modules.block(self.ref, ore)["gadget"], {"name": g["name"], "ratio": g["ratio"]})
                 self.assertEqual(g["name"], "Sabir")
 
     def test_every_pickable_ore_of_the_catalog(self):

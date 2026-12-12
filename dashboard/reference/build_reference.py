@@ -4650,12 +4650,24 @@ MINING_LOOKUP = (
     'with the least bare reach (`rock`), at the middle of each composition part: `resistance` R, `instability`, '
     '`window_pct` (the green window as a percent of the bar, the laser alone) and `bare_reach` (the laser with no '
     'module). `setup` is the default set of the fitted laser\'s rule in mining.hand.json (one module for each of '
-    'its slots); `harder` the sets to change to when a rock reads '
-    'impossible, in order, each listed only if it reaches further than the default and every set before it, with '
-    '`ratio` = its reach (fired, when `fire` names modules to fire) over the default\'s: how much heavier a rock '
-    'it breaks. `gadget` names the gadget and its ratio on the ores where the laser keeps under `rule.gadget.under` '
-    'of its power. `computed` is the first pair of the default and the hand file\'s rungs that reaches '
-    '`target_mass`. An ore mined by hand or with a ground vehicle has `mode` "hand" or "vehicle" and `setup` null. '
+    'its slots), or, where `trip` is true, the rule\'s `trip` set (`rule.trip.modules`, fitted for a trip to an '
+    'ore where the laser alone keeps under `rule.trip.under` of its power, plan T657, DECISIONS PG-28); `harder` '
+    'the sets to change to when a rock reads '
+    'impossible, in order, each listed only if it reaches further than the fitted set and every set before it, with '
+    '`ratio` = its reach (fired, when `fire` names modules to fire) over the fitted set\'s: how much heavier a rock '
+    'it breaks. `gadget` names the gadget on the ores where the laser keeps under `rule.gadget.under` of its power, '
+    'as the last resort: `with` is the last rung of `harder` (fired; the fitted set when none is listed) and '
+    '`ratio` its reach with the gadget on the rock over the fitted set\'s. `computed` is the first set of the fitted '
+    'one and the hand file\'s rungs that reaches `target_mass`. An ore mined by hand or with a ground vehicle has '
+    '`mode` "hand" or "vehicle" (its first `found` row\'s), `modes` (every class of its rocks, ores.json\'s `modes`) '
+    'and `setup` null. `tools` names the player\'s tool for each rock class (`ship`, `vehicle`, `hand`: the hand '
+    'file\'s `name` and `record`; the ship\'s `laser` and `laser_name` are the fitted laser\'s; the vehicle\'s laser '
+    '`power` (its fracture beam), percents and `slots` (module ports a player can use) are its record\'s, and '
+    '`low_power.factor` the fracture beam\'s multiplier of the vehicle\'s power-cutting module; the hand tool\'s '
+    '`power` is its mining beam) and `hand_first`, which tool comes first for a hand rock on open ground [game: the '
+    'records; which tool breaks which small rock is not in them: no small rock has a mass]. `flown` is what the '
+    'player reported of mining a ship ore with the fitted laser: `when` and `text`, a report, not a proof of the '
+    'reach scale. '
     'The figures [game: the records; the formulas read in StarCitizen.exe for plan T544, not seen in play]: R walks '
     'the parts in order, t = share^resistance_curve x the ore\'s resistance, t > 0 moves R toward 1 by t x (1 - R), '
     't < 0 takes |t| x R off, clamped 0..1; Rmod = R x the laser\'s and every module\'s resistance factor '
@@ -4667,10 +4679,21 @@ MINING_LOOKUP = (
     'not the masses. Module and laser percents are the records\' values.')
 
 
-MINING_HAND_KEYS = ('laser', 'default', 'harder', 'gadget', 'gadget_under', 'target_mass', 'mass_proven')   # one laser's
-# The hand file itself (DECISIONS PG-25): `laser` picks the fitted head, `rules` holds each owned head's rule.
-MINING_FILE_KEYS = ('laser', 'rules', 'gadget', 'gadget_under', 'target_mass', 'mass_proven')
+MINING_HAND_KEYS = ('laser', 'default', 'harder', 'trip', 'gadget', 'gadget_under', 'target_mass', 'mass_proven',
+                    'tools', 'flown')   # one laser's
+# The hand file itself (DECISIONS PG-25): `laser` picks the fitted head, `rules` holds each owned head's rule; plan
+# T657 (PG-28) adds `tools` and `flown`, and the rule's optional `trip`.
+MINING_FILE_KEYS = ('laser', 'rules', 'gadget', 'gadget_under', 'target_mass', 'mass_proven', 'tools', 'flown')
 MINING_RULE_KEYS = ('default', 'harder')
+MINING_RULE_OPTIONAL = ('trip',)
+# `tools` (plan T657 5.2): one entry per rock class, each with the keys it must have; `hand_first` beside them.
+MINING_TOOL_KEYS = {'ship': ('name', 'record'), 'vehicle': ('name', 'record', 'laser', 'low_power'),
+                    'hand': ('name', 'record', 'head')}
+MINING_HAND_FIRST = ('hand', 'vehicle')
+MINING_TOOL_NAME = 60          # the most characters a tool's printed name may have
+MINING_FLOWN_TEXT = 160        # the most characters of a `flown` report
+# The hand tool's mining beam: the fire action of the multi-tool named so in its record [game: grin_multitool_01].
+MINING_HAND_ACTION = 'Mining beam and scanning'
 
 
 class MiningError(ValueError):
@@ -4711,24 +4734,30 @@ def read_mining_params(game):
     return out
 
 
-def read_mining_laser(game, short):
+def read_mining_laser(game, short, extraction=True):
     """The laser's eleven figures: its record, menu name, the fracture and extraction beams' damage, the throttle's
-    minimum, its module slots, and its own modifiers (percents) and inert filter."""
+    minimum, its module slots, and its own modifiers (percents) and inert filter. With `extraction` False (a vehicle's
+    laser, plan T657: the ATLS GEO's Lawson gathers with its second fire action, a gathering beam with no damage) the
+    second fire action need not be an extraction beam, and `extraction` is null when it is not."""
     d = game.dc.record('EntityClassDefinition.%s' % short, 8) if isinstance(short, str) else None
     lp = _comp(d, 'SEntityComponentMiningLaserParams')
     if lp is None:
         raise MiningHandError('laser %r is no mining laser record (EntityClassDefinition.%s)' % (short, short))
     fas = [fa for fa in (_comp(d, 'SCItemWeaponComponentParams') or {}).get('fireActions') or [] if fa]
-    if len(fas) < 2 or fas[1].get('hitType') != 'Extraction':
+    has_extraction = len(fas) >= 2 and fas[1].get('hitType') == 'Extraction'
+    if extraction and not has_extraction:
         raise MiningError('%s: the second fire action is not the extraction beam; the reader expects the '
                           'fracture beam first and the extraction beam second' % short)
-    beams = [((fa.get('damagePerSecond') or {}).get('DamageEnergy') or 0) for fa in fas[:2]]
+    if not fas:
+        raise MiningError('%s: the laser has no fire action' % short)
+    beams = [((fa.get('damagePerSecond') or {}).get('DamageEnergy') or 0) for fa in fas[:2]] + [0]
     if not beams[0] > 0:
         raise MiningError('%s: the fracture beam has no energy damage' % short)
     ports = (_comp(d, 'SItemPortContainerComponentParams') or {}).get('Ports') or []
     slots = sum(1 for p in ports if p and any(t and t.get('Type') == 'MiningModifier' for t in p.get('Types') or []))
     pcts = mining_percents(lp.get('miningLaserModifiers'))
-    return {'record': short, 'name': _menu_name(game, d), 'power': r3(beams[0]), 'extraction': r3(beams[1]),
+    return {'record': short, 'name': _menu_name(game, d), 'power': r3(beams[0]),
+            'extraction': r3(beams[1]) if has_extraction else None,
             'throttle_min': r3(lp.get('throttleMinimum')), 'slots': slots, 'resistance': pcts['resistance'],
             'instability': pcts['instability'], 'window': pcts['window'], 'rate': pcts['rate'],
             'filter': _pct(lp.get('filterParams'), 'filterModifier')}
@@ -4801,10 +4830,160 @@ def read_mining_gadgets(game):
     return out
 
 
-def check_mining_hand(hand, modules, gadgets, slots):
+def _in_loadout(entries, short, depth=0):
+    """True when a default-loadout entry (at any depth) holds the record `short`."""
+    for e in entries or []:
+        if not e:
+            continue
+        if e.get('entityClassReference') == 'EntityClassDefinition.%s' % short or e.get('entityClassName') == short:
+            return True
+        if depth < 8 and _in_loadout(((e.get('loadout') or {}).get('entries')), short, depth + 1):
+            return True
+    return False
+
+
+def _fits_port(tool, head):
+    """True when a port of `tool` takes the attachment `head`: one of the port's types is the head's AttachDef type
+    (with its sub-type, when the port names sub-types), and the head's tags hold every one of the port's
+    RequiredPortTags."""
+    ad = _attach_def(head)
+    tags = set(str(ad.get('Tags') or '').split())
+    for p in (_comp(tool, 'SItemPortContainerComponentParams') or {}).get('Ports') or []:
+        if not p:
+            continue
+        need = set(str(p.get('RequiredPortTags') or '').split())
+        for t in p.get('Types') or []:
+            subs = [s for s in (t or {}).get('SubTypes') or [] if s]
+            if (t or {}).get('Type') == ad.get('Type') and (not subs or ad.get('SubType') in subs) and need <= tags:
+                return True
+    return False
+
+
+def read_mining_tools(game, hand, laser):
+    """The table's `tools` (plan T657 5.3): the hand file's names and records with the figures their records give.
+    `laser` is the fitted laser as read_mining_laser gives it (the ship's). Raise MiningHandError naming a record the
+    game does not have, a vehicle `laser` that is no mining laser or not in the vehicle's default loadout, a
+    `low_power` module with no fracture-beam multiplier, a hand record with no mining beam, or a `head` that fits no
+    port of the hand record."""
+    tools = hand['tools']
+
+    def rec(cls, key, depth=10):
+        name = tools[cls][key]
+        d = game.dc.record('EntityClassDefinition.%s' % name, depth)
+        if d is None:
+            raise MiningHandError('tools.%s.%s %r is no record the game has (EntityClassDefinition.%s)'
+                                  % (cls, key, name, name))
+        return d
+
+    rec('ship', 'record')
+    v = tools['vehicle']
+    vehicle = rec('vehicle', 'record', 12)
+    entries = ((_comp(vehicle, 'SEntityComponentDefaultLoadoutParams') or {}).get('loadout') or {}).get('entries')
+    if not _in_loadout(entries, v['laser']):
+        raise MiningHandError('tools.vehicle.laser %r is not in the default loadout of %s' % (v['laser'], v['record']))
+    vl = read_mining_laser(game, v['laser'], extraction=False)
+    mp = _comp(rec('vehicle', 'low_power'), 'EntityComponentAttachableModifierParams') or {}
+    factor = None
+    for m in mp.get('modifiers') or []:
+        if m and m.get('_type') == 'ItemWeaponModifiersParams' and m.get('fireActionIndex') in (None, 0):
+            factor = (((m.get('weaponModifier') or {}).get('weaponStats')) or {}).get('damageMultiplier')
+            break
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or factor <= 0:
+        raise MiningHandError('tools.vehicle.low_power %r has no multiplier for the fracture beam (fire action 0)'
+                              % (v['low_power'],))
+    h = tools['hand']
+    tool = rec('hand', 'record')
+    beam = None
+    for fa in (_comp(tool, 'SCItemWeaponComponentParams') or {}).get('fireActions') or []:
+        if fa and fa.get('name') == MINING_HAND_ACTION:
+            acts = [a for a in fa.get('weaponActions') or [] if a]
+            beam = ((acts[0].get('damagePerSecond') or {}).get('DamageEnergy')) if acts else None
+            break
+    if isinstance(beam, bool) or not isinstance(beam, (int, float)) or beam <= 0:
+        raise MiningHandError('tools.hand.record %r has no mining beam (a fire action %r with energy damage)'
+                              % (h['record'], MINING_HAND_ACTION))
+    if not _fits_port(tool, rec('hand', 'head')):
+        raise MiningHandError('tools.hand.head %r fits no port of %s' % (h['head'], h['record']))
+    return {'ship': {'name': tools['ship']['name'], 'record': tools['ship']['record'], 'laser': laser['record'],
+                     'laser_name': laser['name']},
+            'vehicle': {'name': v['name'], 'record': v['record'], 'laser': v['laser'], 'laser_name': vl['name'],
+                        'power': vl['power'], 'resistance': vl['resistance'], 'instability': vl['instability'],
+                        'window': vl['window'], 'rate': vl['rate'], 'slots': vl['slots'],
+                        'low_power': {'record': v['low_power'], 'factor': r3(factor)}},
+            'hand': {'name': h['name'], 'record': h['record'], 'head': h['head'], 'power': r3(beam)},
+            'hand_first': tools['hand_first']}
+
+
+def _mining_date(v):
+    """True for a date written YYYY-MM-DD that the calendar has."""
+    import datetime
+    if not isinstance(v, str) or not re.fullmatch(r'\d{4}-\d\d-\d\d', v):
+        return False
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
+
+
+def check_mining_tools(tools, problems):
+    """Add to `problems` each fault of the hand file's `tools` (plan T657 5.2): missing, not a map, a class other
+    than the three, a class without one of its keys or with another, a name that is not a non-empty string of at most
+    MINING_TOOL_NAME characters, a record that is not a non-empty string, `hand_first` not one of its two words."""
+    if not isinstance(tools, dict):
+        problems.append('tools %s is not a map of the three rock classes'
+                        % json.dumps(tools, ensure_ascii=False)[:80])
+        return
+    extra = sorted(k for k in tools if k not in MINING_TOOL_KEYS and k != 'hand_first')
+    if extra:
+        problems.append('tools has a class other than ship, vehicle and hand: %s' % ', '.join(extra))
+    for cls, keys in MINING_TOOL_KEYS.items():
+        t = tools.get(cls)
+        if not isinstance(t, dict):
+            problems.append('tools.%s is missing or not a map' % cls)
+            continue
+        missing = [k for k in keys if k not in t]
+        if missing:
+            problems.append('tools.%s has no %s' % (cls, ', '.join(missing)))
+        other = sorted(k for k in t if k not in keys)
+        if other:
+            problems.append('tools.%s has unknown key(s) %s' % (cls, ', '.join(other)))
+        name = t.get('name')
+        if 'name' in t and (not isinstance(name, str) or not name.strip() or len(name) > MINING_TOOL_NAME):
+            problems.append('tools.%s.name %s is not a name of 1 to %d characters'
+                            % (cls, json.dumps(name, ensure_ascii=False)[:80], MINING_TOOL_NAME))
+        for k in keys[1:]:
+            if k in t and (not isinstance(t[k], str) or not re.fullmatch(r'[A-Za-z0-9_]+', t[k])):
+                problems.append('tools.%s.%s %s is not a record name' % (cls, k, json.dumps(t[k], ensure_ascii=False)))
+    if tools.get('hand_first') not in MINING_HAND_FIRST:
+        problems.append('tools.hand_first %s is not "hand" or "vehicle"'
+                        % json.dumps(tools.get('hand_first'), ensure_ascii=False))
+
+
+def check_mining_flown(flown, ores, problems):
+    """Add to `problems` each fault of the hand file's `flown` (plan T657 5.2): not a map, an ore that is not a ship
+    ore of ores.json (when `ores` is given), an entry other than {when, text}, a `when` that is not a date, a `text`
+    that is empty or over MINING_FLOWN_TEXT characters."""
+    if not isinstance(flown, dict):
+        problems.append('flown %s is not a map of ores to reports' % json.dumps(flown, ensure_ascii=False)[:80])
+        return
+    for ore, e in sorted(flown.items()):
+        if ores is not None and 'ship' not in (((ores.get(ore) or {}).get('modes')) or []):
+            problems.append('flown names %r, which is no ship ore of ores.json' % (ore,))
+        if not isinstance(e, dict) or sorted(e) != ['text', 'when']:
+            problems.append('flown[%s] is not {"when": ..., "text": ...}' % ore)
+            continue
+        if not _mining_date(e['when']):
+            problems.append('flown[%s].when %s is not a date (YYYY-MM-DD)' % (ore, json.dumps(e['when'])))
+        if not isinstance(e['text'], str) or not e['text'].strip() or len(e['text']) > MINING_FLOWN_TEXT:
+            problems.append('flown[%s].text is empty or over %d characters' % (ore, MINING_FLOWN_TEXT))
+
+
+def check_mining_hand(hand, modules, gadgets, slots, ores=None):
     """Raise MiningHandError naming each thing in mining.hand.json the rule cannot use: an unknown or missing key,
-    an empty `default`, a pair that is not `slots` module names, a name that is no module, an unknown gadget, or a
-    figure of the wrong kind."""
+    an empty `default`, a pair that is not `slots` module names, a name that is no module, an unknown gadget, a bad
+    `trip`, a figure of the wrong kind, a bad `tools` or `flown` (check_mining_tools, check_mining_flown; a `flown`
+    ore is checked against `ores`, ores.json's `ores`, when given)."""
     problems = []
     extra = sorted(k for k in hand if k not in MINING_HAND_KEYS and not k.startswith('_'))
     if extra:
@@ -4844,6 +5023,20 @@ def check_mining_hand(hand, modules, gadgets, slots):
             problems.append('%s %r is not a number in range' % (key, v))
     if 'mass_proven' in hand and not isinstance(hand['mass_proven'], bool):
         problems.append('mass_proven %r is not true or false' % (hand['mass_proven'],))
+    trip = hand.get('trip')
+    if trip is not None:
+        under = trip.get('under') if isinstance(trip, dict) else None
+        if not isinstance(trip, dict) or sorted(trip) != ['modules', 'under']:
+            problems.append('trip %s is not {"modules": [...], "under": a share}'
+                            % json.dumps(trip, ensure_ascii=False)[:80])
+        else:
+            pair('trip.modules', trip['modules'])
+            if isinstance(under, bool) or not isinstance(under, (int, float)) or not 0 < under <= 1:
+                problems.append('trip.under %r is not a number in range' % (under,))
+    if 'tools' in hand:
+        check_mining_tools(hand['tools'], problems)
+    if 'flown' in hand:
+        check_mining_flown(hand['flown'], ores, problems)
     if problems:
         raise MiningHandError('; '.join(problems))
 
@@ -4910,41 +5103,50 @@ def _best(c):
 
 
 def mining_rule(R, thin, laser, modules, params, hand, gadget_resistance=None):
-    """(setup, harder, gadget, computed) for one rock, from the hand file alone (plan T544 6.3).
+    """(setup, harder, gadget, computed, trip) for one rock, from the hand file alone (plan T544 6.3, plan T657).
 
-    `setup` is the default pair. `harder` lists, in the hand file's order, each rung whose best reach (fired, if it
-    has an active module) is over the default's always-on reach and over every rung listed before it, with `ratio`
-    = that reach / the default's (null when the default's is 0). `gadget` is {name, ratio} (the default with the
-    gadget's resistance factor on the rock, over the default) when 1 - min(1, R x the laser's resistance factor) is
-    under `gadget_under`, else null. `computed` walks the default and then every rung of `harder` at `target_mass`:
-    the first whose always-on reach is the target or more, else the first whose fired reach is, else the one with
-    the most reach."""
-    base = mining_setup(R, thin, hand['default'], laser, modules, params)
+    The fitted set is the default pair, or the rule's `trip` set (`trip` True) when the laser alone keeps under
+    `trip.under` of its power (1 - min(1, R x the laser's resistance factor); the player fits it for a trip to the
+    hardest ores, DECISIONS PG-28). `setup` is the fitted set's figures. `harder` lists, in the hand file's order,
+    each rung whose best reach (fired, if it has an active module) is over the fitted set's always-on reach and over
+    every rung listed before it, with `ratio` = that reach / the fitted set's (null when the fitted set's is 0); a
+    rung equal to the fitted set never reaches further, so it is not listed. `gadget` is the last resort
+    {name, ratio, with} when the laser keeps under `gadget_under`, else null: `with` names the last listed rung (the
+    fitted set when none is listed) and `ratio` is its best reach with the gadget's resistance factor on the rock,
+    over the fitted set's. `computed` walks the fitted set and then every rung of `harder` at `target_mass`: the
+    first whose always-on reach is the target or more, else the first whose fired reach is, else the one with the
+    most reach."""
+    kept = 1 - min(1.0, R * (1 + laser['resistance'] / 100.0))
+    trip = hand.get('trip')
+    on_trip = bool(trip) and kept < trip['under']
+    fitted = trip['modules'] if on_trip else hand['default']
+    base = mining_setup(R, thin, fitted, laser, modules, params)
     ladder = [base] + [mining_setup(R, thin, p, laser, modules, params) for p in hand['harder']]
-    harder, top = [], base['reach']
+    harder, top, last = [], base['reach'], base
     for c in ladder[1:]:
         if _best(c) > top:
-            top = _best(c)
+            top, last = _best(c), c
             harder.append({'modules': c['modules'], 'ratio': round(_best(c) / base['reach'], 2) if base['reach'] else None,
                            'fire': c['fire']})
     gadget = None
-    if hand['gadget'] is not None and gadget_resistance is not None:
-        kept = 1 - min(1.0, R * (1 + laser['resistance'] / 100.0))
-        if kept < hand['gadget_under']:
-            g = mining_setup(R, thin, hand['default'], laser, modules, params, 1 + gadget_resistance / 100.0)
-            gadget = {'name': hand['gadget'], 'ratio': round(g['reach'] / base['reach'], 2) if base['reach'] else None}
+    if hand['gadget'] is not None and gadget_resistance is not None and kept < hand['gadget_under']:
+        g = mining_setup(R, thin, last['modules'], laser, modules, params, 1 + gadget_resistance / 100.0)
+        gadget = {'name': hand['gadget'], 'ratio': round(_best(g) / base['reach'], 2) if base['reach'] else None,
+                  'with': list(last['modules'])}
     T = hand['target_mass']
     pick = (next((c for c in ladder if c['reach'] >= T), None)
             or next((c for c in ladder if (c['reach_active'] or 0) >= T), None)
             or max(ladder, key=_best))
-    return base, harder, gadget, {'target_mass': T, 'modules': pick['modules']}
+    return base, harder, gadget, {'target_mass': T, 'modules': pick['modules']}, on_trip
 
 
-def mining_table(ores, laser, modules, gadgets, params, hand):
+def mining_table(ores, laser, modules, gadgets, params, hand, tools=None):
     """The body of mining.json (everything but _meta) from ores.json's `ores`, the records' figures and the hand
     file. Every ore with a spawn row (`found`) is listed. An ore with a ship rock takes the figures of its ship rock
-    with the least bare reach (the first in name order on a tie); any other is "hand" or "vehicle" with no setup."""
-    check_mining_hand(hand, modules, gadgets, laser['slots'])
+    with the least bare reach (the first in name order on a tie); any other is "hand" or "vehicle" with no setup, and
+    `modes`, every class of its rocks. `tools` is read_mining_tools' block (null when not read: the tests' pure
+    runs); `flown` is the hand file's."""
+    check_mining_hand(hand, modules, gadgets, laser['slots'], ores)
     elements = {n: (o or {}).get('element') or {} for n, o in ores.items()}
     g = gadgets[hand['gadget']] if hand['gadget'] is not None else None
     out = {}
@@ -4953,7 +5155,11 @@ def mining_table(ores, laser, modules, gadgets, params, hand):
             continue
         ship = {k: r for k, r in (o.get('rocks') or {}).items() if (r or {}).get('mode') == 'ship'}
         if not ship:
-            out[name] = {'mode': sorted({str(f.get('mode')) for f in o['found']})[0], 'setup': None, 'gadget': None}
+            mode = sorted({str(f.get('mode')) for f in o['found']})[0]
+            modes = sorted({str(m) for m in o.get('modes') or []} | {str((r or {}).get('mode'))
+                                                                     for r in (o.get('rocks') or {}).values()
+                                                                     if (r or {}).get('mode')} | {mode})
+            out[name] = {'mode': mode, 'modes': modes, 'setup': None, 'gadget': None}
             continue
         worst = None
         for rk in sorted(ship):
@@ -4965,14 +5171,15 @@ def mining_table(ores, laser, modules, gadgets, params, hand):
             if worst is None or bare['reach'] < worst[1]['reach']:
                 worst = (rk, bare, R, inst, thin)
         rk, bare, R, inst, thin = worst
-        setup, harder, gadget, computed = mining_rule(R, thin, laser, modules, params, hand,
-                                                      g['resistance'] if g else None)
+        setup, harder, gadget, computed, trip = mining_rule(R, thin, laser, modules, params, hand,
+                                                            g['resistance'] if g else None)
         out[name] = {'mode': 'ship', 'rock': rk, 'resistance': round(R, 3), 'instability': int(round(inst)),
-                     'window_pct': bare['window_pct'], 'bare_reach': bare['reach'], 'setup': setup, 'harder': harder,
-                     'gadget': gadget, 'computed': computed}
+                     'window_pct': bare['window_pct'], 'bare_reach': bare['reach'], 'setup': setup, 'trip': trip,
+                     'harder': harder, 'gadget': gadget, 'computed': computed}
     return {'params': params, 'laser': laser, 'modules': sort_map(modules),
-            'rule': {'default': hand['default'], 'harder': hand['harder'],
+            'rule': {'default': hand['default'], 'harder': hand['harder'], 'trip': hand.get('trip'),
                      'gadget': dict(g, under=hand['gadget_under']) if g else None},
+            'tools': tools, 'flown': sort_map(hand['flown']),
             'target_mass': hand['target_mass'], 'mass_proven': hand['mass_proven'], 'ores': sort_map(out)}
 
 
@@ -4997,9 +5204,9 @@ def fitted_mining_hand(hand, laser=None):
                         % json.dumps(rules, ensure_ascii=False))
     rules = rules if isinstance(rules, dict) else {}
     for name, rule in sorted(rules.items()):
-        keys = sorted(rule) if isinstance(rule, dict) else None
+        keys = sorted(k for k in rule if k not in MINING_RULE_OPTIONAL) if isinstance(rule, dict) else None
         if keys != sorted(MINING_RULE_KEYS):
-            problems.append('rules[%s] is not {"default": [...], "harder": [...]}' % name)
+            problems.append('rules[%s] is not {"default": [...], "harder": [...]} with an optional "trip"' % name)
     which = hand.get('laser') if laser is None else laser
     if (laser is not None or 'laser' in hand) and rules and (not isinstance(which, str) or which not in rules):
         problems.append('laser %s has no rule in rules (rules has %s)'
@@ -5008,6 +5215,7 @@ def fitted_mining_hand(hand, laser=None):
         raise MiningHandError('; '.join(problems))
     flat = {k: hand[k] for k in MINING_FILE_KEYS if k != 'rules'}
     flat.update(rules[which], laser=which)
+    flat.setdefault('trip', None)
     return flat
 
 
@@ -5025,7 +5233,9 @@ def build_mining(game, ores, hand):
             check_mining_hand(fitted_mining_hand(hand, other), modules, gadgets, read_mining_laser(game, other)['slots'])
         except MiningHandError as e:
             raise MiningHandError('rules[%s]: %s' % (other, e))
-    return mining_table(ores, laser, modules, gadgets, read_mining_params(game), fitted)
+    check_mining_hand(fitted, modules, gadgets, laser['slots'], ores)      # the shape first, then the tools' records
+    tools = read_mining_tools(game, fitted, laser)
+    return mining_table(ores, laser, modules, gadgets, read_mining_params(game), fitted, tools)
 
 
 def mining_or_exit(game, ores, hand):
