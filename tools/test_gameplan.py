@@ -1185,8 +1185,9 @@ class TestCheckFailsMore(Base):                       # the page checks, each ru
                                 ("<!-- gp:begin ore-held Ferrite -->", "<!-- gp:begin ore-held -->", "needs an argument"),
                                 ("<!-- gp:begin stamp -->", "<!-- gp:begin stamp now -->", "takes no argument"),
                                 ("<!-- gp:begin stamp -->", "<!--gp:begin stamp-->", "a gp marker that is not"),
-                                # the last block of the page, so no later marker reads as inside it (T672)
-                                ("<!-- gp:end steps-script -->", "", "gp:begin steps-script is never ended"),
+                                # the last block of the page, so no later marker reads as inside it (T672; search
+                                # after steps-script since T685)
+                                ("<!-- gp:end search -->", "", "gp:begin search is never ended"),
                                 ("<!-- gp:begin stamp -->", "", "gp:end stamp with no begin")):
             with self.subTest(words=words):
                 self.fresh()
@@ -3418,6 +3419,105 @@ class TestSteps(Refuses):                             # T672: Back and Forward o
             with self.subTest(name=name):
                 self.set_page(self.p.replace(old, new, 1))
                 self.fails_with(f"{name} is out of date or was edited by hand")
+
+
+class TestSearch(Refuses):                            # T685: the Jump box searches as it is typed in
+    def setUp(self):
+        super().setUp()
+        self.p = self.built()
+
+    def body(self, name):
+        m = re.search(r"<!-- gp:begin %s -->\n(.*?)\n[ \t]*<!-- gp:end %s -->" % (re.escape(name), re.escape(name)), self.p, re.S)
+        self.assertIsNotNone(m, name)
+        return m.group(1)
+
+    def script(self):
+        s = gp.SEARCH_SCRIPT
+        self.assertTrue(s.startswith("<script>\n") and s.endswith("\n</script>"), s[:20])
+        return s[len("<script>\n"):-len("\n</script>")]
+
+    def test_the_build_writes_the_list_and_its_script(self):
+        b = self.body("search")
+        self.assertEqual(b, gp.SEARCH_HTML + "\n" + gp.SEARCH_SCRIPT)
+        self.assertEqual((b.count("<style"), b.count("</style>"), b.count("<script"), b.count("</script>")), (1, 1, 1, 1))
+        # the list's box: empty and hidden until the script fills it, a listbox the input names
+        self.assertRegex(b, r'<div class="jumpfind" id="jumpfind" role="listbox" aria-label="[^"]+" hidden></div>')
+        self.assertEqual(self.p.count('id="jumpfind"'), 1)
+        self.assertLess(b.index("</style>"), b.index('id="jumpfind"'))
+        self.assertLess(b.index('id="jumpfind"'), b.index("<script>"))
+        self.assertEqual(self.build(), 0)                             # a second build changes nothing
+        self.assertEqual(self.page(), self.p)
+
+    def test_the_script_reads_whole(self):
+        code = self.script()
+        self.assertEqual(js_balance(code), [])
+        self.assertFalse("`" in code, "a backtick in the script")
+        self.assertIsNone(gp.SCRIPT_NET_RE.search(code))
+        self.assertIsNone(gp.SCRIPT_NET_RE.search(gp.SEARCH_HTML))
+        self.assertNotIn("%(", code)                                  # every limit filled in
+        self.assertIn("var NAMES = 8, TEXTS = 12, WAIT = 80;", code)
+        self.assertEqual(gp.SEARCH_LIMITS, {"NAMES": 8, "TEXTS": 12, "WAIT": 80})
+
+    def test_what_the_script_rests_on(self):
+        code = self.script()
+        # the ids it reads: the Jump box and its datalist on the page, its own list in the block
+        for wanted in ("getElementById('jump')", "getElementById('jumpfind')", "getElementById('jumplist')"):
+            self.assertIn(wanted, code)
+        self.assertIn('<input id="jump"', self.p)
+        self.assertIn('<datalist id="jumplist">', self.p)
+        # no second dropdown: the datalist comes off the box when the script runs (with scripts off it stays)
+        self.assertIn("box.removeAttribute('list');", code)
+        self.assertIn("data.querySelectorAll('option')", code)
+        self.assertIn("getAttribute('data-id')", code)
+        self.assertIn('data-id="', self.body("jump"))
+        # a move is one step of the window's history, made as the old Jump box made it; nothing else moves the address
+        self.assertEqual(code.count("location.hash = "), 1)
+        for other in ("pushState", "replaceState", "navigation.navigate", "location.href =", "location.assign"):
+            self.assertNotIn(other, code)
+        # the page's text: the main column only, never hidden parts, scripts, styles or the datalist
+        self.assertIn("document.querySelector('main')", code)
+        for tag in ("SCRIPT", "STYLE", "TEMPLATE", "DATALIST", "OPTION"):
+            self.assertRegex(code, r"\b%s: 1\b" % tag)                # \b: NOSCRIPT is not SCRIPT
+        self.assertIn("n.hidden", code)
+        # the keys, the close on blur and on an empty box, the cap on both kinds of hit, a debounce
+        for key in ("'ArrowDown'", "'ArrowUp'", "'Enter'", "'Escape'"):
+            self.assertIn(key, code)
+        self.assertIn("box.addEventListener('blur', close);", code)
+        self.assertIn("if (!q) { close(); return; }", code)
+        self.assertIn(".slice(0, NAMES)", code)
+        self.assertIn("out.texts.length < TEXTS", code)
+        self.assertIn("setTimeout(update, WAIT)", code)
+        # the page may put the block anywhere: the script waits for the page to be read
+        self.assertIn("document.addEventListener('DOMContentLoaded', start)", code)
+        # the look is the page's own: its color and font variables, nothing typed in but the shadow
+        css = gp.SEARCH_HTML
+        self.assertEqual(sorted(set(re.findall(r"var\((--[\w-]+)\)", css))),
+                         ["--accent-ink", "--accent-soft", "--f-body", "--go", "--go-soft", "--ink", "--ink-2", "--muted",
+                          "--rule", "--surface", "--surface-2"])
+        self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b", css), [])
+
+    def test_it_is_required_once(self):
+        m = blk(self.p, "search")
+        self.set_page(self.p[:m.start()] + self.p[m.end():])
+        self.fails_with("the page needs the block search exactly once, and has it 0 times")
+        self.refuses("needs the block search exactly once")
+        self.set_page(self.p[:m.end()] + m.group(0) + self.p[m.end():])
+        self.fails_with("the page needs the block search exactly once, and has it 2 times")
+
+    def test_it_needs_the_jump_box_and_its_list(self):
+        self.set_page(self.p.replace('<input id="jump" list="jumplist" autocomplete="off">\n', "", 1))
+        self.fails_with('the search block needs the Jump box, an <input id="jump">, on the page')
+        self.refuses("the search block needs the Jump box")
+        self.set_page(self.p.replace('<datalist id="jumplist">', '<datalist id="jumpnames">', 1))
+        self.fails_with('reads its names from <datalist id="jumplist">, which must hold the jump block')
+        self.set_page(self.p)
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+
+    def test_a_block_changed_by_hand(self):
+        for old, new in (("box.removeAttribute('list');", ""), (" hidden></div>", "></div>")):
+            with self.subTest(old=old):
+                self.set_page(self.p.replace(old, new, 1))
+                self.fails_with("search is out of date or was edited by hand")
 
 
 if __name__ == "__main__":

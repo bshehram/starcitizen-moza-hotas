@@ -3902,6 +3902,291 @@ def b_steps_script(ctx, arg):
     return STEPS_SCRIPT
 
 
+# ====================================================================== the block: as-you-type search (T685)
+# The Jump box searches as it is typed in: a list under the box, first the headings of the jump list (the datalist the
+# `jump` block fills) whose name holds what was typed, then the blocks of the main column's text that hold it, each with
+# a snippet and the section it sits in. `search` writes the list's style, its empty box and its script, the same on
+# every page; the script takes the datalist off the box at load (so the browser's own dropdown never shows beside the
+# list) and reads the names from it, so with scripts off the box keeps the datalist. It waits for the page to be read,
+# so the block may stand anywhere; the page keeps it after `steps-script`.
+SEARCH_LIMITS = {"NAMES": 8, "TEXTS": 12, "WAIT": 80}    # names shown, text hits shown, the debounce in milliseconds
+
+SEARCH_HTML = """<style>
+/* As-you-type search under the Jump box (T685, written by tools/gameplan.py): the page's own colors and fonts. */
+.jumpfind { position: fixed; z-index: 60; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .22); padding: .25rem 0; font: 400 .88rem/1.35 var(--f-body); }
+.jumpfind[hidden] { display: none; }
+.jumpfind .jf-grp { display: block; padding: .45rem .75rem .2rem; }
+.jumpfind .jf-opt { display: grid; gap: .1rem; padding: .35rem .75rem .35rem calc(.75rem - 3px); cursor: pointer;
+  border-left: 3px solid transparent; }
+.jumpfind .jf-opt:hover { background: var(--surface-2); }
+.jumpfind .jf-opt[aria-selected="true"] { background: var(--go-soft); border-left-color: var(--go); }
+.jumpfind .jf-name { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.jumpfind .jf-where { color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
+.jumpfind .jf-snip { color: var(--ink-2); overflow-wrap: anywhere; }
+.jumpfind mark { background: var(--accent-soft); color: var(--accent-ink); border-radius: 2px; padding: 0 .1em; }
+.jumpfind .jf-none { padding: .45rem .75rem; color: var(--muted); }
+@media print { .jumpfind { display: none !important; } }
+</style>
+<div class="jumpfind" id="jumpfind" role="listbox" aria-label="Search results" hidden></div>"""
+
+SEARCH_SCRIPT = """<script>
+/* As-you-type search (T685, written by tools/gameplan.py). As the Jump box is typed in, a list under it shows first the
+   headings of the jump list whose name holds the text (any case, anywhere in the name; names that start with it first),
+   then the blocks of the main column's text that hold it, each with a snippet and the section it sits in. Arrow keys
+   move through the list, Enter or a click goes there, Escape closes it; it closes too when the box empties or loses
+   the focus. A move is one step of the window's history, made as the Jump box always made it (location.hash), so Back
+   and Forward walk it. A text hit goes to the nearest element with an id around it, opens the folds around the hit
+   and puts the hit in view. Hidden parts, scripts, styles and the side column are not searched. */
+(function () {
+  function start() {
+    var box = document.getElementById('jump'), list = document.getElementById('jumpfind'), data = document.getElementById('jumplist');
+    if (!box || !list || list.getAttribute('data-ready')) return;
+    list.setAttribute('data-ready', '1');
+    var NAMES = %(NAMES)d, TEXTS = %(TEXTS)d, WAIT = %(WAIT)d;
+    var SKIP = { SCRIPT: 1, STYLE: 1, TEMPLATE: 1, NOSCRIPT: 1, DATALIST: 1, OPTION: 1, SELECT: 1, TEXTAREA: 1, INPUT: 1,
+      BUTTON: 1, DIALOG: 1, SVG: 1, CANVAS: 1, IFRAME: 1, OBJECT: 1 };
+    var BLOCK = 'p,li,td,th,dt,dd,h1,h2,h3,h4,h5,h6,summary,figcaption,caption,pre,blockquote,label,legend,div,details,' +
+      'article,section,header,footer,ul,ol,dl,table,figure';
+    var names = null, blocks = null, items = [], at = -1, timer = 0, shown = false;
+    box.removeAttribute('list');                       /* the browser's own dropdown would show beside this list */
+    box.setAttribute('role', 'combobox');
+    box.setAttribute('aria-autocomplete', 'list');
+    box.setAttribute('aria-controls', 'jumpfind');
+    box.setAttribute('aria-expanded', 'false');
+
+    function flat(s) { return String(s || '').replace(/\\s+/g, ' ').trim(); }
+    function heading(h) {
+      var t = '';
+      for (var c = h.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 1 && c.classList && c.classList.contains('anc')) continue;
+        t += c.textContent;
+      }
+      return flat(t);
+    }
+    /* The names: every option of the jump list, as the jump block wrote it ("Heading · Section"). */
+    function readNames() {
+      names = [];
+      var opts = data ? data.querySelectorAll('option') : [];
+      for (var i = 0; i < opts.length; i++) {
+        var v = flat(opts[i].value || opts[i].textContent), id = opts[i].getAttribute('data-id');
+        if (!v || !id) continue;
+        var cut = v.lastIndexOf(' \\u00b7 '), name = cut > 0 ? v.slice(0, cut) : v;
+        names.push({ id: id, name: name, where: cut > 0 ? v.slice(cut + 3) : '', low: name.toLowerCase(), all: v.toLowerCase() });
+      }
+    }
+    /* The page's text, read once: the text of each block of <main>, in page order, with its section and heading. */
+    function readBlocks() {
+      blocks = [];
+      var main = document.querySelector('main');
+      if (!main) return;
+      var own = new Map(), sec = '', sub = '', lastP = null, lastOwner = null;
+      var w = document.createTreeWalker(main, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: function (n) {
+        if (n.nodeType === 3) return NodeFilter.FILTER_ACCEPT;
+        if (SKIP[n.tagName.toUpperCase()] || n.hidden || n.getAttribute('aria-hidden') === 'true' ||
+            (n.classList && n.classList.contains('anc'))) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      } });
+      for (var n = w.nextNode(); n; n = w.nextNode()) {
+        if (n.nodeType === 1) {
+          if (n.tagName === 'SECTION' && n.classList.contains('sec')) {
+            var h2 = n.querySelector('h2');
+            sec = h2 ? heading(h2) : (n.id || '');
+            sub = '';
+          } else if (n.tagName === 'H3') sub = heading(n);
+          continue;
+        }
+        if (!/\\S/.test(n.data)) continue;
+        var p = n.parentNode, owner;
+        if (p === lastP) owner = lastOwner;
+        else {
+          owner = p.closest ? p.closest(BLOCK) : null;
+          if (!owner || !main.contains(owner)) owner = p;
+          lastP = p; lastOwner = owner;
+        }
+        var rec = own.get(owner);
+        if (!rec) { rec = { el: owner, parts: [], sec: sec, sub: owner.tagName === 'H3' ? '' : sub }; own.set(owner, rec); blocks.push(rec); }
+        rec.parts.push(n.data);
+      }
+      for (var i = 0; i < blocks.length; i++) {
+        var b = blocks[i];
+        b.text = flat(b.parts.join(' ')).replace(/ ([,.;:!?])/g, '$1').split(' )').join(')').split('( ').join('(');
+        b.low = b.text.toLowerCase();
+        b.parts = null;
+      }
+    }
+    function rank(n, q) {
+      var i = n.low.indexOf(q);
+      if (i === 0) return 0;
+      if (i > 0) return ' (-/,\\u00b7'.indexOf(n.low.charAt(i - 1)) >= 0 ? 1 : 2;
+      return n.all.indexOf(q) >= 0 ? 3 : -1;
+    }
+    function find(q) {
+      var low = q.toLowerCase(), byRank = [[], [], [], []], hitIds = {}, hitNames = {}, out = { names: [], texts: [], more: 0 };
+      for (var i = 0; i < names.length; i++) { var r = rank(names[i], low); if (r >= 0) byRank[r].push(names[i]); }
+      out.names = byRank[0].concat(byRank[1], byRank[2], byRank[3]).slice(0, NAMES);
+      for (i = 0; i < out.names.length; i++) { hitIds[out.names[i].id] = 1; hitNames[out.names[i].low] = 1; }
+      for (i = 0; i < blocks.length; i++) {
+        var b = blocks[i];
+        if (b.low.indexOf(low) < 0) continue;
+        if (/^H[1-6]$/.test(b.el.tagName) && ((b.el.id && hitIds[b.el.id]) || hitNames[b.low])) continue;   /* a name above */
+        if (out.texts.length < TEXTS) out.texts.push(b); else out.more++;
+      }
+      return out;
+    }
+    /* The snippet: some words before the hit, the hit, some after. */
+    function snippet(b, q) {
+      var t = b.text, i = b.low.indexOf(q.toLowerCase()), a = Math.max(0, i - 40), z = Math.min(t.length, i + q.length + 80);
+      if (a > 0) { var s = t.indexOf(' ', a); if (s >= 0 && s < i) a = s + 1; }
+      if (z < t.length) { var e = t.lastIndexOf(' ', z); if (e > i + q.length) z = e; }
+      return [(a > 0 ? '\\u2026' : '') + t.slice(a, i), t.slice(i, i + q.length), t.slice(i + q.length, z) + (z < t.length ? '\\u2026' : '')];
+    }
+    function el(tag, cls, text) {
+      var e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text) e.textContent = text;
+      return e;
+    }
+    function option(item, top, bottom) {
+      var o = el('div', 'jf-opt');
+      o.setAttribute('role', 'option');
+      o.id = 'jf-' + items.length;
+      o.setAttribute('aria-selected', 'false');
+      o.setAttribute('data-i', String(items.length));
+      o.appendChild(top);
+      if (bottom) o.appendChild(bottom);
+      items.push(item);
+      list.appendChild(o);
+    }
+    function show(q) {
+      var got = find(q);
+      list.textContent = '';
+      items = []; at = -1;
+      if (got.names.length) {
+        list.appendChild(el('span', 'eyebrow jf-grp', 'Headings'));
+        got.names.forEach(function (n) { option({ id: n.id }, el('span', 'jf-name', n.name), n.where ? el('span', 'jf-where', n.where) : null); });
+      }
+      if (got.texts.length) {
+        var total = got.texts.length + got.more;
+        list.appendChild(el('span', 'eyebrow jf-grp', 'In the page' + (got.more ? ' \\u00b7 first ' + got.texts.length + ' of ' + total : '')));
+        got.texts.forEach(function (b) {
+          var p = snippet(b, q), s = el('span', 'jf-snip');
+          s.appendChild(document.createTextNode(p[0]));
+          s.appendChild(el('mark', '', p[1]));
+          s.appendChild(document.createTextNode(p[2]));
+          option({ el: b.el }, s, el('span', 'jf-where', b.sub && b.sub !== b.sec ? b.sec + ' \\u00b7 ' + b.sub : b.sec));
+        });
+      }
+      if (!items.length) list.appendChild(el('div', 'jf-none', 'Nothing on the page holds \\u201c' + q + '\\u201d.'));
+      list.hidden = false;
+      shown = true;
+      box.setAttribute('aria-expanded', 'true');
+      box.removeAttribute('aria-activedescendant');
+      list.scrollTop = 0;
+      place();
+    }
+    function close() {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      list.hidden = true;
+      shown = false;
+      items = []; at = -1;
+      box.setAttribute('aria-expanded', 'false');
+      box.removeAttribute('aria-activedescendant');
+    }
+    /* Under the box (above it when the window has more room there), inside the window, never over the box. */
+    function place() {
+      if (!shown) return;
+      var r = box.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
+      var rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      var width = Math.min(Math.max(r.width, 34 * rem), vw - 16), left = Math.min(Math.max(8, r.left), vw - 8 - width);
+      var below = vh - r.bottom - 12, above = r.top - 12;
+      list.style.left = left + 'px';
+      list.style.width = width + 'px';
+      if (below >= 12 * rem || below >= above) {
+        list.style.top = (r.bottom + 4) + 'px'; list.style.bottom = 'auto'; list.style.maxHeight = Math.max(below, 0) + 'px';
+      } else {
+        list.style.top = 'auto'; list.style.bottom = (vh - r.top + 4) + 'px'; list.style.maxHeight = above + 'px';
+      }
+    }
+    function mark(i) {
+      var opts = list.querySelectorAll('[role="option"]');
+      if (!opts.length) return;
+      at = (i + opts.length) %% opts.length;
+      for (var k = 0; k < opts.length; k++) opts[k].setAttribute('aria-selected', String(k === at));
+      box.setAttribute('aria-activedescendant', opts[at].id);
+      var o = opts[at], top = o.offsetTop, bot = top + o.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = top - 4;
+      else if (bot > list.scrollTop + list.clientHeight) list.scrollTop = bot - list.clientHeight + 4;
+    }
+    function update() {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      var q = flat(box.value);
+      if (!q) { close(); return; }
+      if (!names) readNames();
+      if (!blocks) readBlocks();
+      show(q);
+    }
+    /* Go to a hit: one step of the window's history, as the Jump box always made it. */
+    function go(item) {
+      close();
+      box.value = '';
+      box.blur();
+      var hit = item.el || document.getElementById(item.id);
+      if (!hit) return;
+      var t = hit;
+      while (t && !t.id) t = t.parentElement;
+      if (t && t.id && location.hash !== '#' + encodeURIComponent(t.id) && location.hash !== '#' + t.id) location.hash = t.id;
+      else if (!item.el) {                           /* the address names it already: no new step, the view goes there */
+        for (var p = hit; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open) p.open = true;
+        hit.scrollIntoView({ block: 'start' });
+      }
+      if (!item.el) return;
+      for (var q = hit.parentElement; q; q = q.parentElement) if (q.tagName === 'DETAILS' && !q.open) q.open = true;
+      requestAnimationFrame(function () { hit.scrollIntoView({ block: 'center' }); });
+    }
+    box.addEventListener('input', function () {
+      if (timer) clearTimeout(timer);
+      if (!flat(box.value)) { close(); return; }
+      timer = setTimeout(update, WAIT);
+    });
+    box.addEventListener('keydown', function (e) {
+      if (e.isComposing) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!shown) update();
+        if (shown && items.length) { e.preventDefault(); mark(at < 0 && e.key === 'ArrowUp' ? -1 : at + (e.key === 'ArrowDown' ? 1 : -1)); }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (timer || !shown) update();
+        if (shown && items.length) go(items[at >= 0 ? at : 0]);
+      } else if (e.key === 'Escape') {
+        if (shown) { e.preventDefault(); close(); }
+        else if (box.value) { e.preventDefault(); box.value = ''; }
+      }
+    });
+    box.addEventListener('focus', function () {
+      if (!blocks) setTimeout(function () { if (!names) readNames(); if (!blocks) readBlocks(); }, 0);
+      if (flat(box.value)) update();
+    });
+    box.addEventListener('blur', close);
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });   /* the box keeps the focus */
+    list.addEventListener('click', function (e) {
+      var o = e.target.closest ? e.target.closest('[role="option"]') : null;
+      if (o && items[+o.getAttribute('data-i')]) go(items[+o.getAttribute('data-i')]);
+    });
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', place, { capture: true, passive: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+</script>""" % SEARCH_LIMITS
+
+
+def b_search(ctx, arg):
+    return SEARCH_HTML + "\n" + SEARCH_SCRIPT
+
+
 BLOCKS = {
     "stamp": b_stamp, "now-next": b_now_next, "now-objectives": b_now_objectives, "now-orders": b_now_orders,
     "now-where": b_now_where, "ore-facts": b_ore_facts, "ore-refine": b_ore_refine, "ore-held": b_ore_held,
@@ -3913,7 +4198,7 @@ BLOCKS = {
     "now-calls": b_now_calls, "now-checks": b_now_checks,
     "bp-owned": b_bp_owned, "bp-reach": b_bp_reach, "bp-craftable": b_bp_craftable, "bp-catalog": b_bp_catalog,
     "bp-group": b_bp_group, "bp-pools": b_bp_pools,
-    "steps": b_steps, "steps-script": b_steps_script, "toc": b_toc, "jump": b_jump,
+    "steps": b_steps, "steps-script": b_steps_script, "search": b_search, "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
 # The eight blocks every ore card holds, once each, for its own ore.
@@ -3925,7 +4210,7 @@ NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing", "bp-gr
 # group of the blueprint catalog its bp-group (BP_GROUPS).
 REQUIRED = ("stamp", "now-next", "now-objectives", "now-orders", "now-where", "now-calls", "now-checks", "now-latest",
             "methods", "refineries", "lookalikes", "controls-open", "held-other", "ore-index", "bp-owned", "bp-reach", "bp-craftable",
-            "bp-catalog", "bp-pools", "steps", "steps-script", "toc", "jump")
+            "bp-catalog", "bp-pools", "steps", "steps-script", "search", "toc", "jump")
 
 
 # ====================================================================== finding and rewriting the blocks
@@ -4496,6 +4781,14 @@ def check_required(tree, blocks, state):
             probs.append(f"blocks: steps-script at line {tree.line_of(at['steps-script'])} comes before steps at line "
                          f"{tree.line_of(at['steps'])}: the script finds the Back and Forward buttons as it runs, so it "
                          f"goes after them (at the end of the page, after the other scripts)")
+    if names.count("search") == 1:                      # the search reads the Jump box and its list (T685)
+        ids = tree.by_id()
+        box, dl = ids.get("jump"), ids.get("jumplist")
+        if box is None or box.tag != "input":
+            probs.append('blocks: the search block needs the Jump box, an <input id="jump">, on the page')
+        if dl is None or dl.tag != "datalist" or not any(x[0] == "jump" and dl.start <= x[2] < dl.end for x in blocks):
+            probs.append('blocks: the search block reads its names from <datalist id="jumplist">, which must hold '
+                         'the jump block')
 
     def inside(node, name, arg):
         return [b for b in blocks if b[0] == name and b[1] == arg and node.start <= b[2] < node.end]

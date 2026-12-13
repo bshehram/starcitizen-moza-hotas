@@ -408,7 +408,22 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `canGoForward` say there is nowhere to go; Alt+Left, Alt+Right and the mouse's buttons are the browser's own and walk
     the same steps. Without the API the buttons stay hidden and the page behaves as before. The proof, real headless
     Edge through `headless.py` on the real page: `.claude/scbot/notes/T672/proof/prove.py <scratch folder> [--shots]`
-    (git-ignored; 19 checks), with the class `.backfwd`'s rules in the page's own stylesheet), `now-next`, `now-objectives`, `now-orders`, `now-where` (from the state file),
+    (git-ignored; 19 checks), with the class `.backfwd`'s rules in the page's own stylesheet), `search` (the Jump box searches as it is typed in, T685:
+    `SEARCH_HTML`, the list's style in the page's own color and font variables and its empty `#jumpfind` listbox, and
+    `SEARCH_SCRIPT`, the same on every page, after `steps-script` at the end of the page; it waits for the page to be
+    read, so its place is not checked. As the box is typed in (80 ms debounce), a list under it, never over it and
+    inside the window (above the box when there is more room there), shows first up to 8 names of the jump list (read
+    from `#jumplist`'s options; any case, anywhere in the name, those starting with it first), then up to 12 blocks of
+    `<main>`'s text holding it (hidden parts, scripts, styles, buttons, the side column and the `#` anchors left out;
+    folds included), each with a snippet, the match marked, its section and h3; the page's text is read once, at the
+    first focus. Arrow keys move, Enter or a click goes there, Escape closes; the list closes when the box empties or
+    loses the focus. A move is one `location.hash` step, as the old Jump box made it, so Back and Forward walk it; a
+    text hit goes to the nearest id around it, opens the folds around it and centers it; no highlight, since the page
+    has no highlight idiom. The script takes the `list` attribute off `#jump` at load, so the browser's own dropdown
+    never shows; with scripts off the datalist works as before. The old hand-written `change` listener was removed from
+    the page (T685). `check` fails when the page has no `<input id="jump">` or no `<datalist id="jumplist">` holding
+    the jump block. The proof, real headless Edge through `headless.py` on a copy of the real page:
+    `.claude/scbot/notes/T685/proof/prove.py <scratch folder>` (git-ignored; 28 checks, captures in `<scratch>/shots/`)), `now-next`, `now-objectives`, `now-orders`, `now-where` (from the state file),
     `now-calls`, `now-checks` (collected from the page), `now-latest`, `journal-day MMDD`,
     `ore-facts ORE` (scan, quality, the rock; a single-part rock, as every hand and ground-vehicle rock is,
     gets a plain "Quality" heading and no "big part"; every quality override is printed), `ore-refine ORE`
@@ -479,7 +494,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     names a link or a label (`Ctx.by_hand`), so the page is parsed once per build and a second build
     changes nothing; the jump list, which also lists the headings other blocks write, is made last.
     **Required, each exactly once:** `stamp`, the seven `now-*`, `methods`, `refineries`, `lookalikes`,
-    `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-reach`, `bp-craftable`, `bp-catalog`, `bp-pools`, the four `bp-group`, `steps`, `steps-script` (after `steps`), `toc`, `jump`; besides them every ore of `ores.json` has
+    `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-reach`, `bp-craftable`, `bp-catalog`, `bp-pools`, the four `bp-group`, `steps`, `steps-script` (after `steps`), `search`, `toc`, `jump`; besides them every ore of `ores.json` has
     exactly one card (`article.ore#ore-<slug>`, in its mode group, in alphabetical order; `check_cards`), each
     holding its own eight (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-loadout`, `ore-facts`, `ore-refine`,
     `ore-prices`, `ore-uses`, `ore-held`; `cards` adds a missing `ore-loadout` pair on its own lines directly before
@@ -553,7 +568,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. The dashboard keeps at most 12 objectives (plan.py's `MAX_LIST`; the tool's `MAX_OBJECTIVES`, which a test holds equal), so plan.json gets every objective not done, then the newest done ones by the day their `done` names (the state file's order is not the order they were done in; a done objective naming no day counts as the oldest), kept in the state file's order, with a `cut` line for each one left out; the page keeps them all, and more than 12 not done writes nothing (T249). No
     input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
     of 1 MB, a page of 32 MB.
-  - **Tests:** `python tools/test_gameplan.py` (268 tests, about 75 s on 2026-12-12; T666 added `TestOreLoadout`, 13 tests, and 16 of 16 hand mutations of its rules were caught; T672 added `TestSteps`, 8 tests of the two blocks, the script's brackets (`js_balance`, no JavaScript engine needed) and what it rests on, and 14 of 14 hand mutations were caught, `GAMEPLAN_TOOL` naming the changed copy), on the invented
+  - **Tests:** `python tools/test_gameplan.py` (274 tests, about 70 s on 2026-12-13; T685 added `TestSearch`, 6 tests of the block, its script's brackets and what it rests on, and 16 of 16 hand mutations were caught; T666 added `TestOreLoadout`, 13 tests, and 16 of 16 hand mutations of its rules were caught; T672 added `TestSteps`, 8 tests of the two blocks, the script's brackets (`js_balance`, no JavaScript engine needed) and what it rests on, and 14 of 14 hand mutations were caught, `GAMEPLAN_TOOL` naming the changed copy), on the invented
     `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
     Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
     after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29. C2, the ore catalog (T119, reviewed by T122):
