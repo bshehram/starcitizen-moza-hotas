@@ -226,7 +226,7 @@ reasoning that no capture has confirmed yet.
     Babbage 60.
   - **The owner's choices (about 7:33 AM):** keep the Transformer model and today's settings unchanged
     `[told]`; NVIDIA's DLSS indicator on for one session, to show the DLSS library and preset the game
-    really uses (`ShowDlssIndicator` 1024 in the driver's `NGXCore` registry key, set about 7:31 AM
+    really uses (`ShowDlssIndicator` 1024 in the driver's `NGXCore` registry key, set about 7:33 AM
     through an admin prompt the owner accepted `[seen]`; back to 0 after that session); and a
     once-a-second GPU-memory record with the frame capture (T684). The owner noticed that the menu's
     *Auto Detect* sets every quality group to Low `[told]`; it was not applied (the file the game wrote
