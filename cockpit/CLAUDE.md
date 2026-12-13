@@ -48,7 +48,7 @@ preset's values back **[inferred]**), and nothing here does it: `check --base` o
 | Direction | Routine | State |
 | --- | --- | --- |
 | **Cockpit -> repo** (the normal one) | Move the sliders in Cockpit (the game closed); wait for auto-save; `python tools/cockpit_preset.py pull`; `python tools/cockpit_preset.py check --base`; update the table below and root `CLAUDE.md` §1.1; commit. | Every step seen working on 2026-12-13 (the first pull at 2:47 PM). |
-| **Repo -> Cockpit, this PC** (undo a change, or put a version back) | 1. Quit Cockpit from its **tray icon** (closing the window only hides it). 2. `python tools/cockpit_preset.py install --yes`: refuses while `MOZA Cockpit.exe` or `cockpit-native.exe` runs, keeps a dated backup of Cockpit's file under `%LOCALAPPDATA%\scbot-cockpit\backup\<yyyymmdd-hhmmss>\`, then copies the repo's file over it byte for byte. 3. Start Cockpit: with *Load last preset on startup* on, it applies the last loaded preset to the base. 4. `check --base`. If the base did not follow: Cockpit's Preset Library, choose the preset, **Load Now**. | **Trial, not yet run.** The tool's part is tested in temporary folders only. Not known: whether Cockpit takes a file changed behind its back (the index's `date` no longer matches), and whether the device file's `owned_device_params` win over the preset at the start **[verify]**. The trial changes a device setting and closes and starts Cockpit: it is the lead's, with the user's OK at the time, the game closed. |
+| **Repo -> Cockpit, this PC** (undo a change, or put a version back) | 1. Quit Cockpit from its **tray icon** (closing the window only hides it). 2. `python tools/cockpit_preset.py install --yes`: refuses while `MOZA Cockpit.exe` or `cockpit-native.exe` runs, keeps a dated backup of Cockpit's file under `%LOCALAPPDATA%\scbot-cockpit\backup\<yyyymmdd-hhmmss>\`, then copies the repo's file over it byte for byte. 3. Start Cockpit: with *Load last preset on startup* on, it applies the last loaded preset to the base. 4. `check --base`. If the base did not follow: Cockpit's Preset Library, choose the preset, **Load Now**. | **Run once, 2026-12-13, 3:33 PM, with the user's OK: passed [seen].** The user quit Cockpit from the tray; `install` backed up and found Cockpit's file already the repo's, byte for byte; Cockpit restarted; `check --base` at 3:33 PM: 346 OK, 0 BASE-DIFF (the two `DynamicConditionForceEnable` lines now agree: Cockpit's start applied the whole preset), exit 0. Not yet seen: a changed file taken in behind Cockpit's back (the index's `date` no longer matching) |
 | **Repo -> Cockpit, a fresh install** (the library has no such preset; `install` refuses and says so) | Cockpit's Preset Library import (its code has an import with "Preset import successful"), then **Load** onto the AB6; then `check --base`. | **Trial, not yet run.** Not known: where the import button is, and what it does with a uuid already in the library. |
 
 Call a repo -> Cockpit routine verified only after it was run once and `check --base` came back as
@@ -78,7 +78,8 @@ expected.
 - **`Main_DynamicConditionForceEnable_Aileron` and `_Elevator`: the preset 1, the base 0.** Real
   differences, unexplained. Cockpit's start-up apply wrote 11 parameters at 6:10 AM that day, and
   these two may never have been written to the base **[verify]**. Left as `BASE-DIFF` on purpose (the
-  lead's ruling): the install trial is to look at them. So `check --base` exits 1 today.
+  lead's ruling) for the install trial. **Settled 2026-12-13, 3:33 PM [seen]:** after the trial's
+  Cockpit restart both read 1 on the base, and `check --base` exits 0.
 - **`Main_VariablePointCurve_AileronPositiveBack` and `_ElevatorPositiveBack`:** the same 6 points;
   after them the preset pads with 0, the base with 255. A curve reads as [N, x1, y1, ... xN, yN] and
   then unused values **[inferred from these two]**, so against the base the tool compares N and the N
@@ -110,7 +111,7 @@ root `CLAUDE.md` §1.1. "Default" in the reasons is MOZA's AB6 idle preset.
 
 ## The tool, in short
 
-`python tools/cockpit_preset.py check [--base]` (writes nothing), `pull`, `install --yes` (trial).
+`python tools/cockpit_preset.py check [--base]` (writes nothing), `pull`, `install --yes` (run once, passed, 2026-12-13).
 Statuses, exit codes and the rules are in the script's docstring and in
 [`../tools/CLAUDE.md`](../tools/CLAUDE.md). Tests: `python tools/test_cockpit_preset.py` on the
 invented `tools/cockpit_preset_fixture/` (no real id: keep it that way).
