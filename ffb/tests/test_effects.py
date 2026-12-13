@@ -122,6 +122,22 @@ class Touchdown(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertAlmostEqual(got[0].args[3], effects.TD_PCT[1], places=9)
 
+    def test_R24_G5_never_when_the_snapshots_pass_the_window(self):
+        r = tl.run(fx.descent_past_window(), state=self.learned())
+        alts = [i.radar_altitude_m for _t, _r, i in r.results if i is not None]
+        self.assertTrue(any(a > fx.REST + effects.TD_ARM_M for a in alts))          # armed
+        self.assertTrue(any(a < fx.REST - effects.TD_TOL for a in alts))            # passed under
+        self.assertFalse(any(abs(a - fx.REST) <= effects.TD_TOL for a in alts))
+        self.assertEqual(calls(r, "touchdown"), [])
+
+    def test_R13_R24_G2_a_flickering_altitude_bumps_once_per_gap(self):
+        r = tl.run(fx.flicker(3.0), state=self.learned())
+        got = calls(r, "touchdown")
+        self.assertGreaterEqual(len(got), 2)
+        gaps = [b.t - a.t for a, b in zip(got, got[1:])]
+        self.assertGreaterEqual(min(gaps), effects.TD_GAP_MS / 1000.0 - 1e-9)
+        self.assertEqual(effects.TD_GAP_MS, 1000)
+
     def test_R24_learned_heights_are_checked(self):
         s = effects.State(rest_alt={"TEST_ok": 1.5, "bad name": 1.0, "TEST_far": 80.0,
                                     "TEST_nan": float("nan"), "TEST_bool": True})
@@ -150,6 +166,40 @@ class Countermeasure(unittest.TestCase):
         got = calls(tl.run(fx.first_snapshot_zero_counts()), "countermeasure")
         self.assertEqual(len(got), 1)
         self.assertTrue(2.5 <= got[0].t <= 2.5 + fx.DT + TICK + 1e-9)
+
+    def test_R25_G8_counts_left_out_between_two_counts_never_kick(self):
+        for after in (5, 4):
+            r = tl.run(fx.counts_left_out(after))
+            out = [i for _t, _r, i in r.results if i is not None and i.decoys is None]
+            self.assertTrue(out, after)                     # the hole was read, as not known
+            self.assertEqual(calls(r, "countermeasure"), [], after)
+
+
+class OneShotGaps(unittest.TestCase):
+    def test_R13_G2_every_one_shot_of_every_fixture_has_a_gap_no_shorter_than_it(self):
+        learned = {fx.CLASS_A: fx.REST}
+        runs = [(fx.sit_down_gear_deployed(), None), (fx.gear_cycle(), None),
+                (fx.gear_flip(), None), (fx.vtol_cycle(), None), (fx.boost(), None),
+                (fx.two_landings(), None), (fx.two_landings(sink=6.0), None),
+                (fx.hover(), learned), (fx.descent_stops_above(), learned),
+                (fx.landed_alone(), learned), (fx.flicker(), learned),
+                (fx.descent_past_window(), learned), (fx.countermeasure_one(), None),
+                (fx.countermeasure_burst(), None), (fx.countermeasure_rearm(), None),
+                (fx.first_snapshot_zero_counts(), None), (fx.counts_left_out(4), None),
+                (fx.climb_thick_air(), None), (fx.turn(), None), (fx.spike(), None),
+                (fx.hole(), None), (fx.change_of_ship(), None), (fx.leave_seat_mid_boost(), None)]
+        seen = []
+
+        def recording(inputs, previous, state, settings=None):
+            out = effects.wanted(inputs, previous, state, settings)
+            seen.extend(c for c in out if not c.continuous)
+            return out
+        for stream, rest in runs:
+            tl.run(stream, state=effects.State(rest_alt=rest), wanted=recording)
+        self.assertEqual({c.effect for c in seen}, {"gear", "vtol", "touchdown", "countermeasure"})
+        for c in seen:
+            self.assertTrue(isinstance(c.min_gap_ms, int) and c.min_gap_ms >= c.duration_ms > 0,
+                            c)
 
 
 class Buffet(unittest.TestCase):
@@ -205,9 +255,23 @@ class Stiffness(unittest.TestCase):
         self.assertEqual(sorted(c.args[0] for c in calls(r, "stiffness", "stop")), [7, 8])
         self.assertEqual(r.base.live(), {})
 
-    def test_R27_strength_scales_the_coefficient(self):
-        r = tl.run(fx.turn(1.0, 9.0), cfg=tl.cfg(stiffness=(True, 50)))
-        self.assertAlmostEqual(max(c.args[2] for c in calls(r, "stiffness", "spring")), 50.0, 6)
+    def test_R5_R27_strength_and_master_scale_the_saturation_and_the_coefficient(self):
+        full = calls(tl.run(fx.turn(1.0, 9.0)), "stiffness", "spring")
+        self.assertAlmostEqual(max(c.args[2] for c in full), 100.0, 6)
+        self.assertEqual({c.args[3] for c in full}, {10.0})
+        for cfg in (tl.cfg(stiffness=(True, 50)), tl.cfg(master=50)):
+            got = calls(tl.run(fx.turn(1.0, 9.0), cfg=cfg), "stiffness", "spring")
+            self.assertTrue(got)
+            self.assertAlmostEqual(max(c.args[2] for c in got), 50.0, 6)
+            for c in got:
+                self.assertAlmostEqual(c.args[3], 5.0, 6)
+
+    def test_R5_a_saturation_asked_above_the_spring_cap_is_sent_at_it(self):
+        with mock.patch.object(effects, "STIFF_SATURATION_PCT", 30.0):
+            got = calls(tl.run(fx.turn(1.0, 9.0)), "stiffness", "spring")
+        self.assertTrue(got)
+        self.assertEqual({c.args[3] for c in got}, {limits.SPRING_CAP_PCT})
+        self.assertEqual(limits.SPRING_CAP_PCT, 10.0)
 
     def test_R18_filter_clamps_and_low_passes(self):
         s = effects.State()

@@ -23,6 +23,37 @@ def boost_only(_inputs):
     return [tl.command("boost", 1, "y", 12.0, continuous=True)]
 
 
+def spring(axis="y", saturation=10.0, coefficient=100.0):
+    """A stiffness spring on its axis's slot (7 on x, 8 on y)."""
+    return tl.command("stiffness", effects.STIFF_SLOTS[axis], axis, saturation, kind="spring",
+                      coefficient=coefficient)
+
+
+def flood(_i):
+    """Four one-shots with no gap at every snapshot, and two continuous effects."""
+    out = [tl.command(e, s, a, 3.0) for e, s, a in
+           (("gear", 2, "y"), ("vtol", 3, "x"), ("touchdown", 4, "y"),
+            ("countermeasure", 5, "y"))]
+    out += [tl.command("boost", 1, "y", 3.0, True), tl.command("buffet", 6, "x", 3.0, True)]
+    return out
+
+
+def boom(_i):
+    raise ValueError("secret/path/in/text")
+
+
+def slot_calls(fake, slot, method):
+    return [c for c in fake.calls if c.method == method and c.outcome == "ok" and c.args[0] == slot]
+
+
+class BadSettings:
+    """Settings whose `effect` raises: the governor's own code raises inside `_send`."""
+    enabled, master = True, 100.0
+
+    def effect(self, name):
+        raise KeyError(name)
+
+
 class Driver:
     """A governor on a FakeBase, ticked by hand: one new snapshot per tick unless told."""
 
@@ -131,10 +162,14 @@ class AxisSum(unittest.TestCase):
         self.assertTrue(all(c.sums["y"] <= CAP + 1e-9 for c in d.base.calls if c.sums))
 
     def test_R5_random_sets_never_pass_the_cap_on_an_axis(self):
+        """Random wanted effects, springs among them, and random settings changes: the live sum
+        per axis (magnitudes plus saturations) is at or under the cap after every tick and after
+        every single call."""
         specs = [("boost", 1, "y", True), ("gear", 2, "y", False), ("vtol", 3, "x", False),
                  ("touchdown", 4, "y", False), ("countermeasure", 5, "y", False),
                  ("buffet", 6, "x", True)]
-        for seed in range(12):
+        springs_sent = 0
+        for seed in range(16):
             rnd = random.Random(seed)
 
             def wanted(_i, rnd=rnd):
@@ -143,19 +178,114 @@ class AxisSum(unittest.TestCase):
                     if rnd.random() < (0.7 if cont else 0.25):
                         out.append(tl.command(effect, slot, axis, rnd.uniform(0, 30), cont,
                                               duration=rnd.choice((60, 100, 120, 300))))
-                for slot, axis in ((7, "x"), (8, "y")):
+                for axis in ("x", "y"):
                     if rnd.random() < 0.6:
-                        out.append(tl.command("stiffness", slot, axis, rnd.uniform(0, 25),
-                                              kind="spring", coefficient=rnd.uniform(0, 100)))
+                        out.append(spring(axis, rnd.uniform(0, 30), rnd.uniform(0, 100)))
                 return out
             d = Driver(wanted)
-            for n in range(120):
-                d.tick(new=n % 3 != 2, cfg=tl.cfg(master=rnd.choice((40, 100))))
+            cfg = tl.cfg()
+            for n in range(160):
+                if rnd.random() < 0.15:
+                    cfg = tl.cfg(master=rnd.choice((0, 40, 70, 100)),
+                                 stiffness=(rnd.random() < 0.85, rnd.choice((0, 30, 60, 100))),
+                                 boost=(True, rnd.choice((50, 100))))
+                d.tick(new=n % 3 != 2, cfg=cfg)
                 for axis in B.AXES:
                     self.assertLessEqual(d.base.live_sum(axis), CAP + 1e-9, (seed, n, axis))
             sums = [c.sums[a] for c in d.base.calls if c.sums for a in B.AXES]
             self.assertTrue(sums)
             self.assertLessEqual(max(sums), CAP + 1e-9, seed)
+            for c in d.base.made("spring"):
+                springs_sent += 1
+                self.assertLessEqual(c.args[3], limits.SPRING_CAP_PCT + 1e-9, (seed, c))
+        self.assertGreater(springs_sent, 100)
+
+    def test_R5_G3_a_spring_keeps_its_saturation_through_a_kick(self):
+        """Plan 5.4's example on y: stiffness live at strength 100 (saturation 10); boost alone
+        at its 12; boost and a kick (12 + 18 into 15) at 6 and 9; the spring at 10 before,
+        during and after the kick. Without the spring: 10 and 15 (30 into 25)."""
+        for with_spring in (True, False):
+            def wanted(i, with_spring=with_spring):
+                out = [tl.command("boost", 1, "y", 12.0, continuous=True)]
+                if with_spring:
+                    out.append(spring("y", effects.STIFF_SATURATION_PCT, 50.0))
+                if i.seq == 9:
+                    out.append(tl.command("countermeasure", 5, "y", 18.0, gap=150, duration=60))
+                return out
+            d = Driver(wanted)
+            for _ in range(24):
+                d.tick()
+            kick = slot_calls(d.base, 5, "periodic")
+            self.assertEqual(len(kick), 1)
+            t = kick[0].t
+            boost = slot_calls(d.base, 1, "periodic")
+            at_kick = [c.args[3] for c in boost if abs(c.t - t) < 1e-9]
+            if with_spring:
+                self.assertAlmostEqual(kick[0].args[3], 9.0, delta=1e-6)
+                self.assertEqual(len(at_kick), 1)
+                self.assertAlmostEqual(at_kick[0], 6.0, delta=1e-6)
+                springs = slot_calls(d.base, 8, "spring")
+                self.assertTrue(any(c.t < t for c in springs))
+                self.assertTrue(any(t < c.t < t + 0.06 for c in springs))      # the kick plays
+                self.assertTrue(any(c.t > t + 0.06 for c in springs))
+                for c in springs:
+                    self.assertAlmostEqual(c.args[3], 10.0, delta=1e-6, msg=c)
+            else:
+                self.assertAlmostEqual(kick[0].args[3], 15.0, delta=1e-6)
+                self.assertAlmostEqual(at_kick[0], 10.0, delta=1e-6)
+            for c in boost:
+                if c.t < t or c.t > t + 0.06:
+                    self.assertAlmostEqual(c.args[3], 12.0, delta=1e-6, msg=c)
+            self.assertTrue(any(c.t > t + 0.06 for c in boost))
+            for c in d.base.calls:
+                if c.sums:
+                    self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
+
+    def test_R5_G3_a_spring_waits_for_a_playing_one_shot_to_end(self):
+        """A touchdown of 20 plays on y when the spring is first wanted (20 + 10 > 25): no spring
+        command on y until the touchdown's end, then one, its coefficient at most one tick's step
+        above 0. On x it fits and starts at once."""
+        def wanted(i):
+            out = []
+            if i.seq == 2:
+                out.append(tl.command("touchdown", 4, "y", 20.0, gap=1000, duration=120))
+            if i.seq >= 3:
+                out += [spring("y"), spring("x")]
+            return out
+        d = Driver(wanted)
+        for _ in range(10):
+            d.tick()
+        td = slot_calls(d.base, 4, "periodic")
+        self.assertEqual([round(c.args[3], 6) for c in td], [20.0])
+        end = td[0].t + 0.12
+        on_y = slot_calls(d.base, 8, "spring")
+        on_x = slot_calls(d.base, 7, "spring")
+        self.assertTrue(on_y and on_x)
+        self.assertLess(on_x[0].t, end)
+        self.assertGreaterEqual(on_y[0].t, end - 1e-9)
+        self.assertLess(on_y[0].t, end + TICK)
+        self.assertGreater(on_y[0].args[2], 0)
+        self.assertLessEqual(on_y[0].args[2], limits.STIFF_SLEW_PCT_PER_S * TICK + 1e-6)
+        self.assertEqual(on_y[0].args[3], 10.0)
+        for c in d.base.calls:
+            if c.sums:
+                self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
+
+    def test_R5_G3_a_settings_change_moves_the_saturation_at_the_next_send_only(self):
+        d = Driver(lambda i: [spring("y"), tl.command("boost", 1, "y", 12.0, continuous=True)])
+        for _ in range(6):
+            d.tick()
+        for _ in range(6):
+            d.tick(cfg=tl.cfg(master=50))
+        for _ in range(6):
+            d.tick()
+        sats = [round(c.args[3], 6) for c in slot_calls(d.base, 8, "spring")]
+        self.assertEqual(sorted(set(sats)), [5.0, 10.0])
+        self.assertEqual(sats[0], 10.0)
+        self.assertEqual(sats[-1], 10.0)
+        r = d.tick(cfg=tl.cfg(stiffness=(True, 0)))          # a saturation of 0: not sent
+        self.assertIn(8, r.stops)
+        self.assertNotIn(8, d.base.live())
 
 
 class Freshness(unittest.TestCase):
@@ -281,6 +411,30 @@ class Knob(unittest.TestCase):
         d2 = Driver()
         self.assertEqual(self.state(d2, (17, 18))[:2], ("muted", "knob not seen"))
 
+    def test_R9_G9_the_cases_of_the_row(self):
+        d = Driver()
+        self.assertEqual(self.state(d, ())[:2], ("muted", "knob not seen"))     # none at start
+        self.assertEqual(self.state(d, frozenset())[:2], ("muted", "knob not seen"))
+        self.assertEqual(self.state(d, (18,))[0], "active")
+        for _ in range(3):
+            self.assertEqual(self.state(d, ())[:3], ("active", "", 2))           # the last stays
+        # Not readable: muted, and the last is forgotten (between detents does not bring it back).
+        self.assertEqual(self.state(d, None)[:3], ("muted", "knob not seen", None))
+        self.assertEqual(self.state(d, ())[:2], ("muted", "knob not seen"))
+        self.assertEqual(self.state(d, (17,))[0], "active")
+        # Two at once, both new: not seen; again, neither new and the last not among them: still.
+        self.assertEqual(self.state(d, (18, 19))[:2], ("muted", "knob not seen"))
+        self.assertEqual(self.state(d, (18, 19))[:2], ("muted", "knob not seen"))
+        self.assertEqual(self.state(d, (19,))[:2], ("muted", "knob on 3"))
+        # Two at once with one new: the new one, in a list or a set as well.
+        self.assertEqual(self.state(d, [19, 17])[:3], ("active", "", 1))
+        self.assertEqual(self.state(d, {17, 21})[:2], ("muted", "knob on 5"))
+        # Neither new and the last among them: it stays.
+        self.assertEqual(self.state(d, {17, 21})[:2], ("muted", "knob on 5"))
+        # A held button outside the detents makes the state not readable.
+        self.assertEqual(self.state(d, (17, 30))[0], "active")
+        self.assertEqual(self.state(d, (30,))[:2], ("muted", "knob not seen"))
+
     def test_R9_muting_stops_everything_at_that_tick(self):
         d = Driver()
         d.tick()
@@ -352,7 +506,17 @@ class Faults(unittest.TestCase):
             self.assertNotEqual(r.state, "fault")
         self.assertEqual(d.tick().state, "active")
 
-    def test_R12_an_effect_raising_sends_nothing_and_stops(self):
+    def internal(self, d, r, t, error):
+        """An internal-error tick that was active: ready, internal error, one stop_all, nothing
+        sent, nothing live, one error counted, no fault."""
+        self.assertEqual((r.state, r.why, r.error, r.stop_all, r.sent, r.fault),
+                         ("ready", "internal error", error, True, (), False))
+        self.assertIn(r.why, G.READY_WHYS)
+        self.assertEqual([c.method for c in d.since(t)], ["stop_all"])
+        self.assertEqual(d.base.live(), {})
+        self.assertEqual((d.gov.counts["errors"], d.gov.counts["faults"]), (1, 0))
+
+    def test_R12_G1_an_effect_raising_while_active_is_an_internal_error(self):
         flaky = {"n": 0}
 
         def wanted(inputs, previous, state, cfg):
@@ -364,8 +528,85 @@ class Faults(unittest.TestCase):
         d.gov._wanted = wanted
         d.tick()
         d.tick()
+        t = d.clock()
+        self.internal(d, d.tick(), t, "RuntimeError")
+        self.assertEqual(d.tick().state, "active")
+        self.assertEqual(d.gov.counts["errors"], 1)
+
+    def test_R12_G1_flags_error_while_active_is_an_internal_error(self):
+        for with_inputs in (False, True):
+            d = Driver()
+            self.assertEqual(d.tick().state, "active")
+            t = d.clock()
+            if with_inputs:
+                r = d.tick(flags=tl.ON._replace(error=True))
+            else:
+                r = d.gov.tick(None, None, tl.ON._replace(error=True), None)
+                d.clock.step(TICK)
+            self.internal(d, r, t, None)
+            self.assertEqual(d.tick().state, "active")
+            self.assertEqual(d.gov.counts["errors"], 1)
+
+    def test_R12_G1_the_governor_raising_is_an_internal_error_with_the_five_gate_keys(self):
+        d = Driver()
+        d.tick()
+        t = d.clock()
+        r = d.tick(cfg=BadSettings())
+        self.internal(d, r, t, "KeyError")
+        self.assertEqual(r.gate, dict.fromkeys(G.GATE_KEYS))
+        self.assertEqual(set(G.GATE_KEYS), {"seated", "pilot", "spaceship", "front", "fresh"})
+        self.assertEqual(d.tick().state, "active")
+
+    def test_R12_G1_off_muted_waiting_and_fault_keep_their_word_the_count_moves(self):
+        for flags, cfg, want in ((tl.ON, tl.cfg(enabled=False), ("off", "settings")),
+                                 (tl.ON._replace(knob=20), None, ("muted", "knob on 4")),
+                                 (tl.ON._replace(knob=None), None, ("muted", "knob not seen")),
+                                 (tl.ON._replace(waiting="stream"), None, ("waiting", "stream"))):
+            for how in ("effect", "flags"):
+                d = Driver(boom if how == "effect" else boost_only)
+                f = flags._replace(error=True) if how == "flags" else flags
+                for n in (1, 2, 3):
+                    r = d.tick(flags=f, cfg=cfg)
+                    self.assertEqual((r.state, r.why), want, (how, want))
+                    self.assertEqual(d.gov.counts["errors"], n, (how, want))
+                self.assertEqual(d.base.calls[1:], [], (how, want))       # only the open
+        d = Driver()
+        d.base.fail_on("periodic")
+        for _ in range(limits.FAULT_LATCH):
+            d.tick()
+            d.clock.step(limits.REFRESH_S)
+        for n in (1, 2):
+            r = d.tick(flags=tl.ON._replace(error=True))
+            self.assertEqual((r.state, r.why), ("fault", "base faults"))
+            self.assertEqual(d.gov.counts["errors"], n)
+
+    def test_R12_G1_internal_errors_never_latch(self):
+        for how in ("effect", "flags"):
+            d = Driver(boom if how == "effect" else boost_only)
+            if how == "flags":
+                self.assertEqual(d.tick().state, "active")
+            f = tl.ON._replace(error=True) if how == "flags" else tl.ON
+            for _ in range(20):
+                r = d.tick(flags=f)
+                self.assertEqual((r.state, r.why), ("ready", "internal error"), how)
+            self.assertEqual((d.gov.counts["errors"], d.gov.counts["faults"]), (20, 0), how)
+            self.assertEqual(d.gov._fault_run, 0)
+            self.assertEqual(len(d.base.made("stop_all")), 1 if how == "flags" else 0, how)
+
+    def test_R12_G6_a_base_error_while_active_is_waiting_base(self):
+        d = Driver()
+        self.assertEqual(d.tick().state, "active")
+        d.base.fail_on("periodic", times=1)
+        d.clock.step(limits.REFRESH_S)                     # the boost is due
         r = d.tick()
-        self.assertEqual((r.state, r.error, r.stop_all, r.sent), ("ready", "RuntimeError", True, ()))
+        self.assertEqual((r.state, r.why, r.fault, r.error), ("waiting", "base", True, "BaseFault"))
+        self.assertEqual((d.gov.counts["faults"], d.gov.counts["errors"]), (1, 0))
+        self.assertEqual(d.base.live(), {})
+        for word in ("nonsense", "BASE", "stream "):
+            r = d.tick(flags=tl.ON._replace(waiting=word))
+            self.assertEqual((r.state, r.why), ("waiting", "base"), word)
+        for word in G.WAITING_WHYS:
+            self.assertEqual(d.tick(flags=tl.ON._replace(waiting=word)).why, word)
         self.assertEqual(d.tick().state, "active")
 
 
@@ -377,13 +618,30 @@ class Budget(unittest.TestCase):
         gaps = [b.t - a.t for a, b in zip(got, got[1:])]
         self.assertGreaterEqual(min(gaps), effects.THUNK_GAP_MS / 1000.0 - 1e-9)
 
+    def test_R13_G4_with_the_budget_spent_leaving_active_still_stops_all(self):
+        for leave in (dict(flags=tl.ON._replace(knob=20)), dict(cfg=tl.cfg(enabled=False)),
+                      dict(age=0.31)):
+            d = Driver(flood)
+            for _ in range(40):
+                if d.gov._budget(d.clock()) <= 0:
+                    break
+                d.tick()
+            self.assertLessEqual(d.gov._budget(d.clock()), 0, leave)      # spent
+            t = d.clock()
+            r = d.tick(**leave)
+            self.assertNotEqual(r.state, "active", leave)
+            self.assertTrue(r.stop_all, leave)
+            self.assertEqual([c.method for c in d.since(t)], ["stop_all"], leave)
+            self.assertEqual(d.base.live(), {}, leave)
+            for _ in range(3):
+                self.assertFalse(d.tick(**leave).stop_all, leave)
+            per_tick = {}
+            for c in d.base.calls:
+                if c.method == "stop_all":
+                    per_tick[round(c.t, 6)] = per_tick.get(round(c.t, 6), 0) + 1
+            self.assertEqual(list(per_tick.values()), [1], leave)
+
     def test_R13_at_most_the_budget_in_any_second(self):
-        def flood(_i):
-            out = [tl.command(e, s, a, 3.0) for e, s, a in
-                   (("gear", 2, "y"), ("vtol", 3, "x"), ("touchdown", 4, "y"),
-                    ("countermeasure", 5, "y"))]
-            out += [tl.command("boost", 1, "y", 3.0, True), tl.command("buffet", 6, "x", 3.0, True)]
-            return out
         d = Driver(flood)
         for _ in range(200):
             d.tick()
@@ -422,6 +680,41 @@ class Slew(unittest.TestCase):
         self.check([c for c in springs if c.t < 3.0], springs[0].t)
         again = [c for c in springs if c.t >= 3.5]
         self.check(again, again[0].t)
+
+    def build_up(self):
+        d = Driver(lambda i: [spring("y")])
+        for _ in range(20):
+            d.tick()
+        built = slot_calls(d.base, 8, "spring")
+        self.assertGreater(built[-1].args[2], 20.0)
+        return d
+
+    def test_R18_a_jump_of_the_clock_steps_at_most_one_refresh_from_zero(self):
+        d = self.build_up()
+        d.clock.step(3.0)                                  # a 3 s stall: the record ended
+        t = d.clock()
+        self.assertEqual(d.tick().state, "active")
+        got = [c for c in slot_calls(d.base, 8, "spring") if c.t >= t]
+        self.assertEqual(len(got), 1)
+        self.assertGreater(got[0].args[2], 0)
+        self.assertLessEqual(got[0].args[2],
+                             limits.STIFF_SLEW_PCT_PER_S * limits.REFRESH_S + 1e-6)
+
+    def test_R18_a_spring_lapsed_by_the_budget_starts_again_from_zero(self):
+        d = self.build_up()
+        n = len(d.base.calls)
+        with mock.patch.object(limits, "MAX_CMDS_PER_S", 0):
+            for _ in range(14):                            # 0.7 s: every refresh skipped
+                d.tick()
+        self.assertEqual(d.base.calls[n:], [])
+        self.assertGreater(d.gov.counts["lapsed"], 0)
+        self.assertNotIn(8, d.base.live())
+        t = d.clock()
+        d.tick()
+        got = [c for c in slot_calls(d.base, 8, "spring") if c.t >= t]
+        self.assertEqual(len(got), 1)
+        self.assertGreater(got[0].args[2], 0)
+        self.assertLessEqual(got[0].args[2], limits.STIFF_SLEW_PCT_PER_S * TICK + 1e-6)
 
 
 if __name__ == "__main__":

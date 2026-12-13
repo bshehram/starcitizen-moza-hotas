@@ -28,6 +28,7 @@ from scffb import base, effects, governor, limits, model, settings  # noqa: E402
 # rather than moving the tests' expectations with it.
 PLAN_LIMITS = {"HARD_CAP_PCT": 25, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
                "TICK_S": 0.05, "IDLE_S": 10, "RETRY_S": 10, "MAX_CMDS_PER_S": 60,
+               "SPRING_CAP_PCT": 10,
                "SLOTS": (1, 2, 3, 4, 5, 6, 7, 8), "PERIOD_MS": (10, 200),
                "STIFF_SLEW_PCT_PER_S": 40, "SETTLE_S": 0.5, "FAULT_LATCH": 10,
                "KNOB_DETENTS": (17, 18, 19, 20, 21), "MUTED_DETENTS": (19, 20, 21),

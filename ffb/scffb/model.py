@@ -9,9 +9,10 @@ read in telemetry_readings.py]. This module keeps that rule:
 - with no vehicle part (`in_vehicle` not true) every vehicle field is None, whatever else came;
 - `atmospheric_density` is read from `other` (F3); when the flight instruments message is present
   (`speed_mps` is in `readings`) and the density is not, it is 0.0; else None;
-- the countermeasure counts: a count the stream left out while the weapons message is present
-  (`weapon_preset` is in `readings`) is 0; else None [verify: that 4.10 sends the weapons message
-  whenever the counts are known].
+- the countermeasure counts are items of a repeated field: the reader gives 0 for an item that is
+  there with no amount, and leaves the name out when the item is missing [seen 2026-12-13, read in
+  telemetry_readings.py]. So a count left out is not known (None), never 0, whatever else the
+  snapshot holds (G8): one dropped list in flight must not read as a launch.
 
 Inputs never holds the balance, the seat, an entity id or a preset name (R29). `vehicle_entity`
 is kept only as `entity_changed`; to tell a change, the model keeps a digest of the last entity in
@@ -56,12 +57,11 @@ def _num(value):
     return None
 
 
-def _count(readings, name, weapons_present):
+def _count(readings, name):
+    """A count of 0 or more; None for anything else, a count left out included (G8)."""
     value = readings.get(name)
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value if value >= 0 else None
-    if name not in readings and weapons_present:
-        return 0
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
     return None
 
 
@@ -132,7 +132,6 @@ class Model:
             changed = self._entity is not None and digest != self._entity
             self._entity = digest
         cls = readings.get("vehicle_class")
-        weapons = "weapon_preset" in readings
         return {"vehicle_type": _enum(readings.get("vehicle_type")),
                 "vehicle_class": cls if isinstance(cls, str) and CLASS_RE.fullmatch(cls) else None,
                 "entity_changed": changed,
@@ -144,6 +143,6 @@ class Model:
                 "vertical_speed_mps": _num(readings.get("vertical_speed_mps")),
                 "radar_altitude_m": _num(readings.get("radar_altitude_m")),
                 "g_force": _num(readings.get("g_force")),
-                "decoys": _count(readings, "decoys", weapons),
-                "noise": _count(readings, "noise", weapons),
+                "decoys": _count(readings, "decoys"),
+                "noise": _count(readings, "noise"),
                 "atmospheric_density": _density(readings, other)}

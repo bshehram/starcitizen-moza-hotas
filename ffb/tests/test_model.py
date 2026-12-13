@@ -45,11 +45,17 @@ class ModelTest(unittest.TestCase):
         for bad in (-1.0, float("nan"), 3.4e38, "1.2", True):
             self.assertIsNone(self.read(fx.snapshot(other=fx.density(bad))).atmospheric_density)
 
-    def test_counts_absent_inside_the_weapons_message_are_zero(self):
+    def test_R25_G8_a_count_left_out_is_not_known_with_or_without_weapon_preset(self):
         i = self.read(fx.snapshot(decoys=fx.ABSENT))
-        self.assertEqual((i.decoys, i.noise), (0, 12))
+        self.assertEqual((i.decoys, i.noise), (None, 12))
+        i = self.read(fx.snapshot(decoys=fx.ABSENT, noise=fx.ABSENT))
+        self.assertEqual((i.decoys, i.noise), (None, None))
         i = self.read(fx.snapshot(decoys=fx.ABSENT, noise=fx.ABSENT, weapon_preset=fx.ABSENT))
         self.assertEqual((i.decoys, i.noise), (None, None))
+        i = self.read(fx.snapshot(decoys=0, noise=0, weapon_preset=fx.ABSENT))
+        self.assertEqual((i.decoys, i.noise), (0, 0))              # present as 0 is 0
+        for bad in (None, 2.0, "3", [1]):
+            self.assertIsNone(self.read(fx.snapshot(decoys=bad)).decoys, bad)
         self.assertIsNone(self.read(fx.snapshot(decoys=-1)).decoys)
         self.assertIsNone(self.read(fx.snapshot(decoys=True)).decoys)
 

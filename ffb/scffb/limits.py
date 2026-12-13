@@ -30,6 +30,14 @@ RETRY_S = 10
 # continuous effects lapse by their own duration (R13).
 MAX_CMDS_PER_S = 60
 
+# The most of HARD_CAP_PCT an added spring's saturation may take on an axis (plan 5.4, G3): the
+# governor counts a live spring by its saturation as sent, whole, whatever its coefficient (it may
+# ask for all of it at a deflection the governor does not read), and no other effect changes that
+# saturation, so the periodic effects of the axis share what is left, at least the other 15. The
+# user's answer of Dec 13, about 2:08 PM: stiffness takes 10 of the 25. B2b may argue for another
+# split from the bench; the change is an Architect's.
+SPRING_CAP_PCT = 10.0
+
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working.
 SLOTS = (1, 2, 3, 4, 5, 6, 7, 8)
 

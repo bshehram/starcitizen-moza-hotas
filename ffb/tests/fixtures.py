@@ -162,6 +162,46 @@ def landed_alone():
                     (contact + 5.0, lambda t: floor, lambda t: 0.0, True)])
 
 
+def flicker(seconds=3.0):
+    """CLASS_A (the test supplies its learned rest height) sinking at 1 m/s with the gear DEPLOYED,
+    while the radar altitude alternates, snapshot by snapshot, between 3 m above REST (arming) and
+    REST (arriving): a reading that flickers between a pad and the ground beside it (G2)."""
+    def at(t):
+        up = int(round(t / DT)) % 2 == 0
+        return snapshot(radar_altitude_m=REST + 3.0 if up else REST, vertical_speed_mps=-1.0)
+    return stream(seconds, at)
+
+
+def descent_past_window():
+    """Armed at 10 m; from 1 s a fast descent (0.5 m a snapshot) whose snapshots pass from 0.25 m
+    above REST (over the window) to 0.25 m under it (more than TD_TOL under), then still there:
+    no snapshot is ever within TD_TOL of REST (G5). `landed` turns true 2.5 s later."""
+    steps = 16
+
+    def at(t):
+        i = int(round(t / DT))
+        k = i - int(round(1.0 / DT))
+        if k < 0:
+            return snapshot(radar_altitude_m=10.0)
+        if k <= steps:
+            return snapshot(radar_altitude_m=round(REST + 0.25 + 0.5 * (steps - k), 6),
+                            vertical_speed_mps=-0.5 / DT)
+        return snapshot(radar_altitude_m=REST - 0.25, landed=(k - steps) * DT >= 2.5)
+    return stream(5.0, at)
+
+
+def counts_left_out(after, before=5):
+    """Decoys at `before`, then one snapshot at 1 s with both counts left out while the weapons
+    message is there (`weapon_preset` kept), then decoys at `after` (G8)."""
+    hole_t = round(int(1.0 / DT + 1) * DT, 6)
+
+    def at(t):
+        if t == hole_t:
+            return snapshot(decoys=ABSENT, noise=ABSENT)
+        return snapshot(decoys=before if t < hole_t else after)
+    return stream(3.0, at)
+
+
 def counts(changes, seconds=3.0, base=(24, 12)):
     """Decoys and noise at `base`, changed at given times: [(t, decoys, noise)], each held
     until the next."""

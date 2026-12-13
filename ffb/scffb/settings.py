@@ -4,15 +4,20 @@
     {"schema": 1, "enabled": true, "master": 100, "stream_port": null,
      "effects": {"boost": {"on": true, "strength": 100}, ...}}
 
-- A missing file is the defaults (status "default").
+- A missing file is the defaults (status "default"), and a missing key its default. `enabled`
+  defaults to true: the user's answer of Dec 13, about 2:08 PM (plan 4.3, G7), so effects start as
+  soon as the service runs with the game. With no rig switch (`limits.SWITCH` None) this file is
+  the switch.
 - `master` and every `strength` are 0 to 100: a number outside is clamped; a value of another type
-  (a bool, a string, NaN or an infinity included) is the default. `enabled` and each `on` must be
-  bools. `stream_port` is null or a port number from 1 to 65535, else the default (null). An
+  (a bool, a string, NaN or an infinity included) is the default. `enabled` and each effect's `on`
+  are JSON booleans: one that is there and is anything else (1, "true", null) is false, never the
+  default. `stream_port` is null or a port number from 1 to 65535, else the default (null). An
   unknown key, at the top, in `effects` or inside an effect, is ignored and counted
   (`Settings.unknown`).
 - A file that is not JSON, not an object, not a regular file (a folder, a link), larger than
-  MAX_BYTES, or of another `schema` than 1 is "invalid": `load` then gives back the `previous`
-  settings it was handed (the last good ones), or the defaults at the start.
+  MAX_BYTES, of another `schema` than 1, or not readable is "invalid": `load` then gives back the
+  `previous` settings it was handed (the last good ones, or the defaults at the start) with
+  `enabled` false, so a broken file means off (G7).
 - No setting can raise a magnitude: an effect's magnitude is its own maximum x strength x master,
   and the governor caps the result at HARD_CAP_PCT whatever this file says.
 
@@ -66,7 +71,7 @@ def from_obj(obj):
         raise ValueError("not an object")
     unknown = sum(1 for k in obj if k not in TOP_KEYS)
     enabled = obj.get("enabled", DEFAULTS.enabled)
-    enabled = enabled if isinstance(enabled, bool) else DEFAULTS.enabled
+    enabled = enabled if isinstance(enabled, bool) else False         # not a bool: off (G7)
     master = _pct(obj.get("master", DEFAULTS.master), DEFAULTS.master)
     port = obj.get("stream_port")
     if not (isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535):
@@ -80,7 +85,7 @@ def from_obj(obj):
         entry = entry if isinstance(entry, dict) else {}
         unknown += sum(1 for k in entry if k not in EFFECT_KEYS)
         on = entry.get("on", default.on)
-        effects.append((name, EffectSetting(on if isinstance(on, bool) else default.on,
+        effects.append((name, EffectSetting(on if isinstance(on, bool) else False,
                                             _pct(entry.get("strength", default.strength),
                                                  default.strength))))
     return Settings(enabled, master, port, tuple(effects), unknown)
@@ -109,8 +114,9 @@ def stamp(path):
 
 
 def load(path, previous=None):
-    """(settings, "ok" | "invalid" | "default")."""
-    fallback = previous if isinstance(previous, Settings) else DEFAULTS
+    """(settings, "ok" | "invalid" | "default"). An invalid file gives `previous` (or the
+    defaults) with `enabled` false (G7)."""
+    fallback = (previous if isinstance(previous, Settings) else DEFAULTS)._replace(enabled=False)
     p = Path(path)
     try:
         if p.is_symlink():

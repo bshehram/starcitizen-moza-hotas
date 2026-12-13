@@ -38,10 +38,10 @@ class Settings(unittest.TestCase):
                                 "countermeasure": {"strength": float("nan")}}})
         got, status = S.load(self.path)
         self.assertEqual(status, "ok")
-        self.assertTrue(got.enabled)                    # 1 is not a bool: the default
+        self.assertFalse(got.enabled)                   # 1 is not a bool: off (G7)
         self.assertEqual(got.master, 100.0)             # clamped
         self.assertIsNone(got.stream_port)
-        self.assertEqual(got.effect("boost"), S.EffectSetting(True, 0.0))
+        self.assertEqual(got.effect("boost"), S.EffectSetting(False, 0.0))   # "yes": off
         self.assertEqual(got.effect("gear"), S.EffectSetting(False, 100.0))
         self.assertEqual(got.effect("vtol").strength, 100.0)
         self.assertEqual(got.effect("touchdown").strength, 100.0)
@@ -52,29 +52,93 @@ class Settings(unittest.TestCase):
         got, status = S.load(self.path)
         self.assertEqual((status, got.enabled, got.unknown), ("ok", False, 3))
 
-    def test_R31_invalid_files_keep_the_last_good(self):
-        good = S.from_obj({"master": 40})
+    def assert_off_keeping(self, good, label):
+        """An invalid file: `good` with `enabled` false, every other value kept (G7)."""
+        got, status = S.load(self.path, previous=good)
+        self.assertEqual(status, "invalid", label)
+        self.assertIs(got.enabled, False, label)
+        self.assertEqual(got.master, 40.0, label)
+        self.assertEqual(got._replace(enabled=True), good, label)
+        self.assertEqual(S.load(self.path), (S.DEFAULTS._replace(enabled=False), "invalid"),
+                         label)
+
+    def test_R8_R31_G7_invalid_files_read_as_off_keeping_the_rest(self):
+        good = S.from_obj({"master": 40, "effects": {"gear": {"strength": 30}}})
+        self.assertIs(good.enabled, True)
         for content in ("{not json", "[1, 2]", "null", '"text"', '{"schema": 2}',
                         '{"schema": true}', "[" * 100000, "﻿{}"):
             self.write(content)
-            self.assertEqual(S.load(self.path, previous=good), (good, "invalid"), content[:20])
-            self.assertEqual(S.load(self.path), (S.DEFAULTS, "invalid"), content[:20])
+            self.assert_off_keeping(good, content[:20])
 
-    def test_R31_a_folder_or_a_big_file_is_invalid(self):
+    def test_R8_R31_G7_a_folder_or_a_big_file_is_invalid(self):
+        good = S.from_obj({"master": 40, "effects": {"gear": {"strength": 30}}})
         self.path.mkdir()
-        self.assertEqual(S.load(self.path)[1], "invalid")
+        self.assert_off_keeping(good, "folder")
         self.path.rmdir()
         self.write("{" + " " * (S.MAX_BYTES + 10) + "}")
-        self.assertEqual(S.load(self.path)[1], "invalid")
+        self.assert_off_keeping(good, "over 64 KB")
 
-    def test_R31_a_link_is_invalid(self):
+    def test_R8_R31_G7_a_link_is_invalid(self):
         target = self.dir / "elsewhere.json"
         target.write_text("{}", encoding="utf-8")
         try:
             os.symlink(target, self.path)
         except (OSError, NotImplementedError):
             self.skipTest("this account cannot make a symbolic link")
-        self.assertEqual(S.load(self.path)[1], "invalid")
+        self.assert_off_keeping(S.from_obj({"master": 40, "effects": {"gear": {"strength": 30}}}),
+                                "link")
+
+    def test_R8_R31_G7_the_switch_by_value(self):
+        got, status = S.load(self.path)
+        self.assertEqual((got.enabled, status), (True, "default"))        # no file: on
+        for obj, want in (({}, True), ({"schema": 1}, True), ({"enabled": True}, True),
+                          ({"enabled": False}, False), ({"enabled": 1}, False),
+                          ({"enabled": "true"}, False), ({"enabled": None}, False),
+                          ({"enabled": 0}, False), ({"enabled": []}, False)):
+            self.write(obj)
+            got, status = S.load(self.path)
+            self.assertEqual((got.enabled, status), (want, "ok"), obj)
+        for on, want in ((True, True), (False, False), (1, False), ("true", False),
+                         (None, False)):
+            self.write({"effects": {"gear": {"on": on}}})
+            self.assertIs(S.load(self.path)[0].effect("gear").on, want, on)
+        self.write({"effects": {"gear": {"strength": 50}, "buffet": {}}})
+        got = S.load(self.path)[0]
+        self.assertEqual((got.effect("gear").on, got.effect("buffet").on), (True, False))
+
+    def test_R8_G7_through_the_governor_an_invalid_file_stops_play(self):
+        from scffb import base as B, governor as G
+        from scffb.model import Inputs
+        clock = tl.Clock(0.0)
+        fake = B.FakeBase(clock)
+        fake.open()
+        boost = tl.command("boost", 1, "y", 12.0, continuous=True)
+        gov = G.Governor(fake, clock, wanted=tl.stub(lambda _i: [boost]))
+        seated = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True,
+                      vehicle_type="SPACESHIP")
+        cfg, _ = S.load(self.path)                      # no file: the defaults, on
+        states = []
+        for n in range(1, 9):
+            if n == 4:
+                self.write("{broken")
+                cfg, status = S.load(self.path, previous=cfg)
+                self.assertEqual(status, "invalid")
+            if n == 7:                                  # the file gone: the defaults, on
+                self.path.unlink()
+                cfg, status = S.load(self.path, previous=cfg)
+                self.assertEqual(status, "default")
+            states.append(gov.tick(Inputs(seq=n, t=clock(), **seated), 0.05, tl.ON, cfg))
+            if n == 6:
+                self.assertEqual(fake.live(), {})
+            clock.step(0.05)
+        self.assertEqual([r.state for r in states[:3]], ["active"] * 3)
+        self.assertTrue(states[0].sent)
+        for r in states[3:6]:
+            self.assertEqual((r.state, r.why, r.sent), ("off", "settings", ()))
+        self.assertEqual([r.stop_all for r in states[3:6]], [True, False, False])
+        self.assertEqual(len(fake.made("stop_all")), 1)
+        self.assertEqual([r.state for r in states[6:]], ["active"] * 2)
+        self.assertTrue(states[6].sent)
 
     def test_R31_save_round_trips_through_a_temporary_file(self):
         mine = S.from_obj({"enabled": False, "master": 55.5, "stream_port": 2943,

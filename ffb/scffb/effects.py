@@ -50,6 +50,8 @@ TD_ARM_M = 1.0                 # m above the rest height that arms it
 TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is the rest height
 TD_HISTORY = 3                 # snapshots of sink rate looked back on
 TD_PERIOD_MS, TD_MS = 60, 120
+TD_GAP_MS = 1000               # the least gap between two bumps (G2): a radar reading that
+                               # flickers between a pad and the ground beside it must not buzz
 REST_MAX_M = 50.0              # a learned height outside 0 to this is not kept (plan 5.6)
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
@@ -69,7 +71,7 @@ G0, G1 = 2.0, 8.0              # coefficient 0 at G0, 100 at G1, linear
 G_MAX = 12.0                   # G is clamped to 0..G_MAX first
 G_STEP_MAX = 6.0               # a larger step between two snapshots is ignored for that snapshot
 G_TAU_S = 0.3                  # then low-passed with this time constant
-STIFF_SATURATION_PCT = 20.0
+STIFF_SATURATION_PCT = 10.0     # x strength x master, at most limits.SPRING_CAP_PCT (G3)
 
 
 def _periodic(effect, wave, axis, magnitude, period_ms, duration_ms, continuous, gap, why):
@@ -163,7 +165,7 @@ def touchdown(inputs, previous, state):
     low, high = TD_PCT
     share = (min(worst, TD_SINK_FULL) - TD_SINK) / (TD_SINK_FULL - TD_SINK)
     return _periodic("touchdown", "square", "y", low + share * (high - low), TD_PERIOD_MS, TD_MS,
-                     False, None, "touchdown")
+                     False, TD_GAP_MS, "touchdown")
 
 
 def countermeasure(inputs, previous, state):
@@ -220,7 +222,8 @@ def stiffness(inputs, state):
     """Two springs (x and y) while the filtered G is over G0. G is clamped to 0..G_MAX; a step of
     more than G_STEP_MAX from the previous snapshot's G is ignored for that snapshot (the filter
     holds); then a low-pass with G_TAU_S. The first G after none only primes the step rule. The
-    governor scales the coefficient by strength and master and limits its slew (R18)."""
+    governor scales the coefficient and the saturation by strength and master, caps the
+    saturation at SPRING_CAP_PCT and limits the coefficient's slew (G3, R18)."""
     g = inputs.g_force
     if g is None:
         state.g_prev, state.g_filtered, state.g_t = None, 0.0, None
