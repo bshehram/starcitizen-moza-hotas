@@ -117,7 +117,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     file back. `library_entry` takes a preset by its uuid before its name, and refuses an index
     `file_path` that is not a plain `.preset` name (without that check `install` wrote over
     `lastLoadPresets.json`: review T705).
-  - **`install` is a trial routine:** never run it against the real Cockpit folder without the
+  - **`install` (run once on the real folder, 2026-12-13 3:33 PM, passed):** never run it against the real Cockpit folder without the
     user's OK at the time. It refuses without `--yes`, while `moza cockpit.exe` or
     `cockpit-native.exe` runs (`tasklist`; a list it cannot read refuses too), without an index
     entry for the repo file's uuid, and when the library's file is missing; it backs that file up

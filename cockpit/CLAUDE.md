@@ -62,7 +62,7 @@ expected.
 - ***Return to Idle Preset*** (a quick action) and *Initialize* (Expert Settings) do the same on one
   click. Afterwards `check --base` shows `BASE-DIFF`s; load the Star Citizen preset again.
 - **Auto-save saves every touch,** an accidental one too, about 4 s later. There is no undo but moving
-  the slider back, or `install` from the repo (trial). `check` after a session shows a stray touch as
+  the slider back, or `install` from the repo. `check` after a session shows a stray touch as
   `PRESET-DIFF`.
 - **An FS2024 preset left loaded:** *Auto-switch presets* is on, and Star Citizen is not among
   Cockpit's games, so nothing switches back for it. Once FS2024 is set up in Cockpit, an AB6 preset

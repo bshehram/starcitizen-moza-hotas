@@ -25,7 +25,7 @@ writes the base and the device file at once, and Cockpit saves the preset about 
 | Direction | What to do | State |
 | --- | --- | --- |
 | Cockpit -> repo (the normal one) | Move the sliders in Cockpit, with the game closed. Then `python tools/cockpit_preset.py pull` copies the preset into this folder, and `python tools/cockpit_preset.py check --base` compares the repo, Cockpit and the base. Commit. | Working (2026-12-13). |
-| Repo -> Cockpit, on this PC (put a saved version back) | Quit Cockpit from its **tray icon** (closing its window only hides it). Run `python tools/cockpit_preset.py install --yes`: it refuses while Cockpit runs, keeps a dated backup of Cockpit's file, then copies the repo's file in. Start Cockpit: with *Load last preset on startup* on, it applies the preset to the base. Run `check --base`. If the base did not follow, choose the preset in Cockpit's Preset Library and **Load Now**. | **A trial, not yet run.** |
+| Repo -> Cockpit, on this PC (put a saved version back) | Quit Cockpit from its **tray icon** (closing its window only hides it). Run `python tools/cockpit_preset.py install --yes`: it refuses while Cockpit runs, keeps a dated backup of Cockpit's file, then copies the repo's file in. Start Cockpit: with *Load last preset on startup* on, it applies the preset to the base. Run `check --base`. If the base did not follow, choose the preset in Cockpit's Preset Library and **Load Now**. | **Run once on Dec 13, 2026: passed** (the base matched the repo copy afterward). |
 | Repo -> Cockpit, a fresh install (Cockpit has no such preset) | Import the file with Cockpit's Preset Library, then **Load** it onto the AB6, then `check --base`. | **A trial, not yet run.** |
 
 ## Traps
