@@ -943,7 +943,8 @@ STATUS = [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Both gear actions are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 30', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Both gear actions are confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
-    {'Control': 'js2 49', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
+    {'Control': 'js2 49', 'Part': None, 'Status': 'flown', 'When': '2026-12-12', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': "VTOL off is confirmed in a kept ship by the dashboard's recording of 2026-12-12, in the Golem Teach's Special."},
         {'In': 'reference/ISSUES.md item 36', 'Text': "Both VTOL actions are confirmed in a ship by the dashboard's recordings of 2026-12-09, VTOL off in the Argo MOLE only."}]},
     {'Control': 'js2 50', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Both VTOL actions are confirmed in a ship by the dashboard's recordings of 2026-12-09, VTOL off in the Argo MOLE only."}]},
