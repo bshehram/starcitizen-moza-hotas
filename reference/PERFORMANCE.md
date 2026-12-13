@@ -133,6 +133,12 @@ reasoning that no capture has confirmed yet.
     group) read the same median.
   - Every place read GPU-bound, capped 0 %, but 107 s of loading. One run after, at one station and one moon, is
     thin: the medians step in 5 % bands, and no group has a second run on the new side.
+- **With the next two sessions (2026-12-12, 4:48 and 5:58 PM; three runs after, against the same two DLSS-only runs).**
+  The settings held at every quit `[seen]` (the 6:43 PM rewrite: `FOV` 49, the three film effects 0, `UpscalingTechnique` 2). `frames compare`, for information only `[seen, the dashboard's reading]`:
+  - *Stanton stations, in a seat* (the Golem Teach's Special at MIC-L5): 17.5 to 17.5 ms (+0 %; 357 s before, 653 s after); *on foot* there 16.7 to 16.7 ms (+0 %; 210 s, 1,474 s). No gain shown.
+  - *No place, in a seat*: 15.9 to 15.1 ms (-5 %, inside the 5 % noise; 1,555 s, 616 s). No gain shown.
+  - *Stanton planets and moons* (mining at Clio, Euterpe and Lyria), new with nothing before: 5,630 s in a seat at a median of 16.7 ms, mining alone 3,464 s at 16.7 ms.
+  - Read: the film effects off and FOV 49 neither cost nor gained frame rate where like meets like; the change is the image the owner prefers. Nyx and Pyro have no run on the new side.
 
 ## Rules for this work
 
