@@ -169,19 +169,22 @@ class Load(Temp):
 
 
 class ReadsOnly(Temp):
-    def test_R1_functions_are_reads_only(self):
-        self.assertEqual(set(moza.FUNCTIONS), READS)
-        self.assertEqual(moza.COMMANDS, {})
+    def test_R1_functions_are_reads_and_effect_commands(self):
+        # Stage M1 held reads only; stage M2 adds the command senders, for MOZA's effect commands
+        # alone (test_moza_effects.py tests what is sent).
+        self.assertEqual(set(moza.FUNCTIONS), READS | {"Moza_ValueCreate", "Moza_DeviceCommandSend",
+                                                       "Moza_DeviceCommandSendSync"})
+        self.assertEqual(set(moza.COMMANDS), {603, 604, 606, 607, 609, 610})
         for name in moza.FUNCTIONS:
-            self.assertNotRegex(name, r"SetValue|CommandSend|Hid|Callback")
+            self.assertNotRegex(name, r"SetValue|Hid|Callback")
 
     def test_R1_sdk_looks_up_only_the_listed_functions(self):
         moza.Sdk(self.lib)
         self.assertEqual(sorted(self.lib.looked_up), sorted(moza.FUNCTIONS))
 
-    def test_R1_no_write_or_command_function_named_in_the_module(self):
+    def test_R1_no_write_function_named_in_the_module(self):
         text = (tl.PACKAGE / "moza.py").read_text(encoding="utf-8")
-        self.assertIsNone(re.search(r"[\"']Moza_\w*(SetValue|CommandSend)\w*[\"']", text))
+        self.assertIsNone(re.search(r"[\"']Moza_\w*SetValue\w*[\"']", text))
         self.assertIsNone(re.search(r"\bdef\s+(write|set_parameter|send)\w*", text))
 
     def test_struct_sizes_match_moza_h(self):
@@ -248,9 +251,16 @@ class MozaBaseReads(Temp):
             self.mb().open()
         self.assertEqual(self.lib.calls[-1], "Moza_Shutdown")
 
-    def test_effect_methods_are_not_built(self):
-        with self.assertRaises(NotImplementedError):
-            self.mb().periodic(1, "sine", "x", 1, 50, 100)
+    def test_effects_are_refused_while_the_full_scales_are_unset(self):
+        # Stage M2: built, and refused before any DLL call until FULL_SCALE is set
+        # (test_moza_effects.py has the rest).
+        mb = self.mb()
+        mb.open()
+        before = list(self.lib.calls)
+        with self.assertRaises(moza.ScaleUnset):
+            mb.periodic(1, "sine", "x", 1, 50, 100)
+        self.assertEqual(self.lib.calls, before)
+        mb.close()
 
     def test_decode(self):
         v = moza.Value()

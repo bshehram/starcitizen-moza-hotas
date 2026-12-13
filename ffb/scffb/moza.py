@@ -1,5 +1,6 @@
 """The ONLY module that loads or calls MOZA_SDK.dll (plan T693 R16). Stage M1: the loader and the
-reads only.
+reads. Stage M2: the effect commands of MOZA's guide (`COMMANDS`), each refused while the full scale
+it needs is not set (`FULL_SCALE`, `PERIOD_RAW_PER_MS`; see "The effect commands" below).
 
 - **The load** (R14, R15): `load()` holds every file the manifest lists through `sdkfile.held`
   (no write or delete sharing, hashed through that handle) and, while they are held, loads
@@ -7,10 +8,22 @@ reads only.
   DLL's own folder and System32 only). A relative path is refused before any loader is called.
   Under the tests' fence (`SCFFB_TEST`) the real loader raises `sdkfile.Fenced` (R19); a test hands
   in a stand-in loader.
-- **The calls:** `FUNCTIONS` is every function this module looks up in the DLL. Stage M1 holds
-  reads only: the SDK's start and end, the device list, opening and closing a device, the
-  parameter list and a parameter's value. There is no function here that writes a device
-  parameter (R1), and none that sends a command (the effects are stage M2's): `COMMANDS` is empty.
+- **The calls:** `FUNCTIONS` is every function this module looks up in the DLL: the reads (the
+  SDK's start and end, the device list, opening and closing a device, the parameter list and a
+  parameter's value) and, since stage M2, the two command senders and the list maker they need.
+  There is no function here that writes a device parameter (R1), and `COMMANDS` holds only MOZA's
+  effect commands.
+- **The effect commands** (stage M2, plan section 5.3): every effect method calls
+  `base.check_command` first (R2, R3), then converts our units to MOZA's raw fields; a command that
+  is refused, or that needs a full scale not set, makes no DLL call at all. MOZA's documents state no
+  full scale for `magnitude`, the coefficients and the saturations, and no unit for `period`
+  [seen 2026-12-13, T700: the command guide, the API reference, the developer guide, the headers,
+  the examples and the command repository inside the DLL]. So `FULL_SCALE` and `PERIOD_RAW_PER_MS`
+  are None and every force send is refused (`ScaleUnset`) until an Architect fills each one from a
+  cited source (plan section 5.3, "Units"); `ffb/BENCH.md` quotes each source.
+- **The FFB session** starts at the first effect (or at `start_ffb()`): `MainCtrl_FfbControl(2)`
+  then `(1)`, as MOZA's guide section 4 gives it. `open()` and `info()` stay reads only, and
+  `close()` sends `stop_all` first only when a session was started.
 - **Quiet:** the DLL logs to standard output from its own threads, between calls too [seen
   2026-12-13: the probe's second run printed its lines, from other thread ids, after the JSON]. So
   `MozaBase` points the process's standard output and error at the null device (`quiet()`) for the
@@ -21,30 +34,68 @@ reads only.
 - **MOZA's C API** (`moza.h` of SDK 1.0.0.6 [seen 2026-12-13]): the structures from `MOZA_VALUE`
   to `MOZA_COMMAND_INFO` are packed to 1 byte; `MOZA_ERRNO` is an int, 0 = no error.
 
-What the AB6 says is read with `MozaBase.open()` / `info()` (the base protocol, plan section 5.3);
-its effect methods are stage M2's and raise NotImplementedError until then.
+What the AB6 says is read with `MozaBase.open()` / `info()` (the base protocol, plan section 5.3).
+`BenchBase` adds a constant push and a damper for the bench alone (R4: only `bench.py` names it).
 """
 import ctypes
+import math
 import os
 import sys
 import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from . import base, sdkfile
+from . import base, limits, sdkfile
 
-# Every DLL function this module may call. Reads only (R1): no Moza_DeviceParameterSetValue*,
-# no Moza_DeviceCommandSend*.
+# Every DLL function this module may call: the reads, and the command senders for COMMANDS. No
+# Moza_DeviceParameterSetValue* (R1).
 FUNCTIONS = (
     "Moza_Initialize", "Moza_Shutdown", "Moza_GetSdkVersionString",
     "Moza_DeviceGetList", "Moza_DeviceOpen", "Moza_DeviceClose",
     "Moza_DeviceParameterGetIdByName", "Moza_DeviceParameterGetList",
     "Moza_DeviceParameterFetchSync", "Moza_ValueDestroy",
+    "Moza_ValueCreate", "Moza_DeviceCommandSend", "Moza_DeviceCommandSendSync",
 )
 
-# The commands this module sends, by MOZA's command id: none in stage M1. Stage M2 adds the effect
-# commands of MOZA's guide (603 to 610) and nothing else.
-COMMANDS = {}
+# The commands this module sends, by MOZA's command id: MOZA's effect commands and nothing else
+# (FlightBase_Force_Feedback_Command_Guide.md section 2 [seen 2026-12-13]). 605 (ramp) and 608
+# (envelope) are not used.
+CMD_NEW, CMD_CONSTANT, CMD_PERIODIC, CMD_CONDITION, CMD_OPERATION, CMD_CONTROL = (
+    603, 604, 606, 607, 609, 610)
+COMMANDS = {CMD_NEW: "MainCtrl_FfbNewEffect", CMD_CONSTANT: "MainCtrl_FfbConstant",
+            CMD_PERIODIC: "MainCtrl_FfbPeriodic", CMD_CONDITION: "MainCtrl_FfbCondition",
+            CMD_OPERATION: "MainCtrl_FfbEffectOperation", CMD_CONTROL: "MainCtrl_FfbControl"}
+# MainCtrl_FfbNewEffect's `type` (guide section 3): 1 Constant Force, 3 Square, 4 Sine, 8 Spring,
+# 9 Damper.
+EFFECT_TYPES = {"constant": 1, "square": 3, "sine": 4, "spring": 8, "damper": 9}
+# MainCtrl_FfbEffectOperation's `operation` (guide 6.1) and MainCtrl_FfbControl's `control` (6.2).
+OP_STOP, OP_START, OP_FREE = 0, 1, 2
+CONTROL_START, CONTROL_RESET, CONTROL_STOP_ALL = 1, 2, 3
+# `enableAxis`: the guide's 604 example sets field0 X, field1 Y, field2 DirectionEnable, with
+# DirectionEnable 1 and both directions 0 for a Y-only force; a fixed struct is sent as its fields
+# in order (c_api_example.c: "Fixed Struct/BitSet fields follow the documented flattened wire
+# order"). 606 and 607 carry the same field as one uint8 (the generated header): X bit 0, Y bit 1,
+# DirectionEnable bit 2, the same order [verify: inferred from 604's order; plan F9 says the same
+# [ref: SC FFB]].
+AXIS_BITS = {"x": 1, "y": 2}
+DIRECTION_ENABLE = 4
+COMMAND_TIMEOUT_MS = 100            # the guide's example: sendSync(..., 100)
+
+# THE FULL SCALES: the raw value of each field that means 100 % of the base's force. MOZA's
+# documents in SDK 1.0.0.6 state none of them [seen 2026-12-13, T700]: the guide gives `magnitude`
+# as "int16 | Force magnitude" with an example of 600, the header gives the coefficients as int16
+# and the saturations as uint16, and the command repository inside the DLL gives only each type's
+# own range. None refuses every send that needs it (ScaleUnset), before any DLL call. Each is set
+# only from a cited source, by an Architect (plan section 5.3, "Units"), and quoted in ffb/BENCH.md.
+FULL_SCALE = {"magnitude": None, "coefficient": None, "saturation": None}
+# MainCtrl_FfbPeriodic's `period` (uint32): raw units per millisecond. MOZA's documents give no unit
+# (the guide names the field only); plan F9 says ms [ref: SC FFB]. None refuses every periodic send.
+PERIOD_RAW_PER_MS = None
+# The raw fields' own ranges (the generated header's types).
+RAW_RANGE = {"magnitude": (-32768, 32767), "coefficient": (-32768, 32767),
+             "saturation": (0, 65535), "period": (1, 0xFFFFFFFF), "duration": (1, 65535)}
+# SDK errors that mean the base is gone or not open, not a failed command.
+UNAVAILABLE_CODES = (1, 7, 8, 9)    # service not found, device not found, not open, invalid handle
 
 # The parameters `open()` and `info()` read, by MOZA's names, looked up with the SDK's
 # GetIdByName. The names are MOZA Cockpit 2.0.0.132's for the AB6 [seen 2026-12-13, Cockpit's
@@ -141,6 +192,10 @@ _SIGNATURES = {
     "Moza_DeviceParameterFetchSync": ([ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, _P(Value)],
                                       ctypes.c_int),
     "Moza_ValueDestroy": ([_P(Value)], None),
+    "Moza_ValueCreate": ([ctypes.c_int, _P(Value), ctypes.c_uint32], ctypes.c_uint8),
+    "Moza_DeviceCommandSend": ([ctypes.c_void_p, ctypes.c_int32, _P(Value)], ctypes.c_int),
+    "Moza_DeviceCommandSendSync": ([ctypes.c_void_p, ctypes.c_int32, _P(Value), ctypes.c_int32,
+                                    _P(Value)], ctypes.c_int),
 }
 
 
@@ -150,6 +205,39 @@ class SdkCallError(base.BaseFault):
     def __init__(self, function, code):
         self.function, self.code = function, code
         super().__init__("%s: %s" % (function, ERROR_WORDS.get(code, "error %d" % code)))
+
+
+class ScaleUnset(base.Refused):
+    """A send that needs a full scale MOZA's documents do not state (FULL_SCALE or
+    PERIOD_RAW_PER_MS is None): refused before any DLL call. The text names the field."""
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def raw(field, percent):
+    """Our percent of the base's force as MOZA's raw `field`, by FULL_SCALE; ScaleUnset while that
+    full scale is None, Refused when the result is outside the field's own range."""
+    scale = FULL_SCALE.get(field)
+    if scale is None:
+        raise ScaleUnset("full scale not set: %s" % field)
+    value = int(round(percent / 100.0 * scale))
+    low, high = RAW_RANGE[field]
+    if not low <= value <= high:
+        raise base.Refused(field)
+    return value
+
+
+def raw_period(period_ms):
+    """A period in ms as MOZA's raw `period`, by PERIOD_RAW_PER_MS; ScaleUnset while it is None."""
+    if PERIOD_RAW_PER_MS is None:
+        raise ScaleUnset("full scale not set: period")
+    value = int(round(period_ms * PERIOD_RAW_PER_MS))
+    low, high = RAW_RANGE["period"]
+    if not low <= value <= high:
+        raise base.Refused("period")
+    return value
 
 
 # -- quiet ---------------------------------------------------------------------------------------
@@ -317,6 +405,36 @@ class Sdk:
         return [(i.id, i.name.decode("utf-8", "replace"), bool(i.readable), bool(i.writable))
                 for i in infos[:min(count.value, n)]]
 
+    def command(self, handle, command_id, values, wait=False):
+        """One of COMMANDS with its fields in MOZA's order, as a list of integers (the C API's
+        argument list, guide section 7); with `wait`, sent synchronously and its reply returned.
+        Any other command id raises base.Refused before any DLL call."""
+        if command_id not in COMMANDS:
+            raise base.Refused("command")
+        args = Value()
+        if not self._call("Moza_ValueCreate", VT_LIST, ctypes.byref(args), len(values)):
+            raise SdkCallError("Moza_ValueCreate", -1)
+        try:
+            items = ctypes.cast(args.data.buf.data, _P(Value))
+            for i, v in enumerate(values):
+                items[i].type = VT_INT
+                items[i].data.intValue = int(v)
+            if not wait:
+                self._check("Moza_DeviceCommandSend", ctypes.c_void_p(handle),
+                            ctypes.c_int32(command_id), ctypes.byref(args))
+                return None
+            reply = Value()
+            self._check("Moza_DeviceCommandSendSync", ctypes.c_void_p(handle),
+                        ctypes.c_int32(command_id), ctypes.byref(args),
+                        ctypes.c_int32(COMMAND_TIMEOUT_MS), ctypes.byref(reply))
+            try:
+                return decode(reply)
+            finally:
+                if reply.type in (VT_STRING, VT_BINARY, VT_LIST):
+                    self._call("Moza_ValueDestroy", ctypes.byref(reply))
+        finally:
+            self._call("Moza_ValueDestroy", ctypes.byref(args))
+
     def read(self, handle, parameter_id, timeout_ms=READ_TIMEOUT_MS):
         """A parameter's value fetched from the device now (a read command, never a write)."""
         value = Value()
@@ -367,8 +485,11 @@ def describe(device):
 
 
 class MozaBase(base.Base):
-    """The AB6 through MOZA's SDK, stage M1: open, info and close, all reads. The effect methods
-    are stage M2's (base.Base raises NotImplementedError for them)."""
+    """The AB6 through MOZA's SDK: open, info and close (reads, stage M1) and the effect methods of
+    the base protocol (stage M2). Every effect method runs `base.check_command`, then converts its
+    units (`raw`, `raw_period`), and only then calls the DLL: a refused command, or one that needs a
+    full scale not set, makes no DLL call. An SDK error becomes BaseFault with the error's name;
+    "service not found", "device not found", "not open" and "invalid handle" become BaseUnavailable."""
 
     def __init__(self, manifest=None, sdk_dir=None, loader=None, sleep=time.sleep,
                  wait_s=DEVICE_WAIT_S):
@@ -380,6 +501,8 @@ class MozaBase(base.Base):
         self.handle = None
         self.device = None
         self.ids = {}                   # READ_PARAMETERS' key -> the id the SDK gives its name
+        self.started = False            # the FFB session (MainCtrl_FfbControl 2 then 1) was started
+        self._types = {}                # slot -> the effect type registered there this session
 
     def open(self):
         if self.handle is not None:
@@ -435,10 +558,107 @@ class MozaBase(base.Base):
         out["ffb_on"] = None if raw["ffb_on"] is None else bool(raw["ffb_on"])
         return out
 
+    # -- the effect commands (stage M2) ---------------------------------------------------------
+
+    def _send(self, command_id, values, wait=False):
+        """One command to the open base; SDK errors as BaseUnavailable or BaseFault."""
+        if self.handle is None or self.sdk is None:
+            raise base.BaseUnavailable("not open")
+        try:
+            return self.sdk.command(self.handle, command_id, values, wait)
+        except SdkCallError as e:
+            if e.code in UNAVAILABLE_CODES:
+                raise base.BaseUnavailable(str(e)) from None
+            raise
+
+    def start_ffb(self):
+        """MOZA's session start (guide section 4): MainCtrl_FfbControl(2), reset and free every
+        effect, then (1), start the FFB calculation. Every slot must be registered again after it."""
+        self._types = {}
+        self._send(CMD_CONTROL, [CONTROL_RESET], wait=True)
+        self._send(CMD_CONTROL, [CONTROL_START], wait=True)
+        self.started = True
+
+    def _register(self, slot, kind):
+        """The slot registered with `kind`'s type this session (MainCtrl_FfbNewEffect, sent and
+        checked synchronously as the guide asks); a slot that held another type is freed first."""
+        if not self.started:
+            self.start_ffb()
+        if self._types.get(slot) == kind:
+            return
+        if slot in self._types:
+            self._send(CMD_OPERATION, [slot, OP_FREE])
+            del self._types[slot]
+        reply = self._send(CMD_NEW, [EFFECT_TYPES[kind], slot], wait=True)
+        if reply != slot:                   # 0 is a failure; 1 to 80 the index registered
+            raise base.BaseFault("MainCtrl_FfbNewEffect: not registered")
+        self._types[slot] = kind
+
+    def _play(self, slot, kind, command_id, fields):
+        """Register if needed, update the slot's parameters, then start it: an update does not
+        extend a running effect's duration [ref: plan F8], so every send is followed by a start."""
+        self._register(slot, kind)
+        self._send(command_id, fields)
+        self._send(CMD_OPERATION, [slot, OP_START])
+
+    @staticmethod
+    def _axis_field(axis):
+        return AXIS_BITS[axis] | DIRECTION_ENABLE
+
+    def periodic(self, slot, wave, axis, magnitude, period_ms, duration_ms):
+        base.check_command("periodic", slot, axis, magnitude, period_ms, duration_ms, wave=wave)
+        fields = [slot,                              # effectBlockIndex
+                  raw("magnitude", magnitude),       # magnitude (int16)
+                  0,                                 # offset: always 0, zero-mean (plan A3)
+                  0,                                 # phase
+                  raw_period(period_ms),             # period (uint32)
+                  int(round(duration_ms)),           # duration, ms (guide 5.1: "Duration in ms")
+                  self._axis_field(axis),            # enableAxis (uint8)
+                  0, 0]                              # directionX, directionY: angle * 100
+        self._play(slot, wave, CMD_PERIODIC, fields)
+
+    def _condition(self, kind, slot, axis, coefficient, saturation, duration_ms):
+        c, s = raw("coefficient", coefficient), raw("saturation", saturation)
+        fields = [slot,                              # effectBlockIndex
+                  0,                                 # parameterBlockOffset
+                  0,                                 # centerPointOffset: the base's own center
+                  c, c,                              # positiveCoefficient, negativeCoefficient
+                  s, s,                              # positiveSaturation, negativeSaturation
+                  0,                                 # deadBand
+                  int(round(duration_ms)),           # duration, ms
+                  self._axis_field(axis),            # enableAxis (uint8)
+                  0, 0]                              # directionX, directionY
+        self._play(slot, kind, CMD_CONDITION, fields)
+
+    def spring(self, slot, axis, coefficient, saturation, duration_ms):
+        base.check_command("spring", slot, axis, saturation, None, duration_ms,
+                           coefficient=coefficient)
+        self._condition("spring", slot, axis, coefficient, saturation, duration_ms)
+
+    def stop(self, slot):
+        if not (isinstance(slot, int) and not isinstance(slot, bool) and slot in limits.SLOTS):
+            raise base.Refused("slot")
+        if self.handle is None:
+            raise base.BaseUnavailable("not open")
+        if self.started:                    # no session: nothing of ours plays
+            self._send(CMD_OPERATION, [slot, OP_STOP])
+
+    def stop_all(self):
+        """MainCtrl_FfbControl(3), stop all effects (guide 6.2), sent and checked synchronously."""
+        self._send(CMD_CONTROL, [CONTROL_STOP_ALL], wait=True)
+
     def close(self):
-        """Release the device and end the SDK; idempotent. Stage M1 sent no effect, so there is
-        nothing to stop."""
+        """stop_all when a session was started, then release the device and end the SDK;
+        idempotent. The release happens whether or not the stop worked."""
         sdk, handle, session = self.sdk, self.handle, self._session
+        try:
+            if self.started and handle is not None:
+                self.stop_all()
+        except base.BaseError:
+            pass
+        finally:
+            self.started = False
+            self._types = {}
         self.handle = None
         self.sdk = None
         self._session = None
@@ -452,3 +672,37 @@ class MozaBase(base.Base):
         finally:
             if session is not None:
                 session.close()
+
+
+def check_constant(slot, axis, magnitude, duration_ms):
+    """The refusals of a constant push (the bench's alone, R4): base.check_command's, on the
+    magnitude's size; its sign is the direction."""
+    if not _number(magnitude):
+        raise base.Refused("magnitude")
+    base.check_command("periodic", slot, axis, abs(magnitude), limits.PERIOD_MS[0], duration_ms,
+                       wave="sine")                     # the same limits; wave and period unused
+
+
+class BenchBase(MozaBase):
+    """MozaBase with the two kinds the bench needs to measure the stick and no service may play
+    (R4): a constant push and a damper. Only `bench.py` names this class (a text test holds it).
+    Both pass the same refusals as every other command (`base.check_command`), and the same full
+    scales."""
+
+    def constant(self, slot, axis, magnitude, duration_ms):
+        """A constant push on one axis; the sign of `magnitude` is its direction."""
+        check_constant(slot, axis, magnitude, duration_ms)
+        x, y = (1, 0) if axis == "x" else (0, 1)
+        fields = [slot,                                  # effectBlockIndex
+                  raw("magnitude", magnitude),           # magnitude (int16, signed)
+                  int(round(duration_ms)),               # duration (guide 5.1: "Duration in ms")
+                  x, y, 1,                               # enableAxis: field0 X, field1 Y,
+                                                         # field2 DirectionEnable (guide 5.1)
+                  0, 0]                                  # directionX, directionY: angle * 100
+        self._play(slot, "constant", CMD_CONSTANT, fields)
+
+    def damper(self, slot, axis, coefficient, saturation, duration_ms):
+        """A damper on one axis, as `spring` with MOZA's Damper type (guide section 3, type 9)."""
+        base.check_command("spring", slot, axis, saturation, None, duration_ms,
+                           coefficient=coefficient)
+        self._condition("damper", slot, axis, coefficient, saturation, duration_ms)
