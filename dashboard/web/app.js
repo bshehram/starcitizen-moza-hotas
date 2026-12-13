@@ -7420,11 +7420,12 @@
      - `–` is "known to be nothing" (the game is not running, the capture is off), `?` "should be known
        and is not"; neither takes a level. With no event for STATS_STALE_MS (checked on the one-second
        tick) every value is `?`, no level is drawn and the graph is empty, until the next event.
+     - A level is drawn in its color alone, the numeral and its meter: the accent (the user's base color)
+       at ok, amber at warn, red at bad; the service's level words are not shown (DECISIONS ST-17).
      - The line form (under the rig reference) puts the items at a level first, bad then warn, and counts
        the ones that wrapped out of sight as "+N": measured after a change, only in that form. */
   const STATS_STALE_MS = 3500;         // no stats event for this long: every value "?"
-  const STATS_LEVEL = { ok: "lv-ok", warn: "lv-warn", bad: "lv-bad" };   // a level -> its class
-  const STATS_MARK = { warn: "warn", bad: "stop" };                       // the triangle, the octagon (PG-1)
+  const STATS_LEVEL = { ok: "lv-ok", warn: "lv-warn", bad: "lv-bad" };   // a level -> its class (its color alone, ST-17)
   const STATS_STATES = new Set(["off", "capture_off", "starting", "capturing", "no_frames", "unavailable", "failed"]);
   const STATS_DASH_STATES = new Set(["off", "capture_off"]);              // the frame rate is "–" in these
   const STATS_GRAPH = { w: 590, h: 100 };                                 // the graph's own units (viewBox)
@@ -7433,9 +7434,11 @@
   function stObj(x) { return x && typeof x === "object" && !Array.isArray(x) ? x : null; }
   function stStr(x) { return typeof x === "string" && x ? x : null; }
 
-  /* One value: the numeral (its text, "of" a total, the unit), a meter or none, the level's mark and word. */
+  /* One value: the numeral (its text, "of" a total, the unit), a meter or none, and the word slot `w`,
+     empty since Dec 12 (a level is its color alone, the user's word, DECISIONS ST-17): it is kept so
+     the top cells keep their height (style.css ".st__t > .st__w"). */
   function stValue(cls, unit, withTotal, bar) {
-    const c = { cls: cls, unit: unit, fill: null, mark: null };
+    const c = { cls: cls, unit: unit, fill: null };
     c.v = h("span");
     c.of = h("span", "st__of");
     c.tot = withTotal ? h("span") : null;
@@ -7556,14 +7559,7 @@
       const fill = text !== null && num(v.fill) ? String(Math.max(0, Math.min(1, v.fill))) : "0";
       if (c.fill !== fill) { c.fill = fill; c.meter.style.setProperty("--v", fill); }
     }
-    const word = lv && lv !== "ok" ? stStr(v.word) : null;
-    const mark = word ? lv + "|" + word : null;
-    if (c.mark !== mark) {             // the mark and its word, made again only when they change
-      c.mark = mark;
-      c.w.textContent = "";
-      if (word) c.w.append(icon(STATS_MARK[lv]), document.createTextNode(word));
-    }
-    return lv;
+    return lv;                         // no word and no mark: a level is its color alone (ST-17)
   }
   function drawStats(d) {
     const x = stp.cells;
@@ -7644,7 +7640,7 @@
     const rank = (c) => (c.level === "bad" ? 0 : c.level === "warn" ? 1 : 2);
     const order = x.items.map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((a) => a[2]);
     order.forEach((c, i) => { if (x.line.children[i] !== c.box) x.line.insertBefore(c.box, x.line.children[i] || null); });
-    const key = order.map((c) => c.name + c.v.textContent + c.box.className + c.mark).join("|");
+    const key = order.map((c) => c.name + c.v.textContent + c.box.className).join("|");
     if (!began && (!changed || key === stp.lineKey)) return;
     stp.lineKey = key;
     const first = order[0].box.offsetTop;

@@ -6472,7 +6472,8 @@ The page's side of plan T658 (the service's side is `scdash/sysstats.py` in the 
 - **The event** (`source.addEventListener("stats")` in `connect`): `onStats` parses it and `drawStats`
   writes the cells `buildStats` made once. Only changed texts, classes and `--v` values are written;
   the graph's one `path` only when the graph changed (a gap starts a new subpath, a point alone is a
-  `h0` dot with round caps); a level's mark and word are made again only when they change. A stats
+  `h0` dot with round caps); a level is its color alone, the accent at ok, amber and red (no word and no
+  mark since Dec 12, DECISIONS ST-17). A stats
   event touches nothing outside `#stats`: no view block, no fit, and it is not proof of life for the
   lost-connection rule (only `state` and `keepalive` are). Every number is the service's text; the page
   adds the labels and units. `–` for the frame rate while the game is off or the capture is off, `?` for

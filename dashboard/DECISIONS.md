@@ -1571,9 +1571,9 @@ dropped GPU power, GPU memory, memory, CPU power and the settings line in portra
 portrait view, and in a seat in portrait the view region goes from 920 to 800 px (Travel's "On arrival" and
 Mining's "Best spots" drop a block: `.claude/scbot/notes/T671/R31.md`). In landscape the row form, priority 2 only
 from a 760 px panel (under it, with the terminal's column, priority 1 alone, which the user accepted); under the
-rig reference the line form, ordered by level with a measured `+N`. A level is drawn in the dashboard's own status
+rig reference the line form, ordered by level with a measured `+N`. A level was drawn in the dashboard's own status
 tokens, numeral, meter fill and word: green (`--c-ok`, no mark), amber (`--c-warn`, the triangle) and red (`--c-bad`,
-the octagon); `?` and `–` in `--c-text-3` with an empty meter. The switch `stats.enabled` (the pop-up's *System
+the octagon); since ST-17 it is drawn in color alone, the accent at ok; `?` and `–` in `--c-text-3` with an empty meter. The switch `stats.enabled` (the pop-up's *System
 stats* Off / On) is off in the code's `DEFAULTS` and in `config.example.json`, as the frame capture's (ST-14); the
 lead turns it on in the user's own file once stage S6 is on `main`. The panel's cost, measured: +1.15 ms/s of page
 work with it on (the limit was 2; R8). *Who:* the user's choices of Dec 12 (B, the row form as drawn, the 760 px
@@ -1594,6 +1594,17 @@ fits; at 12 px it scrolls (ST-14's fallback). An exception to PG-2, as the contr
 the user confirmed on Dec 6: the pop-up is read at the desk, not in flight. *Who:* the user's words above, worded by
 the lead (the addendum to stage S6's brief); built by T674. Left to the user: in a 1920 x 1080 window the pop-up
 still scrolls at 12 px; a wider or two-column pop-up there would be a Designer's change.
+
+**ST-17. A stats level is its color alone, the accent at ok (Dec 12, about 4:41 PM).** The user, of the panel: the
+words beside the meters are not needed ("just changing color is fine we dont need to add NEAR LIMIT with an icon or
+anyhthing"), and in place of green "the default base color of the theme that is set", then amber or red at the
+warning and danger levels. So the page draws no level word and no mark (the triangle, the octagon) in any form;
+the numeral and its meter take `--c-accent` (the accent taken from the base color) at ok, `--c-warn` at warn and
+`--c-bad` at bad. The service still sends each level's `word` (STATE.md, "The stats event"); the page leaves it
+out. The empty word slot (`.st__w`) is kept so the top cells keep their height: the panel's layout is as it was
+with every value at ok. An exception, at the user's word, to ST-15's mark and word for a status: the panel is a
+glance for the user, who reads it by color. *Who:* the user; made by the lead, the browser suite skipped at the
+user's word ("we can skiop the long exhaustive test cycle for this change").
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the

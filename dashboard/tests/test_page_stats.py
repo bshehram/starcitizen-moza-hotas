@@ -60,14 +60,17 @@ class StatsAsText(unittest.TestCase):
         self.assertIn("  .st__big { font-size: var(--t-3xl); }", sec, "the full form's numeral")
         self.assertNotRegex(sec, r"#[0-9a-fA-F]{3,8}\b|rgba?\(", "no color of its own")
 
-    def test_r18_a_level_is_its_token_with_its_shape_and_word(self):
-        self.assertIn('const STATS_MARK = { warn: "warn", bad: "stop" };', self.sec)
+    def test_r18_a_level_is_its_color_alone(self):
+        # The user, Dec 12 (DECISIONS ST-17): no level word and no mark; the accent (the base color)
+        # at ok in place of green, amber at warn, red at bad.
+        self.assertNotIn("STATS_MARK", self.sec)
         self.assertIn('const STATS_LEVEL = { ok: "lv-ok", warn: "lv-warn", bad: "lv-bad" };', self.sec)
-        for lv, tok in (("ok", "--c-ok"), ("warn", "--c-warn"), ("bad", "--c-bad")):
-            self.assertIn(".lv-%s .st__num" % lv, self.css)
+        for lv, tok in (("ok", "--c-accent"), ("warn", "--c-warn"), ("bad", "--c-bad")):
+            self.assertIn(".lv-%s .st__num { color: var(%s); }" % (lv, tok), self.css)
             self.assertIn(".st .lv-%s .meter > i { background: repeating-linear-gradient(90deg, var(%s)" % (lv, tok), self.css)
         w = body(self.sec, "stWrite")
-        self.assertIn('const word = lv && lv !== "ok" ? stStr(v.word) : null;', w, "a mark and a word only at warn and bad")
+        self.assertNotIn("v.word", w, "the service's level word is not drawn")
+        self.assertNotIn("c.w", w, "nothing is written into the word slot")
 
     def test_r19_the_stale_rule_runs_on_the_tick(self):
         self.assertIn("const STATS_STALE_MS = 3500;", self.sec)
@@ -337,7 +340,7 @@ class StatsInTheBrowser(unittest.TestCase):
         self.page.js("window.scdash.post('/api/view/live', {})")
 
     # R18
-    def test_r18_levels_draw_their_shape_and_word(self):
+    def test_r18_levels_draw_their_color_alone(self):
         self.set_on(True)
         self.shape(1080, 1920, "on")
         self.send(event(gpu=dict(event()["gpu"], temp={"text": "85", "level": "warn", "word": "WARM"},
@@ -347,10 +350,13 @@ class StatsInTheBrowser(unittest.TestCase):
                                 word: e.querySelector('.st__w').textContent, color: getComputedStyle(e.querySelector('.st__num')).color });
           return { temp: one(t[0]), load: one(t[1]), power: one(r[0]), cpu: one(t[2]),
                    text: getComputedStyle(document.querySelector('.st__k')).color,
-                   plain: getComputedStyle(document.getElementById('stats')).color }; })()""")
-        self.assertEqual((got["temp"]["cls"], got["temp"]["use"], got["temp"]["word"]), ("st__t lv-warn", ["#i-warn"], "WARM"))
-        self.assertEqual((got["power"]["cls"], got["power"]["use"], got["power"]["word"]), ("st__r lv-bad", ["#i-stop"], "AT LIMIT"))
-        self.assertEqual((got["cpu"]["cls"], got["cpu"]["use"], got["cpu"]["word"]), ("st__t lv-ok", [], ""), "ok: green, no mark")
+                   plain: getComputedStyle(document.getElementById('stats')).color,
+                   accent: (() => { const p = document.createElement('i'); p.style.color = 'var(--c-accent)';
+                                    document.getElementById('stats').append(p); const c = getComputedStyle(p).color; p.remove(); return c; })() }; })()""")
+        self.assertEqual((got["temp"]["cls"], got["temp"]["use"], got["temp"]["word"]), ("st__t lv-warn", [], ""), "warn: amber, no word")
+        self.assertEqual((got["power"]["cls"], got["power"]["use"], got["power"]["word"]), ("st__r lv-bad", [], ""), "bad: red, no word")
+        self.assertEqual((got["cpu"]["cls"], got["cpu"]["use"], got["cpu"]["word"]), ("st__t lv-ok", [], ""), "ok: no mark")
+        self.assertEqual(got["cpu"]["color"], got["accent"], "ok: the accent, not green")
         self.assertEqual((got["load"]["cls"], got["load"]["use"]), ("st__t", []), "no level: no status color")
         self.assertEqual(got["load"]["color"], got["plain"])
         self.assertNotEqual(got["temp"]["color"], got["cpu"]["color"])
