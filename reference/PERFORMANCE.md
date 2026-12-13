@@ -209,6 +209,29 @@ reasoning that no capture has confirmed yet.
   - **What would settle it:** a session at New Babbage with the model back on CNN (one attribute,
     `UpscalingModel` 0), doing the same things, read against this morning by `frames compare`; and a
     per-second GPU memory reading during play (the stats panel shows it live; nothing records it).
+- **The outside research and the owner's choices, 2026-12-13 (T683, about 7:33 AM).** The owner asked
+  for research into what owners of this GPU run in Star Citizen, and whether CIG TSR suits it better
+  than the Transformer model. The verdict (detail in the research note, not in this repo):
+  - **The Transformer model costs about 1.4 ms a frame over CNN** at this PC's case, 4K output from
+    1920x1080 `[worked out from NVIDIA's own table, DLSS Programming Guide rev 310.6.0: for that case
+    the guide gives CNN 0.87 / 1.40 ms and Transformer presets J, K 2.06 / 3.17 ms on the two cards
+    either side of this one]`, plus about 110 MB of GPU memory: about 3 frames a second at 47 to 50,
+    only where the GPU is the limit. DLSS 4.5's newer presets (L, M) would cost several times more;
+    NVIDIA calls them best on RTX 40 and later `[ref, the same guide]`. The menu does not offer them
+    and no driver override is set here `[seen]`: never add one.
+  - **CIG recommends DLSS on NVIDIA cards and TSR on the others** `[ref, CIG's support article, via a
+    summary: the page refuses the fetch tool]`; this PC's runs showed no real difference between them.
+  - **Cities are limited by the CPU and the server on every PC** `[ref, PC Games Hardware, May 6, 2026:
+    the fastest CPUs and GPUs at 46 to 68 fps at Levski, all CPU-limited]`: no setting makes New
+    Babbage 60.
+  - **The owner's choices (about 7:33 AM):** keep the Transformer model and today's settings unchanged
+    `[told]`; NVIDIA's DLSS indicator on for one session, to show the DLSS library and preset the game
+    really uses (`ShowDlssIndicator` 1024 in the driver's `NGXCore` registry key, set about 7:31 AM
+    through an admin prompt the owner accepted `[seen]`; back to 0 after that session); and a
+    once-a-second GPU-memory record with the frame capture (T684). The owner noticed that the menu's
+    *Auto Detect* sets every quality group to Low `[told]`; it was not applied (the file the game wrote
+    at the 7:13 AM quit still holds Medium `[seen]`). **Next:** one New Babbage session on these settings,
+    read with the indicator's capture and the GPU-memory record.
 
 ## Rules for this work
 
