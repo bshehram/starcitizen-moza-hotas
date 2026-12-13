@@ -75,6 +75,23 @@ READ_TIMEOUT_MS = 300                # one parameter read from the base (T700's 
 REPLACE_TRIES = 20                   # a rename retried for about two seconds while a reader holds the file
 HEX_ID = re.compile(r"[0-9A-Fa-f]{12,}")
 CURVE_PREFIX = "Main_VariablePointCurve_"
+SAFE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,60}$")
+# The fence's shape of every top-level field, as the 2026-12-13 preset has it (T705's review):
+# nothing in them may carry a name, a path or an id but the preset's own uuid.
+TOP_TEXT = {
+    "date": re.compile(r"^[0-9]{1,12}$"),                     # Unix seconds, as text
+    "device_type": re.compile(r"^[A-Za-z]{1,16}$"),           # "Base"
+    "name": re.compile(r"^[A-Za-z0-9 ()._-]{1,40}$"),         # "Star Citizen"
+    "product_type": re.compile(r"^[A-Z0-9]{1,12}$"),          # "AS23V2"
+    "schemaVersion": re.compile(r"^[0-9]{1,4}(\.[0-9]{1,4}){0,3}$"),
+    "version": re.compile(r"^[0-9]{1,4}(\.[0-9]{1,4}){0,3}$"),
+    "uuid": re.compile(r"^\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}$"),
+    "vehicles": re.compile(r"^$"),                            # empty: no aircraft named
+}
+DEVICE_NAME = re.compile(r"^[A-Z0-9]{1,8}$")                   # an entry of `devices`, "AB6"
+MAX_GAMES = 4                                                  # `games` holds empty strings only
+SETTING_KEY = {"device_params": re.compile(r"^Main_[A-Za-z0-9_-]{1,96}$"),
+               "telemetry_params": re.compile(r"^[a-z][a-z0-9_-]{1,96}$")}
 EXIT_STATUSES = ("PRESET-DIFF", "DEVICE-FILE-DIFF", "BASE-DIFF", "NO-REPO-FILE", "NO-PRESET",
                  "NOT-LOADED", "IDLE-AT-START")
 
@@ -156,9 +173,34 @@ def read_bytes(path):
     return data
 
 
+def _no_duplicates(pairs):
+    """An object from its pairs, refusing a key given twice (json would keep the last silently,
+    while pull copies the raw bytes, both copies included)."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("a key given twice: %s" % safe_name(key))
+        out[key] = value
+    return out
+
+
 def parse(data):
-    """Strict JSON from bytes: NaN, Infinity and numbers that overflow to infinity are refused."""
-    return json.loads(data, parse_constant=_refuse_constant, parse_float=_finite_float)
+    """Strict JSON from bytes: NaN, Infinity, numbers that overflow to infinity and a key given
+    twice in one object are refused, and nesting deep enough to exhaust Python's recursion is a
+    ValueError, not a RecursionError."""
+    try:
+        return json.loads(data, parse_constant=_refuse_constant, parse_float=_finite_float,
+                          object_pairs_hook=_no_duplicates)
+    except RecursionError:
+        raise ValueError("nested too deeply") from None
+
+
+def safe_name(key):
+    """A key as printed: itself when it is a plain name with no hex run, else a placeholder (a
+    refused key may be a hardware id or a path)."""
+    if isinstance(key, str) and SAFE_NAME.match(key) and not HEX_ID.search(key):
+        return key
+    return "(a name not printed)"
 
 
 def read_json(path):
@@ -199,9 +241,14 @@ ABSENT = object()
 # -- the fence (pull and install) ----------------------------------------------------------------
 
 def fence(data):
-    """The preset parsed, or Refusal naming what is wrong. Refused: not JSON, not an object, AB6 not
-    in `devices`, a top-level key outside TOP_KEYS, or a string (or an object) anywhere inside
-    device_params or telemetry_params. This keeps anything but numbers out of the tracked file."""
+    """The preset parsed, or Refusal naming what is wrong (never a refused value, nor a key that
+    could be an id or a path). Refused: not strict JSON (`parse`: a key given twice anywhere, NaN,
+    nesting too deep), not an object, a top-level key outside TOP_KEYS or missing, a top-level text
+    not of the shape the preset of 2026-12-13 has (TOP_TEXT: `vehicles` empty, `uuid` a braced
+    uuid, ...), `devices` not short device names or without AB6, `games` naming a game, a setting
+    name outside SETTING_KEY or holding a hex run of 12 or more, or a string (or an object)
+    anywhere inside device_params or telemetry_params. This keeps names, paths and ids out of the
+    tracked file (T705's review)."""
     try:
         preset = parse(data)
     except ValueError as e:
@@ -210,20 +257,31 @@ def fence(data):
         raise Refusal("not a JSON object")
     extra = sorted(set(preset) - TOP_KEYS)
     if extra:
-        raise Refusal("a top-level key outside the twelve allowed: %s" % extra[0])
-    devices = preset.get("devices")
-    if not isinstance(devices, list) or DEVICE not in devices:
+        raise Refusal("a top-level key outside the twelve allowed: %s" % safe_name(extra[0]))
+    missing = sorted(TOP_KEYS - set(preset))
+    if missing:
+        raise Refusal("a top-level key is missing: %s" % missing[0])
+    for key, shape in sorted(TOP_TEXT.items()):
+        if not isinstance(preset[key], str) or not shape.match(preset[key]):
+            raise Refusal("`%s` is not of the shape the preset has (not printed)" % key)
+    devices = preset["devices"]
+    if (not isinstance(devices, list) or not 1 <= len(devices) <= 8
+            or not all(isinstance(d, str) and DEVICE_NAME.match(d) for d in devices)):
+        raise Refusal("`devices` is not a short list of device names (not printed)")
+    if DEVICE not in devices:
         raise Refusal("%s is not in `devices`" % DEVICE)
+    games = preset["games"]
+    if not isinstance(games, list) or len(games) > MAX_GAMES or any(g != "" for g in games):
+        raise Refusal("`games` names a game or is not a short list of empty names (not printed)")
     for group in PARAM_GROUPS:
-        params = preset.get(group, {})
+        params = preset[group]
         if not isinstance(params, dict):
             raise Refusal("`%s` is not an object" % group)
-        for key, value in params.items():
+        for n, (key, value) in enumerate(params.items(), 1):
+            if not SETTING_KEY[group].match(key) or HEX_ID.search(key):
+                raise Refusal("setting %d of %s has a name outside the pattern (not printed)" % (n, group))
             if not _numbers_only(value):
                 raise Refusal("a string or an object inside %s: %s" % (group, key))
-    for key in ("name", "uuid"):
-        if not isinstance(preset.get(key), str):
-            raise Refusal("`%s` is missing or not a string" % key)
     return preset
 
 
@@ -348,11 +406,17 @@ def cmd_check(repo_file, cockpit_given, base=False, base_opener=open_base, out=p
         repo = parse(read_bytes(repo_file))
         if not isinstance(repo, dict):
             raise ValueError("not a JSON object")
+        for group in PARAM_GROUPS:
+            if not isinstance(repo.get(group, {}), dict):
+                raise ValueError("its %s is not an object" % group)
     except FileNotFoundError:
         out("")
         out("%-16s the repo's copy is missing: run `python tools/cockpit_preset.py pull`" % "NO-REPO-FILE")
         return 1
-    except (OSError, ValueError) as e:
+    except OSError as e:                     # the text only: an OSError's str holds the path
+        out("ERROR the repo file cannot be read: %s (%s)" % (type(e).__name__, masked(e.strerror or "")))
+        return 1
+    except ValueError as e:
         out("ERROR the repo file cannot be read: %s" % masked(e))
         return 1
     folder, label = cockpit_folder(cockpit_given)
@@ -377,7 +441,10 @@ def cmd_check(repo_file, cockpit_given, base=False, base_opener=open_base, out=p
                 cockpit_preset = read_json(where)
                 if not isinstance(cockpit_preset, dict):
                     raise ValueError("not a JSON object")
+                if not all(isinstance(cockpit_preset.get(g, {}), dict) for g in PARAM_GROUPS):
+                    raise ValueError("a settings group is not an object")
             except (OSError, ValueError) as e:
+                cockpit_preset = None            # a file read but refused is not compared
                 flag("NO-PRESET", "the library's preset file is not read (%s)" % masked(type(e).__name__))
         if cockpit_preset is not None:
             for key in ("name", "devices", "uuid"):

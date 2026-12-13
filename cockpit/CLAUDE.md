@@ -22,7 +22,8 @@ page is [`README.md`](README.md). The design and every fact behind it is T702's
   the file's `date` is 2:42:22 PM **[seen]**). The lead's read-only SDK read at 2:43 PM gave the same
   values on the base **[seen]**, and the first `pull` (2:47 PM) brought the file into the repo.
 - **Safe to publish:** every setting is a number, a boolean or a list of numbers, and the top-level
-  fields are the twelve `cockpit_preset.py` allows (its fence). Never put Cockpit's other files here:
+  fields are the twelve `cockpit_preset.py` allows, each of the shape today's file has (its fence,
+  which `pull` and `install` run, `../tools/CLAUDE.md`). Never put Cockpit's other files here:
   `DeviceParameter\AB6\<base id>.json`, `lastLoadPresets.json`, `DeviceConfiguration\*.json`, the
   journal and the logs hold the base's hardware id or a path under the user's profile.
 - **A `.preset` file is not a control profile,** so the game does not list it (root `CLAUDE.md`,

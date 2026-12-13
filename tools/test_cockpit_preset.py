@@ -229,6 +229,31 @@ class Check(Case):
         self.assertEqual(code, 1)
         self.assertIn("IDLE-AT-START", text)
 
+    def test_an_unreadable_repo_file_prints_no_path(self):
+        self.repo.unlink()
+        self.repo.mkdir()                    # opening a folder as a file fails with an OSError
+        code, text = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR the repo file cannot be read", text)
+        self.assertNotIn(str(self.tmp), text)
+        self.assertNotIn(self.tmp.name, text)
+
+    def test_a_settings_group_not_an_object(self):
+        self.edit(self.repo, lambda d: d.update(device_params=[1, 2]))
+        code, text = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR the repo file cannot be read: its device_params is not an object", text)
+        self.setUp()          # in Cockpit's preset: no preset to compare
+        self.edit(self.lib, lambda d: d.update(telemetry_params="x"))
+        code, text = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.lines(text, "NO-PRESET")), 1, text)
+        self.setUp()          # a repo file nested too deeply
+        self.repo.write_bytes(b"[" * 100000 + b"]" * 100000)
+        code, text = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("nested too deeply", text)
+
     def test_unreadable_files_are_notes(self):
         (self.cockpit / "DeviceParameter" / "AB6" / (BASE_ID + ".json")).write_bytes(b"{nope")
         (self.cockpit / "PresetLibrary" / "lastLoadPresets.json").write_bytes(b"[1, NaN]")
@@ -381,6 +406,9 @@ class Pull(Case):
         self.assertIn(word, text)
         self.assertEqual(self.repo.read_bytes(), before)
         self.assertEqual(list(self.repo.parent.glob(".cockpit_preset-*")), [])
+        self.assertNotIn(BASE_ID, text)
+        self.assertNotIn("Traceback", text)
+        return text
 
     def mutated(self, fn):
         data = self.load(self.repo)          # the repo file: refused() leaves it as it was
@@ -401,6 +429,51 @@ class Pull(Case):
         self.refused(self.mutated(lambda d: d["device_params"].update(Main_X=["some text"])), "Main_X")
         self.refused(self.mutated(lambda d: d["telemetry_params"].update(t_y=[1, [2, "z"]])), "t_y")
         self.refused(self.mutated(lambda d: d["telemetry_params"].update(t_z={"a": 1})), "t_z")
+
+    # -- T705's review: the fence over the raw bytes and every field --
+    def test_refuses_a_key_given_twice(self):
+        good = self.repo.read_bytes()
+        self.refused(good.replace(b'"name": "Star Citizen",', b'"name": "Star Citizen",\n  "name": "Star Citizen",'), "twice")
+        self.refused(good.replace(b'"Main_CtrlModeSet": [', b'"Main_Steer_TorqueMax": [9],\n    "Main_CtrlModeSet": ['), "twice")
+
+    def test_refuses_top_level_fields_of_another_shape(self):
+        cases = {"games": ["Star Citizen"], "vehicles": "C172", "product_type": "a/b", "date": "today",
+                 "name": 5, "uuid": None, "device_type": "a b", "schemaVersion": "x",
+                 "version": "1.0." + BASE_ID, "devices": ["AB6", "a/b"]}
+        for key, value in cases.items():
+            with self.subTest(key=key):
+                self.refused(self.mutated(lambda d: d.update({key: value})), key)
+        self.refused(self.mutated(lambda d: d.pop("vehicles")), "missing: vehicles")
+        self.refused(self.mutated(lambda d: d.update(uuid="{11111111-2222-4333-8444-55555555555}")), "uuid")
+        self.refused(self.mutated(lambda d: d.update({BASE_ID: 1})), "not printed")
+
+    def test_refuses_setting_names_outside_the_pattern(self):
+        for group, key in (("device_params", "Main_" + BASE_ID), ("device_params", "Main_x/y.json"),
+                           ("device_params", "Other_Name"), ("telemetry_params", "t_a\\b"),
+                           ("telemetry_params", "t_" + BASE_ID), ("telemetry_params", "Upper")):
+            with self.subTest(key=key):
+                text = self.refused(self.mutated(lambda d: d[group].update({key: 1})), "outside the pattern")
+                self.assertNotIn(key, text)
+
+    def test_refuses_deep_nesting(self):
+        self.refused(b'{"devices": ' + b"[" * 100000 + b"]" * 100000 + b"}", "nested too deeply")
+
+    def test_pull_takes_the_uuid_before_the_name(self):
+        """The repo file's uuid sits on an entry renamed in Cockpit, and another entry has the
+        repo file's name: pull copies the uuid's file."""
+        other = "{66666666-2222-4333-8444-555555555555}"
+        (self.lib.parent / (other + ".preset")).write_bytes(
+            self.mutated(lambda d: d.update(uuid=other, version="9.9")))
+        self.lib.write_bytes(self.lib.read_bytes().replace(b'[\n      40\n    ]', b'[\n      45\n    ]'))
+
+        def change(d):
+            d["presets"][0]["name"] = "Renamed"
+            d["presets"].insert(0, dict(d["presets"][0], name="Star Citizen", uuid=other,
+                                        file_path=other + ".preset"))
+        self.edit(self.cockpit / "PresetLibrary" / "PresetIndex.index", change)
+        code, text = self.pull()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.repo.read_bytes(), self.lib.read_bytes())
 
 
 class Install(Case):
@@ -465,6 +538,33 @@ class Install(Case):
     def test_refuses_a_repo_file_outside_the_fence(self):
         self.edit(self.repo, lambda d: d["device_params"].update(Main_X="text"))
         self.assert_untouched(*self.install(), "Main_X")
+        for key, value in (("uuid", None), ("name", ["Star Citizen"])):
+            with self.subTest(key=key):
+                self.setUp()
+                self.edit(self.repo, lambda d: d.update({key: value}))
+                self.assert_untouched(*self.install(), key)
+
+    def test_refuses_when_the_library_file_is_missing(self):
+        self.lib.unlink()
+        self.assert_untouched_missing(*self.install())
+
+    def assert_untouched_missing(self, code, text):
+        self.assertEqual(code, 1, text)
+        self.assertIn("missing", text)
+        self.assertFalse(self.lib.exists())
+        self.assertFalse(self.backup.exists())      # no empty backup folder left behind
+
+    def test_index_file_path_must_be_a_plain_preset_name(self):
+        """Without the check, install wrote the repo's preset over lastLoadPresets.json (T705)."""
+        index = self.cockpit / "PresetLibrary" / "PresetIndex.index"
+        others = [self.cockpit / "PresetLibrary" / "lastLoadPresets.json", self.cockpit / "user.json"]
+        before = [p.read_bytes() for p in others]
+        for name in ("lastLoadPresets.json", "../user.json", "..\\user.json", "sub/x.preset", ".x.preset"):
+            with self.subTest(name=name):
+                self.edit(index, lambda d: d["presets"][0].update(file_path=name))
+                self.assert_untouched(*self.install(), "file_path")
+                self.assertEqual([p.read_bytes() for p in others], before)
+                self.assertIn("NO-PRESET", self.check()[1])
 
     def test_running_processes_reads_names(self):
         if sys.platform != "win32":
@@ -509,7 +609,16 @@ class Docs(unittest.TestCase):
                                    "cockpit/MOZA_AB6_Star_Citizen.preset"], capture_output=True, text=True)
         except OSError:
             self.skipTest("git not found")
+        if done.returncode != 0 or not done.stdout.strip():
+            self.skipTest("git gives no answer here (an export without .git)")
         self.assertIn("eol: lf", done.stdout)
+
+    def test_the_tracked_preset_passes_the_fence(self):
+        """The fence's patterns hold for all 343 settings of the real preset, so it still pulls."""
+        if not TRACKED.exists():
+            self.skipTest("no tracked preset")
+        preset = cp.fence(TRACKED.read_bytes())
+        self.assertEqual(len(preset["device_params"]) + len(preset["telemetry_params"]), 343)
 
 
 if __name__ == "__main__":

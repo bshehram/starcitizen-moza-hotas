@@ -104,11 +104,19 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     1", bases in `lastLoadPresets.json` "base 1", Cockpit's folder `Documents\MOZA Cockpit 2.0`,
     error texts lose any hex run of 12 or more characters (`masked`), and an `OSError` prints its
     text without its file name.
-  - **`pull` and `install` go through one fence** (`fence`): strict JSON (no NaN or Infinity), an
-    object, `AB6` in `devices`, no top-level key outside the twelve of `TOP_KEYS`, `name` and
-    `uuid` strings, and only numbers, booleans and lists of them inside `device_params` and
-    `telemetry_params`. Both write through a temporary file in the target's folder and a rename,
-    and read the file back.
+  - **`pull` and `install` go through one fence** (`fence`), because `pull` copies the raw bytes:
+    strict JSON (`parse`: no NaN or Infinity, no key given twice in any object, nesting too deep a
+    refusal and not a `RecursionError`), an object holding exactly the twelve keys of `TOP_KEYS`,
+    each top-level text of the shape the 2026-12-13 preset has (`TOP_TEXT`: `date` digits,
+    `vehicles` empty, `uuid` a braced uuid, ...), `devices` short device names with `AB6`, `games`
+    empty names only, every setting name of `SETTING_KEY`'s pattern (`Main_...` in `device_params`,
+    lower case in `telemetry_params`, `-` allowed as the real `..._y-2` keys have it) with no hex run
+    of 12 or more, and only numbers, booleans and lists of them as values. A refusal never prints a
+    refused value, nor a key that could be an id or a path (`safe_name`). The 343 real settings pass
+    (a test). Both write through a temporary file in the target's folder and a rename, and read the
+    file back. `library_entry` takes a preset by its uuid before its name, and refuses an index
+    `file_path` that is not a plain `.preset` name (without that check `install` wrote over
+    `lastLoadPresets.json`: review T705).
   - **`install` is a trial routine:** never run it against the real Cockpit folder without the
     user's OK at the time. It refuses without `--yes`, while `moza cockpit.exe` or
     `cockpit-native.exe` runs (`tasklist`; a list it cannot read refuses too), without an index
@@ -119,8 +127,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `cockpit_preset_fixture/` (its `.gitattributes` keeps the bytes as written); no real id in it,
     keep it that way. Two tests read the tracked files: the watched-settings table of
     `../cockpit/CLAUDE.md` against the tracked preset (14 rows; skipped without the preset), and
-    the preset's LF rule. `COCKPIT_TOOL` names another copy of the script, for a mutation run: 41
-    tests on 2026-12-13, and 21 of 22 hand mutations of the rules caught; the one left (the curve
+    the preset's LF rule (skipped where git gives no answer, as in an export), and the tracked
+    preset passes the fence. `COCKPIT_TOOL` names another copy of the script, for a mutation run: 51
+    tests on 2026-12-13 after review T705's fix round, and 37 of 38 hand mutations of the rules
+    caught (21 of 22 before the round, and one or more per fix); the one left (the curve
     rule not comparing N) is equivalent, since curves with another N have point lists of another
     length (the script is `.claude/scbot/notes/T704/mutate.py`, git-ignored).
 - **`regen_cards.py` rebuilds [`../cards/`](../cards/CLAUDE.md)** from the art in
