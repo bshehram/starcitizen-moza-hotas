@@ -1,0 +1,157 @@
+"""ffb/data/settings.json: defaults, validation, clamping, and a whole-file write (plan T693 section
+5.6, R31).
+
+    {"schema": 1, "enabled": true, "master": 100, "stream_port": null,
+     "effects": {"boost": {"on": true, "strength": 100}, ...}}
+
+- A missing file is the defaults (status "default").
+- `master` and every `strength` are 0 to 100: a number outside is clamped; a value of another type
+  (a bool, a string, NaN or an infinity included) is the default. `enabled` and each `on` must be
+  bools. `stream_port` is null or a port number from 1 to 65535, else the default (null). An
+  unknown key, at the top, in `effects` or inside an effect, is ignored and counted
+  (`Settings.unknown`).
+- A file that is not JSON, not an object, not a regular file (a folder, a link), larger than
+  MAX_BYTES, or of another `schema` than 1 is "invalid": `load` then gives back the `previous`
+  settings it was handed (the last good ones), or the defaults at the start.
+- No setting can raise a magnitude: an effect's magnitude is its own maximum x strength x master,
+  and the governor caps the result at HARD_CAP_PCT whatever this file says.
+
+`save` writes the whole file through a temporary file in the same folder, then replaces it.
+"""
+import json
+import math
+import os
+import stat
+import tempfile
+from collections import namedtuple
+from pathlib import Path
+
+from .effects import EFFECTS
+
+SCHEMA = 1
+MAX_BYTES = 64 * 1024
+DEFAULT_OFF = ("buffet",)          # built and off until M3 gives its numbers (R26)
+TOP_KEYS = ("schema", "enabled", "master", "stream_port", "effects")
+EFFECT_KEYS = ("on", "strength")
+
+EffectSetting = namedtuple("EffectSetting", "on strength")
+OFF = EffectSetting(False, 0.0)
+
+
+class Settings(namedtuple("Settings", "enabled master stream_port effects unknown")):
+    """`effects` is a tuple of (name, EffectSetting) in EFFECTS order; `unknown` the count of
+    unknown keys the file had."""
+    __slots__ = ()
+
+    def effect(self, name):
+        for n, value in self.effects:
+            if n == name:
+                return value
+        return OFF
+
+
+DEFAULTS = Settings(True, 100.0, None,
+                    tuple((n, EffectSetting(n not in DEFAULT_OFF, 100.0)) for n in EFFECTS), 0)
+
+
+def _pct(value, default):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(min(100.0, max(0.0, value)))
+    return default
+
+
+def from_obj(obj):
+    """Settings from a parsed JSON object (a dict); every field checked as the module says."""
+    if not isinstance(obj, dict):
+        raise ValueError("not an object")
+    unknown = sum(1 for k in obj if k not in TOP_KEYS)
+    enabled = obj.get("enabled", DEFAULTS.enabled)
+    enabled = enabled if isinstance(enabled, bool) else DEFAULTS.enabled
+    master = _pct(obj.get("master", DEFAULTS.master), DEFAULTS.master)
+    port = obj.get("stream_port")
+    if not (isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535):
+        port = None
+    given = obj.get("effects")
+    given = given if isinstance(given, dict) else {}
+    unknown += sum(1 for k in given if k not in EFFECTS)
+    effects = []
+    for name, default in DEFAULTS.effects:
+        entry = given.get(name)
+        entry = entry if isinstance(entry, dict) else {}
+        unknown += sum(1 for k in entry if k not in EFFECT_KEYS)
+        on = entry.get("on", default.on)
+        effects.append((name, EffectSetting(on if isinstance(on, bool) else default.on,
+                                            _pct(entry.get("strength", default.strength),
+                                                 default.strength))))
+    return Settings(enabled, master, port, tuple(effects), unknown)
+
+
+def _plain(number):
+    return int(number) if float(number).is_integer() else number
+
+
+def to_obj(settings):
+    """The JSON object of `settings`, in the file's shape."""
+    return {"schema": SCHEMA, "enabled": settings.enabled, "master": _plain(settings.master),
+            "stream_port": settings.stream_port,
+            "effects": {n: {"on": e.on, "strength": _plain(e.strength)}
+                        for n, e in settings.effects}}
+
+
+def stamp(path):
+    """(size, modification time in ns) of the file, or None: what the service compares every 2 s
+    to see a change."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_size, st.st_mtime_ns)
+
+
+def load(path, previous=None):
+    """(settings, "ok" | "invalid" | "default")."""
+    fallback = previous if isinstance(previous, Settings) else DEFAULTS
+    p = Path(path)
+    try:
+        if p.is_symlink():
+            return fallback, "invalid"
+        st = p.stat()
+    except FileNotFoundError:
+        return DEFAULTS, "default"
+    except OSError:
+        return fallback, "invalid"
+    if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
+        return fallback, "invalid"
+    try:
+        with open(p, "rb") as fh:
+            data = fh.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            return fallback, "invalid"
+        obj = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return fallback, "invalid"
+    if not isinstance(obj, dict):
+        return fallback, "invalid"
+    schema = obj.get("schema", SCHEMA)
+    if isinstance(schema, bool) or schema != SCHEMA:
+        return fallback, "invalid"
+    return from_obj(obj), "ok"
+
+
+def save(path, settings):
+    """Write the whole file through a temporary file in its folder, then replace it."""
+    p = Path(path)
+    text = json.dumps(to_obj(settings), indent=1) + "\n"
+    fd, tmp = tempfile.mkstemp(prefix=".settings-", suffix=".tmp", dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise

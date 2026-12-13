@@ -1,0 +1,145 @@
+"""Shared helpers for the ffb tests, and the tests' fence (R19).
+
+Importing this sets SCFFB_TEST=1 (the service's own modules then load and fetch nothing real and
+take only stand-in sources) and SCDASH_TEST_NO_GAME=1 (the imported dashboard HID backend finds
+nothing), in this process and every process a test starts; and puts ffb/ on sys.path so that
+`import scffb` finds the package. Import it before anything from scffb.
+
+`run(stream, ...)` drives a fixture's (time, snapshot) stream through the model, the effects and
+the governor onto a FakeBase, one tick every TICK_S on a steppable clock.
+"""
+import os
+import sys
+from collections import namedtuple
+from pathlib import Path
+
+os.environ["SCFFB_TEST"] = "1"
+os.environ["SCDASH_TEST_NO_GAME"] = "1"
+
+TESTS = Path(__file__).resolve().parent
+FFB = TESTS.parent
+PACKAGE = FFB / "scffb"
+if str(FFB) not in sys.path:
+    sys.path.insert(0, str(FFB))
+
+from scffb import base, effects, governor, limits, model, settings  # noqa: E402
+
+# The plan's values (section 5.4), written out here so that a changed constant fails a test
+# rather than moving the tests' expectations with it.
+PLAN_LIMITS = {"HARD_CAP_PCT": 25, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
+               "TICK_S": 0.05, "IDLE_S": 10, "RETRY_S": 10, "MAX_CMDS_PER_S": 60,
+               "SLOTS": (1, 2, 3, 4, 5, 6, 7, 8), "PERIOD_MS": (10, 200),
+               "STIFF_SLEW_PCT_PER_S": 40, "SETTLE_S": 0.5, "FAULT_LATCH": 10,
+               "KNOB_DETENTS": (17, 18, 19, 20, 21), "MUTED_DETENTS": (19, 20, 21),
+               "SWITCH": None}
+
+ON = governor.Flags(switch=None, knob=17, front=True, waiting="")   # every flag that allows play
+SLOT_EFFECT = {v: k for k, v in effects.SLOT.items()}
+SLOT_EFFECT.update({s: "stiffness" for s in effects.STIFF_SLOTS.values()})
+
+
+class Clock:
+    """A clock a test steps: `clock()` is the time."""
+
+    def __init__(self, t=0.0):
+        self.t = float(t)
+
+    def __call__(self):
+        return self.t
+
+    def set(self, t):
+        self.t = float(t)
+
+    def step(self, dt):
+        self.t += dt
+
+
+Run = namedtuple("Run", "clock base governor model results")
+
+
+def run(stream, flags=ON, flags_at=None, cfg=None, state=None, wanted=None, tail=1.0,
+        reader_stale_s=None, fake=None):
+    """Tick every TICK_S from the stream's first snapshot to its last plus `tail` s.
+
+    At each tick the newest snapshot not after now is read (the model sees the same object until a
+    newer one, as from the reader), with age = now - its time; with `reader_stale_s` set, an older
+    one is handed over as None, as the reader's `latest()` does. `flags_at(now)` overrides `flags`.
+    `results` is a list of (now, Result, Inputs)."""
+    snaps = list(stream)
+    clock = Clock(snaps[0][0] if snaps else 0.0)
+    fake = fake if fake is not None else base.FakeBase(clock)
+    fake.clock = clock
+    if not fake.opened:
+        fake.open()
+    gov = governor.Governor(fake, clock, state=state, wanted=wanted)
+    reader = model.Model()
+    start, end = clock(), (snaps[-1][0] if snaps else 0.0) + tail
+    results, i, newest, k = [], 0, None, 0
+    while True:
+        now = round(start + k * limits.TICK_S, 9)
+        if now > end + 1e-9:
+            break
+        clock.set(now)
+        while i < len(snaps) and snaps[i][0] <= now + 1e-9:
+            newest = snaps[i]
+            i += 1
+        inputs = age = None
+        if newest is not None:
+            age = now - newest[0]
+            if reader_stale_s is None or age <= reader_stale_s:
+                inputs = reader.read(newest[1], newest[0])
+        f = flags_at(now) if flags_at is not None else flags
+        results.append((now, gov.tick(inputs, age, f, cfg), inputs))
+        k += 1
+    return Run(clock, fake, gov, reader, results)
+
+
+def effect_calls(fake, effect, method=None, outcome="ok"):
+    """The FakeBase's calls of one effect (by its slot): periodic or spring, and stop."""
+    out = []
+    for c in fake.calls:
+        if c.outcome != outcome or c.method in ("open", "info", "stop_all", "close"):
+            continue
+        if SLOT_EFFECT.get(c.args[0]) == effect and (method is None or c.method == method):
+            out.append(c)
+    return out
+
+
+def sends(fake, outcome="ok"):
+    """Every periodic and spring call."""
+    return [c for c in fake.calls if c.method in ("periodic", "spring") and c.outcome == outcome]
+
+
+def cfg(**changes):
+    """Settings: the defaults with `master`, `enabled`, or `<effect>=(on, strength)` changed."""
+    obj = settings.to_obj(settings.DEFAULTS)
+    for key, value in changes.items():
+        if key in obj:
+            obj[key] = value
+        else:
+            obj["effects"][key] = {"on": value[0], "strength": value[1]}
+    return settings.from_obj(obj)
+
+
+def stub(fn):
+    """A `wanted` stand-in from fn(inputs) -> commands, called once per new snapshot; read again
+    for the same snapshot it repeats only the continuous ones, as effects.wanted does."""
+    memo = {}
+
+    def wanted(inputs, previous, state, cfg_):
+        if memo.get("seq") == inputs.seq:
+            return [c for c in memo["out"] if c.continuous]
+        memo["seq"], memo["out"] = inputs.seq, list(fn(inputs))
+        return memo["out"]
+    return wanted
+
+
+def command(effect, slot, axis, magnitude, continuous=False, gap=None, kind="periodic",
+            coefficient=None, duration=None):
+    """A Command for the stand-in `wanted` functions."""
+    if kind == "spring":
+        return effects.Command(effect, slot, "spring", None, axis, magnitude, None,
+                               limits.MAX_LIFE_MS, coefficient, True, None, "g_force")
+    return effects.Command(effect, slot, "periodic", "sine", axis, magnitude, 50,
+                           duration or (limits.MAX_LIFE_MS if continuous else 100), None,
+                           continuous, gap, effect)
