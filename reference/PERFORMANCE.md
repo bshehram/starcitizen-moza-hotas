@@ -115,6 +115,24 @@ reasoning that no capture has confirmed yet.
   distance (in the private note) give a real angle of about 50 to 70 degrees; 78 is the compromise. From the
   next session the settings differ from the DLSS-only runs in the film effects AND the FOV, so the two are
   judged together as one step, `frames compare` names it "film effects + FOV" (T675); runs recorded before T675 carry no FOV.
+- **The first session with the film effects off and FOV 49 (2026-12-12, 3:41 to 4:37 PM).** The settings
+  held `[seen]`: `FOV` 49 was written at 3:15 PM with the game closed, and no launch came between the 11:03 AM
+  quit and 3:41 PM; the file the game rewrote at its 4:37 PM quit still holds `FOV` 49, `MotionBlur`, `FilmGrain`
+  and `ChromaticAberration` 0 and `UpscalingTechnique` 2. The game's log does not record the FOV; it shows "DLSS
+  initialized successfully" at the start. The owner's report afterward (2026-12-12, about 4:40 PM): with the film
+  effects off the image looks much sharper, and they prefer it; the FOV change from 55 to 49 made little
+  difference they could see. `frames compare`, for information only (both settings stay by the owner's choice),
+  the step "film effects + FOV" against the two DLSS-only runs, one run after `[seen, the dashboard's reading]`,
+  median frame time before and after:
+  - *Stanton stations, in a seat*, the Golem Teach's Special at MIC-L5: 17.5 to 17.5 ms (+0 %; 357 s, 236 s);
+    **flying** 16.7 to 16.7 ms. *On foot* there: 16.7 to 16.7 ms (+0 %; 210 s, 622 s). No gain shown.
+  - *No place, in a seat*: 15.9 to 14.4 ms (-9 %; 1,555 s in two runs before, 198 s in one after); the Golem
+    alone -5 %, **seated, rig idle** -5 %: no gain shown.
+  - New, with nothing before: *Stanton planets and moons*, mining at Clio in the Golem, 2,183 s at a median of
+    16.7 ms (**mining** 1,268 s, 16.7 ms). The DLSS-only mining at Adir (*Pyro planets and moons*, another
+    group) read the same median.
+  - Every place read GPU-bound, capped 0 %, but 107 s of loading. One run after, at one station and one moon, is
+    thin: the medians step in 5 % bands, and no group has a second run on the new side.
 
 ## Rules for this work
 
