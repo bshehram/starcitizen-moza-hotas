@@ -1,0 +1,1008 @@
+"""The force-feedback service: the loop and its states, the lock, the status file, the logs and the
+commands (plan T693 sections 5.2, 5.6 and 5.7; R6 to R12, R17, R20, R29 to R33, R41).
+
+    python ffb/scffb.py run [--dry] [--trace] [--background] [--data DIR]
+    python ffb/scffb.py status | stop [--data DIR]
+    python ffb/scffb.py set KEY VALUE [--data DIR]     enabled, master, <effect>.on, <effect>.strength
+    python ffb/scffb.py replay FILE [--data DIR]       a trace of ours or a dashboard capture
+
+**The loop.** One thread. While the game is not running (`idle`) it wakes every IDLE_WAKE_S to see
+the stop file, looks at the settings and writes the status every 2 s, and looks at the process list
+every IDLE_S; nothing is open then: no SDK, no device, no stream, no HID. While the game runs it
+ticks every TICK_S: read the sources, build the Inputs (the model), hand the governor the first
+source that is not ready as `flags.waiting` (one of `governor.WAITING_WHYS`, in their order:
+stream, rig, sdk file, cockpit, base, base mode), and write the governor's state and `why`
+unchanged. The service itself decides only `idle` and `fault: sdk file changed`. One sleep a tick;
+the process list at most every PLIST_S while the game runs.
+
+**The base** is made once: a `FakeBase` on the real clock for `--dry`, else MOZA's through
+`live_base()`, the one place `moza` is imported (R33). It is opened, read and closed only through
+the governor. It is opened while the game and MOZA's device service run, on the loop's own thread
+(an open can take 5 s: the status file is written just before it), and closed within one process
+look of the game going (R11). A failed open is `waiting` (`sdk file`, `base`), never a fault, and is
+tried again RETRY_S after it ended. While it is open its settings are read again every RETRY_S: the
+mode 0 or 2, the work mode 0 and the force-feedback switch on, else `waiting: base mode` (R17; a
+value that cannot be read counts as not so). A tick the governor marks as a base fault closes the
+base; it is opened again RETRY_S later, and the governor latches `fault` after FAULT_LATCH such
+ticks in a row (plan G6). An SDK file that does not match the manifest latches `fault: sdk file
+changed` until a restart or the switch is seen off.
+
+**Errors of our own** (R12, plan G1): a tick whose own code raises before the governor was called
+still calls the governor, with no Inputs and `flags.error` set, so whatever played is stopped and
+the answer is the governor's (`ready`, `internal error`, unless a state above it holds). The log
+gets the class name once when such ticks begin and one line when they end. A source that raises
+is not known, which closes the gate; the loop never ends by an exception.
+
+**Files** (all in the data folder, `ffb/data/` unless `--data` says otherwise): `lock` (held open
+for the process's life: a second `run` exits with 3, R10), `stop` (the `stop` command's request),
+`status.json` (section 5.7, R29, written whole through a temporary file at each state change and
+every 2 s, removed when the service ends), `settings.json` (section 5.6, R31), `learned.json`
+(touchdown's rest heights), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log`
+and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
+Every word written is a fixed word or a schema enum name: never an exception's text, a path, a
+process id or a field of a snapshot outside `model.Inputs`. The process's own CPU seconds are in
+the log at each state change and at the end (R34 is measured from them).
+
+**The console** (R41): a live run points the process's standard output and error at the null
+device before `moza` is imported and leaves them there; a dry run does not.
+
+Exit codes: 0 done, 1 the command could not do what was asked (one fixed line says why), 2 usage,
+3 another instance holds the lock.
+"""
+import argparse
+import importlib
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import __version__, effects, governor, limits, model, settings as settings_mod, sources
+from .base import DEFAULT_INFO, BaseUnavailable, FakeBase
+
+FFB = Path(__file__).resolve().parent.parent
+DATA = FFB / "data"
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_LOCKED = 0, 1, 2, 3
+
+IDLE_WAKE_S = 1.0               # idle: the stop file looked at this often
+STOP_CHECK_S = 0.5              # running: the stop file looked at this often
+SETTINGS_S = 2.0                # the settings' stamp looked at this often (R31)
+STATUS_S = 2.0                  # status.json at least this often (R29)
+LOG_DAYS = 14
+LOG_MAX_BYTES = 20 * 1024 * 1024
+LEARN_STEP_M = 0.05             # learned.json saved when a rest height moves more than this
+MAX_LEARNED_BYTES = 64 * 1024
+STOP_WAIT_S = 15.0              # `stop` waits this long for the lock (an open can take 5 s)
+LOCK_TRIES, LOCK_WAIT_S = 3, 0.2
+REPLAY_TAIL_S = 1.0
+DRY_KEEP_CALLS = 1000           # the dry FakeBase's record is cut to this many calls
+
+LOCK, STOP, STATUS, SETTINGS, LEARNED = "lock", "stop", "status.json", "settings.json", "learned.json"
+WHY_RE = re.compile(r"[A-Za-z0-9_ ]{0,64}")
+INVALID_LINE = ("scffb: the settings file is not valid; nothing was changed "
+                "(deleting it gives the defaults)")
+
+# The FakeBase of a dry run reads as a base whose settings take SDK effects (moza.py's keys).
+DRY_INFO = dict(DEFAULT_INFO, mode_value=2, work_mode_value=0, ffb_on=True)
+
+
+# --- small helpers --------------------------------------------------------------------------------
+
+def make_flags(switch=None, knob=None, front=None, waiting="", error=False):
+    """governor.Flags, with `error` when the governor has the field (stage B1F adds it)."""
+    kw = {"switch": switch, "knob": knob, "front": front, "waiting": waiting}
+    if "error" in governor.Flags._fields:
+        kw["error"] = error
+    return governor.Flags(**kw)
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def mode_ok(info):
+    """True when the base's settings take SDK effects (plan section 5.2, R17)."""
+    if not isinstance(info, dict):
+        return False
+    mode, work = info.get("mode_value"), info.get("work_mode_value")
+    return (_is_int(mode) and mode in (0, 2) and _is_int(work) and work == 0
+            and info.get("ffb_on") is True)
+
+
+def _iso(wall, ms=False):
+    dt = datetime.fromtimestamp(wall, timezone.utc)
+    if ms:
+        return dt.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (dt.microsecond // 1000)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _plain(number):
+    if isinstance(number, float) and number.is_integer():
+        return int(number)
+    return number
+
+
+def _word(text):
+    return text if isinstance(text, str) and WHY_RE.fullmatch(text) else ""
+
+
+def write_whole(path, text, fixed=False):
+    """Write a text file whole: a temporary file in its folder, then a replace. `fixed`: the
+    temporary file has one name (`.<name>.tmp`), for a file only the lock's holder writes (the
+    status, every 2 s: cheaper than a random name, R34)."""
+    p = Path(path)
+    if fixed:
+        tmp = str(p.parent / ("." + p.name + ".tmp"))
+        fh = open(tmp, "w", encoding="utf-8", newline="\n")
+    else:
+        fd, tmp = tempfile.mkstemp(prefix="." + p.name + "-", suffix=".tmp", dir=str(p.parent))
+        fh = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
+    try:
+        with fh:
+            fh.write(text)
+        os.replace(tmp, str(p))
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _unlink(path):
+    try:
+        os.unlink(str(path))
+    except OSError:
+        pass
+
+
+# --- the lock (R10) -------------------------------------------------------------------------------
+
+def _try_lock(fh):
+    if os.name == "nt":
+        import msvcrt
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def take_lock(path, tries=LOCK_TRIES, wait=LOCK_WAIT_S):
+    """The lock file held open and locked, or None when another process holds it."""
+    for i in range(max(1, tries)):
+        fh = open(str(path), "a+b")
+        try:
+            _try_lock(fh)
+            return fh
+        except OSError:
+            fh.close()
+        if i + 1 < tries:
+            time.sleep(wait)
+    return None
+
+
+def release_lock(fh):
+    if fh is None:
+        return
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+    fh.close()
+
+
+def lock_held(path):
+    """True when a running service holds the lock (a probe: taken and given back at once)."""
+    if not Path(path).exists():
+        return False
+    fh = take_lock(path, tries=1)
+    if fh is None:
+        return True
+    release_lock(fh)
+    return False
+
+
+# --- the console and the live base (R41, R33) ---------------------------------------------------
+
+def console_to_null():
+    """Point standard output and error at the null device for the rest of the process's life."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (AttributeError, OSError, ValueError):
+            pass
+    try:
+        nul = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(nul, 1)
+            os.dup2(nul, 2)
+        finally:
+            os.close(nul)
+    except OSError:
+        pass
+    sys.stdout = open(os.devnull, "w")
+    sys.stderr = sys.stdout
+
+
+def _import_moza():
+    return importlib.import_module("scffb.moza")
+
+
+def live_base():
+    """MOZA's base: the only place this service imports `moza` (R33)."""
+    return _import_moza().MozaBase()
+
+
+# --- learned.json -------------------------------------------------------------------------------
+
+def load_learned(path):
+    """{class: height} from learned.json, or {} for a missing or broken file; `effects.State`
+    drops every entry that is not a class name and a height (plan section 5.6)."""
+    try:
+        p = Path(path)
+        if p.is_symlink() or not p.is_file():
+            return {}
+        with open(p, "rb") as fh:
+            data = fh.read(MAX_LEARNED_BYTES + 1)
+        if len(data) > MAX_LEARNED_BYTES:
+            return {}
+        obj = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(obj, dict) or obj.get("schema") != 1 or not isinstance(obj.get("rest_alt"), dict):
+        return {}
+    return effects.State(rest_alt=obj["rest_alt"]).learned()
+
+
+def _learned_moved(before, now):
+    if set(before) != set(now):
+        return True
+    return any(abs(now[k] - before[k]) > LEARN_STEP_M for k in now)
+
+
+# --- the logs (R30) -------------------------------------------------------------------------------
+
+class Logs:
+    """`scffb-YYYYMMDD.log` (state changes, source changes, faults, CPU seconds) and
+    `effects-YYYYMMDD.jsonl` (one line per effect start and continuous end), by UTC day; trimmed
+    to LOG_DAYS days and LOG_MAX_BYTES in all at the start and at each new day."""
+
+    def __init__(self, folder, wall):
+        self.folder = Path(folder)
+        self.wall = wall
+        self._day = None
+
+    def _file(self, kind, ext):
+        day = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y%m%d")
+        if day != self._day:
+            self._day = day
+            self.trim()
+        return self.folder / ("%s-%s.%s" % (kind, day, ext))
+
+    def _append(self, path, text):
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            try:
+                if path.stat().st_size + len(text) > LOG_MAX_BYTES:
+                    return
+            except OSError:
+                pass
+            with open(path, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        except OSError:
+            pass
+
+    def line(self, text):
+        self._append(self._file("scffb", "log"), "%s %s\n" % (_iso(self.wall(), ms=True), text))
+
+    def effect(self, obj):
+        self._append(self._file("effects", "jsonl"), json.dumps(obj, separators=(",", ":")) + "\n")
+
+    def trim(self):
+        try:
+            files = [p for p in self.folder.iterdir() if p.is_file()
+                     and re.fullmatch(r"(scffb-\d{8}\.log|effects-\d{8}\.jsonl)", p.name)]
+        except OSError:
+            return
+        today = datetime.fromtimestamp(self.wall(), timezone.utc).date()
+        keep = []
+        for p in files:
+            try:
+                day = datetime.strptime(p.name.split("-", 1)[1][:8], "%Y%m%d").date()
+            except ValueError:
+                continue
+            if (today - day).days >= LOG_DAYS:
+                _unlink(p)
+            else:
+                keep.append((day, p))
+        keep.sort()
+        total = 0
+        sizes = []
+        for day, p in keep:
+            try:
+                size = p.stat().st_size
+            except OSError:
+                size = 0
+            sizes.append((day, p, size))
+            total += size
+        for day, p, size in sizes:
+            if total <= LOG_MAX_BYTES:
+                break
+            _unlink(p)
+            total -= size
+
+
+# --- the trace (R33) ------------------------------------------------------------------------------
+
+def trace_line(inputs, state, why, flags):
+    """One trace line: the model's Inputs (its fields only), the state and the flags."""
+    knob = flags.knob
+    obj = {"t": inputs.t, "inputs": {f: getattr(inputs, f) for f in model.FIELDS},
+           "state": state, "why": why,
+           "flags": {"switch": flags.switch,
+                     "knob": sorted(knob) if isinstance(knob, (set, frozenset)) else knob,
+                     "front": flags.front, "waiting": flags.waiting,
+                     "error": bool(getattr(flags, "error", False))}}
+    return json.dumps(obj, separators=(",", ":")) + "\n"
+
+
+def inputs_from_trace(obj):
+    """model.Inputs from one trace line's object, or None when it is not one."""
+    if not isinstance(obj, dict) or not isinstance(obj.get("inputs"), dict):
+        return None
+    fields = {f: obj["inputs"][f] for f in model.FIELDS if f in obj["inputs"]}
+    if not _is_int(fields.get("seq")) or not isinstance(fields.get("t"), (int, float)):
+        return None
+    return model.Inputs(**fields)
+
+
+# --- the service ------------------------------------------------------------------------------------
+
+class Service:
+    """The loop. Every seam a test needs is an argument: the clocks, the sleep, the process look
+    (`game`), the makers of the rig, the stream and the base."""
+
+    def __init__(self, data_dir, dry=False, trace=False, clock=time.monotonic, wall=time.time,
+                 sleep=time.sleep, cpu=time.process_time, game=None, make_rig=None,
+                 make_stream=None, make_base=None):
+        self.data = Path(data_dir)
+        self.dry, self.trace = bool(dry), bool(trace)
+        self.clock, self.wall, self.sleep, self.cpu = clock, wall, sleep, cpu
+        self.game = game if game is not None else sources.Game()
+        self._make_rig = make_rig if make_rig is not None else (lambda: sources.Rig(clock=clock))
+        self._make_stream = make_stream if make_stream is not None else (
+            lambda port, running: sources.Stream(self.data, port, running))
+        if make_base is None:
+            make_base = (lambda: FakeBase(clock, info=DRY_INFO)) if self.dry else live_base
+        self.paths = {name: self.data / name for name in (LOCK, STOP, STATUS, SETTINGS, LEARNED)}
+        self.logs = Logs(self.data / "log", wall)
+        self.settings, self.settings_word = settings_mod.DEFAULTS, "default"
+        self._stamp = None
+        self.model = model.Model()
+        self._learned = load_learned(self.paths[LEARNED])
+        self.effects_state = effects.State(rest_alt=self._learned)
+        self.device = make_base()
+        self.governor = governor.Governor(self.device, clock, state=self.effects_state)
+        self.rig = self.stream = None
+        self._next_make = None
+        self.base_open = False
+        self.base_info = None
+        self._next_open = None
+        self._next_info = None
+        self._open_fail = "base"
+        self.sdk_word = None
+        self.sdk_latched = False
+        self.result = None
+        self.state, self.why = None, None
+        self.looks = {}
+        self._error_name = None
+        self._called = False
+        self._playing_cont = set()
+        self._continuous = set()
+        self._last_start = {}
+        self._last_seq = None
+        self._trace_fh = None
+        now = clock()
+        self._next_plist = self._next_settings = self._next_status = self._next_stop = now
+        self._stop = False
+
+    # --- life ---------------------------------------------------------------------------------
+    def start(self):
+        self.data.mkdir(parents=True, exist_ok=True)
+        _unlink(self.paths[STOP])
+        self.logs.trim()
+        if self.trace:
+            folder = self.data / "trace"
+            folder.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y%m%d-%H%M%S")
+            self._trace_fh = open(folder / ("trace-%s.jsonl" % stamp), "a", encoding="utf-8",
+                                  newline="\n", buffering=1)
+        self._look_settings()
+        self.logs.line("start version=%s dry=%s cpu=%.3f" % (__version__, self.dry, self.cpu()))
+
+    def run(self, max_steps=None):
+        """The loop, until the stop file (or `max_steps`, for the tests)."""
+        self.start()
+        steps = 0
+        try:
+            while not self._stop:
+                began = self.clock()
+                delay = self.step()
+                steps += 1
+                if max_steps is not None and steps >= max_steps:
+                    break
+                self.sleep(max(0.0, delay - (self.clock() - began)))
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.shutdown()
+
+    def shutdown(self):
+        self._to_idle()
+        self._save_learned(force=False)
+        self.logs.line("end cpu=%.3f mono=%.3f" % (self.cpu(), self.clock()))
+        if self._trace_fh is not None:
+            self._trace_fh.close()
+            self._trace_fh = None
+        _unlink(self.paths[STATUS])
+        _unlink(self.paths[STOP])
+
+    # --- one step of the loop -----------------------------------------------------------------
+    def step(self):
+        now = self.clock()
+        if now >= self._next_stop:
+            self._next_stop = now + STOP_CHECK_S
+            if self.paths[STOP].exists():
+                self._stop = True
+        if now >= self._next_settings:
+            self._next_settings = now + SETTINGS_S
+            self._look_settings()
+        if now >= self._next_plist:
+            was = self.game.running
+            self.game.look()
+            self._next_plist = now + (sources.PLIST_S if self.game.running else limits.IDLE_S)
+            if self.game.running != was:
+                self.logs.line("game %s" % ("running" if self.game.running else "gone"))
+        if self.game.running:
+            self._tick(now)
+            delay = limits.TICK_S
+        else:
+            if self.rig is not None or self.stream is not None or self.base_open:
+                self._to_idle()
+            self.looks = {}
+            self.result = None
+            self._set_state("idle", "")
+            delay = min(IDLE_WAKE_S, limits.IDLE_S)
+        if now >= self._next_status:
+            self._write_status()
+        return delay
+
+    def _set_state(self, state, why):
+        if (state, why) != (self.state, self.why):
+            self.state, self.why = state, why
+            self.logs.line("state %s why=%s cpu=%.3f mono=%.3f"
+                           % (state, why.replace(" ", "_") or "-", self.cpu(), self.clock()))
+            self._write_status()
+
+    # --- settings (R31) -----------------------------------------------------------------------
+    def _look_settings(self):
+        path = self.paths[SETTINGS]
+        stamp = settings_mod.stamp(path)
+        if stamp == self._stamp and self.settings_word != "invalid":
+            return
+        self._stamp = stamp
+        new, word = settings_mod.load(path, self.settings)
+        if word == "invalid":                     # off, as settings.load says since B1F (G7)
+            new = new._replace(enabled=False)
+        if word != self.settings_word:
+            self.logs.line("settings %s" % word)
+        if self.sdk_latched and new.enabled is not True:
+            self.sdk_latched = False              # the switch seen off leaves the latch
+        self.settings, self.settings_word = new, word
+        if self.stream is not None:
+            try:
+                self.stream.set_port(new.stream_port)
+            except Exception:
+                pass
+
+    # --- the sources ----------------------------------------------------------------------------
+    def _ensure_sources(self, now):
+        if self.rig is not None and self.stream is not None:
+            return
+        if self._next_make is not None and now < self._next_make:
+            return
+        try:
+            if self.rig is None:
+                self.rig = self._make_rig()
+            if self.stream is None:
+                self.stream = self._make_stream(self.settings.stream_port, self.game.is_running)
+        except Exception as exc:
+            self.logs.line("source error %s" % type(exc).__name__)
+            self._next_make = now + limits.RETRY_S
+
+    def _read_rig(self):
+        if self.rig is None:
+            return sources.RigState(None, None, False), None
+        try:
+            state = self.rig.read()
+        except Exception:
+            state = sources.RigState(None, None, False)
+        try:
+            pid = self.rig.foreground()
+        except Exception:
+            pid = None
+        front = None if pid is None else pid in self.game.pids
+        return state, front
+
+    def _read_stream(self):
+        if self.stream is None:
+            return None, None
+        try:
+            snap, age = self.stream.latest()
+        except Exception:
+            return None, None
+        if not (isinstance(age, (int, float)) and not isinstance(age, bool) and math.isfinite(age)):
+            return None, None
+        return snap, age
+
+    # --- the base ------------------------------------------------------------------------------
+    def _close_base(self):
+        self.governor.close()                   # stops everything first; never raises
+        self.base_open = False
+        self.base_info = None
+
+    def _open_base(self):
+        self._write_status()                     # an open can hold the loop for 5 s
+        word = None
+        try:
+            info = self.governor.open()
+        except Exception as exc:
+            module = type(exc).__module__ or ""
+            name = type(exc).__name__
+            if module.endswith("sdkfile") and name == "Mismatch":
+                self.sdk_word, self.sdk_latched, word = "changed", True, "base"
+            elif module.endswith("sdkfile") and name == "Missing":
+                self.sdk_word, word = "missing", "sdk file"
+            else:
+                word = "base"
+            self.logs.line("base open failed %s" % name)
+            self.governor.close()
+            self.base_open, self.base_info = False, None
+            self._open_fail = word
+            self._next_open = self.clock() + limits.RETRY_S
+            return
+        if not self.dry:
+            self.sdk_word = "ok"
+        self.base_open, self.base_info = True, info
+        self._next_info = self.clock() + limits.RETRY_S
+        self.logs.line("base open mode=%s" % ("ok" if mode_ok(info) else "not_ok"))
+
+    def _base_waiting(self, now):
+        """The base's part of `flags.waiting`: "", "sdk file", "cockpit", "base" or "base mode"."""
+        if self.sdk_latched:
+            return "base"
+        if self.sdk_word == "missing" and not self.base_open:
+            first = "sdk file"
+        else:
+            first = None
+        if not self.game.cockpit:
+            if self.base_open:
+                self._close_base()
+            return first or "cockpit"
+        if self.result is not None and self.result.state == "fault":
+            if self.base_open:
+                self._close_base()
+            return "base"
+        if not self.base_open:
+            if self._next_open is not None and now < self._next_open:
+                return first or self._open_fail
+            self._open_base()
+            if not self.base_open:
+                return "sdk file" if self.sdk_word == "missing" else "base"
+        elif now >= self._next_info:
+            self._next_info = now + limits.RETRY_S
+            try:
+                self.base_info = self.governor.info()
+            except Exception as exc:
+                self.logs.line("base info failed %s" % type(exc).__name__)
+                self._close_base()
+                self._next_open = self.clock() + limits.RETRY_S
+                return "base"
+        return "" if mode_ok(self.base_info) else "base mode"
+
+    # --- the tick ------------------------------------------------------------------------------
+    def _looks(self, now):
+        self._ensure_sources(now)
+        rig, front = self._read_rig()
+        snap, age = self._read_stream()
+        base_word = self._base_waiting(now)
+        if snap is None and age is None:
+            waiting = "stream"
+        elif not rig.ready:
+            waiting = "rig"
+        else:
+            waiting = base_word
+        if waiting not in governor.WAITING_WHYS:
+            waiting = ""
+        self.looks = {"switch": rig.switch, "knob": rig.knob, "front": front, "waiting": waiting,
+                      "rig": rig.ready, "snap": snap, "age": age, "stream": age is not None}
+        return self.looks
+
+    def _govern(self, inputs, age, looks, error):
+        flags = make_flags(looks.get("switch"), looks.get("knob"), looks.get("front"),
+                           looks.get("waiting", "base") if not self.sdk_latched else "sdk file",
+                           error)
+        self._called = True
+        return self.governor.tick(inputs, age, flags, self.settings), flags
+
+    def _tick(self, now):
+        self._called = False
+        looks = {}
+        try:
+            looks = self._looks(now)
+            snap, age = looks["snap"], looks["age"]
+            inputs = self.model.read(snap, now - age) if snap is not None else None
+            result, flags = self._govern(inputs, age, looks, False)
+            self._after(result, flags, inputs, now)
+            if self._error_name is not None:
+                self.logs.line("internal error ends")
+                self._error_name = None
+        except Exception as exc:                  # R12: the loop never ends by an exception
+            if self._error_name is None:
+                self._error_name = type(exc).__name__
+                self.logs.line("internal error begins %s" % self._error_name)
+            if not self._called:
+                try:
+                    result, flags = self._govern(None, None, looks or {"waiting": ""}, True)
+                    self._after(result, flags, None, now)
+                except Exception:
+                    pass
+
+    def _after(self, result, flags, inputs, now):
+        self.result = result
+        if result.fault and self.base_open:
+            self._close_base()
+            self._next_open = self.clock() + limits.RETRY_S
+            self.logs.line("base fault %s" % _word(result.error or ""))
+        if result.state == "fault" and self.base_open:
+            self._close_base()
+        self._log_effects(result, now)
+        self._save_learned()
+        if self.trace and inputs is not None and inputs.seq != self._last_seq:
+            self._last_seq = inputs.seq
+            self._trace_fh.write(trace_line(inputs, result.state, result.why, flags))
+        if self.dry and len(getattr(self.device, "calls", ())) > 2 * DRY_KEEP_CALLS:
+            del self.device.calls[:-DRY_KEEP_CALLS]
+        if self.sdk_latched:
+            self._set_state("fault", "sdk file changed")
+        else:
+            self._set_state(result.state, result.why)
+
+    def _log_effects(self, result, now):
+        wall = self.wall()
+        started = set()
+        for sent in result.sent:
+            if sent.continuous:
+                self._continuous.add(sent.effect)
+                if sent.effect in self._playing_cont or sent.effect in started:
+                    continue
+            started.add(sent.effect)
+            self._last_start[sent.effect] = wall
+            self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
+                              "effect": sent.effect, "event": "start", "axis": sent.axis,
+                              "magnitude": round(float(sent.magnitude), 2),
+                              "duration_ms": sent.duration_ms, "why": _word(sent.why),
+                              "dry": self.dry})
+        playing = {e for e in result.playing if e in self._continuous}
+        for name in sorted(self._playing_cont - playing):
+            self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
+                              "effect": name, "event": "end", "axis": None, "magnitude": None,
+                              "duration_ms": None, "why": "", "dry": self.dry})
+        self._playing_cont = playing
+
+    def _save_learned(self, force=False):
+        now = self.effects_state.learned()
+        if not (force or _learned_moved(self._learned, now)):
+            return
+        try:
+            write_whole(self.paths[LEARNED], json.dumps({"schema": 1, "rest_alt": now}) + "\n")
+            self._learned = now
+        except OSError as exc:
+            self.logs.line("learned write failed %s" % type(exc).__name__)
+
+    def _to_idle(self):
+        if self.base_open or self.rig is not None or self.stream is not None:
+            self._close_base()
+        for name in ("stream", "rig"):
+            src = getattr(self, name)
+            setattr(self, name, None)
+            if src is not None:
+                try:
+                    src.close()
+                except Exception:
+                    pass
+        self._next_open = None
+        self._next_make = None
+        self._playing_cont = set()
+
+    # --- status.json (section 5.7, R29) --------------------------------------------------------
+    def status(self):
+        r, looks = self.result, self.looks
+        gate = dict.fromkeys(("seated", "pilot", "spaceship", "front", "fresh"))
+        if r is not None and isinstance(r.gate, dict):
+            for key in gate:
+                value = r.gate.get(key)
+                gate[key] = value if isinstance(value, bool) else None
+        counts = getattr(self.governor, "counts", {}) or {}
+        age = looks.get("age")
+        info = self.base_info if isinstance(self.base_info, dict) else {}
+        mode = info.get("mode")
+        effs = {}
+        playing = r.playing if r is not None else frozenset()
+        for name in effects.EFFECTS:
+            es = self.settings.effect(name)
+            last = self._last_start.get(name)
+            effs[name] = {"on": es.on, "strength": _plain(es.strength), "playing": name in playing,
+                          "last": _iso(last) if last is not None else None}
+        return {
+            "schema": 1, "version": __version__, "written": _iso(self.wall()),
+            "state": self.state, "why": self.why, "dry": self.dry,
+            "switch": r.switch if r is not None and r.switch in ("on", "off") else None,
+            "knob": r.knob if r is not None and _is_int(r.knob) else None,
+            "muted": r.muted if r is not None and isinstance(r.muted, bool) else None,
+            "sources": {"game": bool(self.game.running), "stream": bool(looks.get("stream")),
+                        "stream_age_ms": int(age * 1000) if isinstance(age, (int, float)) else None,
+                        "rig": bool(looks.get("rig")), "cockpit": bool(self.game.cockpit),
+                        "sdk_file": self.sdk_word, "base": "open" if self.base_open else "closed",
+                        "base_mode": _word(mode) if isinstance(mode, str) and _word(mode) else None},
+            "gate": gate, "cap": _plain(float(limits.HARD_CAP_PCT)),
+            "master": _plain(self.settings.master), "settings": self.settings_word,
+            "effects": effs,
+            "counts": {k: int(counts.get(k, 0)) for k in
+                       ("commands", "refused", "faults", "lapsed", "errors")},
+            "game_ffb_frames": int(self.model.ffb_frames)}
+
+    def _write_status(self):
+        if self.state is None:                   # nothing worked out yet: no file with no state
+            return
+        self._next_status = self.clock() + STATUS_S
+        try:
+            write_whole(self.paths[STATUS], json.dumps(self.status(), separators=(",", ":")) + "\n",
+                        fixed=True)
+        except OSError:
+            pass
+
+
+def make_service(data_dir, dry=False, trace=False, **kw):
+    """A Service; a live one with the console at the null device before `moza` is imported."""
+    if not dry and "make_base" not in kw:
+        console_to_null()
+    return Service(data_dir, dry=dry, trace=trace, **kw)
+
+
+# --- replay --------------------------------------------------------------------------------------
+
+def format_call(call):
+    args = " ".join(str(round(a, 3) if isinstance(a, float) else a) for a in call.args)
+    return ("%.3f %s %s" % (call.t, call.method, args)).rstrip()
+
+
+def _replay_items(path):
+    """[(t, Inputs or snapshot, is_inputs)] from a trace of ours or a dashboard capture."""
+    with open(path, "rb") as fh:
+        head = fh.read(16)
+    if not head.lstrip().startswith(b"{"):         # not JSON lines: a capture, or nothing
+        telemetry = sources._telemetry()
+        if not head.startswith(telemetry.CAPTURE_MAGIC):
+            raise ValueError("not a capture")
+        header, records = telemetry.read_capture(path)
+        schema = telemetry.schema_of_capture(header)
+        resp = schema.stream_response_type() if schema is not None else None
+        if resp is None:
+            raise ValueError("no schema")
+        from scdash import telemetry_readings
+        rdg = telemetry_readings.Readings(schema, resp)
+        out = []
+        for t, raw in records:
+            decoded = schema.decode_safe(resp, raw)
+            snap = rdg.build(decoded) if decoded is not None else None
+            if snap is not None:
+                snap.pop("events", None)
+                out.append((float(t), snap, False))
+        return out
+    out = []
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            inputs = inputs_from_trace(json.loads(line))
+            if inputs is None:
+                raise ValueError("not a trace line")
+            out.append((float(inputs.t), inputs, True))
+    return out
+
+
+def replay(path, cfg=None):
+    """Run a trace or a capture through the model, the effects and the governor onto a FakeBase at
+    the file's own times, a tick every TICK_S, with every flag that allows play; the base's calls,
+    as lines. A fresh effects state: nothing learned is used."""
+    items = _replay_items(path)
+    if not items:
+        return []
+    clock_t = [items[0][0]]
+    clock = lambda: clock_t[0]
+    fake = FakeBase(clock, info=DRY_INFO)
+    gov = governor.Governor(fake, clock)
+    gov.open()
+    reader = model.Model()
+    flags = make_flags(switch=True if limits.SWITCH is not None else None,
+                       knob=frozenset({limits.KNOB_DETENTS[0]}), front=True, waiting="")
+    cfg = cfg if cfg is not None else settings_mod.DEFAULTS._replace(enabled=True)
+    start, end = items[0][0], items[-1][0] + REPLAY_TAIL_S
+    i, newest, k = 0, None, 0
+    while True:
+        now = round(start + k * limits.TICK_S, 9)
+        if now > end + 1e-9:
+            break
+        clock_t[0] = now
+        while i < len(items) and items[i][0] <= now + 1e-9:
+            newest = items[i]
+            i += 1
+        inputs = age = None
+        if newest is not None:
+            age = now - newest[0]
+            inputs = newest[1] if newest[2] else reader.read(newest[1], newest[0])
+        gov.tick(inputs, age, flags, cfg)
+        k += 1
+    return [format_call(c) for c in fake.calls if c.method != "open"]
+
+
+# --- the commands ----------------------------------------------------------------------------------
+
+def _data(args):
+    return Path(args.data) if getattr(args, "data", None) else DATA
+
+
+def cmd_run(args):
+    data = _data(args)
+    data.mkdir(parents=True, exist_ok=True)
+    lock = take_lock(data / LOCK)
+    if lock is None:
+        if not args.background:
+            print("scffb: another instance is running")
+        return EXIT_LOCKED
+    try:
+        svc = make_service(data, dry=args.dry, trace=args.trace)
+        if args.dry and not args.background:
+            print("scffb: running dry; stop it with: python ffb/scffb.py stop")
+        svc.run()
+    finally:
+        release_lock(lock)
+    return EXIT_OK
+
+
+def cmd_status(args):
+    data = _data(args)
+    if not lock_held(data / LOCK):
+        print("scffb: no service is running")
+        return EXIT_OK
+    try:
+        with open(data / STATUS, "r", encoding="utf-8") as fh:
+            obj = json.load(fh)
+    except (OSError, ValueError):
+        print("scffb: the status file is not readable")
+        return EXIT_FAILED
+    print(json.dumps(obj, indent=1))
+    return EXIT_OK
+
+
+def cmd_stop(args):
+    data = _data(args)
+    if not lock_held(data / LOCK):
+        print("scffb: no service is running")
+        return EXIT_OK
+    write_whole(data / STOP, "stop\n")
+    end = time.monotonic() + STOP_WAIT_S
+    while time.monotonic() < end:
+        if not lock_held(data / LOCK):
+            print("scffb: stopped")
+            return EXIT_OK
+        time.sleep(0.1)
+    print("scffb: the service did not stop in time")
+    return EXIT_FAILED
+
+
+def _set_value(key, text):
+    """(path in the settings object, value), or None for a key or value not allowed."""
+    low = text.strip().lower()
+    parts = key.split(".")
+    if key == "enabled" or (len(parts) == 2 and parts[0] in effects.EFFECTS and parts[1] == "on"):
+        if low not in ("true", "false"):
+            return None
+        value = low == "true"
+    elif key == "master" or (len(parts) == 2 and parts[0] in effects.EFFECTS
+                             and parts[1] == "strength"):
+        try:
+            value = float(low)
+        except ValueError:
+            return None
+        if not math.isfinite(value) or not 0 <= value <= 100:
+            return None
+        value = _plain(value)
+    else:
+        return None
+    return (parts if len(parts) == 2 else [key]), value
+
+
+def cmd_set(args):
+    data = _data(args)
+    parsed = _set_value(args.key, args.value)
+    if parsed is None:
+        print("scffb: set takes enabled true|false, master 0-100, <effect>.on true|false or "
+              "<effect>.strength 0-100")
+        return EXIT_USAGE
+    path = data / SETTINGS
+    current, word = settings_mod.load(path)
+    if word == "invalid":
+        print(INVALID_LINE)
+        return EXIT_FAILED
+    obj = settings_mod.to_obj(current)
+    keys, value = parsed
+    if len(keys) == 2:
+        obj["effects"][keys[0]][keys[1]] = value
+    else:
+        obj[keys[0]] = value
+    data.mkdir(parents=True, exist_ok=True)
+    settings_mod.save(path, settings_mod.from_obj(obj))
+    print("scffb: %s set to %s" % (args.key, json.dumps(value)))
+    return EXIT_OK
+
+
+def cmd_replay(args):
+    data = _data(args)
+    cfg, word = settings_mod.load(data / SETTINGS)
+    cfg = (settings_mod.DEFAULTS if word == "invalid" else cfg)._replace(enabled=True)
+    try:
+        lines = replay(args.file, cfg)
+    except (OSError, ValueError, KeyError, TypeError):
+        print("scffb: the file is not a trace or a capture this can read")
+        return EXIT_FAILED
+    for line in lines:
+        print(line)
+    return EXIT_OK
+
+
+def register(subparsers):
+    def data_arg(p):
+        p.add_argument("--data", metavar="DIR", help="the service's data folder (default ffb/data)")
+
+    p = subparsers.add_parser("run", help="run the service")
+    p.add_argument("--dry", action="store_true", help="a FakeBase: no SDK, nothing sent")
+    p.add_argument("--trace", action="store_true", help="write the model's Inputs to data/trace/")
+    p.add_argument("--background", action="store_true", help="print nothing (the logon task)")
+    data_arg(p)
+    p.set_defaults(func=cmd_run)
+    p = subparsers.add_parser("status", help="print the service's status")
+    data_arg(p)
+    p.set_defaults(func=cmd_status)
+    p = subparsers.add_parser("stop", help="ask the running service to stop")
+    data_arg(p)
+    p.set_defaults(func=cmd_stop)
+    p = subparsers.add_parser("set", help="change a setting")
+    p.add_argument("key")
+    p.add_argument("value")
+    data_arg(p)
+    p.set_defaults(func=cmd_set)
+    p = subparsers.add_parser("replay", help="replay a trace or a capture through the effects")
+    p.add_argument("file")
+    data_arg(p)
+    p.set_defaults(func=cmd_replay)

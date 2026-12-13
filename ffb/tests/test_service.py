@@ -1,0 +1,589 @@
+"""The service's loop, states, status file, logs, trace and replay (stage B2a; R8 to R12, R17,
+R29 to R31, R33, R41, and the brief's "done when" 3 to 5). Everything runs on a stepped clock with
+stand-in sources (a process list, an HID backend, a stream reader) and a FakeBase: no device, no
+stream, no process list, no port."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from collections import namedtuple
+from unittest import mock
+
+import scffb_testlib as tl
+import fixtures as fx
+
+if str(tl.FFB.parent / "dashboard") not in sys.path:
+    sys.path.insert(0, str(tl.FFB.parent / "dashboard"))
+
+from scffb import base, governor, limits, model, service, settings, sources  # noqa: E402
+
+GAME_TABLE = [(100, "StarCitizen.exe"), (200, "MOZADeviceService.exe"), (300, "explorer.exe")]
+B1F = "error" in governor.Flags._fields          # stage B1F's governor is on disk
+B1F_SETTINGS = settings.from_obj({"enabled": 1}).enabled is False
+
+
+def bit(*buttons):
+    return sum(1 << (b - 1) for b in buttons)
+
+
+class Backend:
+    """A stand-in HID backend: `masks` {device name: mask, None, NOT_YET or an exception}."""
+
+    def __init__(self, masks, fg=100):
+        self.masks, self.fg = masks, fg
+        self.found, self.released, self.closed = [], [], 0
+        self.find_raises = None
+
+    def find(self, names):
+        self.found.append(tuple(names))
+        if self.find_raises:
+            raise self.find_raises("stand-in")
+        return {n: ("key-" + n if n in self.masks else None) for n in names}
+
+    def buttons(self, key):
+        value = self.masks.get(key[4:])
+        if isinstance(value, type) and issubclass(value, Exception):
+            raise value("stand-in")
+        return value
+
+    def release(self, key):
+        self.released.append(key)
+
+    def close(self):
+        self.closed += 1
+
+    def foreground(self):
+        if isinstance(self.fg, type):
+            raise self.fg("stand-in")
+        return self.fg
+
+
+class Reader:
+    """A stand-in TelemetryReader: `snap` and `age`, or `raises`."""
+
+    def __init__(self, snap, age=0.02):
+        self.snap, self.age, self.raises = snap, age, None
+        self.started = self.stopped = 0
+        self.ports = []
+
+    def start(self):
+        self.started += 1
+
+    def stop(self):
+        self.stopped += 1
+
+    def set_port(self, port):
+        self.ports.append(port)
+
+    def latest(self):
+        if self.raises:
+            raise self.raises("stand-in")
+        return (self.snap, self.age) if self.snap is not None else (None, self.age)
+
+
+H = namedtuple("H", "svc clock table backend reader fake tmp seen")
+
+
+def harness(tmp, masks=None, snap=None, info=None, table=None, trace=False, fg=100, make_base=None):
+    clock = tl.Clock(1000.0)
+    table = [list(GAME_TABLE if table is None else table)]
+    backend = Backend({"mtq": bit(17)} if masks is None else masks, fg=fg)
+    reader = Reader(fx.snapshot(boost_engaged=True) if snap is None else snap)
+    fake = base.FakeBase(clock, info=service.DRY_INFO if info is None else info)
+    svc = service.Service(
+        tmp, dry=True, trace=trace, clock=clock, wall=lambda: 1.8e9 + clock(),
+        sleep=lambda s: None, cpu=lambda: 0.0, game=sources.Game(plist=lambda: table[0]),
+        make_rig=lambda: sources.Rig(lambda: backend, clock=clock),
+        make_stream=lambda port, running: sources.Stream(tmp, port, running, reader=reader),
+        make_base=make_base or (lambda: fake))
+    seen = []
+    real_tick = svc.governor.tick
+
+    def tick(inputs, age, flags=None, cfg=None):
+        seen.append(flags)
+        return real_tick(inputs, age, flags, cfg)
+    svc.governor.tick = tick
+    svc.start()
+    return H(svc, clock, table, backend, reader, fake, tmp, seen)
+
+
+def steps(h, seconds):
+    for _ in range(int(round(seconds / limits.TICK_S))):
+        h.svc.step()
+        h.clock.step(limits.TICK_S)
+
+
+def status(h):
+    with open(os.path.join(h.tmp, "status.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def log_text(tmp, kind="scffb"):
+    folder = os.path.join(tmp, "log")
+    return "".join(read(os.path.join(folder, n)) for n in sorted(os.listdir(folder))
+                   if n.startswith(kind + "-"))
+
+
+def write_settings(h, obj):
+    text = obj if isinstance(obj, str) else json.dumps(obj)
+    with open(os.path.join(h.tmp, "settings.json"), "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="scffb-svc-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def assertSilent(self, h):
+        self.assertEqual(h.fake.live(), {}, "something is live on the base")
+
+
+class States(Base):
+    def test_active_with_every_source_ready(self):
+        h = harness(self.tmp)
+        steps(h, 1.0)
+        self.assertEqual((h.svc.state, h.svc.why), ("active", ""))
+        self.assertIn(1, h.fake.live())                       # boost's slot
+
+    def test_R11_base_open_only_while_the_game_runs_closed_within_10_s(self):
+        h = harness(self.tmp, table=[(200, "MOZADeviceService.exe")])
+        steps(h, 25.0)
+        self.assertEqual(h.svc.state, "idle")
+        self.assertEqual(h.fake.made("open"), [])
+        self.assertIsNone(h.svc.rig)
+        self.assertIsNone(h.svc.stream)
+        h.table[0] = list(GAME_TABLE)
+        steps(h, limits.IDLE_S + 1.0)
+        self.assertEqual(h.svc.state, "active")
+        self.assertEqual(len(h.fake.made("open")), 1)
+        h.table[0] = [(200, "MOZADeviceService.exe")]
+        gone = h.clock()
+        while h.fake.opened and h.clock() < gone + 15:
+            steps(h, limits.TICK_S)
+        self.assertFalse(h.fake.opened)
+        self.assertLessEqual(h.clock() - gone, 10.0)
+        self.assertEqual(h.svc.state, "idle")
+        self.assertEqual(h.reader.stopped, 1)
+        self.assertEqual(h.backend.closed, 1)
+        self.assertSilent(h)
+
+    def test_R17_device_service_and_base_mode(self):
+        h = harness(self.tmp, table=[(100, "StarCitizen.exe")])
+        steps(h, 1.0)
+        self.assertEqual((h.svc.state, h.svc.why), ("waiting", "cockpit"))
+        self.assertEqual(h.fake.made("open"), [])
+        for key, bad in (("mode_value", 1), ("mode_value", None), ("work_mode_value", 1),
+                         ("work_mode_value", None), ("ffb_on", False), ("ffb_on", None)):
+            info = dict(service.DRY_INFO, **{key: bad})
+            h = harness(tempfile.mkdtemp(dir=self.tmp), info=info)
+            steps(h, 1.0)
+            self.assertEqual((h.svc.state, h.svc.why), ("waiting", "base mode"), key)
+            self.assertSilent(h)
+        info = dict(service.DRY_INFO)
+        h = harness(tempfile.mkdtemp(dir=self.tmp), info=info)
+        steps(h, 1.0)
+        self.assertEqual(h.svc.state, "active")
+        h.fake._info["mode_value"] = 1                         # turned to DirectInput mid-play
+        steps(h, limits.RETRY_S + 0.1)
+        self.assertEqual((h.svc.state, h.svc.why), ("waiting", "base mode"))
+        self.assertSilent(h)
+        self.assertEqual(h.fake.made("open"), h.fake.made("open")[:1])
+
+    def test_failed_open_is_waiting_and_retried_after_retry_s(self):
+        h = harness(self.tmp)
+        h.fake.fail_on("open", base.BaseUnavailable, times=1)
+        steps(h, 1.0)
+        self.assertEqual((h.svc.state, h.svc.why), ("waiting", "base"))
+        self.assertEqual(h.svc.governor.counts["faults"], 0)
+        steps(h, limits.RETRY_S)
+        self.assertEqual(h.svc.state, "active")
+
+    def test_base_fault_closes_waits_and_reopens(self):
+        h = harness(self.tmp)
+        steps(h, 1.0)
+        h.fake.fail_on("periodic", base.BaseFault, times=1)
+        steps(h, 1.0)
+        self.assertEqual((h.svc.state, h.svc.why), ("waiting", "base"))
+        self.assertFalse(h.fake.opened)
+        steps(h, limits.RETRY_S)
+        self.assertEqual(h.svc.state, "active")
+        self.assertEqual(len(h.fake.made("open")), 2)
+
+    def test_sdk_file_missing_and_changed(self):
+        Missing = type("Missing", (Exception,), {"__module__": "scffb.sdkfile"})
+        Mismatch = type("Mismatch", (Exception,), {"__module__": "scffb.sdkfile"})
+        h = harness(self.tmp)
+        h.fake.fail_on("open", Missing)
+        steps(h, 1.0)
+        self.assertEqual((h.svc.state, h.svc.why), ("waiting", "sdk file"))
+        self.assertEqual(status(h)["sources"]["sdk_file"], "missing")
+        h = harness(tempfile.mkdtemp(dir=self.tmp))
+        h.fake.fail_on("open", Mismatch)
+        steps(h, limits.RETRY_S * 3)
+        self.assertEqual((h.svc.state, h.svc.why), ("fault", "sdk file changed"))
+        self.assertEqual(len(h.fake.made("open", "raised")), 1)   # latched: never tried again
+        self.assertEqual(status(h)["sources"]["sdk_file"], "changed")
+        write_settings(h, {"schema": 1, "enabled": False})       # the switch off leaves it, and
+        steps(h, 2.5)                                            # the file is checked again
+        self.assertEqual(len(h.fake.made("open", "raised")), 2)
+        self.assertEqual((h.svc.state, h.svc.why), ("fault", "sdk file changed"))
+
+
+class Waiting(Base):
+    def test_every_waiting_word_is_the_governors(self):
+        """Done when 5: every word the service puts in flags.waiting is in WAITING_WHYS, and each
+        of the six can be reached."""
+        words = set()
+        Missing = type("Missing", (Exception,), {"__module__": "scffb.sdkfile"})
+        cases = [dict(snap=None), dict(masks={}), dict(table=[(100, "StarCitizen.exe")]),
+                 dict(info=dict(service.DRY_INFO, ffb_on=False)), dict(), dict()]
+        for n, kw in enumerate(cases):
+            h = harness(tempfile.mkdtemp(dir=self.tmp), **kw)
+            if n == 4:
+                h.fake.fail_on("open", base.BaseUnavailable)
+            if n == 5:
+                h.fake.fail_on("open", Missing)
+            if kw.get("snap", 1) is None:
+                h.reader.snap, h.reader.age = None, None
+            steps(h, 1.0)
+            words |= {f.waiting for f in h.seen if f is not None}
+        words.discard("")
+        self.assertEqual(words, set(governor.WAITING_WHYS))
+        for f in (f for f in h.seen if f is not None):
+            self.assertIn(f.waiting, ("",) + governor.WAITING_WHYS)
+
+
+class Switch(Base):
+    def test_R8_settings_switch_on_off_missing_other_type_invalid_gone(self):
+        h = harness(self.tmp)
+        steps(h, 1.0)
+        self.assertEqual(h.svc.state, "active")                 # no file: on (the user's choice)
+        write_settings(h, {"schema": 1, "enabled": False})
+        steps(h, 2.1)
+        self.assertEqual((h.svc.state, h.svc.why), ("off", "settings"))
+        self.assertSilent(h)
+        write_settings(h, {"schema": 1})                        # no key: on
+        steps(h, 2.1)
+        self.assertEqual(h.svc.state, "active")
+        write_settings(h, "{not json")
+        steps(h, 2.1)
+        self.assertEqual((h.svc.state, h.svc.why), ("off", "settings"))
+        self.assertEqual(status(h)["settings"], "invalid")
+        self.assertSilent(h)
+        os.unlink(os.path.join(self.tmp, "settings.json"))     # gone: the defaults, on
+        steps(h, 2.1)
+        self.assertEqual(h.svc.state, "active")
+        self.assertEqual(status(h)["settings"], "default")
+        if not B1F_SETTINGS:
+            self.skipTest("a non-boolean enabled reads as off only with stage B1F's settings.py")
+        write_settings(h, {"schema": 1, "enabled": "yes"})
+        steps(h, 2.1)
+        self.assertEqual((h.svc.state, h.svc.why), ("off", "settings"))
+
+    def test_R8_rig_switch_when_one_is_set(self):
+        with mock.patch.object(limits, "SWITCH", ("AB6", 57)):
+            for value, want in ((bit(57), True), (0, False)):
+                h = harness(tempfile.mkdtemp(dir=self.tmp), masks={"mtq": bit(17), "ab6": value})
+                steps(h, 1.0)
+                self.assertEqual(h.seen[-1].switch, want)
+                self.assertEqual(h.svc.state, "active" if want else "off")
+                self.assertIn("ab6", sum(h.backend.found, ()))
+            riginput = sources._riginput()
+            for value in (riginput.NOT_YET, None, RuntimeError):
+                h = harness(tempfile.mkdtemp(dir=self.tmp), masks={"mtq": bit(17), "ab6": value})
+                steps(h, 1.0)
+                self.assertIsNone(h.seen[-1].switch)
+                self.assertNotEqual(h.svc.state, "active")
+                self.assertSilent(h)
+        h = harness(tempfile.mkdtemp(dir=self.tmp), masks={"mtq": bit(17), "ab6": bit(57)})
+        steps(h, 1.0)
+        self.assertNotIn("ab6", sum(h.backend.found, ()))      # SWITCH None: the AB6 never opened
+
+
+class Knob(Base):
+    def test_R9_the_held_set_is_handed_over_and_the_newest_wins(self):
+        h = harness(self.tmp)
+        steps(h, 0.5)
+        self.assertEqual(h.seen[-1].knob, frozenset({17}))
+        self.assertEqual(h.svc.state, "active")
+        h.backend.masks["mtq"] = bit(17, 19)                     # 19 is the new one: Scan
+        steps(h, 0.5)
+        self.assertEqual(h.seen[-1].knob, frozenset({17, 19}))
+        self.assertEqual((h.svc.state, h.svc.why), ("muted", "knob on 3"))
+        self.assertSilent(h)
+        h.backend.masks["mtq"] = 0                               # between detents: the last stays
+        steps(h, 0.5)
+        self.assertEqual(h.seen[-1].knob, frozenset())
+        self.assertEqual((h.svc.state, h.svc.why), ("muted", "knob on 3"))
+        h.backend.masks["mtq"] = bit(18)
+        steps(h, 0.5)
+        self.assertEqual(h.svc.state, "active")
+
+    def test_R9_mtq_not_readable_is_waiting_rig(self):
+        riginput = sources._riginput()
+        for masks in ({}, {"mtq": riginput.NOT_YET}, {"mtq": None}, {"mtq": RuntimeError}):
+            h = harness(tempfile.mkdtemp(dir=self.tmp), masks=masks)
+            steps(h, 1.0)
+            self.assertIsNone(h.seen[-1].knob)
+            self.assertEqual((h.svc.state, h.svc.why), ("waiting", "rig"))
+            self.assertSilent(h)
+
+
+class Errors(Base):
+    def test_R12_a_model_that_raises_gives_ready_internal_error_with_nothing_playing(self):
+        """Done when 5, second half."""
+        h = harness(self.tmp)
+        steps(h, 1.0)
+        self.assertIn(1, h.fake.live())
+        h.svc.model.read = mock.Mock(side_effect=ValueError("a path C:/x"))
+        steps(h, 1.0)
+        self.assertEqual(h.svc.state, "ready")
+        self.assertSilent(h)
+        st = status(h)
+        self.assertEqual(st["state"], "ready")
+        if B1F:
+            self.assertEqual(st["why"], "internal error")
+            self.assertGreater(st["counts"]["errors"], 0)
+        self.assertTrue(h.seen[-1] is not None and getattr(h.seen[-1], "error", True))
+        h.svc.model.read = model.Model().read
+        steps(h, 1.0)
+        self.assertEqual(h.svc.state, "active")
+        log = log_text(self.tmp)
+        self.assertEqual(log.count("internal error begins ValueError"), 1)
+        self.assertEqual(log.count("internal error ends"), 1)
+        self.assertNotIn("C:/x", log)
+
+    def test_R12_states_above_ready_keep_their_word(self):
+        h = harness(self.tmp, masks={"mtq": bit(20)})
+        h.svc.model.read = mock.Mock(side_effect=KeyError("x"))
+        steps(h, 1.0)
+        self.assertEqual((h.svc.state, h.svc.why), ("muted", "knob on 4"))
+
+    def test_R12_every_source_raising_never_ends_the_loop(self):
+        for what in ("latest", "buttons", "find", "foreground", "plist", "info", "open",
+                     "stop_all", "periodic", "factory", "stream factory"):
+            tmp = tempfile.mkdtemp(dir=self.tmp)
+            h = harness(tmp)
+            steps(h, 1.0)
+            if what == "latest":
+                h.reader.raises = OSError
+            elif what == "buttons":
+                h.backend.masks["mtq"] = RuntimeError
+            elif what == "find":
+                h.backend.masks["mtq"] = None
+                h.backend.find_raises = OSError
+            elif what == "foreground":
+                h.backend.fg = OSError
+            elif what == "plist":
+                h.svc.game._plist = mock.Mock(side_effect=OSError("x"))
+            elif what == "factory":
+                h.svc._to_idle()
+                h.svc._make_rig = mock.Mock(side_effect=OSError("x"))
+            elif what == "stream factory":
+                h.svc._to_idle()
+                h.svc._make_stream = mock.Mock(side_effect=OSError("x"))
+            elif what == "open":                               # a fault closes it; opens then fail
+                h.fake.fail_on("periodic", base.BaseFault, times=1)
+                h.fake.fail_on("open", base.BaseFault)
+            elif what == "stop_all":                           # met on the way out of active
+                h.fake.fail_on("stop_all", base.BaseFault)
+                write_settings(h, {"schema": 1, "enabled": False})
+            else:
+                h.fake.fail_on(what, base.BaseFault)
+            steps(h, limits.RETRY_S + 2.5)                     # no exception out of step()
+            self.assertNotEqual(h.svc.state, "active", what)
+            self.assertSilent(h)
+
+
+class StatusFile(Base):
+    KEYS = {"schema", "version", "written", "state", "why", "dry", "switch", "knob", "muted",
+            "sources", "gate", "cap", "master", "settings", "effects", "counts", "game_ffb_frames"}
+
+    def test_R29_shape_and_nothing_personal_in_status_logs_and_trace(self):
+        h = harness(self.tmp, trace=True)
+        steps(h, 3.0)
+        st = status(h)
+        self.addCleanup(h.svc.shutdown)
+        self.assertEqual(set(st), self.KEYS)
+        self.assertEqual(set(st["sources"]), {"game", "stream", "stream_age_ms", "rig", "cockpit",
+                                              "sdk_file", "base", "base_mode"})
+        self.assertEqual(set(st["gate"]), {"seated", "pilot", "spaceship", "front", "fresh"})
+        self.assertEqual(set(st["counts"]), {"commands", "refused", "faults", "lapsed", "errors"})
+        self.assertEqual(set(st["effects"]), set(tl.effects.EFFECTS))
+        self.assertEqual((st["state"], st["cap"], st["knob"], st["settings"]), ("active", 25, 1, "default"))
+        self.assertTrue(st["effects"]["boost"]["playing"])
+        texts = []
+        for root, _dirs, files in os.walk(self.tmp):
+            for name in files:
+                with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
+                    texts.append(fh.read())
+        blob = "\n".join(texts)
+        for secret in (str(fx.BALANCE), fx.SEAT, fx.ENTITY_A, fx.PRESET, "100000001"):
+            self.assertNotIn(secret, blob)
+
+    def test_R29_gate_keys_null_when_not_worked_out(self):
+        h = harness(self.tmp, table=[(200, "MOZADeviceService.exe")])
+        steps(h, 1.0)
+        st = status(h)
+        self.assertEqual(st["gate"], dict.fromkeys(("seated", "pilot", "spaceship", "front", "fresh")))
+        self.assertEqual((st["state"], st["why"]), ("idle", ""))
+
+    def test_R29_written_whole_through_a_temporary_file(self):
+        replaced = []
+        real = os.replace
+
+        def spy(src, dst):
+            replaced.append((os.path.dirname(str(src)), os.path.basename(str(dst))))
+            return real(src, dst)
+        with mock.patch.object(service.os, "replace", spy):
+            h = harness(self.tmp)
+            steps(h, 3.0)
+        mine = [r for r in replaced if r[1] == "status.json"]
+        self.assertGreaterEqual(len(mine), 2)
+        self.assertTrue(all(os.path.samefile(d, self.tmp) for d, _ in mine))
+
+    def test_R29_every_2_s_and_why_only_listed_words(self):
+        allowed = {"idle": {""}, "active": {""}, "waiting": set(governor.WAITING_WHYS),
+                   "off": set(governor.OFF_WHYS), "muted": set(governor.MUTED_WHYS),
+                   "ready": set(governor.READY_WHYS) | {"internal error"},
+                   "fault": set(governor.FAULT_WHYS)}
+        h = harness(self.tmp)
+        written = []
+        real = service.write_whole
+        with mock.patch.object(service, "write_whole",
+                               lambda p, t, **kw: (written.append((h.clock(), t)), real(p, t, **kw))):
+            steps(h, 6.0)
+        times = [t for t, text in written if '"state"' in text]
+        self.assertGreater(len(times), 2)
+        self.assertTrue(all(b - a <= service.STATUS_S + limits.TICK_S + 1e-6
+                            for a, b in zip(times, times[1:])))
+        for _t, text in written:
+            if '"state"' in text:
+                obj = json.loads(text)
+                self.assertIn(obj["why"], allowed[obj["state"]])
+
+
+class Logs(Base):
+    def test_R30_effect_log_start_and_continuous_end(self):
+        h = harness(self.tmp)
+        steps(h, 1.0)
+        h.reader.snap = fx.snapshot(boost_engaged=False)
+        steps(h, 1.0)
+        folder = os.path.join(self.tmp, "log")
+        lines = [json.loads(x) for x in log_text(self.tmp, "effects").splitlines()]
+        boost = [(x["event"], x["dry"]) for x in lines if x["effect"] == "boost"]
+        self.assertEqual(boost, [("start", True), ("end", True)])
+        self.assertEqual(set(lines[0]), {"t", "mono_ns", "effect", "event", "axis", "magnitude",
+                                         "duration_ms", "why", "dry"})
+
+    def test_R30_trimmed_to_14_days_and_20_mb(self):
+        folder = os.path.join(self.tmp, "log")
+        os.makedirs(folder)
+        wall = 1.8e9
+        day = lambda n: service.datetime.fromtimestamp(wall - n * 86400, service.timezone.utc)\
+            .strftime("%Y%m%d")
+        for n in (0, 3, 13, 14, 30):
+            with open(os.path.join(folder, "scffb-%s.log" % day(n)), "w") as fh:
+                fh.write("x" * 1000)
+        with mock.patch.object(service, "LOG_MAX_BYTES", 2500):
+            service.Logs(folder, lambda: wall).trim()
+        left = sorted(os.listdir(folder))
+        self.assertEqual(left, ["scffb-%s.log" % day(3), "scffb-%s.log" % day(0)])
+
+
+class Settings(Base):
+    def test_R31_a_change_is_picked_up_within_2_s(self):
+        h = harness(self.tmp)
+        steps(h, 1.0)
+        write_settings(h, {"schema": 1, "master": 40})
+        steps(h, 2.05)
+        self.assertEqual(status(h)["master"], 40)
+
+    def test_R31_an_invalid_file_is_read_again_when_its_stamp_did_not_move(self):
+        h = harness(self.tmp)
+        path = os.path.join(self.tmp, "settings.json")
+        bad = '{"schema": 1, "master": 40 '
+        good = '{"schema": 1, "master": 40}'
+        self.assertEqual(len(bad), len(good))
+        write_settings(h, bad)
+        steps(h, 2.1)
+        self.assertEqual(h.svc.settings_word, "invalid")
+        st = os.stat(path)
+        write_settings(h, good)
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertEqual(settings.stamp(path), (st.st_size, st.st_mtime_ns))
+        steps(h, 2.1)
+        self.assertEqual(h.svc.settings_word, "ok")
+        self.assertEqual(h.svc.state, "active")
+
+    def test_learned_heights_loaded_and_saved_through_a_temporary_file(self):
+        with open(os.path.join(self.tmp, "learned.json"), "w") as fh:
+            json.dump({"schema": 1, "rest_alt": {"TEST_Skiff": 1.6, "bad name!": 2, "TEST_B": 99}},
+                      fh)
+        h = harness(self.tmp)
+        self.assertEqual(h.svc.effects_state.learned(), {"TEST_Skiff": 1.6})
+        h.svc.effects_state.learn("TEST_Skiff", 1.62)               # within 0.05 m: not saved
+        steps(h, 0.1)
+        h.svc.effects_state.learn("TEST_Barge", 3.0)
+        steps(h, 0.1)
+        with open(os.path.join(self.tmp, "learned.json")) as fh:
+            self.assertEqual(json.load(fh)["rest_alt"], {"TEST_Skiff": 1.62, "TEST_Barge": 3.0})
+
+
+class Trace(Base):
+    def test_R33_trace_holds_the_inputs_fields_the_state_and_the_flags_only(self):
+        h = harness(self.tmp, trace=True)
+        steps(h, 0.5)
+        h.reader.snap = fx.snapshot(boost_engaged=False)
+        steps(h, 0.5)
+        h.svc.shutdown()
+        folder = os.path.join(self.tmp, "trace")
+        lines = [json.loads(x) for x in read(os.path.join(folder, os.listdir(folder)[0])).splitlines()]
+        self.assertEqual(len(lines), 2)                             # one per new snapshot
+        for line in lines:
+            self.assertEqual(set(line), {"t", "inputs", "state", "why", "flags"})
+            self.assertEqual(set(line["inputs"]), set(model.FIELDS))
+        self.assertEqual(lines[0]["flags"]["knob"], [17])
+
+    def test_replay_of_B1_fixtures_as_traces_gives_what_B1_tests_expect(self):
+        """Done when 3."""
+        streams = {"gear": fx.gear_cycle, "boost": fx.boost, "burst": fx.countermeasure_burst,
+                   "landings": fx.two_landings, "turn": fx.turn, "vtol": fx.vtol_cycle}
+        flags = service.make_flags(knob=17, front=True)
+        for name, make in streams.items():
+            run = tl.run(make())
+            want = [service.format_call(c) for c in run.base.calls if c.method != "open"]
+            self.assertTrue(any(" periodic " in w or " spring " in w for w in want), name)
+            reader = model.Model()
+            path = os.path.join(self.tmp, name + ".jsonl")
+            with open(path, "w", encoding="utf-8") as fh:
+                for t, snap in make():
+                    fh.write(service.trace_line(reader.read(snap, t), "active", "", flags))
+            self.assertEqual(service.replay(path), want, name)
+
+
+class Console(Base):
+    def test_R41_a_live_service_points_the_console_away_before_moza_is_imported(self):
+        order = []
+        fake_moza = type("M", (), {"MozaBase": staticmethod(
+            lambda: (order.append("base"), base.FakeBase(tl.Clock()))[1])})
+        with mock.patch.object(service, "console_to_null", lambda: order.append("console")), \
+                mock.patch.object(service, "_import_moza",
+                                  lambda: (order.append("moza"), fake_moza)[1]):
+            service.make_service(self.tmp, dry=False, game=sources.Game(plist=lambda: []))
+            self.assertEqual(order, ["console", "moza", "base"])
+            del order[:]
+            service.make_service(self.tmp, dry=True, game=sources.Game(plist=lambda: []))
+            self.assertEqual(order, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
