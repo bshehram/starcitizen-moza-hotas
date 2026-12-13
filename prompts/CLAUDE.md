@@ -323,9 +323,11 @@ role prompts.
     4. Nobody deletes `TRIPPED.json` except on the user's word: after "that was me", or after the
        cause is found. The first launch afterwards is `python tools/headless.py prove`, which itself
        needs the count at 0.
-- **While the game runs** (the user's rule since 2026-12-10, `SCBOT.md` *How I work*): no VS Code
-  or Claude at all while the user plays, and a session that finds the game running runs no test
-  suite and starts no browser until the user quits. The PC lost power under game load three times
+- **While the game runs** (the user's rule since 2026-12-10, eased on 2026-12-13, `SCBOT.md` *How I
+  work*): VS Code and Claude may stay open while the user plays (from 2026-12-10 to 2026-12-13 the
+  user closed them), but nothing heavy runs until the user quits: no test suite, no mutation run,
+  no browser, no reference generator and no `Data.p4k` read. Reading, small edits, commits and light
+  crew work are fine. The PC lost power under game load three times
   in two days, twice while crew suites ran beside the game. From 2026-12-05 to 2026-12-10 the
   opposite held: crew members ran suites, mutation runs, browser runs and `Data.p4k` reads whether
   or not `StarCitizen.exe` was running ("your work takes priority"). History:
