@@ -445,7 +445,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js2_button53` | MTQ "WPN" hat → | `v_shield_raise_level_right` → *Shield raise level right* | Raise the **right** face. |
 | `js2_button52` | MTQ "WPN" hat - **press** | `v_shield_reset_level` → *Shield reset levels* | Reset the faces to even. |
 
-> **Shield faces on the "WPN" hat (since 2026-11-26).** `v_shield_raise_level_*` only does anything on ships with **Size 3 *Quadrant* shields** - in the fleet of 2026-12-07 only the Liberator **[ref]** (the Perseus, Ironclad Assault and Corsair have them too, and left the fleet that day, §11). On bubble-shield ships (M80, Golem, Pisces) the hat is a no-op. The hat was freed when the power pips moved to the AB6 wings. History: shield faceting sat here once before and was removed because every fighter flown at the time had bubble shields, so it looked broken (`reference/ISSUES.md` item 14). All stock mode `press`, no attributes. **Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.** They did not say which seat they flew it from; it is taken to be the pilot's. Still open: whether the pilot seat owns the faces on the crewed Liberator (the same question on the Perseus and Ironclad Assault waits for one of them to come back). Top / bottom faces (`v_shield_raise_level_up` / `_down`) are not bound - a quadrant shield has four faces.
+> **Shield faces on the "WPN" hat (since 2026-11-26).** `v_shield_raise_level_*` only does anything on ships with **Size 3 *Quadrant* shields** - in the fleet of 2026-12-07 only the Liberator **[ref]** (the Perseus, Ironclad Assault and Corsair have them too, and left the fleet that day, §11). On bubble-shield ships (M80, Golem, Pisces, Salvation) the hat is a no-op. The hat was freed when the power pips moved to the AB6 wings. History: shield faceting sat here once before and was removed because every fighter flown at the time had bubble shields, so it looked broken (`reference/ISSUES.md` item 14). All stock mode `press`, no attributes. **Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.** They did not say which seat they flew it from; it is taken to be the pilot's. Still open: whether the pilot seat owns the faces on the crewed Liberator (the same question on the Perseus and Ironclad Assault waits for one of them to come back). Top / bottom faces (`v_shield_raise_level_up` / `_down`) are not bound - a quadrant shield has four faces.
 
 ### View & camera - `spaceship_view`
 
@@ -600,14 +600,17 @@ Open or waiting on the user (the item has the detail):
 - **Item 15:** the Golem OX tractor distance on the MHG lower hat in Salvage mode is a trial,
   untried.
 - **Item 19:** the structural-field mode on the rocker center has not been tried on the Hyūn. The
-  Hyūn left the fleet on 2026-12-07, with the Salvation: the item waits for a ship that uses it.
+  Hyūn left the fleet on 2026-12-07. The Salvation, which left with it, is back since 2026-12-13
+  and has a disintegration field too (§11 **[game]**), so the trial can be run in it; that its field
+  is the tool this mode cycles is not checked **[verify]**.
 - **Item 20:** target acquisition on the COM hat: loaded, no flight report since. The strafe half,
   on the MHG mini-stick, is confirmed by the dashboard's recordings of 2026-12-09 and 12-10 (item
   36).
 - **Item 22:** the salvage bank on the MHG right hat (Salvation, Hyūn), fire left / right on MTQ A2 /
-  A3 and the jettison hold on A1 have not been tried in a ship. The Salvation and the Hyūn left the
-  fleet on 2026-12-07, so the salvage bank and A2 / A3 wait for a ship that uses them; the jettison
-  hold is for the Golem Teach's Special (§11).
+  A3 and the jettison hold on A1 have not been tried in a ship. The Hyūn left the fleet on
+  2026-12-07; the Salvation, which left with it, is back since 2026-12-13, so the salvage bank and
+  A2 / A3 can be tried in it (its first flight, that day, used no Salvage-mode control, by the
+  dashboard's recording); the jettison hold is for the Golem Teach's Special (§11).
 - **Item 27:** that the game skips profile copies under dot-folders (which `gamedata.py check`'s
   `STRAY-PROFILE` relies on) is an inference from one look at the menu.
 - **Item 28:** whether holding the missile-launch button does more than a tap, with missiles fitted.
@@ -1123,7 +1126,11 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 
 ## 11. Fleet - what each ship uses
 
-The profile is tuned for this fleet. Current lineup **2026-12-10** (five ships): the five of 2026-12-07,
+The profile is tuned for this fleet. Current lineup **2026-12-13** (six ships): the five of 2026-12-10
+and the **RSI Salvation**, back in the fleet: bought in game on 2026-12-13 at Teach's Ship Shop,
+Levski, for 1,185,030 aUEC (`Game.log`) **[seen]**, and the same day fitted with two Abrade scraper
+modules, bought at Platinum Bay, Port Tressler (`Game.log`) **[seen]**, and insured (the user's word).
+The lineup of **2026-12-10** (five ships): the five of 2026-12-07,
 with the **Drake Golem Teach's Special** as the mining ship again. The **MISC Prospector**, pledged on
 2026-12-10 in place of the **Argo MOLE** of 2026-12-09, was tried at Wala the same day and turned down; the
 user melted the MOLE and the Prospector on 2026-12-11 (their word, 2026-12-12; the game's ship list went from 12 to 10
@@ -1137,7 +1144,8 @@ place of the plain Golem), the **Drake Golem OX** and the **Anvil C8R Pisces Res
 **The three were bought in game on 2026-12-07:** the Golem Teach's Special seen bought in `Game.log` (Teach's Ship Shop, Levski), the Golem OX and the C8R Pisces by the user's report.
 
 Left the fleet on 2026-12-07: the RSI Perseus, Drake Ironclad Assault, Drake Corsair, Gatac Hyūn, RSI
-Salvation and RSI Ursa Medivac (what the rig did on them is at the end of §11.1). Earlier lineups:
+Salvation (back since 2026-12-13, with its own note in §11.1) and RSI Ursa Medivac (what the rig did
+on the others is at the end of §11.1). Earlier lineups:
 2026-11-23 (eleven ships), after a last melt-and-rebuy on the final IAE 2956 sale day: the F8C
 Lightning left; the **Gatac Hyūn** and the four 2956 Best in Show ships joined - **Perseus, Ironclad
 Assault, M80, Corsair**, bought as the *2956 Best in Show Complete Pack* (the M80 was already in the
@@ -1158,6 +1166,7 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **Drake Golem Teach's Special** | Mining - the mining ship (again since 2026-12-10), for profit and crafting materials, flown alone from its one seat. Takes the plain Golem's place. | The Golem's hull and loadout with three parts changed: an Endurance power plant, an Atlas quantum drive and a Guardian shield, where the Golem has a Fortitude, a Goliath and a Bulwark **[game]** (game record `DRAK_Golem_Teach`, read 2026-12-06). So, as on the Golem: single seat, the same Pitman mining arm and ore pods, 2x S1 guns, 2x S1 missile racks, 1x S1 shield, **VTOL** (rotating nacelles), and the same pilot-seat record **[game]**. Laser has **2** module slots **[ref]**. |
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **Anvil C8R Pisces Rescue** | Medical and courier - the fleet's flying med bed. | Single seat. **T3** med bed, 2x S1 gimballed guns, 2x S1 missile racks, 1x S1 shield (*Bubble*), no VTOL thrusters, no cargo grid (~0.8 SCU internal storage), quantum drive **[ref]**. |
+| **RSI Salvation** | Salvage. Back in the fleet since 2026-12-13 (bought in game). | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. Two Abrade scraper modules since 2026-12-13 (bought **[seen]**, fitted by the user's word). |
 
 ### 11.1 How the controls line up
 
@@ -1176,6 +1185,7 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Golem Teach's Special | yes | yes | yes | yes | - | - | - | - |
 | Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
+| Salvation | - | yes | - | - | yes | - | 6 SCU | - |
 
 **On every ship:** the AB6-wing power panel, countermeasures, targeting, doors, lights, gear.
 Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
@@ -1216,6 +1226,14 @@ Per-ship notes:
   series), and the OX's record does not **[game]** (`reference/ISSUES.md` item 35). "ALT" is
   *Request Landing* alone.
 
+- **Salvation - salvage (back since 2026-12-13).** Fully covered and the only ship besides the Golem whose slider axis was confirmed
+  in-ship (June 2026, Alpha 4.8). Knob detent 5 (Salvage) applies, with the SPEEDBRAKE axis, the MHG
+  right-hat bank and fire left / right on MTQ A2 / A3; the bank and A2 / A3 have not been tried in it
+  since they moved there on 2026-11-26 (`reference/ISSUES.md` item 22), nor the rocker center's
+  structural-field mode (item 19). Its scraper modules are two Abrade, bought at Platinum Bay, Port
+  Tressler, on 2026-12-13 for 21,250 aUEC each (`Game.log`) **[seen]** and fitted the same day (the
+  user's word), in place of the stock ones (said to be Hart **[verify]**).
+
 **The ships that left the fleet,** on 2026-12-07 and (the MOLE and the Prospector) on 2026-12-10, kept for
 the evidence flown in them and for when one comes back. Their rows of both tables above, with every
 **[game]** and **[ref]** fact read for them, are in this file's git history (commit `95989ba`; the MOLE's,
@@ -1236,8 +1254,6 @@ commit `451396d`; the Prospector's, commit `7ea496a`).
   fit no ship left in the fleet: the Golem's Pitman cannot be swapped (the user, 2026-11-22). The user kept
   every part and component they bought (their word, 2026-12-10).
 
-- **Salvation (salvage, single seat).** Fully covered and the only ship besides the Golem whose slider axis was confirmed
-  in-ship (June 2026, Alpha 4.8).
 - **Corsair (crew of 4, 6 pilot guns, S3 *Quadrant* shield).** Where the shield faces were confirmed
   (§4). Its guns were split as on the M80: the S5 pair group 1, the four S4s group 2.
 - **Perseus and Ironclad Assault (crewed, no pilot guns, S3 *Quadrant* shields).** From the pilot seat
