@@ -12,6 +12,7 @@ import re  # noqa: E402
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+import unittest.mock  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import scffb_testlib as tl  # noqa: E402  (the fence and sys.path)
@@ -251,13 +252,14 @@ class MozaBaseReads(Temp):
             self.mb().open()
         self.assertEqual(self.lib.calls[-1], "Moza_Shutdown")
 
-    def test_effects_are_refused_while_the_full_scales_are_unset(self):
-        # Stage M2: built, and refused before any DLL call until FULL_SCALE is set
-        # (test_moza_effects.py has the rest).
+    def test_effects_are_refused_while_the_units_are_not_confirmed(self):
+        # Stage M2: built, and the service's base refuses every effect before any DLL call until
+        # the bench's scale step has confirmed the units (R42; test_moza_effects.py has the rest).
         mb = self.mb()
         mb.open()
         before = list(self.lib.calls)
-        with self.assertRaises(moza.ScaleUnset):
+        with unittest.mock.patch.object(moza, "UNITS_CONFIRMED", None), \
+                self.assertRaises(moza.UnitsUnconfirmed):
             mb.periodic(1, "sine", "x", 1, 50, 100)
         self.assertEqual(self.lib.calls, before)
         mb.close()

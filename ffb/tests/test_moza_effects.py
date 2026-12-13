@@ -1,9 +1,9 @@
-"""moza.py's effect commands (plan T693 stage M2: R1, R2, R3, R4, R16, R19) against a stand-in DLL
-object. No test loads the real DLL or reaches a device.
+"""moza.py's effect commands (plan T693 stage M2: R1, R2 with its raw half, R3, R4, R16, R19, R42)
+against a stand-in DLL object. No test loads the real DLL or reaches a device.
 
-The full scales MOZA's documents do not state are None in moza.py, and every force send is then
-refused before any DLL call (`ScaleUnset`): the first class tests that. The others set made-up
-TEST scales (TEST_SCALE below, chosen to be easy to read, NOT MOZA's) to test the field mapping."""
+moza.py ships with the units of plan section 4.5 (1 % is 100 raw units, a period in ms), the raw
+ceiling of 2,500 and UNITS_CONFIRMED None. The tests of the field mapping set UNITS_CONFIRMED to a
+made-up stamp (`Effects.units`) so that MozaBase sends; `Gate` tests the gate itself."""
 import ctypes
 import math
 import unittest
@@ -13,19 +13,41 @@ import scffb_testlib as tl  # noqa: F401  (the fence and sys.path, before anythi
 from scffb import base, limits, moza
 from test_moza_reads import FakeLib, Temp, obj
 
-TEST_SCALE = {"magnitude": 10000, "coefficient": 10000, "saturation": 10000}   # tests only
-TEST_PERIOD_RAW_PER_MS = 1                                                       # tests only
+PLAN_SCALE = {"magnitude": 10000, "coefficient": 10000, "saturation": 10000}   # plan 4.5 U1
 SENDERS = ("Moza_DeviceCommandSend", "Moza_DeviceCommandSendSync", "Moza_ValueCreate")
+# BenchBase's extra reads: name -> (id, value). The torque comes back as a double (T700's read).
+EXTRA = {name: (1000 + i, 10 + i) for i, (_, name) in enumerate(moza.BENCH_PARAMETERS)}
+EXTRA.update({"Main_Steer_TorqueOutX": (2095, -0.0076), "Main_Steer_TorqueOutY": (2096, 0.0014)})
 
 
 class CommandLib(FakeLib):
     """FakeLib that also takes commands: records (command id, [values], synchronous) in `sent`,
-    answers 603 with the index asked for (or `register_reply`), and returns `send_code`."""
+    answers 603 with the index asked for (or `register_reply`), and returns `send_code`. It also
+    knows BenchBase's extra parameters (EXTRA; `extra` None leaves them out)."""
 
-    def __init__(self, **kw):
+    def __init__(self, extra=EXTRA, **kw):
         super().__init__(**kw)
         self.sent, self.keep = [], []
         self.send_code, self.register_reply = 0, None
+        self.extra = dict(extra or {})
+
+    def h_Moza_DeviceParameterGetIdByName(self, handle, name, pid):
+        for k, (i, _) in self.extra.items():
+            if k.encode() == name:
+                obj(pid).value = i
+                return 0
+        return super().h_Moza_DeviceParameterGetIdByName(handle, name, pid)
+
+    def h_Moza_DeviceParameterFetchSync(self, handle, pid, timeout, value):
+        for i, v in self.extra.values():
+            if i == pid.value:
+                value = obj(value)
+                if isinstance(v, float):
+                    value.type, value.data.doubleValue = moza.VT_DOUBLE, v
+                else:
+                    value.type, value.data.intValue = moza.VT_INT, v
+                return 0
+        return super().h_Moza_DeviceParameterFetchSync(handle, pid, timeout, value)
 
     def h_Moza_ValueCreate(self, vtype, value, size):
         value = obj(value)
@@ -57,16 +79,14 @@ class CommandLib(FakeLib):
 
 
 class Effects(Temp):
-    scales = None                       # None: as moza.py ships; else TEST_SCALE
+    units = "test-stamp: made up"       # UNITS_CONFIRMED for the test (None: as moza.py ships)
 
     def setUp(self):
         super().setUp()
         self.lib = CommandLib()
-        if self.scales is not None:
-            for p in (mock.patch.dict(moza.FULL_SCALE, self.scales),
-                      mock.patch.object(moza, "PERIOD_RAW_PER_MS", TEST_PERIOD_RAW_PER_MS)):
-                p.start()
-                self.addCleanup(p.stop)
+        p = mock.patch.object(moza, "UNITS_CONFIRMED", self.units)
+        p.start()
+        self.addCleanup(p.stop)
 
     def opened(self, cls=moza.MozaBase):
         b = cls(self.manifest, self.tmp, self.loader, sleep=lambda s: None)
@@ -78,36 +98,51 @@ class Effects(Temp):
     def new_calls(self):
         return self.lib.calls[self.mark:]
 
+    def assert_refused(self, send, exc=base.Refused):
+        before, sent = list(self.lib.calls), list(self.lib.sent)
+        with self.assertRaises(exc):
+            send()
+        self.assertEqual(self.lib.calls, before)
+        self.assertEqual(self.lib.sent, sent)
 
-class UnsetScales(Effects):
-    """As shipped: every full scale is None, so no force send reaches the DLL."""
 
-    def test_moza_ships_with_every_full_scale_unset(self):
-        self.assertEqual(moza.FULL_SCALE, {"magnitude": None, "coefficient": None,
-                                           "saturation": None})
-        self.assertIsNone(moza.PERIOD_RAW_PER_MS)
+class Shipped(Effects):
+    """The constants as moza.py ships them (plan section 4.5, section 5.4)."""
 
-    def test_every_force_send_is_refused_with_no_dll_call(self):
-        b = self.opened(moza.BenchBase)
-        sends = (lambda: b.periodic(1, "sine", "y", 5, 25, 200),
-                 lambda: b.spring(7, "x", 50, 10, 500),
-                 lambda: b.constant(2, "y", 10, 300),
-                 lambda: b.damper(3, "y", 50, 10, 500))
-        for send in sends:
-            with self.assertRaises(moza.ScaleUnset) as cm:
-                send()
-            self.assertIn("full scale not set", str(cm.exception))
-            self.assertIsInstance(cm.exception, base.Refused)
-        self.assertEqual(self.new_calls(), [])
-        self.assertFalse(b.started)
+    def test_moza_ships_with_the_plans_units_ceiling_and_gate(self):
+        self.assertEqual(moza.FULL_SCALE, PLAN_SCALE)
+        self.assertEqual(moza.PERIOD_RAW_PER_MS, 1)
+        self.assertEqual(moza.RAW_CEILING, 2500)
+        self.assertEqual(moza.COEFFICIENT_CEILING, 10000)
+        self.assertEqual(moza.RAW_CEILING, limits.HARD_CAP_PCT * 100)
 
-    def test_each_scale_alone_unset_refuses(self):
+    def test_units_confirmed_ships_as_none_or_a_stamp(self):
+        text = (tl.PACKAGE / "moza.py").read_text(encoding="utf-8")
+        line = [s for s in text.splitlines() if s.startswith("UNITS_CONFIRMED =")]
+        self.assertEqual(len(line), 1)
+        value = line[0].split("=", 1)[1].strip()
+        self.assertTrue(value == "None" or value.startswith(('"', "'")), value)
+
+    def test_every_force_send_is_refused_while_a_scale_is_none(self):
+        with mock.patch.dict(moza.FULL_SCALE, {k: None for k in PLAN_SCALE}), \
+                mock.patch.object(moza, "PERIOD_RAW_PER_MS", None):
+            b = self.opened(moza.BenchBase)
+            for send in (lambda: b.periodic(1, "sine", "y", 5, 25, 200),
+                         lambda: b.spring(7, "x", 50, 10, 500),
+                         lambda: b.constant(2, "y", 10, 300),
+                         lambda: b.damper(3, "y", 50, 10, 500)):
+                with self.assertRaises(moza.ScaleUnset) as cm:
+                    send()
+                self.assertIn("full scale not set", str(cm.exception))
+            self.assertEqual(self.new_calls(), [])
+            self.assertFalse(b.started)
+
+    def test_each_scale_alone_none_refuses(self):
         for missing, send in (("magnitude", lambda b: b.periodic(1, "sine", "y", 5, 25, 200)),
                               ("period", lambda b: b.periodic(1, "sine", "y", 5, 25, 200)),
                               ("coefficient", lambda b: b.spring(7, "x", 50, 10, 500)),
                               ("saturation", lambda b: b.spring(7, "x", 50, 10, 500))):
-            scales = dict(TEST_SCALE)
-            period = TEST_PERIOD_RAW_PER_MS
+            scales, period = dict(PLAN_SCALE), 1
             if missing == "period":
                 period = None
             else:
@@ -129,15 +164,126 @@ class UnsetScales(Effects):
         self.assertEqual(len(self.lib.sent), 1)
 
 
-class Refusals(Effects):
-    """R2, R3 and the rest of check_command, with the scales set: refused before any DLL call."""
-    scales = TEST_SCALE
+class RawCeiling(Effects):
+    """R2's raw half (plan section 4.5 U2): the integer that would be sent is checked against
+    RAW_CEILING (a magnitude, a saturation) or 10000 (a coefficient), whatever FULL_SCALE holds."""
 
-    def assert_refused(self, send):
-        before = list(self.lib.calls)
-        with self.assertRaises(base.Refused):
-            send()
-        self.assertEqual(self.lib.calls, before)
+    def test_25_arrives_as_2500(self):
+        b = self.opened(moza.BenchBase)
+        b.periodic(1, "sine", "y", 25.0, 25, 200)
+        b.constant(2, "x", -25.0, 300)
+        b.spring(7, "y", 100, 25.0, 500)
+        sent = {s[0]: s[1] for s in self.lib.sent}
+        self.assertEqual(sent[606][1], 2500)
+        self.assertEqual(sent[604][1], -2500)
+        self.assertEqual(sent[607][3:7], [10000, 10000, 2500, 2500])
+
+    def test_a_magnitude_scale_of_32767_cannot_raise_the_force(self):
+        with mock.patch.dict(moza.FULL_SCALE, {"magnitude": 32767}):
+            b = self.opened(moza.BenchBase)
+            for pct in (25.0, 8.0):                 # raw 8,192 and 2,621
+                self.assert_refused(lambda: b.periodic(1, "sine", "y", pct, 25, 200))
+                self.assert_refused(lambda: b.constant(2, "y", pct, 300))
+                self.assert_refused(lambda: b.constant(2, "y", -pct, 300))
+            self.assertEqual(self.lib.sent, [])
+            b.periodic(1, "sine", "y", 7.0, 25, 200)
+            b.constant(2, "y", -7.0, 300)
+            sent = {s[0]: s[1] for s in self.lib.sent}
+            self.assertEqual(sent[606][1], 2294)
+            self.assertEqual(sent[604][1], -2294)
+
+    def test_a_saturation_scale_of_32767_cannot_raise_the_force(self):
+        with mock.patch.dict(moza.FULL_SCALE, {"saturation": 32767}):
+            b = self.opened(moza.BenchBase)
+            for pct in (25.0, 8.0):
+                self.assert_refused(lambda: b.spring(7, "y", 50, pct, 500))
+                self.assert_refused(lambda: b.damper(8, "y", 50, pct, 500))
+            self.assertEqual(self.lib.sent, [])
+            b.spring(7, "y", 50, 7.0, 500)
+            sent = {s[0]: s[1] for s in self.lib.sent}
+            self.assertEqual(sent[607][5:7], [2294, 2294])
+
+    def test_no_coefficient_arrives_above_10000(self):
+        b = self.opened(moza.BenchBase)
+        b.spring(7, "y", 100, 10, 500)
+        self.assertEqual([s[1][3:5] for s in self.lib.sent if s[0] == 607], [[10000, 10000]])
+        with mock.patch.dict(moza.FULL_SCALE, {"coefficient": 32767}):
+            self.assert_refused(lambda: b.spring(7, "y", 100, 10, 500))
+            self.assert_refused(lambda: b.damper(8, "y", 31, 10, 500))
+            b.spring(7, "y", 30, 10, 500)
+        coefficients = [v for s in self.lib.sent if s[0] == 607 for v in s[1][3:5]]
+        self.assertEqual(coefficients[-2:], [9830, 9830])
+        self.assertLessEqual(max(coefficients), 10000)
+
+    def test_the_ceiling_reads_the_integer_not_the_scale(self):
+        with mock.patch.object(moza, "RAW_CEILING", 1000):
+            self.assertEqual(moza.raw("magnitude", 10), 1000)
+            with self.assertRaises(base.Refused):
+                moza.raw("magnitude", 10.01)
+            with self.assertRaises(base.Refused):
+                moza.raw("saturation", -10.01)
+            self.assertEqual(moza.raw("coefficient", 100), 10000)
+
+
+class Gate(Effects):
+    """R42 (plan section 4.5 U3): MozaBase sends no effect while UNITS_CONFIRMED is None;
+    BenchBase is not held by it."""
+    units = None
+
+    def test_mozabase_refuses_periodic_and_spring_with_no_dll_call(self):
+        b = self.opened()
+        self.assert_refused(lambda: b.periodic(1, "sine", "y", 5, 25, 200), moza.UnitsUnconfirmed)
+        self.assert_refused(lambda: b.spring(7, "x", 50, 10, 500), moza.UnitsUnconfirmed)
+        self.assertEqual(self.new_calls(), [])
+        self.assertFalse(b.started)
+
+    def test_mozabase_sends_once_set(self):
+        b = self.opened()
+        with mock.patch.object(moza, "UNITS_CONFIRMED", "20261213-150000: found 10000"):
+            b.periodic(1, "sine", "y", 5, 25, 200)
+            b.spring(7, "x", 50, 10, 500)
+        self.assertEqual([s[0] for s in self.lib.sent if s[0] in (606, 607)], [606, 607])
+
+    def test_benchbase_sends_either_way(self):
+        for units in (None, "20261213-150000: found 10000"):
+            self.lib = CommandLib()
+            with mock.patch.object(moza, "UNITS_CONFIRMED", units):
+                b = self.opened(moza.BenchBase)
+                b.periodic(1, "sine", "y", 5, 25, 200)
+                b.spring(7, "x", 50, 10, 500)
+                b.constant(2, "y", 5, 300)
+                b.damper(3, "y", 50, 10, 500)
+            self.assertEqual([s[0] for s in self.lib.sent if s[0] in (604, 606, 607)],
+                             [606, 607, 604, 607], units)
+
+
+class Torque(Effects):
+    """BenchBase.torque(): SDK parameters 95 and 96 by MOZA's names, read (never written)."""
+
+    def test_reads_the_two_parameters_as_numbers(self):
+        b = self.opened(moza.BenchBase)
+        self.assertEqual(b.torque(), (-0.0076, 0.0014))
+        self.assertEqual(set(self.new_calls()), {"Moza_DeviceParameterFetchSync"})
+        self.assertEqual(self.lib.sent, [])
+
+    def test_not_listed_is_a_fault(self):
+        self.lib = CommandLib(extra={})
+        b = self.opened(moza.BenchBase)
+        with self.assertRaises(base.BaseFault):
+            b.torque()
+        self.assertEqual(self.new_calls(), [])
+
+    def test_benchbase_info_reads_the_bench_parameters_and_mozabase_does_not(self):
+        info = self.opened(moza.BenchBase).info()
+        for key, name in moza.BENCH_PARAMETERS:
+            self.assertEqual(info[key], EXTRA[name][1])
+        plain = self.opened().info()
+        self.assertFalse(set(k for k, _ in moza.BENCH_PARAMETERS) & set(plain))
+        self.assertNotIn("torque_x", info)
+
+
+class Refusals(Effects):
+    """R2, R3 and the rest of check_command: refused before any DLL call."""
 
     def test_R2_magnitude_and_saturation(self):
         b = self.opened(moza.BenchBase)
@@ -197,8 +343,7 @@ class Refusals(Effects):
 
 
 class Mapping(Effects):
-    """Our units to MOZA's fields, field by field, with the TEST scales (10000 = 100 %)."""
-    scales = TEST_SCALE
+    """Our units to MOZA's fields, field by field (10000 = 100 %; the axis fields of U7)."""
 
     def test_first_effect_starts_the_session_and_registers_its_slot(self):
         b = self.opened()
@@ -206,7 +351,7 @@ class Mapping(Effects):
         self.assertEqual(self.lib.sent, [
             (610, [2], True), (610, [1], True),             # guide section 4: reset, then start
             (603, [3, 3], True),                            # type 3 Square, index 3
-            (606, [3, 1250, 0, 0, 50, 300, 2 | 4, 0, 0], False),
+            (606, [3, 1250, 0, 0, 50, 300, 7, 0, 0], False),
             (609, [3, 1], False)])                          # start
         self.assertTrue(b.started)
 
@@ -215,7 +360,7 @@ class Mapping(Effects):
         b.periodic(1, "sine", "x", 5, 25, 500)
         n = len(self.lib.sent)
         b.periodic(1, "sine", "x", 6, 25, 500)
-        self.assertEqual(self.lib.sent[n:], [(606, [1, 600, 0, 0, 25, 500, 1 | 4, 0, 0], False),
+        self.assertEqual(self.lib.sent[n:], [(606, [1, 600, 0, 0, 25, 500, 7, 9000, 9000], False),
                                              (609, [1, 1], False)])
 
     def test_a_slot_that_changes_type_is_freed_and_registered_again(self):
@@ -229,11 +374,11 @@ class Mapping(Effects):
         b = self.opened(moza.BenchBase)
         b.spring(7, "x", 50, 10, 500)
         self.assertIn((603, [8, 7], True), self.lib.sent)
-        self.assertIn((607, [7, 0, 0, 5000, 5000, 1000, 1000, 0, 500, 1 | 4, 0, 0], False),
+        self.assertIn((607, [7, 0, 0, 5000, 5000, 1000, 1000, 0, 500, 7, 9000, 9000], False),
                       self.lib.sent)
         b.damper(8, "y", 100, 15, 400)
         self.assertIn((603, [9, 8], True), self.lib.sent)
-        self.assertIn((607, [8, 0, 0, 10000, 10000, 1500, 1500, 0, 400, 2 | 4, 0, 0], False),
+        self.assertIn((607, [8, 0, 0, 10000, 10000, 1500, 1500, 0, 400, 7, 0, 0], False),
                       self.lib.sent)
 
     def test_constant_fields_and_direction(self):
@@ -242,7 +387,7 @@ class Mapping(Effects):
         self.assertIn((603, [1, 4], True), self.lib.sent)
         self.assertIn((604, [4, -1000, 300, 0, 1, 1, 0, 0], False), self.lib.sent)
         b.constant(4, "x", 25, 300)
-        self.assertIn((604, [4, 2500, 300, 1, 0, 1, 0, 0], False), self.lib.sent)
+        self.assertIn((604, [4, 2500, 300, 1, 1, 1, 9000, 9000], False), self.lib.sent)
 
     def test_stop_stop_all_and_close(self):
         b = self.opened()
