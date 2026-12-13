@@ -231,7 +231,86 @@ reasoning that no capture has confirmed yet.
     once-a-second GPU-memory record with the frame capture (T684). The owner noticed that the menu's
     *Auto Detect* sets every quality group to Low `[told]`; it was not applied (the file the game wrote
     at the 7:13 AM quit still holds Medium `[seen]`). **Next:** one New Babbage session on these settings,
-    read with the indicator's capture and the GPU-memory record.
+    read with the indicator's capture and the GPU-memory record (played at 8:38 AM, read in the next two
+    entries).
+- **The DLSS indicator, read 2026-12-13 (the 8:38 AM session)** `[seen, the owner's Game Bar capture of
+  8:40:25 AM, lower left, read by the lead]`: "Render Preset: K", "DLSS v310.2.1 (default_nda) VK cubin:
+  fatbin HDR NGX (1920,1080 -> 3840,2160)", "AppID: 141959980 (0x876232c) custom_engine_generic",
+  "Autoexposure: OFF". So the game runs **the DLSS library it ships, 310.2.1**, not the newer copy the
+  driver holds (the research took that newer copy to be the likely one `[inferred then, now seen to be
+  wrong]`), with **preset K**, the lighter first-generation Transformer preset (not DLSS 4.5's heavier L
+  or M), at Performance, 1920x1080 to 3840x2160, through Vulkan, in HDR. K is one of the two presets the
+  cost above was worked out for (J, K), so the estimate of about 1.4 ms a frame over CNN stands. The
+  indicator was switched off again at 9:27 AM (`ShowDlssIndicator` read back 0) `[seen]`.
+- **The 8:38 AM session read, 2026-12-13 (T688): New Babbage the same as this morning, and the card's
+  memory near its limit everywhere but not run out there.** Settings unchanged (the run's own record:
+  DLSS, the Transformer model, Performance, Medium) `[seen]`. One run, 8:39 to 9:26 AM, 2,811 s: New
+  Babbage from the 8:40 AM spawn, a jump to Nyx and Levski, New Babbage again after a respawn at
+  9:05:52 AM, Port Tressler, New Babbage after another spawn about 9:24 AM, and a crash to desktop at
+  *Exit to Menu* `[seen, Game.log and the run]`.
+  - **At the same place, every run's seconds pooled** `[seen, the dashboard's reading]`: median frame
+    time, with the seconds and runs behind it. The verdicts are the group rule's (*What counts as a real
+    gain*), the sides chosen by state as in the morning's read.
+
+    | Place, situation | CIG TSR (Dec 11-12) | DLSS CNN (Dec 12) | This morning (6:11, 6:36 AM) | 8:38 AM |
+    | --- | --- | --- | --- | --- |
+    | New Babbage, on foot | 16.7 ms (864 s, 1 run), 1 % low 33.3 fps | 24.7 ms (67 s, 1 run) | 20.3 ms (2,489 s, 2 runs), 1 % low 24.9 | **21.3 ms** (951 s, 1 run), 1 % low 22.6 |
+    | New Babbage, in a seat | 22.4 ms (62 s, 1 run) | - | 23.5 ms (228 s, 2 runs) | 20.3 ms (155 s, 1 run) |
+    | Port Tressler, on foot | 25.9 ms (493 s, 1 run) | - | - | 24.7 ms (261 s, 1 run) |
+    | Port Tressler, in a seat | 25.9 ms (192 s, 1 run) | - | - | 24.7 ms (128 s, 1 run) |
+    | Levski, on foot | - | 22.4 ms (1,123 s, 2 runs) | - | 19.3 ms (312 s, 1 run) |
+    | Levski, in a seat | - | 23.5 ms (413 s, 2 runs) | - | 25.9 ms (173 s, 1 run) |
+    | Nyx Gateway (Stanton side), in a seat | 16.7 ms (245 s, 1 run) | - | - | 17.5 ms (222 s, 1 run) |
+    | No place, in a seat | 14.4 ms (633 s, 2 runs) | 15.1 to 15.9 ms (5 runs) | 15.9 ms (236 s, 1 run) | 13.1 ms (454 s, 1 run, another ship) |
+
+    - **New Babbage on foot: the same as this morning** (+5 % against noise of 5 %: no gain or loss
+      shown); against the one CIG TSR run still +28 %, "loss shown", one run on each side, as in the
+      morning's read. In a seat there: 22.4 to 20.3 ms against TSR (-9 %, noise 9 %): no gain shown.
+    - **Within this one session, on identical settings,** New Babbage on foot read 18.4 ms for its first
+      255 s (8:40 to 8:44 AM), 22.4 ms for 600 s after the 9:05 AM respawn and 28.6 ms for its last 96 s;
+      two-minute steps from 17.5 to 28.6 ms. That spread is wider than the gap to the one TSR run.
+    - **Port Tressler reads the same under DLSS as under TSR** (25.9 to 24.7 ms, -5 %, no gain shown). The
+      group rule prints "loss shown" for *Stanton stations, on foot* against this morning and against
+      DLSS CNN (16.7 to 24.7 ms): that pools Port Tressler now against MIC-L5 before, two stations, not a
+      setting.
+    - Levski on foot -14 % against noise of 14 % (one run after: not enough samples); the rest moved by a
+      step or two of the reading's 5 % bands, each on one run.
+  - **GPU memory, the first record** `[seen, NVML once a second; "used" is the whole card: the game, the
+    desktop and the dashboard's window]`:
+    - From the spawn on, the card sat at 86 to 94 % of its total in every minute but one (96 %, the seat
+      stretch below), wherever the game was (median 91 % over the run). Just after the crash, with the game gone, 16 to 18 % was in use, so the game
+      itself held about three quarters of the card `[inferred: the other programs taken as steady]`.
+    - Near full (95 % of the total or more): 58 of 2,811 s. 50 of them in one stretch, 8:44:46 to
+      8:45:36 AM, in a seat at New Babbage on entering a ship in the hangar (peak 98 %; the frames there
+      19.3 ms median, no slower than the city on foot); 6 s in a seat at Levski; 2 s on foot at New
+      Babbage, at the 9:05:52 respawn's load. New Babbage on foot: median 90 %, peak 95 %, 2 of 951 s
+      near full.
+    - **The worst seconds:** of the run's 29 (the 1 % with the longest frames), 3 were near full, all in
+      the first 13 s of that seat stretch, frames of 290 to 764 ms as the ship was entered. Of the other
+      26, 20 came at loads (the join, the respawns at 9:05:52 and 9:24:30, the jump at 8:55, the arrivals
+      at Levski at 9:00 and at Port Tressler at 9:19, another seat entry at 9:16), with the memory at 50
+      to 95 %, and 6 were single hitches of 315 to 570 ms in the city, the station and a seat, at 87 to
+      94 %.
+    - **Does New Babbage run the card out? Not on this record.** Its slowest stretch on foot (9:05 to
+      9:10 AM, 24.7 to 25.9 ms) ran at 89 to 92 %, its fastest (8:42 to 8:44 AM, 17.5 ms) at 87 to 91 %.
+      Frame time there rises a little with the memory (19.3 ms under 85 %, 23.5 ms at 92 to 95 %, 153 s),
+      but those bands mix the fast first visit with the slow later ones `[inferred]`. What the record
+      cannot show: "used" never passes the total, so memory spilling into system memory would show only as
+      frame time climbing with the memory, which it does weakly here `[inferred]`.
+  - **The crash** `[seen, the game's crash report, 9:26:06 AM]`: an access violation in the game's own
+    code during the entity reset at *Exit to Menu* (owner: the entity-system team); "Is GPU crash: No",
+    "Is out of video memory: No", "Is out of system memory: No". The game's own statistics for the
+    session: whole frame 47.8 fps on average (20.9 ms), main thread 61.1 fps (16.4 ms); the morning's
+    crash report gave 51.9 and 68.5.
+  - **Read** `[inferred]`: one session, no verdict. New Babbage reads about 20 to 22 ms on these
+    settings and swings from 17.5 to 28.6 ms within a session with nothing changed; the card's memory is
+    near its limit in every place but did not run out in the city, and the worst seconds are loads. Nothing
+    here points to a setting as the cause; the one TSR run at New Babbage stays the only reading at 16.7 ms.
+  - **Options for the owner** (nothing changed): (1) keep the settings, recommended: no cost of theirs is
+    shown and the picture is the owner's choice; (2) the CNN model for one New Babbage session: saves
+    about 1.4 ms a frame and about 110 MB `[worked out above]`, about 7 % at 21 ms, under the 10 % a real
+    gain needs and inside the city's own swing, so one session would hardly settle it; (3) CIG TSR for
+    one New Babbage session, the only state with a 16.7 ms reading there, at the cost of DLSS's picture.
 
 ## Rules for this work
 
