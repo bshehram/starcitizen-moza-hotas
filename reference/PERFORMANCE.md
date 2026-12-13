@@ -18,7 +18,7 @@ reasoning that no capture has confirmed yet.
 
 ## Where it stands
 
-*Kept current. Last change: 2026-12-12.*
+*Kept current. Last change: 2026-12-13.*
 
 - **Done:** the tools are installed; the game's settings and logs are read (below). The reading
   helper and the automatic capture are built and live (the dashboard's switch on since 2026-12-11).
@@ -148,6 +148,67 @@ reasoning that no capture has confirmed yet.
 - **Settled, the owner's decision (2026-12-12, about 7:48 PM): Performance, Transformer, Medium across the board, and High for the settings that offer only Low and High.** The owner tried Auto and High textures in the 7:29 to 7:47 PM session and adjusted the settings in the menu. `Game.log` `[seen]`: the session started with `Upscaling` 1 (Auto) at scale factor **0.50 (1920x1080)**, so Auto is Performance at this 4K output; Quality (0.67, 2560x1440) from 7:42 to 7:45 PM, then 0.50 again. The file the game rewrote at the 7:47 PM quit `[seen]`: `Upscaling` 4 (Performance), `UpscalingModel` 1 (Transformer), `UpscalingTechnique` 2 (DLSS), `SysSpec` 2 with every group at 2 (Medium; `SysSpec_TextureQuality` back to 2) but `SysSpec_TextureFiltering` 3 and `SysSpec_TextureGround` 3 (High), the three film effects 0, `FOV` 49, `WindowMode` 2. **These are the settings now**; further changes only on the owner's word (step 7 of *The order after the baseline*: the owner is content). The 7:29 PM run holds more than one settings state and is not read as a step.
 - **Correction (2026-12-12, about 7:50 PM): FOV 49 most likely never took effect.** The owner: the graphics menu still showed FOV **85**, and "that was the lowest setting" `[told]`. The game's settings defaults (`Data\Libs\Config\Profiles\default\attributes.xml` in `Data.p4k`) define `FOV` as `cl_fov` with default 55.0, beside `FOV - Combat` (`cl_fovCombat`, 55) and `FOV - Social` (`cl_fovSocial`, 45) `[game]`; 55 vertical at 16:9 is 85.6 degrees horizontal `[worked out]`, so the menu shows the horizontal angle and its lowest step is the default. The file's 49 is under that floor: the game keeps it in the file and writes it back at each quit, but runs at its minimum `[inferred from the owner's reading]`. So the "film effects + FOV" step of the afternoon measured the film effects alone, and the owner's "little difference" with the FOV is explained. The earlier lines here that call FOV 49 held or ran rest on the file only; the FOV of about 78 horizontal that the owner wanted is below what the game allows on this screen.
   The `FOV` entry was then **deleted** from `attributes.xml` on the owner's word ("can we just delete our entry and so it uses the defualt", about 7:50 PM), with the game closed and a dated copy `attributes.2026-12-12-1950.before-fov-entry-removed.xml` kept; the game falls back to its default 55.0 and may write it back at its next quit `[inferred]`. A run with no `FOV` entry reads a different settings state in `frames compare`, the same picture as before.
+- **This morning's frame rate, read 2026-12-13 (T682): worse at New Babbage only, and not shown to come
+  from a setting.** The owner, about 7:15 AM: the frame rate was bad this morning, and they wonder
+  whether the Transformer model suits this GPU `[told]`. Two sessions, the first on the settled
+  settings: 6:11 to 6:35 AM, which ended in a crash to desktop at New Babbage, and 6:36 to 7:13 AM,
+  both mostly at New Babbage (the hangar, a shop, the fabricator), with MIC-L5 early in the first.
+  - **The settings the game ran with** `[seen]`: the game's crash handler saved its settings at 6:36 AM
+    (`%LOCALAPPDATA%\Star Citizen\Crashes\cvar.dump`): DLSS (`r.TSR.Technique` 2), the Transformer
+    model (`r.TSR.UpscalingModel` 1), Performance (`r.TSR.UpscalingPreset` 4), every quality group
+    Medium but Texture Filtering and Ground Textures High, the Medium texture pool (2,300 MB, mip bias
+    0.5), the three film effects off. Both sessions' logs: "DLSS initialized successfully" and scale
+    factor 0.50 (1920x1080). The file the game rewrote at the 7:13 AM quit holds the same, with `FOV` 55
+    written back by the game. The game ran its default field of view in every run since 2026-12-12 (the
+    49 was under the menu's floor), so the FOV is no difference between the states below `[inferred]`.
+  - **By group, every run's seconds pooled** `[seen, the dashboard's reading]`: the median frame time,
+    with the seconds and runs behind it, by the rules of *What counts as a real gain*, the sides chosen
+    by state rather than by the two newest (`frames compare` alone compares only this morning's two
+    runs, which differ in the file's `FOV` line only). "-": under a minute.
+
+    | Group, situation | CIG TSR (Dec 11-12) | DLSS CNN, film effects on | DLSS CNN, film effects off | DLSS Transformer (Dec 12, 7:13 PM) | This morning |
+    | --- | --- | --- | --- | --- | --- |
+    | Stanton cities (New Babbage), on foot | 16.7 ms (864 s, 1 run) | 24.7 ms (67 s, 1 run, just after a crash respawn) | - | - | **20.3 ms** (2,489 s, 2 runs) |
+    | Stanton cities (New Babbage), in a seat | 22.4 ms (62 s, 1 run) | - | - | - | 24.7 ms (256 s, 2 runs) |
+    | Stanton stations, on foot | 25.9 ms (493 s, 1 run, Port Tressler) | 16.7 ms (210 s, 1 run) | 16.7 ms (1,474 s, 3 runs) | 15.9 ms (484 s, 1 run) | 16.7 ms (383 s, 1 run, MIC-L5) |
+    | Stanton stations, in a seat | 19.3 ms (391 s, 1 run) | 17.5 ms (357 s, 1 run) | 17.5 ms (653 s, 3 runs) | - | 17.5 ms (84 s, 1 run) |
+    | No place, in a seat | 14.4 ms (633 s, 2 runs) | 15.9 ms (1,555 s, 2 runs) | 15.1 ms (616 s, 3 runs) | - | 15.9 ms (236 s, 1 run) |
+
+    - **New Babbage on foot: a loss shown** against the one run there under CIG TSR: 16.7 to 20.3 ms
+      (+22 %; about 57 to 47 frames a second), the 1 % low 33.3 to 24.9 fps; with no ship channel open
+      on both sides (walking the city) 16.7 to 21.3 ms (+28 %; 810 s, 872 s). In two-minute steps the
+      TSR run read 16.7 ms in six of its seven; this morning read 17.5 to 24.7 ms, and 22.4 to 24.7 ms
+      from 7:02 AM to the quit (about 38 to 45 frames a second). Both sides read GPU-bound (80 % of the
+      time before, 84 and 86 % this morning), capped 0 %. In a seat there: 22.4 to 24.7 ms (+10 %, one
+      minute before).
+    - **MIC-L5, the same morning, read as in every DLSS run before** (on foot 16.7 ms, 1 % low 31.8;
+      in a seat 17.5 ms), and the Transformer's own session of 2026-12-12 read 15.9 ms on foot there:
+      no cost of the Transformer model shows at that station, within the reading's 5 % step.
+    - **What it cannot show:** the TSR run at New Babbage is one run, three settings away (the
+      technique, the model, the film effects), at another hour, doing something else (walking the city
+      against unloading in a hangar, a shop and the fabricator); New Babbage has no run under DLSS CNN
+      but 67 s after a crash. The only other city measured, Levski under DLSS CNN on 2026-12-12, read
+      20.3 and 23.5 ms on foot (the table of the private note), a different system and group.
+  - **The crash** `[seen, the game's crash report]`: an access violation inside the game's own code;
+    the report says "Is GPU crash: No", "Is out of video memory: No", "Is out of system memory: No".
+    Not a GPU, driver or memory fault by the game's own account.
+  - **Outside the game** `[seen, Windows' System and Application logs, the evening before to 7:20 AM]`:
+    no display-driver reset, hardware error or unexpected power event; the PC was shut down at 8:20 PM
+    and started fresh at 6:10 AM; the only update was an antivirus signature at 6:20 AM, with no scan;
+    the GPU driver is the one the game's log named on 2026-12-11. An editor with a Claude session was
+    open from 6:48 AM, inside the second session (against the rule below), and did light work from 6:49
+    to 6:52 AM; the first session, without it, read as slow. No record of GPU memory, clock or power
+    exists for these sessions: the stats panel keeps no history and the frame rows carry no GPU
+    telemetry.
+  - **Read** `[inferred]`: the bad frame rate was New Babbage, the heaviest place in these runs. The
+    settings are not shown to be its cause: the Transformer model shows no cost at MIC-L5, measured
+    the same morning, and if its cost is fixed per frame (the upscaler's work follows the output size,
+    not the scene), a cost too small to show there could not add the 3.6 ms seen at New Babbage. Two things the data cannot rule out: GPU memory running over at New Babbage alone
+    (the menu showed 9.0 GB of the recommended 9.3 at these settings on 2026-12-12, 7:14 PM, and no
+    reading exists for this morning), and the city's load at that hour.
+  - **What would settle it:** a session at New Babbage with the model back on CNN (one attribute,
+    `UpscalingModel` 0), doing the same things, read against this morning by `frames compare`; and a
+    per-second GPU memory reading during play (the stats panel shows it live; nothing records it).
 
 ## Rules for this work
 
