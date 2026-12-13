@@ -2,9 +2,9 @@
   "_meta": {
     "build": "4.10.201.48085",
     "change": "13220821",
-    "generated": "2026-12-12",
-    "generator": "2e193f9a9548",
-    "inputs": "1e84e7e24c20",
+    "generated": "2026-12-13",
+    "generator": "d30cc8c1c6e3",
+    "inputs": "447e2d8848f7",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in ores.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",

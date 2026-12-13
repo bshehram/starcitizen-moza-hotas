@@ -4655,7 +4655,8 @@ MINING_LOOKUP = (
     'the sets to change to when a rock reads '
     'impossible, in order, each listed only if it reaches further than the fitted set and every set before it, with '
     '`ratio` = its reach (fired, when `fire` names modules to fire) over the fitted set\'s: how much heavier a rock '
-    'it breaks. `gadget` names the gadget on the ores where the laser keeps under `rule.gadget.under` of its power, '
+    'it breaks; since Dec 13, 2026 also only if that `ratio` is 1.05 or more (a smaller gain is noise). `gadget` '
+    'names the gadget on the ores where the laser keeps under `rule.gadget.under` of its power, '
     'as the last resort: `with` is the last rung of `harder` (fired; the fitted set when none is listed) and '
     '`ratio` its reach with the gadget on the rock over the fitted set\'s. `computed` is the first set of the fitted '
     'one and the hand file\'s rungs that reaches `target_mass`. An ore mined by hand or with a ground vehicle has '
@@ -4686,6 +4687,7 @@ MINING_HAND_KEYS = ('laser', 'default', 'harder', 'trip', 'gadget', 'gadget_unde
 MINING_FILE_KEYS = ('laser', 'rules', 'gadget', 'gadget_under', 'target_mass', 'mass_proven', 'tools', 'flown')
 MINING_RULE_KEYS = ('default', 'harder')
 MINING_RULE_OPTIONAL = ('trip',)
+MINING_RUNG_MIN = 1.05   # a rung is listed only at this ratio over the fitted set or more (T689, Dec 13, 2026)
 # `tools` (plan T657 5.2): one entry per rock class, each with the keys it must have; `hand_first` beside them.
 MINING_TOOL_KEYS = {'ship': ('name', 'record'), 'vehicle': ('name', 'record', 'laser', 'low_power'),
                     'hand': ('name', 'record', 'head')}
@@ -5110,7 +5112,12 @@ def mining_rule(R, thin, laser, modules, params, hand, gadget_resistance=None):
     hardest ores, DECISIONS PG-28). `setup` is the fitted set's figures. `harder` lists, in the hand file's order,
     each rung whose best reach (fired, if it has an active module) is over the fitted set's always-on reach and over
     every rung listed before it, with `ratio` = that reach / the fitted set's (null when the fitted set's is 0); a
-    rung equal to the fitted set never reaches further, so it is not listed. `gadget` is the last resort
+    rung equal to the fitted set never reaches further, so it is not listed. Since Dec 13, 2026 (T689, DECISIONS
+    PG-28's amendment) a rung is also listed only when its `ratio`, as the table rounds it, is at least
+    `MINING_RUNG_MIN` (1.05): a gain under 5 % is noise in a reach not proven in play, and the dashboard prints the
+    ratio to one decimal, where it would read "1.0 times as heavy" (Laranite's Overrun + Deluge, x1.0025). A rung
+    left out for it moves neither the reach the next rung must beat nor the gadget's `with`. With the fitted set's
+    reach 0 (`ratio` null) the old test alone holds. `gadget` is the last resort
     {name, ratio, with} when the laser keeps under `gadget_under`, else null: `with` names the last listed rung (the
     fitted set when none is listed) and `ratio` is its best reach with the gadget's resistance factor on the rock,
     over the fitted set's. `computed` walks the fitted set and then every rung of `harder` at `target_mass`: the
@@ -5124,10 +5131,10 @@ def mining_rule(R, thin, laser, modules, params, hand, gadget_resistance=None):
     ladder = [base] + [mining_setup(R, thin, p, laser, modules, params) for p in hand['harder']]
     harder, top, last = [], base['reach'], base
     for c in ladder[1:]:
-        if _best(c) > top:
+        ratio = round(_best(c) / base['reach'], 2) if base['reach'] else None
+        if _best(c) > top and (ratio is None or ratio >= MINING_RUNG_MIN):
             top, last = _best(c), c
-            harder.append({'modules': c['modules'], 'ratio': round(_best(c) / base['reach'], 2) if base['reach'] else None,
-                           'fire': c['fire']})
+            harder.append({'modules': c['modules'], 'ratio': ratio, 'fire': c['fire']})
     gadget = None
     if hand['gadget'] is not None and gadget_resistance is not None and kept < hand['gadget_under']:
         g = mining_setup(R, thin, last['modules'], laser, modules, params, 1 + gadget_resistance / 100.0)

@@ -1423,6 +1423,23 @@ last resort with the set its `with` names ("Last resort: a Sabir on the rock, wi
 `reference/mining.hand.json`; plan T657 (`.claude/scbot/notes/T657/PLAN.md`, git-ignored); [`STATE.md`][state],
 "Mining modules".
 
+**PG-28, amended Dec 13: Overrun + Deluge, the pair the user crafts, and no rung under 1.05.** On Dec 13, at
+about 9:45 AM, on T686's finding that two Deluge reach further than two Overrun on the eight rung ores, the user
+chose the module pair to craft for the Golem Teach's Special's crafted Pitman: one Overrun and one Deluge, not two
+Overrun and not two Deluge [told]. At about 9:54 AM they answered that the trip set follows the modules crafted:
+"Yes, Overrun + Deluge" [told]. So the Pitman's rule in `reference/mining.hand.json` has `harder` [Overrun +
+Deluge, two Surge] and `trip` Overrun + Deluge (T689). The mixed pair's reach [worked out, the model not proven in
+play] lies between two Overrun's and two Deluge's on every ship ore but Lindinium, where it is the furthest of the
+three (2.09 times two Rieger-C3's, against 2.08 and 2.03); on the eight rung ores it breaks a rock 1.11 to 1.43
+times as heavy as two Rieger-C3 (two Overrun: 1.04 to 1.38); on Quantainium, Riccite and Savrilium it reaches 0.96
+to 0.97 times what two Overrun did, the decision's cost on the trip. Over the trip pair, two Surge, fired, now
+break 1.55 to 1.65 times as heavy, and the Sabir on top 2.86 to 3.22. In the same change, Claude's choice (T689's
+lead): `build_reference.py` lists a rung only when its ratio over the fitted set, as the table rounds it, is 1.05
+or more (`MINING_RUNG_MIN`). Without it Laranite would list Overrun + Deluge at x1.0025, which the page, printing
+the ratio to one decimal, words "1.0 times as heavy": a gain under 5 % is noise in a reach not proven in play. It
+leaves out that rung alone; under the old rule it would have left out Taranite's two Overrun (1.04). *Source:*
+`.claude/scbot/notes/T689/` (git-ignored: the figures, and the same formulas coded apart, `indep.py`).
+
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen

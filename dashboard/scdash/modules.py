@@ -9,18 +9,19 @@ an ore mined by hand or with a ground vehicle the vehicle the user owns for it (
 PLAN 6.5).
 
 The user's rule since Dec 12, 2026 (DECISIONS PG-28, plan T657; PG-26's Rieger-C3 + Focus III before
-it): two Rieger-C3 on every ship ore, and two Overrun on the four hardest, fitted for a trip to them
-(the entry's `trip`); when a rock reads impossible, the harder rungs in the table's order (two Overrun,
-always on, where they reach further than the fitted pair, then two Surge, fired); the Sabir on the rock
+it; amended Dec 13): two Rieger-C3 on every ship ore, and one Overrun + one Deluge on the four
+hardest, fitted for a trip to them (the entry's `trip`; two Overrun until Dec 13); when a rock reads
+impossible, the harder rungs in the table's order (one Overrun + one Deluge, always on, listed where
+they reach at least 1.05 times as far as the fitted pair, then two Surge, fired); the Sabir on the rock
 as the last resort, on top of the last rung (the gadget's `with`). The builder works the rule out from
 `mining.hand.json`; this module only reads and cuts what the table says.
 
-`block(ref, ore)` gives the page's block for one ore (T544 PLAN 6.4; Lindinium's, as the table of Dec 12
+`block(ref, ore)` gives the page's block for one ore (T544 PLAN 6.4; Lindinium's, as the table of Dec 13
 has it):
 
-    {"mode": "ship", "setup": ["Overrun", "Overrun"], "reach": null,
-     "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.66, "fire": ["Surge", "Surge"]}],
-     "gadget": {"name": "Sabir", "ratio": 2.87, "with": ["Surge", "Surge"]}}
+    {"mode": "ship", "setup": ["Overrun", "Deluge"], "reach": null,
+     "harder": [{"modules": ["Surge", "Surge"], "ratio": 1.65, "fire": ["Surge", "Surge"]}],
+     "gadget": {"name": "Sabir", "ratio": 2.86, "with": ["Surge", "Surge"]}}
 
 and with a laser of one slot (as the Hofstede-S1's rule of PG-24 was):
 
