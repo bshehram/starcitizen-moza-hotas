@@ -20,7 +20,8 @@ in-game.
 **Folder docs** — each subfolder has its own README with the detail for what lives there:
 [`diagrams/`](diagrams/README.md) · [`cards/`](cards/README.md) ·
 [`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
-[`prompts/`](prompts/README.md) · [`dashboard/`](dashboard/README.md).
+[`prompts/`](prompts/README.md) · [`dashboard/`](dashboard/README.md) ·
+[`cockpit/`](cockpit/README.md).
 
 The repo also holds **SC Dashboard**, a side-screen companion for any Star Citizen player on
 Windows, MOZA rig or not: see [SC Dashboard](#sc-dashboard) below, and
@@ -360,12 +361,14 @@ reference/          action catalog read from the game files (v4.10) + an HTML bi
 tools/              regeneration and validation scripts (run from the project root)
 dashboard/          SC Dashboard: a side-screen companion that reads the game's log (Windows, Python 3)
 prompts/            the role prompts and settings behind the Claude crew setup
+cockpit/            the AB6 base's "Star Citizen" preset from MOZA Cockpit, and how to check and install it
 ```
 
 Each folder above has its own README with the details:
 [`diagrams/`](diagrams/README.md) · [`cards/`](cards/README.md) ·
 [`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
-[`dashboard/`](dashboard/README.md) · [`prompts/`](prompts/README.md). (You'll also see `CLAUDE.md`
+[`dashboard/`](dashboard/README.md) · [`prompts/`](prompts/README.md) ·
+[`cockpit/`](cockpit/README.md). (You'll also see `CLAUDE.md`
 files scattered through the repo, and a `SCBOT.md` at the root — those are working notes
 and my session brief for the Claude AI assistant, and aren't needed by human readers.)
 

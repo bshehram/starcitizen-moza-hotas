@@ -1,0 +1,4 @@
+# MOZA Cockpit writes its presets with LF, and tools/cockpit_preset.py copies them byte for byte.
+# Keep git from turning the tracked preset into CRLF on a Windows checkout (core.autocrlf is true
+# here), or the repo's copy would never equal Cockpit's. tools/test_cockpit_preset.py checks the rule.
+*.preset text eol=lf

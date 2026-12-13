@@ -85,6 +85,44 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   binding's mode differing both ways, and the counts line as the dashboard's `parse_validator` reads
   it; `VALIDATE_TOOL` names another copy of the script, so the tests of the 2026-12-08 rule can be
   seen failing on the one of `72beb83`).
+- **`cockpit_preset.py` keeps the AB6's "Star Citizen" preset of MOZA Cockpit in the repo** (T704,
+  2026-12-13; the design is T702's, `.claude/scbot/notes/T702/RECOMMENDED.md` §7, requirements CP-R1
+  to CP-R8 in its `briefs/preset.md`). The tracked file is `../cockpit/MOZA_AB6_Star_Citizen.preset`;
+  what it is, the three places that must agree, the routines and the traps are in
+  [`../cockpit/CLAUDE.md`](../cockpit/CLAUDE.md). Standard library only.
+  - **`check [--base]` writes nothing anywhere** (`--base` imports `ffb/scffb/moza.py` with
+    `sys.dont_write_bytecode` and uses only `MozaBase.open`, `sdk.parameters`, `sdk.read` and
+    `close`; every value is collected before anything is printed, because MOZA's SDK session points
+    standard output at the null device). Statuses and exit codes are in the script's docstring:
+    `PRESET-DIFF`, `DEVICE-FILE-DIFF`, `BASE-DIFF`, `NO-REPO-FILE`, `NO-PRESET`, `NOT-LOADED`,
+    `IDLE-AT-START` exit 1; `NOT-ON-BASE` is one counted line, and `NOTE` lines change nothing.
+    Values compare as numbers (`[75]`, `75`, `75.0`; false and true as 0 and 1), lists element by
+    element, `date` never. One exception, against the base only (the lead's ruling, T704): a
+    `Main_VariablePointCurve_*` list is [N, x1, y1, ... xN, yN] and then padding **[inferred]**, so
+    the same N and points with other padding is a `NOTE`, and a changed point or N a `BASE-DIFF`.
+  - **No hardware id, account name or profile path in any output:** device files are "device file
+    1", bases in `lastLoadPresets.json` "base 1", Cockpit's folder `Documents\MOZA Cockpit 2.0`,
+    error texts lose any hex run of 12 or more characters (`masked`), and an `OSError` prints its
+    text without its file name.
+  - **`pull` and `install` go through one fence** (`fence`): strict JSON (no NaN or Infinity), an
+    object, `AB6` in `devices`, no top-level key outside the twelve of `TOP_KEYS`, `name` and
+    `uuid` strings, and only numbers, booleans and lists of them inside `device_params` and
+    `telemetry_params`. Both write through a temporary file in the target's folder and a rename,
+    and read the file back.
+  - **`install` is a trial routine:** never run it against the real Cockpit folder without the
+    user's OK at the time. It refuses without `--yes`, while `moza cockpit.exe` or
+    `cockpit-native.exe` runs (`tasklist`; a list it cannot read refuses too), without an index
+    entry for the repo file's uuid, and when the library's file is missing; it backs that file up
+    under `%LOCALAPPDATA%\scbot-cockpit\backup\<yyyymmdd-hhmmss>\` first. The process list and the
+    backup root are arguments of `cmd_install`, for the tests.
+  - Tests: `python tools/test_cockpit_preset.py` (about a second), on the invented
+    `cockpit_preset_fixture/` (its `.gitattributes` keeps the bytes as written); no real id in it,
+    keep it that way. Two tests read the tracked files: the watched-settings table of
+    `../cockpit/CLAUDE.md` against the tracked preset (14 rows; skipped without the preset), and
+    the preset's LF rule. `COCKPIT_TOOL` names another copy of the script, for a mutation run: 41
+    tests on 2026-12-13, and 21 of 22 hand mutations of the rules caught; the one left (the curve
+    rule not comparing N) is equivalent, since curves with another N have point lists of another
+    length (the script is `.claude/scbot/notes/T704/mutate.py`, git-ignored).
 - **`regen_cards.py` rebuilds [`../cards/`](../cards/CLAUDE.md)** from the art in
   [`../diagrams/`](../diagrams/CLAUDE.md) plus binding tables embedded in the script. Key rules:
   - The cards are **not auto-derived from [`../MOZA.xml`](../MOZA.xml)**. When a binding changes,

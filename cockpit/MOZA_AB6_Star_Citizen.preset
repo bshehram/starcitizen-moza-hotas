@@ -1,0 +1,855 @@
+{
+  "date": "1797201742",
+  "device_params": {
+    "Main_CtrlModeSet": [
+      2
+    ],
+    "Main_DynamicConditionForceEnable_Aileron": [
+      1
+    ],
+    "Main_DynamicConditionForceEnable_Elevator": [
+      1
+    ],
+    "Main_SoftwareAutoPilotAirbusSidestickLock": [
+      0
+    ],
+    "Main_SoftwareAutoPilotEnable": [
+      1
+    ],
+    "Main_SoftwareAutoPilotFollowForceCoefficient_X": [
+      50
+    ],
+    "Main_SoftwareAutoPilotFollowForceCoefficient_Y": [
+      50
+    ],
+    "Main_SoftwareAutoPilotFollowForceTransitionZone_X": [
+      50
+    ],
+    "Main_SoftwareAutoPilotFollowForceTransitionZone_Y": [
+      50
+    ],
+    "Main_SoftwareAutoPilotFollowRatio_X": [
+      100
+    ],
+    "Main_SoftwareAutoPilotFollowRatio_Y": [
+      100
+    ],
+    "Main_SoftwareAutoTrimCompenRatio_X": [
+      100
+    ],
+    "Main_SoftwareAutoTrimCompenRatio_Y": [
+      100
+    ],
+    "Main_SoftwareAutoTrimEnable": [
+      1
+    ],
+    "Main_SoftwareAutoTrimFollowRatio_Neg_X": [
+      100
+    ],
+    "Main_SoftwareAutoTrimFollowRatio_Neg_Y": [
+      100
+    ],
+    "Main_SoftwareAutoTrimFollowRatio_Pos_X": [
+      100
+    ],
+    "Main_SoftwareAutoTrimFollowRatio_Pos_Y": [
+      100
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex1_Neg_X": [
+      20
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex1_Neg_Y": [
+      20
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex1_Pos_X": [
+      20
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex1_Pos_Y": [
+      20
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex2_Neg_X": [
+      40
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex2_Neg_Y": [
+      40
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex2_Pos_X": [
+      40
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex2_Pos_Y": [
+      40
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex3_Neg_X": [
+      60
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex3_Neg_Y": [
+      60
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex3_Pos_X": [
+      60
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex3_Pos_Y": [
+      60
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex4_Neg_X": [
+      80
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex4_Neg_Y": [
+      80
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex4_Pos_X": [
+      80
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex4_Pos_Y": [
+      80
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex5_Neg_X": [
+      100
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex5_Neg_Y": [
+      100
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex5_Pos_X": [
+      100
+    ],
+    "Main_SoftwareAutoTrimTrimToActualNonlinear_AxisYIndex5_Pos_Y": [
+      100
+    ],
+    "Main_SoftwareFixedOrMobile": [
+      0
+    ],
+    "Main_SpringTorqueNolineardeadband_Dead_Zone_Neg_X": [
+      0
+    ],
+    "Main_SpringTorqueNolineardeadband_Dead_Zone_Neg_Y": [
+      0
+    ],
+    "Main_SpringTorqueNolineardeadband_Dead_Zone_Pos_X": [
+      0
+    ],
+    "Main_SpringTorqueNolineardeadband_Dead_Zone_Pos_Y": [
+      0
+    ],
+    "Main_SpringTorqueNolineardeadband_InputBoundary_Neg_X": [
+      100
+    ],
+    "Main_SpringTorqueNolineardeadband_InputBoundary_Neg_Y": [
+      100
+    ],
+    "Main_SpringTorqueNolineardeadband_InputBoundary_Pos_X": [
+      100
+    ],
+    "Main_SpringTorqueNolineardeadband_InputBoundary_Pos_Y": [
+      100
+    ],
+    "Main_SpringTorqueNolineardeadband_OutputBoundary_Neg_X": [
+      100
+    ],
+    "Main_SpringTorqueNolineardeadband_OutputBoundary_Neg_Y": [
+      100
+    ],
+    "Main_SpringTorqueNolineardeadband_OutputBoundary_Pos_X": [
+      100
+    ],
+    "Main_SpringTorqueNolineardeadband_OutputBoundary_Pos_Y": [
+      100
+    ],
+    "Main_Steer_AdvancedSettingEnable": [
+      0
+    ],
+    "Main_Steer_AllStrengthCoefficient": [
+      100
+    ],
+    "Main_Steer_DampAdvancedSetting_axisX_neg": [
+      100
+    ],
+    "Main_Steer_DampAdvancedSetting_axisX_pos": [
+      100
+    ],
+    "Main_Steer_DampAdvancedSetting_axisY_neg": [
+      100
+    ],
+    "Main_Steer_DampAdvancedSetting_axisY_pos": [
+      100
+    ],
+    "Main_Steer_DampCoefficient": [
+      40
+    ],
+    "Main_Steer_FricAdvancedSetting_axisX_neg": [
+      100
+    ],
+    "Main_Steer_FricAdvancedSetting_axisX_pos": [
+      100
+    ],
+    "Main_Steer_FricAdvancedSetting_axisY_neg": [
+      100
+    ],
+    "Main_Steer_FricAdvancedSetting_axisY_pos": [
+      100
+    ],
+    "Main_Steer_FricCoefficient": [
+      10
+    ],
+    "Main_Steer_GameForceFeedbackCoefficient": [
+      100
+    ],
+    "Main_Steer_HardwareBlanceAutoBalance": [
+      1
+    ],
+    "Main_Steer_HardwareBlanceButtonBind_Lwd": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceButtonBind_NoseDown": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceButtonBind_NoseUp": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceButtonBind_Recenter": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceButtonBind_Rwd": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceButtonBind_Trim": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceEnable": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceLimit_Down": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceLimit_Left": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceLimit_Right": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceLimit_Up": [
+      0
+    ],
+    "Main_Steer_HardwareBlanceSpeed": [
+      20
+    ],
+    "Main_Steer_InertiaAdvancedSetting_axisX_neg": [
+      100
+    ],
+    "Main_Steer_InertiaAdvancedSetting_axisX_pos": [
+      100
+    ],
+    "Main_Steer_InertiaAdvancedSetting_axisY_neg": [
+      100
+    ],
+    "Main_Steer_InertiaAdvancedSetting_axisY_pos": [
+      100
+    ],
+    "Main_Steer_InertiaCoefficient": [
+      10
+    ],
+    "Main_Steer_MoveLimitX_Neg": [
+      100
+    ],
+    "Main_Steer_MoveLimitX_Pos": [
+      100
+    ],
+    "Main_Steer_MoveLimitY_Neg": [
+      100
+    ],
+    "Main_Steer_MoveLimitY_Pos": [
+      100
+    ],
+    "Main_Steer_ReverseDirX": [
+      0
+    ],
+    "Main_Steer_ReverseDirY": [
+      0
+    ],
+    "Main_Steer_SetLocCompen_X": [
+      100
+    ],
+    "Main_Steer_SetLocCompen_Y": [
+      100
+    ],
+    "Main_Steer_SpringAdvancedSetting_axisX_neg": [
+      100
+    ],
+    "Main_Steer_SpringAdvancedSetting_axisX_pos": [
+      100
+    ],
+    "Main_Steer_SpringAdvancedSetting_axisY_neg": [
+      100
+    ],
+    "Main_Steer_SpringAdvancedSetting_axisY_pos": [
+      100
+    ],
+    "Main_Steer_SpringCoefficient": [
+      75
+    ],
+    "Main_Steer_StartForceCoefficient_ALL": [
+      20
+    ],
+    "Main_Steer_StartForceEnable": [
+      1
+    ],
+    "Main_Steer_StartForceHandsOffEnable": [
+      1
+    ],
+    "Main_Steer_StartForceTransitionZone_ALL": [
+      10
+    ],
+    "Main_Steer_TempProtectMode": [
+      2
+    ],
+    "Main_Steer_TorqueLimitAdvancedSetting_X": [
+      100
+    ],
+    "Main_Steer_TorqueLimitAdvancedSetting_Y": [
+      100
+    ],
+    "Main_Steer_TorqueMax": [
+      100
+    ],
+    "Main_Steer_TorqueNonlinearX_y-2": [
+      20
+    ],
+    "Main_Steer_TorqueNonlinearX_y-3": [
+      40
+    ],
+    "Main_Steer_TorqueNonlinearX_y-4": [
+      60
+    ],
+    "Main_Steer_TorqueNonlinearX_y-5": [
+      80
+    ],
+    "Main_Steer_TorqueNonlinearX_y-6": [
+      100
+    ],
+    "Main_Steer_TorqueNonlinearX_y2": [
+      20
+    ],
+    "Main_Steer_TorqueNonlinearX_y3": [
+      40
+    ],
+    "Main_Steer_TorqueNonlinearX_y4": [
+      60
+    ],
+    "Main_Steer_TorqueNonlinearX_y5": [
+      80
+    ],
+    "Main_Steer_TorqueNonlinearX_y6": [
+      100
+    ],
+    "Main_Steer_TorqueNonlinearY_y-2": [
+      20
+    ],
+    "Main_Steer_TorqueNonlinearY_y-3": [
+      40
+    ],
+    "Main_Steer_TorqueNonlinearY_y-4": [
+      60
+    ],
+    "Main_Steer_TorqueNonlinearY_y-5": [
+      80
+    ],
+    "Main_Steer_TorqueNonlinearY_y-6": [
+      100
+    ],
+    "Main_Steer_TorqueNonlinearY_y2": [
+      20
+    ],
+    "Main_Steer_TorqueNonlinearY_y3": [
+      40
+    ],
+    "Main_Steer_TorqueNonlinearY_y4": [
+      60
+    ],
+    "Main_Steer_TorqueNonlinearY_y5": [
+      80
+    ],
+    "Main_Steer_TorqueNonlinearY_y6": [
+      100
+    ],
+    "Main_Steer_TotalAdvancedSetting_X": [
+      100
+    ],
+    "Main_Steer_TotalAdvancedSetting_Y": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Mapping0": [
+      1
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Mapping1": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Mapping2": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_X1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_X2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_X3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_X4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Y1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Y2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Y3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Y4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXNeg_Y5": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Mapping0": [
+      1
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Mapping1": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Mapping2": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_X1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_X2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_X3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_X4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Y1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Y2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Y3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Y4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisXPos_Y5": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Mapping0": [
+      1
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Mapping1": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Mapping2": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_X1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_X2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_X3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_X4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Y1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Y2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Y3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Y4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYNeg_Y5": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Mapping0": [
+      1
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Mapping1": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Mapping2": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_X1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_X2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_X3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_X4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Y1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Y2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Y3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Y4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisYPos_Y5": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Mapping0": [
+      0
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Mapping1": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Mapping2": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_X1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_X2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_X3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_X4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Y1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Y2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Y3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Y4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZNeg_Y5": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Mapping0": [
+      0
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Mapping1": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Mapping2": [
+      100
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_X1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_X2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_X3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_X4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Y1": [
+      20
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Y2": [
+      40
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Y3": [
+      60
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Y4": [
+      80
+    ],
+    "Main_UsbHidAxis_SerialCmd_AxisZPos_Y5": [
+      100
+    ],
+    "Main_VariablePointCurve_AileronPositiveBack": [
+      6,
+      15,
+      0,
+      32,
+      20,
+      49,
+      40,
+      66,
+      60,
+      83,
+      80,
+      100,
+      100,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "Main_VariablePointCurve_ElevatorPositiveBack": [
+      6,
+      0,
+      0,
+      20,
+      20,
+      40,
+      40,
+      60,
+      60,
+      80,
+      80,
+      100,
+      100,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "Main_YawReverseOutput": [
+      0
+    ]
+  },
+  "device_type": "Base",
+  "devices": [
+    "AB6"
+  ],
+  "games": [
+    ""
+  ],
+  "name": "Star Citizen",
+  "product_type": "AS23V2",
+  "schemaVersion": "2.0.0",
+  "telemetry_params": {
+    "ad_x_axis_follow_up_rate": 20,
+    "ad_y_axis_follow_up_rate": 20,
+    "afterburner_effect": 2,
+    "afterburner_effect_decay": true,
+    "afterburner_effect_decay_ratio": 10,
+    "afterburner_effect_enabled": false,
+    "afterburner_effect_intensity": 10,
+    "aoa_effect_max_force": 100,
+    "aoa_effect_max_force_switch": false,
+    "aoa_reduction_max_force": 50,
+    "aoa_reduction_max_force_switch": false,
+    "balance_axis_tracking_mode": 2,
+    "bf_x_axis_follow_up_rate": 10,
+    "bf_y_axis_follow_up_rate": 10,
+    "buffet_onset_aoa": 10,
+    "buffeting_frequency": 15,
+    "buffeting_frequeney": 11,
+    "canopy_motion": 6,
+    "canopy_motion_switch": false,
+    "cm_vibration_intensity": 34,
+    "critical_aoa_max": 18,
+    "critical_aoa_start": 13,
+    "damage_effect": 50,
+    "damage_effect_switch": false,
+    "decel_airborne_disable": false,
+    "decel_invert_force": false,
+    "decel_scale_factor": 1,
+    "deceleration_effect_enable": false,
+    "deceleration_max_force": 50,
+    "dyn_pressure_scale": 0,
+    "dynamic_pressure_aileron_gain": 0,
+    "dynamic_pressure_intensity": 0,
+    "dynamic_pressure_switch": false,
+    "dynamic_pressure_vne": 400,
+    "elevator_droop": 100,
+    "elevator_droop_gforce_gain": 50,
+    "elevator_droop_ground_speed": 30,
+    "elevator_droop_limit_speed": false,
+    "elevator_droop_switch": false,
+    "elevator_prop_flow_enable": false,
+    "elevator_prop_flow_ratio": 50,
+    "enable_nosewheel_shimmy": false,
+    "enable_stick_shaker": false,
+    "engine_rumble_high_intensity": 2,
+    "engine_rumble_high_rpm": 2100,
+    "engine_rumble_low_intensity": 7,
+    "engine_rumble_low_rpm": 600,
+    "etl_effeet": 50,
+    "etl_effeet_switch": false,
+    "etl_start_speed": 5,
+    "etl_stop_speed": 30,
+    "flaps_motion": 25,
+    "flaps_motion_switch": true,
+    "follow_algorithm": 2,
+    "gear_buffet": 8,
+    "gear_buffet_switch": false,
+    "gear_motion": 5,
+    "gear_motion_switch": true,
+    "gun_vibration_intensity": 100,
+    "heli_blade_slap_airspeed_max": 25,
+    "heli_blade_slap_airspeed_min": 15,
+    "heli_blade_slap_aoa_max": 15,
+    "heli_blade_slap_aoa_min": 10,
+    "heli_blade_slap_intensity": 50,
+    "heli_blade_slap_switch": false,
+    "jet_engine_rumble": 11,
+    "jet_engine_rumble_freq": 20,
+    "jet_engine_rumble_switch": true,
+    "max_intensity_speed": 200,
+    "min_intensity_speed": 50,
+    "new_gforce_effect_enable": false,
+    "new_gforce_intensity": 50,
+    "new_gforce_max_gs": 10,
+    "new_gforce_max_gs_neg": 1,
+    "new_gforce_min_gs": 1,
+    "new_gforce_min_gs_neg": -6,
+    "nosewheel_shimmy_acc_trigger_speed_max": 80,
+    "nosewheel_shimmy_acc_trigger_speed_min": 5,
+    "nosewheel_shimmy_brake_speed_max": 80,
+    "nosewheel_shimmy_brake_speed_min": 5,
+    "nosewheel_shimmy_intensity": 0,
+    "nosewheel_shimmy_min_brakes_value": 0,
+    "overpeed_shake": 50,
+    "overpeed_shake_start_speed": 60,
+    "overpeed_shake_switch": false,
+    "propeller_diameter": 2,
+    "propeller_vibration_switch": true,
+    "q_feel_aileron_aero_damping_dynamic": true,
+    "q_feel_aileron_aero_damping_dynamic_curve": [
+      0,
+      0,
+      20,
+      20,
+      40,
+      40,
+      60,
+      60,
+      80,
+      80,
+      100,
+      100
+    ],
+    "q_feel_aileron_aero_damping_intensity": 50,
+    "q_feel_aileron_aero_damping_switch": false,
+    "q_feel_aileron_stick_pressure_dynamic": true,
+    "q_feel_aileron_stick_pressure_dynamic_curve": [
+      0,
+      0,
+      20,
+      20,
+      40,
+      40,
+      60,
+      60,
+      80,
+      80,
+      100,
+      100
+    ],
+    "q_feel_aileron_stick_pressure_intensity": 50,
+    "q_feel_aileron_stick_pressure_switch": false,
+    "q_feel_aileron_stick_pressure_trim_follow": true,
+    "q_feel_elevator_aero_damping_dynamic": true,
+    "q_feel_elevator_aero_damping_dynamic_curve": [
+      0,
+      0,
+      20,
+      20,
+      40,
+      40,
+      60,
+      60,
+      80,
+      80,
+      100,
+      100
+    ],
+    "q_feel_elevator_aero_damping_intensity": 50,
+    "q_feel_elevator_aero_damping_switch": false,
+    "q_feel_elevator_stick_pressure_dynamic": true,
+    "q_feel_elevator_stick_pressure_dynamic_curve": [
+      0,
+      0,
+      20,
+      20,
+      40,
+      40,
+      60,
+      60,
+      80,
+      80,
+      100,
+      100
+    ],
+    "q_feel_elevator_stick_pressure_intensity": 50,
+    "q_feel_elevator_stick_pressure_switch": false,
+    "q_feel_elevator_stick_pressure_trim_follow": true,
+    "rotor_rumble": 50,
+    "rotor_rumble_switch": true,
+    "runway_rumble": 30,
+    "runway_rumble_switch": true,
+    "spd_thresh_hi": 150,
+    "spd_thresh_low": 20,
+    "speedbrake_buffet": 22,
+    "speedbrake_buffet_switch": false,
+    "speedbrake_motion": 2,
+    "speedbrake_motion_switch": false,
+    "spoiler_buffet_effect_enabled": false,
+    "spoiler_buffet_intensity": 8,
+    "spoiler_motion": 7,
+    "spoiler_motion_switch": false,
+    "stall_aoa": 15,
+    "stall_buffeting": 70,
+    "stall_buffeting_switch": true,
+    "stick_shaker_aoa": 15,
+    "stick_shaker_frequency": 20,
+    "stick_shaker_intensity": 50,
+    "transonic_buffet_base_freq": 25,
+    "transonic_buffet_enabled": false,
+    "transonic_buffet_intensity": 50,
+    "transonic_buffet_mach_lower_limit": 0.65,
+    "transonic_buffet_mach_upper_limit": 1.1,
+    "turbulence_effect_enable": false,
+    "turbulence_intensity": 12,
+    "turbulence_sensitivity": 0,
+    "turbulence_smoothing_alpha": 0,
+    "vrs_airspeed_threshold": 16,
+    "vrs_full_vertical_speed": 15,
+    "vrs_max_intensity": 50,
+    "vrs_max_intensity_switch": false,
+    "vrs_onset_verticsl_speed": 3,
+    "weapon_effect_direction": 0,
+    "weapon_effect_random_direction": false,
+    "weapon_release_effect_enabled": false,
+    "weapon_release_intensity": 67
+  },
+  "uuid": "{b63d5e2f-277e-4bc1-92f6-8fe2aa010174}",
+  "vehicles": "",
+  "version": "1.0.5"
+}

@@ -1,0 +1,86 @@
+{
+  "date": "1700000000",
+  "device_params": {
+    "Main_CtrlModeSet": [
+      2
+    ],
+    "Main_DynamicConditionForceEnable_Aileron": [
+      1
+    ],
+    "Main_Steer_AdvancedSettingEnable": [
+      0
+    ],
+    "Main_Steer_AllStrengthCoefficient": [
+      100
+    ],
+    "Main_Steer_DampCoefficient": [
+      40
+    ],
+    "Main_Steer_FricCoefficient": [
+      10
+    ],
+    "Main_Steer_GameForceFeedbackCoefficient": [
+      100
+    ],
+    "Main_Steer_InertiaCoefficient": [
+      10
+    ],
+    "Main_Steer_SpringCoefficient": [
+      75
+    ],
+    "Main_Steer_StartForceCoefficient_ALL": [
+      20
+    ],
+    "Main_Steer_StartForceEnable": [
+      1
+    ],
+    "Main_Steer_StartForceHandsOffEnable": [
+      1
+    ],
+    "Main_Steer_StartForceTransitionZone_ALL": [
+      10
+    ],
+    "Main_Steer_TempProtectMode": [
+      2
+    ],
+    "Main_Steer_TorqueMax": [
+      100
+    ],
+    "Main_VariablePointCurve_AileronPositiveBack": [
+      3,
+      10,
+      0,
+      50,
+      40,
+      100,
+      100,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "device_type": "Base",
+  "devices": [
+    "AB6"
+  ],
+  "games": [
+    ""
+  ],
+  "name": "Star Citizen",
+  "product_type": "AS23V2",
+  "schemaVersion": "2.0.0",
+  "telemetry_params": {
+    "afterburner_effect_enabled": false,
+    "balance_axis_tracking_mode": 2,
+    "q_feel_aileron_aero_damping_dynamic_curve": [
+      0,
+      0,
+      20,
+      20
+    ]
+  },
+  "uuid": "{11111111-2222-4333-8444-555555555555}",
+  "vehicles": "",
+  "version": "1.0.5"
+}
