@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "sdk": "1.0.0.6",
+  "source": "https://image.mozaracing.com/as23repository/MOZA_SDK_1.0.0.6_en.zip",
+  "zip": {
+    "size": 104357922,
+    "sha256": "6a8f511c61bef4f5d1ce3cb1f20a5a99e19e5365d8b6cfd6442808385f7fb276"
+  },
+  "files": [
+    {
+      "name": "MOZA_SDK.dll",
+      "size": 14552576,
+      "sha256": "9ea187a85461aa2562b8715991b573d6ceb593ac23d0370e636fadfc831b0c5f"
+    }
+  ]
+}

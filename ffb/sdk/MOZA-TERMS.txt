@@ -1,0 +1,44 @@
+MOZA Flight SDK 1.0.0.6: the terms, as read on 2026-12-13
+=========================================================
+
+What this folder holds: MOZA_SDK.dll, the x64 release build from MOZA's Flight SDK 1.0.0.6
+(file version 1.0.0.6, company "Gudsen Corporation", not code-signed), copied unchanged from
+MOZA's download:
+
+  https://image.mozaracing.com/as23repository/MOZA_SDK_1.0.0.6_en.zip
+  (linked as "Download" under "Flight SDK" on https://mozaracing.com/pages/sdk)
+
+Its size and SHA-256 are pinned in ../sdk_manifest.json. `python ffb/scffb.py sdk verify`
+checks the file; `python ffb/scffb.py sdk fetch` downloads it again from MOZA and checks it.
+
+1. The package itself carries no license, EULA, terms or copyright text.
+   Read 2026-12-13: README.md and docs/ (CHANGELOG.md, FlightBase_Force_Feedback_Command_Guide.md,
+   MOZA_SDK_API_Reference.md, MOZA_SDK_Developer_Guide.md), the headers and the examples. None
+   names a license or terms, and none says anything about passing the SDK on. The DLL's version
+   resource has an empty LegalCopyright field. The README tells developers to "Make the matching
+   `bin/MOZA_SDK.dll` available at runtime."
+
+2. The download page (https://mozaracing.com/pages/sdk, read 2026-12-13) says nothing about
+   licenses, terms or passing the SDK on.
+
+3. The store's Terms of Service, linked in that page's footer
+   (https://mozaracing.com/policies/terms-of-service, read 2026-12-13, no "last updated" date).
+   They define the Services as follows: "MOZA Racing operates this store and website, including
+   all related information, content, features, tools, products and services in order to provide
+   you, the customer, with a curated shopping experience (the "Services")."
+   Section 6, Intellectual Property, says: "These Terms permit you to use the Services for your
+   personal, non-commercial use only. You must not reproduce, distribute, modify, create
+   derivative works of, publicly display, publicly perform, republish, download, store, or
+   transmit any of the material on the Services without our prior written consent."
+   Section 13, Prohibited Uses, says: "In addition, you agree not to: ... (b) reproduce,
+   duplicate, copy, sell, resell or exploit any portion of the Services".
+   Neither section names software, an SDK or a download of one.
+
+4. The repo owner's ruling (2026-12-13, about 1:52 PM): this is generic store boilerplate that
+   does not name the SDK, so it is not an explicit prohibition, and the DLL is committed here.
+   The purpose is personal, non-commercial use: force feedback on the owner's own MOZA AB6 base.
+   The owner's standing rule for third-party files in this repo: they are committed unless their
+   license, EULA or download page explicitly forbids passing them on.
+
+MOZA, MOZA Racing and Gudsen are names of their owners. This repo is not made by, endorsed by
+or affiliated with them.
