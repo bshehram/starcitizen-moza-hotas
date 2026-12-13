@@ -96,6 +96,19 @@ a seat not known). The recording is the one in data/record that overlaps the run
 locomotion stands for it. The windows were checked against the recordings of December (PERFORMANCE.md,
 *Reading a capture*); FIRE_WINDOW could not be: no recording has a fire press in Guns or Missile mode.
 
+**GPU memory** (T684, 2026-12-13): a run file may hold `vram` lines, one a second,
+`{"k": "vram", "t", "used", "total"}` in whole MiB: the card's memory in use by every program, read
+through NVML by the capture's source (framecap.py, *GPU memory*), not the game's share. `gather` joins
+them to the rows (`join_vram`): each row gets the highest sample of its own second and of the whole
+seconds its longest frame ran on into, before the next row's second (so a stall's memory goes with the
+frame that stalled), and each run's worst seconds are marked: the WORST_SHARE of its rows with a sample
+(at least one) whose longest frame is longest. `vram_figures` gives, for any set of rows: the seconds
+sampled, the peak and the median (nearest rank), the seconds near full (NEAR_FULL of the card's total or
+more), and how many of the runs' worst seconds fall in the set and how many of those were near full.
+`frames compare` prints them per group, situation, ship and activity for each settings state that has a
+sample (`render_vram`), and `frames read <run>` per place. A run from before T684 has no `vram` line and
+gives no figure.
+
 **What a reader takes:** a run file with no `end` line and a last line cut short (a power loss), a
 line of an unknown kind (skipped), a row whose fields are not usable numbers (skipped, `row_ok`). A
 `head` of another version is an error that names it. A PresentMon CSV in either spelling of the
@@ -128,9 +141,11 @@ MIN_STRETCH = 60        # seconds of rows a place needs to be read
 BAND_BASE = 2.0         # the histogram's first band starts here (ms)
 BAND_RATIO = 1.05       # each band is this much wider than the one before
 BANDS = 114             # bands 0 to 113 (2 ms to about 496 ms)
+NEAR_FULL = 0.95        # GPU memory (T684): a second at this share of the card's total or more is near full
+WORST_SHARE = 0.01      # ... and a run's worst seconds are this share of its sampled seconds (at least one)
 
 VERSION = 1                                  # the run file's `head` version this reader reads
-KINDS = ("head", "place", "s", "end")        # the run file's kinds of line
+KINDS = ("head", "place", "s", "vram", "end")    # the run file's kinds of line (`vram` since T684)
 FOLDER = "frames"                            # under the data folder: run files and the readings file
 READINGS = "readings.jsonl"
 PROCESS = "StarCitizen.exe"                  # a CSV's rows of other processes are left out
@@ -410,6 +425,7 @@ def gather(lines):
     here = (None, None)
     names = {}
     groups = {}
+    mem = {}
     for line in lines:
         kind = line.get("k")
         t = line.get("t")
@@ -426,11 +442,68 @@ def gather(lines):
                 names[here] = name
         elif kind == "s" and row_ok(line):
             groups.setdefault(here, {"name": None, "rows": []})["rows"].append(line)
+        elif kind == "vram" and vram_ok(line):
+            if t not in mem or line["used"] > mem[t][0]:
+                mem[t] = (line["used"], line["total"])
         elif kind == "end" and _count(t, 0):
             end = t
     for key, group in groups.items():
         group["name"] = names.get(key) or key[0] or UNKNOWN
+    join_vram([row for group in groups.values() for row in group["rows"]], mem)
     return head, (end if end is not None else last), groups
+
+
+def vram_ok(line):
+    """True for a `vram` line a reader can use: `t` and `used` whole numbers not below 0, `total` above 0."""
+    return (isinstance(line, dict) and _count(line.get("t"), 0) and _count(line.get("used"), 0)
+            and _count(line.get("total"), 1))
+
+
+def join_vram(rows, samples):
+    """Join a run's GPU memory to its `s` rows, in place (called again, it gives the same): `_vram` and
+    `_vram_total` on a row are the highest sample (MiB) of the row's own second and of the whole seconds
+    its longest frame ran on into, before the next row's second, with that sample's total; a row none of
+    whose seconds has a sample gets neither. Then `_worst` marks the run's worst seconds: the WORST_SHARE
+    of the rows with a sample (at least one) whose longest frame is longest, the earlier first on a tie.
+    `samples`: second -> (used MiB, total MiB)."""
+    timed = sorted((r for r in rows if _count(r.get("t"), 0)), key=lambda r: r["t"])
+    for r in timed:
+        for key in ("_vram", "_vram_total", "_worst"):
+            r.pop(key, None)
+    if not samples:
+        return
+    times = sorted(samples)
+    for i, r in enumerate(timed):
+        last = r["t"] + int(r["max"] // 1000)
+        if i + 1 < len(timed):
+            last = min(last, timed[i + 1]["t"] - 1)
+        lo, hi = bisect.bisect_left(times, r["t"]), bisect.bisect_right(times, last)
+        if lo < hi:
+            r["_vram"], r["_vram_total"] = max((samples[x] for x in times[lo:hi]), key=lambda s: s[0])
+    sampled = [r for r in timed if "_vram" in r]
+    if sampled:
+        worst = max(1, math.ceil(WORST_SHARE * len(sampled) - 1e-9))
+        for r in sorted(sampled, key=lambda r: (-r["max"], r["t"]))[:worst]:
+            r["_worst"] = True
+
+
+def vram_figures(rows):
+    """The GPU memory of some rows, joined by `join_vram` (any runs): None when none has a sample; else
+    {"seconds": the rows with a sample, "total_mib": the largest total among them, "peak_mib", "median_mib"
+    (nearest rank), "near_seconds": the rows at NEAR_FULL of their sample's total or more, "worst": the rows
+    marked among their run's worst seconds, "worst_near": those of them near full}."""
+    rows = [r for r in rows if "_vram" in r]
+    if not rows:
+        return None
+
+    def near(r):
+        return r["_vram"] >= NEAR_FULL * r["_vram_total"]
+    used = sorted(r["_vram"] for r in rows)
+    worst = [r for r in rows if r.get("_worst")]
+    return {"seconds": len(rows), "total_mib": max(r["_vram_total"] for r in rows), "peak_mib": used[-1],
+            "median_mib": used[max(1, math.ceil(0.5 * len(used) - 1e-9)) - 1],
+            "near_seconds": sum(1 for r in rows if near(r)), "worst": len(worst),
+            "worst_near": sum(1 for r in worst if near(r))}
 
 
 def places(lines, run=None):
@@ -1188,14 +1261,16 @@ def _side(runs, key):
             per.append((r["run"], sorted(rows, key=lambda row: row.get("t") if _count(row.get("t"), 0) else 0)))
     if not per:
         return None
-    f = figures([row for _, rows in per for row in rows])
+    pooled = [row for _, rows in per for row in rows]
+    f = figures(pooled)
     counted = [rows for _, rows in per if len(rows) >= MIN_STRETCH]
     half = len(counted[0]) // 2 if len(counted) == 1 else 0
     return {"seconds": f["seconds"], "runs": len(per), "counted": len(counted), "median_ms": f["median_ms"],
             "low1_fps": f["low1_fps"], "reading": f["reading"], "gpu_share": f["gpu_share"],
             "run_medians": [round(rank_ms(histogram(rows), 0.50), 1) for rows in counted],
             "halves_ms": ([round(rank_ms(histogram(part), 0.50), 1) for part in (counted[0][:half], counted[0][half:])]
-                          if half else None)}
+                          if half else None),
+            "vram": vram_figures(pooled)}
 
 
 def side_noise(side):
@@ -1412,15 +1487,66 @@ def render_groups(result, notes=()):
             out.append(t)
             title = t
         b, a = _side_words(row["before"]), _side_words(row["after"])
-        if row.get("activity") is not None:
-            label = "    activity: " + row["activity"]
-        else:
-            label = ("  " + dict(SITUATIONS)[row["seat"]]) if row["ship"] is None else "    " + row["ship"]
+        label = _row_label(row)
         out.append("%-46s %15s %15s %13s %13s %6s %5s  %s" % (
             label[:46], b[0], a[0], "%s > %s" % (b[1], a[1]), "%s > %s" % (b[2], a[2]),
             "%+d %%" % round(100 * row["change"]) if row["change"] is not None else "-",
             _pct(row["noise"]) if row["noise"] is not None else "-", row["verdict"]))
+    out.extend(render_vram(result))
     return "\n".join(out) + "\n"
+
+
+def _row_label(row):
+    if row.get("activity") is not None:
+        return "    activity: " + row["activity"]
+    return ("  " + dict(SITUATIONS)[row["seat"]]) if row["ship"] is None else "    " + row["ship"]
+
+
+def _gb(mib):
+    return "%.2f" % (mib / 1024.0)
+
+
+VRAM_FORMAT = "%-46s %9s %8s %9s %15s %16s"
+
+
+def render_vram(result):
+    """`frames compare`'s GPU memory lines (T684): for each settings state (before, after) with a sample,
+    a row per group, situation, ship and activity, as in the table above: the seconds sampled, the peak
+    and the median in GB (GiB, as the stats panel), the seconds near full (NEAR_FULL of the card's total
+    or more) with their share, and "W of N": of the N runs' worst seconds in that row (`join_vram`), W
+    were near full. One line when no run has a sample."""
+    out = []
+    for words in ("before", "after"):
+        rows = [r for r in result["rows"] if r.get(words) and r[words].get("vram")]
+        if not rows:
+            continue
+        total = max(r[words]["vram"]["total_mib"] for r in rows)
+        out.append("GPU memory, %s: one sample a second; the card's total %s GB, near full at %d %% of it (%s GB) "
+                   "or more; worst = each run's worst %g %% of seconds by longest frame"
+                   % (words, _gb(total), round(100 * NEAR_FULL), _gb(NEAR_FULL * total), 100 * WORST_SHARE))
+        out.append(VRAM_FORMAT % ("group / situation / ship", "sampled", "peak GB", "median GB", "near full",
+                                  "worst near full"))
+        title = None
+        for row in rows:
+            t = group_title(row["system"], row["kind"])
+            if t != title:
+                out.append(t)
+                title = t
+            v = row[words]["vram"]
+            out.append(VRAM_FORMAT % (_row_label(row)[:46], "%d s" % v["seconds"], _gb(v["peak_mib"]),
+                                      _gb(v["median_mib"]), "%d s (%d %%)" % (v["near_seconds"], round(
+                                          100.0 * v["near_seconds"] / v["seconds"])),
+                                      "%d of %d" % (v["worst_near"], v["worst"])))
+    if not out:
+        out.append("GPU memory: no samples in these runs (the capture records one a second since 2026-12-13)")
+    return out
+
+
+def _vram_line(v):
+    return ("  GPU memory: peak %s GB, median %s GB of %s GB; near full (%d %% or more) %d of %d s sampled; "
+            "the run's worst seconds here %d, %d of them near full"
+            % (_gb(v["peak_mib"]), _gb(v["median_mib"]), _gb(v["total_mib"]), round(100 * NEAR_FULL),
+               v["near_seconds"], v["seconds"], v["worst"], v["worst_near"]))
 
 
 # ---------------------------------------------------------------------------- the command line
@@ -1511,11 +1637,16 @@ def render_read(path, hz=None):
         r = reading_line(path.name, end, key, group, head)
         out.append(_place_title(r))
         out.extend(_figure_lines(r))
+        v = vram_figures(group["rows"])
+        if v is not None:
+            out.append(_vram_line(v))
     for key, group in short:
         out.append("left out (under %d s): %s, %d s" % (MIN_STRETCH, _place_title(
             {"name": group["name"], "code": key[0], "seat": key[1]}), len(group["rows"])))
     if not groups:
         out.append("no frames in this run")
+    elif vram_figures([row for g in groups.values() for row in g["rows"]]) is None:
+        out.append("GPU memory: no samples in this run")
     head = head or {}
     out.append("settings: %s" % _settings_words(head.get("settings")))
     picture = head.get("picture") if isinstance(head.get("picture"), dict) else {}

@@ -621,6 +621,12 @@ rules, used by the command line and by the service):
   prints the newest run's readings.
 - **H6.** Its tests run on small invented data: one frame per reading, both CSV spellings, a file
   with a column missing, a run cut short.
+- **H7.** GPU memory (2026-12-13, the owner's yes): the capture also records the GPU memory in use
+  once a second (NVIDIA's own driver library, the whole card, every program), and `frames compare`
+  ends with a table per settings state: per group, situation, ship and activity, the seconds sampled,
+  the peak and the median in GB, the seconds near full (95 % of the card's total or more), and
+  "W of N": of the N seconds there that are among their run's worst 1 % by longest frame, W were
+  near full. `frames read <run>` gives the same per place. Runs from before have none.
 
 **The capture** (`dashboard/scdash/framecap.py`, a thread inside the dashboard's service):
 

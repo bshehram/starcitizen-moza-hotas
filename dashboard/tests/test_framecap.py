@@ -10,6 +10,7 @@ with the game closed).
 import scdash_testlib  # noqa: F401  (the browser tripwire and the service fence)
 import collections
 import json
+import logging
 import math
 import os
 import struct
@@ -733,6 +734,242 @@ class TheExitWatch(unittest.TestCase):
         for word in ("OpenProcess", "NtOpenProcess", "OpenThread", "DuplicateHandle", "WaitForSingleObject",
                      "WaitForMultipleObjects", "GetExitCodeProcess", "open_to_wait", "SYNCHRONIZE"):
             self.assertNotIn(word, text)
+
+
+# ---------------------------------------------------------------------------- GPU memory (T684)
+
+
+class MemSource(FakeSource):
+    """A fake source that also has `memory_samples()`: `mem` is handed over at the next call; `mem_fail`
+    makes the call raise."""
+
+    def __init__(self):
+        super().__init__()
+        self.mem = collections.deque()
+        self.mem_fail = None
+        self.mem_calls = 0
+        self.mem_threads = set()
+
+    def memory_samples(self):
+        self.mem_calls += 1
+        self.mem_threads.add(threading.get_ident())
+        if self.mem_fail is not None:
+            raise self.mem_fail
+        out = list(self.mem)
+        self.mem.clear()
+        return out
+
+    def memory_words(self):
+        return "invented words"
+
+
+class MemBase(Base):
+    def setUp(self):
+        super().setUp()
+
+        def factory():
+            s = MemSource()
+            s.mem_fail = getattr(self, "mem_fail", None)
+            self.sources.append(s)
+            return s
+        factory.name = "pmapi"
+        self.cap._factory = factory
+        self.log = logging.getLogger("test_framecap.T684")
+        self.cap._log = self.log
+
+
+class GpuMemoryLines(MemBase):
+    def test_one_vram_line_a_sample_written_before_the_row_of_its_second(self):
+        src = self.started()
+        self.cap.place("Stanton4_NewBabbage", "New Babbage", False)
+        src.mem.extend([(T0, 8000, 10240), (T0 + 1, 8100, 10240), (T0 + 2, 9800, 10240), (T0 + 3, 9801, 10240)])
+        src.push(frame(T0 + 1.1, 20.0), frame(T0 + 2.2, 25.0), frame(T0 + 3.0, 10.0))
+        self.clock.now = T0 + 9.9
+        self.cap.stop("game gone")
+        got = [(x["k"], x["t"]) for x in self.lines()[1:-1]]
+        self.assertEqual(got, [("place", T0), ("vram", T0), ("vram", T0 + 1), ("s", T0 + 1), ("vram", T0 + 2),
+                               ("s", T0 + 2), ("vram", T0 + 3), ("s", T0 + 3)])
+        self.assertIn(b'\n{"k":"vram","t":%d,"used":9800,"total":10240}\n' % (T0 + 2), self.raw())
+        self.assertEqual(self.lines()[-1]["seconds"], 3)               # vram lines are not rows
+        self.assertEqual(src.mem_threads, src.threads - {threading.get_ident()})
+
+    def test_samples_that_cannot_be_used_are_dropped_and_counted(self):
+        src = self.started()
+        src.mem.extend([(T0 + 1, 8000, 10240), (T0 + 1, 8001, 10240), (T0, 1, 2), (T0 + 2, -1, 10240),
+                        (T0 + 3, 8000, 0), (T0 + 4, True, 10240), (T0 + 5.0, 1, 2), (T0 + 6, 1), None,
+                        (T0 + 7, 8200, 10240)])
+        src.push(frame(T0 + 1.5), frame(T0 + 7.5))
+        with self.assertLogs(self.log, "WARNING") as said:
+            self.cap.stop("game gone")
+        self.assertEqual([x["t"] for x in self.lines() if x["k"] == "vram"], [T0 + 1, T0 + 7])
+        self.assertTrue(any("8 GPU memory samples were not usable" in m for m in said.output))
+
+    def test_a_call_that_raises_is_said_once_and_the_run_goes_on_without_it(self):
+        self.mem_fail = OSError("invented")
+        with self.assertLogs(self.log, "WARNING") as said:
+            src = self.started()
+            src.push(frame(T0 + 1.5), frame(T0 + 2.5))
+            time.sleep(0.1)
+            self.cap.stop("game gone")
+        self.assertEqual(src.mem_calls, 1)
+        self.assertEqual([x["k"] for x in self.lines()], ["head", "s", "s", "end"])
+        self.assertEqual(sum("GPU memory samples could not be read" in m for m in said.output), 1)
+        self.assertTrue(any("no GPU memory was recorded (invented words)" in m for m in said.output))
+
+    def test_a_source_without_the_call_writes_no_vram_line_and_says_nothing_of_it(self):
+        self.cap._factory = self.factory                                # FakeSource: no memory_samples
+        self.cap._log = self.log
+        src = self.started()
+        src.push(frame(T0 + 1.5))
+        with self.assertLogs(self.log, "WARNING") as said:
+            self.cap.stop("game gone")
+        self.assertEqual([x["k"] for x in self.lines()], ["head", "s", "end"])
+        self.assertFalse(any("GPU memory" in m for m in said.output))
+
+
+class Reader:
+    """A stand-in for the NVML reader: `values` are what `memory()` gives in turn (an exception is
+    raised), `block` makes `memory()` wait on an event."""
+
+    def __init__(self, values=(), block=None):
+        self.values = collections.deque(values)
+        self.block = block
+        self.calls = self.shutdowns = 0
+
+    def memory(self):
+        self.calls += 1
+        if self.block is not None:
+            self.block.wait(30)
+        v = self.values.popleft() if self.values else (8 << 30, 10 << 30)
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    def shutdown(self):
+        self.shutdowns += 1
+
+
+class Sampler(unittest.TestCase):
+    def setUp(self):
+        self.clock, self.mono = Clock(T0 + 0.06), Clock(100.0)
+        self.readers = []
+
+    def sampler(self, make=None):
+        def factory():
+            r = make() if make is not None else Reader()
+            self.readers.append(r)
+            return r
+        return framecap.MemorySampler(factory, clock=self.clock, mono=self.mono)
+
+    def test_one_sample_a_wall_second_in_whole_mib(self):
+        s = self.sampler(lambda: Reader([(9800 << 20, 10 << 30), ((9800 << 20) + 400_000, 10 << 30)]))
+        s.sample_once()
+        s.sample_once()                                                 # the same second: no second read
+        self.clock.now = T0 + 1.07
+        s.sample_once()
+        self.assertEqual(s.take(), [(T0, 9800, 10240), (T0 + 1, 9800, 10240)])
+        self.assertEqual(s.take(), [])
+        self.assertEqual((len(self.readers), self.readers[0].calls, s.words), (1, 2, None))
+
+    def test_a_reader_that_cannot_be_had_is_tried_again_a_minute_later(self):
+        tries = []
+
+        def make():
+            tries.append(1)
+            if len(tries) == 1:
+                raise OSError("nvml.dll could not be loaded")
+            return Reader()
+        s = self.sampler(make)
+        s.sample_once()
+        self.assertIn("could not be had (OSError: nvml.dll could not be loaded)", s.words)
+        for i in range(1, 5):
+            self.clock.now, self.mono.now = T0 + i + 0.05, 100.0 + i
+            s.sample_once()
+        self.assertEqual((len(tries), s.take()), (1, []))
+        self.clock.now, self.mono.now = T0 + 61.05, 100.0 + framecap.MEM_RETRY_S
+        s.sample_once()
+        self.assertEqual((len(tries), s.take(), s.words), (2, [(T0 + 61, 8192, 10240)], None))
+
+    def test_reads_that_give_nothing_let_the_reader_go_and_it_is_made_again_later(self):
+        bad = [None, (1, 0), RuntimeError("driver gone"), (True, 5), (8 << 30, 10 << 30)]
+        s = self.sampler(lambda: Reader(bad if not self.readers else []))
+        for i in range(framecap.MEM_FAILS):
+            self.clock.now = T0 + i + 0.05
+            s.sample_once()
+        self.assertEqual(self.readers[0].shutdowns, 1)
+        self.assertIn("gave nothing 3 times in a row", s.words)
+        self.clock.now, self.mono.now = T0 + 70.05, 100.0 + framecap.MEM_RETRY_S
+        s.sample_once()
+        self.assertEqual((len(self.readers), s.take()), (2, [(T0 + 70, 8192, 10240)]))
+
+    def test_the_default_reader_is_the_stats_panels_nvml_and_nothing_is_read_before_the_thread(self):
+        self.assertIs(framecap.MemorySampler()._factory, framecap.nvml_memory)
+        self.assertEqual(framecap.MemorySampler().words, "no sample taken yet")
+
+    def test_the_thread_samples_and_close_never_waits_for_a_call_in_hand(self):
+        s = framecap.MemorySampler(lambda: self.readers.append(Reader()) or self.readers[-1])
+        s.start()
+        self.assertTrue(wait_for(lambda: s._samples, 3.0))
+        s.close()
+        self.assertTrue(s.join(3.0))
+        self.assertEqual(self.readers[0].shutdowns, 1)
+        gate = threading.Event()
+        stuck = framecap.MemorySampler(lambda: self.readers.append(Reader(block=gate)) or self.readers[-1])
+        stuck.start()
+        self.assertTrue(wait_for(lambda: len(self.readers) == 2 and self.readers[1].calls == 1, 3.0))
+        t0 = time.monotonic()
+        stuck.close()
+        self.assertLess(time.monotonic() - t0, 0.05)
+        self.assertEqual(self.readers[1].shutdowns, 0)                  # not let go under a call in hand
+        gate.set()
+        self.assertTrue(stuck.join(3.0))
+        self.assertEqual(self.readers[1].shutdowns, 1)
+
+
+class PmApiSourceMemory(unittest.TestCase):
+    """PmApiSource's GPU memory calls, with its sampler set by hand (`open` needs PresentMon)."""
+
+    def test_samples_are_handed_over_and_close_ends_the_sampler(self):
+        clock = Clock(T0 + 0.05)
+        s = framecap.PmApiSource(memory=Reader)
+        self.assertEqual((s.memory_samples(), s.memory_words()), ([], "the frame source was not opened"))
+        s._mem = framecap.MemorySampler(Reader, clock=clock)
+        s._mem.sample_once()
+        self.assertEqual(s.memory_samples(), [(T0, 8192, 10240)])
+        mem = s._mem
+        s.close()
+        self.assertTrue(mem._stop.is_set())
+        self.assertEqual((s.memory_samples(), s.memory_words()), ([], "the frame source was closed"))
+
+
+class GpuMemoryEndToEnd(MemBase):
+    """A synthetic run through the capture and the real row maker, read back by `frames compare`: the
+    readout's figures are pinned, and they go when the `vram` lines go."""
+
+    def test_the_capture_records_one_sample_a_second_and_frames_compare_reads_them(self):
+        from scdash import frames
+        self.cap._make_row = frames.second_row
+        src = self.started({"settings": {"SysSpec": "2"}})
+        self.cap.place(None, None, False)
+        for s in range(1, 101):
+            src.mem.append((T0 + s, 9000 if s <= 80 else 9800, 10240))
+            src.push(*[frame(T0 + s + i * 0.02, 300.0 if (s, i) == (90, 0) else 20.0) for i in range(50)])
+        self.clock.now = T0 + 120.5
+        self.cap.stop("game gone")
+        lines = self.lines()
+        self.assertEqual(sum(x["k"] == "vram" for x in lines), 100)
+        self.assertEqual(sum(x["k"] == "s" for x in lines), 100)
+        res, _ = frames.grouped(self.folder, ships={}, acts={})
+        text = frames.render_groups(res)
+        self.assertIn("GPU memory, after: one sample a second; the card's total 10.00 GB, near full at 95 % of it "
+                      "(9.50 GB) or more", text)
+        self.assertRegex(text, r"\n  on foot +100 s +9\.57 +8\.79 +20 s \(20 %\) +1 of 1\n")
+        path = self.folder / self.cap.status()["run"]
+        path.write_bytes(b"".join(x for x in path.read_bytes().splitlines(True) if b'"k":"vram"' not in x))
+        res, _ = frames.grouped(self.folder, ships={}, acts={})
+        text = frames.render_groups(res)
+        self.assertIn("GPU memory: no samples in these runs", text)
+        self.assertNotIn("9.57", text)
 
 
 if __name__ == "__main__":

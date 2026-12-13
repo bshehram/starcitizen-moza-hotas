@@ -6438,14 +6438,33 @@ PresentMon's SDK, one thread a run; the service (stage F3) joins them behind one
   still written, and read: no reading line), `failed` ("Stopped: ..." for `source failed`, "Stopped by a
   fault in the capture: ..." for `capture failed`, the size limit and a failed write each in words; also a
   game whose process id is not known). An unavailable or failed state stays until the next run starts.
+- **GPU memory** (T684, 2026-12-13: the user's yes that morning, to see whether the card's memory runs
+  out in busy places): the live source, `framecap.PmApiSource`, starts a `framecap.MemorySampler` at the end
+  of a good `open`. Its own thread ("scdash-frames-vram", never the capture's) reads the GPU memory used
+  once each whole second through the stats panel's NVML reader (`sysstats._Nvml`, `nvml.dll` from System32
+  by its full path, `nvmlDeviceGetMemoryInfo`: the card's memory in use by every program, not the game's
+  share; 0.003 ms a call [seen, 2026-12-13, game closed]), and the capture writes one
+  `vram` line a sample, `{"k":"vram","t","used","total"}` in MiB, in order with the rows like a place line.
+  An NVML that is missing or fails gives no line, is made again a minute later, and costs one log line at
+  the run's end ("no GPU memory was recorded (...)"), never a stop; `close` does not wait for the sampler.
+  The tests' fakes and `FencedFrameSource` have no `memory_samples`, so their run files are unchanged. The
+  reader (`frames.join_vram`, in `gather`) gives each row the highest sample of its own second and of the
+  whole seconds its longest frame ran on into, and marks each run's worst 1 % of sampled seconds by longest
+  frame; `frames compare` ends with a GPU memory table per settings state (per group, situation, ship and
+  activity: seconds sampled, peak and median GB, seconds near full at 95 % of the card's total or more, and
+  "W of N": of the N worst seconds in that row, W near full), and `frames read <run>` adds a line per place.
+  Runs from before have none ("GPU memory: no samples in these runs").
 - **Commands:** `python dashboard/scdash.py frames last` (the newest run's readings), `frames compare`
-  (the grouped table, decision 6, with a row per activity and the jump-point transits a group of their own), `frames compare places|<code>` (place by place), `frames read <run file or CSV>` (one run's figures per place), and
+  (the grouped table, decision 6, with a row per activity and the jump-point transits a group of their own, then the GPU memory table), `frames compare places|<code>` (place by place), `frames read <run file or CSV>` (one run's figures per place), and
   `status`'s line `Frames    on: <words>` (with the run file and its rows while capturing), or
   `Frames    off (<why>)`.
 - **Tests:** `python -m unittest discover -s dashboard/tests -p "test_frames_service.py"` (25 tests,
   about 40 s: a fake source on a clock 40 times faster than the wall), beside `test_frames.py` (F1),
   `test_framecap.py` (F2), and `status`'s Frames line in `test_cli.py` (`FramesLine`, one test a state
-  word, and `FramesLineOfAnInstance`).
+  word, and `FramesLineOfAnInstance`). The GPU memory: `test_framecap.GpuMemoryLines`, `Sampler`,
+  `PmApiSourceMemory` and `GpuMemoryEndToEnd` (a 100 s synthetic run through the capture and the real row
+  maker, read back by `frames compare` with its figures pinned, and gone when the `vram` lines are cut),
+  and `test_frames.GpuMemory`.
 
 ## The stats panel (T658 stage S3, 2026-12-12)
 

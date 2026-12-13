@@ -4,7 +4,8 @@
 (`.claude/scbot/notes/T619/briefs/FRAMES-DESIGN.md`; the reader is `frames.py`): a `head` line, `place`
 lines, one `s` row per second in which the process started at least one frame, and an `end` line. The
 service owns one capture (stage F3 wires it); this module imports nothing of the service's or of
-`frames.py`: the row maker, `frames.second_row` in the service, is passed in.
+`frames.py`: the row maker, `frames.second_row` in the service, is passed in. (The GPU memory sampler
+imports `sysstats` when it first reads, for its NVML reader: *GPU memory* below.)
 
 **The source** has three calls and is only ever called from the capture's own thread: `open(pid)`
 starts following the process or raises `SourceUnavailable(words)`; `frames()` returns the frames that
@@ -12,7 +13,7 @@ arrived since the last call as `(start_time_s, frame_ms, cpu_busy_ms, cpu_wait_m
 tuples, `start_time_s` in Unix seconds, or raises `SourceEnded` once the process has ended and its last
 frames were handed over; `close()` lets go of everything and may be called at any point, more than
 once. Its class attribute `name` is the head line's `source` ("pmapi"). `PmApiSource` is the source
-over PresentMon's SDK.
+over PresentMon's SDK. A source may have a fourth call, `memory_samples()` (*GPU memory* below).
 
 **The thread** (one per run, "scdash-frames") polls the source every POLL_S, puts each frame in the
 whole second of its own start (rows arrive in batches about a second apart, once 5 s apart
@@ -51,6 +52,24 @@ them, at most RECENT_ROWS, oldest first: a copy of a ring filled where `_collect
 reads nothing from the file and changes nothing in it; `[]` before the first run and once a run has
 ended.
 
+**GPU memory** (T684, 2026-12-13): a source that has `memory_samples()` returns from it the samples
+taken since the last call, oldest first, as `(second, used_mib, total_mib)`, whole numbers, `second` in
+Unix seconds. The thread asks for them at each poll, never under `wlock`, and writes one `vram` line a
+sample, `{"k":"vram","t":<second>,"used":<MiB>,"total":<MiB>}`, in order with the rows exactly as a
+place line: after every row of an earlier second, before the row of its own second (a place line first
+when both have the same second). A sample that is not three whole numbers (the total above 0), or that
+is not later than the last one queued, is dropped and counted (`bad_mem`); a `memory_samples()` that
+raises is said once and not asked again in that run. A source without it (the tests' fakes, the
+service's fenced source) gives no `vram` line, and its run file is as before. `PmApiSource` has it: at
+the end of a good `open` it starts a `MemorySampler`, a thread of its own ("scdash-frames-vram") that
+reads the GPU memory used once each whole second of the wall clock (MEM_OFFSET_S after it) through the
+stats panel's NVML reader (`sysstats._Nvml`: NVIDIA's `nvml.dll` from System32 by its full path, device
+0; `nvmlDeviceGetMemoryInfo`, the card's memory in use by every program, not the game's share), so a
+slow, failing or missing NVML never holds up the frames; `close` asks it to end and does not wait. One
+call a second, about 0.2 ms [seen, the stats plan's probe, 2026-12-12]. When a run with rows ends with
+no `vram` line from a source that has the call, one log line says why (`memory_words()`). The reader
+(`frames.py`) joins each sample to the rows.
+
 `status()` is `{"state", "since", "run", "rows", "words"}`: "capturing" (since the start), "idle"
 (before any run, or since a run ended by `stop` or by the game's end), "unavailable" (the source's
 `open` raised `SourceUnavailable`; `words` are its words) or "failed" (any other end; `words` are the
@@ -61,7 +80,8 @@ ended.
 follows the process by its id, and its exit is read from the system's process table
 (`ProcessWatch`, `winutil.process_table`).
 
-Standard library only, and `winutil.process_table` (imported when a watch first looks).
+Standard library only, `winutil.process_table` (imported when a watch first looks), and `sysstats._Nvml`
+(imported by `nvml_memory` when the GPU memory sampler first reads).
 """
 import collections
 import json
@@ -89,6 +109,11 @@ STOP_LIMIT_S = 1.95         # `stop`'s whole time
 MAX_NAME_TRIES = 1000       # names tried for one run file (-1 ... -999)
 EXIT_CHECK_S = 1.0          # seconds between looks at the process table for the followed process's exit
 RECENT_ROWS = 300           # `recent()`: the newest rows of the open run kept in memory (T658 stage S1)
+MEM_OFFSET_S = 0.05         # MemorySampler (T684): a sample is taken this long after each whole second of the wall clock
+MEM_RETRY_S = 60.0          # ... a reader that could not be made, or was let go, is made again no sooner than this
+MEM_FAILS = 3               # ... reads in a row that give nothing before the reader is let go
+MEM_KEEP = 600              # ... samples held for the capture at most (it takes them every POLL_S)
+MIB = 1 << 20
 
 OPEN_FLAGS = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | getattr(os, "O_BINARY", 0)
               | getattr(os, "O_NOINHERIT", 0))
@@ -117,6 +142,10 @@ def _describe(e):
 def _is_link(st):
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0)
                                              & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
+def _whole(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 
 
 def _line(obj):
@@ -156,6 +185,10 @@ class _Run:
         self.fails = 0
         self.unwritten = b""                    # what a failed write left, tried again first
         self.late = self.bad = self.row_errors = 0
+        self.mem = collections.deque()          # (t, line) GPU memory lines waiting for their rows (T684)
+        self.mem_last = None                    # the last sample's second queued
+        self.mem_lines = self.bad_mem = 0
+        self.mem_off = False                    # memory_samples() raised: not asked again in this run
         self.stop_why = None
         self.ended = False
         self.thread = None
@@ -332,6 +365,10 @@ class FrameCapture:
                 self._say("frame capture: %s: %d frames were not usable", run.name, run.bad)
             if run.row_errors:
                 self._say("frame capture: %s: %d seconds refused by the row maker", run.name, run.row_errors)
+            if run.bad_mem:
+                self._say("frame capture: %s: %d GPU memory samples were not usable", run.name, run.bad_mem)
+            if source is not None and hasattr(source, "memory_samples") and run.rows and not run.mem_lines:
+                self._say("frame capture: %s: no GPU memory was recorded (%s)", run.name, _memory_words(source))
 
     def _loop(self, run, source):
         next_write = self._mono() + WRITE_S
@@ -345,10 +382,12 @@ class FrameCapture:
             except Exception as e:                                      # noqa: BLE001
                 self._end_locked(run, "source failed: " + _describe(e), "failed")
                 return
+            mem = self._samples(run, source)
             with run.wlock:
                 if run.ended:
                     return
                 self._take(run, got)
+                self._take_mem(run, mem)
                 with self._lock:
                     why = run.stop_why
                 if ended:
@@ -393,6 +432,46 @@ class FrameCapture:
             if run.newest is None or start > run.newest:
                 run.newest = start
 
+    def _samples(self, run, source):
+        """The source's GPU memory samples since the last call (outside `wlock`): () when it has no
+        `memory_samples`, or once that raised in this run (said once)."""
+        take = getattr(source, "memory_samples", None)
+        if take is None or run.mem_off:
+            return ()
+        try:
+            got = take()
+            return list(got) if got else ()
+        except Exception as e:                                          # noqa: BLE001
+            run.mem_off = True
+            self._say("frame capture: %s: the GPU memory samples could not be read (%s); none more in this run",
+                      run.name, _describe(e))
+            return ()
+
+    def _take_mem(self, run, samples):
+        """Queue a `vram` line per usable sample (under `wlock`); count the others in `bad_mem`."""
+        for s in samples:
+            try:
+                t, used, total = s
+            except (TypeError, ValueError):
+                run.bad_mem += 1
+                continue
+            if not (_whole(t) and _whole(used) and _whole(total) and total > 0
+                    and (run.mem_last is None or t > run.mem_last)):
+                run.bad_mem += 1
+                continue
+            run.mem_last = t
+            run.mem.append((t, _line({"k": "vram", "t": t, "used": used, "total": total})))
+            run.mem_lines += 1
+
+    def _due(self, run, upto, items):
+        """Move the queued place and `vram` lines whose time is at or before `upto` (None: every one) to
+        `items`, oldest first, a place line before a sample of the same second (under `wlock`)."""
+        while True:
+            ready = [q for q in (run.places, run.mem) if q and (upto is None or q[0][0] <= upto)]
+            if not ready:
+                return
+            items.append((min(ready, key=lambda q: q[0][0]).popleft()[1], None))
+
     def _through(self, run):
         """The last finished second: every second through it can be written."""
         by_wall = int(math.floor(self._clock())) - 1 - HOLD_S
@@ -405,8 +484,7 @@ class FrameCapture:
         through = None if final else self._through(run)
         items = []
         for second in sorted(s for s in run.open if final or s <= through):
-            while run.places and run.places[0][0] <= second:
-                items.append((run.places.popleft()[1], None))
+            self._due(run, second, items)
             frames = run.open.pop(second)
             try:
                 row = self._make_row(second, frames)
@@ -420,8 +498,7 @@ class FrameCapture:
                 items.append((data, len(frames)))
                 with self._lock:
                     run.recent.append(row)
-        while run.places and (final or run.places[0][0] <= through + 1):
-            items.append((run.places.popleft()[1], None))
+        self._due(run, None if final else through + 1, items)
         if not final:
             run.written = through if run.written is None else max(run.written, through)
         return items
@@ -760,6 +837,130 @@ class ProcessWatch:
 
 
 
+def nvml_memory():
+    """The GPU memory reader `PmApiSource`'s sampler uses: the stats panel's NVML reader (`sysstats._Nvml`,
+    NVIDIA's `nvml.dll` loaded by its full path in System32, initialized, device 0), whose `memory()` gives
+    (used, total) in bytes or None and `shutdown()` lets it go. Raises when it cannot be had (no NVIDIA
+    driver, not Windows). Imported here, at the sampler's first read, so loading this module loads nothing
+    more."""
+    from . import sysstats
+    return sysstats._Nvml()
+
+
+def _mib(got):
+    """(used, total) in bytes -> (used, total) in whole MiB, or None when it is not two whole numbers with
+    the total above 0."""
+    if not isinstance(got, tuple) or len(got) != 2 or not all(_whole(v) for v in got) or got[1] <= 0:
+        return None
+    return int(round(got[0] / MIB)), int(round(got[1] / MIB))
+
+
+def _memory_words(source):
+    try:
+        words = source.memory_words()
+    except Exception:                                                   # noqa: BLE001 - no words: say so
+        words = None
+    return words if isinstance(words, str) and words else "no reason given"
+
+
+class MemorySampler:
+    """The GPU memory used, one sample each whole second of the wall clock, on a thread of its own
+    ("scdash-frames-vram", T684), so a slow or missing NVML never holds up the capture. `factory()` makes
+    the reader (`nvml_memory`; tests give their own), an object with `memory()` -> (used, total) in bytes or
+    None, and `shutdown()`; it is made, read and let go only on that thread. `take()` (any thread) returns
+    the samples taken since the last call, oldest first, as (second, used MiB, total MiB); at most MEM_KEEP
+    wait. A factory that raises is tried again MEM_RETRY_S later; MEM_FAILS reads in a row that give nothing
+    (None, a value that is not two whole numbers, or a raise) let the reader go, to be made again
+    MEM_RETRY_S later. `words` says why no sample is being taken (None while samples come). `close()` asks
+    the thread to end and returns at once; the thread lets the reader go when it ends, after the call in
+    hand returns. Nothing raises out of the thread."""
+
+    def __init__(self, factory=None, clock=time.time, mono=time.monotonic):
+        self._factory = factory if factory is not None else nvml_memory
+        self._clock, self._mono = clock, mono
+        self._samples = collections.deque(maxlen=MEM_KEEP)
+        self._stop = threading.Event()
+        self._thread = None
+        self._reader = None
+        self._retry_at = None
+        self._fails = 0
+        self._last = None
+        self.words = "no sample taken yet"
+
+    def start(self):
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._main, name="scdash-frames-vram", daemon=True)
+            self._thread.start()
+
+    def take(self):
+        out = []
+        while True:
+            try:
+                out.append(self._samples.popleft())
+            except IndexError:
+                return out
+
+    def close(self):
+        self._stop.set()
+
+    def join(self, timeout=None):
+        """True once the thread has ended (or never started); for tests."""
+        t = self._thread
+        if t is not None:
+            t.join(timeout)
+        return t is None or not t.is_alive()
+
+    def sample_once(self):
+        """One step of the thread: a sample for the wall clock's current second, unless that second has
+        had its try already. Never raises."""
+        second = int(math.floor(self._clock()))
+        if second == self._last:
+            return
+        self._last = second
+        if self._reader is None:
+            if self._retry_at is not None and self._mono() < self._retry_at:
+                return
+            try:
+                self._reader = self._factory()
+            except Exception as e:                                      # noqa: BLE001
+                self._reader, self._retry_at = None, self._mono() + MEM_RETRY_S
+                self.words = "the GPU memory reader could not be had (%s)" % _describe(e)
+                return
+            self._fails = 0
+        try:
+            got = _mib(self._reader.memory())
+        except Exception:                                               # noqa: BLE001 - counted as nothing
+            got = None
+        if got is not None:
+            self._samples.append((second,) + got)
+            self._fails, self.words = 0, None
+            return
+        self._fails += 1
+        if self._fails >= MEM_FAILS:
+            self.words = "the GPU memory reader gave nothing %d times in a row" % MEM_FAILS
+            self._let_go()
+            self._retry_at = self._mono() + MEM_RETRY_S
+
+    def _let_go(self):
+        reader, self._reader = self._reader, None
+        if reader is not None:
+            try:
+                reader.shutdown()
+            except Exception:                                           # noqa: BLE001
+                pass
+
+    def _main(self):
+        try:
+            while not self._stop.is_set():
+                self.sample_once()
+                now = self._clock()
+                self._stop.wait(min(1.0 + MEM_OFFSET_S, max(0.01, math.floor(now) + 1 + MEM_OFFSET_S - now)))
+        except Exception as e:                                          # noqa: BLE001 - a fault of this class
+            self.words = "the GPU memory sampler failed (%s)" % _describe(e)
+        finally:
+            self._let_go()
+
+
 class PmApiSource:
     """Frames of one process from PresentMon's service, through the SDK's loader, unelevated
     [seen, T620's proof, 2026-12-11, PresentMon 2.6.1, API 3.4.0]. Its calls are made in the order the
@@ -783,6 +984,9 @@ class PmApiSource:
     - Each `frames()` reads until a read comes back short of CAPACITY (at most MAX_READS reads).
     - Start times: the rows' `CPUStartQPC` turned into Unix time with a (QPC, wall clock) pair taken
       at `open`.
+    - GPU memory (T684): the last step of a good `open` starts a `MemorySampler` with `memory` (a reader
+      factory; None is `nvml_memory`) and this source's wall clock; `memory_samples()` hands its samples
+      over, `memory_words()` says why none come, and `close` asks it to end without waiting.
     """
 
     name = "pmapi"
@@ -792,8 +996,11 @@ class PmApiSource:
     EXIT_DRAIN_S = 1.5      # seconds of reading after the look that found the process gone
 
     def __init__(self, sdk_dir=None, service=SERVICE_NAME, clock=time.time, mono=time.monotonic,
-                 table=None):
+                 table=None, memory=None):
         self.sdk_dir = Path(sdk_dir) if sdk_dir is not None else SDK_DIR
+        self._memory = memory                   # the GPU memory reader's factory (tests); None: nvml_memory
+        self._mem = None                        # the MemorySampler while open
+        self._mem_words = "the frame source was not opened"
         self.service = service
         self._clock, self._mono = clock, mono
         self._table = table                     # the process table's reader (ProcessWatch's; tests')
@@ -875,6 +1082,17 @@ class PmApiSource:
         ref_qpc, f = (before.value + after.value) / 2.0, float(freq.value)
         self._to_time = lambda qpc: wall + (qpc - ref_qpc) / f
         self._skip = self.SKIP_FIRST
+        self._mem = MemorySampler(self._memory, clock=self._clock, mono=self._mono)
+        self._mem.start()
+
+    def memory_samples(self):
+        """The GPU memory samples taken since the last call, as (second, used MiB, total MiB)."""
+        mem = self._mem
+        return mem.take() if mem is not None else []
+
+    def memory_words(self):
+        mem = self._mem
+        return mem.words if mem is not None else self._mem_words
 
     def _introspect(self):
         """The metric ids of COLUMNS, read from the service; SourceUnavailable when one is missing, of
@@ -937,6 +1155,10 @@ class PmApiSource:
         return not got_frames and self._mono() - watch.gone_at >= self.EXIT_DRAIN_S
 
     def close(self):
+        mem, self._mem = self._mem, None
+        if mem is not None:
+            mem.close()
+            self._mem_words = mem.words or "the frame source was closed"
         dll = self._dll
         if dll is not None:
             if self._query is not None:

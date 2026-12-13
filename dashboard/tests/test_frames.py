@@ -1199,5 +1199,85 @@ class FilmEffectsAndFov(unittest.TestCase):
         self.assertEqual(res["after"], ["b0", "a0"])
 
 
+# ---------------------------------------------------------------------------- GPU memory (T684)
+
+
+def vram(t, used, total=10240):
+    return {"k": "vram", "t": t, "used": used, "total": total}
+
+
+class GpuMemory(Folder):
+    def test_a_row_takes_its_seconds_sample_and_a_stall_the_seconds_its_frame_ran_into(self):
+        stall = frames.second_row(T0 + 5, [frame(2500.0, "cpu")], refresh_ms=OFF)     # one frame of 2.5 s
+        rows = rows_of(5, 20.0, "cpu") + [stall] + rows_of(2, 20.0, "cpu", T0 + 9)
+        mem = [vram(T0 + i, 8000 + i) for i in range(11)]
+        mem[7] = vram(T0 + 7, 9900)                    # the 2.5 s frame still running: joined to its row
+        mem[8] = vram(T0 + 8, 9950)                    # after its last whole second: joined to nothing
+        lines = [head(), place(T0, "X", "x", False)] + rows + mem
+        _h, _e, groups = frames.gather(lines)
+        got = groups[("X", False)]["rows"]
+        self.assertEqual([(r["t"] - T0, r.get("_vram")) for r in got],
+                         [(0, 8000), (1, 8001), (2, 8002), (3, 8003), (4, 8004), (5, 9900), (9, 8009), (10, 8010)])
+        self.assertEqual([r["t"] - T0 for r in got if r.get("_worst")], [5])
+        want = {"seconds": 8, "total_mib": 10240, "peak_mib": 9900, "median_mib": 8003, "near_seconds": 1,
+                "worst": 1, "worst_near": 1}
+        self.assertEqual(frames.vram_figures(got), want)
+        frames.gather(lines)                           # joined again in place: the same
+        self.assertEqual(frames.vram_figures(got), want)
+
+    def test_two_samples_of_one_second_give_the_higher(self):
+        lines = [head()] + rows_of(1, 20.0, "cpu") + [vram(T0, 9000), vram(T0, 9500), vram(T0, 8000)]
+        _h, _e, groups = frames.gather(lines)
+        self.assertEqual(groups[(None, None)]["rows"][0]["_vram"], 9500)
+
+    def test_a_runs_worst_seconds_are_one_percent_of_its_sampled_seconds_the_longest_frames_first(self):
+        rows = rows_of(250, 20.0, "cpu")
+        rows[100]["max"] = 90.0
+        lines = [head()] + rows + [vram(T0 + i, 8000) for i in range(250)]
+        _h, _e, groups = frames.gather(lines)
+        self.assertEqual([r["t"] - T0 for r in groups[(None, None)]["rows"] if r.get("_worst")], [0, 1, 100])
+
+    def test_vram_lines_that_cannot_be_used_are_skipped_and_a_run_without_them_has_no_figures(self):
+        bad = [vram(T0, -1), vram(T0, 5, 0), {"k": "vram", "t": True, "used": 1, "total": 2}, vram(T0 + 1, 1.5),
+               {"k": "vram", "t": T0 + 2}]
+        path = write_lines(self.folder() / "run.jsonl", [head()] + rows_of(3, 20.0, "cpu") + bad)
+        problems = []
+        _h, _e, groups = frames.gather(frames.read_run(path, problems))
+        self.assertEqual(problems, [])                 # a kind the reader knows
+        self.assertIn("vram", frames.KINDS)
+        self.assertIsNone(frames.vram_figures(groups[(None, None)]["rows"]))
+        self.assertFalse(any("_vram" in r for r in groups[(None, None)]["rows"]))
+
+    def test_frames_compare_prints_a_block_per_settings_state_that_has_samples(self):
+        runs = []
+        for name, start, settings, used in (("a", T0, BASE, 7000), ("b", T0 + 1000, DLSS, 9800)):
+            lines = run_of(name, start, settings, [("RR_MIC_LEO", True, 60, 20.0, "gpu")])
+            lines = lines[:-1] + [vram(start + i, used) for i in range(60)] + lines[-1:]
+            _h, _e, parts = frames.run_parts(lines, TABLE, [])
+            runs.append({"run": name, "start": start, "settings": settings, "parts": parts})
+        text = frames.render_groups(frames.group_compare(runs))
+        self.assertIn("\nGPU memory, before: one sample a second; the card's total 10.00 GB, near full at 95 % "
+                      "of it (9.50 GB) or more; worst = each run's worst 1 % of seconds by longest frame\n", text)
+        self.assertRegex(text, r"\n  in a seat +60 s +6\.84 +6\.84 +0 s \(0 %\) +0 of 1\n")
+        self.assertRegex(text, r"\n  in a seat +60 s +9\.57 +9\.57 +60 s \(100 %\) +1 of 1\n")
+        self.assertLess(text.index("GPU memory, before"), text.index("GPU memory, after"))
+        for r in runs:
+            for part in r["parts"].values():
+                for row in part:
+                    row.pop("_vram", None)
+        self.assertIn("\nGPU memory: no samples in these runs", frames.render_groups(frames.group_compare(runs)))
+
+    def test_frames_read_gives_a_place_its_gpu_memory_line_and_says_when_a_run_has_none(self):
+        d = self.folder()
+        lines = run_of("r", T0, BASE, [("RR_MIC_LEO", True, 61, 20.0, "gpu")])
+        with_mem = lines[:-1] + [vram(T0 + i, 9800 if i == 30 else 8000) for i in range(61)] + lines[-1:]
+        text = frames.render_read(write_lines(d / "run-1.jsonl", with_mem))
+        self.assertIn("\n  GPU memory: peak 9.57 GB, median 7.81 GB of 10.00 GB; near full (95 % or more) 1 of 61 s "
+                      "sampled; the run's worst seconds here 1, 0 of them near full\n", text)
+        text = frames.render_read(write_lines(d / "run-2.jsonl", lines))
+        self.assertIn("\nGPU memory: no samples in this run\n", text)
+        self.assertNotIn("GPU memory: peak", text)
+
+
 if __name__ == "__main__":
     unittest.main()
