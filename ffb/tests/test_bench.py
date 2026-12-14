@@ -1023,9 +1023,9 @@ class Runs(Tmp):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         r = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(list(r["steps"]), list(bench.STEPS))
-        # AE test 11: thirteen steps (`response` since plan 13.9), none of them period, which
-        # runs only by name
-        self.assertEqual(len(r["steps"]), 13)
+        # AE test 11: fourteen steps (`response` since plan 13.9, `effects` since 13.7's last
+        # paragraph, R63), none of them period, which runs only by name
+        self.assertEqual(len(r["steps"]), 14)
         self.assertNotIn("period", bench.STEPS)
         self.assertNotIn("period squares", p.stdout.split("scale: passed")[1])
         parser = argparse.ArgumentParser()

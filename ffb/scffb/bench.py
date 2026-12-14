@@ -14,7 +14,8 @@ with the base's settings as `info()` reads them.
   with the cap (plan 4.11 C3, C8). Coefficients are percents. A magnitude's percent is of the base's
   full torque (raw 32767, plan 4.7 W1).
 - **Steps** (`STEPS`, in order; no `--step` runs them all): scale, smoke, rest, periodic, bursts,
-  push, spring, damper, life, kill, response, second, after. A step that fails stops the bench there
+  push, spring, damper, life, kill, response, effects, second, after. A step that fails stops the
+  bench there
   (exit 1), but for a failed proof of `periodic`, `bursts`, `response` or `effects` (`CARRY_ON`, plan
   13.17.4 V6): it is recorded, the run goes on, and at the end the bench says "bench: finished, failed:
   ...", writes `failed_steps` and exits 1; a stick not back in one of them still stops it (`halt`).
@@ -34,7 +35,12 @@ with the base's settings as `info()` reads them.
   its bench size (`bench_size`), each against its own rest and read for `PLAY_TAIL_S` past its length,
   its reads kept in its row (`trace`, `stick`), and proved by the torque reading (`_play_proof`, plan
   13.17.4 V2 to V5); `spring` measures
-  the spring's unit (`found`, plan 13.7, R61); `response` the stick's answer by period (13.9, R63).
+  the spring's unit (`found`, plan 13.7, R61); `response` the stick's answer by period (13.9, R63);
+  `effects` (13.7's last paragraph, R63, K5) runs the real governor at `Governor(cap=7.5)` and
+  master 10 through a fixed script of invented Inputs and presses (`effects_scenes`: each effect
+  alone, then the stacks), judged on its command log against the bench's own table (`EFFECT_SPEC`,
+  `effects_check`) and on the stick (within `EFFECTS_TRAVEL`); a base call that fails on a tick ends
+  it (`stop_all`, the base closed, `halt`), and its sends pass a guard of their own (`EffectsBase`).
   Every play starts from a still
   stick and is followed by a `return` record; a stick not back fails the step, and the stick 10 %
   of travel from its center (`LATER_STOP_TRAVEL`) stops the bench.
@@ -103,12 +109,13 @@ import statistics
 import subprocess
 import sys
 import time
+from collections import namedtuple
 from pathlib import Path
 
 from . import base, limits
 
 STEPS = ("scale", "smoke", "rest", "periodic", "bursts", "push", "spring", "damper", "life", "kill",
-         "response", "second", "after")
+         "response", "effects", "second", "after")
 NO_SDK_STEPS = ("kill", "second")          # the measuring process holds only the HID reader
 DATA = Path(__file__).resolve().parent.parent / "data" / "bench"
 ENTRY = Path(__file__).resolve().parent.parent / "scffb.py"
@@ -1522,6 +1529,85 @@ class Bench:
                     return out
         return out
 
+    def step_effects(self, scenes=None):
+        """Plan 13.7's last paragraph (R63, K5): the real governor, `Governor(cap=EFFECTS_CAP)` at
+        `master` EFFECTS_MASTER, on this base, through `effects_scenes()` (or `scenes`): each from a
+        still stick, its command log checked by `effects_check` and the stick by EFFECTS_TRAVEL from
+        the scene's start to its return. Any tick on which a base call failed (`Result.fault`, the
+        governor's own guard refusals included) ends the step there: `stop_all`, the base closed,
+        `halt` (a safety stop, not a failed proof); so does a stick not back. A carry-on step (V6)."""
+        self.open()
+        out = {"cap": EFFECTS_CAP, "master": EFFECTS_MASTER, "size": EFFECTS_SIZE, "rows": [],
+               "failed": []}
+        for scene in (effects_scenes() if scenes is None else scenes):
+            row = self._effects_scene(scene)
+            out["rows"].append(row)
+            out["failed"] += ["effects, %s: %s" % (scene.name, w) for w in row["failed"]]
+            if row.get("halt"):
+                out["halt"] = True
+                return out
+        return out
+
+    def _effects_scene(self, scene):
+        """One scene: a fresh Governor and effects.State on the open base, a fresh Inputs every
+        TICK_S on a fixed schedule (the stick sampled between ticks), one more tick with the
+        effects switched off (the governor's own stop_all), then the return."""
+        from . import effects, governor, model
+        self.open()
+        self.wait_still()
+        t0 = self.clock()
+        bb = EffectsBase(self, t0)
+        gov = governor.Governor(bb, bb.clock, cap=EFFECTS_CAP,
+                                state=effects.State(rest_alt={EFFECTS_CLASS: EFFECTS_REST_M}))
+        cfg = _effects_settings(scene.on)
+        row = {"name": scene.name, "on": list(scene.on), "length_s": scene.length, "failed": []}
+        samples, words = [], []
+        n = int(round(scene.length / limits.TICK_S))
+        for k in range(n + 2):
+            wait = t0 + k * limits.TICK_S - self.clock()
+            if wait > 0:
+                samples += self.hold(wait)
+            t = round(k * limits.TICK_S, 6)
+            inputs = model.Inputs(seq=k + 1, t=t, **dict(EFFECTS_FLYING, **scene.values(t)))
+            flags = governor.Flags(front=True, knob=scene.knob, rig=_effects_rig(scene, t))
+            bb.now = self.clock()
+            r = gov.tick(inputs, 0.0, flags, cfg if k <= n else cfg._replace(enabled=False))
+            bb.name(r.sent)
+            if r.fault:                      # T735 F-0: the step stops; the base is stopped, closed
+                try:
+                    self.stop_all()
+                except base.BaseError:
+                    pass
+                self.close()
+                row["failed"].append("a base call failed at %s ms: %s" % (
+                    round((self.clock() - t0) * 1000.0, 1), bb.refused or r.error))
+                row.update(log=bb.log, halt=True)
+                return row
+            if k <= n and r.state != "active" and not words:
+                words.append("the governor was %s (%s) at %s s" % (r.state, r.why, t))
+            if r.error and r.error not in words:
+                words.append("the governor caught %s" % r.error)
+        t_end = self.clock()
+        t_back, got = self.wait_back()
+        samples += got
+        c = {"x": self.center[0], "y": self.center[1]}
+        far = {a: max([abs(s[i] - c[a]) for s in samples] or [0.0]) for a, i in (("x", 1), ("y", 2))}
+        row.update(plays={w: len(_sends(bb.log, w)) for w in sorted({r[9] for r in _sends(bb.log)
+                                                                    if r[9] is not None})},
+                   stick_pct={a: _pct(v) for a, v in far.items()},
+                   back={"back": t_back is not None,
+                         "ms": None if t_back is None else round((t_back - t_end) * 1000)},
+                   log=bb.log)
+        row["failed"] = words + effects_check(scene, bb.log)
+        for a, v in far.items():
+            if v > EFFECTS_TRAVEL + 1e-9:
+                row["failed"].append("the stick went %s %% of travel out on %s (at most %s)"
+                                     % (_pct(v), a, _pct(EFFECTS_TRAVEL)))
+        if t_back is None:
+            row["failed"].append("the stick was not back within %s s" % RETURN_WAIT_S)
+            row["halt"] = True
+        return row
+
     def step_push(self):
         """Plan 4.10 Z6, 4.11 C8: PUSH_PCTS rising (percent of torque, not shares), y then x, the
         positive direction then the negative. A size is sent on an axis only when the gate record's
@@ -2343,6 +2429,468 @@ def _end(p):
         p.wait(5)
     except subprocess.TimeoutExpired:
         pass
+
+
+# -- the `effects` step (plan 13.7's last paragraph, R63, K5) -------------------------------------
+# The real governor (governor.Governor with the real effects) on the bench's base, its own cap at
+# EFFECTS_CAP and `master` EFFECTS_MASTER, so every size of 70 % plays at EFFECTS_SIZE and no send
+# passes HANDS_OFF_PCT; driven by a fixed script of invented Inputs and presses, one scene at a
+# time (each effect alone, then the stacks), a fresh Governor and a fresh effects.State a scene,
+# settings with only the scene's effects on (strength 100). A scene's Inputs are new every TICK_S
+# (a fresh snapshot, age 0), the game in front, the knob on the scene's detent; its events start
+# after the settle window. The step passes on the command log and the stick (plan 13.7): every
+# send as EFFECT_SPEC, the bench's own copy of plan 13.4 and 13.10.4 (so that a change in
+# effects.py fails it), each expected play there, each stack's order (13.5), and the stick within
+# EFFECTS_TRAVEL of its center from a scene's start to its return.
+EFFECTS_CAP = HANDS_OFF_PCT     # Governor(cap=7.5)
+EFFECTS_MASTER = 10.0           # master 10: a size of 70 % plays at 7.0
+EFFECTS_SIZE = 7.0
+EFFECTS_COEF = 10.0             # its coefficient at full load: 100 x master 10 %
+EFFECTS_TRAVEL = 0.03           # the stick stays within 3 % of travel of its center
+EFFECTS_BACK_MS = 100           # in a stack, what an event stopped is back within this of its end
+EFFECTS_TOL = 0.005             # a size, in percent of torque
+EFFECTS_FOLLOW_TOL = 0.1        # a size that follows a reading (thrust, buffet): its largest
+EFFECTS_START_S = 0.6           # a scene's events: after the settle window (limits.SETTLE_S)
+EFFECTS_CLASS = "BENCH_CLASS"   # an invented ship class, with an invented learned rest height
+EFFECTS_REST_M = 1.6
+# A scene's Inputs: a seated pilot in an invented spaceship in SCM, gear up, weapons powered and
+# ready, every light NOMINAL; a scene's own values replace these.
+EFFECTS_FLYING = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True,
+                      vehicle_type="SPACESHIP", vehicle_class=EFFECTS_CLASS, entity_changed=False,
+                      landed=False, gear="RETRACTED", vtol="RETRACTED", boost_engaged=False,
+                      boost_critical=False, speed_mps=100.0, vertical_speed_mps=0.0,
+                      radar_altitude_m=500.0, g_force=1.0, g_limit=9.0, decoys=24, noise=12,
+                      atmospheric_density=0.0, warn_hit="NOMINAL", warn_misl="NOMINAL",
+                      power_engines=True, power_weapons=True, weapons_ready=True, master="SCM",
+                      jump=False)
+# What plan 13.4 and 13.10.4 ask of each play, by its `why` word: (effect, slot, axis, wave, period
+# ms, length ms or None for a continuous effect refreshed for MAX_LIFE_MS, size rule). Size rules:
+# "fixed" EFFECTS_SIZE; "follows" at most EFFECTS_SIZE and reaching it within EFFECTS_FOLLOW_TOL
+# (thrust's load, buffet's q); "spring" the saturation effects_spring() (slot by axis, STIFF). The
+# engines' shudder is 40 ms x 400 ms (ten whole periods, the lead's change of Dec 13 to effects.py;
+# plan 13.4 #14 still says 33 ms). The touchdown is §13.16.4's soft shape (its sink under 2 m/s).
+STIFF = {"x": 7, "y": 8}
+EFFECT_SPEC = {
+    "thrust": ("thrust", 9, "x", "sine", 28, None, "follows"),
+    "boost": ("boost", 1, "y", "sine", 50, None, "fixed"),
+    "boost critical": ("boost", 1, "y", "square", 100, None, "fixed"),
+    "boost kick": ("boost_kick", 17, "y", "square", 100, 100, "fixed"),
+    "gunfire": ("gunfire", 12, "y", "square", 100, None, "fixed"),
+    "gunfire 2": ("gunfire", 12, "y", "square", 60, None, "fixed"),
+    "hit": ("hit", 10, "x", "square", 40, 80, "fixed"),
+    "countermeasure DECOY": ("countermeasure", 5, "y", "square", 60, 60, "fixed"),
+    "missile launch": ("missile_launch", 13, "x", "square", 60, 120, "fixed"),
+    "missile warning": ("missile_warning", 11, "x", "square", 60, 60, "fixed"),
+    "gear DEPLOYING": ("gear", 2, "y", "square", 50, 100, "fixed"),
+    "gear DEPLOYED": ("gear", 2, "y", "square", 50, 100, "fixed"),
+    "vtol DEPLOYING": ("vtol", 3, "x", "square", 50, 100, "fixed"),
+    "vtol DEPLOYED": ("vtol", 3, "x", "square", 50, 100, "fixed"),
+    "touchdown": ("touchdown", 4, "y", "square", 60, 120, "fixed"),
+    "buffet": ("buffet", 6, "x", "sine", 70, None, "follows"),
+    "quantum spool": ("quantum", 15, "x", "sine", 40, None, "fixed"),
+    "quantum exit": ("quantum", 15, "x", "square", 60, 120, "fixed"),
+    "g_force": ("stiffness", None, None, None, None, None, "spring"),
+    "engines on": ("engines", 16, "y", "sine", 40, 400, "fixed"),
+    "engines off": ("engines", 16, "y", "square", 50, 100, "fixed"),
+    # plan 13.10.4 (stage E6): mining (knob 4) and salvage (knob 5); the laser's hum at the lever's
+    # FULL (`flaps` 1.0: 5 x round((60 - 35 x 1) / 5) = 25 ms)
+    "laser": ("laser", 18, "x", "sine", 25, None, "fixed"),
+    "module": ("module", 20, "x", "square", 30, 90, "fixed"),
+    "tool mode": ("tool_mode", 21, "y", "square", 40, 40, "fixed"),
+    "jettison": ("jettison", 22, "y", "square", 100, 200, "fixed"),
+    "beam scrape": ("beam", 19, "x", "sine", 35, None, "fixed"),
+    "beam field": ("beam", 19, "x", "sine", 90, None, "fixed"),
+    "tractor throw": ("tractor", 23, "x", "square", 80, 160, "fixed"),
+}
+# One scene: `on` the settings' effects switched on; `length` s; `values(t)` the Inputs that differ
+# from EFFECTS_FLYING at scene time t; `presses` ((device, button, down s, up s), ...); `knob` the
+# held detent (17 guns ... 21 salvage); `flaps` the FLAPS lever (0 to 1); `expect` the `why` words
+# that must play (an alone scene plays nothing else); `rule` a stack's own check (EFFECTS_RULES).
+EffectsScene = namedtuple("EffectsScene", "name on length values presses knob flaps expect rule",
+                          defaults=((), 17, 0.0, (), None))
+
+
+def effects_spring():
+    """The stiffness spring's saturation in the step (plan 13.4 #13): limits.SPRING_CAP_PCT (25.0),
+    read at use, x master EFFECTS_MASTER % (2.5: raw 250 at a unit of 10000)."""
+    return limits.SPRING_CAP_PCT * EFFECTS_MASTER / 100.0
+
+
+def _after(t, value, before):
+    """A value that changes at EFFECTS_START_S."""
+    return value if t >= EFFECTS_START_S - 1e-9 else before
+
+
+def effects_scenes():
+    """The script of the `effects` step, in order (plan 13.7): each effect of 13.4 alone, the six of
+    13.10.4 alone (the knob on 4, Mining, or 5, Salvage: detents 20 and 21; the ship at rest, so no
+    belief ends by its speed), then the four stacks of 13.7 and the fifth of 13.10.7 (K6). Every
+    value is invented. A new effect is one more scene and its EFFECT_SPEC rows."""
+    s0 = EFFECTS_START_S
+    rest = lambda t: {"speed_mps": 0.0}             # noqa: E731  (in front of a rock)
+    alone = [
+        EffectsScene("thrust", ("thrust",), 1.5, lambda t: {"g_force": _after(t, 14.0, 1.0)},
+                     expect=("thrust",)),
+        EffectsScene("boost", ("boost",), 2.2,
+                     lambda t: {"boost_engaged": _after(t, True, False),
+                                "boost_critical": t >= 1.4}, expect=("boost kick", "boost",
+                                                                     "boost critical")),
+        EffectsScene("gunfire", ("gunfire",), 1.8, lambda t: {},
+                     presses=(("ab6", 1, s0, 1.3), ("ab6", 6, 1.0, 1.3)),
+                     expect=("gunfire", "gunfire 2")),
+        EffectsScene("hit", ("hit",), 1.2,
+                     lambda t: {"warn_hit": "MINOR_ON" if s0 <= t < 1.0 else "NOMINAL"},
+                     expect=("hit",)),
+        EffectsScene("countermeasure", ("countermeasure",), 1.2,
+                     lambda t: {"decoys": _after(t, 23, 24)}, expect=("countermeasure DECOY",)),
+        EffectsScene("missile_launch", ("missile_launch",), 1.2, lambda t: {},
+                     presses=(("ab6", 2, 0.7, 0.8),), knob=18, expect=("missile launch",)),
+        EffectsScene("missile_warning", ("missile_warning",), 1.6,
+                     lambda t: {"warn_misl": "MINOR_FLASHING" if s0 <= t < 1.5 else "NOMINAL"},
+                     expect=("missile warning",)),
+        EffectsScene("gear", ("gear",), 1.6,
+                     lambda t: {"gear": "RETRACTED" if t < s0 else "DEPLOYING" if t < 1.2
+                                else "DEPLOYED"}, expect=("gear DEPLOYING", "gear DEPLOYED")),
+        EffectsScene("vtol", ("vtol",), 1.6,
+                     lambda t: {"vtol": "RETRACTED" if t < s0 else "DEPLOYING" if t < 1.2
+                                else "DEPLOYED"}, expect=("vtol DEPLOYING", "vtol DEPLOYED")),
+        EffectsScene("touchdown", ("touchdown",), 2.0, _touchdown_values, expect=("touchdown",)),
+        EffectsScene("buffet", ("buffet",), 3.6,
+                     lambda t: {"atmospheric_density": _after(t, 1.2, 0.0),
+                                "speed_mps": 250.0}, expect=("buffet",)),
+        EffectsScene("quantum", ("quantum",), 6.6,
+                     lambda t: {"jump": s0 <= t < 6.0}, expect=("quantum spool", "quantum exit")),
+        EffectsScene("stiffness", ("stiffness",), 1.5, lambda t: {"g_force": _after(t, 14.0, 1.0)},
+                     expect=("g_force",)),
+        EffectsScene("engines", ("engines",), 2.2,
+                     lambda t: {"power_engines": not s0 <= t < 1.8},
+                     expect=("engines off", "engines on")),
+        EffectsScene("laser", ("laser",), 1.8, rest, presses=(("ab6", 1, s0, 0.7),
+                                                              ("ab6", 1, 1.5, 1.6)),
+                     knob=20, flaps=1.0, expect=("laser",)),
+        EffectsScene("module", ("module",), 1.2, rest, presses=(("ab6", 12, 0.7, 0.8),), knob=20,
+                     expect=("module",)),
+        EffectsScene("tool_mode", ("tool_mode",), 1.2, rest, presses=(("ab6", 24, 0.7, 0.8),),
+                     knob=20, expect=("tool mode",)),
+        EffectsScene("jettison", ("jettison",), 1.4, rest, presses=(("mtq", 1, s0, 1.2),),
+                     knob=20, expect=("jettison",)),
+        EffectsScene("beam", ("beam",), 2.0, rest, presses=(("ab6", 1, s0, 0.7),
+                                                            ("ab6", 10, 1.2, 1.3)),
+                     knob=21, expect=("beam scrape", "beam field")),
+        EffectsScene("tractor", ("tractor",), 1.2, rest, presses=(("ab6", 2, 0.7, 0.8),), knob=21,
+                     expect=("tractor throw",)),
+    ]
+    stacks = [
+        EffectsScene("stack boost gunfire", ("boost", "gunfire"), 1.8,
+                     lambda t: {"boost_engaged": True}, presses=(("ab6", 1, s0, 1.3),),
+                     rule="cadence over bed"),
+        EffectsScene("stack kick spring", ("boost", "gunfire", "countermeasure", "stiffness"), 2.2,
+                     lambda t: {"boost_engaged": True, "g_force": 14.0,
+                                "decoys": 23 if t >= 1.2 else 24},
+                     presses=(("ab6", 1, 0.4, 2.0),), rule="kick over spring and cadence"),
+        EffectsScene("stack thrust buffet hit", ("thrust", "buffet", "hit"), 3.6,
+                     lambda t: {"g_force": 14.0, "atmospheric_density": 1.2, "speed_mps": 250.0,
+                                "warn_hit": "MINOR_ON" if 3.0 <= t < 3.3 else "NOMINAL"},
+                     rule="hit over beds"),
+        EffectsScene("stack spring boost", ("stiffness", "boost"), 1.5,
+                     lambda t: {"boost_engaged": True, "g_force": 14.0}, rule="bed under spring"),
+        EffectsScene("stack laser thrust module", ("laser", "thrust", "module"), 2.6,
+                     lambda t: {"g_force": 14.0, "speed_mps": 0.0},
+                     presses=(("ab6", 1, s0, 0.7), ("ab6", 12, 2.0, 2.1)), knob=20, flaps=1.0,
+                     rule="zap over hums"),
+    ]
+    return alone + stacks
+
+
+def _touchdown_values(t):
+    """Gear down, 3 m up (armed, over the rest height + 1 m), down at 1.5 m/s from EFFECTS_START_S to
+    the rest height, landed 0.2 s after arriving: a soft touchdown (13.4 #10, 13.16.4)."""
+    alt = max(EFFECTS_REST_M, 3.0 - 1.5 * max(0.0, t - EFFECTS_START_S))
+    arrive = EFFECTS_START_S + (3.0 - EFFECTS_REST_M) / 1.5
+    return {"gear": "DEPLOYED", "radar_altitude_m": alt, "landed": t >= arrive + 0.2,
+            "vertical_speed_mps": -1.5 if EFFECTS_START_S <= t < arrive else 0.0}
+
+
+def _effects_rig(scene, t):
+    """The rig at scene time `t` from the scene's presses (as the tests' fixtures.presses): a button
+    is held from its down until before its up, and pressed on the first tick at or after its down."""
+    from .sources import RigNow
+    held, down = {"ab6": set(), "mtq": set()}, {"ab6": [], "mtq": []}
+    for device, button, t_down, t_up in scene.presses:
+        if t_down <= t + 1e-9 < t_up:
+            held[device].add(button)
+        if t - limits.TICK_S < t_down <= t + 1e-9:
+            down[device].append(button)
+    return RigNow(frozenset(held["ab6"]), tuple(down["ab6"]), frozenset(held["mtq"]),
+                  tuple(down["mtq"]), (0.5, 0.5), scene.flaps, 0.0)
+
+
+def _effects_settings(names):
+    """settings.DEFAULTS at master EFFECTS_MASTER with only `names` on, each at strength 100."""
+    from . import settings as st
+    return st.DEFAULTS._replace(master=EFFECTS_MASTER, effects=tuple(
+        (n, st.EffectSetting(n in names, 100.0)) for n in st.NAMES))
+
+
+class EffectsBase:
+    """What the governor of the `effects` step calls: its sends go through the bench's own (the sum
+    guard at the hard cap), and its own guard refuses, before anything is sent, a periodic above
+    HANDS_OFF_PCT or a send that would make an axis's live sum pass EFFECTS_CAP (a record live as
+    the governor counts it: a one-shot one TICK_S past its end). The governor's clock is `clock`,
+    which reads `now`, set by the step to the bench's clock just before each tick: so a record is
+    dated by the tick's time on both sides, as the governor dates its own. Every call is logged in
+    order: [ms from the scene's start (the tick's), call, slot, axis, size, period, length, wave,
+    coefficient, why]."""
+
+    def __init__(self, bench, t0):
+        self.bench, self.t0, self.log, self.refused, self.now = bench, t0, [], None, t0
+        self._live = {}             # slot -> (axis, size, end)
+        self._tick = []             # the log rows of this tick's sends, to name by the governor's
+
+    def open(self):
+        return self.bench.open().info()
+
+    def info(self):
+        return self.bench.base.info()
+
+    def torque(self):
+        return self.bench.base.torque()
+
+    def close(self):
+        self.bench.close()
+
+    def clock(self):
+        return self.now
+
+    def _ms(self, t):
+        return round((t - self.t0) * 1000.0, 1)
+
+    def _guard(self, slot, axis, size, duration_ms, continuous, kind):
+        now = self.now
+        self._live = {s: v for s, v in self._live.items() if v[2] > now + 1e-6}   # governor.EPS
+        if kind == "periodic" and size > HANDS_OFF_PCT + 1e-9:
+            self.refused = "a periodic of %s %% on %s (slot %s), over %s %%" % (
+                _r(size, 4), axis, slot, HANDS_OFF_PCT)
+        else:
+            total = size + sum(v[1] for s, v in self._live.items() if v[0] == axis and s != slot)
+            if total > EFFECTS_CAP + 1e-9:
+                self.refused = "the sends on %s would sum to %s %%, over the step's cap %s %%" % (
+                    axis, _r(total, 4), EFFECTS_CAP)
+        if self.refused is not None:
+            self.log.append([self._ms(now), "refused", slot, axis, _r(size, 4)])
+            raise base.Refused(self.refused)
+        end = now + duration_ms / 1000.0 + (0.0 if continuous else limits.TICK_S)
+        self._live[slot] = (axis, size, end)
+        return now
+
+    def periodic(self, slot, wave, axis, magnitude, period_ms, duration_ms):
+        now = self._guard(slot, axis, abs(magnitude), duration_ms,
+                          duration_ms == limits.MAX_LIFE_MS, "periodic")
+        self.bench.periodic(slot, wave, axis, magnitude, period_ms, duration_ms)
+        row = [self._ms(now), "periodic", slot, axis, _r(magnitude, 4), period_ms, duration_ms,
+               wave, None, None]
+        self.log.append(row)
+        self._tick.append(row)
+
+    def spring(self, slot, axis, coefficient, saturation, duration_ms):
+        now = self._guard(slot, axis, abs(saturation), duration_ms, True, "spring")
+        self.bench.spring(slot, axis, coefficient, saturation, duration_ms)
+        row = [self._ms(now), "spring", slot, axis, _r(saturation, 4), None, duration_ms, None,
+               _r(coefficient, 4), None]
+        self.log.append(row)
+        self._tick.append(row)
+
+    def stop(self, slot):
+        self.bench.base.stop(slot)
+        self.bench._live = [c for c in self.bench._live if c[0] != slot]
+        self._live.pop(slot, None)
+        self.log.append([self._ms(self.now), "stop", slot])
+
+    def stop_all(self):
+        self.bench.stop_all()
+        self._live = {}
+        self.log.append([self._ms(self.now), "stop_all"])
+
+    def name(self, sent):
+        """Name this tick's sends by the governor's Sent records (the same calls, in order)."""
+        for row, s in zip(self._tick, sent):
+            row[9] = s.why
+        self._tick = []
+
+
+def _sends(log, why=None, slot=None):
+    return [r for r in log if r[1] in ("periodic", "spring") and (why is None or r[9] == why)
+            and (slot is None or r[2] == slot)]
+
+
+def _send_words(row, alone):
+    """What is wrong with one send by EFFECT_SPEC (`alone`: the size rule holds whole)."""
+    spec = EFFECT_SPEC.get(row[9])
+    if spec is None:
+        return ["a play %r that plan 13.4 does not name, at %s ms" % (row[9], row[0])]
+    effect, slot, axis, wave, period, length, rule = spec
+    out = []
+    if rule == "spring":
+        if row[1] != "spring" or row[2] != STIFF.get(row[3]):
+            out.append("%s: a %s on slot %s (%s)" % (row[9], row[1], row[2], row[3]))
+        spring = effects_spring()
+        if abs(row[4] - spring) > EFFECTS_TOL and (alone or row[4] > spring):
+            out.append("%s: saturation %s, not %s" % (row[9], row[4], _r(spring, 4)))
+        if row[8] is None or row[8] > EFFECTS_COEF + EFFECTS_TOL:
+            out.append("%s: coefficient %s over %s" % (row[9], row[8], EFFECTS_COEF))
+        return out
+    want = (slot, axis, wave, period, limits.MAX_LIFE_MS if length is None else length)
+    got = (row[2], row[3], row[7], row[5], row[6])
+    if row[1] != "periodic" or got != want:
+        out.append("%s: slot, axis, wave, period, length %s, not %s" % (row[9], list(got),
+                                                                         list(want)))
+    if row[4] > EFFECTS_SIZE + EFFECTS_TOL:
+        out.append("%s: size %s, over %s" % (row[9], row[4], EFFECTS_SIZE))
+    elif alone and rule == "fixed" and abs(row[4] - EFFECTS_SIZE) > EFFECTS_TOL:
+        out.append("%s: size %s, not %s" % (row[9], row[4], EFFECTS_SIZE))
+    return out
+
+
+def _effects_alone(scene, log):
+    """An alone scene: every send as EFFECT_SPEC at its size, each expected `why` played, nothing
+    else, and a following size reaching EFFECTS_SIZE."""
+    sends = _sends(log)
+    out = []
+    for row in sends:
+        out += _send_words(row, True)
+        if row[9] not in scene.expect:
+            out.append("%s played in the %s scene, at %s ms" % (row[9], scene.name, row[0]))
+    for why in scene.expect:
+        mine = _sends(log, why)
+        if not mine:
+            out.append("%s did not play" % why)
+            continue
+        rule = EFFECT_SPEC.get(why, (None,) * 7)[6]
+        top = max(r[8] if rule == "spring" else r[4] for r in mine)
+        aim = EFFECTS_COEF if rule == "spring" else EFFECTS_SIZE
+        if rule in ("follows", "spring") and top < aim - EFFECTS_FOLLOW_TOL:
+            out.append("%s reached %s, not %s" % (why, top, aim))
+    gap = 0.4 * 1000 - 1.0          # the missile warning plays once per its gap (13.4 #7)
+    times = [r[0] for r in _sends(log, "missile warning")]
+    if any(b - a < gap for a, b in zip(times, times[1:])):
+        out.append("missile warning played inside its gap: %s ms" % times)
+    return out
+
+
+def _effects_order(log, event, stopped, back, name):
+    """A stack's event (`event`, its `why`): each slot of `stopped` stopped, or a spring lowered to
+    what the event leaves, before the event's send in the same tick; each slot of `back` sent again
+    within EFFECTS_BACK_MS of the event's end."""
+    idx = [i for i, r in enumerate(log) if r[1] == "periodic" and r[9] == event]
+    if not idx:
+        return ["%s: the %s did not play" % (name, event)]
+    i = idx[0]
+    t, size, length = log[i][0], log[i][4], log[i][6]
+    same = [r for r in log[:i] if r[0] >= t - TICK_MS_SLACK]
+    out = []
+    for slot in stopped:
+        lowered = any(r[1] == "stop" and r[2] == slot for r in same) or any(
+            r[1] == "spring" and r[2] == slot and r[4] <= EFFECTS_CAP - size + EFFECTS_TOL
+            for r in same)
+        if not lowered:
+            out.append("%s: slot %s was not stopped or lowered before the %s" % (name, slot, event))
+    end = t + length
+    for slot in back:
+        again = [r for r in log[i + 1:] if r[1] in ("periodic", "spring") and r[2] == slot
+                 and r[0] >= end - TICK_MS_SLACK]
+        if not again or again[0][0] > end + EFFECTS_BACK_MS:
+            out.append("%s: slot %s not back within %d ms of the %s's end (%s)"
+                       % (name, slot, EFFECTS_BACK_MS, event,
+                          "at %s ms" % again[0][0] if again else "never"))
+    return out
+
+
+TICK_MS_SLACK = 1.0     # rows of one tick: within this many ms of each other
+
+
+def _rule_cadence_over_bed(log, name):
+    """boost with gunfire (13.5 rules 2 and 3): gunfire at its size, boost stopped while it holds."""
+    out = []
+    gun = _sends(log, "gunfire")
+    if not gun:
+        return ["%s: gunfire did not play" % name]
+    if any(abs(r[4] - EFFECTS_SIZE) > EFFECTS_TOL for r in gun):
+        out.append("%s: gunfire at %s, not %s" % (name, sorted({r[4] for r in gun}), EFFECTS_SIZE))
+    first = log.index(gun[0])
+    if not any(r[1] == "periodic" and r[9] == "boost" for r in log[:first]):
+        out.append("%s: boost was not live before gunfire" % name)
+    if not any(r[1] == "stop" and r[2] == 1 for r in log[:first]):
+        out.append("%s: boost was not stopped before gunfire" % name)
+    held = [r for r in log[first:] if r[1] == "periodic" and r[9] == "boost"
+            and r[0] <= gun[-1][0] + TICK_MS_SLACK]
+    if held:
+        out.append("%s: boost sent while gunfire held its room (%s ms)" % (name, held[0][0]))
+    if not any(r[1] == "periodic" and r[9] == "boost" for r in log[log.index(gun[-1]):]):
+        out.append("%s: boost not back after gunfire" % name)
+    return out
+
+
+def _rule_kick(log, name):
+    """The kick's stack (13.5 rule 1, plan 13.7): the y spring lowered (or stopped) and gunfire
+    stopped before the countermeasure's kick, both back within EFFECTS_BACK_MS of its end."""
+    out = _effects_order(log, "countermeasure DECOY", (STIFF["y"], 12), (STIFF["y"], 12), name)
+    if not _sends(log, "gunfire"):
+        out.append("%s: gunfire did not play" % name)
+    return out
+
+
+def _beds_and_event(event, beds):
+    """Two beds on one axis and an event (thrust with buffet and a hit; 13.10.7's fifth stack: the
+    laser with thrust and a module zap): the beds share (sum at most the cap, both live), then both
+    are stopped before the event in its tick and back within EFFECTS_BACK_MS of its end."""
+    def rule(log, name):
+        out = _effects_order(log, event, beds, beds, name)
+        at = [i for i, r in enumerate(log) if r[1] == "periodic" and r[9] == event]
+        before = [r for r in log[:at[0]] if r[0] < log[at[0]][0] - TICK_MS_SLACK] if at else log
+        last = {}
+        for r in before:
+            if r[1] == "periodic" and r[2] in beds:
+                last[r[2]] = r[4]
+            elif r[1] == "stop" and r[2] in beds:
+                last.pop(r[2], None)
+        if set(last) != set(beds):
+            out.append("%s: the beds %s were not both live before the %s" % (name, beds, event))
+        elif sum(last.values()) > EFFECTS_CAP + EFFECTS_TOL or \
+                abs(last[beds[0]] - last[beds[1]]) > EFFECTS_FOLLOW_TOL:
+            out.append("%s: the beds did not share the cap: %s" % (name, last))
+        return out
+    return rule
+
+
+def _rule_spring_bed(log, name):
+    """The spring with boost: once the y spring is live, boost plays in what it leaves (5.0)."""
+    spring = _sends(log, "g_force", STIFF["y"])
+    if not spring:
+        return ["%s: the spring did not play" % name]
+    after = [r for r in log[log.index(spring[0]):] if r[1] == "periodic" and r[9] == "boost"]
+    room = EFFECTS_CAP - effects_spring()
+    if not after or any(r[4] > room + EFFECTS_TOL for r in after) or \
+            abs(after[-1][4] - room) > EFFECTS_TOL:
+        return ["%s: boost beside the spring at %s, not %s" % (name, [r[4] for r in after], room)]
+    return []
+
+
+EFFECTS_RULES = {"cadence over bed": _rule_cadence_over_bed,
+                 "kick over spring and cadence": _rule_kick,
+                 "hit over beds": _beds_and_event("hit", (9, 6)),
+                 "zap over hums": _beds_and_event("module", (18, 9)),
+                 "bed under spring": _rule_spring_bed}
+
+
+def effects_check(scene, log):
+    """The failure words of one scene's command log (plan 13.7): every send as EFFECT_SPEC (in a
+    stack, no size over EFFECTS_SIZE), and the alone scene's plays or the stack's rule."""
+    if scene.rule is None:
+        return list(dict.fromkeys(_effects_alone(scene, log)))      # each word once
+    out = []
+    for row in _sends(log):
+        out += _send_words(row, False)
+    return list(dict.fromkeys(out + EFFECTS_RULES[scene.rule](log, scene.name)))
 
 
 # -- the children --------------------------------------------------------------------------------
