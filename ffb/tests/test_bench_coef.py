@@ -4,6 +4,7 @@ lines, R113 and R125 for `coef`. Fakes only: no test touches the device (the fen
 import argparse
 import io
 import json
+import math
 import subprocess
 import sys
 import unittest
@@ -17,17 +18,38 @@ EFFECT_CALLS = ("spring_raw", "spring", "periodic", "constant", "damper", "stop"
 
 
 class Coef(Tmp):
-    def coef(self, record=True, **stick):
+    def coef(self, record=True, swing=None, **stick):
         """A fake `coef` run on the simulated clock: (exit code, the stored step or None). The stick
-        has H3's slopes (COEF_FAKE_K) unless `stick` sets another; `stick` sets SimStick knobs."""
+        has H3's slopes (COEF_FAKE_K) unless `stick` sets another; `stick` sets SimStick knobs;
+        `swing` = (spring axis, swing axis, amplitude, lowest raw coefficient), see `swing_under`."""
         if record:
             self.record("bench-scale.json", PASSED)
         b = self.bench(out="bench-c.json")
         self.stick.spring_k = bench.COEF_FAKE_K
         for name, value in stick.items():
             setattr(self.stick, name, value)
+        if swing is not None:
+            self.swing_under(*swing)
         code = b.run(("coef",))
         return code, self.result()["steps"].get("coef")
+
+    def swing_under(self, spring_axis, swing_axis, amplitude, from_raw):
+        """The stick swings `amplitude` (a fraction of travel) on `swing_axis`, period WOBBLE_S,
+        while a raw spring of at least `from_raw` lives on `spring_axis`. SimStick's own `wobble`
+        swings only the spring's own axis; this may swing the other one."""
+        stick, poll = self.stick, self.stick.poll
+
+        def swung():
+            s = poll()
+            if s is None or stick.fake is None or not stick.fake.opened:
+                return s
+            t, x, y = s
+            for e in stick.fake.live(t).values():
+                if e.kind == "spring_raw" and e.axis == spring_axis and e.coefficient >= from_raw:
+                    w = amplitude * math.sin(2 * math.pi * (t - e.start) / stick.WOBBLE_S)
+                    return (t, x + w, y) if swing_axis == "x" else (t, x, y + w)
+            return s
+        stick.poll = swung
 
     def sent(self, *methods):
         return [c for c in self.calls() if c.method in (methods or EFFECT_CALLS)
@@ -131,6 +153,87 @@ class Run(Coef):
         self.assertEqual(code, bench.EXIT_FAIL)
         self.assertEqual(step["failed"], ["the stick did not rest under a coefficient of raw 20000"])
         self.assertEqual([c.args[2] for c in self.raw_springs()], [10000] * 11 + [20000])
+
+    # plan 13.22.8 step 2: the rest proof's peak to peak "must stay at or under COEF_REST_PP (0.2 %
+    # of travel) on both axes" (review T773 F1, F3)
+    def test_R121_the_rest_proof_reads_the_other_axis_too(self):
+        # a spring on y that makes x swing (0.8 % of travel peak to peak): y itself rests
+        code, step = self.coef(swing=("y", "x", 0.004, 20000))
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(step["failed"], ["the stick did not rest under a coefficient of raw 20000"])
+        proof = step["rows"][-1]
+        self.assertEqual((proof["run"], proof["axis"], proof["coefficient"], proof["rested"]),
+                         ("rest", "y", 20000, False))
+        self.assertLessEqual(proof["pp_pct"]["y"], 0.2)
+        self.assertGreater(proof["pp_pct"]["x"], 0.2)
+        self.assertEqual([c.args[2] for c in self.raw_springs()], [10000] * 11 + [20000])
+        self.assertEqual([r for r in step["rows"] if r["axis"] == "x"], [])
+
+    def test_R121_the_rest_proof_reads_x_under_a_spring_on_x(self):
+        # y passes whole; x swings under its own spring of raw 20,000: x fails there
+        code, step = self.coef(swing=("x", "x", 0.004, 20000))
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(step["failed"], ["the stick did not rest under a coefficient of raw 20000"])
+        proof = step["rows"][-1]
+        self.assertEqual((proof["run"], proof["axis"], proof["coefficient"], proof["rested"]),
+                         ("rest", "x", 20000, False))
+        self.assertLessEqual(proof["pp_pct"]["y"], 0.2)
+        self.assertGreater(proof["pp_pct"]["x"], 0.2)
+        self.assertTrue(all(r["rested"] for r in step["rows"] if r["run"] == "rest"
+                            and r["axis"] == "y"))
+        springs = [(c.args[1], c.args[2]) for c in self.raw_springs()]
+        self.assertEqual(springs, [("y", c) for c in bench.COEF_RAWS for _ in range(11)]
+                         + [("x", 10000)] * 11 + [("x", 20000)])
+        self.assertNotIn(("x", 32767), springs)
+        top = self.raw_springs()[-1]
+        self.assertEqual([c for c in self.sent("constant") if c.t > top.t], [])
+
+    def test_R121_the_rest_proof_bound_is_0_2_pct_of_travel(self):
+        # the plan's literal: a swing measured just under 0.2 % rests (raw 10,000), one just over
+        # it fails (raw 20,000); amplitudes 0.08 % and 0.085 % of travel, the fake's noise on top
+        code, step = self.coef(wobble=lambda c: {10000: 0.0008, 20000: 0.00085}.get(c, 0.0))
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(step["failed"], ["the stick did not rest under a coefficient of raw 20000"])
+        under, over = [r for r in step["rows"] if r["run"] == "rest"]
+        self.assertEqual((under["axis"], under["coefficient"], under["rested"]), ("y", 10000, True))
+        self.assertEqual((over["axis"], over["coefficient"], over["rested"]), ("y", 20000, False))
+        self.assertTrue(0.19 <= under["pp_pct"]["y"] <= 0.2, under["pp_pct"])
+        self.assertTrue(0.2 < over["pp_pct"]["y"] <= 0.21, over["pp_pct"])
+        self.assertLessEqual(max(under["pp_pct"]["x"], over["pp_pct"]["x"]), 0.05)
+        self.assertEqual([r["run"] for r in step["rows"] if r.get("coefficient") == 10000],
+                         ["rest", "spring", "spring"])          # a proof that rests goes on
+
+    def test_R121_the_saturation_is_raw_2500(self):
+        # plan 13.22.8 and G10: "a spring at raw saturation 2,500", the literal, on every raw spring
+        code, step = self.coef()
+        self.assertEqual(code, bench.EXIT_OK, self.said)
+        springs = self.raw_springs()
+        self.assertEqual(len(springs), 66)
+        self.assertEqual({c.args[3] for c in springs}, {2500})
+        self.assertEqual(step["saturation_raw"], 2500)
+        self.assertEqual({r["saturation"] for r in step["rows"] if r["run"] == "spring"}, {2500})
+
+    def test_R121_the_rest_proof_waits_for_a_still_stick(self):
+        # plan 13.22.8 step 2: "the stick still, then the spring alone". In the step every proof
+        # follows a return that waited for the same stillness (`wait_back`), so a run cannot show
+        # this wait; the test holds `_coef_rest` to it for any caller (review T773 F4)
+        b = self.bench()
+        b.open()
+        b.rest()
+        stick, poll, settled = self.stick, self.stick.poll, b.clock() + 1.0
+
+        def settling():                 # 0.6 % of travel peak to peak on y for 1 s, then still
+            s = poll()
+            if s is None or s[0] >= settled:
+                return s
+            return s[0], s[1], s[2] + 0.003 * math.sin(2 * math.pi * s[0] / stick.WOBBLE_S)
+        stick.poll = settling
+        proof = b._coef_rest("y", 10000)
+        springs = self.raw_springs()
+        self.assertEqual(len(springs), 1)
+        self.assertGreaterEqual(springs[0].t, settled)
+        self.assertEqual((proof["axis"], proof["coefficient"], proof["rested"]), ("y", 10000, True))
+        self.assertLessEqual(max(proof["pp_pct"].values()), 0.2)
 
     def test_R121_a_return_that_is_not_back_fails(self):
         def park(left):                 # the stick stays 2 % out after a push under raw 20,000
