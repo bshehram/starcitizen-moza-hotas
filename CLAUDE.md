@@ -71,7 +71,7 @@ mappings/
 
 The MHG grip and the AB6 base report as **one** DirectInput device (`js1`): grip buttons are numbered 1–29, the base's own buttons continue at 49–62 (there is a 30–48 gap with no physical buttons). The MTQ throttle is a **separate** device (`js2`).
 
-> **⚑ Scope - ships only:** This MOZA rig is used **only when piloting a ship**. On foot / first-person / interaction **and when driving ground vehicles** the user plays on an **Xbox controller** instead - never the MOZA gear. So this profile deliberately binds **only ship/seat contexts**; there are **no `player` / `spectator` / `player_choice` (on-foot) or `vehicle_*` (ground) bindings**, and none should be added. The only entries in those maps are **clears** of game defaults that would otherwise stay live on the stick (see *Cleared game defaults* in §4). One map the game files as *On Foot - All*, `tractor_beam`, does carry bindings since 2026-12-05: three trial ones for the Golem OX's vehicle tractor beam, on buttons that carry nothing else in Salvage mode, beside two clears (§4 *Tractor beam*, `reference/ISSUES.md` item 33). The Xbox controller runs on the game's **stock gamepad layout** - there is no custom gamepad file to maintain.
+> **⚑ Scope - ships only:** This MOZA rig is used **only when piloting a ship**. On foot / first-person / interaction **and when driving ground vehicles** the user plays on an **Xbox controller** instead - never the MOZA gear. So this profile deliberately binds **only ship/seat contexts**; there are **no `player` / `spectator` / `player_choice` (on-foot) or `vehicle_*` (ground) bindings**, and none should be added. The only entries in those maps are **clears** of game defaults that would otherwise stay live on the stick (see *Cleared game defaults* in §4). One map the game files as *On Foot - All*, `tractor_beam`, does carry bindings since 2026-12-05: three trial ones for the Golem OX's vehicle tractor beam, on buttons that carry nothing else in Salvage mode, beside two clears (§4 *Tractor beam*, `reference/ISSUES.md` item 33). The Xbox controller runs on the game's **stock gamepad layout**, with one exception since 2026-12-14: seven controller rebinds for the **hand-held tractor beam** (the MaxLift, the multi-tool's tractor head), in the same `tractor_beam` map of `MOZA.xml`, a trial at the user's choice, written and not yet loaded or used (§4 *Hand-held tractor beam on the Xbox controller*, `reference/ISSUES.md` item 39). There is no gamepad file of its own: that block is the controller's one custom part, and nothing else on the controller should be added to the profile.
 
 Product GUIDs as written in the profile:
 - `js1` → `MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}`
@@ -168,6 +168,7 @@ Format: **`<device><axis|button>`**
 - **Device prefix:** `js1_`, `js2_`, … (joysticks), `kb1_` (keyboard), `mo1_` (mouse), `gp1_` (gamepad).
 - **Buttons:** `js1_button5` → button index 5 on `js1` (indices match the manufacturer diagrams). Hat directions and 3-position slider/lever positions each register as their **own** button index.
 - **Axes:** `js1_x`, `js1_y`, `js1_z`, `js1_rotx`, `js1_roty`, `js1_rotz`, `js1_slider1`. On a typical stick `x`=roll, `y`=pitch, `rotz`=twist/yaw. On the MTQ the levers expose as `roty`/etc. (the configurator labels them Dial / RX / RY / Slider).
+- **Gamepad (Xbox controller) inputs**, used only by the hand-held tractor beam's block (§4, a trial since 2026-12-14): the names after `gp1_` are the ones the game's `defaultProfile.xml` uses for its stock gamepad layout **[game]**: `a`, `b`, `x`, `y`, `shoulderl` (LB), `shoulderr` (RB), `triggerl_btn` / `triggerr_btn` (LT / RT as buttons), `dpad_up` / `_down` / `_left` / `_right`, `thumbrx` / `thumbry` (the right stick's axes), `back` (View). A `+` joins LB to another input, written with no spaces: `gp1_shoulderl+thumbrx` is "hold LB and move the right stick left or right"; LB is the stock layout's one gamepad modifier **[game]**. That the game reads these strings in a profile, and writes them back in this form, is **[ref]** (CIG's stock layouts hold no gamepad rebind) until its export shows them after a load (`reference/ISSUES.md` item 39). `python tools/gamedata.py check` reports a part no stock gamepad binding uses as `PAD-INPUT` (§10.3).
 - To **clear** a binding, bind the action to the device prefix followed by a single space: **`input="js1_ "`** for a joystick default (CIG's own `layout_all_blank.xml` clears joystick binds in exactly this form). A clear is how you remove a **game default** you don't want - see §2.5.
 
 ### 2.3 `activationMode` (and other `<rebind>` options)
@@ -185,6 +186,8 @@ Format: **`<device><axis|button>`**
 
   Nothing else is on any of the five keys in any actionmap (HDG, the sixth key of the block, is *Map*, alone and `press` by stock). All five are loaded and accepted by the game (2026-12-08; FD, ALT and AP at 6:33 and 6:37 PM). Four are confirmed working in a ship that evening, by the dashboard's recording and the user's reports of 2026-12-09: NAV changed the master mode both ways, SPD engaged the drive on quick taps and drops out of a jump on a press, ALT requested landing, though only on presses short enough that the old `tap` may also have fired, and AP docked the Liberator (`reference/ISSUES.md` items 34 and 35). FD is confirmed working in a ship on the morning of 2026-12-09, by the dashboard's recording and the log: a press of 237 ms took the Golem OX through the jump point at the Pyro Gateway, also short enough that the old `tap` may have fired (`reference/ISSUES.md` item 35). The two later sessions of 2026-12-09 (11:26 AM and 2:40 PM) did not change that: in the dashboard's recordings and the log **[seen]**, every FD and ALT press followed by its action was 250 ms or shorter, and the ALT presses past 0.25 s fell in bursts in which no press got an answer, short ones included, which shows nothing either way **[inferred]** (`reference/ISSUES.md` item 35). The sessions of the evening of 2026-12-09 and of 2026-12-10 did not either: two ALT presses of 254 ms and one of 250 ms got their answer, and the FD press that made its jump was 236 ms **[seen, the recordings and the log]**; 254 ms is past 0.25 s by the dashboard's measure, but too near it to show how the game judged the press **[inferred]** (`reference/ISSUES.md` item 35). The NAV key does not settle it for them: since the change it has changed the master mode on every press the dashboard measured at 250 to 269 ms (7 of 7), but under the old `tap` 16 of 28 such presses did too **[seen, the recordings; each change paired with its press by timing]**, so a length that near 0.25 s does not say how the game judged the press **[inferred]** (`reference/ISSUES.md` item 34). So on FD and ALT a press clearly past 0.25 s firing, what the press mode adds, is still to be seen.
 
+  **Two more set it on the Xbox controller, not the rig** (since 2026-12-14, a trial, written and not yet loaded; §4 *Hand-held tractor beam on the Xbox controller*, `reference/ISSUES.md` item 39): the hand-held tractor beam's push, `tractor_beam_increase_distance` on `gp1_y`, and pull, `tractor_beam_decrease_distance` on `gp1_x`. Their stock mode is `press` as well, but the stock gamepad inputs (RB and LB) carry the hold flag `onHold="1"` **[game]**, so a held bumper sends an unpaced stream of 0.1 m steps, up to ten times faster when they come within 0.1 s **[game]**: most likely the lunge the user reported **[verify]**. Written out, `press` asks for one step a press, the user's pick. No named mode paces a held input (the stock pacing attributes, `holdTriggerDelay` and `holdRepeatDelay`, sit on actions, not on modes) **[game]**, so a step a press or the stock unpaced hold are the only choices; and a hold on X would also put the tool away at half a second. Whether the rebind's `press` drops the stock hold flag shows only in use **[verify]**.
+
 Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (`reference/ISSUES.md` item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, `reference/ISSUES.md` item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carried *dock* (tap) and *autoland* (hold) until 2026-12-08 (`reference/ISSUES.md` item 35). No key of this profile uses such a pair now.
 
 Other modes the game supports (not all used here): `tap`, `double_tap`, `hold_toggle`, `smart_toggle`. A `<rebind>` can also carry `multiTap="2"` (require N taps) and other attributes - only add these if you know you need them.
@@ -197,12 +200,13 @@ A physical button can appear in several action maps because **only one action ma
 
 Loading `MOZA.xml` does **not** start from a blank slate. The game first applies its own stock layout (`defaultProfile.xml`) and then lays this file's `<rebind>`s on top. Stock **joystick** bindings are written as bare `button12` / `x` / `slider1` and land on **joystick 1 (`js1`)**. So any action this file does not mention keeps its stock `js1` binding - and if that button is one this profile uses for something else, **one press fires both**.
 
-- **An action holds exactly one joystick input, across all joystick instances.** Rebinding an action (to `js1` *or* `js2`) replaces its stock joystick binding. If a profile gives one action two `<rebind>` lines, the game keeps the **last** and silently loses the other. **Proven by the game's export after the 2026-11-26 load:**
+- **An action holds exactly one joystick input, across all joystick instances.** Rebinding an action (to `js1` *or* `js2`) replaces its stock joystick binding. If a profile gives one action two joystick `<rebind>` lines, the game keeps the **last** and silently loses the other. **Proven by the game's export after the 2026-11-26 load:**
   - `v_strafe_back` listed `js2_rotz` then `js1_button29`. The game kept only the button, and the throttle's reverse axis went dead.
   - `v_autoland` listed `js2_button10` then a `js1_ ` clear. The game kept only the clear, and Autoland went dead.
   - An earlier note here claimed a slot per joystick instance, on the strength of CIG's `layout_all_blank.xml` clearing `js1_ `, `js2_ ` and `js3_ ` in turn on every action. That reading was wrong: the three clears just overwrite one slot one after another.
-  - So a clear next to a rebind is never needed, and is harmful if it comes second. `gamedata.py check` reports any action with more than one rebind as `MULTI-BIND`.
+  - So a clear next to a rebind is never needed, and is harmful if it comes second. `gamedata.py check` reports any action with more than one rebind of one device type as `MULTI-BIND`.
   - Each **device type** has its own slot (keyboard, mouse, gamepad, joystick). The stock keyboard binding of an action (`S` on `v_strafe_back`) stays live beside the joystick one.
+  - **A profile can fill two slots of one action:** since 2026-12-14 three `tractor_beam` actions hold a joystick `<rebind>` and a gamepad one in one `<action>` element, the joystick line first (reset rotation on `js2_button57` and `gp1_shoulderl+a`; the distance pair's `js1_ ` clears beside `gp1_y` and `gp1_x`; §4, `reference/ISSUES.md` item 39). One element with a rebind per device is CIG's own shape (`layout_all_blank.xml`) **[game]**, and the two lines are not a `MULTI-BIND`, which `gamedata.py check` counts per device type. That the game keeps both side by side is **written, not yet seen**: the block is not loaded, and only the export after a load shows it (`validate_actionmaps.py` compares the two slots apart, §10.3). If a load shows the joystick side changed, this rule is wrong for the game, and the gamepad lines come off (item 39 has the way back).
 - **Loading a profile is an overlay on what the game already holds, not a reset.** An action the file does not mention keeps its current binding, and that includes bindings from an *earlier version of this profile*. After the 2026-11-26 rework was loaded, the export still held nine bindings the new file had dropped: the old tap *Pin Selected Target* on `js2_button57` and the eight wing target-cycle actions on `js1_button49–56`, each double-firing with a new binding. `validate_actionmaps.py` lists these as `LEFTOVER`. To remove one, clear it in the game's Keybindings menu, or delete its `<action>` block from `…\Profiles\default\actionmaps.xml` with the game closed (how the nine were removed on 2026-11-26; a backup sits next to the file).
 - **The overlay reaches a rebind's `activationMode` too [seen, one case].** The load of 2026-12-08 put in the clear of *Request Cargo Loading* (`v_atc_loading_area_request`, until then `js2_button8` with `delayed_press`), and the game then held `<rebind input="js1_ " activationMode="delayed_press"/>`: the clear went in, and the old mode stayed, though the file's `<rebind>` has no mode (`reference/ISSUES.md` item 35). A clear has no input to press, so the mode left on it is taken to change nothing **[verify]**. `validate_actionmaps.py` counts such a clear as the clear and lists it apart (§10.3).
 - An action this file never mentions keeps the stock one. The export in `Profiles\default\actionmaps.xml` can't show you these: it lists only what *differs* from stock, which is also why a binding identical to stock (`v_pitch` = `js1_y`, the trigger = mining-laser fire) is missing from it.
@@ -295,7 +299,7 @@ Button indices come directly from the MOZA configurator diagrams (`diagrams/MOZA
 
 ## 4. Complete binding reference
 
-Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **124 bindings + 16 clears across 23 actionmaps** (12 clears of game defaults, and 4 that empty slots an earlier version of this profile filled), one `<rebind>` per action (the clears have their own tables at the end of this section).
+Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **124 bindings + 16 clears across 23 actionmaps** (12 clears of game defaults, and 4 that empty slots an earlier version of this profile filled), one joystick `<rebind>` per action (the clears have their own tables at the end of this section). Beside the rig's, it holds **7 Xbox controller rebinds** since 2026-12-14, all in `tractor_beam`, for the hand-held tractor beam on foot: a trial, written, not yet loaded or used, in their own table, *Hand-held tractor beam on the Xbox controller*, and counted apart from the rig's. Three of them sit beside a joystick line in the same `<action>`, one per device type (§2.5).
 
 > **Labels are the exact strings the 4.10 Keybindings menu shows** (from `global.ini`), so you can find an action in-game by searching for it. Two are worth knowing because the game's wording is unhelpful: `v_starmap` is listed simply as *Map*, and the game labels **both** `v_lights_on` and `v_lights_off` *Headlights (Enable)* - a CIG label slip; the tables below keep "Off" for the second one.
 
@@ -528,9 +532,27 @@ The game files this map as *On Foot - All*: it is the hand-held tractor beam's. 
 
 > In the OX's pilot seat a vehicle tractor beam runs only in Salvage operator mode, by the game files (a strong inference, `reference/ISSUES.md` item 33), so these three can act only there. The beam also answers only inside its turret's remote camera view, and entering that view puts the seat in Salvage mode by itself **[game]** (research T780, 2026-12-14): Salvage mode in the cockpit alone is not enough. Since 2026-12-14 knob detent 5 enters the view and detent 4 leaves it (*Mode switching & LAMP*, `reference/ISSUES.md` item 38); before that only the cockpit interaction *Enter Remote Turret* did, so none of the trials could have reached the beam from the rig alone. Each of the three buttons otherwise carries only an operator-gated action that is not live in Salvage mode, and no salvage action (§5). Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all is not known, and the game's control hints for Salvage mode name none of them. All three are loaded (2026-12-05, 4:58 PM) and the game accepted them: the export it wrote at the 8:32 PM quit that day holds each on its button (§10.3) **[seen]**. None of the three has a menu name in 4.10, so the game's Keybindings menu does not list them. The beam's distance in a vehicle is the separate trial on the MHG lower hat (see *Salvage*); rotating the held object stays on R and the mouse. The turret's camera is on knob detent 5 since 2026-12-14, and on the cockpit interaction *Enter Remote Turret*. The same map's stock distance pair on js1 3 / 4 is cleared (next table).
 
+### Hand-held tractor beam on the Xbox controller (trial) - `tractor_beam`
+
+Not the rig: these seven are the **Xbox controller's**, for the hand-held tractor beam on foot (the MaxLift, the multi-tool's tractor head), the one exception to §1's rule that the controller stays stock. The user's words on 2026-12-14: the beam on the controller has "no rotational method", and pushing and pulling on the two bumpers is "jerky" (`reference/ISSUES.md` item 39). They chose a trial in `MOZA.xml` and picked **layout 1** of three: push on Y, pull on X, turn with LB held and the right stick, roll with LB + RB, reset with LB + A. Written on 2026-12-14; **not yet loaded, so not yet accepted by the game or used**. The rest of the controller stays on the game's stock layout.
+
+| Input | Control | Action → In-game label | What it does | What the input does on foot in stock **[game]** |
+| --- | --- | --- | --- | --- |
+| `gp1_y` (`press`) | **Y** | `tractor_beam_increase_distance` → *Tractor Beam - Increase Distance* | **Trial:** push the held object away, one step (0.1 m) a press. Replaces the stock RB, a hold that streams steps (§2.3). | nothing |
+| `gp1_x` (`press`) | **X** | `tractor_beam_decrease_distance` → *Tractor Beam - Decrease Distance* | **Trial:** pull it closer, one step a press. Replaces the stock LB, held. | reload (tap); puts the weapon or tool away (hold 0.5 s); while incapacitated, a long hold respawns. A pull is a tap, so the half-second hold is not reached; whether reload does anything with a tractor tool in hand is not known **[verify]** |
+| `gp1_shoulderl` | **LB**, held | `tractor_beam_rotate` → *(no menu name)* | **Trial:** while held, the right stick turns the held object instead of looking. Stock key R, mode `hold`. | pull (moved to X), and the pad's shift button, which it stays |
+| `gp1_shoulderl+thumbrx` | **LB + right stick** left / right | `tractor_beam_rotate_x` → *(no menu name)* | **Trial:** turn the object left / right. Stock mouse X. | nothing |
+| `gp1_shoulderl+thumbry` | **LB + right stick** up / down | `tractor_beam_rotate_y` → *(no menu name)* | **Trial:** tip the object up / down. Stock mouse Y. **The game's file gives this action no gamepad slot at all, so the game may refuse it**; the box would then turn left / right only **[verify]**. | nothing under gravity; in zero-g, strafe up / down, so tipping a box there also moves the player |
+| `gp1_shoulderl+shoulderr` | **LB + RB** | `tractor_beam_rotate_z_up` → *(no menu name)* | **Trial:** roll the object one step (9 to 10 degrees) a press, one way; the other way stays on the mouse wheel. Stock mouse wheel up, mode `press`. | nothing; plain RB stays *Interaction Mode* (hold) |
+| `gp1_shoulderl+a` | **LB + A** | `tractor_beam_reset_rotation` → *(no menu name)* | **Trial:** reset the object's rotation. Stock middle mouse button, mode `press`. | nothing |
+
+> **How it is written:** the push, the pull and the reset sit in the same `<action>` elements as the rig's lines of the Golem OX trial above and its two clears below, each the second `<rebind>`, after the joystick one (one slot per device type, §2.5); the four turn and roll actions are new elements. Only the push and the pull set a mode (`press`, §2.3). The header names the gamepad (`<gamepad instance="1"/>` in `<devices>`, and `<options type="gamepad" instance="1" Product="Controller (Gamepad)"/>`, the name the game's own saved profile gives it **[seen, 2026-12-14]**). LB is the stock layout's one gamepad modifier **[game]**, and the layout's LB combinations are free on foot in stock **[game]**; that a combination keeps the plain button it holds from firing too is read from how the stock layout is built, not seen **[verify]**. Detach and throw stay on B and the right mouse button, and RT lets go of the box as in stock. Five of the seven actions have no menu name in 4.10, so the game's Keybindings menu cannot show or reset them; it can reset only the distance pair.
+>
+> **Not known until the load and the user's word** (item 39 has what each result means and what is then done): whether the game takes a gamepad rebind on an action whose stock gamepad slot is blank, and on `tractor_beam_rotate_y`, which has none; whether it keeps a joystick and a gamepad rebind side by side on one action; whether the rebind's `press` drops the stock hold on the pair; whether the stick turns a box at a usable rate, which no game setting reaches **[game]**; and whether the view stays still while it does. The way back: taking the block out of `MOZA.xml` does not take it out of the game (loading is an overlay, §2.5); stock comes back by removing the gamepad lines from the game's saved profile with the game closed, which needs the user's OK.
+
 ### Cleared game defaults and old bindings - `spaceship_movement`, `spaceship_targeting`, `spaceship_docking`, `player_choice`, `vehicle_general`, `vehicle_driver`, `tractor_beam`
 
-These twelve entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which removes a stock joystick binding that would otherwise stay live on `js1` underneath this profile (the mechanism is in §2.5). The first ten were identified from the 4.10 `defaultProfile.xml` with `tools/gamedata.py check` on 2026-11-20; the game accepted all ten on the first 4.10.3 load (each is listed as `js1_ ` in its export, §10.3). The last two, the tractor beam's distance pair, were cleared on 2026-12-05 (`reference/ISSUES.md` item 33), loaded that afternoon and accepted by the game (its export lists both as `js1_ `, §10.3). Their in-flight effect has not been checked one by one. A clear only belongs on an action the profile does **not** bind: another, placed beside the *Autoland* binding on 2026-11-26, replaced that binding and was removed (§2.5).
+These twelve entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which removes a stock joystick binding that would otherwise stay live on `js1` underneath this profile (the mechanism is in §2.5). The first ten were identified from the 4.10 `defaultProfile.xml` with `tools/gamedata.py check` on 2026-11-20; the game accepted all ten on the first 4.10.3 load (each is listed as `js1_ ` in its export, §10.3). The last two, the tractor beam's distance pair, were cleared on 2026-12-05 (`reference/ISSUES.md` item 33), loaded that afternoon and accepted by the game (its export lists both as `js1_ `, §10.3). Their in-flight effect has not been checked one by one. A clear only belongs on an action the profile does **not** bind: another, placed beside the *Autoland* binding on 2026-11-26, replaced that binding and was removed (§2.5). Since 2026-12-14 the two tractor-beam distance actions also carry an **Xbox controller** rebind each (`gp1_y`, `gp1_x`, in the same `<action>` after the clear, a trial, not yet loaded; *Hand-held tractor beam on the Xbox controller* above): that fills the gamepad slot, not the joystick one the clear empties **[verify until the export shows both]**.
 
 | Cleared action → In-game label | Actionmap | Stock `js1` input | What that input is on this rig | Why it is cleared |
 | --- | --- | --- | --- | --- |
@@ -593,7 +615,7 @@ This is normal and intended - only one of these action maps is "live" at a time.
 
 ## 6. Issues & recommendations found in `MOZA.xml`
 
-The dated issue log, items 1 to 37 (every finding and change to the profile since June 2026, with
+The dated issue log, items 1 to 39 (every finding and change to the profile since June 2026, with
 its reason, what was tried and dropped, and how each thing is known), is
 [`reference/ISSUES.md`](reference/ISSUES.md); items 1 to 31 were this section until 2026-11-30.
 "`reference/ISSUES.md` item N" in this file is item N there. **New items go there, numbered on**,
@@ -671,6 +693,12 @@ Open or waiting on the user (the item has the detail):
   not yet flown at today's sizes (70 % of torque) or with the 33, and no effect tuned. Also open:
   `stiffness` skipped until the spring's unit is known (a question for the user), and the machine-wide
   hold for a sending base under review.
+- **Item 39:** the hand-held tractor beam on the Xbox controller (2026-12-14), layout 1, the user's
+  pick: push on Y, pull on X (a step a press), turn with LB held and the right stick, roll with
+  LB + RB, reset with LB + A; seven gamepad rebinds in `tractor_beam`, the controller's one custom
+  block (§4). Written, not yet loaded, accepted or used. After the user's next load and quit,
+  `validate_actionmaps.py` shows what the game took, and item 39's table says what each result means;
+  then the user's word says whether a box turns and steps as wanted.
 
 ---
 
@@ -959,6 +987,14 @@ The export also shows two things about the **inputs** (both learned on 2026-11-2
 - An action in the export that `MOZA.xml` **does not declare** is a leftover from an earlier load. The
   game keeps it, and it still fires.
 
+Since 2026-12-14 the validator reads two slots of each action, the joystick one and the **gamepad**
+one (`gp<N>_`), and compares them apart: the hand-held tractor beam's controller block (§4, a trial,
+`reference/ISSUES.md` item 39) is the profile's one set of gamepad rebinds, and its first load is
+also the first time the export can show how the game writes a gamepad rebind back **[verify until
+then]**. A gamepad binding in the export that `MOZA.xml` does not declare is a `LEFTOVER` like a
+joystick one: the rest of the controller is meant to stay stock. Keyboard and mouse rebinds stay out
+of the comparison.
+
 ### 10.3 Run the checks
 
 Two steps, in this order:
@@ -975,12 +1011,21 @@ python tools/validate_actionmaps.py
 ```
 
 - **`gamedata.py check`** reports `UNKNOWN` (no such action in this build), `WRONG-MAP` (the game will
-  drop it), `MULTI-BIND` (more than one rebind on an action; the game keeps only the last),
+  drop it), `MULTI-BIND` (more than one rebind of one device type on an action, one line per device:
+  `... - 2 joystick rebinds (...)`; the game keeps only the last; a joystick and a gamepad rebind on
+  one action are not one, §2.5), `PAD-INPUT` (a gamepad input with a part that no stock gamepad
+  binding of the build uses, most likely a typing mistake the game would drop silently; printed
+  with the `UNKNOWN` lines),
   `STRAY-PROFILE` (a second control-profile `.xml` somewhere under the mappings folder, which the
   game lists in its profile menu; printed only when one is found, `reference/ISSUES.md` item 27) and
   `GHOST` (an un-overridden stock joystick binding, §2.5). Non-zero exit on any
-  UNKNOWN / WRONG-MAP / MULTI-BIND / STRAY-PROFILE. The expected `GHOST` list is the "deliberately left in place"
-  table in §4 - anything new there after a patch deserves a look.
+  UNKNOWN / WRONG-MAP / MULTI-BIND / PAD-INPUT / STRAY-PROFILE. The expected `GHOST` list is the "deliberately left in place"
+  table in §4 - anything new there after a patch deserves a look. After the two `GHOST` lists, a
+  profile with gamepad rebinds gets one more section, *Gamepad rebinds in this profile: N*: one line
+  per rebind in the file's order, with the input, the actionmap and action, the mode in force and the
+  stock gamepad input it replaces, and under it a `shares on foot:` line when an action of an on-foot
+  map has the same input in force on the gamepad (information only: it never changes the exit
+  code). A profile with none prints what it printed before 2026-12-14, byte for byte.
   Since 2026-11-28 `check` and `gamedata.py actions` decide bound, cleared and live default with
   one function. Five edges moved with it, none present in today's profile (its output did not
   change): an `<action>` with no `<rebind>` no longer counts as overriding the game's joystick
@@ -989,15 +1034,25 @@ python tools/validate_actionmaps.py
   a ghost on one moves from the first list to the second; an empty input (`<rebind input=""/>`, or a
   `<rebind>` without one) is not a joystick input, so the default stays live; and so is an input
   whose prefix is not in lower case (`JS2_...`). The actions list reports the multi-bind as a
-  `multi-bind` problem and the empty or upper-case input as `other-device` (a rebind to a keyboard,
-  mouse or gamepad input is `other-device` too).
+  `multi-bind` problem and the empty or upper-case input as `other-device` (a rebind to a keyboard
+  or mouse input is `other-device` too; a gamepad rebind was one until 2026-12-14, and since then
+  fills the action's gamepad slot and is no problem).
 - **`validate_actionmaps.py`** reports, per action against the export:
   - `OK` - same actionmap and same input;
   - `MISMATCH` - filed under a different actionmap;
   - `INPUT-DIFF` - same actionmap, different input (lost or replaced, or the profile was edited
     since the last load);
-  - `LEFTOVER` - a joystick binding in the export that `MOZA.xml` does not declare;
+  - `LEFTOVER` - a joystick or gamepad binding in the export that `MOZA.xml` does not declare;
   - `NOT-IN-EXPORT` - not listed (equal to stock, or dropped).
+
+  Since 2026-12-14 each action's joystick and gamepad slots are compared apart, and the action is
+  `INPUT-DIFF` when either differs, a slot only one side holds included; the line shows the
+  joystick side first: `tractor_beam / tractor_beam_increase_distance: MOZA=[clear (js1_), gp1_y
+  press]  GAME=[clear (js1_)]`. Counts stay one per action. A `NOT-IN-EXPORT` line names the
+  devices `MOZA.xml` declares for the action (`MOZA=[tractor_beam] gamepad`) once the profile has a
+  gamepad rebind. A block *Rebinds in the export with a prefix this tool does not read* appears only
+  when the export holds a rebind whose prefix is not `js`, `gp`, `kb` or `mo`, and never changes the
+  exit code: it would show the game writing a gamepad rebind back in another form.
 
   Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. A **cleared** default (`js1_ `) differs
   from stock, so it should be listed in the export after a load - one that shows up as
@@ -1150,6 +1205,21 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > 0 mismatch, 0 input-diff, 0 leftover, and 8 `NOT-IN-EXPORT`: the usual 6 and the two new actions,
 > which the game does not hold yet. After the next load both should be `OK`: neither has a stock
 > joystick input, so the export must list them.
+>
+> **Later on 2026-12-14:** `MOZA.xml` changed again before any load: the hand-held tractor beam's
+> controller block, layout 1 (`reference/ISSUES.md` item 39), seven gamepad rebinds in `tractor_beam`,
+> four of them on new actions, and the header names the gamepad: 124 bindings + 16 clears across 23
+> actionmaps on the rig, and 7 controller rebinds. Step 1 passes: 144 OK (four more actions), 0
+> unknown, 0 wrong-map, 0 multi-bind, no `PAD-INPUT`, the same two ghost lists, and the section
+> *Gamepad rebinds in this profile: 7* lists the seven inputs; `gp1_x` shares on foot with *reload*,
+> *holster* and, while incapacitated, the respawn (a long hold), and `gp1_shoulderl+thumbry` with the
+> zero-g vertical strafe **[seen]**. Step 2, against the saved profile of 5:36 AM that day, before any
+> load: 129 OK, 0 mismatch, 3 input-diff, 0 leftover, and 12 `NOT-IN-EXPORT` **[seen]**. The three
+> are the actions that gained a gamepad rebind beside their joystick one (reset rotation and the
+> distance pair), each differing on the gamepad side only; the four new are the actions with a
+> gamepad rebind alone (the turn hold, its two axes, the roll), listed with the word `gamepad`. After
+> the next load all seven should be `OK`, and the `NOT-IN-EXPORT` count back to the usual 6 if item
+> 38's two are taken too. Item 39 says what each other result means.
 
 ---
 

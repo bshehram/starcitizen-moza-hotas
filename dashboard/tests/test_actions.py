@@ -2478,13 +2478,19 @@ class WithTheGame(unittest.TestCase):
         self.assertEqual(meta["unsorted"], [])
         self.assertEqual(meta["problems"], [])
         for (m, aid), rebinds in gamedata.read_profile(self.mapping).items():
+            js = [i.strip() for i, _mode in rebinds if gamedata.device_of(i) == "js"]
+            if not js:
+                continue        # the controller's slot only (plan T790): no joystick input to find in the list
             e = entry(doc, m, aid)
             self.assertIsNotNone(e, (m, aid))
-            last = [i.strip() for i, _mode in rebinds][-1]
+            last = js[-1]       # the joystick slot is the last joystick rebind, whatever follows it (T797)
             if gamedata.CLEAR.fullmatch(last):
                 self.assertTrue(e["state"] == "cleared" or e.get("slot_cleared"), (m, aid))
             else:
                 self.assertEqual((e["state"], e["input"]), ("bound", last), (m, aid))
+        leaked = [(g["id"], a["id"], a["input"]) for g in doc["groups"] for a in g["actions"]
+                  if (a.get("input") or "").startswith("gp")]
+        self.assertEqual(leaked, [])    # a gamepad rebind is never an action's joystick input
 
     def test_12_check(self):
         self.assertEqual(self.built.returncode, 0, self.built.stderr)

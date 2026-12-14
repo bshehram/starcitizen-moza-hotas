@@ -3,7 +3,7 @@
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears-informational)](MOZA.xml)
+[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_7_pad-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
@@ -112,6 +112,10 @@ Product GUIDs as written in the profile:
 > defaults that the game would otherwise leave live on the stick underneath this profile. One
 > exception, a trial since December 5: three of the game's on-foot tractor-beam actions are bound
 > for the Golem OX's vehicle tractor beam, on buttons that do nothing else in salvage mode.
+> The Xbox controller runs on the game's stock layout, with one exception, a trial since
+> December 14: a small block of controller bindings for the hand-held tractor beam (the MaxLift,
+> the multi-tool's tractor head), in the same tractor-beam map of `MOZA.xml`. It is the only
+> custom part of the controller.
 
 > **⚠ Device-instance fragility.** `js1`/`js2` are assigned by the order the game enumerates USB
 > devices. If Windows re-enumerates them (port change, hub, reconnect order) the two sticks can
@@ -396,9 +400,12 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  140 actions, each with one `<rebind>`, across 23 action maps — 124 bindings plus 16 clears
-  (12 of game defaults, and 4 that empty slots an earlier version of the profile filled). The
-  game keeps a single joystick input per action, so no action carries two.
+  144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
+  defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
+  controller 7 bindings for the hand-held tractor beam (a trial since December 14, not yet
+  loaded). The game keeps a single input per action for each kind of device, so no action
+  carries two joystick inputs; three of the tractor beam's actions carry one joystick and one
+  controller line.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
   **operator-mode reuse** — only one of those maps is live at a time, depending on whether the
   seat is in flight, mining, or salvage mode. The AB6 base wings are a power panel that works the
@@ -441,6 +448,15 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   - The Golem OX's tractor view on the MTQ mode knob (December 14): turning the knob to 5 also
     enters the view of the OX's rear tractor turret, the only place its beam answers, and turning it
     off 5 onto 4 leaves it. In the other ships the knob only sets the mode, as before.
+  - The hand-held tractor beam on the Xbox controller (December 14), a trial and the controller's
+    only custom bindings: on the stock layout the beam has no way to turn a box, and pushing and
+    pulling on the two bumpers lunges. Now Y pushes and X pulls, one small step (10 cm) a press;
+    holding LB makes the right stick the turn control (left and right turn the box, up and down
+    tip it), and letting go gives the view back; LB + RB rolls the box one step, and LB + A resets
+    its rotation. LB no longer pulls, and RB is Interaction Mode alone. Detach and throw stay on the
+    keyboard and mouse. The game may refuse the tip (up and down): its files give that action no
+    controller slot. X also stays reload, so whether a pull does anything else with a tractor tool in
+    hand is still to be seen.
 
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 

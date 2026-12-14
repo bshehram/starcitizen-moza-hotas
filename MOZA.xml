@@ -3,6 +3,7 @@
     <devices>
       <joystick instance="1"/>
       <joystick instance="2"/>
+      <gamepad instance="1"/>  <!-- the Xbox controller, named for the hand-held tractor beam's controller block in the tractor_beam map (a trial, 2026-12-14, reference/ISSUES.md item 39); CIG's layout_all_blank.xml names a gamepad the same way -->
     </devices>
     <categories />
   </CustomisationUIHeader>
@@ -12,6 +13,7 @@
   <options type="joystick" instance="2" Product="MOZA MTQ Throttle Panel  {1101346E-0000-0000-0000-504944564944}">
     <flight_view_pitch invert="1"/>  <!-- Inverts camera-look PITCH (MTQ Left Module mini-stick Y axis / v_view_pitch). If pitch does NOT flip after a profile reload this element name is wrong - fall back to inverting js2_y in MOZA Pithouse (nothing else uses that axis). -->
   </options>
+  <options type="gamepad" instance="1" Product="Controller (Gamepad)"/>  <!-- the Xbox controller, as the game's own saved profile names it (seen 2026-12-14); no options set. Its one custom block is the hand-held tractor beam's, in the tractor_beam map (reference/ISSUES.md item 39) -->
 
   <modifiers />
 
@@ -568,7 +570,7 @@
   </actionmap>
 
   <!-- ================================================================ -->
-  <!-- TRACTOR BEAM (trial for the Golem OX) + two cleared defaults     -->
+  <!-- TRACTOR BEAM: Golem OX trial, two clears, Xbox controller trial  -->
   <!-- ================================================================ -->
   <!-- TRIAL, UNTRIED IN-SHIP (2026-12-05, reference/ISSUES.md item 33): the user's call. The game files this actionmap as "On Foot - All" (the hand-held tractor beam), the one map of that kind this profile binds (CLAUDE.md S1); it is bound for the Golem OX's rear tractor turret, which in the game files runs through Salvage operator mode (knob detent 5) and answers only inside its remote camera view (entered by detent 5 since 2026-12-14, item 38). Whether these actions reach a VEHICLE tractor beam at all is unknown. Each of the three inputs otherwise carries only an operator-gated action (targeting, missiles) that is not live in Salvage mode, and no spaceship_salvage action, so in Salvage mode a press fires only the tractor action. None of the three has a menu name in 4.10, so the game's Keybindings menu does not list them. Rotate stays on R + the mouse. Remove the three if the OX test shows they do nothing. -->
   <actionmap name="tractor_beam">
@@ -580,13 +582,29 @@
     </action>
     <action name="tractor_beam_reset_rotation">
       <rebind input="js2_button57"/>  <!-- MTQ "COM" hat CENTER PRESS - tractor beam: reset rotation (stock middle mouse button, mode press). Combat: tap = Pin Selected Target (spaceship_targeting) -->
+      <rebind input="gp1_shoulderl+a"/>  <!-- Xbox controller, on foot: hold LB and press A - reset the held object's rotation (stock: middle mouse button, nothing on the pad). LB + A does nothing on foot in stock [game]. Part of the controller trial below (item 39); a gamepad rebind fills the action's gamepad slot, beside the joystick one above -->
     </action>
     <!-- CLEARED GAME DEFAULTS (not bindings): the stock joystick layout puts the tractor beam's distance +/- on joystick buttons 3 and 4, which on this rig are the MHG pinky (look behind) and upper thumb (missile-mode toggle), both seat_general and live in every operator mode. While the OX's beam holds something they could change its distance from those buttons too; on foot the user plays on the Xbox controller. -->
     <action name="tractor_beam_increase_distance">
       <rebind input="js1_ "/>  <!-- clears stock js1_button3 (MHG pinky) -->
+      <rebind input="gp1_y" activationMode="press"/>  <!-- Xbox controller, on foot: Y - push the held object away, one step (0.1 m) a press. Replaces the stock RB, held, an unpaced stream of steps that lunges; no activation mode paces a hold, so press = one step a press. Y does nothing on foot in stock [game]. Part of the controller trial below (item 39) -->
     </action>
     <action name="tractor_beam_decrease_distance">
       <rebind input="js1_ "/>  <!-- clears stock js1_button4 (MHG upper thumb) -->
+      <rebind input="gp1_x" activationMode="press"/>  <!-- Xbox controller, on foot: X - pull the held object closer, one step a press. Replaces the stock LB, held. X is also reload (tap) and puts the weapon or tool away (hold 0.5 s) on foot in stock [game]: a pull is a tap, so the hold is not reached; that reload does nothing with a tractor tool in hand is not known [verify]. Part of the controller trial below (item 39) -->
+    </action>
+    <!-- XBOX CONTROLLER, ON FOOT - THE HAND-HELD TRACTOR BEAM (the MaxLift, the multi-tool's tractor head). TRIAL, written 2026-12-14, not yet loaded or used (reference/ISSUES.md item 39): the user's pick, layout 1. The one controller block in this file: the rest of the controller stays on the game's stock layout (CLAUDE.md S1). Seven gp1_ rebinds: reset rotation and the distance pair above (each a second <rebind> after the joystick line, in the action's gamepad slot: one slot per device type, CLAUDE.md S2.5), and the four below. Turning a box: hold LB and move the right stick; let go and the right stick looks again. LB no longer pulls (pull is X), and stays the pad's shift button for everything it shifts in stock. Only the distance pair sets a mode. Detach and throw stay on B and the right mouse button; RT lets go as in stock. -->
+    <action name="tractor_beam_rotate">
+      <rebind input="gp1_shoulderl"/>  <!-- Xbox controller, on foot: hold LB - while held, the right stick turns the held object (stock: R on the keyboard, mode hold; nothing on the pad). Plain LB pulled in stock (pull is now X) and is the pad's shift button [game] -->
+    </action>
+    <action name="tractor_beam_rotate_x">
+      <rebind input="gp1_shoulderl+thumbrx"/>  <!-- Xbox controller, on foot: LB + right stick left / right - turn the held object left / right (stock: mouse X). LB + right stick left / right does nothing on foot in stock [game] -->
+    </action>
+    <action name="tractor_beam_rotate_y">
+      <rebind input="gp1_shoulderl+thumbry"/>  <!-- Xbox controller, on foot: LB + right stick up / down - tip the held object up / down (stock: mouse Y). Nothing under gravity in stock; in zero-g it is also strafe up / down [game]. The game's file gives this action no gamepad slot at all, so the game may refuse this line; the box then turns left / right only [verify] -->
+    </action>
+    <action name="tractor_beam_rotate_z_up">
+      <rebind input="gp1_shoulderl+shoulderr"/>  <!-- Xbox controller, on foot: LB + RB - roll the held object one step (9 to 10 degrees) a press, one way; the other way stays on the mouse wheel (stock: mouse wheel up, mode press). LB + RB does nothing on foot in stock; plain RB stays Interaction Mode [game] -->
     </action>
   </actionmap>
 

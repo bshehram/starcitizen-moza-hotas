@@ -282,13 +282,19 @@ def row_id(dev, label):
 
 
 def read_profile():
+    """MOZA.xml as the generator's read_profile() reads it: the rig's bindings in file order, clears left
+    out, and the (actionmap, action) pairs with a joystick rebind or a joystick clear. Only joystick inputs
+    (js<N>_) are the rig's: the controller's gp1_ block (plan T790 §5.4) is no rig input and names no
+    action (T797: this reader took every rebind until then)."""
     root = ET.parse(str(PROFILE)).getroot()
     binds, named = [], set()
     for am in root.iter("actionmap"):
         for a in am.findall("action"):
-            named.add((am.get("name"), a.get("name")))
             for r in a.findall("rebind"):
                 inp = r.get("input") or ""
+                if not re.match(r"js\d+_", inp.strip()):
+                    continue
+                named.add((am.get("name"), a.get("name")))
                 if re.fullmatch(r"[a-z]+\d+_\s*", inp):
                     continue
                 binds.append((am.get("name"), a.get("name"), inp, r.get("activationMode")))
@@ -1287,12 +1293,16 @@ class ReadProfileJoystickOnly(unittest.TestCase):
     the controller's gamepad rebinds and without them. The profile is the real one with layout 1's block
     (plan §5.1) put in, written as .xml.txt outside the repo."""
 
-    def test_xt16(self):
-        import tempfile
-        from unittest import mock
+    @staticmethod
+    def generator():
         spec = importlib.util.spec_from_file_location("regen_cards_read_profile", CARD_SCRIPT)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        return mod
+
+    @staticmethod
+    def texts():
+        """The real profile without its gamepad rebinds, and the same with a block of them put in."""
         text = (ROOT / "MOZA.xml").read_text(encoding="utf-8")
         text = re.sub(r'[ \t]*<rebind input="gp\d+_[^"]*"[^>]*/>[^\n]*\n?', "", text)
         pad = text.replace('<rebind input="js2_button57"/>', '<rebind input="js2_button57"/><rebind input="gp1_shoulderl+a"/>', 1)
@@ -1302,6 +1312,13 @@ class ReadProfileJoystickOnly(unittest.TestCase):
                           '<action name="tractor_beam_rotate"><rebind input="gp1_shoulderl"/></action>'
                           '<action name="tractor_beam_rotate_y"><rebind input="gp1_shoulderl+thumbry"/></action>'
                           '<action name="tractor_beam_rotate_z_up"><rebind input="gp1_ "/></action>', 1)
+        return text, pad
+
+    def test_xt16(self):
+        import tempfile
+        from unittest import mock
+        mod = self.generator()
+        text, pad = self.texts()
         self.assertEqual(pad.count('"gp1_'), 5)
         got = []
         with tempfile.TemporaryDirectory(prefix="t790-read-profile-") as d:
@@ -1315,6 +1332,30 @@ class ReadProfileJoystickOnly(unittest.TestCase):
         self.assertFalse([b for b in binds if not b[2].startswith("js")])
         self.assertIn(("tractor_beam", "tractor_beam_increase_distance"), named)    # its joystick clear
         self.assertNotIn(("tractor_beam", "tractor_beam_rotate"), named)
+
+    def test_the_tests_own_reader_follows_the_same_rule(self):
+        """This file's own read_profile(), the oracle RigReferenceTest checks the card tables and the
+        profile hash against, reads a profile with gamepad rebinds as it reads it without them, and as
+        the generator does (T797: it took every rebind as a rig input, so once the controller's block
+        was in MOZA.xml seven card-table subtests and the profile hash failed)."""
+        import tempfile
+        from unittest import mock
+        mod = self.generator()
+        text, pad = self.texts()
+        own, gen = [], []
+        with tempfile.TemporaryDirectory(prefix="t797-read-profile-") as d:
+            for name, body in (("plain", text), ("pad", pad)):
+                path = Path(d) / (name + ".xml.txt")
+                path.write_text(body, encoding="utf-8")
+                with mock.patch.object(sys.modules[__name__], "PROFILE", path):
+                    own.append(read_profile())
+                with mock.patch.object(mod, "PROFILE", path):
+                    gen.append(mod.read_profile())
+        self.assertEqual(own[1], own[0])
+        self.assertEqual(own, gen)
+        binds, named = own[1]
+        self.assertFalse([b for b in binds if not b[2].startswith("js")])
+        self.assertNotIn(("tractor_beam", "tractor_beam_rotate_z_up"), named)   # a gamepad clear names nothing
 
 
 if __name__ == "__main__":
