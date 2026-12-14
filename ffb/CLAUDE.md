@@ -75,7 +75,16 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   A climbs at raw saturation 200, then echo nulls, phase C (raw 300 to 7,209), the new phase K (the
   coefficient's line, `ask_per_c`) and phase B (raw 50 to 140); a quiet check before every send and
   `stop_all` after every window; "late" names a `where`. The lag grid (onsets 0 to 5 s) is in
-  BENCH.md. Its run is K7a, the lead's, before K7.
+  BENCH.md. Its run is K7a, the lead's, before K7. **Since T794 (plan §13.23.15, R146 to R153, the
+  ruling on review T782; built on the fakes, never run on the base, this round not reviewed):**
+  LG6, nothing is sent on an axis after a force send that was not seen (a side's first spring play
+  not clean ends the side "no signal" and the axis, its other side `skipped`; any later play not
+  clean, in any phase and the life pair's two, ends the step "late" `where` "missing"; every
+  baseline size held to LG5 a); the ladder plays no level it cannot expect to see (phase A and K from
+  raw 250, phase B only a level predicted at 0.4 % or more); LG7, a saturation raise is predicted by
+  the larger of the ratio and the saturation's line, and a phase C play read over its prediction x
+  1.15 + 0.3 ends the step "over". What LG6 costs (a slope under about 0.16 % of torque per percent
+  of travel at raw 10,000 reads "no signal") is in BENCH.md.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -223,7 +232,9 @@ personal is written in any of them.
    faults; T772 fixed them (plan §13.22.15, on `main` as 4823e55). The user then chose (about
    7:50 AM, plan §13.23) a hands-off `offset` step first (a spring whose center is moved to the
    end of the travel; stage G-O, built by T776 on the fakes, reviewed by T777, its fix
-   round T778, and T779's re-cut of its ladder for any onset lag, plan §13.23.14), its run K7a, then K7
+   round T778, T779's re-cut of its ladder for any onset lag, plan §13.23.14, reviewed by T782, and
+   T794's fix round, plan §13.23.15: built on the fakes, never run on the base, this round not
+   reviewed, the lead checking it with T782's probes), its run K7a, then K7
    with the user, then stage G-B (R137:
    `grip`'s unit equals `offset`'s), and G-C only if `coef` reads "linear" and plan §13.22.9's second
    row holds.

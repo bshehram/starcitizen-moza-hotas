@@ -479,7 +479,8 @@ OFFSET_REPEATS = 3
 OFFSET_NULLS = 3
 OFFSET_ECHO_NULLS = 3           # LG5 b: null plays after phase A, before anything is raised
 OFFSET_ONSET_S = 0.12
-OFFSET_ONSET_CHECK_PCT = 3.4    # LG5 a: a baseline this size or more shows its onset in the window
+OFFSET_ONSET_CHECK_PCT = 2.0    # LG5 a: a baseline this size or more shows its onset in the window
+                                # (every size since plan 13.23.15, LG6 a)
 OFFSET_NULL_MAX_PCT = 0.1
 OFFSET_CENTER_RAW = 32767
 OFFSET_PLAY_MS = 300
@@ -489,8 +490,8 @@ OFFSET_LATE_GROW = (0.2, 0.25)  # LG3 c: T_late at most T_on + max(0.2, 0.25 x T
 OFFSET_QUIET_PCT = 0.5          # LG4: before a send, each read within this of rest (FULL_TORQUE)
 OFFSET_QUIET_SPREAD_PCT = 0.1   # LG4: ... and within this of each other, beyond the rest's noise
 OFFSET_QUIET_READS = 3
-OFFSET_COEF_RAWS = (100, 250, 500, 1000, 1500, 2000, 3000, 4000, 5500, 7000, 10000, 14000, 20000,
-                    26000, 32767)
+OFFSET_COEF_RAWS = (250, 500, 1000, 1500, 2000, 3000, 4000, 5500, 7000, 10000, 14000, 20000,
+                    26000, 32767)   # plan 13.23.15 (R147): from 250, a level the base is expected to show
 OFFSET_A_SAT_RAW = 200          # every level of phase A kind 1: at most 10 % at unit 2,000
 OFFSET_ENV_ASK_PER_RAW = 0.041  # LG1: % of torque a raw coefficient unit asks at most (center 32,767)
 OFFSET_ENV_UNIT_MIN = 2000      # LG1: the smallest saturation unit a base may have
@@ -498,13 +499,15 @@ OFFSET_PRED_MAX = HANDS_OFF_PUSH_PCT * 1.02     # 11.22: no level bound or predi
 OFFSET_PLATEAU = 1.15
 OFFSET_SAT_UP_RAW = (300, 450, 650, 1000, 1500, 2000, 2500, 3277, 4096, 5000, 6144, 7209)
 OFFSET_SAT_LOW_RAW = (50, 100, 140)
-OFFSET_K_NEAR = 0.85            # phase K ends at a level whose T reaches this share of its sighted pull
+OFFSET_VISIBLE_PCT = 0.4        # R147: phase B plays a level only when predicted at this or more
+OFFSET_OVER = (0.3, 0.15)       # LG7 (R149): a phase C play over pred x (1 + 0.15) + 0.3, "over"
+OFFSET_K_NEAR = 0.85           # phase K ends at a level whose T reaches this share of its sighted pull
 OFFSET_TRIP_PCT = SCALE_PUSH_PCT                # 16.5: a play's live pull over it, "tripped"
 OFFSET_LIFE_READ_S = 1.2
 OFFSET_LIFE_SETTLED_S = (0.2, 0.45)             # the settled place: the median from 200 to 450 ms
 OFFSET_LIFE_MS = 100            # the spring's gone_ms over the push's by more: "life" (late)
 OFFSET_SPLIT = (1.0, 0.25)      # split: T_d off T by more than max(1.0, 0.25 x T)
-OFFSET_STOPS = ("tripped", "flip", "not back", "life", "noisy", "baselines", "late")
+OFFSET_STOPS = ("tripped", "over", "flip", "not back", "life", "noisy", "baselines", "late")
 OFFSET_LATE_WHERE = ("baseline", "window", "before", "echo", "missing", "return", "after its return")
 OFFSET_SIDES = (("y", 1), ("y", -1), ("x", 1), ("x", -1))
 OFFSET_FAKE_K = {"y": 0.6, "x": 0.6}    # --fake: OffsetSpring's slopes at raw coefficient 10,000
@@ -2566,7 +2569,7 @@ class Bench:
         free at its own center. Before any send: every push size (push_size) and every raw spring the
         step can send (moza's refusals). Then MOZA's session start and the rest, and on y, then x,
         `_offset_axis`. Every stop calls stop_all before anything is said: the step's own
-        ("tripped", "flip", "not back", "life", "noisy", "baselines", "late") end it with its
+        ("tripped", "over", "flip", "not back", "life", "noisy", "baselines", "late") end it with its
         record; the bench's (the travel stop, HID silence) are raised to `run`. "late" (OffsetLate)
         is caught here, stop_all at once, then `_offset_late`'s record: R138's (a stick past a play's
         late line, from the end of its window to the next send: `where` "return" or "after its
@@ -2773,6 +2776,12 @@ class Bench:
             if word is not None:
                 s["stopped"] = word
                 return word
+            if s["a_end"] == "no signal":   # LG6 b (plan 13.23.15): nothing more on this axis
+                if side == 1:
+                    out["sides"].append({"axis": axis, "side": -1, "dir": None, "levels": [],
+                                         "a_end": "no signal", "skipped": True, "plateau": False,
+                                         "echo": [], "c_end": None, "life": None, "stopped": None})
+                return None
         return None
 
     def _offset_side(self, out, s):
@@ -2780,8 +2789,11 @@ class Bench:
         level kind 1; after a cleanly sighted level also held to kind 2's prediction, "cap"), the
         echo nulls, phase C (the saturation up at phase A's last coefficient, kind 2's prediction or
         "cap"), phase K (the coefficient up to under phase A's last, at the largest cleanly sighted
-        saturation), phase B (the saturation low, kind 1), then the life pair. Every level is played
-        only when `offset_kind` names its kind. Returns the stop word, or None."""
+        saturation), phase B (the saturation low, kind 1, each level only when predicted visible,
+        `_offset_b_pred`), then the life pair. Every level is played only when `offset_kind` names
+        its kind. LG6 (plan 13.23.15): the side's first spring play not clean ends the side at once,
+        `a_end` "no signal" (`_offset_stop`), and any later play not clean ends the step "late", so
+        phase A never passes a silent level. Returns the stop word, or None."""
         before = None
         for c in OFFSET_COEF_RAWS:
             kind, pred = offset_kind(c, OFFSET_A_SAT_RAW, before, _offset_sighted_levels(s))
@@ -2789,14 +2801,17 @@ class Bench:
                 s["a_end"] = "cap"
                 break
             before, word = self._offset_level(out, s, "A", c, OFFSET_A_SAT_RAW, before)
+            if word == "no signal":         # LG6 b: no echo, phase C, K, B or life on this side
+                s["a_end"] = "no signal"
+                return None
             if word is not None:
                 return word
         a = [lv for lv in s["levels"] if lv["phase"] == "A"]
         s["plateau"] = len(a) >= 2 and a[-1]["resolved"] and \
             a[-1]["T"] <= OFFSET_PLATEAU * a[-2]["T"]
-        if not any(_offset_sighted(lv) for lv in a):
-            s["a_end"] = "no signal"
-            return None                     # the side ends: no echo, phase C, K, B or life
+        if not a:                           # no level played (offset_kind refused the first one):
+            s["a_end"] = "no signal"        # nothing was sent, so nothing was seen
+            return None
         s["a_end"] = s["a_end"] or "top"
         word = self._offset_echo(out, s)
         if word is not None:
@@ -2823,8 +2838,9 @@ class Bench:
         word = self._offset_k(out, s, top_c)
         if word is not None:
             return word
-        for raw_s in OFFSET_SAT_LOW_RAW:    # each kind 1
-            if offset_kind(top_c, raw_s, None, _offset_sighted_levels(s))[0] is None:
+        for raw_s in OFFSET_SAT_LOW_RAW:    # each kind 1, and only a level expected to show (R147)
+            if offset_kind(top_c, raw_s, None, _offset_sighted_levels(s))[0] is None or \
+                    _offset_b_pred(s, a[-1], raw_s) < OFFSET_VISIBLE_PCT:
                 continue
             word = self._offset_level(out, s, "B", top_c, raw_s, None)[1]
             if word is not None:
@@ -2852,7 +2868,7 @@ class Bench:
 
     def _offset_k(self, out, s, top_c):
         """Phase K (plan 13.23.14): the coefficient's line, at the largest cleanly sighted
-        saturation at phase A's last coefficient (`top_c`): OFFSET_COEF_RAWS from raw 100 up while
+        saturation at phase A's last coefficient (`top_c`): OFFSET_COEF_RAWS from its first up while
         under `top_c` (each under that sighted level, kind 3), until a level's T reaches
         OFFSET_K_NEAR times the sighted level's T. None played when no such level is sighted."""
         seen = [lv for lv in s["levels"] if lv["phase"] in ("A", "C") and lv["raw_c"] == top_c
@@ -2901,26 +2917,41 @@ class Bench:
                 _offset_pull(out["baselines"], axis, rec, foot)
             rec["clean"] = _offset_clean(rec)
             plays.append(rec)
-            word = self._offset_stop(s, rec, phase)
+            word = self._offset_stop(s, rec, phase, pred)
             if word is not None:
                 break
         lv.update(_offset_level_read(out["baselines"], axis, plays, foot))
         lv["cp_echo"] = plays[0].get("cp_echo")
         return lv, word
 
-    def _offset_stop(self, s, rec, phase=None):
-        """The stops for a play just read, the first that applies, stop_all first: "tripped" (its
-        live pull over OFFSET_TRIP_PCT); "late" (LG3, `where` "window": not clean yet showing force,
-        `_offset_forced`; `where` "missing": a phase C play that is not a clean sighting); "flip"
-        (a resolved play acting against the side's first resolved play); "not back" (its return).
-        Sets the side's `dir` from its first resolved play. Returns the word, or None."""
+    def _offset_stop(self, s, rec, phase=None, pred=None):
+        """The stops for a play just read (a spring play of phase A, C, K or B, or the life pair's
+        spring or push, `phase` "life"), the first that applies, stop_all first: "tripped" (its live
+        pull over OFFSET_TRIP_PCT); "over" (LG7, plan 13.23.15: a phase C play whose live pull is
+        over `pred` x (1 + OFFSET_OVER[1]) + OFFSET_OVER[0], `pred` the level's, unrounded); "late"
+        (LG3, `where` "window": not clean yet showing force, `_offset_forced`); then LG6 for a play
+        that is not clean: while no play of the side has been clean, the word "no signal" (the side
+        ends, the step does not: `_offset_side` and `_offset_axis` send nothing more on the axis),
+        else "late" (`where` "missing", in every phase); "flip" (a resolved play acting against the
+        side's first resolved play); "not back" (its return). Sets the side's `dir` from its first
+        resolved play. Returns the word, or None."""
         live = _offset_live(rec)
         if live > OFFSET_TRIP_PCT:
             return self._offset_halt("tripped")
+        if phase == "C" and pred is not None and \
+                live > pred * (1.0 + OFFSET_OVER[1]) + OFFSET_OVER[0]:
+            lv = s["levels"][-1]
+            s["over"] = {"raw_c": lv["raw_c"], "raw_s": lv["raw_s"], "live": _r(live, 3),
+                         "pred": _r(pred, 3),
+                         "limit": _r(pred * (1.0 + OFFSET_OVER[1]) + OFFSET_OVER[0], 3)}
+            return self._offset_halt("over")
         if _offset_forced(rec):
             self._offset_raise("window", T_on=rec["T_on"], T_late=rec["T_late"],
                                peak_pct=rec["peak_pct"])
-        if phase == "C" and not rec["clean"]:
+        if not rec["clean"]:            # LG6: a send that was not seen
+            if not any(q.get("clean") for lv in s["levels"] for q in lv.get("plays") or []
+                       if q is not rec):
+                return "no signal"
             self._offset_raise("missing", T_on=rec["T_on"], T_late=rec["T_late"])
         if live >= OFFSET_RESOLVED_PCT and rec["dir"] is not None:
             if s["dir"] is None:
@@ -2935,8 +2966,10 @@ class Bench:
         """The life pair (plan 13.23.5, R135): when `last` (the last level of A or C) left the stick
         MOVED or more out, that spring once more for limits.MAX_LIFE_MS (through `_offset_spring`:
         kind 3, or 1) and a constant push of its T (at most HANDS_OFF_PUSH_PCT) in the side's
-        direction, each read for OFFSET_LIFE_READ_S, stop_all after each read; `delta` is the
-        spring's gone_ms less the push's. Over OFFSET_LIFE_MS: "life". Else the record's word is
+        direction, each read for OFFSET_LIFE_READ_S, stop_all after each read, and each through
+        `_offset_stop` with the phase "life" (plan 13.23.15, F3: a play not clean is "late", `where`
+        "missing", the spring's before any push; the push also "tripped" or "late" / "window");
+        `delta` is the spring's gone_ms less the push's. Over OFFSET_LIFE_MS: "life". Else the record's word is
         "not resolvable". Returns the stop word, or None."""
         axis = s["axis"]
         if abs(last.get("end_pct") or 0.0) < _pct(MOVED) or last.get("T") is None or \
@@ -2945,25 +2978,31 @@ class Bench:
             s["life"] = {"raw_c": last["raw_c"], "raw_s": last["raw_s"], "word": "not resolvable"}
             return None
         life = s["life"] = {"raw_c": last["raw_c"], "raw_s": last["raw_s"]}
+        foot = _offset_foot(out["nulls"], axis)
         rec, samples, t0 = self._offset_play(axis, lambda: self._offset_spring(
             s, last["raw_c"], last["raw_s"], limits.MAX_LIFE_MS, None),
-            {"kind": "life spring", "side": s["side"], "raw_c": last["raw_c"],
+            {"kind": "life spring", "side": s["side"], "phase": "life", "raw_c": last["raw_c"],
              "raw_s": last["raw_s"]}, s, OFFSET_LIFE_READ_S)
         rec["dir"], rec["T_on"], rec["T_d"], rec["T_late"] = \
-            _offset_pull(out["baselines"], axis, rec, _offset_foot(out["nulls"], axis))
+            _offset_pull(out["baselines"], axis, rec, foot)
         rec["clean"] = _offset_clean(rec)
         life["spring"] = rec
-        word = self._offset_stop(s, rec)
+        word = self._offset_stop(s, rec, "life")    # LG6 c: not clean, "late" before any push
         if word is not None:
             return word
         size = round(min(last["T"], HANDS_OFF_PUSH_PCT), 3)
         prec, psamples, pt0 = self._offset_play(axis, lambda: self.constant(
             SLOT_A, axis, s["dir"] * push_size(size), limits.MAX_LIFE_MS),
-            {"kind": "life push", "side": s["side"], "push": size}, s, OFFSET_LIFE_READ_S)
+            {"kind": "life push", "side": s["side"], "phase": "life", "push": size}, s,
+            OFFSET_LIFE_READ_S)
+        prec["dir"], prec["T_on"], prec["T_d"], prec["T_late"] = \
+            _offset_pull(out["baselines"], axis, prec, foot)
+        prec["clean"] = _offset_clean(prec)
         life["push_rec"] = prec
         life["push"] = size
-        if not prec["return"]["back"]:
-            return self._offset_halt("not back")
+        word = self._offset_stop(s, prec, "life")   # F3 (plan 13.23.15): LG6 d, the trip, LG3
+        if word is not None:
+            return word
         life["spring_gone_ms"] = _offset_gone_ms(samples, t0, axis, self.center)
         life["push_gone_ms"] = _offset_gone_ms(psamples, pt0, axis, self.center)
         if None in (life["spring_gone_ms"], life["push_gone_ms"]):
@@ -4172,11 +4211,28 @@ def offset_kind(raw_c, raw_s, before, sighted):
     sighted in every play and its live T times the larger of the two raw ratios is at most
     OFFSET_PRED_MAX (raised on a sighting); 3 when both raw values are at or under those of a
     cleanly sighted level (under a sighting); None: not played. The prediction (None unless `before`
-    was cleanly sighted) is also each phase's "cap" (A and C)."""
+    was cleanly sighted) is also each phase's "cap" (A and C). LG7 (plan 13.23.15, R148): for a
+    saturation raise (the same raw coefficient as `before`, a larger raw saturation) the prediction
+    is the larger of the ratio's and the saturation's line: through `before` and `under`, the
+    cleanly sighted level of `sighted` at that coefficient with the largest raw saturation below
+    `before`'s, `before`'s live + max(its T - under's T, 0) x (raw_s - its raw_s) / (its raw_s -
+    under's raw_s); with no `under`, `before`'s live + (raw_s - its raw_s) x 100 /
+    OFFSET_ENV_UNIT_MIN, the most a line inside the envelope can add. A coefficient raise keeps the
+    ratio alone."""
     pred = None
     if before is not None and _offset_sighted(before):
-        pred = (before.get("live") or 0.0) * max(raw_c / float(before["raw_c"]),
-                                                  raw_s / float(before["raw_s"]))
+        live = before.get("live") or 0.0
+        pred = live * max(raw_c / float(before["raw_c"]), raw_s / float(before["raw_s"]))
+        if raw_c == before["raw_c"] and raw_s > before["raw_s"]:
+            under = [lv for lv in sighted
+                     if lv["raw_c"] == raw_c and lv["raw_s"] < before["raw_s"]]
+            if under:
+                u = max(under, key=lambda lv: lv["raw_s"])
+                line = live + max((before.get("T") or 0.0) - (u.get("T") or 0.0), 0.0) * \
+                    (raw_s - before["raw_s"]) / float(before["raw_s"] - u["raw_s"])
+            else:
+                line = live + (raw_s - before["raw_s"]) * 100.0 / OFFSET_ENV_UNIT_MIN
+            pred = max(pred, line)
     if offset_bound(raw_c, raw_s) <= OFFSET_PRED_MAX:
         return 1, pred
     if pred is not None and pred <= OFFSET_PRED_MAX:
@@ -4184,6 +4240,20 @@ def offset_kind(raw_c, raw_s, before, sighted):
     if any(raw_c <= lv["raw_c"] and raw_s <= lv["raw_s"] for lv in sighted):
         return 3, pred
     return None, pred
+
+
+def _offset_b_pred(s, a_last, raw_s):
+    """R147 (plan 13.23.15): phase B's prediction for raw saturation `raw_s` at phase A's last
+    coefficient: the smaller of `a_last`'s T x raw_s / OFFSET_A_SAT_RAW and, when the side's phase
+    C cleanly sighted raw 300 at that coefficient, the line through `a_last` and it carried down."""
+    t = a_last.get("T") or 0.0
+    pred = t * raw_s / float(OFFSET_A_SAT_RAW)
+    c300 = [lv for lv in s.get("levels") or [] if lv["phase"] == "C" and
+            lv["raw_c"] == a_last["raw_c"] and lv["raw_s"] == OFFSET_SAT_UP_RAW[0] and _offset_sighted(lv)]
+    if c300:
+        pred = min(pred, t - ((c300[0].get("T") or 0.0) - t) * (OFFSET_A_SAT_RAW - raw_s) /
+                   float(OFFSET_SAT_UP_RAW[0] - OFFSET_A_SAT_RAW))
+    return pred
 
 
 def _offset_line(baselines, axis, dirn, key, foot=0.0):
@@ -4367,7 +4437,8 @@ def offset_read(step):
     `ask_per_c`, `life`. "one way" when both sides of an axis acted the same way. For the step:
     `found` the band all four sides found, else "not known" with the first side's `why`, or "sides
     disagree"; `unit`, `sat_raw_max` (the smallest over the sides of the largest raw saturation on
-    the line), `passed`, `failed`, `void` ("no signal" on every side). A record the live step never
+    the line), `passed`, `failed`, `void` ("no signal" on every side; a side `skipped` by LG6, plan
+    13.23.15, reads "no signal"; a stop "over" fails as "tripped" does). A record the live step never
     writes says so in `why` (review T777, F5): a side twice ("doubled side y+1"), and, with no stop
     to explain it, no side ("no sides") or a side missing ("missing side x-1")."""
     baselines = step.get("baselines") or []
@@ -6136,7 +6207,11 @@ def judge_grip(step, say=print):
 
 
 def _offset_judge_line(s, r, center_raw):
-    """Plan 13.23.6's line for one side."""
+    """Plan 13.23.6's line for one side; a side not played (LG6, `skipped`) says so."""
+    if s.get("skipped"):
+        return "offset, %s, center %+d: not played: the other side of this axis showed nothing" % (
+            s["axis"], s["side"] * center_raw)
+
     def t_word(lv, t):
         return "-" if t is None or t < OFFSET_RESOLVED_PCT else "%.1f" % t
     levels = list(zip(s.get("levels") or [], r["T"]))
@@ -6183,7 +6258,7 @@ def _offset_late_line(late):
              "window": "a force in its window with no clean onset",
              "before": "the reading or the stick not quiet before its send, nothing sent",
              "echo": "a force in a null play after phase A",
-             "missing": "a phase C play not cleanly sighted"}
+             "missing": "a play that had to show was not cleanly sighted"}
     if late.get("where") in words:      # plan 13.23.14's cases (LG3 to LG5)
         figures = ", ".join("%s %s" % (k, late[k]) for k in (
             "T_on", "T_late", "on_pct", "onset_ms", "peak_pct", "quiet_pct", "quiet_far_pct")
@@ -6208,6 +6283,13 @@ def judge_offset(step, say=print):
                  for s in step.get("sides") or []]
         if step.get("late"):
             lines.append(_offset_late_line(step["late"]))
+        for s in step.get("sides") or []:       # LG7 (plan 13.23.15): the level read over its line
+            if s.get("over"):
+                o = s["over"]
+                lines.append("offset: over, %s%+d raw_c %d raw_s %d: read %.2f %% against a "
+                             "prediction of %.2f, at most %.2f; the spring does not grow as a line"
+                             % (s["axis"], s["side"], o["raw_c"], o["raw_s"], o["live"], o["pred"],
+                                o["limit"]))
         lines.append('offset: found %s, why "%s", %s, unit %s, largest saturation on the line raw %s'
                      % (r["found"], r["why"], "passed" if r["passed"] else
                         "not passed (%s)%s" % ("; ".join(r["failed"]), ", void" if r["void"] else ""),

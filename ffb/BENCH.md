@@ -193,10 +193,13 @@ review T777, plan §13.23.13):
 | passed, unit N | `grip` as planned; its unit must be N (R137). |
 | "no signal" on every side (`void`): the base takes no center from the SDK, or the reading does not show it | `grip` as planned. |
 | "no signal" on one axis only (found "not known", why "no signal", not `void`) | Not known: an Architect with the record, before `grip`. |
+| "no signal" (every side, or one axis), now after one play an axis (plan §13.23.15): that axis's first level (raw coefficient 250, saturation 200) showed nothing; the center is not taken, or the axis's pull there is under 0.2 % of torque. The axis's other side reads "not played". | As before: every side, `grip` as planned; one axis only, an Architect with the record before `grip`. |
 | "one way" | An Architect with the record, before `grip`. |
 | "no clip", "disagree", "outside", "sides disagree" | `grip` as planned; an Architect reads both records. |
 | failed: "tripped", "flip", "life", "not back" | No `grip` and no spring in flight before an Architect has read the record. |
+| failed: "over" (plan §13.23.15): a saturation level read over its prediction; the spring does not grow as a line | As "tripped": no spring in flight and no `grip` before an Architect has read the record. |
 | failed: "late" (R138: the stick moved out after a play's window) | The run ends there; an Architect with the record before any further send. |
+| failed: "late", `where` "missing", now in any phase (plan §13.23.15): a play that had to show did not; a force may still be to come, or a level read at the reading's resolution | Plan §13.23.13's row: the run ends there, an Architect with the record before any further send. |
 
 | `grip` ends | Then |
 | --- | --- |
@@ -427,21 +430,26 @@ and the test file's own `swing_under` (a swing on either axis under a spring on 
 rest proof reads both; T775) (`ffb/tests/test_bench_coef.py`).
 
 **`offset` (plan §13.23, R130 to R136; its ladder re-cut by plan §13.23.14, R140 to R145, T779;
-hands off, run only by name; built by T776, never run on the base).** A raw spring whose center
+the ruling on review T782, plan §13.23.15, R146 to R153, T794; hands off, run only by name; built by
+T776, never run on the base; T794's round not reviewed).** A raw spring whose center
 (`centerPointOffset`, `BenchBase.spring_raw`'s `center`, the bench's alone: the service's
 `_condition` sends 0) is moved to the end of the travel, +-raw 32,767, while the stick stays free at
 its center: the spring asks for the smaller of its slope's pull and its saturation, a push, read as
 the bench reads a push. On y, then x: the rest; constant pushes of 2.0, 3.4, 5.0, 7.5 and 11.0 % both
-ways, three plays each with their returns (the baselines; every play from 3.4 % up must show its
-onset in the first 120 ms, its `on` at least half its size and no later read over 1.25 times `on`,
+ways, three plays each with their returns (the baselines; every play, of every size since plan
+§13.23.15, must show its onset in the first 120 ms, its `on` at least half its size and no later read over 1.25 times `on`,
 else "late" `where` "baseline" before any spring: LG5 a; `onset_ms` in each play's record); three
 null plays ("noisy", with no spring sent, when one reads 0.1 % or more); then for each side (+1, -1):
-phase A (raw coefficients 100 to 32,767 at raw saturation 200, the whole ladder), three echo nulls
+phase A (raw coefficients 250 to 32,767 at raw saturation 200; raw 100 went with plan §13.23.15,
+R147: at a slope of 0.38 it reads about 0.19 %, under the resolution), three echo nulls
 (a resolved reading or a stick that moved 0.3 % in one is a force with no play: "late" `where`
 "echo", LG5 b), phase C (raw saturation 300, 450, 650, 1,000, 1,500, 2,000, 2,500, 3,277, 4,096,
-5,000, 6,144, 7,209 at phase A's last coefficient), phase K (raw coefficients from 100 up while under
+5,000, 6,144, 7,209 at phase A's last coefficient), phase K (raw coefficients from 250 up while under
 phase A's last, at the largest cleanly sighted saturation, until a level's T reaches 0.85 times that
-level's), phase B (raw saturation 50, 100, 140) and the life pair. **Every play:** the stick still,
+level's), phase B (raw saturation 50, 100, 140, each played only when predicted at 0.4 % or more,
+`OFFSET_VISIBLE_PCT`: the smaller of phase A's last T x raw / 200 and, when phase C cleanly sighted
+raw 300, the line through raw 200 and 300 carried down; on the fake none at unit 65,535, raw 140
+alone at 32,767, either way by its noise, all three at 10,000) and the life pair. **Every play:** the stick still,
 then the quiet check (three torque reads each within 0.5 % of full torque of the rest and within 0.1
 % of each other beyond twice the rest's own noise, and the stick within 0.3 % of travel of its
 center; else "late" `where` "before", nothing sent: LG4), one send of 300 ms, read 300 ms,
@@ -456,12 +464,33 @@ decides every spring level, and `_offset_spring` asks it again right before each
 when `offset_bound(raw_c, raw_s)` = min(raw_c x 0.041, raw_s x 100 / 2,000) is at most 11.22 % (the
 envelope: no base with at most 0.041 % per raw coefficient unit and a unit of at least 2,000 pulls
 harder, whenever its force arrives; every level of phases A and B); kind 2 when the level before in
-its phase was cleanly sighted in every play and its live T times the larger raw ratio is at most
-11.22; kind 3 when both raw values are at or under a cleanly sighted level's (phase K, the life
-spring); none, not sent. Phase A ends "top", "cap" (after a clean level, kind 2's prediction over
-11.22), or "no signal" (no clean sighting up to its top: the side ends); phase C plays each level as
-kind 2 or ends "cap", "slope" (a level that did not grow by 1.15) or "top", and a phase C play that is
-not a clean sighting ends "late" `where` "missing". A play over 16.5 % ends the step "tripped", one
+its phase was cleanly sighted in every play and its prediction is at most 11.22: its live T times
+the larger raw ratio, and for a saturation raise at one coefficient (phase C) the larger of that and
+the saturation's line (LG7, plan §13.23.15: through the level before and the cleanly sighted level
+of that coefficient with the largest raw saturation below it, live + max(its T - that T, 0) x the
+raw step over theirs; with none, live + the raw step x 100 / 2,000, the most a line inside the
+envelope can add, 5.0 from raw 200 to 300); kind 3 when both raw values are at or under a cleanly sighted level's (phase K, the life
+spring); none, not sent. **LG6 (plan §13.23.15, R146): nothing is sent on an axis after a force send
+that was not seen.** A spring play that is not clean while no play of its side has been clean (in
+practice the side's first play, raw 250 at 200) ends the side at once, `a_end` "no signal", the step
+not stopped, and nothing more is sent on that axis: its other side, when still to come, is recorded
+with no levels, `a_end` "no signal" and `skipped` true, and the step goes on with the other axis.
+Every later spring play, in phases A, C, K and B and the life pair's two plays, must be a clean
+sighting, else the step ends "late" `where` "missing" (the late record names the phase, "life" for
+the pair). So at every send nothing earlier on its axis is unseen, and the one send that may stay
+unseen is the axis's last, which sounds alone. Phase A ends "top" or "cap" (after a clean level,
+kind 2's prediction over 11.22); phase C plays each level as kind 2 or ends "cap", "slope" (a level
+that did not grow by 1.15) or "top", and a phase C play whose live pull is over its prediction x 1.15
++ 0.3 (`OFFSET_OVER`) ends the step **"over"** (`stop_all` first, failed as "tripped" is, the side's
+`over` with the level, the reading, the prediction and the limit: a pull that grows faster than a
+line is outside the model plan §13.23.15 proves against). **What LG6 costs** (plan §13.23.15): a
+side whose first level reads under 0.2 % of torque (a slope under about 0.16 % of torque per percent
+of travel at raw 10,000, or a base that does not take the center) is "no signal" after one play, and
+its axis's other side is not played, so a slope of 0.06 at factor 1 is no longer found; at unit
+65,535 every phase A level reads about 0.3 %, and a play read under the resolution ends the step
+"late" `where` "missing" though nothing is wrong; a first level at the resolution on y (one play
+clean, the next not) ends the step before x is played; a base that ignores the center sends two
+springs in all, one an axis. A play over 16.5 % ends the step "tripped", one
 acting against the side's first resolved play "flip", a return not back "not back", a life pair
 whose spring outlasts the push by over 100 ms "life", each with `stop_all` first. **R138's line
 (plan §13.23.13, T778) stays as a backstop:** from the end of each play's window to the next send, a
@@ -470,13 +499,39 @@ travel) ends the step "late" (`where` "return" or "after its return"), `stop_all
 (`Bench.late_at`, read in `measure()`); the bench's 10 % travel stop holds in every return as well.
 The record's `late` names the play (`play`), `where`, and the figures (`ms`, `far_pct`, `peak_pct`,
 `line_pct` for R138's; `T_on`, `T_late`, `on_pct`, `onset_ms`, `quiet_pct` for the others); the side
-is marked "late". **The lag grid** (plan §13.23.14's R140: onset lags 0 to 5.0 s, units 2,000 to
-65,535, slopes 0.06, 0.6, 2.5, factors 1 and 3.28, a base whose stop cancels an effect that has not
-started and one whose stop does not; reads of 17.7 ms): in all 1,020 cells the fake's own largest pull, at every torque read and stick sample, is at
-most 11.0 % (phase C's top at unit 65,535, lags 0 to 0.09 s); from 0.12 s every cell ends "late"
-("window", "return", "before", "echo", "after its return") or "flip" at 4.9 % or less, or reads
-"no signal" with nothing played (T779, Dec 14, its table in the lead's notes). The plan's three
-breaks are not caught singly: each layer is covered by another (T779's report). `offset_read` reads the record
+is marked "late". **The lag grid** (plan §13.23.14's R140, run again for plan §13.23.15's R152 by
+T794 on Dec 14: onset lags 0 to 5.0 s, units 2,000 to 65,535, slopes 0.06, 0.6, 2.5, factors 1 and
+3.28, a base whose stop cancels an effect that has not started and one whose stop does not; reads
+of 17.7 ms; the fake's own account at every stick sample and torque read, each spring's true pull
+and with every constant sounding on its axis): 1,020 cells, none over 11.32 %, no error; the
+largest spring pull 11.0 % (phase C's top at unit 65,535, lags 0 and 0.05 s), the largest total
+11.0 % (the 11 % baseline). A row a lag, ten cells each way ("no signal": found "not known" with
+that why; the lead's run is `<scratchpad>/T794/grid.py`, T794's notes):
+
+| lag (s) | stop cancels: largest spring / total | ends | no cancel: largest spring / total | ends |
+| --- | --- | --- | --- | --- |
+| 0 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 |
+| 0.05 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 |
+| 0.09 | 10.00 / 11.00 | no signal 7, late missing 7, outside 7, disagree 4, found 4, no clip 1 | 10.00 / 11.00 | no signal 7, late missing 7, outside 7, disagree 4, found 4, no clip 1 |
+| 0.12 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
+| 0.2 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
+| 0.25 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
+| 0.28 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
+| 0.3 | 10.00 / 11.00 | late window 20, no signal 10 | 10.00 / 11.00 | late window 20, no signal 10 |
+| 0.35 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 26, late return 4 |
+| 0.5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 26, late return 4 |
+| 0.8 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 26, late after its return 4 |
+| 1 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 21, late before 5, late after its return 4 |
+| 1.5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 30 |
+| 2 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 21, late before 7, late after its return 2 |
+| 2.5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 28, late return 2 |
+| 2.9 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 21, late before 7, late after its return 2 |
+| 5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 30 |
+
+At 0.09 s seven cells each way end "late" `where` "missing" and the found ones fall from 15 to
+4: an onset that late leaves a play's onset at the edge of its window, so one play of a level
+is clean and the next not (LG6's cost; the base's own lags read 0.012 to 0.052 s). From 0.35 s,
+a base whose stop cancels plays nothing: the first play is silent and its axis ends. `offset_read` reads the record
 alone (on the line as `grip`, over phase B's, phase A's last and phase C's levels; `found` the band
 all four sides found; `ask_per_c` the median of T x 10,000 / raw_c over phase K's resolved levels
 under 0.85 of their sighted level; "one way" when both sides of an axis act alike; `void` when every
@@ -490,15 +545,22 @@ as pull at the smallest levels: a choice of the build, accepted in the lead's ru
 yet. `bench --judge FILE` prints a line a side and one for the step, for example (the fake at unit
 32767):
 
-    offset, y, center +32767: acted toward +, A raw_c 100 250 500 1000 1500 2000 3000 4000 5500 7000 10000 14000 20000 26000 32767: T 0.3 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6, end top, plateau; C raw 300 450 650 1000 1500 2000 2500 3277: T 0.9 1.4 2.0 3.1 4.6 6.1 7.6 10.0, end cap; K raw_c 100 250 500 1000 1500 2000 3000: T 0.3 0.7 1.5 3.0 4.4 5.9 8.7, at raw 3277; B raw 50 100 140: T - 0.3 0.4; on the line 11, units 32700 to 33800 (32767); ask at raw 10000 29.6; life +0 ms ok
+    offset, y, center +32767: acted toward +, A raw_c 250 500 1000 1500 2000 3000 4000 5500 7000 10000 14000 20000 26000 32767: T 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6, end top, plateau; C raw 300 450 650 1000 1500 2000 2500 3277: T 0.9 1.4 2.0 3.1 4.6 6.1 7.6 10.0, end cap; K raw_c 250 500 1000 1500 2000 3000: T 0.7 1.5 3.0 4.4 5.9 8.7, at raw 3277; B raw 140: T 0.4; on the line 10, units 32700 to 33400 (32767); ask at raw 10000 29.6; life +0 ms ok
     offset: found 32767, why "", passed, unit 32767, largest saturation on the line raw 3277
 
 A record that ended "late" has one more line before the step's, for example (R138's, the fake at
 unit 4,000, slope 2.5, factor 3.28, its spring starting 0.35 s late on a base whose stop does not
 cancel it; and LG3's, the same spring 0.30 s late; the figures are the fake's):
 
-    offset: late, spring y+1 phase A raw_c 100 raw_s 200: the stick 0.81 % of travel out 351 ms after its send, in its return; its peak in the window 0.02 %, the line 0.52 %
-    offset: late, spring y+1 phase A raw_c 100 raw_s 200: a force in its window with no clean onset; T_on 0.0, T_late 1.89, peak_pct 0.02
+    offset: late, spring y+1 phase A raw_c 250 raw_s 200: the stick 0.99 % of travel out 351 ms after its send, in its return; its peak in the window 0.02 %, the line 0.52 %
+    offset: late, spring y+1 phase A raw_c 250 raw_s 200: a force in its window with no clean onset; T_on 0.0, T_late 4.879, peak_pct 0.02
+
+A play that had to show and did not (LG6) reads `offset: late, spring y+1 phase K raw_c 1000 raw_s
+3277: a play that had to show was not cleanly sighted; T_on ...`; a side not played,
+`offset, y, center -32767: not played: the other side of this axis showed nothing`; a stop "over"
+has its own line before the step's, for example (the fake whose pull grows with the square of the
+raw saturation, unit 10,000; `test_bench_offset.Over`): `offset: over, y+1 raw_c 32767 raw_s 450:
+read 10.12 % against a prediction of 8.25, at most 9.79; the spring does not grow as a line`.
 
 `--fake` (tests, and `bench --step offset --fake --fake-unit N`): `OffsetSpring` on the fake base
 gives each raw spring with a center a pull of clip(k x c / 10,000 x (center place - stick place),
@@ -506,8 +568,12 @@ saturation x 100 / unit), read as a push and moving the stick as one; knobs `uni
 `sign`, `ignore`, `unsigned`, `away_after`, `keep_ms`, `lag_s` (springs only), `rise` (a reading that
 rises again late in a play); on `FakeBenchBase`, `lag_s` (every constant and spring) and
 `stop_cancels` (False: a stop leaves an effect that has not started to play its whole life later).
-Its `log` is the fake's own account of every pull, at each torque read and each stick sample
-(`ffb/tests/test_bench_offset.py`).
+Its `log` is the fake's own account of every pull at each torque read; the tests' `Offset.offset`
+(`ffb/tests/test_bench_offset.py`) also keeps `acct`, the true pull at every stick sample and torque
+read with the constants sounding beside it, and takes `lag_fn` (a lag of its own for each effect:
+review T782's alternating and seeded lags) and `attrs` (more base knobs). R146 to R153's tests are
+its classes `Unseen`, `Visible`, `Line`, `Over`, `LifePair`, `Rules` and `Record`, with `Measures`
+(R147) re-cut; each was seen failing on its break (T794's notes).
 
 ## The full set's runs (plan §13.8 K3 to K5, the lead's)
 
