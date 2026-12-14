@@ -140,6 +140,14 @@ RAW_CEILING = 24576     # 75 % of full torque, the user's "full hard raw 24,576"
 SATURATION_CEILING = 2500
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
+# THE BENCH'S OWN RAW CEILINGS FOR A SPRING (plan 13.22.4 G7, R120): `BenchBase.spring_raw` alone is
+# held to them, never `raw()` and never MozaBase. The `grip` step sends saturations above raw 2,500
+# (to a true quarter of torque at a saturation's unit of 32767 or 65535) before that unit is in the
+# constants, each only as the hold's own readings allow (plan 13.22.5), and `coef` coefficients above
+# raw 10,000. The service's ceilings above do not move with them (stage G-B moves SATURATION_CEILING
+# after a passed real `grip`).
+BENCH_COEFFICIENT_CEILING = 32767
+BENCH_SATURATION_CEILING = 16384
 # THE SERVICE'S GATE (plan section 4.5 U3, section 4.7 W5, R42, R45): None, or the record of the
 # bench's passed `scale` step on this base: {"stamp": "<the result file's stamp>", "full_scale":
 # 32767, "raw_ceiling": <RAW_CEILING then>}. `MozaBase.periodic` and `.spring` are refused before any
@@ -975,3 +983,34 @@ class BenchBase(MozaBase):
         base.check_command("spring", slot, axis, saturation, None, duration_ms,
                            coefficient=coefficient)
         self._condition("damper", slot, axis, coefficient, saturation, duration_ms)
+
+    @staticmethod
+    def _check_spring_raw(slot, axis, coefficient, saturation, duration_ms):
+        """The refusals of a raw spring (plan 13.22.4 G7, R120), before anything is sent: a
+        coefficient that is not an int from 0 to BENCH_COEFFICIENT_CEILING, a saturation that is not
+        an int from 0 to BENCH_SATURATION_CEILING (a bool or a float is refused), and a slot, axis or
+        duration base.check_command refuses."""
+        for name, value, ceiling in (("coefficient", coefficient, BENCH_COEFFICIENT_CEILING),
+                                     ("saturation", saturation, BENCH_SATURATION_CEILING)):
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= ceiling:
+                raise base.Refused(name)
+        base.check_command("spring", slot, axis, 0, None, duration_ms, coefficient=0)
+
+    def spring_raw(self, slot, axis, coefficient, saturation, duration_ms):
+        """A spring on one axis with its `coefficient` and `saturation` as MOZA's RAW integers, both
+        signs equal, no dead band, no center offset (plan 13.22.4 G7, R120): the bench's `grip` and
+        `coef` steps, which send values the service's `raw()` ceilings refuse. Held to the bench's
+        own ceilings by _check_spring_raw before any DLL call; not held by SPRING_CONFIRMED. Its
+        arguments are named as test_hold.py's table names them (a reader is refused at the send)."""
+        self._check_spring_raw(slot, axis, coefficient, saturation, duration_ms)
+        enable, dx, dy = AXIS_FIELDS[axis]
+        fields = [slot,                                  # effectBlockIndex
+                  0,                                     # parameterBlockOffset
+                  0,                                     # centerPointOffset: the base's own center
+                  coefficient, coefficient,              # positiveCoefficient, negativeCoefficient
+                  saturation, saturation,                # positiveSaturation, negativeSaturation
+                  0,                                     # deadBand
+                  int(round(duration_ms)),               # duration, ms
+                  enable,                                # enableAxis (uint8)
+                  dx, dy]                                # directionX, directionY: angle * 100 (U7)
+        self._play(slot, "spring", CMD_CONDITION, fields)

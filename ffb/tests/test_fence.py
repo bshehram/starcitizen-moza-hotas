@@ -76,5 +76,15 @@ class Fence(unittest.TestCase):
                 self.assertIsNone(re.search(r"\bctypes\b", _code(text)), name)
 
 
+    def test_R120_the_raw_spring_only_in_bench_and_moza(self):
+        for name, text in _sources():
+            if name not in ("bench.py", "moza.py"):
+                self.assertNotIn("spring_raw", text, name)
+
+    def test_R125_the_bench_never_waits_on_the_keyboard(self):
+        text = _code((tl.PACKAGE / "bench.py").read_text(encoding="utf-8"))
+        for word in ("input(", "msvcrt", "getch"):
+            self.assertNotIn(word, text)
+
 if __name__ == "__main__":
     unittest.main()

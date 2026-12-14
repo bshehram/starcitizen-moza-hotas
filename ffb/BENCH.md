@@ -154,6 +154,34 @@ themselves (`stop_all`, exit 1) if the stick moves more than a tenth of its trav
 a reason to switch force feedback off in Cockpit or pull the USB cable. **The bench's own stop:** the stick more than
 30 % of travel from its rest, or no HID report for 200 ms: `stop_all`, close, exit 1.
 
+### K7: `grip` with the user, then `coef` (plan §13.22.11; the lead, each step on the user's OK)
+
+`grip` is the first step with a hand on the stick. **Built and tested on the fakes only (stage G-A,
+T769); it has never run on the base.** `coef` is not built yet (G-A part 2).
+
+1. Tell the user, in a sentence or two: they hold the stick at the end of its travel twice, back and
+   then left, about half a minute each, reading the window's lines; the test adds at most a quarter of
+   the base's torque on top of the stick's own pull, in small steps; letting go ends it at once.
+2. The game closed. `python ffb/scffb.py stop`. MOZA Cockpit open. `python tools/cockpit_preset.py
+   check --base`: 0 differences.
+3. `grip` in a console window the user can see, from the repo root in PowerShell:
+   `Start-Process cmd.exe -ArgumentList '/k','python ffb\scffb.py bench --step grip'` [verify: not
+   tried; the user typing `python ffb/scffb.py bench --step grip` in a terminal of their own is the
+   same run]. About a minute and a half. The window shows only the lines of `GRIP_WORDS` (below).
+4. `python ffb/scffb.py bench --judge <the newest ffb/data/bench/bench-*.json>`. One run; a second
+   only after one that did not count (`void`), with the user still there.
+5. `python ffb/scffb.py bench --step coef`, hands off (once it is built).
+6. `python tools/cockpit_preset.py check --base`: 0 differences. `schtasks /Run /TN scffb`, and
+   `python ffb/scffb.py status` shows the service.
+
+| `grip` ends | Then |
+| --- | --- |
+| passed, `found` N | Stage G-B from that file. |
+| not counted: "released", "not held", "not at rest", "stalled" | Once more, if the user is there. |
+| "motor full", "no base pull", "noisy" (nothing was sent) | An Architect, with the record (its sweeps). |
+| "no signal", "no clip", "disagree", "outside", "shape", "drift", "axes disagree" | An Architect with the file; no second run before that. |
+| failed: "tripped", "away", "life" | No spring in flight; an Architect before anything else is sent hands on. |
+
 ## The steps
 
 Every push starts with the stick still: within 1 % of travel of its rest and moved less than 0.2 %
@@ -275,6 +303,52 @@ per axis:
 `period_ms` per axis is the 100 ms square's period ("not measured" when none). The failed rules:
 `period: none measured on y, 100 asked (3 flips)`, `period: 61.4 ms on x, 140 asked`, `mean: the
 period square leaned on y`. A square played as asked reads about 28 rows of each list.
+
+
+### `grip` (hands on, run only by name; plan §13.22.5 to §13.22.7, R113 to R120, R123 to R125)
+
+Not in `STEPS`, never run by a bench with no `--step` or by `--from` (`EXTRA_STEPS`); under the gate
+and the machine's hold like every step. It takes its own rest after the `hands_off` line (MOZA's
+session start, `rest()`, the torque's rest; a peak to peak of 0.3 % of travel or more ends it "not
+at rest"). Then for y (BACK toward the user) and x (to the LEFT), in `GRIP_MOVES`' order:
+
+| Part | What happens (nothing is sent outside phases A, C and B) |
+| --- | --- |
+| reach | The `move` line; held when the stick has been 40 % of travel out on the asked axis, either end, still within 0.3 %, for 1 s (`d_hold` its mean). Reminders at 10 and 20 s; "not held" at 30 s. Its reads are the out sweep. |
+| off, before | 1.5 s: `B0` (the median reading) and its noise (1.4826 x the MAD). "no base pull" under 5 %, "motor full" at 95 % or more, "noisy" over 1 %: the run ends, nothing sent. |
+| A | Coefficients 1 to 100 at raw saturation 2,500, 1 s each, the spring re-sent every 0.2 s with a life of 500 ms on the held axis only. Every raised level passes `grip_rule`: after an unresolved level only up to coefficient 10 ("no signal" otherwise), and its prediction at most 25.5 % of torque ("cap"). A plateau when its last level is resolved and at most 1.15 times the one before. |
+| C | Only with a plateau: raw 4,096 to 16,384 at the top coefficient, each predicted by the level before (resolved) at most 25.5 %; ends "cap", "slope" (did not grow) or "top". |
+| lapse | 0.8 s with the last level not sent again: `life_ms`, judged when that level's T is at least max(1.0, 5 x noise); over 580 ms ends the run "life". |
+| B | Raw 250 to 2,000 at the top coefficient (none after "no signal"). |
+| off, after | `stop_all`, 0.2 s, then 1.5 s: `B1`. Then the `done` line and the way back (the in sweep). |
+
+The stops, checked on every pass of the hold before any send, each `stop_all` first and the words
+after: the stick 1 % of travel off `d_hold` ("released"), no HID report for 200 ms ("silence"), a
+pass begun 0.15 s after the one before ("stalled"), three reads over 27.5 % ("tripped"), three reads
+in a level under -max(1.0, 5 x noise) after its first 0.35 s ("away"). `measure`'s 30 % and 10 %
+stops do not apply in the hold. Each send counts as 25 % (`SPRING_CAP_PCT`) in the per-axis sum. Its
+sends go through `BenchBase.spring_raw` (raw ceilings of its own: coefficient 32,767, saturation
+16,384; the service's `raw()` ceilings are unchanged).
+
+**What the user reads** is `GRIP_WORDS` and nothing else (plan §13.22.6, R124): no brief JSON, no
+`bench: done` line (a gate refusal still prints the bench's own lines). The count is written in place
+once a second on a console, and as a line every 5 s otherwise; a soft system sound comes with `hold`,
+`done` and every end line in a real run. Nothing reads the keyboard (R125).
+
+**The record** (`steps.grip`): per direction `side`, `d_hold`, `reach_s`, `stopped`, `off` (each `t`,
+`B`, `noise`, `n`, raw), `levels` (`phase`, `c`, `raw_c`, `raw_s`, `t` from the hold's start, `pred`,
+`med`, `n`, `d`), `a_end`, `plateau`, `c_end`, `lapse`, `sweep` (bins of 2.5 % of travel, out and
+in, with their seconds and `fast`), `t0` and `phases` (the clock as each part began); then
+`grip_read`'s: `read` per direction, `found`, `why`, `passed`, `unit`, `sat_raw_max`, `failed`,
+`void`. `bench --judge FILE` prints a line a direction, the step's line and the sizing line of plan
+§13.22.9, and never changes the exit code of a file with plays (a file with a `grip` alone: 0 when
+read, 2 when it cannot be).
+
+`--fake` (tests, and `bench --step grip --fake`): `FakeHand` holds the stick by a script keyed on the
+step's own lines and phases (with none, a clean hold at 49.8 % in each direction); `HeldTorque` reads
+the base's own pull (1.5 % of torque per percent of travel to 72 %) plus each live spring's
+min(c / 100 x k x |d|, raw x 100 / unit), k of plan §13.22.2 H3, unit 32767 by default, with knobs
+for every case of the tests (`ffb/tests/test_bench_grip.py`). The fake run finds 32767 and passes.
 
 ## The full set's runs (plan §13.8 K3 to K5, the lead's)
 

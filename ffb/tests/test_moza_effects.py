@@ -702,5 +702,43 @@ class Mapping(Effects):
         self.assertEqual(moza.raw_period(25), 25)
 
 
+
+class RawSpring(Effects):
+    """R120 (plan 13.22.4 G7): BenchBase.spring_raw, the bench's raw spring, held to its own ceilings
+    before any DLL call; MozaBase has none, and raw()'s ceilings do not move."""
+
+    def test_R120_each_ceiling_passes_and_one_more_is_refused(self):
+        b = self.opened(moza.BenchBase)
+        for c, s in ((moza.BENCH_COEFFICIENT_CEILING + 1, 2500),
+                     (100, moza.BENCH_SATURATION_CEILING + 1)):
+            self.assert_refused(lambda: b.spring_raw(7, "y", c, s, 500))
+        self.assertEqual(self.lib.sent, [])
+        b.spring_raw(7, "x", moza.BENCH_COEFFICIENT_CEILING, moza.BENCH_SATURATION_CEILING, 500)
+        sent = [v for cid, v, _ in self.lib.sent if cid == moza.CMD_CONDITION]
+        self.assertEqual(sent, [[7, 0, 0, 32767, 32767, 16384, 16384, 0, 500,
+                                 *moza.AXIS_FIELDS["x"]]])
+        self.assertEqual((moza.BENCH_COEFFICIENT_CEILING, moza.BENCH_SATURATION_CEILING),
+                         (32767, 16384))
+
+    def test_R120_bools_floats_negatives_and_bad_fields_are_refused(self):
+        b = self.opened(moza.BenchBase)
+        for args in ((7, "y", True, 2500, 500), (7, "y", 100, 2500.0, 500), (7, "y", 100.0, 2500, 500),
+                     (7, "y", -1, 2500, 500), (7, "y", 100, -1, 500), (14, "y", 100, 2500, 500),
+                     (7, "z", 100, 2500, 500), (7, "y", 100, 2500, limits.MAX_LIFE_MS + 1),
+                     (7, "y", 100, 2500, 0)):
+            self.assert_refused(lambda: b.spring_raw(*args))
+        self.assertEqual(self.lib.sent, [])
+
+    def test_R120_the_raw_path_is_the_benchs_alone(self):
+        self.assertFalse(hasattr(moza.MozaBase, "spring_raw"))
+        self.assertEqual((moza.COEFFICIENT_CEILING, moza.SATURATION_CEILING), (10000, 2500))
+        with self.assertRaises(base.Refused):
+            moza.raw("saturation", 25.01)
+        with self.assertRaises(base.Refused):
+            moza.raw("coefficient", 100.01)
+        for path in sorted(tl.PACKAGE.glob("*.py")):
+            if path.name not in ("bench.py", "moza.py"):
+                self.assertNotIn("spring_raw", path.read_text(encoding="utf-8"), path.name)
+
 if __name__ == "__main__":
     unittest.main()

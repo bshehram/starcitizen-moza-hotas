@@ -312,7 +312,8 @@ PERIOD_TOL = 0.10               # a period passes within a tenth of what was ask
 PERIOD_DEAD = 0.2               # the dead band: a fifth of the command's own reading, each side
 PERIOD_MIN_FLIPS = 5
 PERIOD_STILL = 0.0005           # a push "did not move the stick": its peak under half an HID step
-EXTRA_STEPS = ("period",)       # run only by name, never by a bench with no --step (plan 4.9 Y3)
+EXTRA_STEPS = ("period", "grip")    # run only by name, never by a bench with no --step or --from
+#                                   # (plan 4.9 Y3; 13.22.4 G1, R113)
 E_NOISE_TIMES, E_MIN_VALUES, E_MIN_READS, E_AXES_APART, E_TOP = 5, 4, 8, 0.25, 4
 E_BAND = (26000, 38000)         # "32767" inside it on both axes; under it fails the step (R44)
 STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
@@ -347,6 +348,91 @@ SPRING_LEAD_S = 0.1             # the push starts 100 ms after the spring
 GUARD_TIMES, GUARD_FLOOR = 1.1, 0.002   # the guard: over 1.1 x the baseline AND 0.2 % of travel more
 # The damper step (Z8): a push of 11 % with and without a damper of saturation 10 % (of torque).
 DAMPER_PUSH, DAMPER_COEFFICIENT, DAMPER_SATURATION = 11.0, 100, 10.0
+
+# The `grip` step (plan 13.22, R113 to R120, R123 to R125): HANDS ON, run only by name. The user holds
+# the stick at the end of its travel, one direction per axis (GRIP_MOVES' order), while a spring (the
+# bench's raw path, `BenchBase.spring_raw`) grows in small steps by the hold's own readings
+# (`grip_rule`, the one function that decides every raised level) and the motor's torque is read. A
+# place is a fraction of travel from the rest center in the code and a percent in the record; a pull
+# is a percent of full torque (reading / moza.FULL_TORQUE x 100); a coefficient a percent (100 is raw
+# 10,000); a saturation always raw. Every send has a life of limits.MAX_LIFE_MS, re-sent every
+# limits.REFRESH_S; in the per-axis sum each counts as limits.SPRING_CAP_PCT.
+GRIP_AT_STOP = 0.40             # held: at least this far out on the asked axis ...
+GRIP_STILL_PP = 0.003           # ... with a peak to peak under this ...
+GRIP_HELD_S = 1.0               # ... for this long; d_hold is the mean place over it
+GRIP_REACH_S = 30.0             # no hold this long after the `move` line: "not held"
+GRIP_WAITING_S = (10.0, 20.0)   # the `waiting` reminders
+GRIP_REST_PP_PCT = 0.3          # the rest's peak to peak, percent of travel: else "not at rest"
+GRIP_OFF_S = 1.5                # each off: B, the median reading, and its noise (1.4826 x the MAD)
+GRIP_MAD = 1.4826
+GRIP_BASE_MIN_PCT = 5.0         # |B0| under it: "no base pull"
+GRIP_HEADROOM_PCT = 95.0        # |B0| at or over it: "motor full"; B + T over it: `near_full`
+GRIP_NOISE_MAX_PCT = 1.0        # the off's noise over it: "noisy"
+GRIP_COEFS = (1.0, 2.5, 5.0, 10.0, 20.0, 40.0, 70.0, 100.0)    # phase A, percent, at raw 2,500
+GRIP_A_SAT_RAW = 2500
+GRIP_SAT_UP_RAW = (4096, 6144, 8192, 12288, 16384)               # phase C, at the top coefficient
+GRIP_SAT_LOW_RAW = (250, 500, 1000, 1500, 2000)                   # phase B, at the top coefficient
+GRIP_LEVEL_S = 1.0              # each level
+GRIP_SETTLE_S = 0.35            # a level's T: the median of its reads from this long after its start
+GRIP_RESOLVE_PCT = 0.3          # resolved: T >= max(this, GRIP_NOISE_TIMES x noise)
+GRIP_NOISE_TIMES = 3
+GRIP_BLIND_COEF = 10.0          # a level after an unresolved one is sent only up to this coefficient
+GRIP_PRED_MAX = limits.SPRING_CAP_PCT * 1.02         # 25.5: no level predicted over it is sent
+GRIP_PLATEAU = 1.15             # a level that did not grow: T at most this times the level before
+GRIP_LAPSE_S = 0.8              # the lapse: the last level of A or C not sent again
+GRIP_LIFE_FLOOR_PCT, GRIP_LIFE_NOISE = 1.0, 5      # life judged when T >= max(1.0, 5 x noise)
+GRIP_LIFE_LATE_MS = limits.MAX_LIFE_MS + 80        # a life over it: "life" (late)
+GRIP_STOP_GAP_S = 0.2           # after stop_all, before the second off
+GRIP_BACK_S = 20.0              # the way back: read until the stick is home, at most this long
+GRIP_LEFT = 0.01                # a sample this far from d_hold: "released"
+GRIP_STALL_S = 0.15             # a pass that began this long after the one before: "stalled"
+GRIP_TRIP_PCT = limits.SPRING_CAP_PCT * 1.1        # 27.5: three reads in a row over it: "tripped"
+GRIP_AWAY_FLOOR_PCT, GRIP_AWAY_NOISE = 1.0, 5      # three reads under -max(1.0, 5 x noise): "away"
+GRIP_IN_A_ROW = 3
+GRIP_HOLD_S = 22                # the count's start (the `hold` line says 22 seconds)
+GRIP_COUNT_EVERY_S = 5          # the count as a line this often when the output is not a console
+GRIP_BIN = 2.5                  # the sweeps' bins, percent of travel
+GRIP_BIN_MIN = 3
+GRIP_FAST_S = 1.5               # a way faster than this is marked fast (its reading carries the damper)
+GRIP_ON_LINE_PCT = 0.6          # on the line: T_top - T at least max(this, 3 x noise) ...
+GRIP_ON_LINE_GROW = 0.9         # ... or the next lower on the line and T >= 0.9 x T below x raw ratio
+GRIP_UNITS_SPREAD = 1.3         # found: the largest unit at most this times the smallest
+GRIP_ON_LINE_MIN = 3
+GRIP_DRIFT_PCT = 0.5            # |B1 - B0| over it: "drift"
+GRIP_SHAPE_PCT = 0.3            # shape: no fall by more than max(this, 3 x noise)
+GRIP_VOID = ("released", "not held", "not at rest", "stalled")
+GRIP_FAKE_READ_S = 0.0177       # --fake: a torque read costs this (the real base's, plan 13.17 N3)
+# What the user reads in a `grip` run, and nothing else (plan 13.22.6, R124): the exact lines. The
+# directions come from GRIP_MOVES, in the order the step runs them.
+GRIP_WORDS = {
+    "intro": "This test needs your hand on the stick. While you hold the stick at the end of its "
+             "travel, it adds a gentle pull toward the middle, never more than a quarter of what the "
+             "stick can do. To stop at any moment, just let go of the stick.",
+    "hands_off": "First, take your hand off the stick and leave it alone for a few seconds.",
+    "move": "Part {part} of 2. Take the stick and {verb} it slowly, over about three seconds, all "
+            "the way {where}, until it stops. Then hold it there.",
+    "waiting": "Still waiting: {verb} the stick all the way {where} and hold it against the end.",
+    "hold": "Good. Now HOLD it there, firmly, for 22 seconds. You will feel the pull grow in small "
+            "steps.",
+    "count": "Keep holding: {n} seconds left",
+    "done": "Done. Now bring the stick slowly back to the middle, then let go.",
+    "end_ok": "All done, thank you. You can leave the stick alone now.",
+    "end_released": "The stick came away from the end, so the test stopped and the extra pull is "
+                    "off. Nothing is wrong. Let go of the stick.",
+    "end_stopped": "The test stopped itself and the extra pull is off. Let go of the stick.",
+    "end_not_held": "The test did not see the stick held at the end, so it stopped. Nothing was sent "
+                    "to the stick.",
+    "end_not_rest": "The stick was moving, so the test did not start. Take your hand off the stick.",
+    "end_full": "The test stopped before adding any pull, because it could not get a steady reading "
+                "with the stick at the end. Let go of the stick.",
+}
+GRIP_MOVES = (("y", {"part": 1, "verb": "pull", "where": "BACK toward you"}),
+              ("x", {"part": 2, "verb": "push", "where": "to the LEFT"}))
+GRIP_SOUND = ("hold", "done")   # and every end_ line: a soft system sound (a courtesy)
+# Which end line a stop's word gives (plan 13.22.6); every other stop in a hold is end_stopped.
+GRIP_END = {None: "end_ok", "released": "end_released", "not held": "end_not_held",
+            "not at rest": "end_not_rest", "motor full": "end_full", "no base pull": "end_full",
+            "noisy": "end_full"}
 
 
 def cap():
@@ -516,6 +602,28 @@ class ScaleLine(Exception):
     """A stop rule of the scale step fired while a value played; the text names it."""
 
 
+class GripStop(Exception):
+    """`grip` ended by one of plan 13.22.5's stops, or before a hold ("not held", "not at rest",
+    "no base pull", "motor full", "noisy"); `word` is the record's word for it."""
+
+    def __init__(self, word):
+        super().__init__(word)
+        self.word = word
+
+
+class _GripHold:
+    """The state of one direction of `grip` (plan 13.22.5) while its loop runs."""
+
+    def __init__(self, axis, index, center, now):
+        self.axis, self.i, self.c = axis, index, center
+        self.held, self.t_hold, self.d_hold, self.arrive = False, None, None, None
+        self.B0, self.toward, self.noise = None, 1.0, 0.0       # noise: percent of torque
+        self.last_pass, self.last_report, self.sample = None, now, None
+        self.trip = self.away = 0
+        self.level_start = self.last_send = self.level_last_send = self.last_n = None
+        self.reads = []                 # (t, reading on the axis, place or None)
+
+
 def scales_missing():
     """The full scales the bench needs, by name, that are None ([] when every one is set)."""
     from . import moza
@@ -655,6 +763,7 @@ class FakeBenchBase(base.FakeBase):
         self._played = []           # every periodic started: [Live, the time its reading stops]
         self.reader_cut, self.readers = None, None                      # bench step J6 (T762)
         self._readers_seen = 0      # the lines of `readers` already applied
+        self.held = None            # `grip` (plan 13.22): a HeldTorque, the reading with a hand on
 
     def _kept(self, slot, t):
         """True when a send to `slot` at `t` must leave the slot's effect as it is (`resend`)."""
@@ -760,6 +869,15 @@ class FakeBenchBase(base.FakeBase):
                     lambda: base.check_command("spring", slot, axis, saturation, None, duration_ms,
                                                coefficient=coefficient))
 
+    def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms):
+        """BenchBase.spring_raw's stand-in (plan 13.22.4 G7): its refusals, then a live effect of
+        kind "spring_raw" whose magnitude is the raw saturation and coefficient the raw coefficient."""
+        from .moza import BenchBase
+        self._extra("spring_raw", (slot, axis, raw_coefficient, raw_saturation, duration_ms), slot,
+                    axis, raw_saturation, duration_ms, raw_coefficient,
+                    lambda: BenchBase._check_spring_raw(slot, axis, raw_coefficient, raw_saturation,
+                                                       duration_ms))
+
     def torque(self):
         """The base protocol's read (plan 13.6): {"x", "y"}, as torque_xy reads it."""
         tx, ty = self.torque_xy()
@@ -797,6 +915,8 @@ class FakeBenchBase(base.FakeBase):
                 continue
             phase = math.sin(2 * math.pi * (t - e.start) / per)
             out[e.axis] += (size if phase >= 0 else -size) if e.wave == "square" else size * phase
+        if self.held is not None:           # `grip`: the base's own pull and the springs, held
+            self.held.add(self, t, out)
         n = 0.0005 * math.sin(t * 7333.0)
         return out["x"] + n, out["y"] - n
 
@@ -831,6 +951,9 @@ class SimStick:
         # the spring_gain stiffness, which never levels
         self.spring_unit, self.spring_k = 10000, 5000.0
         self.home_s, self.park, self.swing = 0.0, lambda left: 0.0, None
+        # `grip` (plan 13.22): a FakeHand holds the stick where its script says, whatever the forces
+        # (its `displacement(t)`); `mute`, [(from, to)] clock spans with no HID report (poll None)
+        self.hand, self.mute = None, []
         self._starts = []
         self._pushes = {}                   # start: the push and, once it has ended, its return
 
@@ -860,7 +983,10 @@ class SimStick:
 
     def poll(self):
         t = self.clock()
+        if any(a <= t < b for a, b in self.mute):
+            return None
         pos = {"x": self.center[0], "y": self.center[1]}
+        held = self.hand.displacement(t) if self.hand is not None else {}
         live = self.fake.live(t).values() if self.fake is not None and self.fake.opened else ()
         springs = {e.axis: e for e in live if e.kind == "spring"}
         now_live = set()
@@ -902,6 +1028,8 @@ class SimStick:
             pos["y"] += self.child_amp
         if self.bump is not None:
             pos[self.bump[0]] += self.bump[1]
+        for axis, d in held.items():            # the hand's place, whatever the forces
+            pos[axis] = (self.center[0] if axis == "x" else self.center[1]) + d
         n = 0.0002 * math.sin(t * 7919.0)
         return t, pos["x"] + n, pos["y"] - n
 
@@ -914,6 +1042,207 @@ def _trace_end(path):
         return float(lines[-1].split()[0]) if lines else 0.0
     except (OSError, ValueError):
         return 0.0
+
+
+class FakeHand:
+    """--fake's hand for `grip` (plan 13.22, the G-A brief). It moves the stick by a script of moves,
+    each started by a line the step says (heard through GripConsole's `cue`): {"cue": (key, axis),
+    "after": s, "axis", "to": a signed fraction of travel, "over": s, "drift": a fraction of travel a
+    second toward the center while it holds, "until": "done" (hold until the `done` line, then come
+    home over "back" s and let go), or seconds after arriving (let go at once there), or {"phase":
+    name, "nth": n, "after": s} (let go at once that long into the n-th, from 1, entry `phase` of the
+    step's phase log `phases()`), or None (hold for good)}. While it holds, the stick's place is the
+    script's, whatever the forces (SimStick); once it has let go the fake's free stick takes over.
+    With no script: a clean hold at 49.8 % of travel in each direction of GRIP_MOVES (-1 for BACK
+    and LEFT), timed from the step's own `move` lines. `released` lists the times it let go."""
+    DEFAULT_TO = -0.498
+
+    def __init__(self, clock, script=None):
+        self.clock = clock
+        self.script = [dict(m) for m in script] if script is not None else [
+            {"cue": ("move", axis), "after": 0.5, "axis": axis, "to": self.DEFAULT_TO, "over": 3.0,
+             "until": "done", "back": 3.0} for axis, _ in GRIP_MOVES]
+        self.heard = []                 # (key, axis, t) of every line said
+        self.phases = lambda: []        # the step's phase log: [(axis, phase, t)]
+        self.released = []
+
+    def cue(self, key, axis):
+        self.heard.append((key, axis, self.clock()))
+
+    def _heard(self, key, axis=None, after=None):
+        return next((t for k, a, t in self.heard if k == key and (axis is None or a == axis)
+                     and (after is None or t >= after)), None)
+
+    def _let_go(self, m, tc, arrive):
+        """(the time this move lets go or None, its way home in seconds or None)."""
+        until = m.get("until")
+        if until == "done":
+            td = self._heard("done", None, tc)
+            return (None if td is None else td + 0.3), m.get("back", 3.0)
+        if isinstance(until, dict):
+            hits = [p[2] for p in self.phases() if p[1] == until["phase"] and p[2] >= tc]
+            n = until.get("nth", 1)
+            return (hits[n - 1] + until.get("after", 0.0) if len(hits) >= n else None), None
+        return (None if until is None else arrive + until), None
+
+    def displacement(self, t):
+        """{axis: displacement} while the hand holds the stick at `t`, else {}."""
+        for m in self.script:
+            tc = self._heard(*m["cue"])
+            if tc is None or t < tc + m.get("after", 0.0):
+                continue
+            start = tc + m.get("after", 0.0)
+            arrive, to = start + m.get("over", 0.0), m["to"]
+            if t < arrive:
+                return {m["axis"]: to * (t - start) / (arrive - start)}
+            let_go, back = self._let_go(m, tc, arrive)
+
+            def held_at(u):
+                return to - math.copysign(m.get("drift", 0.0) * (u - arrive), to)
+            if let_go is None or t < let_go:
+                return {m["axis"]: held_at(t)}
+            if back and t < let_go + back:
+                return {m["axis"]: held_at(let_go) * (1 - (t - let_go) / back)}
+            end = let_go + (back or 0.0)
+            if end not in self.released:
+                self.released.append(end)
+        return {}
+
+
+class HeldTorque:
+    """--fake's torque reading with a hand on the stick (plan 13.22, the G-A brief), added to
+    FakeBenchBase's reading: on each axis, toward the center, the base's own pull at the place
+    (`base_slope` % of torque per percent of travel up to `base_top`, plus `base_ramp` % a second
+    from the first read at GRIP_AT_STOP or more) and each live spring's min(c / 100 x k x |d|, raw
+    saturation x 100 / unit) (c its coefficient in percent, k per axis: percent of torque per percent
+    of travel at coefficient 100, H3's slopes), clipped at the motor's full
+    torque, signed `reading_sign` x the place's sign, with Gaussian noise `noise` (raw, seeded).
+    Knobs: `dead` (the reading never shows the spring), `sign` -1 (the spring pulls away from the
+    center), `jump` = (c, f) (above coefficient c the pull is f times larger), `keep_ms` (a spring
+    lives that long past its duration), `lag_s` (the reading lags the commands). `log`: (t, axis,
+    the springs' true pull) at every read with a spring live: the fake's own account (R115)."""
+
+    def __init__(self, place, k=None, unit=32767, base_slope=1.5, base_top=72.0, noise=0.0, seed=7):
+        import random
+        self.place = place
+        self.k = dict(k or {"y": 0.38, "x": 0.78})
+        self.unit, self.base_slope, self.base_top = unit, base_slope, base_top
+        self.noise, self.rng = noise, random.Random(seed)
+        self.base_ramp, self.reading_sign = 0.0, 1.0
+        self.dead, self.sign, self.jump, self.keep_ms, self.lag_s = False, 1.0, None, 0, 0.0
+        self.log = []
+        self._held_since = {}
+
+    def springs(self, fake, t, axis, d_pct):
+        """(the springs' true pull on `axis` at `t`, percent of torque; whether one is live)."""
+        from .moza import FULL_SCALE
+        total, live, tt = 0.0, False, t - self.lag_s
+        for e in fake._live.values():
+            if e.axis != axis or e.kind not in ("spring", "spring_raw") or \
+                    not e.start <= tt < e.end + self.keep_ms / 1000.0:
+                continue
+            c, s = (e.coefficient / 100.0, e.magnitude) if e.kind == "spring_raw" else \
+                (e.coefficient, e.magnitude * FULL_SCALE["saturation"] / 100.0)
+            p = min(c / 100.0 * self.k[axis] * d_pct, s * 100.0 / self.unit)
+            if self.jump is not None and c > self.jump[0]:
+                p *= self.jump[1]
+            total, live = total + self.sign * p, True
+        return total, live
+
+    def add(self, fake, t, out):
+        from .moza import FULL_TORQUE
+        place = self.place(t)
+        for axis in ("x", "y"):
+            d = place.get(axis, 0.0)
+            d_pct = abs(d) * 100.0
+            if d_pct >= GRIP_AT_STOP * 100.0:
+                self._held_since.setdefault(axis, t)
+            pull = min(self.base_slope * d_pct, self.base_top)
+            if axis in self._held_since:
+                pull += self.base_ramp * (t - self._held_since[axis])
+            spring, live = self.springs(fake, t, axis, d_pct)
+            if live:
+                self.log.append((t, axis, spring))
+            total = max(-100.0, min(100.0, pull + (0.0 if self.dead else spring)))
+            sign = self.reading_sign * (1.0 if d >= 0 else -1.0)
+            out[axis] += sign * total / 100.0 * FULL_TORQUE + \
+                (self.rng.gauss(0.0, self.noise) if self.noise else 0.0)
+
+
+def fake_grip(bench_obj, stick, script=None, **held):
+    """Wire a FakeHand and a HeldTorque into a --fake bench for `grip`: (hand, a function that sets
+    each new FakeBenchBase's `held` and its read cost GRIP_FAKE_READ_S). `held`: HeldTorque's keyword
+    arguments."""
+    hand = FakeHand(bench_obj.clock, script)
+    hand.phases = lambda: bench_obj.grip_log
+    stick.hand = hand
+    bench_obj.grip_console().cue = hand.cue
+
+    def fit(b):
+        b.held = HeldTorque(hand.displacement, **held)
+        b.read_s = GRIP_FAKE_READ_S
+        return b
+    return hand, fit
+
+
+def grip_words(key, axis=None, n=None):
+    """A line of GRIP_WORDS as the user reads it (plan 13.22.6): `axis` picks GRIP_MOVES' words."""
+    return GRIP_WORDS[key].format(n=n, **(dict(GRIP_MOVES)[axis] if axis is not None else {}))
+
+
+def _beep():
+    """A soft system sound (plan 13.22.6): a courtesy, never needed, any error ignored."""
+    try:
+        import winsound
+        winsound.MessageBeep()
+    except Exception:           # noqa: BLE001  (no sound module, no device: nothing is lost)
+        pass
+
+
+class GripConsole:
+    """What the user reads in a `grip` run (plan 13.22.6, R124): GRIP_WORDS's lines and nothing else.
+    To a stream (the bench's stdout) or, with none, to `lines` (a say function, one line a call).
+    `count` is written in place once a second on a console (a carriage return, no line feed), and as
+    a line every GRIP_COUNT_EVERY_S seconds when the output is not one; the next line ends it. `beep`
+    (real runs only) sounds with GRIP_SOUND's lines and every end_ line. `cue` (a fake hand) hears
+    each line's key and axis as it is said. Nothing here reads the keyboard (R125)."""
+
+    def __init__(self, stream=None, lines=None, beep=None):
+        self.stream, self.lines, self.beep = stream, lines, beep
+        isatty = getattr(stream, "isatty", None)
+        self.tty = bool(isatty is not None and isatty())
+        self.cue, self.ended, self.said, self._inplace = None, False, [], False
+
+    def _write(self, text, end="\n"):
+        if self.stream is None:
+            self.lines(text)
+            return
+        if self._inplace and end:
+            self.stream.write("\n")
+        self.stream.write(text + end)
+        self._inplace = not end
+        flush = getattr(self.stream, "flush", None)
+        if flush is not None:
+            flush()
+
+    def line(self, key, axis=None):
+        if self.cue is not None:
+            self.cue(key, axis)
+        self.said.append((key, axis))
+        self._write(grip_words(key, axis))
+        self.ended = self.ended or key.startswith("end_")
+        if self.beep is not None and (key in GRIP_SOUND or key.startswith("end_")):
+            try:
+                self.beep()
+            except Exception:       # noqa: BLE001  (a courtesy)
+                pass
+
+    def count(self, n):
+        self.said.append(("count", n))
+        if self.tty:
+            self._write("\r" + grip_words("count", n=n), end="")
+        elif (GRIP_HOLD_S - n) % GRIP_COUNT_EVERY_S == 0:
+            self._write(grip_words("count", n=n))
 
 
 class HidStick:
@@ -968,6 +1297,15 @@ class Bench:
         self.stop_travel = None         # the later steps' stop (plan 4.10 Z3), set by run()
         self.result = {"stamp": out.stem.replace("bench-", ""), "fake": fake, "steps": {},
                        "stopped": None}
+        self.console = None             # `grip`: the user's GripConsole (grip_console())
+        self.grip_log = []              # `grip`: [(axis, phase, clock)] as each phase began
+        self.user_run = False           # a run of `grip`: the bench's own lines are not printed
+
+    def grip_console(self):
+        """The user's console in a `grip` run: `console` when set, else lines to `say`."""
+        if self.console is None:
+            self.console = GripConsole(lines=self.say)
+        return self.console
 
     def axis_rows(self, axis):
         """One axis's ladder rows of the `scale` record this run goes by (the gate's, or its own)."""
@@ -1016,6 +1354,12 @@ class Bench:
     def damper(self, slot, axis, coefficient, saturation, duration_ms):
         self._send(slot, axis, abs(saturation), duration_ms,
                    lambda: self.base.damper(slot, axis, coefficient, saturation, duration_ms))
+
+    def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms):
+        """A raw spring (plan 13.22.4 G7), counted as limits.SPRING_CAP_PCT in the per-axis sum
+        whatever its raw values (R123): the hold's own rule keeps its pull at or under it."""
+        self._send(slot, axis, limits.SPRING_CAP_PCT, duration_ms, lambda: self.base.spring_raw(
+            slot, axis, raw_coefficient, raw_saturation, duration_ms))
 
     def stop_all(self):
         self.base.stop_all()
@@ -1889,6 +2233,275 @@ class Bench:
         out["unit_changes"] = out["found"] not in ("not known", str(FULL_SCALE.get("saturation")))
         return out
 
+    # -- grip (plan 13.22, R113 to R120, R123 to R125): hands on ------------------------------
+    def step_grip(self):
+        """Plan 13.22.5: the user holds the stick at the end of its travel, in each direction of
+        GRIP_MOVES, while a spring grows by the hold's own readings (`grip_rule`). The rest first
+        (after the `hands_off` line: run() leaves it to this step), then per direction the reach, the
+        off before, phases A, C (only with a plateau), the lapse, B, stop_all and the off after, and
+        the way back (`_grip_direction`). A stop of the table (`GripStop`) sends stop_all first when
+        in a hold; its words are report()'s, after it. The record is `grip_read`'s to read. Says
+        only GRIP_WORDS (R124); reads no key (R125)."""
+        con = self.grip_console()
+        out = {"axes": [], "stopped": None, "end": None, "rest": None, "torque_rest": None,
+               "info_same": None}
+        self.grip_log = []
+        con.line("intro")
+        con.line("hands_off")
+        try:
+            self.open()
+            self.start_ffb()                    # MOZA's session start: the one command before a hold
+            out["rest"] = rest = self.rest()
+            out["torque_rest"] = self._rest_record(self.measure_torque_rest())
+            if max(rest["noise_pp_pct"].values()) >= GRIP_REST_PP_PCT:
+                raise GripStop("not at rest")
+            for axis, _ in GRIP_MOVES:
+                out["axes"].append({"axis": axis, "side": None, "d_hold": None, "reach_s": None,
+                                    "stopped": None, "off": [], "levels": [], "a_end": None,
+                                    "plateau": False, "c_end": None, "lapse": None, "sweep": None,
+                                    "t0": None, "phases": []})
+                self._grip_direction(out["axes"][-1], con)
+        except GripStop as e:
+            out["stopped"] = e.word
+            if out["axes"]:
+                out["axes"][-1]["stopped"] = e.word
+        out["end"] = GRIP_END.get(out["stopped"], "end_stopped")
+        try:
+            out["info_same"] = self.base.info() == (self.scale or {}).get("info")
+        except base.BaseError:
+            out["info_same"] = False
+        out.update(grip_read(out))
+        return out
+
+    def _grip_phase(self, g, a, phase):
+        t = self.clock()
+        self.grip_log.append((g.axis, phase, t))
+        a["phases"].append([phase, _r(t, 6)])
+
+    def _grip_halt(self, g, word):
+        """A stop of plan 13.22.5's table: stop_all first when in a hold (steps 3 to 8), then out."""
+        if g.held:
+            self.stop_all()
+        raise GripStop(word)
+
+    def _grip_pass(self, g):
+        """One pass: the stall check, the torque read (tripped, away), the stick's newest sample
+        (silence, left), each stop before anything else of the pass. Appends (t, reading, place)."""
+        from .moza import FULL_TORQUE
+        now = self.clock()
+        if g.held and g.last_pass is not None and now - g.last_pass > GRIP_STALL_S:
+            self._grip_halt(g, "stalled")
+        g.last_pass = now
+        tx, ty = self.base.torque_xy()
+        t = self.clock()
+        r = tx if g.axis == "x" else ty
+        if g.held and g.B0 is not None:
+            pull = g.toward * (r - g.B0) * 100.0 / FULL_TORQUE
+            g.trip = g.trip + 1 if pull > GRIP_TRIP_PCT else 0
+            if g.trip >= GRIP_IN_A_ROW:
+                self._grip_halt(g, "tripped")
+            if g.level_start is not None and t - g.level_start >= GRIP_SETTLE_S:
+                low = -max(GRIP_AWAY_FLOOR_PCT, GRIP_AWAY_NOISE * g.noise)
+                g.away = g.away + 1 if pull < low else 0
+                if g.away >= GRIP_IN_A_ROW:
+                    self._grip_halt(g, "away")
+            else:
+                g.away = 0
+        s = self.stick.poll()
+        ts = self.clock()
+        if s is None:
+            if ts - g.last_report > HID_SILENCE_S:
+                self._grip_halt(g, "silence")
+        else:
+            g.last_report, g.sample = ts, s
+            if g.held and abs(s[g.i] - g.c - g.d_hold) > GRIP_LEFT:
+                self._grip_halt(g, "released")
+        g.reads.append((t, r, None if g.sample is None else g.sample[g.i] - g.c))
+        return s
+
+    def _grip_pace(self, begun):
+        if self.clock() - begun < POLL_S:
+            self.sleep(POLL_S)
+
+    def _grip_span(self, g, seconds, level=None, con=None):
+        """The held loop for `seconds`: each pass, then the level's spring when it is due (at its
+        start and every REFRESH_S, each MAX_LIFE_MS long, only on the held axis), then the count.
+        Returns the span's reads."""
+        start, first = self.clock(), len(g.reads)
+        while self.clock() - start < seconds:
+            begun = self.clock()
+            self._grip_pass(g)
+            if level is not None and (g.last_send is None or
+                                      self.clock() - g.last_send >= limits.REFRESH_S - 1e-9):
+                self.spring_raw(SLOT_SPRING, g.axis, level["raw_c"], level["raw_s"],
+                                limits.MAX_LIFE_MS)
+                g.last_send = self.clock()
+            if g.held and con is not None:
+                n = max(0, GRIP_HOLD_S - int(self.clock() - g.t_hold))
+                if n != g.last_n:
+                    g.last_n = n
+                    con.count(n)
+            self._grip_pace(begun)
+        return g.reads[first:]
+
+    def _grip_off(self, g, con):
+        """An off (nothing sent): (its record, B raw, noise in percent of torque)."""
+        from .moza import FULL_TORQUE
+        start = self.clock()
+        rs = [r for _, r, _ in self._grip_span(g, GRIP_OFF_S, con=con)]
+        b = _median(rs)
+        mad = GRIP_MAD * _median([abs(r - b) for r in rs])
+        return ({"t": _r((start + self.clock()) / 2 - g.t_hold, 3), "B": _r(b, 6),
+                 "noise": _r(mad, 6), "n": len(rs)}, b, mad * 100.0 / FULL_TORQUE)
+
+    def _grip_level(self, g, a, phase, c, raw_s, pred, con):
+        """One level: sent at its start and refreshed, read for GRIP_LEVEL_S; T live against B0."""
+        from .moza import FULL_TORQUE
+        start = self.clock()
+        g.level_start, g.last_send, g.away = start, None, 0
+        self._grip_phase(g, a, phase)
+        lv = {"raw_c": int(round(c * 100)), "raw_s": raw_s}
+        reads = self._grip_span(g, GRIP_LEVEL_S, level=lv, con=con)
+        g.level_start, g.level_last_send = None, g.last_send
+        late = [r for t, r, _ in reads if t >= start + GRIP_SETTLE_S]
+        med = _median(late)
+        places = [d for _, _, d in reads if d is not None]
+        a["levels"].append({"phase": phase, "c": c, "raw_c": lv["raw_c"], "raw_s": raw_s,
+                            "t": _r(start - g.t_hold, 3), "pred": _r(pred, 3), "med": _r(med, 6),
+                            "n": len(late), "d": _pct(sum(places) / len(places)) if places else None})
+        T = None if med is None else g.toward * (med - g.B0) * 100.0 / FULL_TORQUE
+        return {"c": c, "raw_s": raw_s, "T": T if T is not None else 0.0,
+                "resolved": T is not None and T >= max(GRIP_RESOLVE_PCT, GRIP_NOISE_TIMES * g.noise)}
+
+    def _grip_reach(self, g, a, con):
+        """Step 2 (nothing sent): until the stick has been GRIP_AT_STOP out on the asked axis, still,
+        for GRIP_HELD_S; the reminders; "not held" after GRIP_REACH_S."""
+        t_move, said, run_from, side, window = self.clock(), 0, None, None, []
+        while True:
+            begun = self.clock()
+            s = self._grip_pass(g)
+            now = self.clock()
+            if s is not None:
+                d = s[g.i] - g.c
+                if abs(d) >= GRIP_AT_STOP and (side is None or math.copysign(1.0, d) == side):
+                    if run_from is None:
+                        run_from, side = s[0], math.copysign(1.0, d)
+                    window = [w for w in window + [(s[0], d)] if w[0] >= now - GRIP_HELD_S]
+                    places = [w[1] for w in window]
+                    if now - run_from >= GRIP_HELD_S and max(places) - min(places) < GRIP_STILL_PP:
+                        g.d_hold, g.arrive = sum(places) / len(places), window[0][0]
+                        a["side"], a["d_hold"] = int(side), _pct(g.d_hold)
+                        a["reach_s"] = _r(now - t_move, 3)
+                        return
+                else:
+                    run_from, side, window = None, None, []
+            if said < len(GRIP_WAITING_S) and now - t_move >= GRIP_WAITING_S[said]:
+                con.line("waiting", g.axis)
+                said += 1
+            if now - t_move >= GRIP_REACH_S:
+                raise GripStop("not held")
+            self._grip_pace(begun)
+
+    def _grip_back(self, g):
+        """Step 9 (nothing sent): reads until the stick is home and still, at most GRIP_BACK_S;
+        (when it came 1 % off the held place, when it was back) or None for either."""
+        t_done, window, left_at = self.clock(), [], None
+        while self.clock() - t_done < GRIP_BACK_S:
+            begun = self.clock()
+            s = self._grip_pass(g)
+            now = self.clock()
+            if s is not None:
+                d = s[g.i] - g.c
+                if left_at is None and abs(d - g.d_hold) > GRIP_LEFT:
+                    left_at = s[0]
+                window = [w for w in window + [s] if w[0] >= now - STILL_SPAN_S]
+                if now - t_done >= STILL_SPAN_S and \
+                        abs(window[-1][1] - self.center[0]) <= STILL_NEAR and \
+                        abs(window[-1][2] - self.center[1]) <= STILL_NEAR and \
+                        _pp(window, 1) < STILL_MOVE and _pp(window, 2) < STILL_MOVE:
+                    return left_at, now
+            self._grip_pace(begun)
+        return left_at, None
+
+    def _grip_direction(self, a, con):
+        """Plan 13.22.5, steps 2 to 9, for one direction (`a`, its record)."""
+        from .moza import FULL_TORQUE
+        axis = a["axis"]
+        g = _GripHold(axis, 1 if axis == "x" else 2, self.center[0 if axis == "x" else 1],
+                      self.clock())
+        self._grip_phase(g, a, "reach")
+        con.line("move", axis)
+        self._grip_reach(g, a, con)                         # GripStop("not held") inside
+        reach_end = len(g.reads)
+        con.line("hold")
+        g.held, g.t_hold = True, self.clock()
+        a["t0"] = _r(g.t_hold, 6)
+        self._grip_phase(g, a, "off")                       # step 3: nothing sent
+        rec, g.B0, g.noise = self._grip_off(g, con)
+        a["off"].append(rec)
+        g.toward = 1.0 if g.B0 >= 0 else -1.0
+        b_pct = abs(g.B0) * 100.0 / FULL_TORQUE
+        if b_pct < GRIP_BASE_MIN_PCT or b_pct >= GRIP_HEADROOM_PCT or g.noise > GRIP_NOISE_MAX_PCT:
+            raise GripStop("no base pull" if b_pct < GRIP_BASE_MIN_PCT else "motor full"
+                           if b_pct >= GRIP_HEADROOM_PCT else "noisy")      # nothing was sent
+        done = []                                           # step 4: phase A at raw 2,500
+        for c in GRIP_COEFS:
+            pred, end = grip_rule("A", c, done[-1] if done else None, g.noise)
+            if end is not None:
+                a["a_end"] = end
+                break
+            done.append(self._grip_level(g, a, "A", c, GRIP_A_SAT_RAW, pred, con))
+        else:
+            a["a_end"] = "top"
+        last, top_c = done[-1], done[-1]["c"]
+        a["plateau"] = bool(last["resolved"] and len(done) > 1 and
+                            last["T"] <= GRIP_PLATEAU * done[-2]["T"])
+        if a["plateau"]:                                    # step 5: phase C, only with a plateau
+            for raw_s in GRIP_SAT_UP_RAW:
+                pred, end = grip_rule("C", raw_s, last, g.noise)
+                if end is not None:
+                    a["c_end"] = end
+                    break
+                lv = self._grip_level(g, a, "C", top_c, raw_s, pred, con)
+                grew, last = lv["T"] > GRIP_PLATEAU * last["T"], lv
+                if not grew:
+                    a["c_end"] = "slope"
+                    break
+            else:
+                a["c_end"] = "top"
+        self._grip_phase(g, a, "lapse")                     # step 6: the last level not sent again
+        last_send, index = g.level_last_send, len(a["levels"]) - 1
+        self._grip_span(g, GRIP_LAPSE_S, con=con)
+        after = [(t, r) for t, r, _ in g.reads if t >= last_send]
+        over = [t for t, r in after if g.toward * (r - g.B0) * 100.0 / FULL_TORQUE > last["T"] / 3.0]
+        life_ms = round((over[-1] - last_send) * 1000) if over else 0
+        a["lapse"] = {"level": index, "last_send": _r(last_send - g.t_hold, 3), "life_ms": life_ms,
+                      "reads": [[round((t - last_send) * 1000), _r(r, 6)] for t, r in after]}
+        if last["T"] >= max(GRIP_LIFE_FLOOR_PCT, GRIP_LIFE_NOISE * g.noise) and \
+                life_ms > GRIP_LIFE_LATE_MS:
+            self._grip_halt(g, "life")
+        if a["a_end"] != "no signal":                       # step 7: phase B, low saturations
+            for raw_s in GRIP_SAT_LOW_RAW:
+                self._grip_level(g, a, "B", top_c, raw_s, None, con)
+        self._grip_phase(g, a, "stop")                      # step 8
+        self.stop_all()
+        self._grip_span(g, GRIP_STOP_GAP_S, con=con)
+        self._grip_phase(g, a, "off")
+        a["off"].append(self._grip_off(g, con)[0])
+        g.held = False                                      # step 9: the way back, nothing sent
+        con.line("done", axis)
+        self._grip_phase(g, a, "back")
+        back_from = len(g.reads)
+        left_at, back_at = self._grip_back(g)
+        out_reads, in_reads = g.reads[:reach_end], g.reads[back_from:]
+        t_out = next((t for t, _, d in out_reads if d is not None and abs(d) > GRIP_LEFT), None)
+        out_s = None if t_out is None else _r(g.arrive - t_out, 3)
+        in_s = None if left_at is None or back_at is None else _r(back_at - left_at, 3)
+        a["sweep"] = {"out": _grip_bins(out_reads), "in": _grip_bins(in_reads),
+                      "out_s": out_s, "in_s": in_s,
+                      "out_fast": None if out_s is None else out_s < GRIP_FAST_S,
+                      "in_fast": None if in_s is None else in_s < GRIP_FAST_S}
+
 
     def step_damper(self):
         """Plan 4.10 Z8, 4.11 C8: a push of DAMPER_PUSH % of torque on y without and with an SDK
@@ -2260,6 +2873,7 @@ class Bench:
 
     def run(self, steps):
         failed_steps = []                   # plan 13.17.4 V6: the carry-on steps that failed
+        self.user_run = "grip" in steps     # plan 13.22.6: the user reads only GRIP_WORDS
         try:
             for name in steps:
                 # the later steps stop at a tenth of the travel (plan 4.10 Z3); scale has its line
@@ -2282,7 +2896,7 @@ class Bench:
                 if name in NO_SDK_STEPS:
                     if self.center is None:
                         self.rest()
-                elif self.center is None and name not in ("smoke", "scale", "period"):
+                elif self.center is None and name not in ("smoke", "scale", "period", "grip"):
                     self.open()
                     self.rest()
                 key = "scale" if name == "period" else name     # period writes a scale record
@@ -2308,7 +2922,15 @@ class Bench:
             return EXIT_GATE
         except (BenchStop, base.BaseError) as e:
             self.result["stopped"] = "%s: %s" % (type(e).__name__, e)
-            self.say("bench: stopped: %s" % self.result["stopped"])
+            if not self.user_run:
+                self.say("bench: stopped: %s" % self.result["stopped"])
+            elif not self.grip_console().ended:     # plan 13.22.6: stop_all first, words after
+                try:
+                    if self.base is not None and self.sent_any:
+                        self.stop_all()
+                except base.BaseError:
+                    pass
+                self.grip_console().line("end_stopped")
             return EXIT_FAIL
         finally:
             try:
@@ -2344,6 +2966,9 @@ class Bench:
 
     def report(self, name):
         r = self.result["steps"][name]
+        if name == "grip":              # plan 13.22.6: the closing sentence only, after any stop_all
+            self.grip_console().line(r.get("end") or "end_stopped")
+            return
         if name == "scale":
             if r.get("passed"):
                 pm = r.get("period_ms") or {}
@@ -2580,6 +3205,165 @@ def spring_read(rows):
         why = "disagree"
     return {"levels": levels, "found": found, "why": why, "slopes": slopes,
             "base_slope": base_slope, "foot": foot}
+
+
+def grip_rule(phase, value, before, noise_pct):
+    """Plan 13.22.5, steps 4 and 5: THE one rule for every raised level of `grip`. `phase` "A" (value
+    a coefficient in percent, at raw saturation 2,500) or "C" (value a raw saturation, at the top
+    coefficient); `before` the level before it ({"c", "raw_s", "T", "resolved"}), None only for
+    phase A's first; `noise_pct` the off's noise. Returns (the prediction in percent of torque, or
+    None; None when the level is sent, else the phase's end word). Phase A: the first level only at
+    GRIP_COEFS[0]; after it, sent only when the level before is resolved or this coefficient is at
+    most GRIP_BLIND_COEF ("no signal" otherwise), and its prediction max(T before, 0.3, 3 x noise) x
+    c / c before is at most GRIP_PRED_MAX ("cap"). Phase C: only after a resolved level, its
+    prediction T before x raw / raw before at most GRIP_PRED_MAX ("cap" otherwise)."""
+    if before is None:
+        return None, (None if phase == "A" and value == GRIP_COEFS[0] else "cap")
+    if phase == "A":
+        if not before["resolved"] and value > GRIP_BLIND_COEF:
+            return None, "no signal"
+        pred = max(before["T"], GRIP_RESOLVE_PCT, GRIP_NOISE_TIMES * noise_pct) * value / before["c"]
+    else:
+        if not before["resolved"]:
+            return None, "cap"
+        pred = before["T"] * value / before["raw_s"]
+    return pred, ("cap" if pred > GRIP_PRED_MAX else None)
+
+
+def _grip_bins(reads):
+    """A sweep (plan 13.22.5): the reads thinned into bins of GRIP_BIN % of travel by the distance
+    from the center, [middle, median reading, count] for each bin with GRIP_BIN_MIN reads or more."""
+    bins = {}
+    for _, r, d in reads:
+        if d is not None:
+            bins.setdefault(int(round(abs(d) * 100.0 / GRIP_BIN)), []).append(r)
+    return [[_r(k * GRIP_BIN, 1), _r(_median(v), 6), len(v)] for k, v in sorted(bins.items())
+            if len(v) >= GRIP_BIN_MIN]
+
+
+def _grip_band(unit):
+    return next((name for name, low, high in UNIT_BANDS if low <= unit <= high), None)
+
+
+def _grip_read_axis(a, scale):
+    """Plan 13.22.7, one direction of a stored `grip` record; `scale` is 100 / FULL_TORQUE."""
+    offs = a.get("off") or []
+    bs = [o["B"] for o in offs]
+    b_pct = [abs(b) * scale for b in bs]
+    noise = max([o["noise"] * scale for o in offs] or [0.0])
+    drift = b_pct[1] - b_pct[0] if len(b_pct) > 1 else None
+    toward = 1.0 if bs and bs[0] >= 0 else -1.0
+
+    def off_line(t):
+        if len(offs) > 1 and offs[1]["t"] != offs[0]["t"]:
+            return bs[0] + (bs[1] - bs[0]) * (t - offs[0]["t"]) / (offs[1]["t"] - offs[0]["t"])
+        return bs[0]
+    floor = max(GRIP_RESOLVE_PCT, GRIP_NOISE_TIMES * noise)
+    levels = []
+    for lv in a.get("levels") or []:
+        t_pct = toward * (lv["med"] - off_line(lv["t"])) * scale
+        levels.append(dict(lv, T=t_pct, resolved=t_pct >= floor,
+                           near_full=b_pct[0] + t_pct > GRIP_HEADROOM_PCT))
+    fall = max(GRIP_SHAPE_PCT, GRIP_NOISE_TIMES * noise)
+    a_lv = [lv for lv in levels if lv["phase"] == "A"]
+    at_top = sorted(a_lv[-1:] + [lv for lv in levels if lv["phase"] in ("B", "C")],
+                    key=lambda lv: lv["raw_s"])
+    shape = all(q["T"] >= p["T"] - fall for seq in (a_lv, at_top) for p, q in zip(seq, seq[1:]))
+    t_top = max([lv["T"] for lv in at_top] or [None], key=lambda v: -1e9 if v is None else v)
+    on = []
+    for i, lv in enumerate(at_top):
+        below = at_top[i - 1] if i and on and on[-1] is at_top[i - 1] else None
+        on_line = lv["resolved"] and not lv["near_full"] and (
+            t_top - lv["T"] >= max(GRIP_ON_LINE_PCT, GRIP_NOISE_TIMES * noise) or
+            (below is not None and lv["T"] >= GRIP_ON_LINE_GROW * below["T"] * lv["raw_s"] /
+             below["raw_s"]))
+        if on_line:
+            on.append(lv)
+    units = [lv["raw_s"] * 100.0 / lv["T"] for lv in on]
+    bands = {_grip_band(u) for u in units}
+    if a.get("stopped"):
+        why = a["stopped"]
+    elif a.get("a_end") == "no signal":
+        why = "no signal"
+    elif drift is not None and abs(drift) > GRIP_DRIFT_PCT:
+        why = "drift"
+    elif not shape:
+        why = "shape"
+    elif len(on) < GRIP_ON_LINE_MIN:
+        why = "no clip"
+    elif len(bands) > 1 or max(units) > GRIP_UNITS_SPREAD * min(units):
+        why = "disagree"
+    elif bands == {None}:
+        why = "outside"
+    else:
+        why = ""
+    slopes, before, first = [], None, False
+    for lv in a_lv:
+        if lv["resolved"] and not lv["near_full"] and (not first or (
+                before is not None and before["T"] > 0 and
+                lv["T"] >= GRIP_ON_LINE_GROW * before["T"] * lv["c"] / before["c"])):
+            slopes.append(lv["T"] * 100.0 / (lv["c"] * abs(a["d_hold"])))
+            first = True
+        before = lv
+    top = max(at_top, key=lambda lv: lv["T"]) if at_top else None
+    lapse, life = a.get("lapse"), None
+    if lapse is not None:
+        t_life = levels[lapse["level"]]["T"]
+        life = ("late" if lapse["life_ms"] > GRIP_LIFE_LATE_MS else "ok") \
+            if t_life >= max(GRIP_LIFE_FLOOR_PCT, GRIP_LIFE_NOISE * noise) else "not resolvable"
+    sweep = a.get("sweep") or {}
+    out_b, in_b = ({b[0]: b[1] for b in sweep.get(k) or []} for k in ("out", "in"))
+    base_rows = [[k, _r(abs((out_b[k] + in_b[k]) / 2.0) * scale, 3), "both"] if k in out_b and
+                 k in in_b else [k, _r(abs(out_b.get(k, in_b.get(k))) * scale, 3),
+                                 "out" if k in out_b else "in"] for k in sorted(set(out_b) | set(in_b))]
+    return {"B_pct": [_r(v, 4) for v in b_pct], "noise_pct": _r(noise, 4), "drift": _r(drift, 4),
+            "T": [_r(lv["T"], 4) for lv in levels], "near_full": [lv["near_full"] for lv in levels],
+            "on_line": len(on), "units": [_r(u, 1) for u in units],
+            "found": _grip_band(units[0]) if why == "" else None, "why": why, "shape": shape,
+            "slope_at_100": _r(_median(slopes), 4) if len(slopes) >= 2 else None,
+            "full_pull": None if top is None else {
+                "T": _r(top["T"], 4), "raw_s": top["raw_s"],
+                "by": "slope" if not a.get("plateau") or a.get("c_end") == "slope" else "saturation"},
+            "life": life, "life_ms": None if lapse is None else lapse["life_ms"], "base": base_rows,
+            "sat_raw_max": max([lv["raw_s"] for lv in levels] or [None],
+                               key=lambda v: -1 if v is None else v)}
+
+
+def grip_read(step):
+    """Plan 13.22.7 (R118): a stored `grip` step read from its record alone; the live step calls it
+    at its end and `bench --judge` on a file. Per direction (`_grip_read_axis`): the base and its
+    drift, each level's T against the off line, `resolved`, `near_full`, the shape, the levels on
+    the line and their units, `found` and `why`, `slope_at_100`, `full_pull`, `life`, `base`. For
+    the step: `found` the band both directions found (else "not known" with `why` the first
+    direction's word, or "axes disagree"), `unit`, `sat_raw_max`, `passed`, `failed`, `void`."""
+    from .moza import FULL_TORQUE
+    axes = step.get("axes") or []
+    read = {a["axis"]: _grip_read_axis(a, 100.0 / FULL_TORQUE) for a in axes}
+    finds = [read[a["axis"]]["found"] for a in axes]
+    whys = [read[a["axis"]]["why"] for a in axes]
+    stopped = step.get("stopped")
+    if len(axes) == len(GRIP_MOVES) and finds[0] is not None and len(set(finds)) == 1:
+        found, why = finds[0], ""
+    else:
+        found = "not known"
+        why = "axes disagree" if len(axes) == len(GRIP_MOVES) and None not in finds else \
+            next((w for w in whys if w), stopped or "")
+    lives = [read[a["axis"]]["life"] for a in axes]
+    sats = [read[a["axis"]]["sat_raw_max"] for a in axes]
+    failed = [] if found != "not known" else ["not found: %s" % why]
+    if "late" in lives:
+        failed.append("life: late")
+    elif "ok" not in lives:
+        failed.append("life: not resolvable")
+    if step.get("info_same") is not True:
+        failed.append("info() is not the gate's")
+    passed = found != "not known" and not stopped and "ok" in lives and "late" not in lives and \
+        step.get("info_same") is True
+    return {"read": read, "found": found, "why": why, "passed": passed,
+            "unit": None if found == "not known" else int(found),
+            "sat_raw_max": min(sats) if len(sats) == len(GRIP_MOVES) and None not in sats else None,
+            "failed": [] if passed else failed,
+            "void": stopped in GRIP_VOID and all(w in GRIP_VOID or w == "" for w in whys)}
 
 
 def period_error_ms(gap_ms, flips):
@@ -4080,7 +4864,11 @@ def judge(path, say=print):
     spring_rows = spring.get("rows") if isinstance(spring, dict) else None
     spring_judged = bool(spring_rows) and isinstance(spring_rows, list) and \
         judge_spring(spring_rows, say)
+    grip = steps.get("grip")            # plan 13.22.7 (R119): read again, never the plays' exit code
+    grip_judged = judge_grip(grip, say) if "grip" in steps else None
     if not plays:
+        if grip_judged is not None:     # a file judged for its grip: 0 when read, 2 when it cannot be
+            return EXIT_OK if grip_judged else EXIT_USAGE
         if spring_judged:               # plan 13.18.5: a file judged for its spring alone
             return EXIT_OK
         say("judge: no row of periodic or bursts in %s holds a trace" % Path(path).name)
@@ -4130,6 +4918,83 @@ def judge_spring(rows, say=print):
         say("spring: cannot be judged (%s)" % type(e).__name__)
         return False
     say("spring: found %s, why %s" % (r["found"], r["why"] or '""'))
+    return True
+
+
+GRIP_SIZING_AT = (5, 10, 25, 40)        # percent of travel: plan 13.22.9's sizing line
+
+
+def _f(v, fmt="%.1f"):
+    return "-" if v is None else fmt % v
+
+
+def _grip_judge_line(a, r):
+    """Plan 13.22.7's first line for one direction."""
+    b = r["B_pct"]
+    parts = ["held at %s, the base %s -> %s %% (noise %s)" % (
+        _f(a.get("d_hold")), _f(b[0] if b else None), _f(b[1] if len(b) > 1 else None),
+        _f(r["noise_pct"], "%.2f"))]
+    levels = list(zip(a.get("levels") or [], r["T"]))
+    for phase, name in (("A", "A c"), ("C", "C raw"), ("B", "B raw")):
+        rows = [(lv, t) for lv, t in levels if lv["phase"] == phase]
+        if not rows:
+            continue
+        text = "%s %s: T %s" % (name, " ".join("%g" % (lv["c"] if phase == "A" else lv["raw_s"])
+                                               for lv, _ in rows), " ".join(_f(t) for _, t in rows))
+        if phase == "A":
+            text += ", end %s, %s" % (a.get("a_end"), "plateau" if a.get("plateau") else "no plateau")
+        elif phase == "C":
+            text += ", end %s" % a.get("c_end")
+        parts.append(text)
+    units = r["units"]
+    parts.append("on the line %d%s" % (r["on_line"], ", units %d to %d (%s)" % (
+        round(min(units), -2), round(max(units), -2), r["found"] or "-") if units else ""))
+    parts.append("slope at 100 %s" % _f(r["slope_at_100"], "%.2f"))
+    fp = r["full_pull"]
+    parts.append("full pull %s" % ("-" if fp is None else "%.1f at raw %d (%s)" % (
+        fp["T"], fp["raw_s"], fp["by"])))
+    parts.append("life %s" % ("-" if r["life"] is None else "%s ms %s" % (r["life_ms"], r["life"])))
+    return "grip, %s: %s" % (a["axis"], "; ".join(parts))
+
+
+def _grip_sizing_line(a, r):
+    """Plan 13.22.9's line for one direction: the base's own pull at GRIP_SIZING_AT, the spring's
+    at full load (coefficient 100) and at the field's top coefficient, and the gain of each."""
+    from .moza import BENCH_COEFFICIENT_CEILING
+    at = {row[0]: row[1] for row in r["base"]}
+    slope = r["slope_at_100"]
+
+    def pulls(times):
+        vals = [None if slope is None else min(times * slope * d, limits.SPRING_CAP_PCT)
+                for d in GRIP_SIZING_AT]
+        gains = [None if v is None or not at.get(float(d)) else v * 100.0 / at[float(d)]
+                 for v, d in zip(vals, GRIP_SIZING_AT)]
+        return "%s (%s %% more)" % (" ".join(_f(v) for v in vals),
+                                    " ".join(_f(g, "%.0f") for g in gains))
+    return "grip, %s: the base at %s %% of travel %s; the spring at full load %s; at raw %d %s" % (
+        a["axis"], " ".join(str(d) for d in GRIP_SIZING_AT),
+        " ".join(_f(at.get(float(d))) for d in GRIP_SIZING_AT), pulls(1.0),
+        BENCH_COEFFICIENT_CEILING, pulls(BENCH_COEFFICIENT_CEILING / 10000.0))
+
+
+def judge_grip(step, say=print):
+    """Plan 13.22.7 (R119): a stored `grip` step read again by `grip_read` and printed: a line a
+    direction, the step's line, then the sizing line of plan 13.22.9 a direction. Prints only; True
+    when read, False (and one line) when the record cannot be read."""
+    try:
+        r = grip_read(step)
+        axes = step.get("axes") or []
+        lines = [_grip_judge_line(a, r["read"][a["axis"]]) for a in axes]
+        lines.append('grip: found %s, why "%s", %s, unit %s, largest saturation sent raw %s' % (
+            r["found"], r["why"], "passed" if r["passed"] else
+            "not passed (%s)%s" % ("; ".join(r["failed"]), ", void" if r["void"] else ""),
+            _f(r["unit"], "%d"), _f(r["sat_raw_max"], "%d")))
+        lines += [_grip_sizing_line(a, r["read"][a["axis"]]) for a in axes]
+    except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError, IndexError) as e:
+        say("grip: cannot be judged (%s)" % type(e).__name__)
+        return False
+    for line in lines:
+        say(line)
     return True
 
 
@@ -4194,7 +5059,7 @@ def cmd_bench(args):
         holder = {}
 
         def make():
-            holder["b"] = FakeBenchBase(clock_fn)
+            holder["b"] = holder.get("fit", lambda b: b)(FakeBenchBase(clock_fn))
             stick.fake = holder["b"]
             return holder["b"]
         stick = SimStick(clock_fn, trace=trace if real_time else None)
@@ -4204,11 +5069,16 @@ def cmd_bench(args):
         stick = HidStick()
         bench = Bench(_real_base, stick, REAL_CLOCK, time.sleep, out,
                       say=lambda s: say_out.write(s + "\n"))
+    if "grip" in steps:                 # plan 13.22.6: the user's console; a sound in a real run
+        bench.console = GripConsole(stream=say_out, beep=None if args.fake else _beep)
+        if args.fake:                   # a clean hold in each direction (FakeHand's default)
+            holder["fit"] = fake_grip(bench, stick)[1]
     try:
         code = bench.run(steps)
     finally:
         if hasattr(stick, "close"):
             stick.close()
-    say_out.write("bench: %s, results in %s\n" % ({EXIT_OK: "done", EXIT_GATE: "refused"}.get(
-        code, "stopped"), out.name))
+    if "grip" not in steps or code == EXIT_GATE:        # a grip run: the record says it (13.22.6)
+        say_out.write("bench: %s, results in %s\n" % ({EXIT_OK: "done", EXIT_GATE: "refused"}.get(
+            code, "stopped"), out.name))
     return code

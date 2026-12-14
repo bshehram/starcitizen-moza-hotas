@@ -46,6 +46,12 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   fuel, tunnel exit, power on reshaped). The reviews' fixes (plan §13.21, `fecb3c3`, `efc47cf`,
   `77ee01e`): the bench counts flips to catch an over-play; a tunnel goes quiet on a seat change
   instead of letting thrust shake; autopilot waits 0.2 s. Rounds 2 and 3 are the user's flights.
+- **The hands-on spring step `grip` (plan §13.22, stage G-A, T769, Dec 14): built and tested on the
+  fakes only, never run on the base.** It finds the spring's unit with the user holding the stick at
+  the end of its travel (BENCH.md, "The steps" and K7), through the bench's raw spring
+  (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 16,384); the
+  service's ceilings and `SPRING_CONFIRMED` are unchanged (stage G-B moves them after a passed real
+  run). Its hands-off partner `coef` is not built yet (G-A part 2).
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -87,7 +93,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 | `scffb/service.py` | The loop and its states, the lock, `status.json`, the logs, the trace, the replay; `run`, `status`, `stop`, `set`, `replay`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
-| `scffb/bench.py` | The hands-off bench (`bench --step NAME`, `--from`, `--judge`). | no |
+| `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name). | no |
 | `scffb/flight.py` | A flight's trace and effect log to each effect's plays, false and missing plays, the stick's movement. No device. | no |
 | `sdk/`, `sdk_manifest.json` | `MOZA_SDK.dll` 1.0.0.6, committed unchanged (nothing of MOZA's forbids it, `sdk/MOZA-TERMS.txt`), and its pin. | - |
 | `tests/` | The suite; `scffb_testlib.py` sets the fence. | - |
@@ -187,8 +193,9 @@ personal is written in any of them.
    500 MB (the data files below). A launch that never got a snapshot (the telemetry stream off)
    leaves an empty file, the newest: name the flight's file to `flight` then.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82). The user
-   chose, on Dec 14 about 6:05 AM, to measure it hands on: a bench step in which they hold the
-   stick against a stop (plan Q-S), to be planned and built.
+   chose, on Dec 14 about 6:05 AM, to measure it hands on (plan Q-S): planned as plan §13.22; its
+   step `grip` is built and tested on the fakes (stage G-A, T769), not run on the base. Next: `coef`
+   (G-A part 2), a review round, then the lead's run K7 with the user (BENCH.md), then stage G-B.
 3. **Watch in the first flights** (each [verify] in plan §13.19 to §13.21): `ping` at 100 ms on a
    held stick (J3); `gunfire` stage 1 and `boost critical` at the stick's edge; AP1's 0.2 s
    against an airborne power-off; two continuous-spell cases `flight` cannot see (a bed near its
