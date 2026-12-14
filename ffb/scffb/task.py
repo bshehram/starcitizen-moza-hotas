@@ -16,7 +16,8 @@ definition (`task_xml`):
   lives, and a relaunch within five minutes when it has died. A copy started beside a running one
   finds the lock held and exits with 3, loading nothing (plan section 5.2);
 - one action: `pythonw.exe` beside the running Python (no console window at each sign-in), arguments
-  `ffb\\scffb.py run --background`, working directory the repo root. The script is given relative to
+  `ffb\\scffb.py run --background --trace` (the trace since Dec 14, the user's choice: every flight
+  can be read with `scffb.py flight`), working directory the repo root. The script is given relative to
   it, so no space of the repo's path is in the arguments.
 
 **The account** is given as its SID, read at run time from this process's own token by the
@@ -57,14 +58,15 @@ TIMEOUT_SECONDS = 30.0                 # a schtasks call that takes longer is gi
 INTERVAL = "PT5M"                      # the relaunch, on the logon trigger
 NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 SCRIPT_ARG = "ffb\\scffb.py"           # relative to the working directory, the repo root
-RUN_ARGS = ("run", "--background")     # what the task asks of the entry script
+RUN_ARGS = ("run", "--background", "--trace")   # what the task asks of the entry script
 TEMP_PREFIX = "scffb-task-"            # the definition's temporary file: scffb-task-*.xml
 IS_WINDOWS = os.name == "nt"
 
 FFB = Path(__file__).resolve().parent.parent
 ROOT = FFB.parent
 
-DESCRIPTION = ("Starts the force feedback service for the MOZA AB6 (ffb/scffb.py) when you sign in, "
+DESCRIPTION = ("Starts the force feedback service for the MOZA AB6 (ffb/scffb.py), recording each "
+               "flight's trace, when you sign in, "
                "and again within five minutes if it has stopped; a copy that finds it running exits "
                "at once. Registered by `python ffb\\scffb.py install`; `uninstall` removes it.")
 

@@ -44,7 +44,10 @@ python ffb/scffb.py sdk fetch      # download MOZA's zip again and check it agai
 ```
 
 To have the service start by itself when you sign in to Windows, and come back within five minutes
-if it ever stops, install its logon task once (`uninstall` removes it):
+if it ever stops, install its logon task once (`uninstall` removes it). The task starts it with
+`--trace`, so each flight leaves a record in `ffb/data/trace/` for tuning the effects. It comes
+back by itself only after a sign-in: after `python ffb/scffb.py stop`, start it again with
+`schtasks /Run /TN scffb`.
 
 ```sh
 python ffb/scffb.py install

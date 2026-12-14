@@ -61,6 +61,13 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   status Ready, next run N/A (exit 0); its verbose listing gives the last result 267011 (the
   scheduler's "has not yet run": the five-minute repetition begins at the next sign-in) and the
   action `pythonw.exe ffb\scffb.py run --background`, started in the main checkout.
+  **Since Dec 14 the task passes `--trace`** (the user's choice, about 6:05 AM: every flight
+  recorded for the tuning). **The five-minute relaunch starts only at a sign-in:** a `stop` (as
+  before a bench) leaves the service down until the next sign-in or `schtasks /Run /TN scffb`.
+  On Dec 14 the user flew a Hornet at 5:33 AM with no force for that reason: the service was
+  stopped for the night's benches at 6:17 PM and came back only at their 5:37 AM sign-in
+  (`log/scffb-20261214.log`) `[seen]`. After a bench, start it again, or tell the user before
+  they fly.
 
 ## Module map
 
@@ -159,7 +166,8 @@ nothing of them is read from a file, and settings can only lower a strength.
 whole every 2 s and at each change, removed at the end; the dashboard reads it), `settings.json`
 (written by `set`, which the dashboard runs), `learned.json` (touchdown's rest heights per ship
 class), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log` and
-`log/effects-YYYYMMDD.jsonl` (UTC dates, kept 14 days and 20 MB), `trace/` (with `run --trace`),
+`log/effects-YYYYMMDD.jsonl` (UTC dates, kept 14 days and 20 MB), `trace/` (with `run --trace`,
+which the logon task passes since Dec 14; one file a service start, not trimmed yet),
 `bench/bench-<stamp>.json` (each bench run's record, with the lead's `.out` captures beside some).
 Outside the repo: the hold, `%LOCALAPPDATA%\scffb\hold.lock` with its note `hold.json`. Nothing
 personal is written in any of them.
@@ -168,11 +176,12 @@ personal is written in any of them.
 
 1. **Not flown at today's sizes, with the 33, or after tuning.** Rounds 2 and 3 of plan §13.9 are
    the user's flights (F1 to F4 of §13.8), read with `python ffb/scffb.py flight` on the service's
-   trace: the logon task starts the service without `--trace`, so for a flight to be read, start it
-   with `pythonw ffb\scffb.py run --background --trace` from a clean `main` tree (changing the task
-   itself is a Windows setting: ask the user).
-2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82, the user's
-   question).
+   trace: the logon task starts the service with `--trace` since Dec 14, so every flight after a
+   sign-in is recorded (`flight` with no argument reads the newest trace, which spans every game
+   launch since the service started). Traces are not trimmed yet: a follow-up in the work queue.
+2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82). The user
+   chose, on Dec 14 about 6:05 AM, to measure it hands on: a bench step in which they hold the
+   stick against a stop (plan Q-S), to be planned and built.
 3. **Watch in the first flights** (each [verify] in plan §13.19 to §13.21): `ping` at 100 ms on a
    held stick (J3); `gunfire` stage 1 and `boost critical` at the stick's edge; AP1's 0.2 s
    against an airborne power-off; two continuous-spell cases `flight` cannot see (a bed near its

@@ -35,7 +35,7 @@ if str(DASHBOARD) not in sys.path:
 
 FAKE_SID = "S-1-5-21-1000-2000-3000-1001"
 FAKE_PYW = r"C:\Py & <Co>\pythonw.exe"         # a path with spaces and XML's special characters
-ARGUMENTS = "ffb\\scffb.py run --background"
+ARGUMENTS = "ffb\\scffb.py run --background --trace"
 SID_RE = re.compile(r"S-1-\d+(?:-\d+)+")
 Q = {"t": task.NS}
 
