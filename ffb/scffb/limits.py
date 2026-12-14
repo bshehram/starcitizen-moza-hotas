@@ -45,7 +45,9 @@ MAX_CMDS_PER_S = 60
 # of the cap, the user's "10 of the 25" (Dec 13, about 2:08 PM) kept as a share: 10.0 at a cap of
 # 25 (raw saturation 1,000); a test pins SPRING_CAP_PCT == round(0.4 * HARD_CAP_PCT, 1). B2b may
 # argue for another split from the bench; the change is an Architect's.
-SPRING_CAP_PCT = 10.0
+# 25.0 since Dec 13 ~6:21 PM (the user: every effect as close to the 75 % cap as possible): the most
+# moza's SATURATION_CEILING (raw 2,500) allows, counted at its worst-case unit (raw / 100 = 25 %).
+SPRING_CAP_PCT = 25.0
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working.
 SLOTS = (1, 2, 3, 4, 5, 6, 7, 8)
