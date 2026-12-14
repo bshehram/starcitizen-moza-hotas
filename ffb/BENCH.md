@@ -2,17 +2,14 @@
 
 What the hands-off bench measures on the AB6, and the units it sends in. Device readings only.
 
-**State on 2026-12-13, 5:45 PM: the bench re-cut for the torque reading and written in shares of the
-cap (plan §4.6, §4.7); `scale` has run on the base twice at the 25 % cap (4:29 and 5:07 PM, under
-*Results*), and failed both times; the period is now proved on the torque reading, with a step
-`period` of its own (plan §4.9). At 5:44 PM `period` passed on the base, carrying the 5:07 PM
-ladder: the scale and the period unit are confirmed. Since about 6 PM the steps after `scale` are
-cut to what the service plays and to how the stick answered at set A (plan §4.10), and run by
-`bench --from smoke`; they have not run on the base yet.** The cap is the user's answer to N2 (about 3:56 PM): 25 % of the base's full torque, raw
-8,192. `moza.UNITS_CONFIRMED` is the 5:44 PM run's record (`{"stamp": "20261213-174420",
-"full_scale": 32767, "raw_ceiling": 8192}`), so the service's `MozaBase` may send effects inside the
-cap (R42, R45); a change of the ceiling sets it back to `None` until the bench has run at the new one.
-The rest of the bench (smoke to after) has not run on the base since it was re-cut.
+**State on 2026-12-13, 7:01 PM: the ceiling is 75 % of the base's full torque (raw 24,576, the
+user's word at about 6:28 PM; 25 % before, then briefly 80 %), and every effect plays at 70 % (raw
+22,937). At 7:00 PM `scale` passed on the base at the 75 % ceiling (plan 4.11's fast square climbing
+alone above 25 %, under *Results*): the scale and the period unit are confirmed there, and
+`moza.UNITS_CONFIRMED` is that run's record (`{"stamp": "20261213-190022", "full_scale": 32767,
+"raw_ceiling": 24576}`), so the service's `MozaBase` may send effects up to the ceiling (R42, R45). A
+change of the ceiling sets it back to `None` until the bench has run at the new one. The steps after
+`scale` (plan 4.10, sized in percent of torque) have not run on the base yet.**
 
 ## The units: one measured, the rest a convention
 
@@ -372,6 +369,34 @@ ladder was carried ("made at 25.0 % of torque"); `scale` passed, `found` "32767"
 All four within a tenth of asked, so the period's raw unit is the millisecond, and the stick did not
 move. `moza.UNITS_CONFIRMED` is set to this record. The later steps, cut from the 5:07 PM `return`
 records (plan §4.10), run next as `bench --from smoke`; no result of theirs is written here yet.
+
+**The 7:00 PM run at the 75 % ceiling** `[seen, ffb/data/bench/bench-20261213-190022.json]`: the
+user's standing OK of 5:42 PM (rig tests until 10:42 PM, and at about 6:10 PM "do all the tests on
+your own with the rig as needed"), the game closed, MOZA Cockpit open with set A, the service
+stopped, hands off; `python tools/cockpit_preset.py check --base` 0 differences at 7:00 PM; then
+`python ffb/scffb.py bench --step scale` (code 7ba5cc6, run from an export of it), 7:00:21 to
+7:01:08 PM, exit 0. `found` "32767", E y 31,194 x 28,090, `reached` 75.0 on both axes, `top` g y
+0.984 x 0.903 (none weaker), periods y 105.5 / 137.6 ms and x 103.5 / 134.2 ms (100 / 140 asked).
+
+| Axis | Commanded % (raw) | Fast square: stick pp, torque % of full | 40 Hz square: stick pp, torque % | Push, back in |
+| --- | --- | --- | --- | --- |
+| y | 3.0 (983) | 0.00, 3.1 | 0.00, 2.9 | -0.20 %, 125 ms |
+| y | 10.2 (3,342) | 0.00, 11.0 | 0.00, 10.0 | -1.57 %, 250 ms |
+| y | 15.0 (4,915) | 0.00, 15.7 | 0.30, 13.3 | -3.62 %, 687 ms |
+| y | 22.5 (7,373) | 0.40, 23.0 | 0.90, 25.7 | none |
+| y | 33.0 (10,813) | 0.40, 33.8 | none | none |
+| y | 49.5 (16,220) | 1.10, 52.7 | none | none |
+| y | 75.0 (24,575) | 2.00, 77.2 | none | none |
+| x | 3.0 (983) | 0.00, 3.0 | 0.00, 3.1 | -0.10 %, 125 ms |
+| x | 10.2 (3,342) | 0.10, 10.0 | 0.00, 12.0 | -0.97 %, 218 ms |
+| x | 15.0 (4,915) | 0.30, 16.5 | 0.00, 16.9 | -2.80 %, 562 ms |
+| x | 22.5 (7,373) | 0.90, 23.7 | 0.50, 27.0 | none |
+| x | 33.0 (10,813) | 1.00, 32.9 | none | none |
+| x | 49.5 (16,220) | 0.70, 53.4 | none | none |
+| x | 75.0 (24,575) | 2.60, 81.1 | none | none |
+
+The torque followed the command to the ceiling on both axes, and a free stick moved at most 2.6 % of
+travel under the 100 Hz square at 75 %. `moza.UNITS_CONFIRMED` is set to this record.
 
 ## For the user's Spring decision
 

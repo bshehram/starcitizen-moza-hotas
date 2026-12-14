@@ -143,8 +143,10 @@ COEFFICIENT_CEILING = 10000
 # passed real `scale` run with a period on both axes and `found` "32767" (ffb/BENCH.md quotes it); a
 # change of the ceiling sets it back to None in the same commit. Set Dec 13, 2026, from the passed
 # real run of 5:44 PM (`bench --step period`, carrying the 5:07 PM ladder; ffb/BENCH.md *Results*).
-UNITS_CONFIRMED = None   # set back by the ceiling's changes (75 %, 80 %, 75 %: Dec 13, about 6:12 PM, then twice about 6:28 PM) until a passed
-# real `scale` at it; the 25 % record was {"stamp": "20261213-174420", "full_scale": 32767, "raw_ceiling": 8192}
+# Set again Dec 13, 2026, from the passed real run of 7:00 PM at the 75 % ceiling (`bench --step scale`, plan
+# 4.11's fast square to 75 %: torque 77.2 % on y and 81.1 % on x at 75 %, top g 0.984 / 0.903, periods
+# 105.5 / 103.5 ms; ffb/BENCH.md *Results*). The 25 % record before it: stamp 20261213-174420, raw_ceiling 8192.
+UNITS_CONFIRMED = {"stamp": "20261213-190022", "full_scale": 32767, "raw_ceiling": 24576}
 # The raw fields' own ranges (the generated header's types).
 RAW_RANGE = {"magnitude": (-32768, 32767), "coefficient": (-32768, 32767),
              "saturation": (0, 65535), "period": (1, 0xFFFFFFFF), "duration": (1, 65535)}
