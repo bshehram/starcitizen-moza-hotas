@@ -2597,8 +2597,10 @@ a value changes. A look begun before a change from the page is dropped (that cha
   missing, unreadable, more than 10 s older than the dashboard's clock by its `written` or more than 5 s
   ahead of it, or a `(state, why)` pair the table lacks (`muted`, `off` with `switch`, a why it does not
   know): `known` false, `?`, `unknown`, "The service's status is not known.", never the raw words. One
-  failed open is tried again after 50 ms, and the last good parse covers one unlucky read while its own
-  `written` is within 10 s; a missing file is never covered (the service removes it when it ends).
+  failed open is tried again after 50 ms, and the last good parse covers one unlucky read (an open or
+  read that fails twice, or bytes that are not JSON) while its own `written` is within 10 s; a missing
+  file is never covered (the service removes it when it ends), nor a whole file that breaks a rule,
+  which is not known at once.
 - `enabled` comes from `settings.json` alone: its value (one that is not a bool is false), true when the
   file or the key is absent, null when the file is invalid. `settings` is the dashboard's own reading of
   the file: `ok`, `default` (no file) or `invalid`, by `scffb.settings.load`'s rules (`test_ffb.py`

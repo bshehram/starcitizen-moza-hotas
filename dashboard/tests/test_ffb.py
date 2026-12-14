@@ -1,10 +1,11 @@
 """Plan T693 stage B3b-1: scdash/ffb.py alone (dashboard/STATE.md, "Force feedback").
 
 The status reader (the 10 s rule, 5 s ahead, the one retry, the last good parse kept over one unlucky
-read but never over a missing file), the settings reader held to `scffb.settings.load` on a table of
-files, the block's rules and its word table (every row), the change's arguments (P2) and the writer,
-run for real on temporary folders (`python ffb/scffb.py set`). This file is the only one in the dashboard
-that imports code from `ffb/`. All data is invented; nothing here touches ffb/data/."""
+read but never over a missing file or a whole file that breaks a rule), the settings reader held to
+`scffb.settings.load` on a table of files, the block's rules and its word table (every row), a status's
+numbers outside 0..100 read null, `status.ffb`'s words (`look_words`), the change's arguments (P2) and
+the writer, run for real on temporary folders (`python ffb/scffb.py set`). This file is the only one in
+the dashboard that imports code from `ffb/`. All data is invented; nothing here touches ffb/data/."""
 import json
 import os
 import subprocess
@@ -161,6 +162,30 @@ class ReadStatus(Folder):
         (self.dir / "status.json").unlink()
         self.assertEqual(self.look(last=good), (None, "missing"), "the file gone after a Live: not known (P7)")
 
+    def test_only_a_failed_read_is_covered_never_a_whole_file_that_breaks_a_rule(self):  # review T738, F-A
+        good = status()
+        for data in (b"{half a fi", b"", b"\xff\xfe", b'{"schema": 1, "state": "act'):
+            with self.subTest(torn=data):
+                self.put("status.json", data)
+                self.assertIs(self.look(last=good)[0], good, "bytes that are not JSON (a torn read): covered")
+        with mock.patch.object(ffb.winutil, "open_shared", side_effect=PermissionError(13, "held")):
+            self.assertIs(self.look(last=good)[0], good, "an open that fails twice: covered")
+        broken = [b"[]", b"null", b'"x"', b"17", b"[" * 5000 + b"]" * 5000,
+                  json.dumps(status(state="paused")).encode(), json.dumps(status(state=None)).encode(),
+                  json.dumps(status(schema=2)).encode(), json.dumps(status(schema="1")).encode(),
+                  json.dumps(status(schema=True)).encode(), json.dumps(status(written="2026-12-13 18:00:00Z")).encode(),
+                  json.dumps(status(written=17)).encode(), b"{" + b" " * (ffb.MAX_BYTES + 1) + b"}"]
+        for data in broken:
+            with self.subTest(broken=data[:40]):
+                self.put("status.json", data)
+                self.assertEqual(self.look(last=good), (None, "unreadable"), "whole, and not a status: at once")
+        self.put("status.json", status())
+        with mock.patch.object(ffb, "_read_upto", return_value=b" " * (ffb.MAX_BYTES + 1)):
+            self.assertEqual(self.look(last=good), (None, "unreadable"), "grown past 64 KB after the stat")
+        (self.dir / "status.json").unlink()
+        (self.dir / "status.json").mkdir()
+        self.assertEqual(self.look(last=good), (None, "unreadable"), "not a regular file")
+
 
 # ----------------------------------------------------------------------------- the settings file
 
@@ -243,6 +268,24 @@ class Block(unittest.TestCase):
         self.assertEqual(ffb.block(True, status(master=50), "invalid", None)["master"], 50)
         self.assertIsNone(ffb.block(True, None, "invalid", None)["master"])
 
+    def test_a_statuss_number_outside_0_to_100_is_null_never_clamped(self):  # review T738, M27
+        for value in (150, 100.5, -5, -0.5, 10 ** 400, float("inf"), float("-inf"), float("nan"), True, "70", None):
+            with self.subTest(strength=value):
+                effs = {"gear": {"on": True, "strength": value}}
+                self.assertIsNone(ffb.block(True, status(effects=effs), "ok", {})["effects"][0]["strength"])
+                self.assertIsNone(ffb.block(True, status(effects=effs), "invalid", None)["effects"][0]["strength"])
+                named = {"effects": {"gear": {"strength": 40}}}
+                self.assertEqual(ffb.block(True, status(effects=effs), "ok", named)["effects"][0]["strength"], 40)
+        for value, want in ((0, 0), (100, 100), (0.5, 0.5), (70.0, 70)):
+            with self.subTest(strength=value):
+                effs = {"gear": {"on": True, "strength": value}}
+                got = ffb.block(True, status(effects=effs), "ok", {})["effects"][0]["strength"]
+                self.assertEqual((got, type(got)), (want, type(want)))
+        for value in (150, 100.5, -5, 10 ** 400):
+            with self.subTest(master=value):
+                self.assertEqual(ffb.block(True, status(master=value), "ok", {})["master"], 100, "the default")
+                self.assertIsNone(ffb.block(True, status(master=value), "invalid", None)["master"])
+
     def test_cap(self):
         for cap, want in ((75, 75), (7.6, 7.6), (75.0, 75), (100, 100), (500, None), (0, None), (-1, None),
                           (float("nan"), None), (float("inf"), None), (True, None), ("75", None), (None, None)):
@@ -299,6 +342,28 @@ class Block(unittest.TestCase):
             {"name": "gear", "label": "Gear", "text": "A thunk as the gear moves", "on": None, "strength": None}])
         json.dumps(b, allow_nan=False)
         self.assertEqual(set(b), {"known", "word", "kind", "text", "enabled", "settings", "master", "cap", "effects"})
+
+
+# ------------------------------------------------------------------------------------ status.ffb
+
+class LookWords(unittest.TestCase):  # review T738, M36
+    def test_state_and_why_only_when_they_are_words_the_service_writes(self):
+        self.assertEqual(ffb.look_words(False, status(), "fresh", "ok"),
+                         {"installed": False, "status": None, "state": None, "why": None, "settings": None})
+        self.assertEqual(ffb.look_words(True, status(state="ready", why="not seated"), "fresh", "ok"),
+                         {"installed": True, "status": "fresh", "state": "ready", "why": "not seated", "settings": "ok"})
+        for why in ("", "a" * 32, "sdk file changed"):
+            with self.subTest(why=why):
+                self.assertEqual(ffb.look_words(True, status(why=why), "fresh", "ok")["why"], why)
+        for why in ("a" * 33, "Not seated", "<b>x</b>", "not-seated", "base\nfaults", "x\u00e9", 5, None, ["base"],
+                    {"base": 1}):
+            with self.subTest(why=why):
+                self.assertIsNone(ffb.look_words(True, status(why=why), "fresh", "ok")["why"])
+        for state in ("paused", "Active", 1, None, ["idle"]):
+            with self.subTest(state=state):
+                self.assertIsNone(ffb.look_words(True, status(state=state), "fresh", "ok")["state"])
+        self.assertEqual(ffb.look_words(True, None, "missing", "default"),
+                         {"installed": True, "status": "missing", "state": None, "why": None, "settings": "default"})
 
 
 # ------------------------------------------------------------------------------------ the change

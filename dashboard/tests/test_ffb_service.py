@@ -140,6 +140,51 @@ class Message(FfbCase):
         self.drain(svc)
         self.assertEqual(self.block(svc)["word"], "Live")
 
+    def test_a_whole_status_that_breaks_a_rule_is_not_known_at_once(self):  # review T738, F-A
+        self.install()
+        self.put_status(age=0)
+        svc = self.svc()
+        svc.mono = mono = Mono()
+        svc._ffb_next = 0
+        svc.tick()
+        for kw in ({"state": "paused"}, {"schema": 2}, {"written": "2026-12-13 18:00:00Z"}):
+            with self.subTest(kw=kw):
+                self.put_status(age=0)
+                mono.t += 2.0
+                self.drain(svc)
+                self.assertEqual((self.block(svc)["word"], svc.status()["ffb"]["status"]), ("Live", "fresh"))
+                self.put_status(age=0, **kw)                  # written whole and fresh, and not a status
+                mono.t += 2.0
+                self.drain(svc)
+                self.assertEqual((self.block(svc)["known"], self.block(svc)["word"]), (False, "?"))
+                self.assertEqual((svc.status()["ffb"]["status"], svc.status()["ffb"]["state"]), ("unreadable", None))
+        self.put_status(age=0)
+        mono.t += 2.0
+        self.drain(svc)
+        (self.dir / "status.json").write_bytes(b'{"schema": 1, "state": "act')     # a torn read: still covered
+        mono.t += 2.0
+        self.drain(svc)
+        self.assertEqual((self.block(svc)["word"], svc.status()["ffb"]["status"]), ("Live", "fresh"))
+
+    def test_a_why_outside_the_rule_never_reaches_status_ffb(self):  # review T738, M36
+        self.install()
+        self.put_status(state="ready", why="not seated")
+        svc = self.svc()
+        svc.mono = mono = Mono()
+        svc._ffb_next = 0
+        svc.tick()
+        self.assertEqual(svc.status()["ffb"]["why"], "not seated")
+        for why in ("QQmarkQQ <b>", "qqmarkqq" * 5, 5, ["qqmarkqq"]):
+            with self.subTest(why=why):
+                self.put_status(state="ready", why=why)
+                mono.t += 2.0
+                self.drain(svc)
+                look = svc.status()["ffb"]
+                self.assertEqual((look["status"], look["state"], look["why"]), ("fresh", "ready", None))
+                self.assertEqual(self.block(svc)["word"], "?")
+                self.assertNotIn("markqq", json.dumps(svc.status()).lower())
+                self.assertNotIn("markqq", svc.hub.latest.lower())
+
     def test_the_pace_every_2_s_installed_and_the_check_interval_not(self):
         self.install()
         self.put_status()

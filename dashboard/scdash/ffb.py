@@ -12,7 +12,10 @@ The service (`ffb/scffb/service.py`) keeps three files in its data folder, `ffb/
   `YYYY-MM-DDTHH:MM:SSZ`, more than 10 s older than the wall clock or more than 5 s ahead of it, is not
   known. One failed open (the service replaces the file every 2 s) is tried once more after 50 ms, and
   the last good parse is given back over one unlucky read while its own `written` is within 10 s, so
-  the word never blinks "?". A missing file is never covered that way: the service removed it.
+  the word never blinks "?". An unlucky read is one whose open or read failed twice, or whose bytes are
+  not JSON (a torn read); nothing else is covered that way. Not a missing file (the service removed
+  it), and not a whole file that breaks one of the rules above (not a regular file, over 64 KB, JSON
+  that is not an object, another `schema`, an eighth `state`, a malformed `written`): not known at once.
 - `settings.json`, the switch, the master strength and each effect's `on` and `strength`. `read_settings`
   judges it invalid by exactly `scffb.settings.load`'s rules (a test holds the two together) and keeps
   only what the file names, so a value the file does not hold comes from the status, which says what
@@ -154,14 +157,24 @@ def is_fresh(obj, wall):
     return -AHEAD_SECONDS <= wall - at <= FRESH_SECONDS
 
 
-def _parse_status(data):
-    """The status object from the file's bytes, or None when it is not one this module takes."""
-    if len(data) > MAX_BYTES:
-        return None
+_NOT_JSON = object()        # `_json_of`'s answer for bytes that are not JSON
+
+
+def _json_of(data):
+    """The JSON value of the status file's bytes; _NOT_JSON when they are not UTF-8 JSON (a torn read, a
+    file caught half written: the only bytes `status_look` covers with the last good parse); None when
+    they nest deeper than the parser goes, which no torn read makes (a rule, not covered)."""
     try:
-        obj = json.loads(data.decode("utf-8"))
-    except (ValueError, RecursionError):
+        return json.loads(data.decode("utf-8"))
+    except ValueError:
+        return _NOT_JSON
+    except RecursionError:
         return None
+
+
+def _status_rules(obj):
+    """`obj` when it is a status this module takes, else None: a JSON object whose `schema` is the integer
+    1, whose `state` is one of the seven words and whose `written` is `YYYY-MM-DDTHH:MM:SSZ`."""
     if not isinstance(obj, dict):
         return None
     schema = obj.get("schema")
@@ -177,15 +190,17 @@ def _parse_status(data):
 def status_look(folder, wall, last=None, sleep=time.sleep):
     """(status or None, word): `word` is "fresh" (a status within the 10 s is in use, `last` kept over
     one unlucky read included), "stale" (read, but older than 10 s or ahead by more than 5 s),
-    "missing" or "unreadable". `last` is the previous good parse, given back when this read fails for
-    any reason but a missing file while its own `written` is still fresh."""
+    "missing" or "unreadable". `last` is the previous good parse, given back while its own `written` is
+    still fresh only when the read itself failed: the open or the read raised twice, or the bytes are not
+    JSON (`_json_of`). A missing file, and a whole file that breaks a rule (not a regular file, over
+    64 KB, not a status object by `_status_rules`), read "missing" or "unreadable" at once."""
     path = Path(folder) / STATUS_NAME
     data = None
     for attempt in (0, 1):
         try:
             st = os.lstat(str(path))
             if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
-                break
+                return None, "unreadable"              # a rule, not an unlucky read: never covered
             with winutil.open_shared(path) as fh:
                 data = _read_upto(fh, MAX_BYTES + 1)
             break
@@ -194,10 +209,15 @@ def status_look(folder, wall, last=None, sleep=time.sleep):
         except OSError:
             if attempt == 0:
                 sleep(RETRY_SECONDS)
-    obj = _parse_status(data) if data is not None else None
-    if obj is None:
+    if data is not None and len(data) > MAX_BYTES:
+        return None, "unreadable"                      # grew past 64 KB after the stat: a rule too
+    obj = _json_of(data) if data is not None else _NOT_JSON
+    if obj is _NOT_JSON:                               # the read failed twice, or a torn read
         if isinstance(last, dict) and is_fresh(last, wall):
             return last, "fresh"
+        return None, "unreadable"
+    obj = _status_rules(obj)
+    if obj is None:                                    # whole, and not a status: not known at once
         return None, "unreadable"
     if not is_fresh(obj, wall):
         return None, "stale"
