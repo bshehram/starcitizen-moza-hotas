@@ -28,10 +28,15 @@ invented ones (`dashboard/data/design/keys/data.js`, T788: every name and key in
 - three columns at 1,500 px and more, two under (KY-V22);
 - no text of the block under 12 px at its smallest step, nothing clipped, no sideways scroll (KY-V27);
 - hostile shapes and a name with markup: no block, or the bad part left out, the view drawn, nothing as
-  markup (KY-V28).
+  markup (KY-V28);
+- an item's inputs put in device order before they are cut to six: a controller press tenth in the payload
+  is drawn, a 70th (past the 64 looked at) is not (KY-V18; review T803 F4).
 
-A last test runs a real service and reads `hands` from its payload; it is skipped while the service's part
-(stage K4, `dashboard/scdash/keys.py`) does not exist.
+A last test runs a real service (stage K4) on the band's log with the game's stream and an invented actions
+list in its data folder (test_page_keys.service_scene): its payload read over HTTP (`/api/state`,
+test_service_helpers.state) carries `hands`; seated on Mining the hands are on the rig and no block is drawn;
+on foot on Now the payload's block is the list's foot list, in the order the service sends it, and the page
+draws it as the payload says. The views are picked through the service from a page of its own.
 
 With `HANDS_CAPTURES` naming a folder, the screens are written there under the design's names
 (`e3-foot_<view>_<shape>.png`, `e3-<state>_now_P-on.png`, `e3-maxlift_cargo_P-on.png`,
@@ -52,6 +57,7 @@ import browser_gate
 import scdash_testlib as lib  # noqa: F401  (puts dashboard/ on sys.path)
 import test_page_browser as T
 import test_page_keys as KP
+import test_service_helpers as SH
 
 HERE = Path(__file__).resolve().parent
 FRAMES = KP.FRAMES
@@ -177,6 +183,11 @@ HANDS_FEED = r"""
   };
 })();
 """
+
+# each row of the hands block: its presses, the icon's id and the caps
+PRESSES = r"""Array.from(document.querySelectorAll('#view-host > .hands .ctl__item')).map((r) =>
+  Array.from(r.querySelectorAll('dd .kp')).map((p) => [(p.querySelector(':scope > svg use') || { getAttribute: () => null }).getAttribute('href'),
+    Array.from(p.querySelectorAll(':scope > .kc')).map((c) => c.textContent)]))"""
 
 # the hands block read back: what is drawn of it
 READ = r"""(() => {
@@ -698,22 +709,55 @@ class HandsInTheBrowser(unittest.TestCase):
                 if label == "total negative":
                     self.assertIsNone(r["more"])
 
+    # --- KY-V18: ordered, then cut (review T803 F4: the hands block cut an item's inputs to six first)
+    def test_the_controller_s_press_comes_before_the_cut(self):
+        shape(self.page, "P-off")
+        ten = [kb(["K%d" % i]) for i in range(9)] + [pad(["RB"])]
+        far = [kb(["F%d" % i]) for i in range(69)] + [pad(["LB"])]          # the pad 70th: past the 64 looked at
+        self.show("now", self.model("now"), dict(FOOT, total=2, groups=[{"title": "On the controller",
+                                                                         "items": [X("Ten inputs", ten), X("Seventy inputs", far)]}]))
+        self.no_errors()
+        self.assertEqual(self.page.js(PRESSES), [[["#i-pad", ["RB"]]] + [["#i-kb", ["K%d" % i]] for i in range(5)],
+                                                [["#i-kb", ["F%d" % i]] for i in range(6)]])
 
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class HandsFromTheService(unittest.TestCase):
-    """The service's `hands` reaches the page (stage K4)."""
+    """The service's `hands` reaches the page (stage K4): read over HTTP, then drawn as the payload says."""
 
-    @unittest.skipUnless((HERE.parent / "scdash" / "keys.py").exists(), "the service's keys (stage K4, scdash/keys.py) are not built yet")
     def test_the_payload_carries_hands(self):
-        sc = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=T.RUN_A_PLAN, settings=dict(T.CONTROLS_SHOWN))
+        sc = KP.service_scene()
         sc.start()
-        try:
-            got = json.loads(sc.get("/api/state")) if hasattr(sc, "get") else None
-            if got is None:
-                self.skipTest("this harness has no way to read the payload")
-            self.assertIn("hands", got)
-            self.assertIn(got["hands"]["context"], ("rig", "ground", "tool", "foot", "none"))
-        finally:
-            sc.stop()
+        self.addCleanup(sc.stop)
+        got = SH.first_state(sc.port)                   # the scene's payload: GET /api/state
+        self.assertIn(got["hands"]["context"], ("rig", "ground", "tool", "foot", "none"))
+        edge = T.Edge(T.find_edge())
+        self.addCleanup(edge.close)
+        page = KP.service_page(self, sc, edge)
+        shape(page, "P-off", 3000)                     # room for all of it: the fit drops the later group first on a full Now
+        # seated on Mining: the hands on the rig, every other key null, no block
+        sc.stream.seat(speed=611.0, fuel=0.9964, gear="RETRACTED", power=T._power_all())
+        m = KP.pick(self, page, "mining", "!!m.hands && m.hands.context === 'rig'")
+        self.assertEqual(m["hands"], dict(OFF, context="rig"))
+        self.assertEqual(SH.state(sc.port)["hands"], m["hands"])
+        self.assertIsNone(page.js(READ))
+        # on foot on Now: the list's foot list, the controller's items first, and the page draws it
+        sc.stream.foot()
+        m = KP.pick(self, page, "now", "!!m.hands && m.hands.context === 'foot'")
+        h = m["hands"]
+        self.assertEqual(SH.state(sc.port)["hands"]["context"], "foot")
+        self.assertIn(h["keys"], ("ok", "old"), h)
+        self.assertEqual((h["title"], h["name"], h["head"], h["since_s"], h["total"]), ("On foot", None, None, None, 3))
+        self.assertEqual([(g["title"], [x["what"] for x in g["items"]]) for g in h["groups"]],
+                         [("On the controller", ["Jump", "Firearm - Attack"]), ("Keyboard and mouse only", ["Crouch"])])
+        page.js("(() => { const b = document.querySelector('#view-host > .hands'); if (b) b.style.minHeight = ''; })()")
+        r = page.js(READ)
+        self.assertIsNotNone(r, "the page drew no hands block")
+        self.assertEqual((r["cut"], r["title"], r["old"] is not None), (False, "On foot", h["keys"] == "old"), r)
+        self.assertEqual([(g["title"], [x["what"] for x in g["rows"]]) for g in r["groups"]],
+                         [(g["title"], [x["what"] for x in g["items"]]) for g in h["groups"]], r)
+        self.assertEqual(page.js(PRESSES), [[list(p) for p in KP.drawn_presses(x["inputs"])] for g in h["groups"] for x in g["items"]])
 
 
 if __name__ == "__main__":

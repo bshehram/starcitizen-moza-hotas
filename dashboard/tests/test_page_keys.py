@@ -20,14 +20,24 @@ invented, nothing the user's):
   only where the block at 12 px with its rows past the sixth dropped would not hold its keys (KY-V14);
   Combat in portrait with the terminal on, eleven rows with keys: keys drawn, 12 px, rows dropped (KY-V14);
 - a strip with no key line keeps today's levels (KY-V15);
+- the keys unit dropped by hand in a block drawn whole: the list box, every key line and the "old" note have
+  no box, "keys hidden" has one: the stylesheet's own rule, which no fit reaches (KY-V10; review T803 F3);
+- an action's inputs put in device order before they are cut to six, so a controller press tenth in the
+  payload is drawn (and a 70th, past the 64 looked at, is not), and a list whose `total` is 1e300 says a
+  plain capped "+9998 more" (KY-V2, KY-V9; review T803 F4);
 - hostile shapes and a label with markup: the part is left out, the view drawn, nothing as markup (KY-V28);
   `page.controls` "hide": nothing of it in the document;
 - no text of a new part under 12 px at the 12 px step, nothing clipped, no sideways scroll (KY-V27);
 - `keys` "none" and absent against main's page (its app.js and style.css read from git at BASE and served
-  to a second page through the Fetch domain): every box of the five views in the four shapes (KY-V8).
+  to a second page through the Fetch domain): every box of the five views in the four shapes (KY-V8). A copy
+  with no git (a frozen review copy) skips it with a reason that says KY-V8 was NOT checked; `KEYS_MAIN_GIT`
+  naming a git directory that holds BASE (the main checkout's `.git`) lets it run there. Only this test
+  reads the variable, as `git --git-dir`: never set GIT_DIR for the suite (review T803 F2).
 
-A last test runs a real service and reads `controls.keys` from its payload; it is skipped while the
-service's keys (stage K4, `dashboard/scdash/keys.py`) do not exist.
+A last test runs a real service (stage K4) on the band's log with the game's stream, its data folder given an
+invented actions list (test_keys.a_list) where the service reads the keys: Mining is picked through the
+service from a page of its own (TRK_FEED would answer the POST in the page), the stream seated once the page
+has drawn, and every key line and list row the page draws is what the payload's `controls` says.
 
 With `KEYS_CAPTURES` naming a folder, the crowded scenes and the states write their captures there under the
 design's names (`e12_<view>_<shape>.png`, `e1-states_P-on.png`, `e1-states12_P-on.png`,
@@ -41,16 +51,21 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import browser_gate
 import scdash_testlib as lib  # noqa: F401  (puts dashboard/ on sys.path)
+import test_keys as TK
 import test_page_browser as T
+from scdash import actions as actionslib
 
 HERE = Path(__file__).resolve().parent
 BASE = "a647275"                      # main when stage P1 began
+MAIN_GIT_ENV = "KEYS_MAIN_GIT"         # a git directory holding BASE, read by KeysNoneDrawAsMain alone (review T803 F2)
 FRAMES = {"P-on": (1080, 1920, "on"), "P-off": (1080, 1920, "off"), "L-on": (1920, 1080, "on"), "L-off": (1920, 1080, "off")}
 VIEWS = ("travel", "mining", "salvage", "combat", "cargo")
 # the design's view regions (fit-table.txt, T788): height by view and shape
@@ -238,6 +253,23 @@ KEEPS = r"""
   return over;
 })()
 """
+# KY-V10 (review T803 F3): what has a box of the list, the key lines, the "old" note and "keys hidden", with the
+# keys unit drawn and then dropped by hand (its class put back as it was); `was` whether the fit had dropped it
+UNIT_CUT = r"""
+(() => {
+  const ctl = document.querySelector('#view-host > .blk.ctl'), unit = ctl.querySelector(':scope > .ctl__keysunit');
+  const n = (sel) => Array.from(ctl.querySelectorAll(sel)).filter((e) => e.getClientRects().length > 0).length;
+  const read = () => ({ extra: n(':scope > .ctl__extra'), rows: n(':scope > .ctl__extra .ctl__item'),
+                        kl: n(':scope > .ctl__list > .ctl__item > .kl'), old: n('.ctl__old'), nokeys: n('.ctl__nokeys') });
+  const was = unit.classList.contains('is-cut');
+  unit.classList.remove('is-cut');
+  const drawn = read();
+  unit.classList.add('is-cut');
+  const cut = read();
+  unit.classList.toggle('is-cut', was);
+  return { was: was, drawn: drawn, cut: cut };
+})()
+"""
 # the colors of every press, and the text and line tokens' own colors (KY-V3: no other color)
 COLORS = r"""
 (() => {
@@ -293,11 +325,25 @@ HIDE = r"""(() => { const g = window.__trk, e = g.edit;
 
 
 def git_blob(path):
+    """`path` at BASE: from the git directory KEYS_MAIN_GIT names (`git --git-dir`, never GIT_DIR in the
+    environment), else from the repo this file is in. None when neither has it."""
+    gd = os.environ.get(MAIN_GIT_ENV)
+    cmd = ["git"] + (["--git-dir", gd] if gd else []) + ["show", "%s:%s" % (BASE, path)]
     try:
-        r = subprocess.run(["git", "show", "%s:%s" % (BASE, path)], cwd=str(HERE), capture_output=True, timeout=30)
+        r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 and r.stdout else None
+
+
+def main_page():
+    """Main's app.js and style.css at BASE, or a skip that says plainly what was not checked."""
+    js, css = git_blob("dashboard/web/app.js"), git_blob("dashboard/web/style.css")
+    if not js or not css:
+        raise unittest.SkipTest("KY-V8 was NOT checked: commit %s is not at hand (a copy with no .git), so main's page "
+                                "cannot be read; set %s to a git directory that holds it (the main checkout's .git)"
+                                % (BASE, MAIN_GIT_ENV))
+    return js, css
 
 
 def region(page, frame, want):
@@ -676,6 +722,39 @@ class KeysInTheBrowser(unittest.TestCase):
         self.page.js("window.__trk.show('travel', %s, null)" % json.dumps(tv))      # the setting as the service sends it again
         time.sleep(0.4)
 
+    # --- KY-V10: the list goes with the keys unit, by the stylesheet alone (review T803 F3: the fit never shows
+    # it, as it re-adds the list's rows at no cost once the unit is dropped; this drops the unit by hand)
+    def test_the_list_goes_with_the_keys_unit(self):
+        tv = self.models["travel"]
+        region(self.page, "P-off", 3000)
+        self.show("travel", with_controls(tv, keyed(tv["controls"], "old")))
+        self.no_errors()
+        r = self.page.js(UNIT_CUT)
+        self.assertEqual(r["was"], False, "the block is drawn whole in a 3,000 px region")
+        self.assertEqual((r["drawn"]["extra"], r["drawn"]["rows"], r["drawn"]["old"], r["drawn"]["nokeys"]), (1, 16, 1, 0), r)
+        self.assertGreater(r["drawn"]["kl"], 0, r)
+        self.assertEqual(r["cut"], {"extra": 0, "rows": 0, "kl": 0, "old": 0, "nokeys": 1}, r)
+
+    # --- KY-V2, KY-V9: ordered, then cut; a plain capped "+N more" (review T803 F4)
+    def test_the_controller_s_press_comes_before_the_cut(self):
+        tv = self.models["travel"]
+        region(self.page, "P-off", 3000)
+        ten = [kb(["K%d" % i]) for i in range(9)] + [pad(["RB"])]
+        far = [kb(["F%d" % i]) for i in range(69)] + [pad(["LB"])]          # the pad 70th: past the 64 looked at
+        c = {"mode": "combat", "title": "Many inputs", "keys": "ok",
+             "items": [I("Trigger", "Ten inputs", [P("Ten inputs", [A("Ten inputs", copy.deepcopy(ten))])]),
+                       I("Rocker", "Seventy inputs", [P("Seventy inputs", [A("Seventy inputs", copy.deepcopy(far))])])],
+             "extra": {"title": "Keyboard and mouse only", "total": 1e300, "items": [X("Ten inputs", copy.deepcopy(ten))]}}
+        self.show("travel", with_controls(tv, c))
+        self.no_errors()
+        want = [("#i-pad", ["RB"])] + [("#i-kb", ["K%d" % i]) for i in range(5)]
+        rows = self.page.js(ROWS)
+        self.assertEqual([(p["dev"], p["caps"]) for p in rows[0]["groups"][0]["presses"]], want)
+        self.assertEqual([(p["dev"], p["caps"]) for p in rows[1]["groups"][0]["presses"]], [("#i-kb", ["F%d" % i]) for i in range(6)])
+        li = self.page.js(LIST)
+        self.assertEqual([(p["dev"], p["caps"]) for p in li["rows"][0]["presses"]], want)
+        self.assertEqual((li["more"], li["moreShown"]), ("+9998 more in the rig reference", True))
+
     # --- KY-V27
     def test_nothing_under_12_px_nothing_clipped(self):
         for frame in FRAMES:
@@ -704,9 +783,7 @@ class KeysNoneDrawAsMain(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.old_js, cls.old_css = git_blob("dashboard/web/app.js"), git_blob("dashboard/web/style.css")
-        if not cls.old_js or not cls.old_css:
-            raise unittest.SkipTest("no git with commit %s at hand: main's page cannot be read" % BASE)
+        cls.old_js, cls.old_css = main_page()
         cls.band = None
         cls.edge = T.Edge(T.find_edge())
         cls.addClassCleanup(cls.edge.close)
@@ -755,29 +832,119 @@ class KeysNoneDrawAsMain(unittest.TestCase):
                         self.assertEqual(self.drawing(self.new, view, frame, m), old)
 
 
+class MainPageFromGit(unittest.TestCase):
+    """Review T803 F2: KY-V8 reads main's page from git; a copy with no .git skips it saying KY-V8 was not
+    checked, and KEYS_MAIN_GIT (this test's alone, as `git --git-dir`) lets such a copy read it."""
+
+    def setUp(self):
+        self.copy = Path(tempfile.mkdtemp(prefix="scdash-keys-"))      # a folder in no repo, as a frozen copy is
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.copy, ignore_errors=True))
+
+    def test_a_copy_with_no_git_says_ky_v8_was_not_checked(self):
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch(__name__ + ".HERE", self.copy):
+            os.environ.pop(MAIN_GIT_ENV, None)
+            with self.assertRaises(unittest.SkipTest) as cm:
+                main_page()
+        self.assertIn("KY-V8 was NOT checked", str(cm.exception))
+        self.assertIn(MAIN_GIT_ENV, str(cm.exception))
+
+    def test_keys_main_git_names_the_git_directory(self):
+        r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=str(HERE),
+                           capture_output=True, text=True, timeout=30)
+        git = os.environ.get(MAIN_GIT_ENV) or (r.stdout.strip() if r.returncode == 0 else "")
+        if not git:
+            self.skipTest("no git directory at hand to read %s from (set %s)" % (BASE, MAIN_GIT_ENV))
+        with mock.patch.dict(os.environ, {MAIN_GIT_ENV: git}), mock.patch(__name__ + ".HERE", self.copy):
+            try:
+                js, css = main_page()
+            except unittest.SkipTest as e:
+                self.fail("%s was not used: %s" % (MAIN_GIT_ENV, e))
+        self.assertIn(b"function drawBlocks", js)
+        self.assertNotIn(b"ctl__keysunit", css)               # main's page before stage P1
+        with mock.patch.dict(os.environ, {MAIN_GIT_ENV: str(self.copy)}):
+            self.assertIsNone(git_blob("dashboard/web/app.js"), "the variable wins over the repo this file is in")
+        self.assertNotIn("GIT_DIR", os.environ)
+
+
+def service_scene():
+    """The band's log on a real service with the game's stream (not started), its data folder given an invented
+    actions list (test_keys.a_list: every key and name invented) where the service reads the keys."""
+    sc = T.Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=T.RUN_A_PLAN, stream=True, settings=dict(T.CONTROLS_SHOWN))
+    path = actionslib.list_path(sc.inst.data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(TK.a_list(extra_n=3))
+    return sc
+
+
+SEEN = "window.__edit = (p) => { window.__seen = p; return p; };"
+
+
+def service_page(test, sc, edge):
+    """A page on `sc` that keeps the last message (EDIT, `window.__seen`) and leaves its POSTs to the service."""
+    page = edge.new_page(sc.url, before=(T.GUARD, T.EDIT, SEEN))
+    test.addCleanup(page.close)
+    if not page.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__seen", 20):
+        raise AssertionError("the page drew nothing")
+    return page
+
+
+def pick(test, page, view, ready):
+    """`view` picked through the service, and the page's message once `ready` (JS over `b`, the board, and `m`, the
+    message) holds."""
+    a = page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": view}))
+    test.assertTrue(a.get("ok"), a)
+    if not page.wait("(() => { const m = window.__seen, b = m.board; return b.view.name === %s && (%s); })()" % (json.dumps(view), ready), 20):
+        raise AssertionError("no %s view as asked: %s" % (view, page.js("JSON.stringify({view: window.__seen.board.view, hands: window.__seen.hands})")))
+    time.sleep(0.4)
+    return page.js("window.__seen")
+
+
+def drawn_presses(inputs):
+    """What the page draws of an action's inputs (KY-V2): controller, keyboard, mouse, each device's in the
+    payload's order, then six; a removed binding draws no cap, and none when nothing was replaced."""
+    out = []
+    for d in ("pad", "kb", "mouse"):
+        for x in inputs or []:
+            if x.get("dev") != d:
+                continue
+            if x.get("cleared"):
+                if x.get("was"):
+                    out.append(("#i-" + d, []))
+            elif x.get("parts"):
+                out.append(("#i-" + d, list(x["parts"])[:4]))
+    return out[:6]
+
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class KeysFromTheService(unittest.TestCase):
-    """The service's `controls.keys` reaches the page as the payload says (stage K4)."""
+    """The service's `controls.keys` reaches the page as the payload says (stage K4): Mining picked through the
+    service, the stream seated once the page has drawn, and every key line and list row drawn as the payload's
+    `controls` says (the list's inputs for the strip's own actions)."""
 
-    @unittest.skipUnless((HERE.parent / "scdash" / "keys.py").exists(), "the service's keys (stage K4, scdash/keys.py) are not built yet")
-    @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
     def test_the_service_s_keys_are_drawn(self):
+        sc = service_scene()
+        sc.start()
+        self.addCleanup(sc.stop)
         edge = T.Edge(T.find_edge())
         self.addCleanup(edge.close)
-        holder = type("H", (), {"addClassCleanup": staticmethod(self.addCleanup)})
-        holder.band = None
-        page = band_page(holder, edge, (T.GUARD, T.TRK_FEED))
-        a = page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": "mining"}))
-        self.assertTrue(a.get("ok"), a)
-        self.assertTrue(page.wait("(() => { const b = JSON.parse(window.__trk.last).board; return b.view.name === 'mining' && !!b.model.controls; })()", 20))
-        c = page.js("JSON.parse(window.__trk.last).board.model.controls")
-        self.assertIn(c.get("keys"), ("ok", "old", "none"), c)
-        drawn = page.js("document.querySelectorAll('#view-host .ctl .kl').length")
-        if c["keys"] == "none":
-            self.assertEqual(drawn, 0)
-        else:
-            self.assertEqual(drawn > 0 or page.js("!!document.querySelector('#view-host .ctl__keysunit.is-cut')"),
-                             any(a.get("inputs") for x in c["items"] for p in (x.get("parts") or []) for a in p["actions"]))
+        page = service_page(self, sc, edge)
+        region(page, "P-off", 3000)
+        sc.stream.seat(speed=611.0, fuel=0.9964, gear="RETRACTED", power=T._power_all())
+        m = pick(self, page, "mining", "!!b.model && !!b.model.controls && !!m.hands && m.hands.context === 'rig'")
+        c = m["board"]["model"]["controls"]
+        self.assertIn(c.get("keys"), ("ok", "old"), c)
+        want = [[drawn_presses(a.get("inputs")) for p in (x.get("parts") or [])[:3] for a in p["actions"][:3] if drawn_presses(a.get("inputs"))]
+                for x in c["items"]]
+        self.assertTrue(any(want), "the invented list gives the strip's actions their inputs: %s" % c["items"])
+        self.assertFalse(page.js("!!document.querySelector('#view-host .ctl__keysunit.is-cut')"), "the keys drawn in a 3,000 px region")
+        rows = page.js(ROWS)
+        self.assertEqual([[[(p["dev"], p["caps"]) for p in g["presses"]] for g in r["groups"]] for r in rows], want)
+        li = page.js(LIST)
+        self.assertTrue(c.get("extra") and c["extra"]["items"], c.get("extra"))
+        self.assertEqual([(r["what"], [(p["dev"], p["caps"]) for p in r["presses"]]) for r in li["rows"]],
+                         [(x["what"], drawn_presses(x["inputs"])) for x in c["extra"]["items"][:16] if drawn_presses(x["inputs"])])
+        self.assertEqual(page.js("window.__seen.board.model.controls.keys === 'old'"), page.js("!!document.querySelector('#view-host .ctl__old')"))
 
 
 if __name__ == "__main__":

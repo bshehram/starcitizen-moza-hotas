@@ -2877,10 +2877,10 @@ press, labeled by the action's label when its part has more than one action, els
 the item has more than one part. A press is `keyPress(input)` (`.kp`: the `dev`'s icon `#i-pad`, `#i-kb`
 or `#i-mouse` from the sprite, one `.kc` cap per word joined by "+", the tag; `.kp--yours` with "was" and
 dashed `.kc--old` caps for a changed key, `.kp--cleared` with "removed" for a cleared one, nothing for a
-cleared one that replaced nothing; `.kp__tag--shared` boxed); `keyPresses(inputs)` orders a list
-controller, keyboard, mouse, and `keyLine(inputs)` makes one group of them (the keyboard-only list's rows,
+cleared one that replaced nothing; `.kp__tag--shared` boxed); `keyPresses(inputs)` looks at the first `KEYS_SCAN` (64) inputs, orders them
+controller, keyboard, mouse, and then keeps `KEYS_MAX.inputs` (six; ordered first, so a controller press late in the payload is drawn: review T803 F4; the hands block passes its items' inputs the same way), and `keyLine(inputs)` makes one group of them (the keyboard-only list's rows,
 and stages P2 and P3). The keyboard-only list (`keysList`, `.ctl__extra`, its own "+N more" scope, a
-sub-head `h3.ctl__sub` with "+N more in the rig reference") sits under the rows, in two columns, three in
+sub-head `h3.ctl__sub` with "+N more in the rig reference") (N at most `KEYS_MORE_MAX`, 9,999, plus the rows the fit drops: an absurd `total` prints a plain figure) sits under the rows, in two columns, three in
 a view region 1,500 px wide or more. Each new part is drawn in a guard of its own and only from the
 payload's shape (a malformed part is left out, the row and the block still drawn); `KEYS_MAX` bounds what
 is drawn. With `keys` "none", absent or unknown the block is the one drawn before. **The fit's levels**
@@ -2893,7 +2893,7 @@ key line; while it is dropped the stylesheet hides every key line, the list and 
 so the fit's second pass cannot leave a sub-head alone. `fit()` is unchanged. A keyed row wraps only while
 its line is drawn, and its job keeps the box it has without the line (KY-V7). Tests:
 `tests/test_page_keys.py` (the fifteen row states, the list, the crowded scenes of the five views in the
-four shapes at the design's regions, hostile shapes, `keys` none and absent against main's page; about
+four shapes at the design's regions, hostile shapes, `keys` none and absent against main's page; that test reads main's page from git (commit a647275) and, in a copy with no `.git`, skips saying KY-V8 was NOT checked; `KEYS_MAIN_GIT` naming a git directory (the main checkout's `.git`) lets it run there, read by that test alone as `git --git-dir` (never set GIT_DIR for the suite); the real-service test `KeysFromTheService` (and `test_page_hands.HandsFromTheService`) runs a service with an invented actions list in its data folder and picks views from a page of its own, since TRK_FEED answers POST /api/view in the page; about
 6 min); captures of the built page in the git-ignored `data/design/keys/built/`.
 
 **The hands block (plan T781 stage P2, Dec 14; DECISIONS VW-58).** With "Rig controls" on and the

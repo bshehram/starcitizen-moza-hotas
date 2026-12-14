@@ -55,6 +55,12 @@
   // what is drawn of the payload at most (more is cut, not an error): list rows, parts of a row, actions
   // of a part, inputs of an action, words of a press, entries of `was`
   const KEYS_MAX = Object.freeze({ list: 16, parts: 3, actions: 3, inputs: 6, words: 4, was: 4 });
+  // An action's inputs looked at, at most, before they are put in device order and cut to KEYS_MAX.inputs
+  // (review T803 F4: cut first, a controller press past the sixth input was the one lost); a bound, so a
+  // hostile payload stays cheap. A list's "+N more" says at most KEYS_MORE_MAX (an absurd `total`, 1e300,
+  // would print "+1e+300 more").
+  const KEYS_SCAN = 64;
+  const KEYS_MORE_MAX = 9999;
   const KEY_DEVS = ["pad", "kb", "mouse"];   // the drawn order, everywhere: controller, keyboard, mouse (D3)
   // The hands block (plan T781 §4.11 surface 4, stage P2; DECISIONS VW-58): the controller's and the
   // keyboard's controls while the hands are off the rig (`hands.context` one of HANDS_CONTEXTS). On the
@@ -1576,12 +1582,15 @@
              changed && was.length ? h("span", "kp__was", "was", was.map((w) => keyCaps(w, true))) : null);
   }
   /* An action's inputs as presses, controller, keyboard, mouse, each device's in the payload's order
-     (KY-V2); each press in a guard of its own. */
+     (KY-V2), then the first KEYS_MAX.inputs of them: ordered first, so a controller press late in the
+     payload is drawn and a keyboard one goes (review T803 F4). Each press in a guard of its own; the
+     first KEYS_SCAN inputs looked at. */
   function keyPresses(inputs) {
     if (!Array.isArray(inputs)) return [];
-    const xs = inputs.slice(0, KEYS_MAX.inputs), out = [];
+    const xs = inputs.slice(0, KEYS_SCAN), out = [];
     for (const d of KEY_DEVS) {
       for (const x of xs) {
+        if (out.length >= KEYS_MAX.inputs) return out;
         if (!x || x.dev !== d) continue;
         const p = guarded("key press", () => keyPress(x));
         if (p) out.push(p);
@@ -1631,7 +1640,7 @@
       if (row) rows.push(row);
     }
     if (!rows.length) return null;
-    const more = moreLine("span", "ctl__more", "below", Math.max(0, Math.floor(e.total) - rows.length));
+    const more = moreLine("span", "ctl__more", "below", Math.max(0, Math.min(Math.floor(e.total), KEYS_MORE_MAX) - rows.length));
     more.dataset.word = "in the rig reference";
     writeMoreOne(more);
     const box = h("div", "ctl__extra", h("h3", "ctl__sub cap", h("span", "", e.title), more), h("dl", "ctl__list", rows));
@@ -1697,7 +1706,7 @@
         for (const x of g.items) {
           if (rows + items.length >= HANDS_MAX.rows) break;
           if (!x || typeof x !== "object" || !handsText(x.what) || !Array.isArray(x.inputs)) continue;
-          items.push({ what: x.what, inputs: x.inputs.slice(0, KEYS_MAX.inputs) });
+          items.push({ what: x.what, inputs: x.inputs.slice(0, KEYS_SCAN) });   // keyPresses orders, then cuts (T803 F4)
         }
         if (!items.length) continue;
         rows += items.length;
