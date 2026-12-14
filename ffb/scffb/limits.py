@@ -12,7 +12,11 @@ that patches one sees every user follow it.
 # about 3:56 PM): a quarter of full torque, raw 8,192, about 7 N (1.6 lbf) at the grip by plan 4.7's
 # estimate. It moves only together with moza.RAW_CEILING (a test pins the two) and SPRING_CAP_PCT,
 # a code change on the user's word, after the bench (plan A4, 4.7 W3, W7).
-HARD_CAP_PCT = 25.0
+# Raised to 75.0 on the user's word after their first flight (Dec 13, about 6:12 PM: "it does not
+# feel strong at all, we should go full max"; then 75 % of torque, about 21 N at the grip). SPRING_CAP_PCT
+# stays 10.0 until the spring's saturation unit is measured (plan 4.7 W4): 30.0 would pass moza's
+# SATURATION_CEILING of raw 2,500.
+HARD_CAP_PCT = 75.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
 # outlive the service by more than this (R3). SC FFB uses 600 [ref: SC FFB].

@@ -126,7 +126,7 @@ PERIOD_RAW_PER_MS = 1
 # with HARD_CAP_PCT, on the user's word (8192 since the user's answer to N2, Dec 13, about 3:56 PM:
 # 25 % of full torque, about 7 N at the grip by plan 4.7's estimate); a test pins the two together,
 # so either one raised alone raises nothing.
-RAW_CEILING = 8192
+RAW_CEILING = 24576     # 75 % of full torque since Dec 13, about 6:12 PM (the user's word; was 8192, 25 %)
 # A saturation's raw limit in size (plan 4.7 W3): unchanged at 2500 because a saturation's unit is not
 # measured (if it is 10000, raw 2,500 is already a quarter of full torque).
 SATURATION_CEILING = 2500
@@ -141,7 +141,8 @@ COEFFICIENT_CEILING = 10000
 # passed real `scale` run with a period on both axes and `found` "32767" (ffb/BENCH.md quotes it); a
 # change of the ceiling sets it back to None in the same commit. Set Dec 13, 2026, from the passed
 # real run of 5:44 PM (`bench --step period`, carrying the 5:07 PM ladder; ffb/BENCH.md *Results*).
-UNITS_CONFIRMED = {"stamp": "20261213-174420", "full_scale": 32767, "raw_ceiling": 8192}
+UNITS_CONFIRMED = None   # set back by the ceiling's change to 75 % (Dec 13, about 6:12 PM) until a passed
+# real `scale` at it; the 25 % record was {"stamp": "20261213-174420", "full_scale": 32767, "raw_ceiling": 8192}
 # The raw fields' own ranges (the generated header's types).
 RAW_RANGE = {"magnitude": (-32768, 32767), "coefficient": (-32768, 32767),
              "saturation": (0, 65535), "period": (1, 0xFFFFFFFF), "duration": (1, 65535)}

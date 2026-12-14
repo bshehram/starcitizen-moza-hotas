@@ -38,17 +38,17 @@ SLOT = {"boost": 1, "gear": 2, "vtol": 3, "touchdown": 4, "countermeasure": 5, "
 STIFF_SLOTS = {"x": 7, "y": 8}
 
 # --- boost (R21): while boost_engaged is true, continuous -------------------------------------
-BOOST_PCT, BOOST_PERIOD_MS = 20.0, 50         # raw 6,553; 20 Hz (the user's 'near the cap', Dec 13 6:10 PM)
+BOOST_PCT, BOOST_PERIOD_MS = 60.0, 50         # raw 19,660; 20 Hz (near the 75 % cap, Dec 13 ~6:12 PM)
 
 # --- gear and vtol (R22, R23): once at each change into one of the four states ----------------
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
-THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 22.0, 50, 100, 300    # raw 7,209 (near the cap)
+THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 66.0, 50, 100, 300    # raw 21,626 (near the 75 % cap)
 
 # --- touchdown (R24): learned rest height per ship class --------------------------------------
 TD_TOL = 0.15                  # m: "within" the rest height
 TD_SINK = 0.3                  # m/s: the least sink rate that bumps
 TD_SINK_FULL = 5.0             # m/s: the sink rate of the largest bump
-TD_PCT = (10.0, 24.0)          # the bump at TD_SINK and at TD_SINK_FULL, linear between (raw
+TD_PCT = (30.0, 72.0)          # the bump at TD_SINK and at TD_SINK_FULL, linear between (raw
                                # 786 and 1,999)
 TD_ARM_M = 1.0                 # m above the rest height that arms it
 TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is the rest height
@@ -60,7 +60,7 @@ REST_MAX_M = 50.0              # a learned height outside 0 to this is not kept 
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 # --- countermeasure (R25): a count lower by 1 to 8 -------------------------------------------
-CM_PCT, CM_PERIOD_MS, CM_MS = 22.0, 60, 60     # raw 7,209 (near the cap)
+CM_PCT, CM_PERIOD_MS, CM_MS = 66.0, 60, 60     # raw 21,626 (near the 75 % cap)
 CM_GAP_MS = 150                # launches inside this count as one; also the one-shot's min gap
 CM_MAX_DROP = 8
 CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
