@@ -133,8 +133,11 @@ at `LIVE\user\client\0\controls\mappings`.
   whole suite included. If its guard fires, no browser starts again until I say so. The page has
   to look right on screen, so browser tests are part of dashboard work.
 - **The rig is for ships only.** On foot and in ground vehicles I use an Xbox controller on the
-  game's stock layout, so on-foot and ground bindings would be clutter. The few entries in those
-  actionmaps are clears of stock defaults, and they stay.
+  game's stock layout, so on-foot and ground bindings for the rig would be clutter. The few entries
+  in those actionmaps are clears of stock defaults, and they stay. **One exception, my word of
+  2026-12-14:** `MOZA.xml` also carries a small trial block of Xbox controller bindings for the
+  hand-held tractor beam (MaxLift, multi-tool), because the stock pad has no rotate and its push and
+  pull share overloaded bumpers. The rest of the controller stays stock.
 - **The dashboard runs in portrait.** I use it on the 15.6" side monitor turned upright, a
   1080x1920 page, so every dashboard design, measurement and capture is made for portrait first,
   and landscape is kept working (`dashboard/DECISIONS.md` PG-9).
