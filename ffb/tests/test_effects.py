@@ -123,7 +123,8 @@ class Touchdown(unittest.TestCase):
         want = low + (2.0 - effects.TD_SINK) / (effects.TD_SINK_FULL - effects.TD_SINK) * (high - low)
         self.assertEqual(got[0].args[:3], (4, "square", "y"))
         self.assertAlmostEqual(got[0].args[3], want, places=9)
-        self.assertEqual(got[0].args[4:], (effects.TD_PERIOD_MS, effects.TD_MS))
+        # A sink of 2.0 m/s is the "firm" band of 13.16.4's three shapes (RW7: 80 ms x 160 ms).
+        self.assertEqual(got[0].args[4:], (80, 160))
         self.assertEqual(r.governor.effects_state.learned(), {fx.CLASS_A: fx.REST})
 
     def test_R24_the_bump_grows_with_the_sink_rate_to_its_top(self):

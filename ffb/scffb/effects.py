@@ -1,6 +1,13 @@
 """Pure: Inputs now and before, the rig's state, the effects' own state and the settings -> the
 wanted commands (plan T693 section 5.5, R21 to R28, and section 13.4: the fourteen effects, R57,
-R58).
+R58; section 13.10: mining and salvage; section 13.16: the cues, the tunnel and the ground rush,
+RW2 to RW7).
+
+Section 13.16 (stage E7b): eleven cues share the one cue slot, 24, through `choose` (at most one
+a snapshot, none while the last plays, a loser dropped and listed in `State.dropped`, never late);
+the tunnel's bed borrows thrust's slot 9 and switches thrust and stiffness off while it is open;
+the ground-rush alarm borrows gunfire's slot 12 and switches gunfire off while it is on; the
+ping, found on the rig in `rig_wanted`, is the one cue chosen on the tick clock.
 
 One function per effect. `wanted` runs them all once per new snapshot (a new `Inputs.seq`); read
 again for the same snapshot it hands back the continuous commands only, so a one-shot is asked for
@@ -39,7 +46,10 @@ from . import limits
 # yes of Dec 13, about 6:52 PM, to 13.10.11's question): twenty-one.
 EFFECTS = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
            "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
-           "engines", "laser", "module", "tool_mode", "jettison", "beam", "tractor", "ping")
+           "engines", "laser", "module", "tool_mode", "jettison", "beam", "tractor", "ping",
+           # section 13.16.4's twelve more in its table's order (`ping` is its #31, above):
+           "tunnel", "proximity", "ground_rush", "autopilot", "shields", "master_mode", "power",
+           "air_edge", "liftoff", "boost_ready", "switch", "fuel")
 
 EVENT, CADENCE, BED = 0, 1, 2
 
@@ -180,6 +190,9 @@ TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS, TRACTOR_GAP_MS = 70.0, 80, 160, 400
 # every knob place. Its shape is the lead's (Dec 13, about 6:55 PM): sine at the slowest period
 # limits.PERIOD_MS allows, two whole periods; tuned later with the rest (13.9).
 PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS = 70.0, 200, 400, 1000
+# Since section 13.16 (stage E7b) the ping is a cue on the cue slot (below), its gap kept by its rule
+# (PING_GAP_MS), with the power plant and the sensors powered; its shape stays the lead's (Dec 13,
+# about 7:10 PM: "keep the ping at sine 200 ms x 400 ms").
 # The buttons, js1 unless named: the laser's type switch (the rocker center), the three module
 # slots, the salvage heads' modifier, the MTQ's A1 (jettison), the tractor's throw, the ping.
 LASER_TYPE, MODULES, SALVAGE_MODIFIER, JETTISON, TRACTOR_THROW, PING = 24, (12, 13, 14), 11, 1, 2, 20
@@ -189,6 +202,67 @@ SALVAGE_TOGGLES = {"focused": ("ab6", 1), "left": ("mtq", 2), "right": ("mtq", 3
 BELIEF_BUTTONS = dict(laser=("ab6", TRIGGER), **SALVAGE_TOGGLES)
 BELIEFS = tuple(BELIEF_BUTTONS)
 FIELD_BELIEFS = ("disintegrate", "fracture")      # the structural tools: `beam` at its field rate
+
+# --- section 13.16: the cues, the tunnel and the ground rush (stage E7b) ----------------------
+# A cue is a short event on the one cue slot (X1). At most one starts per snapshot, by priority (1
+# first; ties by the effect's name), and none while `State.cue_busy` (a time) is later than the
+# snapshot's: a loser is dropped, never played late. Each rule keeps its own gap in
+# `State.cue_t`; a cue's Command carries `min_gap_ms` None (13.16.5 rule 5).
+CUE_SLOT = 24
+CUE_PCT = 70.0
+CUE_MARGIN_S = 0.05            # cue_busy = the start + the cue's length + this (rule 3)
+# why -> (effect, priority, axis, wave, period_ms, length_ms), as section 13.16.4's table.
+CUES = {"tunnel entry": ("tunnel", 1, "y", "square", 120, 240),
+        "tunnel exit": ("tunnel", 1, "y", "square", 150, 150),
+        "shields down": ("shields", 2, "x", "square", 80, 240),
+        "proximity major": ("proximity", 3, "x", "square", 25, 50),
+        "fuel quarter": ("fuel", 4, "y", "square", 200, 400),
+        "fuel tenth": ("fuel", 4, "y", "square", 200, 400),
+        "autopilot": ("autopilot", 5, "y", "sine", 80, 240),
+        "to nav": ("master_mode", 6, "y", "sine", 60, 180),
+        "to scm": ("master_mode", 6, "y", "square", 25, 100),
+        "shields up": ("shields", 7, "x", "sine", 25, 100),
+        "air edge": ("air_edge", 8, "x", "sine", 45, 90),
+        "power on": ("power", 9, "y", "sine", 150, 450),
+        "proximity": ("proximity", 10, "x", "sine", 30, 30),
+        "liftoff": ("liftoff", 11, "y", "sine", 80, 80),
+        "boost ready": ("boost_ready", 12, "y", "sine", 20, 40),
+        "ping": ("ping", 13, "x", "sine", PING_PERIOD_MS, PING_MS),
+        "lights": ("switch", 14, "y", "sine", 20, 20),
+        "night vision": ("switch", 14, "y", "sine", 20, 20)}
+# The gaps each rule keeps (s), by the key it marks in State.cue_t.
+CUE_GAP_S = {"proximity": 3.0, "proximity major": 1.5, "shields up": 2.0, "shields down": 2.0,
+             "master_mode": 1.0, "power": 3.0, "air_edge": 3.0, "liftoff": 3.0,
+             "ping": PING_GAP_MS / 1000.0, "switch": 0.3}
+MINOR, MAJOR = ("MINOR_ON", "MINOR_FLASHING"), ("MAJOR_ON", "MAJOR_FLASHING")
+# tunnel (#21): opens at g_force >= TUNNEL_G in NAV, airborne, the speed known; v0 follows the
+# speed for TUNNEL_ARM_S, then is fixed; closes after TUNNEL_MOVED_N snapshots running with the
+# speed more than TUNNEL_MOVED_MPS from v0 (or not known): with the exit cue when open
+# TUNNEL_EXIT_AFTER_S or more, else silently; silently at TUNNEL_MAX_S, at the settle window, or
+# with g_force not known for over TUNNEL_G_LOST_S.
+TUNNEL_G, TUNNEL_ARM_S, TUNNEL_MOVED_MPS, TUNNEL_MOVED_N = 150.0, 0.5, 0.5, 3
+TUNNEL_EXIT_AFTER_S, TUNNEL_MAX_S, TUNNEL_G_LOST_S = 20.0, 150.0, 1.0
+# The bed: slot 9 (thrust's, X2), x, sine, a bed from TUNNEL_ARM_S after the opening; size
+# TUNNEL_PCT x clamp((Gt - TUNNEL_G_FLOOR) / (TUNNEL_G_FULL - TUNNEL_G_FLOOR), 0, 1), Gt the G
+# clamped to 0..TUNNEL_G_MAX and low-passed over TUNNEL_G_TAU_S, a filter of its own that starts
+# from 0 at the opening (13.16.4 does not say where it starts: from 0, the quiet choice).
+TUNNEL_PCT, TUNNEL_PERIOD_MS = 70.0, 65
+TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 80.0, 0.3, 5.0, 45.0
+# ground_rush (#23): on while airborne, the radar altitude over 0, the sink over RUSH_SINK_ON and
+# under RUSH_TIME_ON_S from the ground; off when for RUSH_CLEAR_S any of: the sink under
+# RUSH_SINK_OFF, over RUSH_TIME_OFF_S from the ground, a reading not known, landed. Slot 12
+# (gunfire's, X2), y, square, a cadence refreshed while on.
+RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
+RUSH_PCT, RUSH_PERIOD_MS = 70.0, 35
+AP_WINDOW_S = 0.3              # autopilot (#24): both were true at most this long ago
+MASTER_SEEN_S = 1.0            # master_mode (#26): the last known word seen at most this long ago
+AIR_STEP, AIR_THIN, AIR_SPEED_MPS, AIR_LOOKBACK = 0.4, 0.02, 3.0, 4      # air_edge (#28)
+BOOST_ARM_BELOW, BOOST_FULL = 0.5, 0.995           # boost_ready (#30)
+FUEL_MARKS = ((0.25, "fuel quarter"), (0.10, "fuel tenth"))     # fuel (#33) ...
+FUEL_MAX_FALL = 0.05                                            # ... fallen by less than this
+# touchdown's three shapes by `worst` (13.16.4's last paragraph, X6): (from m/s, period, length, why)
+TD_SHAPES = ((5.0, 100, 300, "touchdown hard"), (2.0, 80, 160, "touchdown firm"),
+             (0.0, TD_PERIOD_MS, TD_MS, "touchdown"))
 
 
 def _periodic(effect, wave, axis, magnitude, period_ms, duration_ms, continuous, gap, why, rank,
@@ -249,6 +323,27 @@ class State:
         self.jettison_since = None     # the tick time of the press of the hold under way
         self.jettison_done = False     # its thump is played (or recorded) for this hold
         self.ping_armed = False        # js1 20 pressed while live and not yet released
+        # Section 13.16.6. `tunnel` None or {"since", "v0", "moved"}; `tunnel_g` the bed's own
+        # filtered G; `rush_on` the ground-rush alarm; `cue_busy` the time the cue slot is free
+        # again; `cue_t` {gap key: the time its rule last gave a candidate}; `dropped` the cues the
+        # chooser dropped on this tick, [{"effect", "why"}], cleared by each call of `wanted` (the
+        # service logs them, "sent": false).
+        self.tunnel = None
+        self.tunnel_g = 0.0
+        self.tunnel_g_t = None
+        self.tunnel_g_lost = None      # since when g_force is not known inside a tunnel
+        self.rush_on = False
+        self.rush_clear_since = None
+        self.cue_busy = 0.0
+        self.cue_pending = None        # the length (ms) of a cue chosen at this snapshot, moved
+                                       # onto the tick clock by `rig_wanted`
+        self.cue_t = {}
+        self.dropped = []
+        self.ifcs_on_t = None          # the last snapshot with ESP and G-safe both true
+        self.ap_armed = False
+        self.master_known = None       # (the last "SCM" or "NAV", when it was last seen)
+        self.density = deque(maxlen=AIR_LOOKBACK)
+        self.boost_armed = False
 
     def learn(self, cls, height):
         """Keep a rest height: a class name of [A-Za-z0-9_]{1,64} and a finite height from 0 to
@@ -352,8 +447,10 @@ def touchdown(inputs, previous, state):
         return None
     low, high = TD_PCT
     share = (min(worst, TD_SINK_FULL) - TD_SINK) / (TD_SINK_FULL - TD_SINK)
-    return _event("touchdown", "square", "y", low + share * (high - low), TD_PERIOD_MS, TD_MS,
-                  TD_GAP_MS, "touchdown")
+    # The shape by `worst` (13.16.4, X6): under 2 m/s as built, 2 to under 5 firm, 5 or more hard.
+    _from, period, length, why = next(s for s in TD_SHAPES if worst >= s[0])
+    return _event("touchdown", "square", "y", low + share * (high - low), period, length,
+                  TD_GAP_MS, why)
 
 
 def countermeasure(inputs, previous, state):
@@ -448,8 +545,9 @@ def quantum_exit(inputs, previous, state):
 
 # --- the continuous effects -------------------------------------------------------------------
 def thrust(inputs, state):
+    """Not wanted while a tunnel is open (X3): the load is still worked out, for the trace."""
     share = _over(load(inputs, state))
-    if share is None:
+    if share is None or state.tunnel is not None:
         return None
     return _bed("thrust", "sine", "x", THRUST_PCT * share, THRUST_PERIOD_MS, "thrust")
 
@@ -492,9 +590,10 @@ def quantum_spool(inputs, state):
 def stiffness(inputs, state):
     """Two springs (x and y) while the load is over LOAD_MIN: coefficient 0 at LOAD_MIN to 100 at
     a load of 1.0. The governor scales the coefficient and the saturation by strength and master,
-    caps the saturation at SPRING_CAP_PCT and limits the coefficient's slew (G3, R18)."""
+    caps the saturation at SPRING_CAP_PCT and limits the coefficient's slew (G3, R18). Not wanted
+    while a tunnel is open (X3)."""
     share = _over(load(inputs, state))
-    if share is None:
+    if share is None or state.tunnel is not None:
         return []
     saturation = limits.SPRING_CAP_PCT if STIFF_SATURATION_PCT is None else STIFF_SATURATION_PCT
     return [Command("stiffness", STIFF_SLOTS[axis], "spring", None, axis, saturation,
@@ -511,27 +610,286 @@ def _on(settings, name):
     return settings is None or settings.effect(setting_name(name)).on
 
 
+# --- section 13.16: the tunnel, the ground rush and the cue rules ------------------------------
+def _get(inputs, name):
+    """A field of section 13.16.6 (E7a adds them to model.Inputs); None when not known or absent
+    (an Inputs from before them)."""
+    return None if inputs is None else getattr(inputs, name, None)
+
+
+def _gap_ok(state, key, t):
+    last = state.cue_t.get(key)
+    return last is None or t - last >= CUE_GAP_S[key] - HOLD_EPS_S
+
+
+def tunnel(inputs, state, settling):
+    """Keeps the tunnel (13.16.4 #21) and its bed's filtered G; returns "tunnel entry",
+    "tunnel exit" or None. Never opens in the settle window, and an open one closes there
+    silently. At every close the shared filtered G of section 13.4 is set to 0 (so thrust and
+    stiffness come back from the ship's own G, not the tunnel's)."""
+    t, g, v = inputs.t, inputs.g_force, inputs.speed_mps
+    tun = state.tunnel
+    if tun is None:
+        if settling or g is None or g < TUNNEL_G or inputs.master != "NAV" \
+                or inputs.landed is not False or v is None:
+            return None
+        state.tunnel = {"since": t, "v0": v, "moved": 0}
+        state.tunnel_g, state.tunnel_g_t, state.tunnel_g_lost = 0.0, t, None
+        return "tunnel entry"
+    age, close, word = t - tun["since"], False, None
+    if settling or age >= TUNNEL_MAX_S - HOLD_EPS_S:
+        close = True
+    elif g is None:
+        state.tunnel_g_lost = t if state.tunnel_g_lost is None else state.tunnel_g_lost
+        close = t - state.tunnel_g_lost > TUNNEL_G_LOST_S + HOLD_EPS_S
+    else:
+        state.tunnel_g_lost = None
+    if not close:
+        if age < TUNNEL_ARM_S - HOLD_EPS_S and v is not None:
+            tun["v0"] = v                          # follows the newest reading for 0.5 s
+        moved = v is None or abs(v - tun["v0"]) > TUNNEL_MOVED_MPS
+        tun["moved"] = tun["moved"] + 1 if moved else 0
+        if tun["moved"] >= TUNNEL_MOVED_N:
+            close = True
+            word = "tunnel exit" if age >= TUNNEL_EXIT_AFTER_S - HOLD_EPS_S else None
+    if close:
+        state.tunnel, state.tunnel_g, state.tunnel_g_t, state.tunnel_g_lost = None, 0.0, None, None
+        state.g_filtered = 0.0
+        return word
+    if g is not None:
+        gt = min(max(g, 0.0), TUNNEL_G_MAX)
+        if state.tunnel_g_t is not None and t > state.tunnel_g_t:
+            k = 1.0 - math.exp(-(t - state.tunnel_g_t) / TUNNEL_G_TAU_S)
+            state.tunnel_g += (gt - state.tunnel_g) * k
+        state.tunnel_g_t = t
+    return None
+
+
+def tunnel_bed(inputs, state):
+    """The tunnel's bed on thrust's slot from TUNNEL_ARM_S after the opening (X2)."""
+    tun = state.tunnel
+    if tun is None or inputs.t - tun["since"] < TUNNEL_ARM_S - HOLD_EPS_S:
+        return None
+    share = (state.tunnel_g - TUNNEL_G_FLOOR) / (TUNNEL_G_FULL - TUNNEL_G_FLOOR)
+    size = TUNNEL_PCT * min(1.0, max(0.0, share))
+    if size <= 0:
+        return None
+    return _periodic("tunnel", "sine", "x", size, TUNNEL_PERIOD_MS, limits.MAX_LIFE_MS, True,
+                     None, "tunnel", BED, slot=SLOT["thrust"])
+
+
+def ground_rush(inputs, state, settling):
+    """Keeps the alarm (13.16.4 #23) and returns its cadence while it is on; off in the settle
+    window."""
+    landed, alt, vs = inputs.landed, inputs.radar_altitude_m, inputs.vertical_speed_mps
+    sink = None if vs is None else -vs
+    if settling:
+        state.rush_on, state.rush_clear_since = False, None
+        return None
+    if not state.rush_on:
+        state.rush_clear_since = None
+        state.rush_on = landed is False and alt is not None and alt > 0 and sink is not None \
+            and sink > RUSH_SINK_ON and alt / sink < RUSH_TIME_ON_S
+    else:
+        clear = landed is not False or alt is None or sink is None or sink < RUSH_SINK_OFF \
+            or alt / sink > RUSH_TIME_OFF_S
+        if not clear:
+            state.rush_clear_since = None
+        else:
+            if state.rush_clear_since is None:
+                state.rush_clear_since = inputs.t
+            if inputs.t - state.rush_clear_since >= RUSH_CLEAR_S - HOLD_EPS_S:
+                state.rush_on, state.rush_clear_since = False, None
+    if not state.rush_on:
+        return None
+    return _periodic("ground_rush", "square", "y", RUSH_PCT, RUSH_PERIOD_MS, limits.MAX_LIFE_MS,
+                     True, None, "ground rush", CADENCE, slot=SLOT["gunfire"])
+
+
+# Each cue rule: (inputs, previous, state) -> (why, the gap keys it marks) or None. A rule keeps
+# its own memory (arming, the last known word) whether or not its cue plays; the gap keys are
+# marked by `wanted` for every candidate outside the settle window, played or dropped (rule 4).
+def _proximity(inputs, previous, state):
+    now, before, t = _get(inputs, "warn_prox"), _get(previous, "warn_prox"), inputs.t
+    if inputs.landed is not False:
+        return None
+    if now in MAJOR and (before == "NOMINAL" or before in MINOR) \
+            and _gap_ok(state, "proximity major", t):
+        return "proximity major", ("proximity", "proximity major")
+    if now in MINOR and before == "NOMINAL" and _gap_ok(state, "proximity", t):
+        return "proximity", ("proximity",)
+    return None
+
+
+def _autopilot(inputs, previous, state):
+    esp, safe, t = _get(inputs, "esp"), _get(inputs, "g_safe"), inputs.t
+    if esp is True and safe is True:
+        state.ifcs_on_t, state.ap_armed = t, True
+        return None
+    if not (esp is False and safe is False and state.ap_armed):
+        return None
+    state.ap_armed = False                         # once per falling, played or not
+    if state.ifcs_on_t is None or t - state.ifcs_on_t > AP_WINDOW_S + HOLD_EPS_S:
+        return None
+    if inputs.power_engines is not True or _get(previous, "power_engines") is not True \
+            or _get(inputs, "power_powerplants") is not True or inputs.landed is not False:
+        return None
+    if inputs.jump is True and inputs.gear != "DEPLOYED":
+        return None
+    return "autopilot", ()
+
+
+def _shields(inputs, previous, state):
+    now, before, t = _get(inputs, "warn_shld"), _get(previous, "warn_shld"), inputs.t
+    if before in MAJOR and now == "NOMINAL" and _get(inputs, "power_shields") is True \
+            and _gap_ok(state, "shields up", t):
+        return "shields up", ("shields up",)
+    if before == "NOMINAL" and now in MAJOR and _get(previous, "power_shields") is True \
+            and _gap_ok(state, "shields down", t):
+        return "shields down", ("shields down",)
+    return None
+
+
+def _master_mode(inputs, previous, state):
+    word, t, known, out = inputs.master, inputs.t, state.master_known, None
+    if word not in ("SCM", "NAV"):
+        return None
+    if known is not None and word != known[0] and t - known[1] <= MASTER_SEEN_S + HOLD_EPS_S \
+            and _gap_ok(state, "master_mode", t):
+        out = ("to nav" if word == "NAV" else "to scm"), ("master_mode",)
+    state.master_known = (word, t)
+    return out
+
+
+def _power(inputs, previous, state):
+    if _get(previous, "power_powerplants") is False and _get(inputs, "power_powerplants") is True \
+            and _gap_ok(state, "power", inputs.t):
+        return "power on", ("power",)
+    return None
+
+
+def _air_edge(inputs, previous, state):
+    d, speed, out = inputs.atmospheric_density, inputs.speed_mps, None
+    if d is not None and inputs.landed is False and speed is not None and speed >= AIR_SPEED_MPS \
+            and _gap_ok(state, "air_edge", inputs.t):
+        for old in state.density:
+            if old is not None and abs(d - old) >= AIR_STEP - 1e-9 and min(d, old) <= AIR_THIN:
+                out = "air edge", ("air_edge",)
+                break
+    state.density.append(d)
+    return out
+
+
+def _liftoff(inputs, previous, state):
+    if _get(previous, "landed") is True and inputs.landed is False \
+            and inputs.power_engines is True and _gap_ok(state, "liftoff", inputs.t):
+        return "liftoff", ("liftoff",)
+    return None
+
+
+def _boost_ready(inputs, previous, state):
+    r = _get(inputs, "boost_reserves")
+    if r is not None and r < BOOST_ARM_BELOW:
+        state.boost_armed = True
+        return None
+    if state.boost_armed and r is not None and r >= BOOST_FULL - 1e-9 \
+            and inputs.boost_engaged is False:
+        state.boost_armed = False
+        return "boost ready", ()
+    return None
+
+
+def _switch(inputs, previous, state):
+    for name, why in (("lights_on", "lights"), ("lamp", "night vision")):
+        now, before = _get(inputs, name), _get(previous, name)
+        if isinstance(now, bool) and isinstance(before, bool) and now != before:
+            return (why, ("switch",)) if _gap_ok(state, "switch", inputs.t) else None
+    return None
+
+
+def _fuel(inputs, previous, state):
+    now, before = _get(inputs, "fuel_hydrogen"), _get(previous, "fuel_hydrogen")
+    if now is None or before is None or not 0 <= before - now < FUEL_MAX_FALL:
+        return None
+    for mark, why in FUEL_MARKS:
+        if before > mark >= now:
+            return why, ()
+    return None
+
+
+CUE_RULES = (_proximity, _autopilot, _shields, _master_mode, _power, _air_edge, _liftoff,
+             _boost_ready, _switch, _fuel)
+
+
+def _cue(why):
+    effect, _priority, axis, wave, period, length = CUES[why]
+    return _periodic(effect, wave, axis, CUE_PCT, period, length, False, None, why, EVENT,
+                     slot=CUE_SLOT)
+
+
+def choose(state, candidates, t, settings=None):
+    """Section 13.16.5's chooser: `candidates` [(why, gap keys)] of one snapshot (or one tick, for
+    the ping) at time `t`. Marks each candidate's gap keys at `t`; drops one whose effect is off in
+    settings (not logged: the user switched it off); then, unless `state.cue_busy` is later than
+    `t`, starts the one of lowest priority (ties: the effect's name) and sets `cue_busy` to `t` +
+    its length + CUE_MARGIN_S; every other is appended to `state.dropped`. Returns the Command, or
+    None."""
+    for _why, keys in candidates:
+        for key in keys:
+            state.cue_t[key] = t
+    live = sorted((CUES[why][1], CUES[why][0], why) for why, _k in candidates
+                  if _on(settings, CUES[why][0]))
+    if not live:
+        return None
+    winner = None if state.cue_busy > t + 1e-9 else live[0]
+    for item in live:
+        if item is not winner:
+            state.dropped.append({"effect": item[1], "why": item[2]})
+    if winner is None:
+        return None
+    length = CUES[winner[2]][5]
+    state.cue_busy = t + length / 1000.0 + CUE_MARGIN_S
+    state.cue_pending = length
+    return _cue(winner[2])
+
+
 def wanted(inputs, previous, state, settings=None):
-    """The commands wanted at this snapshot: the one-shots it fires (none in the settle window)
-    and every continuous effect live now. Effects off in `settings` still record what they see,
-    so turning one on fires nothing old."""
+    """The commands wanted at this snapshot: the one-shots it fires (none in the settle window),
+    at most one cue (section 13.16.5) and every continuous effect live now. Effects off in
+    `settings` still record what they see, so turning one on fires nothing old. Each call starts
+    the tick's choosing: `state.dropped` is emptied."""
+    state.dropped = []
     if inputs is None:
         return []
     if state.seq is not None and inputs.seq == state.seq:
         return list(state.continuous)
     state.seq = inputs.seq
+    state.cue_pending = None
     appeared = inputs.in_vehicle is True and (previous is None or previous.in_vehicle is not True)
     if appeared or inputs.entity_changed is True:
         state.settle_until = inputs.t + limits.SETTLE_S
         state.settle_count += 1
     settling = state.settle_until is not None and inputs.t < state.settle_until
+    candidates = []
+    word = tunnel(inputs, state, settling)         # before thrust and stiffness read the load
+    if word is not None:
+        candidates.append((word, ()))
     out = []
     for fn in ONE_SHOTS:
         cmd = fn(inputs, previous, state)
         if cmd is not None and not settling and _on(settings, cmd.effect):
             out.append(cmd)
+    for rule in CUE_RULES:
+        got = rule(inputs, previous, state)
+        if got is not None:
+            candidates.append(got)
+    if candidates and not settling:
+        cue = choose(state, candidates, inputs.t, settings)
+        if cue is not None:
+            out.append(cue)
     continuous = [thrust(inputs, state), boost(inputs, state), buffet(inputs, state),
-                  quantum_spool(inputs, state)] + stiffness(inputs, state)
+                  quantum_spool(inputs, state), tunnel_bed(inputs, state),
+                  ground_rush(inputs, state, settling)] + stiffness(inputs, state)
     state.continuous = [c for c in continuous if c is not None and _on(settings, c.effect)]
     return out + state.continuous
 
@@ -729,8 +1087,15 @@ def tools_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     if salvage and TRACTOR_THROW in ab6:
         add(_event("tractor", "square", "x", TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS,
                    TRACTOR_GAP_MS, "tractor throw"))
-    if ping:
-        add(_event("ping", "sine", "x", PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS, "ping"))
+    # The ping (13.16.4 #31): a cue, with the power plant and the sensors powered and its own gap,
+    # through the chooser on the tick clock (13.16.5 rule 6).
+    clock = now if now is not None else inputs.t
+    if ping and _get(inputs, "power_sensors") is True \
+            and _get(inputs, "power_powerplants") is True and _gap_ok(state, "ping", clock):
+        cue = choose(state, [("ping", ("ping",))], clock, settings)
+        state.cue_pending = None                   # chosen on the tick clock already
+        if cue is not None:
+            out.append(cue)
     return out
 
 
@@ -742,7 +1107,16 @@ def rig_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     `power_weapons` true, `weapons_ready` true) and a missile_launch event on a tick whose presses
     hold button 2 while the fire mode is missiles, `master` SCM and `power_weapons` true (not in the
     settle window). Off in settings, it still tracks the fire mode. Then keeps the six beliefs and
-    adds what `tools_wanted` returns (section 13.10)."""
+    adds what `tools_wanted` returns (section 13.10). Gunfire is not wanted while the ground-rush
+    alarm has its slot (13.16.4 #23, with `ground_rush` on in settings).
+
+    A cue `wanted` chose at this tick's snapshot has its `cue_busy` moved onto this tick's clock
+    (`now` + its length + CUE_MARGIN_S, when later): the governor plays it now, and a snapshot is
+    never handed to it before it arrived, so the next cue cannot start inside this one whatever
+    the snapshot's age."""
+    if state.cue_pending is not None and now is not None:
+        state.cue_busy = max(state.cue_busy, now + state.cue_pending / 1000.0 + CUE_MARGIN_S)
+    state.cue_pending = None
     mode = _fire_mode(rig, knob, state)
     tools = tools_wanted(rig, knob, inputs, state, settings, now, live)
     if inputs is None or rig is None:
@@ -750,7 +1124,8 @@ def rig_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
     held, pressed = rig.ab6_held, rig.ab6_pressed
     armed = inputs.master == "SCM" and inputs.power_weapons is True
     out = []
-    if held is not None and TRIGGER in held and mode == "guns" and armed \
+    alarm = state.rush_on and _on(settings, "ground_rush")
+    if held is not None and TRIGGER in held and mode == "guns" and armed and not alarm \
             and inputs.weapons_ready is True and _on(settings, "gunfire"):
         second = TRIGGER_2 in held
         out.append(_periodic("gunfire", "square", "y", GUN_PCT,

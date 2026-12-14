@@ -17,6 +17,9 @@ FOURTEEN = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_laun
             "engines")
 TOOLS = ("laser", "module", "tool_mode", "jettison", "beam", "tractor")
 PING = "ping"
+# Plan section 13.16.4's wider set in its table's order, without its `ping` (the one above).
+WIDER = ("tunnel", "proximity", "ground_rush", "autopilot", "shields", "master_mode", "power",
+         "air_edge", "liftoff", "boost_ready", "switch", "fuel")
 
 
 class Settings(unittest.TestCase):
@@ -180,8 +183,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(S.to_obj(S.DEFAULTS)["schema"], 1)
 
     def test_R69_the_six_and_the_ping_with_their_defaults(self):
-        self.assertEqual(S.NAMES, FOURTEEN + TOOLS + (PING,))
-        self.assertEqual(len(set(S.NAMES)), 21)
+        self.assertEqual(S.NAMES[:21], FOURTEEN + TOOLS + (PING,))
         self.assertEqual(S.DEFAULT_OFF, ("tractor",))
         self.assertEqual(S.SCHEMA, 1)
         for name in TOOLS + (PING,):
@@ -197,9 +199,75 @@ class Settings(unittest.TestCase):
         self.assertEqual(S.load(self.path), (S.DEFAULTS, "ok"))
 
     def test_R69_effects_py_names_the_same_effects_in_the_same_order(self):
-        if not set(TOOLS) <= set(tl.effects.EFFECTS):
-            self.skipTest("effects.EFFECTS gains the six with part A of stage E5")
+        if not set(WIDER) <= set(tl.effects.EFFECTS):
+            self.skipTest("effects.EFFECTS gains section 13.16's effects with stage E7b")
         self.assertEqual(tuple(tl.effects.EFFECTS), S.NAMES)
+
+    # --- plan section 13.16.6: the thirteen of the wider set (RW8) ------------------------------
+
+    def test_RW8_the_thirteen_follow_the_twenty_one_ping_once(self):
+        self.assertEqual(S.NAMES, FOURTEEN + TOOLS + (PING,) + WIDER)
+        self.assertEqual(len(S.NAMES), 33)
+        self.assertEqual(len(set(S.NAMES)), 33)
+        self.assertEqual(S.NAMES.count("ping"), 1)
+        thirteen = ("tunnel", "proximity", "ground_rush", "autopilot", "shields", "master_mode",
+                    "power", "air_edge", "liftoff", "boost_ready", "ping", "switch", "fuel")
+        self.assertTrue(set(thirteen) <= set(S.NAMES))           # 13.16.6's list, every one
+        self.assertEqual(S.SCHEMA, 1)
+        self.assertEqual(S.DEFAULT_OFF, ("tractor",))
+
+    def test_RW8_the_thirteen_default_on_at_100(self):
+        for name in WIDER + (PING,):
+            self.assertEqual(S.DEFAULTS.effect(name), S.EffectSetting(True, 100.0), name)
+        obj = S.to_obj(S.DEFAULTS)
+        self.assertEqual(obj["schema"], 1)
+        self.assertEqual(list(obj["effects"]), list(S.NAMES))
+        for name in WIDER:
+            self.assertEqual(obj["effects"][name], {"on": True, "strength": 100}, name)
+        S.save(self.path, S.DEFAULTS)
+        self.assertEqual(S.load(self.path), (S.DEFAULTS, "ok"))
+
+    def test_RW8_a_file_without_the_thirteen_reads_with_their_defaults(self):
+        # A file written with section 13.10's twenty-one (as E5 wrote it), each changed from its
+        # default so a read that dropped them would show; and a file with no `tunnel` at all.
+        old = FOURTEEN + TOOLS + (PING,)
+        self.write({"schema": 1, "enabled": True, "master": 80,
+                    "effects": {n: {"on": False, "strength": 40} for n in old}})
+        got, word = S.load(self.path)
+        self.assertEqual((word, got.unknown, got.master, got.enabled), ("ok", 0, 80.0, True))
+        for name in old:
+            self.assertEqual(got.effect(name), S.EffectSetting(False, 40.0), name)
+        for name in WIDER:
+            self.assertEqual(got.effect(name), S.EffectSetting(True, 100.0), name)
+        self.write({"schema": 1, "effects": {"proximity": {"on": False, "strength": 20}}})
+        got, word = S.load(self.path)
+        self.assertEqual((word, got.enabled), ("ok", True))
+        self.assertEqual(got.effect("tunnel"), S.EffectSetting(True, 100.0))
+        self.assertEqual(got.effect("proximity"), S.EffectSetting(False, 20.0))
+
+    def test_RW8_each_new_key_is_read_clamped_and_saved_like_the_old_ones(self):
+        self.write({"effects": {"tunnel": {"on": True, "strength": 250},
+                                "proximity": {"on": 1}, "ground_rush": {"strength": -3},
+                                "autopilot": {"on": "true", "strength": "70"},
+                                "shields": {"on": False, "strength": 12.5},
+                                "fuel": {"strength": 55, "x": 1},
+                                "switch": {"on": None}, "tunnels": {}}})
+        got, word = S.load(self.path)
+        self.assertEqual(word, "ok")
+        self.assertEqual(got.effect("tunnel"), S.EffectSetting(True, 100.0))       # clamped
+        self.assertEqual(got.effect("proximity"), S.EffectSetting(False, 100.0))   # 1 is not true
+        self.assertEqual(got.effect("ground_rush"), S.EffectSetting(True, 0.0))
+        self.assertEqual(got.effect("autopilot"), S.EffectSetting(False, 100.0))
+        self.assertEqual(got.effect("shields"), S.EffectSetting(False, 12.5))
+        self.assertEqual(got.effect("fuel"), S.EffectSetting(True, 55.0))
+        self.assertEqual(got.effect("switch"), S.EffectSetting(False, 100.0))      # null is off
+        self.assertEqual(got.unknown, 2)                                           # "x", "tunnels"
+        S.save(self.path, got)
+        again, word = S.load(self.path)
+        self.assertEqual((again, word), (got._replace(unknown=0), "ok"))
+        saved = json.loads(self.path.read_text(encoding="utf-8"))["effects"]
+        self.assertEqual(saved["tunnel"], {"on": True, "strength": 100})
+        self.assertEqual(saved["shields"], {"on": False, "strength": 12.5})
 
     def test_R69_a_file_without_the_new_keys_reads_with_their_defaults(self):
         # A file written with section 13.4's fourteen (as E1 and E2 wrote it), each changed from

@@ -87,10 +87,10 @@ class Shapes(unittest.TestCase):
     """R66, R67, R69 (part A): the table of 13.10.4, the slots, the constants, the State."""
 
     def test_R69_twenty_one_effects_and_slots_18_to_24(self):
-        self.assertEqual(effects.EFFECTS[14:], ("laser", "module", "tool_mode", "jettison",
-                                                 "beam", "tractor", "ping"))
-        self.assertEqual(len(effects.EFFECTS), 21)
-        self.assertEqual({n: effects.SLOT[n] for n in effects.EFFECTS[14:]},
+        self.assertEqual(effects.EFFECTS[14:21], ("laser", "module", "tool_mode", "jettison",
+                                                   "beam", "tractor", "ping"))
+        self.assertEqual(len(effects.EFFECTS), 33)          # 13.16's twelve follow (E7b)
+        self.assertEqual({n: effects.SLOT[n] for n in effects.EFFECTS[14:21]},
                          {"laser": 18, "beam": 19, "module": 20, "tool_mode": 21, "jettison": 22,
                           "tractor": 23, "ping": 24})
         for slot in range(18, 25):
@@ -159,7 +159,8 @@ class Shapes(unittest.TestCase):
                 "tool mode": (21, "y", "square", 40, 40, 0, 150),
                 "jettison": (22, "y", "square", 100, 200, 0, 1000),
                 "tractor throw": (23, "x", "square", 80, 160, 0, 400),
-                "ping": (24, "x", "sine", 200, 400, 0, 1000)}
+                "ping": (24, "x", "sine", 200, 400, 0, None)}   # a cue since E7b: its gap
+                                                                # is its rule's (13.16.5 rule 5)
         seen = {}
         m = Tool(MINE)
         for c in m.tap() + m.tap(12) + m.tap(24) + m.hold(8, 1, "mtq") + m.tap(20):
@@ -573,6 +574,8 @@ class Presses(unittest.TestCase):
             self.assertEqual(whys(t.tick(pressed=(20,), held={20})), [], knob)
             self.assertEqual(whys(t.ticks(10, held={20})), [], knob)
             self.assertEqual(whys(t.tick()), ["ping"], knob)
+            self.assertEqual(whys(t.tap(20)), [], knob)               # inside its 1.0 s gap
+            t.ticks(20)                                               # 1.0 s on
             self.assertEqual(whys(t.tap(20)), ["ping"], knob)         # inside one read
             self.assertEqual(whys(t.ticks(5)), [], knob)
 

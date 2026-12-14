@@ -49,7 +49,10 @@ filters its size, not q); since section 13.10.6 `knob`, the governor's resolved 
 null when not seen; `flags.knob` is the held detent buttons), and `tools`, the mining and salvage
 firing beliefs (`effects.State.tools`, section 13.10.5) as `{"laser": bool, "beams": [the salvage
 beliefs that are on], "power": the power lever with FULL as 1 or null, "why": the word of the
-newest change among the six or null}`, or null when the effects keep none;
+newest change among the six or null}`, or null when the effects keep none; since section
+13.16.6 the eleven new Inputs fields (in `inputs`, as every field of `model.FIELDS`) and, beside
+`load` and `q`, `tunnel` (true while the effects hold a tunnel open, `effects.State.tunnel` not
+null), `tunnel_g` (the tunnel bed's filtered G, `.tunnel_g`, or null) and `rush` (`.rush_on`);
 and, on every tick while the state is `active`, a line `{"t", "stick", "torque"}`: the AB6's X and
 Y (0 to 1, null for one not readable) and the newest motor torque reading per axis, which the
 service asks of the base (`Governor.torque()`) only with `--trace`, at most every TORQUE_S, while
@@ -57,11 +60,18 @@ service asks of the base (`Governor.torque()`) only with `--trace`, at most ever
 fields, still reads (`inputs_from_trace`) and replays. A replay runs with the knob on its first
 detent whatever the trace's `knob` says (as before section 13.10).
 
-**status.json's `effects`** list every name of `settings.NAMES` (the twenty-one: section 13.4's
-fourteen, section 13.10.4's six and the radar ping), each with its `on`, `strength`, `playing`
-and `last`. The effect log's `why` is the Command's own word, written when it is one of WHY_RE's
-(the mining and salvage effects': `laser`, `module`, `tool mode`, `jettison`, `beam scrape`,
-`beam field`, `tractor throw`; the ping's `ping`).
+**status.json's `effects`** list every name of `settings.NAMES` (the thirty-three: section 13.4's
+fourteen, section 13.10.4's six, the radar ping, and section 13.16.4's twelve others), each with
+its `on`, `strength`, `playing` and `last`. The effect log's `why` is the Command's own word,
+written when it is one of WHY_RE's (the mining and salvage effects': `laser`, `module`, `tool
+mode`, `jettison`, `beam scrape`, `beam field`, `tractor throw`; the ping's `ping`; section
+13.16.6's words, `tunnel entry` to `touchdown hard`). A `start` line of a command the governor
+sent carries `"sent": true`. Since section 13.16.5 a cue the effects' chooser dropped
+(`effects.State.dropped`, a list of `{"effect", "why"}` that this service empties once it has
+read it) is a `start` line too, with `"sent": false`, the axis, magnitude and length null, and its
+why followed by " (dropped)", the one suffix WHY_RE lets through; it is not counted as a start in
+status.json's `last`. An `end` line carries no `sent`, and a line written before section 13.16
+none at all.
 Every word written is a fixed word or a schema enum name: never an exception's text, a path, a
 process id or a field of a snapshot outside `model.Inputs`. The process's own CPU seconds are in
 the log at each state change and at the end (R34 is measured from them).
@@ -106,7 +116,10 @@ REPLAY_TAIL_S = 1.0
 DRY_KEEP_CALLS = 1000           # the dry FakeBase's record is cut to this many calls
 
 LOCK, STOP, STATUS, SETTINGS, LEARNED = "lock", "stop", "status.json", "settings.json", "learned.json"
-WHY_RE = re.compile(r"[A-Za-z0-9_ ]{0,64}")
+# A fixed word, or a schema enum name; the one suffix " (dropped)" is allowed for the effect log's
+# line of a cue the chooser dropped (plan section 13.16.5), and nothing else with a parenthesis.
+DROPPED = " (dropped)"
+WHY_RE = re.compile(r"[A-Za-z0-9_ ]{0,64}(?: \(dropped\))?")
 INVALID_LINE = ("scffb: the settings file is not valid; nothing was changed "
                 "(deleting it gives the defaults)")
 # The trace's `tools` (plan section 13.10.6): the six firing beliefs of section 13.10.5, the mining
@@ -435,10 +448,14 @@ def trace_line(inputs, state, why, flags, rig=None, effects_state=None, knob=Non
     """One trace line: the model's Inputs (its fields only), the state, the flags, and since plan
     section 13.6 the rig's part (`trace_rig`), the effects' fire mode and load, and `q`; since
     section 13.10.6 `knob`, the governor's resolved knob (1 to 5, or None when not seen), and the
-    tools' beliefs (`trace_tools`)."""
+    tools' beliefs (`trace_tools`); since section 13.16.6 `tunnel` (whether the effects hold a
+    tunnel open: `effects.State.tunnel` is not None), `tunnel_g` (the tunnel bed's filtered G,
+    `.tunnel_g`, or None) and `rush` (`.rush_on` is True), read from the effects' state the way
+    `load` is."""
     held = flags.knob
     fire = getattr(effects_state, "fire_mode", None)
     load = getattr(effects_state, "load", None)
+    tunnel_g = getattr(effects_state, "tunnel_g", None)
     obj = {"t": inputs.t, "inputs": {f: getattr(inputs, f) for f in model.FIELDS},
            "state": state, "why": why,
            "flags": {"switch": flags.switch,
@@ -449,6 +466,9 @@ def trace_line(inputs, state, why, flags, rig=None, effects_state=None, knob=Non
            "fire_mode": fire if fire in ("guns", "missiles") else None,
            "load": round(float(load), 3) if _number(load) else None,
            "q": dynamic_pressure(inputs),
+           "tunnel": getattr(effects_state, "tunnel", None) is not None,
+           "tunnel_g": round(float(tunnel_g), 3) if _number(tunnel_g) else None,
+           "rush": getattr(effects_state, "rush_on", False) is True,
            "knob": knob if _is_int(knob) and 1 <= knob <= len(limits.KNOB_DETENTS) else None,
            "tools": trace_tools(effects_state)}
     return json.dumps(obj, separators=(",", ":")) + "\n"
@@ -875,13 +895,38 @@ class Service:
                               "effect": sent.effect, "event": "start", "axis": sent.axis,
                               "magnitude": round(float(sent.magnitude), 2),
                               "duration_ms": sent.duration_ms, "why": _word(sent.why),
-                              "dry": self.dry})
+                              "dry": self.dry, "sent": True})
+        for effect, why in self._take_dropped():
+            self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
+                              "effect": effect, "event": "start", "axis": None,
+                              "magnitude": None, "duration_ms": None,
+                              "why": _word(why + DROPPED), "dry": self.dry, "sent": False})
         playing = {e for e in result.playing if e in self._continuous}
         for name in sorted(self._playing_cont - playing):
             self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
                               "effect": name, "event": "end", "axis": None, "magnitude": None,
                               "duration_ms": None, "why": "", "dry": self.dry})
         self._playing_cont = playing
+
+    def _take_dropped(self):
+        """[(effect, why)] of the cues the chooser dropped since the last call (plan section
+        13.16.5 step 4): `effects.State.dropped`, a list of {"effect", "why"} that the effects
+        refill at each choosing. The list is emptied here once read, so a tick on which the
+        effects did not choose (the gate shut, the same snapshot) cannot log a drop twice. An item
+        whose effect is not a settings name, or whose why is not a string, is left out or blanked:
+        only fixed words reach the log."""
+        dropped = getattr(self.effects_state, "dropped", None)
+        if not isinstance(dropped, list) or not dropped:
+            return []
+        items = list(dropped)
+        del dropped[:]
+        out = []
+        for item in items:
+            effect = item.get("effect") if isinstance(item, dict) else None
+            if isinstance(effect, str) and effect in settings_mod.NAMES:
+                why = item.get("why")
+                out.append((effect, why if isinstance(why, str) else ""))
+        return out
 
     def _save_learned(self, force=False):
         now = self.effects_state.learned()

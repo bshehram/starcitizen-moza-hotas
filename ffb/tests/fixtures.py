@@ -308,12 +308,17 @@ FLYING = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True, vehicle_t
               radar_altitude_m=500.0, g_force=1.0, decoys=24, noise=12, atmospheric_density=0.0,
               g_limit=9.0, boost_critical=False, warn_hit="NOMINAL", warn_misl="NOMINAL",
               power_engines=True, power_weapons=True, weapons_ready=True, master="SCM",
-              jump=False)
+              jump=False,
+              # section 13.16.6: flying by hand, ESP and G-safe on, every light NOMINAL, everything
+              # powered, lights and night vision off, boost full, the hydrogen at 0.91
+              esp=True, g_safe=True, warn_prox="NOMINAL", warn_shld="NOMINAL",
+              power_powerplants=True, power_shields=True, power_sensors=True, lights_on=False,
+              lamp=False, boost_reserves=1.0, fuel_hydrogen=0.91)
 
 
 def seated(seq, t, **values):
     """Inputs of a seated pilot flying a CLASS_A spaceship in SCM, gear up, weapons powered and
-    ready, every light NOMINAL, unless `values` say otherwise."""
+    ready, every light NOMINAL, ESP and G-safe on, unless `values` say otherwise."""
     return Inputs(seq=seq, t=t, **dict(FLYING, **values))
 
 

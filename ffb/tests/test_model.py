@@ -125,7 +125,8 @@ class NewFields(unittest.TestCase):
         return Model().read(fx.snapshot(**values), 1.0)
 
     def test_R55_the_nine_fields_are_inputs_fields(self):
-        self.assertEqual(tl.model.FIELDS[-len(NEW):], NEW)
+        at = tl.model.FIELDS.index(NEW[0])
+        self.assertEqual(tl.model.FIELDS[at:at + len(NEW)], NEW)      # 13.16's eleven follow them
         self.assertEqual(len(set(tl.model.FIELDS)), len(tl.model.FIELDS))
         self.assertEqual(tuple(getattr(Inputs(seq=1, t=0.0), n) for n in NEW), (None,) * len(NEW))
 
@@ -176,6 +177,124 @@ class NewFields(unittest.TestCase):
         self.assertIsNone(self.read(**dict(JUMP, esp=False, warn_qdrv=fx.ABSENT)).jump)
         self.assertEqual(self.read(**dict(JUMP, master_mode="SCM")).master, "SCM")
         self.assertIsNone(self.read(**dict(JUMP, master_mode="STEALTH")).master)
+
+
+# --- plan section 13.16.6: the eleven fields of the wider set (RW1) --------------------------------
+
+WIDER = ("esp", "g_safe", "warn_prox", "warn_shld", "power_powerplants", "power_shields",
+         "power_sensors", "lights_on", "lamp", "boost_reserves", "fuel_hydrogen")
+# Each field and the dashboard reader's name it is read from (13.16.6's table).
+SOURCE = {"esp": "esp", "g_safe": "g_safe", "warn_prox": "warn_prox", "warn_shld": "warn_shld",
+          "power_powerplants": "power_powerplants", "power_shields": "power_shield_generators",
+          "power_sensors": "power_sensors", "lights_on": "lights_on",
+          "lamp": "light_amplification", "boost_reserves": "boost_reserves_frac",
+          "fuel_hydrogen": "fuel_hydrogen_frac"}
+# 13.16.6's invented example, as the reader's readings.
+PRESENT = {"esp": True, "g_safe": True, "warn_prox": "MINOR_ON", "warn_shld": "NOMINAL",
+           "power_powerplants": True, "power_shield_generators": True, "power_sensors": True,
+           "lights_on": False, "light_amplification": False, "boost_reserves_frac": 0.62,
+           "fuel_hydrogen_frac": 0.91}
+BOOLS = ("esp", "g_safe", "power_powerplants", "power_shields", "power_sensors", "lights_on",
+         "lamp")
+WORDS = ("warn_prox", "warn_shld")
+FRACS = ("boost_reserves", "fuel_hydrogen")
+
+
+class WiderFields(unittest.TestCase):
+    def read(self, **values):
+        return Model().read(fx.snapshot(**values), 1.0)
+
+    def test_RW1_the_eleven_are_the_last_inputs_fields_in_order(self):
+        self.assertEqual(tl.model.FIELDS[-len(WIDER):], WIDER)
+        self.assertEqual(tl.model.FIELDS[-len(WIDER) - len(NEW):-len(WIDER)], NEW)
+        self.assertEqual(set(SOURCE), set(WIDER))
+        self.assertEqual(set(BOOLS + WORDS + FRACS), set(WIDER))
+        self.assertEqual(tuple(getattr(Inputs(seq=1, t=0.0), n) for n in WIDER),
+                         (None,) * len(WIDER))
+
+    def test_RW1_each_field_present(self):
+        i = self.read(**PRESENT)
+        self.assertEqual(tuple(getattr(i, n) for n in WIDER),
+                         (True, True, "MINOR_ON", "NOMINAL", True, True, True, False, False,
+                          0.62, 0.91))
+        for name in BOOLS:                                   # each from its own reading, both ways
+            for value in (True, False):
+                got = getattr(self.read(**{SOURCE[name]: value}), name)
+                self.assertIs(got, value, (name, value))
+        for name in WORDS:
+            for word in ("OFF", "NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING",
+                         "MAJOR_ON"):
+                self.assertEqual(getattr(self.read(**{SOURCE[name]: word}), name), word)
+        for name in FRACS:
+            for value, want in ((0, 0.0), (1, 1.0), (0.0, 0.0), (1.0, 1.0), (0.5, 0.5),
+                                (0.995, 0.995)):
+                got = getattr(self.read(**{SOURCE[name]: value}), name)
+                self.assertEqual(got, want, (name, value))
+                self.assertIs(type(got), float, (name, value))
+
+    def test_RW1_each_field_read_from_its_own_reading_only(self):
+        # A reading under the field's own name (where it differs from the source's) is not read,
+        # and each source moves only its own field.
+        for name in WIDER:
+            if SOURCE[name] != name:
+                value = 0.5 if name in FRACS else ("MAJOR_ON" if name in WORDS else True)
+                self.assertIsNone(getattr(self.read(**{name: value}), name), name)
+        base = self.read(**PRESENT)
+        for name in WIDER:
+            flip = dict(PRESENT)
+            flip[SOURCE[name]] = fx.ABSENT
+            got = self.read(**flip)
+            for other in WIDER:
+                want = None if other == name else getattr(base, other)
+                self.assertEqual(getattr(got, other), want, (name, other))
+
+    def test_RW1_each_field_absent_is_none(self):
+        i = self.read(**{SOURCE[n]: fx.ABSENT for n in WIDER})
+        for name in WIDER:
+            self.assertIsNone(getattr(i, name), name)
+        i = self.read()                                       # the plain fixture holds none of them
+        for name in WIDER:
+            self.assertIsNone(getattr(i, name), name)
+
+    def test_RW1_each_field_of_a_wrong_type_is_none(self):
+        bad_bool = (1, 0, "true", "on", None, 1.0, [True], {"active": True})
+        bad_word = ("minor_on", "Lit", 3, 1.0, None, True, "X" * 40, "", "MINOR ON")
+        bad_frac = ("0.5", True, False, None, float("nan"), float("inf"), -float("inf"), 3.4e38,
+                    -0.001, -1e-9, 1.0000001, 1.001, 1.4, 7, -1, [0.5])
+        for name, values in ([(n, bad_bool) for n in BOOLS] + [(n, bad_word) for n in WORDS] +
+                             [(n, bad_frac) for n in FRACS]):
+            for value in values:
+                self.assertIsNone(getattr(self.read(**{SOURCE[name]: value}), name),
+                                  (name, value))
+
+    def test_RW1_no_vehicle_part_means_the_eleven_none(self):
+        snap = fx.snapshot(vehicle=False)
+        snap["readings"].update(PRESENT)
+        i = Model().read(snap, 1.0)
+        for name in WIDER:
+            self.assertIsNone(getattr(i, name), name)
+        snap["readings"]["in_vehicle"] = 1                   # not a bool: no vehicle part either
+        i = Model().read(snap, 1.0)
+        for name in WIDER:
+            self.assertIsNone(getattr(i, name), name)
+
+    def test_RW1_esp_and_the_power_plant_agree_with_the_rules(self):
+        # The rules read the same readings (one read): ESP off in a jump, the plant on for NAV.
+        i = self.read(**dict(JUMP, esp=False, power_engines=False, power_powerplants=True))
+        self.assertEqual((i.esp, i.power_powerplants, i.master), (False, True, "NAV"))
+        i = self.read(**dict(JUMP, esp=False))
+        self.assertEqual((i.esp, i.jump), (False, True))
+        i = self.read(**dict(JUMP, esp=True))
+        self.assertEqual((i.esp, i.jump), (True, False))
+        i = self.read(**dict(JUMP, esp="off"))               # not a bool: the field None, no jump
+        self.assertEqual((i.esp, i.jump), (None, False))
+
+    def test_RW1_nothing_but_the_fields_is_kept(self):
+        i = self.read(**PRESENT)
+        self.assertEqual(set(i._fields), set(tl.model.FIELDS))
+        text = repr(i)
+        for value in (fx.BALANCE, fx.SEAT, fx.ENTITY_A, fx.PRESET):
+            self.assertNotIn(str(value), text)
 
 
 class DashboardRules(unittest.TestCase):

@@ -21,7 +21,10 @@
 5. a base call that raises ends the tick's sends, `stop_all` is tried once, and the tick counts one
    fault and answers `waiting`, why `base` (G6); FAULT_LATCH ticks in a row with a fault latch
    `fault`, left by a new Governor (a restart) or by the switch seen off (R12). Nothing raises out
-   of `tick`;
+   of `tick`. One exception: a `Refused` whose exception carries `not_a_fault = True`
+   (`moza.SpringUnconfirmed` until the spring's bench step has passed, plan 13.7) is a skipped
+   command, not a fault: nothing latches, nothing is stopped, and that slot and kind are not sent
+   again by this Governor (`_not_a_fault`);
 6. an internal error (G1): an effect raised, `flags.error` is set (the service's own code raised
    before the governor was called, the model say), or the governor itself raised (the last catch,
    whose `gate` then has its five keys, each None). That tick is `ready`, why `internal error`,
@@ -57,6 +60,11 @@ or the lower cap a Governor was made with) is shared in this order, each tick:
    between two sends either. On the tick a one-shot's record ends, every continuous effect and the
    spring of its axis are due at once. Over the call budget only the one-shots are sent, fitted
    beside everything live.
+
+A slot may carry another effect than before (section 13.16, RW10): the tunnel's bed on thrust's
+slot 9, the ground-rush alarm on gunfire's slot 12, the cues on slot 24 on either axis. The record
+of a slot is the effect last sent on it, so a continuous effect asked on a slot whose record names
+another effect is sent on that tick, not at its refresh.
 
 The spring's coefficient (R18) moves at most STIFF_SLEW_PCT_PER_S, and one tick's step counts at
 most REFRESH_S of time, however long the tick took; a spring with no live record by the governor's
@@ -161,6 +169,8 @@ class Governor:
         self._knob = None           # the resolved detent (17 to 21), None when not seen
         self._held = frozenset()
         self.counts = {"commands": 0, "refused": 0, "faults": 0, "lapsed": 0, "errors": 0}
+        self._refused = set()       # (slot, kind) refused as not a fault: not asked again
+        self._refused_names = set()  # the classes of those refusals already shown once
         self.state, self.why = None, None
         self._log = None
 
@@ -378,7 +388,7 @@ class Governor:
         periodic, springs = {}, {}
         for cmd in cmds:
             es = settings.effect(effects.setting_name(cmd.effect))
-            if not es.on:
+            if not es.on or (cmd.slot, cmd.kind) in self._refused:
                 continue
             scale = _unit(es.strength) * master
             if cmd.kind == "spring":
@@ -483,16 +493,19 @@ class Governor:
             if size <= 0:
                 if rec is not None:
                     stops.append(slot)
-            elif rec is None or self._due(now, slot) or abs(size - have) > EPS:
+            elif rec is None or self._due(now, slot) or abs(size - have) > EPS \
+                    or rec.effect != cmd.effect:
                 acts.append((cmd, size))
         if not acts and not stops:
             return True
         # A continuous effect whose own size drifted (thrust's load, the buffet's low-pass) waits
         # for its refresh, unless something else on the axis is sent now: then every size that
-        # differs goes out together, lowered ones first.
+        # differs goes out together, lowered ones first. A slot that now carries another effect
+        # (RW10: the tunnel's bed on thrust's slot, the ground-rush alarm on gunfire's) is sent at
+        # once: until the change the governor kept one effect a slot.
         if not play and not stops and not ended and all(
                 cmd.kind != "spring" and cmd.slot in live and not self._due(now, cmd.slot)
-                for cmd, _size in acts):
+                and live[cmd.slot].effect == cmd.effect for cmd, _size in acts):
             return True
         room = self._budget(now)
         if len(acts) + len(stops) > room:            # over the budget: only the one-shots
@@ -531,6 +544,9 @@ class Governor:
                 self.base.periodic(cmd.slot, cmd.wave, cmd.axis, magnitude, cmd.period_ms,
                                    duration)
         except Exception as exc:
+            if isinstance(exc, Refused) and getattr(exc, "not_a_fault", False) is True:
+                self._not_a_fault(cmd, exc)
+                return True
             self._fault(exc)
             self._stop_all(now)
             return False
@@ -574,6 +590,22 @@ class Governor:
             return False
         self._log["ok"] += 1
         return True
+
+    def _not_a_fault(self, cmd, exc):
+        """A refusal whose exception carries `not_a_fault = True` (moza.SpringUnconfirmed while
+        SPRING_CONFIRMED is None, plan 13.7; the lead's ruling, Dec 13): a skipped command, not a
+        fault. Nothing is recorded live, nothing is stopped, the fault run does not move; the
+        command's slot and kind are not asked of the base again by this Governor (the gate is a
+        constant, so it holds until a restart), so they take no room in the axis's sum and no
+        call of the budget. The first such refusal of each class shows once in its tick's Result:
+        `skipped` one more and `error` its class name, with `fault` false."""
+        self.counts["not_a_fault"] = self.counts.get("not_a_fault", 0) + 1
+        self._refused.add((cmd.slot, cmd.kind))
+        name = type(exc).__name__
+        if name not in self._refused_names:
+            self._refused_names.add(name)
+            self._log["skipped"] += 1
+            self._log["error"] = name
 
     def _fault(self, exc):
         self.counts["faults"] += 1

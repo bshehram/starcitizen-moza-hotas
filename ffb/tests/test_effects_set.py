@@ -37,7 +37,7 @@ class Shapes(unittest.TestCase):
             "thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
             "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
             "engines"))
-        self.assertEqual(len(set(effects.EFFECTS)), 21)
+        self.assertEqual(len(set(effects.EFFECTS)), 33)     # with 13.10's seven and 13.16's twelve
         for name in ("THRUST_PCT", "BOOST_PCT", "KICK_PCT", "GUN_PCT", "HIT_PCT", "CM_PCT",
                      "LAUNCH_PCT", "WARN_PCT", "THUNK_PCT", "BUFFET_PCT", "QUANTUM_PCT",
                      "EXIT_PCT", "ENGINES_PCT"):

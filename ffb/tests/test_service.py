@@ -448,7 +448,7 @@ class StatusFile(Base):
         self.assertIs(st["sources"]["ab6"], True)
         self.assertEqual(set(st["gate"]), {"seated", "pilot", "spaceship", "front", "fresh"})
         self.assertEqual(set(st["counts"]), {"commands", "refused", "faults", "lapsed", "errors"})
-        self.assertEqual(tuple(st["effects"]), settings.NAMES)               # the twenty-one
+        self.assertEqual(tuple(st["effects"]), settings.NAMES)               # the thirty-three
         self.assertEqual((st["state"], st["cap"], st["knob"], st["settings"]),
                          ("active", limits.HARD_CAP_PCT, 1, "default"))
         self.assertTrue(st["effects"]["boost"]["playing"])
@@ -515,8 +515,12 @@ class Logs(Base):
         lines = [json.loads(x) for x in log_text(self.tmp, "effects").splitlines()]
         boost = [(x["event"], x["dry"]) for x in lines if x["effect"] == "boost"]
         self.assertEqual(boost, [("start", True), ("end", True)])
-        self.assertEqual(set(lines[0]), {"t", "mono_ns", "effect", "event", "axis", "magnitude",
-                                         "duration_ms", "why", "dry"})
+        keys = {"t", "mono_ns", "effect", "event", "axis", "magnitude", "duration_ms", "why", "dry"}
+        # a start of a sent command carries "sent": true since plan 13.16.5; an end carries none
+        self.assertEqual(set(lines[0]), keys | {"sent"})
+        self.assertIs(lines[0]["sent"], True)
+        end = [x for x in lines if x["effect"] == "boost" and x["event"] == "end"][0]
+        self.assertEqual(set(end), keys)
 
     def test_R30_trimmed_to_14_days_and_20_mb(self):
         folder = os.path.join(self.tmp, "log")
@@ -586,7 +590,8 @@ class Trace(Base):
         self.assertEqual(len(snaps), 2)                             # one per new snapshot
         for line in snaps:
             self.assertEqual(set(line), {"t", "inputs", "state", "why", "flags", "rig",
-                                         "fire_mode", "load", "q", "knob", "tools"})
+                                         "fire_mode", "load", "q", "knob", "tools",
+                                         "tunnel", "tunnel_g", "rush"})          # 13.16.6
             self.assertEqual(set(line["inputs"]), set(model.FIELDS))
         self.assertEqual(snaps[0]["flags"]["knob"], [17])
         # one stick line per active tick (plan 13.6), and nothing else
@@ -847,7 +852,7 @@ class ToolsInService(Base):
         steps(h, 1.0)
         st = status(h)
         self.assertEqual(tuple(st["effects"]), settings.NAMES)
-        self.assertEqual(len(st["effects"]), 21)
+        self.assertEqual(len(st["effects"]), 33)       # with section 13.16's twelve (RW8) after them
         self.assertTrue(set(TOOL_EFFECTS + ("ping",)) <= set(st["effects"]))
         self.assertEqual(st["effects"]["tractor"],
                          {"on": False, "strength": 100, "playing": False, "last": None})
@@ -1022,6 +1027,193 @@ class ToolsInService(Base):
         self.assertEqual(service.rig_from_trace(first).flaps, 0.6)
         self.assertTrue(service.replay(new))
         self.assertEqual(service.replay(new), service.replay(old))
+
+
+# Plan section 13.16.4's twelve effects besides the ping (which is in the twenty-one), in order.
+WIDER_EFFECTS = ("tunnel", "proximity", "ground_rush", "autopilot", "shields", "master_mode",
+                 "power", "air_edge", "liftoff", "boost_ready", "switch", "fuel")
+# The eleven Inputs fields of section 13.16.6, and readings that give each a value (invented).
+WIDER_FIELDS = ("esp", "g_safe", "warn_prox", "warn_shld", "power_powerplants", "power_shields",
+                "power_sensors", "lights_on", "lamp", "boost_reserves", "fuel_hydrogen")
+WIDER_READINGS = {"esp": True, "g_safe": False, "warn_prox": "MINOR_ON", "warn_shld": "NOMINAL",
+                  "power_powerplants": True, "power_shield_generators": True,
+                  "power_sensors": False, "lights_on": True, "light_amplification": False,
+                  "boost_reserves_frac": 0.62, "fuel_hydrogen_frac": 0.91}
+WIDER_VALUES = (True, False, "MINOR_ON", "NOMINAL", True, True, False, True, False, 0.62, 0.91)
+# Section 13.16.6's words of the effect log.
+WIDER_WHYS = ("tunnel entry", "tunnel", "tunnel exit", "proximity", "proximity major",
+              "ground rush", "autopilot", "shields up", "shields down", "to nav", "to scm",
+              "power on", "air edge", "liftoff", "boost ready", "ping", "lights", "night vision",
+              "fuel quarter", "fuel tenth", "touchdown firm", "touchdown hard")
+
+
+class WiderInService(Base):
+    """Plan section 13.16.6 in the service (RW1's trace part and RW8's shapes, stage E7a): the
+    thirty-three in status, the eleven fields and `tunnel`, `tunnel_g` and `rush` in the trace,
+    the dropped cues and `sent` in the effect log; an old trace still reads and replays."""
+
+    harness = NewTrace.harness
+
+    def test_RW8_status_lists_the_thirty_three_the_twelve_after_the_twenty_one(self):
+        h = self.harness()
+        steps(h, 1.0)
+        st = status(h)
+        self.assertEqual(tuple(st["effects"]), settings.NAMES)
+        self.assertEqual(tuple(st["effects"])[21:], WIDER_EFFECTS)
+        self.assertEqual(tuple(st["effects"]).count("ping"), 1)
+        for name in WIDER_EFFECTS:
+            self.assertEqual(st["effects"][name],
+                             {"on": True, "strength": 100, "playing": False, "last": None}, name)
+        write_settings(h, {"schema": 1, "effects": {"tunnel": {"on": False, "strength": 30},
+                                                    "fuel": {"strength": 55}}})
+        steps(h, 2.1)
+        st = status(h)
+        self.assertEqual(st["settings"], "ok")
+        self.assertEqual((st["effects"]["tunnel"]["on"], st["effects"]["tunnel"]["strength"]),
+                         (False, 30))
+        self.assertEqual((st["effects"]["fuel"]["on"], st["effects"]["fuel"]["strength"]),
+                         (True, 55))
+        h.svc.shutdown()
+
+    def test_RW8_set_takes_the_twelve(self):
+        for name in WIDER_EFFECTS:
+            self.assertEqual(service._set_value(name + ".on", "false"), ([name, "on"], False))
+            self.assertEqual(service._set_value(name + ".strength", "40"),
+                             ([name, "strength"], 40))
+        for key in ("tunnels.on", "ground rush.on", "boost_ready.size"):
+            self.assertIsNone(service._set_value(key, "true"), key)
+
+    def test_RW1_the_eleven_fields_in_the_trace_line(self):
+        inputs = model.Model().read(fx.snapshot(**WIDER_READINGS), 1.0)
+        flags = service.make_flags(knob=17, front=True)
+        line = json.loads(service.trace_line(inputs, "active", "", flags))
+        self.assertEqual(tuple(line["inputs"][f] for f in WIDER_FIELDS), WIDER_VALUES)
+        self.assertEqual(set(line["inputs"]), set(model.FIELDS))
+        back = service.inputs_from_trace(line)
+        self.assertEqual(tuple(getattr(back, f) for f in WIDER_FIELDS), WIDER_VALUES)
+        self.assertEqual(back, inputs)
+
+    def test_RW8_tunnel_tunnel_g_and_rush_as_written(self):
+        from types import SimpleNamespace as NS
+        inputs = model.Model().read(fx.snapshot(), 1.0)
+        flags = service.make_flags(knob=17, front=True)
+        cases = ((None, (False, None, False)), (NS(), (False, None, False)),
+                 (NS(tunnel=None, tunnel_g=0.0, rush_on=False), (False, 0.0, False)),
+                 (NS(tunnel={"since": 880.25, "v0": 166.2, "moved": 0}, tunnel_g=16.43217,
+                     rush_on=True), (True, 16.432, True)),
+                 (NS(tunnel={}, tunnel_g=12, rush_on=1), (True, 12.0, False)),
+                 (NS(tunnel=None, tunnel_g=float("nan"), rush_on="yes"), (False, None, False)),
+                 (NS(tunnel=None, tunnel_g=True, rush_on=None), (False, None, False)),
+                 (NS(tunnel=None, tunnel_g=float("inf")), (False, None, False)))
+        for state, want in cases:
+            line = json.loads(service.trace_line(inputs, "active", "", flags, None, state))
+            self.assertEqual((line["tunnel"], line["tunnel_g"], line["rush"]), want, state)
+            self.assertEqual(line["q"], 0.0)                # beside q and load, which still write
+            self.assertIn("load", line)
+
+    def test_RW8_a_live_trace_carries_the_three_keys_on_every_snapshot_line(self):
+        h = self.harness(snap=fx.snapshot(**WIDER_READINGS))
+        steps(h, 1.0)
+        h.svc.shutdown()
+        snaps = [x for x in trace_lines(h.tmp) if "inputs" in x]
+        self.assertTrue(snaps)
+        for line in snaps:
+            self.assertEqual({"tunnel", "tunnel_g", "rush", "load", "q"} - set(line), set())
+            self.assertIs(type(line["tunnel"]), bool)
+            self.assertIs(type(line["rush"]), bool)
+            self.assertEqual(tuple(line["inputs"][f] for f in WIDER_FIELDS), WIDER_VALUES)
+
+    def test_RW1_an_old_trace_without_the_eleven_still_reads_and_replays(self):
+        reader = model.Model()
+        flags = service.make_flags(knob=17, front=True)
+        from types import SimpleNamespace as NS
+        state = NS(tunnel=None, tunnel_g=None, rush_on=False)
+        new, old = (os.path.join(self.tmp, n + ".jsonl") for n in ("new", "old"))
+        with open(new, "w", encoding="utf-8") as fn, open(old, "w", encoding="utf-8") as fo:
+            for t, snap in fx.boost():
+                text = service.trace_line(reader.read(snap, t), "active", "", flags, None, state)
+                fn.write(text)
+                obj = json.loads(text)
+                for key in ("tunnel", "tunnel_g", "rush"):
+                    del obj[key]
+                for f in WIDER_FIELDS:
+                    del obj["inputs"][f]
+                fo.write(json.dumps(obj) + "\n")
+        first_old = json.loads(read(old).splitlines()[0])
+        self.assertFalse(set(WIDER_FIELDS) & set(first_old["inputs"]))
+        inputs = service.inputs_from_trace(first_old)
+        self.assertIsNotNone(inputs)
+        self.assertEqual(tuple(getattr(inputs, f) for f in WIDER_FIELDS),
+                         (None,) * len(WIDER_FIELDS))
+        self.assertEqual(inputs, service.inputs_from_trace(json.loads(read(new).splitlines()[0])))
+        self.assertTrue(service.replay(old))
+        self.assertEqual(service.replay(new), service.replay(old))
+        # A line with the eleven given values reads them back, and replays.
+        with open(new, "w", encoding="utf-8") as fn:
+            for t, snap in fx.boost():
+                snap["readings"].update(WIDER_READINGS)
+                fn.write(service.trace_line(reader.read(snap, t), "active", "", flags, None,
+                                            state))
+        first = service.inputs_from_trace(json.loads(read(new).splitlines()[0]))
+        self.assertEqual(tuple(getattr(first, f) for f in WIDER_FIELDS), WIDER_VALUES)
+        self.assertTrue(service.replay(new))
+
+    def test_RW8_the_new_why_words_pass_and_no_other_parenthesis_does(self):
+        for word in WIDER_WHYS:
+            self.assertEqual(service._word(word), word)
+            self.assertEqual(service._word(word + service.DROPPED), word + " (dropped)")
+        for bad in ("x (y)", "(dropped)", "ping(dropped)", "ping (dropped) (dropped)",
+                    "ping (Dropped)", "ping (dropped)x", "ping )", "a" * 65, "ping\n(dropped)"):
+            self.assertEqual(service._word(bad), "", bad)
+        self.assertEqual(service._word(" (dropped)"), " (dropped)")    # an empty word, dropped
+
+    def test_RW8_a_dropped_cue_reaches_the_log_once_not_sent_and_a_played_one_sent(self):
+        h = self.harness()
+        steps(h, 0.5)
+        h.svc.effects_state.dropped = [{"effect": "proximity", "why": "proximity major"},
+                                       {"effect": "switch", "why": "lights"},
+                                       {"effect": "wind", "why": "gust"},          # not a name
+                                       "junk", {"why": "ping"},                     # no effect
+                                       {"effect": "fuel", "why": 3},                # why not text
+                                       {"effect": "power", "why": "power (on)"}]    # not a word
+        played = (governor.Sent(0.0, "shields", 24, "periodic", "square", "x", 70.0, 80, 240,
+                                None, False, "shields down"),)
+        result = h.svc.result._replace(sent=played, playing=frozenset())
+        h.svc._log_effects(result, h.clock())
+        self.assertEqual(h.svc.effects_state.dropped, [])                # emptied once read
+        h.svc._log_effects(result._replace(sent=()), h.clock())          # a tick with no choosing
+        lines = [json.loads(x) for x in log_text(h.tmp, "effects").splitlines()]
+        mine = [x for x in lines if x["effect"] in ("shields", "proximity", "switch", "fuel",
+                                                    "power", "wind")]
+        self.assertEqual([(x["effect"], x["why"], x["sent"]) for x in mine],
+                         [("shields", "shields down", True),
+                          ("proximity", "proximity major (dropped)", False),
+                          ("switch", "lights (dropped)", False),
+                          ("fuel", " (dropped)", False),
+                          ("power", "", False)])
+        for x in mine[1:]:
+            self.assertEqual((x["event"], x["axis"], x["magnitude"], x["duration_ms"]),
+                             ("start", None, None, None))
+            self.assertEqual(set(x), set(mine[0]))
+        self.assertEqual((mine[0]["event"], mine[0]["axis"], mine[0]["magnitude"]),
+                         ("start", "x", 70.0))
+        steps(h, 2.1)
+        st = status(h)
+        self.assertIsNotNone(st["effects"]["shields"]["last"])            # it played
+        for name in ("proximity", "switch", "fuel", "power"):              # dropped: never played
+            self.assertIsNone(st["effects"][name]["last"], name)
+        h.svc.shutdown()
+
+    def test_RW8_no_dropped_list_logs_nothing_more(self):
+        h = self.harness()
+        steps(h, 0.5)
+        before = log_text(h.tmp, "effects") if os.path.isdir(os.path.join(h.tmp, "log")) else ""
+        for value in (None, (), ({"effect": "proximity", "why": "proximity"},), "proximity", {}):
+            h.svc.effects_state.dropped = value
+            h.svc._log_effects(h.svc.result._replace(sent=()), h.clock())
+        after = log_text(h.tmp, "effects") if os.path.isdir(os.path.join(h.tmp, "log")) else ""
+        self.assertEqual(after, before)
+        h.svc.shutdown()
 
 
 class Console(Base):

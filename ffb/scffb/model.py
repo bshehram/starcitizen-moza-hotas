@@ -30,8 +30,17 @@ gauge's `max`, finite and >= 0), `boost_critical`, `warn_hit` and `warn_misl` (e
 None with no list), and `master` and `jump`, the dashboard's two rules (`master_of`, `jump_of`:
 `dashboard/scdash/readouts.py`'s `_master` and `_jump` written again here, because the service
 imports nothing of the dashboard's but its sources, R20; a test runs every combination of their
-inputs through both). The rules' other inputs (`warn_qdrv`, `esp`, `speed_limiter`, the two shield
-flags, `power_powerplants`, 5.0's `master_mode`) are read here and not kept.
+inputs through both). The rules' other inputs (`warn_qdrv`, `speed_limiter`, the two shield flags,
+5.0's `master_mode`) are read here and not kept.
+
+Plan section 13.16.6 (RW1) adds eleven more, each None when not known and with no vehicle part:
+`esp`, `g_safe`, `power_powerplants`, `power_shields` (the reading `power_shield_generators`),
+`power_sensors`, `lights_on` and `lamp` (`light_amplification`), booleans; `warn_prox` and
+`warn_shld`, enum words; and `boost_reserves` (`boost_reserves_frac`) and `fuel_hydrogen`
+(`fuel_hydrogen_frac`), finite numbers from 0 to 1 inclusive, anything else None. `esp` and
+`power_powerplants` are the same readings the two rules read: the rules take them from the
+snapshot's readings, the fields keep them as booleans, and nothing reads them twice into different
+values. A trace line written before them reads with them None.
 """
 import hashlib
 import math
@@ -44,7 +53,10 @@ FIELDS = ("seq", "t", "locomotion", "crew_role", "in_vehicle", "vehicle_type", "
           "atmospheric_density", "ffb_frame",
           # plan section 13.6 (R55); an Inputs made without them (an old trace) has them None
           "g_limit", "boost_critical", "warn_hit", "warn_misl", "power_engines", "power_weapons",
-          "weapons_ready", "master", "jump")
+          "weapons_ready", "master", "jump",
+          # plan section 13.16.6 (RW1); None as above in an Inputs made without them
+          "esp", "g_safe", "warn_prox", "warn_shld", "power_powerplants", "power_shields",
+          "power_sensors", "lights_on", "lamp", "boost_reserves", "fuel_hydrogen")
 
 # A small immutable record; every field but seq and t is None when not known.
 Inputs = namedtuple("Inputs", FIELDS, defaults=(None,) * len(FIELDS))
@@ -111,6 +123,12 @@ def _num(value):
             and abs(value) < FLOAT_SENTINEL:
         return float(value)
     return None
+
+
+def _frac(value):
+    """A fraction: a finite number from 0 to 1 inclusive, else None (plan 13.16.6)."""
+    value = _num(value)
+    return value if value is not None and 0.0 <= value <= 1.0 else None
 
 
 def _count(readings, name):
@@ -220,4 +238,15 @@ class Model:
                 "power_weapons": _bool(readings.get("power_weapons")),
                 "weapons_ready": _weapons_ready(other),
                 "master": master_of(readings),
-                "jump": jump_of(readings)}
+                "jump": jump_of(readings),
+                "esp": _bool(readings.get("esp")),
+                "g_safe": _bool(readings.get("g_safe")),
+                "warn_prox": _enum(readings.get("warn_prox")),
+                "warn_shld": _enum(readings.get("warn_shld")),
+                "power_powerplants": _bool(readings.get("power_powerplants")),
+                "power_shields": _bool(readings.get("power_shield_generators")),
+                "power_sensors": _bool(readings.get("power_sensors")),
+                "lights_on": _bool(readings.get("lights_on")),
+                "lamp": _bool(readings.get("light_amplification")),
+                "boost_reserves": _frac(readings.get("boost_reserves_frac")),
+                "fuel_hydrogen": _frac(readings.get("fuel_hydrogen_frac"))}
