@@ -532,7 +532,7 @@
     guarded("page", () => applyPage(svc && svc.page));
     guarded("settings", () => renderSettings(svc));   // the pop-up's controls (settings stage S3)
     guarded("strip", () => renderStrip(Object.assign({}, p, { state: st, service: svc || {} }), b));
-    guarded("readouts", () => renderReadouts(b));   // the balance and the ship band (stage 6b-C), before the view's fit
+    guarded("readouts", () => renderReadouts(b, svc));   // the balance and the ship band (stage 6b-C), before the view's fit
     guarded("switcher", () => renderSwitcher(b));
     guarded("alerts", () => renderAlerts(b));
     guarded("stats", () => renderStats(svc));   // the row split or not (T658 stage S3), before the view's fit
@@ -694,13 +694,16 @@
     k.title = "aUEC, last known " + (hand.cut ? "(cut short) " : "") + hand.as_of;
   }
 
-  function renderReadouts(b) {
+  function renderReadouts(b, svc) {
     const v = b && roObj(b.view) ? b.view : null;
     const block = b && roObj(b.readouts) && !(v && RO_OFF_RULES.has(v.rule)) ? b.readouts : null;
     const stale = !!block && block.stale === true;
     const hasBal = !!block && block.balance !== null && block.balance !== undefined;
     const hand = hasBal ? null : roHandOver(b, v);     // the last known balance while no live one is drawn
-    const json = JSON.stringify([block, hand]);
+    // plan T693 stage B3b-2: the FFB row under LAMP, from service.ffb (ffbOf), part of the redraw key
+    const ff = ffbOf(svc);
+    const ffRow = ff ? { word: ff.word, kind: ff.kind } : null;
+    const json = JSON.stringify([block, hand, ffRow]);
     if (json === roDrawn) return;
     if (hasBal) roValue(roUi.balV, roUi.balV, roForm(block.balance, RO_FIGURE));
     else if (hand) roValue(roUi.balV, roUi.balV, hand.text);
@@ -709,7 +712,7 @@
     roUi.bal.classList.toggle("is-stale", hasBal && stale);
     show(roUi.bal, hasBal || !!hand);
     const ship = block && roObj(block.ship) ? block.ship : null;
-    if (ship) drawBand(ship, block, stale);
+    if (ship) drawBand(ship, block, stale, ffRow);
     roUi.band.classList.toggle("is-stale", !!ship && stale);
     show(roUi.band, !!ship);
     roDrawn = json;                                    // last: a draw that throws is tried again with the next message
@@ -761,7 +764,11 @@
     c.vtol = row("rd--vtol", "VTOL");
     c.gear = word("rd--gear", "Gear", c.vtol.cell);
     c.lights = word("rd--lights", "Lights");
-    c.lamp = word("rd--lamp", "LAMP");
+    // FFB on a row under LAMP (plan T693 stage B3b-2, form A), there only while service.ffb is: hidden, the
+    // cell is LAMP alone, as wide as before. Not a reading of the stream: the band's stale look leaves it alone.
+    c.ffb = ffbWord("b");
+    c.ffb.row = h("span", "rd__row rd--ffbrow", h("span", "rd__k", "FFB"), c.ffb.el);
+    c.lamp = word("rd--lamp", "LAMP", c.ffb.row);
     c.pwr = { lamp: [0, 1, 2, 3].map(() => h("span", "lamp lamp--off")), dash: h("b", "rd__v rd__v--none", RO_DASH) };
     c.pwr.lamps = h("span", "lamps", c.pwr.lamp);
     c.pwr.cell = cell("rd--pwr", "Pwr", c.pwr.lamps, c.pwr.dash);
@@ -797,7 +804,7 @@
     roValue(c.v, c.t, text);
   }
 
-  function drawBand(sh, block, stale) {
+  function drawBand(sh, block, stale, ffRow) {
     if (!roCells) roCells = makeBand();
     const c = roCells;
     // MODE: the block's word as it is ("SCM/GUN", "MINING", "NAV"), or the dimmed dash when it has
@@ -823,7 +830,10 @@
     drawWord(c.flight, "rd--flight", sh.flight, true);
     // Lights and LAMP, shown as Flight is, with no tone: neither "On" nor "Off" is a warning
     drawWord(c.lights, "rd--lights", sh.lights, false);
-    drawWord(c.lamp, "rd--lamp", sh.lamp, false);
+    // LAMP's cell takes the two-row form only while the FFB row is there
+    drawWord(c.lamp, ffRow ? "rd--lamp rd--two" : "rd--lamp", sh.lamp, false);
+    show(c.ffb.row, !!ffRow);
+    if (ffRow) ffbDrawWord(c.ffb, ffRow);
     // Power: four lamps, or a dash when the list is not four lamps
     const pw = sh.power;
     const lamps = Array.isArray(pw) && pw.length === 4 && pw.every((x) => roObj(x) && roWord(x.label));
@@ -7888,7 +7898,10 @@
     if (limSaved && limCarried(limSaved.want)) { say(limSaved.line, null); limSaved = null; }
     if (setNow && setWait && settingNow(setWait.key) === setWait.value) releaseSetting();
     if (setNow && setSaved && settingNow(setSaved.key) === setSaved.value) { say(setSaved.line, null); setSaved = null; }
+    ffbNow = ffbOf(svc);                // plan T693 stage B3b-2: force feedback's part and window
+    if (ffbWait && ffbWait.timer !== null && ffbCarried()) ffbRelease();
     if (sp.dlg.open) fillSettings();
+    else ffbFill();
   }
   /* The controls from what the service runs with, except a color field typed in and not applied,
      and a group whose choice is on its way. With no connection, or no message yet, the notice and
@@ -7916,6 +7929,7 @@
     if (setNow && !setTyped) sp.field.value = setNow.base;
     sp.field.disabled = lost || (!!setNow && setNow.fixed);
     limFill(lost);
+    ffbFill();
     show(sp.baseHelp, !(setNow && setNow.fixed));
     show(sp.baseFixed, !!(setNow && setNow.fixed));
     if (setNow && setNow.fixed) setText(sp.baseFixed, "This service was started with --base " + setNow.base +
@@ -8177,9 +8191,13 @@
   let setFitKey = null;
   function fitSettings() {
     if (!sp.dlg.open) { setFitKey = null; return; }
-    const box = sp.box, d = sp.dlg;
+    setFitKey = fitDialog(sp.dlg, sp.box, setFitKey);
+  }
+  /* The one rule for both dialogs (the settings pop-up and force feedback's window, plan T693 stage B3b-2), each
+     with its own key: the step that fits, measured again only when the key moved. Returns the new key. */
+  function fitDialog(d, box, last) {
     const keyNow = () => (d.dataset.step || "") + " " + box.clientWidth + " " + box.clientHeight + " " + box.scrollHeight;
-    if (keyNow() === setFitKey) return;
+    if (keyNow() === last) return last;
     const fits = () => box.scrollHeight <= box.clientHeight + 1;
     delete d.dataset.step;
     if (!fits()) {
@@ -8188,7 +8206,7 @@
         if (fits()) break;
       }
     }
-    setFitKey = keyNow();
+    return keyNow();
   }
   function writeSetLayout() {         // the layout's help line, and the amber note when the frame is drawn to fit
     if (!setNow) return;
@@ -8227,7 +8245,7 @@
     setOpener = e && e.currentTarget ? e.currentTarget : sp.gear;
     setTyped = false;
     sp.field.removeAttribute("aria-invalid");
-    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr, sp.stErr]) if (!setSaved || el !== setSaved.line) say(el, null);
+    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr, sp.stErr, fw.err]) if (!setSaved || el !== setSaved.line) say(el, null);
     for (const [key, ed] of limEls) {              // the limits' rows start from the numbers in force
       if (!limWait || limWait.key !== key) ed.typed = false;
       ed.invalid = [];
@@ -8343,6 +8361,353 @@
     sendSetting(key, r.value, r.closest(".seg__b") || r, lineOf(key));
   }
 
+  // ---------------------------------------------------------------- force feedback
+
+  /* Force feedback on the page (plan T693 stage B3b-2; DECISIONS TM-27, ST-18). Everything comes from the
+     message's `service.ffb` (STATE.md, "Force feedback"), checked again here (ffbOf) and written as text; null or
+     absent, nothing of it is drawn or reachable. Three places: the band's FFB row under LAMP (drawBand), the
+     settings pop-up's first part (#set-ffb: the switch, the state line, "Strength and effects") and the window of
+     its own (#ffbw), opened over the pop-up. A change goes out with POST /api/ffb as a setting does: one at a time
+     with every other setting (`busy`, heldBack), its control busy until a message carries it (SET_HOLD_MS at most),
+     a refusal worded on its line and the control back at the value in force. The effect rows are the message's,
+     in its order: no list of effects and no cap figure here. A number field takes digits only, three at most;
+     Enter, or the focus leaving its row, sends it when it is 0 to 100 and not the number in force; over 100 it is
+     marked and not sent; Arrow Up and Down move it by 5 inside 0 to 100. */
+  const FFB_KINDS = new Set(["live", "rest", "dry", "fault", "unknown"]);
+  const FFB_NAME = /^[a-z][a-z0-9_]{0,31}$/;
+  const FFB_DIGITS = /^\d{1,3}$/;
+  const FFB_NONE = "The effects are listed while the force feedback service runs.";
+  const FFB_BAD = "The service could not read its settings file, so force feedback is off and the other values are the last " +
+                  "it read. Nothing here can be changed until the file is fixed or deleted: deleted, it goes back to the defaults.";
+  const fw = {
+    sec: $("set-ffb"), state: $("set-ffb-state"), bad: $("set-ffb-bad"), badT: $("set-ffb-bad-t"), err: $("set-ffb-err"),
+    open: $("set-ffb-open"), help: $("set-ffb-help"),
+    dlg: $("ffbw"), box: $("ffbw").querySelector(".set__box"), part: $("ffbw").querySelector(".set__part"), x: $("ffbw-x"),
+    done: $("ffbw-done"), gone: $("ffbw-gone"), goneT: $("ffbw-gone-t"), wstate: $("ffbw-state"), wbad: $("ffbw-bad"),
+    wbadT: $("ffbw-bad-t"), werr: $("ffbw-err"), grid: $("ffbw-grid"), none: $("ffbw-none"), cap: $("ffbw-cap"),
+  };
+  let ffbNow = null;                  // the message's block, checked (ffbOf), or null
+  let ffbWait = null;                 // {key, value, line, el, timer}: a change on its way (timer null until answered)
+  let ffbFitKey = null;               // the window's fit key (fitDialog)
+  let ffbDownOn = null;               // the target of the last press in the window (a press and release on the dimmed page closes it)
+  let ffbCapDrawn = null;             // the cap line's figure as drawn
+  const ffbEls = new Map();           // "master" or an effect's name -> {row, name, sub, radios, field, box, msg, typed, invalid}
+
+  function ffbOf(svc) {               // the block, each field checked; null when there is none
+    const f = svc && svc.ffb;
+    if (!f || typeof f !== "object" || Array.isArray(f)) return null;
+    const str = (x) => (typeof x === "string" ? x : "");
+    const pct = (x) => (num(x) && x >= 0 && x <= 100 ? x : null);
+    const known = f.known === true && FFB_KINDS.has(f.kind) && f.kind !== "unknown" && typeof f.word === "string" && f.word !== "";
+    const rows = [], seen = new Set();
+    for (const e of Array.isArray(f.effects) ? f.effects : []) {
+      if (!e || typeof e !== "object" || typeof e.name !== "string" || !FFB_NAME.test(e.name) || seen.has(e.name)) continue;
+      seen.add(e.name);
+      rows.push({ name: e.name, label: str(e.label) || e.name, text: str(e.text),
+                  on: typeof e.on === "boolean" ? e.on : null, strength: pct(e.strength) });
+    }
+    return { known: known, kind: known ? f.kind : "unknown", word: known ? f.word : "?",
+             text: str(f.text) || (known ? "" : "The service's status is not known."),
+             enabled: typeof f.enabled === "boolean" ? f.enabled : null, invalid: f.settings === "invalid",
+             master: pct(f.master), cap: num(f.cap) && f.cap > 0 && f.cap <= 100 ? f.cap : null, rows: rows };
+  }
+  function ffbWord(tag) {             // the FFB word: the lamp's square (its ::before), the octagon of a fault, the word
+    const w = { icon: icon("stop"), t: h("span", "") };
+    w.el = h(tag, "ffb ffb--unknown", w.icon, w.t);
+    return w;
+  }
+  function ffbDrawWord(w, f) {
+    setClass(w.el, "ffb ffb--" + f.kind);
+    roShow(w.icon, f.kind === "fault");
+    setText(w.t, f.word);
+  }
+  function ffbPct(x) {                // a figure as it is when whole, else with one decimal
+    return Number.isInteger(x) ? String(x) : x.toFixed(1);
+  }
+  function ffbValue(key) {            // the value in force for a key of POST /api/ffb ("on" / "off" or a number), or null
+    const f = ffbNow;
+    if (!f) return null;
+    if (key === "enabled") return f.enabled === null ? null : f.enabled ? "on" : "off";
+    if (key === "master") return f.master;
+    const dot = key.lastIndexOf("."), r = f.rows.find((x) => x.name === key.slice(0, dot));
+    if (!r) return null;
+    return key.slice(dot + 1) === "on" ? (r.on === null ? null : r.on ? "on" : "off") : r.strength;
+  }
+  function ffbCarried() {
+    return !!ffbWait && ffbValue(ffbWait.key) === ffbWait.value;
+  }
+  function ffbRadios(name) {
+    return Array.from(document.querySelectorAll('input[type="radio"][name="' + name + '"]'));
+  }
+  function ffbStateLine(p) {          // a state line: the word, then the status's sentence
+    if (!p.ffbW) { p.ffbW = ffbWord("span"); p.ffbT = h("span", ""); p.append(p.ffbW.el, p.ffbT); }
+    ffbDrawWord(p.ffbW, ffbNow);
+    setText(p.ffbT, ffbNow.text);
+  }
+  function ffbRow(name) {             // an effect's row: its name and line, Off / On, the strength field
+    const ed = { name: h("b", ""), sub: h("span", ""), radios: [], msg: h("p", "set__msg"), typed: false, invalid: false };
+    const seg = h("div", "seg");
+    seg.setAttribute("role", "radiogroup");
+    for (const v of ["off", "on"]) {
+      const r = h("input", "");
+      r.type = "radio";
+      r.name = "ffbe-" + name;
+      r.value = v;
+      r.dataset.ffb = name + ".on";
+      ed.radios.push(r);
+      seg.append(h("label", "seg__b", r, h("span", "", v === "on" ? "On" : "Off")));
+    }
+    ed.seg = seg;
+    ed.field = h("input", "");
+    ed.field.type = "text";
+    ed.field.inputMode = "numeric";
+    ed.field.autocomplete = "off";
+    ed.field.spellcheck = false;
+    ed.field.dataset.ffb = name + ".strength";
+    ed.box = h("label", "lim__in", ed.field, h("span", "", "%"));
+    ed.msg.setAttribute("role", "alert");
+    ed.msg.hidden = true;
+    ed.row = h("div", "lim__r", h("span", "lim__name", ed.name, ed.sub), seg, ed.box, ed.msg);
+    ed.row.dataset.key = name;
+    return ed;
+  }
+  function ffbBuild() {               // the rows: built again only when the message's names or their order change
+    const names = ffbNow ? ffbNow.rows.map((r) => r.name) : [];
+    const drawn = Array.from(ffbEls.keys()).filter((k) => k !== "master");
+    if (names.join("\n") === drawn.join("\n")) return;
+    for (const k of drawn) { ffbEls.get(k).row.remove(); ffbEls.delete(k); }
+    for (const name of names) {
+      const ed = ffbRow(name);
+      fw.grid.append(ed.row);
+      ffbEls.set(name, ed);
+    }
+  }
+  function ffbField(ed, key, value, off) {   // a strength field: the value in force unless typed in or on its way
+    const going = !!ffbWait && ffbWait.key === key;
+    if (!ed.typed && !going) {
+      const v = value === null ? "" : String(value);
+      if (ed.field.value !== v) ed.field.value = v;
+    }
+    ed.field.disabled = off;
+    ed.field.readOnly = going;
+    if (ed.invalid) ed.box.setAttribute("aria-invalid", "true"); else ed.box.removeAttribute("aria-invalid");
+    if (going) ed.box.setAttribute("aria-busy", "true"); else ed.box.removeAttribute("aria-busy");
+  }
+  function ffbFill() {                // both places from the message; the window closes when the block goes
+    const f = ffbNow;
+    show(fw.sec, !!f);
+    if (!f) {
+      if (fw.dlg.open) fw.dlg.close();
+      return;
+    }
+    const lost = setNow === null || !ui.offline.hidden;
+    const off = lost || f.invalid;
+    // the switch, one setting in two places: both follow the message; unchecked while the file is invalid
+    const going = !!ffbWait && ffbWait.key === "enabled";
+    for (const r of ffbRadios("ffb").concat(ffbRadios("ffbw"))) {
+      if (!going) r.checked = f.enabled !== null && r.value === (f.enabled ? "on" : "off");
+      r.disabled = off || going;
+    }
+    ffbStateLine(fw.state);
+    ffbStateLine(fw.wstate);
+    setText(fw.badT, FFB_BAD);
+    setText(fw.wbadT, FFB_BAD);
+    show(fw.bad, f.invalid);
+    show(fw.wbad, f.invalid);
+    fw.part.classList.toggle("ffbset--invalid", f.invalid);
+    const on = f.rows.filter((r) => r.on === true).length;
+    setText(fw.help, "Overall strength " + (f.master === null ? "?" : ffbPct(f.master) + " %") +
+      (f.rows.length ? ", " + on + " of " + f.rows.length + " effects on." : ". " + FFB_NONE));
+    // the window
+    show(fw.gone, lost && fw.dlg.open);
+    setText(fw.goneT, setNow === null && lastMessageAt === null ? "Connecting to the dashboard service."
+      : "No connection: the dashboard service is not answering. Settings cannot be changed until it is back.");
+    ffbBuild();
+    ffbField(ffbEls.get("master"), "master", f.master, off);
+    for (const r of f.rows) {
+      const ed = ffbEls.get(r.name);
+      setText(ed.name, r.label);
+      setText(ed.sub, r.text);
+      if (ed.seg.getAttribute("aria-label") !== r.label + ", plays") ed.seg.setAttribute("aria-label", r.label + ", plays");
+      if (ed.field.getAttribute("aria-label") !== r.label + ", strength") ed.field.setAttribute("aria-label", r.label + ", strength");
+      const goingOn = !!ffbWait && ffbWait.key === r.name + ".on";
+      for (const x of ed.radios) {
+        if (!goingOn) x.checked = r.on !== null && x.value === (r.on ? "on" : "off");
+        x.disabled = off || goingOn;
+      }
+      ffbField(ed, r.name + ".strength", r.strength, off);
+    }
+    show(fw.none, !f.rows.length);
+    const cap = f.cap === null ? null : ffbPct(f.cap);
+    if (cap !== ffbCapDrawn || !fw.cap.firstChild) {
+      ffbCapDrawn = cap;
+      fw.cap.textContent = "";
+      if (cap === null) fw.cap.append(h("b", "q", "?"), " The service's status is not known.");
+      else fw.cap.append(h("b", "", cap + " %"), " of the base's full force is the most the service sends, whatever is set here." +
+                         " Each strength is a share of its effect's own size.");
+    }
+    if (fw.dlg.open) ffbFit();
+  }
+  function ffbFit() {
+    if (!fw.dlg.open) { ffbFitKey = null; return; }
+    ffbFitKey = fitDialog(fw.dlg, fw.box, ffbFitKey);
+  }
+  function ffbSay(line, tone, text) { // a line under a control, then the window fitted again
+    say(line, tone, text);
+    if (fw.dlg.open) ffbFit();
+  }
+  function ffbOpen(e) {
+    if (fw.dlg.open || !ffbNow || (e && e.detail > 1)) return;
+    for (const ed of ffbEls.values()) {             // the rows start from the values in force
+      if (!ffbWait || ffbWait.el !== ed.box) ed.typed = false;
+      ed.invalid = false;
+      if (!ffbWait || ffbWait.line !== ed.msg) say(ed.msg, null);
+    }
+    if (!ffbWait || ffbWait.line !== fw.werr) say(fw.werr, null);
+    fw.dlg.showModal();
+    ffbFill();
+    ffbFit();
+  }
+  function ffbClosed() {              // the window's own close (X, Done, Escape, the dimmed page): Settings stays open
+    ffbFitKey = null;
+    ffbDownOn = null;
+    for (const ed of ffbEls.values()) if (!ffbWait || ffbWait.el !== ed.box) ed.typed = false;
+    const a = document.activeElement;
+    if (fw.open.isConnected && !fw.open.hidden && (!a || a === document.body || fw.dlg.contains(a))) fw.open.focus();
+  }
+  function ffbChoose(e) {             // an Off / On: sent at once, its cells disabled until the message carries it
+    const r = e.target;
+    const key = r.dataset.ffb || "enabled";
+    const ed = key === "enabled" ? null : ffbEls.get(key.slice(0, key.lastIndexOf(".")));
+    const line = r.name === "ffb" ? fw.err : r.name === "ffbw" ? fw.werr : ed ? ed.msg : null;
+    if (!ffbNow || !line || busy || setWait || limWait || ffbWait) {   // not now: the cells show what is in force again
+      ffbFill();
+      if (line) heldBack(line);
+      return;
+    }
+    sendFfb(key, r.value, r.closest(".seg__b") || r, line);
+  }
+  function ffbTry(name) {             // Enter, or the focus left the row: send its number when it is whole, in range and changed
+    const ed = ffbEls.get(name);
+    if (!ed || !ffbNow || ed.field.disabled) return;
+    const key = name === "master" ? "master" : name + ".strength";
+    if (ffbWait && ffbWait.key === key) return;    // its own number is on its way
+    const v = ed.field.value;
+    if (!FFB_DIGITS.test(v)) return;               // empty: nothing is sent
+    const n = Number(v);
+    if (n > 100) { ed.invalid = true; ffbFill(); return; }
+    if (n === ffbValue(key)) { ed.typed = false; ed.invalid = false; ffbFill(); return; }
+    if (busy || setWait || limWait) { heldBack(ed.msg); return; }
+    sendFfb(key, n, ed.box, ed.msg);
+  }
+  function ffbInput(e) {              // typed: digits only, three at most; the row keeps it until it is sent or left unchanged
+    const inp = e.target, row = inp.closest(".lim__r");
+    const ed = row ? ffbEls.get(row.dataset.key) : null;
+    if (!ed || inp !== ed.field) return;
+    const clean = inp.value.replace(/\D+/g, "").slice(0, 3);
+    if (clean !== inp.value) inp.value = clean;
+    ed.typed = true;
+    ed.invalid = false;
+    ffbFill();
+  }
+  function ffbStep(ed, by) {          // Arrow Up / Down: by 5 inside 0 to 100, from what the field holds
+    const key = ed === ffbEls.get("master") ? "master" : ed.row.dataset.key + ".strength";
+    if (ed.field.disabled || ed.field.readOnly) return;
+    const base = FFB_DIGITS.test(ed.field.value) ? Number(ed.field.value) : ffbValue(key) || 0;
+    ed.field.value = String(Math.max(0, Math.min(100, base + by)));
+    ed.typed = true;
+    ed.invalid = false;
+    ffbFill();
+  }
+  /* One change of force feedback, as sendSetting: busy until a message carries it; a refusal worded on its line
+     (and in the toast when both dialogs were closed meanwhile), the control back at the value in force. */
+  async function sendFfb(key, value, el, line) {
+    busy = true;
+    setGoing = { key: "ffb." + key, value: value };
+    ffbWait = { key: key, value: value, line: line, el: el, timer: null };
+    el.setAttribute("aria-busy", "true");
+    ffbSay(line, null);
+    ffbFill();
+    let res = null, timedOut = false;
+    try {
+      res = await request("/api/ffb", { key: key, value: value });
+    } catch (err) {
+      res = null;
+      timedOut = !!err && err.name === "TimeoutError";   // then the write may have been made
+    }
+    const a = res && res.answer;
+    if (res && res.status === 200 && a && a.ok === true) {
+      ffbWait.timer = setTimeout(() => guarded("settings", ffbRelease), SET_HOLD_MS);
+      if (ffbCarried()) { ffbRelease(); return; }  // the message came first
+      ffbFill();
+      return;
+    }
+    ffbWait = null;
+    releaseControl(el);
+    for (const ed of ffbEls.values()) if (ed.box === el) { ed.typed = false; ed.invalid = !!res && res.status === 400; }
+    const text = ffbRefusal(res, key, timedOut);
+    ffbSay(line, "bad", text);
+    ffbFill();
+    if (!sp.dlg.open) toast("Force feedback: " + text);
+  }
+  function ffbRefusal(res, key, timedOut) {
+    const why = res && res.answer && typeof res.answer.error === "string" ? res.answer.error : "";
+    if (!res && timedOut) return "The dashboard service did not answer within " + REQUEST_SECONDS +
+      " s, so whether it was saved is not known. What is shown is what the service runs with.";
+    if (!res) return "The dashboard service did not answer. Nothing was changed.";
+    if (res.status === 403) return "This page is out of date. Reload it.";
+    const now = ffbValue(key);
+    const still = now === null ? "" : typeof now === "number" ? " It still runs with " + ffbPct(now) + " %." : " It is still " + now + ".";
+    return (res.status === 400 ? "Not taken: " : "Not saved: ") + (why || "the service answered " + res.status) + "." + still;
+  }
+  function ffbRelease() {             // the message carried the change, or SET_HOLD_MS passed: free again
+    const w = ffbWait;
+    if (!w) return;
+    ffbWait = null;
+    clearTimeout(w.timer);
+    for (const ed of ffbEls.values()) if (ed.box === w.el) ed.typed = false;
+    releaseControl(w.el);
+    if (sp.dlg.open) fillSettings();
+    else ffbFill();
+  }
+  function wireFfb() {
+    ffbEls.set("master", { row: fw.grid.querySelector(".ffbset__master"), field: fw.grid.querySelector('input[data-ffb="master"]'),
+                           box: fw.grid.querySelector(".ffbset__master .lim__in"), msg: fw.grid.querySelector(".ffbset__master .set__msg"),
+                           typed: false, invalid: false });
+    fw.open.addEventListener("click", (e) => guarded("settings", () => ffbOpen(e)));
+    fw.x.addEventListener("click", () => fw.dlg.close());
+    fw.done.addEventListener("click", () => fw.dlg.close());
+    fw.dlg.addEventListener("close", () => guarded("settings", ffbClosed));
+    fw.dlg.addEventListener("pointerdown", (e) => { ffbDownOn = e.target; });
+    fw.dlg.addEventListener("click", (e) => {
+      const down = ffbDownOn;
+      ffbDownOn = null;
+      if (e.target === fw.dlg && down === fw.dlg) fw.dlg.close();
+    });
+    // Tab stays inside, as in the settings pop-up: Tab on Done goes to Close, Shift+Tab on Close (or from the start) to Done
+    document.addEventListener("keydown", (e) => {
+      if (!fw.dlg.open || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      const a = document.activeElement;
+      const start = !a || a === document.body || a === fw.dlg || a === $("ffbw-h");
+      if (!e.shiftKey && a === fw.done) { e.preventDefault(); fw.x.focus(); }
+      else if (e.shiftKey && (a === fw.x || start)) { e.preventDefault(); fw.done.focus(); }
+    });
+    fw.dlg.addEventListener("change", (e) => { if (e.target.type === "radio") guarded("settings", () => ffbChoose(e)); });
+    fw.grid.addEventListener("input", (e) => guarded("settings", () => ffbInput(e)));
+    fw.grid.addEventListener("keydown", (e) => {
+      const row = e.target.closest ? e.target.closest(".lim__r") : null;
+      const ed = row ? ffbEls.get(row.dataset.key) : null;
+      if (!ed || e.target !== ed.field) return;
+      if (e.key === "Enter") { e.preventDefault(); guarded("settings", () => ffbTry(row.dataset.key)); }
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); guarded("settings", () => ffbStep(ed, e.key === "ArrowUp" ? 5 : -5)); }
+    });
+    fw.grid.addEventListener("focusout", (e) => {
+      const row = e.target.closest ? e.target.closest(".lim__r") : null;
+      if (!row || (e.relatedTarget && row.contains(e.relatedTarget)) || !document.hasFocus()) return;   // still in the row, or the window left
+      guarded("settings", () => ffbTry(row.dataset.key));
+    });
+  }
+
   function wireSettings() {
     sp.gear.addEventListener("click", openSettings);
     sp.noteBtn.addEventListener("click", openSettings);
@@ -8364,7 +8729,7 @@
     // that went disabled drops it; review T081 F4). The listener is on the document, since a key
     // pressed with the focus on <body> never reaches the dialog.
     document.addEventListener("keydown", (e) => {
-      if (!sp.dlg.open || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!sp.dlg.open || fw.dlg.open || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;   // force feedback's window over it keeps its own
       const a = document.activeElement;
       const start = !a || a === document.body || a === sp.dlg || a === $("set-h");
       if (!e.shiftKey && a === sp.done) { e.preventDefault(); sp.x.focus(); }
@@ -8373,7 +8738,8 @@
     sp.field.addEventListener("input", () => { setTyped = true; guarded("settings", writeSwatch); });
     sp.field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyBase(); } });
     sp.apply.addEventListener("click", applyBase);
-    sp.dlg.addEventListener("change", (e) => { if (e.target.type === "radio") guarded("settings", () => chooseSetting(e)); });
+    // force feedback's switch (plan T693 stage B3b-2) goes out with POST /api/ffb, not as a setting of config.json
+    sp.dlg.addEventListener("change", (e) => { if (e.target.type === "radio") guarded("settings", () => (e.target.name === "ffb" ? ffbChoose(e) : chooseSetting(e))); });
     // the limits' rows (T658 stage S6): typed, Enter, the focus leaving a row; the reset
     sp.lim.addEventListener("input", (e) => guarded("settings", () => limInput(e)));
     sp.lim.addEventListener("keydown", (e) => {
@@ -8388,7 +8754,8 @@
       guarded("settings", () => limTry(row.dataset.key));
     });
     sp.limReset.addEventListener("click", () => guarded("settings", limReset));
-    window.addEventListener("resize", () => { if (sp.dlg.open) guarded("settings", fitSettings); });
+    window.addEventListener("resize", () => { if (sp.dlg.open) guarded("settings", fitSettings); if (fw.dlg.open) guarded("settings", ffbFit); });
+    wireFfb();
     if (SCHEME_DARK && SCHEME_DARK.addEventListener) {
       SCHEME_DARK.addEventListener("change", () => { if (sp.dlg.open) guarded("settings", writeSetHelp); });
     }

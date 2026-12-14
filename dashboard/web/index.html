@@ -186,6 +186,24 @@
       <button class="set__x" type="button" id="set-x" aria-label="Close" title="Close (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
     </header>
     <p class="set__gone" id="set-gone" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-gone-t"></span></p>
+    <!-- Plan T693 stage B3b-2: force feedback, the first part (the dashboard's switch is the one on and off, so it is
+         the easiest to reach). Hidden whole while the message's service.ffb is null (not installed, a replay). The
+         switch goes out with POST /api/ffb; the state line, the help line and the window's rows come from the
+         message (app.js, ffbFill). "Strength and effects" opens the window of its own (#ffbw) over this pop-up. -->
+    <section class="set__part" id="set-ffb" aria-labelledby="set-ffb-h" hidden>
+      <h3 class="cap" id="set-ffb-h">Force feedback</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-ffb-h">
+        <label class="seg__b"><input type="radio" name="ffb" value="off"><span>Off</span></label>
+        <label class="seg__b"><input type="radio" name="ffb" value="on"><span>On</span></label>
+      </div>
+      <p class="ffbset__state" id="set-ffb-state"></p>
+      <p class="set__msg set__msg--warn" id="set-ffb-bad" hidden><svg class="i"><use href="#i-warn"/></svg><span id="set-ffb-bad-t"></span></p>
+      <p class="set__msg" id="set-ffb-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-ffb-err-t"></span></p>
+      <div class="lim__foot">
+        <button class="pbtn" type="button" id="set-ffb-open" aria-haspopup="dialog" aria-controls="ffbw">Strength and effects</button>
+        <p class="set__help" id="set-ffb-help"></p>
+      </div>
+    </section>
     <section class="set__part" aria-labelledby="set-base-h">
       <h3 class="cap" id="set-base-h">Base color</h3>
       <div class="set__base">
@@ -285,6 +303,41 @@
     <footer class="set__foot">
       <p class="set__where">Kept by the dashboard service in data/config.json. Every open dashboard window follows.</p>
       <button class="pbtn" type="button" id="set-done">Done</button>
+    </footer>
+  </div>
+</dialog>
+<!-- Plan T693 stage B3b-2: force feedback's own window, the settings pop-up's dialog again, opened over it by
+     "Strength and effects" (the pop-up stays open under it; Escape and Done close this one only). The switch is
+     the same setting as the pop-up's (both follow the message); the effect rows are built from the message alone
+     (service.ffb.effects, in its order), and the cap line words the message's cap. -->
+<dialog class="set" id="ffbw" aria-labelledby="ffbw-h">
+  <div class="set__box">
+    <header class="set__head">
+      <h2 class="set__h" id="ffbw-h" tabindex="-1" autofocus><svg class="i"><use href="#i-stick"/></svg>Force feedback</h2>
+      <button class="set__x" type="button" id="ffbw-x" aria-label="Close" title="Close (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
+    </header>
+    <p class="set__gone" id="ffbw-gone" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="ffbw-gone-t"></span></p>
+    <section class="set__part" aria-labelledby="ffbw-sw-h">
+      <h3 class="cap" id="ffbw-sw-h">Force feedback</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="ffbw-sw-h">
+        <label class="seg__b"><input type="radio" name="ffbw" value="off"><span>Off</span></label>
+        <label class="seg__b"><input type="radio" name="ffbw" value="on"><span>On</span></label>
+      </div>
+      <p class="ffbset__state" id="ffbw-state"></p>
+      <p class="set__msg set__msg--warn" id="ffbw-bad" hidden><svg class="i"><use href="#i-warn"/></svg><span id="ffbw-bad-t"></span></p>
+      <p class="set__msg" id="ffbw-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="ffbw-err-t"></span></p>
+      <p class="set__help">Off: no effect plays, and the base keeps only its own spring. On: effects play while you fly a ship from the pilot's seat.</p>
+      <div class="ffbset__grid lim" id="ffbw-grid" role="group" aria-labelledby="ffbw-sw-h">
+        <div class="lim__h" aria-hidden="true"><span>Effect</span><span>Plays</span><span>Strength</span></div>
+        <div class="lim__r ffbset__master" data-key="master"><span class="lim__name"><b>Overall</b><span>Every effect below, together</span></span><span></span><label class="lim__in"><input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="Overall strength" data-ffb="master"><span>%</span></label><p class="set__msg" role="alert" hidden></p></div>
+        <div class="ffbset__rule"></div>
+      </div>
+      <p class="set__help" id="ffbw-none" hidden>The effects are listed while the force feedback service runs.</p>
+      <dl class="ffbset__ro"><dt>Cap</dt><dd id="ffbw-cap"></dd></dl>
+    </section>
+    <footer class="set__foot">
+      <p class="set__where">Kept by the force feedback service in ffb/data/settings.json. It follows within two seconds.</p>
+      <button class="pbtn" type="button" id="ffbw-done">Done</button>
     </footer>
   </div>
 </dialog>

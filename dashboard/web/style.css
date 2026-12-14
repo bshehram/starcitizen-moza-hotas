@@ -446,6 +446,26 @@ body { position: relative; }
 .rd--mode, .rd--gear { display: grid; grid-template-columns: auto auto; align-items: center; align-content: center; row-gap: var(--s-1); }
 .rd__row { display: contents; }
 .rd .i { font-size: 20px; }
+/* Force feedback's word (plan T693 stage B3b-2, form A; the design is data/design/ffb/, T717): a lamp's square and
+   a word. Live: the square filled with the accent, as a lit power lamp, the word in the text color. Not live with
+   nothing wrong: the empty square of an unlit lamp, the word in --c-text-2. Dry run: the empty square, the word in
+   the text color, never the lit square. A fault: the octagon and the word in --c-bad. Not known: "?" in --c-text-3,
+   no square. The word never wraps and is never cut: the band wraps whole cells instead. */
+.ffb { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
+.ffb::before { content: ""; width: 10px; height: 10px; flex: none; background: transparent; box-shadow: 0 0 0 1px var(--c-br); }
+.ffb--live::before { background: var(--c-accent); box-shadow: 0 0 0 1px var(--c-accent); }
+.ffb--live { color: var(--c-text); }
+.ffb--rest { color: var(--c-text-2); }
+.ffb--dry { color: var(--c-text); }
+.ffb--fault { color: var(--c-bad); }
+.ffb--fault::before, .ffb--unknown::before { display: none; }
+.ffb--fault .i { font-size: 20px; stroke-width: 2.2; stroke-linejoin: round; }
+.ffb--unknown { color: var(--c-text-3); }
+.ffb .i { flex: none; }
+/* LAMP's cell takes FFB as its second row, in the two-row form of MODE / Flight and Gear / VTOL */
+.rd--lamp.rd--two { display: grid; grid-template-columns: auto auto; align-items: center; align-content: center; row-gap: var(--s-1); }
+/* the word inside the band: the band's value face */
+.rd .ffb { font: 600 var(--t-m)/1 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: .04em; text-transform: uppercase; }
 /* a power lamp: lit is the text color with a filled square in the accent; off is dim with an
    empty one. Never red: the shields are off in NAV mode by design. */
 .lamps { display: flex; align-items: center; gap: var(--s-4); }
@@ -476,7 +496,8 @@ body { position: relative; }
   .rd--key > .i { display: none; }
 }
 /* stale: the readings dimmed; the key's words, the one sign of it that is not a shade, are not */
-.band.is-stale > .rd:not(.rd--key), .si--bal.is-stale { opacity: .45; }
+/* the FFB row is not a reading of the stream: in LAMP's two-row cell only LAMP's own label and word dim */
+.band.is-stale > .rd:not(.rd--key):not(.rd--two), .band.is-stale > .rd--two > :not(.rd--ffbrow), .si--bal.is-stale { opacity: .45; }
 @container page ((orientation: portrait) or (max-width: 1553px)) {
   .rd { min-height: 48px; }
   .band { --rd-pad: var(--s-5); }
@@ -656,6 +677,26 @@ body.is-offline .band { display: none; }
 .lim__r > .set__msg { grid-column: 1 / -1; }
 .lim__foot { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
 .lim__foot .set__help { flex: 1 1 200px; }
+/* force feedback's part and window (plan T693 stage B3b-2; the design is data/design/ffb/, T717): the state line
+   (the FFB word, then the status's sentence); the window's grid, the stats colors' with a third, wider column for
+   Off / On; the read-only cap line; the grid dimmed while the service's settings file could not be read */
+.ffbset__state { display: flex; align-items: center; gap: var(--s-3); margin: 0; font-size: var(--t-s); font-stretch: var(--w-semi);
+                 color: var(--c-text-2); }
+.ffbset__state .ffb { font: 600 var(--t-s)/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; }
+.ffbset__grid { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--set-row) * 3) calc(var(--set-row) * 2);
+                column-gap: var(--s-3); row-gap: var(--s-2); align-items: center; }
+.ffbset__grid .seg { flex-wrap: nowrap; }
+.ffbset__grid .seg__b { padding: 0 var(--s-3); }
+.ffbset__master > .lim__name > b { font-weight: 600; }
+.ffbset__rule { grid-column: 1 / -1; height: 0; border-top: var(--hair); margin: var(--s-1) 0; }
+.ffbset__ro { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-4); margin: 0;
+              font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; }
+.ffbset__ro dt { font: 600 var(--t-cap)/1.35 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .12em; text-transform: uppercase;
+                 color: var(--c-text-3); }
+.ffbset__ro dd { margin: 0; color: var(--c-text-2); }
+.ffbset__ro dd b { font-weight: 600; color: var(--c-text); }
+.ffbset__ro dd .q { color: var(--c-text-3); font-weight: 600; }
+.ffbset--invalid .ffbset__grid { opacity: .6; }
 /* the steps (fitSettings, SET_STEPS): N px for the small text, the rest in proportion to N / 18, rounded */
 .set[data-step="17"] { --t-cap: 17px; --t-s: 17px; --t-m: 20px; --t-l: 25px; --set-row: 45px; --s-1: 4px; --s-2: 8px; --s-3: 11px; --s-4: 15px; --s-5: 23px; }
 .set[data-step="16"] { --t-cap: 16px; --t-s: 16px; --t-m: 19px; --t-l: 23px; --set-row: 43px; --s-1: 4px; --s-2: 7px; --s-3: 11px; --s-4: 14px; --s-5: 21px; }

@@ -427,6 +427,8 @@ class SetSteps(unittest.TestCase):
     def test_the_fit_tries_the_steps_in_order(self):
         name, text = function_at(self.js, self.js.index("function fitSettings("))
         self.assertEqual(name, "fitSettings")
+        self.assertIn("fitDialog(sp.dlg, sp.box, setFitKey)", text)   # one rule for both dialogs since plan T693 stage B3b-2
+        name, text = function_at(self.js, self.js.index("function fitDialog("))
         self.assertIn("delete d.dataset.step;", text, "full size first")
         self.assertIn("for (const n of SET_STEPS.split(\" \"))", text)
         self.assertIn("if (fits()) break;", text)
@@ -1371,7 +1373,9 @@ class TheFrame(unittest.TestCase):
         # Settings stage S3: the pop-up is a <dialog> outside the frame, as the note is; the note has
         # its Settings button; the strip's last cell is still .sw, a <div> now, with the <nav> of views
         # and then the gear in it.
-        (dlg, where), = t.found["set"]
+        (dlg, where), (ffbw, where2) = t.found["set"]   # force feedback's window too (plan T693 stage B3b-2), also outside the frame
+        self.assertIs(where2, body)
+        self.assertEqual(ffbw["attrs"].get("id"), "ffbw")
         self.assertIs(where, body, "the pop-up is a child of <body>, outside the frame")
         self.assertEqual((dlg["tag"], dlg["attrs"].get("id")), ("dialog", "settings"))
         self.assertEqual([k["attrs"].get("id") for k in note["kids"] if k["tag"] == "button"], ["fitnote-set"])
@@ -1565,8 +1569,8 @@ class ShipBand(unittest.TestCase):
 
     def test_the_renderer_is_called_through_guarded_before_the_view(self):
         render = self.js[self.js.index("function render(p)"):self.js.index("function tick0(")]
-        self.assertIn('guarded("readouts", () => renderReadouts(b));', render)
-        self.assertLess(render.index("renderReadouts(b)"), render.index("renderView(b)"), "drawn before the view is fitted")
+        self.assertIn('guarded("readouts", () => renderReadouts(b, svc));', render)   # svc: service.ffb's row (B3b-2)
+        self.assertLess(render.index("renderReadouts(b, svc)"), render.index("renderView(b)"), "drawn before the view is fitted")
         self.assertEqual(self.js.count("renderReadouts("), 2, "defined once and called once, never on the tick")
         tick = self.js[self.js.index("function tick()"):self.js.index("function quiet()")]
         self.assertNotIn("Readouts", tick)
@@ -1585,7 +1589,7 @@ class ShipBand(unittest.TestCase):
         self.assertIn('c.qt.cell = h("span", "rd__qt", h("span", "rd__k", "QT"), c.qt.meter, c.qt.v);', make)
         self.assertIn('c.fuel.cell = cell("rd--h2", "H2", c.fuel.meter, c.fuel.v, c.qt.cell);', make, "QT's row in the H2 cell, after H2's parts")
         self.assertIn('c.lights = word("rd--lights", "Lights");', make)
-        self.assertIn('c.lamp = word("rd--lamp", "LAMP");', make)
+        self.assertIn('c.lamp = word("rd--lamp", "LAMP", c.ffb.row);', make)   # FFB's row under it: plan T693 stage B3b-2
         for name in ("drawBand", "drawGauge", "drawWord"):
             body = function_at(self.js, self.js.index("function %s(" % name))[1]
             for call in (r"(?<![\w$.])h\(", r"\.append\(", r"createElement", r"innerHTML", r"\.replaceChildren\(", r"insertAdjacent",
@@ -1793,7 +1797,8 @@ class TerminalSwitch(unittest.TestCase):
     def test_the_fourth_part_comes_after_layout_with_two_cells_off_then_on(self):
         dlg = self.html[self.html.index('<dialog class="set"'):self.html.index("</dialog>")]
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
-        self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
+        # since plan T693 stage B3b-2 force feedback's part is the first (hidden while service.ffb is null)
+        self.assertEqual(heads, [("set-ffb-h", "Force feedback"), ("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
                                  ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
                                  ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats"),
                                  ("set-lim-h", "Stats colors")])

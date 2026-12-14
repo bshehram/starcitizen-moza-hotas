@@ -108,7 +108,8 @@ class Static(unittest.TestCase):
         heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
         # Since stage F3 (DECISIONS ST-14) a sixth part, Frame rate capture, follows the terminal's; since
         # T658 stage S3 a seventh, System stats; since stage S6 (T674) an eighth, Stats colors.
-        self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
+        # since plan T693 stage B3b-2 force feedback's part is the first (hidden while service.ffb is null)
+        self.assertEqual(heads, [("set-ffb-h", "Force feedback"), ("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
                                  ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
                                  ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats"),
                                  ("set-lim-h", "Stats colors")])
