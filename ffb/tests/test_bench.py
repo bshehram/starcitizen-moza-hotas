@@ -1388,8 +1388,9 @@ class LaterSteps(Tmp):
         self.record("bench-g.json", PASSED)
         out = self.tmp / "bench-k.json"
         trace = out.with_suffix(".trace")
-        stick = bench.SimStick(time.monotonic, trace=trace)
-        b = bench.Bench(lambda: bench.FakeBenchBase(time.monotonic), stick, time.monotonic,
+        # plan 13.17.4 V1: the child writes its effects' ends on REAL_CLOCK, so the stick reads it too
+        stick = bench.SimStick(bench.REAL_CLOCK, trace=trace)
+        b = bench.Bench(lambda: bench.FakeBenchBase(bench.REAL_CLOCK), stick, bench.REAL_CLOCK,
                         time.sleep, out, fake=True, say=self.said.append, realtime=True)
         b.gate("kill")
         b.rest()

@@ -14,7 +14,15 @@ with the base's settings as `info()` reads them.
   with the cap (plan 4.11 C3, C8). Coefficients are percents. A magnitude's percent is of the base's
   full torque (raw 32767, plan 4.7 W1).
 - **Steps** (`STEPS`, in order; no `--step` runs them all): scale, smoke, rest, periodic, bursts,
-  push, spring, damper, life, kill, response, second, after. A step that fails stops the bench there (exit 1).
+  push, spring, damper, life, kill, response, second, after. A step that fails stops the bench there
+  (exit 1), but for a failed proof of `periodic`, `bursts`, `response` or `effects` (`CARRY_ON`, plan
+  13.17.4 V6): it is recorded, the run goes on, and at the end the bench says "bench: finished, failed:
+  ...", writes `failed_steps` and exits 1; a stick not back in one of them still stops it (`halt`).
+- **`--judge FILE`** (V7): judges the `periodic` and `bursts` rows of a result file again from their
+  `trace` and `rest` with `_play_proof`, the function the live step calls; no device, no gate, nothing
+  written; exit 0, 1, or 2 for a file that cannot be read or holds no trace.
+- **The clock** (V1): a run in real time reads `REAL_CLOCK` (`time.perf_counter`), the real bench, the
+  HID stick, the children and the fake in real time alike.
   `--from X` (plan 4.10 Z12, R54) runs X and every later step under the gate, never `scale`.
 - **The later steps** (every step after `scale`, plan 4.10 Z1 to Z11, R51 to R53) play what the
   service plays and never the cap: pushes of at most `HANDS_OFF_PUSH_PCT` (`push_size`), periodic
@@ -23,7 +31,9 @@ with the base's settings as `info()` reads them.
   the gate's `scale` record (its largest value at or under 11 % of torque), `life` plays at its
   `still_share` (at or under 7.5 %), whatever the cap (plan 13.7, R62); `periodic` and `bursts` play
   every effect of plan 13.4 with its own wave, axis, period and length, read from `effects.py`, at
-  its bench size (`bench_size`), each proved by the torque reading (`_play_proof`); `spring` measures
+  its bench size (`bench_size`), each against its own rest and read for `PLAY_TAIL_S` past its length,
+  its reads kept in its row (`trace`, `stick`), and proved by the torque reading (`_play_proof`, plan
+  13.17.4 V2 to V5); `spring` measures
   the spring's unit (`found`, plan 13.7, R61); `response` the stick's answer by period (13.9, R63).
   Every play starts from a still
   stick and is followed by a `return` record; a stick not back fails the step, and the stick 10 %
@@ -140,17 +150,28 @@ SMOKE_SINE = (5.0, 25, 200)     # (percent, period ms, duration ms) between the 
 # Plan 13.7 (R62): `periodic` plays each continuous effect of section 13.4 (`service_periodics`) and
 # `bursts` each one-shot (`service_bursts`), with its own wave, axis, period and length (a continuous
 # effect for limits.MAX_LIFE_MS, its refresh's life), at its bench size min(its size, HANDS_OFF_PCT);
-# the record carries both. Each play is proved by the torque reading (`_play_proof`): its period within
-# PERIOD_TOL by the sign flips (R49's count), judged where the play holds at least PERIODIC_FLIPS
-# (periodic) or BURST_FLIPS (bursts) flips and the reads come at most a quarter period apart
-# (`READS_PER_PERIOD`; else "not resolvable", recorded and not failed [verify: plan 13.7 asks for the
-# period of every play; a one-period burst gives one flip, and the real base reads about every 19 ms]);
-# its length (the last read over a third of the command's own reading from LENGTH_EARLY_MS before its
-# length to LENGTH_LATE_MS after); its axis (the commanded axis's median reading at least AXIS_RATIO
-# times the other's); and R4's mean. Each play is read for PLAY_TAIL_S past its length.
-PERIODIC_FLIPS, BURST_FLIPS, READS_PER_PERIOD = 5, 3, 4
+# the record carries both. Each play is proved by the torque reading (`_play_proof`, plan 13.17.4 V2
+# to V5): its period within PERIOD_TOL by the sign flips (R49's count), judged where the play holds at
+# least PERIODIC_FLIPS (periodic) or BURST_FLIPS (bursts) flips and the reads come at most a
+# READS_PER_PERIOD-th of the period apart (else "not resolvable", recorded and never failed: the
+# period's unit is the gate's proof, each effect's own period the command log's, V5); its length by
+# V4: it shows, it did not end more than LENGTH_EARLY_MS early, no flip of more than LATE_DEAD of a
+# command each way later than LENGTH_LATE_MS past its length, and the motor quiet by QUIET_MS past it
+# with its resting reading within REST_SHIFT of a command of where it was; its axis (the commanded
+# axis's median reading at least AXIS_RATIO times the other's); and R4's mean. Each play is read
+# against its own rest (measured just before it, V2) for PLAY_TAIL_S past its length, and its row
+# keeps every read (`trace`) and the stick's places (`stick`, V3); the rest after is the median of
+# the capture's last REST_AFTER_MS.
+PERIODIC_FLIPS, BURST_FLIPS, READS_PER_PERIOD = 5, 3, 3.5
 LENGTH_EARLY_MS, LENGTH_LATE_MS = 60, 50
-PLAY_TAIL_S = 0.15
+PLAY_TAIL_S = 0.6
+QUIET_MS, LATE_DEAD, REST_SHIFT, REST_AFTER_MS = 300, 0.5, 0.5, 100
+# plan 13.17.4 V6: a failed proof of these steps does not stop the run (a stick not back still does)
+CARRY_ON = ("periodic", "bursts", "response", "effects")
+# plan 13.17.4 V1: the clock of a run in real time (the real bench, HidStick, the children, the fake in
+# real time). perf_counter is system-wide on Windows since Python 3.10, so a time may cross processes;
+# the other clock of this PC's Python steps every 15.625 ms (plan 13.17.2 N1).
+REAL_CLOCK = time.perf_counter
 # response (plan 13.9, R63): on each axis a HANDS_OFF_PCT sine for RESPONSE_MS at each period of
 # RESPONSE_PERIODS_MS: the stick's peak to peak and the torque reading at each.
 RESPONSE_PERIODS_MS = (20, 25, 28, 33, 40, 50, 60, 70, 100, 140, 200)
@@ -476,7 +497,15 @@ class FakeBenchBase(base.FakeBase):
     than `min_play_ms` reads as no torque. With `lock`, open() holds that file
     exclusively (a second holder is BaseUnavailable, as plan F8 says a second SDK program is); with
     `trace`, every periodic's and constant's end is appended to it, with its kind, axis and size
-    (the kill step)."""
+    (the kill step).
+
+    Plan 13.17.4 V8, test knobs that let the fake show what the base showed, all off by default:
+    `overplay_ms`, every periodic's reading goes on that long past its duration (negative: it ends
+    that much early); `hold` = (share, ms), after a periodic's reading ends, the reading on its axis
+    holds that share of its command on the side opposite to its last half period, falling in a
+    straight line to 0 over `ms`; `rest_drift` = {axis: amount}, that axis's resting reading moves
+    by the amount after each periodic's reading ends. Only the torque reading moves with them, not
+    the stick."""
 
     def __init__(self, clock, lock=None, trace=None):
         super().__init__(clock)
@@ -488,6 +517,8 @@ class FakeBenchBase(base.FakeBase):
         self.period_map = lambda period_ms: period_ms     # a test: the period a reading plays at
         self.resend = "extends"
         self.min_play_ms = 0
+        self.overplay_ms, self.hold, self.rest_drift = 0, None, {}      # plan 13.17.4 V8
+        self._played = []           # every periodic started: [Live, the time its reading stops]
 
     def _kept(self, slot, t):
         """True when a send to `slot` at `t` must leave the slot's effect as it is (`resend`)."""
@@ -502,7 +533,15 @@ class FakeBenchBase(base.FakeBase):
                                live.duration_ms, wave=live.wave, coefficient=live.coefficient)
             self.calls.append(base.Call(t, method, args, "ok", self._sums(t)))
             return
+        prev = self._live.get(live.slot)
         super()._start(t, method, args, live)
+        self._replaced(prev, t)
+
+    def _replaced(self, prev, t):
+        """A played periodic `prev` whose slot now holds another effect stops being read at `t`."""
+        for p in self._played:
+            if p[0] is prev and p[1] > t:
+                p[1] = t
 
     def open(self):
         if self._lock is not None and self._lock_fd is None:
@@ -512,12 +551,6 @@ class FakeBenchBase(base.FakeBase):
                 raise base.BaseUnavailable("held") from None
         return super().open()
 
-    def close(self):
-        super().close()
-        if self._lock_fd is not None:
-            os.close(self._lock_fd)
-            self._lock_fd = None
-            os.unlink(str(self._lock))
 
     def _traced(self, slot):
         if self._trace is not None and slot in self._live:
@@ -525,9 +558,36 @@ class FakeBenchBase(base.FakeBase):
             with open(str(self._trace), "a", encoding="utf-8") as f:
                 f.write("%.6f %s %s %s\n" % (e.end, e.kind, e.axis, e.magnitude))
 
+    def _cut(self, slots, t):
+        """The played periodics now live in `slots` stop being read at `t` (a stop, a close, or a
+        new effect in their slot)."""
+        for p in self._played:
+            if p[0].slot in slots and self._live.get(p[0].slot) is p[0] and p[1] > t:
+                p[1] = t
+
     def periodic(self, slot, wave, axis, magnitude, period_ms, duration_ms):
+        before = self._live.get(slot)
         super().periodic(slot, wave, axis, magnitude, period_ms, duration_ms)
+        e = self._live.get(slot)
+        if e is not before and e is not None:
+            self._played.append([e, e.end + self.overplay_ms / 1000.0])
         self._traced(slot)
+
+    def stop(self, slot):
+        self._cut((slot,), self.clock())
+        super().stop(slot)
+
+    def stop_all(self):
+        self._cut(tuple(self._live), self.clock())
+        super().stop_all()
+
+    def close(self):
+        self._cut(tuple(self._live), self.clock())
+        super().close()
+        if self._lock_fd is not None:
+            os.close(self._lock_fd)
+            self._lock_fd = None
+            os.unlink(str(self._lock))
 
     def _extra(self, kind, args, slot, axis, magnitude, duration_ms, coefficient, check):
         t = self._enter(kind, args)
@@ -538,8 +598,10 @@ class FakeBenchBase(base.FakeBase):
             self.calls.append(base.Call(t, kind, args, "refused", None))
             raise
         if not self._kept(slot, t):
+            prev = self._live.get(slot)
             self._live[slot] = base.Live(slot, kind, None, axis, magnitude, None, duration_ms,
                                          coefficient, t, t + duration_ms / 1000.0)
+            self._replaced(prev, t)
         self.calls.append(base.Call(t, kind, args, "ok", self._sums(t)))
 
     def constant(self, slot, axis, magnitude, duration_ms):
@@ -567,15 +629,29 @@ class FakeBenchBase(base.FakeBase):
             self.clock.sleep(self.read_s)
         t = self.clock()
         out = dict(self.rest_level)
+        for axis, amount in self.rest_drift.items():                     # V8: the rest moves
+            out[axis] += amount * sum(1 for e, stop in self._played if stop <= t)
         for e in self.live(t).values():
-            if e.duration_ms < self.min_play_ms:          # a test: too short for the base to play
-                continue
+            if e.kind == "constant" and e.duration_ms >= self.min_play_ms:
+                out[e.axis] += e.magnitude / 100.0 * FULL_TORQUE * self.torque_factor * self.gain(e)
+        for p in self._played:         # a test may swap a live effect for a copy with another end
+            cur = self._live.get(p[0].slot)
+            if cur is not None and cur is not p[0] and cur.kind == "periodic" and \
+                    cur.start == p[0].start:
+                p[0], p[1] = cur, cur.end + self.overplay_ms / 1000.0
+        hold_s = self.hold[1] / 1000.0 if self.hold else 0.0
+        for e, stop in self._played:     # a periodic reads from its start to its stop (V8 overplay)
+            if e.duration_ms < self.min_play_ms or not e.start <= t < stop + hold_s:
+                continue                                  # a test: too short for the base to play
             size = e.magnitude / 100.0 * FULL_TORQUE * self.torque_factor * self.gain(e)
-            if e.kind == "constant":
-                out[e.axis] += size
-            elif e.kind == "periodic":
-                phase = math.sin(2 * math.pi * (t - e.start) / (self.period_map(e.period_ms) / 1000.0))
-                out[e.axis] += (size if phase >= 0 else -size) if e.wave == "square" else size * phase
+            per = self.period_map(e.period_ms) / 1000.0
+            if t >= stop:                # V8 hold: opposite to the last half period, falling to 0
+                last = math.sin(2 * math.pi * (stop - e.start - 1e-6) / per)
+                out[e.axis] += (-1.0 if last >= 0 else 1.0) * self.hold[0] * size * \
+                    (1 - (t - stop) / hold_s)
+                continue
+            phase = math.sin(2 * math.pi * (t - e.start) / per)
+            out[e.axis] += (size if phase >= 0 else -size) if e.wave == "square" else size * phase
         n = 0.0005 * math.sin(t * 7333.0)
         return out["x"] + n, out["y"] - n
 
@@ -699,9 +775,9 @@ class HidStick:
     """The AB6's position over HID, read only, through the dashboard's HidBackend (plan F6): a
     sample per call that found new reports, else None. Raises BenchStop when the AB6 is lost."""
 
-    def __init__(self, clock=time.monotonic, backend=None):
+    def __init__(self, clock=None, backend=None):
         from scdash import riginput
-        self.clock = clock
+        self.clock = REAL_CLOCK if clock is None else clock
         self.backend = riginput.default_backend() if backend is None else backend
         if hasattr(self.backend, "record_all"):
             self.backend.record_all()
@@ -938,24 +1014,6 @@ class Bench:
         the stillness before and records the return after (plan 4.10 Z3)."""
         send()
         return self.disp(self.hold(seconds), axis)
-
-    def play_torque(self, send, seconds, axis, duration_ms, first_s=SQUARE_WINDOW_S[0]):
-        """Send, then the stick and the torque for `seconds`: (displacements on `axis`, the median
-        size of (reading minus rest) on the commanded and the other axis over the reads from
-        `first_s` after the start to the effect's end, their count, and `max_dev`, the largest
-        size on the commanded axis there, None with no read). Plan 4.6 D, 4.10 Z3, Z5. The caller
-        waits for the stillness before and records the return after."""
-        t0 = self.clock()
-        send()
-        samples, reads = self.measure(seconds, torque=True)
-        other = "x" if axis == "y" else "y"
-        k, ko = (1, 2) if axis == "x" else (2, 1)
-        win = [r for r in reads if t0 + first_s <= r[0] <= t0 + duration_ms / 1000.0]
-        return self.disp(samples, axis), {
-            "torque": _r(_median([abs(r[k] - self.torque_rest[axis]) for r in win])),
-            "torque_other": _r(_median([abs(r[ko] - self.torque_rest[other]) for r in win])),
-            "max_dev": _r(max((abs(r[k] - self.torque_rest[axis]) for r in win), default=None)),
-            "reads": len(win)}
 
     def measure_torque_rest(self):
         """Plan 4.6 A: the torque reading's rest level, measured now, with none of the bench's own
@@ -1358,60 +1416,65 @@ class Bench:
         self.open()
         return self.rest(2.0)
 
-    def _periodic_play(self, send, axis, seconds, duration_ms, first_s=SQUARE_WINDOW_S[0]):
-        """One periodic play of a later step (plan 4.10 Z3): from a still stick, measured with the
-        torque, then its return. (displacements, torque keys, return record)."""
+    def _play_capture(self, send, axis, length):
+        """Plan 13.17.4 V2, V3 (R74): one play of `periodic`, `bursts`, `response` or `effects` from
+        a still stick: `wait_still`, the play's own torque rest (`measure_torque_rest`, which waits
+        out the bench's live commands), the clock (t0), `send()`, the clock again (`send_ms`), the
+        stick and the torque for the length and PLAY_TAIL_S more, then the return. (t0, samples,
+        rest as measured, the record's part: `send_ms`, `rest`, `trace`, `stick`; the return)."""
         self.wait_still()
-        d, tq = self.play_torque(send, seconds, axis, duration_ms, first_s=first_s)
-        return d, tq, self._return(axis, self.clock())
-
-    def _effect_play(self, name, spec, min_flips, noun):
-        """One play of `periodic` or `bursts` (plan 13.7, R62) from a still stick: the effect of
-        `spec` (wave, axis, size, period, length) at its bench size on SLOT_B, the stick and the
-        torque read for its length and PLAY_TAIL_S more, then its return. The record: its name,
-        wave, axis, `size` (the service's) and `bench_size` (what was sent), the stick's peak to
-        peak and mean over its length, the proofs of `_play_proof` and `failed` (words)."""
-        wave, axis, size, period, length = spec
-        m = bench_size(size)
-        self.wait_still()
+        rest = self.measure_torque_rest()
         t0 = self.clock()
-        self.periodic(SLOT_B, wave, axis, m, period, length)
+        send()
+        send_ms = (self.clock() - t0) * 1000.0
         samples, reads = self.measure(length / 1000.0 + PLAY_TAIL_S, torque=True)
         ret = self._return(axis, self.clock())
+        rec = {"send_ms": round(send_ms, 1), "rest": {"x": _r(rest["x"]), "y": _r(rest["y"])},
+               "trace": [[round((r[0] - t0) * 1000.0, 1), round(r[1], 4), round(r[2], 4)]
+                         for r in reads],
+               "stick": _stick_list(samples, t0, self.disp(samples, axis))}
+        return t0, samples, rest, rec, ret
+
+    def _effect_play(self, name, spec, min_flips, noun):
+        """One play of `periodic` or `bursts` (plan 13.7, R62; 13.17.4) through `_play_capture`: the
+        effect of `spec` (wave, axis, size, period, length) at its bench size on SLOT_B. The record:
+        its name, wave, axis, `size` (the service's) and `bench_size` (what was sent), the stick's
+        peak to peak and mean over its length, the capture's keys, the figures of `_play_proof` and
+        `failed` (its words), and the return. The proof reads the record as written (`trace`,
+        `rest`), so `bench --judge` on the file gives the same words."""
+        wave, axis, size, period, length = spec
+        m = bench_size(size)
+        t0, samples, rest, rec, ret = self._play_capture(
+            lambda: self.periodic(SLOT_B, wave, axis, m, period, length), axis, length)
         row = _shake(axis, m, period, self.disp(
             [s for s in samples if s[0] <= t0 + length / 1000.0], axis))
         row.update(name=name, wave=wave, size=size, bench_size=m, duration_ms=length)
-        row.update(_play_proof(reads, t0, axis, m, period, length, min_flips, self.torque_rest))
+        proof = _play_proof(rec["trace"], rec["rest"], axis, m, period, length, min_flips, name,
+                            noun, row["mean_pct"])
+        row["failed"] = proof.pop("failed")
+        row.update(proof)
+        row.update(rec)
         row["return"] = ret
-        why = []
-        if row["period_check"] == "not read":
-            why.append("the %s %s's period was not read (%d flips)" % (name, noun, row["flips"]))
-        elif row["period_check"] == "off":
-            why.append("the %s %s's period is %s ms, %d asked" % (name, noun, row["period_read_ms"],
-                                                                 period))
-        if row["end_ms"] is None:
-            why.append("the %s %s does not show in the torque reading" % (name, noun))
-        elif not length - LENGTH_EARLY_MS <= row["end_ms"] <= length + LENGTH_LATE_MS:
-            why.append("the %s %s ended at %d ms, %d expected" % (name, noun, row["end_ms"], length))
-        elif row["torque"] is None or row["torque"] < AXIS_RATIO * (row["torque_other"] or 0):
-            why.append("the %s %s shows on the other axis" % (name, noun))
-        if row["mean_pct"] is not None and abs(row["mean_pct"]) > MEAN_LIMIT_PCT:
-            why.append("the %s %s left the stick leaning" % (name, noun))
-        row["failed"] = why
+        row["_rest"] = rest
         return row
 
     def _effect_plays(self, table, min_flips, noun):
-        """Every effect of `table` once (plan 13.7, R62); a stick not back ends the step there."""
+        """Every effect of `table` once (plan 13.7, R62), each against its own rest (13.17.4 V2;
+        the step's `torque_rest` is the first play's); a stick not back ends the step there, with
+        `halt` (V6)."""
         self.open()
-        rest = self.measure_torque_rest()
-        out = {"rows": [], "torque_rest": self._rest_record(rest), "failed": []}
+        out = {"rows": [], "torque_rest": None, "failed": []}
         for name, spec in table.items():
             row = self._effect_play(name, spec, min_flips, noun)
+            rest = row.pop("_rest")
+            if out["torque_rest"] is None:
+                out["torque_rest"] = self._rest_record(rest)
             out["rows"].append(row)
             if not row["return"]["back"]:
                 out["failed"].append(_not_back(row["return"], "%s, the %s %s"
                                                % ("bursts" if noun == "burst" else "periodic",
                                                   name, noun)))
+                out["halt"] = True
                 return out
             out["failed"] += row["failed"]
         return out
@@ -1428,24 +1491,34 @@ class Bench:
 
     def step_response(self):
         """Plan 13.9 (R63): the stick's own answer by period. On y then x a HANDS_OFF_PCT sine for
-        RESPONSE_MS at each of RESPONSE_PERIODS_MS from a still stick, read with the torque: the
-        stick's peak to peak and mean, the torque reading, then the return. No rule but the return:
-        the rows are the result (eleven an axis)."""
+        RESPONSE_MS at each of RESPONSE_PERIODS_MS through `_play_capture` (13.17.4 V2, V3: its own
+        rest, the tail, `trace`, `stick`): the stick's peak to peak and mean, the torque reading (from
+        50 ms), the capture's figures, then the return. No rule but the return: the rows are the
+        result (eleven an axis); a stick not back ends the step with `halt` (V6)."""
         self.open()
-        rest = self.measure_torque_rest()
         out = {"rows": [], "magnitude": HANDS_OFF_PCT, "duration_ms": RESPONSE_MS,
-               "torque_rest": self._rest_record(rest), "failed": []}
+               "torque_rest": None, "failed": []}
+        keep = ("torque", "torque_other", "max_dev", "reads", "onset_ms", "end_ms", "quiet_ms",
+                "last_flip_ms", "late_flips", "rest_after", "rest_shift")
         for axis in ("y", "x"):
             for period in RESPONSE_PERIODS_MS:
-                d, tq, ret = self._periodic_play(
+                t0, samples, rest, rec, ret = self._play_capture(
                     lambda: self.periodic(SLOT_B, "sine", axis, HANDS_OFF_PCT, period, RESPONSE_MS),
-                    axis, RESPONSE_MS / 1000.0, RESPONSE_MS)
-                row = _shake(axis, HANDS_OFF_PCT, period, d)
-                row.update(tq)
+                    axis, RESPONSE_MS)
+                if out["torque_rest"] is None:
+                    out["torque_rest"] = self._rest_record(rest)
+                row = _shake(axis, HANDS_OFF_PCT, period, self.disp(
+                    [s for s in samples if s[0] <= t0 + RESPONSE_MS / 1000.0], axis))
+                proof = _play_proof(rec["trace"], rec["rest"], axis, HANDS_OFF_PCT, period,
+                                    RESPONSE_MS, PERIODIC_FLIPS,
+                                    first_ms=SQUARE_WINDOW_S[0] * 1000.0)
+                row.update({k: proof[k] for k in keep})
+                row.update(rec)
                 row["return"] = ret
                 out["rows"].append(row)
                 if not ret["back"]:
                     out["failed"] = [_not_back(ret, "response, %s at %d ms" % (axis, period))]
+                    out["halt"] = True
                     return out
         return out
 
@@ -1707,7 +1780,9 @@ class Bench:
         finally:
             _end(child)
         out["end_after_kill_ms"] = end
-        out["after"] = _curve_at(after, self.center[1], t_kill, KILL_CURVE_MS)
+        # its 0 ms point is the stick at the kill: the last sample before it (on REAL_CLOCK no sample
+        # after the kill shares its time, plan 13.17.4 V1)
+        out["after"] = _curve_at(before[-1:] + after, self.center[1], t_kill, KILL_CURVE_MS)
         if end is None:
             out["failed"] = ["the stick was not out at the kill"]
         elif end > KILL_LIMIT_MS:
@@ -1775,6 +1850,7 @@ class Bench:
         os.replace(str(tmp), str(self.out))
 
     def run(self, steps):
+        failed_steps = []                   # plan 13.17.4 V6: the carry-on steps that failed
         try:
             for name in steps:
                 # the later steps stop at a tenth of the travel (plan 4.10 Z3); scale has its line
@@ -1802,7 +1878,15 @@ class Bench:
                     self.scale, self.gate_file = step, self.out
                 self.report(key)
                 if step.get("failed"):
+                    if name in CARRY_ON and not step.get("halt"):      # V6: recorded, the run goes on
+                        failed_steps.append(name)
+                        self.result["failed_steps"] = list(failed_steps)
+                        self.write()
+                        continue
                     raise BenchStop("%s failed" % name)
+            if failed_steps:
+                self.say("bench: finished, failed: %s" % ", ".join(failed_steps))
+                return EXIT_FAIL
             return EXIT_OK
         except GateRefused as e:
             self.result["stopped"] = "refused: %s" % e
@@ -1974,40 +2058,107 @@ def _equivalent_push(curve, disp_pct):
     return round(p0 + (p1 - p0) * (disp_pct - d0) / (d1 - d0), 3)
 
 
-def _play_proof(reads, t0, axis, m, period, length, min_flips, rest):
-    """Plan 13.7 (R62): what the torque reading shows of one play of `m` % sent at `t0` for
-    `length` ms with `period`: the median size of (reading - rest) on the commanded and the other
-    axis over its length (from FIRST_TORQUE_S), `max_dev`, `reads`, `end_ms` (the last read over a
-    third of the command's own reading, after its start), and the period by R49's sign flips with a
-    dead band of PERIOD_DEAD of that reading: `period_check` "ok", "off" (outside PERIOD_TOL), "not
-    read" (fewer flips than the play holds), or "not resolvable: ..." when the play holds fewer
-    than `min_flips` flips or the reads come further apart than a READS_PER_PERIOD-th of the period
-    (recorded, never failed)."""
+def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="play",
+                mean_pct=None, first_ms=FIRST_TORQUE_S * 1000.0):
+    """Plan 13.7 (R62) and 13.17.4 V3 to V5 (R75): what the torque reading shows of one play of `m` %
+    for `length` ms with `period`, from the row alone: `trace` ([t ms from the send, x, y], as read)
+    and `rest` ({"x", "y"}, the play's own, read just before it). The one judge of a play: the live
+    step and `bench --judge` both call it, and nothing else decides a verdict.
+
+    Figures: the median size of (reading - rest) on the commanded and the other axis from `first_ms`
+    to the length (`torque`, `torque_other`), `max_dev`, `reads`; with the floor a third of the
+    command's own reading, `onset_ms` and `end_ms` (the first and last read over it off `rest`),
+    `rest_after` (the median of the last REST_AFTER_MS), `rest_shift` (own axis, after less before),
+    `quiet_ms` (the last read over the floor off `rest_after`); `last_flip_ms` (the last of R49's
+    flips, dead band PERIOD_DEAD of a command, at or before length + LENGTH_LATE_MS) and
+    `late_flips` (the flips with a dead band of LATE_DEAD later than that); the period by R49's
+    flips over the length: `period_check` "ok", "off" (outside PERIOD_TOL), "not read" (fewer flips
+    than `min_flips`), or "not resolvable: ..." when the play holds fewer than `min_flips` flips or
+    the reads' median gap is over a READS_PER_PERIOD-th of the period (V5: recorded, never failed).
+    `failed`: the period's words, then the first of V4's rules that fails (it shows; not short; not
+    long; quiet at last), else the axis rule; then R4's mean (`mean_pct`, the stick's, when given)."""
     from .moza import FULL_TORQUE
     k, ko = (1, 2) if axis == "x" else (2, 1)
     other = "y" if axis == "x" else "x"
     own = m / 100.0 * FULL_TORQUE
-    win = [r for r in reads if t0 + FIRST_TORQUE_S <= r[0] <= t0 + length / 1000.0]
-    over = [r[0] for r in reads if r[0] >= t0 and abs(r[k] - rest[axis]) > own / 3]
+    floor = own / 3.0
+    pts = [r for r in trace if r[0] >= 0]
+    win = [r for r in pts if first_ms <= r[0] <= length]
+    dev = [(r[0], r[k] - rest[axis]) for r in pts]
+    over = [t for t, v in dev if abs(v) > floor]
+    tail = [r for r in trace if r[0] >= trace[-1][0] - REST_AFTER_MS] if trace else []
+    after = {"x": _r(_median([r[1] for r in tail])), "y": _r(_median([r[2] for r in tail]))} \
+        if tail else None
+    quiet = [r[0] for r in pts if abs(r[k] - after[axis]) > floor] if after else []
+    in_time = [f for f in _torque_flips(dev, PERIOD_DEAD * own) if f <= length + LENGTH_LATE_MS]
+    late = [round(f, 1) for f in _torque_flips(dev, LATE_DEAD * own)
+            if f > length + LENGTH_LATE_MS]
     out = {"torque": _r(_median([abs(r[k] - rest[axis]) for r in win])),
            "torque_other": _r(_median([abs(r[ko] - rest[other]) for r in win])),
            "max_dev": _r(max((abs(r[k] - rest[axis]) for r in win), default=None)),
-           "reads": len(win), "end_ms": round((over[-1] - t0) * 1000) if over else None,
+           "reads": len(win), "onset_ms": over[0] if over else None,
+           "end_ms": over[-1] if over else None, "quiet_ms": quiet[-1] if quiet else None,
+           "last_flip_ms": round(in_time[-1], 1) if in_time else None, "late_flips": late,
+           "rest_after": after,
+           "rest_shift": _r(after[axis] - rest[axis]) if after else None,
            "period_read_ms": None, "flips": None}
     interval = _median([b[0] - a[0] for a, b in zip(win, win[1:])])
     expected = int(2 * length / period) - 1
+    resolvable = False
     if expected < min_flips:
         out["period_check"] = "not resolvable: %d flips in its length, %d needed" % (
             max(expected, 0), min_flips)
-    elif interval is None or interval * 1000.0 > period / float(READS_PER_PERIOD):
+    elif interval is None or interval > period / float(READS_PER_PERIOD):
         out["period_check"] = "not resolvable: a read every %s ms" % (
-            None if interval is None else round(interval * 1000.0, 1))
+            None if interval is None else round(interval, 1))
     else:
-        per, flips = _torque_period([(r[0], r[k] - rest[axis]) for r in win], PERIOD_DEAD * own,
-                                    min_flips)
+        resolvable = True
+        per, flips = _torque_period([(r[0] / 1000.0, r[k] - rest[axis]) for r in win],
+                                    PERIOD_DEAD * own, min_flips)
         out["period_read_ms"], out["flips"] = per, flips
         out["period_check"] = "not read" if per is None else \
             ("ok" if period * (1 - PERIOD_TOL) <= per <= period * (1 + PERIOD_TOL) else "off")
+    why, what = [], "the %s %s" % (name, noun)
+    if out["period_check"] == "not read":
+        why.append("%s's period was not read (%d flips)" % (what, out["flips"]))
+    elif out["period_check"] == "off":
+        why.append("%s's period is %s ms, %d asked" % (what, out["period_read_ms"], period))
+    end, last = out["end_ms"], out["last_flip_ms"]
+    flip_short = resolvable and expected >= 2 and \
+        (last is None or last < length - period / 2.0 - LENGTH_EARLY_MS)
+    shift = out["rest_shift"]
+    if out["onset_ms"] is None:                                                   # V4 1
+        why.append("%s does not show in the torque reading" % what)
+    elif end < length - LENGTH_EARLY_MS or flip_short:                            # V4 2
+        why.append("%s ended early (%s ms, %d expected)" % (
+            what, end if end < length - LENGTH_EARLY_MS else
+            ("no flip" if last is None else last), length))
+    elif late:                                                                    # V4 3
+        why.append("%s went on past its length (a flip at %s ms, %d expected)" % (
+            what, late[0], length))
+    elif out["quiet_ms"] is not None and out["quiet_ms"] > length + QUIET_MS:     # V4 4
+        why.append("the motor was not quiet after %s (%s ms)" % (what, out["quiet_ms"]))
+    elif shift is not None and abs(shift) > REST_SHIFT * own:
+        why.append("the motor was not quiet after %s (resting %.2f commands off)" % (
+            what, shift / own))
+    elif out["torque"] is None or out["torque"] < AXIS_RATIO * (out["torque_other"] or 0):
+        why.append("%s shows on the other axis" % what)
+    if mean_pct is not None and abs(mean_pct) > MEAN_LIMIT_PCT:
+        why.append("%s left the stick leaning" % what)
+    out["failed"] = why
+    return out
+
+
+def _stick_list(samples, t0, d):
+    """Plan 13.17.4 V3: the commanded axis's place ([t ms from the send, % of travel to 0.1]) at the
+    first sample, at each that differs from the one before, and at the last."""
+    out = []
+    for s, v in zip(samples, d):
+        p = [round((s[0] - t0) * 1000.0, 1), round(100.0 * v, 1) + 0.0]
+        if not out or p[1] != out[-1][1]:
+            out.append(p)
+        elif s is samples[-1]:
+            out.append(p)
     return out
 
 
@@ -2205,7 +2356,7 @@ def run_child(what, fake, lock=None, trace=None, expect=None, out=None):
     go to `out` (default: this process's standard output, kept ours under quiet())."""
     if out is None:
         out = os.fdopen(os.dup(1), "w", buffering=1)
-    b = FakeBenchBase(time.monotonic, lock=lock, trace=trace) if fake else _real_base()
+    b = FakeBenchBase(REAL_CLOCK, lock=lock, trace=trace) if fake else _real_base()
     try:
         b.open()
     except base.BaseUnavailable:
@@ -2259,6 +2410,45 @@ def _real_base():
     return BenchBase()
 
 
+def judge(path, say=print):
+    """Plan 13.17.4 V7 (R76): `bench --judge FILE`. No device, no gate, nothing written: every row of
+    `periodic` and `bursts` in the result file that has a `trace` is judged again from the row alone
+    (`trace`, `rest`, `axis`, `bench_size`, `period_ms`, `duration_ms`, and the stick's `mean_pct`)
+    by `_play_proof`, the function the live step calls. A line a play, then "judge: ok" (exit 0) or
+    "judge: FAILED, n plays" (exit 1); exit 2 for a file that cannot be read, a row with a trace
+    that cannot be judged, or a file whose rows hold no trace."""
+    try:
+        steps = json.loads(Path(path).read_text(encoding="utf-8"))["steps"]
+        if not isinstance(steps, dict):
+            raise TypeError("steps")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        say("judge: cannot read %s (%s)" % (path, type(e).__name__))
+        return EXIT_USAGE
+    plays = failed = 0
+    for step, min_flips, noun in (("periodic", PERIODIC_FLIPS, "play"),
+                                  ("bursts", BURST_FLIPS, "burst")):
+        rows = steps.get(step).get("rows") if isinstance(steps.get(step), dict) else None
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or not row.get("trace"):
+                continue
+            try:
+                proof = _play_proof(row["trace"], row["rest"], row["axis"], row["bench_size"],
+                                    row["period_ms"], row["duration_ms"], min_flips,
+                                    row.get("name"), noun, row.get("mean_pct"))
+            except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError) as e:
+                say("judge: %s, %s cannot be judged (%s)" % (step, row.get("name"),
+                                                             type(e).__name__))
+                return EXIT_USAGE
+            plays += 1
+            failed += bool(proof["failed"])
+            say("%s, %s: %s" % (step, row.get("name"), "; ".join(proof["failed"]) or "ok"))
+    if not plays:
+        say("judge: no row of periodic or bursts in %s holds a trace" % Path(path).name)
+        return EXIT_USAGE
+    say("judge: FAILED, %d plays" % failed if failed else "judge: ok")
+    return EXIT_FAIL if failed else EXIT_OK
+
+
 # -- the command ---------------------------------------------------------------------------------
 
 def register(subparsers):
@@ -2267,6 +2457,8 @@ def register(subparsers):
     p.add_argument("--from", dest="from_step", choices=STEPS[1:],
                    help="run this step and every later one, under the gate, without scale")
     p.add_argument("--fake", action="store_true", help="FakeBase and a simulated stick (tests)")
+    p.add_argument("--judge", metavar="FILE", help="judge the plays of a result file again, from "
+                   "its rows alone: no device, no gate, nothing written (plan 13.17.4 V7)")
     p.add_argument("--out", help="the results file (default ffb/data/bench/bench-<stamp>.json)")
     p.add_argument("--child", choices=("push", "hold", "open"), help="(internal) hold the base")
     p.add_argument("--expect", help="(internal) the result file whose scale step opens the gate")
@@ -2276,6 +2468,11 @@ def register(subparsers):
 
 
 def cmd_bench(args):
+    if getattr(args, "judge", None):
+        if args.child or args.step or getattr(args, "from_step", None):
+            print("bench: --judge goes alone")
+            return EXIT_USAGE
+        return judge(args.judge)
     if args.child:
         return run_child(args.child, args.fake, args.lock, args.trace,
                          getattr(args, "expect", None))
@@ -2301,7 +2498,7 @@ def cmd_bench(args):
     if args.fake:
         real_time = steps[0] in NO_SDK_STEPS and len(steps) == 1
         clock = SimClock()
-        clock_fn, sleep = (time.monotonic, time.sleep) if real_time else (clock, clock.sleep)
+        clock_fn, sleep = (REAL_CLOCK, time.sleep) if real_time else (clock, clock.sleep)
         trace = out.with_suffix(".trace")
         holder = {}
 
@@ -2314,7 +2511,7 @@ def cmd_bench(args):
                       say=lambda s: say_out.write(s + "\n"), realtime=real_time)
     else:
         stick = HidStick()
-        bench = Bench(_real_base, stick, time.monotonic, time.sleep, out,
+        bench = Bench(_real_base, stick, REAL_CLOCK, time.sleep, out,
                       say=lambda s: say_out.write(s + "\n"))
     try:
         code = bench.run(steps)
