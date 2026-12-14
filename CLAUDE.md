@@ -1015,17 +1015,23 @@ python tools/validate_actionmaps.py
   `... - 2 joystick rebinds (...)`; the game keeps only the last; a joystick and a gamepad rebind on
   one action are not one, §2.5), `PAD-INPUT` (a gamepad input with a part that no stock gamepad
   binding of the build uses, most likely a typing mistake the game would drop silently; printed
-  with the `UNKNOWN` lines),
+  with the `UNKNOWN` lines), `BAD-PREFIX` (a `<rebind>` whose input has no known device prefix,
+  `js<N>_`, `gp<N>_`, `kb<N>_` or `mo<N>_` in lower case: `GP1_y`, `gp_y`, `jsl_x`, an empty input or
+  none; one line each with the actionmap, the action and the input as written, printed with the
+  `UNKNOWN` lines; since 2026-12-14, because such a mistake fills no slot and passed silently),
   `STRAY-PROFILE` (a second control-profile `.xml` somewhere under the mappings folder, which the
   game lists in its profile menu; printed only when one is found, `reference/ISSUES.md` item 27) and
   `GHOST` (an un-overridden stock joystick binding, §2.5). Non-zero exit on any
-  UNKNOWN / WRONG-MAP / MULTI-BIND / PAD-INPUT / STRAY-PROFILE. The expected `GHOST` list is the "deliberately left in place"
+  UNKNOWN / WRONG-MAP / MULTI-BIND / PAD-INPUT / BAD-PREFIX / STRAY-PROFILE. The expected `GHOST` list is the "deliberately left in place"
   table in §4 - anything new there after a patch deserves a look. After the two `GHOST` lists, a
   profile with gamepad rebinds gets one more section, *Gamepad rebinds in this profile: N*: one line
   per rebind in the file's order, with the input, the actionmap and action, the mode in force and the
   stock gamepad input it replaces, and under it a `shares on foot:` line when an action of an on-foot
   map has the same input in force on the gamepad (information only: it never changes the exit
-  code). A profile with none prints what it printed before 2026-12-14, byte for byte.
+  code). A profile with none, no action with two rebinds and every input of a known prefix (today's
+  `MOZA.xml` without its gamepad lines) prints what it printed before 2026-12-14, byte for byte;
+  on another, a `MULTI-BIND` line names its device, a joystick rebind beside a keyboard one on one
+  action is no longer one, and a rebind with no known prefix is a `BAD-PREFIX`.
   Since 2026-11-28 `check` and `gamedata.py actions` decide bound, cleared and live default with
   one function. Five edges moved with it, none present in today's profile (its output did not
   change): an `<action>` with no `<rebind>` no longer counts as overriding the game's joystick

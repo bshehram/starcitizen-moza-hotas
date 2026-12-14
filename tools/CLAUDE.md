@@ -22,7 +22,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     plan T790 stage B1, 2026-12-14: an action has one slot per device type, `device_of()`, so a
     joystick rebind beside a gamepad one is none, and the line names the device, "2 joystick
     rebinds"); `PAD-INPUT` = a gamepad rebind with a `+`-separated part no stock gamepad binding of
-    the build uses (a typing mistake the game would drop; printed after the `UNKNOWN` lines, exit 1); `STRAY-PROFILE` = another
+    the build uses (a typing mistake the game would drop; printed after the `UNKNOWN` lines, exit 1);
+    `BAD-PREFIX` = a `<rebind>` whose input has no known device prefix, `device_of()` None: none of
+    `js<N>_`, `gp<N>_`, `kb<N>_`, `mo<N>_` in lower case (`GP1_y`, `gp_y`, `jsl_x`, `JS1_button5`), an
+    empty input or no `input` attribute; one line per such rebind, naming the actionmap, the action and
+    the input as written (`no input attribute` for a missing one), printed right after the `UNKNOWN`
+    lines, exit 1 (since T806, 2026-12-14, review T802 C1: such a typing mistake fills no slot these
+    tools read, and passed `check` silently; a clear, `js1_ ` or `gp1_ `, has a known prefix; the
+    counts line is unchanged); `STRAY-PROFILE` = another
     control-profile `.xml` somewhere under the mappings folder, which the game lists in its
     profile menu as a second "MOZA (1)" (added 2026-11-28 after a session's before-copy did
     exactly that; printed only when one is found, dot-folders skipped); `GHOST` = a stock joystick binding
@@ -33,11 +40,18 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     (`pad_lines()`): one line per gamepad rebind in the profile's order, with the mode in force and
     the action's stock gamepad binding it replaces, and a `shares on foot:` line when an action of
     `ON_FOOT_MAPS` has the same input in force on the gamepad (the profile's gamepad rebind of it,
-    else its stock inputs; information only). A profile with no gamepad rebind prints exactly what it
-    printed before B1 (test 13 compares the old `cmd_check` on the real profile with its gamepad
-    rebinds taken out of a copy). `slot_state()`'s `multi-bind` and `other-device` follow the same
+    else its stock inputs; information only). A profile with no gamepad rebind, no action with two
+    rebinds and every input of a known prefix prints exactly what it printed before B1: today's
+    `MOZA.xml` with its gamepad lines taken out does (test 13 compares the old `cmd_check` on that
+    copy). Any other profile with no gamepad rebind can print otherwise in three ways (review T802,
+    finding 3): a `MULTI-BIND` line names its device ("2 joystick rebinds", before B1 "2 rebinds");
+    rebinds of two device types on one action (a joystick one beside a keyboard one) are no
+    `MULTI-BIND`, where before B1 they were one and the exit was 1; and a rebind with no known prefix
+    is a `BAD-PREFIX` line (exit 1), where before B1 it showed only as part of a `MULTI-BIND` when its
+    action had another rebind, and from B1 to T806 not at all. `slot_state()`'s `multi-bind` and `other-device` follow the same
     rule (a gamepad rebind is no problem in the actions list; a keyboard or mouse one is), and
-    `pad_slot()` says what the gamepad slot holds. Tests: `GamepadSlot` and `GamepadWithTheGame` in
+    `pad_slot()` says what the gamepad slot holds. Tests: `GamepadSlot`, `BadPrefix` (on the tests'
+    built archive, no game needed) and `GamepadWithTheGame` in
     `dashboard/tests/test_actions.py`. Note: with `--mapping` outside the repo, `check` counts the
     repo's own `MOZA.xml` as a `STRAY-PROFILE` and exits 1.
   - `python tools/gamedata.py catalog` — rewrites the catalog in
@@ -101,7 +115,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   compared actionmaps only and reported a clean result while two bindings were lost. Reads local
   files only. It can only be as fresh as the last time the profile was loaded in-game: the game
   writes the export when it quits, so load, quit, then run. Tests: `python tools/test_validate_actionmaps.py`
-  (20 tests, about 1.5 s; 14 since T493, the gamepad slot's 6 in `GamepadSlot` since T790 B1: invented profiles and exports in a temporary folder, never
+  (21 tests, about 1.5 s; 14 since T493, the gamepad slot's 7 in `GamepadSlot` since T790 B1 and its fix round T806, a gamepad clear held with a mode among them: invented profiles and exports in a temporary folder, never
   `MOZA.xml` or the game's files; a clear held with a leftover mode or multiTap, a clear not taken, a
   binding's mode differing both ways, and the counts line as the dashboard's `parse_validator` reads
   it; `VALIDATE_TOOL` names another copy of the script, so the tests of the 2026-12-08 rule can be

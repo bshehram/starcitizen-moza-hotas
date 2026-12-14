@@ -807,6 +807,12 @@ def cmd_check(args):
         for i, _mode in rebinds:
             groups.setdefault(device_of(i), []).append(i)
         multi += [(key, dev, inputs) for dev, inputs in groups.items() if len(inputs) > 1]
+    # A rebind whose input has no known device prefix (device_of() is None: an upper-case or mistyped
+    # prefix, an empty input, or no input attribute at all) fills no slot these tools read, so a typing
+    # mistake there would pass silently (review T802 C1): an error line of its own, the input as written.
+    bad_prefix = [((am.get('name'), a.get('name')), r.get('input'))
+                  for am in mroot.iter('actionmap') for a in am.findall('action') for r in a.findall('rebind')
+                  if device_of(r.get('input')) is None]
     pad = [(key, i, mode) for key, rebinds in bindings.items() for i, mode in rebinds if device_of(i) == 'gp']
     pad_parts = set()                                    # every token of every stock gamepad binding of the build
     for name, _am, actions in maps:
@@ -818,6 +824,9 @@ def cmd_check(args):
     print('OK: %d   UNKNOWN: %d   WRONG-MAP: %d   MULTI-BIND: %d' % (ok, len(unknown), len(wrong), len(multi)))
     for m, a in unknown:
         print('  UNKNOWN    %s / %s  - no such action in this build' % (m, a))
+    for (m, a), i in bad_prefix:
+        print('  BAD-PREFIX %s / %s  - %s: no known device prefix (js<N>_, gp<N>_, kb<N>_ or mo<N>_, in lower case)'
+              % (m, a, 'no input attribute' if i is None else repr(i)))
     for (m, a), i, part in pad_bad:
         print('  PAD-INPUT %s / %s  - %r: no stock gamepad binding of this build uses %r' % (m, a, i, part))
     for (m, a), maps_ in wrong:
@@ -852,7 +861,7 @@ def cmd_check(args):
         print('Gamepad rebinds in this profile: %d' % len(pad))
         for line in pad_lines(pad, maps, in_map, bindings):
             print(line)
-    return 1 if (unknown or wrong or multi or strays or pad_bad) else 0
+    return 1 if (unknown or wrong or multi or strays or pad_bad or bad_prefix) else 0
 
 
 DEVICE_WORDS = {'js': 'joystick', 'gp': 'gamepad', 'kb': 'keyboard', 'mo': 'mouse', None: 'unknown-device'}

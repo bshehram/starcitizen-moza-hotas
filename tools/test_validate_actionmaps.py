@@ -259,6 +259,15 @@ class GamepadSlot(Case):
         code, out, parsed = self.run_validator({TB: [rb(CLEAR), rb("gp1_y", "press")]}, {TB: [rb("js1_button3"), rb("gp1_y", "press")]})
         self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
 
+    def test_a_gamepad_clear_held_with_a_mode_is_the_clear(self):
+        # Review T802 mutant V3: the rule of 2026-12-08 (a clear the game holds counts as the clear, whatever
+        # mode it keeps) holds for the gamepad's clear as for the joystick's.
+        code, out, parsed = self.run_validator({TB: [rb(CLEAR), rb("gp1_ ")]}, {TB: [rb(CLEAR), rb("gp1_ ", "press")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+        self.assertEqual(self.section(out, LISTED),
+                         ["tractor_beam / tractor_beam_increase_distance: GAME=[clear (js1_), clear (gp1_) press]"], out)
+        self.assertEqual(self.section(out, "INPUT-DIFF"), [], out)
+
     def test_xt12_a_gamepad_only_action_not_in_the_export(self):
         code, out, parsed = self.run_validator({ROT_Y: [rb("gp1_shoulderl+thumbry")], TB: [rb(CLEAR), rb("gp1_y", "press")],
                                                 NAV: [rb("js2_button5", "press")]}, {})

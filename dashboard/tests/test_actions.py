@@ -1842,6 +1842,25 @@ class ReviewT792(unittest.TestCase):
         self.assertEqual(gamedata.capped(mixed), mixed[:100] + [{"kind": "b"}, {"kind": "more", "of": "a", "count": 4}])
         self.assertEqual(gamedata.capped(mixed[:100]), mixed[:100])
 
+    def test_f2_the_kept_lists_unworded_keys_are_capped_too(self):
+        # Review T802 mutant M22: without the game's files the kept list's inputs are worded again, and the
+        # unworded keys that finds are capped like the saved profile's (T792 F2, the kept path).
+        def kept(tokens):
+            listed = reparse(ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_rctrl+c", None)])])))
+            kb = ins(listed, "spaceship_view", "v_all3")[0]
+            self.assertEqual((kb["dev"], kb["src"]), ("kb", "user"))
+            if tokens:
+                kb.update(raw="+".join(tokens), parts=[t.upper() for t in tokens])
+            self.assertTrue(gamedata.usable_list(listed))
+            doc = gamedata.build_actions(None, profile_of(), built_rig(), listed, today=TODAY, code="c0de")
+            self.assertEqual(doc["_meta"]["saved"]["why"], "kept")
+            return doc["_meta"]["problems"]
+        base = len([p for p in kept([]) if p["kind"] == "unworded-key"])
+        self.assertLess(base, 10)
+        found = kept(["zq%d" % i for i in range(150)])
+        self.assertEqual(len([p for p in found if p["kind"] == "unworded-key"]), gamedata.PROBLEMS_MAX)
+        self.assertIn({"kind": "more", "of": "unworded-key", "count": base + 150 - gamedata.PROBLEMS_MAX}, found)
+
     def test_f2_a_pathological_saved_file_adds_little_to_the_list(self):
         # The review's case (one rebind of 400,000 unworded tokens made a list of 32 MB), with many unread
         # rebinds under a long map name beside it, the file just under SAVED_MAX
@@ -2336,6 +2355,95 @@ class GamepadSlot(unittest.TestCase):
             self.assertEqual(entry(doc, "spaceship_movement", aid), entry(plain, "spaceship_movement", aid), aid)
 
 
+# The invented profile without its deliberate faults (the unknown and wrong-map actions, the multi-bind):
+# `check` on the built archive exits 0 on it.
+CLEAN = (PROFILE.replace('<rebind input="js1_button25"/><rebind input="js1_button26"/>', '<rebind input="js1_button25"/>', 1)
+         .replace('  <action name="v_no_such_action"><rebind input="js1_button3"/></action>\n', '', 1)
+         .replace('  <action name="v_pitch_mouse"><rebind input="js1_button4"/></action>\n', '', 1))
+FORWARD = '<action name="v_strafe_forward"><rebind input="js2_roty"/></action>'
+
+
+class BadPrefix(unittest.TestCase):
+    """Review T802 C1, the lead's ruling of T806: `check` reports each `<rebind>` whose input has no
+    known device prefix (js<N>_, gp<N>_, kb<N>_, mo<N>_, in lower case) as a BAD-PREFIX line naming the
+    actionmap, the action and the input as written, and exits 1. On the built archive (no game needed).
+    Also review T802's mutant M5: a gamepad clear is never a PAD-INPUT."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="scdash-actions-prefix-")
+        cls.p4k = write_game(Path(cls.tmp) / "LIVE")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def check(self, text):
+        path = Path(self.tmp) / "fixture.xml.txt"
+        path.write_text(text, encoding="utf-8")
+        with mock.patch.object(gamedata, "stray_profiles", lambda m: []):     # the repo's MOZA.xml is not this test's
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = gamedata.cmd_check(mock.Mock(p4k=self.p4k, mapping=path))
+        return code, out.getvalue()
+
+    def bad_lines(self, out):
+        return [ln for ln in out.splitlines() if "BAD-PREFIX" in ln]
+
+    def test_the_clean_profile_passes(self):
+        code, out = self.check(CLEAN)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.bad_lines(out), [])
+
+    def test_each_bad_form_is_one_line_and_exit_1(self):
+        for rebind, shown in (('<rebind input="GP1_y"/>', "'GP1_y'"), ('<rebind input="gp_y"/>', "'gp_y'"),
+                              ('<rebind input="jsl_x"/>', "'jsl_x'"), ('<rebind input="JS1_button5"/>', "'JS1_button5'"),
+                              ('<rebind input=""/>', "''"), ('<rebind/>', "no input attribute"),
+                              ('<rebind input="js1x"/>', "'js1x'"), ('<rebind input="xi1_a"/>', "'xi1_a'")):
+            with self.subTest(rebind=rebind):
+                code, out = self.check(CLEAN.replace(FORWARD, '<action name="v_strafe_forward">%s</action>' % rebind, 1))
+                self.assertEqual(code, 1, out)
+                self.assertEqual(self.bad_lines(out), [
+                    "  BAD-PREFIX spaceship_movement / v_strafe_forward  - %s: no known device prefix "
+                    "(js<N>_, gp<N>_, kb<N>_ or mo<N>_, in lower case)" % shown])
+                self.assertIn("MULTI-BIND: 0", out)
+
+    def test_one_line_per_bad_rebind_in_the_profiles_order(self):
+        text = (CLEAN.replace(FORWARD, '<action name="v_strafe_forward"><rebind input="GP1_y"/></action>', 1)
+                .replace('<rebind input="js1_button16"/>', '<rebind input="gp_y"/>', 1)
+                .replace('<rebind input="js1_button12"/>', '<rebind input="JS1_button12"/>', 1))
+        code, out = self.check(text)
+        self.assertEqual(code, 1, out)
+        self.assertEqual([ln.split(" - ")[0].split()[1:] for ln in self.bad_lines(out)],
+                         [["spaceship_movement", "/", "v_strafe_forward"], ["spaceship_salvage", "/", "v_salvage_reset_gimbal"],
+                          ["spaceship_mining", "/", "v_mining_use_consumable1"]])
+
+    def test_an_upper_case_rebind_beside_a_joystick_one(self):
+        # Review T802's probe nopad_js_upper: before B1 a MULTI-BIND (exit 1), after B1 silent (exit 0).
+        code, out = self.check(CLEAN.replace(FORWARD, '<action name="v_strafe_forward"><rebind input="js2_roty"/>'
+                                                      '<rebind input="JS1_button3"/></action>', 1))
+        self.assertEqual(code, 1, out)
+        self.assertIn("MULTI-BIND: 0", out)
+        self.assertEqual(len(self.bad_lines(out)), 1, out)
+        self.assertIn("v_strafe_forward  - 'JS1_button3'", out)
+
+    def test_known_prefixes_and_clears_are_no_bad_prefix(self):
+        for rebind in ('<rebind input="js1_ "/>', '<rebind input="js1_"/>', '<rebind input="js12_x"/>',
+                       '<rebind input=" js2_roty "/>', '<rebind input="kb1_e"/>', '<rebind input="mo1_mouse2"/>',
+                       '<rebind input="gp1_ "/>'):
+            with self.subTest(rebind=rebind):
+                code, out = self.check(CLEAN.replace(FORWARD, '<action name="v_strafe_forward">%s</action>' % rebind, 1))
+                self.assertEqual(self.bad_lines(out), [], out)
+                self.assertEqual(code, 0, out)
+
+    def test_m5_a_gamepad_clear_is_no_pad_input(self):
+        code, out = self.check(CLEAN.replace(FORWARD, '<action name="v_strafe_forward"><rebind input="js2_roty"/>'
+                                                      '<rebind input="gp1_ "/></action>', 1))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("PAD-INPUT", out)
+        self.assertIn("Gamepad rebinds in this profile: 1", out)
+        self.assertIn("  gp1_ (clear)             spaceship_movement / v_strafe_forward", out)
+
+
 @unittest.skipIf(P4K is None, "Data.p4k not found")
 class GamepadWithTheGame(unittest.TestCase):
     """Plan T790 XT-6 to XT-10 and XT-11 on the installed game (read-only), with the real profile."""
@@ -2386,7 +2494,43 @@ class GamepadWithTheGame(unittest.TestCase):
     def test_xt5_no_gamepad_rebind_no_section(self):
         code, out = self.check(self.real, "real")
         self.assertNotIn("Gamepad rebinds", out)
+        self.assertNotIn("BAD-PREFIX", out)
         self.assertEqual(code, 0, out)
+
+    def test_the_real_profile_has_no_bad_prefix(self):
+        code, out = self.check((ROOT / "MOZA.xml").read_text(encoding="utf-8"), "moza")
+        self.assertNotIn("BAD-PREFIX", out)
+        self.assertEqual(code, 0, out)
+
+    def test_bad_prefixes_in_the_block_one_line_each(self):
+        # Review T802 C1: a typing mistake in a prefix passed `check` silently and only shrank the section.
+        text = with_layout1(self.real)
+        for old, new in (('"gp1_shoulderl+a"', '"GP1_shoulderl+a"'), ('"gp1_y"', '"gp_y"'), ('"gp1_x"', '"jsl_x"'),
+                         ('input="gp1_shoulderl"', 'input="JS1_button5"'), ('"gp1_shoulderl+thumbrx"', '""'),
+                         ('input="gp1_shoulderl+thumbry"', '')):
+            self.assertEqual(text.count(old), 1, old)
+            text = text.replace(old, new)
+        code, out = self.check(text, "bad_prefixes")
+        self.assertEqual(code, 1, out)
+        lines = [ln for ln in out.splitlines() if "BAD-PREFIX" in ln]
+        self.assertEqual([ln.split("  - ")[1].split(": no known")[0] for ln in lines],
+                         ["'GP1_shoulderl+a'", "'gp_y'", "'jsl_x'", "'JS1_button5'", "''", "no input attribute"], out)
+        self.assertTrue(all(ln.startswith("  BAD-PREFIX tractor_beam / tractor_beam_") for ln in lines), lines)
+        self.assertIn("MULTI-BIND: 0", out)
+        self.assertIn("Gamepad rebinds in this profile: 1", out)
+
+    def test_m11_an_on_foot_slot_the_profile_clears_is_not_shared(self):
+        # Review T802 mutant M11: player / reload's gamepad slot cleared, so plain X is not reload's.
+        text = with_layout1(self.real).replace(
+            "</ActionMaps>", '<actionmap name="player"><action name="reload"><rebind input="gp1_ "/></action></actionmap>\n'
+                             "</ActionMaps>", 1)
+        code, out = self.check(text, "reload_cleared")
+        self.assertEqual(code, 0, out)
+        lines = out[out.index("Gamepad rebinds in this profile: 8"):].splitlines()
+        i = next(n for n, ln in enumerate(lines) if ln.startswith("  gp1_x "))
+        self.assertIn("shares on foot: player / holster", lines[i + 1])
+        self.assertNotIn("player / reload", lines[i + 1])
+        self.assertTrue(any(ln.startswith("  gp1_ (clear)             player / reload") for ln in lines), out)
 
     def test_xt9_shares_use_the_bindings_in_force(self):
         _code, out = self.check(with_layout1(self.real))

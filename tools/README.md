@@ -102,7 +102,11 @@ proof that the running game really kept each binding.
   after its `GHOST` lists: each with the action's mode and the stock controller input it replaces,
   and, under it, any on-foot action that already uses the same controller input (`shares on foot:`,
   information only). A gamepad input with a part no stock controller binding of the game uses (a
-  typing mistake the game would drop) is a `PAD-INPUT` error.
+  typing mistake the game would drop) is a `PAD-INPUT` error. A `<rebind>` whose input does not
+  start with a known device prefix (`js1_`, `gp1_`, `kb1_` or `mo1_`, any number, in lower case) is
+  a `BAD-PREFIX` error, one line each with the actionmap, the action and the input as written: an
+  upper-case or mistyped prefix (`GP1_y`, `gp_y`, `jsl_x`), an empty input, or a `<rebind>` with no
+  `input` at all. Such a rebind fills no slot the tools read, so it would otherwise pass unseen.
 - **One profile file in the whole folder tree.** The game lists control-profile `.xml` files it
   finds in subfolders of the mappings folder as well, so a backup copy of `MOZA.xml` anywhere
   below it appears in the game's profile menu as a second "MOZA (1)". `gamedata.py check` reports
