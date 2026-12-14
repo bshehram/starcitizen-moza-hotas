@@ -51,8 +51,8 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   the end of its travel (BENCH.md, "The steps" and K7), through the bench's raw spring
   (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 16,384); the
   service's ceilings and `SPRING_CONFIRMED` are unchanged (stage G-B moves them after a passed real
-  run). Its hands-off partner **`coef` (G-A part 2, T770): built and tested on the fakes only,
-  never run on the base**: is a spring coefficient above raw 10,000 taken, and does a free stick
+  run). Its hands-off partner **`coef` (G-A part 2, T770): ran on the base on Dec 14 at 7:40 AM,
+  exit 0, "linear" (BENCH.md row K-coef; x a straight line, y not a spring's numbers)**: is a spring coefficient above raw 10,000 taken, and does a free stick
   rest under it (raw 10,000, 20,000 and 32,767; `coef_read`'s word "linear", "clamped" or "not
   clear"). Since T770 `grip` also waits 3 s after its `hands_off` line before the rest (the lead's
   R126). Since T772 (the fix round of review T771, plan §13.22.15, R127 to R129) a level read with
@@ -202,10 +202,12 @@ personal is written in any of them.
    leaves an empty file, the newest: name the flight's file to `flight` then.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82). The user
    chose, on Dec 14 about 6:05 AM, to measure it hands on (plan Q-S): planned as plan §13.22; its
-   steps `grip` (T769) and `coef` (T770) are built and tested on the fakes (stage G-A), neither run
-   on the base. Review T771 found `grip`'s motor-full fault and four build faults; T772 fixed them
-   (plan §13.22.15). Next: that fix round on `main`, then the lead's run K7 with the user
-   (BENCH.md), then stage G-B, and G-C only if `coef` reads "linear" and plan §13.22.9's second
+   steps `grip` (T769) and `coef` (T770) are built (stage G-A); `coef` ran on the base on Dec 14
+   (7:40 AM, "linear"), `grip` never. Review T771 found `grip`'s motor-full fault and four build
+   faults; T772 fixed them (plan §13.22.15, on `main` as 4823e55). The user then chose (about
+   7:50 AM, plan §13.23) a hands-off `offset` step first (a spring whose center is moved to the
+   end of the travel; stage G-O), its run K7a, then K7 with the user, then stage G-B (R137:
+   `grip`'s unit equals `offset`'s), and G-C only if `coef` reads "linear" and plan §13.22.9's second
    row holds.
 3. **Watch in the first flights** (each [verify] in plan §13.19 to §13.21): `ping` at 100 ms on a
    held stick (J3); `gunfire` stage 1 and `boost critical` at the stick's edge; AP1's 0.2 s
