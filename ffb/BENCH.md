@@ -226,8 +226,10 @@ lead accepted it as LG11's cost at that cell only (Dec 14, about 2:38 PM; the te
 then "noisy" at the first null play** (`bench-20261214-152529.json`) [seen]: T_on 0.108 against
 `OFFSET_NULL_MAX_PCT` 0.1, its trace a slow drift of the reading from -0.079 to -0.128 % over 230 ms
 just after the 11 % baselines; the next two nulls read 0.037 and 0.013. No spring sent; `check --base`
-0 differences before and after [seen]. With `grip`'s unit in hand, `offset` is the cross-check (R137)
-only. The game closed, the service stopped, MOZA Cockpit open,
+0 differences before and after [seen]. With `grip`'s unit in hand, `offset` was the cross-check (R137)
+only, and **the user closed it on Dec 14 at about 3:50 PM (Q-H, plan §13.23.18)**: no spring was ever
+sent by `offset` on this base, the unit rests on `grip`'s record of 2:13 PM, and the step stays, run
+only by name; a fourth run would need plan §13.23.18's LG14. The game closed, the service stopped, MOZA Cockpit open,
 `python tools/cockpit_preset.py check --base` 0 differences, nothing touching the stick, then
 `python ffb/scffb.py bench --step offset` (about ten minutes since plan §13.23.17's cap, each play
 waiting for its quiet run: pushes of at

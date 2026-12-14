@@ -692,8 +692,8 @@ Open or waiting on the user (the item has the detail):
   off on the base; flown once, at 6:04 PM, in an early form the user found "almost non existent";
   not yet flown at today's sizes (70 % of torque) or with the 33, and no effect tuned. `stiffness`
   plays since 2026-12-14 (stage G-B, `8f40f7a`): the spring's unit, 32767, was measured with the user's
-  hand on the stick (`grip`, 2:13 PM) **[seen]**; not yet flown. Also open: the hands-off `offset`
-  cross-check of that unit (R137).
+  hand on the stick (`grip`, 2:13 PM) **[seen]**; not yet flown. The hands-off `offset` cross-check of
+  that unit was closed on the user's word (Dec 14, about 3:50 PM) after three safe stops.
 - **Item 39:** the hand-held tractor beam on the Xbox controller (2026-12-14), layout 1, the user's
   pick: push on Y, pull on X (a step a press), turn with LB held and the right stick, roll with
   LB + RB, reset with LB + A; seven gamepad rebinds in `tractor_beam`, the controller's one custom

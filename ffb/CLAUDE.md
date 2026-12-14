@@ -117,8 +117,12 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   is on `T_on`); every play keeps its `trace`; the quiet check waits up to 8 s; the life pair is
   always played and also read on the reading (`by_reading`, no stop rests on it), and `passed` needs
   no life "ok", only no "late". The fake's third knob is `rest_rebound`. Since the user's Q-G (2:11
-  PM) `grip` ran first and passed (unit 32767, 2:13 PM); `offset` is now its hands-off cross-check
-  (R137) `[told, the lead]`.
+  PM) `grip` ran first and passed (unit 32767, 2:13 PM); `offset` became its hands-off cross-check
+  (R137) `[told, the lead]`. **The cross-check was closed on the user's word (Q-H, Dec 14, about 3:50
+  PM) after K7a #3** ("noisy" at the first null, the base still settling after the 11 % pushes;
+  plan §13.23.18): `offset` never sent a spring on this base, the unit rests on `grip`'s record, and
+  the step stays in the bench, run only by name. A fourth run would need plan §13.23.18's LG14
+  (`.claude/scbot/notes/T819/fix6.brief.md`, unqueued).
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -263,9 +267,10 @@ personal is written in any of them.
    reads the newest launch (an earlier one by its file name); traces are trimmed to 14 days and
    500 MB (the data files below). A launch that never got a snapshot (the telemetry stream off)
    leaves an empty file, the newest: name the flight's file to `flight` then.
-2. **`stiffness` plays since stage G-B (Dec 14), not flown.** Open: (a) **R137, the lead's check:**
-   when the hands-off `offset` step (K7a) passes, its unit must equal `grip`'s (32767, K7 of 2:13
-   PM); if they differ, `SPRING_CONFIRMED` goes back to `None` and both records go to an Architect.
+2. **`stiffness` plays since stage G-B (Dec 14), not flown.** (a) **R137** was never put to work: the
+   hands-off cross-check was closed on the user's word (Q-H, Dec 14, about 3:50 PM) with no passed
+   `offset` record. Were one ever to pass, a unit other than 32767 goes to an Architect with both
+   records before the next flight.
    (b) Since T816 (the lead's ruling A2) the `damper` step sends the fixed raws 10,000 and 1,000
    (`DAMPER_COEFFICIENT_RAW`, `DAMPER_SATURATION_RAW`) through `BenchBase.damper_raw`, whatever the
    saturation scale; `test_bench.FullSet.test_R62` passes unchanged. (c) G-C only if plan
