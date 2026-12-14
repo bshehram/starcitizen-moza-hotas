@@ -1281,8 +1281,10 @@ class LaterSteps(Tmp):
         # 22 ms two cues of the fake do not show: the switch's 20 ms is shorter than the gap, and
         # every read of air edge's 45 ms sine falls near a zero (about two gaps a period). At the
         # real base's gap of 17.7 ms they do (test_R71's loop, RW8's in test_bench_effects).
+        # Since plan 13.20 BR3 (R99) the switch, under SHORT_BURST_MS, is played three times
+        # before it fails; air edge (90 ms) is played once.
         short = ["the air edge burst does not show in the torque reading",
-                 "the switch burst does not show in the torque reading"]
+                 "the switch burst does not show in the torque reading (3 plays)"]
         b = self.bench(read_s=0.022)
         self.assertEqual(b.run(("bursts",)), bench.EXIT_FAIL, self.said)
         self.assertEqual(self.result()["steps"]["bursts"]["failed"], short)
@@ -1303,13 +1305,15 @@ class LaterSteps(Tmp):
                          ["the countermeasure burst does not show in the torque reading",
                           "the missile warning burst does not show in the torque reading",
                           "the engines off burst does not show in the torque reading",  # 70 ms
-                          "the tool mode burst does not show in the torque reading",   # 40 ms
-                          "the proximity burst does not show in the torque reading",   # 30 ms
+                          # under SHORT_BURST_MS: three plays each (plan 13.20 BR3, R99)
+                          "the tool mode burst does not show in the torque reading (3 plays)",
+                          "the proximity burst does not show in the torque reading (3 plays)",
                           "the proximity major burst's period was not read (0 flips)",   # 50 ms
-                          "the proximity major burst does not show in the torque reading",
+                          "the proximity major burst does not show in the torque reading "
+                          "(3 plays)",
                           "the boost ready burst's period was not read (0 flips)",      # 40 ms
-                          "the boost ready burst does not show in the torque reading",
-                          "the switch burst does not show in the torque reading"])     # 20 ms
+                          "the boost ready burst does not show in the torque reading (3 plays)",
+                          "the switch burst does not show in the torque reading (3 plays)"])
         b = self.bench(attrs={"gain": lambda e: 1.0 if e.duration_ms != 80 else 0.2})
         self.assertEqual(b.run(("bursts",)), bench.EXIT_FAIL)          # the hit reads too small
         self.assertEqual(self.result()["steps"]["bursts"]["failed"],

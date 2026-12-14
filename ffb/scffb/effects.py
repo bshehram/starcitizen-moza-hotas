@@ -83,6 +83,13 @@ def setting_name(effect):
 # The warning lights' lit words (section 13.4, shared rules).
 LIT = ("MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
 
+# The slowest period any effect may play (plan 13.20, tuning round 1): the free stick's own swing is
+# 140 ms and up on both axes, 100 to 120 ms is its edge, 70 ms and under is clear (13.20 Y1, the
+# bench's `response` in K3b). A rule for the tests (test_effects_cues.py walks every period the
+# effects can send against it), not a clamp: no code path reads it, and limits.PERIOD_MS stays the
+# safety bound (the bench's `response` and `period` steps play 140 and 200 ms on purpose).
+SLOW_MAX_MS = 120
+
 # --- the shared load (P5): filtered G over the ship's own G gauge ----------------------------
 G_MAX = 30.0                   # G is clamped to 0..G_MAX first (was 12)
 G_STEP_MAX = 15.0              # a larger step between two snapshots is ignored for it (was 6)
@@ -195,13 +202,14 @@ MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS = 70.0, 30, 90, 300
 TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS, TOOL_MODE_GAP_MS = 70.0, 40, 40, 150
 JETTISON_PCT, JETTISON_PERIOD_MS, JETTISON_MS, JETTISON_GAP_MS = 70.0, 100, 200, 1000
 TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS, TRACTOR_GAP_MS = 70.0, 80, 160, 400
-# The radar ping (js1 20, "Activate Ping (Hold & Release)"): a slow swell on x at its release, in
-# every knob place. Its shape is the lead's (Dec 13, about 6:55 PM): sine at the slowest period
-# limits.PERIOD_MS allows, two whole periods; tuned later with the rest (13.9).
-PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS = 70.0, 200, 400, 1000
+# The radar ping (js1 20, "Activate Ping (Hold & Release)"): one slow pulse on x at its release, in
+# every knob place. Its shape is tuning round 1's (plan 13.20 SH3): sine, one period of 100 ms, the
+# slowest period measured under x's own swing (0.2 % of travel at 100 ms, 3.5 % at 140: 13.20 Y1).
+# It was the lead's starting shape until then, sine 200 ms x 400 ms (Dec 13, about 6:55 PM), which
+# played on the free stick's own swing (13.20 Y2, Y7). The user's word was yes to a ping, not a shape.
+PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS = 70.0, 100, 100, 1000
 # Since section 13.16 (stage E7b) the ping is a cue on the cue slot (below), its gap kept by its rule
-# (PING_GAP_MS), with the power plant and the sensors powered; its shape stays the lead's (Dec 13,
-# about 7:10 PM: "keep the ping at sine 200 ms x 400 ms").
+# (PING_GAP_MS), with the power plant and the sensors powered; its shape is round 1's (above).
 # The buttons, js1 unless named: the laser's type switch (the rocker center), the three module
 # slots, the salvage heads' modifier, the MTQ's A1 (jettison), the tractor's throw, the ping.
 LASER_TYPE, MODULES, SALVAGE_MODIFIER, JETTISON, TRACTOR_THROW, PING = 24, (12, 13, 14), 11, 1, 2, 20
@@ -221,18 +229,23 @@ CUE_SLOT = 24
 CUE_PCT = 70.0
 CUE_MARGIN_S = 0.05            # cue_busy = the start + the cue's length + this (rule 3)
 # why -> (effect, priority, axis, wave, period_ms, length_ms), as section 13.16.4's table.
+#
+# Tuning round 1 (plan 13.20 SH1 to SH4) moved four shapes off the free stick's own swing:
+# `tunnel exit` 150 x 150 -> 120 x 120, `power on` 150 x 450 -> 100 x 400, `fuel` 200 x 400 ->
+# 120 x 360, and the ping (PING_PERIOD_MS, PING_MS above) 200 x 400 -> 100 x 100. No effect plays a
+# period over SLOW_MAX_MS (below).
 CUES = {"tunnel entry": ("tunnel", 1, "y", "square", 120, 240),
-        "tunnel exit": ("tunnel", 1, "y", "square", 150, 150),
+        "tunnel exit": ("tunnel", 1, "y", "square", 120, 120),
         "shields down": ("shields", 2, "x", "square", 80, 240),
         "proximity major": ("proximity", 5, "x", "square", 25, 50),   # 5 and 3: 13.19 T5 (were
-        "fuel quarter": ("fuel", 4, "y", "square", 200, 400),         # 3 and 5)
-        "fuel tenth": ("fuel", 4, "y", "square", 200, 400),
+        "fuel quarter": ("fuel", 4, "y", "square", 120, 360),         # 3 and 5)
+        "fuel tenth": ("fuel", 4, "y", "square", 120, 360),
         "autopilot": ("autopilot", 3, "y", "sine", 80, 240),
         "to nav": ("master_mode", 6, "y", "sine", 60, 180),
         "to scm": ("master_mode", 6, "y", "square", 25, 100),
         "shields up": ("shields", 7, "x", "sine", 25, 100),
         "air edge": ("air_edge", 8, "x", "sine", 45, 90),
-        "power on": ("power", 9, "y", "sine", 150, 450),
+        "power on": ("power", 9, "y", "sine", 100, 400),
         "proximity": ("proximity", 10, "x", "sine", 30, 30),
         "liftoff": ("liftoff", 11, "y", "sine", 80, 80),
         "boost ready": ("boost_ready", 12, "y", "sine", 20, 40),

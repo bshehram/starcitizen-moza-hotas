@@ -151,7 +151,7 @@ class Shapes(unittest.TestCase):
 
     def test_R66_R67_the_table_row_by_row(self):
         """(slot, axis, wave, period, length or None for a bed, rank, gap) as 13.10.4, and the
-        ping as the lead approved it."""
+        ping as tuning round 1 set it (plan 13.20 SH3, R96: was the lead's 200 x 400)."""
         rows = {"laser": (18, "x", "sine", 60, None, 2, None),
                 "beam scrape": (19, "x", "sine", 35, None, 2, None),
                 "beam field": (19, "x", "sine", 90, None, 2, None),
@@ -159,7 +159,7 @@ class Shapes(unittest.TestCase):
                 "tool mode": (21, "y", "square", 40, 40, 0, 150),
                 "jettison": (22, "y", "square", 100, 200, 0, 1000),
                 "tractor throw": (23, "x", "square", 80, 160, 0, 400),
-                "ping": (24, "x", "sine", 200, 400, 0, None)}   # a cue since E7b: its gap
+                "ping": (24, "x", "sine", 100, 100, 0, None)}   # a cue since E7b: its gap
                                                                 # is its rule's (13.16.5 rule 5)
         seen = {}
         m = Tool(MINE)

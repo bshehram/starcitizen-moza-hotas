@@ -182,11 +182,21 @@ SMOKE_SINE = (5.0, 25, 200)     # (percent, period ms, duration ms) between the 
 # axis's median reading at least AXIS_RATIO times the other's); and R4's mean. Each play is read
 # against its own rest (measured just before it, V2) for PLAY_TAIL_S past its length, and its row
 # keeps every read (`trace`) and the stick's places (`stick`, V3); the rest after is the median of
-# the capture's last REST_AFTER_MS.
+# the capture's last REST_AFTER_MS. Since plan 13.20 (BR1, R97) every time of V4 and the figures'
+# window count from the play's onset, not from its send. A burst shorter than SHORT_BURST_MS that
+# does not show is played again, up to SHORT_TRIES plays (13.20 BR3, R99): the base's reads come
+# 7 to 20 ms apart and can miss a 20 to 50 ms play.
 PERIODIC_FLIPS, BURST_FLIPS, READS_PER_PERIOD = 5, 3, 3.5
 LENGTH_EARLY_MS, LENGTH_LATE_MS = 60, 50
 PLAY_TAIL_S = 0.6
 QUIET_MS, LATE_DEAD, REST_SHIFT, REST_AFTER_MS = 300, 0.5, 0.5, 100
+SHORT_BURST_MS, SHORT_TRIES = 60, 3
+# The latest the play's clock may start (13.20 BR1, bounded by T757 on the lead's ruling of about
+# 9:58 PM, Dec 13): the onsets seen on the base run 12 to 52 ms after the send (plan 13.20 Y4; in
+# the stored files 13.9 to 52.9 ms in K3b's 40 plays, 14.0 to 52.2 in K6's and 12.0 to 52.1 in
+# K6b's 33 bursts). Reads that alias a period near its zero crossings can find an onset far later
+# (177 ms for a 35 ms sine read every 17.7 ms), which would move every time rule out with it.
+ONSET_MAX_MS = 52
 # plan 13.17.4 V6: a failed proof of these steps does not stop the run (a stick not back still does)
 CARRY_ON = ("periodic", "bursts", "response", "effects")
 # plan 13.17.4 V1: the clock of a run in real time (the real bench, HidStick, the children, the fake in
@@ -577,7 +587,8 @@ class FakeBenchBase(base.FakeBase):
     holds that share of its command on the side opposite to its last half period, falling in a
     straight line to 0 over `ms`; `rest_drift` = {axis: amount}, that axis's resting reading moves
     by the amount after each periodic's reading ends. Only the torque reading moves with them, not
-    the stick."""
+    the stick. Plan 13.20 BR3 (R99), off by default: `miss_short` = n, the first n periodics
+    shorter than SHORT_BURST_MS give no reading on either axis (the reads missed them)."""
 
     def __init__(self, clock, trace=None):
         super().__init__(clock)
@@ -590,6 +601,8 @@ class FakeBenchBase(base.FakeBase):
         self.resend = "extends"
         self.min_play_ms = 0
         self.overplay_ms, self.hold, self.rest_drift = 0, None, {}      # plan 13.17.4 V8
+        self.miss_short = 0                                             # plan 13.20 BR3 (R99)
+        self._missed = 0            # short periodics given no reading so far (miss_short)
         self._played = []           # every periodic started: [Live, the time its reading stops]
 
     def _kept(self, slot, t):
@@ -633,7 +646,10 @@ class FakeBenchBase(base.FakeBase):
         super().periodic(slot, wave, axis, magnitude, period_ms, duration_ms)
         e = self._live.get(slot)
         if e is not before and e is not None:
-            self._played.append([e, e.end + self.overplay_ms / 1000.0])
+            if duration_ms < SHORT_BURST_MS and self._missed < self.miss_short:
+                self._missed += 1           # 13.20 BR3's knob: this play is not in the reading
+            else:
+                self._played.append([e, e.end + self.overplay_ms / 1000.0])
         self._traced(slot)
 
     def stop(self, slot):
@@ -1509,7 +1525,7 @@ class Bench:
             [s for s in samples if s[0] <= t0 + length / 1000.0], axis))
         row.update(name=name, wave=wave, size=size, bench_size=m, duration_ms=length)
         proof = _play_proof(rec["trace"], rec["rest"], axis, m, period, length, min_flips, name,
-                            noun, row["mean_pct"])
+                            noun, row["mean_pct"], stick=rec["stick"])
         row["failed"] = proof.pop("failed")
         row.update(proof)
         row.update(rec)
@@ -1520,14 +1536,28 @@ class Bench:
     def _effect_plays(self, table, min_flips, noun):
         """Every effect of `table` once (plan 13.7, R62), each against its own rest (13.17.4 V2;
         the step's `torque_rest` is the first play's); a stick not back ends the step there, with
-        `halt` (V6)."""
+        `halt` (V6). In `bursts` (plan 13.20 BR3, R99) a burst shorter than SHORT_BURST_MS whose
+        play does not show (`onset_ms` null) is played again through `_effect_play` (a still stick,
+        its own rest), up to SHORT_TRIES plays in all: the row kept is the first that shows, else
+        the last, and every burst row records `tries`; a try whose stick is not back ends the step
+        at that try, as any play. The words of one that never shows gain the count (`_tries_words`,
+        which `judge` uses too)."""
         self.open()
         out = {"rows": [], "torque_rest": None, "failed": []}
         for name, spec in table.items():
-            row = self._effect_play(name, spec, min_flips, noun)
-            rest = row.pop("_rest")
-            if out["torque_rest"] is None:
-                out["torque_rest"] = self._rest_record(rest)
+            tries = 0
+            while True:
+                row = self._effect_play(name, spec, min_flips, noun)
+                tries += 1
+                rest = row.pop("_rest")
+                if out["torque_rest"] is None:
+                    out["torque_rest"] = self._rest_record(rest)
+                if noun != "burst" or spec[4] >= SHORT_BURST_MS or row["onset_ms"] is not None \
+                        or tries >= SHORT_TRIES or not row["return"]["back"]:
+                    break
+            if noun == "burst":
+                row["tries"] = tries
+                row["failed"] = _tries_words(row["failed"], tries)
             out["rows"].append(row)
             if not row["return"]["back"]:
                 out["failed"].append(_not_back(row["return"], "%s, the %s %s"
@@ -2340,43 +2370,76 @@ def period_error_ms(gap_ms, flips):
     return 2.0 * gap_ms / (flips - 1) if flips >= 2 else float("inf")
 
 
+def _stick_after(stick, t_ms):
+    """Plan 13.20 BR2 (R98): rule 3's tail, "; the stick up to P % of travel out after it", P the
+    largest distance from the `stick` list's first entry ([t ms, % of travel], V3) among its entries
+    later than `t_ms` (0.0 when none is later); "" with no `stick`."""
+    if not stick:
+        return ""
+    p = max((abs(s[1] - stick[0][1]) for s in stick if s[0] > t_ms), default=0.0)
+    return "; the stick up to %.1f %% of travel out after it" % p
+
+
+def _tries_words(failed, tries):
+    """Plan 13.20 BR3 (R99): the words of a burst played `tries` times. Over 1, "does not show in
+    the torque reading" gains " (n plays)"; the live step (`_effect_plays`) and `judge` (from a
+    stored row's `tries`) both say it here."""
+    if not isinstance(tries, int) or tries <= 1:
+        return list(failed)
+    tail = " does not show in the torque reading"
+    return [w + " (%d plays)" % tries if w.endswith(tail) else w for w in failed]
+
+
 def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="play",
-                mean_pct=None, first_ms=FIRST_TORQUE_S * 1000.0):
+                mean_pct=None, first_ms=FIRST_TORQUE_S * 1000.0, stick=None):
     """Plan 13.7 (R62) and 13.17.4 V3 to V5 (R75): what the torque reading shows of one play of `m` %
     for `length` ms with `period`, from the row alone: `trace` ([t ms from the send, x, y], as read)
-    and `rest` ({"x", "y"}, the play's own, read just before it). The one judge of a play: the live
+    and `rest` ({"x", "y"}, the play's own, read just before it); `stick`, the row's own V3 list
+    ([t ms, % of travel]), optional, only for rule 3's words. The one judge of a play: the live
     step and `bench --judge` both call it, and nothing else decides a verdict.
 
-    Figures: the median size of (reading - rest) on the commanded and the other axis from `first_ms`
-    to the length (`torque`, `torque_other`), `max_dev`, `reads`; with the floor a third of the
-    command's own reading, `onset_ms` and `end_ms` (the first and last read over it off `rest`),
-    `rest_after` (the median of the last REST_AFTER_MS), `rest_shift` (own axis, after less before),
-    `quiet_ms` (the last read over the floor off `rest_after`); `last_flip_ms` (the last of R49's
-    flips, dead band PERIOD_DEAD of a command, at or before length + LENGTH_LATE_MS) and
-    `late_flips` (the flips with a dead band of LATE_DEAD later than that); the period by R49's
-    flips over the length: `period_check` "ok", "off" (outside PERIOD_TOL), "not read" (fewer flips
-    than `min_flips`), or "not resolvable: ..." when the play holds fewer than `min_flips` flips,
-    the reads' median gap g is over a READS_PER_PERIOD-th of the period, or the error the gap allows
-    in a period read from the play's n flips, 2 g / (n - 1), is over PERIOD_TOL of it (V5 as the
-    lead ruled on Dec 13: recorded, never failed).
-    `failed`: the period's words, then the first of V4's rules that fails (it shows; not short; not
-    long; quiet at last), else the axis rule; then R4's mean (`mean_pct`, the stick's, when given)."""
+    The play's clock (plan 13.20 BR1, R97): every time rule and every window below counts from the
+    play's onset `t_on` (`onset_ms`, at most ONSET_MAX_MS; 0 when the play does not show), not from
+    the send, because a play starts 12 to 52 ms after its send (13.20 Y4). Every time recorded (`onset_ms`, `end_ms`,
+    `quiet_ms`, `last_flip_ms`, `late_flips`, the words' times) stays a time from the send.
+
+    Figures: the median size of (reading - rest) on the commanded and the other axis from
+    max(`first_ms`, t_on) to t_on + length (`torque`, `torque_other`), `max_dev`, `reads`; with the
+    floor a third of the command's own reading, `onset_ms` and `end_ms` (the first and last read over
+    it off `rest`), `rest_after` (the median of the last REST_AFTER_MS), `rest_shift` (own axis,
+    after less before), `quiet_ms` (the last read over the floor off `rest_after`); `last_flip_ms`
+    (the last of R49's flips, dead band PERIOD_DEAD of a command, at or before t_on + length +
+    LENGTH_LATE_MS) and `late_flips` (the flips with a dead band of LATE_DEAD later than that); the
+    period by R49's flips over the same window: `period_check` "ok", "off" (outside PERIOD_TOL),
+    "not read" (fewer flips than `min_flips`), or "not resolvable: ..." when the play holds fewer
+    than `min_flips` flips, the reads' median gap g is over a READS_PER_PERIOD-th of the period, or
+    the error the gap allows in a period read from the play's n flips, 2 g / (n - 1), is over
+    PERIOD_TOL of it (V5 as the lead ruled on Dec 13: recorded, never failed).
+    `failed`: the period's words, then the first of V4's rules that fails (it shows; not short:
+    end_ms - t_on and last_flip_ms - t_on; not long, its words with the onset and, given `stick`,
+    how far out the stick went after t_on + length (BR2, R98); quiet at last: quiet_ms - t_on),
+    else the axis rule; then R4's mean (`mean_pct`, the stick's, when given)."""
     from .moza import FULL_TORQUE
     k, ko = (1, 2) if axis == "x" else (2, 1)
     other = "y" if axis == "x" else "x"
     own = m / 100.0 * FULL_TORQUE
     floor = own / 3.0
     pts = [r for r in trace if r[0] >= 0]
-    win = [r for r in pts if first_ms <= r[0] <= length]
     dev = [(r[0], r[k] - rest[axis]) for r in pts]
     over = [t for t, v in dev if abs(v) > floor]
+    # 13.20 BR1: the play's clock starts at its onset, at most ONSET_MAX_MS from the send (T757):
+    # reads that alias a period near its zero crossings find the onset late (177 ms for a 35 ms
+    # sine read every 17.7 ms), which would hide an over-play and fail a whole play as short.
+    t_on = min(over[0], ONSET_MAX_MS) if over else 0.0
+    win = [r for r in pts if max(first_ms, t_on) <= r[0] <= t_on + length]
     tail = [r for r in trace if r[0] >= trace[-1][0] - REST_AFTER_MS] if trace else []
     after = {"x": _r(_median([r[1] for r in tail])), "y": _r(_median([r[2] for r in tail]))} \
         if tail else None
     quiet = [r[0] for r in pts if abs(r[k] - after[axis]) > floor] if after else []
-    in_time = [f for f in _torque_flips(dev, PERIOD_DEAD * own) if f <= length + LENGTH_LATE_MS]
+    in_time = [f for f in _torque_flips(dev, PERIOD_DEAD * own)
+               if f <= t_on + length + LENGTH_LATE_MS]
     late = [round(f, 1) for f in _torque_flips(dev, LATE_DEAD * own)
-            if f > length + LENGTH_LATE_MS]
+            if f > t_on + length + LENGTH_LATE_MS]
     out = {"torque": _r(_median([abs(r[k] - rest[axis]) for r in win])),
            "torque_other": _r(_median([abs(r[ko] - rest[other]) for r in win])),
            "max_dev": _r(max((abs(r[k] - rest[axis]) for r in win), default=None)),
@@ -2414,18 +2477,18 @@ def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="
         why.append("%s's period is %s ms, %d asked" % (what, out["period_read_ms"], period))
     end, last = out["end_ms"], out["last_flip_ms"]
     flip_short = resolvable and expected >= 2 and \
-        (last is None or last < length - period / 2.0 - LENGTH_EARLY_MS)
+        (last is None or last - t_on < length - period / 2.0 - LENGTH_EARLY_MS)
     shift = out["rest_shift"]
     if out["onset_ms"] is None:                                                   # V4 1
         why.append("%s does not show in the torque reading" % what)
-    elif end < length - LENGTH_EARLY_MS or flip_short:                            # V4 2
+    elif end - t_on < length - LENGTH_EARLY_MS or flip_short:                     # V4 2
         why.append("%s ended early (%s ms, %d expected)" % (
-            what, end if end < length - LENGTH_EARLY_MS else
+            what, end if end - t_on < length - LENGTH_EARLY_MS else
             ("no flip" if last is None else last), length))
     elif late:                                                                    # V4 3
-        why.append("%s went on past its length (a flip at %s ms, %d expected)" % (
-            what, late[0], length))
-    elif out["quiet_ms"] is not None and out["quiet_ms"] > length + QUIET_MS:     # V4 4
+        why.append("%s went on past its length (a flip at %s ms, onset %s ms, %d expected%s)" % (
+            what, late[0], out["onset_ms"], length, _stick_after(stick, t_on + length)))
+    elif out["quiet_ms"] is not None and out["quiet_ms"] - t_on > length + QUIET_MS:  # V4 4
         why.append("the motor was not quiet after %s (%s ms)" % (what, out["quiet_ms"]))
     elif shift is not None and abs(shift) > REST_SHIFT * own:
         why.append("the motor was not quiet after %s (resting %.2f commands off)" % (
@@ -2713,11 +2776,13 @@ EFFECT_SPEC = {
     "tractor throw": ("tractor", 23, "x", "square", 80, 160, "fixed"),
     # plan 13.16.4 (stage E7c, RW8): the cues on the one cue slot 24, the tunnel's bed on thrust's
     # slot 9 (its size follows the tunnel's own filtered G), the ground rush on gunfire's slot 12,
-    # and the touchdown's firm and hard shapes (X6). The ping is the lead's sine 200 ms x 400 ms
-    # (Dec 13, about 7:10 PM, kept in effects.py); 13.16.4's row #31 still says 120 ms x 120 ms.
+    # and the touchdown's firm and hard shapes (X6). Tuning round 1 (plan 13.20 SH1 to SH4, R100)
+    # moved four off the free stick's own swing: `tunnel exit` 120 x 120 (was 150 x 150), `power on`
+    # 100 x 400 (was 150 x 450), the ping 100 x 100 (was the lead's 200 x 400), `fuel` 120 x 360
+    # (was 200 x 400).
     "tunnel entry": ("tunnel", 24, "y", "square", 120, 240, "fixed"),
     "tunnel": ("tunnel", 9, "x", "sine", 65, None, "follows"),
-    "tunnel exit": ("tunnel", 24, "y", "square", 150, 150, "fixed"),
+    "tunnel exit": ("tunnel", 24, "y", "square", 120, 120, "fixed"),
     "proximity": ("proximity", 24, "x", "sine", 30, 30, "fixed"),
     "proximity major": ("proximity", 24, "x", "square", 25, 50, "fixed"),
     "ground rush": ("ground_rush", 12, "y", "square", 35, None, "fixed"),
@@ -2726,15 +2791,15 @@ EFFECT_SPEC = {
     "shields down": ("shields", 24, "x", "square", 80, 240, "fixed"),
     "to nav": ("master_mode", 24, "y", "sine", 60, 180, "fixed"),
     "to scm": ("master_mode", 24, "y", "square", 25, 100, "fixed"),
-    "power on": ("power", 24, "y", "sine", 150, 450, "fixed"),
+    "power on": ("power", 24, "y", "sine", 100, 400, "fixed"),
     "air edge": ("air_edge", 24, "x", "sine", 45, 90, "fixed"),
     "liftoff": ("liftoff", 24, "y", "sine", 80, 80, "fixed"),
     "boost ready": ("boost_ready", 24, "y", "sine", 20, 40, "fixed"),
-    "ping": ("ping", 24, "x", "sine", 200, 400, "fixed"),
+    "ping": ("ping", 24, "x", "sine", 100, 100, "fixed"),
     "lights": ("switch", 24, "y", "sine", 20, 20, "fixed"),
     "night vision": ("switch", 24, "y", "sine", 20, 20, "fixed"),
-    "fuel quarter": ("fuel", 24, "y", "square", 200, 400, "fixed"),
-    "fuel tenth": ("fuel", 24, "y", "square", 200, 400, "fixed"),
+    "fuel quarter": ("fuel", 24, "y", "square", 120, 360, "fixed"),
+    "fuel tenth": ("fuel", 24, "y", "square", 120, 360, "fixed"),
     "touchdown firm": ("touchdown", 4, "y", "square", 80, 160, "fixed"),
     "touchdown hard": ("touchdown", 4, "y", "square", 100, 300, "fixed"),
 }
@@ -3497,8 +3562,9 @@ def _real_base(reader=False):
 def judge(path, say=print):
     """Plan 13.17.4 V7 (R76): `bench --judge FILE`. No device, no gate, nothing written: every row of
     `periodic` and `bursts` in the result file that has a `trace` is judged again from the row alone
-    (`trace`, `rest`, `axis`, `bench_size`, `period_ms`, `duration_ms`, and the stick's `mean_pct`)
-    by `_play_proof`, the function the live step calls. A line a play, then "judge: ok" (exit 0) or
+    (`trace`, `rest`, `axis`, `bench_size`, `period_ms`, `duration_ms`, the stick's `mean_pct`, and
+    since plan 13.20 its `stick` list for rule 3's words, BR2) by `_play_proof`, the function the
+    live step calls; a burst's `tries` over 1 gives its "(n plays)" (`_tries_words`, BR3). A line a play, then "judge: ok" (exit 0) or
     "judge: FAILED, n plays" (exit 1); exit 2 for a file that cannot be read, a row with a trace
     that cannot be judged, or a file whose rows hold no trace and that has no `spring` step to read.
     After the plays, a `spring` step with rows is read again (`judge_spring`, plan 13.18.5, R82),
@@ -3520,14 +3586,16 @@ def judge(path, say=print):
             try:
                 proof = _play_proof(row["trace"], row["rest"], row["axis"], row["bench_size"],
                                     row["period_ms"], row["duration_ms"], min_flips,
-                                    row.get("name"), noun, row.get("mean_pct"))
+                                    row.get("name"), noun, row.get("mean_pct"),
+                                    stick=row.get("stick"))
             except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError) as e:
                 say("judge: %s, %s cannot be judged (%s)" % (step, row.get("name"),
                                                              type(e).__name__))
                 return EXIT_USAGE
+            words = _tries_words(proof["failed"], row.get("tries"))      # plan 13.20 BR3 (R99)
             plays += 1
-            failed += bool(proof["failed"])
-            say("%s, %s: %s" % (step, row.get("name"), "; ".join(proof["failed"]) or "ok"))
+            failed += bool(words)
+            say("%s, %s: %s" % (step, row.get("name"), "; ".join(words) or "ok"))
     if plays:
         say("judge: FAILED, %d plays" % failed if failed else "judge: ok")
     spring = steps.get("spring")

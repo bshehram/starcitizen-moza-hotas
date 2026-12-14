@@ -155,7 +155,7 @@ profile.
 | `liftoff` | A light release as the ship leaves the ground. |
 | `boost_ready` | A double tick: the boost is full again. |
 | `switch` | One light tick when the headlights or the night vision switch. |
-| `fuel` | Two slow lurches as the hydrogen falls through a quarter, and again through a tenth. |
+| `fuel` | A slow triple lurch as the hydrogen falls through a quarter, and again through a tenth. |
 
 ## Where it keeps its files
 

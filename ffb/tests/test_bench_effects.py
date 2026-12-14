@@ -265,8 +265,9 @@ class MiningAndSalvage(Tmp):
                 "jettison": ("square", "y", 70.0, 100, 200),
                 "tractor throw": ("square", "x", 70.0, 80, 160)}
         # at test_10's gap two of 13.16.4's cues do not show on the fake (test_10 says why)
+        # (the switch's 20 ms is under SHORT_BURST_MS: played three times since plan 13.20 BR3)
         short = {0.022: ["the air edge burst does not show in the torque reading",
-                         "the switch burst does not show in the torque reading"]}
+                         "the switch burst does not show in the torque reading (3 plays)"]}
         for read_s in (0.0, 0.0177, 0.022):       # every read, the base's gap, test_10's gap
             self.record("bench-g.json", PASSED)
             b = self.bench(read_s=read_s)
@@ -443,9 +444,44 @@ class WiderSet(Tmp):
         self.assertTrue(any(w.startswith("effects, stack rush gunfire: stack rush gunfire: the "
                                          "ground rush did not take slot 12") for w in words), words)
 
+    def test_R100_the_bench_table_holds_round_1s_four_shapes(self):
+        """Plan 13.20.5 R100: EFFECT_SPEC's five rows as effects.CUES (SH1 to SH4) and the
+        bench's play lists (`service_cues`) the same."""
+        for why in ("tunnel exit", "power on", "ping", "fuel quarter", "fuel tenth"):
+            effect, _p, axis, wave, period, length = effects.CUES[why]
+            self.assertEqual(bench.EFFECT_SPEC[why], (effect, 24, axis, wave, period, length,
+                                                      "fixed"), why)
+        self.assertEqual(bench.EFFECT_SPEC["tunnel exit"][4:6], (120, 120))
+        self.assertEqual(bench.EFFECT_SPEC["power on"][4:6], (100, 400))
+        self.assertEqual(bench.EFFECT_SPEC["ping"][4:6], (100, 100))
+        self.assertEqual(bench.EFFECT_SPEC["fuel quarter"][4:6], (120, 360))
+        self.assertEqual(bench.EFFECT_SPEC["fuel tenth"][4:6], (120, 360))
+        cues = bench.service_cues()
+        self.assertEqual(cues["tunnel exit"][3:], (120, 120))
+        self.assertEqual(cues["power on"][3:], (100, 400))
+        self.assertEqual(cues["ping"][3:], (100, 100))
+        self.assertEqual(cues["fuel"][3:], (120, 360))
+
+    def test_R100_a_row_left_at_its_old_shape_fails_its_scene(self):
+        """The fake `effects` step judges every send against EFFECT_SPEC: with the five rows at
+        their shapes before round 1, the tunnel, power, ping and fuel scenes each fail on theirs."""
+        old = {"tunnel exit": ("tunnel", 24, "y", "square", 150, 150, "fixed"),
+               "power on": ("power", 24, "y", "sine", 150, 450, "fixed"),
+               "ping": ("ping", 24, "x", "sine", 200, 400, "fixed"),
+               "fuel quarter": ("fuel", 24, "y", "square", 200, 400, "fixed"),
+               "fuel tenth": ("fuel", 24, "y", "square", 200, 400, "fixed")}
+        with mock.patch.dict(bench.EFFECT_SPEC, old):
+            code, r = self.run_effects()
+        self.assertEqual(code, bench.EXIT_FAIL)
+        words = self.failed(r)
+        for scene, why in (("tunnel", "tunnel exit"), ("power", "power on"), ("ping", "ping"),
+                           ("fuel", "fuel quarter")):
+            self.assertTrue(any(w.startswith("effects, %s: %s: " % (scene, why)) for w in words),
+                            (scene, words))
+
     def test_RW8_fails_when_two_cues_overlap_on_slot_24(self):
         on = bench.EFFECTS_START_S
-        # power on (y, 450 ms), then shields up (x) one tick later: on the other axis the
+        # power on (y, 400 ms), then shields up (x) one tick later: on the other axis the
         # governor has room for it, so only the chooser's `cue_busy` keeps slot 24 to one cue
         close = bench.EffectsScene("two cues", ("power", "shields"), 1.4,
                                    lambda t: {"power_powerplants": t >= on - 1e-9,
@@ -470,7 +506,7 @@ class WiderSet(Tmp):
             step = step_of([close])
         self.assertEqual(len(step["failed"]), 1, step["failed"])
         self.assertRegex(step["failed"][0], r"^effects, two cues: shields up at \d+\.\d ms started "
-                                            r"inside power on \(\d+\.\d ms for 450 ms\) on slot 24$")
+                                            r"inside power on \(\d+\.\d ms for 400 ms\) on slot 24$")
         with mock.patch.object(effects, "choose", never_busy):
             _code, r = self.run_effects()          # the script itself: its cues are spaced out
         self.assertFalse([w for w in self.failed(r) if "started inside" in w], self.failed(r))
@@ -548,12 +584,13 @@ class WiderSetRules(unittest.TestCase):
                           "stack cue boost spring: boost was not live on slot 1 before the cue"])
 
     def test_two_cues_overlapping_on_slot_24_fail_in_any_scene(self):
-        log = [[600.0, "periodic", 24, "y", 7.0, 150, 450, "sine", None, "power on"],
-               [1000.0, "periodic", 24, "y", 7.0, 20, 20, "sine", None, "lights"]]
+        # power on as plan 13.20 SH2 left it (y, sine, 100 ms, 400 ms)
+        log = [[600.0, "periodic", 24, "y", 7.0, 100, 400, "sine", None, "power on"],
+               [950.0, "periodic", 24, "y", 7.0, 20, 20, "sine", None, "lights"]]
         words = bench.effects_check(scene("power"), log)
-        self.assertIn("lights at 1000.0 ms started inside power on (600.0 ms for 450 ms) on slot "
+        self.assertIn("lights at 950.0 ms started inside power on (600.0 ms for 400 ms) on slot "
                       "24", words)
-        self.assertEqual(bench._cue_overlaps([log[0], [1050.0] + log[1][1:]]), [])   # just after
+        self.assertEqual(bench._cue_overlaps([log[0], [1000.0] + log[1][1:]]), [])   # just after
         self.assertTrue(bench._cue_overlaps(
             [[0.0, "periodic", 24, "x", 7.0, 25, 100, "square", None, "x"],
              [50.0, "periodic", 24, "y", 7.0, 25, 100, "square", None, "y"]]))   # either axis

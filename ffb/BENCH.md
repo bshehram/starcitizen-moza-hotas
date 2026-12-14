@@ -338,6 +338,10 @@ change of the same value on the same effect goes back to an Architect.
 | `autopilot` | 0 | Cue rank 5 to 3 (T5) | K0 (Z8): played 39 and lost 12 before; 51 and 0 after | none yet |
 | `liftoff` | 0 | No change of its own: the proximity guard (T4) stops its losses | K0 (Z7): played 78 and lost 49 before; 125 and 2 after | none yet |
 | `engines` | 0 | The off thunk y, square, 50/100 ms to 70/70 ms, one period (§13.19.11 V4: it was `gear`'s shape) | Distinctness rule of §13.9 (R93's test); no K0 figure | none yet (the lead's word on V4: accepted, the user to hear it in the recap) |
+| `tunnel` | 1 | The exit cue y, square, 150/150 ms to 120/120 ms (plan §13.20 SH1): one beat at the entry's period | Y1: the free stick's own swing is 140 ms and up (y 1.1 % at 140, 0.3 at 100); Y7: at 150 x 150 the stick was left 1.8 and 1.7 % out and the late swing reached 0.59 and 0.46 of a command (a late flip in K6, none in K6b); the entry (120 x 240) passed both runs with the stick back at 0.0 | none yet |
+| `power` | 1 | The cue y, sine, 150/450 ms to 100/400 ms, four periods (§13.20 SH2) | Y1: 100 ms on y moves a free stick 0.3 %; Y7: at 150 ms the play moved it 1.2 % both runs and its period read 161.2 and 159.6 ms for 150 (on the swing; no failure) | none yet |
+| `ping` | 1 | x, sine, 200/400 ms to 100/100 ms, one period (§13.20 SH3; the 200 x 400 was the lead's starting shape, not the user's word, the lead ~9:53 PM) | Y1: x 0.2 % at 100, 3.5 % at 140, 5.1 % at 200; Y7: at 200 x 400 the stick moved 4.7 and 4.9 % and swung -1.9 to +2.4 % after the length; period read 172.5 and 159.3 ms for 200 and late flips in both runs | none yet |
+| `fuel` | 1 | Both marks y, square, 200/400 ms to 120/360 ms, three beats (§13.20 SH4; "two slow lurches" becomes three) | Y1: y 5.0 % at 200; Y7: at 200 x 400 the stick moved 5.6 and 5.3 %, was left -4.6 to +2.6 % out, late flips in both runs, and the `effects` scene put it 6.3 and 6.2 % out | none yet |
 
 ### Mining and salvage (plan §13.10.7)
 

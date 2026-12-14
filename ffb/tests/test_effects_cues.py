@@ -12,24 +12,25 @@ from scffb import effects, limits
 DT = fx.DT
 CUE = effects.CUE_SLOT
 # Section 13.16.4's table, typed again here from the plan (not read from effects.CUES), with
-# 13.19 T5's two ranks (R87: autopilot 3, proximity major 5; were 5 and 3):
+# 13.19 T5's two ranks (R87: autopilot 3, proximity major 5; were 5 and 3) and 13.20's four shapes
+# (R96, SH1 to SH4: tunnel exit 120 x 120, fuel 120 x 360, power on 100 x 400, ping 100 x 100):
 # why -> (effect, priority, axis, wave, period_ms, length_ms).
 PLAN = {"tunnel entry": ("tunnel", 1, "y", "square", 120, 240),
-        "tunnel exit": ("tunnel", 1, "y", "square", 150, 150),
+        "tunnel exit": ("tunnel", 1, "y", "square", 120, 120),
         "shields down": ("shields", 2, "x", "square", 80, 240),
         "proximity major": ("proximity", 5, "x", "square", 25, 50),
-        "fuel quarter": ("fuel", 4, "y", "square", 200, 400),
-        "fuel tenth": ("fuel", 4, "y", "square", 200, 400),
+        "fuel quarter": ("fuel", 4, "y", "square", 120, 360),
+        "fuel tenth": ("fuel", 4, "y", "square", 120, 360),
         "autopilot": ("autopilot", 3, "y", "sine", 80, 240),
         "to nav": ("master_mode", 6, "y", "sine", 60, 180),
         "to scm": ("master_mode", 6, "y", "square", 25, 100),
         "shields up": ("shields", 7, "x", "sine", 25, 100),
         "air edge": ("air_edge", 8, "x", "sine", 45, 90),
-        "power on": ("power", 9, "y", "sine", 150, 450),
+        "power on": ("power", 9, "y", "sine", 100, 400),
         "proximity": ("proximity", 10, "x", "sine", 30, 30),
         "liftoff": ("liftoff", 11, "y", "sine", 80, 80),
         "boost ready": ("boost_ready", 12, "y", "sine", 20, 40),
-        "ping": ("ping", 13, "x", "sine", 200, 400),      # the lead's shape (Dec 13, ~7:10 PM)
+        "ping": ("ping", 13, "x", "sine", 100, 100),      # round 1's shape (13.20 SH3)
         "lights": ("switch", 14, "y", "sine", 20, 20),
         "night vision": ("switch", 14, "y", "sine", 20, 20)}
 
@@ -113,7 +114,107 @@ def edge_table(why, entity_changed=False):
     return rows(3.0, values), edge_t
 
 
+def every_period(e=effects):
+    """R96 (plan 13.20.5): every period the effects can send, from the constants, as
+    [(effect, source, period_ms)]: R93's table of events (13.4's, 13.10.4's, touchdown's three and
+    every cue of CUES, the ping among them), the beds and cadences (`thrust`, `boost` and its
+    critical wave, both `gunfire` rates, `buffet`, the quantum spool, the laser's period at every
+    place of the lever from rest to FULL with both ends and its unknown, both of BEAM_PERIOD_MS, the
+    tunnel's bed, `ground_rush`), and, as a belt, every module constant named *PERIOD_MS (an int, a
+    tuple or a dict of them), so a new constant is walked even before a row names it."""
+    out = [("boost_kick", "KICK_PERIOD_MS", e.KICK_PERIOD_MS),
+           ("hit", "HIT_PERIOD_MS", e.HIT_PERIOD_MS),
+           ("countermeasure", "CM_PERIOD_MS", e.CM_PERIOD_MS),
+           ("missile_launch", "LAUNCH_PERIOD_MS", e.LAUNCH_PERIOD_MS),
+           ("missile_warning", "WARN_PERIOD_MS", e.WARN_PERIOD_MS),
+           ("gear", "THUNK_PERIOD_MS", e.THUNK_PERIOD_MS),
+           ("vtol", "THUNK_PERIOD_MS", e.THUNK_PERIOD_MS),
+           ("quantum", "EXIT_PERIOD_MS", e.EXIT_PERIOD_MS),
+           ("engines", "ENGINES_ON_PERIOD_MS", e.ENGINES_ON_PERIOD_MS),
+           ("engines", "ENGINES_OFF_PERIOD_MS", e.ENGINES_OFF_PERIOD_MS),
+           ("module", "MODULE_PERIOD_MS", e.MODULE_PERIOD_MS),
+           ("tool_mode", "TOOL_MODE_PERIOD_MS", e.TOOL_MODE_PERIOD_MS),
+           ("jettison", "JETTISON_PERIOD_MS", e.JETTISON_PERIOD_MS),
+           ("tractor", "TRACTOR_PERIOD_MS", e.TRACTOR_PERIOD_MS),
+           ("thrust", "THRUST_PERIOD_MS", e.THRUST_PERIOD_MS),
+           ("boost", "BOOST_PERIOD_MS", e.BOOST_PERIOD_MS),
+           ("boost", "BOOST_CRIT_PERIOD_MS", e.BOOST_CRIT_PERIOD_MS),
+           ("gunfire", "GUN_PERIOD_MS", e.GUN_PERIOD_MS),
+           ("gunfire", "GUN_2_PERIOD_MS", e.GUN_2_PERIOD_MS),
+           ("buffet", "BUFFET_PERIOD_MS", e.BUFFET_PERIOD_MS),
+           ("quantum", "QUANTUM_PERIOD_MS", e.QUANTUM_PERIOD_MS),
+           ("laser", "LASER_PERIOD_UNKNOWN_MS", e.LASER_PERIOD_UNKNOWN_MS),
+           ("tunnel", "TUNNEL_PERIOD_MS", e.TUNNEL_PERIOD_MS),
+           ("ground_rush", "RUSH_PERIOD_MS", e.RUSH_PERIOD_MS)]
+    out += [("touchdown", "TD_SHAPES %s" % why, period) for _f, period, _l, why in e.TD_SHAPES]
+    out += [(eff, "CUES %s" % why, period) for why, (eff, _p, _a, _w, period, _l)
+            in e.CUES.items()]
+    out += [("laser", "LASER_PERIOD_MS[%d]" % k, p) for k, p in enumerate(e.LASER_PERIOD_MS)]
+    out += [("laser", "laser_period_ms(%.2f)" % (k / 100.0), e.laser_period_ms(k / 100.0))
+            for k in range(101)]
+    out += [("beam", "BEAM_PERIOD_MS[%s]" % k, p) for k, p in e.BEAM_PERIOD_MS.items()]
+    for name in sorted(n for n in dir(e) if n.endswith("PERIOD_MS")):
+        v = getattr(e, name)
+        values = v.values() if isinstance(v, dict) else v if isinstance(v, tuple) else (v,)
+        out += [("(constant)", name, p) for p in values]
+    return out
+
+
 class Shapes(unittest.TestCase):
+    def test_R96_no_effect_plays_a_period_over_SLOW_MAX_MS(self):
+        """Plan 13.20.5 R96: no period any effect can send is over effects.SLOW_MAX_MS (120), the
+        edge of the free stick's own swing (13.20 Y1); the walk sees every effect but `stiffness`
+        (a spring, no period)."""
+        self.assertEqual(effects.SLOW_MAX_MS, 120)
+        walk = every_period()
+        over = [(eff, src, p) for eff, src, p in walk if p > effects.SLOW_MAX_MS]
+        self.assertEqual(over, [])
+        names = {eff for eff, _s, _p in walk} - {"(constant)"}
+        self.assertEqual(names, (set(effects.EFFECTS) | {"boost_kick"}) - {"stiffness"})
+
+    def test_R96_the_four_shapes_of_round_1(self):
+        """SH1 to SH4, to the number, from effects.py itself."""
+        e = effects
+        self.assertEqual(e.CUES["tunnel exit"], ("tunnel", 1, "y", "square", 120, 120))
+        self.assertEqual(e.CUES["power on"], ("power", 9, "y", "sine", 100, 400))
+        self.assertEqual(e.CUES["fuel quarter"], ("fuel", 4, "y", "square", 120, 360))
+        self.assertEqual(e.CUES["fuel tenth"], ("fuel", 4, "y", "square", 120, 360))
+        self.assertEqual((e.PING_PERIOD_MS, e.PING_MS), (100, 100))
+        self.assertEqual(e.CUES["ping"], ("ping", 13, "x", "sine", 100, 100))
+
+    def test_R96_the_walk_catches_a_slow_period_anywhere(self):
+        """The check above can fail: `fuel` back at 200 is named, and a period of 130 put on any
+        one source of the walk (a constant, a cue, touchdown's shapes, the laser's ends, the beam's
+        two) is found."""
+        from unittest import mock
+        fuel = dict(effects.CUES, **{"fuel quarter": ("fuel", 4, "y", "square", 200, 400)})
+        with mock.patch.object(effects, "CUES", fuel):
+            over = [(eff, src) for eff, src, p in every_period() if p > effects.SLOW_MAX_MS]
+        self.assertEqual(over, [("fuel", "CUES fuel quarter")])
+        names = sorted(n for n in dir(effects) if n.endswith("PERIOD_MS")
+                       and isinstance(getattr(effects, n), int))
+        self.assertIn("BOOST_CRIT_PERIOD_MS", names)
+        for name in names + ["LASER_PERIOD_UNKNOWN_MS"]:
+            with mock.patch.object(effects, name, 130):
+                self.assertTrue(any(p == 130 for _e, _s, p in every_period()), name)
+        for patched in ({"LASER_PERIOD_MS": (130, 25)}, {"LASER_PERIOD_MS": (60, 130)},
+                        {"BEAM_PERIOD_MS": {"scrape": 35, "field": 130}},
+                        {"BEAM_PERIOD_MS": {"scrape": 130, "field": 90}},
+                        {"TD_SHAPES": ((5.0, 130, 260, "touchdown hard"),) + effects.TD_SHAPES[1:]},
+                        {"CUES": dict(effects.CUES, ping=("ping", 13, "x", "sine", 130, 130))}):
+            with mock.patch.multiple(effects, **patched):
+                self.assertTrue(any(p > effects.SLOW_MAX_MS for _e, _s, p in every_period()),
+                                patched)
+
+    def test_R96_the_laser_walk_reads_the_function_not_only_the_constant(self):
+        """laser_period_ms is walked over the lever, so a function that leaves LASER_PERIOD_MS's
+        range is caught even with both ends at their numbers."""
+        from unittest import mock
+        with mock.patch.object(effects, "laser_period_ms", lambda share: 130):
+            self.assertTrue(any(src.startswith("laser_period_ms") and p == 130
+                                for _e, src, p in every_period()))
+
+
     def test_RW2_thirteen_names_after_the_twenty_one(self):
         self.assertEqual(effects.EFFECTS[21:], (
             "tunnel", "proximity", "ground_rush", "autopilot", "shields", "master_mode", "power",
