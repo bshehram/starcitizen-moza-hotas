@@ -740,5 +740,36 @@ class RawSpring(Effects):
             if path.name not in ("bench.py", "moza.py"):
                 self.assertNotIn("spring_raw", path.read_text(encoding="utf-8"), path.name)
 
+
+class RawSpringCenter(Effects):
+    """R131 (plan 13.23, OF2): BenchBase.spring_raw's `center`, the raw centerPointOffset, held to
+    plus or minus BENCH_CENTER_MAX before any DLL call; left out, the fields are those of before."""
+
+    def test_R131_the_fields_sent_for_each_center(self):
+        b = self.opened(moza.BenchBase)
+        b.spring_raw(7, "y", 1000, 2500, 300)
+        for center in (0, 32767, -32767):
+            b.spring_raw(7, "y", 1000, 2500, 300, center=center)
+        sent = [v for cid, v, _ in self.lib.sent if cid == moza.CMD_CONDITION]
+        self.assertEqual(sent, [[7, 0, c, 1000, 1000, 2500, 2500, 0, 300, *moza.AXIS_FIELDS["y"]]
+                                for c in (0, 0, 32767, -32767)])
+        self.assertEqual(moza.BENCH_CENTER_MAX, 32767)
+
+    def test_R131_a_center_out_of_range_a_bool_or_a_float_is_refused_unsent(self):
+        b = self.opened(moza.BenchBase)
+        for center in (32768, -32768, True, 1.0, None, "1"):
+            self.assert_refused(lambda: b.spring_raw(7, "y", 1000, 2500, 300, center=center))
+        self.assertEqual(self.lib.sent, [])
+
+    def test_R131_the_service_has_no_center(self):
+        import inspect
+        self.assertNotIn("center", inspect.signature(moza.MozaBase._condition).parameters)
+        self.assertNotIn("center", inspect.signature(moza.MozaBase.spring).parameters)
+        b = self.opened(moza.BenchBase)
+        b.damper(3, "x", 50, 10, 300)
+        sent = [v for cid, v, _ in self.lib.sent if cid == moza.CMD_CONDITION]
+        self.assertEqual(sent[0][2], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

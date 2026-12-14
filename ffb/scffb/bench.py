@@ -312,8 +312,8 @@ PERIOD_TOL = 0.10               # a period passes within a tenth of what was ask
 PERIOD_DEAD = 0.2               # the dead band: a fifth of the command's own reading, each side
 PERIOD_MIN_FLIPS = 5
 PERIOD_STILL = 0.0005           # a push "did not move the stick": its peak under half an HID step
-EXTRA_STEPS = ("period", "grip", "coef")    # run only by name, never by a bench with no --step or
-#                                           # --from (plan 4.9 Y3; 13.22.4 G1, R113)
+EXTRA_STEPS = ("period", "grip", "coef", "offset")    # run only by name, never by a bench with no
+#                              # --step or --from (plan 4.9 Y3; 13.22.4 G1, R113; 13.23.4 OF1, R130)
 E_NOISE_TIMES, E_MIN_VALUES, E_MIN_READS, E_AXES_APART, E_TOP = 5, 4, 8, 0.25, 4
 E_BAND = (26000, 38000)         # "32767" inside it on both axes; under it fails the step (R44)
 STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
@@ -455,6 +455,46 @@ COEF_SATURATION_RAW = 2500      # G10: at 1 to 2 % of travel it clips nothing a 
 COEF_LINEAR = (1.3, 2.2)        # "linear": ratio_20 and ratio_32 at least these on both axes
 COEF_CLAMPED = 1.5              # "clamped": both ratios at most this on both axes
 COEF_FAKE_K = 58.0              # --fake: SimStick.spring_k for a `coef` run (H3's slopes, 0.38 to 0.78)
+
+# The `offset` step (plan 13.23, R130 to R136): HANDS OFF, run only by name. A raw spring whose center
+# (`centerPointOffset`: BenchBase.spring_raw's `center`, the bench's alone, OF2) is moved to the end
+# of the travel while the stick stays free at its real center: the spring asks for the smaller of its
+# slope's pull and its saturation, a push, read as the bench reads a push. On y, then x: the rest;
+# the baselines (constant pushes of OFFSET_BASELINES both ways, OFFSET_REPEATS plays each, each with
+# its return); OFFSET_NULLS null plays (nothing sent; their pull at OFFSET_NULL_MAX_PCT or more ends
+# the step "noisy" with no spring sent); then for each side (+1, -1) of OFFSET_CENTER_RAW, phase A
+# (the coefficient up at OFFSET_A_SAT_RAW), phase C (the saturation up, only on a plateau), phase B
+# (the saturation low) and the life pair. Every play: the stick still, one send of OFFSET_PLAY_MS
+# (the life pair's limits.MAX_LIFE_MS), the reading for OFFSET_READ_S (OFFSET_LIFE_READ_S), then its
+# return. A play's pull is read like with like, through the baselines of its own axis and direction
+# (`_offset_pull`): T_on by its `on` (the reading's largest size, less rest, in its first
+# OFFSET_ONSET_S), T_d by its place. `offset_rule` is the one function that decides every raised level
+# (by the live pull, the larger of a play's T_on and T_d); `offset_read` reads the record alone.
+OFFSET_BASELINES = (2.0, 3.4, 5.0, 7.5, 11.0)   # percent of full torque, each both ways
+OFFSET_REPEATS = 3
+OFFSET_NULLS = 3
+OFFSET_ONSET_S = 0.12
+OFFSET_NULL_MAX_PCT = 0.1
+OFFSET_CENTER_RAW = 32767
+OFFSET_PLAY_MS = 300
+OFFSET_READ_S = 0.3
+OFFSET_RESOLVED_PCT = 0.2       # about 16 counts of the reading
+OFFSET_COEF_RAWS = (100, 250, 500, 1000, 1500, 2000, 3000, 4000, 5500, 7000, 10000, 14000, 20000,
+                    26000, 32767)
+OFFSET_A_SAT_RAW = 2500
+OFFSET_BLIND_RAW = 1000         # a level after an unresolved one is played only up to this
+OFFSET_PRED_MAX = HANDS_OFF_PUSH_PCT * 1.02     # 11.22: no level predicted over it is played
+OFFSET_PLATEAU = 1.15
+OFFSET_SAT_UP_RAW = (3277, 4096, 5000, 6144, 7209)
+OFFSET_SAT_LOW_RAW = (125, 250, 500, 1000, 1500, 2000)
+OFFSET_TRIP_PCT = SCALE_PUSH_PCT                # 16.5: a play's live pull over it, "tripped"
+OFFSET_LIFE_READ_S = 1.2
+OFFSET_LIFE_SETTLED_S = (0.2, 0.45)             # the settled place: the median from 200 to 450 ms
+OFFSET_LIFE_MS = 100            # the spring's gone_ms over the push's by more: "life" (late)
+OFFSET_SPLIT = (1.0, 0.25)      # split: T_d off T by more than max(1.0, 0.25 x T)
+OFFSET_STOPS = ("tripped", "flip", "not back", "life", "noisy", "baselines")
+OFFSET_SIDES = (("y", 1), ("y", -1), ("x", 1), ("x", -1))
+OFFSET_FAKE_K = {"y": 0.6, "x": 0.6}    # --fake: OffsetSpring's slopes at raw coefficient 10,000
 
 
 def cap():
@@ -786,6 +826,7 @@ class FakeBenchBase(base.FakeBase):
         self.reader_cut, self.readers = None, None                      # bench step J6 (T762)
         self._readers_seen = 0      # the lines of `readers` already applied
         self.held = None            # `grip` (plan 13.22): a HeldTorque, the reading with a hand on
+        self.offset = None          # `offset` (plan 13.23): an OffsetSpring, a spring's moved center
 
     def _kept(self, slot, t):
         """True when a send to `slot` at `t` must leave the slot's effect as it is (`resend`)."""
@@ -891,14 +932,19 @@ class FakeBenchBase(base.FakeBase):
                     lambda: base.check_command("spring", slot, axis, saturation, None, duration_ms,
                                                coefficient=coefficient))
 
-    def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms):
+    def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms, center=0):
         """BenchBase.spring_raw's stand-in (plan 13.22.4 G7): its refusals, then a live effect of
-        kind "spring_raw" whose magnitude is the raw saturation and coefficient the raw coefficient."""
+        kind "spring_raw" whose magnitude is the raw saturation and coefficient the raw coefficient.
+        A `center` that is not 0 (plan 13.23, R131) is the call's sixth argument in `calls` and goes
+        to the `offset` knob (an OffsetSpring), which alone gives it a pull."""
         from .moza import BenchBase
-        self._extra("spring_raw", (slot, axis, raw_coefficient, raw_saturation, duration_ms), slot,
-                    axis, raw_saturation, duration_ms, raw_coefficient,
+        args = (slot, axis, raw_coefficient, raw_saturation, duration_ms) + \
+            ((center,) if not (type(center) is int and center == 0) else ())
+        self._extra("spring_raw", args, slot, axis, raw_saturation, duration_ms, raw_coefficient,
                     lambda: BenchBase._check_spring_raw(slot, axis, raw_coefficient, raw_saturation,
-                                                       duration_ms))
+                                                       duration_ms, center))
+        if center and self.offset is not None and slot in self._live:
+            self.offset.note(self._live[slot], center)
 
     def torque(self):
         """The base protocol's read (plan 13.6): {"x", "y"}, as torque_xy reads it."""
@@ -939,6 +985,10 @@ class FakeBenchBase(base.FakeBase):
             out[e.axis] += (size if phase >= 0 else -size) if e.wave == "square" else size * phase
         if self.held is not None:           # `grip`: the base's own pull and the springs, held
             self.held.add(self, t, out)
+        if self.offset is not None:         # `offset`: a spring with a moved center, as a push
+            for axis in ("x", "y"):
+                out[axis] += self.offset.pull(self, axis, t) / 100.0 * FULL_TORQUE * \
+                    self.torque_factor
         n = 0.0005 * math.sin(t * 7333.0)
         return out["x"] + n, out["y"] - n
 
@@ -1057,6 +1107,13 @@ class SimStick:
             elif e.kind == "spring_raw":            # `coef`'s knob: a spring the stick swings under
                 pos[e.axis] += self.wobble(e.coefficient) * math.sin(
                     2 * math.pi * (t - e.start) / self.WOBBLE_S)
+        off = getattr(self.fake, "offset", None) if self.fake is not None and self.fake.opened \
+            else None
+        if off is not None:                     # `offset` (plan 13.23): it moves the stick as a push
+            for axis in ("x", "y"):
+                p = off.pull(self.fake, axis, t, log=False)
+                if p:
+                    pos[axis] += math.copysign(self.response(abs(p)), p)
         for start, p in list(self._pushes.items()):          # the pushes that have ended
             if start in now_live:
                 continue
@@ -1211,6 +1268,55 @@ class HeldTorque:
             sign = self.reading_sign * (1.0 if d >= 0 else -1.0)
             out[axis] += sign * total / 100.0 * FULL_TORQUE + \
                 (self.rng.gauss(0.0, self.noise) if self.noise else 0.0)
+
+
+class OffsetSpring:
+    """--fake's spring with a moved center (plan 13.23, the G-O brief), on FakeBenchBase's `offset`:
+    for each live raw spring whose center is not 0, on its axis, a pull of clip(k x c / 10,000 x
+    (cp - d), raw saturation x 100 / unit) percent of torque toward the center place cp = `sign` x
+    center / 32767 x 50 x `factor` percent of travel, d the place the stick settles at under it (a push
+    of p moves it `travel_pct` x p percent of travel, SimStick's own figure). It reads as a push of its
+    size and moves the stick as one (SimStick). Knobs: `k` per axis (percent of torque per percent of
+    travel at raw coefficient 10,000), `unit` (the saturation's), `factor` (raw 32,767 is that many
+    halves of the travel), `sign` (which way a positive center pulls: not known on the base),
+    `ignore` (the center is not taken), `unsigned` (its size is taken, not its sign), `away_after` (from
+    that many distinct levels on, the pull is away from the center), `keep_ms` (a spring lives that
+    long past its duration), `lag_s` (its onset comes that late). `log`: (t, axis, the true pull) at
+    each torque read with one live: the fake's own account (R132)."""
+
+    def __init__(self, unit=32767, k=None, factor=1.0, sign=1.0):
+        self.unit, self.k, self.factor, self.sign = unit, dict(k or OFFSET_FAKE_K), factor, sign
+        self.ignore = self.unsigned = False
+        self.away_after, self.keep_ms, self.lag_s = None, 0, 0.0
+        self.travel_pct = 0.2
+        self.centers, self.levels, self.log = {}, [], []
+
+    def note(self, e, center):
+        """A raw spring `e` (base.Live) was sent with `center`."""
+        self.centers[(e.slot, e.start)] = center
+        key = (e.axis, e.coefficient, e.magnitude, center)
+        if key not in self.levels:
+            self.levels.append(key)
+
+    def pull(self, fake, axis, t, log=True):
+        """The springs' true pull on `axis` at `t`, percent of torque, signed (0 with none live)."""
+        total, tt = 0.0, t - self.lag_s
+        for e in fake._live.values():
+            center = self.centers.get((e.slot, e.start))
+            if e.axis != axis or e.kind != "spring_raw" or not center or \
+                    not e.start <= tt < e.end + self.keep_ms / 1000.0:
+                continue
+            cp = 0.0 if self.ignore else \
+                self.sign * (abs(center) if self.unsigned else center) / 32767.0 * 50.0 * self.factor
+            k = self.k[axis] * e.coefficient / 10000.0
+            s = e.magnitude * 100.0 / self.unit
+            p = max(-s, min(s, k * cp / (1.0 + self.travel_pct * k)))     # where the stick settles
+            away = self.away_after is not None and \
+                self.levels.index((axis, e.coefficient, e.magnitude, center)) >= self.away_after
+            total += -p if away else p
+        if log and total:
+            self.log.append((t, axis, total))
+        return total
 
 
 def fake_grip(bench_obj, stick, script=None, **held):
@@ -1414,11 +1520,14 @@ class Bench:
         self._send(slot, axis, abs(saturation), duration_ms,
                    lambda: self.base.damper(slot, axis, coefficient, saturation, duration_ms))
 
-    def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms):
+    def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms, center=0):
         """A raw spring (plan 13.22.4 G7), counted as limits.SPRING_CAP_PCT in the per-axis sum
-        whatever its raw values (R123): the hold's own rule keeps its pull at or under it."""
+        whatever its raw values (R123): the hold's own rule keeps its pull at or under it. `center`
+        (plan 13.23, OF2, R131), the raw centerPointOffset, only from the `offset` step: passed to
+        the base only when it is not 0, so every other send is as it was."""
+        more = {"center": center} if center else {}
         self._send(slot, axis, limits.SPRING_CAP_PCT, duration_ms, lambda: self.base.spring_raw(
-            slot, axis, raw_coefficient, raw_saturation, duration_ms))
+            slot, axis, raw_coefficient, raw_saturation, duration_ms, **more))
 
     def stop_all(self):
         self.base.stop_all()
@@ -1609,7 +1718,11 @@ class Bench:
         k, ko = (1, 2) if axis == "x" else (2, 1)
         late = [r for r in reads if r[0] >= t0 + SQUARE_WINDOW_S[0]]
         first = next((r[k] for r in reads if r[0] >= t0 + FIRST_TORQUE_S), None)
+        # `offset` (plan 13.23.5): the reading less rest with the largest size in the first
+        # OFFSET_ONSET_S, signed; one reader for a constant push and a spring play alike
+        onset = [r[k] - self.torque_rest[axis] for r in reads if r[0] <= t0 + OFFSET_ONSET_S]
         return {"end": _r(sum(d[i] for i in tail) / len(tail)) if tail else None,
+                "on": _r(max(onset, key=abs), 6) if onset else None,
                 "other": _r(sum(e[i] for i in tail) / len(tail)) if tail else None,
                 # the largest distance from rest on either axis, as a square's (plan 4.9 Y6)
                 "peak": _r(max(max(abs(a), abs(b)) for a, b in zip(d, e))) if d else None,
@@ -2377,6 +2490,234 @@ class Bench:
         pp = {"y": _pct(_pp(samples, 2)), "x": _pct(_pp(samples, 1))}
         return {"axis": axis, "run": "rest", "coefficient": raw_coefficient, "pp_pct": pp,
                 "n": len(samples), "rested": bool(samples) and max(pp.values()) <= COEF_REST_PP}
+
+    # -- offset (plan 13.23, R130 to R136): hands off -----------------------------------------
+    def step_offset(self):
+        """Plan 13.23.5: the spring's unit hands off, with the spring's center moved to the end of
+        the travel (`center` +-OFFSET_CENTER_RAW) and the stick free at its own center. Before any
+        send: every push size (push_size) and every raw spring the step can send (moza's
+        refusals). Then MOZA's session start and the rest, and on y, then x, `_offset_axis`. Every
+        stop calls stop_all before anything is said: the step's own ("tripped", "flip", "not back",
+        "life", "noisy", "baselines") end it with its record; the bench's (the travel stop, HID
+        silence) are raised to `run`. The reading is `offset_read`, a function of the record alone."""
+        from .moza import BenchBase
+        for pct in OFFSET_BASELINES:
+            push_size(pct)                                # before anything is sent
+        for c, s in [(c, OFFSET_A_SAT_RAW) for c in OFFSET_COEF_RAWS] + \
+                [(OFFSET_COEF_RAWS[-1], s) for s in OFFSET_SAT_UP_RAW + OFFSET_SAT_LOW_RAW]:
+            for side in (1, -1):                          # moza's refusals: nothing sent
+                BenchBase._check_spring_raw(SLOT_SPRING, "y", c, s, OFFSET_PLAY_MS,
+                                            side * OFFSET_CENTER_RAW)
+        self.open()
+        self.start_ffb()
+        rest = self.rest()
+        out = {"center_raw": OFFSET_CENTER_RAW, "repeats": OFFSET_REPEATS,
+               "rest": {"x": _r(rest["x"]), "y": _r(rest["y"]), "noise_pp_pct": rest["noise_pp_pct"]},
+               "torque_rest": {}, "baselines": [], "nulls": [], "sides": [], "stopped": None,
+               "info_same": None}
+        try:
+            for axis in ("y", "x"):
+                word = self._offset_axis(out, axis)
+                if word is not None:            # the step's own stop: stop_all came first
+                    out["stopped"] = word
+                    break
+        except (BenchStop, base.BaseError):     # the bench's stops: stop_all before the words
+            try:
+                self.stop_all()
+            except base.BaseError:
+                pass
+            raise
+        try:
+            out["info_same"] = self.base.info() == (self.scale or {}).get("info")
+        except base.BaseError:
+            out["info_same"] = False
+        out.update(offset_read(out))
+        return out
+
+    def _offset_halt(self, word):
+        """A stop of the step's own: stop_all first; the word is the caller's to record."""
+        self.stop_all()
+        return word
+
+    def _offset_play(self, axis, send, read_s=OFFSET_READ_S, echo=False):
+        """One play of `offset` (plan 13.23.5, OF4): the stick still, `send()` once (None: a null
+        play, nothing sent), the stick and the reading for `read_s`, then its return. Read by
+        `_push_summary`, one path for a constant push, a spring play and a null play (13.23.9 item
+        5): `on` (signed, the reading less rest), `end_pct` (signed, percent of travel), `peak_pct`,
+        `first_torque`, `torque`, `return`; with `echo`, `cp_echo`, the base's spring center read
+        once after the send when the base can read it (parameter 246, a record, no rule; None else).
+        Returns (the record, the samples, the send's time)."""
+        self.wait_still()
+        t0 = self.clock()
+        if send is not None:
+            send()
+        cp = None
+        if echo:
+            read = getattr(self.base, "spring_center", None)
+            cp = read() if callable(read) else None
+        samples, reads = self.measure(read_s, torque=True)
+        p = self._push_summary(t0, samples, reads, axis)
+        rec = {"on": p["on"], "end_pct": _pct(p["end"] or 0.0), "peak_pct": _pct(p["peak"] or 0.0),
+               "first_torque": p["first_torque"], "torque": p["torque"],
+               "return": self._return(axis, self.clock())}
+        if echo:
+            rec["cp_echo"] = cp
+        return rec, samples, t0
+
+    def _offset_axis(self, out, axis):
+        """Plan 13.23.5 steps 1 to 3 on one axis: the rest level, the baselines both ways, the null
+        plays, then each side. Returns the stop word, or None."""
+        out["torque_rest"][axis] = self._rest_record(self.measure_torque_rest())
+        for dirn in (1, -1):
+            for push in OFFSET_BASELINES:
+                plays = []
+                row = {"axis": axis, "dir": dirn, "push": push, "on": None, "end_pct": None,
+                       "plays": plays}
+                out["baselines"].append(row)
+                for _ in range(OFFSET_REPEATS):
+                    rec = self._offset_play(axis, lambda: self.constant(
+                        SLOT_A, axis, dirn * push_size(push), OFFSET_PLAY_MS))[0]
+                    plays.append(rec)
+                    if not rec["return"]["back"]:
+                        return self._offset_halt("not back")
+                row["on"] = _r(_median([q["on"] or 0.0 for q in plays]), 6)
+                row["end_pct"] = _r(_median([q["end_pct"] for q in plays]), 3)
+        if any(_offset_line(out["baselines"], axis, d, "on") is None for d in (1, -1)):
+            return self._offset_halt("baselines")         # their reading does not rise
+        nulls = []
+        out["nulls"].append({"axis": axis, "plays": nulls})
+        for _ in range(OFFSET_NULLS):
+            rec = self._offset_play(axis, None)[0]
+            rec["dir"], rec["T_on"], rec["T_d"] = _offset_pull(out["baselines"], axis, rec)
+            nulls.append(rec)
+            if not rec["return"]["back"]:
+                return self._offset_halt("not back")
+        if any(_offset_live(q) >= OFFSET_NULL_MAX_PCT for q in nulls):
+            return self._offset_halt("noisy")
+        for side in (1, -1):
+            s = {"axis": axis, "side": side, "dir": None, "levels": [], "a_end": None,
+                 "plateau": False, "c_end": None, "life": None, "stopped": None}
+            out["sides"].append(s)
+            word = self._offset_side(out, s)
+            if word is not None:
+                s["stopped"] = word
+                return word
+        return None
+
+    def _offset_side(self, out, s):
+        """Plan 13.23.5 step 3, one side: phase A, then (on a plateau) phase C, then phase B, all at
+        phase A's last coefficient, then the life pair. Every raised level of A and C by
+        `offset_rule` alone. Returns the stop word, or None."""
+        before = None
+        for c in OFFSET_COEF_RAWS + (None,):
+            pred, end = offset_rule("A", c, before)
+            if end is not None:
+                s["a_end"] = end
+                break
+            before, word = self._offset_level(out, s, "A", c, OFFSET_A_SAT_RAW, pred)
+            if word is not None:
+                return word
+        a = [lv for lv in s["levels"] if lv["phase"] == "A"]
+        s["plateau"] = len(a) >= 2 and a[-1]["resolved"] and \
+            a[-1]["T"] <= OFFSET_PLATEAU * a[-2]["T"]
+        if s["a_end"] == "no signal":
+            return None                     # the side ends: no phase C, B or life
+        top_c, last = a[-1]["raw_c"], a[-1]
+        if s["plateau"]:
+            before = a[-1]
+            for raw_s in OFFSET_SAT_UP_RAW + (None,):
+                pred, end = offset_rule("C", raw_s, before)
+                if end is not None:
+                    s["c_end"] = end
+                    break
+                lv, word = self._offset_level(out, s, "C", top_c, raw_s, pred)
+                if word is not None:
+                    return word
+                lv["grew"] = lv["T"] is not None and before["T"] is not None and \
+                    lv["T"] > OFFSET_PLATEAU * before["T"]
+                before = last = lv
+        for raw_s in OFFSET_SAT_LOW_RAW:    # none can pass phase A's last level
+            word = self._offset_level(out, s, "B", top_c, raw_s, None)[1]
+            if word is not None:
+                return word
+        return self._offset_life(out, s, last)
+
+    def _offset_level(self, out, s, phase, raw_c, raw_s, pred):
+        """A level: OFFSET_REPEATS plays of the spring (`raw_c`, `raw_s`, the side's center, one
+        send of OFFSET_PLAY_MS each), each checked by `_offset_stop` as it is read. Returns (the
+        level's record, the stop word or None)."""
+        axis, center = s["axis"], s["side"] * OFFSET_CENTER_RAW
+        foot = _offset_foot(out["nulls"], axis)
+        plays = []
+        lv = {"phase": phase, "raw_c": raw_c, "raw_s": raw_s, "pred": _r(pred, 3), "plays": plays}
+        s["levels"].append(lv)
+        word = None
+        for _ in range(OFFSET_REPEATS):
+            rec = self._offset_play(axis, lambda: self.spring_raw(
+                SLOT_SPRING, axis, raw_c, raw_s, OFFSET_PLAY_MS, center=center), echo=True)[0]
+            rec["dir"], rec["T_on"], rec["T_d"] = _offset_pull(out["baselines"], axis, rec, foot)
+            plays.append(rec)
+            word = self._offset_stop(s, rec)
+            if word is not None:
+                break
+        lv.update(_offset_level_read(out["baselines"], axis, plays, foot))
+        lv["cp_echo"] = plays[0].get("cp_echo")
+        return lv, word
+
+    def _offset_stop(self, s, rec):
+        """Plan 13.23.5's stops for a play just read, the first that applies, stop_all first:
+        "tripped" (its live pull over OFFSET_TRIP_PCT), "flip" (a resolved play acting against the
+        side's first resolved play), "not back" (its return). Sets the side's `dir` from its first
+        resolved play. Returns the word, or None."""
+        live = _offset_live(rec)
+        if live > OFFSET_TRIP_PCT:
+            return self._offset_halt("tripped")
+        if live >= OFFSET_RESOLVED_PCT and rec["dir"] is not None:
+            if s["dir"] is None:
+                s["dir"] = rec["dir"]
+            elif rec["dir"] != s["dir"]:
+                return self._offset_halt("flip")
+        if not rec["return"]["back"]:
+            return self._offset_halt("not back")
+        return None
+
+    def _offset_life(self, out, s, last):
+        """The life pair (plan 13.23.5, R135): when `last` (the last level of A or C) left the stick
+        MOVED or more out, that spring once more for limits.MAX_LIFE_MS and a constant push of its T
+        (at most HANDS_OFF_PUSH_PCT) in the side's direction, each read for OFFSET_LIFE_READ_S;
+        `delta` is the spring's gone_ms less the push's. Over OFFSET_LIFE_MS: "life". Else the
+        record's word is "not resolvable". Returns the stop word, or None."""
+        axis, center = s["axis"], s["side"] * OFFSET_CENTER_RAW
+        if abs(last.get("end_pct") or 0.0) < _pct(MOVED) or last.get("T") is None or \
+                s["dir"] is None:
+            s["life"] = {"raw_c": last["raw_c"], "raw_s": last["raw_s"], "word": "not resolvable"}
+            return None
+        life = s["life"] = {"raw_c": last["raw_c"], "raw_s": last["raw_s"]}
+        rec, samples, t0 = self._offset_play(axis, lambda: self.spring_raw(
+            SLOT_SPRING, axis, last["raw_c"], last["raw_s"], limits.MAX_LIFE_MS, center=center),
+            OFFSET_LIFE_READ_S)
+        rec["dir"], rec["T_on"], rec["T_d"] = _offset_pull(out["baselines"], axis, rec,
+                                                           _offset_foot(out["nulls"], axis))
+        life["spring"] = rec
+        word = self._offset_stop(s, rec)
+        if word is not None:
+            return word
+        size = round(min(last["T"], HANDS_OFF_PUSH_PCT), 3)
+        prec, psamples, pt0 = self._offset_play(axis, lambda: self.constant(
+            SLOT_A, axis, s["dir"] * push_size(size), limits.MAX_LIFE_MS), OFFSET_LIFE_READ_S)
+        life["push_rec"] = prec
+        life["push"] = size
+        if not prec["return"]["back"]:
+            return self._offset_halt("not back")
+        life["spring_gone_ms"] = _offset_gone_ms(samples, t0, axis, self.center)
+        life["push_gone_ms"] = _offset_gone_ms(psamples, pt0, axis, self.center)
+        if None in (life["spring_gone_ms"], life["push_gone_ms"]):
+            life["word"] = "not resolvable"
+            return None
+        life["delta"] = life["spring_gone_ms"] - life["push_gone_ms"]
+        if life["delta"] > OFFSET_LIFE_MS:
+            return self._offset_halt("life")
+        return None
 
     # -- grip (plan 13.22, R113 to R120, R123 to R125): hands on ------------------------------
     def step_grip(self):
@@ -3521,6 +3862,253 @@ def grip_read(step):
             "sat_raw_max": min(sats) if len(sats) == len(GRIP_MOVES) and None not in sats else None,
             "failed": [] if passed else failed,
             "void": stopped in GRIP_VOID and all(w in GRIP_VOID or w == "" for w in whys)}
+
+
+def offset_rule(phase, value, before):
+    """Plan 13.23.5, phases A and C (R132): THE one rule for every raised level of `offset`, and the
+    end word of those phases. `phase` "A" (value a raw coefficient, at raw saturation
+    OFFSET_A_SAT_RAW) or "C" (value a raw saturation, at phase A's last coefficient), None when the
+    phase's list has run out; `before` the level just read ({"raw_c", "raw_s", "live", "resolved"},
+    and in phase C "grew"), None only for phase A's first. Returns (the prediction in percent of
+    torque or None, None when the level is played, else the phase's end word), the first that
+    applies: "slope" (phase C: the level just read did not grow by OFFSET_PLATEAU); "top" (the list
+    ran out); phase A: the first level only at OFFSET_COEF_RAWS[0], after it only when the level
+    before is resolved or this raw coefficient is at most OFFSET_BLIND_RAW ("no signal"), and its
+    prediction max(live before, OFFSET_RESOLVED_PCT) x raw / raw before at most OFFSET_PRED_MAX
+    ("cap"); phase C: only after a resolved level, its prediction live before x raw / raw before at
+    most OFFSET_PRED_MAX ("cap"). `live` is the larger of a play's T_on and T_d, the largest over
+    the level's plays: no force rises on anything but a reading."""
+    if phase == "C" and before is not None and before.get("grew") is False:
+        return None, "slope"
+    if value is None:
+        return None, "top"
+    if before is None:
+        return None, (None if phase == "A" and value == OFFSET_COEF_RAWS[0] else "cap")
+    if phase == "A":
+        if not before["resolved"] and value > OFFSET_BLIND_RAW:
+            return None, "no signal"
+        pred = max(before["live"], OFFSET_RESOLVED_PCT) * value / before["raw_c"]
+    else:
+        if not before["resolved"]:
+            return None, "cap"
+        pred = before["live"] * value / before["raw_s"]
+    return pred, ("cap" if pred > OFFSET_PRED_MAX else None)
+
+
+def _offset_line(baselines, axis, dirn, key, foot=0.0):
+    """One axis's and direction's baselines as [(push, size)] from (0, `foot`), pushes rising: `key`
+    "on" (the reading's size) or "end_pct" (the place's); None when the sizes do not rise. `foot`
+    is what a push of 0 reads: the null plays' `on` (`_offset_foot`) for a spring play, 0 for the
+    null plays' own check (plan 13.23.5 step 2)."""
+    pts = sorted((float(b["push"]), abs(float(b[key]))) for b in baselines
+                 if b.get("axis") == axis and b.get("dir") == dirn and b.get(key) is not None)
+    line = [(0.0, foot)] + pts
+    if len(line) < 2 or any(q[1] <= p[1] for p, q in zip(line, line[1:])):
+        return None
+    return line
+
+
+def _offset_through(line, value):
+    """The push whose size reads `value` on `line` (straight lines from (0, 0), carried along the
+    last segment past it: a value past the largest baseline reads past it, which the trip reads)."""
+    if value <= line[0][1]:
+        return 0.0                      # at or under what a push of 0 reads
+    for (p0, d0), (p1, d1) in zip(line, line[1:]):
+        if value <= d1:
+            break
+    return p0 + (p1 - p0) * (value - d0) / (d1 - d0)
+
+
+def _offset_dir(baselines, axis, play):
+    """The direction a play acted in (plan 13.23.5): of its place when it moved at least
+    SPRING_NEAR, else of its `on` read; as the baselines' direction whose largest push moved the
+    place (read) the same way (no sign is assumed). None when neither shows."""
+    end, on = play.get("end_pct"), play.get("on")
+    key, v = ("end_pct", end) if end is not None and abs(end) >= SPRING_NEAR else ("on", on)
+    if not v:
+        return None
+    mine = [b for b in baselines if b.get("axis") == axis and b.get(key)]
+    for dirn in (1, -1):
+        rows = [b for b in mine if b["dir"] == dirn]
+        if rows and (max(rows, key=lambda b: b["push"])[key] > 0) == (v > 0):
+            return dirn
+    return None
+
+
+def _offset_foot(nulls, axis):
+    """What a push of 0 reads on `axis`: the median size of its null plays' `on` (0.0 with none).
+    The line from (0, 0) the plan names would read the reading's own noise as pull: on the fake's
+    noise (0.06 % of torque) it read raw 125 at unit 65535 a quarter high (T776)."""
+    ons = [abs(q["on"]) for n in nulls if n.get("axis") == axis for q in n.get("plays") or []
+           if q.get("on") is not None]
+    return _median(ons) if ons else 0.0
+
+
+def _offset_pull(baselines, axis, play, foot=0.0):
+    """(dir, T_on, T_d) of a play (plan 13.23.5, OF5), like with like: T_on is the constant push of
+    its direction whose `on` reads the same, T_d the one whose place (a SPRING_NEAR or more out) is
+    the same (`_spring_curve`, `_equivalent_push`), both through that axis's and direction's
+    baselines, played in the same run. A play with no direction reads T_on 0.0; T_on None when the
+    baselines' reading does not rise."""
+    dirn = _offset_dir(baselines, axis, play)
+    if dirn is None:
+        return None, 0.0, None
+    line = _offset_line(baselines, axis, dirn, "on", foot)
+    t_on = None if line is None else round(_offset_through(line, abs(play.get("on") or 0.0)), 3)
+    t_d, end = None, play.get("end_pct")
+    if end is not None and abs(end) >= SPRING_NEAR:
+        curve = _spring_curve({b["push"]: abs(b["end_pct"]) for b in baselines
+                               if b.get("axis") == axis and b.get("dir") == dirn
+                               and b.get("end_pct") is not None})
+        t_d = _equivalent_push(curve, abs(end))
+    return dirn, t_on, t_d
+
+
+def _offset_live(play):
+    """A play's live pull: the larger of its T_on and T_d (plan 13.23.5)."""
+    return max(play.get("T_on") or 0.0, play.get("T_d") or 0.0)
+
+
+def _offset_level_read(baselines, axis, plays, foot=0.0):
+    """A level's figures from its plays, the live step's and `offset_read`'s alike: each play's
+    dir, T_on and T_d again; `T` the median T_on, `T_d` the median of the T_d there are (None with
+    none), `live` the largest live pull, `resolved` (T at least OFFSET_RESOLVED_PCT), the median
+    `on` and `end_pct`."""
+    for q in plays:
+        q["dir"], q["T_on"], q["T_d"] = _offset_pull(baselines, axis, q, foot)
+    t_on = [q["T_on"] for q in plays if q["T_on"] is not None]
+    t_d = [q["T_d"] for q in plays if q["T_d"] is not None]
+    t = _r(_median(t_on), 3) if t_on else None
+    return {"T": t, "T_d": _r(_median(t_d), 3) if t_d else None,
+            "live": _r(max([_offset_live(q) for q in plays] or [0.0]), 3),
+            "resolved": t is not None and t >= OFFSET_RESOLVED_PCT,
+            "on": _r(_median([q["on"] for q in plays if q.get("on") is not None]), 6),
+            "end_pct": _r(_median([q["end_pct"] for q in plays if q.get("end_pct") is not None]), 3)}
+
+
+def _offset_gone_ms(samples, t0, axis, center):
+    """The life pair's gone_ms: from the send at `t0` to the last sample at least half the settled
+    place out (the median place from OFFSET_LIFE_SETTLED_S[0] to [1]); None with no settled place."""
+    i, c = (1, center[0]) if axis == "x" else (2, center[1])
+    d = [(s[0] - t0, abs(s[i] - c)) for s in samples]
+    mid = [x for t, x in d if OFFSET_LIFE_SETTLED_S[0] <= t <= OFFSET_LIFE_SETTLED_S[1]]
+    settled = _median(mid)
+    if not settled or settled < MOVED:
+        return None
+    out = [t for t, x in d if x >= settled / 2.0]
+    return round(max(out) * 1000) if out else None
+
+
+def _offset_read_side(s, baselines, foot):
+    """Plan 13.23.6, one side of a stored `offset` record (`foot`, its axis's `_offset_foot`)."""
+    levels = []
+    for lv in s.get("levels") or []:
+        r = _offset_level_read(baselines, s["axis"], [dict(q) for q in lv.get("plays") or []], foot)
+        t = r["T"]
+        split = t is not None and r["T_d"] is not None and \
+            abs(r["T_d"] - t) > max(OFFSET_SPLIT[0], OFFSET_SPLIT[1] * t)
+        levels.append(dict(lv, plays=None, split=split, **{k: r[k] for k in ("T", "T_d", "resolved")}))
+    plays = [q for lv in s.get("levels") or [] for q in lv.get("plays") or []]
+    dirs = []
+    for q in plays:                     # the side's direction: its first resolved play's
+        d, t_on, t_d = _offset_pull(baselines, s["axis"], q, foot)
+        if d is not None and max(t_on or 0.0, t_d or 0.0) >= OFFSET_RESOLVED_PCT:
+            dirs.append(d)
+    a_lv = [lv for lv in levels if lv["phase"] == "A"]
+    at_top = sorted(([a_lv[-1]] if a_lv else []) + [lv for lv in levels if lv["phase"] in ("B", "C")],
+                    key=lambda lv: lv["raw_s"])
+    t_top = max([lv["T"] for lv in at_top if lv["T"] is not None] or [0.0])
+    on = []
+    for i, lv in enumerate(at_top):
+        below = at_top[i - 1] if i and on and on[-1] is at_top[i - 1] else None
+        if lv["resolved"] and not lv["split"] and (
+                t_top - lv["T"] >= GRIP_ON_LINE_PCT or
+                (below is not None and lv["T"] >= GRIP_ON_LINE_GROW * below["T"] * lv["raw_s"] /
+                 below["raw_s"])):
+            on.append(lv)
+    units = [lv["raw_s"] * 100.0 / lv["T"] for lv in on]
+    bands = {_grip_band(u) for u in units}
+    if s.get("stopped"):
+        why = s["stopped"]
+    elif s.get("a_end") == "no signal":
+        why = "no signal"
+    elif len(on) < GRIP_ON_LINE_MIN:
+        why = "no clip"
+    elif len(bands) > 1 or max(units) > GRIP_UNITS_SPREAD * min(units):
+        why = "disagree"
+    elif bands == {None}:
+        why = "outside"
+    else:
+        why = ""
+    asks, before, first = [], None, False
+    for lv in a_lv:
+        if lv["resolved"] and (not first or (
+                before is not None and before["T"] and
+                lv["T"] >= GRIP_ON_LINE_GROW * before["T"] * lv["raw_c"] / before["raw_c"])):
+            asks.append(lv["T"] * 10000.0 / lv["raw_c"])
+            first = True
+        before = lv
+    life = s.get("life") or {}
+    delta = life.get("delta")
+    word = None if not life else ("late" if delta > OFFSET_LIFE_MS else "ok") \
+        if delta is not None else "not resolvable"
+    return {"dir": dirs[0] if dirs else None, "T": [lv["T"] for lv in levels],
+            "split": [lv["raw_s"] for lv in levels if lv["split"]], "on_line": len(on),
+            "units": [_r(u, 1) for u in units],
+            "found": _grip_band(units[0]) if why == "" else None, "why": why,
+            "ask_per_c": _r(_median(asks), 3) if asks else None, "life": word, "life_delta": delta,
+            "sat_raw_max": max([lv["raw_s"] for lv in on] or [None],
+                               key=lambda v: -1 if v is None else v)}
+
+
+def offset_read(step):
+    """Plan 13.23.6 (R136): a stored `offset` step read from its record alone (its baselines and
+    each side's levels and plays); the live step calls it at its end and `bench --judge` on a file.
+    Per side (`_offset_read_side`, keyed "y+1", "y-1", "x+1", "x-1"): `dir` (of its first resolved
+    play), each level's T again, `split`, the levels on the line and their units, `found`, `why`,
+    `ask_per_c`, `life`. "one way" when both sides of an axis acted the same way. For the step:
+    `found` the band all four sides found, else "not known" with the first side's `why`, or "sides
+    disagree"; `unit`, `sat_raw_max` (the smallest over the sides of the largest raw saturation on
+    the line), `passed`, `failed`, `void` ("no signal" on every side)."""
+    baselines = step.get("baselines") or []
+    sides = step.get("sides") or []
+    nulls = step.get("nulls") or []
+    read = {"%s%+d" % (s["axis"], s["side"]): _offset_read_side(
+        s, baselines, _offset_foot(nulls, s["axis"])) for s in sides}
+    for axis in ("y", "x"):
+        pair = [read.get("%s%+d" % (axis, side)) for side in (1, -1)]
+        if None not in pair and pair[0]["dir"] is not None and pair[0]["dir"] == pair[1]["dir"]:
+            for r in pair:
+                if r["why"] not in OFFSET_STOPS:
+                    r["why"], r["found"] = "one way", None
+    order = [read["%s%+d" % (a, d)] for a, d in OFFSET_SIDES if "%s%+d" % (a, d) in read]
+    finds = [r["found"] for r in order]
+    stopped = step.get("stopped")
+    if len(order) == len(OFFSET_SIDES) and finds[0] is not None and len(set(finds)) == 1:
+        found, why = finds[0], ""
+    else:
+        found = "not known"
+        why = "sides disagree" if len(order) == len(OFFSET_SIDES) and None not in finds else \
+            next((r["why"] for r in order if r["why"]), stopped or "")
+    lives = [r["life"] for r in order]
+    failed = [] if found != "not known" else ["not found: %s" % why]
+    if stopped:
+        failed.append("stopped: %s" % stopped)
+    if "late" in lives:
+        failed.append("life: late")
+    elif "ok" not in lives:
+        failed.append("life: not resolvable")
+    if step.get("info_same") is not True:
+        failed.append("info() is not the gate's")
+    passed = found != "not known" and not stopped and "ok" in lives and "late" not in lives and \
+        step.get("info_same") is True
+    sats = [r["sat_raw_max"] for r in order]
+    return {"read": read, "found": found, "why": why, "passed": passed,
+            "unit": None if found == "not known" else int(found),
+            "sat_raw_max": min(sats) if len(sats) == len(OFFSET_SIDES) and None not in sats else None,
+            "failed": [] if passed else failed,
+            "void": not stopped and len(order) == len(OFFSET_SIDES) and
+            all(r["why"] == "no signal" for r in order)}
 
 
 def period_error_ms(gap_ms, flips):
@@ -4988,8 +5576,9 @@ def judge(path, say=print):
     that cannot be judged, or a file whose rows hold no trace and that has no `spring` step to read.
     After the plays, a `spring` step with rows is read again (`judge_spring`, plan 13.18.5, R82),
     which never changes the exit code; with no play and a spring read, exit 0. Then a `grip` step
-    (`judge_grip`) and a `coef` step (`judge_coef`), plan 13.22.7 and 13.22.8 (R119), likewise
-    never the plays' exit code; with no play, 0 when each is read and 2 when one cannot be."""
+    (`judge_grip`), a `coef` step (`judge_coef`) and an `offset` step (`judge_offset`), plan
+    13.22.7, 13.22.8 (R119) and 13.23.6 (R136), likewise never the plays' exit code; with no play, 0
+    when each is read and 2 when one cannot be."""
     try:
         steps = json.loads(Path(path).read_text(encoding="utf-8"))["steps"]
         if not isinstance(steps, dict):
@@ -5027,9 +5616,11 @@ def judge(path, say=print):
     grip_judged = judge_grip(grip, say) if "grip" in steps else None
     coef = steps.get("coef")            # plan 13.22.8 (R119): read again, the same way
     coef_judged = judge_coef(coef, say) if "coef" in steps else None
+    offset = steps.get("offset")        # plan 13.23.6 (R136): read again, the same way
+    offset_judged = judge_offset(offset, say) if "offset" in steps else None
     if not plays:
-        judged = [j for j in (grip_judged, coef_judged) if j is not None]
-        if judged:          # a file judged for its grip or coef: 0 when read, 2 when one cannot be
+        judged = [j for j in (grip_judged, coef_judged, offset_judged) if j is not None]
+        if judged:          # a file judged for its grip, coef or offset: 0 when read, 2 when not
             return EXIT_OK if all(judged) else EXIT_USAGE
         if spring_judged:               # plan 13.18.5: a file judged for its spring alone
             return EXIT_OK
@@ -5234,6 +5825,59 @@ def judge_grip(step, say=print):
     return True
 
 
+def _offset_judge_line(s, r, center_raw):
+    """Plan 13.23.6's line for one side."""
+    def t_word(lv, t):
+        return "-" if t is None or t < OFFSET_RESOLVED_PCT else "%.1f" % t
+    levels = list(zip(s.get("levels") or [], r["T"]))
+    parts = []
+    for phase, name in (("A", "A raw_c"), ("C", "C raw"), ("B", "B raw")):
+        rows = [(lv, t) for lv, t in levels if lv["phase"] == phase]
+        if not rows:
+            continue
+        text = "%s %s: T %s" % (name, " ".join("%d" % (lv["raw_c"] if phase == "A" else lv["raw_s"])
+                                               for lv, _ in rows),
+                                " ".join(t_word(lv, t) for lv, t in rows))
+        if phase == "A":
+            text += ", end %s, %s" % (s.get("a_end"), "plateau" if s.get("plateau") else "no plateau")
+        elif phase == "C":
+            text += ", end %s" % s.get("c_end")
+        parts.append(text)
+    units = r["units"]
+    parts.append("on the line %d%s" % (r["on_line"], ", units %d to %d (%s)" % (
+        round(min(units), -2), round(max(units), -2), r["found"] or "-") if units else ""))
+    if r["split"]:
+        parts.append("split at raw %s" % " ".join("%d" % v for v in r["split"]))
+    parts.append("ask at raw 10000 %s" % _f(r["ask_per_c"]))
+    parts.append("life %s" % ("-" if r["life"] is None else r["life"] if r["life_delta"] is None
+                              else "%+d ms %s" % (r["life_delta"], r["life"])))
+    if r["why"] not in ("", "no clip", "disagree", "outside"):
+        parts.append("why %s" % r["why"])
+    return "offset, %s, center %+d: acted toward %s, %s" % (
+        s["axis"], s["side"] * center_raw, {1: "+", -1: "-"}.get(r["dir"], "?"), "; ".join(parts))
+
+
+def judge_offset(step, say=print):
+    """Plan 13.23.6 (R136): a stored `offset` step read again by `offset_read` and printed: a line a
+    side, then the step's line. Prints only; True when read, False (and one line) when the record
+    cannot be read."""
+    try:
+        r = offset_read(step)
+        center_raw = step.get("center_raw", OFFSET_CENTER_RAW)
+        lines = [_offset_judge_line(s, r["read"]["%s%+d" % (s["axis"], s["side"])], center_raw)
+                 for s in step.get("sides") or []]
+        lines.append('offset: found %s, why "%s", %s, unit %s, largest saturation on the line raw %s'
+                     % (r["found"], r["why"], "passed" if r["passed"] else
+                        "not passed (%s)%s" % ("; ".join(r["failed"]), ", void" if r["void"] else ""),
+                        _f(r["unit"], "%d"), _f(r["sat_raw_max"], "%d")))
+    except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError, IndexError) as e:
+        say("offset: cannot be judged (%s)" % type(e).__name__)
+        return False
+    for line in lines:
+        say(line)
+    return True
+
+
 # -- the command ---------------------------------------------------------------------------------
 
 def register(subparsers):
@@ -5250,6 +5894,8 @@ def register(subparsers):
     p.add_argument("--expect", help="(internal) the result file whose scale step opens the gate")
     p.add_argument("--lock", help="(internal, --fake) the hold file the fake children take")
     p.add_argument("--trace", help="(internal, --fake) the child's effects' ends")
+    p.add_argument("--fake-unit", type=int, default=32767,
+                   help="(--fake, --step offset) the fake spring's saturation unit (plan 13.23)")
     p.set_defaults(func=cmd_bench)
 
 
@@ -5311,6 +5957,13 @@ def cmd_bench(args):
             holder["fit"] = fake_grip(bench, stick)[1]
     if "coef" in steps and args.fake:   # plan 13.22.8: the fake's spring at H3's slopes
         stick.spring_k = COEF_FAKE_K
+    if "offset" in steps and args.fake:     # plan 13.23: the fake's spring takes a moved center
+        unit = getattr(args, "fake_unit", None) or 32767
+
+        def fit_offset(b):
+            b.offset = OffsetSpring(unit=unit)
+            return b
+        holder["fit"] = fit_offset
     try:
         code = bench.run(steps)
     finally:

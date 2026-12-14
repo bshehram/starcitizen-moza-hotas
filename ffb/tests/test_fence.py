@@ -81,6 +81,21 @@ class Fence(unittest.TestCase):
             if name not in ("bench.py", "moza.py"):
                 self.assertNotIn("spring_raw", text, name)
 
+    def test_R131_the_center_is_the_benchs_alone(self):
+        """Plan 13.23 OF2: `_condition` (the service's) sends the literal 0 as its center, and only
+        bench.py passes a `center` to a spring."""
+        text = (tl.PACKAGE / "moza.py").read_text(encoding="utf-8")
+        cond = text[text.index("    def _condition("):text.index("    def spring(")]
+        lines = [x.strip() for x in cond.splitlines() if "centerPointOffset" in x]
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("0,"), lines[0])
+        for name, text in _sources():
+            code = _code(text)
+            if name not in ("bench.py", "moza.py"):
+                self.assertIsNone(re.search(r"\bcenter\s*=", code), name)
+        bench_code = _code((tl.PACKAGE / "bench.py").read_text(encoding="utf-8"))
+        self.assertIn("center=center", bench_code)
+
     def test_R125_the_bench_never_waits_on_the_keyboard(self):
         text = _code((tl.PACKAGE / "bench.py").read_text(encoding="utf-8"))
         for word in ("input(", "msvcrt", "getch"):

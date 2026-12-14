@@ -179,6 +179,17 @@ AM) the hands-off `offset` step (K7a) runs before `grip`.**
 6. `python tools/cockpit_preset.py check --base`: 0 differences. `schtasks /Run /TN scffb`, and
    `python ffb/scffb.py status` shows the service.
 
+**K7a, the hands-off `offset` step (plan §13.23.8), before K7:** built and tested on the fakes only
+(stage G-O, T776), never run on the base. The game closed, the service stopped, MOZA Cockpit open,
+`python tools/cockpit_preset.py check --base` 0 differences, nothing touching the stick, then
+`python ffb/scffb.py bench --step offset` (about seven minutes: pushes of at most 11 % of torque,
+each 300 ms, the life pair 500 ms) and `bench --judge` on its file; `check --base` again after. What
+each ending means, and what follows it, is plan §13.23.8's table: passed with a unit, `grip` must
+then find the same unit (R137); "no signal" on every side (`void`): the base takes no center from
+the SDK, `grip` as planned; "one way", "no clip", "disagree", "outside", "sides disagree": `grip` as
+planned and an Architect reads both records; failed ("tripped", "flip", "life", "not back"): no
+`grip` and no spring in flight before an Architect has read the record.
+
 | `grip` ends | Then |
 | --- | --- |
 | passed, `found` N | Stage G-B from that file. |
@@ -405,6 +416,40 @@ percent; the command sets its `spring_k` to `COEF_FAKE_K` (H3's slopes), so the 
 "linear". The tests' knobs: `coef_top` (a base that takes no larger raw coefficient: "clamped"),
 `wobble` (a stick that swings under a coefficient: the rest proof fails), `park` (a return not back)
 (`ffb/tests/test_bench_coef.py`).
+
+**`offset` (plan §13.23, R130 to R136; hands off, run only by name; built by T776, never run on the
+base).** A raw spring whose center (`centerPointOffset`, `BenchBase.spring_raw`'s `center`, the
+bench's alone: the service's `_condition` sends 0) is moved to the end of the travel, +-raw 32,767,
+while the stick stays free at its center: the spring asks for the smaller of its slope's pull and its
+saturation, a push, read as the bench reads a push. On y, then x: the rest; constant pushes of 2.0,
+3.4, 5.0, 7.5 and 11.0 % both ways, three plays each with their returns (the baselines); three null
+plays (nothing sent: "noisy", with no spring sent, when one reads 0.1 % or more); then for each side
+(+1, -1) phase A (raw coefficients 100 to 32,767 at raw saturation 2,500), phase C on a plateau (raw
+3,277 to 7,209), phase B (raw 125 to 2,000) at phase A's last coefficient, and the life pair. Every
+play: the stick still, one send of 300 ms, read 300 ms, then its return. Its pull is read like with
+like through the baselines of its own axis and direction: `T_on` from `on` (the largest size of
+the reading less rest in the first 120 ms, `_push_summary`, the one reader of pushes and spring
+plays), `T_d` from its place; the live pull is the larger. `offset_rule` decides every raised level
+of A and C: none predicted over 11.22 % (`HANDS_OFF_PUSH_PCT` x 1.02), after an unresolved level
+none above raw coefficient 1,000 ("no signal"); a play over 16.5 % ends the step "tripped", one
+acting against the side's first resolved play "flip", a return not back "not back", a life pair
+whose spring outlasts the push by over 100 ms "life", each with `stop_all` first. `offset_read`
+reads the record alone (on the line as `grip`, `found` the band all four sides found, `ask_per_c`,
+"one way" when both sides of an axis act alike, `void` when every side read "no signal"); exit 0
+passed, 1 otherwise. One choice of the build, not in the plan's text: `T_on`'s line starts at what a
+push of 0 reads (the null plays' median `on`, `_offset_foot`), not at (0, 0), or the reading's own
+noise reads as pull at the smallest levels. Which way a positive center pulls is not assumed (the
+direction is read). `cp_echo` (parameter 246, the base's spring center) is recorded as None: no
+read of it in `moza.py` yet. `bench --judge FILE` prints a line a side and one for the step, for
+example (the fake at unit 32767):
+
+    offset, y, center +32767: acted toward +, A raw_c 100 250 500 1000 1500 2000 3000 4000 5500 7000 10000 14000 20000 26000 32767: T 0.3 0.7 1.5 3.0 4.4 5.9 7.6 7.6 7.6 7.6 7.6 7.6 7.6 7.6 7.6, end top, plateau; C raw 3277: T 10.0, end cap; B raw 125 250 500 1000 1500 2000: T 0.4 0.8 1.5 3.1 4.6 6.1; on the line 8, units 32800 to 33800 (32767); ask at raw 10000 29.5; life +0 ms ok
+    offset: found 32767, why "", passed, unit 32767, largest saturation on the line raw 3277
+
+`--fake` (tests, and `bench --step offset --fake --fake-unit N`): `OffsetSpring` on the fake base
+gives each raw spring with a center a pull of clip(k x c / 10,000 x (center place - stick place),
+saturation x 100 / unit), read as a push and moving the stick as one; knobs `unit`, `k`, `factor`,
+`sign`, `ignore`, `unsigned`, `away_after`, `keep_ms`, `lag_s` (`ffb/tests/test_bench_offset.py`).
 
 ## The full set's runs (plan §13.8 K3 to K5, the lead's)
 

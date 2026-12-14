@@ -148,6 +148,10 @@ COEFFICIENT_CEILING = 10000
 # after a passed real `grip`).
 BENCH_COEFFICIENT_CEILING = 32767
 BENCH_SATURATION_CEILING = 16384
+# The `offset` step (plan 13.23, OF2, R131): a raw spring's center, `centerPointOffset`, in the
+# unit of the stick's place (MOZA's parameter 246 reads -32,767 to 32,767, P9), the bench's alone:
+# `BenchBase.spring_raw` takes it, `_condition` (the service's) keeps its literal 0.
+BENCH_CENTER_MAX = 32767
 # THE SERVICE'S GATE (plan section 4.5 U3, section 4.7 W5, R42, R45): None, or the record of the
 # bench's passed `scale` step on this base: {"stamp": "<the result file's stamp>", "full_scale":
 # 32767, "raw_ceiling": <RAW_CEILING then>}. `MozaBase.periodic` and `.spring` are refused before any
@@ -985,28 +989,34 @@ class BenchBase(MozaBase):
         self._condition("damper", slot, axis, coefficient, saturation, duration_ms)
 
     @staticmethod
-    def _check_spring_raw(slot, axis, coefficient, saturation, duration_ms):
+    def _check_spring_raw(slot, axis, coefficient, saturation, duration_ms, center=0):
         """The refusals of a raw spring (plan 13.22.4 G7, R120), before anything is sent: a
         coefficient that is not an int from 0 to BENCH_COEFFICIENT_CEILING, a saturation that is not
-        an int from 0 to BENCH_SATURATION_CEILING (a bool or a float is refused), and a slot, axis or
-        duration base.check_command refuses."""
+        an int from 0 to BENCH_SATURATION_CEILING (a bool or a float is refused), a `center` that is
+        not an int from -BENCH_CENTER_MAX to BENCH_CENTER_MAX (plan 13.23, R131; a bool or a float is
+        refused), and a slot, axis or duration base.check_command refuses."""
         for name, value, ceiling in (("coefficient", coefficient, BENCH_COEFFICIENT_CEILING),
                                      ("saturation", saturation, BENCH_SATURATION_CEILING)):
             if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= ceiling:
                 raise base.Refused(name)
+        if not isinstance(center, int) or isinstance(center, bool) or \
+                not -BENCH_CENTER_MAX <= center <= BENCH_CENTER_MAX:
+            raise base.Refused("center")
         base.check_command("spring", slot, axis, 0, None, duration_ms, coefficient=0)
 
-    def spring_raw(self, slot, axis, coefficient, saturation, duration_ms):
+    def spring_raw(self, slot, axis, coefficient, saturation, duration_ms, center=0):
         """A spring on one axis with its `coefficient` and `saturation` as MOZA's RAW integers, both
-        signs equal, no dead band, no center offset (plan 13.22.4 G7, R120): the bench's `grip` and
-        `coef` steps, which send values the service's `raw()` ceilings refuse. Held to the bench's
-        own ceilings by _check_spring_raw before any DLL call; not held by SPRING_CONFIRMED. Its
-        arguments are named as test_hold.py's table names them (a reader is refused at the send)."""
-        self._check_spring_raw(slot, axis, coefficient, saturation, duration_ms)
+        signs equal, no dead band (plan 13.22.4 G7, R120): the bench's `grip`, `coef` and `offset`
+        steps, which send values the service's `raw()` ceilings refuse. `center` is the raw
+        `centerPointOffset` (plan 13.23, OF2, R131): 0, the base's own center, unless the `offset`
+        step moves it; with it left out the fields are those of `grip` and `coef`. Held to the
+        bench's own ceilings by _check_spring_raw before any DLL call; not held by SPRING_CONFIRMED.
+        Its arguments are named as test_hold.py's table names them (a reader is refused at the send)."""
+        self._check_spring_raw(slot, axis, coefficient, saturation, duration_ms, center)
         enable, dx, dy = AXIS_FIELDS[axis]
         fields = [slot,                                  # effectBlockIndex
                   0,                                     # parameterBlockOffset
-                  0,                                     # centerPointOffset: the base's own center
+                  center,                                # centerPointOffset: 0, the base's own center
                   coefficient, coefficient,              # positiveCoefficient, negativeCoefficient
                   saturation, saturation,                # positiveSaturation, negativeSaturation
                   0,                                     # deadBand

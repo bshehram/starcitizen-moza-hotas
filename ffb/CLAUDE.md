@@ -60,6 +60,11 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   plateau or phase C after a phase A that ended so), a direction left with too few levels by it
   reads "headroom", the count says "1 second left" and never 0, its line on a console is padded
   (no "leftt"), and two closing lines are worded for either part. Not yet reviewed again.
+- **The hands-off `offset` step (plan §13.23, stage G-O, T776, Dec 14): built and tested on the fakes
+  only, never run on the base, not yet reviewed.** A raw spring whose center is moved to the end of
+  the travel (`BenchBase.spring_raw`'s `center`, the raw `centerPointOffset`, refused past
+  `moza.BENCH_CENTER_MAX` 32,767; the service's `_condition` keeps 0) is read as a push, through the
+  same run's constant pushes (BENCH.md, "The steps"). Its run is K7a, the lead's, before K7.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -101,7 +106,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 | `scffb/service.py` | The loop and its states, the lock, `status.json`, the logs, the trace, the replay; `run`, `status`, `stop`, `set`, `replay`. | no |
 | `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
-| `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name, as its hands-off partner `coef`). | no |
+| `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name, as its hands-off partners `coef` and `offset`, §13.23). | no |
 | `scffb/flight.py` | A flight's trace and effect log to each effect's plays, false and missing plays, the stick's movement. No device. | no |
 | `sdk/`, `sdk_manifest.json` | `MOZA_SDK.dll` 1.0.0.6, committed unchanged (nothing of MOZA's forbids it, `sdk/MOZA-TERMS.txt`), and its pin. | - |
 | `tests/` | The suite; `scffb_testlib.py` sets the fence. | - |
@@ -206,7 +211,8 @@ personal is written in any of them.
    (7:40 AM, "linear"), `grip` never. Review T771 found `grip`'s motor-full fault and four build
    faults; T772 fixed them (plan §13.22.15, on `main` as 4823e55). The user then chose (about
    7:50 AM, plan §13.23) a hands-off `offset` step first (a spring whose center is moved to the
-   end of the travel; stage G-O), its run K7a, then K7 with the user, then stage G-B (R137:
+   end of the travel; stage G-O, built by T776 on the fakes, to be reviewed), its run K7a, then K7
+   with the user, then stage G-B (R137:
    `grip`'s unit equals `offset`'s), and G-C only if `coef` reads "linear" and plan §13.22.9's second
    row holds.
 3. **Watch in the first flights** (each [verify] in plan §13.19 to §13.21): `ping` at 100 ms on a
