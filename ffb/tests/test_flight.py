@@ -433,6 +433,37 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(flight.WARN_GAP_S, effects.WARN_GAP_MS / 1000.0)
         self.assertEqual(flight.SIZE_PCT, effects.BUFFET_PCT)
 
+    def test_R111_the_copies_of_13_16_4s_numbers_equal_effects(self):
+        """R111 (13.21.3 MU1) for flight's own copies: every number of 13.16.4 that flight
+        judges by is effects' number, so a step moved in either file fails here."""
+        from scffb import effects
+        for name in ("TUNNEL_G", "TUNNEL_ARM_S", "TUNNEL_MOVED_MPS", "TUNNEL_MOVED_N",
+                     "TUNNEL_EXIT_AFTER_S", "TUNNEL_MAX_S", "TUNNEL_G_LOST_S", "TUNNEL_PCT",
+                     "TUNNEL_G_MAX", "TUNNEL_G_TAU_S", "TUNNEL_G_FLOOR", "TUNNEL_G_FULL",
+                     "RUSH_SINK_ON", "RUSH_TIME_ON_S", "RUSH_SINK_OFF", "RUSH_TIME_OFF_S",
+                     "RUSH_CLEAR_S", "AP_WINDOW_S", "AP_CONFIRM_S", "MASTER_SEEN_S", "AIR_STEP",
+                     "AIR_THIN", "AIR_SPEED_MPS", "AIR_LOOKBACK", "BOOST_ARM_BELOW", "BOOST_FULL",
+                     "FUEL_MARKS", "FUEL_MAX_FALL", "CUE_GAP_S", "MINOR", "MAJOR"):
+            self.assertEqual(getattr(flight, name), getattr(effects, name), name)
+        self.assertEqual(flight.EPS, effects.HOLD_EPS_S)
+
+    def test_R106_flights_tunnel_holds_the_run_through_a_speed_not_known(self):
+        """13.21.3 TN1 step 5 in flight's copy: a line with the speed not known is neither moved
+        nor a reset of the run (effects' own test is in test_effects_cues)."""
+        def snap(t, **v):
+            values = {"master": "NAV", "landed": False, "g_force": 20.0, "speed_mps": 100.0}
+            values.update(v)
+            return flight.Snap(t, None, values.get)
+        tunnels = []
+        word, tun = flight._tunnel_step(None, snap(0.0, g_force=200.0), 0, False, tunnels)
+        self.assertEqual(word, "tunnel entry")
+        for k, (t, v) in enumerate(((1.0, 101.0), (1.067, None), (1.134, 101.0)), 1):
+            word, tun = flight._tunnel_step(tun, snap(t, speed_mps=v), k, False, tunnels)
+        self.assertIsNotNone(tun)                       # two moved, not three
+        word, tun = flight._tunnel_step(tun, snap(1.2, speed_mps=101.0), 4, False, tunnels)
+        self.assertIsNone(tun)                          # the third: the run held through it
+        self.assertEqual(tunnels[0]["how"], "silently, by the speed under 20 s")
+
     def test_R89_arena_commanders_shape_expects_no_quantum(self):
         """Z5: ESP off from the first line, `jump` true 2 to 28 s, G-safe false only 10 to 20 s
         (a boost): no spell, so nothing is missing."""

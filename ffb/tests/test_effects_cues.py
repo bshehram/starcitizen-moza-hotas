@@ -1176,5 +1176,318 @@ class Touchdown(unittest.TestCase):
                              (4, "y", "square", 70.0), sink)
 
 
+class EveryNumberEachSide(unittest.TestCase):
+    """R111 (plan 13.21.3 MU1): every number of sections 13.16.4 and 13.16.5 pinned as a literal,
+    typed from the plan, and for each number a rule compares against, one case at the number and
+    one half a step on its other side (a step: what T758's mutation run moved it by; 2.95 and 3.0 s
+    for a 3.0 s gap, 149.5 and 150 G), each through the rule itself on a fresh State. So a number
+    moved one step either way fails a case here even without the pin."""
+
+    # The numbers of 13.16.4 (with 13.19's T4 and 13.21's AP1) and 13.16.5, as the plan writes them.
+    NUMBERS = {"CUE_SLOT": 24, "CUE_PCT": 70.0, "CUE_MARGIN_S": 0.05,
+               "TUNNEL_G": 150.0, "TUNNEL_ARM_S": 0.5, "TUNNEL_MOVED_MPS": 0.5,
+               "TUNNEL_MOVED_N": 3, "TUNNEL_EXIT_AFTER_S": 20.0, "TUNNEL_MAX_S": 150.0,
+               "TUNNEL_G_LOST_S": 1.0, "TUNNEL_PCT": 70.0, "TUNNEL_PERIOD_MS": 65,
+               "TUNNEL_G_MAX": 80.0, "TUNNEL_G_TAU_S": 0.3, "TUNNEL_G_FLOOR": 5.0,
+               "TUNNEL_G_FULL": 45.0,
+               "RUSH_SINK_ON": 10.0, "RUSH_TIME_ON_S": 2.0, "RUSH_SINK_OFF": 8.0,
+               "RUSH_TIME_OFF_S": 2.5, "RUSH_CLEAR_S": 0.3, "RUSH_PCT": 70.0, "RUSH_PERIOD_MS": 35,
+               "AP_WINDOW_S": 0.3, "AP_CONFIRM_S": 0.2, "PROX_LIFTOFF_S": 5.0,
+               "MASTER_SEEN_S": 1.0,
+               "AIR_STEP": 0.4, "AIR_THIN": 0.02, "AIR_SPEED_MPS": 3.0, "AIR_LOOKBACK": 4,
+               "BOOST_ARM_BELOW": 0.5, "BOOST_FULL": 0.995,
+               "FUEL_MARKS": ((0.25, "fuel quarter"), (0.10, "fuel tenth")),
+               "FUEL_MAX_FALL": 0.05,
+               "PING_PCT": 70.0, "PING_PERIOD_MS": 100, "PING_MS": 100, "PING_GAP_MS": 1000,
+               "TD_SHAPES": ((5.0, 100, 300, "touchdown hard"), (2.0, 80, 160, "touchdown firm"),
+                             (0.0, 60, 120, "touchdown")),
+               "TD_PCT": (70.0, 70.0),
+               "MINOR": ("MINOR_ON", "MINOR_FLASHING"), "MAJOR": ("MAJOR_ON", "MAJOR_FLASHING")}
+    GAPS = {"proximity": 3.0, "proximity major": 1.5, "shields up": 2.0, "shields down": 2.0,
+            "master_mode": 1.0, "power": 3.0, "air_edge": 3.0, "liftoff": 3.0, "ping": 1.0,
+            "switch": 0.3}
+
+    def setUp(self):
+        self.seq = 0
+
+    def at(self, t, **values):
+        self.seq += 1
+        return fx.seated(self.seq, t, **values)
+
+    def test_R111_the_table_pins_every_literal(self):
+        for name, value in self.NUMBERS.items():
+            self.assertEqual(getattr(effects, name), value, name)
+        self.assertEqual(effects.CUE_GAP_S, self.GAPS)
+        self.assertEqual(effects.CUES, PLAN)
+
+    # --- the gaps (13.16.4 rows 22 and 25 to 32), each through its own rule ------------------
+    # why -> (rule, the values the snapshot before, the values at the edge, the gap key)
+    EDGE_OF = {"proximity": (effects._proximity, {}, {"warn_prox": "MINOR_ON"}),
+               "proximity major": (effects._proximity, {}, {"warn_prox": "MAJOR_ON"}),
+               "shields up": (effects._shields, {"warn_shld": "MAJOR_ON"}, {}),
+               "shields down": (effects._shields, {}, {"warn_shld": "MAJOR_FLASHING"}),
+               "power": (effects._power, {"power_powerplants": False}, {}),
+               "liftoff": (effects._liftoff, {"landed": True}, {}),
+               "switch": (effects._switch, {}, {"lights_on": True})}
+    WHY = {"power": "power on", "switch": "lights"}
+
+    def gap_case(self, key, after):
+        """The rule's edge `after` s after the key was last marked (at 10.0): what it gives."""
+        rule, before, edge = self.EDGE_OF[key]
+        state = effects.State()
+        state.cue_t[key] = 10.0
+        t = 10.0 + after
+        return rule(self.at(t, **edge), self.at(t - DT, **before), state)
+
+    def test_R111_each_gap_at_its_number_and_half_a_step_under_it(self):
+        for key in self.EDGE_OF:
+            gap = self.GAPS[key]
+            why = self.WHY.get(key, key)
+            got = self.gap_case(key, gap)
+            self.assertIsNotNone(got, key)
+            self.assertEqual(got[0], why, key)
+            self.assertIsNone(self.gap_case(key, gap - 0.05), key)
+
+    def test_R111_master_modes_gap_and_its_1_0_s_bridge(self):
+        def case(marked, seen, t):
+            state = effects.State()
+            if marked is not None:
+                state.cue_t["master_mode"] = marked
+            state.master_known = ("SCM", seen)
+            return effects._master_mode(self.at(t, master="NAV"), None, state)
+        self.assertEqual(case(10.0, 10.9, 11.0), ("to nav", ("master_mode",)))     # the gap
+        self.assertIsNone(case(10.0, 10.9, 10.95))
+        self.assertEqual(case(None, 10.0, 11.0), ("to nav", ("master_mode",)))     # MASTER_SEEN_S
+        self.assertIsNone(case(None, 10.0, 11.05))
+
+    def test_R111_air_edges_gap_step_thin_and_speed(self):
+        def case(old, new, speed=100.0, marked=None, t=20.0):
+            state = effects.State()
+            if marked is not None:
+                state.cue_t["air_edge"] = marked
+            state.density.append(old)
+            return effects._air_edge(self.at(t, atmospheric_density=new, speed_mps=speed), None,
+                                     state)
+        edge = ("air edge", ("air_edge",))
+        self.assertEqual(case(1.2, 0.0, marked=17.0), edge)          # the gap, 3.0 s
+        self.assertIsNone(case(1.2, 0.0, marked=17.05))
+        self.assertEqual(case(0.0, 0.4), edge)                        # AIR_STEP 0.4
+        self.assertIsNone(case(0.0, 0.375))
+        self.assertEqual(case(0.02, 1.2), edge)                       # AIR_THIN 0.02
+        self.assertIsNone(case(0.025, 1.2))
+        self.assertEqual(case(1.2, 0.0, speed=3.0), edge)             # AIR_SPEED_MPS 3
+        self.assertIsNone(case(1.2, 0.0, speed=2.5))
+        for back, want in ((4, edge), (5, None)):                     # AIR_LOOKBACK 4 snapshots
+            state = effects.State()
+            for k in range(back):
+                state.density.append(0.0 if k == 0 else 1.2)
+            got = effects._air_edge(self.at(20.0, atmospheric_density=1.2), None, state)
+            self.assertEqual(got, want, back)
+
+    def test_R111_the_chooser_holds_the_slot_for_the_length_and_50_ms(self):
+        """13.16.5 rule 3: `cue_busy` = the start + the length + 50 ms (CUE_MARGIN_S)."""
+        for t, sent in ((10.125, False), (10.13, True)):
+            state = effects.State()
+            self.assertIsNotNone(effects.choose(state, [("liftoff", ("liftoff",))], 10.0))  # 80 ms
+            got = effects.choose(state, [("lights", ("switch",))], t)
+            self.assertEqual(got is not None, sent, t)
+
+    def test_R111_ping_gap_and_never_in_the_settle_window(self):
+        def pings(releases, seat_at=None):
+            """Ping presses released at `releases` (each pressed 0.05 s before); rows every 0.1 s
+            and at each press and release; a seat change at `seat_at`."""
+            presses = [round(r - 0.05, 6) for r in releases]
+            times = sorted({round(k * 0.1, 6) for k in range(41)} | set(presses) | set(releases)
+                           | ({seat_at} if seat_at is not None else set()))
+            table = [(t, {"entity_changed": seat_at is not None and abs(t - seat_at) < 1e-9})
+                     for t in times]
+
+            def rig_at(t):
+                down = any(p - 1e-6 <= t < r - 1e-6 for p, r in zip(presses, releases))
+                return fx.rig(held={20} if down else (),
+                              pressed=(20,) if any(abs(t - p) < 1e-6 for p in presses) else ())
+            return [(t, w) for t, w in cues(run(table, rig_at=rig_at)[0]) if w == "ping"]
+        self.assertEqual(pings((1.0, 2.0)), [(1.0, "ping"), (2.0, "ping")])     # 1.0 s gap
+        self.assertEqual(pings((1.0, 1.95)), [(1.0, "ping")])
+        self.assertEqual(pings((0.3,)), [])                       # the first window, 0 to 0.5 s
+        self.assertEqual(pings((2.45,), seat_at=2.0), [])         # a seat change's, 2.0 to 2.5
+        self.assertEqual(pings((2.5,), seat_at=2.0), [(2.5, "ping")])
+
+    def test_R111_proximitys_5_0_s_after_a_lift_off(self):
+        for after, want in ((5.0, True), (4.95, False)):
+            state = effects.State()
+            state.prox_lift_t = 10.0
+            got = effects._proximity(self.at(10.0 + after, warn_prox="MINOR_ON"),
+                                     self.at(10.0 + after - DT), state)
+            self.assertEqual(got is not None, want, after)
+
+    # --- the tunnel (13.16.4 #21, read with 13.21.3 TN1) -------------------------------------
+    def tunnel_from(self, state, t, **values):
+        return effects.tunnel(self.at(t, **dict({"master": "NAV", "g_force": 20.0,
+                                                  "speed_mps": 100.0}, **values)), state, False)
+
+    def opened(self, g=200.0):
+        state = effects.State()
+        word = self.tunnel_from(state, 0.0, g_force=g)
+        return state, word
+
+    def test_R111_tunnel_opens_at_150_g(self):
+        self.assertEqual(self.opened(150.0)[1], "tunnel entry")
+        state, word = self.opened(149.5)
+        self.assertIsNone(word)
+        self.assertIsNone(state.tunnel)
+
+    def test_R111_tunnel_v0_follows_for_0_5_s(self):
+        for at, want in ((0.475, 120.0), (0.5, 100.0)):
+            state, _w = self.opened()
+            self.tunnel_from(state, at, speed_mps=120.0)
+            self.assertEqual(state.tunnel["v0"], want, at)
+
+    def test_R111_tunnel_moved_is_more_than_0_5_m_s_on_3_snapshots(self):
+        for speed, n, ended in ((100.5, 6, False), (100.55, 3, True), (100.55, 2, False)):
+            state, _w = self.opened()
+            for k in range(n):
+                self.tunnel_from(state, 1.0 + k * DT, speed_mps=speed)
+            self.assertEqual(state.tunnel is None, ended, (speed, n))
+
+    def test_R106_a_speed_not_known_holds_the_run_where_it_is(self):
+        """TN1 step 5: neither counted as moved nor a reset (the mutation run's survivor)."""
+        state, _w = self.opened()
+        for t, v in ((1.0, 101.0), (1.067, None), (1.134, 101.0)):
+            self.tunnel_from(state, t, speed_mps=v)
+        self.assertIsNotNone(state.tunnel)              # two moved, not three
+        self.tunnel_from(state, 1.2, speed_mps=101.0)
+        self.assertIsNone(state.tunnel)                 # the third: the run held through it
+
+    def test_R106_an_end_with_g_not_known_over_1_s_has_no_thump(self):
+        """TN1 step 5: no exit word at a quiet end. In the settle window the chooser sends no cue
+        anyway, so the quiet that shows it is G lost over 1 s (the speed known: it moved)."""
+        for g_at_end, want in ((None, None), (20.0, "tunnel exit")):
+            state, _w = self.opened()
+            for t in (1.0, 10.0, 20.0, 25.0):
+                self.tunnel_from(state, t)
+            for t in (26.0, 27.0):
+                self.tunnel_from(state, t, g_force=None)          # lost from 26.0
+            words = [self.tunnel_from(state, t, speed_mps=101.0, g_force=g_at_end)
+                     for t in (27.1, 27.2, 27.3)]
+            self.assertIsNone(state.tunnel, g_at_end)
+            self.assertEqual(words, [None, None, want], g_at_end)
+
+    def test_R111_tunnel_exit_thump_from_20_s(self):
+        for end, want in ((20.0, "tunnel exit"), (19.5, None)):
+            state, _w = self.opened()
+            for t in (1.0, 5.0, 10.0, 15.0):
+                self.tunnel_from(state, t)
+            words = [self.tunnel_from(state, round(end - k * DT, 6), speed_mps=101.0)
+                     for k in (2, 1, 0)]
+            self.assertIsNone(state.tunnel, end)
+            self.assertEqual(words, [None, None, want], end)
+
+    def test_R111_tunnel_ends_at_150_s(self):
+        for last, kept in ((149.5, True), (150.0, False)):
+            state, _w = self.opened()
+            for t in (1.0, 50.0, 100.0, last):
+                word = self.tunnel_from(state, t)
+            self.assertIsNone(word, last)
+            self.assertEqual(state.tunnel is not None, kept, last)
+
+    def test_R111_tunnel_quiet_after_g_not_known_for_over_1_s(self):
+        state, _w = self.opened()
+        self.tunnel_from(state, 2.0)
+        self.tunnel_from(state, 5.0, g_force=None)
+        self.tunnel_from(state, 6.0, g_force=None)
+        self.assertFalse(state.tunnel["quiet"])
+        self.tunnel_from(state, 6.05, g_force=None)
+        self.assertTrue(state.tunnel["quiet"])
+
+    def test_R111_tunnel_g_clamped_at_80_before_its_filter(self):
+        for g, want in ((79.5, 79.5), (80.5, 80.0)):
+            state, _w = self.opened()
+            for k in range(1, 100):
+                self.tunnel_from(state, k * DT, g_force=g)
+            self.assertAlmostEqual(state.tunnel_g, want, places=3, msg=g)
+
+    # --- ground_rush (13.16.4 #23) -----------------------------------------------------------
+    def rush(self, state, t, alt, sink):
+        return effects.ground_rush(self.at(t, radar_altitude_m=alt, vertical_speed_mps=-sink),
+                                   state, False)
+
+    def test_R111_ground_rush_on_over_10_m_s_and_under_2_0_s(self):
+        for alt, sink, on in ((40.0, 20.0, False), (39.0, 20.0, True),      # RUSH_TIME_ON_S
+                              (5.0, 10.0, False), (5.0, 10.25, True)):      # RUSH_SINK_ON
+            state = effects.State()
+            self.rush(state, 1.0, alt, sink)
+            self.assertEqual(state.rush_on, on, (alt, sink))
+
+    def test_R111_ground_rush_off_under_8_m_s_or_over_2_5_s_for_0_3_s(self):
+        for alt, sink, clear in ((10.0, 8.0, False), (10.0, 7.75, True),     # RUSH_SINK_OFF
+                                 (25.0, 10.0, False), (25.5, 10.0, True)):   # RUSH_TIME_OFF_S
+            state = effects.State()
+            self.rush(state, 1.0, 10.0, 20.0)
+            self.assertTrue(state.rush_on)
+            for k in range(1, 8):                                  # 0.469 s of it
+                self.rush(state, 1.0 + k * DT, alt, sink)
+            self.assertEqual(state.rush_on, not clear, (alt, sink))
+        for last, on in ((1.275, True), (1.3, False)):                       # RUSH_CLEAR_S
+            state = effects.State()
+            self.rush(state, 0.9, 10.0, 20.0)
+            for t in (1.0, 1.2, last):
+                self.rush(state, t, 10.0, 5.0)
+            self.assertEqual(state.rush_on, on, last)
+
+    # --- autopilot (13.16.4 #24 with 13.21.3 AP1) --------------------------------------------
+    def autopilot(self, fall, ask):
+        """Both on at 1.0, both off at `fall`; the rule asked at each time of `ask` with both
+        still off: the words it gave."""
+        state = effects.State()
+        prev = self.at(1.0)
+        effects._autopilot(prev, None, state)
+        out = []
+        for t in (fall,) + tuple(ask):
+            now = self.at(t, esp=False, g_safe=False)
+            got = effects._autopilot(now, prev, state)
+            out.append(None if got is None else got[0])
+            prev = now
+        return out
+
+    def test_R111_autopilot_fall_within_0_3_s_plays_0_2_s_after_it(self):
+        self.assertEqual(self.autopilot(1.3, (1.475, 1.5, 1.6)), [None, None, "autopilot", None])
+        self.assertEqual(self.autopilot(1.325, (1.5, 1.525, 1.6)), [None, None, None, None])
+
+    # --- boost_ready (#30) and fuel (#33) ----------------------------------------------------
+    def boost(self, values):
+        state, out = effects.State(), []
+        for k, r in enumerate(values):
+            got = effects._boost_ready(self.at(1.0 + k * DT, boost_reserves=r), None, state)
+            out.append(None if got is None else got[0])
+        return [w for w in out if w]
+
+    def test_R111_boost_ready_armed_under_0_5_and_full_at_0_995(self):
+        self.assertEqual(self.boost((0.5, 1.0)), [])
+        self.assertEqual(self.boost((0.475, 1.0)), ["boost ready"])
+        self.assertEqual(self.boost((0.3, 0.995)), ["boost ready"])
+        self.assertEqual(self.boost((0.3, 0.9925)), [])
+
+    def test_R111_fuel_marks_and_its_largest_fall(self):
+        def fuel(before, now):
+            got = effects._fuel(self.at(2.0, fuel_hydrogen=now),
+                                self.at(1.9, fuel_hydrogen=before), effects.State())
+            return None if got is None else got[0]
+        self.assertEqual(fuel(0.26, 0.25), "fuel quarter")
+        self.assertIsNone(fuel(0.27, 0.255))
+        self.assertEqual(fuel(0.11, 0.10), "fuel tenth")
+        self.assertIsNone(fuel(0.12, 0.105))
+        self.assertGreaterEqual(0.28 - 0.23, 0.05)                 # the literal is the number
+        self.assertIsNone(fuel(0.28, 0.23))                        # FUEL_MAX_FALL 0.05
+        self.assertEqual(fuel(0.275, 0.23), "fuel quarter")
+
+    # --- touchdown's bands (13.16.4's last paragraph, X6) ------------------------------------
+    def test_R111_touchdown_bands_at_2_and_5_m_s(self):
+        for sink, want in ((1.95, "touchdown"), (2.0, "touchdown firm"),
+                           (4.95, "touchdown firm"), (5.0, "touchdown hard")):
+            got = [c.why for _t, c in run(Touchdown.landing(sink))[0] if c.effect == "touchdown"]
+            self.assertEqual(got, [want], sink)
+
+
 if __name__ == "__main__":
     unittest.main()
