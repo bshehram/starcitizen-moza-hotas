@@ -30,6 +30,19 @@ an event inside its `min_gap` after a play of its own slot ("gap"); an event whi
 plays on its axis, since two events of 70 do not fit one axis of 75 ("no room"); a bed or a
 cadence spell covered whole by plays of a higher rank on its axis ("no room").
 
+Mining and Salvage (section 13.10, stage E6, R70): the six of 13.10.4 are judged in their knob's
+mode, from the trace's own `knob` (the governor's resolved knob), `rig` presses and `tools` beliefs
+(13.10.6). `module` (js1 12, 13, 14 on knob 4), `tool mode` (js1 24 on 4; js1 24 or 11 on 5),
+`jettison` (MTQ 1 held 0.25 s on 4, timed from the line that carried the press) and `tractor` (js1
+2 on 5) are events, matched as above; `laser` (the belief on, knob 4) and `beam` (a salvage belief
+on, knob 5) are spells, and one on for HUM_MIN_S (0.3 s) or less may go unplayed. `tractor` is off
+by default (N5) and judged only when settings.json switches it on. For each mode the trace holds,
+13.10.7's figures follow the table: the time in the mode, the firing spells, their endings by word,
+the mode's spells that ended with the belief on, in Mining the shares of lever moves and rocker
+power presses in "on" time, and the stick's peak to peak during the hum. They are evidence and
+move no exit code. A `start` line with `"sent": false` (a cue the effects dropped, 13.16.5) is no
+play: it is left out and counted in the notes.
+
 A trace written before section 13 (tonight's two, Dec 13) has none of the new fields. It is read
 for what it has, and every kind whose fields it lacks is listed as not judged; the boost kick needs
 `boost_critical`, which came with it. An effect switched off in DIR/settings.json is not judged
@@ -76,6 +89,17 @@ CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 JUMP_GRACE_S = 0.5             # `jump` not known this long inside a spell does not end it
 SPOOL_S = 3.0
 EXIT_MIN_S = 5.0
+# Section 13.10.4's six (stage E6, R70): judged in their knob's mode, from the trace's own `knob`
+# (the governor's resolved knob), `rig` presses and `tools` beliefs (13.10.6), as effects.py names
+# them.
+MINING, SALVAGE = 4, 5                          # effects.TOOL_KNOB
+MODULES, LASER_TYPE, SALVAGE_MODIFIER, TRACTOR_THROW = (12, 13, 14), 24, 11, 2     # js1
+JETTISON, JETTISON_HOLD_S = 1, 0.25             # MTQ button 1, the binding's delayed_press
+HUM_MIN_S = 0.3                                 # a belief on longer than this with no play: missing
+LEVER_MOVE = 0.02                               # a lever move: `flaps` changes this much between lines
+ROCKER = (22, 23)                               # js1: the rocker's power presses
+BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")   # 13.10.5's words
+DEFAULT_OFF = ("tractor",)                      # off by default (N5): judged only when switched on
 
 # kind: its effect (the log's `effect`), axis ("x", "y" or "xy"), rank (0 event, 1 cadence,
 # 2 bed, 3 the spring), shape ("event" or "spell"), min_gap in s, the gap's group, the fields the
@@ -104,15 +128,21 @@ KINDS = (
     Kind("stiffness", "stiffness", "xy", 3, "spell", None, None, ("load",)),
     Kind("engines on", "engines", "y", 0, "event", 1.0, "engines", ("power_engines",)),
     Kind("engines off", "engines", "y", 0, "event", 1.0, "engines", ("power_engines",)),
+    Kind("laser", "laser", "x", 2, "spell", None, None, ("knob", "tools")),
+    Kind("module", "module", "x", 0, "event", 0.3, "module", ("knob", "rig")),
+    Kind("tool mode", "tool_mode", "y", 0, "event", 0.15, "tool mode", ("knob", "rig")),
+    Kind("jettison", "jettison", "y", 0, "event", 1.0, "jettison", ("knob", "rig")),
+    Kind("beam", "beam", "x", 2, "spell", None, None, ("knob", "tools")),
+    Kind("tractor", "tractor", "x", 0, "event", 0.4, "tractor", ("knob", "rig")),
 )
 KIND = {k.name: k for k in KINDS}
 EFFECTS = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
            "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
-           "engines")
+           "engines", "laser", "module", "tool_mode", "jettison", "beam", "tractor")
 # The kind an effect's continuous play is (its start and end lines bound it).
 CONTINUOUS = {"thrust": "thrust", "boost": "boost", "gunfire": "gunfire", "buffet": "buffet",
-              "quantum": "quantum spool", "stiffness": "stiffness"}
-LINE_KEYS = ("rig", "fire_mode", "load", "q")
+              "quantum": "quantum spool", "stiffness": "stiffness", "laser": "laser", "beam": "beam"}
+LINE_KEYS = ("rig", "fire_mode", "load", "q", "knob", "tools")
 
 Snap = namedtuple("Snap", "t state get")
 Play = namedtuple("Play", "kind t0 t1")
@@ -158,7 +188,8 @@ def _json_lines(path):
 
 def read_trace(path):
     """(snapshots, stick lines, keys present, cut). A snapshot's `get(name)` reads `inputs`, then
-    the line beside it (`rig`, `fire_mode`, `load`, `q`); a stick line is (t, stick, torque)."""
+    the line beside it (`rig`, `fire_mode`, `load`, `q`, and since section 13.10.6 `knob` and
+    `tools`); a stick line is (t, stick, torque)."""
     objs, cut = _json_lines(path)
     snaps, sticks, keys = [], [], set()
     for obj in objs:
@@ -227,9 +258,11 @@ def _wall(text):
 
 def read_log(paths, t_first, t_last, start=None):
     """(the effect log's lines in the trace's span as (t, effect, event, why, duration_ms) on the
-    trace's clock, files not found, cut). A line is in the span by its mono_ns; with `start` its
-    wall time must also lie within WALL_MARGIN_S of the trace's span (another boot)."""
-    lines, missing, cut = [], [], False
+    trace's clock, files not found, cut, dropped). A line is in the span by its mono_ns; with
+    `start` its wall time must also lie within WALL_MARGIN_S of the trace's span (another boot). A
+    `start` line with `"sent": false` is a cue the effects' chooser dropped (section 13.16.5): no
+    play, so it is left out and only counted (`dropped`, in the span)."""
+    lines, missing, cut, dropped = [], [], False, 0
     lo_wall = hi_wall = None
     if start is not None:
         lo_wall = start - timedelta(seconds=WALL_MARGIN_S)
@@ -253,10 +286,13 @@ def read_log(paths, t_first, t_last, start=None):
                 wall = _wall(obj.get("t"))
                 if wall is None or wall.tzinfo is None or not (lo_wall <= wall <= hi_wall):
                     continue
+            if obj.get("sent") is False:
+                dropped += 1
+                continue
             why = obj.get("why") if isinstance(obj.get("why"), str) else ""
             lines.append((t, obj["effect"], obj["event"], why, _num(obj.get("duration_ms"))))
     lines.sort(key=lambda x: x[0])
-    return lines, missing, cut
+    return lines, missing, cut, dropped
 
 
 def kind_of(effect, why):
@@ -268,8 +304,8 @@ def kind_of(effect, why):
         return "quantum exit" if why == "quantum exit" else "quantum spool"
     if effect == "engines":
         return "engines off" if why == "engines off" else "engines on"
-    name = {"missile_launch": "missile launch", "missile_warning": "missile warning"}.get(
-        effect, effect)
+    name = {"missile_launch": "missile launch", "missile_warning": "missile warning",
+            "tool_mode": "tool mode"}.get(effect, effect)
     return name if name in KIND else None
 
 
@@ -356,6 +392,26 @@ def _at_least(name, floor):
     return live
 
 
+def _tools(s):
+    tools = s.get("tools")
+    return tools if isinstance(tools, dict) else {}
+
+
+def _belief(s, mode):
+    """The trace's firing belief of `mode` on this line (section 13.10.6): Mining's laser, or any
+    of Salvage's five beams; only with the knob on the mode."""
+    if s.get("knob") != mode:
+        return False
+    tools = _tools(s)
+    return tools.get("laser") is True if mode == MINING else \
+        (isinstance(tools.get("beams"), list) and bool(tools["beams"]))
+
+
+def _buttons(rig, name):
+    value = rig.get(name) if rig else None
+    return set(b for b in value if isinstance(b, int)) if isinstance(value, list) else None
+
+
 SPELL_RULES = {
     "thrust": _at_least("load", THRUST_LOAD),
     "stiffness": _at_least("load", STIFF_LOAD),
@@ -363,6 +419,8 @@ SPELL_RULES = {
     "gunfire": _gunfire,
     "missile warning": lambda s: _lit(s.get("warn_misl")),
     "buffet": _at_least("q", BUFFET_Q),
+    "laser": lambda s: _belief(s, MINING),
+    "beam": lambda s: _belief(s, SALVAGE),
 }
 
 
@@ -447,6 +505,7 @@ def signals(snaps, rest_seed=None):
     the stream are not counted inside the settle window."""
     events = {k.name: [] for k in KINDS if k.shape == "event"}
     prev, settle_until, cm_last, settled = None, None, None, set()
+    hold = None                       # jettison: [the line that pressed MTQ 1, fired] while held
     for s in snaps:
         appeared = s.get("in_vehicle") is True and (prev is None or prev.get("in_vehicle")
                                                     is not True)
@@ -490,6 +549,8 @@ def signals(snaps, rest_seed=None):
         if isinstance(pressed, list) and 2 in pressed and s.get("fire_mode") == "missiles" \
                 and s.get("master") == "SCM" and s.get("power_weapons") is True:
             fire("missile launch", "js1 button 2 pressed", stream=False)
+        _tool_presses(s, rig, fire)
+        hold = _jettison(s, rig, hold, active, fire)
         prev = s
     for s in _touchdowns(snaps, rest_seed or {}):
         if id(s) in settled:
@@ -504,19 +565,55 @@ def signals(snaps, rest_seed=None):
     return events, spells
 
 
+def _tool_presses(s, rig, fire):
+    """Section 13.10.4's presses (R67): `module` (js1 12, 13 or 14 in Mining), `tool mode` (js1 24
+    in Mining; js1 24 or 11 in Salvage), `tractor` (js1 2 in Salvage). One signal a line, whatever
+    the presses in it (the governor plays one a tick, then waits out its gap)."""
+    pressed = _buttons(rig, "ab6_pressed") or set()
+    knob = s.get("knob")
+    if knob == MINING and pressed & set(MODULES):
+        fire("module", "js1 button %d pressed" % min(pressed & set(MODULES)))
+    tools = {LASER_TYPE} if knob == MINING else ({LASER_TYPE, SALVAGE_MODIFIER}
+                                                  if knob == SALVAGE else set())
+    if pressed & tools:
+        fire("tool mode", "js1 button %d pressed" % min(pressed & tools))
+    if knob == SALVAGE and TRACTOR_THROW in pressed:
+        fire("tractor", "js1 button %d pressed" % TRACTOR_THROW)
+
+
+def _jettison(s, rig, hold, active, fire):
+    """Section 13.10.4's `jettison` (R67): MTQ button 1 pressed in Mining and held, live, for
+    JETTISON_HOLD_S: one signal on the first line the hold reaches it, timed from the line that
+    carried the press. A release, the knob off Mining, the MTQ not readable or the gate closed ends
+    the hold (13.10.5 rule 4: a running hold is forgotten). Returns the hold, or None."""
+    held, pressed = _buttons(rig, "mtq_held"), _buttons(rig, "mtq_pressed") or set()
+    if not active or s.get("knob") != MINING or held is None or JETTISON not in held:
+        return None
+    if JETTISON in pressed:
+        hold = [s.t, False]                     # a new press (one inside the line too) starts it
+    if hold is not None and not hold[1] and s.t - hold[0] >= JETTISON_HOLD_S - 1e-9:
+        hold[1] = True
+        fire("jettison", "MTQ button %d held %.2f s" % (JETTISON, s.t - hold[0]))
+    return hold
+
+
 # --- judging -------------------------------------------------------------------------------------
 def _axes_meet(a, b):
     return bool(set(a) & set(b))
 
 
 def _covered(spans, a, b):
-    """True when the union of `spans` covers [a, b]."""
-    pos = a
+    """True when the union of `spans` covers [a, b] (a point when a == b). A span that ends before
+    `a` covers nothing (until T746 one did: a spell of 300 ms or less, judged at its middle, was
+    excused as "no room" by any higher play earlier on its axis)."""
+    pos, touched = a, False
     for x, y in sorted(spans):
+        if y < pos - 1e-9:
+            continue
         if x > pos + 1e-9:
             break
-        pos = max(pos, y)
-    return pos >= b - 1e-9
+        pos, touched = max(pos, y), True
+    return touched and pos >= b - 1e-9
 
 
 def judge(kind, events, spells, plays):
@@ -548,6 +645,8 @@ def judge(kind, events, spells, plays):
     for a, b in sigs:
         if any(p.t0 <= b + TOL_S and p.t1 >= a - TOL_S for p in mine):
             continue
+        if kind.name in ("laser", "beam") and b - a <= HUM_MIN_S:
+            continue                  # a belief on for HUM_MIN_S or less may go unplayed (E6)
         higher = [(p.t0, p.t1) for p in plays if KIND[p.kind].rank < kind.rank < 3
                   and _axes_meet(KIND[p.kind].axis, kind.axis)]
         detail = "live %.2f s, nothing played" % (b - a)
@@ -608,19 +707,122 @@ def _torque(sticks, a, b, axis):
     return (sum(abs(v) for v in vals) / len(vals), len(vals)) if vals else (None, 0)
 
 
+# --- Mining and Salvage's figures (13.10.7) -----------------------------------------------------
+def _runs(snaps, live):
+    """[(a, b, the index of the line that ended it or None)] of the lines where `live(snap)`, any
+    state: a line holds until the next; a run reaching the trace's end has None."""
+    out, start = [], None
+    for i, s in enumerate(snaps):
+        if live(s) and start is None:
+            start = s.t
+        elif not live(s) and start is not None:
+            out.append((start, s.t, i))
+            start = None
+    if start is not None:
+        out.append((start, snaps[-1].t, None))
+    return out
+
+
+def _flaps(s):
+    rig = _rig(s)
+    return _num(rig.get("flaps")) if rig else None
+
+
+def _share(lines, on):
+    """(share, in on time, all) of the lines of `lines` (each counted as many times as given)."""
+    n = len(lines)
+    k = sum(1 for s in lines if on(s))
+    return (round(k / float(n), 2) if n else None), k, n
+
+
+def tool_figures(snaps, sticks, plays, mode):
+    """Section 13.10.7's figures of `mode` (MINING or SALVAGE), evidence only (no exit code moves),
+    or None when the trace never has the knob on it. Over the lines whose `knob` is the mode, in
+    any state: `time_s` in the mode; the firing spells (the belief on, `_belief`): `spells`, their
+    `median_s` and `longest_s`; `endings`, the spells by the `why` word of `tools` on the line that
+    ended each ("end" for one the trace's end cut); `mode_spells` and `ended_on`, the mode's own
+    spells and those whose last line still had the belief on (one cut by the trace's end not
+    counted). In Mining: `lever`, the share of lever moves (`flaps` changed by LEVER_MOVE or more
+    since the line before, both read) on Mining lines that fell in "on" time (the later line's
+    belief), and `rocker`, the same of the presses of js1 22 and 23. And `stick`, the median peak
+    to peak on x and on y during the hum's plays (`laser` or `beam`) and in the second before each,
+    in percent of travel."""
+    in_mode = [s for s in snaps if s.get("knob") == mode]
+    if not in_mode:
+        return None
+    modes = _runs(snaps, lambda s: s.get("knob") == mode)
+    spells = _runs(snaps, lambda s: _belief(s, mode))
+    lengths = [b - a for a, b, _ in spells]
+    endings = {}
+    for _a, _b, i in spells:
+        word = "end" if i is None else _tools(snaps[i]).get("why")
+        word = word if word in BELIEF_WHYS or word == "end" else "?"
+        endings[word] = endings.get(word, 0) + 1
+    last_on = sum(1 for _a, _b, i in modes if i is not None and _belief(snaps[i - 1], mode))
+    out = {"time_s": round(sum(b - a for a, b, _ in modes), 2), "spells": len(spells),
+           "median_s": None if not lengths else round(_median(lengths), 2),
+           "longest_s": None if not lengths else round(max(lengths), 2),
+           "endings": endings, "mode_spells": len(modes), "ended_on": last_on}
+    if mode == MINING:
+        moves = []
+        for before, s in zip(snaps, snaps[1:]):
+            f0, f1 = _flaps(before), _flaps(s)
+            if s.get("knob") == MINING and f0 is not None and f1 is not None \
+                    and abs(f1 - f0) >= LEVER_MOVE - 1e-9:
+                moves.append(s)
+        presses = [s for s in in_mode for b in (_buttons(_rig(s), "ab6_pressed") or ())
+                   if b in ROCKER]
+        out["lever"] = _share(moves, lambda s: _belief(s, mode))
+        out["rocker"] = _share(presses, lambda s: _belief(s, mode))
+    hum = "laser" if mode == MINING else "beam"
+    pp = {"x": [], "y": [], "x before": [], "y before": []}
+    for p in plays:
+        if p.kind != hum:
+            continue
+        for axis in ("x", "y"):
+            d = peak_to_peak(sticks, p.t0, p.t1, axis)
+            b = peak_to_peak(sticks, p.t0 - BEFORE_S, p.t0, axis, closed=False)
+            if d is not None:
+                pp[axis].append(d)
+            if b is not None:
+                pp[axis + " before"].append(b)
+    out["stick"] = {k: (None if not v else round(_median(v), 2)) for k, v in pp.items()}
+    return out
+
+
+def _print_figures(out, name, fig):
+    def share(v):
+        return "- (none)" if v[0] is None else "%.2f (%d of %d)" % v
+    out("%s: %.1f s in the mode; firing spells %d (median %s, longest %s); endings: %s; spells "
+        "of the mode %d, %d ended with the belief on" % (
+            name, fig["time_s"], fig["spells"], _fmt(fig["median_s"], " s"),
+            _fmt(fig["longest_s"], " s"),
+            ", ".join("%s %d" % (w, fig["endings"][w]) for w in BELIEF_WHYS + ("end", "?")
+                      if w in fig["endings"]) or "none", fig["mode_spells"], fig["ended_on"]))
+    if "lever" in fig:
+        out("  in \"on\" time: lever moves %s, rocker power presses %s"
+            % (share(fig["lever"]), share(fig["rocker"])))
+    st = fig["stick"]
+    out("  stick p-p during the hum: x %s, y %s; in the second before: x %s, y %s"
+        % (_fmt(st["x"]), _fmt(st["y"]), _fmt(st["x before"]), _fmt(st["y before"])))
+
+
 # --- the command --------------------------------------------------------------------------------
 def _settings_off(data_dir):
-    """The effects switched off (or at strength 0) in DIR/settings.json now."""
+    """The effects switched off (or at strength 0) in DIR/settings.json now, and those off by
+    default (DEFAULT_OFF: `tractor`, N5) unless the file switches them on."""
     try:
         with open(Path(data_dir) / "settings.json", "r", encoding="utf-8") as fh:
             obj = json.loads(fh.read(64 * 1024))
     except (OSError, ValueError, UnicodeDecodeError):
-        return set()
+        return set(DEFAULT_OFF)
     table = obj.get("effects") if isinstance(obj, dict) else None
-    off = set()
+    off = set(DEFAULT_OFF)
     for name, entry in (table.items() if isinstance(table, dict) else ()):
         if isinstance(entry, dict) and (entry.get("on") is False or entry.get("strength") == 0):
             off.add(name)
+        elif name in DEFAULT_OFF and isinstance(entry, dict) and entry.get("on") is True:
+            off.discard(name)
     return off
 
 
@@ -651,7 +853,7 @@ def read_flight(trace, data_dir, logs=None, out=print):
         start = trace_start(trace)
         paths = [Path(p) for p in logs] if logs else \
             log_files(Path(data_dir) / "log", start, t_last - t_first)
-        lines, not_found, log_cut = read_log(paths, t_first, t_last, start)
+        lines, not_found, log_cut, dropped = read_log(paths, t_first, t_last, start)
     except Unreadable as e:
         out("scffb: cannot read: %s" % e)
         return EXIT_UNREADABLE
@@ -723,6 +925,14 @@ def read_flight(trace, data_dir, logs=None, out=print):
         out("Excused (section 13.5's gap and room): %s."
             % ", ".join("%s %s at +%.3f s" % (f.kind, f.what, f.t - t_first)
                         for f in sorted(excused)))
+    figures = [(name, tool_figures(snaps, sticks, plays, mode))
+               for name, mode in (("Mining", MINING), ("Salvage", SALVAGE))]
+    figures = [(name, fig) for name, fig in figures if fig is not None]
+    if figures:
+        out("")
+        out("Mining and Salvage (section 13.10.7; evidence, no pass mark):")
+        for name, fig in figures:
+            _print_figures(out, name, fig)
     out("")
     if findings:
         out("False and missing plays, by time (seconds from the trace's start):")
@@ -750,6 +960,9 @@ def read_flight(trace, data_dir, logs=None, out=print):
         notes.append("a last line written in part was left out")
     if unknown:
         notes.append("effects in the log this does not know: %s" % ", ".join(sorted(unknown)))
+    if dropped:
+        notes.append("%d cue%s the effects dropped (\"sent\": false) left out, not plays"
+                     % (dropped, "" if dropped == 1 else "s"))
     if notes:
         out("")
         out("Notes: %s." % "; ".join(notes))

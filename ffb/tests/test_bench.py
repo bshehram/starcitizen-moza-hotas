@@ -1278,7 +1278,7 @@ class LaterSteps(Tmp):
         self.assertEqual(b.run(("bursts",)), bench.EXIT_OK, self.said)
         rows = {r["name"]: r for r in self.result()["steps"]["bursts"]["rows"]}
         table = bench.service_bursts()
-        self.assertEqual(len(table), 11)
+        self.assertEqual(len(table), 15)          # the 11 of 13.4 and the 4 of 13.10.4 (R71)
         self.assertEqual({k: (r["wave"], r["axis"], r["size"], r["period_ms"], r["duration_ms"])
                           for k, r in rows.items()}, table)
         self.assertEqual({k: r["bench_size"] for k, r in rows.items()},
@@ -1290,7 +1290,8 @@ class LaterSteps(Tmp):
         self.assertEqual(b.run(("bursts",)), bench.EXIT_FAIL)
         self.assertEqual(self.result()["steps"]["bursts"]["failed"],
                          ["the countermeasure burst does not show in the torque reading",
-                          "the missile warning burst does not show in the torque reading"])
+                          "the missile warning burst does not show in the torque reading",
+                          "the tool mode burst does not show in the torque reading"])   # 40 ms
         b = self.bench(attrs={"gain": lambda e: 1.0 if e.duration_ms != 80 else 0.2})
         self.assertEqual(b.run(("bursts",)), bench.EXIT_FAIL)          # the hit reads too small
         self.assertEqual(self.result()["steps"]["bursts"]["failed"],

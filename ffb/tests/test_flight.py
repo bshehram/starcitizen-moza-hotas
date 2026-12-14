@@ -33,6 +33,13 @@ def base_inputs():
             "weapons_ready": True, "master": "SCM", "jump": False}
 
 
+TOOLS_OFF = {"laser": False, "beams": [], "power": None, "why": None}
+
+
+def tools(why, laser=False, beams=()):
+    return {"laser": laser, "beams": list(beams), "power": None, "why": why}
+
+
 class Flight:
     """A made flight: `at(a, b, **values)` sets inputs (or `rig`, `fire_mode`, `load`, `q`,
     `state`) for every snapshot in [a, b) seconds from the start; `play(...)` adds an effect log
@@ -50,7 +57,8 @@ class Flight:
             if new:
                 line.update({"rig": {"ab6_held": [], "ab6_pressed": [], "mtq_held": [],
                                      "mtq_pressed": [], "flaps": 0.2, "speedbrake": 0.0},
-                             "fire_mode": "guns", "load": 0.1, "q": 0.0})
+                             "fire_mode": "guns", "load": 0.1, "q": 0.0, "knob": 1,
+                             "tools": dict(TOOLS_OFF)})
             self.snaps.append(line)
         self.sticks = []
         self.log = []
@@ -59,11 +67,22 @@ class Flight:
         for line in self.snaps:
             if a <= line["t"] - T0 < b:
                 for k, v in values.items():
-                    if k in ("rig", "fire_mode", "load", "q", "state"):
+                    if k in ("rig", "fire_mode", "load", "q", "state", "knob", "tools"):
                         line[k] = v
                     else:
                         line["inputs"][k] = v
         return self
+
+    def rig_at(self, a, b, **parts):
+        """Set parts of `rig` (`ab6_pressed`, `mtq_held`, `flaps` ...) on every line in [a, b)."""
+        for line in self.snaps:
+            if a <= line["t"] - T0 < b:
+                line["rig"] = dict(line["rig"], **parts)
+        return self
+
+    def press(self, s, button, device="ab6"):
+        """A press on the line at `s` (one line: the presses since the line before)."""
+        return self.rig_at(s, s + STEP / 2, **{device + "_pressed": [button]})
 
     def play(self, s, effect, why, duration_ms=100, event="start", wall_s=None):
         wall = STAMP + timedelta(seconds=(wall_s if wall_s is not None else s) + WALL_SKEW_S)
@@ -156,7 +175,7 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("Not judged: thrust, boost kick, gunfire, hit, missile launch, missile "
                       "warning, buffet, quantum spool, quantum exit, stiffness, engines on, "
-                      "engines off.", text)
+                      "engines off, laser, module, tool mode, jettison, beam, tractor.", text)
         row = [ln for ln in text.splitlines() if ln.startswith("gear ")][0].split()
         self.assertEqual(row[1:6], ["1", "1", "0", "0", "0"])
 
@@ -241,6 +260,19 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("hit no room at +10.000 s", text)
 
+    def test_a_short_spell_is_not_excused_by_a_higher_play_long_before_it(self):
+        # a thrust spell of 0.25 s with no play, a hit (rank 0, on x) played 6 s before: missing
+        # (the load lights the spring's spell too, which nothing ranks above)
+        f = Flight().at(10.0, 11.0, warn_hit="MAJOR_ON").play(10.03, "hit", "hit", 80)
+        f.at(16.0, 16.25, load=0.9)
+        code, text = self.read(f)
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:4] for x in self.findings(text)],
+                         [["+16.000", "s", "missing", "stiffness"], ["+16.000", "s", "missing", "thrust"]])
+        self.assertTrue(flight._covered([(15.9, 16.2)], 16.125, 16.125))
+        self.assertFalse(flight._covered([(10.03, 10.11)], 16.125, 16.125))
+        self.assertFalse(flight._covered([(1.0, 2.0), (3.0, 4.0)], 1.5, 3.5))
+
     def test_a_bed_squeezed_whole_by_a_cadence_is_excused(self):
         f = Flight().at(5.0, 8.0, boost_engaged=True, rig={"ab6_held": [1], "ab6_pressed": [1]})
         f.play(5.03, "gunfire", "gunfire", 500).end(8.04, "gunfire")
@@ -301,6 +333,157 @@ class FlightTests(unittest.TestCase):
         ok = cli("--data", str(self.data))
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertIn("trace-20261214-020000.jsonl", ok.stdout)
+
+
+HUMS = ((3.03, 5.03), (7.03, 9.03), (12.03, 12.655))      # the laser's plays in mining_flight
+
+
+def mining_flight():
+    """Stage E6's Mining spell (plan 13.10.5's rules, every value invented): the knob on 4 from 2 to
+    15 s, on 1 after. Three taps of js1 1 (3.0 on, 7.0 on, 9.0 off), the rocker center at 5.0 (the
+    laser off, why `type`; the click plays), a 0.6 s hold from 12.0 (on at the press, off at the
+    release, why `release`), a module press at 8.0. The lever moves at 4.0, 7.5 and 12.25 in "on"
+    time and at 10.0 out of it, and at 1.0 and 16.0 out of Mining; the rocker's power presses at
+    3.5 (on) and 6.0 (off). The stick wiggles 0.3 % on x during the hum and is still before it."""
+    f = Flight(seconds=18.0)
+    f.at(2.0, 15.0, knob=4, fire_mode=None)          # no fire mode in Mining (13.10.4)
+    f.at(3.0, 5.0, tools=tools("press", laser=True)).at(5.0, 7.0, tools=tools("type"))
+    f.at(7.0, 9.0, tools=tools("press", laser=True)).at(9.0, 12.0, tools=tools("press"))
+    f.at(12.0, 12.625, tools=tools("press", laser=True)).at(12.625, 15.0, tools=tools("release"))
+    f.at(15.0, 18.0, tools=tools("mode"))
+    for s in (3.0, 7.0, 9.0, 12.0):
+        f.press(s, 1)
+    f.rig_at(12.0, 12.625, ab6_held=[1])
+    f.press(5.0, 24).press(8.0, 12).press(3.5, 22).press(6.0, 23)
+    for a, v in ((1.0, 0.25), (4.0, 0.6), (7.5, 0.8), (10.0, 0.3), (12.25, 0.5), (16.0, 0.7)):
+        f.rig_at(a, 18.0, flaps=v)
+    for a, b in HUMS:
+        f.play(a, "laser", "laser", 500).end(b, "laser")
+    f.play(5.03, "tool_mode", "tool mode", 40).play(8.03, "module", "module", 90)
+
+    def wiggle(t):
+        on = any(a <= t <= b for a, b in HUMS) and round(t / 0.05) % 2
+        return 0.5 + (0.003 if on else 0.0), 0.5
+    f.stick(0.0, 18.0, wiggle)
+    return f
+
+
+class MiningAndSalvage(unittest.TestCase):
+    """Stage E6 (R70): the six of plan 13.10.4 judged from the trace's own knob, presses and beliefs,
+    and section 13.10.7's figures."""
+    setUp, tearDown = FlightTests.setUp, FlightTests.tearDown
+    read, findings = FlightTests.read, FlightTests.findings
+
+    def figures(self, text, name="Mining"):
+        part = text.split("Mining and Salvage (section 13.10.7; evidence, no pass mark):\n")[1]
+        lines = part.split("\n\n")[0].splitlines()
+        i = [j for j, ln in enumerate(lines) if ln.startswith(name + ":")][0]
+        return lines[i:i + 3]
+
+    def test_R70_the_mining_spell_exits_0_with_the_figures_worked_out_by_hand(self):
+        code, text = self.read(mining_flight())
+        self.assertEqual(code, 0, text)
+        rows = {ln.split()[0]: ln.split()[1:6] for ln in text.splitlines()
+                if ln.split() and ln.split()[0] in ("laser", "module", "tool_mode", "jettison")}
+        self.assertEqual(rows, {"laser": ["3", "3", "0", "0", "0"],
+                                "module": ["1", "1", "0", "0", "0"],
+                                "tool_mode": ["1", "1", "0", "0", "0"],
+                                "jettison": ["0", "0", "0", "0", "0"]})
+        self.assertEqual(self.figures(text), [
+            "Mining: 13.0 s in the mode; firing spells 3 (median 2.0 s, longest 2.0 s); endings: "
+            "press 1, release 1, type 1; spells of the mode 1, 0 ended with the belief on",
+            '  in "on" time: lever moves 0.75 (3 of 4), rocker power presses 0.50 (1 of 2)',
+            "  stick p-p during the hum: x 0.3 %, y 0.0 %; in the second before: x 0.0 %, "
+            "y 0.0 %"])
+        self.assertNotIn("Salvage:", text)
+        self.assertIn("not judged: off in settings.json now", [ln for ln in text.splitlines()
+                                                               if ln.startswith("tractor")][0])
+
+    def test_R70_the_module_play_removed_exits_1_and_names_it(self):
+        f = mining_flight()
+        f.log = [o for o in f.log if o["effect"] != "module"]
+        code, text = self.read(f)
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:4] for x in self.findings(text)], [["+8.000", "s", "missing", "module"]])
+
+    def test_R70_a_module_press_with_no_play_and_a_laser_play_on_knob_1_both_named(self):
+        f = mining_flight()
+        f.log = [o for o in f.log if o["effect"] != "module"]
+        # a belief the trace still holds while the knob is on 1: the knob decides, not the belief
+        f.at(16.0, 17.0, tools=tools("press", laser=True))
+        f.play(16.03, "laser", "laser", 500).end(16.5, "laser")
+        code, text = self.read(f)
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:4] for x in self.findings(text)],
+                         [["+8.000", "s", "missing", "module"], ["+16.030", "s", "false", "laser"]])
+
+    def test_a_missing_tool_mode_is_named(self):
+        f = mining_flight()
+        f.log = [o for o in f.log if o["effect"] != "tool_mode"]
+        code, text = self.read(f)
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:5] for x in self.findings(text)],
+                         [["+5.000", "s", "missing", "tool", "mode"]])
+
+    def test_a_laser_belief_of_300_ms_or_less_may_go_unplayed_and_longer_is_missing(self):
+        f = mining_flight()
+        f.at(16.0, 16.25, knob=4, fire_mode=None, tools=tools("press", laser=True))
+        code, text = self.read(f)
+        self.assertEqual((code, self.findings(text)), (0, []), text)       # 0.25 s: not over 0.3
+        f = mining_flight()
+        f.at(16.0, 16.375, knob=4, fire_mode=None, tools=tools("press", laser=True))
+        code, text = self.read(f)
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:4] for x in self.findings(text)], [["+16.000", "s", "missing", "laser"]])
+
+    def test_jettison_on_the_line_a_hold_reaches_0_25_s_once_and_not_for_a_shorter_one(self):
+        f = mining_flight()
+        f.press(13.0, 1, "mtq").rig_at(13.0, 13.375, mtq_held=[1])         # 0.375 s held
+        f.press(14.0, 1, "mtq").rig_at(14.0, 14.1875, mtq_held=[1])        # 0.1875 s held
+        f.play(13.28, "jettison", "jettison", 200)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        row = [ln for ln in text.splitlines() if ln.startswith("jettison")][0].split()
+        self.assertEqual(row[1:6], ["1", "1", "0", "0", "0"])
+        f.log = [o for o in f.log if o["effect"] != "jettison"]
+        code, text = self.read(f)
+        self.assertEqual([x[:4] for x in self.findings(text)],
+                         [["+13.250", "s", "missing", "jettison"]])
+
+    def test_outside_mining_a_press_is_no_signal_and_its_play_is_false(self):
+        f = mining_flight().press(16.0, 12).press(16.5, 24)
+        f.play(16.03, "module", "module", 90)
+        code, text = self.read(f)
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:4] for x in self.findings(text)], [["+16.030", "s", "false", "module"]])
+
+    def test_a_dropped_cue_is_not_a_play(self):
+        f = mining_flight()
+        f.play(16.03, "module", "module (dropped)", None)
+        f.log[-1].update(sent=False, magnitude=None)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertIn('1 cue the effects dropped ("sent": false) left out, not plays', text)
+
+    def test_salvage_beams_tool_mode_and_the_tractor_when_switched_on(self):
+        f = Flight(seconds=10.0)
+        f.at(1.0, 9.0, knob=5, fire_mode=None)
+        f.at(2.0, 4.0, tools=tools("press", beams=["focused"])).at(4.0, 9.0, tools=tools("press"))
+        f.press(2.0, 1).press(4.0, 1).press(5.0, 11).press(6.0, 2).press(7.0, 24)
+        f.play(2.03, "beam", "beam scrape", 500).end(4.03, "beam")
+        f.play(5.03, "tool_mode", "tool mode", 40).play(7.03, "tool_mode", "tool mode", 40)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertIn("Salvage: 8.0 s in the mode; firing spells 1 (median 2.0 s, longest 2.0 s)",
+                      text)
+        self.assertNotIn("Mining:", text)
+        self.assertNotIn("lever moves", text)
+        (self.data / "settings.json").write_text(json.dumps(
+            {"effects": {"tractor": {"on": True, "strength": 100}}}), encoding="utf-8")
+        code, text = self.read(f)
+        self.assertEqual([x[:4] for x in self.findings(text)], [["+6.000", "s", "missing", "tractor"]])
+        f.play(6.03, "tractor", "tractor throw", 160)
+        self.assertEqual(self.read(f)[0], 0)
 
 
 if __name__ == "__main__":

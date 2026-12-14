@@ -101,7 +101,8 @@ class Capture(Tmp):
         self.assertEqual(code, bench.EXIT_OK, self.said)
         for step in ("periodic", "bursts", "response"):
             rows = r["steps"][step]["rows"]
-            self.assertEqual(len(rows), {"periodic": 7, "bursts": 11, "response": 22}[step])
+            # the plays of 13.4 and 13.10.4 (R71), and response's 22
+            self.assertEqual(len(rows), {"periodic": 11, "bursts": 15, "response": 22}[step])
             for row in rows:
                 self.assertTrue(all(k in row for k in V3_KEYS), (step, sorted(row)))
                 length = row.get("duration_ms", bench.RESPONSE_MS)
@@ -264,6 +265,57 @@ class PlayProof(unittest.TestCase):
         self.assertEqual(self.proof(tr)["failed"], ["the gunfire play shows on the other axis"])
 
 
+class PeriodBound(unittest.TestCase):
+    """The lead's ruling on V5 (Dec 13, T746): a period is judged only where the flips' own timing
+    error, 2 g / (n - 1) for a read gap g and n flips, is within PERIOD_TOL of it. A flip is timed
+    between two reads, so with 3 flips the period can be off by a whole gap: jettison's 100 ms square
+    of 200 ms read every 22 ms read 88 on the fake and failed, though it played right."""
+
+    def burst(self, tr, period=100, length=200, name="jettison"):
+        return bench._play_proof(tr, {"x": 0.0, "y": 0.0}, "y", 7.5, period, length,
+                                 bench.BURST_FLIPS, name, "burst")
+
+    def test_the_error_a_gap_allows(self):
+        self.assertAlmostEqual(bench.period_error_ms(17.7, 3), 17.7)
+        self.assertAlmostEqual(bench.period_error_ms(17.7, 13), 2.95)
+        self.assertEqual(bench.period_error_ms(17.7, 1), float("inf"))
+
+    def test_a_3_flip_burst_read_every_22_or_17_7_ms_is_not_resolvable(self):
+        # the 22 ms reads time the flips at 55, 99 and 143 ms: 88 ms if it were judged
+        p = self.burst(trace(100, 200, every=22.0))
+        self.assertEqual(p["period_check"], "not resolvable: a read every 22.0 ms, 3 flips read "
+                         "the period to 22.0 ms, 10.0 allowed")
+        self.assertEqual((p["failed"], p["period_read_ms"]), ([], None))
+        for every, period, length in ((17.7, 100, 200), (17.7, 80, 160), (17.0, 60, 120)):
+            p = self.burst(trace(period, length, every=every), period, length)
+            self.assertTrue(p["period_check"].startswith(
+                "not resolvable: a read every %s ms, 3 flips" % every), (period, p["period_check"]))
+            self.assertEqual(p["failed"], [], period)
+
+    def test_a_3_flip_burst_read_every_ms_is_judged_both_ways(self):
+        p = self.burst(trace(100, 200))
+        self.assertEqual((p["period_check"], p["period_read_ms"], p["failed"]), ("ok", 100.0, []))
+        p = self.burst(trace(120, 200))           # played at 120: flips at 60, 120 and 180
+        self.assertEqual((p["period_check"], p["period_read_ms"]), ("off", 120.0))
+        self.assertEqual(p["failed"], ["the jettison burst's period is 120.0 ms, 100 asked"])
+
+    def test_the_bound_is_inclusive(self):
+        # 3 flips at 10 ms reads: off by at most 10 ms, a tenth of 100: judged; at 10.5 not
+        self.assertEqual(self.burst(trace(100, 200, every=10.0))["period_check"], "ok")
+        self.assertTrue(self.burst(trace(100, 200, every=10.5))["period_check"].startswith(
+            "not resolvable: a read every 10.5 ms, 3 flips read the period to 10.5 ms"))
+
+    def test_a_13_flip_periodic_read_every_17_7_ms_is_still_judged(self):
+        # buffet's 70 ms for 500 ms: 13 flips, off by at most 2.95 ms of 7 allowed
+        p = bench._play_proof(trace(70, 500, every=17.7), {"x": 0.0, "y": 0.0}, "y", 7.5, 70, 500,
+                              bench.PERIODIC_FLIPS, "buffet", "play")
+        self.assertEqual((p["period_check"], p["failed"]), ("ok", []))
+        self.assertLessEqual(abs(p["period_read_ms"] - 70), 2.95)
+        p = bench._play_proof(trace(84, 500, every=17.7), {"x": 0.0, "y": 0.0}, "y", 7.5, 70, 500,
+                              bench.PERIODIC_FLIPS, "buffet", "play")
+        self.assertEqual(p["period_check"], "off")
+
+
 class CarryOn(Tmp):
     """R76 (V6, V7)."""
 
@@ -315,7 +367,7 @@ class CarryOn(Tmp):
                            capture_output=True, text=True, timeout=120)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(p.stdout.strip().splitlines()[-1], "judge: ok")
-        self.assertEqual(len(p.stdout.strip().splitlines()), 7 + 11 + 1)
+        self.assertEqual(len(p.stdout.strip().splitlines()), 11 + 15 + 1)
         for s in ("periodic", "bursts"):                      # as K3's file: figures, no reads
             for row in r["steps"][s]["rows"]:
                 row.pop("trace")
@@ -350,7 +402,7 @@ class CarryOn(Tmp):
             return out
         with mock.patch.object(bench, "_play_proof", stricter):
             code, lines = self.judged(self.out)
-        self.assertEqual((code, lines[-1]), (bench.EXIT_FAIL, "judge: FAILED, 18 plays"))
+        self.assertEqual((code, lines[-1]), (bench.EXIT_FAIL, "judge: FAILED, 26 plays"))
 
     def test_R76_a_stick_not_back_still_ends_the_run_at_that_step(self):
         for steps, where in ((("periodic", "bursts"), "periodic"), (("response", "push"), "response")):

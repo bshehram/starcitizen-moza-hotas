@@ -154,14 +154,19 @@ SMOKE_SINE = (5.0, 25, 200)     # (percent, period ms, duration ms) between the 
 # periodic and bursts (plan 4.10 Z4, Z5; 4.11 C8): the service's periods and lengths, read from
 # effects.py when the step runs (service_periods, service_bursts), at sizes a free stick can take:
 # `periodic` sines of PERIODIC_PCTS, `bursts` each one-shot at min(its size, HANDS_OFF_PCT); R4's mean.
-# Plan 13.7 (R62): `periodic` plays each continuous effect of section 13.4 (`service_periodics`) and
-# `bursts` each one-shot (`service_bursts`), with its own wave, axis, period and length (a continuous
-# effect for limits.MAX_LIFE_MS, its refresh's life), at its bench size min(its size, HANDS_OFF_PCT);
+# Plan 13.7 (R62, R71): `periodic` plays each continuous effect of sections 13.4 and 13.10.4
+# (`service_periodics`) and `bursts` each one-shot (`service_bursts`), with its own wave, axis, period
+# and length (a continuous effect for limits.MAX_LIFE_MS, its refresh's life), at its bench size
+# min(its size, HANDS_OFF_PCT);
 # the record carries both. Each play is proved by the torque reading (`_play_proof`, plan 13.17.4 V2
 # to V5): its period within PERIOD_TOL by the sign flips (R49's count), judged where the play holds at
-# least PERIODIC_FLIPS (periodic) or BURST_FLIPS (bursts) flips and the reads come at most a
-# READS_PER_PERIOD-th of the period apart (else "not resolvable", recorded and never failed: the
-# period's unit is the gate's proof, each effect's own period the command log's, V5); its length by
+# least PERIODIC_FLIPS (periodic) or BURST_FLIPS (bursts) flips, the reads come at most a
+# READS_PER_PERIOD-th of the period apart, and the flips' own timing error cannot pass the tolerance:
+# a flip is timed between two reads, so the period read from n flips is off by up to 2 g / (n - 1)
+# for a read gap g, and that must be at most PERIOD_TOL of the period (the lead's ruling of Dec 13
+# on V5, T746: with 3 flips the error is a whole gap, so a 100 ms square of 200 ms read every 22 ms
+# reads 88). Else "not resolvable", recorded and never failed: the period's unit is the gate's
+# proof, each effect's own period the command log's (V5). Its length by
 # V4: it shows, it did not end more than LENGTH_EARLY_MS early, no flip of more than LATE_DEAD of a
 # command each way later than LENGTH_LATE_MS past its length, and the motor quiet by QUIET_MS past it
 # with its resting reading within REST_SHIFT of a command of where it was; its axis (the commanded
@@ -336,9 +341,11 @@ def still_share(rows):
 
 
 def service_periodics():
-    """The continuous effects of plan 13.4 as effects.py defines them, read at the call (13.7, R62):
-    {name: (wave, axis, size %, period ms, length ms)}, each for its refresh's life (MAX_LIFE_MS); the
-    axes and waves are 13.4's. Gunfire's two stages and boost's critical wave are plays of their own."""
+    """The continuous effects of plan 13.4 and 13.10.4 as effects.py defines them, read at the call
+    (13.7, R62, R71): {name: (wave, axis, size %, period ms, length ms)}, each for its refresh's life
+    (MAX_LIFE_MS); the axes and waves are 13.4's and 13.10.4's. Gunfire's two stages, boost's
+    critical wave, the laser hum at the lever's rest and at FULL and the salvage beam's scraping and
+    structural rates are plays of their own."""
     from . import effects as e
     life = limits.MAX_LIFE_MS
     return {"thrust": ("sine", "x", e.THRUST_PCT, e.THRUST_PERIOD_MS, life),
@@ -347,7 +354,11 @@ def service_periodics():
             "gunfire": ("square", "y", e.GUN_PCT, e.GUN_PERIOD_MS, life),
             "gunfire 2": ("square", "y", e.GUN_PCT, e.GUN_2_PERIOD_MS, life),
             "buffet": ("sine", "x", e.BUFFET_PCT, e.BUFFET_PERIOD_MS, life),
-            "quantum spool": ("sine", "x", e.QUANTUM_PCT, e.QUANTUM_PERIOD_MS, life)}
+            "quantum spool": ("sine", "x", e.QUANTUM_PCT, e.QUANTUM_PERIOD_MS, life),
+            "laser rest": ("sine", "x", e.LASER_PCT, e.LASER_PERIOD_MS[0], life),
+            "laser full": ("sine", "x", e.LASER_PCT, e.LASER_PERIOD_MS[1], life),
+            "beam scrape": ("sine", "x", e.BEAM_PCT, e.BEAM_PERIOD_MS["scrape"], life),
+            "beam field": ("sine", "x", e.BEAM_PCT, e.BEAM_PERIOD_MS["field"], life)}
 
 
 def service_periods():
@@ -356,9 +367,9 @@ def service_periods():
 
 
 def service_bursts():
-    """The one-shots of plan 13.4 as effects.py defines them, read at the call (13.7, R62):
-    {name: (wave, axis, size %, period ms, length ms)}; the touchdown at its largest. The axes and
-    waves are 13.4's (`effects` checks the governor's own against them)."""
+    """The one-shots of plan 13.4 and 13.10.4 as effects.py defines them, read at the call (13.7,
+    R62, R71): {name: (wave, axis, size %, period ms, length ms)}; the touchdown at its largest. The
+    axes and waves are 13.4's and 13.10.4's (`effects` checks the governor's own against them)."""
     from . import effects as e
     return {"boost kick": ("square", "y", e.KICK_PCT, e.KICK_PERIOD_MS, e.KICK_MS),
             "hit": ("square", "x", e.HIT_PCT, e.HIT_PERIOD_MS, e.HIT_MS),
@@ -371,7 +382,11 @@ def service_bursts():
             "quantum exit": ("square", "x", e.EXIT_PCT, e.EXIT_PERIOD_MS, e.EXIT_MS),
             "engines on": ("sine", "y", e.ENGINES_PCT, e.ENGINES_ON_PERIOD_MS, e.ENGINES_ON_MS),
             "engines off": ("square", "y", e.ENGINES_PCT, e.ENGINES_OFF_PERIOD_MS,
-                            e.ENGINES_OFF_MS)}
+                            e.ENGINES_OFF_MS),
+            "module": ("square", "x", e.MODULE_PCT, e.MODULE_PERIOD_MS, e.MODULE_MS),
+            "tool mode": ("square", "y", e.TOOL_MODE_PCT, e.TOOL_MODE_PERIOD_MS, e.TOOL_MODE_MS),
+            "jettison": ("square", "y", e.JETTISON_PCT, e.JETTISON_PERIOD_MS, e.JETTISON_MS),
+            "tractor throw": ("square", "x", e.TRACTOR_PCT, e.TRACTOR_PERIOD_MS, e.TRACTOR_MS)}
 
 
 def bench_size(size):
@@ -1487,13 +1502,14 @@ class Bench:
         return out
 
     def step_periodic(self):
-        """Plan 13.7 (R62): every continuous effect of 13.4 (`service_periodics`) with its own wave,
-        axis and period, for its refresh's life, at its bench size; each proved by `_effect_play`."""
+        """Plan 13.7 (R62, R71): every continuous effect of 13.4 and 13.10.4 (`service_periodics`)
+        with its own wave, axis and period, for its refresh's life, at its bench size; each proved
+        by `_effect_play`."""
         return self._effect_plays(service_periodics(), PERIODIC_FLIPS, "play")
 
     def step_bursts(self):
-        """Plan 13.7 (R62): every one-shot of 13.4 (`service_bursts`) with its own wave, axis,
-        period and length, at its bench size; each proved by `_effect_play`."""
+        """Plan 13.7 (R62, R71): every one-shot of 13.4 and 13.10.4 (`service_bursts`) with its own
+        wave, axis, period and length, at its bench size; each proved by `_effect_play`."""
         return self._effect_plays(service_bursts(), BURST_FLIPS, "burst")
 
     def step_response(self):
@@ -2144,6 +2160,14 @@ def _equivalent_push(curve, disp_pct):
     return round(p0 + (p1 - p0) * (disp_pct - d0) / (d1 - d0), 3)
 
 
+def period_error_ms(gap_ms, flips):
+    """The most a period read from `flips` sign flips can be off with a read every `gap_ms` (the
+    lead's ruling on plan 13.17.4 V5, Dec 13, T746): each flip is timed at the middle of the two
+    reads around it, so up to half a gap off, and the period is twice the span over the flips less
+    one: 2 g / (n - 1). Fewer than 2 flips read no period: infinite."""
+    return 2.0 * gap_ms / (flips - 1) if flips >= 2 else float("inf")
+
+
 def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="play",
                 mean_pct=None, first_ms=FIRST_TORQUE_S * 1000.0):
     """Plan 13.7 (R62) and 13.17.4 V3 to V5 (R75): what the torque reading shows of one play of `m` %
@@ -2159,8 +2183,10 @@ def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="
     flips, dead band PERIOD_DEAD of a command, at or before length + LENGTH_LATE_MS) and
     `late_flips` (the flips with a dead band of LATE_DEAD later than that); the period by R49's
     flips over the length: `period_check` "ok", "off" (outside PERIOD_TOL), "not read" (fewer flips
-    than `min_flips`), or "not resolvable: ..." when the play holds fewer than `min_flips` flips or
-    the reads' median gap is over a READS_PER_PERIOD-th of the period (V5: recorded, never failed).
+    than `min_flips`), or "not resolvable: ..." when the play holds fewer than `min_flips` flips,
+    the reads' median gap g is over a READS_PER_PERIOD-th of the period, or the error the gap allows
+    in a period read from the play's n flips, 2 g / (n - 1), is over PERIOD_TOL of it (V5 as the
+    lead ruled on Dec 13: recorded, never failed).
     `failed`: the period's words, then the first of V4's rules that fails (it shows; not short; not
     long; quiet at last), else the axis rule; then R4's mean (`mean_pct`, the stick's, when given)."""
     from .moza import FULL_TORQUE
@@ -2197,6 +2223,11 @@ def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="
     elif interval is None or interval > period / float(READS_PER_PERIOD):
         out["period_check"] = "not resolvable: a read every %s ms" % (
             None if interval is None else round(interval, 1))
+    elif period_error_ms(interval, expected) > PERIOD_TOL * period:
+        out["period_check"] = "not resolvable: a read every %s ms, %d flips read the period to " \
+            "%s ms, %s allowed" % (round(interval, 1), expected,
+                                   round(period_error_ms(interval, expected), 1),
+                                   round(PERIOD_TOL * period, 1))
     else:
         resolvable = True
         per, flips = _torque_period([(r[0] / 1000.0, r[k] - rest[axis]) for r in win],

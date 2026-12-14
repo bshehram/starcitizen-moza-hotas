@@ -203,5 +203,111 @@ class Rules(unittest.TestCase):
         self.assertEqual(bench.effects_check(scene("hit"), []), ["hit did not play"])
 
 
+def log_zap(stops_after=False, back_ms=90.0, laser=3.5, zap=True):
+    """A made command log of the fifth stack (13.10.7, K6) around a module zap at 1000 ms: the laser
+    (18) and thrust (9) sharing x, both stopped before the zap in its tick, back `back_ms` after."""
+    beds = [[900.0, "periodic", 18, "x", laser, 25, 500, "sine", None, "laser"],
+            [900.0, "periodic", 9, "x", 3.5, 28, 500, "sine", None, "thrust"]]
+    stops = [[1000.0, "stop", 18], [1000.0, "stop", 9]]
+    send = [[1000.0, "periodic", 20, "x", 7.0, 30, 90, "square", None, "module"]] if zap else []
+    back = [[1000.0 + back_ms, "periodic", 18, "x", 3.5, 25, 500, "sine", None, "laser"],
+            [1000.0 + back_ms, "periodic", 9, "x", 3.5, 28, 500, "sine", None, "thrust"]]
+    return beds + (send + stops if stops_after else stops + send) + back
+
+
+class FifthStack(unittest.TestCase):
+    """13.10.7's fifth stack (K6, R71): the zap first, both hums back within 100 ms of its end."""
+
+    def check(self, log):
+        return bench.effects_check(scene("stack laser thrust module"), log)
+
+    def test_a_right_log_passes(self):
+        self.assertEqual(scene("stack laser thrust module").rule, "zap over hums")
+        self.assertEqual(self.check(log_zap()), [])
+
+    def test_the_zap_sent_before_the_beds_are_stopped_fails(self):
+        self.assertEqual(self.check(log_zap(stops_after=True)),
+                         ["stack laser thrust module: slot 18 was not stopped or lowered before "
+                          "the module", "stack laser thrust module: slot 9 was not stopped or "
+                          "lowered before the module"])
+
+    def test_the_beds_back_late_fail(self):
+        words = self.check(log_zap(back_ms=191.0))          # the zap's 90 ms and 101 more
+        self.assertEqual(len(words), 2)
+        self.assertTrue(all("not back within 100 ms of the module's end" in w for w in words), words)
+
+    def test_no_zap_and_beds_not_sharing_fail(self):
+        self.assertEqual(self.check(log_zap(zap=False)),
+                         ["stack laser thrust module: the module did not play"])
+        self.assertIn("did not share the cap", self.check(log_zap(laser=6.0))[0])
+
+
+class MiningAndSalvage(Tmp):
+    """R71: the six of 13.10.4 in `effects` (each alone, knob on 4 or 5) and in the fifth stack."""
+    run_effects, failed = Step.run_effects, Step.failed
+
+    def test_R71_the_six_alone_and_the_fifth_stack(self):
+        names = [s.name for s in bench.effects_scenes()]
+        for name in ("laser", "module", "tool_mode", "jettison", "beam", "tractor",
+                     "stack laser thrust module"):
+            self.assertIn(name, names)
+        self.assertEqual({scene(n).knob for n in ("laser", "module", "tool_mode", "jettison")},
+                         {20})                                 # the knob's detent 4: Mining
+        self.assertEqual({scene(n).knob for n in ("beam", "tractor")}, {21})     # 5: Salvage
+
+    def test_R71_periodic_and_bursts_play_the_six_at_their_bench_size(self):
+        want = {"laser rest": ("sine", "x", 70.0, 60, 500), "laser full": ("sine", "x", 70.0, 25, 500),
+                "beam scrape": ("sine", "x", 70.0, 35, 500),
+                "beam field": ("sine", "x", 70.0, 90, 500),
+                "module": ("square", "x", 70.0, 30, 90), "tool mode": ("square", "y", 70.0, 40, 40),
+                "jettison": ("square", "y", 70.0, 100, 200),
+                "tractor throw": ("square", "x", 70.0, 80, 160)}
+        for read_s in (0.0, 0.0177, 0.022):       # every read, the base's gap, test_10's gap
+            self.record("bench-g.json", PASSED)
+            b = self.bench(read_s=read_s)
+            self.assertEqual(b.run(("periodic", "bursts")), bench.EXIT_OK, (read_s, self.said))
+            r = self.result()["steps"]
+            rows = {x["name"]: x for s in ("periodic", "bursts") for x in r[s]["rows"]}
+            self.assertEqual({k: (rows[k]["wave"], rows[k]["axis"], rows[k]["size"],
+                                  rows[k]["period_ms"], rows[k]["duration_ms"]) for k in want}, want)
+            self.assertEqual({rows[k]["bench_size"] for k in want}, {7.5})
+            self.assertTrue(all(rows[k]["failed"] == [] for k in want), read_s)
+            if read_s:                    # 3 flips read every 17.7 or 22 ms: not judged (V5 bound)
+                for k in ("jettison", "tractor throw"):
+                    self.assertTrue(rows[k]["period_check"].startswith("not resolvable: a read "
+                                                                       "every"), rows[k])
+            else:
+                self.assertEqual({rows[k]["period_check"] for k in want if k != "tool mode"},
+                                 {"ok"})
+
+    def test_R71_fails_with_the_lasers_axis_changed(self):
+        real = effects._bed
+
+        def on_y(effect, wave, axis, *a, **kw):
+            return real(effect, wave, "y" if effect == "laser" else axis, *a, **kw)
+        with mock.patch.object(effects, "_bed", on_y):
+            _code, r = self.run_effects()
+        words = self.failed(r)
+        self.assertTrue(any(w.startswith("effects, laser: laser: slot") for w in words), words)
+
+    def test_R71_fails_with_the_modules_period_changed(self):
+        with mock.patch.object(effects, "MODULE_PERIOD_MS", 45):
+            _code, r = self.run_effects()
+        words = self.failed(r)
+        self.assertTrue(any(w.startswith("effects, module: module: slot") for w in words), words)
+
+    def test_R71_a_new_effect_above_7_5_is_never_sent(self):
+        # the laser's size raised to 80: at master 10 it would be 8.0; the governor's cap and the
+        # bench's guard keep every send at or under 7.5, and the scene fails on its size
+        with mock.patch.object(effects, "LASER_PCT", 80.0):
+            code, r = self.run_effects()
+        self.assertEqual(code, bench.EXIT_FAIL)
+        sent = [c for c in self.calls() if c.method == "periodic" and c.outcome == "ok"]
+        self.assertTrue(sent)
+        self.assertTrue(all(c.args[3] <= 7.5 + 1e-9 for c in sent), sent)
+        self.assertTrue(any(w.startswith("effects, laser:") for w in self.failed(r)),
+                        self.failed(r))
+
+
 if __name__ == "__main__":
     unittest.main()
