@@ -414,8 +414,9 @@ code of a file with plays (a file with a `coef` alone: 0 when read, 2 when it ca
 `--fake` (tests, and `bench --step coef --fake`): `SimStick` reads a raw spring as the same spring in
 percent; the command sets its `spring_k` to `COEF_FAKE_K` (H3's slopes), so the fake run reads
 "linear". The tests' knobs: `coef_top` (a base that takes no larger raw coefficient: "clamped"),
-`wobble` (a stick that swings under a coefficient: the rest proof fails), `park` (a return not back)
-(`ffb/tests/test_bench_coef.py`).
+`wobble` (a stick that swings under a coefficient: the rest proof fails), `park` (a return not back),
+and the test file's own `swing_under` (a swing on either axis under a spring on either axis: the
+rest proof reads both; T775) (`ffb/tests/test_bench_coef.py`).
 
 **`offset` (plan §13.23, R130 to R136; hands off, run only by name; built by T776, never run on the
 base).** A raw spring whose center (`centerPointOffset`, `BenchBase.spring_raw`'s `center`, the
