@@ -4,7 +4,16 @@ the reader's snapshot shape: {"source", "stale", "readings", "withheld", "other"
 
 The invented personal values (a balance, a seat, an entity id, a preset name) are there so a test
 can show the model drops them.
+
+Section 13 (the fourteen effects): `seated` makes Inputs by hand with every field of 13.6, `rig`
+a RigNow, and `drive` runs a list of (t, Inputs) and the rig through the real effects and governor
+onto a FakeBase, so an effect's test does not depend on the model reading a snapshot.
 """
+import scffb_testlib as tl
+from scffb import base, effects, governor, limits
+from scffb.model import Inputs
+from scffb.sources import RigNow
+
 DT = 0.067
 CLASS_A, CLASS_B = "TEST_Skiff", "TEST_Barge"
 ENTITY_A, ENTITY_B = "TEST_Skiff_100000001", "TEST_Barge_100000002"
@@ -244,9 +253,13 @@ def first_snapshot_zero_counts():
     return stream(4.0, at)
 
 
+CLIMB_SPEED = 250.0            # q = 1.2 x 250^2 = 75,000 at the start: over Q_MAX
+
+
 def climb_thick_air():
-    """At 200 m/s through air whose density falls from 1.2 to 0 over 10 s (units invented)."""
-    return stream(11.0, lambda t: snapshot(speed_mps=200.0,
+    """At CLIMB_SPEED m/s through air whose density falls from 1.2 to 0 over 10 s (units
+    invented)."""
+    return stream(11.0, lambda t: snapshot(speed_mps=CLIMB_SPEED,
                                            other=density(max(0.0, 1.2 * (1 - t / 10.0)))))
 
 
@@ -286,3 +299,82 @@ def leave_seat_mid_boost():
             return snapshot(boost_engaged=t >= 1.0)
         return snapshot(vehicle=False, seated=t < 4.0)
     return stream(5.0, at)
+
+
+# --- section 13: Inputs and the rig by hand ----------------------------------------------------
+FLYING = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True, vehicle_type="SPACESHIP",
+              vehicle_class=CLASS_A, entity_changed=False, landed=False, gear="RETRACTED",
+              vtol="RETRACTED", boost_engaged=False, speed_mps=100.0, vertical_speed_mps=0.0,
+              radar_altitude_m=500.0, g_force=1.0, decoys=24, noise=12, atmospheric_density=0.0,
+              g_limit=9.0, boost_critical=False, warn_hit="NOMINAL", warn_misl="NOMINAL",
+              power_engines=True, power_weapons=True, weapons_ready=True, master="SCM",
+              jump=False)
+
+
+def seated(seq, t, **values):
+    """Inputs of a seated pilot flying a CLASS_A spaceship in SCM, gear up, weapons powered and
+    ready, every light NOMINAL, unless `values` say otherwise."""
+    return Inputs(seq=seq, t=t, **dict(FLYING, **values))
+
+
+def rig(held=(), pressed=(), mtq_held=(), ab6=True):
+    """A RigNow: the AB6's buttons held and pressed (None for both when `ab6` is false)."""
+    return RigNow(frozenset(held) if ab6 else None, tuple(pressed) if ab6 else None,
+                  frozenset(mtq_held), (), (0.5, 0.5) if ab6 else None, 0.0, 0.0)
+
+
+def inputs(seconds, at, start=0.0):
+    """[(t, Inputs)] every DT for `seconds`: at(t) gives the values that differ from FLYING (a
+    dict), or None for no snapshot (a hole)."""
+    out, seq = [], 0
+    for i in range(int(seconds / DT) + 1):
+        t = round(start + i * DT, 6)
+        values = at(t)
+        if values is not None:
+            seq += 1
+            out.append((t, seated(seq, t, **values)))
+    return out
+
+
+def drive(stream, rig_at=None, knob_at=None, cfg=None, state=None, tail=0.5, cap=None,
+          flags=None):
+    """Tick every TICK_S from the first Inputs to the last plus `tail`, handing the newest Inputs
+    (age now - its time), the rig `rig_at(now)` and the knob `knob_at(now)` (default: detent 17,
+    guns) to a Governor with the real effects. Returns tl.Run(clock, base, governor, None,
+    results) with results [(now, Result, Inputs)]."""
+    clock = tl.Clock(stream[0][0] if stream else 0.0)
+    fake = base.FakeBase(clock)
+    fake.open()
+    gov = governor.Governor(fake, clock, state=state, cap=cap)
+    start, end = clock(), (stream[-1][0] if stream else 0.0) + tail
+    results, i, newest, k = [], 0, None, 0
+    flags = tl.ON if flags is None else flags
+    while True:
+        now = round(start + k * limits.TICK_S, 9)
+        if now > end + 1e-9:
+            break
+        clock.set(now)
+        while i < len(stream) and stream[i][0] <= now + 1e-9:
+            newest = stream[i]
+            i += 1
+        f = flags._replace(knob=knob_at(now) if knob_at is not None else 17,
+                           rig=rig_at(now) if rig_at is not None else None)
+        got = gov.tick(newest[1] if newest else None, now - newest[0] if newest else None, f,
+                       cfg)
+        results.append((now, got, newest[1] if newest else None))
+        k += 1
+    return tl.Run(clock, fake, gov, None, results)
+
+
+def plays(run, why):
+    """The Sent records of one `why` word, in order (each a Sent of the governor's log)."""
+    return [s for _t, r, _i in run.results for s in r.sent if s.why == why]
+
+
+def slot_sends(run, slot, method="periodic"):
+    return [c for c in run.base.calls if c.method == method and c.outcome == "ok"
+            and c.args[0] == slot]
+
+
+EFFECT_OF_SLOT = dict(tl.SLOT_EFFECT)
+EFFECT_OF_SLOT[effects.BOOST_KICK_SLOT] = "boost_kick"

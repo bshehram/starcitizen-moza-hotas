@@ -1,5 +1,7 @@
-"""The seven effects (plan section 5.5, R21 to R28, R18's filter), each fixture run through the model,
-the effects and the governor onto a FakeBase. The "Never" cells come first in each class."""
+"""The seven first effects (plan section 5.5, R21 to R28, R18's filter, with section 13.4's
+changes), each fixture run through the model, the effects and the governor onto a FakeBase. The
+"Never" cells come first in each class. The seven new ones of section 13.4 and the fire mode (R57,
+R58) are in test_effects_set.py."""
 import unittest
 from unittest import mock
 
@@ -39,13 +41,20 @@ class Boost(unittest.TestCase):
         self.assertEqual(calls(r, "boost"), [])
 
     def test_R21_fires_while_engaged_refreshed_then_stops(self):
+        """The bed at its size, but for the kick's 100 ms (13.4 #2), when it shares what the kick
+        leaves under the cap (13.5)."""
         start = first_time(fx.boost(), lambda rd, s: rd["boost_engaged"])
         r = tl.run(fx.boost())
         got = calls(r, "boost")
         self.assertTrue(got)
+        kick = [c for c in r.base.calls if c.method == "periodic" and c.args[0] == 17]
+        self.assertEqual(len(kick), 1)
+        shared = limits.HARD_CAP_PCT - effects.KICK_PCT
         for c in got:
-            self.assertEqual(c.args, (1, "sine", "y", effects.BOOST_PCT, effects.BOOST_PERIOD_MS,
-                                      limits.MAX_LIFE_MS))
+            during = kick[0].t <= c.t < kick[0].t + effects.KICK_MS / 1000.0
+            self.assertEqual(c.args[:3] + c.args[4:], (1, "sine", "y", effects.BOOST_PERIOD_MS,
+                                                       limits.MAX_LIFE_MS))
+            self.assertAlmostEqual(c.args[3], shared if during else effects.BOOST_PCT, 9)
         self.assertLessEqual(got[0].t - start, TICK + 1e-9)
         gaps = [b.t - a.t for a, b in zip(got, got[1:])]
         self.assertLessEqual(max(gaps), limits.REFRESH_S + 1e-6)
@@ -196,7 +205,8 @@ class OneShotGaps(unittest.TestCase):
             return out
         for stream, rest in runs:
             tl.run(stream, state=effects.State(rest_alt=rest), wanted=recording)
-        self.assertEqual({c.effect for c in seen}, {"gear", "vtol", "touchdown", "countermeasure"})
+        self.assertEqual({c.effect for c in seen},
+                         {"gear", "vtol", "touchdown", "countermeasure", "boost_kick"})
         for c in seen:
             self.assertTrue(isinstance(c.min_gap_ms, int) and c.min_gap_ms >= c.duration_ms > 0,
                             c)
@@ -205,22 +215,20 @@ class OneShotGaps(unittest.TestCase):
 class Buffet(unittest.TestCase):
     ON = tl.cfg(buffet=(True, 100))
 
-    def test_R26_off_until_m3_gives_its_numbers(self):
-        self.assertIsNone(effects.Q_MIN)
-        self.assertIsNone(effects.Q_MAX)
-        self.assertEqual(calls(tl.run(fx.climb_thick_air(), cfg=self.ON), "buffet"), [])
-        self.assertFalse(tl.settings.DEFAULTS.effect("buffet").on)
+    def test_R26_13_4_its_numbers(self):
+        self.assertEqual((effects.Q_MIN, effects.Q_MAX), (2000.0, 60000.0))
+        self.assertEqual((effects.BUFFET_PCT, effects.BUFFET_PERIOD_MS), (70.0, 70))
 
-    @mock.patch.object(effects, "Q_MAX", 20000.0)
-    @mock.patch.object(effects, "Q_MIN", 2000.0)
+    @mock.patch.object(effects, "Q_MAX", None)
+    def test_R26_off_while_a_number_is_missing(self):
+        self.assertEqual(calls(tl.run(fx.climb_thick_air(), cfg=self.ON), "buffet"), [])
+
     def test_R26_never_in_space_or_with_no_vehicle_part(self):
         space = fx.stream(3.0, lambda t: fx.snapshot(speed_mps=1000.0))
         gone = fx.stream(3.0, lambda t: fx.snapshot(vehicle=False, other=fx.density(1.0)))
         for stream in (space, gone):
             self.assertEqual(calls(tl.run(stream, cfg=self.ON), "buffet"), [])
 
-    @mock.patch.object(effects, "Q_MAX", 20000.0)
-    @mock.patch.object(effects, "Q_MIN", 2000.0)
     def test_R26_rises_low_passed_falls_with_q_and_stops(self):
         r = tl.run(fx.climb_thick_air(), cfg=self.ON)
         got = calls(r, "buffet")
@@ -231,7 +239,8 @@ class Buffet(unittest.TestCase):
             self.assertTrue(0 < c.args[3] <= effects.BUFFET_PCT)
         self.assertLess(got[0].args[3], 0.5 * effects.BUFFET_PCT)       # low-passed from 0
         self.assertGreater(max(c.args[3] for c in got), 0.9 * effects.BUFFET_PCT)
-        q_low = 1.2 * (1 - 2000.0 / (1.2 * 200.0 ** 2)) * 10.0          # density * 200^2 = Q_MIN
+        v = fx.CLIMB_SPEED                                              # density * v^2 = Q_MIN
+        q_low = (1 - effects.Q_MIN / (1.2 * v ** 2)) * 10.0
         self.assertLess(got[-1].t, q_low + fx.DT + TICK)
         self.assertEqual(len(calls(r, "buffet", "stop")), 1)
 
@@ -256,29 +265,29 @@ class Stiffness(unittest.TestCase):
         self.assertEqual(r.base.live(), {})
 
     def test_R5_R27_strength_and_master_scale_the_saturation_and_the_coefficient(self):
-        full = calls(tl.run(fx.turn(1.0, 9.0)), "stiffness", "spring")
+        full = calls(tl.run(fx.turn(1.0, 12.0)), "stiffness", "spring")    # over g_limit 9
         self.assertAlmostEqual(max(c.args[2] for c in full), 100.0, 6)
-        self.assertEqual({c.args[3] for c in full}, {10.0})
+        self.assertEqual({c.args[3] for c in full}, {limits.SPRING_CAP_PCT})
         for cfg in (tl.cfg(stiffness=(True, 50)), tl.cfg(master=50)):
-            got = calls(tl.run(fx.turn(1.0, 9.0), cfg=cfg), "stiffness", "spring")
+            got = calls(tl.run(fx.turn(1.0, 12.0), cfg=cfg), "stiffness", "spring")
             self.assertTrue(got)
             self.assertAlmostEqual(max(c.args[2] for c in got), 50.0, 6)
             for c in got:
-                self.assertAlmostEqual(c.args[3], 5.0, 6)
+                self.assertAlmostEqual(c.args[3], limits.SPRING_CAP_PCT / 2, 6)
 
     def test_R5_a_saturation_asked_above_the_spring_cap_is_sent_at_it(self):
         with mock.patch.object(effects, "STIFF_SATURATION_PCT", 30.0):
             got = calls(tl.run(fx.turn(1.0, 9.0)), "stiffness", "spring")
         self.assertTrue(got)
         self.assertEqual({c.args[3] for c in got}, {limits.SPRING_CAP_PCT})
-        self.assertEqual(limits.SPRING_CAP_PCT, 10.0)
+        self.assertGreater(30.0, limits.SPRING_CAP_PCT)
 
     def test_R18_filter_clamps_and_low_passes(self):
         s = effects.State()
         mk = tl.model.Inputs
         self.assertEqual(effects.stiffness(mk(seq=1, t=0.0, g_force=50.0), s), [])  # primes only
         out = effects.stiffness(mk(seq=2, t=0.067, g_force=50.0), s)
-        self.assertEqual(s.g_prev, effects.G_MAX)
+        self.assertEqual((s.g_prev, effects.G_MAX), (30.0, 30.0))
         self.assertLess(s.g_filtered, effects.G_MAX * 0.3)
         self.assertTrue(out == [] or out[0].coefficient < 100)
 
@@ -315,8 +324,8 @@ class RawPin(unittest.TestCase):
     every effect kept the raw value it had. What each effect sends alone on its axis at strength
     100 and master 100, as the integer moza.raw makes of it, pinned."""
 
-    AFTER = {"boost": 1212, "gear": 1507, "vtol": 1507, "countermeasure": 1802,
-             "touchdown least": 786, "touchdown most": 1999, "buffet most": 1212}
+    AFTER = dict.fromkeys(("boost", "gear", "vtol", "countermeasure", "touchdown least",
+                           "touchdown most", "buffet most"), 22937)     # 70.0 % (Dec 13)
 
     def test_M_each_effect_keeps_its_raw_value(self):
         from scffb import moza
@@ -324,7 +333,7 @@ class RawPin(unittest.TestCase):
                 "countermeasure": effects.CM_PCT, "touchdown least": effects.TD_PCT[0],
                 "touchdown most": effects.TD_PCT[1], "buffet most": effects.BUFFET_PCT}
         self.assertEqual({k: moza.raw("magnitude", v) for k, v in sent.items()}, self.AFTER)
-        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 1000)   # at the cap 25
+        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 2500)   # 25.0 (W4)
 
     def test_W4_the_springs_saturation_follows_the_spring_cap(self):
         with mock.patch.object(limits, "SPRING_CAP_PCT", 6.0):

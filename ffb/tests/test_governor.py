@@ -1,4 +1,5 @@
-"""The governor and the base's refusals (R2, R3, R5 to R9, R12, R13, R18's slew)."""
+"""The governor and the base's refusals (R2, R3, R5 to R9, R12, R13, R18's slew). The stacking of
+section 13.5 (R59) is in test_governor_stack.py."""
 import itertools
 import random
 import unittest
@@ -10,7 +11,7 @@ from scffb import base as B
 from scffb import effects, governor as G, limits
 from scffb.model import Inputs
 
-CAP = 25.0                     # the plan's cap, written out (limits is pinned in test_fence)
+CAP = limits.HARD_CAP_PCT      # the user's ceiling (75 since Dec 13), pinned in test_fence
 TICK = limits.TICK_S
 SEATED = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True, vehicle_type="SPACESHIP")
 
@@ -84,9 +85,10 @@ class Refusals(unittest.TestCase):
 
     def test_R2_magnitude_and_saturation_at_most_the_cap(self):
         f = self.fake()
-        f.periodic(1, "sine", "y", 25.0, 25, 100)
-        f.spring(7, "x", 100, 25.0, 100)
-        for bad in (25.0 + 1e-9, 25.01, 26, float("nan"), float("inf"), -1.0, "10", True, None):
+        f.periodic(1, "sine", "y", CAP, 25, 100)
+        f.spring(7, "x", 100, CAP, 100)
+        for bad in (CAP + 1e-9, CAP + 0.01, CAP + 1, float("nan"), float("inf"), -1.0, "10", True,
+                    None):
             with self.assertRaises(B.Refused, msg=repr(bad)):
                 f.periodic(2, "sine", "y", bad, 25, 100)
             with self.assertRaises(B.Refused, msg=repr(bad)):
@@ -96,7 +98,8 @@ class Refusals(unittest.TestCase):
 
     def test_R2_slot_axis_wave_period_coefficient(self):
         f = self.fake()
-        for args in ((0, "sine", "y", 5, 25, 100), (9, "sine", "y", 5, 25, 100),
+        for args in ((0, "sine", "y", 5, 25, 100), (14, "sine", "y", 5, 25, 100),
+                     (18, "sine", "y", 5, 25, 100),
                      (True, "sine", "y", 5, 25, 100), (1, "saw", "y", 5, 25, 100),
                      (1, "sine", "z", 5, 25, 100), (1, "sine", "y", 5, 9, 100),
                      (1, "sine", "y", 5, 201, 100), (1, "sine", "y", 5, None, 100)):
@@ -146,19 +149,31 @@ class Refusals(unittest.TestCase):
 
 
 class AxisSum(unittest.TestCase):
-    def test_R5_boost_and_gear_scaled_by_one_factor(self):
+    def test_R5_two_beds_share_one_factor_an_event_comes_first_whole(self):
+        """Two beds of 70 on y share the cap by one factor (37.5 each under 75); an event of 70
+        then plays whole and the two share what it leaves; at its end they are back."""
         def wanted(i):
-            out = [tl.command("boost", 1, "y", 12.0, continuous=True)]
+            out = [tl.command("boost", 1, "y", 70.0, continuous=True),
+                   tl.command("thrust", 9, "y", 70.0, continuous=True)]
             if i.seq == 5:
-                out.append(tl.command("gear", 2, "y", 15.0))
+                out.append(tl.command("gear", 2, "y", 70.0, duration=100))
             return out
         d = Driver(wanted)
-        for _ in range(8):
+        for _ in range(12):
             d.tick()
-        f = 25.0 / 27.0
-        at = [c for c in d.base.calls if c.method == "periodic" and abs(c.t - 4 * TICK) < 1e-9]
-        self.assertEqual(sorted(round(c.args[3], 6) for c in at), [round(12 * f, 6),
-                                                                   round(15 * f, 6)])
+        half = CAP / 2.0
+        first = [round(c.args[3], 6) for c in d.base.calls
+                 if c.method == "periodic" and abs(c.t) < 1e-9]
+        self.assertEqual(sorted(first), [round(half, 6)] * 2)
+        gear = slot_calls(d.base, 2, "periodic")
+        self.assertEqual([round(c.args[3], 6) for c in gear], [70.0])
+        t = gear[0].t
+        at = [round(c.args[3], 6) for c in d.base.calls
+              if c.method == "periodic" and c.args[0] in (1, 9) and abs(c.t - t) < 1e-9]
+        self.assertEqual(at, [round((CAP - 70.0) / 2, 6)] * 2)
+        back = [c for c in d.base.calls if c.method == "periodic" and c.args[0] in (1, 9)
+                and t + 0.1 - 1e-9 <= c.t < t + 0.1 + TICK]
+        self.assertEqual(sorted(round(c.args[3], 6) for c in back), [round(half, 6)] * 2)
         self.assertTrue(all(c.sums["y"] <= CAP + 1e-9 for c in d.base.calls if c.sums))
 
     def test_R5_random_sets_never_pass_the_cap_on_an_axis(self):
@@ -176,11 +191,12 @@ class AxisSum(unittest.TestCase):
                 out = []
                 for effect, slot, axis, cont in specs:
                     if rnd.random() < (0.7 if cont else 0.25):
-                        out.append(tl.command(effect, slot, axis, rnd.uniform(0, 30), cont,
-                                              duration=rnd.choice((60, 100, 120, 300))))
+                        out.append(tl.command(effect, slot, axis, rnd.uniform(0, 1.2 * CAP),
+                                              cont, duration=rnd.choice((60, 100, 120, 300))))
                 for axis in ("x", "y"):
                     if rnd.random() < 0.6:
-                        out.append(spring(axis, rnd.uniform(0, 30), rnd.uniform(0, 100)))
+                        out.append(spring(axis, rnd.uniform(0, 1.2 * limits.SPRING_CAP_PCT),
+                                          rnd.uniform(0, 100)))
                 return out
             d = Driver(wanted)
             cfg = tl.cfg()
@@ -200,73 +216,39 @@ class AxisSum(unittest.TestCase):
                 self.assertLessEqual(c.args[3], limits.SPRING_CAP_PCT + 1e-9, (seed, c))
         self.assertGreater(springs_sent, 100)
 
-    def test_R5_G3_a_spring_keeps_its_saturation_through_a_kick(self):
-        """Plan 5.4's example on y: stiffness live at strength 100 (saturation 10); boost alone
-        at its 12; boost and a kick (12 + 18 into 15) at 6 and 9; the spring at 10 before,
-        during and after the kick. Without the spring: 10 and 15 (30 into 25)."""
-        for with_spring in (True, False):
-            def wanted(i, with_spring=with_spring):
-                out = [tl.command("boost", 1, "y", 12.0, continuous=True)]
-                if with_spring:
-                    out.append(spring("y", limits.SPRING_CAP_PCT, 50.0))
-                if i.seq == 9:
-                    out.append(tl.command("countermeasure", 5, "y", 18.0, gap=150, duration=60))
-                return out
-            d = Driver(wanted)
-            for _ in range(24):
-                d.tick()
-            kick = slot_calls(d.base, 5, "periodic")
-            self.assertEqual(len(kick), 1)
-            t = kick[0].t
-            boost = slot_calls(d.base, 1, "periodic")
-            at_kick = [c.args[3] for c in boost if abs(c.t - t) < 1e-9]
-            if with_spring:
-                self.assertAlmostEqual(kick[0].args[3], 9.0, delta=1e-6)
-                self.assertEqual(len(at_kick), 1)
-                self.assertAlmostEqual(at_kick[0], 6.0, delta=1e-6)
-                springs = slot_calls(d.base, 8, "spring")
-                self.assertTrue(any(c.t < t for c in springs))
-                self.assertTrue(any(t < c.t < t + 0.06 for c in springs))      # the kick plays
-                self.assertTrue(any(c.t > t + 0.06 for c in springs))
-                for c in springs:
-                    self.assertAlmostEqual(c.args[3], 10.0, delta=1e-6, msg=c)
-            else:
-                self.assertAlmostEqual(kick[0].args[3], 15.0, delta=1e-6)
-                self.assertAlmostEqual(at_kick[0], 10.0, delta=1e-6)
-            for c in boost:
-                if c.t < t or c.t > t + 0.06:
-                    self.assertAlmostEqual(c.args[3], 12.0, delta=1e-6, msg=c)
-            self.assertTrue(any(c.t > t + 0.06 for c in boost))
-            for c in d.base.calls:
-                if c.sums:
-                    self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
-
-    def test_R5_G3_a_spring_waits_for_a_playing_one_shot_to_end(self):
-        """A touchdown of 20 plays on y when the spring is first wanted (20 + 10 > 25): no spring
-        command on y until the touchdown's end, then one, its coefficient at most one tick's step
-        above 0. On x it fits and starts at once."""
+    def test_R5_R59_a_spring_first_wanted_while_an_event_plays_starts_at_what_it_leaves(self):
+        """An event of 70 plays on y when the spring is first wanted (70 + 25 > 75): the spring
+        starts at the 5 the event leaves, its coefficient at most one tick's step above 0, and is
+        at its own saturation from the tick the event's record ends. On x it starts whole.
+        (Until section 13.5 it waited unsent for the one-shot to end; its test "a one-shot leaves
+        every send of the spring at one saturation" is replaced by 13.5's rule 1, in
+        test_governor_stack.py.)"""
         def wanted(i):
             out = []
             if i.seq == 2:
-                out.append(tl.command("touchdown", 4, "y", 20.0, gap=1000, duration=120))
+                out.append(tl.command("touchdown", 4, "y", 70.0, gap=1000, duration=120))
             if i.seq >= 3:
-                out += [spring("y"), spring("x")]
+                out += [spring("y", limits.SPRING_CAP_PCT), spring("x", limits.SPRING_CAP_PCT)]
             return out
         d = Driver(wanted)
         for _ in range(10):
             d.tick()
         td = slot_calls(d.base, 4, "periodic")
-        self.assertEqual([round(c.args[3], 6) for c in td], [20.0])
+        self.assertEqual([round(c.args[3], 6) for c in td], [70.0])
         end = td[0].t + 0.12
         on_y = slot_calls(d.base, 8, "spring")
         on_x = slot_calls(d.base, 7, "spring")
         self.assertTrue(on_y and on_x)
         self.assertLess(on_x[0].t, end)
-        self.assertGreaterEqual(on_y[0].t, end - 1e-9)
-        self.assertLess(on_y[0].t, end + TICK)
+        self.assertEqual(on_x[0].args[3], limits.SPRING_CAP_PCT)
+        self.assertLess(on_y[0].t, end)
+        self.assertAlmostEqual(on_y[0].args[3], CAP - 70.0, delta=1e-6)
         self.assertGreater(on_y[0].args[2], 0)
         self.assertLessEqual(on_y[0].args[2], limits.STIFF_SLEW_PCT_PER_S * TICK + 1e-6)
-        self.assertEqual(on_y[0].args[3], 10.0)
+        after = [c for c in on_y if c.t >= end - 1e-9]
+        self.assertTrue(after)
+        self.assertLess(after[0].t, end + TICK)
+        self.assertEqual({c.args[3] for c in after}, {limits.SPRING_CAP_PCT})
         for c in d.base.calls:
             if c.sums:
                 self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
@@ -280,7 +262,7 @@ class AxisSum(unittest.TestCase):
         for _ in range(6):
             d.tick()
         sats = [round(c.args[3], 6) for c in slot_calls(d.base, 8, "spring")]
-        self.assertEqual(sorted(set(sats)), [5.0, 10.0])
+        self.assertEqual(sorted(set(sats)), [5.0, 10.0])         # spring()'s 10, at master 50
         self.assertEqual(sats[0], 10.0)
         self.assertEqual(sats[-1], 10.0)
         r = d.tick(cfg=tl.cfg(stiffness=(True, 0)))          # a saturation of 0: not sent
@@ -377,6 +359,28 @@ class Switch(unittest.TestCase):
 
 
 class Knob(unittest.TestCase):
+    """R9 is withdrawn (plan 13.11): with the shipped limits the knob mutes nothing."""
+
+    def test_13_4_no_detent_no_knob_and_no_rig_state_mute_nothing(self):
+        self.assertEqual(limits.MUTED_DETENTS, ())
+        self.assertEqual(G.MUTED_WHYS, ())
+        d = Driver()
+        for knob in (17, 18, 19, 20, 21, frozenset({19}), (17, 19), (17, 18), (), None, (30,),
+                     "17"):
+            r = d.tick(flags=tl.ON._replace(knob=knob))
+            self.assertEqual((r.state, r.why, r.muted, r.stop_all), ("active", "", False, False),
+                             knob)
+        self.assertEqual(d.base.made("stop_all"), [])
+        self.assertTrue(d.base.made("periodic"))
+        d2 = Driver()                                     # a knob never seen, from the start
+        self.assertEqual(d2.tick(flags=tl.ON._replace(knob=None)).state, "active")
+
+
+@mock.patch.object(limits, "MUTED_DETENTS", (19, 20, 21))
+class KnobPatched(unittest.TestCase):
+    """The mute's path, kept working for a tuple that is not empty (T719's rule): the cases of
+    R9 as they were, with MUTED_DETENTS patched to Scan, Mining and Salvage."""
+
     def state(self, d, knob):
         r = d.tick(flags=tl.ON._replace(knob=knob))
         return r.state, r.why, r.knob
@@ -558,10 +562,14 @@ class Faults(unittest.TestCase):
         self.assertEqual(d.tick().state, "active")
 
     def test_R12_G1_off_muted_waiting_and_fault_keep_their_word_the_count_moves(self):
-        for flags, cfg, want in ((tl.ON, tl.cfg(enabled=False), ("off", "settings")),
-                                 (tl.ON._replace(knob=20), None, ("muted", "knob on 4")),
-                                 (tl.ON._replace(knob=None), None, ("muted", "knob not seen")),
-                                 (tl.ON._replace(waiting="stream"), None, ("waiting", "stream"))):
+        patched = mock.patch.object(limits, "MUTED_DETENTS", (19, 20, 21))
+        for flags, cfg, want, mute in (
+                (tl.ON, tl.cfg(enabled=False), ("off", "settings"), False),
+                (tl.ON._replace(knob=20), None, ("muted", "knob on 4"), True),
+                (tl.ON._replace(knob=None), None, ("muted", "knob not seen"), True),
+                (tl.ON._replace(waiting="stream"), None, ("waiting", "stream"), False)):
+            if mute:                                 # only with the mute patched in (R9 is gone)
+                patched.start()
             for how in ("effect", "flags"):
                 d = Driver(boom if how == "effect" else boost_only)
                 f = flags._replace(error=True) if how == "flags" else flags
@@ -570,6 +578,8 @@ class Faults(unittest.TestCase):
                     self.assertEqual((r.state, r.why), want, (how, want))
                     self.assertEqual(d.gov.counts["errors"], n, (how, want))
                 self.assertEqual(d.base.calls[1:], [], (how, want))       # only the open
+            if mute:
+                patched.stop()
         d = Driver()
         d.base.fail_on("periodic")
         for _ in range(limits.FAULT_LATCH):
@@ -619,7 +629,7 @@ class Budget(unittest.TestCase):
         self.assertGreaterEqual(min(gaps), effects.THUNK_GAP_MS / 1000.0 - 1e-9)
 
     def test_R13_G4_with_the_budget_spent_leaving_active_still_stops_all(self):
-        for leave in (dict(flags=tl.ON._replace(knob=20)), dict(cfg=tl.cfg(enabled=False)),
+        for leave in (dict(flags=tl.ON._replace(front=False)), dict(cfg=tl.cfg(enabled=False)),
                       dict(age=0.31)):
             d = Driver(flood)
             for _ in range(40):
@@ -671,14 +681,35 @@ class Slew(unittest.TestCase):
         self.assertGreaterEqual(down[-1].t - 5.0, (100 - 10) / 40.0 - 0.5)   # slewed down
 
     def test_R18_a_stop_drops_it_at_once_and_it_starts_again_from_zero(self):
-        r = tl.run(fx.turn(1.0, 9.0), flags_at=lambda t: tl.ON._replace(
-            knob=20 if 3.0 <= t < 3.5 else 17))
-        springs = tl.effect_calls(r.base, "stiffness", "spring")
-        stop = [c for c in r.base.calls if c.method == "stop_all" and 3.0 <= c.t < 3.5]
+        """The settings switch off for 0.5 s mid-turn (the knob mutes nothing since Dec 13): one
+        stop_all, nothing live, and the springs start again from a coefficient of 0."""
+        snaps = list(fx.turn(1.0, 9.0))
+        clock = tl.Clock(snaps[0][0])
+        fake = B.FakeBase(clock)
+        fake.open()
+        gov = G.Governor(fake, clock)
+        reader = tl.model.Model()
+        i, newest, k = 0, None, 0
+        while True:
+            now = round(k * TICK, 9)
+            if now > snaps[-1][0] + 1.0:
+                break
+            clock.set(now)
+            while i < len(snaps) and snaps[i][0] <= now + 1e-9:
+                newest = snaps[i]
+                i += 1
+            off = 3.0 <= now < 3.5
+            gov.tick(reader.read(newest[1], newest[0]), now - newest[0], tl.ON,
+                     tl.cfg(enabled=not off))
+            k += 1
+        springs = tl.effect_calls(fake, "stiffness", "spring")
+        stop = [c for c in fake.calls if c.method == "stop_all" and 3.0 <= c.t < 3.5]
         self.assertEqual(len(stop), 1)
-        self.assertEqual(r.base.live(stop[0].t), {})
+        self.assertEqual(fake.live(stop[0].t), {})
+        self.assertEqual([c for c in springs if 3.0 <= c.t < 3.5], [])
         self.check([c for c in springs if c.t < 3.0], springs[0].t)
         again = [c for c in springs if c.t >= 3.5]
+        self.assertTrue(again)
         self.check(again, again[0].t)
 
     def build_up(self):

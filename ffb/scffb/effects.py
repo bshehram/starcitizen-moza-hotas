@@ -1,23 +1,30 @@
-"""Pure: Inputs now and before, the effects' own state and the settings -> the wanted commands
-(plan T693 section 5.5, R21 to R28).
+"""Pure: Inputs now and before, the rig's state, the effects' own state and the settings -> the
+wanted commands (plan T693 section 5.5, R21 to R28, and section 13.4: the fourteen effects, R57,
+R58).
 
 One function per effect. `wanted` runs them all once per new snapshot (a new `Inputs.seq`); read
 again for the same snapshot it hands back the continuous commands only, so a one-shot is asked for
-once. Magnitudes here are each effect's own maximum: the governor scales them by strength and
-master, caps them and sends them; this module sends nothing, keeps no clock and reads no file.
+once. `rig_wanted` runs on every tick that has Inputs, after `wanted`: the two stand-ins driven by
+the AB6's presses (gunfire, the missile launch) and the fire mode they need (P4). Magnitudes here
+are each effect's own maximum: the governor scales them by strength and master, stacks them by
+rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
+no file.
 
-Every number below is a starting value from the plan's table. Stage B2b sets the final ones from
-the bench (M2) and the recorded flight (M3), and writes each into ffb/BENCH.md with its reason. A
-magnitude's percent is of the base's full torque (raw 32767, plan section 4.7 W2): the values were
-rewritten from the old convention (1 % = raw 100) so that each effect keeps the raw value it had
-(boost 12 became 3.7, raw 1,200 became 1,212).
-`Q_MIN` and `Q_MAX` are None until M3 gives them (the density's unit is not known), and while
-either is None the buffet is off whatever the settings say (R26).
+Every size is 70.0 % of the base's full torque (raw 22,937), the user's number of Dec 13 (about
+6:28 PM, "set the cap to be 70%") under the 75 % ceiling; where two things could no longer be told
+apart by size they differ by wave or rate (section 13.4). A magnitude's percent is of the base's
+full torque (raw 32767, plan section 4.7 W2).
+
+Each Command carries a rank (section 13.5, P1): 0 an event (a short one-shot, served first at its
+full size), 1 a cadence (gunfire, the missile warning), 2 a bed (boost, thrust, buffet, the quantum
+spool). The spring is not ranked: the governor reserves it whole (R5) and lowers it only for an
+event.
 
 The settle window (R28): for SETTLE_S after the vehicle part appears (the first snapshot that has
 one, also the very first snapshot read) and after `vehicle_entity` changes, every one-shot only
 records what it sees. The window starts at the snapshot that brings the change, so the values of
-two ships are never compared with a one-shot firing.
+two ships are never compared with a one-shot firing. Its start also sets the fire mode from the
+knob again (P4).
 """
 import math
 import re
@@ -25,20 +32,68 @@ from collections import deque, namedtuple
 
 from . import limits
 
-EFFECTS = ("boost", "gear", "vtol", "touchdown", "countermeasure", "buffet", "stiffness")
+# The fourteen, in section 13.4's order (ranked by what each adds in the user's play).
+EFFECTS = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
+           "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
+           "engines")
+
+EVENT, CADENCE, BED = 0, 1, 2
 
 # One wanted command. `kind` "periodic" or "spring"; for a spring `magnitude` is its saturation
 # and `coefficient` its coefficient (percent), `wave` and `period_ms` are None. `min_gap_ms` is a
-# one-shot's least gap between two plays (None for a continuous effect). `why` is a fixed word and,
-# where there is one, a schema enum name.
+# one-shot's least gap between two plays of its effect (None for a continuous effect). `why` is a
+# fixed word and, where there is one, a schema enum name. `rank` EVENT, CADENCE or BED (section
+# 13.5); None (a Command made without one) is read by the governor as EVENT for a one-shot and BED
+# for a continuous effect.
 Command = namedtuple("Command", "effect slot kind wave axis magnitude period_ms duration_ms "
-                                "coefficient continuous min_gap_ms why")
+                                "coefficient continuous min_gap_ms why rank", defaults=(None,))
 
-SLOT = {"boost": 1, "gear": 2, "vtol": 3, "touchdown": 4, "countermeasure": 5, "buffet": 6}
+SLOT = {"boost": 1, "gear": 2, "vtol": 3, "touchdown": 4, "countermeasure": 5, "buffet": 6,
+        "thrust": 9, "hit": 10, "missile_warning": 11, "gunfire": 12, "missile_launch": 13,
+        "quantum": 15, "engines": 16}
 STIFF_SLOTS = {"x": 7, "y": 8}
+BOOST_KICK_SLOT = 17           # the boost kick: a slot and a name of its own, boost's settings
 
-# --- boost (R21): while boost_engaged is true, continuous -------------------------------------
+# An effect name whose settings are another's: the kick follows `boost` (section 13.6), and has a
+# name of its own so the effect log tells its start from the bed's (E4's ask, Dec 13).
+SETTING_OF = {"boost_kick": "boost"}
+
+
+def setting_name(effect):
+    """The name of the settings entry an effect follows."""
+    return SETTING_OF.get(effect, effect)
+
+
+# The warning lights' lit words (section 13.4, shared rules).
+LIT = ("MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
+
+# --- the shared load (P5): filtered G over the ship's own G gauge ----------------------------
+G_MAX = 30.0                   # G is clamped to 0..G_MAX first (was 12)
+G_STEP_MAX = 15.0              # a larger step between two snapshots is ignored for it (was 6)
+G_TAU_S = 0.3                  # then low-passed with this time constant
+G_LIMIT_MIN = 3.0              # a g_limit under this, or not known, is not a scale ...
+G_SCALE = 10.0                 # ... and this is used instead
+LOAD_MIN = 0.25                # thrust's size and stiffness's coefficient are 0 at this load
+
+# --- thrust (13.4 #1): x, sine, a bed refreshed while load is over LOAD_MIN -------------------
+THRUST_PCT, THRUST_PERIOD_MS = 70.0, 28          # 70 at load 1.0, linear from 0 at LOAD_MIN
+
+# --- boost (R21, 13.4 #2): the bed while boost_engaged, and its kick -------------------------
 BOOST_PCT, BOOST_PERIOD_MS = 70.0, 50         # raw 22,937; 20 Hz (the user: 'set the cap to be 70%', Dec 13 ~6:28 PM)
+BOOST_CRIT_PERIOD_MS = 100     # the bed's wave while boost_critical: square, 10 Hz
+KICK_PCT, KICK_PERIOD_MS, KICK_MS, KICK_GAP_MS = 70.0, 100, 100, 500
+
+# --- gunfire and the missile launch (13.4 #3, #6): stand-ins from the AB6's presses (P3) -----
+TRIGGER, TRIGGER_2, MISSILE_BUTTON, MODE_BUTTON = 1, 6, 2, 4      # js1 buttons
+GUN_PCT, GUN_PERIOD_MS, GUN_2_PERIOD_MS = 70.0, 100, 60
+LAUNCH_PCT, LAUNCH_PERIOD_MS, LAUNCH_MS, LAUNCH_GAP_MS = 70.0, 60, 120, 400
+KNOB_MODE = {1: "guns", 2: "missiles"}            # the resolved knob (1 to 5) -> the fire mode
+
+# --- hit (13.4 #4): warn_hit from NOMINAL to a lit word ---------------------------------------
+HIT_PCT, HIT_PERIOD_MS, HIT_MS, HIT_GAP_MS = 70.0, 40, 80, 300
+
+# --- the missile warning (13.4 #7): while warn_misl is lit, once per its gap ------------------
+WARN_PCT, WARN_PERIOD_MS, WARN_MS, WARN_GAP_MS = 70.0, 60, 60, 400
 
 # --- gear and vtol (R22, R23): once at each change into one of the four states ----------------
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
@@ -48,15 +103,16 @@ THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 70.0, 50, 100, 300    # raw
 TD_TOL = 0.15                  # m: "within" the rest height
 TD_SINK = 0.3                  # m/s: the least sink rate that bumps
 TD_SINK_FULL = 5.0             # m/s: the sink rate of the largest bump
-TD_PCT = (70.0, 70.0)          # the bump at TD_SINK and at TD_SINK_FULL, linear between (raw
-                               # 786 and 1,999)
+TD_PCT = (70.0, 70.0)          # the bump at TD_SINK and at TD_SINK_FULL, linear between: one size
+                               # since the lead set both ends to 70 (Dec 13)
 TD_ARM_M = 1.0                 # m above the rest height that arms it
-TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is the rest height
+TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is read as a rest height
 TD_HISTORY = 3                 # snapshots of sink rate looked back on
 TD_PERIOD_MS, TD_MS = 60, 120
 TD_GAP_MS = 1000               # the least gap between two bumps (G2): a radar reading that
                                # flickers between a pad and the ground beside it must not buzz
-REST_MAX_M = 50.0              # a learned height outside 0 to this is not kept (plan 5.6)
+REST_MAX_M = 20.0              # a height outside 0 to this is not kept (13.4 #10, H10: a ship
+                               # riding in a carrier read 26 to 126 m while landed)
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 # --- countermeasure (R25): a count lower by 1 to 8 -------------------------------------------
@@ -65,30 +121,52 @@ CM_GAP_MS = 150                # launches inside this count as one; also the one
 CM_MAX_DROP = 8
 CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
 
-# --- buffet (R26): q = density * speed^2 over Q_MIN, continuous; off until M3 -----------------
-Q_MIN = None
-Q_MAX = None
-BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 70.0, 70, 0.5    # at most raw 22,937 (still off: Q_MIN / Q_MAX unset)
+# --- buffet (R26, 13.4 #11): q = density * speed^2 over Q_MIN, continuous ---------------------
+Q_MIN = 2000.0                 # 13.4 (H8): a tenth of airborne readings were over 21,734
+Q_MAX = 60000.0
+BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 70.0, 70, 0.5
 
-# --- stiffness (R27, R18): an added spring while filtered G is over G0 ------------------------
-G0, G1 = 2.0, 8.0              # coefficient 0 at G0, 100 at G1, linear
-G_MAX = 12.0                   # G is clamped to 0..G_MAX first
-G_STEP_MAX = 6.0               # a larger step between two snapshots is ignored for that snapshot
-G_TAU_S = 0.3                  # then low-passed with this time constant
+# --- quantum (13.4 #12): the spool while a jump is live, the exit thump after a long one ------
+QUANTUM_PCT, QUANTUM_PERIOD_MS = 70.0, 40         # the spool: x, sine, a bed
+QUANTUM_SPOOL_S = 3.0          # the spool plays for the first this-many s of a spell
+QUANTUM_EXIT_AFTER_S = 5.0     # a spell at least this long ends with the exit thump
+QUANTUM_UNKNOWN_S = 0.5        # `jump` not known for up to this long inside a spell keeps it
+EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS = 70.0, 60, 120
+
+# --- engines (13.4 #14): on and off ----------------------------------------------------------
+ENGINES_PCT = 70.0
+ENGINES_ON_PERIOD_MS, ENGINES_ON_MS = 33, 400     # sine: the shudder (13.4's numbers)
+ENGINES_OFF_PERIOD_MS, ENGINES_OFF_MS = 50, 100   # square: the thunk
+ENGINES_GAP_MS = 1000
+
+# --- stiffness (R27, R18, 13.4 #13): an added spring while the load is over LOAD_MIN ---------
 # The springs' saturation: limits.SPRING_CAP_PCT, read when the effect runs (plan 4.7 W4), so the
 # strength setting spans the whole of it; the governor scales it by strength x master and caps it at
 # SPRING_CAP_PCT (G3). A test may patch this to a number; None means "the cap".
 STIFF_SATURATION_PCT = None
 
 
-def _periodic(effect, wave, axis, magnitude, period_ms, duration_ms, continuous, gap, why):
-    return Command(effect, SLOT[effect], "periodic", wave, axis, magnitude, period_ms,
-                   duration_ms, None, continuous, gap, why)
+def _periodic(effect, wave, axis, magnitude, period_ms, duration_ms, continuous, gap, why, rank,
+              slot=None):
+    return Command(effect, SLOT[effect] if slot is None else slot, "periodic", wave, axis,
+                   magnitude, period_ms, duration_ms, None, continuous, gap, why, rank)
+
+
+def _event(effect, wave, axis, magnitude, period_ms, duration_ms, gap, why, slot=None):
+    return _periodic(effect, wave, axis, magnitude, period_ms, duration_ms, False, gap, why, EVENT,
+                     slot)
+
+
+def _bed(effect, wave, axis, magnitude, period_ms, why, rank=BED):
+    return _periodic(effect, wave, axis, magnitude, period_ms, limits.MAX_LIFE_MS, True, None,
+                     why, rank)
 
 
 class State:
     """The effects' own small state. `rest_alt` ({class: m}) is what touchdown learned; the caller
-    may load it (`State(rest_alt=...)`) and save it (`learned()`). Everything else is memory."""
+    may load it (`State(rest_alt=...)`) and save it (`learned()`). Everything else is memory.
+    `fire_mode` ("guns", "missiles" or None) and `load` (0 to 1, or None when G is not known) are
+    read by the service for its trace."""
 
     def __init__(self, rest_alt=None):
         self.rest_alt = {}
@@ -97,6 +175,7 @@ class State:
         self.seq = None
         self.continuous = []
         self.settle_until = None
+        self.settle_count = 0          # moves by one each time the settle window starts
         self.td_landed_since = None
         self.td_armed = False
         self.td_class = None
@@ -107,6 +186,13 @@ class State:
         self.g_prev = None
         self.g_filtered = 0.0
         self.g_t = None
+        self.g_seq = None
+        self.load = None
+        self.q_start = None            # when the live quantum spell began, else None
+        self.q_unknown_since = None    # when `jump` went not known inside it
+        self.fire_mode = None
+        self.fm_knob = None            # the last resolved knob the fire mode saw
+        self.fm_settle = 0             # the settle_count it last set itself from
 
     def learn(self, cls, height):
         """Keep a rest height: a class name of [A-Za-z0-9_]{1,64} and a finite height from 0 to
@@ -123,12 +209,46 @@ class State:
         return dict(self.rest_alt)
 
 
+# --- the shared load (P5) ---------------------------------------------------------------------
+def load(inputs, state):
+    """The ship's push as a share of its own G gauge, 0 to 1, or None when G is not known; worked
+    out once per snapshot and kept in `state.load` (thrust and stiffness share it). G is clamped
+    to 0..G_MAX; a step of more than G_STEP_MAX from the previous snapshot's G is ignored for that
+    snapshot (the filter holds); then a low-pass with G_TAU_S. The first G after none only primes
+    the step rule. The scale is `g_limit` when it is G_LIMIT_MIN or more, else G_SCALE."""
+    if state.g_seq is not None and state.g_seq == inputs.seq:
+        return state.load
+    state.g_seq = inputs.seq
+    g = inputs.g_force
+    if g is None:
+        state.g_prev, state.g_filtered, state.g_t, state.load = None, 0.0, None, None
+        return None
+    g = min(max(g, 0.0), G_MAX)
+    prev, state.g_prev = state.g_prev, g
+    if prev is not None and abs(g - prev) <= G_STEP_MAX and state.g_t is not None \
+            and inputs.t > state.g_t:
+        k = 1.0 - math.exp(-(inputs.t - state.g_t) / G_TAU_S)
+        state.g_filtered += (g - state.g_filtered) * k
+    state.g_t = inputs.t
+    limit = inputs.g_limit
+    scale = limit if isinstance(limit, (int, float)) and limit >= G_LIMIT_MIN else G_SCALE
+    state.load = min(1.0, max(0.0, state.g_filtered / scale))
+    return state.load
+
+
+def _over(load_now):
+    """0 at LOAD_MIN, 1 at a load of 1.0, linear; None at or under LOAD_MIN or not known."""
+    if load_now is None or load_now <= LOAD_MIN:
+        return None
+    return min(1.0, (load_now - LOAD_MIN) / (1.0 - LOAD_MIN))
+
+
 # --- the one-shots: each records what it sees and returns a command or None -------------------
 def _change(effect, axis, now, before):
     if now is None or before is None or now == before or now not in GEAR_STATES:
         return None
-    return _periodic(effect, "square", axis, THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, False,
-                     THUNK_GAP_MS, effect + " " + now)
+    return _event(effect, "square", axis, THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS,
+                  effect + " " + now)
 
 
 def gear(inputs, previous, state):
@@ -136,12 +256,15 @@ def gear(inputs, previous, state):
 
 
 def vtol(inputs, previous, state):
-    """As gear, on axis x. A ship without VTOL reads DEPLOYED always [ref], so it never changes
-    and never fires."""
+    """As gear, on axis x. A ship without VTOL reads one word always, so it never changes and
+    never fires (H11)."""
     return _change("vtol", "x", inputs.vtol, previous.vtol if previous else None)
 
 
 def touchdown(inputs, previous, state):
+    """The learning (13.4 #10, H10): a class's rest height is the lowest altitude read after
+    TD_LEARN_S landed; a reading replaces the stored one only when it is lower, and one above
+    REST_MAX_M is not kept."""
     cls, alt, landed = inputs.vehicle_class, inputs.radar_altitude_m, inputs.landed
     if cls != state.td_class:
         state.td_class, state.td_armed, state.td_landed_since = cls, False, None
@@ -151,7 +274,9 @@ def touchdown(inputs, previous, state):
         if state.td_landed_since is None:
             state.td_landed_since = inputs.t
         if inputs.t - state.td_landed_since >= TD_LEARN_S and cls is not None and alt is not None:
-            state.learn(cls, alt)
+            known = state.rest_alt.get(cls)
+            if known is None or alt < known:
+                state.learn(cls, alt)
         state.td_armed = False
         return None
     state.td_landed_since = None
@@ -171,8 +296,8 @@ def touchdown(inputs, previous, state):
         return None
     low, high = TD_PCT
     share = (min(worst, TD_SINK_FULL) - TD_SINK) / (TD_SINK_FULL - TD_SINK)
-    return _periodic("touchdown", "square", "y", low + share * (high - low), TD_PERIOD_MS, TD_MS,
-                     False, TD_GAP_MS, "touchdown")
+    return _event("touchdown", "square", "y", low + share * (high - low), TD_PERIOD_MS, TD_MS,
+                  TD_GAP_MS, "touchdown")
 
 
 def countermeasure(inputs, previous, state):
@@ -192,16 +317,93 @@ def countermeasure(inputs, previous, state):
     state.cm_last_launch = inputs.t
     if merged:
         return None
-    return _periodic("countermeasure", "square", "y", CM_PCT, CM_PERIOD_MS, CM_MS, False,
-                     CM_GAP_MS, "countermeasure " + launched)
+    return _event("countermeasure", "square", "y", CM_PCT, CM_PERIOD_MS, CM_MS, CM_GAP_MS,
+                  "countermeasure " + launched)
+
+
+def boost_kick(inputs, previous, state):
+    """Once when boost_engaged goes from false to true (never from not known)."""
+    if previous is None or previous.boost_engaged is not False or inputs.boost_engaged is not True:
+        return None
+    return _event("boost_kick", "square", "y", KICK_PCT, KICK_PERIOD_MS, KICK_MS, KICK_GAP_MS,
+                  "boost kick", slot=BOOST_KICK_SLOT)
+
+
+def hit(inputs, previous, state):
+    """Once when warn_hit goes from NOMINAL to a lit word: not from OFF or not known, and not
+    from one lit word to another (one knock a lighting)."""
+    before = previous.warn_hit if previous is not None else None
+    if before != "NOMINAL" or inputs.warn_hit not in LIT:
+        return None
+    return _event("hit", "square", "x", HIT_PCT, HIT_PERIOD_MS, HIT_MS, HIT_GAP_MS, "hit")
+
+
+def missile_warning(inputs, previous, state):
+    """Asked at every snapshot while warn_misl is a lit word; the governor plays it once per its
+    gap. A cadence (rank 1), not an event."""
+    if inputs.warn_misl not in LIT:
+        return None
+    return _periodic("missile_warning", "square", "x", WARN_PCT, WARN_PERIOD_MS, WARN_MS, False,
+                     WARN_GAP_MS, "missile warning", CADENCE)
+
+
+def engines(inputs, previous, state):
+    """Once when power_engines goes from false to true (the shudder) and once from true to false
+    (the thunk); never from or to not known."""
+    now = inputs.power_engines
+    before = previous.power_engines if previous is not None else None
+    if before is False and now is True:
+        return _event("engines", "sine", "y", ENGINES_PCT, ENGINES_ON_PERIOD_MS, ENGINES_ON_MS,
+                      ENGINES_GAP_MS, "engines on")
+    if before is True and now is False:
+        return _event("engines", "square", "y", ENGINES_PCT, ENGINES_OFF_PERIOD_MS,
+                      ENGINES_OFF_MS, ENGINES_GAP_MS, "engines off")
+    return None
+
+
+def quantum_exit(inputs, previous, state):
+    """Keeps the quantum spell and returns the exit thump. A spell is live while `jump` is true,
+    the gear RETRACTED and `landed` false. `jump` not known (the gear and `landed` still as live)
+    for up to QUANTUM_UNKNOWN_S inside a spell does not end it; longer, the spell ends with no
+    thump (not known never fires). A spell that stops being live after at least
+    QUANTUM_EXIT_AFTER_S gives the thump, once."""
+    jump, t = inputs.jump, inputs.t
+    seated_up = inputs.gear == "RETRACTED" and inputs.landed is False
+    if state.q_start is None:
+        if jump is True and seated_up:
+            state.q_start, state.q_unknown_since = t, None
+        return None
+    if jump is True and seated_up:
+        state.q_unknown_since = None
+        return None
+    if jump is None and seated_up:
+        if state.q_unknown_since is None:
+            state.q_unknown_since = t
+        if t - state.q_unknown_since <= QUANTUM_UNKNOWN_S:
+            return None
+        state.q_start = state.q_unknown_since = None
+        return None
+    start, state.q_start, state.q_unknown_since = state.q_start, None, None
+    if t - start < QUANTUM_EXIT_AFTER_S:
+        return None
+    return _event("quantum", "square", "x", EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS, None,
+                  "quantum exit")
 
 
 # --- the continuous effects -------------------------------------------------------------------
+def thrust(inputs, state):
+    share = _over(load(inputs, state))
+    if share is None:
+        return None
+    return _bed("thrust", "sine", "x", THRUST_PCT * share, THRUST_PERIOD_MS, "thrust")
+
+
 def boost(inputs, state):
     if inputs.boost_engaged is not True:
         return None
-    return _periodic("boost", "sine", "y", BOOST_PCT, BOOST_PERIOD_MS, limits.MAX_LIFE_MS, True,
-                     None, "boost")
+    if inputs.boost_critical is True:
+        return _bed("boost", "square", "y", BOOST_PCT, BOOST_CRIT_PERIOD_MS, "boost critical")
+    return _bed("boost", "sine", "y", BOOST_PCT, BOOST_PERIOD_MS, "boost")
 
 
 def buffet(inputs, state):
@@ -221,41 +423,36 @@ def buffet(inputs, state):
     state.buffet_t = inputs.t
     if state.buffet_pct <= 0:
         return None
-    return _periodic("buffet", "sine", "x", state.buffet_pct, BUFFET_PERIOD_MS,
-                     limits.MAX_LIFE_MS, True, None, "buffet")
+    return _bed("buffet", "sine", "x", state.buffet_pct, BUFFET_PERIOD_MS, "buffet")
+
+
+def quantum_spool(inputs, state):
+    """The spool for the first QUANTUM_SPOOL_S of a live spell (quantum_exit keeps the spell)."""
+    if state.q_start is None or inputs.t - state.q_start >= QUANTUM_SPOOL_S:
+        return None
+    return _bed("quantum", "sine", "x", QUANTUM_PCT, QUANTUM_PERIOD_MS, "quantum spool")
 
 
 def stiffness(inputs, state):
-    """Two springs (x and y) while the filtered G is over G0. G is clamped to 0..G_MAX; a step of
-    more than G_STEP_MAX from the previous snapshot's G is ignored for that snapshot (the filter
-    holds); then a low-pass with G_TAU_S. The first G after none only primes the step rule. The
-    governor scales the coefficient and the saturation by strength and master, caps the
-    saturation at SPRING_CAP_PCT and limits the coefficient's slew (G3, R18)."""
-    g = inputs.g_force
-    if g is None:
-        state.g_prev, state.g_filtered, state.g_t = None, 0.0, None
+    """Two springs (x and y) while the load is over LOAD_MIN: coefficient 0 at LOAD_MIN to 100 at
+    a load of 1.0. The governor scales the coefficient and the saturation by strength and master,
+    caps the saturation at SPRING_CAP_PCT and limits the coefficient's slew (G3, R18)."""
+    share = _over(load(inputs, state))
+    if share is None:
         return []
-    g = min(max(g, 0.0), G_MAX)
-    prev, state.g_prev = state.g_prev, g
-    if prev is not None and abs(g - prev) <= G_STEP_MAX and state.g_t is not None \
-            and inputs.t > state.g_t:
-        k = 1.0 - math.exp(-(inputs.t - state.g_t) / G_TAU_S)
-        state.g_filtered += (g - state.g_filtered) * k
-    state.g_t = inputs.t
-    if state.g_filtered <= G0:
-        return []
-    coefficient = min(100.0, (state.g_filtered - G0) / (G1 - G0) * 100.0)
     saturation = limits.SPRING_CAP_PCT if STIFF_SATURATION_PCT is None else STIFF_SATURATION_PCT
     return [Command("stiffness", STIFF_SLOTS[axis], "spring", None, axis, saturation,
-                    None, limits.MAX_LIFE_MS, coefficient, True, None, "g_force")
+                    None, limits.MAX_LIFE_MS, share * 100.0, True, None, "g_force", BED)
             for axis in ("x", "y")]
 
 
-ONE_SHOTS = (gear, vtol, touchdown, countermeasure)
+# quantum_exit runs before quantum_spool (it keeps the spell the spool reads).
+ONE_SHOTS = (gear, vtol, touchdown, countermeasure, boost_kick, hit, missile_warning, engines,
+             quantum_exit)
 
 
 def _on(settings, name):
-    return settings is None or settings.effect(name).on
+    return settings is None or settings.effect(setting_name(name)).on
 
 
 def wanted(inputs, previous, state, settings=None):
@@ -270,12 +467,58 @@ def wanted(inputs, previous, state, settings=None):
     appeared = inputs.in_vehicle is True and (previous is None or previous.in_vehicle is not True)
     if appeared or inputs.entity_changed is True:
         state.settle_until = inputs.t + limits.SETTLE_S
+        state.settle_count += 1
     settling = state.settle_until is not None and inputs.t < state.settle_until
     out = []
     for fn in ONE_SHOTS:
         cmd = fn(inputs, previous, state)
         if cmd is not None and not settling and _on(settings, cmd.effect):
             out.append(cmd)
-    continuous = [boost(inputs, state), buffet(inputs, state)] + stiffness(inputs, state)
+    continuous = [thrust(inputs, state), boost(inputs, state), buffet(inputs, state),
+                  quantum_spool(inputs, state)] + stiffness(inputs, state)
     state.continuous = [c for c in continuous if c is not None and _on(settings, c.effect)]
     return out + state.continuous
+
+
+# --- the rig's stand-ins (R58, P3, P4) -------------------------------------------------------
+def _fire_mode(rig, knob, state):
+    """P4: None until the knob is seen; "guns" when the resolved knob turns to 1, "missiles" when
+    it turns to 2, None on 3 to 5; a knob not seen (None) changes nothing. When the settle window
+    starts (a new seat or ship) it is set from the knob again. Then each rising edge of js1 button
+    4 flips guns and missiles (nothing when None)."""
+    if knob is not None:
+        if knob != state.fm_knob or state.fm_settle != state.settle_count:
+            state.fire_mode = KNOB_MODE.get(knob)
+        state.fm_knob, state.fm_settle = knob, state.settle_count
+    pressed = rig.ab6_pressed if rig is not None else None
+    for button in (pressed or ()):
+        if button == MODE_BUTTON and state.fire_mode is not None:
+            state.fire_mode = "missiles" if state.fire_mode == "guns" else "guns"
+    return state.fire_mode
+
+
+def rig_wanted(rig, knob, inputs, state, settings=None):
+    """Called on every tick that has Inputs, after `wanted`, with the rig's state (a RigNow, or
+    None) and the resolved knob (1 to 5 or None). Keeps the fire mode; returns the gunfire cadence
+    while its five conditions hold (button 1 held, fire mode guns, `master` SCM, `power_weapons`
+    true, `weapons_ready` true) and a missile_launch event on a tick whose presses hold button 2
+    while the fire mode is missiles, `master` SCM and `power_weapons` true (not in the settle
+    window). Off in settings, it still tracks the fire mode."""
+    mode = _fire_mode(rig, knob, state)
+    if inputs is None or rig is None:
+        return []
+    held, pressed = rig.ab6_held, rig.ab6_pressed
+    armed = inputs.master == "SCM" and inputs.power_weapons is True
+    out = []
+    if held is not None and TRIGGER in held and mode == "guns" and armed \
+            and inputs.weapons_ready is True and _on(settings, "gunfire"):
+        second = TRIGGER_2 in held
+        out.append(_periodic("gunfire", "square", "y", GUN_PCT,
+                             GUN_2_PERIOD_MS if second else GUN_PERIOD_MS, limits.MAX_LIFE_MS,
+                             True, None, "gunfire 2" if second else "gunfire", CADENCE))
+    settling = state.settle_until is not None and inputs.t < state.settle_until
+    if pressed and MISSILE_BUTTON in pressed and mode == "missiles" and armed and not settling \
+            and _on(settings, "missile_launch"):
+        out.append(_event("missile_launch", "square", "x", LAUNCH_PCT, LAUNCH_PERIOD_MS,
+                          LAUNCH_MS, LAUNCH_GAP_MS, "missile launch"))
+    return out

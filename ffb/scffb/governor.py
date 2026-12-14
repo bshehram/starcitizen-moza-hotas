@@ -1,17 +1,21 @@
 """The governor: the gate, the caps, the rate limits and the refresh; the only caller of a Base
-(plan T693 sections 5.2 and 5.5, R5 to R9, R12, R13, R18).
+(plan T693 sections 5.2, 5.5 and 13.5, R5 to R9, R12, R13, R18, R59).
 
 `Governor.tick(inputs, age, flags, settings)` is the one function every send passes. In order:
 
-1. the effects run on every tick that has Inputs, whatever the state, so they keep recording;
+1. the effects run on every tick that has Inputs, whatever the state, so they keep recording:
+   `effects.wanted`, then `effects.rig_wanted` with `flags.rig` and the resolved knob (R58);
 2. the state: `fault` (latched) > `waiting` (a source not ready, `flags.waiting`) > `off` (the rig
-   switch when `limits.SWITCH` is set, R8, then `enabled` in settings) > `muted` (the knob, R9) >
-   `ready` with why `internal error` (G1) > `ready` (the gate, R7, with freshness, R6) > `active`;
+   switch when `limits.SWITCH` is set, R8, then `enabled` in settings) > `muted` (the knob, R9,
+   only while `limits.MUTED_DETENTS` is not empty: shipped empty since Dec 13, so the knob mutes
+   nothing and `muted` never comes) > `ready` with why `internal error` (G1) > `ready` (the gate,
+   R7, with freshness, R6) > `active`;
 3. leaving `active` by any way calls `stop_all` once, and nothing is refreshed afterwards, so the
    base ends every effect by its duration even when that call fails;
 4. in `active`: each effect's `on`, strength x master, the one-shots' least gaps, the spring's slew
-   (R18), the cap and the per-axis sum (R2, R5), the refresh of continuous effects every REFRESH_S
-   with MAX_LIFE_MS, and the budget of MAX_CMDS_PER_S calls in any second (R13);
+   (R18), the cap and the per-axis stacking (R2, R5, section 13.5), the refresh of continuous
+   effects every REFRESH_S with MAX_LIFE_MS, and the budget of MAX_CMDS_PER_S calls in any second
+   (R13);
 5. a base call that raises ends the tick's sends, `stop_all` is tried once, and the tick counts one
    fault and answers `waiting`, why `base` (G6); FAULT_LATCH ticks in a row with a fault latch
    `fault`, left by a new Governor (a restart) or by the switch seen off (R12). Nothing raises out
@@ -30,18 +34,27 @@ rig state is not readable): one held is that detent; two held, the newest wins, 
 cannot be told the knob counts as not seen; none held (between detents) keeps the last; `front`
 True when the game's window is in front; `waiting` "" when every source is ready, else the first
 that is not, one of WAITING_WHYS (any other word is answered as `base`); `error` true on a tick
-where the service's own code raised (G1).
+where the service's own code raised (G1); `rig` the rig's state (a RigNow, section 13.6) or None.
 
-The per-axis sum (plan 5.4, R5, G3) counts each live periodic effect's magnitude and a live
-spring's saturation as sent, whole, whatever its coefficient. A spring's saturation as sent is
-min(SPRING_CAP_PCT, its effect's saturation x strength x master): it follows the settings alone,
-and no other effect starting, playing or ending changes it (0 means the spring is not sent). A
-spring first starts, or rises, only on a tick when it fits beside the one-shots already playing on
-its axis; until then it waits (a one-shot lasts at most 120 ms). The periodic effects to be sent
-on an axis share what the spring and the playing one-shots leave, scaled by one factor, and the
-continuous ones are sent again with it; a one-shot already playing keeps its magnitude. Sends that
-lower a live magnitude go first, so the sum of what is live never passes HARD_CAP_PCT, between two
-sends either.
+The per-axis stacking (section 13.5, P1). On each axis the governor's cap (`cap()`: HARD_CAP_PCT,
+or the lower cap a Governor was made with) is shared in this order, each tick:
+
+1. Events (rank 0) asked this tick, by slot number. An event's room is the cap less the one-shots
+   already playing (each keeps the size it started with): it may take the spring's room. It takes
+   its size when the room holds it, the room when that is at least half its size, and is dropped
+   otherwise, never played small or late.
+2. The spring of the axis: its saturation as sent is min(SPRING_CAP_PCT, its effect's saturation x
+   strength x master), lowered to what the one-shots leave when an event needs its room (stopped,
+   or not started, when lowered under MIN_LIVE_PCT). This is the one case in which another effect
+   changes a spring's saturation; it is sent at its own again on the tick the event's record ends.
+3. Cadences (rank 1), by slot number: each takes its size, or the room left when that is at least
+   half its size; one that does not fit is not sent (a live one is stopped) and is asked again.
+4. Beds (rank 2) share what is then left by one factor.
+5. A cadence or a bed that gets less than MIN_LIVE_PCT is not sent, and stopped when live. Stops
+   and sends that lower a live size go first, so the sum live on an axis never passes the cap
+   between two sends either. On the tick a one-shot's record ends, every continuous effect and the
+   spring of its axis are due at once. Over the call budget only the one-shots are sent, fitted
+   beside everything live.
 
 The spring's coefficient (R18) moves at most STIFF_SLEW_PCT_PER_S, and one tick's step counts at
 most REFRESH_S of time, however long the tick took; a spring with no live record by the governor's
@@ -63,15 +76,19 @@ from .settings import DEFAULTS
 STATES = ("waiting", "off", "muted", "ready", "active", "fault")
 WAITING_WHYS = ("stream", "rig", "sdk file", "cockpit", "base", "base mode")
 OFF_WHYS = ("switch", "settings")
-MUTED_WHYS = ("knob on 3", "knob on 4", "knob on 5", "knob not seen")
+# No knob reason is ever given with the shipped limits (MUTED_DETENTS empty, the user's word of
+# Dec 13: the dashboard's switch is the one on/off). A test patches MUTED_DETENTS to show the mute's
+# path still works; its words are then "knob on N" and "knob not seen".
+MUTED_WHYS = ()
 READY_WHYS = ("not seated", "not pilot", "not a spaceship", "game not in front", "no fresh data",
               "internal error")
 FAULT_WHYS = ("sdk file changed", "base faults")
 GATE_KEYS = ("seated", "pilot", "spaceship", "front", "fresh")
 EPS = 1e-6
+MIN_LIVE_PCT = 1.0             # a cadence or bed given less is not sent (13.5 rule 4)
 
-Flags = namedtuple("Flags", "switch knob front waiting error",
-                   defaults=(None, None, None, "", False))
+Flags = namedtuple("Flags", "switch knob front waiting error rig",
+                   defaults=(None, None, None, "", False, None))
 
 # One command as it was sent (for the effect log): the final magnitude, after every scaling.
 Sent = namedtuple("Sent", "t effect slot kind wave axis magnitude period_ms duration_ms "
@@ -85,6 +102,27 @@ Result = namedtuple("Result", "state why switch knob muted gate sent stops stop_
                               "fault playing")
 
 _Live = namedtuple("_Live", "effect axis magnitude continuous end last_send")
+
+
+def _rank(cmd):
+    """A Command's rank (0 event, 1 cadence, 2 bed); one made without a rank is an event when it
+    is a one-shot and a bed when it is continuous."""
+    rank = getattr(cmd, "rank", None)
+    if isinstance(rank, int) and not isinstance(rank, bool) and rank in (0, 1, 2):
+        return rank
+    return 2 if cmd.continuous else 0
+
+
+def _fit(size, room):
+    """Rules 1 and 3 of section 13.5: the size when the room holds it, the room when that is at
+    least half the size, else 0."""
+    if size <= 0:
+        return 0.0
+    if size <= room:
+        return size
+    if room > 0 and (size <= room + EPS or room >= size / 2.0 - EPS):
+        return room
+    return 0.0
 
 
 def _unit(pct):
@@ -101,11 +139,13 @@ def _amount(value):
 
 
 class Governor:
-    def __init__(self, base, clock, state=None, wanted=None):
+    def __init__(self, base, clock, state=None, wanted=None, rig_wanted=None, cap=None):
         self.base = base
         self.clock = clock
         self.effects_state = state if state is not None else effects.State()
         self._wanted = wanted if wanted is not None else effects.wanted
+        self._rig_wanted = rig_wanted if rig_wanted is not None else effects.rig_wanted
+        self._own_cap = cap         # rule 5 of section 13.5: used only when lower than the limit
         self._previous = None
         self._live = {}             # slot -> _Live, what the governor sent and believes live
         self._coef = {}             # spring slot -> its slewed coefficient
@@ -129,6 +169,20 @@ class Governor:
 
     def info(self):
         return self.base.info()
+
+    def torque(self):
+        """The base's torque reading per axis (a read, section 13.6), passed through."""
+        return self.base.torque()
+
+    def cap(self):
+        """The cap shared on each axis: limits.HARD_CAP_PCT, read at use, or the cap this Governor
+        was made with when that is a finite number under it (13.5 rule 5)."""
+        cap = limits.HARD_CAP_PCT
+        own = self._own_cap
+        if isinstance(own, (int, float)) and not isinstance(own, bool) and math.isfinite(own) \
+                and own < cap:
+            return max(0.0, float(own))
+        return cap
 
     def close(self):
         """Close the base (it stops everything first); drops every record. Never raises: False
@@ -184,6 +238,15 @@ class Governor:
         if self._latched and not switch_on:
             self._latched, self._fault_run = False, 0
         self._resolve_knob(flags.knob)
+        if inputs is not None:
+            try:                                     # the rig's stand-ins and the fire mode (R58)
+                cmds += list(self._rig_wanted(getattr(flags, "rig", None),
+                                              None if self._knob is None else self._knob - 16,
+                                              inputs, self.effects_state, settings))
+            except Exception as exc:                 # as an effect raising: nothing is sent
+                self._log["error"] = type(exc).__name__
+                self._log["internal"] = True
+                cmds = []
         gate, gate_why = self._gate(inputs, age, flags)
         muted_why = self._muted_why()
         if self._latched:
@@ -297,6 +360,8 @@ class Governor:
         """Send what this tick asks for; False when a base call raised."""
         # Records that ended go first, and a spring with no live record starts again from
         # coefficient 0 (R18): never sent, stopped, or lapsed after its refreshes were skipped.
+        # An axis where a one-shot's record ended has everything due at once (13.5 rule 4).
+        ended = {r.axis for r in self._live.values() if r.end <= now and not r.continuous}
         for slot in [s for s, r in self._live.items() if r.end <= now]:
             del self._live[slot]
         for slot in [s for s in self._coef if s not in self._live]:
@@ -305,7 +370,7 @@ class Governor:
         master = _unit(getattr(settings, "master", 0))
         periodic, springs = {}, {}
         for cmd in cmds:
-            es = settings.effect(cmd.effect)
+            es = settings.effect(effects.setting_name(cmd.effect))
             if not es.on:
                 continue
             scale = _unit(es.strength) * master
@@ -316,7 +381,7 @@ class Governor:
                 last = self._last_fire.get(cmd.effect)
                 if last is not None and now - last < cmd.min_gap_ms / 1000.0 - EPS:
                     continue
-            periodic[cmd.slot] = (cmd, cmd.magnitude * scale)
+            periodic[cmd.slot] = (cmd, _amount(cmd.magnitude) * scale)
         # The spring's coefficient moves toward its target at most STIFF_SLEW_PCT_PER_S (R18),
         # down too: an effect that stops asking slews to 0 and is then stopped. One tick's step
         # counts at most REFRESH_S of time, however long the tick took.
@@ -351,65 +416,96 @@ class Governor:
                     now, axis, {s: v for s, v in shots.items() if v[0].axis == axis},
                     {s: v for s, v in cont.items() if v[0].axis == axis},
                     {s: (self._spring[s], w) for s, w in want_sat.items()
-                     if self._spring[s].axis == axis}):
+                     if self._spring[s].axis == axis}, axis in ended):
                 return False
         return True
 
-    def _send_axis(self, now, axis, shots, cont, springs):
-        """One axis's sends (plan 5.4, G3). `shots` and `cont` are {slot: (cmd, magnitude)} of the
-        periodic effects, `springs` {slot: (cmd, its saturation as sent)}.
-
-        1. `playing`: what is live on the axis and is none of these (the one-shots already
-           playing, and a continuous effect whose stop waits for the budget), whole.
-        2. A spring's saturation: the one wanted when it is no higher than the live one, or when
-           it fits beside `playing` (and the springs before it); else the live one, and a spring
-           that is not live waits, unsent.
-        3. The periodic effects to be sent share what is left by one factor; the springs are
-           never scaled by it.
-        4. Sends that lower a live magnitude go first, then the rest (a spring that starts or
-           rises after the periodic effects were lowered)."""
-        playing = sum(r.magnitude for s, r in self._live.items() if r.axis == axis
-                      and s not in shots and s not in cont and s not in springs)
-        use, send_springs = {}, {}
+    def _plan(self, cap, fixed, shots, cont, springs):
+        """Section 13.5's rules 1 to 4 on one axis: {slot: (cmd, size)} of the one-shots to play,
+        and {slot: (cmd, size)} of the springs and of the continuous effects (0: not sent, and
+        stopped when live). `fixed` is what stays live untouched (the one-shots playing)."""
+        taken, play, keep = fixed, {}, {}
+        for slot in sorted(s for s, v in shots.items() if _rank(v[0]) == 0):
+            cmd, size = shots[slot]
+            got = _fit(min(size, cap), cap - taken)
+            if got > 0:
+                play[slot], taken = (cmd, got), taken + got
         for slot in sorted(springs):
             cmd, want = springs[slot]
-            rec = self._live.get(slot)
-            live = rec.magnitude if rec is not None and rec.axis == axis else 0.0
-            if want <= live + EPS or playing + sum(use.values()) + want <= limits.HARD_CAP_PCT + EPS:
-                use[slot] = want
-            elif live > 0:
-                use[slot] = live
-            else:
-                continue                             # it waits: a one-shot lasts at most 120 ms
-            if rec is None or self._due(now, slot) or abs(use[slot] - live) > EPS:
-                send_springs[slot] = (cmd, use[slot])
-        if not shots and not send_springs and not any(self._due(now, s) for s in cont):
+            want = min(want, cap)
+            got = min(want, max(0.0, cap - taken))
+            if got < want - EPS and got < MIN_LIVE_PCT:
+                got = 0.0
+            keep[slot], taken = (cmd, got), taken + got
+        cadences = {s: v for s, v in list(shots.items()) + list(cont.items()) if _rank(v[0]) == 1}
+        for slot in sorted(cadences):
+            cmd, size = cadences[slot]
+            got = _fit(min(size, cap), cap - taken)
+            if got < MIN_LIVE_PCT:
+                got = 0.0
+            if cmd.continuous:
+                keep[slot] = (cmd, got)
+            elif got > 0:
+                play[slot] = (cmd, got)
+            taken += got
+        beds = {s: v for s, v in cont.items() if _rank(v[0]) == 2}
+        total = sum(min(size, cap) for _c, size in beds.values())
+        room = max(0.0, cap - taken)
+        factor = 1.0 if total <= room else room / total * (1.0 - 1e-12)
+        for slot, (cmd, size) in beds.items():
+            got = min(size, cap) * factor
+            keep[slot] = (cmd, got if got >= MIN_LIVE_PCT else 0.0)
+        return play, keep
+
+    def _send_axis(self, now, axis, shots, cont, springs, ended):
+        """One axis's sends (section 13.5). `shots` and `cont` are {slot: (cmd, size)} of the
+        one-shots and the continuous periodic effects asked for, `springs` {slot: (cmd, its
+        saturation as sent)}; `ended` is true when a one-shot's record of this axis ended this
+        tick. Everything live that is not asked for again this tick (a one-shot playing, a
+        continuous effect whose stop waits for the budget) stays at its size."""
+        cap = self.cap()
+        live = {s: r for s, r in self._live.items() if r.axis == axis}
+        asked = set(cont) | set(springs)
+        fixed = sum(r.magnitude for s, r in live.items() if not r.continuous or s not in asked)
+        play, keep = self._plan(cap, fixed, shots, cont, springs)
+        acts = [(cmd, size) for cmd, size in play.values()]
+        stops = []
+        for slot, (cmd, size) in keep.items():
+            rec = live.get(slot)
+            have = rec.magnitude if rec is not None else 0.0
+            if size <= 0:
+                if rec is not None:
+                    stops.append(slot)
+            elif rec is None or self._due(now, slot) or abs(size - have) > EPS:
+                acts.append((cmd, size))
+        if not acts and not stops:
             return True
-        group = dict(cont)
-        group.update(shots)
+        # A continuous effect whose own size drifted (thrust's load, the buffet's low-pass) waits
+        # for its refresh, unless something else on the axis is sent now: then every size that
+        # differs goes out together, lowered ones first.
+        if not play and not stops and not ended and all(
+                cmd.kind != "spring" and cmd.slot in live and not self._due(now, cmd.slot)
+                for cmd, _size in acts):
+            return True
         room = self._budget(now)
-        if len(group) + len(send_springs) > room:   # over the budget: refreshes are skipped
-            self._skip(len(cont) + len(send_springs))
-            group, send_springs = dict(shots), {}
-            if not group or len(group) > room:
-                self._skip(len(group))
+        if len(acts) + len(stops) > room:            # over the budget: only the one-shots
+            refreshes = len(acts) + len(stops) - len(play)
+            whole = sum(r.magnitude for r in live.values())
+            play, _keep = self._plan(cap, whole, shots, {}, {})
+            self._skip(refreshes)
+            if not play or len(play) > room:
+                self._skip(len(play))
                 return True
-        # What stays live unsent (a spring at its live saturation, a skipped refresh, a one-shot
-        # playing) is fixed; the springs sent take their saturation whole.
-        fixed = sum(r.magnitude for s, r in self._live.items() if r.axis == axis
-                    and s not in group and s not in send_springs)
-        fixed += sum(saturation for _c, saturation in send_springs.values())
-        total = sum(m for _c, m in group.values())
-        factor = 1.0
-        if total > 0 and fixed + total > limits.HARD_CAP_PCT:
-            factor = max(0.0, (limits.HARD_CAP_PCT - fixed) / total) * (1.0 - 1e-12)
-        sends = [(cmd, min(magnitude * factor, limits.HARD_CAP_PCT))
-                 for cmd, magnitude in group.values()]
-        sends += list(send_springs.values())         # never x factor (G3)
-        sends.sort(key=lambda cm: cm[1] - (
-            self._live[cm[0].slot].magnitude if cm[0].slot in self._live else 0.0))
-        for cmd, magnitude in sends:
-            if not self._play(now, cmd, magnitude):
+            acts, stops = list(play.values()), []
+        order = [(-live[s].magnitude, None, s) for s in stops]
+        order += [(size - (live[cmd.slot].magnitude if cmd.slot in live else 0.0), (cmd, size),
+                   cmd.slot) for cmd, size in acts]
+        order.sort(key=lambda a: a[0])
+        for _delta, act, slot in order:
+            if act is None:
+                if not self._stop(now, slot):
+                    return False
+            elif not self._play(now, act[0], act[1]):
                 return False
         return True
 
