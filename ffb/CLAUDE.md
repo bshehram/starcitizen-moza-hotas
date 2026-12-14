@@ -164,16 +164,19 @@ class), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log` and
 Outside the repo: the hold, `%LOCALAPPDATA%\scffb\hold.lock` with its note `hold.json`. Nothing
 personal is written in any of them.
 
-## What is open (2026-12-13, about 8:50 PM)
+## What is open (2026-12-14, about 12:20 AM)
 
-1. **Not flown at today's sizes or with the 33.** The flights F1 to F4 of plan §13.8, read with
-   `python ffb/scffb.py flight`, then the tuning rounds of §13.9 for every effect.
+1. **Not flown at today's sizes, with the 33, or after tuning.** Rounds 2 and 3 of plan §13.9 are
+   the user's flights (F1 to F4 of §13.8), read with `python ffb/scffb.py flight` on the service's
+   trace: the logon task starts the service without `--trace`, so for a flight to be read, start it
+   with `pythonw ffb\scffb.py run --background --trace` from a clean `main` tree (changing the task
+   itself is a Windows setting: ask the user).
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82, the user's
    question).
-3. **The hold:** reviewed (T748), passed and fixed; HOLD-B and K3c done; a reader beside a playing sender shown harmless by `reader` (J6) on the base, one run (10:43 PM).
-4. **E7c:** `flight.py` judges the thirteen of §13.16 (T751), and the bench's `periodic`, `bursts`
-   and `effects` lists hold them (T754). Left: K5 and K6 on the rig, after tuning round 0 (T755).
-5. **`install` reads nothing back after `/Create`** and has no fallback when the scheduler refuses
-   (T1's note). Since Dec 13, 9:10 PM, `status` with no service running also prints whether the
-   logon task is installed (`service.task_word`: installed, not installed, or not known when the
-   scheduler could not be asked, as under the tests' fence).
+3. **Watch in the first flights** (each [verify] in plan §13.19 to §13.21): `ping` at 100 ms on a
+   held stick (J3); `gunfire` stage 1 and `boost critical` at the stick's edge; AP1's 0.2 s
+   against an airborne power-off; two continuous-spell cases `flight` cannot see (a bed near its
+   1 % floor stopped by shared room, one the call budget skipped).
+4. **`install` reads nothing back after `/Create`** and has no fallback when the scheduler refuses
+   (T1's note). `status` with no service running prints whether the logon task is installed
+   (`service.task_word`).
