@@ -755,12 +755,12 @@ class KeysNoneDrawAsMain(unittest.TestCase):
                         self.assertEqual(self.drawing(self.new, view, frame, m), old)
 
 
+@browser_gate.real_browser
 class KeysFromTheService(unittest.TestCase):
     """The service's `controls.keys` reaches the page as the payload says (stage K4)."""
 
     @unittest.skipUnless((HERE.parent / "scdash" / "keys.py").exists(), "the service's keys (stage K4, scdash/keys.py) are not built yet")
     @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
-    @browser_gate.real_browser
     def test_the_service_s_keys_are_drawn(self):
         edge = T.Edge(T.find_edge())
         self.addCleanup(edge.close)
