@@ -78,7 +78,8 @@ is then that path) or of `MOZA.xml`'s comments the lists rest on, `ref` = where 
 Targeting", "reference/ISSUES.md item 20"; for `MOZA.xml` a phrase of its comment). The test
 checks that each occurs exactly once in its file (in `CLAUDE.md` and `ISSUES.md` together), in
 that place, as whole sentences. `note` (string or absent) is present on every map with an unknown cell and says why it is
-unknown. Unknown today: `spaceship_hud` (star map), `spaceship_docking`, `spaceship_radar` (ping)
+unknown. Unknown today: `spaceship_hud` (star map), `spaceship_docking`, `spaceship_radar` (ping),
+`turret_movement` (taken to be live only inside a turret, a state the data does not have)
 and `spaceship_quantum` in every mode (engaging the quantum drive needs NAV master mode, where
 weapons are offline, and these modes are operator modes; the data has no master modes), and the two
 targeting maps in missile and scan mode (the docs conflict).
