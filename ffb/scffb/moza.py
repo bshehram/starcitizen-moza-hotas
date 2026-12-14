@@ -156,8 +156,8 @@ RAW_CEILING = 24576     # 75 % of full torque, the user's "full hard raw 24,576"
 SATURATION_CEILING = 8192
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
-# THE BENCH'S OWN RAW CEILINGS FOR A SPRING (plan 13.22.4 G7, R120): `BenchBase.spring_raw` alone is
-# held to them, never `raw()` and never MozaBase. The `grip` step sends saturations above raw 2,500
+# THE BENCH'S OWN RAW CEILINGS FOR A SPRING (plan 13.22.4 G7, R120): `BenchBase.spring_raw` and
+# `damper_raw` alone are held to them, never `raw()` and never MozaBase. The `grip` step sends saturations above raw 2,500
 # (to a true quarter of torque at a saturation's unit of 32767 or 65535) before that unit is in the
 # constants, each only as the hold's own readings allow (plan 13.22.5), and `coef` coefficients above
 # raw 10,000. The service's ceilings above do not move with them (stage G-B moved SATURATION_CEILING
@@ -1054,3 +1054,25 @@ class BenchBase(MozaBase):
                   enable,                                # enableAxis (uint8)
                   dx, dy]                                # directionX, directionY: angle * 100 (U7)
         self._play(slot, "spring", CMD_CONDITION, fields)
+
+    def damper_raw(self, slot, axis, coefficient, saturation, duration_ms):
+        """A damper on one axis with its `coefficient` and `saturation` as MOZA's RAW integers, both
+        signs equal, no dead band, the base's own center: `damper` with MOZA's Damper type (guide
+        section 3, type 9) on `spring_raw`'s raw path (the lead's ruling A2 on stage G-B, Dec 14).
+        The bench's hands-off `damper` step sends through it so that G-B's measured scale
+        (FULL_SCALE["saturation"] 32767) does not move the raw it was benched and reviewed with
+        (R52, R62). Held to the same refusals as `spring_raw` (_check_spring_raw, the bench's own
+        ceilings) before any DLL call; MozaBase has none. Its arguments are named as test_hold.py's
+        table names them (a reader is refused at the send)."""
+        self._check_spring_raw(slot, axis, coefficient, saturation, duration_ms)
+        enable, dx, dy = AXIS_FIELDS[axis]
+        fields = [slot,                                  # effectBlockIndex
+                  0,                                     # parameterBlockOffset
+                  0,                                     # centerPointOffset: the base's own center
+                  coefficient, coefficient,              # positiveCoefficient, negativeCoefficient
+                  saturation, saturation,                # positiveSaturation, negativeSaturation
+                  0,                                     # deadBand
+                  int(round(duration_ms)),               # duration, ms
+                  enable,                                # enableAxis (uint8)
+                  dx, dy]                                # directionX, directionY: angle * 100 (U7)
+        self._play(slot, "damper", CMD_CONDITION, fields)

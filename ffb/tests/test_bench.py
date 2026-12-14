@@ -1142,6 +1142,11 @@ class LaterSteps(Tmp):
                 continue
             limit = {"constant": 11.0, "periodic": 7.5}.get(c.method, 10.0)
             self.assertLessEqual(size, limit + 1e-9, c)
+        # The damper step's raw damper (the lead's ruling A2 on stage G-B): its 10 % in the counted
+        # unit of 10000, raw 1,000, whatever the saturation scale.
+        for c in self.calls():
+            if c.method == "damper_raw" and c.outcome == "ok":
+                self.assertLessEqual(c.args[3], 1000, c)
 
     def test_3_from_smoke_runs_the_eleven_under_the_gate(self):
         self.scale_record()
@@ -1486,8 +1491,59 @@ class LaterSteps(Tmp):
         self.assertTrue(r["without"]["return"]["back"] and r["with"]["return"]["back"])
         self.assertEqual({c.args[2] for c in self.sent() if c.method == "constant"},
                          {bench.DAMPER_PUSH})
-        self.assertEqual({c.args[3] for c in self.sent() if c.method == "damper"},
-                         {bench.DAMPER_SATURATION})
+        # Since the lead's ruling A2 on stage G-B the damper goes raw, twice (100 ms before the push
+        # and again after it), its 100 % and 10 % in the counted unit of 10000; none through raw().
+        self.assertEqual([c.args for c in self.calls() if c.method == "damper_raw" and c.outcome == "ok"],
+                         [(bench.SLOT_SPRING, "y", 10000, 1000, limits.MAX_LIFE_MS)] * 2)
+        self.assertEqual([c for c in self.calls() if c.method == "damper"], [])
+        self.assertEqual((bench.DAMPER_COEFFICIENT, bench.DAMPER_SATURATION), (100, 10.0))
+
+    def test_A2_the_damper_steps_raws_do_not_follow_the_saturation_scale(self):
+        """The lead's ruling A2 on stage G-B (R52, R62): the hands-off `damper` step sends the same
+        raws whether FULL_SCALE["saturation"] is the convention's 10000 or the measured 32767."""
+        got = {}
+        for scale in (10000, 32767):
+            with mock.patch.dict(moza.FULL_SCALE, {"saturation": scale}):
+                self.record("bench-g.json", PASSED)
+                b = self.bench()
+                mark = len(self.calls())
+                self.assertEqual(b.run(("damper",)), bench.EXIT_OK, self.said)
+                calls = self.calls()[mark:]
+                got[scale] = [c.args for c in calls if c.method == "damper_raw" and c.outcome == "ok"]
+                self.assertEqual([c for c in calls if c.method == "damper"], [], scale)
+        self.assertEqual(len(got[10000]), 2)
+        self.assertEqual(got[10000], got[32767])
+        self.assertEqual({a[2:4] for a in got[32767]}, {(10000, 1000)})
+        self.assertEqual((bench.DAMPER_COEFFICIENT_RAW, bench.DAMPER_SATURATION_RAW), (10000, 1000))
+
+    def test_A2_a_raw_damper_the_bench_refuses_stops_the_step_with_nothing_sent(self):
+        for name, value in (("DAMPER_SATURATION_RAW", moza.BENCH_SATURATION_CEILING + 1),
+                            ("DAMPER_SATURATION_RAW", 1000.0),
+                            ("DAMPER_COEFFICIENT_RAW", moza.BENCH_COEFFICIENT_CEILING + 1)):
+            with self.subTest(name=name, value=value), mock.patch.object(bench, name, value):
+                self.record("bench-g.json", PASSED)
+                b = self.bench()
+                self.assertEqual(b.run(("damper",)), bench.EXIT_FAIL)
+                self.assertIn("Refused", self.result()["stopped"])
+                self.assertEqual([c for c in self.calls()
+                                  if c.method in EFFECTS + ("damper_raw", "spring_raw")], [])
+
+    def test_A2_the_raw_damper_counts_its_percent_in_the_unit_of_10000(self):
+        """The bench's sender counts a raw damper as its raw saturation / 100 in the per-axis sum
+        (raw 1,000 counts 10, as the damper step's 10 % did before G-B), and refuses before counting
+        or sending what _check_spring_raw refuses."""
+        b = self.bench()
+        b.open()
+        b.damper_raw(bench.SLOT_SPRING, "y", 10000, 1000, 500)
+        with self.assertRaises(bench.BenchStop):
+            b.constant(bench.SLOT_A, "y", limits.HARD_CAP_PCT - 9.5, 300)       # 10 + 65.5 > 75
+        b.constant(bench.SLOT_A, "y", limits.HARD_CAP_PCT - 10, 300)            # 10 + 65 = 75
+        for bad in ("1000", None, 1000.0, True, -1, moza.BENCH_SATURATION_CEILING + 1):
+            with self.subTest(bad=bad), self.assertRaises(base.Refused):
+                b.damper_raw(bench.SLOT_SPRING, "x", 10000, bad, 300)
+        self.assertEqual([c.method for c in self.bases[0].calls
+                          if c.method in EFFECTS + ("damper_raw",) and c.outcome == "ok"],
+                         ["damper_raw", "constant"])
 
 
 class FullSet(Tmp):
@@ -1774,7 +1830,8 @@ class Cap75(Tmp):
         self.assertEqual(b.run(("scale",)), bench.EXIT_OK, self.said)
         b = self.bench(out="bench-l.json")
         self.assertEqual(b.run(("periodic", "bursts", "push", "damper")), bench.EXIT_OK, self.said)
-        return [(c.method, c.args) for c in self.calls() if c.method in EFFECTS and c.outcome == "ok"]
+        return [(c.method, c.args) for c in self.calls()
+                if c.method in EFFECTS + ("damper_raw",) and c.outcome == "ok"]
 
     def test_7_the_later_steps_do_not_move_with_the_cap(self):
         b = self.bench(out="bench-s.json")
@@ -1784,7 +1841,9 @@ class Cap75(Tmp):
         sent = [c for c in self.calls() if c.method in EFFECTS and c.outcome == "ok"]
         self.assertLessEqual(max(abs(c.args[2]) for c in sent if c.method == "constant"), 11.0)
         self.assertLessEqual(max(c.args[3] for c in sent if c.method == "periodic"), 7.5)
-        self.assertLessEqual(max(c.args[3] for c in sent if c.method == "damper"), 10.0)
+        dampers = [c for c in self.calls() if c.method == "damper_raw" and c.outcome == "ok"]
+        self.assertEqual({c.args[2:4] for c in dampers}, {(10000, 1000)})    # A2: raw, 10 %
+        self.assertEqual([c for c in sent if c.method == "damper"], [])
         self.assertLessEqual(max(moza.raw("saturation", c.args[3]) for c in sent
                                  if c.method == "spring"), 2500)             # R62
         r = self.result()["steps"]
@@ -1819,6 +1878,11 @@ class Helpers(unittest.TestCase):
                 fb.constant(*bad)
         with self.assertRaises(base.Refused):
             fb.damper(1, "y", 50, cap + 0.5, 300)
+        for bad in ((1, "y", 10000, moza.BENCH_SATURATION_CEILING + 1, 300), (1, "y", 10000, 1000.0, 300),
+                    (1, "y", moza.BENCH_COEFFICIENT_CEILING + 1, 1000, 300), (1, "y", 10000, 1000, limits.MAX_LIFE_MS + 1)):
+            with self.assertRaises(base.Refused):              # BenchBase.damper_raw's (A2)
+                fb.damper_raw(*bad)
+        self.assertEqual([c for c in fb.calls if c.method == "damper_raw" and c.outcome == "ok"], [])
 
     def test_equivalent_push(self):
         curve = [(0, 0.0), (5, 1.0), (10, 2.0), (15, 3.0)]

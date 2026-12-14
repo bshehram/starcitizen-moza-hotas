@@ -353,8 +353,13 @@ SPRING_CLIP = 0.6               # percent of torque, two HID steps: a saturation
 UNIT_BANDS = (("10000", 8000, 12000), ("32767", 26000, 40000), ("65535", 52000, 80000))
 SPRING_LEAD_S = 0.1             # the push starts 100 ms after the spring
 GUARD_TIMES, GUARD_FLOOR = 1.1, 0.002   # the guard: over 1.1 x the baseline AND 0.2 % of travel more
-# The damper step (Z8): a push of 11 % with and without a damper of saturation 10 % (of torque).
+# The damper step (Z8): a push of 11 % with and without a damper of coefficient 100 % and saturation
+# 10 % in the counted unit of 10000. The raws the step sends (the lead's ruling A2 on stage G-B, Dec
+# 14), through the bench's raw damper (`damper_raw`), as the spring step's SPRING_SATURATION_RAWS:
+# raw 10,000 and 1,000 whatever FULL_SCALE["saturation"] holds (at the measured 32767 raw 1,000 is
+# 3.1 % of full torque), the raws that were benched and reviewed (R52, R62).
 DAMPER_PUSH, DAMPER_COEFFICIENT, DAMPER_SATURATION = 11.0, 100, 10.0
+DAMPER_COEFFICIENT_RAW, DAMPER_SATURATION_RAW = 10000, 1000
 
 # The `grip` step (plan 13.22, R113 to R120, R123 to R125): HANDS ON, run only by name. The user holds
 # the stick at the end of its travel, one direction per axis (GRIP_MOVES' order), while a spring (the
@@ -1120,6 +1125,16 @@ class FakeBenchBase(base.FakeBase):
                     lambda: base.check_command("spring", slot, axis, saturation, None, duration_ms,
                                                coefficient=coefficient))
 
+    def damper_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms):
+        """BenchBase.damper_raw's stand-in (the lead's ruling A2 on stage G-B): its refusals
+        (_check_spring_raw's), then a live effect of kind "damper_raw" whose magnitude is the raw
+        saturation and coefficient the raw coefficient. Like `damper`, it moves no fake stick."""
+        from .moza import BenchBase
+        self._extra("damper_raw", (slot, axis, raw_coefficient, raw_saturation, duration_ms), slot,
+                    axis, raw_saturation, duration_ms, raw_coefficient,
+                    lambda: BenchBase._check_spring_raw(slot, axis, raw_coefficient, raw_saturation,
+                                                       duration_ms))
+
     def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms, center=0):
         """BenchBase.spring_raw's stand-in (plan 13.22.4 G7): its refusals, then a live effect of
         kind "spring_raw" whose magnitude is the raw saturation and coefficient the raw coefficient.
@@ -1727,6 +1742,18 @@ class Bench:
     def damper(self, slot, axis, coefficient, saturation, duration_ms):
         self._send(slot, axis, abs(saturation), duration_ms,
                    lambda: self.base.damper(slot, axis, coefficient, saturation, duration_ms))
+
+    def damper_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms):
+        """A raw damper (the lead's ruling A2 on stage G-B), counted in the per-axis sum as the
+        `damper` step counted its damper before G-B: the raw saturation's percent in the counted
+        unit of 10000 (raw 1,000 counts 10). That is the smallest unit of UNIT_BANDS, so the count
+        is at least the damper's share of torque at any unit the bench can find (3.1 % at 32767).
+        Its refusals (_check_spring_raw's) come first: a refused damper is neither counted nor sent."""
+        from .moza import BenchBase
+        BenchBase._check_spring_raw(slot, axis, raw_coefficient, raw_saturation, duration_ms)
+        self._send(slot, axis, raw_saturation / 100.0, duration_ms,
+                   lambda: self.base.damper_raw(slot, axis, raw_coefficient, raw_saturation,
+                                                duration_ms))
 
     def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms, center=0):
         """A raw spring (plan 13.22.4 G7), counted as limits.SPRING_CAP_PCT in the per-axis sum
@@ -3470,22 +3497,27 @@ class Bench:
 
     def step_damper(self):
         """Plan 4.10 Z8, 4.11 C8: a push of DAMPER_PUSH % of torque on y without and with an SDK
-        damper of saturation DAMPER_SATURATION %; the two return records are the result, no rule
-        but the return."""
+        damper of saturation DAMPER_SATURATION % in the counted unit of 10000, sent as the fixed raws
+        DAMPER_COEFFICIENT_RAW and DAMPER_SATURATION_RAW through the raw damper whatever
+        FULL_SCALE["saturation"] holds (the lead's ruling A2 on stage G-B); the two return records
+        are the result, no rule but the return."""
+        from .moza import BenchBase
         size = push_size(DAMPER_PUSH)
+        BenchBase._check_spring_raw(SLOT_SPRING, "y", DAMPER_COEFFICIENT_RAW,    # Refused: nothing
+                                    DAMPER_SATURATION_RAW, limits.MAX_LIFE_MS)   # sent
         self.open()
         rest = self.measure_torque_rest()
         out = {"torque_rest": self._rest_record(rest), "failed": []}
         for label, damper in (("without", False), ("with", True)):
             self.wait_still()
             if damper:
-                self.damper(SLOT_SPRING, "y", DAMPER_COEFFICIENT, DAMPER_SATURATION,
-                            limits.MAX_LIFE_MS)
+                self.damper_raw(SLOT_SPRING, "y", DAMPER_COEFFICIENT_RAW, DAMPER_SATURATION_RAW,
+                                limits.MAX_LIFE_MS)
                 self.hold(SPRING_LEAD_S)
             p = self.push(size, "y", still=False)
             if damper:                              # live through the return
-                self.damper(SLOT_SPRING, "y", DAMPER_COEFFICIENT, DAMPER_SATURATION,
-                            limits.MAX_LIFE_MS)
+                self.damper_raw(SLOT_SPRING, "y", DAMPER_COEFFICIENT_RAW, DAMPER_SATURATION_RAW,
+                                limits.MAX_LIFE_MS)
             ret = self._return("y", self.clock())
             out[label] = {"peak_pct": _pct(p["peak"] or 0.0), "end_pct": _pct(p["end"] or 0.0),
                           "return": ret}

@@ -266,9 +266,9 @@ personal is written in any of them.
 2. **`stiffness` plays since stage G-B (Dec 14), not flown.** Open: (a) **R137, the lead's check:**
    when the hands-off `offset` step (K7a) passes, its unit must equal `grip`'s (32767, K7 of 2:13
    PM); if they differ, `SPRING_CONFIRMED` goes back to `None` and both records go to an Architect.
-   (b) The `damper` step still sends `DAMPER_SATURATION` 10 % through `raw()`, now raw 3,277 at the
-   new scale (was 1,000): the lead's ruling (A2) is `BenchBase.damper_raw` and the step sending raw
-   1,000, not yet built (`test_bench.FullSet.test_R62` fails until then). (c) G-C only if plan
+   (b) Since T816 (the lead's ruling A2) the `damper` step sends the fixed raws 10,000 and 1,000
+   (`DAMPER_COEFFICIENT_RAW`, `DAMPER_SATURATION_RAW`) through `BenchBase.damper_raw`, whatever the
+   saturation scale; `test_bench.FullSet.test_R62` passes unchanged. (c) G-C only if plan
    §13.22.9's second row holds. History: the user
    chose, on Dec 14 about 6:05 AM, to measure the unit hands on (plan Q-S, R82). The user
    chose, on Dec 14 about 6:05 AM, to measure it hands on (plan Q-S): planned as plan §13.22; its

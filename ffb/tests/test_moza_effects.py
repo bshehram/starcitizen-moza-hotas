@@ -806,5 +806,46 @@ class RawSpringCenter(Effects):
         self.assertEqual(sent[0][2], 0)
 
 
+class RawDamper(Effects):
+    """The lead's ruling A2 on stage G-B (R52, R62): BenchBase.damper_raw, the bench's raw damper
+    for its hands-off `damper` step. MOZA's Damper type with the raws as given, whatever
+    FULL_SCALE["saturation"] holds; spring_raw's refusals before any DLL call; MozaBase has none."""
+
+    def test_A2_the_damper_type_and_the_raws_as_given_whatever_the_scale(self):
+        for scale in (10000, 32767):
+            with self.subTest(scale=scale), mock.patch.dict(moza.FULL_SCALE, {"saturation": scale}):
+                b = self.opened(moza.BenchBase)
+                n = len(self.lib.sent)
+                b.damper_raw(8, "y", 10000, 1000, 400)
+                b.damper_raw(8, "x", moza.BENCH_COEFFICIENT_CEILING, moza.BENCH_SATURATION_CEILING, 500)
+                self.assertEqual(
+                    [s for s in self.lib.sent[n:] if s[0] in (moza.CMD_NEW, moza.CMD_CONDITION)],
+                    [(moza.CMD_NEW, [9, 8], True),                       # MOZA's Damper, type 9
+                     (moza.CMD_CONDITION, [8, 0, 0, 10000, 10000, 1000, 1000, 0, 400,
+                                           *moza.AXIS_FIELDS["y"]], False),
+                     (moza.CMD_CONDITION, [8, 0, 0, 32767, 32767, 16384, 16384, 0, 500,
+                                           *moza.AXIS_FIELDS["x"]], False)])
+                b.close()
+
+    def test_A2_spring_raws_refusals_before_any_dll_call(self):
+        b = self.opened(moza.BenchBase)
+        for args in ((7, "y", True, 1000, 500), (7, "y", 100, True, 500), (7, "y", 100, 1000.0, 500),
+                     (7, "y", 100.0, 1000, 500), (7, "y", None, 1000, 500), (7, "y", 100, "1000", 500),
+                     (7, "y", -1, 1000, 500), (7, "y", 100, -1, 500),
+                     (7, "y", moza.BENCH_COEFFICIENT_CEILING + 1, 1000, 500),
+                     (7, "y", 100, moza.BENCH_SATURATION_CEILING + 1, 500), (14, "y", 100, 1000, 500),
+                     (7, "z", 100, 1000, 500), (7, "y", 100, 1000, limits.MAX_LIFE_MS + 1),
+                     (7, "y", 100, 1000, 0)):
+            with self.subTest(args=args):
+                self.assert_refused(lambda: b.damper_raw(*args))
+        self.assertEqual(self.lib.sent, [])
+
+    def test_A2_the_raw_damper_is_the_benchs_alone(self):
+        self.assertFalse(hasattr(moza.MozaBase, "damper_raw"))
+        for path in sorted(tl.PACKAGE.glob("*.py")):
+            if path.name not in ("bench.py", "moza.py"):
+                self.assertNotIn("damper_raw", path.read_text(encoding="utf-8"), path.name)
+
+
 if __name__ == "__main__":
     unittest.main()
