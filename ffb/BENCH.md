@@ -157,7 +157,8 @@ a reason to switch force feedback off in Cockpit or pull the USB cable. **The be
 ### K7: `grip` with the user, then `coef` (plan §13.22.11; the lead, each step on the user's OK)
 
 `grip` is the first step with a hand on the stick. **Both steps are built and tested on the fakes
-only (stage G-A: `grip` T769, `coef` T770); neither has ever run on the base.**
+only (stage G-A: `grip` T769, `coef` T770, `grip`'s fix round after review T771: T772); neither
+has ever run on the base.**
 
 1. Tell the user, in a sentence or two: they hold the stick at the end of its travel twice, back and
    then left, about half a minute each, reading the window's lines; the test adds at most a quarter of
@@ -181,8 +182,10 @@ only (stage G-A: `grip` T769, `coef` T770); neither has ever run on the base.**
 | passed, `found` N | Stage G-B from that file. |
 | not counted: "released", "not held", "not at rest", "stalled" | Once more, if the user is there. |
 | "motor full", "no base pull", "noisy" (nothing was sent) | An Architect, with the record (its sweeps). |
+| "headroom" (a phase ended "full" with fewer than three levels on the line: the base's own pull at the end left the ladder too little of the motor to see three levels clip; plan §13.22.15) | As "motor full": an Architect, with the record's sweeps. |
+| passed, with `sat_raw_max` under the quarter's raw value | The unit is found; the hold ended "full" before the quarter was sent. Stage G-B stops, as its brief says, and a question goes to the user, recommended first: the spring's cap at what the hold proved (18.75 % if raw 6,144 at unit 32767), or another sitting with a hold short of the end, to be designed (plan §13.22.15). |
 | "no signal", "no clip", "disagree", "outside", "shape", "drift", "axes disagree" | An Architect with the file; no second run before that. |
-| failed: "tripped", "away", "life" | No spring in flight; an Architect before anything else is sent hands on. |
+| failed: "tripped", "away", "life" | No spring in flight; an Architect before anything else is sent hands on. After a "life", the lead runs `python ffb/scffb.py bench --step life`, hands off, at once: its usual 500 to 540 ms means the spring outlived its length (no spring in flight; an Architect with both records); late by about as much as `grip`'s `life_ms` means the reading lagged in this sitting (`grip` once more when `life` reads as usual, if the user is there; plan §13.22.15). |
 
 ## The steps
 
@@ -307,7 +310,7 @@ per axis:
 period square leaned on y`. A square played as asked reads about 28 rows of each list.
 
 
-### `grip` (hands on, run only by name; plan §13.22.5 to §13.22.7, R113 to R120, R123 to R125)
+### `grip` (hands on, run only by name; plan §13.22.5 to §13.22.7 and §13.22.15, R113 to R120, R123 to R125, R127 to R129)
 
 Not in `STEPS`, never run by a bench with no `--step` or by `--from` (`EXTRA_STEPS`); under the gate
 and the machine's hold like every step. It takes its own rest after the `hands_off` line and a
@@ -320,8 +323,8 @@ or more ends it "not at rest". Then for y (BACK toward the user) and x (to the L
 | --- | --- |
 | reach | The `move` line; held when the stick has been 40 % of travel out on the asked axis, either end, still within 0.3 %, for 1 s (`d_hold` its mean). Reminders at 10 and 20 s; "not held" at 30 s. Its reads are the out sweep. |
 | off, before | 1.5 s: `B0` (the median reading) and its noise (1.4826 x the MAD). "no base pull" under 5 %, "motor full" at 95 % or more, "noisy" over 1 %: the run ends, nothing sent. |
-| A | Coefficients 1 to 100 at raw saturation 2,500, 1 s each, the spring re-sent every 0.2 s with a life of 500 ms on the held axis only. Every raised level passes `grip_rule`: after an unresolved level only up to coefficient 10 ("no signal" otherwise), and its prediction at most 25.5 % of torque ("cap"). A plateau when its last level is resolved and at most 1.15 times the one before. |
-| C | Only with a plateau: raw 4,096 to 16,384 at the top coefficient, each predicted by the level before (resolved) at most 25.5 %; ends "cap", "slope" (did not grow) or "top". |
+| A | Coefficients 1 to 100 at raw saturation 2,500, 1 s each, the spring re-sent every 0.2 s with a life of 500 ms on the held axis only. Every raised level passes `grip_rule`: after an unresolved level only up to coefficient 10 ("no signal" otherwise), and its prediction at most 25.5 % of torque ("cap"). **A level read with the motor near full is the last raise** (plan §13.22.15, HR1): when the size of `B0` plus the level's T is at or over 95 % of torque, phase A ends there, "full", because a reading taken with the motor at its limit says how much room it had left, not what the spring asked for. A plateau when phase A did not end "full" (HR2), its last level is resolved and at most 1.15 times the one before. |
+| C | Only with a plateau: raw 4,096 to 16,384 at the top coefficient, each predicted by the level before (resolved) at most 25.5 %; ends "full" (a level read with `B0` + T at or over 95 %, as in A), "cap", "slope" (did not grow) or "top". The lapse and phase B run after a "full" end as after any other (HR3). |
 | lapse | 0.8 s with the last level not sent again: `life_ms`, judged when that level's T is at least max(1.0, 5 x noise); over 580 ms ends the run "life". |
 | B | Raw 250 to 2,000 at the top coefficient (none after "no signal"). |
 | off, after | `stop_all`, 0.2 s, then 1.5 s: `B1`. Then the `done` line and the way back (the in sweep). |
@@ -336,8 +339,12 @@ sends go through `BenchBase.spring_raw` (raw ceilings of its own: coefficient 32
 
 **What the user reads** is `GRIP_WORDS` and nothing else (plan §13.22.6, R124): no brief JSON, no
 `bench: done` line (a gate refusal still prints the bench's own lines). The count is written in place
-once a second on a console, and as a line every 5 s otherwise; a soft system sound comes with `hold`,
-`done` and every end line in a real run. Nothing reads the keyboard (R125).
+once a second on a console, padded with spaces to its widest line so a shorter line leaves nothing
+behind (review T771's "leftt"), and as a line every 5 s otherwise. It shows the seconds left rounded
+up and never under 1: "Keep holding: 1 second left" (`count_one`) from 1 until the `done` line, never
+"0 seconds" or "1 seconds" (plan §13.22.15, W1). The closing lines `end_not_held` and `end_full` are
+worded to be true in either part ("No pull is on the stick", "stopped this part", W2). A soft system
+sound comes with `hold`, `done` and every end line in a real run. Nothing reads the keyboard (R125).
 
 **The record** (`steps.grip`): per direction `side`, `d_hold`, `reach_s`, `stopped`, `off` (each `t`,
 `B`, `noise`, `n`, raw), `levels` (`phase`, `c`, `raw_c`, `raw_s`, `t` from the hold's start, `pred`,

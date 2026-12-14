@@ -367,7 +367,9 @@ GRIP_OFF_WAIT_S = 3.0           # after the `hands_off` line, before the rest (t
 GRIP_OFF_S = 1.5                # each off: B, the median reading, and its noise (1.4826 x the MAD)
 GRIP_MAD = 1.4826
 GRIP_BASE_MIN_PCT = 5.0         # |B0| under it: "no base pull"
-GRIP_HEADROOM_PCT = 95.0        # |B0| at or over it: "motor full"; B + T over it: `near_full`
+GRIP_HEADROOM_PCT = 95.0        # |B0| at or over it: "motor full"; |B0| + T of a level just read
+                                # at or over it: that phase's last raise, its end "full" (HR1,
+                                # plan 13.22.15); B + T over it in `grip_read`: `near_full`
 GRIP_NOISE_MAX_PCT = 1.0        # the off's noise over it: "noisy"
 GRIP_COEFS = (1.0, 2.5, 5.0, 10.0, 20.0, 40.0, 70.0, 100.0)    # phase A, percent, at raw 2,500
 GRIP_A_SAT_RAW = 2500
@@ -416,16 +418,17 @@ GRIP_WORDS = {
     "hold": "Good. Now HOLD it there, firmly, for 22 seconds. You will feel the pull grow in small "
             "steps.",
     "count": "Keep holding: {n} seconds left",
+    "count_one": "Keep holding: 1 second left",
     "done": "Done. Now bring the stick slowly back to the middle, then let go.",
     "end_ok": "All done, thank you. You can leave the stick alone now.",
     "end_released": "The stick came away from the end, so the test stopped and the extra pull is "
                     "off. Nothing is wrong. Let go of the stick.",
     "end_stopped": "The test stopped itself and the extra pull is off. Let go of the stick.",
-    "end_not_held": "The test did not see the stick held at the end, so it stopped. Nothing was sent "
-                    "to the stick.",
+    "end_not_held": "The test did not see the stick held at the end, so it stopped. No pull is on "
+                    "the stick.",
     "end_not_rest": "The stick was moving, so the test did not start. Take your hand off the stick.",
-    "end_full": "The test stopped before adding any pull, because it could not get a steady reading "
-                "with the stick at the end. Let go of the stick.",
+    "end_full": "The test stopped this part before adding any pull, because it could not get a "
+                "steady reading with the stick at the end. Let go of the stick.",
 }
 GRIP_MOVES = (("y", {"part": 1, "verb": "pull", "where": "BACK toward you"}),
               ("x", {"part": 2, "verb": "push", "where": "to the LEFT"}))
@@ -1231,6 +1234,18 @@ def grip_words(key, axis=None, n=None):
     return GRIP_WORDS[key].format(n=n, **(dict(GRIP_MOVES)[axis] if axis is not None else {}))
 
 
+def grip_count(n):
+    """The count's line for `n` seconds left (plan 13.22.15, W1): `count` for 2 and over, `count_one`
+    at 1 (and below, which the step never shows: it holds the count at 1 until `done`)."""
+    return grip_words("count_one") if n <= 1 else grip_words("count", n=n)
+
+
+def grip_count_width():
+    """The widest line the count can show, 22 down to 1: every count written in place on a console is
+    padded to it, so a shorter line leaves nothing of a longer one behind (review T771, F5)."""
+    return max(len(grip_count(n)) for n in range(1, GRIP_HOLD_S + 1))
+
+
 def _beep():
     """A soft system sound (plan 13.22.6): a courtesy, never needed, any error ignored."""
     try:
@@ -1279,11 +1294,14 @@ class GripConsole:
                 pass
 
     def count(self, n):
-        self.said.append(("count", n))
+        """The count at `n` seconds left (`grip_count`): in place on a console, padded with spaces to
+        `grip_count_width()` (a shorter line over a longer one would leave its tail: "leftt", review
+        T771 F5); as a line every GRIP_COUNT_EVERY_S seconds otherwise, unpadded."""
+        self.said.append(("count_one" if n <= 1 else "count", n))
         if self.tty:
-            self._write("\r" + grip_words("count", n=n), end="")
+            self._write("\r" + grip_count(n).ljust(grip_count_width()), end="")
         elif (GRIP_HOLD_S - n) % GRIP_COUNT_EVERY_S == 0:
-            self._write(grip_words("count", n=n))
+            self._write(grip_count(n))
 
 
 class HidStick:
@@ -2465,8 +2483,8 @@ class Bench:
                 self.spring_raw(SLOT_SPRING, g.axis, level["raw_c"], level["raw_s"],
                                 limits.MAX_LIFE_MS)
                 g.last_send = self.clock()
-            if g.held and con is not None:
-                n = max(0, GRIP_HOLD_S - int(self.clock() - g.t_hold))
+            if g.held and con is not None:      # the seconds left rounded up, never under 1 (W1)
+                n = max(1, GRIP_HOLD_S - int(self.clock() - g.t_hold))
                 if n != g.last_n:
                     g.last_n = n
                     con.count(n)
@@ -2574,30 +2592,24 @@ class Bench:
             raise GripStop("no base pull" if b_pct < GRIP_BASE_MIN_PCT else "motor full"
                            if b_pct >= GRIP_HEADROOM_PCT else "noisy")      # nothing was sent
         done = []                                           # step 4: phase A at raw 2,500
-        for c in GRIP_COEFS:
-            pred, end = grip_rule("A", c, done[-1] if done else None, g.noise)
+        for c in GRIP_COEFS + (None,):                      # None: after the last, "top" or "full"
+            pred, end = grip_rule("A", c, done[-1] if done else None, g.noise, b_pct)
             if end is not None:
                 a["a_end"] = end
                 break
             done.append(self._grip_level(g, a, "A", c, GRIP_A_SAT_RAW, pred, con))
-        else:
-            a["a_end"] = "top"
         last, top_c = done[-1], done[-1]["c"]
-        a["plateau"] = bool(last["resolved"] and len(done) > 1 and
+        # HR2: no plateau from a phase A that ended "full": a flat top there is the motor's
+        a["plateau"] = bool(a["a_end"] != "full" and last["resolved"] and len(done) > 1 and
                             last["T"] <= GRIP_PLATEAU * done[-2]["T"])
         if a["plateau"]:                                    # step 5: phase C, only with a plateau
-            for raw_s in GRIP_SAT_UP_RAW:
-                pred, end = grip_rule("C", raw_s, last, g.noise)
+            for raw_s in GRIP_SAT_UP_RAW + (None,):
+                pred, end = grip_rule("C", raw_s, last, g.noise, b_pct)
                 if end is not None:
                     a["c_end"] = end
                     break
                 lv = self._grip_level(g, a, "C", top_c, raw_s, pred, con)
-                grew, last = lv["T"] > GRIP_PLATEAU * last["T"], lv
-                if not grew:
-                    a["c_end"] = "slope"
-                    break
-            else:
-                a["c_end"] = "top"
+                lv["grew"], last = lv["T"] > GRIP_PLATEAU * last["T"], lv
         self._grip_phase(g, a, "lapse")                     # step 6: the last level not sent again
         last_send, index = g.level_last_send, len(a["levels"]) - 1
         self._grip_span(g, GRIP_LAPSE_S, con=con)
@@ -3336,16 +3348,30 @@ def spring_read(rows):
             "base_slope": base_slope, "foot": foot}
 
 
-def grip_rule(phase, value, before, noise_pct):
-    """Plan 13.22.5, steps 4 and 5: THE one rule for every raised level of `grip`. `phase` "A" (value
-    a coefficient in percent, at raw saturation 2,500) or "C" (value a raw saturation, at the top
-    coefficient); `before` the level before it ({"c", "raw_s", "T", "resolved"}), None only for
-    phase A's first; `noise_pct` the off's noise. Returns (the prediction in percent of torque, or
-    None; None when the level is sent, else the phase's end word). Phase A: the first level only at
-    GRIP_COEFS[0]; after it, sent only when the level before is resolved or this coefficient is at
-    most GRIP_BLIND_COEF ("no signal" otherwise), and its prediction max(T before, 0.3, 3 x noise) x
-    c / c before is at most GRIP_PRED_MAX ("cap"). Phase C: only after a resolved level, its
-    prediction T before x raw / raw before at most GRIP_PRED_MAX ("cap" otherwise)."""
+def grip_rule(phase, value, before, noise_pct, base_pct):
+    """Plan 13.22.5, steps 4 and 5, and 13.22.15: THE one rule for every raised level of `grip`, and
+    every end word of phases A and C. `phase` "A" (value a coefficient in percent, at raw saturation
+    2,500) or "C" (value a raw saturation, at the top coefficient), None when the phase's list has
+    run out; `before` the level just read ({"c", "raw_s", "T", "resolved"}, and in phase C "grew"),
+    None only for phase A's first; `noise_pct` the off's noise; `base_pct` the size of B0 in percent
+    of torque. Returns (the prediction in percent of torque, or None; None when the level is sent,
+    else the phase's end word), the first that applies:
+    - "full" (HR1): the level just read had B0 + T at or over GRIP_HEADROOM_PCT. A reading taken with
+      the motor near full says how much room it had left, not what the spring asked for, so nothing
+      larger is sent in that direction (the level itself was sent and stays in the record).
+    - "slope" (phase C): the level just read did not grow (`grew` False).
+    - "top": the list ran out (`value` None).
+    - Phase A: the first level only at GRIP_COEFS[0]; after it, sent only when the level before is
+      resolved or this coefficient is at most GRIP_BLIND_COEF ("no signal" otherwise), and its
+      prediction max(T before, 0.3, 3 x noise) x c / c before is at most GRIP_PRED_MAX ("cap").
+      Phase C: only after a resolved level, its prediction T before x raw / raw before at most
+      GRIP_PRED_MAX ("cap" otherwise)."""
+    if before is not None and base_pct + before["T"] >= GRIP_HEADROOM_PCT:
+        return None, "full"
+    if phase == "C" and before is not None and before.get("grew") is False:
+        return None, "slope"
+    if value is None:
+        return None, "top"
     if before is None:
         return None, (None if phase == "A" and value == GRIP_COEFS[0] else "cap")
     if phase == "A":
@@ -3418,6 +3444,8 @@ def _grip_read_axis(a, scale):
         why = "drift"
     elif not shape:
         why = "shape"
+    elif len(on) < GRIP_ON_LINE_MIN and "full" in (a.get("a_end"), a.get("c_end")):
+        why = "headroom"            # plan 13.22.15: the base's own pull left the ladder too little
     elif len(on) < GRIP_ON_LINE_MIN:
         why = "no clip"
     elif len(bands) > 1 or max(units) > GRIP_UNITS_SPREAD * min(units):

@@ -55,7 +55,11 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   never run on the base**: is a spring coefficient above raw 10,000 taken, and does a free stick
   rest under it (raw 10,000, 20,000 and 32,767; `coef_read`'s word "linear", "clamped" or "not
   clear"). Since T770 `grip` also waits 3 s after its `hands_off` line before the rest (the lead's
-  R126).
+  R126). Since T772 (the fix round of review T771, plan §13.22.15, R127 to R129) a level read with
+  the base's own pull plus ours at 95 % of torque or more is that phase's last raise ("full", and no
+  plateau or phase C after a phase A that ended so), a direction left with too few levels by it
+  reads "headroom", the count says "1 second left" and never 0, its line on a console is padded
+  (no "leftt"), and two closing lines are worded for either part. Not yet reviewed again.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -199,8 +203,10 @@ personal is written in any of them.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82). The user
    chose, on Dec 14 about 6:05 AM, to measure it hands on (plan Q-S): planned as plan §13.22; its
    steps `grip` (T769) and `coef` (T770) are built and tested on the fakes (stage G-A), neither run
-   on the base. Next: a review round, then the lead's run K7 with the user (BENCH.md), then stage
-   G-B, and G-C only if `coef` reads "linear" and plan §13.22.9's second row holds.
+   on the base. Review T771 found `grip`'s motor-full fault and four build faults; T772 fixed them
+   (plan §13.22.15). Next: that fix round on `main`, then the lead's run K7 with the user
+   (BENCH.md), then stage G-B, and G-C only if `coef` reads "linear" and plan §13.22.9's second
+   row holds.
 3. **Watch in the first flights** (each [verify] in plan §13.19 to §13.21): `ping` at 100 ms on a
    held stick (J3); `gunfire` stage 1 and `boost critical` at the stick's edge; AP1's 0.2 s
    against an airborne power-off; two continuous-spell cases `flight` cannot see (a bed near its

@@ -21,10 +21,49 @@ FT = moza.FULL_TORQUE
 
 
 def renderings():
-    """Every line GRIP_WORDS can render."""
+    """Every line GRIP_WORDS can render: the count from 22 down to 1 (W1: never 0)."""
     out = {bench.grip_words(k) for k in bench.GRIP_WORDS if k not in ("move", "waiting", "count")}
     out |= {bench.grip_words(k, a) for k in ("move", "waiting") for a, _ in bench.GRIP_MOVES}
-    return out | {bench.grip_words("count", n=n) for n in range(bench.GRIP_HOLD_S + 1)}
+    return out | {bench.grip_count(n) for n in range(1, bench.GRIP_HOLD_S + 1)}
+
+
+def console_view(text):
+    """`text` as a console shows it, by a carriage-return overwrite model (review T771, F5): a
+    carriage return puts the cursor at the line's start, a line feed starts a new line, any other
+    character overwrites the one under the cursor. Returns (the lines on screen, and every state of
+    the current line just before a carriage return, a line feed or the end: what the user saw)."""
+    lines, cur, col, states = [], [], 0, []
+    for ch in text:
+        if ch in "\r\n":
+            states.append("".join(cur))
+            if ch == "\n":
+                lines.append("".join(cur))
+                cur = []
+            col = 0
+            continue
+        if col < len(cur):
+            cur[col] = ch
+        else:
+            cur.append(ch)
+        col += 1
+    states.append("".join(cur))
+    if cur:
+        lines.append("".join(cur))
+    return lines, states
+
+
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def on_tty(tty):
+    """A setup that puts the run's console on `tty`, keeping the fake hand's cue."""
+    def setup(b, stick, fake):
+        cue = b.console.cue
+        b.console = bench.GripConsole(stream=tty)
+        b.console.cue = cue
+    return setup
 
 
 class Grip(Tmp):
@@ -184,14 +223,36 @@ class Ladder(Grip):
         self.assertEqual([lv["phase"] for lv in step["axes"][0]["levels"]], ["A"] * 4)
 
     def test_grip_rule_alone(self):
-        self.assertEqual(bench.grip_rule("A", 1.0, None, 0.0), (None, None))
-        self.assertEqual(bench.grip_rule("A", 2.5, None, 0.0)[1], "cap")
+        self.assertEqual(bench.grip_rule("A", 1.0, None, 0.0, 72.0), (None, None))
+        self.assertEqual(bench.grip_rule("A", 2.5, None, 0.0, 72.0)[1], "cap")
         blind = {"c": 10.0, "raw_s": 2500, "T": 0.1, "resolved": False}
-        self.assertEqual(bench.grip_rule("A", 20.0, blind, 0.0), (None, "no signal"))
+        self.assertEqual(bench.grip_rule("A", 20.0, blind, 0.0, 72.0), (None, "no signal"))
         seen = {"c": 40.0, "raw_s": 2500, "T": 15.0, "resolved": True}
-        self.assertEqual(bench.grip_rule("A", 70.0, seen, 0.0)[1], "cap")       # 26.25
-        self.assertEqual(bench.grip_rule("C", 4096, dict(seen, T=7.6), 0.0)[1], None)
-        self.assertEqual(bench.grip_rule("C", 4096, dict(seen, resolved=False), 0.0)[1], "cap")
+        self.assertEqual(bench.grip_rule("A", 70.0, seen, 0.0, 72.0)[1], "cap")       # 26.25
+        self.assertEqual(bench.grip_rule("C", 4096, dict(seen, T=7.6), 0.0, 72.0)[1], None)
+        self.assertEqual(bench.grip_rule("C", 4096, dict(seen, resolved=False), 0.0, 72.0)[1],
+                         "cap")
+        # the list run out: "top"; phase C after a level that did not grow: "slope"
+        self.assertEqual(bench.grip_rule("A", None, seen, 0.0, 72.0), (None, "top"))
+        self.assertEqual(bench.grip_rule("C", None, dict(seen, grew=True), 0.0, 72.0), (None, "top"))
+        self.assertEqual(bench.grip_rule("C", 8192, dict(seen, grew=False), 0.0, 72.0),
+                         (None, "slope"))
+        self.assertEqual(bench.grip_rule("C", 8192, dict(seen, T=7.6, raw_s=6144, grew=True), 0.0,
+                                         72.0)[1], None)
+
+    def test_R127_the_rule_ends_a_phase_at_a_level_read_near_full(self):
+        """HR1 in the rule alone: B0 + T of the level just read at or over 95 ends A or C "full",
+        ahead of every other word; just under it, the old rule stands."""
+        small = {"c": 20.0, "raw_s": 2500, "T": 7.8, "resolved": True}
+        self.assertEqual(bench.grip_rule("A", 40.0, small, 0.0, 87.2), (None, "full"))  # 95.0
+        self.assertEqual(bench.grip_rule("A", 40.0, small, 0.0, 87.1)[1], None)         # 94.9
+        self.assertEqual(bench.grip_rule("A", None, small, 0.0, 88.0), (None, "full"))
+        self.assertEqual(bench.grip_rule("C", 8192, dict(small, grew=False), 0.0, 88.0),
+                         (None, "full"))
+        self.assertEqual(bench.grip_rule("C", None, dict(small, T=25.0, grew=True), 0.0, 75.0),
+                         (None, "full"))
+        self.assertEqual(bench.grip_rule("A", 40.0, dict(small, resolved=False), 0.0, 88.0),
+                         (None, "full"))
 
 
 class Stops(Grip):
@@ -490,19 +551,11 @@ class Words(Grip):
             self.assertEqual(has, key not in ("end_ok", "end_not_held", "end_not_rest"), key)
 
     def test_R124_the_count_in_place_on_a_console(self):
-        class Tty(io.StringIO):
-            def isatty(self):
-                return True
         tty = Tty()
-
-        def setup(b, stick, fake):
-            cue = b.console.cue
-            b.console = bench.GripConsole(stream=tty)
-            b.console.cue = cue
-        self.grip(setup=setup)
+        self.grip(setup=on_tty(tty))
         text = tty.getvalue()
-        counts = re.findall(r"\r(Keep holding: (\d+) seconds left)(\n?)", text)
-        values = [int(n) for _, n, _ in counts]
+        counts = re.findall(r"\r(Keep holding: (?:(\d+) seconds|1 second) left) *(\n?)", text)
+        values = [int(n or 1) for _, n, _ in counts]
         first = values[:next((i for i in range(1, len(values)) if values[i] > values[i - 1]),
                              len(values))]             # the first direction's count, until done
         self.assertEqual(first, list(range(22, 22 - len(first), -1)))
@@ -512,6 +565,275 @@ class Words(Grip):
         self.assertNotIn("\nKeep holding", text)
         self.assertEqual(text.count(bench.grip_words("done")), 2)
         self.assertNotIn("bench:", text)
+
+
+class Headroom(Grip):
+    """R127 (plan 13.22.15, HR1 to HR3) through the real step, on the made bases of review T771:
+    the base's own pull 82 to 94 % at the end of the travel. Break: HR1's check taken out of
+    `grip_rule`; the base of 88 then reads an ask of about 38.8 on x by the fake's own account."""
+    NOISE = 0.0002
+
+    def crossings(self, a):
+        """The indexes of a stored direction's A and C levels whose B0 + T, read from the record
+        itself (the first off's median and the level's), is at or over GRIP_HEADROOM_PCT."""
+        b0 = a["off"][0]["B"]
+        toward = 1.0 if b0 >= 0 else -1.0
+        return [i for i, lv in enumerate(a["levels"]) if lv["phase"] in ("A", "C") and
+                abs(b0) * 100.0 / FT + toward * (lv["med"] - b0) * 100.0 / FT >=
+                bench.GRIP_HEADROOM_PCT]
+
+    def test_R127_a_level_read_near_full_is_the_last_raise(self):
+        for top in (82.0, 85.0, 88.0, 91.0, 94.0):
+            for unit in (2000, 4000, 10000, 32767):
+                with self.subTest(top=top, unit=unit):
+                    self.said = []
+                    code, step = self.grip(held={"unit": unit, "base_slope": 2.0, "base_top": top,
+                                                 "noise": self.NOISE})
+                    for axis in ("y", "x"):         # the fake's own account of the spring's ask
+                        ask = max(p for _, ax, p in self.fake.held.log if ax == axis)
+                        self.assertLessEqual(ask, bench.GRIP_PRED_MAX + self.NOISE * 100 / FT * 3,
+                                             axis)
+                    self.assertTrue(self.crossings(step["axes"][1]))     # x crosses at every top
+                    for a in step["axes"]:
+                        raised = [i for i, lv in enumerate(a["levels"]) if lv["phase"] in "AC"]
+                        cross = self.crossings(a)
+                        if cross:                   # the first crossing is the last raise (HR1)
+                            self.assertEqual(raised[-1], cross[0], a["axis"])
+                            phase = a["levels"][cross[0]]["phase"]
+                            self.assertEqual(a["c_end" if phase == "C" else "a_end"], "full")
+                        if a["a_end"] == "full":    # HR2: no plateau, no phase C
+                            self.assertFalse(a["plateau"])
+                            self.assertNotIn("C", [lv["phase"] for lv in a["levels"]])
+                        log = [p for ax, p, _ in self.b.grip_log if ax == a["axis"]]
+                        self.assertEqual(log.count("B"), 5)          # HR3: phase B and the lapse
+                        self.assertEqual(log.count("lapse"), 1)
+                        self.assertEqual([lv["raw_s"] for lv in a["levels"] if lv["phase"] == "B"],
+                                         list(bench.GRIP_SAT_LOW_RAW))
+                        self.assertIsNotNone(a["lapse"])
+                    if top == 88.0 and unit == 10000:   # the plan's worked case: x ends at c 20
+                        x = step["axes"][1]
+                        self.assertEqual([lv["c"] for lv in x["levels"] if lv["phase"] == "A"],
+                                         [1.0, 2.5, 5.0, 10.0, 20.0])
+                        self.assertEqual(x["a_end"], "full")
+                        self.assertEqual(step["why"], "headroom")
+
+    def test_R127_no_plateau_from_a_phase_a_that_ended_full(self):
+        """HR2: a base of 82 whose own pull creeps up 0.1 % a second, unit 20000: y's phase A ends
+        "full" on a flat top (the motor's, not the saturation's), so no plateau and no phase C.
+        Break: HR2 taken out; the record then says plateau and phase C ends "full"."""
+        code, step = self.grip(held={"unit": 20000, "base_slope": 2.0, "base_top": 82.0},
+                               knobs={"base_ramp": 0.1})
+        y, t = step["axes"][0], step["read"]["y"]["T"]
+        n_a = sum(lv["phase"] == "A" for lv in y["levels"])
+        self.assertEqual(y["a_end"], "full")
+        self.assertLessEqual(t[n_a - 1], bench.GRIP_PLATEAU * t[n_a - 2])     # a flat top ...
+        self.assertEqual((y["plateau"], y["c_end"]), (False, None))          # ... and no plateau
+        self.assertNotIn("C", [lv["phase"] for lv in y["levels"]])
+
+    def test_R127_a_base_of_75_still_sends_8192_and_finds_32767(self):
+        code, step = self.grip(held={"unit": 32767, "base_slope": 2.0, "base_top": 75.0})
+        self.assertEqual(code, bench.EXIT_OK)
+        x = step["axes"][1]
+        self.assertEqual((x["a_end"], x["plateau"], x["c_end"]), ("top", True, "full"))
+        self.assertEqual([lv["raw_s"] for lv in x["levels"] if lv["phase"] == "C"],
+                         [4096, 6144, 8192])
+        self.assertEqual(max(c.args[3] for c in self.calls("spring_raw")), 8192)
+        self.assertEqual((step["found"], step["sat_raw_max"], step["passed"]), ("32767", 8192, True))
+        self.assertLessEqual(max(p for _, _, p in self.fake.held.log), bench.GRIP_PRED_MAX)
+
+
+HEADROOM_A = made_axis(t_a=[0.39, 0.97, 1.94, 3.88, 7.77], a_end="full", b0=88.0,
+                       t_b=[2.5, 5.0, 7.77, 7.77, 7.77])        # x at unit 10000: full at c 20
+FULL_C = made_axis(t_a=[min(0.0078 * c * 49.8, 7.63) for c in bench.GRIP_COEFS], plateau=True,
+                   c_end="full", b0=75.0, t_c=[12.5, 18.75, 25.0],
+                   t_b=at_unit(32767, bench.GRIP_SAT_LOW_RAW))  # x at unit 32767, a base of 75
+
+
+class HeadroomRead(Tmp):
+    """R128 on made records: "headroom" when a phase ended "full" and fewer than three levels are on
+    the line, ahead of "no clip"; `--judge` prints "end full". Break: the "headroom" branch taken out
+    of `_grip_read_axis`; the first record then reads "no clip"."""
+    judge = Judge.judge
+
+    def test_R128_a_full_phase_a_with_two_on_the_line_is_headroom(self):
+        r = bench.grip_read(record(HEADROOM_A, HEADROOM_A))
+        self.assertEqual((r["read"]["y"]["on_line"], r["read"]["y"]["why"]), (2, "headroom"))
+        self.assertEqual((r["found"], r["why"], r["passed"], r["void"]),
+                         ("not known", "headroom", False, False))
+        top = dict(HEADROOM_A, a_end="top")
+        self.assertEqual(bench.grip_read(record(top, top))["read"]["y"]["why"], "no clip")
+
+    def test_R128_a_full_phase_c_with_five_on_the_line_is_found(self):
+        r = bench.grip_read(record(FULL_C, FULL_C))
+        self.assertGreaterEqual(r["read"]["y"]["on_line"], 5)
+        self.assertEqual((r["found"], r["why"], r["unit"], r["sat_raw_max"]), ("32767", "", 32767,
+                                                                                8192))
+
+    def test_R128_judge_prints_end_full(self):
+        code, lines = self.judge(record(HEADROOM_A, HEADROOM_A))
+        self.assertEqual(code, bench.EXIT_OK)
+        self.assertIn("A c 1 2.5 5 10 20: T 0.4 1.0 1.9 3.9 7.8, end full, no plateau;", lines[0])
+        self.assertIn('grip: found not known, why "headroom"', lines[2])
+        code, lines = self.judge(record(FULL_C, FULL_C))
+        self.assertIn("C raw 4096 6144 8192: T 12.5 18.8 25.0, end full;", lines[0])
+
+
+class Count(Grip):
+    """R129 (plan 13.22.15, W1 and W2) and review T771's F5: the count's words and its line on a
+    console. Breaks: the count's floor of 1 taken out (a long hold shows "0 seconds"); the padding
+    taken out (a console shows "leftt")."""
+
+    def test_R129_the_count_renderings(self):
+        for n in range(bench.GRIP_HOLD_S, 1, -1):
+            self.assertEqual(bench.grip_count(n), "Keep holding: %d seconds left" % n)
+        self.assertEqual(bench.grip_count(1), "Keep holding: 1 second left")
+        self.assertEqual(bench.grip_words("count_one"), "Keep holding: 1 second left")
+        for line in renderings():
+            self.assertIsNone(re.search(r"\b[01] seconds", line), line)
+
+    def test_R129_a_hold_of_23_5_s_shows_1_second_left_to_its_end(self):
+        tty = Tty()
+        with mock.patch.object(bench, "GRIP_STOP_GAP_S", 3.6):     # 20.2 s of hold made 23.6
+            code, step = self.grip(setup=on_tty(tty))
+        holds = [t for k, _, t in self.hand.heard if k == "hold"]
+        dones = [t for k, _, t in self.hand.heard if k == "done"]
+        self.assertGreaterEqual(dones[0] - holds[0], 23.5)
+        text = tty.getvalue()
+        self.assertIsNone(re.search(r"\b0 second|\b1 seconds", text))
+        lines, _ = console_view(text)
+        counted = [s.rstrip() for s in lines if s.startswith("Keep holding")]
+        self.assertEqual(counted, [bench.grip_words("count_one")] * 2)    # each hold, at done
+        self.assertEqual([s for s in self.b.console.said if s[0].startswith("count")][-1],
+                         ("count_one", 1))
+
+    def test_F5_each_count_line_clean_on_a_console(self):
+        tty = Tty()
+        self.grip(setup=on_tty(tty))
+        lines, states = console_view(tty.getvalue())
+        shown = [s.rstrip() for s in states if "Keep holding" in s]
+        self.assertGreaterEqual(len(shown), 30)
+        counts = {bench.grip_count(n) for n in range(1, bench.GRIP_HOLD_S + 1)}
+        self.assertEqual([s for s in shown if s not in counts], [])
+        self.assertEqual([s.rstrip() for s in lines if s.rstrip() not in renderings()], [])
+
+    def test_R129_part_2_not_held_after_part_1_pulled(self):
+        script = [m for m in bench.FakeHand(None).script if m["axis"] == "y"]
+        code, step = self.grip(script)
+        self.assertTrue([c for c in self.calls("spring_raw") if c.args[1] == "y"])   # part 1 pulled
+        self.assertEqual((step["stopped"], step["end"]), ("not held", "end_not_held"))
+        self.assertEqual(self.said[-1], "The test did not see the stick held at the end, so it "
+                                        "stopped. No pull is on the stick.")
+
+    def test_R129_the_two_closing_lines_hold_in_either_part(self):
+        self.assertEqual(bench.grip_words("end_full"), (
+            "The test stopped this part before adding any pull, because it could not get a steady "
+            "reading with the stick at the end. Let go of the stick."))
+        for line in renderings():
+            self.assertNotIn("Nothing was sent", line)
+            if "before adding any pull" in line:
+                self.assertIn("this part", line)
+
+
+class Order(Grip):
+    """Review T771's F2 and F4: `stop_all` first, the words after; step 8's own `stop_all`. Breaks:
+    `_grip_halt` without its `stop_all` (M05), the except branch of `run` saying its line before its
+    `stop_all`, step 8's `stop_all` taken out (M28)."""
+
+    def timed(self, setup=None):
+        """A setup keeping each line said with the effect calls made before it (`self.timed`)."""
+        self.lines_at = []
+
+        def wrapped(b, stick, fake):
+            def say(text):
+                self.said.append(text)
+                self.lines_at.append((text, [c for c in fake.calls
+                                             if c.method in EFFECT_CALLS and c.outcome == "ok"]))
+            b.console.lines = say
+            if setup is not None:
+                setup(b, stick, fake)
+        return wrapped
+
+    def assert_stop_all_before_the_end_line(self, since):
+        text, before = self.lines_at[-1]
+        self.assertTrue(text in {bench.grip_words(k) for k in bench.GRIP_WORDS if k.startswith("end_")})
+        self.assertEqual(before[-1].method, "stop_all", text)       # nothing sent after it
+        self.assertGreaterEqual(before[-1].t, since)                # and it came with the stop
+
+    def test_F2_a_stop_says_its_words_after_stop_all(self):
+        def jump(clock, stick):
+            clock.t += 0.3
+        released = [dict(m) for m in bench.FakeHand(None).script]
+        released[0]["until"] = {"phase": "C", "nth": 1, "after": 0.4}
+        released_x = [dict(m) for m in bench.FakeHand(None).script]
+        released_x[1]["until"] = {"phase": "A", "nth": 3, "after": 0.5}      # x's third A level
+        cases = (("released", {"script": released}), ("released", {"script": released_x}),
+                 ("away", {"knobs": {"sign": -1.0}}),
+                 ("tripped", {"knobs": {"jump": (20.0, 5.0)}}),
+                 ("stalled", {"setup": at_phase(self, "A", 3, 0.5, jump)}),
+                 ("silence", {"setup": at_phase(self, "A", 2, 0.4, lambda clock, stick: setattr(
+                     stick, "mute", [(clock(), clock() + 1.0)]))}),
+                 ("life", {"knobs": {"keep_ms": 300}}))
+        for word, kw in cases:
+            with self.subTest(word):
+                self.said = []
+                kw = dict(kw, setup=self.timed(kw.get("setup")))
+                code, step = self.grip(**kw)
+                self.assertEqual(step["stopped"], word)
+                since = self.hand.released[-1] if word == "released" else 0.0
+                self.assert_stop_all_before_the_end_line(since)
+                self.assertIn("spring_raw", [c.method for c in self.lines_at[-1][1]])
+
+    def test_F2_a_base_error_in_a_hold_says_end_stopped_after_stop_all(self):
+        def fail(b, stick, fake):
+            fake.fail_on("spring_raw", after=12)
+        code, step = self.grip(setup=self.timed(fail))
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(self.lines_at[-1][0], bench.grip_words("end_stopped"))
+        self.assert_stop_all_before_the_end_line(0.0)
+
+    def test_F4_step_8_stops_the_spring_before_the_off_after(self):
+        code, step = self.grip()
+        self.assertEqual(code, bench.EXIT_OK)
+        for axis in ("y", "x"):
+            log = [(p, t) for ax, p, t in self.b.grip_log if ax == axis]
+            t_stop = next(t for p, t in log if p == "stop")
+            t_off = next(t for p, t in log if p == "off" and t > t_stop)
+            stops = [c for c in self.calls("stop_all") if t_stop <= c.t <= t_off]
+            self.assertTrue(stops, axis)
+            self.assertEqual([c for c in self.calls("spring_raw") if c.t > t_stop], [] if axis == "x"
+                             else [c for c in self.calls("spring_raw") if c.args[1] == "x"])
+            self.assertEqual([t for t, ax, _ in self.fake.held.log if ax == axis and t >= t_off],
+                             [], axis)      # no spring live in the off after (B1 reads the base)
+
+
+class Released(Grip):
+    """Review T771's F3: "released" at 1 % of travel (GRIP_LEFT) off the held place, not before.
+    Break: GRIP_LEFT 0.05 (M31); the stick 1.2 % off its place then holds on to the end."""
+
+    def shifted(self, delta):
+        """A setup: from 0.5 s into y's third level of phase A until its way back, every sample of
+        the stick sits `delta` of travel nearer the center than the hand's place."""
+        def setup(b, stick, fake):
+            poll = stick.poll
+
+            def wrapped():
+                s = poll()
+                hits = [p[2] for p in b.grip_log if p[0] == "y" and p[1] == "A"]
+                t = b.clock()
+                if s is None or len(hits) < 3 or t < hits[2] + 0.5 or \
+                        self.phase_at("y", t) in ("back", "reach"):
+                    return s
+                return s[0], s[1], s[2] + delta         # y's hold is at -49.8 %: + is inward
+            stick.poll = wrapped
+        return setup
+
+    def test_F3_one_point_two_percent_off_is_released_and_point_eight_is_not(self):
+        code, step = self.grip(setup=self.shifted(0.012))
+        self.assertEqual((step["stopped"], step["axes"][0]["stopped"]), ("released", "released"))
+        self.assertLess(len([lv for lv in step["axes"][0]["levels"] if lv["phase"] == "A"]), 3)
+        self.said = []
+        code, step = self.grip(setup=self.shifted(0.008))
+        self.assertEqual((code, step["stopped"], step["found"]), (bench.EXIT_OK, None, "32767"))
 
 
 class Command(Tmp):
