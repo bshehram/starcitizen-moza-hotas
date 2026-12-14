@@ -313,11 +313,125 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertEqual(text.count("quantum "), 1)     # its row only: nothing by time
 
+    # --- T760 part 1: the quantum spell as effects keeps it (ruling F-B) ----------------------
+    def jump_flight(self):
+        """ESP and G-safe on from the start; the drive's mark at 2 s: `jump` true, ESP and G-safe
+        off."""
+        f = Flight(seconds=30.0).at(0.0, 30.0, esp=True, g_safe=True)
+        return f.at(2.0, 30.0, esp=False, g_safe=False)
+
+    def test_T760_a_jump_ends_only_on_jump_false_not_on_the_gear_landed_or_1_5_s_not_known(self):
+        f = self.jump_flight().at(2.0, 14.0, jump=True)
+        f.at(6.0, 7.0, gear="DEPLOYED").at(8.0, 9.0, landed=None)   # read nothing after the start
+        f.at(10.0, 11.5, jump=None)                                 # under QUANTUM_UNKNOWN_S
+        f.play(2.03, "quantum", "quantum spool", 500).end(5.03, "quantum")
+        f.play(14.03, "quantum", "quantum exit", 200)
+        f.play(6.03, "gear", "gear DEPLOYED", 100).play(7.03, "gear", "gear RETRACTED", 100)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.findings(text), [])
+
+    def test_T760_a_silent_end_has_no_thump_and_no_new_spell_until_jump_reads_false(self):
+        """`jump` not known 8 to 10.5 s (over 2 s: a silent end), then true again with a fresh
+        mark at 10.5 s: no spool (no `jump` false read since), no thump at 20 s; then false 20 to
+        21 s, and a spell with the mark at 22 s spools."""
+        f = self.jump_flight().at(2.0, 20.0, jump=True).at(8.0, 10.5, jump=None)
+        f.at(10.4375, 10.5, esp=True).at(20.0, 21.0, jump=False).at(22.0, 30.0, jump=True)
+        f.at(21.9375, 22.0, esp=True)
+        f.play(2.03, "quantum", "quantum spool", 500).end(5.03, "quantum")
+        f.play(22.03, "quantum", "quantum spool", 500).end(25.03, "quantum")
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.findings(text), [])
+        snaps = flight.read_trace(f.write(self.data))[0]
+        got = [(round(j.start - T0, 4), round(j.end - T0, 4), j.silent) for j in flight._jumps(snaps)]
+        self.assertEqual(got, [(2.0, 10.0625, True), (22.0, 29.9375, False)])
+
+    # --- T760 part 2: a spell is answered by coverage, not by any overlapping play ------------
+    def test_T760_a_spell_with_one_short_play_and_a_long_gap_is_missing(self):
+        for name, values, effect in (("buffet", {"q": 120000.0}, "buffet"),
+                                     ("boost", {"boost_engaged": True}, "boost")):
+            with self.subTest(name=name):
+                f = Flight(seconds=12.0).at(2.0, 10.0, **values)
+                if name == "boost":                     # its kick, at the rise
+                    f.play(2.03, "boost_kick", "boost kick", 100)
+                f.play(2.1, effect, name, 500).end(2.4, effect)
+                code, text = self.read(f)
+                self.assertEqual(code, 1, text)
+                self.assertEqual([x[:4] for x in self.findings(text)],
+                                 [["+2.400", "s", "missing", name]])
+                self.assertIn("7.60 s of it unplayed", text)
+                f = Flight(seconds=12.0).at(2.0, 10.0, **values)       # covered whole: answered
+                if name == "boost":
+                    f.play(2.03, "boost_kick", "boost kick", 100)
+                f.play(2.1, effect, name, 500).end(10.05, effect)
+                code, text = self.read(f)
+                self.assertEqual(code, 0, text)
+                self.assertEqual(self.findings(text), [])
+
+    def test_T760_a_gap_inside_a_higher_play_is_not_missing_and_without_it_is(self):
+        """Thrust (rank 2, x) stops for a hit (rank 0, x) of 300 ms and is back 100 ms after it."""
+        def thrust(hit):
+            f = Flight(seconds=12.0).at(2.0, 10.0, load=0.8)
+            f.play(2.03, "thrust", "thrust", 500).end(5.0, "thrust")
+            f.play(5.4, "thrust", "thrust", 500).end(10.03, "thrust")
+            f.play(2.03, "stiffness", "g_force", 500).end(10.03, "stiffness")
+            if hit:
+                f.at(5.0, 6.0, warn_hit="MAJOR_ON").play(5.0, "hit", "hit", 300)
+            return f
+        code, text = self.read(thrust(True))
+        self.assertEqual(code, 0, text)
+        code, text = self.read(thrust(False))
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:4] for x in self.findings(text)], [["+5.000", "s", "missing", "thrust"]])
+
+    def test_T760_the_missile_warnings_beats_cover_it_until_two_are_left_out(self):
+        def warning(skip=()):
+            f = Flight(seconds=8.0).at(2.0, 6.0, warn_misl="MAJOR_FLASHING")
+            for i in range(10):
+                if i not in skip:
+                    f.play(2.03 + 0.4 * i, "missile_warning", "missile warning", 60)
+            return f
+        code, text = self.read(warning())
+        self.assertEqual(code, 0, text)
+        code, text = self.read(warning(skip=(4, 5)))       # no beat from 3.63 to 4.43 s
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:4] for x in self.findings(text)],
+                         [["+3.630", "s", "missing", "missile"]])
+
+    def test_T760_buffet_is_expected_from_its_filters_onset_and_not_when_it_never_reaches_1_pct(self):
+        q15 = flight.Q_MIN + (flight.Q_MAX - flight.Q_MIN) * 1.5 / flight.SIZE_PCT
+        # 0.5 to 1 s: under 1 % at its end (never expected); q at 0 resets the filter, so from
+        # 2 s the size starts from 0 again and reaches 1 % at 2.5625 s
+        f = Flight(seconds=10.0).at(0.5, 1.0, q=q15).at(2.0, 8.0, q=q15)
+        snaps = flight.read_trace(f.write(self.data))[0]
+        spans = flight._spells(snaps, flight._at_least("q", flight.BUFFET_Q))
+        self.assertEqual([round(o - T0, 4) for _a, _b, o in flight._onsets(snaps, spans, 1.0)],
+                         [1.0, 2.5625])
+        f.play(2.6, "buffet", "buffet", 500).end(8.03, "buffet")
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        q105 = flight.Q_MIN + (flight.Q_MAX - flight.Q_MIN) * 1.05 / flight.SIZE_PCT
+        code, text = self.read(Flight(seconds=6.0).at(2.0, 3.0, q=q105))   # 1 % only after 1.5 s
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.findings(text), [])
+
+    def test_T760_unplayed_stretches(self):
+        self.assertEqual(flight._unplayed([(1.0, 2.0), (1.5, 3.0), (4.0, 9.0)], 0.0, 5.0),
+                         [(0.0, 1.0), (3.0, 4.0)])
+        self.assertEqual(flight._unplayed([], 1.0, 2.0), [(1.0, 2.0)])
+        self.assertEqual(flight._unplayed([(0.0, 3.0)], 1.0, 2.0), [])
+
     # --- R89 (13.19's T1 to T4: flight's own copies follow effects') -------------------------
     def test_R89_the_copies_equal_effects(self):
         from scffb import effects
-        for name in ("Q_MIN", "Q_MAX", "QUANTUM_EDGE_S", "PROX_LIFTOFF_S"):
+        for name in ("Q_MIN", "Q_MAX", "QUANTUM_EDGE_S", "PROX_LIFTOFF_S", "QUANTUM_UNKNOWN_S",
+                     "BUFFET_TAU_S"):
             self.assertEqual(getattr(flight, name), getattr(effects, name), name)
+        self.assertEqual(flight.SPOOL_S, effects.QUANTUM_SPOOL_S)
+        self.assertEqual(flight.EXIT_MIN_S, effects.QUANTUM_EXIT_AFTER_S)
+        self.assertEqual(flight.WARN_GAP_S, effects.WARN_GAP_MS / 1000.0)
+        self.assertEqual(flight.SIZE_PCT, effects.BUFFET_PCT)
 
     def test_R89_arena_commanders_shape_expects_no_quantum(self):
         """Z5: ESP off from the first line, `jump` true 2 to 28 s, G-safe false only 10 to 20 s
@@ -914,6 +1028,66 @@ class WiderAgreesWithEffects(unittest.TestCase):
                 seen["exit"] += "tunnel exit" in cues
                 seen["bed"] += bed
                 seen["rush"] += rush
+        self.assertTrue(all(seen.values()), seen)          # each part was reached
+
+
+class QuantumAgreesWithEffects(unittest.TestCase):
+    """T760: random made snapshots, with holes in time, through `effects.wanted` (the spell kept in
+    `State.q_start`, the exit thump among its commands) and through `flight._jumps` give the same
+    spells, start and end, and the same thumps."""
+
+    def test_random_snapshots_give_the_same_quantum_spells_and_thumps(self):
+        import random
+        from scffb import effects, model
+        choices = {"jump": [True, True, True, False, None], "gear": ["RETRACTED"] * 4 + ["DEPLOYED", None],
+                   "landed": [False] * 4 + [True, None], "esp": [True, False, None],
+                   "g_safe": [True, False, False, None]}
+        seen = {"spells": 0, "thumps": 0, "silent": 0, "hole": 0, "short": 0, "blocked": 0}
+        for seed in range(40):
+            rnd = random.Random(seed)
+            values = {"jump": False, "gear": "RETRACTED", "landed": False, "esp": True, "g_safe": True}
+            state, prev, t, lines = effects.State(), None, T0, []
+            mine, open_at, thumps = [], None, []
+            for i in range(2500):
+                for k, v in choices.items():
+                    if rnd.random() < 0.02:
+                        values[k] = rnd.choice(v)
+                if rnd.random() < 0.01:                     # the drive's mark: ESP falls, G-safe off
+                    values.update(esp=True)
+                elif values["esp"] is True and rnd.random() < 0.3:
+                    values.update(esp=False, g_safe=False, jump=True)
+                t += STEP if rnd.random() > 0.01 else rnd.choice([1.0, 1.9, 2.1, 3.0])
+                inputs = model.Inputs(seq=i + 1, t=t, in_vehicle=True, entity_changed=False,
+                                      **values)
+                before = state.q_start
+                if before is None and values["jump"] is True and state.q_wait_false:
+                    seen["blocked"] += 1
+                cmds = effects.wanted(inputs, prev, state)
+                if any(c.why == "quantum exit" for c in cmds):
+                    thumps.append(round(t, 6))
+                if before is None and state.q_start is not None:
+                    open_at = state.q_start
+                elif before is not None and state.q_start is None:
+                    mine.append((round(open_at, 6), round(t, 6)))
+                    open_at = None
+                lines.append(dict(values, t=t))
+                prev = inputs
+            if open_at is not None:
+                mine.append((round(open_at, 6), round(t, 6)))
+            snaps = [flight.Snap(o["t"], "active", o.get) for o in lines]
+            jumps = flight._jumps(snaps)
+            self.assertEqual([(round(j.start, 6), round(j.end, 6)) for j in jumps], mine, seed)
+            theirs = [round(j.end, 6) for j in jumps if j.ended is not None and not j.silent
+                      and j.end - j.start >= flight.EXIT_MIN_S]
+            self.assertEqual(theirs, thumps, seed)
+            seen["spells"] += len(jumps)
+            seen["thumps"] += len(thumps)
+            for j in jumps:
+                if j.silent:
+                    seen["silent"] += 1
+                    seen["hole"] += snaps[j.ended].get("jump") is not None
+                elif j.ended is not None and j.end - j.start < flight.EXIT_MIN_S:
+                    seen["short"] += 1
         self.assertTrue(all(seen.values()), seen)          # each part was reached
 
 

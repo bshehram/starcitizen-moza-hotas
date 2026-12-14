@@ -21,8 +21,12 @@ and last 2 s.
 The judging units ("kinds") are finer than the effects: `boost` has its bed and its kick,
 `quantum` its spool and its exit, `engines` on and off. An event (a one-shot) is matched by time:
 a play within 150 ms of the signal. A spell (a bed or a cadence, live while its condition holds)
-is matched by overlap: a play live within 150 ms of the spell, and a play is false when no spell
-of its kind is within 150 ms of it. Signals count only while the trace's state is `active` (the
+is matched by coverage (T760): its plays must cover it from its start to its end, leaving no
+stretch over 150 ms unplayed that a play of a higher rank on its axis does not explain (`judge`
+says which gaps the effects' own rules allow); a spell with no play within 150 ms of it is
+missing; and a play is false when no spell of its kind is within 150 ms of it. Until T760 any
+play overlapping a spell answered all of it, so a short play hid a long silent stretch. Signals
+count only while the trace's state is `active` (the
 gate), and the stream's one-shots not inside the settle window (0.5 s after a seat or a ship).
 
 Excused, not missing (each section 13.5's own rule, so a governor that keeps it is not faulted):
@@ -100,6 +104,8 @@ THRUST_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / SIZE_PCT     # thrust 
 STIFF_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * 1.0 / 100.0                # coefficient 1 of 100
 Q_MIN, Q_MAX = 50000.0, 120000.0          # effects.Q_MIN, Q_MAX (13.19 T1; were 2,000, 60,000)
 BUFFET_Q = Q_MIN + (Q_MAX - Q_MIN) * FLOOR_PCT / SIZE_PCT              # buffet at 1 %
+BUFFET_TAU_S = 0.5             # effects.BUFFET_TAU_S: the bed's size follows q's through this filter
+WARN_GAP_S = 0.4               # effects.WARN_GAP_MS: the missile warning's beat, start to start
 # 13.19.11 V6 (R95): the governor scales a size by the master and the effect's strength first and
 # stops a bed under FLOOR_PCT of the result, so a bed is expected live only where its flight size
 # times `share` (master / 100 x strength / 100, from DIR/settings.json now) reaches FLOOR_PCT.
@@ -127,9 +133,10 @@ CM_MERGE_S = 0.150
 TD_TOL, TD_ARM_M, TD_LEARN_S, TD_SINK, TD_HISTORY = 0.15, 1.0, 1.0, 0.3, 3
 REST_MAX_M = 20.0
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
-JUMP_GRACE_S = 0.5             # `jump` not known this long inside a spell does not end it
-SPOOL_S = 3.0
-EXIT_MIN_S = 5.0
+QUANTUM_UNKNOWN_S = 2.0        # effects.QUANTUM_UNKNOWN_S: `jump` not known up to this long inside
+                               # a spell keeps it; longer ends it silently (ruling F-B; was 0.5)
+SPOOL_S = 3.0                  # effects.QUANTUM_SPOOL_S
+EXIT_MIN_S = 5.0               # effects.QUANTUM_EXIT_AFTER_S
 QUANTUM_EDGE_S = 1.0           # effects.QUANTUM_EDGE_S: a start needs `esp` true this recently
 # Section 13.10.4's six (stage E6, R70): judged in their knob's mode, from the trace's own `knob`
 # (the governor's resolved knob), `rig` presses and `tools` beliefs (13.10.6), as effects.py names
@@ -525,36 +532,93 @@ SPELL_RULES = {
 }
 
 
+Jump = namedtuple("Jump", "start end ended silent")
+
+
 def _jumps(snaps):
-    """[(start, end, ended)] of section 13.4's quantum rule: live while `jump` is true, `gear`
-    RETRACTED and `landed` false; `jump` not known for up to JUMP_GRACE_S inside does not end it.
-    A start also needs the drive's own mark (13.19 T2): `g_safe` false and `esp` read true on a
-    line at most QUANTUM_EDGE_S before. `ended` is the index of the snapshot that ended it (None
-    at the trace's end)."""
-    out, start, unknown_since, esp_t = [], None, None, None
+    """[Jump] of section 13.4's quantum rule as effects.quantum_exit keeps it (row 12 with the
+    lead's ruling F-B on review EV, Dec 13 about 7:45 PM, and 13.19 T2), restated line for line.
+    A spell starts on a line with `jump` true, `gear` RETRACTED, `landed` false, `g_safe` false
+    and `esp` read true on a line at most QUANTUM_EDGE_S before (the drive's own mark; every line
+    counts for the mark, in the gate or not), unless the last spell ended silently and `jump` has
+    not been read false since. Once started, nothing but `jump` is read: it ends on a line with
+    `jump` known false (`ended` that line's index, `silent` False: the exit thump when it lasted
+    EXIT_MIN_S), or silently (`silent` True, no thump) on the first line read more than
+    QUANTUM_UNKNOWN_S after the line where `jump` went not known: a not-known line that far on,
+    or a known one after a hole that long. `ended` is None for a spell open at the trace's end.
+    `end` is the time of the line that ended it (the trace's last line when open). Every line is
+    read, active or not, as the effects read every snapshot; the gate is applied after."""
+    out, start, unknown_since, esp_t, wait_false = [], None, None, None, False
     for i, s in enumerate(snaps):
+        jump, t = s.get("jump"), s.t
         if s.get("esp") is True:
-            esp_t = s.t
-        frame = s.get("gear") == "RETRACTED" and s.get("landed") is False
-        jump = s.get("jump")
-        if frame and jump is True:
-            if start is None:
-                if not (s.get("g_safe") is False and esp_t is not None
-                        and s.t - esp_t <= QUANTUM_EDGE_S + EPS):
-                    continue                                # no mark: no spell
-                start = s.t
-            unknown_since = None
+            esp_t = t
+        if start is None:
+            if jump is False:
+                wait_false = False
+            elif jump is True and not wait_false and s.get("gear") == "RETRACTED" \
+                    and s.get("landed") is False and s.get("g_safe") is False \
+                    and esp_t is not None and t - esp_t <= QUANTUM_EDGE_S + EPS:
+                start, unknown_since = t, None
             continue
-        if start is not None and frame and jump is None:
+        if jump is None:
             if unknown_since is None:
-                unknown_since = s.t
-            if s.t - unknown_since <= JUMP_GRACE_S:
-                continue
-        if start is not None:
-            out.append((start, s.t, i))
-        start, unknown_since = None, None
+                unknown_since = t
+            if t - unknown_since > QUANTUM_UNKNOWN_S:
+                out.append(Jump(start, t, i, True))
+                start, unknown_since, wait_false = None, None, True
+            continue
+        if unknown_since is not None and t - unknown_since > QUANTUM_UNKNOWN_S:
+            out.append(Jump(start, t, i, True))          # a longer stretch read only now (a hole)
+            start, unknown_since, wait_false = None, None, jump is not False
+            continue
+        unknown_since = None
+        if jump is True:
+            continue
+        out.append(Jump(start, t, i, False))
+        start = None
     if start is not None:
-        out.append((start, snaps[-1].t, None))
+        out.append(Jump(start, snaps[-1].t, None, False))
+    return out
+
+
+def _buffet_sizes(snaps):
+    """{id(line): the buffet bed's size in % of torque before the master and strength}, by
+    effects.buffet's filter restated: `q` over Q_MIN gives a target of SIZE_PCT times its place
+    between Q_MIN and Q_MAX (at most 1), and the size moves toward it from the line before through
+    BUFFET_TAU_S; `q` not known or at most Q_MIN sets the size to 0, and the next line over Q_MIN
+    starts from 0 again (its own size 0: the filter has no line before). Every line is read, in the
+    gate or not, as the effects read every snapshot."""
+    out, pct, last = {}, 0.0, None
+    for s in snaps:
+        q = _num(s.get("q"))
+        if q is None or q <= Q_MIN:
+            pct, last = 0.0, None
+        else:
+            target = SIZE_PCT * min(1.0, (q - Q_MIN) / (Q_MAX - Q_MIN))
+            if last is not None and s.t > last:
+                pct += (target - pct) * (1.0 - math.exp(-(s.t - last) / BUFFET_TAU_S))
+            last = s.t
+        out[id(s)] = pct
+    return out
+
+
+def _onsets(snaps, spans, share):
+    """[(a, b, onset)] of buffet's spells: `onset` the time of the first line in [a, b) whose
+    restated size (`_buffet_sizes`) at `share` reaches FLOOR_PCT, from which the governor plays
+    the bed (13.5 rule 4 stops one under it); `b` when no line of the spell does (not expected).
+    The spell itself stays the unfiltered `q` at the floor, so a play in the filter's fall after it
+    is not false."""
+    size, times, out = _buffet_sizes(snaps), [s.t for s in snaps], []
+    for a, b in spans:
+        onset = b
+        for s in snaps[bisect_left(times, a - 1e-9):]:
+            if s.t >= b:
+                break
+            if s.state == "active" and size[id(s)] * share >= FLOOR_PCT - 1e-9:
+                onset = s.t
+                break
+        out.append((a, b, onset))
     return out
 
 
@@ -856,7 +920,8 @@ def wider(snaps, keys, share=None):
 
 
 def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
-    """{kind: [(t, detail)]} for events and {kind: [(a, b)]} for spells, inside the gate. Events of
+    """{kind: [(t, detail)]} for events and {kind: [(a, b)]} for spells, inside the gate (`buffet`'s
+    as (a, b, onset), `_onsets`). Events of
     the stream are not counted inside the settle window. With `wide` (a Wider) the thirteen of
     section 13.16 join, `thrust` and `stiffness` are not expected while a tunnel is open, nor
     `gunfire` while the alarm is on (unless `ground_rush` is in `off`)."""
@@ -928,11 +993,13 @@ def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
     else:
         rules["tunnel bed"] = rules["ground rush"] = lambda s: False
     spells = {name: _spells(snaps, rule) for name, rule in rules.items()}
+    spells["buffet"] = _onsets(snaps, spells["buffet"], share.get("buffet", 1.0))
     spells["quantum spool"] = []
     active = _active_spans(snaps)
-    for start, end, ended in _jumps(snaps):
+    for start, end, ended, silent in _jumps(snaps):
         spells["quantum spool"] += _clip(active, start, min(end, start + SPOOL_S))
-        if ended is not None and end - start >= EXIT_MIN_S and id(snaps[ended]) in settled:
+        if ended is not None and not silent and end - start >= EXIT_MIN_S \
+                and id(snaps[ended]) in settled:
             events["quantum exit"].append((end, "a jump of %.1f s ended" % (end - start)))
     return events, spells
 
@@ -988,10 +1055,44 @@ def _covered(spans, a, b):
     return touched and pos >= b - 1e-9
 
 
+def _unplayed(spans, a, b):
+    """[(x, y)] the stretches of [a, b] that the union of `spans` leaves uncovered, in order."""
+    out, pos = [], a
+    for x, y in sorted(spans):
+        if y <= pos:
+            continue
+        if x >= b:
+            break
+        if x > pos:
+            out.append((pos, x))
+        pos = y
+        if pos >= b:
+            break
+    if pos < b:
+        out.append((pos, b))
+    return out
+
+
 def judge(kind, events, spells, plays, drops=()):
     """(signals, missing, false, excused, dropped) of one kind; the last four are lists of Finding.
     A signal a play does not answer is answered by a `"sent": false` line of its own cue within
-    TOL_S (`drops`, section 13.16.5): "dropped", not missing."""
+    TOL_S (`drops`, section 13.16.5): "dropped", not missing.
+
+    A spell is answered by coverage (T760; the plan names no rule, so this is the reader's):
+    with a play of its own live within TOL_S of it, it is missing when the plays leave a stretch
+    of it longer than TOL_S unplayed, from its start (`buffet`: from the restated filter's onset,
+    `_onsets`) to its end. The plays count as they ran; a missile warning's beat until its next is
+    due (WARN_GAP_S after its start, asked every snapshot and played once per its gap); a play of a
+    higher rank on its axis (13.5: an event over a cadence or a bed, a cadence over a bed) covers
+    its time widened by TOL_S, since the governor stops the lower one at the higher's start and
+    has it back within two ticks of its end (rules 1 to 4). A stretch of TOL_S or less is the
+    tick's lag, not silence. The 500 ms life and the re-sends leave no gap in the log: a bed is a
+    play while the governor's record of it is live. Not excused, so read as missing: a bed that
+    13.5 rule 3's shared factor puts under 1 % beside other beds on its axis (only a bed near its
+    own floor; flight does not restate the sizes of the beds beside it), and a bed lapsed by the
+    call budget (R13; the trace does not record it) [verify: neither seen]. A spell with no play
+    of its own near it is missing, or "no room" when higher plays cover it whole, as before T760;
+    a hum of HUM_MIN_S or less may go unplayed (E6)."""
     mine = [p for p in plays if p.kind == kind.name]
     missing, false, excused, dropped = [], [], [], []
     if kind.shape == "event":
@@ -1021,24 +1122,36 @@ def judge(kind, events, spells, plays, drops=()):
             false.append(Finding(p.t0, "false", kind.name,
                                  "no signal of its own within %d ms" % round(TOL_S * 1000)))
         return len(sigs), missing, false, excused, dropped
-    sigs = spells[kind.name]
-    for a, b in sigs:
-        if any(p.t0 <= b + TOL_S and p.t1 >= a - TOL_S for p in mine):
-            continue
+    sigs = [(sig[0], sig[1], sig[2] if len(sig) > 2 else sig[0]) for sig in spells[kind.name]]
+    higher = [(p.t0, p.t1) for p in plays if KIND[p.kind].rank < kind.rank < 3
+              and _axes_meet(KIND[p.kind].axis, kind.axis)]
+    beat = WARN_GAP_S if kind.name == "missile warning" else 0.0
+    own = [(p.t0, max(p.t1, p.t0 + beat)) for p in mine]           # a beat counts until the next
+    room = own + [(x - TOL_S, y + TOL_S) for x, y in higher]
+    for a, b, onset in sigs:
+        if onset >= b:
+            continue                  # the bed's filter never reached the floor: not expected
         if kind.name in ("laser", "beam") and b - a <= HUM_MIN_S:
             continue                  # a belief on for HUM_MIN_S or less may go unplayed (E6)
-        higher = [(p.t0, p.t1) for p in plays if KIND[p.kind].rank < kind.rank < 3
-                  and _axes_meet(KIND[p.kind].axis, kind.axis)]
+        if any(p.t0 <= b + TOL_S and p.t1 >= a - TOL_S for p in mine):
+            gaps = [(x, y) for x, y in _unplayed(room, onset, b) if y - x > TOL_S + 1e-9]
+            if gaps:
+                x, y = max(gaps, key=lambda g: g[1] - g[0])
+                missing.append(Finding(x, "missing", kind.name,
+                                       "live %.2f s, %.2f s of it unplayed (the longest %.2f s, "
+                                       "%.2f s in)" % (b - a, sum(g[1] - g[0] for g in gaps),
+                                                       y - x, x - a)))
+            continue
         detail = "live %.2f s, nothing played" % (b - a)
-        lo, hi = a + TOL_S, b - TOL_S          # a play starts up to a tick after its signal
+        lo, hi = onset + TOL_S, b - TOL_S      # a play starts up to a tick after its signal
         if lo > hi:
-            lo = hi = (a + b) / 2.0
+            lo = hi = (onset + b) / 2.0
         if higher and _covered(higher, lo, hi):
             excused.append(Finding(a, "no room", kind.name, detail))
         else:
             missing.append(Finding(a, "missing", kind.name, detail))
     for p in mine:
-        if not any(a <= p.t1 + TOL_S and b >= p.t0 - TOL_S for a, b in sigs):
+        if not any(a <= p.t1 + TOL_S and b >= p.t0 - TOL_S for a, b, _o in sigs):
             false.append(Finding(p.t0, "false", kind.name,
                                  "played %.2f s, its signal not live" % (p.t1 - p.t0)))
     return len(sigs), missing, false, excused, dropped
