@@ -40,6 +40,18 @@ every 2 s, removed when the service ends), `settings.json` (section 5.6, R31), `
 (touchdown's rest heights), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log`
 and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
 
+**The trace's files** (T767): with `--trace`, one file per game launch,
+`trace/trace-YYYYMMDD-HHMMSS.jsonl` named by the UTC time the service saw the game start. It is
+opened at that transition (the log's `game running`) and closed at `game gone` and at the
+service's end; while the game is closed no trace file is open and none is made. `trim_traces`
+trims the folder at the service's start (with or without `--trace`) and each time a trace file is
+opened: the files TRACE_DAYS (14) or more UTC days old by the date in the name go, then the oldest
+by the name's stamp until the trace files total at most TRACE_MAX_BYTES (500 MB); never the file
+open now, nothing not named as a trace, and a file that cannot be removed is skipped. A file that
+cannot be opened leaves that launch untraced (`trace open failed` in the log). The file work is
+done only at these transitions, never per tick. Older traces, one per service start, read the
+same way.
+
 **The trace** (`--trace`, R33, plan section 13.6, R60): one line per new snapshot with the model's
 Inputs, the state, the flags, the rig's buttons and levers (`rig`, from `sources.RigNow`, or null;
 its presses are every press since the last line, so none seen on a tick without a new snapshot is
@@ -107,6 +119,9 @@ SETTINGS_S = 2.0                # the settings' stamp looked at this often (R31)
 STATUS_S = 2.0                  # status.json at least this often (R29)
 LOG_DAYS = 14
 LOG_MAX_BYTES = 20 * 1024 * 1024
+TRACE_DAYS = 14                 # trace files of this many UTC days kept (by the date in the name)
+TRACE_MAX_BYTES = 500 * 1024 * 1024   # the trace files in all, the oldest removed first
+TRACE_RE = re.compile(r"trace-(\d{8})-(\d{6})\.jsonl")   # the trace's name; nothing else is trimmed
 LEARN_STEP_M = 0.05             # learned.json saved when a rest height moves more than this
 MAX_LEARNED_BYTES = 64 * 1024
 STOP_WAIT_S = 15.0              # `stop` waits this long for the lock (an open can take 5 s)
@@ -390,6 +405,64 @@ class Logs:
 
 # --- the trace (R33) ------------------------------------------------------------------------------
 
+def _remove(path):
+    """True when the file was removed; a file that cannot be removed is left, never fatal."""
+    try:
+        os.unlink(str(path))
+        return True
+    except OSError:
+        return False
+
+
+def trim_traces(folder, wall, keep=None):
+    """Trim the trace folder; the number of files removed. Only files named as a trace
+    (TRACE_RE, with a real date and time) are looked at; links and folders are left alone. First
+    every one whose UTC date in the name is TRACE_DAYS or more days before the day of `wall` (so
+    the files of today and the TRACE_DAYS - 1 days before are kept, as the logs'), then the oldest
+    by the name's stamp until the trace files left total at most TRACE_MAX_BYTES. `keep` (the
+    file open now, a name in this folder) is counted in the total and never removed. A file that
+    cannot be removed is skipped and the next one tried; a folder that cannot be read trims
+    nothing. Never raises."""
+    try:
+        folder = Path(folder)
+        keep_name = Path(keep).name if keep is not None else None
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            return 0
+        found = []
+        for p in entries:
+            m = TRACE_RE.fullmatch(p.name)
+            if not m:
+                continue
+            try:
+                stamp = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+                if p.is_symlink() or not p.is_file():
+                    continue
+                size = p.stat().st_size
+            except (OSError, ValueError):
+                continue
+            found.append((stamp, p.name, p, size))
+        found.sort()
+        today = datetime.fromtimestamp(wall, timezone.utc).date()
+        removed, left = 0, []
+        for stamp, name, p, size in found:
+            if name != keep_name and (today - stamp.date()).days >= TRACE_DAYS and _remove(p):
+                removed += 1
+            else:
+                left.append((name, p, size))
+        total = sum(size for _n, _p, size in left)
+        for name, p, size in left:
+            if total <= TRACE_MAX_BYTES:
+                break
+            if name != keep_name and _remove(p):
+                removed += 1
+                total -= size
+        return removed
+    except Exception:
+        return 0
+
+
 def _unit(value, places=4):
     """A number 0 to 1 rounded, or None."""
     if _number(value) and 0.0 <= value <= 1.0:
@@ -568,12 +641,7 @@ class Service:
         self.data.mkdir(parents=True, exist_ok=True)
         _unlink(self.paths[STOP])
         self.logs.trim()
-        if self.trace:
-            folder = self.data / "trace"
-            folder.mkdir(parents=True, exist_ok=True)
-            stamp = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y%m%d-%H%M%S")
-            self._trace_fh = open(folder / ("trace-%s.jsonl" % stamp), "a", encoding="utf-8",
-                                  newline="\n", buffering=1)
+        self._trim_traces()                       # with or without --trace: old files go
         self._look_settings()
         self.logs.line("start version=%s dry=%s cpu=%.3f" % (__version__, self.dry, self.cpu()))
 
@@ -598,11 +666,41 @@ class Service:
         self._to_idle()
         self._save_learned(force=False)
         self.logs.line("end cpu=%.3f mono=%.3f" % (self.cpu(), self.clock()))
-        if self._trace_fh is not None:
-            self._trace_fh.close()
-            self._trace_fh = None
+        self._close_trace()
         _unlink(self.paths[STATUS])
         _unlink(self.paths[STOP])
+
+    # --- the trace's files: one per game launch -------------------------------------------------
+    def _open_trace(self):
+        """At `game running` with --trace: a new `trace/trace-<UTC stamp>.jsonl` for this launch,
+        then the folder trimmed (never this file). A file that cannot be opened leaves the launch
+        without a trace and one log line; the loop goes on."""
+        self._close_trace()
+        folder = self.data / "trace"
+        stamp = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y%m%d-%H%M%S")
+        path = folder / ("trace-%s.jsonl" % stamp)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            self._trace_fh = open(path, "a", encoding="utf-8", newline="\n", buffering=1)
+        except OSError as exc:
+            self.logs.line("trace open failed %s" % type(exc).__name__)
+            path = None
+        self._trace_presses = {"ab6": [], "mtq": []}
+        self._trim_traces(keep=path)
+
+    def _close_trace(self):
+        """At `game gone` and at the end: the launch's trace file closed."""
+        fh, self._trace_fh = self._trace_fh, None
+        if fh is not None:
+            try:
+                fh.close()
+            except OSError as exc:
+                self.logs.line("trace close failed %s" % type(exc).__name__)
+
+    def _trim_traces(self, keep=None):
+        removed = trim_traces(self.data / "trace", self.wall(), keep)
+        if removed:
+            self.logs.line("trace trimmed removed=%d" % removed)
 
     # --- one step of the loop -----------------------------------------------------------------
     def step(self):
@@ -620,6 +718,11 @@ class Service:
             self._next_plist = now + (sources.PLIST_S if self.game.running else limits.IDLE_S)
             if self.game.running != was:
                 self.logs.line("game %s" % ("running" if self.game.running else "gone"))
+                if self.trace:                    # one trace file per game launch
+                    if self.game.running:
+                        self._open_trace()
+                    else:
+                        self._close_trace()
         if self.game.running:
             self._tick(now)
             delay = limits.TICK_S
@@ -831,17 +934,17 @@ class Service:
         self._log_effects(result, now)
         self._save_learned()
         rig = (looks or {}).get("rig_now")
-        if self.trace:
+        fh = self._trace_fh                      # open while the game runs, with --trace
+        if self.trace and fh is not None:
             rig = self._trace_rig(rig)
-        if self.trace and inputs is not None and inputs.seq != self._last_seq:
+        if self.trace and fh is not None and inputs is not None and inputs.seq != self._last_seq:
             self._last_seq = inputs.seq
-            self._trace_fh.write(trace_line(inputs, result.state, result.why, flags, rig,
-                                            self.effects_state, knob=result.knob))
+            fh.write(trace_line(inputs, result.state, result.why, flags, rig,
+                                self.effects_state, knob=result.knob))
             self._trace_presses = {"ab6": [], "mtq": []}
-        if self.trace and result.state == "active":
+        if self.trace and fh is not None and result.state == "active":
             self._read_torque(now)
-            self._trace_fh.write(stick_line(now, rig.stick if rig is not None else None,
-                                            self._torque))
+            fh.write(stick_line(now, rig.stick if rig is not None else None, self._torque))
         if self.dry and len(getattr(self.device, "calls", ())) > 2 * DRY_KEEP_CALLS:
             del self.device.calls[:-DRY_KEEP_CALLS]
         if self.sdk_latched:

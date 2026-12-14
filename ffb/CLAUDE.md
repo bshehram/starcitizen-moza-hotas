@@ -167,7 +167,12 @@ whole every 2 s and at each change, removed at the end; the dashboard reads it),
 (written by `set`, which the dashboard runs), `learned.json` (touchdown's rest heights per ship
 class), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log` and
 `log/effects-YYYYMMDD.jsonl` (UTC dates, kept 14 days and 20 MB), `trace/` (with `run --trace`,
-which the logon task passes since Dec 14; one file a service start, not trimmed yet),
+which the logon task passes since Dec 14: since T767 one file per game launch,
+`trace-YYYYMMDD-HHMMSS.jsonl` by the UTC time the service saw the game start, opened at the log's
+`game running` and closed at `game gone` and at the service's end, none while the game is closed;
+trimmed by `service.trim_traces` at the start and at each open to 14 UTC days by the name's date
+and 500 MB in all, oldest first, never the open file nor a file not named as a trace; the files
+from before T767 are one per service start and read the same; `test_service_trace.py`),
 `bench/bench-<stamp>.json` (each bench run's record, with the lead's `.out` captures beside some).
 Outside the repo: the hold, `%LOCALAPPDATA%\scffb\hold.lock` with its note `hold.json`. Nothing
 personal is written in any of them.
@@ -177,8 +182,10 @@ personal is written in any of them.
 1. **Not flown at today's sizes, with the 33, or after tuning.** Rounds 2 and 3 of plan §13.9 are
    the user's flights (F1 to F4 of §13.8), read with `python ffb/scffb.py flight` on the service's
    trace: the logon task starts the service with `--trace` since Dec 14, so every flight after a
-   sign-in is recorded (`flight` with no argument reads the newest trace, which spans every game
-   launch since the service started). Traces are not trimmed yet: a follow-up in the work queue.
+   sign-in is recorded. Since T767 a trace file holds one game launch, so `flight` with no argument
+   reads the newest launch (an earlier one by its file name); traces are trimmed to 14 days and
+   500 MB (the data files below). A launch that never got a snapshot (the telemetry stream off)
+   leaves an empty file, the newest: name the flight's file to `flight` then.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82). The user
    chose, on Dec 14 about 6:05 AM, to measure it hands on: a bench step in which they hold the
    stick against a stop (plan Q-S), to be planned and built.
