@@ -312,8 +312,8 @@ PERIOD_TOL = 0.10               # a period passes within a tenth of what was ask
 PERIOD_DEAD = 0.2               # the dead band: a fifth of the command's own reading, each side
 PERIOD_MIN_FLIPS = 5
 PERIOD_STILL = 0.0005           # a push "did not move the stick": its peak under half an HID step
-EXTRA_STEPS = ("period", "grip")    # run only by name, never by a bench with no --step or --from
-#                                   # (plan 4.9 Y3; 13.22.4 G1, R113)
+EXTRA_STEPS = ("period", "grip", "coef")    # run only by name, never by a bench with no --step or
+#                                           # --from (plan 4.9 Y3; 13.22.4 G1, R113)
 E_NOISE_TIMES, E_MIN_VALUES, E_MIN_READS, E_AXES_APART, E_TOP = 5, 4, 8, 0.25, 4
 E_BAND = (26000, 38000)         # "32767" inside it on both axes; under it fails the step (R44)
 STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
@@ -363,6 +363,7 @@ GRIP_HELD_S = 1.0               # ... for this long; d_hold is the mean place ov
 GRIP_REACH_S = 30.0             # no hold this long after the `move` line: "not held"
 GRIP_WAITING_S = (10.0, 20.0)   # the `waiting` reminders
 GRIP_REST_PP_PCT = 0.3          # the rest's peak to peak, percent of travel: else "not at rest"
+GRIP_OFF_WAIT_S = 3.0           # after the `hands_off` line, before the rest (the lead's R126)
 GRIP_OFF_S = 1.5                # each off: B, the median reading, and its noise (1.4826 x the MAD)
 GRIP_MAD = 1.4826
 GRIP_BASE_MIN_PCT = 5.0         # |B0| under it: "no base pull"
@@ -433,6 +434,24 @@ GRIP_SOUND = ("hold", "done")   # and every end_ line: a soft system sound (a co
 GRIP_END = {None: "end_ok", "released": "end_released", "not held": "end_not_held",
             "not at rest": "end_not_rest", "motor full": "end_full", "no base pull": "end_full",
             "noisy": "end_full"}
+
+# The `coef` step (plan 13.22.8, R121): HANDS OFF, run only by name, the `spring` step's sizes. Is a
+# spring coefficient above raw 10,000 taken by the base, and does a free stick rest under it? On y,
+# then x: the baselines (SPRING_BASELINES, a push alone, COEF_REPEATS plays each, the median place
+# taken, each with its return), then for each raw coefficient of COEF_RAWS, lowest first, the rest
+# proof (the stick still, the spring alone through the bench's raw path for one life of
+# limits.MAX_LIFE_MS; its peak to peak at or under COEF_REST_PP percent of travel on both axes, else
+# the step fails and sends nothing larger) and then SPRING_PUSHES with the spring at raw
+# COEF_SATURATION_RAW, as `spring_run`. `coef_read` gives each coefficient's slope (T / d under the
+# larger push, T by the baselines' line as in `spring_read`), the two ratios to the slope at raw
+# 10,000 and the word: "linear", "clamped" or "not clear" (a result, not a failure).
+COEF_RAWS = (10000, 20000, 32767)
+COEF_REPEATS = 5
+COEF_REST_PP = 0.2              # percent of travel, the rest proof's peak to peak on each axis
+COEF_SATURATION_RAW = 2500      # G10: at 1 to 2 % of travel it clips nothing a push reads
+COEF_LINEAR = (1.3, 2.2)        # "linear": ratio_20 and ratio_32 at least these on both axes
+COEF_CLAMPED = 1.5              # "clamped": both ratios at most this on both axes
+COEF_FAKE_K = 58.0              # --fake: SimStick.spring_k for a `coef` run (H3's slopes, 0.38 to 0.78)
 
 
 def cap():
@@ -950,6 +969,12 @@ class SimStick:
         # per unit of travel up to its level, raw x 100 / spring_unit % (it levels); spring_unit None:
         # the spring_gain stiffness, which never levels
         self.spring_unit, self.spring_k = 10000, 5000.0
+        # `coef` (plan 13.22.8): a raw spring (kind "spring_raw": the raw coefficient in
+        # `coefficient`, the raw saturation in `magnitude`) acts as the same spring in percent
+        # (`_spring_pct`); `coef_top`, the largest raw coefficient the base takes (None: all; a
+        # larger one acts as it); `wobble(raw coefficient)`, a swing's amplitude (a fraction of
+        # travel, 0 none) on the spring's axis while a raw spring of it is live, period WOBBLE_S
+        self.coef_top, self.wobble = None, lambda raw_coefficient: 0.0
         self.home_s, self.park, self.swing = 0.0, lambda left: 0.0, None
         # `grip` (plan 13.22): a FakeHand holds the stick where its script says, whatever the forces
         # (its `displacement(t)`); `mute`, [(from, to)] clock spans with no HID report (poll None)
@@ -972,12 +997,25 @@ class SimStick:
             return p["rest"] + (p["left"] - p["rest"]) * (1 - dt / self.home_s)
         return p["rest"] if p["rest"] else None
 
+    WOBBLE_S = 0.08
+
+    def _spring_pct(self, spring):
+        """(coefficient %, saturation %) of a live spring: a raw one's in the percents of
+        moza.FULL_SCALE (raw 10,000 is 100 %), its coefficient cut at `coef_top`."""
+        from .moza import FULL_SCALE
+        if spring.kind != "spring_raw":
+            return spring.coefficient, spring.magnitude
+        c = spring.coefficient if self.coef_top is None else min(spring.coefficient, self.coef_top)
+        return (c * 100.0 / FULL_SCALE["coefficient"],
+                spring.magnitude * 100.0 / FULL_SCALE["saturation"])
+
     def _sprung(self, push, settled, spring):
         """Where a push of `push` % (alone it settles at `settled`) settles under `spring`."""
         from .moza import FULL_SCALE
+        coefficient, saturation = self._spring_pct(spring)
         slope = settled / push if push else 0.0
-        level = spring.magnitude * FULL_SCALE["saturation"] / float(self.spring_unit)
-        k = self.spring_k * spring.coefficient / 100.0
+        level = saturation * FULL_SCALE["saturation"] / float(self.spring_unit)
+        k = self.spring_k * coefficient / 100.0
         d = slope * push / (1 + slope * k)
         return slope * max(push - level, 0.0) if k * d > level else d
 
@@ -988,7 +1026,7 @@ class SimStick:
         pos = {"x": self.center[0], "y": self.center[1]}
         held = self.hand.displacement(t) if self.hand is not None else {}
         live = self.fake.live(t).values() if self.fake is not None and self.fake.opened else ()
-        springs = {e.axis: e for e in live if e.kind == "spring"}
+        springs = {e.axis: e for e in live if e.kind in ("spring", "spring_raw")}
         now_live = set()
         for e in live:
             if e.kind == "constant":
@@ -1001,8 +1039,8 @@ class SimStick:
                 if s is not None and self.spring_unit is not None:      # plan 13.7: it levels
                     settled, stiff = self._sprung(abs(e.magnitude), settled, s), 1
                 else:
-                    stiff = 1 + (self.spring_gain * s.coefficient / 100.0 * s.magnitude / 10.0
-                                 if s else 0)
+                    c, sat = self._spring_pct(s) if s else (0.0, 0.0)
+                    stiff = 1 + (self.spring_gain * c / 100.0 * sat / 10.0 if s else 0)
                 shape = 1 + over * math.exp(-(t - e.start) / 0.03)
                 here = math.copysign(settled * shape, e.magnitude) / stiff
                 pos[e.axis] += here
@@ -1013,6 +1051,9 @@ class SimStick:
                 phase = math.sin(2 * math.pi * (t - e.start) / (self.period_map(e.period_ms) / 1000.0))
                 wave = (1.0 if phase >= 0 else -1.0) if e.wave == "square" else phase
                 pos[e.axis] += e.magnitude * 0.0008 * self.follow(e.period_ms) * wave
+            elif e.kind == "spring_raw":            # `coef`'s knob: a spring the stick swings under
+                pos[e.axis] += self.wobble(e.coefficient) * math.sin(
+                    2 * math.pi * (t - e.start) / self.WOBBLE_S)
         for start, p in list(self._pushes.items()):          # the pushes that have ended
             if start in now_live:
                 continue
@@ -2150,14 +2191,16 @@ class Bench:
                     last = (pct, p["peak"] or 0.0)
         return out
 
-    def spring_run(self, axis, pct, coefficient=None, saturation=None):
+    def spring_run(self, axis, pct, coefficient=None, saturation=None, raw=False):
         """One run: the stick still, the spring (500 ms), the push of `pct` 100 ms later for
         300 ms, then the push's return (plan 4.10 Z3, Z7; the push and the saturation in percent of
-        full torque, 4.11 C8)."""
+        full torque, 4.11 C8). With `raw` (the `coef` step, plan 13.22.8) the spring's coefficient
+        and saturation are raw values, sent through the bench's raw path."""
         push = push_size(pct)
         if coefficient is not None:
             self.wait_still()
-            self.spring(SLOT_SPRING, axis, coefficient, saturation, limits.MAX_LIFE_MS)
+            send = self.spring_raw if raw else self.spring
+            send(SLOT_SPRING, axis, coefficient, saturation, limits.MAX_LIFE_MS)
             self.hold(SPRING_LEAD_S)
         p = self.push(push, axis, still=coefficient is None)
         ret = self._return(axis, self.clock())
@@ -2233,11 +2276,96 @@ class Bench:
         out["unit_changes"] = out["found"] not in ("not known", str(FULL_SCALE.get("saturation")))
         return out
 
+    # -- coef (plan 13.22.8, R121): hands off -------------------------------------------------
+    def step_coef(self):
+        """Plan 13.22.8 (R121): is a spring coefficient above raw 10,000 taken by the base, and does
+        a free stick rest under it? On y, then x: the baselines (SPRING_BASELINES, a push alone,
+        COEF_REPEATS plays each, the median place `d` taken, each with its return); then for each
+        raw coefficient of COEF_RAWS, lowest first, the rest proof (`_coef_rest`; a stick that did
+        not rest fails the step, which ends there and sends nothing larger), then SPRING_PUSHES
+        with the spring at that raw coefficient and raw saturation COEF_SATURATION_RAW, as
+        `spring_run` (`raw`). Fails on a return (R53) and on `spring`'s guard (a spring that leaves
+        the stick further out than its push alone). The reading is `coef_read`, a function of the
+        rows alone (`bench --judge` calls it too): its `word` is a result, not a failure. A step that
+        fails keeps `word`, `slopes` and the ratios None; its finished rows still get their T."""
+        from .moza import BenchBase
+        for pct in set(SPRING_BASELINES) | set(SPRING_PUSHES):
+            push_size(pct)                                # before anything is sent
+        for c in COEF_RAWS:                               # moza's refusals: nothing sent
+            BenchBase._check_spring_raw(SLOT_SPRING, "y", c, COEF_SATURATION_RAW,
+                                        limits.MAX_LIFE_MS)
+        self.open()
+        rest = self.measure_torque_rest()
+        rows, failed = [], []
+        out = {"rows": rows, "failed": failed, "word": None, "slopes": None, "ratio_20": None,
+               "ratio_32": None, "raws": list(COEF_RAWS), "saturation_raw": COEF_SATURATION_RAW,
+               "repeats": COEF_REPEATS, "torque_rest": self._rest_record(rest)}
+
+        def median_run(axis, push, c):
+            """(median d or None when a return failed, the plays' compact records)."""
+            plays = []
+            for _ in range(COEF_REPEATS):
+                r = self.spring_run(axis, push, c, None if c is None else COEF_SATURATION_RAW,
+                                    raw=True)
+                plays.append({"end_pct": r["end_pct"], "peak_pct": r["peak_pct"],
+                              "torque": r["torque"], "return": r["return"]})
+                if not r["return"]["back"]:
+                    failed.append(_not_back(r["return"], "coef, %s, a push of %s %%%s" % (
+                        axis, push, "" if c is None else " with a coefficient of raw %d" % c)))
+                    return None, plays
+            return _median([q["end_pct"] for q in plays]), plays
+
+        def stopped():
+            coef_read(rows)                 # the finished rows' T; the step has no word
+            return out
+
+        for axis in ("y", "x"):
+            base_d = {}
+            for push in SPRING_BASELINES:
+                d, plays = median_run(axis, push, None)
+                rows.append({"axis": axis, "run": "baseline", "push": push, "coefficient": None,
+                             "d": d, "plays": plays})
+                if d is None:
+                    return stopped()
+                base_d[push] = d
+            for c in COEF_RAWS:
+                proof = self._coef_rest(axis, c)
+                rows.append(proof)
+                if not proof["rested"]:
+                    failed.append("the stick did not rest under a coefficient of raw %d" % c)
+                    return stopped()
+                for push in SPRING_PUSHES:
+                    d, plays = median_run(axis, push, c)
+                    row = {"axis": axis, "run": "spring", "push": push, "coefficient": c,
+                           "saturation": COEF_SATURATION_RAW, "d": d, "plays": plays, "T": None,
+                           "T_at_least": None}
+                    rows.append(row)
+                    if d is None:
+                        return stopped()
+                    if d > GUARD_TIMES * base_d[push] and d - base_d[push] > _pct(GUARD_FLOOR):
+                        failed.append("the spring pushed away from the center on %s" % axis)
+                        return stopped()
+        out.update(coef_read(rows))
+        return out
+
+    def _coef_rest(self, axis, raw_coefficient):
+        """`coef`'s rest proof (plan 13.22.8 step 2): the stick still, then the spring of
+        `raw_coefficient` alone on `axis` for one life (limits.MAX_LIFE_MS), the stick sampled over
+        it. Its row: the peak to peak on each axis (`pp_pct`, percent of travel), the samples, and
+        `rested`, both at or under COEF_REST_PP."""
+        self.wait_still()
+        self.spring_raw(SLOT_SPRING, axis, raw_coefficient, COEF_SATURATION_RAW, limits.MAX_LIFE_MS)
+        samples = self.hold(limits.MAX_LIFE_MS / 1000.0)
+        pp = {"y": _pct(_pp(samples, 2)), "x": _pct(_pp(samples, 1))}
+        return {"axis": axis, "run": "rest", "coefficient": raw_coefficient, "pp_pct": pp,
+                "n": len(samples), "rested": bool(samples) and max(pp.values()) <= COEF_REST_PP}
+
     # -- grip (plan 13.22, R113 to R120, R123 to R125): hands on ------------------------------
     def step_grip(self):
         """Plan 13.22.5: the user holds the stick at the end of its travel, in each direction of
         GRIP_MOVES, while a spring grows by the hold's own readings (`grip_rule`). The rest first
-        (after the `hands_off` line: run() leaves it to this step), then per direction the reach, the
+        (after the `hands_off` line and GRIP_OFF_WAIT_S more, the lead's R126: run() leaves it to
+        this step), then per direction the reach, the
         off before, phases A, C (only with a plateau), the lapse, B, stop_all and the off after, and
         the way back (`_grip_direction`). A stop of the table (`GripStop`) sends stop_all first when
         in a hold; its words are report()'s, after it. The record is `grip_read`'s to read. Says
@@ -2248,6 +2376,7 @@ class Bench:
         self.grip_log = []
         con.line("intro")
         con.line("hands_off")
+        self.sleep(GRIP_OFF_WAIT_S)             # R126: a hand still leaving the stick, then the rest
         try:
             self.open()
             self.start_ffb()                    # MOZA's session start: the one command before a hold
@@ -4830,7 +4959,9 @@ def judge(path, say=print):
     "judge: FAILED, n plays" (exit 1); exit 2 for a file that cannot be read, a row with a trace
     that cannot be judged, or a file whose rows hold no trace and that has no `spring` step to read.
     After the plays, a `spring` step with rows is read again (`judge_spring`, plan 13.18.5, R82),
-    which never changes the exit code; with no play and a spring read, exit 0."""
+    which never changes the exit code; with no play and a spring read, exit 0. Then a `grip` step
+    (`judge_grip`) and a `coef` step (`judge_coef`), plan 13.22.7 and 13.22.8 (R119), likewise
+    never the plays' exit code; with no play, 0 when each is read and 2 when one cannot be."""
     try:
         steps = json.loads(Path(path).read_text(encoding="utf-8"))["steps"]
         if not isinstance(steps, dict):
@@ -4866,9 +4997,12 @@ def judge(path, say=print):
         judge_spring(spring_rows, say)
     grip = steps.get("grip")            # plan 13.22.7 (R119): read again, never the plays' exit code
     grip_judged = judge_grip(grip, say) if "grip" in steps else None
+    coef = steps.get("coef")            # plan 13.22.8 (R119): read again, the same way
+    coef_judged = judge_coef(coef, say) if "coef" in steps else None
     if not plays:
-        if grip_judged is not None:     # a file judged for its grip: 0 when read, 2 when it cannot be
-            return EXIT_OK if grip_judged else EXIT_USAGE
+        judged = [j for j in (grip_judged, coef_judged) if j is not None]
+        if judged:          # a file judged for its grip or coef: 0 when read, 2 when one cannot be
+            return EXIT_OK if all(judged) else EXIT_USAGE
         if spring_judged:               # plan 13.18.5: a file judged for its spring alone
             return EXIT_OK
         say("judge: no row of periodic or bursts in %s holds a trace" % Path(path).name)
@@ -4918,6 +5052,80 @@ def judge_spring(rows, say=print):
         say("spring: cannot be judged (%s)" % type(e).__name__)
         return False
     say("spring: found %s, why %s" % (r["found"], r["why"] or '""'))
+    return True
+
+
+def coef_read(rows):
+    """Plan 13.22.8 step 3 (R121), from the rows alone (`axis`, `run`, `push`, `coefficient`, `d`):
+    the live `coef` step and `bench --judge` both call it. On each axis every spring row gets `T`
+    (`d` at least SPRING_NEAR) or `T_at_least` (nearer) on the baselines' line from its foot, as
+    `spring_read` gives them (`_spring_curve`, `_equivalent_push`; both None with no line).
+    `slopes[axis][str(raw)]` is T / d under the axis's larger push (percent of torque per percent of
+    travel, three decimals; a raw coefficient with no T there has none); `ratio_20[axis]` and
+    `ratio_32[axis]` are the slopes at COEF_RAWS[1] and COEF_RAWS[2] over the one at COEF_RAWS[0]
+    (two decimals; None when either is missing or the first is not above 0). `word`: "linear" when
+    ratio_32 >= COEF_LINEAR[1] and ratio_20 >= COEF_LINEAR[0] on both axes (a straight line gives
+    3.28 and 2.0), "clamped" when both ratios are at most COEF_CLAMPED on both axes, else "not
+    clear". The rows' T are set in place; nothing else is read or written."""
+    slopes, ratio_20, ratio_32 = {}, {}, {}
+    first, mid, top = (str(c) for c in COEF_RAWS)
+    for axis in ("y", "x"):
+        mine = [r for r in rows if r.get("axis") == axis]
+        base_d = {r["push"]: r["d"] for r in mine if r.get("run") == "baseline"
+                  and r.get("d") is not None}
+        curve = _spring_curve(base_d)
+        springs = [r for r in mine if r.get("run") == "spring" and r.get("d") is not None]
+        for r in springs:
+            r["T"] = r["T_at_least"] = None
+            eq = _equivalent_push(curve, max(r["d"], SPRING_NEAR))
+            if eq is not None:
+                r["T" if r["d"] >= SPRING_NEAR else "T_at_least"] = round(r["push"] - eq, 3)
+        larger = max((r["push"] for r in springs), default=None)
+        s = slopes[axis] = {str(int(r["coefficient"])): round(r["T"] / r["d"], 3) for r in springs
+                            if r["push"] == larger and r["T"] is not None}
+        ok = s.get(first) is not None and s[first] > 0
+        ratio_20[axis] = round(s[mid] / s[first], 2) if ok and mid in s else None
+        ratio_32[axis] = round(s[top] / s[first], 2) if ok and top in s else None
+    known = [(ratio_20[a], ratio_32[a]) for a in ("y", "x")
+             if ratio_20[a] is not None and ratio_32[a] is not None]
+    word = "not clear"
+    if len(known) == 2:
+        if all(r32 >= COEF_LINEAR[1] and r20 >= COEF_LINEAR[0] for r20, r32 in known):
+            word = "linear"
+        elif all(max(r20, r32) <= COEF_CLAMPED for r20, r32 in known):
+            word = "clamped"
+    return {"slopes": slopes, "ratio_20": ratio_20, "ratio_32": ratio_32, "word": word}
+
+
+def judge_coef(step, say=print):
+    """Plan 13.22.8 (R119): a stored `coef` step read again from its rows by `coef_read`, the live
+    step's own function: a line an axis with a row (the three slopes, the two ratios, each rest
+    proof's larger peak to peak), then "coef: <word>". Prints only; True when read, False (and one
+    line) when the rows cannot be read. It never decides judge's exit code but for a file with no
+    play."""
+    try:
+        rows = [dict(r) for r in step["rows"]]
+        r = coef_read(rows)
+        lines = []
+        for axis in ("y", "x"):
+            if not any(q.get("axis") == axis for q in rows):
+                continue
+            s = r["slopes"][axis]
+            rests = [q for q in rows if q.get("axis") == axis and q.get("run") == "rest"]
+            lines.append("coef, %s: slope %s; ratio %s at raw %d, %s at raw %d; rest %s" % (
+                axis, ", ".join("%s at raw %d" % (_judge_word(s.get(str(c))), c)
+                                for c in COEF_RAWS),
+                _judge_word(r["ratio_20"][axis]), COEF_RAWS[1],
+                _judge_word(r["ratio_32"][axis]), COEF_RAWS[2],
+                ", ".join("%s at raw %d%s" % (_judge_word(max(q["pp_pct"].values())),
+                                              q["coefficient"], "" if q["rested"] else " (moved)")
+                          for q in rests) or "none"))
+        lines.append("coef: %s" % r["word"])
+    except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError, IndexError) as e:
+        say("coef: cannot be judged (%s)" % type(e).__name__)
+        return False
+    for line in lines:
+        say(line)
     return True
 
 
@@ -5073,6 +5281,8 @@ def cmd_bench(args):
         bench.console = GripConsole(stream=say_out, beep=None if args.fake else _beep)
         if args.fake:                   # a clean hold in each direction (FakeHand's default)
             holder["fit"] = fake_grip(bench, stick)[1]
+    if "coef" in steps and args.fake:   # plan 13.22.8: the fake's spring at H3's slopes
+        stick.spring_k = COEF_FAKE_K
     try:
         code = bench.run(steps)
     finally:

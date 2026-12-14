@@ -156,8 +156,8 @@ a reason to switch force feedback off in Cockpit or pull the USB cable. **The be
 
 ### K7: `grip` with the user, then `coef` (plan §13.22.11; the lead, each step on the user's OK)
 
-`grip` is the first step with a hand on the stick. **Built and tested on the fakes only (stage G-A,
-T769); it has never run on the base.** `coef` is not built yet (G-A part 2).
+`grip` is the first step with a hand on the stick. **Both steps are built and tested on the fakes
+only (stage G-A: `grip` T769, `coef` T770); neither has ever run on the base.**
 
 1. Tell the user, in a sentence or two: they hold the stick at the end of its travel twice, back and
    then left, about half a minute each, reading the window's lines; the test adds at most a quarter of
@@ -170,7 +170,9 @@ T769); it has never run on the base.** `coef` is not built yet (G-A part 2).
    same run]. About a minute and a half. The window shows only the lines of `GRIP_WORDS` (below).
 4. `python ffb/scffb.py bench --judge <the newest ffb/data/bench/bench-*.json>`. One run; a second
    only after one that did not count (`void`), with the user still there.
-5. `python ffb/scffb.py bench --step coef`, hands off (once it is built).
+5. `python ffb/scffb.py bench --step coef`, hands off, about two and a half minutes; then `bench
+   --judge` on its file (`coef: linear`, `clamped` or `not clear`). It does not wait on `grip`'s
+   outcome unless that was "tripped", "away" or "life".
 6. `python tools/cockpit_preset.py check --base`: 0 differences. `schtasks /Run /TN scffb`, and
    `python ffb/scffb.py status` shows the service.
 
@@ -308,9 +310,11 @@ period square leaned on y`. A square played as asked reads about 28 rows of each
 ### `grip` (hands on, run only by name; plan §13.22.5 to §13.22.7, R113 to R120, R123 to R125)
 
 Not in `STEPS`, never run by a bench with no `--step` or by `--from` (`EXTRA_STEPS`); under the gate
-and the machine's hold like every step. It takes its own rest after the `hands_off` line (MOZA's
-session start, `rest()`, the torque's rest; a peak to peak of 0.3 % of travel or more ends it "not
-at rest"). Then for y (BACK toward the user) and x (to the LEFT), in `GRIP_MOVES`' order:
+and the machine's hold like every step. It takes its own rest after the `hands_off` line and a
+pause of 3 s (`GRIP_OFF_WAIT_S`, the lead's R126: a hand still leaving the stick is not "not at
+rest"), then MOZA's session start, `rest()`, the torque's rest; a peak to peak of 0.3 % of travel
+or more ends it "not at rest". Then for y (BACK toward the user) and x (to the LEFT), in
+`GRIP_MOVES`' order:
 
 | Part | What happens (nothing is sent outside phases A, C and B) |
 | --- | --- |
@@ -349,6 +353,49 @@ step's own lines and phases (with none, a clean hold at 49.8 % in each direction
 the base's own pull (1.5 % of torque per percent of travel to 72 %) plus each live spring's
 min(c / 100 x k x |d|, raw x 100 / unit), k of plan §13.22.2 H3, unit 32767 by default, with knobs
 for every case of the tests (`ffb/tests/test_bench_grip.py`). The fake run finds 32767 and passes.
+
+### `coef` (hands off, run only by name; plan §13.22.8, R121, R119)
+
+Is a spring coefficient above raw 10,000 taken by the base, and does a free stick rest under it?
+Not in `STEPS` (`EXTRA_STEPS`, as `grip`); under the gate and the machine's hold; `run()` takes the
+rest before it and the later steps' stop at 10 % of travel applies. Sizes as the `spring` step's:
+pushes of at most 11 % of torque, the spring at raw saturation 2,500 (`COEF_SATURATION_RAW`),
+sent raw through `BenchBase.spring_raw` (counted as 25 % in the per-axis sum). On y, then x:
+
+1. The baselines: pushes alone of 3.4, 5, 7.5 and 11 %, 5 plays each (`COEF_REPEATS`), the median
+   place `d` taken, each play with its return.
+2. For each raw coefficient of `COEF_RAWS` (10,000, 20,000, 32,767), lowest first: **the rest
+   proof**, the stick still and the spring alone for one life of 500 ms, its peak to peak on both
+   axes at or under 0.2 % of travel (`COEF_REST_PP`), else the step fails "the stick did not rest
+   under a coefficient of raw N", ends there, and sends nothing larger; then the pushes of 7.5 and
+   11 %, 5 plays each, as `spring_run` (the spring, 100 ms, the push for 300 ms, the return).
+3. `coef_read(rows)`, a function of the rows alone (the live step and `--judge` call it): `T` on the
+   baselines' line from its foot as in `spring_read` (a play under 0.3 % of travel gives only
+   `T_at_least`); `slopes[axis][raw]` = T / d under the 11 % push, percent of torque per percent of
+   travel; `ratio_20` and `ratio_32` the slopes at 20,000 and 32,767 over the one at 10,000;
+   `word` "linear" when `ratio_32` >= 2.2 and `ratio_20` >= 1.3 on both axes (a straight line gives
+   3.28 and 2.0), "clamped" when both ratios are at most 1.5 on both axes, else "not clear". A
+   result, not a failure.
+
+About 53 plays an axis (20 baselines, 3 rest proofs, 30 pushes). It fails on a rest proof, a return
+not back, and `spring`'s guard (a spring that leaves the stick further out than its push alone); a
+failed step keeps `word`, `slopes` and the ratios null. **The record** (`steps.coef`): `rows`
+(`axis`, `run` baseline, rest or spring, `push`, `coefficient` raw, `saturation` raw, `d`, `plays`,
+`T`, `T_at_least`; a rest row its `pp_pct` per axis, `n` and `rested`), `failed`, `word`,
+`slopes`, `ratio_20`, `ratio_32`, `raws`, `saturation_raw`, `repeats`, `torque_rest`. `bench
+--judge FILE` prints a line an axis and the word, for example:
+
+    coef, y: slope 0.578 at raw 10000, 1.159 at raw 20000, 1.901 at raw 32767; ratio 2.01 at raw 20000, 3.29 at raw 32767; rest 0.04 at raw 10000, 0.04 at raw 20000, 0.04 at raw 32767
+    coef: linear
+
+(each rest proof's larger peak to peak, "(moved)" after one that failed), and never changes the exit
+code of a file with plays (a file with a `coef` alone: 0 when read, 2 when it cannot be).
+
+`--fake` (tests, and `bench --step coef --fake`): `SimStick` reads a raw spring as the same spring in
+percent; the command sets its `spring_k` to `COEF_FAKE_K` (H3's slopes), so the fake run reads
+"linear". The tests' knobs: `coef_top` (a base that takes no larger raw coefficient: "clamped"),
+`wobble` (a stick that swings under a coefficient: the rest proof fails), `park` (a return not back)
+(`ffb/tests/test_bench_coef.py`).
 
 ## The full set's runs (plan §13.8 K3 to K5, the lead's)
 

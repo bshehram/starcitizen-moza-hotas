@@ -1,0 +1,282 @@
+"""The hands-off bench step `coef` (plan 13.22.8, stage G-A part 2, T770): R121, R119's `coef`
+lines, R113 and R125 for `coef`. Fakes only: no test touches the device (the fence)."""
+
+import argparse
+import io
+import json
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+import scffb_testlib as tl  # noqa: F401  (the fence; puts ffb/ on sys.path)
+from scffb import bench, limits
+from test_bench import PASSED, Tmp
+
+EFFECT_CALLS = ("spring_raw", "spring", "periodic", "constant", "damper", "stop", "stop_all")
+
+
+class Coef(Tmp):
+    def coef(self, record=True, **stick):
+        """A fake `coef` run on the simulated clock: (exit code, the stored step or None). The stick
+        has H3's slopes (COEF_FAKE_K) unless `stick` sets another; `stick` sets SimStick knobs."""
+        if record:
+            self.record("bench-scale.json", PASSED)
+        b = self.bench(out="bench-c.json")
+        self.stick.spring_k = bench.COEF_FAKE_K
+        for name, value in stick.items():
+            setattr(self.stick, name, value)
+        code = b.run(("coef",))
+        return code, self.result()["steps"].get("coef")
+
+    def sent(self, *methods):
+        return [c for c in self.calls() if c.method in (methods or EFFECT_CALLS)
+                and c.outcome == "ok"]
+
+    def raw_springs(self):
+        return [c for c in self.sent("spring_raw")]
+
+
+class ByName(Coef):
+    def test_R113_coef_runs_only_by_name(self):
+        self.assertNotIn("coef", bench.STEPS)
+        self.assertIn("coef", bench.EXTRA_STEPS)
+        seen = []
+        with mock.patch.object(bench.Bench, "run", lambda self, steps: seen.append(steps) or 0):
+            for step, start in ((None, None), (None, "smoke"), ("coef", None)):
+                args = argparse.Namespace(child=None, fake=True, step=step, from_step=start,
+                                          judge=None, out=str(self.tmp / "b.json"))
+                bench.cmd_bench(args)
+        self.assertNotIn("coef", seen[0])
+        self.assertNotIn("coef", seen[1])
+        self.assertEqual(tuple(seen[2]), ("coef",))
+        parser = argparse.ArgumentParser()
+        bench.register(parser.add_subparsers())
+        with self.assertRaises(SystemExit):
+            with mock.patch("sys.stderr", io.StringIO()):
+                parser.parse_args(["bench", "--from", "coef"])
+
+    def test_R113_no_passed_scale_record_exits_7_with_nothing_sent(self):
+        code, step = self.coef(record=False)
+        self.assertEqual(code, bench.EXIT_GATE)
+        self.assertIsNone(step)
+        self.assertEqual(self.sent(), [])
+
+
+class Run(Coef):
+    def test_R121_a_straight_line_reads_linear(self):
+        code, step = self.coef()
+        self.assertEqual(code, bench.EXIT_OK, self.said)
+        self.assertEqual(step["failed"], [])
+        self.assertEqual(step["word"], "linear")
+        for axis in ("y", "x"):
+            self.assertAlmostEqual(step["ratio_20"][axis], 2.0, delta=0.4)     # within a fifth
+            self.assertAlmostEqual(step["ratio_32"][axis], 3.2767, delta=3.2767 / 5)
+            self.assertEqual(sorted(step["slopes"][axis]), ["10000", "20000", "32767"])
+            # the order of plan 13.22.8: baselines, then for each coefficient its rest proof first
+            runs = [(r["run"], r.get("coefficient")) for r in step["rows"] if r["axis"] == axis]
+            self.assertEqual(runs, [("baseline", None)] * 4 + [
+                x for c in bench.COEF_RAWS for x in (("rest", c), ("spring", c), ("spring", c))])
+            plays = sum(len(r["plays"]) if r["run"] != "rest" else 1
+                        for r in step["rows"] if r["axis"] == axis)
+            self.assertEqual(plays, 53)
+            self.assertTrue(all(q["return"]["back"] for r in step["rows"] for q in
+                                r.get("plays", [])))
+        springs = self.raw_springs()
+        self.assertEqual([c.args[1] for c in springs], ["y"] * 33 + ["x"] * 33)
+        self.assertEqual([c.args[2] for c in springs[:33]],
+                         [c for c in bench.COEF_RAWS for _ in range(11)])        # lowest first
+        self.assertEqual({(c.args[0], c.args[3], c.args[4]) for c in springs},
+                         {(bench.SLOT_SPRING, bench.COEF_SATURATION_RAW, limits.MAX_LIFE_MS)})
+        # the rest proof: the first spring of each coefficient has no push while it lives
+        pushes = [c.t for c in self.sent("constant")]
+        for c in bench.COEF_RAWS:
+            for axis in ("y", "x"):
+                first = next(s for s in springs if s.args[2] == c and s.args[1] == axis)
+                self.assertFalse([t for t in pushes
+                                  if first.t <= t < first.t + limits.MAX_LIFE_MS / 1000.0])
+                proof = next(r for r in step["rows"] if r["run"] == "rest" and r["axis"] == axis
+                             and r["coefficient"] == c)
+                self.assertTrue(proof["rested"])
+                self.assertLessEqual(max(proof["pp_pct"].values()), bench.COEF_REST_PP)
+        # every push is SPRING_PUSHES or SPRING_BASELINES' size, 300 ms
+        self.assertEqual({c.args[2] for c in self.sent("constant")} - {
+            bench.push_size(p) for p in set(bench.SPRING_BASELINES) | set(bench.SPRING_PUSHES)},
+            set())
+
+    def test_R121_a_base_that_takes_nothing_above_raw_10000_reads_clamped(self):
+        code, step = self.coef(coef_top=10000)
+        self.assertEqual(code, bench.EXIT_OK, self.said)
+        self.assertEqual(step["word"], "clamped")
+        for axis in ("y", "x"):
+            self.assertAlmostEqual(step["ratio_20"][axis], 1.0, delta=0.05)
+            self.assertAlmostEqual(step["ratio_32"][axis], 1.0, delta=0.05)
+
+    def test_R121_a_stick_that_swings_under_raw_32767_fails_the_rest_proof(self):
+        code, step = self.coef(wobble=lambda c: 0.005 if c >= 32767 else 0.0)
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(step["failed"], ["the stick did not rest under a coefficient of raw 32767"])
+        self.assertIsNone(step["word"])
+        proof = step["rows"][-1]
+        self.assertEqual((proof["run"], proof["axis"], proof["coefficient"], proof["rested"]),
+                         ("rest", "y", 32767, False))
+        self.assertGreater(max(proof["pp_pct"].values()), bench.COEF_REST_PP)
+        top = [c for c in self.raw_springs() if c.args[2] == 32767]
+        self.assertEqual(len(top), 1)                       # the proof's own, and nothing after it
+        self.assertEqual([c for c in self.sent("constant") if c.t > top[0].t], [])
+        self.assertEqual([r for r in step["rows"] if r["axis"] == "x"], [])
+
+    def test_R121_nothing_larger_after_a_failed_rest_proof(self):
+        code, step = self.coef(wobble=lambda c: 0.005 if c >= 20000 else 0.0)
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(step["failed"], ["the stick did not rest under a coefficient of raw 20000"])
+        self.assertEqual([c.args[2] for c in self.raw_springs()], [10000] * 11 + [20000])
+
+    def test_R121_a_return_that_is_not_back_fails(self):
+        def park(left):                 # the stick stays 2 % out after a push under raw 20,000
+            last = [c for c in self.sent("spring_raw")]
+            return 0.02 if last and last[-1].args[2] == 20000 else 0.0
+        code, step = self.coef(park=park)
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(len(step["failed"]), 1)
+        self.assertIn("did not come back", step["failed"][0])
+        self.assertIn("coef, y, a push of 7.5 % with a coefficient of raw 20000", step["failed"][0])
+        self.assertIsNone(step["word"])
+        self.assertNotIn(32767, [c.args[2] for c in self.raw_springs()])
+
+    def test_the_spring_guard(self):
+        code, step = self.coef(spring_unit=None, spring_gain=-0.15)    # pushes away from the center
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(step["failed"], ["the spring pushed away from the center on y"])
+
+    def test_a_refused_coefficient_sends_nothing(self):
+        with mock.patch.object(bench, "COEF_RAWS", (10000, 20000, 32768)):
+            code, step = self.coef()
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(self.sent(), [])
+
+
+def made_rows(slopes, axes=("y", "x"), d_round=3):
+    """Rows as the step stores them, for a spring whose slope at each raw coefficient is given:
+    baselines on a straight line from 0 (5 % of torque per percent of travel), and under the push
+    of 11 % the place where T = slope x d."""
+    rows = []
+    for axis in axes:
+        for p in bench.SPRING_BASELINES:
+            rows.append({"axis": axis, "run": "baseline", "push": p, "coefficient": None,
+                         "d": round(p / 5.0, d_round), "plays": []})
+        for c, s in zip(bench.COEF_RAWS, slopes):
+            rows.append({"axis": axis, "run": "rest", "coefficient": c,
+                         "pp_pct": {"y": 0.04, "x": 0.05}, "n": 500, "rested": True})
+            for p in bench.SPRING_PUSHES:
+                rows.append({"axis": axis, "run": "spring", "push": p, "coefficient": c,
+                             "saturation": 2500, "d": round(p / (s + 5.0), d_round), "plays": [],
+                             "T": None, "T_at_least": None})
+    return rows
+
+
+class Read(unittest.TestCase):
+    def test_R121_the_word(self):
+        for slopes, word in (((0.5, 1.0, 1.64), "linear"),
+                             ((0.5, 0.65, 1.1), "linear"),          # 1.3 and 2.2: at the marks
+                             ((0.5, 0.64, 1.64), "not clear"),      # ratio_20 1.28
+                             ((0.5, 1.0, 1.09), "not clear"),       # ratio_32 2.18
+                             ((0.5, 0.5, 0.5), "clamped"),
+                             ((0.5, 0.75, 0.75), "clamped"),        # 1.5: at the mark
+                             ((0.5, 0.76, 0.75), "not clear"),
+                             ((0.5, 0.6, 1.2), "not clear")):
+            with self.subTest(slopes):
+                r = bench.coef_read(made_rows(slopes))
+                self.assertEqual(r["word"], word, r)
+
+    def test_R121_both_axes_are_needed(self):
+        r = bench.coef_read(made_rows((0.5, 1.0, 1.64), axes=("y",)))
+        self.assertEqual((r["ratio_32"]["y"], r["ratio_32"]["x"], r["word"]),
+                         (3.28, None, "not clear"))
+        rows = made_rows((0.5, 1.0, 1.64))
+        for row in rows:                # under SPRING_NEAR: only "at least", so no slope
+            if row["run"] == "spring" and row["coefficient"] == 10000 and row["axis"] == "x":
+                row["d"] = 0.2
+        r = bench.coef_read(rows)
+        self.assertEqual((r["slopes"]["x"].get("10000"), r["ratio_20"]["x"], r["word"]),
+                         (None, None, "not clear"))
+        self.assertIsNotNone(next(q for q in rows if q["axis"] == "x" and q["run"] == "spring"
+                                  and q["coefficient"] == 10000)["T_at_least"])
+
+    def test_the_slope_is_T_over_d_under_the_larger_push(self):
+        r = bench.coef_read(made_rows((0.5, 1.0, 1.64), d_round=6))
+        self.assertEqual(r["slopes"]["y"], {"10000": 0.5, "20000": 1.0, "32767": 1.64})
+        self.assertEqual((r["ratio_20"]["y"], r["ratio_32"]["y"]), (2.0, 3.28))
+
+
+class Judge(Coef):
+    def judge(self, step, extra=None):
+        path = self.tmp / "bench-j.json"
+        steps = {"coef": step}
+        steps.update(extra or {})
+        path.write_text(json.dumps({"steps": steps}), encoding="utf-8")
+        lines = []
+        return bench.judge(str(path), say=lines.append), lines
+
+    def test_R119_the_lines_word_for_word(self):
+        rows = made_rows((0.5, 1.0, 1.64), d_round=6)
+        rows[4]["pp_pct"]["x"] = 0.31
+        rows[4]["rested"] = False
+        code, lines = self.judge({"rows": rows})
+        self.assertEqual(code, bench.EXIT_OK)
+        self.assertEqual(lines, [
+            "coef, y: slope 0.5 at raw 10000, 1.0 at raw 20000, 1.64 at raw 32767; ratio 2.0 at raw "
+            "20000, 3.28 at raw 32767; rest 0.31 at raw 10000 (moved), 0.05 at raw 20000, 0.05 at "
+            "raw 32767",
+            "coef, x: slope 0.5 at raw 10000, 1.0 at raw 20000, 1.64 at raw 32767; ratio 2.0 at raw "
+            "20000, 3.28 at raw 32767; rest 0.05 at raw 10000, 0.05 at raw 20000, 0.05 at raw "
+            "32767",
+            "coef: linear"])
+
+    def test_R119_a_coef_that_cannot_be_read_exits_2_and_plays_keep_their_code(self):
+        rows = made_rows((0.5, 1.0, 1.64))
+        del rows[0]["push"]
+        code, lines = self.judge({"rows": rows})
+        self.assertEqual((code, len(lines)), (bench.EXIT_USAGE, 1))
+        self.assertTrue(lines[0].startswith("coef: cannot be judged"))
+        play = {"rows": [{"name": "boost", "trace": [[0, 0.0]], "rest": 0.0, "axis": "y",
+                          "bench_size": 7.5, "period_ms": 50, "duration_ms": 500}]}
+        with mock.patch.object(bench, "_play_proof", return_value={"failed": []}):
+            code, lines = self.judge({"rows": rows}, {"periodic": play})
+        self.assertEqual(code, bench.EXIT_OK)
+        with mock.patch.object(bench, "_play_proof", return_value={"failed": ["too few flips"]}):
+            code, lines = self.judge({"rows": made_rows((0.5, 1.0, 1.64))}, {"periodic": play})
+        self.assertEqual(code, bench.EXIT_FAIL)
+        code, lines = self.judge({"rows": None})
+        self.assertEqual((code, lines), (bench.EXIT_USAGE, ["coef: cannot be judged (TypeError)"]))
+
+    def test_R119_the_live_record_read_again_equals_its_result(self):
+        code, step = self.coef()
+        self.assertEqual(code, bench.EXIT_OK, self.said)
+        again = bench.coef_read([dict(r) for r in step["rows"]])
+        for key in ("slopes", "ratio_20", "ratio_32", "word"):
+            self.assertEqual(again[key], step[key], key)
+        lines = []
+        self.assertTrue(bench.judge_coef(step, say=lines.append))
+        self.assertEqual(lines[-1], "coef: linear")
+
+
+class Command(Tmp):
+    def test_R125_the_fake_command_with_stdin_closed(self):
+        self.record("bench-scale.json", PASSED)
+        out = self.tmp / "bench-c.json"
+        p = subprocess.run([sys.executable, str(bench.ENTRY), "bench", "--step", "coef", "--fake",
+                            "--out", str(out)], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("bench: done, results in bench-c.json", p.stdout)
+        step = json.loads(out.read_text(encoding="utf-8"))["steps"]["coef"]
+        self.assertEqual(step["word"], "linear")
+        j = subprocess.run([sys.executable, str(bench.ENTRY), "bench", "--judge", str(out)],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(j.returncode, 0, j.stdout + j.stderr)
+        self.assertEqual(j.stdout.splitlines()[-1], "coef: linear")
+
+
+if __name__ == "__main__":
+    unittest.main()

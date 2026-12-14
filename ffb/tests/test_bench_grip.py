@@ -268,6 +268,33 @@ class Stops(Grip):
         self.assertEqual(self.calls(*EFFECT_CALLS), [])
 
 
+class Pause(Grip):
+    """The lead's ruling R126 (plan 13.22.13, Dec 14, 7:08 AM): after the `hands_off` line the step
+    waits GRIP_OFF_WAIT_S (3 s) before its 1-second rest reading."""
+
+    def leaving(self, until):
+        """A hand still on the stick at the `hands_off` line, 5 % out on y and drifting 0.9 % of
+        travel a second (a hand is never still), let go `until` s after the line; then the default
+        clean holds."""
+        return [{"cue": ("hands_off", None), "after": 0.0, "axis": "y", "to": 0.05, "over": 0.0,
+                 "drift": 0.009, "until": until}] + bench.FakeHand(None).script
+
+    def test_R126_a_hand_on_until_2_9_s_after_the_line_still_passes_the_rest(self):
+        code, step = self.grip(script=self.leaving(2.9))
+        self.assertEqual(code, bench.EXIT_OK, step["stopped"])
+        self.assertIsNone(step["stopped"])
+        self.assertTrue(step["passed"])
+        self.assertLess(max(step["rest"]["noise_pp_pct"].values()), bench.GRIP_REST_PP_PCT)
+        said = next(t for k, a, t in self.hand.heard if k == "hands_off")
+        step_calls = [c for c in self.fake.calls if c.method not in ("open", "info")]   # the gate's
+        self.assertGreaterEqual(step_calls[0].t, said + bench.GRIP_OFF_WAIT_S - 1e-9, step_calls[0])
+
+    def test_R126_a_hand_held_past_4_s_still_fails_the_rest(self):
+        code, step = self.grip(script=self.leaving(4.5))
+        self.assertEqual((step["stopped"], step["end"]), ("not at rest", "end_not_rest"))
+        self.assertEqual(self.calls(*EFFECT_CALLS), [])
+
+
 class Life(Grip):
     def test_R117_life_read_in_the_lapse(self):
         code, step = self.grip()
