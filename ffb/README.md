@@ -123,7 +123,7 @@ profile.
 | `gear` | A thunk as the landing gear moves. |
 | `vtol` | A thunk as the VTOL thrusters turn. |
 | `touchdown` | A bump as the ship sets down, firmer for a harder landing. |
-| `buffet` | A shake in thick air, growing with speed and air density. |
+| `buffet` | A shake in fast flight through thick air: it starts near a Golem's top speed at sea level and grows with speed and air density. |
 | `quantum` | A spool as a quantum jump starts, and a thump as a long one ends. |
 | `stiffness` | The stick stiffens under G. **Not playing yet:** the spring it adds waits until its size can be measured on the base. |
 | `engines` | A shudder as the engines come on, a thunk as they go off. |

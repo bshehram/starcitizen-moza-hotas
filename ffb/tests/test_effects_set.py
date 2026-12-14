@@ -57,9 +57,9 @@ class Shapes(unittest.TestCase):
                 "hit": (10, "x", "square", 40, 80, 0),
                 "missile warning": (11, "x", "square", 60, 60, 1),
                 "quantum spool": (15, "x", "sine", 40, None, 2),
-                "quantum exit": (15, "x", "square", 60, 120, 0),
+                "quantum exit": (15, "x", "square", 100, 200, 0),   # R93 (V4)
                 "engines on": (16, "y", "sine", 40, 400, 0),       # ten whole periods (A3)
-                "engines off": (16, "y", "square", 50, 100, 0),
+                "engines off": (16, "y", "square", 70, 70, 0),      # R93 (V4)
                 "gunfire": (12, "y", "square", 100, None, 1),
                 "gunfire 2": (12, "y", "square", 60, None, 1),
                 "missile launch": (13, "x", "square", 60, 120, 0)}
@@ -100,7 +100,7 @@ def story(t):
     if 6.0 <= t < 7.0:
         v.update(power_engines=False)
     if 8.0 <= t < 20.0:
-        v.update(jump=True)
+        v.update(jump=True, esp=False, g_safe=False)   # the drive's mark (13.19 T2): both fall
     return v
 
 
@@ -202,10 +202,17 @@ class MissileWarning(unittest.TestCase):
         self.assertLess(max(gaps), 0.4 + fx.DT + limits.TICK_S)
 
 
+def mark(v, on):
+    """`v` with ESP and G-safe false where `on`, true elsewhere (13.19 T2: a spell starts on the
+    drive's own mark, ESP falling with G-safe false), unless `v` sets them."""
+    return dict({"esp": not on, "g_safe": not on}, **v)
+
+
 class Quantum(unittest.TestCase):
     def spell(self, length, **extra):
+        """A spell of `length` s from 1.0 s, with the drive's mark (`mark`) at its start."""
         def at(t):
-            v = {"jump": 1.0 <= t < 1.0 + length}
+            v = mark({"jump": 1.0 <= t < 1.0 + length}, 1.0 <= t < 1.0 + length)
             v.update({k: f(t) for k, f in extra.items()})
             return v
         return wants(at, seconds=length + 3.0)[0]
@@ -296,7 +303,8 @@ class Quantum(unittest.TestCase):
                     return {"jump": None}
                 if 6.0 + fx.DT <= t < 9.0:
                     return None                                   # a hole: no snapshot
-                return {"jump": after if 9.0 <= t < 13.0 else (1.0 <= t < 6.0)}
+                return mark({"jump": after if 9.0 <= t < 13.0 else (1.0 <= t < 6.0)},
+                            1.0 <= t < 13.0)
             with self.subTest(after=after):
                 self.assert_one_spell(wants(at, seconds=15.0)[0], exit_at=exit_at)
 
@@ -307,8 +315,9 @@ class Quantum(unittest.TestCase):
             if 5.5 <= t < 6.0:
                 return {"jump": True}                     # no new spell: no false came first
             if 6.0 <= t < 7.0:
-                return {"jump": False}
-            return {"jump": 1.0 <= t < 3.0 or 7.0 <= t < 14.0}
+                return mark({"jump": False}, False)      # ESP back on before the new spell
+            on = 1.0 <= t < 3.0 or 7.0 <= t < 14.0
+            return mark({"jump": on}, on)
         out = wants(at, seconds=16.0)[0]
         spool = whys(out, "quantum spool")
         self.assertEqual([t for t in spool if t < 7.0 - 1e-9 and t >= 4.0], [])
@@ -317,6 +326,148 @@ class Quantum(unittest.TestCase):
         exits = whys(out, "quantum exit")
         self.assertEqual(len(exits), 1)
         self.assertTrue(14.0 <= exits[0] < 14.0 + fx.DT + 1e-9, exits)
+
+
+STEP = 0.063                       # the stream's own pace (13.19 R84's tests)
+
+
+def wants63(at, seconds, state=None, cfg=None, times=None):
+    """effects.wanted on snapshots STEP s apart (or at `times`): at(t) gives the values that differ
+    from FLYING, None for no snapshot. Returns ([(t, Command)], State, [(t, Inputs)])."""
+    state = effects.State() if state is None else state
+    times = [round(k * STEP, 6) for k in range(int(round(seconds / STEP)) + 1)] \
+        if times is None else times
+    prev, out, seen, seq = None, [], [], 0
+    for t in times:
+        values = at(t)
+        if values is None:
+            continue
+        seq += 1
+        i = fx.seated(seq, t, **values)
+        out += [(t, c) for c in effects.wanted(i, prev, state, cfg)]
+        seen.append((t, i))
+        prev = i
+    return out, state, seen
+
+
+def quantum(out):
+    return [(t, c.why) for t, c in out if c.effect == "quantum"]
+
+
+def at_or_after(t, step=STEP):
+    """The first snapshot time of the STEP grid at or after `t`."""
+    k = math.ceil(round(t / step, 9))
+    return round(k * step, 6)
+
+
+class QuantumMark(unittest.TestCase):
+    """13.19 T2, R84: a spell starts only on the drive's own mark: `jump` true, the gear RETRACTED,
+    `landed` false, `g_safe` false, and `esp` read true at most QUANTUM_EDGE_S before. Snapshots
+    63 ms apart."""
+
+    def test_R84_the_constant(self):
+        self.assertEqual(effects.QUANTUM_EDGE_S, 1.0)
+
+    def test_R84_a_esp_and_g_safe_fall_with_the_jump_spool_3_s_one_exit(self):
+        fall, end = 1.008, at_or_after(9.0)            # 16 and 143 snapshots in
+
+        def at(t):
+            on = fall - 1e-9 <= t < end - 1e-9
+            return {"jump": on, "esp": not on, "g_safe": not on}
+        out = wants63(at, 11.0)[0]
+        spool = [t for t, why in quantum(out) if why == "quantum spool"]
+        self.assertEqual(spool[0], fall)
+        self.assertLess(spool[-1], fall + effects.QUANTUM_SPOOL_S)
+        self.assertGreater(spool[-1], fall + effects.QUANTUM_SPOOL_S - STEP - 1e-9)
+        self.assertEqual([(t, w) for t, w in quantum(out) if w == "quantum exit"],
+                         [(end, "quantum exit")])
+
+    def test_R84_b_arena_commanders_shape_never_spools(self):
+        """ESP false from the first snapshot, `jump` true for 30 s, G-safe true 10 s, false 10 s
+        (a boost), true 10 s, then `jump` false: no quantum command at all (Z5)."""
+        def at(t):
+            return {"esp": False, "jump": t < 30.0 - 1e-9,
+                    "g_safe": not (10.0 - 1e-9 <= t < 20.0 - 1e-9)}
+        self.assertEqual(quantum(wants63(at, 33.0)[0]), [])
+
+    def test_R84_c_the_mark_at_most_1_s_before(self):
+        """`esp` true, then no snapshot until the jump has begun (`esp` and `g_safe` false, `jump`
+        true): 1.5 s later no spell; 0.9 s later a spell."""
+        for gap, spell in ((1.5, False), (0.9, True)):
+            last = 1.008                                 # the last snapshot with ESP on
+            times = [round(k * STEP, 6) for k in range(17)]
+            times += [round(last + gap + k * STEP, 6) for k in range(int(10.0 / STEP))]
+
+            def at(t, last=last):
+                if t <= last + 1e-9:
+                    return {}
+                return {"jump": t < last + 9.0, "esp": False, "g_safe": False}
+            with self.subTest(gap=gap):
+                got = quantum(wants63(at, 0, times=times)[0])
+                if spell:
+                    self.assertEqual(got[0], (round(last + gap, 6), "quantum spool"))
+                    self.assertEqual([w for _t, w in got].count("quantum exit"), 1)
+                else:
+                    self.assertEqual(got, [])
+
+    def test_R84_d_g_safe_falling_after_esp(self):
+        """ESP falls with `jump` true while G-safe is still true; G-safe falls 0.4 s later: no
+        spool before that snapshot, the spool from it. 1.2 s and 13 s later (Z4's false one): no
+        spell at all."""
+        esp_off = 1.008
+        for lag, spell in ((0.4, True), (1.2, False), (13.0, False)):
+            safe_off = at_or_after(esp_off + lag)
+
+            def at(t, safe_off=safe_off):
+                return {"jump": esp_off - 1e-9 <= t < 20.0, "esp": t < esp_off - 1e-9,
+                        "g_safe": t < safe_off - 1e-9}
+            with self.subTest(lag=lag):
+                got = quantum(wants63(at, 22.0)[0])
+                if spell:
+                    self.assertEqual(got[0], (safe_off, "quantum spool"))
+                    self.assertEqual([w for _t, w in got].count("quantum exit"), 1)
+                else:
+                    self.assertEqual(got, [])
+
+    def test_R84_e_esp_and_g_safe_inside_a_spell_change_nothing(self):
+        """Inside a spell G-safe and ESP go true and false again (twice): the spell goes on, no
+        second spool, and `jump` false after 6 s still thumps once."""
+        fall, end = 1.008, at_or_after(7.008)
+
+        def at(t):
+            on = fall - 1e-9 <= t < end - 1e-9
+            back = 4.0 <= t < 4.5 or 5.5 <= t < 5.6       # both back on, then off again
+            return {"jump": on, "esp": back or not on, "g_safe": back or not on}
+        got = quantum(wants63(at, 9.0)[0])
+        spool = [t for t, w in got if w == "quantum spool"]
+        self.assertEqual(spool[0], fall)
+        self.assertLess(spool[-1], fall + effects.QUANTUM_SPOOL_S)
+        self.assertEqual([(t, w) for t, w in got if w == "quantum exit"], [(end, "quantum exit")])
+
+    def test_R84_f_the_mark_is_kept_in_the_settle_window_and_with_the_effect_off(self):
+        """The mark is a reading, not a play: in the settle window (the first snapshot's) and with
+        `quantum` off in settings, `q_esp_t` takes each snapshot whose `esp` is true, and the fall
+        that follows starts the spell (`q_start`). Off: nothing is returned. In the settle window:
+        the spool is, as any bed is. The last ESP-on snapshot is also one whose gear one-shot
+        fires."""
+        for cfg, fall in ((None, 0.252), (tl.cfg(quantum=(False, 100)), 1.323)):
+            last_on = round(fall - STEP, 6)
+
+            def at(t, fall=fall, last_on=last_on):
+                on = t >= fall - 1e-9
+                return {"jump": on, "esp": not on, "g_safe": not on,
+                        "gear": "RETRACTED" if t >= last_on - 1e-9 else "RETRACTING"}
+            with self.subTest(off=cfg is not None):
+                out, state, _s = wants63(at, fall + 1.0, cfg=cfg)
+                self.assertEqual(state.q_esp_t, last_on)
+                self.assertEqual(state.q_start, fall)
+                if cfg is None:
+                    self.assertLess(fall, state.settle_until)              # in the window
+                    self.assertIn((fall, "quantum spool"), quantum(out))
+                else:
+                    self.assertGreater(fall, state.settle_until)           # past it
+                    self.assertEqual(quantum(out), [])
+                    self.assertIn(last_on, [t for t, c in out if c.effect == "gear"])
 
 
 class Engines(unittest.TestCase):

@@ -817,5 +817,55 @@ class Slew(unittest.TestCase):
         self.assertLessEqual(got[0].args[2], limits.STIFF_SLEW_PCT_PER_S * TICK + 1e-6)
 
 
+class RigWantedEveryTick(unittest.TestCase):
+    """13.19.11 V2, R91: the governor calls `rig_wanted` on every tick, Inputs or none, so a belief
+    is cleared when the stream is lost (rule 1, "No Inputs: off") and a hold is forgotten across
+    the span (rule 4), not when the stream comes back."""
+
+    @staticmethod
+    def mine(**rig):
+        return tl.ON._replace(knob=20, rig=fx.rig(**rig))
+
+    def lost(self, d, ticks, flags):
+        out = []
+        for _ in range(ticks):
+            out.append(d.gov.tick(None, None, flags, None))
+            d.clock.step(TICK)
+        return out
+
+    def test_R91_a_latched_belief_ends_at_the_first_tick_with_no_inputs(self):
+        d = Driver()
+        self.assertEqual(d.tick(flags=self.mine(pressed=(1,))).state, "active")     # a tap
+        d.tick(flags=self.mine())
+        tools = d.gov.effects_state.tools
+        self.assertEqual((tools["beliefs"]["laser"], tools["why"]["laser"]), (True, "press"))
+        for k, r in enumerate(self.lost(d, 5, self.mine())):
+            self.assertEqual((r.error, r.sent), (None, ()), k)
+            self.assertEqual((tools["beliefs"]["laser"], tools["why"]["laser"]), (False, "mode"))
+        self.assertEqual(d.gov.counts["errors"], 0)
+
+    def test_R91_a_hold_from_before_the_span_is_not_released_by_its_length_across_it(self):
+        d = Driver()
+        d.tick(flags=self.mine(held={1}, pressed=(1,)))                 # pressed and held
+        tools = d.gov.effects_state.tools
+        self.assertTrue(tools["beliefs"]["laser"])
+        self.assertIn("laser", d.gov.effects_state.tool_hold)
+        self.lost(d, 10, self.mine(held={1}))                           # 0.5 s with no Inputs
+        self.assertEqual(d.gov.effects_state.tool_hold, {})
+        d.tick(flags=self.mine(held={1}))
+        d.tick(flags=self.mine())                                       # the release, 0.6 s on
+        self.assertEqual((tools["beliefs"]["laser"], tools["why"]["laser"]), (False, "mode"))
+
+    def test_R91_the_fire_mode_is_kept_across_a_span_with_no_inputs(self):
+        d = Driver()
+        d.tick()
+        self.assertEqual(d.gov.effects_state.fire_mode, "guns")
+        for r in self.lost(d, 5, tl.ON._replace(rig=fx.rig())):
+            self.assertIsNone(r.error)
+            self.assertEqual(d.gov.effects_state.fire_mode, "guns")
+        d.tick()
+        self.assertEqual(d.gov.effects_state.fire_mode, "guns")
+
+
 if __name__ == "__main__":
     unittest.main()

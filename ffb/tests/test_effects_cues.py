@@ -11,15 +11,16 @@ from scffb import effects, limits
 
 DT = fx.DT
 CUE = effects.CUE_SLOT
-# Section 13.16.4's table, typed again here from the plan (not read from effects.CUES):
+# Section 13.16.4's table, typed again here from the plan (not read from effects.CUES), with
+# 13.19 T5's two ranks (R87: autopilot 3, proximity major 5; were 5 and 3):
 # why -> (effect, priority, axis, wave, period_ms, length_ms).
 PLAN = {"tunnel entry": ("tunnel", 1, "y", "square", 120, 240),
         "tunnel exit": ("tunnel", 1, "y", "square", 150, 150),
         "shields down": ("shields", 2, "x", "square", 80, 240),
-        "proximity major": ("proximity", 3, "x", "square", 25, 50),
+        "proximity major": ("proximity", 5, "x", "square", 25, 50),
         "fuel quarter": ("fuel", 4, "y", "square", 200, 400),
         "fuel tenth": ("fuel", 4, "y", "square", 200, 400),
-        "autopilot": ("autopilot", 5, "y", "sine", 80, 240),
+        "autopilot": ("autopilot", 3, "y", "sine", 80, 240),
         "to nav": ("master_mode", 6, "y", "sine", 60, 180),
         "to scm": ("master_mode", 6, "y", "square", 25, 100),
         "shields up": ("shields", 7, "x", "sine", 25, 100),
@@ -82,6 +83,16 @@ def run(table, rig_at=None, settings=None, state=None, knob=1, ages=None):
         calls.append(got)
         prev = i
     return out, state, drops, calls
+
+
+STEP = 0.063                   # the stream's own pace (13.19's tests)
+
+
+def steps(seconds, at, extra_times=()):
+    """[(t, values)] every STEP for `seconds`, with `extra_times` put in order among them."""
+    times = sorted({round(k * STEP, 6) for k in range(int(round(seconds / STEP)) + 1)}
+                   | set(extra_times))
+    return [(t, at(t)) for t in times]
 
 
 def cues(out):
@@ -163,6 +174,38 @@ class Shapes(unittest.TestCase):
         for play in new:
             clash = {p[0] for p in every if p[1:] == play[1:] and p[0] != play[0]}
             self.assertEqual(clash, set(), play)
+
+    def test_R93_every_event_has_its_own_axis_period_and_length(self):
+        """13.19.11 V4: every event of 13.4, 13.10.4 and 13.16.4 (the cues), from the constants,
+        as (effect, axis, period, length), the wave not counted: no (axis, period, length) belongs
+        to two effects; and the table names every effect but the seven with no event."""
+        e = effects
+        events = [("boost", "y", e.KICK_PERIOD_MS, e.KICK_MS),               # the boost kick
+                  ("hit", "x", e.HIT_PERIOD_MS, e.HIT_MS),
+                  ("countermeasure", "y", e.CM_PERIOD_MS, e.CM_MS),
+                  ("missile_launch", "x", e.LAUNCH_PERIOD_MS, e.LAUNCH_MS),
+                  ("missile_warning", "x", e.WARN_PERIOD_MS, e.WARN_MS),      # its beat
+                  ("gear", "y", e.THUNK_PERIOD_MS, e.THUNK_MS),
+                  ("vtol", "x", e.THUNK_PERIOD_MS, e.THUNK_MS),
+                  ("quantum", "x", e.EXIT_PERIOD_MS, e.EXIT_MS),              # the exit
+                  ("engines", "y", e.ENGINES_ON_PERIOD_MS, e.ENGINES_ON_MS),
+                  ("engines", "y", e.ENGINES_OFF_PERIOD_MS, e.ENGINES_OFF_MS),
+                  ("module", "x", e.MODULE_PERIOD_MS, e.MODULE_MS),
+                  ("tool_mode", "y", e.TOOL_MODE_PERIOD_MS, e.TOOL_MODE_MS),
+                  ("jettison", "y", e.JETTISON_PERIOD_MS, e.JETTISON_MS),
+                  ("tractor", "x", e.TRACTOR_PERIOD_MS, e.TRACTOR_MS)]
+        events += [("touchdown", "y", period, length) for _f, period, length, _w in e.TD_SHAPES]
+        self.assertEqual(len(e.TD_SHAPES), 3)
+        events += [(eff, axis, period, length) for eff, _p, axis, _w, period, length
+                   in e.CUES.values()]
+        owners = {}
+        for effect, *shape in events:
+            owners.setdefault(tuple(shape), set()).add(effect)
+        self.assertEqual({k: v for k, v in owners.items() if len(v) > 1}, {})
+        self.assertEqual({ev[0] for ev in events}, set(e.EFFECTS) - {
+            "thrust", "gunfire", "buffet", "stiffness", "laser", "beam", "ground_rush"})
+        self.assertEqual((e.EXIT_PERIOD_MS, e.EXIT_MS), (100, 200))
+        self.assertEqual((e.ENGINES_OFF_PERIOD_MS, e.ENGINES_OFF_MS), (70, 70))
 
     def test_RW2_the_table_catches_a_clash(self):
         """The check above can fail: a cue made the same as a 13.4 play is found."""
@@ -632,6 +675,126 @@ class GroundRush(unittest.TestCase):
                                       "entity_changed": 1.5 <= t < 1.6})
         on, _o = self.rush(table)
         self.assertFalse(any(1.5 <= t < 2.0 for t in on))
+
+
+    def test_R85_a_radar_altitude_at_or_under_0_clears_it_and_never_starts_it(self):
+        """13.19 T3 (Z6): on at 21 m sinking 20; then 0, -19, -41, -63 m (half a second each):
+        nothing from 0.3 s after the first reading at or under 0, at any sink; then 15 m sinking
+        20: on again at once. Snapshots 63 ms apart."""
+        def at_sink(sink):
+            def at(t):
+                if t < 2.0:
+                    return {"radar_altitude_m": 21.0, "vertical_speed_mps": -20.0}
+                if t < 4.0:
+                    alt = (0.0, -19.0, -41.0, -63.0)[min(3, int((t - 2.0) / 0.5))]
+                    return {"radar_altitude_m": alt, "vertical_speed_mps": sink}
+                return {"radar_altitude_m": 15.0, "vertical_speed_mps": -20.0}
+            return at
+        table = steps(5.0, at_sink(-21.0))
+        first_low = min(t for t, _v in table if t >= 2.0)
+        back = min(t for t, _v in table if t >= 4.0)
+        for sink in (-21.0, -5.0, -60.0, 3.0, None):
+            with self.subTest(sink=sink):
+                on, _o = self.rush(steps(5.0, at_sink(sink)))
+                self.assertTrue(any(1.0 < t < 2.0 for t in on))                 # on above 0
+                self.assertEqual([t for t in on if first_low + 0.3 - 1e-9 <= t < back], [])
+                self.assertIn(back, on)                                        # on again
+        # A first reading at or under 0 never starts it, at any sink.
+        for alt, vs in ((0.0, -100.0), (-5.0, -50.0), (-63.0, -21.0)):
+            values = {"radar_altitude_m": alt, "vertical_speed_mps": vs}
+            self.assertEqual(self.rush(steps(3.0, lambda t: values))[0], [], values)
+
+    def test_R85_runs_under_0_end_it_each_time_above_0_starts_it(self):
+        """The Reviewer's attack 4: runs of 0.378 s at -15 m and of 0.126 s at +15 m, the sink 20:
+        on only from a reading above 0, off 0.3 s into each run under 0."""
+        def alt(t):
+            return 15.0 if (t - 1.008) % 0.504 < 0.126 - 1e-9 else -15.0
+        table = steps(5.0, lambda t: {"radar_altitude_m": alt(t) if t >= 1.008 - 1e-9 else 15.0,
+                                      "vertical_speed_mps": -20.0})
+        on, _o = self.rush(table)
+        lows, run_start = {}, None
+        for t, v in table:
+            if v["radar_altitude_m"] <= 0:
+                run_start = t if run_start is None else run_start
+                lows[t] = run_start
+            else:
+                run_start = None
+        self.assertTrue(any(t in lows for t in on))                  # held into a run ...
+        for t in on:
+            if t in lows:
+                self.assertLess(t - lows[t], 0.3 - 1e-9, t)          # ... for under 0.3 s
+        starts = [t for (t, _v), (t0, _v0) in zip(table[1:], table) if t in on and t0 not in on]
+        self.assertTrue(starts)
+        for t in starts:
+            self.assertNotIn(t, lows, t)                             # on only above 0
+
+
+class LiftoffAndRanks(unittest.TestCase):
+    """13.19 T4 (R86): no proximity candidate for PROX_LIFTOFF_S after a lift-off; T5 (R87):
+    autopilot 3, proximity major 5. Snapshots 63 ms apart."""
+    LIFT = 2.016                                     # 32 snapshots in, past the settle window
+
+    def lift(self, light, landed_before=True, seconds=9.0, extra_times=()):
+        """`landed` `landed_before` until LIFT, false from it; `warn_prox` light(t - LIFT)."""
+        def at(t):
+            return {"landed": landed_before if t < self.LIFT - 1e-9 else False,
+                    "warn_prox": light(round(t - self.LIFT, 6))}
+        return run(steps(seconds, at, extra_times))
+
+    def test_R86_the_constant(self):
+        self.assertEqual(effects.PROX_LIFTOFF_S, 5.0)
+
+    def test_R86_a_the_light_in_the_lift_offs_own_snapshot(self):
+        out, state, drops, _c = self.lift(lambda dt: "MAJOR_ON" if dt >= 0 else "NOMINAL",
+                                          seconds=4.0)
+        self.assertEqual(cues(out), [(self.LIFT, "liftoff")])
+        self.assertEqual(drops, [])
+        self.assertEqual(state.dropped, [])
+        self.assertNotIn("proximity", state.cue_t)
+        self.assertNotIn("proximity major", state.cue_t)
+        self.assertEqual(state.prox_lift_t, self.LIFT)
+
+    def test_R86_b_lit_inside_the_window_and_still_lit_after_it(self):
+        """The light lights 2.0 s after the lift-off and is still lit at 5.1 s: no cue but the
+        lift-off's, nothing marked or dropped (no edge after the window)."""
+        out, state, drops, _c = self.lift(lambda dt: "MAJOR_ON" if dt >= 2.0 - 1e-9 else
+                                          "NOMINAL")
+        self.assertEqual(cues(out), [(self.LIFT, "liftoff")])
+        self.assertEqual(drops, [])
+        self.assertNotIn("proximity major", state.cue_t)
+
+    def test_R86_c_a_step_after_the_window_plays_and_5_0_s_is_outside(self):
+        out = self.lift(lambda dt: "NOMINAL" if dt < 2.0 - 1e-9 else
+                        "MINOR_ON" if dt < 6.0 - 1e-9 else "MAJOR_ON")[0]
+        major = min(t for t, _w in cues(out) if t > self.LIFT)
+        self.assertEqual([w for _t, w in cues(out)], ["liftoff", "proximity major"])
+        self.assertTrue(self.LIFT + 6.0 - 1e-6 <= major < self.LIFT + 6.0 + STEP)
+        # A lighting from NOMINAL exactly PROX_LIFTOFF_S after the lift-off plays.
+        edge = round(self.LIFT + 5.0, 6)
+        out = self.lift(lambda dt: "MINOR_ON" if dt >= 5.0 - 1e-9 else "NOMINAL",
+                        extra_times=(edge,))[0]
+        self.assertEqual(cues(out), [(self.LIFT, "liftoff"), (edge, "proximity")])
+
+    def test_R86_d_landed_from_not_known_is_no_lift_off(self):
+        out, state, _d, _c = self.lift(lambda dt: "MAJOR_ON" if dt >= 0 else "NOMINAL",
+                                       landed_before=None, seconds=4.0)
+        self.assertEqual(cues(out), [(self.LIFT, "proximity major")])
+        self.assertIsNone(state.prox_lift_t)
+
+    def test_R87_autopilot_beats_proximity_major_in_one_snapshot(self):
+        """Autoland's start (Z8): ESP and G-safe fall with the gear down, and the light goes major
+        in the same snapshot: `autopilot` plays, `proximity major` is dropped and listed."""
+        fall = 2.016
+
+        def at(t):
+            on = t < fall - 1e-9
+            return {"gear": "DEPLOYED", "esp": on, "g_safe": on,
+                    "warn_prox": "NOMINAL" if on else "MAJOR_ON"}
+        out, state, drops, _c = run(steps(4.0, at))
+        self.assertEqual(cues(out), [(fall, "autopilot")])
+        self.assertEqual(drops, [(fall, {"effect": "proximity", "why": "proximity major"})])
+        self.assertEqual((effects.CUES["autopilot"][1], effects.CUES["proximity major"][1]),
+                         (3, 5))
 
 
 class Touchdown(unittest.TestCase):

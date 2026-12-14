@@ -283,9 +283,37 @@ class OneShotGaps(unittest.TestCase):
 class Buffet(unittest.TestCase):
     ON = tl.cfg(buffet=(True, 100))
 
-    def test_R26_13_4_its_numbers(self):
-        self.assertEqual((effects.Q_MIN, effects.Q_MAX), (2000.0, 60000.0))
+    def test_R26_R83_its_numbers(self):
+        """13.19 T1 (R83): Q_MIN 50,000 and Q_MAX 120,000 (were 2,000 and 60,000); the size, the
+        period and the filter stay."""
+        self.assertEqual((effects.Q_MIN, effects.Q_MAX), (50000.0, 120000.0))
         self.assertEqual((effects.BUFFET_PCT, effects.BUFFET_PERIOD_MS), (70.0, 70))
+        self.assertEqual(effects.BUFFET_TAU_S, 0.5)
+
+    @staticmethod
+    def fly(density, speed, seconds=5.0, step=0.063):
+        """effects.buffet on snapshots `step` s apart for `seconds`: [Command or None]."""
+        state, out = effects.State(), []
+        for k in range(int(round(seconds / step)) + 1):
+            i = fx.seated(k + 1, round(k * step, 6), atmospheric_density=density,
+                          speed_mps=speed)
+            out.append(effects.buffet(i, state))
+        return out
+
+    def test_R83_never_at_the_golems_cruise_in_thick_air(self):
+        """202 m/s at density 1.2 (q 48,965, under Q_MIN) for 5 s: no command at any snapshot."""
+        got = self.fly(1.2, 202.0)
+        self.assertEqual(len(got), 80)
+        self.assertEqual([c for c in got if c is not None], [])
+
+    def test_R83_a_quarter_way_and_full(self):
+        """250 m/s at 1.2 (q 75,000) settles at 25.0; 350 m/s at 1.0 (q 122,500, over Q_MAX) at
+        70.0, each within 0.1 after 5 s."""
+        for density, speed, size in ((1.2, 250.0, 25.0), (1.0, 350.0, 70.0)):
+            with self.subTest(speed=speed):
+                got = self.fly(density, speed)
+                self.assertIsNotNone(got[-1])
+                self.assertAlmostEqual(got[-1].magnitude, size, delta=0.1)
 
     @mock.patch.object(effects, "Q_MAX", None)
     def test_R26_off_while_a_number_is_missing(self):
@@ -305,8 +333,14 @@ class Buffet(unittest.TestCase):
             self.assertEqual((c.args[0], c.args[1], c.args[2], c.args[4], c.args[5]),
                              (6, "sine", "x", effects.BUFFET_PERIOD_MS, limits.MAX_LIFE_MS))
             self.assertTrue(0 < c.args[3] <= effects.BUFFET_PCT)
-        self.assertLess(got[0].args[3], 0.5 * effects.BUFFET_PCT)       # low-passed from 0
-        self.assertGreater(max(c.args[3] for c in got), 0.9 * effects.BUFFET_PCT)
+        # The climb starts at q 75,000: 25 by R83's numbers, not full; the filter's peak is under
+        # it (about 17 as the target falls), its first step from 0 under half of it.
+        top = effects.BUFFET_PCT * (1.2 * fx.CLIMB_SPEED ** 2 - effects.Q_MIN) / (
+            effects.Q_MAX - effects.Q_MIN)
+        self.assertAlmostEqual(top, 25.0, 9)
+        self.assertLess(got[0].args[3], 0.5 * top)                      # low-passed from 0
+        self.assertGreater(max(c.args[3] for c in got), 0.6 * top)
+        self.assertLess(max(c.args[3] for c in got), top)
         v = fx.CLIMB_SPEED                                              # density * v^2 = Q_MIN
         q_low = (1 - effects.Q_MIN / (1.2 * v ** 2)) * 10.0
         self.assertLess(got[-1].t, q_low + fx.DT + TICK)

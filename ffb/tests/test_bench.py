@@ -1302,6 +1302,7 @@ class LaterSteps(Tmp):
         self.assertEqual(self.result()["steps"]["bursts"]["failed"],
                          ["the countermeasure burst does not show in the torque reading",
                           "the missile warning burst does not show in the torque reading",
+                          "the engines off burst does not show in the torque reading",  # 70 ms
                           "the tool mode burst does not show in the torque reading",   # 40 ms
                           "the proximity burst does not show in the torque reading",   # 30 ms
                           "the proximity major burst's period was not read (0 flips)",   # 50 ms

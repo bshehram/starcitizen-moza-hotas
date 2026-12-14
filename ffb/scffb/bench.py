@@ -2652,6 +2652,8 @@ EFFECTS_COEF = 10.0             # its coefficient at full load: 100 x master 10 
 EFFECTS_TRAVEL = 0.03           # the stick stays within 3 % of travel of its center
 EFFECTS_BACK_MS = 100           # in a stack, what an event stopped is back within this of its end
 EFFECTS_TOL = 0.005             # a size, in percent of torque
+BUFFET_SPEED_MPS = 330.0       # the buffet scenes: q = 1.2 x 330^2 = 130,680, over effects.Q_MAX
+                               # (120,000 since plan 13.19 T1; 250 m/s, q 75,000, gave only 25 of 70)
 EFFECTS_FOLLOW_TOL = 0.1        # a size that follows a reading (thrust, buffet): its largest
 EFFECTS_START_S = 0.6           # a scene's events: after the settle window (limits.SETTLE_S)
 EFFECTS_CLASS = "BENCH_CLASS"   # an invented ship class, with an invented learned rest height
@@ -2696,10 +2698,10 @@ EFFECT_SPEC = {
     "touchdown": ("touchdown", 4, "y", "square", 60, 120, "fixed"),
     "buffet": ("buffet", 6, "x", "sine", 70, None, "follows"),
     "quantum spool": ("quantum", 15, "x", "sine", 40, None, "fixed"),
-    "quantum exit": ("quantum", 15, "x", "square", 60, 120, "fixed"),
+    "quantum exit": ("quantum", 15, "x", "square", 100, 200, "fixed"),    # plan 13.19.11 V4
     "g_force": ("stiffness", None, None, None, None, None, "spring"),
     "engines on": ("engines", 16, "y", "sine", 40, 400, "fixed"),
-    "engines off": ("engines", 16, "y", "square", 50, 100, "fixed"),
+    "engines off": ("engines", 16, "y", "square", 70, 70, "fixed"),       # plan 13.19.11 V4
     # plan 13.10.4 (stage E6): mining (knob 4) and salvage (knob 5); the laser's hum at the lever's
     # FULL (`flaps` 1.0: 5 x round((60 - 35 x 1) / 5) = 25 ms)
     "laser": ("laser", 18, "x", "sine", 25, None, "fixed"),
@@ -2801,9 +2803,13 @@ def effects_scenes():
         EffectsScene("touchdown", ("touchdown",), 2.0, _touchdown_values, expect=("touchdown",)),
         EffectsScene("buffet", ("buffet",), 3.6,
                      lambda t: {"atmospheric_density": _after(t, 1.2, 0.0),
-                                "speed_mps": 250.0}, expect=("buffet",)),
+                                "speed_mps": BUFFET_SPEED_MPS}, expect=("buffet",)),
+        # The spell starts on the drive's own mark (plan 13.19 T2): ESP and G-safe true before it
+        # and after it, false inside, so `esp` was read true one snapshot before the start.
         EffectsScene("quantum", ("quantum",), 6.6,
-                     lambda t: {"jump": s0 <= t < 6.0}, expect=("quantum spool", "quantum exit")),
+                     lambda t: {"jump": s0 <= t < 6.0, "esp": not s0 <= t < 6.0,
+                                "g_safe": not s0 <= t < 6.0},
+                     expect=("quantum spool", "quantum exit")),
         EffectsScene("stiffness", ("stiffness",), 1.5, lambda t: {"g_force": _after(t, 14.0, 1.0)},
                      expect=("g_force",)),
         EffectsScene("engines", ("engines",), 2.2,
@@ -2878,7 +2884,8 @@ def effects_scenes():
                                 "decoys": 23 if t >= 1.2 else 24},
                      presses=(("ab6", 1, 0.4, 2.0),), rule="kick over spring and cadence"),
         EffectsScene("stack thrust buffet hit", ("thrust", "buffet", "hit"), 3.6,
-                     lambda t: {"g_force": 14.0, "atmospheric_density": 1.2, "speed_mps": 250.0,
+                     lambda t: {"g_force": 14.0, "atmospheric_density": 1.2,
+                                "speed_mps": BUFFET_SPEED_MPS,
                                 "warn_hit": "MINOR_ON" if 3.0 <= t < 3.3 else "NOMINAL"},
                      rule="hit over beds"),
         EffectsScene("stack spring boost", ("stiffness", "boost"), 1.5,

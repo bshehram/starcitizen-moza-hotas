@@ -289,7 +289,7 @@ class FlightTests(unittest.TestCase):
     def test_gunfire_missile_launch_thrust_buffet_and_engines_follow_their_signals(self):
         f = Flight().at(2.0, 3.0, rig={"ab6_held": [1], "ab6_pressed": []})
         f.at(2.0, 3.0, weapons_ready=None)                       # not known: no gunfire
-        f.at(4.0, 6.0, load=0.8).at(7.0, 9.0, q=30000.0)
+        f.at(4.0, 6.0, load=0.8).at(7.0, 9.0, q=80000.0)       # over Q_MIN 50,000 (13.19 T1)
         f.at(11.0, 20.0, power_engines=False)
         f.play(4.03, "thrust", "thrust", 500).end(6.03, "thrust")
         f.play(4.03, "stiffness", "g_force", 500).end(6.03, "stiffness")
@@ -302,7 +302,9 @@ class FlightTests(unittest.TestCase):
         self.assertEqual([x[2:4] for x in self.findings(text)], [["false", "gunfire"]])
 
     def test_a_jump_spools_for_3_s_and_thumps_at_its_end_after_5_s(self):
-        f = Flight(seconds=30.0).at(2.0, 14.0, jump=True).at(20.0, 24.0, jump=True)
+        f = Flight(seconds=30.0).at(0.0, 30.0, esp=True, g_safe=True)
+        for a, b in ((2.0, 14.0), (20.0, 24.0)):        # each with the drive's mark (13.19 T2)
+            f.at(a, b, jump=True, esp=False, g_safe=False)
         f.at(8.0, 8.3, jump=None)                       # not known 0.3 s: the spell goes on
         f.play(2.03, "quantum", "quantum spool", 500).end(5.03, "quantum")
         f.play(14.03, "quantum", "quantum exit", 120)
@@ -310,6 +312,93 @@ class FlightTests(unittest.TestCase):
         code, text = self.read(f)
         self.assertEqual(code, 0, text)
         self.assertEqual(text.count("quantum "), 1)     # its row only: nothing by time
+
+    # --- R89 (13.19's T1 to T4: flight's own copies follow effects') -------------------------
+    def test_R89_the_copies_equal_effects(self):
+        from scffb import effects
+        for name in ("Q_MIN", "Q_MAX", "QUANTUM_EDGE_S", "PROX_LIFTOFF_S"):
+            self.assertEqual(getattr(flight, name), getattr(effects, name), name)
+
+    def test_R89_arena_commanders_shape_expects_no_quantum(self):
+        """Z5: ESP off from the first line, `jump` true 2 to 28 s, G-safe false only 10 to 20 s
+        (a boost): no spell, so nothing is missing."""
+        f = Flight(seconds=30.0).at(0.0, 30.0, esp=False, g_safe=True)
+        f.at(2.0, 28.0, jump=True).at(10.0, 20.0, g_safe=False)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.findings(text), [])
+
+    def test_R89_q_30000_expects_no_buffet(self):
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 8.0, q=30000.0))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.findings(text), [])
+
+    def test_R89_a_lift_off_with_the_light_expects_liftoff_and_no_proximity(self):
+        f = wide(Flight(seconds=12.0)).at(0.0, 5.0, landed=True)
+        f.at(5.0, 12.0, warn_prox="MAJOR_ON")              # lit in the lift-off's own line
+        f.play(5.03, "liftoff", "liftoff", 80)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.findings(text), [])
+
+    def test_R89_an_altitude_under_0_ends_the_expected_alarm(self):
+        """On at 21 m sinking 20; then -19 m sinking 21 for 3 s: the alarm is expected for the
+        0.3 s after the first reading under 0 and no longer. The state leaves `active` from 6.4 to
+        7.0 s, so an alarm still expected after it (the old rule) would be a missing play."""
+        f = wide(Flight(seconds=12.0))
+        f.at(5.0, 6.0, radar_altitude_m=21.0, vertical_speed_mps=-20.0)
+        f.at(6.0, 9.0, radar_altitude_m=-19.0, vertical_speed_mps=-21.0)
+        f.at(5.0, 6.3125, rush=True).at(6.4, 7.0, state="ready")
+        f.play(5.03, "ground_rush", "ground rush", 500).end(6.34, "ground_rush")
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.findings(text), [])
+
+    # --- R95 (13.19.11 V6): a bed's 1 % floor at the settings' master and strength -------------
+    def settings(self, master=100, **strengths):
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "settings.json").write_text(json.dumps(
+            {"enabled": True, "master": master,
+             "effects": {n: {"on": True, "strength": s} for n, s in strengths.items()}}))
+
+    def test_R95_thrust_and_buffet_at_1_5_pct_live_at_master_100_only(self):
+        """A bed at 1.5 % of its flight size: expected (and so missing, unplayed) at master 100;
+        not expected at master 50 or at its strength 50, which the output names."""
+        load = flight.LOAD_ZERO + (1 - flight.LOAD_ZERO) * 1.5 / flight.SIZE_PCT
+        q = flight.Q_MIN + (flight.Q_MAX - flight.Q_MIN) * 1.5 / flight.SIZE_PCT
+        for name, values in (("thrust", {"load": load}), ("buffet", {"q": q})):
+            for master, strength, missing in ((100, 100, True), (50, 100, False),
+                                              (100, 50, False)):
+                with self.subTest(name=name, master=master, strength=strength):
+                    self.settings(master, stiffness=0, **{name: strength})   # its own load
+                    code, text = self.read(Flight(seconds=12.0).at(2.0, 8.0, **values))
+                    got = [x[2:4] for x in self.findings(text)]
+                    self.assertEqual(got, [["missing", name]] if missing else [], text)
+                    self.assertEqual(code, 1 if missing else 0)
+                    said = "The 1 % live floor judged at settings.json now"
+                    self.assertEqual(said in text, not missing, text)
+                    if not missing:
+                        self.assertIn("master %d" % master, text)
+                        self.assertIn("%s %d" % (name, strength), text)
+
+    def test_R95_the_tunnel_bed_at_its_share(self):
+        """wider_flight's tunnel with its G let down to 1.5 % of the bed's size: the lines under
+        2 % are live at a share of 1 and not at 0.5 (master 50)."""
+        f = wider_flight().at(30.0, 44.0, g_force=flight.TUNNEL_G_FLOOR + (
+            flight.TUNNEL_G_FULL - flight.TUNNEL_G_FLOOR) * 1.5 / flight.SIZE_PCT)
+        snaps, _st, keys, _c = flight.read_trace(f.write(self.data))
+        full = flight.wider(snaps, keys, {"tunnel": 1.0}).bed
+        half = flight.wider(snaps, keys, {"tunnel": 0.5}).bed
+        self.assertTrue(half and half < full)
+        self.assertEqual(flight.wider(snaps, keys).bed, full)
+        self.assertEqual(flight.wider(snaps, keys, {"tunnel": 0.0}).bed, set())
+
+    def test_R95_master_0_leaves_the_three_beds_not_judged(self):
+        self.settings(0, stiffness=0)
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 8.0, load=0.9, q=200000.0))
+        self.assertEqual(code, 0, text)
+        # thrust and buffet (the tunnel bed is not judged here for the trace's want of `tunnel`)
+        self.assertEqual(text.count("master 0 in settings.json now"), 2, text)
 
     def test_nothing_personal_or_of_the_ship_is_printed(self):
         code, text = self.read(clean_flight())

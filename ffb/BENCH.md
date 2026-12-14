@@ -330,6 +330,13 @@ change of the same value on the same effect goes back to an Architect.
 
 | Effect | Round | What changed | Evidence | The user's words |
 | --- | --- | --- | --- | --- |
+| `buffet` | 0 | `Q_MIN` 2,000 to 50,000, `Q_MAX` 60,000 to 120,000 (plan §13.19 T1); filter and period kept | K0 (plan §13.19, Z1): live 11.1 % of known time before, 1.0 % after; 200 starts before, 27 after; longest 348.8 s before, 56 s after | none yet |
+| `quantum` | 0 | A spell starts only on the drive's mark: `g_safe` false and `esp` read true at most `QUANTUM_EDGE_S` (1.0 s) before (T2); the exit thump x, square, 60/120 ms to 100/200 ms (§13.19.11 V4: it was `missile_launch`'s shape) | K0: 196 spells before, 188 after (Arena Commander's 3 gone, Z5); spools 199 to 190, thumps 155 to 148 | none yet (the lead's word on V4: accepted, the user to hear it in the recap) |
+| `ground_rush` | 0 | A radar altitude at or under 0 clears the alarm after `RUSH_CLEAR_S` (T3) | K0 (Z6): 17 starts and 104 s live before, 15 and 28 s after; longest 21.4 s before, 2.35 s after | none yet |
+| `proximity` | 0 | No candidate for `PROX_LIFTOFF_S` (5.0 s) after a lift-off (T4); `proximity major` cue rank 3 to 5 (T5) | K0 (Z7): `proximity major` played 355 before, 249 after; `proximity` 358 and 349 | none yet (question Q2 of plan §13.19.9 open) |
+| `autopilot` | 0 | Cue rank 5 to 3 (T5) | K0 (Z8): played 39 and lost 12 before; 51 and 0 after | none yet |
+| `liftoff` | 0 | No change of its own: the proximity guard (T4) stops its losses | K0 (Z7): played 78 and lost 49 before; 125 and 2 after | none yet |
+| `engines` | 0 | The off thunk y, square, 50/100 ms to 70/70 ms, one period (§13.19.11 V4: it was `gear`'s shape) | Distinctness rule of §13.9 (R93's test); no K0 figure | none yet (the lead's word on V4: accepted, the user to hear it in the recap) |
 
 ### Mining and salvage (plan §13.10.7)
 

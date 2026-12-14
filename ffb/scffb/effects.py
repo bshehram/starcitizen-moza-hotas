@@ -138,8 +138,9 @@ CM_MAX_DROP = 8
 CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
 
 # --- buffet (R26, 13.4 #11): q = density * speed^2 over Q_MIN, continuous ---------------------
-Q_MIN = 2000.0                 # 13.4 (H8): a tenth of airborne readings were over 21,734
-Q_MAX = 60000.0
+Q_MIN = 50000.0                # 13.19 T1 (Z1): 202 m/s, the Golems' SCM top speed, in air of 1.22,
+Q_MAX = 120000.0               # so ordinary cruise is silent; the top at 99.9 % of airborne q (was
+                               # 2,000 and 60,000 by 13.4's H8)
 BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 70.0, 70, 0.5
 
 # --- quantum (13.4 #12): the spool while a jump is live, the exit thump after a long one ------
@@ -148,7 +149,10 @@ QUANTUM_SPOOL_S = 3.0          # the spool plays for the first this-many s of a 
 QUANTUM_EXIT_AFTER_S = 5.0     # a spell at least this long ends with the exit thump
 QUANTUM_UNKNOWN_S = 2.0        # `jump` not known for up to this long inside a spell keeps it;
                                # longer ends it silently (the lead, Dec 13 about 7:50 PM: was 0.5)
-EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS = 70.0, 60, 120
+QUANTUM_EDGE_S = 1.0           # 13.19 T2: a spell starts only with `esp` read true at most this
+                               # long before (the drive's own mark: ESP falls with G-safe false)
+EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS = 70.0, 100, 200   # 13.19.11 V4 (R93): was 60 and 120,
+                                                     # the missile launch's shape
 EXIT_GAP_MS = 1000             # the exit thump's least gap (G2, R13): as the other once-a-change
                                # thumps of 13.4 (engines, touchdown); a real exit needs a spell of
                                # QUANTUM_EXIT_AFTER_S, so it never holds one back
@@ -157,7 +161,8 @@ EXIT_GAP_MS = 1000             # the exit thump's least gap (G2, R13): as the ot
 ENGINES_PCT = 70.0
 ENGINES_ON_PERIOD_MS, ENGINES_ON_MS = 40, 400     # sine: the shudder, ten whole periods (A3;
                                                   # the lead, Dec 13: was 33 ms, 12.1 periods)
-ENGINES_OFF_PERIOD_MS, ENGINES_OFF_MS = 50, 100   # square: the thunk
+ENGINES_OFF_PERIOD_MS, ENGINES_OFF_MS = 70, 70    # square: the thunk, one period (13.19.11 V4,
+                                                  # R93: was 50, 100, the gear's)
 ENGINES_GAP_MS = 1000
 
 # --- stiffness (R27, R18, 13.4 #13): an added spring while the load is over LOAD_MIN ---------
@@ -219,10 +224,10 @@ CUE_MARGIN_S = 0.05            # cue_busy = the start + the cue's length + this 
 CUES = {"tunnel entry": ("tunnel", 1, "y", "square", 120, 240),
         "tunnel exit": ("tunnel", 1, "y", "square", 150, 150),
         "shields down": ("shields", 2, "x", "square", 80, 240),
-        "proximity major": ("proximity", 3, "x", "square", 25, 50),
-        "fuel quarter": ("fuel", 4, "y", "square", 200, 400),
+        "proximity major": ("proximity", 5, "x", "square", 25, 50),   # 5 and 3: 13.19 T5 (were
+        "fuel quarter": ("fuel", 4, "y", "square", 200, 400),         # 3 and 5)
         "fuel tenth": ("fuel", 4, "y", "square", 200, 400),
-        "autopilot": ("autopilot", 5, "y", "sine", 80, 240),
+        "autopilot": ("autopilot", 3, "y", "sine", 80, 240),
         "to nav": ("master_mode", 6, "y", "sine", 60, 180),
         "to scm": ("master_mode", 6, "y", "square", 25, 100),
         "shields up": ("shields", 7, "x", "sine", 25, 100),
@@ -259,6 +264,7 @@ TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 80.0, 0.3, 5.0, 45
 RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
 RUSH_PCT, RUSH_PERIOD_MS = 70.0, 35
 AP_WINDOW_S = 0.3              # autopilot (#24): both were true at most this long ago
+PROX_LIFTOFF_S = 5.0           # proximity (#22, 13.19 T4): no candidate this long after a lift-off
 MASTER_SEEN_S = 1.0            # master_mode (#26): the last known word seen at most this long ago
 AIR_STEP, AIR_THIN, AIR_SPEED_MPS, AIR_LOOKBACK = 0.4, 0.02, 3.0, 4      # air_edge (#28)
 BOOST_ARM_BELOW, BOOST_FULL = 0.5, 0.995           # boost_ready (#30)
@@ -317,6 +323,7 @@ class State:
         self.q_start = None            # when the live quantum spell began, else None
         self.q_unknown_since = None    # when `jump` went not known inside it
         self.q_wait_false = False      # after a silent end: no spell until `jump` is known false
+        self.q_esp_t = None            # the time of the last snapshot whose `esp` was True (13.19 T2)
         self.fire_mode = None
         self.fm_knob = None            # the last resolved knob the fire mode saw
         self.fm_settle = 0             # the settle_count it last set itself from
@@ -346,6 +353,7 @@ class State:
         self.dropped = []
         self.ifcs_on_t = None          # the last snapshot with ESP and G-safe both true
         self.ap_armed = False
+        self.prox_lift_t = None        # the time of the last lift-off (`landed` True to False, T4)
         self.master_known = None       # (the last "SCM" or "NAV", when it was last seen)
         self.density = deque(maxlen=AIR_LOOKBACK)
         self.boost_armed = False
@@ -529,7 +537,12 @@ def quantum_exit(inputs, previous, state):
     """Keeps the quantum spell and returns the exit thump (13.4 #12, with the lead's rulings on
     review EV, Dec 13 about 7:45 and 7:50 PM).
 
-    A spell starts when `jump` is true, the gear RETRACTED and `landed` false. Once started it ends
+    A spell starts when `jump` is true, the gear RETRACTED, `landed` false, `g_safe` false, and
+    `esp` was read true at a snapshot at most QUANTUM_EDGE_S before this one (13.19 T2: the drive's
+    own mark, which Arena Commander's NAV with ESP off never shows). The mark is a reading, not a
+    play: `state.q_esp_t` takes every snapshot whose `esp` is true, first thing on every call, also
+    in the settle window and with the effect off. Nothing after the start reads `g_safe`, `esp` or
+    the mark. Once started it ends
     only when `jump` is known false: after at least QUANTUM_EXIT_AFTER_S with the thump, once. The
     gear and `landed`, not known or known otherwise, never end it (no thump, no second spool), and
     neither does `jump` not known for up to QUANTUM_UNKNOWN_S. Not known for longer ends it
@@ -538,11 +551,14 @@ def quantum_exit(inputs, previous, state):
     stretch gives no thump. After a silent end a new spell needs `jump` known false first, so a
     true read right after the stretch starts no second spool."""
     jump, t = inputs.jump, inputs.t
+    if _get(inputs, "esp") is True:
+        state.q_esp_t = t
     if state.q_start is None:
         if jump is False:
             state.q_wait_false = False
         elif jump is True and not state.q_wait_false and inputs.gear == "RETRACTED" \
-                and inputs.landed is False:
+                and inputs.landed is False and _get(inputs, "g_safe") is False \
+                and state.q_esp_t is not None and t - state.q_esp_t <= QUANTUM_EDGE_S + HOLD_EPS_S:
             state.q_start, state.q_unknown_since = t, None
         return None
     if jump is None:
@@ -712,8 +728,8 @@ def ground_rush(inputs, state, settling):
         state.rush_on = landed is False and alt is not None and alt > 0 and sink is not None \
             and sink > RUSH_SINK_ON and alt / sink < RUSH_TIME_ON_S
     else:
-        clear = landed is not False or alt is None or sink is None or sink < RUSH_SINK_OFF \
-            or alt / sink > RUSH_TIME_OFF_S
+        clear = landed is not False or alt is None or alt <= 0 or sink is None \
+            or sink < RUSH_SINK_OFF or alt / sink > RUSH_TIME_OFF_S     # alt <= 0: 13.19 T3
         if not clear:
             state.rush_clear_since = None
         else:
@@ -731,7 +747,14 @@ def ground_rush(inputs, state, settling):
 # its own memory (arming, the last known word) whether or not its cue plays; the gap keys are
 # marked by `wanted` for every candidate outside the settle window, played or dropped (rule 4).
 def _proximity(inputs, previous, state):
+    """13.19 T4: for PROX_LIFTOFF_S after a lift-off (`landed` True to False, not from not known)
+    no candidate at all, so nothing is marked in `cue_t` and nothing is dropped; a snapshot exactly
+    PROX_LIFTOFF_S after it is outside the window."""
     now, before, t = _get(inputs, "warn_prox"), _get(previous, "warn_prox"), inputs.t
+    if _get(previous, "landed") is True and inputs.landed is False:
+        state.prox_lift_t = t
+    if state.prox_lift_t is not None and t - state.prox_lift_t < PROX_LIFTOFF_S - HOLD_EPS_S:
+        return None
     if inputs.landed is not False:
         return None
     if now in MAJOR and (before == "NOMINAL" or before in MINOR) \
@@ -972,6 +995,24 @@ def laser_period_ms(power):
     return int(step * math.floor((rest + (full - rest) * power) / step + 0.5))
 
 
+def _detent_presses(rig):
+    """The knob detents (limits.KNOB_DETENTS, MTQ 17 to 21) pressed in this read: from the MTQ's
+    ordered changes (the presses among them) where the rig hands them on, else from its presses.
+    Presses, never the held mask."""
+    changes = None if rig is None else getattr(rig, "mtq_changes", None)
+    if changes is not None:
+        pressed = [b for b, down in changes if down]
+    else:
+        pressed = _device(rig, "mtq", "pressed") or ()
+    return [b for b in pressed if b in limits.KNOB_DETENTS]
+
+
+def _other_detent(name, detents):
+    """Rule 1's clause of 13.19.11 V1: a press in this read of a knob detent other than the
+    belief's own mode's (16 + its knob: 20 for `laser`, 21 for the salvage five) ends it."""
+    return any(b != 16 + _belief_mode(name) for b in detents)
+
+
 def beliefs(rig, knob, inputs, state, now=None, live=True):
     """Keep the six beliefs by section 13.10.5's seven rules, in their order, and `tools["power"]`.
     Returns the presses counted on this call as [(device, button)] in the order the rig gives them
@@ -981,14 +1022,18 @@ def beliefs(rig, knob, inputs, state, now=None, live=True):
     release and a new press inside one read after a hold count in their order; else from the
     newest mask (where that one case reads as the press alone, 13.10.5). While not
     `live` the beliefs are kept as they are (rules 1 to 3 still end them), and a running hold and a
-    running speed spell are forgotten."""
+    running speed spell are forgotten. Rule 1 also ends a belief, why `mode`, on a press in this
+    read of another mode's knob detent (13.19.11 V1: a round trip of the knob inside one read leaves
+    the resolved knob where it was), live or not, before rule 5's presses."""
     tools = state.tools
     flaps = None if rig is None else rig.flaps
     tools["power"] = None if flaps is None else (flaps if FLAPS_FULL_AT_ONE else 1.0 - flaps)
     seat = state.tool_settle != state.settle_count
     state.tool_settle = state.settle_count
+    detents = _detent_presses(rig)
     for name, (device, _button) in BELIEF_BUTTONS.items():
-        if inputs is None or knob != _belief_mode(name):                       # rule 1
+        if inputs is None or knob != _belief_mode(name) \
+                or _other_detent(name, detents):                               # rule 1
             _set(state, name, False, "mode")
         elif seat:                                                             # rule 2
             _set(state, name, False, "seat")

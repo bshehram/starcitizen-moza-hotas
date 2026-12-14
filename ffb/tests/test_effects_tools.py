@@ -246,6 +246,41 @@ class Beliefs(unittest.TestCase):
         self.assertTrue(all(s.on(n) for n in effects.SALVAGE_TOGGLES))
         self.assertFalse(s.on("laser"))
 
+    def test_R90_a_press_of_another_modes_detent_in_one_read_ends_it(self):
+        """13.19.11 V1: a round trip of the knob inside one read leaves the resolved knob at 4,
+        and the press of another detent (MTQ 17 to 21 but the belief's own) ends the belief, why
+        `mode`: from the ordered changes where the rig hands them on, else from the presses; live
+        or not. A press of its own detent alone leaves it on."""
+        trip = ((19, 1), (20, 0), (20, 1), (19, 0))
+        for kw in (dict(mtq_changes=trip, mtq_held={20}), dict(mtq_pressed=(19, 20)),
+                   dict(mtq_pressed=(19,), live=False), dict(mtq_pressed=(17,)),
+                   dict(mtq_pressed=(21,))):
+            with self.subTest(**{k: v for k, v in kw.items() if k != "mtq_held"}):
+                t = Tool()
+                t.tap()
+                self.assertTrue(t.on())
+                t.tick(**kw)
+                self.assertEqual((t.on(), t.why()), (False, "mode"))
+        t = Tool()
+        t.tap()
+        t.tick(mtq_pressed=(20,), mtq_held={20})
+        t.tick(mtq_changes=((20, 0), (20, 1)), mtq_held={20})
+        self.assertEqual((t.on(), t.why()), (True, "press"))
+        # A salvage belief ends on a press of 20 and not of 21 (its own).
+        t = Tool(knob=SALV)
+        t.tap()
+        t.tick(mtq_pressed=(21,))
+        self.assertTrue(t.on("focused"))
+        t.tick(mtq_pressed=(20,))
+        self.assertEqual((t.on("focused"), t.why("focused")), (False, "mode"))
+        # Another detent held with no press, or its release alone, ends nothing (presses are read,
+        # not the held mask).
+        t = Tool()
+        t.tap()
+        t.tick(mtq_held={19})
+        t.tick(mtq_changes=((19, 0),))
+        self.assertTrue(t.on())
+
     def test_R65_the_knob_to_3_and_back_to_4_starts_off(self):
         for away in (3, None, 5, 1):
             t = Tool()
@@ -468,6 +503,8 @@ class Hums(unittest.TestCase):
         c, = t.tick(mtq=False)                                        # the lever not readable
         self.assertEqual(c.period_ms, 40)
         self.assertIsNone(t.state.tools["power"])
+        # R92 (V3): the tie is rounded half up, so the lever's middle gives 45 (Python's round, 40).
+        self.assertEqual(effects.laser_period_ms(0.5), 45)
 
     def test_R66_flaps_full_at_one_false_turns_the_scale_over(self):
         t = Tool()
@@ -635,7 +672,9 @@ class ThroughTheGovernor(unittest.TestCase):
         self.assertEqual(seen, [(5.0, True), (5.05, False), (5.1, False), (5.15, False)])
 
     def test_R68_a_press_outside_the_gate_is_not_counted_and_makes_no_force(self):
-        rig_at = fx.presses([("ab6", 1, 1.0, 1.1), ("ab6", 1, 2.0, 2.8)])
+        """R94 (V5): one tap alone, so a press counted while not live would turn the belief on
+        (a tap and then a hold, as before, flipped it twice and could not fail)."""
+        rig_at = fx.presses([("ab6", 1, 1.0, 1.1)])
         stream = self.stream(4.0)
         for name, kw in (("front", dict(flags=tl.ON._replace(front=False))),
                          ("enabled", dict(cfg=tl.cfg(enabled=False)))):

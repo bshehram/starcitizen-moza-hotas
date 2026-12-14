@@ -98,8 +98,28 @@ FLOOR_PCT = 1.0                # a live bed or cadence under 1 % of torque is st
 LOAD_ZERO = 0.25               # thrust and stiffness are 0 at this load, full at 1.0
 THRUST_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / SIZE_PCT     # thrust at 1 %
 STIFF_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * 1.0 / 100.0                # coefficient 1 of 100
-Q_MIN, Q_MAX = 2000.0, 60000.0
+Q_MIN, Q_MAX = 50000.0, 120000.0          # effects.Q_MIN, Q_MAX (13.19 T1; were 2,000, 60,000)
 BUFFET_Q = Q_MIN + (Q_MAX - Q_MIN) * FLOOR_PCT / SIZE_PCT              # buffet at 1 %
+# 13.19.11 V6 (R95): the governor scales a size by the master and the effect's strength first and
+# stops a bed under FLOOR_PCT of the result, so a bed is expected live only where its flight size
+# times `share` (master / 100 x strength / 100, from DIR/settings.json now) reaches FLOOR_PCT.
+# THRUST_LOAD and BUFFET_Q above are the share of 1; a share of 0 is never live (not judged).
+
+
+def thrust_load(share=1.0):
+    """The load at which thrust is live at `share`; None at 0."""
+    if share <= 0:
+        return None
+    return LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / (SIZE_PCT * share)
+
+
+def buffet_q(share=1.0):
+    """The q at which buffet is live at `share`; None at 0."""
+    if share <= 0:
+        return None
+    return Q_MIN + (Q_MAX - Q_MIN) * FLOOR_PCT / (SIZE_PCT * share)
+
+
 LIT = ("MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
 CM_MAX_DROP = 8
@@ -110,6 +130,7 @@ CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 JUMP_GRACE_S = 0.5             # `jump` not known this long inside a spell does not end it
 SPOOL_S = 3.0
 EXIT_MIN_S = 5.0
+QUANTUM_EDGE_S = 1.0           # effects.QUANTUM_EDGE_S: a start needs `esp` true this recently
 # Section 13.10.4's six (stage E6, R70): judged in their knob's mode, from the trace's own `knob`
 # (the governor's resolved knob), `rig` presses and `tools` beliefs (13.10.6), as effects.py names
 # them.
@@ -129,6 +150,7 @@ TUNNEL_PCT, TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 70.0, 
 TUNNEL_BEFORE_S = 5.0                           # the stick in the 5 s before a tunnel
 RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
 AP_WINDOW_S, MASTER_SEEN_S = 0.3, 1.0
+PROX_LIFTOFF_S = 5.0                            # effects.PROX_LIFTOFF_S (13.19 T4)
 AIR_STEP, AIR_THIN, AIR_SPEED_MPS, AIR_LOOKBACK = 0.4, 0.02, 3.0, 4
 BOOST_ARM_BELOW, BOOST_FULL = 0.5, 0.995
 FUEL_MARKS, FUEL_MAX_FALL = ((0.25, "fuel quarter"), (0.10, "fuel tenth")), 0.05
@@ -162,8 +184,10 @@ KINDS = (
     Kind("touchdown", "touchdown", "y", 0, "event", 1.0, "touchdown",
          ("vehicle_class", "landed", "radar_altitude_m", "vertical_speed_mps", "gear")),
     Kind("buffet", "buffet", "x", 2, "spell", None, None, ("q",)),
-    Kind("quantum spool", "quantum", "x", 2, "spell", None, None, ("jump", "gear", "landed")),
-    Kind("quantum exit", "quantum", "x", 0, "event", None, None, ("jump", "gear", "landed")),
+    Kind("quantum spool", "quantum", "x", 2, "spell", None, None,
+         ("jump", "gear", "landed", "esp", "g_safe")),
+    Kind("quantum exit", "quantum", "x", 0, "event", None, None,
+         ("jump", "gear", "landed", "esp", "g_safe")),
     Kind("stiffness", "stiffness", "xy", 3, "spell", None, None, ("load",)),
     Kind("engines on", "engines", "y", 0, "event", 1.0, "engines", ("power_engines",)),
     Kind("engines off", "engines", "y", 0, "event", 1.0, "engines", ("power_engines",)),
@@ -465,7 +489,7 @@ def _gunfire(s):
 def _at_least(name, floor):
     def live(s):
         value = _num(s.get(name))
-        return value is not None and value >= floor
+        return floor is not None and value is not None and value >= floor
     return live
 
 
@@ -504,15 +528,22 @@ SPELL_RULES = {
 def _jumps(snaps):
     """[(start, end, ended)] of section 13.4's quantum rule: live while `jump` is true, `gear`
     RETRACTED and `landed` false; `jump` not known for up to JUMP_GRACE_S inside does not end it.
-    `ended` is the index of the snapshot that ended it (None at the trace's end)."""
-    out, start, unknown_since = [], None, None
+    A start also needs the drive's own mark (13.19 T2): `g_safe` false and `esp` read true on a
+    line at most QUANTUM_EDGE_S before. `ended` is the index of the snapshot that ended it (None
+    at the trace's end)."""
+    out, start, unknown_since, esp_t = [], None, None, None
     for i, s in enumerate(snaps):
+        if s.get("esp") is True:
+            esp_t = s.t
         frame = s.get("gear") == "RETRACTED" and s.get("landed") is False
         jump = s.get("jump")
         if frame and jump is True:
-            unknown_since = None
             if start is None:
+                if not (s.get("g_safe") is False and esp_t is not None
+                        and s.t - esp_t <= QUANTUM_EDGE_S + EPS):
+                    continue                                # no mark: no spell
                 start = s.t
+            unknown_since = None
             continue
         if start is not None and frame and jump is None:
             if unknown_since is None:
@@ -648,8 +679,8 @@ def _rush_step(rush, s, settling):
         rush["on"] = landed is False and alt is not None and alt > 0 and sink is not None \
             and sink > RUSH_SINK_ON and alt / sink < RUSH_TIME_ON_S
     else:
-        clear = landed is not False or alt is None or sink is None or sink < RUSH_SINK_OFF \
-            or alt / sink > RUSH_TIME_OFF_S
+        clear = landed is not False or alt is None or alt <= 0 or sink is None \
+            or sink < RUSH_SINK_OFF or alt / sink > RUSH_TIME_OFF_S     # alt <= 0: 13.19 T3
         if not clear:
             rush["clear"] = None
         else:
@@ -668,7 +699,10 @@ def _cue_rules(s, prev, m, cue_t):
         return None if prev is None else prev.get(name)
     # proximity (#22)
     now, before = s.get("warn_prox"), was("warn_prox")
-    if s.get("landed") is False:
+    if was("landed") is True and s.get("landed") is False:          # 13.19 T4: a lift-off
+        m["prox_lift_t"] = t
+    lifted = m["prox_lift_t"] is not None and t - m["prox_lift_t"] < PROX_LIFTOFF_S - EPS
+    if s.get("landed") is False and not lifted:
         if now in MAJOR and (before == "NOMINAL" or before in MINOR) \
                 and _gap_ok(cue_t, "proximity major", t):
             out.append(("proximity major", ("proximity", "proximity major"),
@@ -761,15 +795,17 @@ def _ping_step(s, m, live):
     return fired
 
 
-def wider(snaps, keys):
+def wider(snaps, keys, share=None):
     """Section 13.16.4's thirteen found again from the trace (a Wider). The tunnel and its bed
     need the trace's `tunnel` key, the alarm its `rush` key (13.16.6); the cues need their fields
     (KINDS' `needs` decide what is judged). Every rule runs on every line, as `effects.wanted` runs
     on every snapshot; a candidate outside the settle window marks its rule's gap; it is a signal
     only while the state is `active`."""
+    scale = (share or {}).get("tunnel", 1.0)           # the bed's share of R95 (1: as sent)
     out = Wider({k.name: [] for k in KINDS if k.effect in WIDER and k.shape == "event"},
                 set(), set(), set(), [], [])
     m = {"ifcs_on_t": None, "ap_armed": False, "master": None, "boost_armed": False,
+         "prox_lift_t": None,
          "ping_armed": False, "density": deque(maxlen=AIR_LOOKBACK)}
     cue_t, prev, settle_until, tun = {}, None, None, None
     rush, spell = {"on": False, "clear": None}, None
@@ -793,7 +829,7 @@ def wider(snaps, keys):
                 out.tunnel.add(id(s))
                 if s.t - tun["t0"] >= TUNNEL_ARM_S - EPS:
                     tun["lines"].append((i, tun["g"]))
-                    if _bed_pct(tun["g"]) >= FLOOR_PCT:
+                    if _bed_pct(tun["g"]) * scale >= FLOOR_PCT:      # R95
                         out.bed.add(id(s))
         if "rush" in keys:
             if _rush_step(rush, s, settling):
@@ -819,7 +855,7 @@ def wider(snaps, keys):
     return out
 
 
-def signals(snaps, rest_seed=None, wide=None, off=()):
+def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
     """{kind: [(t, detail)]} for events and {kind: [(a, b)]} for spells, inside the gate. Events of
     the stream are not counted inside the settle window. With `wide` (a Wider) the thirteen of
     section 13.16 join, `thrust` and `stiffness` are not expected while a tunnel is open, nor
@@ -877,6 +913,9 @@ def signals(snaps, rest_seed=None, wide=None, off=()):
         if id(s) in settled:
             events["touchdown"].append((s.t, "radar altitude at the rest height"))
     rules = dict(SPELL_RULES)
+    share = share or {}
+    rules["thrust"] = _at_least("load", thrust_load(share.get("thrust", 1.0)))     # R95
+    rules["buffet"] = _at_least("q", buffet_q(share.get("buffet", 1.0)))
     if wide is not None:
         events.update(wide.events)
         tunnel, rush, bed = wide.tunnel, wide.rush, wide.bed
@@ -1247,6 +1286,31 @@ def _settings_off(data_dir):
     return off
 
 
+FLOOR_EFFECTS = ("thrust", "buffet", "tunnel")              # the beds R95 judges at the scale
+FLOOR_KINDS = ("thrust", "buffet", "tunnel bed")
+
+
+def _settings_scales(data_dir):
+    """{"master", and each of FLOOR_EFFECTS: percent} from DIR/settings.json now; 100 where the
+    file, the key or a usable number (0 to 100) is missing (R95)."""
+    scales = dict.fromkeys(("master",) + FLOOR_EFFECTS, 100.0)
+    try:
+        with open(Path(data_dir) / "settings.json", "r", encoding="utf-8") as fh:
+            obj = json.loads(fh.read(64 * 1024))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return scales
+    if not isinstance(obj, dict):
+        return scales
+    table = obj.get("effects") if isinstance(obj.get("effects"), dict) else {}
+    for key, value in [("master", obj.get("master"))] + [
+            (n, (table.get(n) or {}).get("strength") if isinstance(table.get(n), dict) else None)
+            for n in FLOOR_EFFECTS]:
+        if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and math.isfinite(value) and 0 <= value <= 100:
+            scales[key] = float(value)
+    return scales
+
+
 def _learned(data_dir):
     try:
         with open(Path(data_dir) / "learned.json", "r", encoding="utf-8") as fh:
@@ -1281,8 +1345,10 @@ def read_flight(trace, data_dir, logs=None, out=print):
     plays, unknown = plays_of(lines, t_last)
     drops = [Drop(kind_of(effect, why), t) for t, effect, why in dropped]
     off = _settings_off(data_dir)
-    wide = wider(snaps, keys)
-    events, spells = signals(snaps, _learned(data_dir), wide, off)
+    scales = _settings_scales(data_dir)
+    share = {name: scales["master"] / 100.0 * scales[name] / 100.0 for name in FLOOR_EFFECTS}
+    wide = wider(snaps, keys, share)
+    events, spells = signals(snaps, _learned(data_dir), wide, off, share)
     active = sum(b - a for a, b in _active_spans(snaps))
 
     not_judged, results = {}, {}
@@ -1292,6 +1358,8 @@ def read_flight(trace, data_dir, logs=None, out=print):
             not_judged[kind.name] = "the trace has no %s" % ", ".join(lacking)
         elif kind.effect in off:
             not_judged[kind.name] = "off in settings.json now"
+        elif kind.name in FLOOR_KINDS and share[kind.effect] <= 0:
+            not_judged[kind.name] = "master 0 in settings.json now"
         else:
             results[kind.name] = judge(kind, events, spells, plays, drops)
 
@@ -1343,6 +1411,9 @@ def read_flight(trace, data_dir, logs=None, out=print):
     if off:
         out("Off in settings.json now (today's settings, not the flight's): %s."
             % ", ".join(sorted(off)))
+    if any(scales[k] < 100 for k in scales):
+        out("The 1 %% live floor judged at settings.json now (today's settings, not the flight's): "
+            "%s." % ", ".join("%s %g" % (k, scales[k]) for k in ("master",) + FLOOR_EFFECTS))
     excused = [f for name in results for f in results[name][3]]
     if excused:
         out("Excused (section 13.5's gap and room): %s."
