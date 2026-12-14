@@ -7,7 +7,8 @@ or  python -m unittest discover -s dashboard/tests -p test_reference.py
 What is checked: the tables (and their hand-entered inputs) parse as JSON with no duplicate or
 empty keys, follow their shape, say where every entry came from, and use `place` ids consistently
 across locations.json, ores.json, refineries.json and shops.json; ships, contract kinds, shops and
-prices against what the log samples print; and that the generator never goes online by itself.
+prices against what the log samples print; that each part of the controls strip names the actions
+its words describe (plan T781 stage K2); and that the generator never goes online by itself.
 """
 import ast
 import hashlib
@@ -540,6 +541,227 @@ def import_generator():
         sys.path.insert(0, str(REF))
     import build_reference
     return build_reference
+
+
+# ====================================================================== the strip's actions (plan T781 stage K2)
+RIG = ROOT / 'dashboard' / 'web' / 'rig' / 'rig.json'
+MOZA = ROOT / 'MOZA.xml'
+STRIP_TAGS = {'mining': 'Mine:', 'salvage': 'Salv:', 'missile': 'Msl:'}
+
+
+def moza_binds(path=MOZA):
+    """MOZA.xml read for KY-C3: ({input: {(actionmap, action)}} for every rebind to a real input, and
+    the set of (actionmap, action) the file names at all, its clears included)."""
+    import xml.etree.ElementTree as ET
+    on, named = defaultdict(set), set()
+    for am in ET.parse(path).getroot().iter('actionmap'):
+        for act in am.iter('action'):
+            named.add((am.get('name'), act.get('name')))
+            for rb in act.iter('rebind'):
+                inp = (rb.get('input') or '').strip()
+                if inp and not inp.endswith('_'):
+                    on[inp].add((am.get('name'), act.get('name')))
+    return on, named
+
+
+class StripActions(unittest.TestCase):
+    """Plan T781 stage K2 (KY-C1 to KY-C3): each part of controls.json names the actions its words
+    describe (`actions`, [actionmap, action] pairs) from the rig reference, so a later stage can put
+    the game's keyboard, mouse and gamepad keys beside a strip row and never describe another action
+    than the words do. Every part of every mode is checked, against rig.json and MOZA.xml."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.br = import_generator()
+        cls.modes = load('controls.json')['modes']
+        cls.hand = load('controls.hand.json')
+        cls.cards = read_cards(CARDS)
+        rows = json.loads(RIG.read_text(encoding='utf-8'))['rows']
+        cls.rig = {(r['device'], r['label']): r for r in rows}
+        cls.rig_ids = {r['id'] for r in rows}
+        cls.binds, cls.named = moza_binds()
+
+    def parts(self):
+        """(mode, hand item, part, rig row) for every part of every item of every mode: the hand item is
+        the controls.hand.json item the table's item was made from (the same place in the list; the
+        table does not copy `variant`), the rig row is found by its own device and label, not by the
+        generator's id rule."""
+        out = []
+        for mode, m in sorted(self.modes.items()):
+            hand_items = self.hand['modes'][mode]['items']
+            self.assertEqual([it['controls'] for it in m['items']], [it['controls'] for it in hand_items], mode)
+            for it, hit in zip(m['items'], hand_items):
+                for p in it['parts']:
+                    dev, _, label = p['control'].partition(' ')
+                    out.append((mode, hit, p, self.rig.get((dev, label))))
+        return out
+
+    def actions_of(self, mode, control, variant=None):
+        for _, hit, p, _ in [x for x in self.parts() if x[0] == mode]:
+            if p['control'] == control and hit.get('variant') == variant:
+                return p['actions']
+        self.fail('%s has no %s part (variant %s)' % (mode, control, variant))
+
+    def test_every_part_has_actions(self):
+        """KY-C1: every part has `actions`, a list of [actionmap, action] pairs of non-empty strings;
+        [] exactly on an unbound control."""
+        parts = self.parts()
+        self.assertEqual(len(parts), sum(len(it['controls']) for m in self.modes.values() for it in m['items']))
+        self.assertGreater(len(parts), 50)
+        for mode, it, p, row in parts:
+            with self.subTest(mode=mode, control=p['control']):
+                self.assertIsInstance(p.get('actions'), list)
+                for pair in p['actions']:
+                    self.assertIsInstance(pair, list)
+                    self.assertEqual(len(pair), 2, pair)
+                    self.assertTrue(all(isinstance(x, str) and x for x in pair), pair)
+                self.assertEqual(p['actions'] == [], bool(p.get('unbound')))
+
+    def test_each_part_names_the_actions_of_its_words(self):
+        """KY-C2, every part of every mode against rig.json: the pairs are exactly the rig row's actions
+        of the part the wording was taken from, in the row's order: the mode's card variant where the
+        part's text is that variant's (the item's `variant`, else the mode's), else the primary; for a
+        `press` item, that job's own actions. (Review item 4 of the plan: mining wording carries the
+        mining action, never the primary one.)"""
+        seen = defaultdict(int)
+        for mode, it, p, row in self.parts():
+            with self.subTest(mode=mode, control=p['control']):
+                self.assertIsNotNone(row, '%s has no rig row' % p['control'])
+                dev, _, label = p['control'].partition(' ')
+                card = self.cards[dev][label]
+                if it.get('press'):
+                    job = next(j for j in row.get('jobs') or [] if j['press'] == it['press'])
+                    part = it['press']
+                    want = [[a['map'], a['action']] for a in row['actions']
+                            if a['part'] == 'primary' and a['action'] in job['actions']]
+                else:
+                    variant = it.get('variant', self.hand['modes'][mode].get('variant'))
+                    var = next((v for v in card.get('Variants') or [] if v['Tag'] == STRIP_TAGS.get(variant)), None)
+                    part = variant if var is not None else 'primary'
+                    self.assertEqual(p['text'], var['Text'] if var is not None else card['Primary'])
+                    want = [[a['map'], a['action']] for a in row['actions'] if a['part'] == part]
+                self.assertEqual(p['actions'], want)
+                seen[part] += 1
+        self.assertLessEqual({'primary', 'mining', 'salvage'}, set(seen), seen)     # variant parts were met
+
+    def test_the_plans_examples(self):
+        """KY-C2's examples [seen in rig.json, 2026-12-14]: the trigger in combat carries the game's
+        default left live on it (rig.json's `stock`) after guns group 1; a right-hat push in mining its
+        module slot, not the primary sub-target cycle; Cargo's tractor-distance item (`variant`
+        salvage) the vehicle tractor action, not the primary scan angle."""
+        self.assertEqual(self.actions_of('combat', 'js1 1'), [['spaceship_weapons', 'v_weapon_preset_fire_guns0'],
+                                                              ['spaceship_weapons', 'v_weapon_preset_attack']])
+        self.assertEqual(self.actions_of('mining', 'js1 12'), [['spaceship_mining', 'v_mining_use_consumable1']])
+        self.assertEqual(self.actions_of('cargo', 'js1 17', 'salvage'),
+                         [['spaceship_salvage', 'tractor_beam_vehicle_increase_distance']])
+        self.assertEqual(self.actions_of('mining', 'js1 22'), [['spaceship_mining', 'v_increase_mining_throttle']])
+        self.assertEqual(self.actions_of('mining', 'js2 Slider'), [['spaceship_mining', 'v_mining_throttle']])
+
+    def test_every_action_is_bound_on_that_control(self):
+        """KY-C3: every pair is an action MOZA.xml binds on one of that rig row's inputs, or a game
+        default rig.json lists there (`stock`) that MOZA.xml does not name in that map, so that it
+        stays live; so the keys beside a row cannot describe another action than the words do."""
+        stock = []
+        for mode, it, p, row in self.parts():
+            for pair in p['actions']:
+                with self.subTest(mode=mode, control=p['control'], action=pair):
+                    key = tuple(pair)
+                    if any(key in self.binds.get(i, ()) for i in row['inputs']):
+                        continue
+                    self.assertTrue([a for a in row['actions'] if (a['map'], a['action']) == key and a.get('stock')],
+                                    '%s is neither bound on %s in MOZA.xml nor a default rig.json lists there'
+                                    % (pair, row['inputs']))
+                    self.assertNotIn(key, self.named, 'MOZA.xml names %s, so its default is not live' % (pair,))
+                    stock.append(key)
+        self.assertIn(('spaceship_weapons', 'v_weapon_preset_attack'), stock)
+
+    def test_the_id_rule_is_the_rig_references(self):
+        """rig_row_id gives every rig row's own id from its device and label (the rule of row_id in
+        tools/regen_cards.py), and every control controls.hand.json names has a rig row."""
+        for (dev, label), r in self.rig.items():
+            with self.subTest(row=r['id']):
+                self.assertEqual(self.br.rig_row_id('%s %s' % (dev, label)), r['id'])
+        for mode, m in self.hand['modes'].items():
+            for ref in [c for it in m['items'] for c in it['controls']]:
+                with self.subTest(mode=mode, control=ref):
+                    self.assertIn(self.br.rig_row_id(ref), self.rig_ids)
+
+    def rig_copy(self, d, change):
+        doc = json.loads(RIG.read_text(encoding='utf-8'))
+        change(doc)
+        p = Path(d) / 'rig.json'
+        p.write_text(json.dumps(doc), encoding='utf-8')
+        return p
+
+    def test_a_control_rig_json_lacks_stops_the_run(self):
+        """A control with no rig row, or a rig.json that cannot be read, stops the run with the reason
+        and what to run; nothing is written with a part that has no actions."""
+        with tempfile.TemporaryDirectory() as d:
+            p = self.rig_copy(d, lambda doc: doc.__setitem__('rows', [r for r in doc['rows'] if r['id'] != 'js2-slider']))
+            with self.assertRaises(SystemExit) as cm:
+                self.br.build_controls(self.hand, rig_path=p)
+            self.assertIn("mining: 'js2 Slider' has no row 'js2-slider' in rig.json", str(cm.exception.code))
+            self.assertIn('regen_cards.py', str(cm.exception.code))
+            for bad in ('missing.json', 'bad.json', 'norows.json'):
+                with self.subTest(file=bad):
+                    if bad != 'missing.json':
+                        (Path(d) / bad).write_text('{"rows": 3}' if bad == 'norows.json' else '{"rows": [', encoding='utf-8')
+                    with self.assertRaises(SystemExit) as cm:
+                        self.br.build_controls(self.hand, rig_path=Path(d) / bad)
+                    self.assertIn('cannot be read', str(cm.exception.code))
+                    self.assertIn('regen_cards.py', str(cm.exception.code))
+
+    def test_a_press_item_takes_its_jobs_actions(self):
+        """A hand item with `press` (none today; the AP key's tap and hold until 2026-12-08, root
+        reference/ISSUES.md item 35) names that job's actions only, each with its map; a rig row with
+        no such job stops the run."""
+        cards = self.br.read_card_tables()
+        cards['js2']['10'] = dict(cards['js2']['10'], Jobs=[{'Press': 'tap', 'Screen': 'Dock'},
+                                                            {'Press': 'hold', 'Screen': 'Autoland'}])
+
+        def add_jobs(doc):
+            r = next(r for r in doc['rows'] if r['id'] == 'js2-10')
+            r['actions'].insert(0, {'part': 'primary', 'map': 'spaceship_docking', 'action': 'v_toggle_docking_request'})
+            r['jobs'] = [{'press': 'tap', 'actions': ['v_toggle_docking_request']},
+                         {'press': 'hold', 'actions': ['v_autoland']}]
+        hand = {'modes': {'cargo': {'items': [{'where': 'AP key, tap', 'controls': ['js2 10'], 'press': 'tap'},
+                                              {'where': 'AP key, hold', 'controls': ['js2 10'], 'press': 'hold'}]}}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(self.br, 'read_card_tables', return_value=cards):
+            got = self.br.build_controls(hand, rig_path=self.rig_copy(d, add_jobs))
+            tap, hold = [it['parts'][0] for it in got['cargo']['items']]
+            self.assertEqual((tap['text'], tap['actions']), ('Dock', [['spaceship_docking', 'v_toggle_docking_request']]))
+            self.assertEqual((hold['text'], hold['actions']), ('Autoland', [['spaceship_movement', 'v_autoland']]))
+            with self.assertRaises(SystemExit) as cm:
+                self.br.build_controls(hand, rig_path=self.rig_copy(d, lambda doc: None))
+            self.assertIn("cargo: 'js2 10' has no tap job in rig.json", str(cm.exception.code))
+
+    def test_build_controls_reads_only_the_rig_fields(self):
+        """build_controls and part_actions read a rig row's keys only from RIG_ROW_FIELDS, an action's
+        from RIG_ACTION_FIELDS and a job's from RIG_JOB_FIELDS, the lists read_rig_rows cuts rows to
+        and rig_bytes hashes: a new key read there must be added to them, or the hash would miss its
+        edits."""
+        tree = ast.parse((REF / 'build_reference.py').read_text(encoding='utf-8'))
+        read = {'rrow': set(), 'rig_row': set(), 'a': set(), 'job': set()}
+        for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('build_controls', 'part_actions')]:
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in read \
+                        and isinstance(node.slice, ast.Constant):
+                    read[node.value.id].add(node.slice.value)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get' \
+                        and isinstance(node.func.value, ast.Name) and node.func.value.id in read and node.args \
+                        and isinstance(node.args[0], ast.Constant):
+                    read[node.func.value.id].add(node.args[0].value)
+        self.assertTrue({'actions', 'jobs'} <= read['rig_row'], read)        # the walk found the reads
+        self.assertTrue({'part', 'map', 'action'} <= read['a'], read)
+        self.assertTrue({'press', 'actions'} <= read['job'], read)
+        self.assertLessEqual(read['rrow'] | read['rig_row'], set(self.br.RIG_ROW_FIELDS))
+        self.assertLessEqual(read['a'], set(self.br.RIG_ACTION_FIELDS))
+        self.assertLessEqual(read['job'], set(self.br.RIG_JOB_FIELDS))
+        rows = list(self.br.read_rig_rows().values())
+        self.assertEqual(len(rows), len(self.rig))
+        self.assertLessEqual({k for r in rows for k in r}, set(self.br.RIG_ROW_FIELDS))
+        self.assertLessEqual({k for r in rows for a in r['actions'] for k in a}, set(self.br.RIG_ACTION_FIELDS))
+        self.assertLessEqual({k for r in rows for j in r.get('jobs') or [] for k in j}, set(self.br.RIG_JOB_FIELDS))
 
 
 # ====================================================================== ships
@@ -3705,15 +3927,18 @@ class HandAndGenerated(unittest.TestCase):
 
     def test_the_committed_tables_are_built_from_todays_inputs(self):
         """Every committed table's `_meta.inputs` is the hash of the inputs as they are now (the hand
-        files and the card tables of tools/regen_cards.py), so a hand file or a card cell edited
-        without rebuilding fails here, with no run of the generator (about 80 s, 520 MB, Data.p4k)."""
+        files and the card tables of tools/regen_cards.py; for controls.json also the rig rows' actions
+        in dashboard/web/rig/rig.json, plan T781 stage K2), so a hand file, a card cell or a rig row's
+        actions changed without rebuilding fails here, with no run of the generator (about 80 s,
+        520 MB, Data.p4k)."""
         br = import_generator()
-        want = br.inputs_hash()
+        want = {name: br.table_inputs(name) for name in TABLES}
         stale = {name: load('%s.json' % name)['_meta'].get('inputs') for name in TABLES}
-        stale = {k: v for k, v in stale.items() if v != want}
-        self.assertEqual(stale, {}, 'these tables were built from other inputs (a hand file or a card table changed, '
-                                    'today they hash to %s): run python dashboard/reference/build_reference.py and '
-                                    'commit the tables' % want)
+        stale = {k: v for k, v in stale.items() if v != want[k]}
+        self.assertEqual(stale, {}, 'these tables were built from other inputs (a hand file, a card table or, for '
+                                    'controls.json, a rig row\'s actions changed; today they hash to %s): run python '
+                                    'dashboard/reference/build_reference.py and commit the tables'
+                                    % {k: want[k] for k in stale})
 
     def test_generated_entries_come_from_the_game(self):
         """Only the hand file's keys may carry another source; the rest of each table is the game's."""
@@ -3831,6 +4056,71 @@ class CardTablesInTheHash(unittest.TestCase):
 
 
 # ====================================================================== crafting (plan T277 §4.10)
+class RigInTheHash(unittest.TestCase):
+    """Plan T781 stage K2: of dashboard/web/rig/rig.json only what controls.json reads counts for its
+    `_meta.inputs` (build_reference.rig_bytes: each row's id, its actions' part, map and action, its
+    jobs' press and actions), and for no other table's (table_inputs). A moved action makes
+    controls.json stale; a status, a wording, a disc or the file's own _meta needs no rebuild."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.br = import_generator()
+        cls.doc = json.loads(RIG.read_text(encoding='utf-8'))
+
+    def hash_of(self, doc, newline='\n'):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / RIG.name                    # the same name, so only the content can differ
+            p.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding='utf-8', newline=newline)
+            return self.br.table_inputs('controls', rig_file=p)
+
+    def edited(self, change):
+        doc = json.loads(json.dumps(self.doc))
+        change(doc)
+        return doc
+
+    @staticmethod
+    def row(doc, rid):
+        return next(r for r in doc['rows'] if r['id'] == rid)
+
+    def test_a_copy_hashes_the_same(self):
+        want = self.br.table_inputs('controls')
+        self.assertEqual(self.hash_of(self.doc), want)
+        self.assertEqual(self.hash_of(self.doc, newline='\r\n'), want, 'line endings and layout count for nothing')
+
+    def test_only_controls_json_takes_it_in(self):
+        self.assertNotEqual(self.br.table_inputs('controls'), self.br.inputs_hash())
+        for name in TABLES:
+            if name != 'controls':
+                with self.subTest(table=name):
+                    self.assertEqual(self.br.table_inputs(name), self.br.inputs_hash())
+
+    def test_what_controls_json_does_not_read_does_not_move_it(self):
+        def change(doc):
+            doc['_meta']['generated'] = '1999-01-01'
+            r = self.row(doc, 'js1-12')
+            r['status'] = 'trial'
+            r['text'] += ' (edited)'
+            r['discs'] = []
+            r['modes']['combat'] = 'none'
+            r['actions'][0]['label'] += ' (edited)'
+            r['actions'][0]['activation'] = 'hold'
+            self.row(doc, 'js1-1')['actions'][-1]['stock'] = False
+        self.assertEqual(self.hash_of(self.edited(change)), self.br.table_inputs('controls'))
+
+    def test_a_moved_action_moves_it(self):
+        want = self.br.table_inputs('controls')
+        cases = {
+            'part': lambda doc: self.row(doc, 'js1-12')['actions'][1].__setitem__('part', 'primary'),
+            'map': lambda doc: self.row(doc, 'js1-12')['actions'][1].__setitem__('map', 'spaceship_salvage'),
+            'action': lambda doc: self.row(doc, 'js1-22')['actions'].pop(),
+            'order': lambda doc: self.row(doc, 'js1-1')['actions'].reverse(),
+            'job': lambda doc: self.row(doc, 'js2-10').__setitem__('jobs', [{'press': 'hold', 'actions': ['v_autoland']}]),
+        }
+        for name, change in cases.items():
+            with self.subTest(change=name):
+                self.assertNotEqual(self.hash_of(self.edited(change)), want)
+
+
 CRAFTING_META = ['build', 'change', 'generated', 'generator', 'inputs', 'generated_by', 'lookup', 'counts',
                  'unmapped_kinds', 'not_ores']
 BLUEPRINTS = ROOT / 'gameplan' / 'data' / 'ref' / 'blueprints.json'     # git-ignored: on this PC only

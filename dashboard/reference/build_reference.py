@@ -12,7 +12,8 @@ Writes these files next to this script:
                     derelicts): each one's scan value, and the readings a scan can give at each spot
   refineries.json   refining methods (from the game), the places with a refinery (from the game) and
                     yield bonus by station and ore (player-reported, from refineries.hand.json)
-  controls.json     the controls strip per operator mode, worded from tools/regen_cards.py
+  controls.json     the controls strip per operator mode, worded from tools/regen_cards.py, each part
+                    with the actions behind its words, read from dashboard/web/rig/rig.json
   ships.json        every vehicle class as the log prints it -> name, maker, crew, career, role,
                     cargo grid in SCU, the pilot seat's operator modes, the stock `fit` (where the default
                     loadout puts the guns, missile racks and shields: outside turrets, or in `turrets`; never
@@ -84,12 +85,16 @@ Keys the hand file supplied (listed in `_meta.hand_keys`, `_meta.hand_patterns`)
 deleting an entry from a hand file just deletes it. `--force` overrides both guards. A run that
 changes nothing keeps the old `generated` date, so a re-run on the same build is byte-identical.
 `_meta.generator` (this script) and `_meta.inputs` (the hand files, the card tables of
-tools/regen_cards.py and, for prices, the UEX snapshot) are hashes of the files' text with CRLF read
-as LF, so a checkout's line endings move neither: --check gives the same answer on a CRLF and an LF
-checkout of one commit. Of tools/regen_cards.py only what controls.json reads counts: the card rows'
-CARD_FIELDS, as Python parses them (`card_bytes`); a comment, other code or another field of a row
-moves no hash. tests/test_reference.py fails when a committed table's `_meta.inputs` is stale,
-without running this script.
+tools/regen_cards.py, for controls.json also the rig rows' actions in dashboard/web/rig/rig.json and,
+for prices, the UEX snapshot) are hashes of the files' text with CRLF read as LF, so a checkout's
+line endings move neither: --check gives the same answer on a CRLF and an LF checkout of one commit.
+Of tools/regen_cards.py only what controls.json reads counts: the card rows' CARD_FIELDS, as Python
+parses them (`card_bytes`); a comment, other code or another field of a row moves no hash. Of rig.json
+likewise only what controls.json reads (`rig_bytes`: each row's id, its actions' part, map and
+action, its jobs' press and actions), and in controls.json's hash alone (`table_inputs`): a moved
+action makes that table stale and no other; a status, a disc or rig.json's own _meta moves nothing.
+tests/test_reference.py fails when a committed table's `_meta.inputs` is stale, without running this
+script.
 
 Usage (from the project root):
     python dashboard/reference/build_reference.py           rebuild the files
@@ -4497,6 +4502,15 @@ VARIANT_TAGS = {'mining': 'Mine:', 'salvage': 'Salv:', 'missile': 'Msl:'}
 CARD_FIELDS = ('Label', 'Primary', 'Hint', 'Unbound', 'Variants', 'Jobs')
 VARIANT_FIELDS = ('Tag', 'Text')
 JOB_FIELDS = ('Press', 'Screen')
+# Each part of controls.json also names the actions its words describe (`actions`, plan T781 stage K2),
+# read from the rig reference tools/regen_cards.py writes. Of rig.json only these fields are read, and
+# rig_bytes hashes exactly them, the way card_bytes does CARD_FIELDS: a row's id, its actions' part,
+# map and action, its jobs' press and actions. test_reference.py checks that build_controls and
+# part_actions read no other key.
+RIG_FILE = ROOT / 'dashboard' / 'web' / 'rig' / 'rig.json'
+RIG_ROW_FIELDS = ('id', 'actions', 'jobs')
+RIG_ACTION_FIELDS = ('part', 'map', 'action')
+RIG_JOB_FIELDS = ('press', 'actions')
 
 
 def card_row(row):
@@ -4559,26 +4573,90 @@ def read_card_tables(path=CARD_FILE):
 
 
 def card_text(row, variant, press=None):
-    """The card's wording for a row in a mode: for one press of a key that does two things (`press`,
-    tap or hold, as controls.hand.json names it), that job's own words (its `Screen`; None when the row
-    has no such job); else the mode's variant if the row has one, else Primary. (Until T221 a press
-    row took the key's joint wording, so the strip listed the AP key twice with the same words.)"""
+    """The card's wording for a row in a mode, and the part of the row it is (the `part` of the rig
+    row's actions it describes): for one press of a key that does two things (`press`, tap or hold, as
+    controls.hand.json names it), that job's own words (its `Screen`) and 'primary', since a job is
+    one of the primary actions ((None, None) when the row has no such job); else the mode's variant
+    and that mode if the row has one, else Primary and 'primary'. (Until T221 a press row took the
+    key's joint wording, so the strip listed the AP key twice with the same words.)"""
     if press:
         for j in row.get('Jobs') or []:
             if j.get('Press') == press:
-                return j['Screen']
-        return None
+                return j['Screen'], 'primary'
+        return None, None
     tag = VARIANT_TAGS.get(variant)
     for v in row.get('Variants') or []:
         if tag and v.get('Tag') == tag:
-            return v['Text']
-    return row['Primary']
+            return v['Text'], variant
+    return row['Primary'], 'primary'
 
 
-def build_controls(hand):
+def read_rig_rows(path=RIG_FILE):
+    """The rig reference's rows (dashboard/web/rig/rig.json), {id: row}, each cut to RIG_ROW_FIELDS,
+    its actions to RIG_ACTION_FIELDS and its jobs to RIG_JOB_FIELDS (`actions` always a list, `jobs`
+    only where the row has them). Raises OSError when the file cannot be read, ValueError when it is
+    not the rig reference."""
+    name = Path(path).name
+    doc = json.loads(Path(path).read_text(encoding='utf-8'))
+    rows = doc.get('rows') if isinstance(doc, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError('%s has no list of rows' % name)
+    out = {}
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get('id'), str):
+            raise ValueError('%s: a row with no id' % name)
+        if r['id'] in out:
+            raise ValueError('%s: row %s appears twice' % (name, r['id']))
+        if not all(isinstance(a, dict) for a in r.get('actions') or []) \
+                or not all(isinstance(j, dict) for j in r.get('jobs') or []):
+            raise ValueError('%s: row %s has an action or a job that is not an object' % (name, r['id']))
+        cut = {k: r[k] for k in RIG_ROW_FIELDS if k in r}
+        cut['actions'] = [{k: a[k] for k in RIG_ACTION_FIELDS if k in a} for a in r.get('actions') or []]
+        if 'jobs' in r:
+            cut['jobs'] = [{k: j[k] for k in RIG_JOB_FIELDS if k in j} for j in r.get('jobs') or []]
+        out[r['id']] = cut
+    return out
+
+
+def rig_row_id(ref):
+    """The rig row of a control as controls.hand.json names it, `<device> <card label>`: the device, a
+    hyphen and the label lower case with each run of other characters as one hyphen ('js1 12' ->
+    'js1-12', 'js2 Slider' -> 'js2-slider', 'js1 57-59' -> 'js1-57-59'), the rule of row_id in
+    tools/regen_cards.py, which wrote the ids."""
+    dev, _, label = ref.partition(' ')
+    return dev + '-' + re.sub(r'[^a-z0-9]+', '-', label.lower()).strip('-')
+
+
+def part_actions(rig_row, part, press=None):
+    """The [actionmap, action] pairs behind one part's words, in the rig row's order: for one press of
+    a key that does two things (`press`), that job's actions, each with the map of its primary entry
+    (None when the rig row has no such job); else the row's actions whose `part` is the one the
+    wording was taken from ('primary', or the variant's mode). The game's default left live on a
+    control (rig.json's `stock`, the trigger's Weapon Preset - Fire) is one of them. [] for a control
+    with no action."""
+    acts = rig_row['actions']
+    if press:
+        job = next((job for job in rig_row.get('jobs') or [] if job.get('press') == press), None)
+        if job is None:
+            return None
+        names = set(job.get('actions') or [])
+        return [[a['map'], a['action']] for a in acts if a.get('part') == 'primary' and a['action'] in names]
+    return [[a['map'], a['action']] for a in acts if a.get('part') == part]
+
+
+def build_controls(hand, rig_path=RIG_FILE):
+    """controls.json's modes from the hand choice: each item's parts worded from the card tables, and
+    (plan T781 stage K2) each part's `actions` from the rig reference at `rig_path`. Stops the run
+    with the reason when a control is on neither, or the two disagree on a tap or hold job."""
     cards = read_card_tables()
+    try:
+        rig = read_rig_rows(rig_path)
+    except (OSError, ValueError) as e:
+        sys.exit('controls.json takes each control\'s actions from %s, which cannot be read (%s): '
+                 'run python tools/regen_cards.py' % (rig_path, e))
     modes = {}
     problems = []
+    rig_problems = []
     for mode, m in sorted((hand.get('modes') or {}).items()):
         items = []
         for it in m.get('items') or []:
@@ -4590,15 +4668,24 @@ def build_controls(hand):
                 if row is None:
                     problems.append('%s: %r is not on the cards' % (mode, ref))
                     continue
-                text = card_text(row, variant, it.get('press'))
+                text, part = card_text(row, variant, it.get('press'))
                 if text is None:
                     problems.append('%s: %r has no %s job on the cards' % (mode, ref, it.get('press')))
+                    continue
+                rrow = rig.get(rig_row_id(ref))
+                if rrow is None:
+                    rig_problems.append('%s: %r has no row %r in rig.json' % (mode, ref, rig_row_id(ref)))
+                    continue
+                acts = part_actions(rrow, part, it.get('press'))
+                if acts is None:
+                    rig_problems.append('%s: %r has no %s job in rig.json' % (mode, ref, it.get('press')))
                     continue
                 p = {'control': ref, 'text': text, 'primary': row['Primary']}
                 if row.get('Hint'):
                     p['hint'] = row['Hint']
                 if row.get('Unbound'):
                     p['unbound'] = True
+                p['actions'] = acts
                 parts.append(p)
             out = {'where': it['where'], 'controls': list(it['controls']),
                    'text': ' · '.join(p['text'] for p in parts), 'parts': parts}
@@ -4621,6 +4708,10 @@ def build_controls(hand):
         modes[mode] = entry
     if problems:
         sys.exit('controls.hand.json names controls the cards do not have:\n  ' + '\n  '.join(problems))
+    if rig_problems:
+        sys.exit('controls.hand.json names controls whose actions %s does not give (run python '
+                 'tools/regen_cards.py, which writes it from the same card tables):\n  ' % Path(rig_path).name
+                 + '\n  '.join(rig_problems))
     return modes
 
 
@@ -5337,9 +5428,21 @@ def card_bytes(path=CARD_FILE):
                       separators=(',', ':')).encode('utf-8')
 
 
-def inputs_hash(extra_files=(), card_file=CARD_FILE):
+def rig_bytes(path=RIG_FILE):
+    """What controls.json takes from dashboard/web/rig/rig.json, as bytes to hash: the rows exactly as
+    read_rig_rows() returns them (each row's id, its actions' part, map and action, its jobs' press
+    and actions), as canonical JSON. A status, a wording, a disc, an action's label or activation, or
+    the file's own _meta leaves these bytes alone; an action moved, added, dropped or given to another
+    part does not. Raises OSError when the file cannot be read, ValueError when it is not the rig
+    reference."""
+    return json.dumps(read_rig_rows(path), sort_keys=True, ensure_ascii=False,
+                      separators=(',', ':')).encode('utf-8')
+
+
+def inputs_hash(extra_files=(), card_file=CARD_FILE, rig_file=None):
     """A hash of everything besides the game files that shapes the outputs: the hand files, the card
-    tables (card_bytes(), not the whole of tools/regen_cards.py) and any extra input (the UEX snapshot
+    tables (card_bytes(), not the whole of tools/regen_cards.py), with `rig_file` the rig rows' actions
+    (rig_bytes(), for controls.json: see table_inputs) and any extra input (the UEX snapshot
     for prices). The hand files and extra inputs count as text_bytes() reads them. With the build and
     this script it decides whether a difference in an output can only be a hand edit (see `guard`);
     test_reference.py fails when a committed table's `_meta.inputs` is not this hash any more."""
@@ -5347,6 +5450,7 @@ def inputs_hash(extra_files=(), card_file=CARD_FILE):
     # keys.hand.json is tools/gamedata.py's input (plan T781 stage K1b), not this generator's.
     parts = [(p, text_bytes) for p in sorted(HERE.glob('*.hand.json'))
              if p.name != 'keys.hand.json'] + [(Path(card_file), card_bytes)] \
+        + ([(Path(rig_file), rig_bytes)] if rig_file else []) \
         + [(Path(f), text_bytes) for f in extra_files]
     for p, read in parts:
         try:
@@ -5356,13 +5460,20 @@ def inputs_hash(extra_files=(), card_file=CARD_FILE):
     return h.hexdigest()[:12]
 
 
+def table_inputs(name, rig_file=RIG_FILE):
+    """A table's `_meta.inputs`: inputs_hash(), and for controls.json, the one table that reads
+    rig.json (its parts' `actions`, plan T781 stage K2), also the rig rows' actions, so a moved action
+    makes controls.json stale and no other table. (prices.json adds its snapshot in main.)"""
+    return inputs_hash(rig_file=rig_file if name == 'controls' else None)
+
+
 def out_path(name):
     return DATA_REF / 'prices.json' if name == 'prices' else HERE / ('%s.json' % name)
 
 
 def meta(game, name, extra):
     m = {'build': game.build['version'], 'change': game.build['change'], 'generated': TODAY,
-         'generator': GENERATOR_HASH, 'inputs': inputs_hash(),
+         'generator': GENERATOR_HASH, 'inputs': table_inputs(name),
          'generated_by': 'dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data '
                          'in %s.hand.json)' % name,
          'sources': dict(SOURCES)}
@@ -5885,11 +5996,16 @@ def main(argv=None):
     ctl_doc = {'_meta': meta(game, 'controls', {
         'lookup': 'modes.<mode>.items is the strip of controls a view shows, in order. `where` is the physical '
                   'control, `text` the card wording (joined with " · " when one item is several controls), '
-                  '`parts` the card row behind each control. `status`: flown (confirmed in a ship), unverified '
-                  '(bound, not yet confirmed in a ship), trial (the docs call it a trial); no status means the '
-                  'docs raise no doubt. Source: the card tables in tools/regen_cards.py and CLAUDE.md sections 4 '
-                  'to 6; the selection is in controls.hand.json.',
-        'cards': 'tools/regen_cards.py', 'counts': {'modes': len(ctl_modes)}}), 'modes': ctl_modes}
+                  '`parts` the card row behind each control. Each part\'s `actions` lists the [actionmap, action] '
+                  'pairs its `text` describes, in the rig row\'s order, from dashboard/web/rig/rig.json: the row\'s '
+                  'actions of the part the wording was taken from (the mode\'s card variant where the row has one, '
+                  'else the primary job, a game default left live on the control included; for a `press` item, '
+                  'that tap or hold job\'s); [] for an unbound control. `status`: flown (confirmed in a ship), '
+                  'unverified (bound, not yet confirmed in a ship), trial (the docs call it a trial); no status '
+                  'means the docs raise no doubt. Source: the card tables in tools/regen_cards.py, the rig '
+                  'reference and CLAUDE.md sections 4 to 6; the selection is in controls.hand.json.',
+        'cards': 'tools/regen_cards.py', 'rig': 'dashboard/web/rig/rig.json',
+        'counts': {'modes': len(ctl_modes)}}), 'modes': ctl_modes}
 
     docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
             'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc,
