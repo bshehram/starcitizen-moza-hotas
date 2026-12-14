@@ -575,6 +575,44 @@ class Install(Case):
             self.assertTrue(all(n == n.lower() for n in names))
 
 
+class Reader(unittest.TestCase):
+    """`check --base` reads beside a running force-feedback service and can send nothing: its base
+    is a reader (ffb plan T693 13.18 L4, R78). A stand-in `scffb.moza` sees the constructor's
+    arguments; nothing of ffb/ is imported and no DLL is loaded."""
+
+    def test_open_base_makes_a_reader(self):
+        import types
+        from unittest import mock
+        made, closed = [], []
+
+        class Spy:
+            def __init__(self, *args, **kw):
+                made.append((args, kw))
+                self.sdk = types.SimpleNamespace(parameters=lambda handle: [(1, "A", True, True)],
+                                                 read=lambda handle, pid, timeout: 7)
+                self.handle = 1
+
+            def open(self):
+                return {}
+
+            def close(self):
+                closed.append(True)
+        package = types.ModuleType("scffb")
+        package.moza = types.ModuleType("scffb.moza")
+        package.moza.MozaBase = Spy
+        saved_path, saved_flag = list(sys.path), sys.dont_write_bytecode
+        try:
+            with mock.patch.dict(sys.modules, {"scffb": package, "scffb.moza": package.moza}):
+                rows, read, close = cp.open_base()
+        finally:
+            sys.path[:] = saved_path
+            sys.dont_write_bytecode = saved_flag
+        self.assertEqual(made, [((), {"reader": True})])
+        self.assertEqual((rows, read(1)), ([(1, "A", True, True)], 7))
+        close()
+        self.assertEqual(closed, [True])
+
+
 class Docs(unittest.TestCase):
     """CP-R7, CP-R8 and the line-ending rule, on the tracked files."""
 

@@ -99,7 +99,7 @@ def probe(names=None, mozabase=None, hid=None, params_out=None):
         if sdkfile.fenced():
             raise sdkfile.Fenced("no SDK under the tests' fence")
         from . import moza
-        mozabase = moza.MozaBase()
+        mozabase = moza.MozaBase(reader=True)      # reads only, beside a holder (plan 13.18 L4)
     result["sdk"] = _read_base(mozabase, params_out)
     if hid is None:
         hid = _riginput().default_backend()

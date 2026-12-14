@@ -29,6 +29,10 @@ class BaseUnavailable(BaseError):
     running."""
 
 
+class BaseHeld(BaseUnavailable):
+    """Another program of ours holds the base (plan 13.18 L2)."""
+
+
 class BaseFault(BaseError):
     """A call into the base failed."""
 

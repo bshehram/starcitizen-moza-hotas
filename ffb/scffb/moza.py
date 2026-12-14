@@ -41,6 +41,11 @@ units (`UNITS_CONFIRMED`).
   well. A long-lived user of the SDK (the service) keeps its own output in its log files and its
   console at the null device. No log callback is registered: by MOZA's API reference the SDK then
   exposes no logs to the application.
+- **One sender on the machine** (plan section 13.18, L2 to L4): MOZA's SDK lets a second program
+  open the base [seen 2026-12-13, K3b's `second` step], so `MozaBase` keeps the rule itself. A
+  sending base takes the machine's hold (`hold.py`) in `open()` before the load and gives it back
+  in `close()` after the SDK's end; `_send` refuses every command while no hold is held; a
+  `MozaBase(reader=True)` (the probe, `tools/cockpit_preset.py`) takes none and sends nothing.
 - **MOZA's C API** (`moza.h` of SDK 1.0.0.6 [seen 2026-12-13]): the structures from `MOZA_VALUE`
   to `MOZA_COMMAND_INFO` are packed to 1 byte; `MOZA_ERRNO` is an int, 0 = no error.
 
@@ -57,7 +62,7 @@ import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from . import base, limits, sdkfile
+from . import base, hold, limits, sdkfile
 
 # Every DLL function this module may call: the reads, and the command senders for COMMANDS. No
 # Moza_DeviceParameterSetValue* (R1).
@@ -604,19 +609,44 @@ def describe(device):
     return "%s: %s" % (CATEGORY_WORDS.get(device["category"], str(device["category"])), kind or "?")
 
 
+def _held_words(note):
+    """(what, pid) from a hold's note for a refusal's words: a short lower-case word and a whole
+    number, each "?" otherwise (the note is another process's file and is never trusted)."""
+    note = note if isinstance(note, dict) else {}
+    what, pid = note.get("what"), note.get("pid")
+    if not (isinstance(what, str) and 0 < len(what) <= 16 and what.isascii() and what.isalpha()
+            and what.islower()):
+        what = "?"
+    if not (isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid < 1 << 32):
+        pid = "?"
+    return what, pid
+
+
 class MozaBase(base.Base):
     """The AB6 through MOZA's SDK: open, info and close (reads, stage M1) and the effect methods of
     the base protocol (stage M2). Every effect method runs `base.check_command`, then converts its
     units (`raw`, `raw_period`), and only then calls the DLL: a refused command, or one that needs a
     full scale not set, makes no DLL call. An SDK error becomes BaseFault with the error's name;
-    "service not found", "device not found", "not open" and "invalid handle" become BaseUnavailable."""
+    "service not found", "device not found", "not open" and "invalid handle" become BaseUnavailable.
+
+    **The machine's hold** (plan 13.18, L2 to L4; `hold.py`): a sending base (the default) takes the
+    hold in `open()` before the DLL is loaded, as HOLD_WHAT; another holder gives `base.BaseHeld`
+    and a hold file that cannot be used `base.BaseUnavailable`, with nothing loaded either way. It
+    gives the hold back last, after the SDK's end, in `close()` (which every failure of `open()`
+    after the take runs or mirrors). `_send`, the one path of every command, refuses
+    (`base.Refused`, no DLL call) while no hold is held. `MozaBase(reader=True)` takes no hold: it
+    opens and reads beside a holder (the probe, `tools/cockpit_preset.py`) and sends nothing."""
 
     READ = READ_PARAMETERS              # the parameters open() looks up and info() reads
+    HOLD_WHAT = "service"               # the word in the hold's note
 
     def __init__(self, manifest=None, sdk_dir=None, loader=None, sleep=time.sleep,
-                 wait_s=DEVICE_WAIT_S):
+                 wait_s=DEVICE_WAIT_S, reader=False, hold_path=None):
         self._manifest, self._sdk_dir, self._loader = manifest, sdk_dir, loader
         self._sleep, self._wait_s = sleep, wait_s
+        self.reader = bool(reader)      # True: no hold, reads only (L4)
+        self._hold_path = hold_path     # None: hold.path(), read at the open
+        self._hold = None               # the hold.Hold while a sending base is open
         self.devices_seen = None        # the last device list open() read (for the probe)
         self._session = None            # the session's quiet(), from the load to the shutdown
         self.sdk = None
@@ -626,17 +656,38 @@ class MozaBase(base.Base):
         self.started = False            # the FFB session (MainCtrl_FfbControl 2 then 1) was started
         self._types = {}                # slot -> the effect type registered there this session
 
+    def _take_hold(self):
+        """The machine's hold, before anything is loaded (L2)."""
+        try:
+            return hold.take(self.HOLD_WHAT, self._hold_path)
+        except hold.Held as e:
+            raise base.BaseHeld("held by another scffb program (%s, pid %s)"
+                                % _held_words(e.note)) from None
+        except hold.Unusable:
+            raise base.BaseUnavailable("the hold file cannot be used") from None
+
+    def _release_hold(self):
+        h, self._hold = self._hold, None
+        if h is not None:
+            h.release()
+
     def open(self):
         if self.handle is not None:
             return self.info()
-        self._session = ExitStack()
-        self._session.enter_context(quiet())
+        if not self.reader and self._hold is None:
+            self._hold = self._take_hold()          # before the session's quiet() and the load
         try:
+            self._session = ExitStack()
+            self._session.enter_context(quiet())
             sdk = Sdk(load(self._manifest, self._sdk_dir, self._loader))
             sdk.start()
         except BaseException as e:
-            self._session.close()
-            self._session = None
+            try:
+                if self._session is not None:
+                    self._session.close()
+            finally:
+                self._session = None
+                self._release_hold()                # nothing was started: the hold goes back
             if isinstance(e, SdkCallError):
                 raise base.BaseUnavailable(str(e)) from None
             raise
@@ -721,7 +772,11 @@ class MozaBase(base.Base):
     # -- the effect commands (stage M2) ---------------------------------------------------------
 
     def _send(self, command_id, values, wait=False):
-        """One command to the open base; SDK errors as BaseUnavailable or BaseFault."""
+        """One command to the open base; SDK errors as BaseUnavailable or BaseFault. The one path
+        of every command: without the machine's hold (a reader, or a base not open) it is refused
+        before any DLL call (plan 13.18 L3)."""
+        if self._hold is None:
+            raise base.Refused("no hold: a reader sends nothing")
         if self.handle is None or self.sdk is None:
             raise base.BaseUnavailable("not open")
         try:
@@ -826,30 +881,34 @@ class MozaBase(base.Base):
         self._send(CMD_CONTROL, [CONTROL_STOP_ALL], wait=True)
 
     def close(self):
-        """stop_all when a session was started, then release the device and end the SDK;
-        idempotent. The release happens whether or not the stop worked."""
+        """stop_all when a session was started, then release the device and end the SDK, and
+        last give the machine's hold back (none on a reader); idempotent. Each release happens
+        whether or not the step before it worked."""
         sdk, handle, session = self.sdk, self.handle, self._session
         try:
-            if self.started and handle is not None:
-                self.stop_all()
-        except base.BaseError:
-            pass
+            try:
+                if self.started and handle is not None:
+                    self.stop_all()
+            except base.BaseError:
+                pass
+            finally:
+                self.started = False
+                self._types = {}
+            self.handle = None
+            self.sdk = None
+            self._session = None
+            try:
+                if sdk is not None:
+                    try:
+                        if handle is not None:
+                            sdk.close(handle)
+                    finally:
+                        sdk.end()
+            finally:
+                if session is not None:
+                    session.close()
         finally:
-            self.started = False
-            self._types = {}
-        self.handle = None
-        self.sdk = None
-        self._session = None
-        try:
-            if sdk is not None:
-                try:
-                    if handle is not None:
-                        sdk.close(handle)
-                finally:
-                    sdk.end()
-        finally:
-            if session is not None:
-                session.close()
+            self._release_hold()                    # after the SDK's end, whatever raised (L2)
 
 
 def check_constant(slot, axis, magnitude, duration_ms):
@@ -870,6 +929,7 @@ class BenchBase(MozaBase):
     `scale` step (R43, R46). Its `info()` also reads BENCH_PARAMETERS."""
 
     READ = READ_PARAMETERS + BENCH_PARAMETERS
+    HOLD_WHAT = "bench"
 
     def open(self):
         out = super().open()

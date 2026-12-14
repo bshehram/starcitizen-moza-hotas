@@ -5,16 +5,30 @@ take only stand-in sources) and SCDASH_TEST_NO_GAME=1 (the imported dashboard HI
 nothing), in this process and every process a test starts; and puts ffb/ on sys.path so that
 `import scffb` finds the package. Import it before anything from scffb.
 
+It also names the machine's hold file for the tests (plan 13.18 L7, R80): unless SCFFB_HOLD is
+already set (and not empty), it is set to `hold.lock` in a temporary folder of this process, made
+before `scffb` is imported and removed at the process's exit, so no test takes or meets the hold a
+running service or bench holds. Processes a test starts inherit it.
+
 `run(stream, ...)` drives a fixture's (time, snapshot) stream through the model, the effects and
 the governor onto a FakeBase, one tick every TICK_S on a steppable clock.
 """
+import atexit
 import os
+import shutil
 import sys
+import tempfile
 from collections import namedtuple
 from pathlib import Path
 
 os.environ["SCFFB_TEST"] = "1"
 os.environ["SCDASH_TEST_NO_GAME"] = "1"
+if not os.environ.get("SCFFB_HOLD"):
+    HOLD_DIR = tempfile.mkdtemp(prefix="scffb-hold-")
+    atexit.register(shutil.rmtree, HOLD_DIR, True)
+    os.environ["SCFFB_HOLD"] = os.path.join(HOLD_DIR, "hold.lock")
+else:
+    HOLD_DIR = None                     # named by whoever started this process
 
 TESTS = Path(__file__).resolve().parent
 FFB = TESTS.parent

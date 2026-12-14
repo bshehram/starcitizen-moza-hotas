@@ -197,7 +197,9 @@ class ReadsOnly(Temp):
 class MozaBaseReads(Temp):
     def mb(self):
         self.slept = []
-        return moza.MozaBase(self.manifest, self.tmp, self.loader, sleep=self.slept.append)
+        b = moza.MozaBase(self.manifest, self.tmp, self.loader, sleep=self.slept.append)
+        self.addCleanup(b.close)            # the machine's hold goes back (plan 13.18 L2)
+        return b
 
     def test_open_waits_for_the_device_list_to_fill(self):
         devices = self.lib.devices

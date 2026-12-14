@@ -92,7 +92,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   [`../cockpit/CLAUDE.md`](../cockpit/CLAUDE.md). Standard library only.
   - **`check [--base]` writes nothing anywhere** (`--base` imports `ffb/scffb/moza.py` with
     `sys.dont_write_bytecode` and uses only `MozaBase.open`, `sdk.parameters`, `sdk.read` and
-    `close`; every value is collected before anything is printed, because MOZA's SDK session points
+    `close`, on a `MozaBase(reader=True)` since HOLD-A (2026-12-13), which takes no hold, so it reads
+    beside a running service and sends nothing; every value is collected before anything is printed, because MOZA's SDK session points
     standard output at the null device). Statuses and exit codes are in the script's docstring:
     `PRESET-DIFF`, `DEVICE-FILE-DIFF`, `BASE-DIFF`, `NO-REPO-FILE`, `NO-PRESET`, `NOT-LOADED`,
     `IDLE-AT-START` exit 1; `NOT-ON-BASE` is one counted line, and `NOTE` lines change nothing.

@@ -173,7 +173,11 @@ class Effects(Temp):
         self.addCleanup(p.stop)
 
     def opened(self, cls=moza.MozaBase):
-        b = cls(self.manifest, self.tmp, self.loader, sleep=lambda s: None)
+        """An open sending base, on a hold file of its own (a test may hold two bases open at once;
+        two on one file refuse each other, plan 13.18 L1; test_hold.py tests the hold itself)."""
+        self.holds = getattr(self, "holds", 0) + 1
+        b = cls(self.manifest, self.tmp, self.loader, sleep=lambda s: None,
+                hold_path=self.tmp / ("hold-%d.lock" % self.holds))
         b.open()
         self.addCleanup(b.close)            # the session's quiet() holds stdout until close
         self.mark = len(self.lib.calls)
@@ -592,12 +596,16 @@ class Refusals(Effects):
             b = self.opened()
             self.assert_refused(lambda: b.periodic(1, "sine", "y", 25, 25, 200))
 
-    def test_effects_on_a_closed_base_are_unavailable_with_no_call(self):
+    def test_effects_on_a_closed_base_are_refused_with_no_call(self):
+        """A base never opened holds no hold: `_send` refuses first (plan 13.18 L3); `stop` with
+        a slot still says the base is not open."""
         b = moza.BenchBase(self.manifest, self.tmp, self.loader)
-        with self.assertRaises(base.BaseUnavailable):
+        with self.assertRaisesRegex(base.Refused, "^no hold"):
             b.periodic(1, "sine", "y", 5, 25, 200)
-        with self.assertRaises(base.BaseUnavailable):
+        with self.assertRaisesRegex(base.Refused, "^no hold"):
             b.stop_all()
+        with self.assertRaises(base.BaseUnavailable):
+            b.stop(1)
         self.assertEqual(self.lib.calls, [])
 
 

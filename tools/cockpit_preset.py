@@ -329,13 +329,15 @@ def library_entry(cockpit, name=None, uuid=None, by_uuid_only=False):
 
 def open_base():
     """The real base, read-only: (parameters [(id, name, readable, writable)], read(id) -> value,
-    close()). Imports ffb/scffb/moza.py without writing a .pyc."""
+    close()). Imports ffb/scffb/moza.py without writing a .pyc. The base is a reader: it takes no
+    hold on the base, so it opens beside a running force-feedback service, and it can send nothing
+    (ffb plan 13.18 L4)."""
     sys.dont_write_bytecode = True
     ffb = str(ROOT / "ffb")
     if ffb not in sys.path:
         sys.path.insert(0, ffb)
     from scffb import moza                   # noqa: E402 (only the read calls are used)
-    mb = moza.MozaBase()
+    mb = moza.MozaBase(reader=True)
     try:
         mb.open()
         rows = mb.sdk.parameters(mb.handle)
