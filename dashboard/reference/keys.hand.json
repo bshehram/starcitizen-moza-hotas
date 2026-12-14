@@ -1,5 +1,5 @@
 {
- "_doc": "The hand table of the dashboard's keyboard-only, ground-vehicle, tool and on-foot lists (plan T781 4.4), typed by hand, read by tools/gamedata.py actions alone (--lists), which writes the lists into dashboard/data/rig/actions.json. It only orders, leaves out and words: every list is worked out from the game's files at each build. activities: the actionmaps each activity's list of keyboard-and-mouse actions the rig does not carry draws from (rule 1), and what comes first. contexts: the actionmaps (and the single 'also' picks from other maps) each context's list draws from, with no test of the rig (rule 2); a context marked complete must word or skip every action of its maps with a binding. tools: the hand-held tools by the class the game's log names; a tool's family is the longest class here that the item's class starts with (so grin_multitool_01_default_salvage_repair and grin_multitool_01_default_tractorbeam, the classes the user's logs draw the multi-tool under, are multi-tools), and a multi-tool's family is its head's. name_key where the class and the game's name key differ. skip: actions left out of every list, with the reason. words: the words for an action the game gives no menu name; each names the job, never a device (the inputs show the keys and buttons). Every id was read from the build 4.10.201.48085 (2026-12-14). The two roll words are read from the actions' names [verify].",
+ "_doc": "The hand table of the dashboard's keyboard-only, ground-vehicle, tool and on-foot lists (plan T781 4.4), typed by hand, read by tools/gamedata.py actions alone (--lists), which writes the lists into dashboard/data/rig/actions.json. It only orders, leaves out and words: every list is worked out from the game's files at each build. activities: the actionmaps each activity's list of keyboard-and-mouse actions the rig does not carry draws from (rule 1), and what comes first. contexts: the actionmaps (and the single 'also' picks from other maps) each context's list draws from, with no test of the rig (rule 2); a context marked complete must word or skip every action of its maps with a binding. tools: the hand-held tools by the exact class the game's log names, never a prefix (a magazine, the MaxLift's battery grin_tractor_01_mag and drinks are held for minutes; the lead's ruling after review T795): grin_multitool_01_default_salvage_repair and grin_multitool_01_default_tractorbeam, the classes the user's logs draw the multi-tool under, are entries of their own with the multi-tool's heads, their family the default head's while no head is read and their name the multi-tool's; a multi-tool's family is its head's. name_key where the class and the game's name key differ. skip: actions left out of every list, with the reason. words: the words for an action the game gives no menu name; each names the job, never a device (the inputs show the keys and buttons). Every id was read from the build 4.10.201.48085 (2026-12-14). The two roll words are read from the actions' names [verify].",
  "activities": {
   "travel": {"maps": ["spaceship_movement", "spaceship_general", "seat_general", "spaceship_hud", "spaceship_docking", "spaceship_view"],
              "first": ["spaceship_movement/v_ifcs_vector_decoupling_toggle", "spaceship_general/v_self_destruct", "spaceship_hud/mobiglas",
@@ -36,6 +36,18 @@
   {"class": "grin_tractor_01", "family": "tractor"},
   {"class": "grin_salvage_repair_01", "family": "salvage_repair", "name_key": "item_Namegrin_salvage_01"},
   {"class": "grin_multitool_01", "family": "other", "heads": [
+   {"class": "grin_multitool_01_tractorbeam", "family": "tractor"},
+   {"class": "grin_multitool_01_salvage_repair", "family": "salvage_repair", "name_key": "item_Namegrin_multitool_01_salvage"},
+   {"class": "grin_multitool_01_mining", "family": "mining"},
+   {"class": "grin_multitool_01_healing", "family": "other"},
+   {"class": "grin_multitool_01_cutter", "family": "other"}]},
+  {"class": "grin_multitool_01_default_salvage_repair", "family": "salvage_repair", "name_key": "item_Namegrin_multitool_01", "heads": [
+   {"class": "grin_multitool_01_tractorbeam", "family": "tractor"},
+   {"class": "grin_multitool_01_salvage_repair", "family": "salvage_repair", "name_key": "item_Namegrin_multitool_01_salvage"},
+   {"class": "grin_multitool_01_mining", "family": "mining"},
+   {"class": "grin_multitool_01_healing", "family": "other"},
+   {"class": "grin_multitool_01_cutter", "family": "other"}]},
+  {"class": "grin_multitool_01_default_tractorbeam", "family": "tractor", "name_key": "item_Namegrin_multitool_01", "heads": [
    {"class": "grin_multitool_01_tractorbeam", "family": "tractor"},
    {"class": "grin_multitool_01_salvage_repair", "family": "salvage_repair", "name_key": "item_Namegrin_multitool_01_salvage"},
    {"class": "grin_multitool_01_mining", "family": "mining"},

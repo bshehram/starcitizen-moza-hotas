@@ -2710,7 +2710,7 @@ class WithTheGame(unittest.TestCase):
         names = {x["class"]: x["name"] for t in L["tools"] for x in [t] + t.get("heads", [])}
         self.assertEqual((names["grin_tractor_01"], names["grin_salvage_repair_01"]), ("MaxLift Tractor Beam", "Cambio SRT"))
         hand = gamedata.read_hand(HAND_FILE)["table"]
-        self.assertEqual(sorted(names), sorted(x["class"] for t in hand["tools"] for x in [t] + t.get("heads", [])))
+        self.assertEqual(sorted(names), sorted({x["class"] for t in hand["tools"] for x in [t] + t.get("heads", [])}))  # a head shared by several tools is one class
         foot = L["contexts"]["foot"]["items"]
         self.assertEqual("%s/%s" % (foot[0]["map"], foot[0]["id"]), "player/gp_movey")
         for key, want in (("player/gp_jump", [["A"]]), ("player_choice/pc_interaction_mode", [["RB"]]),
