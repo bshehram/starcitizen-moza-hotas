@@ -208,7 +208,7 @@ class AxisSum(unittest.TestCase):
             def wanted(i, with_spring=with_spring):
                 out = [tl.command("boost", 1, "y", 12.0, continuous=True)]
                 if with_spring:
-                    out.append(spring("y", effects.STIFF_SATURATION_PCT, 50.0))
+                    out.append(spring("y", limits.SPRING_CAP_PCT, 50.0))
                 if i.seq == 9:
                     out.append(tl.command("countermeasure", 5, "y", 18.0, gap=150, duration=60))
                 return out

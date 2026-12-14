@@ -6,9 +6,12 @@ user's word. The modules that use these read them as `limits.NAME` at the moment
 that patches one sees every user follow it.
 """
 
-# The user's cap for the bench (M2) and the first flights, in percent of the base's full force:
-# no command, and no axis's sum of live effects, may ask for more (R2, R5). Raising it is a code
-# change on the user's word, after the bench (plan A4).
+# The user's cap for the bench (M2) and the first flights, in percent of the base's full torque (a
+# true percent since plan section 4.7: raw 32767 is 100 % of a magnitude, measured): no command, and
+# no axis's sum of live effects, may ask for more (R2, R5). 25.0 is the user's answer to N2 (Dec 13,
+# about 3:56 PM): a quarter of full torque, raw 8,192, about 7 N (1.6 lbf) at the grip by plan 4.7's
+# estimate. It moves only together with moza.RAW_CEILING (a test pins the two) and SPRING_CAP_PCT,
+# a code change on the user's word, after the bench (plan A4, 4.7 W3, W7).
 HARD_CAP_PCT = 25.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
@@ -33,9 +36,11 @@ MAX_CMDS_PER_S = 60
 # The most of HARD_CAP_PCT an added spring's saturation may take on an axis (plan 5.4, G3): the
 # governor counts a live spring by its saturation as sent, whole, whatever its coefficient (it may
 # ask for all of it at a deflection the governor does not read), and no other effect changes that
-# saturation, so the periodic effects of the axis share what is left, at least the other 15. The
-# user's answer of Dec 13, about 2:08 PM: stiffness takes 10 of the 25. B2b may argue for another
-# split from the bench; the change is an Architect's.
+# saturation, so the periodic effects of the axis share what is left. A saturation counts as its raw
+# value / 100 percent of full torque (the worst case of its unmeasured unit, plan 4.7 W4). It is 40 %
+# of the cap, the user's "10 of the 25" (Dec 13, about 2:08 PM) kept as a share: 10.0 at a cap of
+# 25 (raw saturation 1,000); a test pins SPRING_CAP_PCT == round(0.4 * HARD_CAP_PCT, 1). B2b may
+# argue for another split from the bench; the change is an Architect's.
 SPRING_CAP_PCT = 10.0
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working.

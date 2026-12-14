@@ -7,7 +7,10 @@ once. Magnitudes here are each effect's own maximum: the governor scales them by
 master, caps them and sends them; this module sends nothing, keeps no clock and reads no file.
 
 Every number below is a starting value from the plan's table. Stage B2b sets the final ones from
-the bench (M2) and the recorded flight (M3), and writes each into ffb/BENCH.md with its reason.
+the bench (M2) and the recorded flight (M3), and writes each into ffb/BENCH.md with its reason. A
+magnitude's percent is of the base's full torque (raw 32767, plan section 4.7 W2): the values were
+rewritten from the old convention (1 % = raw 100) so that each effect keeps the raw value it had
+(boost 12 became 3.7, raw 1,200 became 1,212).
 `Q_MIN` and `Q_MAX` are None until M3 gives them (the density's unit is not known), and while
 either is None the buffet is off whatever the settings say (R26).
 
@@ -35,17 +38,18 @@ SLOT = {"boost": 1, "gear": 2, "vtol": 3, "touchdown": 4, "countermeasure": 5, "
 STIFF_SLOTS = {"x": 7, "y": 8}
 
 # --- boost (R21): while boost_engaged is true, continuous -------------------------------------
-BOOST_PCT, BOOST_PERIOD_MS = 12.0, 25
+BOOST_PCT, BOOST_PERIOD_MS = 3.7, 25          # raw 1,212
 
 # --- gear and vtol (R22, R23): once at each change into one of the four states ----------------
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
-THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 15.0, 50, 100, 300
+THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 4.6, 50, 100, 300     # raw 1,507
 
 # --- touchdown (R24): learned rest height per ship class --------------------------------------
 TD_TOL = 0.15                  # m: "within" the rest height
 TD_SINK = 0.3                  # m/s: the least sink rate that bumps
 TD_SINK_FULL = 5.0             # m/s: the sink rate of the largest bump
-TD_PCT = (8.0, 20.0)           # the bump at TD_SINK and at TD_SINK_FULL, linear between
+TD_PCT = (2.4, 6.1)            # the bump at TD_SINK and at TD_SINK_FULL, linear between (raw
+                               # 786 and 1,999)
 TD_ARM_M = 1.0                 # m above the rest height that arms it
 TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is the rest height
 TD_HISTORY = 3                 # snapshots of sink rate looked back on
@@ -56,7 +60,7 @@ REST_MAX_M = 50.0              # a learned height outside 0 to this is not kept 
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 # --- countermeasure (R25): a count lower by 1 to 8 -------------------------------------------
-CM_PCT, CM_PERIOD_MS, CM_MS = 18.0, 60, 60
+CM_PCT, CM_PERIOD_MS, CM_MS = 5.5, 60, 60      # raw 1,802
 CM_GAP_MS = 150                # launches inside this count as one; also the one-shot's min gap
 CM_MAX_DROP = 8
 CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
@@ -64,14 +68,17 @@ CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
 # --- buffet (R26): q = density * speed^2 over Q_MIN, continuous; off until M3 -----------------
 Q_MIN = None
 Q_MAX = None
-BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 12.0, 70, 0.5
+BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 3.7, 70, 0.5     # at most raw 1,212
 
 # --- stiffness (R27, R18): an added spring while filtered G is over G0 ------------------------
 G0, G1 = 2.0, 8.0              # coefficient 0 at G0, 100 at G1, linear
 G_MAX = 12.0                   # G is clamped to 0..G_MAX first
 G_STEP_MAX = 6.0               # a larger step between two snapshots is ignored for that snapshot
 G_TAU_S = 0.3                  # then low-passed with this time constant
-STIFF_SATURATION_PCT = 10.0     # x strength x master, at most limits.SPRING_CAP_PCT (G3)
+# The springs' saturation: limits.SPRING_CAP_PCT, read when the effect runs (plan 4.7 W4), so the
+# strength setting spans the whole of it; the governor scales it by strength x master and caps it at
+# SPRING_CAP_PCT (G3). A test may patch this to a number; None means "the cap".
+STIFF_SATURATION_PCT = None
 
 
 def _periodic(effect, wave, axis, magnitude, period_ms, duration_ms, continuous, gap, why):
@@ -238,7 +245,8 @@ def stiffness(inputs, state):
     if state.g_filtered <= G0:
         return []
     coefficient = min(100.0, (state.g_filtered - G0) / (G1 - G0) * 100.0)
-    return [Command("stiffness", STIFF_SLOTS[axis], "spring", None, axis, STIFF_SATURATION_PCT,
+    saturation = limits.SPRING_CAP_PCT if STIFF_SATURATION_PCT is None else STIFF_SATURATION_PCT
+    return [Command("stiffness", STIFF_SLOTS[axis], "spring", None, axis, saturation,
                     None, limits.MAX_LIFE_MS, coefficient, True, None, "g_force")
             for axis in ("x", "y")]
 

@@ -1,7 +1,8 @@
 """The ONLY module that loads or calls MOZA_SDK.dll (plan T693 R16). Stage M1: the loader and the
-reads. Stage M2: the effect commands of MOZA's guide (`COMMANDS`), in the units of plan section 4.5
-(`FULL_SCALE`, `PERIOD_RAW_PER_MS`), under a raw ceiling (`RAW_CEILING`), and, for the service's
-`MozaBase`, under the bench's confirmation of those units (`UNITS_CONFIRMED`).
+reads. Stage M2: the effect commands of MOZA's guide (`COMMANDS`), in the units of plan sections 4.5
+and 4.7 (`FULL_SCALE`, `PERIOD_RAW_PER_MS`), under raw ceilings (`RAW_CEILING`, `SATURATION_CEILING`,
+`COEFFICIENT_CEILING`), and, for the service's `MozaBase`, under the bench's confirmation of those
+units (`UNITS_CONFIRMED`).
 
 - **The load** (R14, R15): `load()` holds every file the manifest lists through `sdkfile.held`
   (no write or delete sharing, hashed through that handle) and, while they are held, loads
@@ -20,13 +21,16 @@ reads. Stage M2: the effect commands of MOZA's guide (`COMMANDS`), in the units 
   scale for `magnitude`, the coefficients and the saturations, and no unit for `period` [seen
   2026-12-13, T700: the command guide, the API reference, the developer guide, the headers, the
   examples and the command repository inside the DLL; T701: the Chinese package too]. So the units
-  are a convention, the community's (plan section 4.5 U1, `[ref]`; `ffb/BENCH.md` quotes each
-  source): 1 % is 100 raw units, a period is in ms. Three things hold whatever the true scale is:
-  no raw `magnitude` or saturation above `RAW_CEILING` (2,500) and no coefficient above 10,000
-  reaches the DLL, checked on the integer that would be sent (U2, R2's raw half); `MozaBase` sends no
-  effect while `UNITS_CONFIRMED` is None (U3, R42), which only a passed `scale` step of the bench
-  sets; and `BenchBase`, the bench's, is not held by that gate (the bench has its own, R43). A full
-  scale set back to None refuses every send that needs it (`ScaleUnset`).
+  are partly measured: a `magnitude`'s full scale is 32767, measured on this base with its own
+  torque limiter (plan section 4.7 W1); a coefficient's and a saturation's are still the
+  community's convention, 1 % = 100 raw units (plan section 4.5 U1, `[ref]`; `ffb/BENCH.md` quotes
+  each source), and a period is in ms. Three things hold whatever the true scales are: no raw
+  `magnitude` above `RAW_CEILING`, no saturation above `SATURATION_CEILING` and no coefficient above
+  `COEFFICIENT_CEILING` reaches the DLL, checked on the integer that would be sent (U2, R2's raw half,
+  plan section 4.7 W3); `MozaBase` sends no effect unless `UNITS_CONFIRMED` is the record of a passed
+  `scale` step at the present full scale and raw ceiling (U3, R42, R45); and `BenchBase`, the bench's,
+  is not held by that gate (the bench has its own, R43, R46). A full scale set back to None refuses
+  every send that needs it (`ScaleUnset`).
 - **The FFB session** starts at the first effect (or at `start_ffb()`): `MainCtrl_FfbControl(2)`
   then `(1)`, as MOZA's guide section 4 gives it. `open()` and `info()` stay reads only, and
   `close()` sends `stop_all` first only when a session was started.
@@ -40,9 +44,10 @@ reads. Stage M2: the effect commands of MOZA's guide (`COMMANDS`), in the units 
 - **MOZA's C API** (`moza.h` of SDK 1.0.0.6 [seen 2026-12-13]): the structures from `MOZA_VALUE`
   to `MOZA_COMMAND_INFO` are packed to 1 byte; `MOZA_ERRNO` is an int, 0 = no error.
 
-What the AB6 says is read with `MozaBase.open()` / `info()` (the base protocol, plan section 5.3).
-`BenchBase` adds a constant push, a damper and the motor's torque reading for the bench alone (R4:
-only `bench.py` names it), and reads more of the base's settings in `info()` (`BENCH_PARAMETERS`).
+What the AB6 says is read with `MozaBase.open()` / `info()` (the base protocol, plan section 5.3);
+`MozaBase.torque()` reads the motor's torque (a read; the service never calls it). `BenchBase` adds a
+constant push and a damper for the bench alone (R4: only `bench.py` names it), and reads more of the
+base's settings in `info()` (`BENCH_PARAMETERS`).
 """
 import ctypes
 import math
@@ -91,34 +96,50 @@ AXIS_FIELDS = {"y": (7, 0, 0), "x": (7, 9000, 9000)}
 CONSTANT_AXIS_FIELDS = {"y": (0, 1, 1, 0, 0), "x": (1, 1, 1, 9000, 9000)}
 COMMAND_TIMEOUT_MS = 100            # the guide's example: sendSync(..., 100)
 
-# THE UNITS (plan section 4.5 U1; section 5.3 "Units"; section 5.4). MOZA's documents state no full
-# scale for these fields and no unit for `period` [seen 2026-12-13, T700 and T701: the English and
-# the Chinese SDK 1.0.0.6, the headers and the command repository inside the DLL give only each
-# type's own range]. A percent of ours is 100 raw units: a CONVENTION, the one the three community
-# AB6 programs send in, and the smaller of the two candidates (the other is the type's limit, 32767
-# or 65535), so a wrong pick can only make a command weaker than its percent says [ref: SC FFB
-# (Subs-Curated-Bindings/SC-FFB) moza.py: "magnitude / coefficients: 0..10000 (10000 = full
-# force)"; pinadesignjp/starcitizen-moza-ffb docs/TUNING.md: "±10000 is presumably full scale";
-# torobucks/ACE8FFBMozaDirect bridge/AceBridge/MozaSdk.cs: "coeff scale: 0..10000 = 0..100% of the
-# base's effect strength", saturations sent as 10000]. Changing an entry is an Architect's (U5).
-FULL_SCALE = {"magnitude": 10000, "coefficient": 10000, "saturation": 10000}
+# THE UNITS (plan section 4.5 U1, section 4.7 W1; section 5.3 "Units"; section 5.4). MOZA's documents
+# state no full scale for these fields and no unit for `period` [seen 2026-12-13, T700 and T701: the
+# English and the Chinese SDK 1.0.0.6, the headers and the command repository inside the DLL give
+# only each type's own range].
+# - `magnitude`: raw 32767 is 100 % of the base's full torque, MEASURED [seen 2026-12-13, plan
+#   section 4.7: the base's own limiter at Max torque 2 cuts the torque reading at 164 counts, 2 % of
+#   8192, which the reading's slope at Max torque 100 reaches at raw 646 to 651, so 100 % is raw
+#   32,290 to 32,550 on y; ffb/data/bench/bench-20261213-151539.json, -151626.json, -153703.json].
+#   A percent of a magnitude is a true percent of full torque.
+# - `coefficient` and `saturation`: 10000, the community's CONVENTION, NOT measured (no run has sent
+#   one) [ref: SC FFB (Subs-Curated-Bindings/SC-FFB) moza.py: "magnitude / coefficients: 0..10000
+#   (10000 = full force)"; pinadesignjp/starcitizen-moza-ffb docs/TUNING.md: "±10000 is presumably
+#   full scale"; torobucks/ACE8FFBMozaDirect bridge/AceBridge/MozaSdk.cs: "coeff scale: 0..10000 =
+#   0..100% of the base's effect strength", saturations sent as 10000]. So a saturation's percent is
+#   its raw value / 100, the worst case of its candidate units for the per-axis sum (plan 4.7 W4).
+# Changing an entry is an Architect's (U5).
+FULL_SCALE = {"magnitude": 32767, "coefficient": 10000, "saturation": 10000}
 # MainCtrl_FfbPeriodic's `period` (uint32): raw units per millisecond, i.e. ms [ref:
 # torobucks/ACE8FFBMozaDirect README.md: "the sine period is in milliseconds (DirectInput's
 # microsecond convention was wrong for this SDK and made rumble play a multi-second cycle)"; the
 # other two programs send ms too]. The bench's `scale` step measures it (its period check).
 PERIOD_RAW_PER_MS = 1
-# THE RAW CEILING (plan section 4.5 U2, R2's raw half): the largest raw `magnitude`,
-# `positiveSaturation` or `negativeSaturation` ever handed to the DLL, in size, checked on the integer
-# that would be sent, after the conversion and before any DLL call. It equals HARD_CAP_PCT x 100 on
-# purpose and does NOT follow FULL_SCALE: a FULL_SCALE entry raised to 32767 makes 25 % convert to
-# 8,192, which is refused. Raising it is a code change on the user's word.
-RAW_CEILING = 2500
+# THE RAW CEILINGS (plan section 4.5 U2, section 4.7 W3, R2's raw half), one per field, each the
+# largest raw value of that field ever handed to the DLL, in size, checked on the integer that would
+# be sent, after the conversion and before any DLL call; none follows FULL_SCALE.
+# RAW_CEILING is a `magnitude`'s alone: the raw value of limits.HARD_CAP_PCT, at most 10 above what
+# the cap converts to (25 % of 32767 is 8,191.75), written as a literal. It is changed only together
+# with HARD_CAP_PCT, on the user's word (8192 since the user's answer to N2, Dec 13, about 3:56 PM:
+# 25 % of full torque, about 7 N at the grip by plan 4.7's estimate); a test pins the two together,
+# so either one raised alone raises nothing.
+RAW_CEILING = 8192
+# A saturation's raw limit in size (plan 4.7 W3): unchanged at 2500 because a saturation's unit is not
+# measured (if it is 10000, raw 2,500 is already a quarter of full torque).
+SATURATION_CEILING = 2500
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
-# THE SERVICE'S GATE (plan section 4.5 U3, R42): None, or the stamp of the bench's result file whose
-# `scale` step passed on this base and one line of what it found. While None, `MozaBase.periodic` and
-# `.spring` are refused before any DLL call; `BenchBase` is not held by it. Set by stage M2's Worker
-# only after the lead's passed real `scale` run (ffb/BENCH.md quotes the result).
+# THE SERVICE'S GATE (plan section 4.5 U3, section 4.7 W5, R42, R45): None, or the record of the
+# bench's passed `scale` step on this base: {"stamp": "<the result file's stamp>", "full_scale":
+# 32767, "raw_ceiling": <RAW_CEILING then>}. `MozaBase.periodic` and `.spring` are refused before any
+# DLL call unless it is such a dict, its stamp a non-empty string and both numbers equal to the
+# present FULL_SCALE["magnitude"] and RAW_CEILING (so a raised ceiling closes the service until the
+# bench has run at it); `BenchBase` is not held by it. Set by stage M2's Worker only after the lead's
+# passed real `scale` run with a period on both axes and `found` "32767" (ffb/BENCH.md quotes it); a
+# change of the ceiling sets it back to None in the same commit.
 UNITS_CONFIRMED = None
 # The raw fields' own ranges (the generated header's types).
 RAW_RANGE = {"magnitude": (-32768, 32767), "coefficient": (-32768, 32767),
@@ -161,10 +182,16 @@ BENCH_PARAMETERS = (("game_ffb", "Main_Steer_GameForceFeedbackCoefficient"),    
 # The motor's output torque, read-only (SDK parameters 95 and 96): MOZA's command repository
 # inside the DLL, `MainGet_Steer_TorqueOutX`: "Return X-axis motor output torque, scaled up by
 # 10000 ... ∈[-16940,16940]"; the SDK hands it back divided by 10000 [seen 2026-12-13, T700: -0.0076
-# and 0.0014 at rest], so full torque reads 1.694 in size. Which motor X and Y are (our "x" roll and
-# "y" pitch, as the HID axes) is [verify]: the `scale` step's axis check reads it.
+# and 0.0014 at rest]. Which motor X and Y are (our "x" roll and "y" pitch, as the HID axes) is
+# [verify]: the `scale` step's axis check reads it.
 TORQUE_PARAMETERS = (("torque_x", "Main_Steer_TorqueOutX"), ("torque_y", "Main_Steer_TorqueOutY"))
-FULL_TORQUE = 1.694
+# The reading at 100 % of the base's torque: the limiter's 2 % is 164 counts (plan section 4.7), so
+# 100 % is 8192 counts, 0.8192 as the SDK hands it back; on y the reading is raw / 4 counts. x reads
+# 12 % higher per raw unit (taken as up to 13 % stronger, [verify], plan 4.7 W9).
+FULL_TORQUE = 0.8192
+# MOZA's stated range of the reading (the repository's 16940), about 2.07 x FULL_TORQUE: for this
+# comment and nothing else (what its upper half is for is not known).
+TORQUE_RANGE = 1.694
 # Main_BaseWorkMode: Cockpit reads 0 as "force_feedback" and 1 as "force_induction"
 # [seen 2026-12-13, Cockpit 2.0.0.132's app].
 WORK_MODE_WORDS = {0: "force_feedback", 1: "force_induction"}
@@ -266,19 +293,25 @@ class ScaleUnset(base.Refused):
 
 
 class UnitsUnconfirmed(base.Refused):
-    """A service effect while UNITS_CONFIRMED is None (R42): refused before any DLL call."""
+    """A service effect while UNITS_CONFIRMED is not the record of a passed `scale` step at the
+    present full scale and raw ceiling (R42, R45): refused before any DLL call."""
 
 
 def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def _same(a, b):
+    """Two numbers, equal (a bool is not a number here)."""
+    return _number(a) and _number(b) and a == b
+
+
 def raw(field, percent):
     """Our percent of the base's force as MOZA's raw `field`, by FULL_SCALE; ScaleUnset while that
-    full scale is None; Refused when the integer is outside the field's own range, or, for a
-    magnitude or a saturation, above RAW_CEILING in size, or, for a coefficient, above
-    COEFFICIENT_CEILING in size (R2's raw half: the integer that would be sent is checked, not the
-    percent, and the ceiling does not use FULL_SCALE)."""
+    full scale is None; Refused when the integer is outside the field's own range, or above its
+    field's ceiling in size: RAW_CEILING for a magnitude, SATURATION_CEILING for a saturation,
+    COEFFICIENT_CEILING for a coefficient (R2's raw half, plan 4.7 W3: the integer that would be sent
+    is checked, not the percent, and no ceiling uses FULL_SCALE)."""
     scale = FULL_SCALE.get(field)
     if scale is None:
         raise ScaleUnset("full scale not set: %s" % field)
@@ -286,7 +319,8 @@ def raw(field, percent):
     low, high = RAW_RANGE[field]
     if not low <= value <= high:
         raise base.Refused(field)
-    ceiling = COEFFICIENT_CEILING if field == "coefficient" else RAW_CEILING
+    ceiling = {"magnitude": RAW_CEILING, "saturation": SATURATION_CEILING,
+               "coefficient": COEFFICIENT_CEILING}[field]
     if abs(value) > ceiling:
         raise base.Refused(field)
     return value
@@ -625,6 +659,31 @@ class MozaBase(base.Base):
             out[key] = raw[key]
         return out
 
+    def torque(self):
+        """(x, y): the motor's output torque now, as the SDK hands it back (FULL_TORQUE at 100 % of
+        the base's torque), read with SDK parameters 95 and 96 through `Sdk.read`: a read, never a
+        write (R1). Their ids are looked up by name at the first call (BenchBase's at its open). The
+        service never calls it (plan 4.6 A: B2b's `--effects` reads it). BaseFault when the SDK does
+        not give the parameters."""
+        if self.handle is None:
+            raise base.BaseUnavailable("not open")
+        for key, name in TORQUE_PARAMETERS:
+            if key not in self.ids:
+                try:
+                    self.ids[key] = self.sdk.parameter_id(self.handle, name)
+                except SdkCallError:
+                    self.ids[key] = None
+        ids = [self.ids.get(key) for key, _ in TORQUE_PARAMETERS]
+        if None in ids:
+            raise base.BaseFault("torque not readable")
+        out = []
+        for pid in ids:
+            value = self.sdk.read(self.handle, pid)
+            if not _number(value):
+                raise base.BaseFault("torque not readable")
+            out.append(float(value))
+        return tuple(out)
+
     # -- the effect commands (stage M2) ---------------------------------------------------------
 
     def _send(self, command_id, values, wait=False):
@@ -669,9 +728,13 @@ class MozaBase(base.Base):
         self._send(CMD_OPERATION, [slot, OP_START])
 
     def _units_gate(self):
-        """R42: the service's effects wait for the bench's confirmation of the units."""
-        if UNITS_CONFIRMED is None:
-            raise UnitsUnconfirmed("units not confirmed by the bench")
+        """R42, R45: the service's effects wait for the bench's confirmation of the units, made at
+        the present full scale and raw ceiling."""
+        u = UNITS_CONFIRMED
+        if not (isinstance(u, dict) and isinstance(u.get("stamp"), str) and u["stamp"].strip()
+                and _same(u.get("full_scale"), FULL_SCALE.get("magnitude"))
+                and _same(u.get("raw_ceiling"), RAW_CEILING)):
+            raise UnitsUnconfirmed("units not confirmed by the bench at this ceiling")
 
     def periodic(self, slot, wave, axis, magnitude, period_ms, duration_ms):
         base.check_command("periodic", slot, axis, magnitude, period_ms, duration_ms, wave=wave)
@@ -757,11 +820,11 @@ def check_constant(slot, axis, magnitude, duration_ms):
 
 class BenchBase(MozaBase):
     """MozaBase with what the bench needs to measure the stick and no service may play (R4): a
-    constant push, a damper, and the motor's torque reading. Only `bench.py` names this class (a
-    text test holds it). The push and the damper pass the same refusals as every other command
-    (`base.check_command`) and the same conversion and raw ceiling (`raw`). It is not held by
-    UNITS_CONFIRMED (R42): the bench has its own gate, its `scale` step (R43). Its `info()` also
-    reads BENCH_PARAMETERS."""
+    constant push and a damper (the torque reading is MozaBase's; its ids are looked up here at the
+    open). Only `bench.py` names this class (a text test holds it). The push and the damper pass the
+    same refusals as every other command (`base.check_command`) and the same conversion and raw
+    ceilings (`raw`). It is not held by UNITS_CONFIRMED (R42): the bench has its own gate, its
+    `scale` step (R43, R46). Its `info()` also reads BENCH_PARAMETERS."""
 
     READ = READ_PARAMETERS + BENCH_PARAMETERS
 
@@ -778,23 +841,6 @@ class BenchBase(MozaBase):
 
     def _units_gate(self):
         """The bench sends whatever UNITS_CONFIRMED holds (its `scale` step is its gate)."""
-
-    def torque(self):
-        """(x, y): the motor's output torque now, as the SDK hands it back (full torque 1.694 in
-        size), read with SDK parameters 95 and 96 through `Sdk.read`: a read, never a write (R1).
-        BaseFault when the SDK does not give the parameters."""
-        if self.handle is None:
-            raise base.BaseUnavailable("not open")
-        ids = [self.ids.get(key) for key, _ in TORQUE_PARAMETERS]
-        if None in ids:
-            raise base.BaseFault("torque not readable")
-        out = []
-        for pid in ids:
-            value = self.sdk.read(self.handle, pid)
-            if not _number(value):
-                raise base.BaseFault("torque not readable")
-            out.append(float(value))
-        return tuple(out)
 
     def constant(self, slot, axis, magnitude, duration_ms):
         """A constant push on one axis; the sign of `magnitude` is its direction."""

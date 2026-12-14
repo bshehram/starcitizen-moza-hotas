@@ -247,7 +247,7 @@ class Stiffness(unittest.TestCase):
         for c in got:
             slot, axis, coefficient, saturation, duration = c.args
             self.assertEqual(axis, {7: "x", 8: "y"}[slot])
-            self.assertEqual((saturation, duration), (effects.STIFF_SATURATION_PCT,
+            self.assertEqual((saturation, duration), (limits.SPRING_CAP_PCT,
                                                       limits.MAX_LIFE_MS))
             self.assertTrue(0 < coefficient <= 100)
         self.assertTrue(all(c.t > 1.0 for c in got))
@@ -308,6 +308,37 @@ class SettleWindow(unittest.TestCase):
         self.assertEqual(effects.wanted(inside, a, s), [])
         outside = mk(seq=3, t=limits.SETTLE_S + 0.01, in_vehicle=True, gear="DEPLOYED")
         self.assertEqual([c.effect for c in effects.wanted(outside, inside, s)], ["gear"])
+
+
+class RawPin(unittest.TestCase):
+    """Plan 4.7 W2 (brief M2, M): a magnitude's percent became a true percent of full torque and
+    every effect kept the raw value it had. What each effect sends alone on its axis at strength
+    100 and master 100, as the integer moza.raw makes of it, pinned."""
+
+    AFTER = {"boost": 1212, "gear": 1507, "vtol": 1507, "countermeasure": 1802,
+             "touchdown least": 786, "touchdown most": 1999, "buffet most": 1212}
+
+    def test_M_each_effect_keeps_its_raw_value(self):
+        from scffb import moza
+        sent = {"boost": effects.BOOST_PCT, "gear": effects.THUNK_PCT, "vtol": effects.THUNK_PCT,
+                "countermeasure": effects.CM_PCT, "touchdown least": effects.TD_PCT[0],
+                "touchdown most": effects.TD_PCT[1], "buffet most": effects.BUFFET_PCT}
+        self.assertEqual({k: moza.raw("magnitude", v) for k, v in sent.items()}, self.AFTER)
+        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 1000)   # at the cap 25
+
+    def test_W4_the_springs_saturation_follows_the_spring_cap(self):
+        with mock.patch.object(limits, "SPRING_CAP_PCT", 6.0):
+            got = calls(tl.run(fx.turn(1.0, 9.0)), "stiffness", "spring")
+            s, mk, out = effects.State(), tl.model.Inputs, []
+            for i in range(60):                     # the effect itself, not the governor's cap
+                out = effects.stiffness(mk(seq=i, t=i * 0.067, g_force=9.0), s)
+        self.assertTrue(got and out)
+        self.assertEqual({c.args[3] for c in got}, {6.0})
+        self.assertEqual({c.magnitude for c in out}, {6.0})
+
+    def test_M_the_governor_plays_each_alone_unscaled(self):
+        r = tl.run(fx.turn(1.0, 9.0))
+        self.assertEqual({c.args[3] for c in r.base.made("spring")}, {limits.SPRING_CAP_PCT})
 
 
 if __name__ == "__main__":
