@@ -20,20 +20,27 @@ with the base's settings as `info()` reads them.
   while the last push's largest excursion, times the step in share, times `SCALE_GROWTH`, stays
   within 10 % of travel; after the first that would not, the axis's values are squares only (X4).
   After each push the stick gets `RETURN_WAIT_S` to come back (`wait_back`), and how it came back
-  is recorded (`return`); not back fails the step (X1, X2). After each axis's ladder a slow square
-  (period 100 ms, 500 ms) whose movement proves the period, at the lowest share whose push swung the
-  stick `SLOW_MIN_PEAK` of travel, at the cap when none did (X5), with its own return. Its stop
-  rules (the stick 10 % of travel from rest, a torque reading over twice the cap's own, or a next
-  value that would pass either by the last square's reading) end it at once with `stop_all`. Its
-  checks (axis, sign, mean, period, and E under `E_BAND`) fail it; the axis and sign checks read
-  the rows that have a push (X6). It finds E per axis against `moza.FULL_TORQUE` and classifies the
-  scale ("32767", "weaker", "not known"); it never changes a unit. Its result records `cap_pct`,
+  is recorded (`return`); not back fails the step (X1, X2). After each axis's ladder the period
+  proof (plan 4.9 Y1, R49): two squares of 500 ms, asked at 100 and 140 ms, at the highest share
+  whose push did not move the stick (`period_share`), each timed by the motor's torque reading (sign
+  flips of the reading less its rest, outside a dead band of a fifth of the command's reading,
+  `_torque_period`), each written with its trace and its return. Its stop rules (the stick 10 % of
+  travel from rest, a torque reading over twice the cap's own, or a next value that would pass
+  either by the last square's reading) end it at once with `stop_all`. Its checks (axis, sign,
+  mean, E under `E_BAND`; then both periods within a tenth of what was asked on both axes) fail it;
+  the axis and sign checks read the rows that have a push (X6), and a push's largest excursion
+  reads both axes (Y6). It finds E per axis against `moza.FULL_TORQUE` and classifies the scale
+  ("32767", "weaker", "not known"); it never changes a unit. Its result records `cap_pct`,
   `full_scale` and `raw_ceiling` (R46).
+- **`period`** (plan 4.9 Y3, R50; `EXTRA_STEPS`, run only as `--step period`): the period proof
+  alone. It refuses (exit 7, nothing sent, no session start) unless the newest `scale` record has a
+  clean ladder (`ladder_word`) made with the base's `info()` as it is now, then writes a `scale`
+  record that carries that ladder unchanged with the new `period` and `ladder_from`.
 - **The torque reading** (plan 4.6 A): a step that reads torque measures the rest level first
   (`measure_torque_rest`), in its own process, and reads every torque against it; a step that does
   not need torque does not read it (a read takes about 19 ms on the real base and cuts the
   position's sampling from about 600 to about 53 a second).
-- **The gate** (R43, R46): `bench --step X` for any X but `scale` refuses with exit 7, sending
+- **The gate** (R43, R46): `bench --step X` for any X but `scale` and `period` refuses with exit 7, sending
   nothing, unless the newest result file with a `scale` step (in the results folder, of the same
   kind, fake or real) has it passed at the present full scale and raw ceiling and its `info` equals
   the base's `info()` now. A child that would send force (`--child square`) checks the same itself
@@ -128,13 +135,19 @@ SQUARE_PERIOD_MS, SQUARE_MS, SCALE_PUSH_MS = 25, 400, 300
 SQUARE_WINDOW_S = (0.05, 0.35)  # the square torque: reads from 50 to 350 ms after the start
 SCALE_GAP_S, SCALE_BACK = 0.3, 0.01
 SCALE_GROWTH = 1.7         # a largest excursion may grow this much faster than the share (X4)
-SLOW_MIN_PEAK = 0.01       # the slow square plays where a push swung the stick 1 % of travel (X5)
 TORQUE_READS = 20               # the rest level: this many back-to-back reads
 FIRST_TORQUE_S = 0.005
 AXIS_RATIO = 3
 SCALE_MEAN = 0.005              # a square's mean displacement within 0.5 % of travel of rest
-SLOW_PERIOD_MS, SLOW_MS = 100, limits.MAX_LIFE_MS     # the slow square that proves the period
-PERIOD_PP, PERIOD_RANGE_MS = 0.004, (90, 110)
+# The period, proved on the torque reading with the stick still (plan 4.9 Y1, R49): per axis two
+# squares of SLOW_MS at PERIOD_ASKED_MS, at the highest ladder value whose push did not move the stick.
+PERIOD_ASKED_MS = (100, 140)
+SLOW_MS = limits.MAX_LIFE_MS    # each period square's length
+PERIOD_TOL = 0.10               # a period passes within a tenth of what was asked
+PERIOD_DEAD = 0.2               # the dead band: a fifth of the command's own reading, each side
+PERIOD_MIN_FLIPS = 5
+PERIOD_STILL = 0.0005           # a push "did not move the stick": its peak under half an HID step
+EXTRA_STEPS = ("period",)       # run only by name, never by a bench with no --step (plan 4.9 Y3)
 E_NOISE_TIMES, E_MIN_VALUES, E_MIN_READS, E_AXES_APART, E_TOP = 5, 4, 8, 0.25, 4
 E_BAND = (26000, 38000)         # "32767" inside it on both axes; under it fails the step (R44)
 STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
@@ -234,6 +247,44 @@ def gate_word(step, info):
     return None
 
 
+def ladder_word(step):
+    """Plan 4.9 Y3, R50: None when a scale record's ladder can be carried forward by `period`,
+    else why not, in fixed words, checked in this order: the ceiling, the outcome (passed, or
+    failed on a "period:" rule only), every push back, and the ladder's checks worked out again
+    from the record (`_scale_checks` on a copy, with the record's own torque noise) with `found`
+    "32767". Reads only; the record is not changed."""
+    import copy
+    from .moza import FULL_SCALE, RAW_CEILING
+    if step.get("full_scale") != FULL_SCALE.get("magnitude") or \
+            step.get("raw_ceiling") != RAW_CEILING or step.get("cap_pct") != cap():
+        return "the newest scale step was made at another ceiling"
+    rule = step.get("failed_rule")
+    if step.get("passed") is not True and not (isinstance(rule, str) and rule.startswith("period:")):
+        return "the newest scale step failed on its ladder"
+    rows = step.get("values")
+    if not isinstance(rows, list) or not all(isinstance(v, dict) for v in rows):
+        return "the newest scale step's ladder does not check: its values do not read"
+    if any(v.get("push") is not None and v.get("back") is not True for v in rows):
+        return "a push of the newest scale step did not come back"
+    again = copy.deepcopy(step)
+    try:
+        why = _scale_checks(again, (again.get("rest") or {}).get("torque_noise") or 0.0)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        why = "its values do not read"
+    if why is None and again.get("found") != "32767":
+        why = "found %s" % again.get("found")
+    return None if why is None else "the newest scale step's ladder does not check: %s" % why
+
+
+def period_share(rows):
+    """Plan 4.9 Y1: of one axis's ladder rows, the highest share whose push was sent and did not
+    move the stick (its peak under PERIOD_STILL, on either axis; a push with no peak is not taken as
+    still); else the rows' lowest share."""
+    still = [v["share"] for v in rows if v.get("push") is not None
+             and isinstance(v["push"].get("peak"), (int, float)) and v["push"]["peak"] < PERIOD_STILL]
+    return max(still) if still else min(v["share"] for v in rows)
+
+
 # -- the stand-ins for --fake ---------------------------------------------------------------------
 
 class SimClock:
@@ -252,6 +303,8 @@ class FakeBenchBase(base.FakeBase):
     moza.BenchBase. The torque: a push or a square of p % reads p / 100 x moza.FULL_TORQUE on its
     axis while it is live (raw / 4 counts, as the real base reads; so --fake finds the scale
     "32767"), on top of a rest level (`rest_level`, which a step must measure) and a little noise.
+    A test may make each read cost `read_s` on the simulated clock (the value is taken at the read's
+    end) and play a periodic's reading at another period (`period_map`, plan 4.9 AE).
     With `lock`, open() holds that file
     exclusively (a second holder is BaseUnavailable, as plan F8 says a second SDK program is); with
     `trace`, every effect's end is appended to it (the kill step)."""
@@ -261,6 +314,8 @@ class FakeBenchBase(base.FakeBase):
         self._lock, self._trace, self._lock_fd = lock, trace, None
         self.rest_level = {"x": -0.008, "y": 0.0045}     # as the real base's wander (plan 4.6)
         self.torque_factor = 1.0                          # a test: more or less torque per raw unit
+        self.read_s = 0.0           # a test: what one torque() call costs on the simulated clock
+        self.period_map = lambda period_ms: period_ms     # a test: the period a reading plays at
 
     def open(self):
         if self._lock is not None and self._lock_fd is None:
@@ -311,16 +366,18 @@ class FakeBenchBase(base.FakeBase):
 
     def torque(self):
         from .moza import FULL_TORQUE
-        t = self.clock()
         if not self.opened:
             raise base.BaseUnavailable("closed")
+        if self.read_s:                     # the read takes its time (the real one about 17 ms)
+            self.clock.sleep(self.read_s)
+        t = self.clock()
         out = dict(self.rest_level)
         for e in self.live(t).values():
             size = e.magnitude / 100.0 * FULL_TORQUE * self.torque_factor
             if e.kind == "constant":
                 out[e.axis] += size
             elif e.kind == "periodic":
-                phase = math.sin(2 * math.pi * (t - e.start) / (e.period_ms / 1000.0))
+                phase = math.sin(2 * math.pi * (t - e.start) / (self.period_map(e.period_ms) / 1000.0))
                 out[e.axis] += (size if phase >= 0 else -size) if e.wave == "square" else size * phase
         n = 0.0005 * math.sin(t * 7333.0)
         return out["x"] + n, out["y"] - n
@@ -720,7 +777,8 @@ class Bench:
         first = next((r[k] for r in reads if r[0] >= t0 + FIRST_TORQUE_S), None)
         return {"end": _r(sum(d[i] for i in tail) / len(tail)) if tail else None,
                 "other": _r(sum(e[i] for i in tail) / len(tail)) if tail else None,
-                "peak": _r(max(abs(v) for v in d)) if d else None,
+                # the largest distance from rest on either axis, as a square's (plan 4.9 Y6)
+                "peak": _r(max(max(abs(a), abs(b)) for a, b in zip(d, e))) if d else None,
                 "torque": _r(_median([abs(r[k] - self.torque_rest[axis]) for r in late])),
                 "torque_other": _r(_median([abs(r[ko] - self.torque_rest[other]) for r in late])),
                 "first_torque": _r(first),
@@ -734,29 +792,15 @@ class Bench:
         b = self.open()
         out = {"passed": False, "failed_rule": None, "info": b.info(), "cap_pct": cap(),
                "full_scale": FULL_SCALE["magnitude"], "raw_ceiling": RAW_CEILING,
-               "stop_torque": _r(scale_stop_torque()), "values": [], "slow": {}}
+               "stop_torque": _r(scale_stop_torque()), "values": [], "period": {}}
 
         def fail(rule):
             out["failed_rule"] = rule
             out["failed"] = [rule]
             return out
-        rest0 = self.rest(REST_S)
-        trest = self.measure_torque_rest()
-        noise = trest["noise"]
-        self.start_ffb()
-        info1 = b.info()
-        rest1 = self.rest(0.5)
-        out["rest"] = {"y": _r(rest0["y"]), "x": _r(rest0["x"]),
-                       "noise": _r(max(_pp_rest(rest0, "x"), _pp_rest(rest0, "y"))),
-                       "torque_noise": _r(noise),
-                       "torque_mean": {k: _r(trest[k]) for k in ("x", "y")},
-                       "torque_reads_per_s": trest["reads_per_s"],
-                       "hid_rate_hz": rest0["rate_hz"]}
-        out["info_after_start"] = info1
-        if info1 != out["info"]:
-            return fail("opening: a parameter of info() moved at the session start")
-        if max(abs(rest1["x"] - rest0["x"]), abs(rest1["y"] - rest0["y"])) > SCALE_BACK:
-            return fail("opening: the rest position moved more than 1 % of travel")
+        out["rest"], out["info_after_start"], noise, why = self._scale_opening(b, out["info"])
+        if why:
+            return fail(why)
         line = (SCALE_STOP_TRAVEL, scale_stop_torque())
         where = None
         stop = round(SCALE_STOP_TRAVEL * 100)
@@ -808,21 +852,128 @@ class Bench:
                     if pu is not None:
                         last_push = {"share": share, "peak": pu["peak"] or 0}
                 rows = [v for v in out["values"] if v["axis"] == axis]
-                slow_share = next((v["share"] for v in rows if v["push"] is not None
-                                   and (v["push"]["peak"] or 0) >= SLOW_MIN_PEAK), 1.0)
-                where = "%s, the slow square at %s of the cap" % (axis, slow_share)
-                out["slow"][axis] = slow = self._slow_square(axis, line, slow_share)
-                self.say("scale: %s slow square at %s of the cap: pp %.2f %% of travel, period %s ms%s"
-                         % (axis, slow_share, 100 * (slow["pp"] or 0), slow["period_ms"],
-                            _back_words(slow["return"])))
-                if not slow["return"]["back"]:
-                    return fail(_not_back(slow["return"], where))
+                why = self._period_proof(axis, rows, line, out["period"])     # plan 4.9 Y1
+                if why:
+                    return fail(why)
         except ScaleLine as e:
             self.stop_all()
             return fail("stop: %s, %s" % (e, where))
         except NotStill as e:
             return fail("%s, before %s" % (e, where))
         why = _scale_checks(out, noise)
+        period_why = _period_checks(out)        # run either way: it writes period_ms
+        why = why or period_why
+        if why:
+            return fail(why)
+        out["passed"] = True
+        return out
+
+    def _scale_opening(self, b, info):
+        """The opening of `scale` and `period` (plan 4.9 AC 3): the rest, the torque reading's rest
+        level, the FFB session's start, info() again and half a second's rest. (rest record, info()
+        after the start, torque noise, the first failing "opening:" rule's words or None)."""
+        rest0 = self.rest(REST_S)
+        trest = self.measure_torque_rest()
+        noise = trest["noise"]
+        self.start_ffb()
+        info1 = b.info()
+        rest1 = self.rest(0.5)
+        rest = {"y": _r(rest0["y"]), "x": _r(rest0["x"]),
+                "noise": _r(max(_pp_rest(rest0, "x"), _pp_rest(rest0, "y"))),
+                "torque_noise": _r(noise),
+                "torque_mean": {k: _r(trest[k]) for k in ("x", "y")},
+                "torque_reads_per_s": trest["reads_per_s"],
+                "hid_rate_hz": rest0["rate_hz"]}
+        why = None
+        if info1 != info:
+            why = "opening: a parameter of info() moved at the session start"
+        elif max(abs(rest1["x"] - rest0["x"]), abs(rest1["y"] - rest0["y"])) > SCALE_BACK:
+            why = "opening: the rest position moved more than 1 % of travel"
+        return rest, info1, noise, why
+
+    def _period_proof(self, axis, rows, line, into):
+        """Plan 4.9 Y1, Y2 (R49): on `axis`, a square of SLOW_MS at each period of PERIOD_ASKED_MS,
+        at `period_share(rows)` of the cap, from a still stick, measured with torque reads under
+        the scale step's `line`, each followed by its return (R47). The axis's record goes into
+        `into[axis]` before the first play, and each play into its `plays` as it ends. Returns the
+        words that fail the step (a stop, a stick not still, a return not back) or None. A stop
+        sends stop_all at once."""
+        from .moza import FULL_TORQUE, raw
+        share = period_share(rows)
+        pct = at(share)
+        dead = PERIOD_DEAD * pct / 100.0 * FULL_TORQUE
+        k = 1 if axis == "x" else 2
+        into[axis] = rec = {"share": share, "pct": pct, "raw": raw("magnitude", pct), "dead": _r(dead),
+                            "plays": []}
+        for asked in PERIOD_ASKED_MS:
+            where = "%s, the period square at %d ms" % (axis, asked)
+            try:
+                self.wait_still()
+                t0 = self.clock()
+                self.periodic(SLOT_B, "square", axis, pct, asked, SLOW_MS)
+                samples, reads = self.measure(SLOW_MS / 1000.0, torque=True, line=line)
+            except ScaleLine as e:
+                self.stop_all()
+                return "stop: %s, %s" % (e, where)
+            except NotStill as e:
+                return "%s, before %s" % (e, where)
+            play = self._square_summary(t0, samples, reads, axis)
+            trace = [[round((r[0] - t0) * 1000, 1), _r(r[k] - self.torque_rest[axis])] for r in reads]
+            period, flips = _torque_period([(ms / 1000.0, v) for ms, v in trace], dead)
+            play = {"asked_ms": asked, "period_ms": period, "flips": flips, "reads": len(reads),
+                    "pp": play["pp"], "mean": play["mean"], "pp_other": play["pp_other"],
+                    "peak": play["peak"], "max_torque": play["max_torque"], "trace": trace,
+                    "stick": [[round((s[0] - t0) * 1000, 1), _r(v)]
+                              for s, v in zip(samples, self.disp(samples, axis))]}
+            play["return"] = self._return(axis, self.clock())
+            rec["plays"].append(play)
+            if not play["return"]["back"]:
+                return _not_back(play["return"], where)
+        self.say("scale: %s period squares at %s of the cap: %s" % (axis, share, ", ".join(
+            "%s ms (%d asked)" % ("none" if p["period_ms"] is None else p["period_ms"], p["asked_ms"])
+            for p in rec["plays"])))
+        return None
+
+    def step_period(self):
+        """Plan 4.9 Y3 (R50): the period proof alone, carrying the newest scale record's ladder.
+        Refuses (GateRefused: nothing sent, no session start) unless that ladder is clean
+        (`ladder_word`) and its `info` is the base's `info()` now; then the opening of `scale`, the
+        period squares on each axis at that ladder's period share, and a scale record: the old one
+        as it was (without `slow`, `period`, `period_ms`, `failed`), the new `period`, `ladder_from`
+        the old file's name and `period_rest` this run's rest. Not in STEPS."""
+        import copy
+        found = newest_scale(self.out.parent, self.fake, exclude=self.out)
+        if found is None:
+            raise GateRefused("no scale step on record (run --step scale first)")
+        path, old = found
+        why = ladder_word(old)
+        if why is not None:
+            raise GateRefused("%s (%s)" % (why, path.name))
+        b = self.open()
+        if old.get("info") != b.info():
+            raise GateRefused("the base's settings differ from the newest scale step's (%s)"
+                              % path.name)
+        self.say("period: the ladder of %s, made at %s %% of torque, is carried" % (path.name,
+                                                                                    old["cap_pct"]))
+        out = copy.deepcopy(old)
+        for key in ("slow", "period", "period_ms", "failed"):
+            out.pop(key, None)
+        out.update({"passed": False, "failed_rule": None, "ladder_from": path.name, "period": {}})
+
+        def fail(rule):
+            out["failed_rule"] = rule
+            out["failed"] = [rule]
+            return out
+        out["period_rest"], _, _, why = self._scale_opening(b, old["info"])
+        if why:
+            return fail(why)
+        line = (SCALE_STOP_TRAVEL, scale_stop_torque())
+        for axis in SCALE_AXES:
+            why = self._period_proof(axis, [v for v in old["values"] if v["axis"] == axis], line,
+                                     out["period"])
+            if why:
+                return fail(why)
+        why = _period_checks(out)
         if why:
             return fail(why)
         out["passed"] = True
@@ -844,25 +995,6 @@ class Bench:
             row["return"] = self._return(axis, self.clock())
             row["back"] = row["return"]["back"]
         return row
-
-    def _slow_square(self, axis, line, share=1.0):
-        """Plan 4.6 B, 4.8 X5: a square at `share` of the cap, period SLOW_PERIOD_MS, for SLOW_MS,
-        from a still stick, measured without torque reads (the travel line holds), then its return
-        (X2). Its period is `_period_ms` over the whole play."""
-        from .moza import raw
-        self.wait_still()
-        t0 = self.clock()
-        self.periodic(SLOT_B, "square", axis, at(share), SLOW_PERIOD_MS, SLOW_MS)
-        samples, _ = self.measure(SLOW_MS / 1000.0, line=line)
-        ret = self._return(axis, self.clock())
-        other = "x" if axis == "y" else "y"
-        d, e = self.disp(samples, axis), self.disp(samples, other)
-        return {"share": share, "pct": at(share), "raw": raw("magnitude", at(share)),
-                "pp": _r(max(d) - min(d)) if d else None, "mean": _r(sum(d) / len(d)) if d else None,
-                "pp_other": _r(max(e) - min(e)) if e else None, "samples": len(samples),
-                "period_ms": _period_ms([(s[0], v) for s, v in zip(samples, d)
-                                         if s[0] <= t0 + SLOW_MS / 1000.0]),
-                "return": ret}
 
     def _square_summary(self, t0, samples, reads, axis):
         other = "x" if axis == "y" else "y"
@@ -1168,7 +1300,7 @@ class Bench:
     def run(self, steps):
         try:
             for name in steps:
-                if name != "scale" and self.scale is None:
+                if name not in ("scale", "period") and self.scale is None:   # period: its own
                     self.gate(name)
                 if name in NO_SDK_STEPS:
                     self.close()
@@ -1181,14 +1313,15 @@ class Bench:
                         continue
                     if self.center is None:
                         self.rest()
-                elif self.center is None and name not in ("smoke", "scale"):
+                elif self.center is None and name not in ("smoke", "scale", "period"):
                     self.open()
                     self.rest()
-                self.result["steps"][name] = step = getattr(self, "step_" + name)()
+                key = "scale" if name == "period" else name     # period writes a scale record
+                self.result["steps"][key] = step = getattr(self, "step_" + name)()
                 self.write()
-                if name == "scale" and step.get("passed"):
+                if key == "scale" and step.get("passed"):
                     self.scale, self.gate_file = step, self.out
-                self.report(name)
+                self.report(key)
                 if step.get("failed"):
                     raise BenchStop("%s failed" % name)
             return EXIT_OK
@@ -1234,8 +1367,11 @@ class Bench:
         r = self.result["steps"][name]
         if name == "scale":
             if r.get("passed"):
-                self.say("scale: passed, found %s, E y %s x %s" % (r.get("found"), r["E"]["y"],
-                                                                  r["E"]["x"]))
+                pm = r.get("period_ms") or {}
+                self.say("scale: passed, found %s, E y %s x %s, period y %s x %s ms%s"
+                         % (r.get("found"), r["E"]["y"], r["E"]["x"], pm.get("y"), pm.get("x"),
+                            ", the ladder from %s" % r["ladder_from"] if r.get("ladder_from")
+                            else ""))
             else:
                 self.say("scale: FAILED %s" % r.get("failed_rule"))
             return
@@ -1284,22 +1420,55 @@ def _smoke_agree(settled):
     return all(abs(p - first) <= max(SMOKE_SPREAD * first, SMOKE_FLOOR) for p in settled[1:])
 
 
-def _period_ms(points):
-    """The median time, in ms, between upward crossings of the mean of [(t, v)], with a
-    hysteresis of a quarter of the peak to peak (the HID's 0.1 % steps); None below 3 crossings."""
-    if len(points) < 4:
-        return None
-    vals = [v for _, v in points]
-    m, h = sum(vals) / len(vals), (max(vals) - min(vals)) / 4.0
-    armed, ups = False, []
-    for (t0, v0), (t1, v1) in zip(points, points[1:]):
-        if v1 < m - h:
-            armed = True
-        elif armed and v0 < m <= v1:
-            ups.append(t0 + (t1 - t0) * (m - v0) / (v1 - v0))
-            armed = False
-    gaps = [b - a for a, b in zip(ups, ups[1:])]
-    return round(1000 * statistics.median(gaps), 1) if len(gaps) >= 2 else None
+def _torque_flips(points, dead):
+    """Plan 4.9 AB: the times of the sign flips of [(t seconds, reading minus rest)], in time order.
+    A point's side is +1 over `dead`, -1 under `-dead`, else none (it changes nothing). The first
+    side only sets the state (the square's start is not a flip); each later change of side is a
+    flip, timed at the middle between its point and the point before it, whatever that one's side."""
+    state, before, flips = None, None, []
+    for t, v in points:
+        side = 1 if v > dead else (-1 if v < -dead else None)
+        if side is not None and side != state:
+            if state is not None:
+                flips.append((before + t) / 2.0)
+            state = side
+        before = t
+    return flips
+
+
+def _torque_period(points, dead):
+    """Plan 4.9 AB (R49): (period ms or None, flips) of a square's torque reading: twice the span
+    from the first flip to the last over the flips less one, to 0.1 ms; None under PERIOD_MIN_FLIPS
+    flips. The span, never a single gap: with a read every 19 ms one gap at 100 ms is 38 or 57 ms."""
+    flips = _torque_flips(points, dead)
+    if len(flips) < PERIOD_MIN_FLIPS:
+        return None, len(flips)
+    return round(2000 * (flips[-1] - flips[0]) / (len(flips) - 1), 1), len(flips)
+
+
+def _period_checks(out):
+    """Plan 4.9 AB (R49): `out["period_ms"]` per axis (the first square's period, or "not
+    measured"), and the first failing rule's words over the axes in SCALE_AXES order and each
+    axis's plays in order, or None: no period, a period outside a tenth of what was asked, the
+    stick's mean beyond SCALE_MEAN. A play that is missing counts as one with no period."""
+    out["period_ms"], why = {}, None
+    for axis in SCALE_AXES:
+        plays = {p.get("asked_ms"): p for p in ((out.get("period") or {}).get(axis) or {})
+                 .get("plays", [])}
+        first = plays.get(PERIOD_ASKED_MS[0]) or {}
+        out["period_ms"][axis] = "not measured" if first.get("period_ms") is None \
+            else first["period_ms"]
+        for asked in PERIOD_ASKED_MS:
+            p = plays.get(asked) or {}
+            period = p.get("period_ms")
+            if period is None:
+                why = why or "period: none measured on %s, %d asked (%d flips)" % (
+                    axis, asked, p.get("flips") or 0)
+            elif not asked * (1 - PERIOD_TOL) <= period <= asked * (1 + PERIOD_TOL):
+                why = why or "period: %s ms on %s, %d asked" % (period, axis, asked)
+            elif abs(p.get("mean") or 0) > SCALE_MEAN:
+                why = why or "mean: the period square leaned on %s" % axis
+    return why
 
 
 def _equivalent_push(curve, disp_pct):
@@ -1337,13 +1506,13 @@ def _scale_e(rows, noise):
 
 
 def _scale_checks(out, noise):
-    """The end checks of the scale step (axis, sign, mean, period, E under the band), and E,
-    `found`, `share_at_cap` and `strength_scales_sdk` written into `out`. The first failing
-    check's words, or None."""
+    """The end checks of the scale step's ladder (the cap reached, axis, sign, the squares' means,
+    E under the band), and E, `found`, `share_at_cap` and `strength_scales_sdk` written into `out`.
+    The first failing check's words, or None. The period is `_period_checks`' (plan 4.9 AB)."""
     from .moza import FULL_SCALE, FULL_TORQUE
     vals = out["values"]
     by = {a: [v for v in vals if v["axis"] == a] for a in SCALE_AXES}
-    out["push_positive_moves"], out["first_moving_pct"], out["period_ms"] = {}, {}, {}
+    out["push_positive_moves"], out["first_moving_pct"] = {}, {}
     out["E"], out["E_note"], out["share_at_cap"] = {}, {}, {}
     why = None
     for axis in SCALE_AXES:
@@ -1376,17 +1545,6 @@ def _scale_checks(out, noise):
         bad = [r["pct"] for r in rows if abs(r["square"]["mean"] or 0) > SCALE_MEAN]
         if bad:
             why = why or "mean: the square leaned on %s at %s %%" % (axis, bad[0])
-        slow = out.get("slow", {}).get(axis) or {}
-        period = slow.get("period_ms")
-        out["period_ms"][axis] = "not measured" if period is None else period
-        if (slow.get("pp") or 0) < PERIOD_PP:
-            why = why or "period: the slow square does not move %s" % axis
-        elif period is None or not PERIOD_RANGE_MS[0] <= period <= PERIOD_RANGE_MS[1]:
-            why = why or ("period: none measured on %s, %d asked" % (axis, SLOW_PERIOD_MS)
-                          if period is None else
-                          "period: %s ms on %s, %d asked" % (period, axis, SLOW_PERIOD_MS))
-        elif abs(slow.get("mean") or 0) > SCALE_MEAN:
-            why = why or "mean: the slow square leaned on %s" % axis
         out["E"][axis], out["E_note"][axis] = _scale_e(rows, noise)
     for axis in SCALE_AXES:
         e_axis = out["E"][axis]
@@ -1491,7 +1649,7 @@ def _real_base():
 
 def register(subparsers):
     p = subparsers.add_parser("bench", help="the hands-off bench runs")
-    p.add_argument("--step", choices=STEPS)
+    p.add_argument("--step", choices=STEPS + EXTRA_STEPS)
     p.add_argument("--fake", action="store_true", help="FakeBase and a simulated stick (tests)")
     p.add_argument("--out", help="the results file (default ffb/data/bench/bench-<stamp>.json)")
     p.add_argument("--child", choices=("square", "hold", "open"), help="(internal) hold the base")

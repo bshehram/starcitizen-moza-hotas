@@ -2,9 +2,10 @@
 
 What the hands-off bench measures on the AB6, and the units it sends in. Device readings only.
 
-**State on 2026-12-13, 4:30 PM: the bench re-cut for the torque reading and written in shares of the
-cap (plan §4.6, §4.7); built and tested on the stand-ins; the re-cut bench has not run on the
-base.** The cap is the user's answer to N2 (about 3:56 PM): 25 % of the base's full torque, raw
+**State on 2026-12-13, 5:45 PM: the bench re-cut for the torque reading and written in shares of the
+cap (plan §4.6, §4.7); `scale` has run on the base twice at the 25 % cap (4:29 and 5:07 PM, under
+*Results*), and failed both times; the period is now proved on the torque reading, with a step
+`period` of its own (plan §4.9), built and tested on the stand-ins, not yet run on the base.** The cap is the user's answer to N2 (about 3:56 PM): 25 % of the base's full torque, raw
 8,192. `moza.UNITS_CONFIRMED` is `None`, so the service's `MozaBase` sends no effect (R42, R45). It
 is set only from a passed real `scale` of the re-cut bench at this ceiling, with a period on both
 axes and `found` "32767", quoted under *Results* below.
@@ -82,12 +83,28 @@ centering on at 20 with a zone of 10, mode 2 integrated), nothing touches the st
    each return takes as long as the stick needs, up to 3 s). One line per value and axis, y first,
    then x: `scale: y raw 328 (1.0 %): square pp 0.00 % mean +0.00 %, push +0.00 % of travel, torque
    0.0082 (1.0 % of full), back in 120 ms` (`no push` and no return for a value whose push is not
-   sent, `not back` when the stick did not come back); after each axis's ladder `scale: y slow square
-   at 0.3 of the cap: pp ... % of travel, period ... ms, back in ... ms`; at the end `scale: passed,
-   found 32767, E y ... x ...` (found is `32767`, `weaker` or `not known`) or `scale: FAILED <the
-   rule>`, then `bench: done` or `bench: stopped: ...` with the result file's name. Exit 0 passed, 1
-   failed. After a passed `scale` at the 25 % cap no other step runs until an Architect has read its
-   `return` records (plan §4.8 X8): the later steps' waits were cut before the returns were seen.
+   sent, `not back` when the stick did not come back); after each axis's ladder `scale: y period
+   squares at 0.09 of the cap: 99.8 ms (100 asked), 139.3 ms (140 asked)` (`none` for a square with
+   no period); at the end `scale: passed, found 32767, E y ... x ..., period y ... x ... ms` (found
+   is `32767`, `weaker` or `not known`) or `scale: FAILED <the rule>`, then `bench: done` or
+   `bench: stopped: ...` with the result file's name. Exit 0 passed, 1 failed. After a passed
+   `scale` at the 25 % cap no other step runs until an Architect has read its `return` records
+   (plan §4.8 X8, §4.9 Y5): the later steps' waits were cut before the returns were seen.
+   **`python ffb/scffb.py bench --step period`** (plan §4.9 Y3, R50) runs the period proof alone,
+   about ten seconds: four half-second buzzes, two on each axis, at the period share of the newest
+   `scale` record (0.09 of the cap at 5:07 PM: 2.25 % of torque, raw 737), which should not move the
+   stick. It carries that record's ladder forward: it refuses (exit 7, `bench: refused: ...`, having
+   sent nothing and not started the FFB session) unless the newest result with a `scale` step, of
+   the same kind, passed or failed on a `period:` rule alone, was made at the present full scale,
+   raw ceiling and cap, has every push back, and its ladder checks hold when worked out again from
+   the file with `found` "32767" (`ladder_word`), and its `info` equals the base's `info()` now.
+   Then it writes a new `scale` record: the old one as it was (its `values`, `E`, `found`, `rest`,
+   `info` unchanged; no `slow`), the new `period`, `ladder_from` (the old file's name) and
+   `period_rest` (this run's rest). Its lines: `period: the ladder of <file>, made at 25.0 % of torque,
+   is carried`, the two `scale: <axis> period squares ...`, then `scale: passed, ..., the ladder from
+   <file>` or `scale: FAILED <the rule>`. Exit 0 passed, 1 failed, 7 refused. It is not part of a
+   `bench` with no `--step`; a passed one is the newest passed `scale` record, so the other steps'
+   gate reads it.
 2. `python ffb/scffb.py bench`, every step in order, `scale` again first, about 4 minutes. One line a
    step (`<step>: ok {...}` or `FAILED`), then `bench: done, results in bench-<stamp>.json` (in
    `ffb/data/bench/`). It ends at the first failed step.
@@ -109,8 +126,9 @@ torque taken as 4.2 N·m and the hand 0.15 m above the pivot, both `[verify]`): 
 one and a half to raw 8,192, each followed by a push of the same size while the pushes are predicted
 to stay inside a tenth of the stick's travel (at the 25 % cap by the 4:29 PM run: pushes up to raw
 5,407, which moved the stick 5.1 % of travel at its peak, and none at raw 8,192); after each push a
-wait of up to 3 s for the stick to come home; then, per axis, half a second of a slow back and forth
-(100 ms) at the smallest push that swung the stick 1 % (raw 2,458 by the same run). It stops itself
+wait of up to 3 s for the stick to come home; then, per axis, two half-second buzzes (100 and 140 ms)
+at the largest push that did not move the stick (raw 737 by the 5:07 PM run), timed by the torque
+reading, which should not move it either. It stops itself
 if the stick moves more than a tenth of its travel or the torque reads over 0.41 (twice the cap's own
 reading, half of full torque), and before a value that would pass either by the last square's
 reading. In the full bench: buzzes and taps up to the cap, a 40 Hz buzz of half a second
@@ -129,7 +147,7 @@ does not read it, so the stick is sampled at the HID's full rate (about 600 a se
 
 | Step | Plays | Records | Fails when |
 | --- | --- | --- | --- |
-| scale | per axis (y, x) and value (shares 0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0, each at most 1.55 times the last): a square, 25 ms period, 400 ms, read by the torque; then a push, 300 ms, and its return, while pushes are sent (below); after each axis's ladder a square at the slow square's share (below), period 100 ms, 500 ms, no torque reads, and its return | `cap_pct`, `full_scale`, `raw_ceiling`, `stop_torque`; `info()` before and after the session start; the rest center and noise and the torque's rest; per value its share, percent and raw, the square's peak to peak and mean (both axes), `peak` (its largest distance from rest, either axis), its torque (the median size of the reading less the rest, 50 to 350 ms) and `max_dev` (the largest such size), the push's end (the mean of its last 50 ms), peak and first torque, `back` and `return`; for a value with no push, `push`, `back` and `return` null and `push_skipped` (why); the slow squares (`slow`: share, percent, raw, peak to peak, mean, period, `return`); E, `found`, `share_at_cap`, `strength_scales_sdk`, `push_positive_moves`, `period_ms`, `first_moving_pct` | a stop rule, the stick not back within 1 % of travel in 3 s after a push or a slow square (R47), and the end checks: *axis* (the push at the highest share that has one moved its axis at least 3 times the other; when it moved neither 0.5 %, or no value has a push, the cap's square torque did; neither: "no response"), *sign* (one sign of push per axis, over the values with a push), *mean* (every square within 0.5 % of rest), *period* (the slow square moves at least 0.4 % of travel, and its period is 90 to 110 ms), *E* (under 26,000 on an axis: "more torque per raw unit than the scale says", R44) |
+| scale | per axis (y, x) and value (shares 0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0, each at most 1.55 times the last): a square, 25 ms period, 400 ms, read by the torque; then a push, 300 ms, and its return, while pushes are sent (below); after each axis's ladder the period proof (below): two squares at the period share, 100 and 140 ms asked, 500 ms each, read by the torque, each with its return | `cap_pct`, `full_scale`, `raw_ceiling`, `stop_torque`; `info()` before and after the session start; the rest center and noise and the torque's rest; per value its share, percent and raw, the square's peak to peak and mean (both axes), `peak` (its largest distance from rest, either axis), its torque (the median size of the reading less the rest, 50 to 350 ms) and `max_dev` (the largest such size), the push's end (the mean of its last 50 ms), peak (its largest distance from rest, either axis) and first torque, `back` and `return`; for a value with no push, `push`, `back` and `return` null and `push_skipped` (why); the period proof (`period`, below); E, `found`, `share_at_cap`, `strength_scales_sdk`, `push_positive_moves`, `period_ms`, `first_moving_pct` | a stop rule, the stick not back within 1 % of travel in 3 s after a push or a period square (R47), and the end checks: *axis* (the push at the highest share that has one moved its axis at least 3 times the other; when it moved neither 0.5 %, or no value has a push, the cap's square torque did; neither: "no response"), *sign* (one sign of push per axis, over the values with a push), *mean* (every square within 0.5 % of rest), *E* (under 26,000 on an axis: "more torque per raw unit than the scale says", R44); then *period* (R49: on each axis both period squares give a period within a tenth of what was asked, 90 to 110 and 126 to 154 ms, and the stick's mean under each is within 0.5 % of rest) |
 | smoke | `info()`, rest, session start, `info()`; a push on y; a sine of 0.2 (25 ms, 200 ms); `stop_all`; the push; `close`, `open`; the push; `info()` | the three pushes' settled displacements (`push_pct`) and largest excursions (`peak_pct`), no torque reads; the return | `info()` changed, the first push under 0.2 %, a later push farther from the first than the larger of 10 % of it and 0.2 % of travel, no return within 1 %. Its push is 0.4 when `scale`'s 0.44 push moved y at least 0.5 %; else the cap when `scale`'s push at the cap left y at least 0.2 % from rest; else "the base holds the stick against the cap" |
 | rest | nothing, 2 s | center, noise, sample rate | (at least 200 samples a second expected) |
 | periodic | sine 0.2 to 1.0, period 15 to 100 ms, 400 ms, both axes | peak to peak and mean (% of travel); `torque`, `torque_other` (the median size of the reading less the rest, from 50 ms to the effect's end) and `reads` | a mean above 0.5 % of travel |
@@ -152,14 +170,14 @@ overall strength under 100 might make it), `not known` when an axis has no E. E 
 the step. `share_at_cap` is the cap square's torque / 0.8192. With the strength under 90 %,
 `strength_scales_sdk` says whether E is near 32767 divided by the strength (true) or near 32767.
 
-**The return** (plan §4.8 X1 to X3, R47). After every push of `scale`, and after each slow square,
+**The return** (plan §4.8 X1 to X3, R47). After every push of `scale`, and after each period square,
 the bench samples the stick over HID only (no torque reads, so at the full rate; the 30 % stop and
 the HID silence stop hold) and goes on the moment the stick is **back**: at least 100 ms after the
 wait began, its last sample within 1 % of travel of the rest center and its peak to peak over the
 last 100 ms under 0.2 %, on both axes (the same test as the stillness before a push). Not back within
 3 s fails the step: `the stick did not come back within 1 % of travel in 3 s, <the value>: it rests
 at y -1.50 %, x +0.00 %`. When it is back the bench samples 0.3 s more, and reads the rest place at
-the end of that. The record (`return`, in each value's row and in `slow`), displacements as signed
+the end of that. The record (`return`, in each value's row and in each period play), displacements as signed
 fractions of travel from the rest center, times in ms from the end of the effect:
 
 | Key | What it is |
@@ -181,9 +199,40 @@ value whose last square's largest excursion, times the step, times 1.7, would pa
 step before it is sent, and so does one whose last largest torque (of the square and the push) times
 the step would pass the torque line.
 
-**Where the slow square plays** (plan §4.8 X5). At the lowest share on its axis whose push swung the
-stick at least 1 % of travel (`SLOW_MIN_PEAK`), and at the cap only when no push did. Its size does
-not change what it proves (the period).
+A push's `peak` is its largest distance from rest on either axis, as a square's is (plan §4.9 Y6), so
+a push that lands on the wrong axis is held under the stop like any other. A push's `end` at 16.5 %
+of torque and above is not a settled place: it is where a stick still swinging was in the push's last
+50 ms (three samples while the torque is read); the push's size is its largest excursion, `peak`
+(plan §4.9 Y7).
+
+**How the period is proved** (plan §4.9 Y1, Y2; R49). Not on the stick: under about 11 % of torque a
+hands-off stick barely follows a 10 Hz square, and above that it rings at its own swing of about
+200 ms. The clock is the motor's torque reading, which follows the command within one read whatever
+the stick does. On each axis, after its ladder: two squares, asked at 100 and at 140 ms, 500 ms each
+(`SLOW_MS`), at the **period share** (`period_share`): the highest share of the ladder whose push was
+sent and did not move the stick (its `peak` under 0.05 % of travel, half an HID step; 0.09 of the cap
+at 5:07 PM), or the ladder's lowest share when every push moved it. Each square is played from a
+still stick, measured with torque reads under the `scale` step's stops (a tenth of the travel, the
+torque line), and followed by its return. The reading, its rest level taken off, has a side: + over
+the dead band, - under minus it, none inside it; the dead band is a fifth of the command's own reading
+(`PERIOD_DEAD` 0.2). The first side only starts the count; each later change of side is a **flip**,
+timed at the middle between its read and the read before. The period is twice the time from the first
+flip to the last, divided by the flips less one (`_torque_period`), and needs five flips
+(`PERIOD_MIN_FLIPS`). Never a single gap: with a read every 17 to 19 ms one gap at 100 ms is 38 or
+57 ms, while the span over all flips is known to about 5 %. Two periods because the reads are slow:
+a square ten times faster than asked can fold down to a false 100 ms, but not to both 100 and 140.
+Both must be within a tenth of what was asked (`PERIOD_TOL`), on both axes. The record, `period`,
+per axis:
+
+| Key | What it is |
+| --- | --- |
+| `share`, `pct`, `raw` | The period share, its percent of full torque and its raw value. |
+| `dead` | The dead band, in the reading's units: 0.2 x the share's percent / 100 x 0.8192. |
+| `plays` | One per square, in order: `asked_ms`; `period_ms` (null with fewer than five flips) and `flips`; `reads` (how many torque reads); the stick's `pp`, `mean`, `pp_other` and `peak` (as a square's); `max_torque` (the largest reading in size, either axis); `trace`, every read as `[ms since the send, reading less rest]`; `stick`, every HID sample as `[ms, displacement on the commanded axis]`; `return`. |
+
+`period_ms` per axis is the 100 ms square's period ("not measured" when none). The failed rules:
+`period: none measured on y, 100 asked (3 flips)`, `period: 61.4 ms on x, 140 asked`, `mean: the
+period square leaned on y`. A square played as asked reads about 28 rows of each list.
 
 ## Results
 
@@ -234,16 +283,47 @@ run; the file holds per-value summaries, no samples.
 
 E on y over these eight values, by the step's own arithmetic: 32,382 (the step wrote none; it failed
 before its end checks). By the same run the rule of §4.8 sends pushes up to raw 5,407 and none at raw
-8,192 (5.1 % times 1.52 times 1.7 is 13 %), and plays the slow square at raw 2,458 (share 0.3).
+8,192 (5.1 % times 1.52 times 1.7 is 13 %), and played the slow square at raw 2,458 (share 0.3).
 
-**The next run** (plan §4.8): `python ffb/scffb.py bench --step scale` once, on the bench as it is
-now, and nothing else of the bench until an Architect has read its `return` records. To be filled
-from the result file: the `scale` table (per value and axis: share, raw, the square's torque and its
-share of 0.8192, `max_dev`, the push's displacement, its return's `ms` and `rest`), the slow squares'
-share, peak to peak, period and return, E and `found`, `share_at_cap`, which way a positive push
-moves each axis; then, once the rest of the bench has run, every other step's table, the date and
-the firmware as the SDK reports them. After a passed `scale` with a period on both axes and `found` "32767":
-`moza.UNITS_CONFIRMED` set to that run's record, the tests run again.
+**The 5:07 PM run** `[seen, ffb/data/bench/bench-20261213-170749.json; plan §4.9]`: `python
+ffb/scffb.py bench --step scale`, the game closed, hands off, set A, Max torque 100, `python
+tools/cockpit_preset.py check --base` 0 differences just before; `cap_pct` 25.0, `full_scale` 32767,
+`raw_ceiling` 8192; `info` the same before and after the session start. Both axes ran all nine
+values, every push came back, the axis and sign checks held, `found` "32767", E 30,824 on y and
+30,161 on x (6 and 8 % under 32,767, inside the band, 2 % apart). **Failed, "period: none measured on
+y, 100 asked"**, exit 1, on the slow square of §4.8 (since replaced, below). Percent of full torque
+(0.8192 of the reading), percent of travel:
+
+| Commanded, % of full torque (raw) | 1.0 (328) | 1.5 (492) | 2.25 (737) | 3.4 (1,114) | 5.0 (1,638) | 7.5 (2,458) | 11.0 (3,604) | 16.5 (5,407) | 25.0 (8,192) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| y: the 40 Hz square's reading, % of full | 1.00 | 0.94 | 1.42 | 2.39 | 4.27 | 7.51 | 11.56 | 17.75 | 27.14 |
+| x: the same | 0.43 | 1.56 | 2.37 | 3.48 | 5.54 | 8.57 | 12.74 | 19.65 | 25.60 |
+| y: the square's peak to peak movement | 0 | 0 | 0 | 0 | 0 | 0 | 0.1 | 0.6 | 2.5 |
+| x: the same | 0 | 0 | 0 | 0 | 0 | 0.1 | 0.3 | 0.4 | 1.9 |
+| y: the push's largest excursion | 0 | 0 | 0 | 0.1 | 0.7 | 1.6 | 2.9 | 5.3 | not sent |
+| y: the push's last 50 ms (`end`) | 0 | 0 | 0 | -0.10 | -0.60 | -0.92 | -2.00 | -3.84 | - |
+| x: the push's largest excursion | 0 | 0 | 0 | 0.1 | 0.5 | 1.0 | 1.9 | 3.5 | 7.9 |
+| x: the push's last 50 ms (`end`) | 0 | 0 | 0 | -0.10 | -0.35 | -0.63 | -1.10 | -3.20 | -3.23 |
+| y: back after, ms | 125 | 125 | 125 | 125 | 125 | 125 | 218 | 625 | - |
+| x: back after, ms | 125 | 125 | 125 | 125 | 125 | 125 | 344 | 469 | 719 |
+
+Every return's rest place is the center (once +0.10 % on x). The returns from 2 % of travel and more
+pass through the center: a hands-off stick at set A swings by itself, one full swing in about 200 ms,
+dying in two to three swings; from under 1 % it comes home without a swing in under 50 ms. The `end`
+values at 16.5 % and above are a phase of that swing, not a settled place (above). The slow squares
+(100 ms, 500 ms, raw 2,458) moved y 0.80 % and x 1.60 % of travel peak to peak, with no period found
+on either axis; the file holds no sample of them, so why is not shown (plan §4.9 reading 6). No push
+moved the stick under 3.4 % of torque on either axis: the period share of this ladder is 0.09 of the
+cap (2.25 %, raw 737) on both.
+
+**The next run** (plan §4.9): the game closed, MOZA Cockpit open with set A and Max torque 100,
+hands off; `python tools/cockpit_preset.py check --base` 0 differences; then
+`python ffb/scffb.py bench --step period` once, about ten seconds, carrying the 5:07 PM ladder. No
+other step of the bench after it. To be filled from the result file: per axis and square the period,
+flips, reads, the stick's peak to peak and its return. After a passed `period` run (`found` "32767",
+`period_ms` a number on both axes): `moza.UNITS_CONFIRMED` set to that file's `scale` record, the
+tests run again. The full bench waits for an Architect's reading of the 5:07 PM `return` records
+(plan §4.9 Y5).
 
 ## For the user's Spring decision
 
@@ -262,10 +342,16 @@ simulated stick that follows a push with an overshoot and a square of 50 ms or s
 test can make come home slowly, park off center or swing through the center after a push: the
 staircase in shares of the cap, the gate of R43 and R46 for every step and for the force child, the
 scale step's stop rules, its axis, still, period and E checks, the return rule and its record (R47),
-the pushes under the travel stop and the slow square's share on a stick modeled on the 4:29 PM run
-(R48), the per-axis sum on every command, the whole bench at a cap of 15, every torque step against
+the pushes under the travel stop on a stick modeled on the 4:29 PM run (R48), the period from the
+torque reading's flips on made-up readings and on a fake base whose read costs 19 ms and whose
+reading can play at another period, the period share, the `period` step's carried ladder and its
+eight refusals with nothing sent (R49, R50), the per-axis sum on every command, the whole bench at a cap of 15, every torque step against
 its own rest, `life` and `kill` against effects that end late or early, smoke's settled pushes, its
 floor and its percent, `bench --fake` writing every step, the R4 fence). The tests named H1 to H6
 and P8 to P14 are the breaks of brief M2 (`.claude/scbot/notes/T693/briefs/M2.md`, git-ignored),
-and those numbered 1 to 10 (`test_1_...` to `test_10_...`) are the tests of its "What 4.8 adds" Y. `python ffb/scffb.py bench --fake --out
-<a scratch file>` runs every step on the stand-ins in about 5 s and exits 0.
+and those numbered 1 to 10 (`test_1_...` to `test_10_...`) in ReturnRule, PushesUnderTheStop and
+ScaleStops are the tests of its "What 4.8 adds" Y; those in TorquePeriod, PeriodProof and PeriodStep,
+and `test_H5_6` and `test_7_5`, carry the numbers of its "What 4.9 adds" AE (11 is in the `bench
+--fake` test). `python ffb/scffb.py bench --fake --out <a scratch file>` runs every step on the
+stand-ins in about 5 s and exits 0; `python ffb/scffb.py bench --fake --step period --out <a file in
+the same folder>` then carries that run's ladder and exits 0.

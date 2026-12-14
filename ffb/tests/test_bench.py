@@ -3,7 +3,9 @@ part 3, section 4.7 and section 4.8: R47, R48) on FakeBenchBase and a simulated 
 the real DLL, opens a device or reads real HID (the fence of scffb_testlib). The tests named Hn and
 Pn are the breaks of brief M2's "What 4.6 adds" H and "What 4.7 adds" P: each fails when its rule is
 broken. The tests numbered 1 to 10 (test_1_..., in ReturnRule, PushesUnderTheStop and ScaleStops)
-are those of "What 4.8 adds" Y."""
+are those of "What 4.8 adds" Y. TorquePeriod, PeriodProof and PeriodStep, and test_H5_6 and
+test_7_5, are the tests of "What 4.9 adds" AE (R49, R50), numbered as there; its 11 is in
+test_fake_command_exits_0_and_writes_every_step."""
 import argparse
 import io
 import json
@@ -58,15 +60,19 @@ class Tmp(unittest.TestCase):
         self.addCleanup(shutil.rmtree, str(self.tmp), True)
         self.said = []
 
-    def bench(self, info_change=None, rest_level=None, torque_factor=1.0):
-        """An in-process fake bench on the simulated clock; `self.bases` keeps every base made."""
+    def bench(self, info_change=None, rest_level=None, torque_factor=1.0, read_s=0.0,
+              period_map=None, out="bench-t.json"):
+        """An in-process fake bench on the simulated clock; `self.bases` keeps every base made.
+        `read_s` and `period_map` go to each FakeBenchBase (plan 4.9 AE); `out` names the file."""
         clock = bench.SimClock()
         self.bases = []
         stick = bench.SimStick(clock)
 
         def make():
             b = bench.FakeBenchBase(clock)
-            b.torque_factor = torque_factor
+            b.torque_factor, b.read_s = torque_factor, read_s
+            if period_map is not None:
+                b.period_map = period_map
             if rest_level is not None:
                 b.rest_level = dict(rest_level)
             if info_change is not None and self.bases:
@@ -74,12 +80,12 @@ class Tmp(unittest.TestCase):
             self.bases.append(b)
             stick.fake = b
             return b
-        self.stick = stick
-        return bench.Bench(make, stick, clock, clock.sleep, self.tmp / "bench-t.json", fake=True,
+        self.stick, self.out = stick, self.tmp / out
+        return bench.Bench(make, stick, clock, clock.sleep, self.out, fake=True,
                            say=self.said.append, realtime=False)
 
     def result(self):
-        return json.loads((self.tmp / "bench-t.json").read_text(encoding="utf-8"))
+        return json.loads(getattr(self, "out", self.tmp / "bench-t.json").read_text(encoding="utf-8"))
 
     def calls(self):
         return [c for fb in getattr(self, "bases", []) for c in fb.calls]
@@ -268,30 +274,28 @@ class ScaleStops(Tmp):
         self.assertIn("not still", self.result()["steps"]["scale"]["failed_rule"])
         self.assertEqual(self.sent(), [])
 
-    def test_H5_the_slow_square_proves_the_period(self):
-        for change, words in (({"period_map": lambda p: 10 if p == bench.SLOW_PERIOD_MS else p},
-                               "period: 10.0 ms on y, 100 asked"),
-                              ({"period_map": lambda p: 1000 if p == bench.SLOW_PERIOD_MS else p},
-                               "period: "),
-                              ({"period_map": lambda p: 400 if p == bench.SLOW_PERIOD_MS else p},
-                               "period: none measured on y, 100 asked"),
-                              ({"follow": lambda p: 0.0 if p == bench.SLOW_PERIOD_MS else 1.0},
-                               "period: the slow square does not move y")):
-            b = self.bench()
-            for name, value in change.items():
-                setattr(self.stick, name, value)
+    def test_H5_6_the_torque_reading_proves_the_period(self):
+        # brief M2 "What 4.9 adds" AE test 6: the reading's period_map, a read costing 19 ms
+        asked = bench.PERIOD_ASKED_MS
+        for mapping, words in (({100: 10, 140: 14}, "period:"),
+                               ({100: 1000, 140: 1400}, "period: none measured on y, 100 asked "
+                                                        "(0 flips)"),
+                               ({140: 100}, "period: ")):
+            b = self.bench(read_s=0.019, period_map=lambda p, m=mapping: m.get(p, p))
             self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL, words)
             rule = self.result()["steps"]["scale"]["failed_rule"]
-            self.assertTrue(rule == words or words == "period: " and rule.startswith(words), rule)
-        b = self.bench()
-        self.assertEqual(b.run(("scale",)), bench.EXIT_OK)
+            self.assertTrue(rule.startswith(words), rule)
+            if mapping == {140: 100}:
+                self.assertTrue(rule.endswith(" ms on y, 140 asked"), rule)
+                self.assertTrue(90 <= float(rule.split()[1]) <= 110, rule)
+        b = self.bench(read_s=0.019)
+        self.assertEqual(b.run(("scale",)), bench.EXIT_OK, self.said)
         s = self.result()["steps"]["scale"]
-        self.assertEqual(s["period_ms"], {"y": 100.0, "x": 100.0})
-        slow = [c for c in self.calls() if c.method == "periodic" and c.args[4] == 100]
-        # plan 4.8 X5: at the lowest share whose push swung the stick 1 % (0.2: 1 % x 1.15 here)
-        self.assertEqual([(c.args[2], c.args[3], c.args[5]) for c in slow],
-                         [("y", bench.at(0.2), 500), ("x", bench.at(0.2), 500)])
-        self.assertEqual({a: s["slow"][a]["share"] for a in ("y", "x")}, {"y": 0.2, "x": 0.2})
+        for axis in bench.SCALE_AXES:
+            plays = s["period"][axis]["plays"]
+            self.assertEqual([p["asked_ms"] for p in plays], list(asked))
+            for p in plays:
+                self.assertTrue(0.9 * p["asked_ms"] <= p["period_ms"] <= 1.1 * p["asked_ms"], p)
 
     def test_P12_more_torque_per_raw_unit_than_the_scale_fails(self):
         self.assertEqual(self.run_scale(torque_factor=1.4), bench.EXIT_FAIL)
@@ -370,13 +374,13 @@ class ReturnRule(Tmp):
         self.assertEqual(moza.raw("magnitude", calls[last].args[2]), 5407)
         self.assertEqual([c for c in calls[last + 1:] if c.method in EFFECTS], [])
 
-    def test_2b_after_the_slow_square_too(self):
+    def test_2b_after_the_period_square_too(self):
         b = self.bench()
         real, seen = self.stick.poll, []
 
         def leaning():
             t, x, y = real()
-            if not seen and any(c.method == "periodic" and c.args[4] == bench.SLOW_PERIOD_MS
+            if not seen and any(c.method == "periodic" and c.args[4] == bench.PERIOD_ASKED_MS[0]
                                 for c in self.bases[-1].calls[-2:]):
                 seen.append(t)
             return (t, x, y + 0.02) if seen else (t, x, y)
@@ -384,10 +388,13 @@ class ReturnRule(Tmp):
         self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
         s = self.result()["steps"]["scale"]
         self.assertRegex(s["failed_rule"], r"^the stick did not come back within 1 % of travel in "
-                                           r"3 s, y, the slow square at 0\.2 of the cap: it rests "
+                                           r"3 s, y, the period square at 100 ms: it rests "
                                            r"at y \+(1\.99|2\.0\d) %, x [+-]0\.0\d %$")
-        self.assertFalse(s["slow"]["y"]["return"]["back"])
-        self.assertIn("torque_at_fail", s["slow"]["y"]["return"])
+        plays = s["period"]["y"]["plays"]
+        self.assertEqual(len(plays), 1)                    # the 140 ms square was not played
+        self.assertFalse(plays[0]["return"]["back"])
+        self.assertIn("torque_at_fail", plays[0]["return"])
+        self.assertNotIn(140, [c.args[4] for c in self.calls() if c.method == "periodic"])
 
     def test_3_a_swing_through_the_center_is_waited_out(self):
         code, s = self.scale(swing=(0.02, 0.8, 0.2))
@@ -411,7 +418,9 @@ class ReturnRule(Tmp):
         b.wait_back = timed
         self.assertEqual(b.run(("scale",)), bench.EXIT_OK)
         s = self.result()["steps"]["scale"]
-        rets = [r["return"] for r in s["values"]] + [s["slow"][a]["return"] for a in ("y", "x")]
+        rets = [r["return"] for r in s["values"]] + [p["return"] for a in ("y", "x")
+                                                     for p in s["period"][a]["plays"]]
+        self.assertEqual(len(rets), 2 * len(bench.SCALE_SHARES) + 4)
         self.assertTrue(all(r["back"] and r["ms"] < 400 for r in rets), rets)
         self.assertLess(max(waits), 1.0)
         top = next(r for r in s["values"] if r["share"] == 1.0)["return"]
@@ -481,9 +490,11 @@ class PushesUnderTheStop(Tmp):
             self.assertRegex(top["push_skipped"], r"^the last push's largest excursion 4\.\d+ % "
                                                   r"times 1\.52 times 1\.7 would pass 10 %$")
             self.assertTrue(all("push_skipped" not in r for r in rows[:-1]))
-            self.assertEqual(s["slow"][axis]["share"], 0.3)
-            self.assertEqual((s["slow"][axis]["pct"], s["slow"][axis]["raw"]), (7.5, 2458))
-            self.assertTrue(s["slow"][axis]["return"]["back"])
+            # AE test 5: it does not move under 3.25 % of torque, so the period plays at 0.09
+            per = s["period"][axis]
+            self.assertEqual((per["share"], per["pct"], per["raw"]), (0.09, 2.25, 737))
+            self.assertEqual(bench.period_share(rows), 0.09)
+            self.assertTrue(all(p["return"]["back"] for p in per["plays"]))
         squares = [(c.args[2], c.args[3]) for c in self.calls()
                    if c.method == "periodic" and c.args[4] == bench.SQUARE_PERIOD_MS]
         self.assertIn(("y", 25.0), squares)
@@ -498,14 +509,17 @@ class PushesUnderTheStop(Tmp):
         self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
         self.assertTrue(all(r["push"] is not None and r["return"]["back"] for r in s["values"]))
         self.assertEqual(len(s["values"]), 2 * len(bench.SCALE_SHARES))
-        # its largest excursions: 0.96 % at 0.44 of the cap, 1.6 % at 0.66
-        self.assertEqual({a: s["slow"][a]["share"] for a in ("y", "x")}, {"y": 0.66, "x": 0.66})
+        # its largest excursions: under half an HID step up to 0.136 of the cap, 0.2 % at 0.2
+        self.assertEqual({a: s["period"][a]["share"] for a in ("y", "x")}, {"y": 0.136, "x": 0.136})
 
-    def test_7_no_push_reaches_1_percent_the_slow_square_at_the_cap(self):
-        code, s = self.scale(lambda p: p * 0.00015)
+    def test_7_5_a_stick_every_push_moves_the_period_at_the_lowest_share(self):
+        # AE test 5, second half: the default stick moves 0.2 % of travel per % of torque
+        code, s = self.scale(lambda p: p * 0.002)
         self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
         for axis in ("y", "x"):
-            self.assertEqual((s["slow"][axis]["share"], s["slow"][axis]["pct"]), (1.0, 25.0))
+            self.assertEqual((s["period"][axis]["share"], s["period"][axis]["pct"]), (0.04, 1.0))
+        code, s = self.scale(lambda p: p * 0.00001)       # no push moves it 0.5 %
+        self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
         self.assertIsNone(s["first_moving_pct"]["y"])
 
     def test_9_smoke_takes_a_row_without_a_push_as_moved(self):
@@ -534,6 +548,244 @@ class PushesUnderTheStop(Tmp):
         rule = self.result()["steps"]["scale"]["failed_rule"]
         self.assertTrue(rule.startswith("axis: at 0.66 of the cap the push on y moved the other "
                                         "axis"), rule)
+
+
+def made_up(period_ms, every_ms, first_ms, span_ms=500.0):
+    """A made-up torque reading (brief M2 "What 4.9 adds" AE test 1): a square of size 1 whose every
+    half falls in a straight line to 0.4 of its start, read every `every_ms` from `first_ms` after
+    its start, for `span_ms`: [(t seconds, value)]."""
+    half, out, k = period_ms / 2.0, [], 0
+    while first_ms + k * every_ms < span_ms:
+        t = first_ms + k * every_ms
+        n = int(t // half)
+        out.append((t / 1000.0, (1 if n % 2 == 0 else -1) * (1 - 0.6 * (t - n * half) / half)))
+        k += 1
+    return out
+
+
+class TorquePeriod(unittest.TestCase):
+    """R49 (plan 4.9 Y1, AB): the period from the torque reading's sign flips. AE tests 1 to 3."""
+
+    def test_1_a_made_up_reading_read_every_17_2_and_19_ms(self):
+        for every in (17.2, 19.0):
+            for first in (0, 5, 11):
+                p, flips = bench._torque_period(made_up(100, every, first), 0.2)
+                self.assertTrue(95 <= p <= 105 and flips in (8, 9), (every, first, p, flips))
+                p, flips = bench._torque_period(made_up(140, every, first), 0.2)
+                self.assertTrue(133 <= p <= 147 and 5 <= flips <= 7, (every, first, p, flips))
+
+    def test_2_a_square_ten_times_faster_never_gives_both_ten_times_slower_none(self):
+        for i in range(170, 201):
+            for first in (0, 5, 11):
+                p1 = bench._torque_period(made_up(10, i / 10.0, first), 0.2)[0]
+                p2 = bench._torque_period(made_up(14, i / 10.0, first), 0.2)[0]
+                both = p1 is not None and 90 <= p1 <= 110 and p2 is not None and 126 <= p2 <= 154
+                self.assertFalse(both, (i / 10.0, first, p1, p2))
+        for period in (1000, 1400):
+            for first in (0, 5, 11):
+                self.assertEqual(bench._torque_period(made_up(period, 19.0, first), 0.2), (None, 0))
+
+    def test_3_the_dead_band_the_flip_time_and_the_five_flips(self):
+        inside = [(k * 0.019, 0.15 * (-1) ** k) for k in range(30)]
+        self.assertEqual(bench._torque_period(inside, 0.2), (None, 0))
+        dip = [(0.0, 1.0), (0.02, 0.5), (0.04, -0.1), (0.06, 0.1), (0.08, -0.15), (0.1, 1.0)]
+        self.assertEqual(bench._torque_flips(dip, 0.2), [])           # back on the same side
+        self.assertEqual(bench._torque_flips([(0.0, 1.0), (0.02, -1.0)], 0.2), [0.01])
+        self.assertEqual(bench._torque_flips([(0.0, 1.0), (0.02, 0.0), (0.04, -1.0)], 0.2), [0.03])
+        self.assertEqual(bench._torque_flips([(0.0, 0.0), (0.02, -1.0), (0.04, 0.0)], 0.2), [])
+        # five flips at known places: 0.010, 0.101, 0.201, 0.301, 0.401 s (the span / 4 x 2)
+        pts = [(0.0, 1), (0.02, -1), (0.1, -1), (0.102, 1), (0.2, 1), (0.202, -1), (0.3, -1),
+               (0.302, 1), (0.4, 1), (0.402, -1)]
+        self.assertEqual(bench._torque_period(pts, 0.2), (195.5, 5))
+        self.assertEqual(bench._torque_period(pts[:-2], 0.2), (None, 4))   # four flips: none
+        self.assertEqual(bench._torque_period(made_up(200, 1.0, 0), 0.2), (None, 4))
+
+
+def carried_record(period_map=lambda p: 10 * p if p in bench.PERIOD_ASKED_MS else p):
+    """A fake `scale` result that failed on the period alone (its reading played ten times slower
+    than asked): the result file's contents, made afresh in a folder of its own."""
+    tmp = Path(tempfile.mkdtemp(prefix="scffb-bench-"))
+    try:
+        clock = bench.SimClock()
+        stick = bench.SimStick(clock)
+
+        def make():
+            b = bench.FakeBenchBase(clock)
+            b.period_map = period_map
+            stick.fake = b
+            return b
+        out = tmp / "bench-old.json"
+        bench.Bench(make, stick, clock, clock.sleep, out, fake=True, say=lambda s: None,
+                    realtime=False).run(("scale",))
+        return json.loads(out.read_text(encoding="utf-8"))
+    finally:
+        shutil.rmtree(str(tmp), True)
+
+
+class PeriodProof(Tmp):
+    """R49 in the scale step (plan 4.9 Y1, Y2, Y6). AE tests 4, 7 and 12, and break (l)."""
+
+    def test_4_a_read_of_19_ms_two_plays_an_axis_with_their_traces(self):
+        # the x rest level as at 5:07 PM (break l: the rest must come off before the sign)
+        b = self.bench(read_s=0.019, rest_level={"x": -0.0041, "y": 0.0045})
+        self.assertEqual(b.run(("scale",)), bench.EXIT_OK, self.said)
+        s = self.result()["steps"]["scale"]
+        share = bench.period_share([v for v in s["values"] if v["axis"] == "y"])
+        self.assertEqual(share, 0.04)                       # every push moves the default stick
+        size = bench.at(share) / 100.0 * moza.FULL_TORQUE
+        calls = self.calls()
+        for axis in bench.SCALE_AXES:
+            per = s["period"][axis]
+            self.assertEqual((per["share"], per["pct"]), (share, bench.at(share)))
+            self.assertAlmostEqual(per["dead"], 0.2 * size, places=5)
+            plays = per["plays"]
+            self.assertEqual([p["asked_ms"] for p in plays], [100, 140])
+            self.assertEqual(s["period_ms"][axis], plays[0]["period_ms"])
+            for p in plays:
+                self.assertTrue(0.9 * p["asked_ms"] <= p["period_ms"] <= 1.1 * p["asked_ms"], p)
+                self.assertGreaterEqual(len(p["trace"]), 20)
+                self.assertEqual(p["reads"], len(p["trace"]))
+                self.assertTrue(p["stick"] and all(len(row) == 2 for row in p["stick"]))
+                self.assertTrue(p["return"]["back"])
+                self.assertEqual(bench._torque_period([(ms / 1000.0, v) for ms, v in p["trace"]],
+                                                      per["dead"]), (p["period_ms"], p["flips"]))
+                far = [v for _, v in p["trace"] if abs(v) > per["dead"]]
+                self.assertTrue(far and all(abs(abs(v) - size) < 0.002 for v in far), (axis, far))
+            cap_i = next(i for i, c in enumerate(calls) if c.method == "periodic"
+                         and c.args[2] == axis and c.args[4] == bench.SQUARE_PERIOD_MS
+                         and c.args[3] == limits.HARD_CAP_PCT)
+            mine = [(i, c.args[2:]) for i, c in enumerate(calls) if c.method == "periodic"
+                    and c.args[2] == axis and c.args[4] in bench.PERIOD_ASKED_MS]
+            self.assertEqual([m[1] for m in mine], [(axis, bench.at(share), 100, 500),
+                                                    (axis, bench.at(share), 140, 500)])
+            self.assertTrue(all(i > cap_i for i, _ in mine))
+        self.assertNotIn("slow", s)
+
+    def test_7_a_period_square_that_swings_the_stick_12_percent_stops(self):
+        b = self.bench()
+        self.stick.follow = lambda p: 150.0 if p in bench.PERIOD_ASKED_MS else (1.0 if p >= 50 else 0.0)
+        self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
+        rule = self.result()["steps"]["scale"]["failed_rule"]
+        self.assertEqual(rule, "stop: the stick passed 10 % of travel from its rest, y, the period "
+                               "square at 100 ms")
+        calls = self.calls()
+        first = next(i for i, c in enumerate(calls) if c.method == "stop_all")
+        self.assertEqual(calls[first - 1].method, "periodic")
+        self.assertEqual(calls[first - 1].args[4], 100)
+        self.assertEqual([c for c in calls[first:] if c.method in EFFECTS], [])
+
+    def test_12_a_push_on_y_that_lands_on_x_is_skipped_at_the_cap_all_the_same(self):
+        b = self.bench()
+        self.stick.response, self.stick.overshoot, self.stick.home_s = measured, 0.4, 0.3
+        real = self.stick.poll
+        self.stick.poll = lambda: (lambda s: (s[0], s[2], s[1]))(real())     # axes crossed
+        b.run(("scale",))
+        s = self.result()["steps"]["scale"]
+        for axis in bench.SCALE_AXES:
+            rows = [r for r in s["values"] if r["axis"] == axis]
+            self.assertEqual((rows[-1]["share"], rows[-1]["push"]), (1.0, None), axis)
+            self.assertRegex(rows[-1]["push_skipped"], r"^the last push's largest excursion 4\.\d+ "
+                                                       r"% times 1\.52 times 1\.7 would pass 10 %$")
+        self.assertNotIn(25.0, [c.args[2] for c in self.calls() if c.method == "constant"])
+
+
+class PeriodStep(Tmp):
+    """R50 (plan 4.9 Y3, AC): `bench --step period` carries a clean ladder or refuses. AE tests 8
+    to 10 (11 is in Runs)."""
+
+    def write_record(self, folder, step):
+        (self.tmp / folder).mkdir(parents=True, exist_ok=True)
+        (self.tmp / folder / "bench-old.json").write_text(
+            json.dumps({"fake": True, "steps": {"scale": step}}), encoding="utf-8")
+
+    def test_8_10_period_carries_the_ladder_and_opens_the_gate(self):
+        slow = lambda p: 10 * p if p in bench.PERIOD_ASKED_MS else p        # noqa: E731
+        b = self.bench(period_map=slow, out="bench-old.json")
+        self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
+        old = self.result()["steps"]["scale"]
+        self.assertTrue(old["failed_rule"].startswith("period: none measured on y, 100 asked"),
+                        old["failed_rule"])
+        self.assertIsNone(bench.ladder_word(old))
+        b = self.bench(out="bench-new.json")
+        self.assertEqual(b.run(("period",)), bench.EXIT_OK, self.said)
+        r = self.result()
+        self.assertEqual(list(r["steps"]), ["scale"])
+        s = r["steps"]["scale"]
+        self.assertEqual((s["passed"], s["failed_rule"], s["ladder_from"]),
+                         (True, None, "bench-old.json"))
+        for key in ("values", "E", "found", "rest", "info", "cap_pct", "full_scale", "raw_ceiling",
+                    "share_at_cap", "push_positive_moves"):
+            self.assertEqual(s[key], old[key], key)
+        self.assertNotIn("slow", s)
+        self.assertNotIn("failed", s)
+        self.assertEqual(set(s["period_rest"]), set(old["rest"]))
+        self.assertTrue(all(90 <= s["period_ms"][a] <= 110 for a in ("y", "x")), s["period_ms"])
+        sent = [c for c in self.calls() if c.method in EFFECTS]
+        self.assertEqual([(c.method, c.args[2], c.args[4]) for c in sent],
+                         [("periodic", "y", 100), ("periodic", "y", 140),
+                          ("periodic", "x", 100), ("periodic", "x", 140)])
+        self.assertTrue(any("ladder from bench-old.json" in said for said in self.said))
+        b = self.bench(out="bench-smoke.json")                     # AE test 10
+        self.assertEqual(b.run(("smoke",)), bench.EXIT_OK, self.said)
+        self.assertEqual(self.result()["gate"], "bench-new.json")
+
+    def test_10_after_a_failed_period_run_the_gate_stays_shut(self):
+        self.write_record("f", carried_record()["steps"]["scale"])
+        b = self.bench(period_map=lambda p: 10 * p, out="f/bench-period.json")
+        self.assertEqual(b.run(("period",)), bench.EXIT_FAIL)
+        self.assertTrue(self.result()["steps"]["scale"]["failed_rule"].startswith("period: none"))
+        b = self.bench(out="f/bench-smoke.json")
+        self.assertEqual(b.run(("smoke",)), bench.EXIT_GATE)
+        self.assertIn("the newest scale step did not pass (bench-period.json)",
+                      self.result()["stopped"])
+
+    def test_9_period_refuses_a_ladder_that_is_not_clean_sending_nothing(self):
+        base_rec = carried_record()
+        self.assertTrue(base_rec["steps"]["scale"]["failed_rule"].startswith("period:"))
+
+        def changed(change):
+            step = json.loads(json.dumps(base_rec["steps"]["scale"]))
+            change(step)
+            return step
+
+        def x_rows_short(s):
+            s["values"] = [v for v in s["values"] if not (v["axis"] == "x" and v["share"] == 1.0)]
+
+        def not_back(s):
+            s["values"][3]["back"] = False
+
+        def x_on_the_other_axis(s):
+            for v in s["values"]:
+                if v["axis"] == "x" and v["push"] is not None:
+                    v["push"]["other"] = 3 * abs(v["push"]["end"]) + 0.01
+        cases = (
+            (None, "no scale step on record (run --step scale first)"),
+            (changed(lambda s: s.update(failed_rule="the stick did not come back within 1 % of "
+                                                    "travel in 3 s, y at 0.66 of the cap")),
+             "the newest scale step failed on its ladder (bench-old.json)"),
+            (changed(lambda s: s.update(failed_rule="stop: the stick passed 10 % of travel")),
+             "the newest scale step failed on its ladder (bench-old.json)"),
+            (changed(x_rows_short), "the newest scale step's ladder does not check: the cap was "
+                                    "not reached on x (bench-old.json)"),
+            (changed(lambda s: s.update(raw_ceiling=2500)),
+             "the newest scale step was made at another ceiling (bench-old.json)"),
+            (changed(lambda s: s["info"].update(spring=50)),
+             "the base's settings differ from the newest scale step's (bench-old.json)"),
+            (changed(not_back), "a push of the newest scale step did not come back (bench-old.json)"),
+            (changed(x_on_the_other_axis), "the newest scale step's ladder does not check: axis: at "
+                                           "1.0 of the cap the push on x moved the other axis"))
+        for i, (step, words) in enumerate(cases):
+            folder = "c%d" % i
+            if step is not None:
+                self.write_record(folder, step)
+            b = self.bench(out=folder + "/bench-p.json")
+            with mock.patch.object(bench.Bench, "start_ffb") as started:
+                self.assertEqual(b.run(("period",)), bench.EXIT_GATE, words)
+            self.assertEqual(started.call_count, 0, words)
+            self.assertEqual([c for c in self.calls() if c.method in EFFECTS + ("stop_all",)], [],
+                             words)
+            self.assertIn("refused: " + words, self.result()["stopped"])
+            self.assertEqual(self.result()["steps"], {})
 
 
 class Stops(Tmp):
@@ -646,15 +898,16 @@ class Runs(Tmp):
                          (limits.HARD_CAP_PCT, 32767, moza.RAW_CEILING))
         self.assertEqual({k: round(v, 2) for k, v in s["share_at_cap"].items()},
                          {"y": 0.25, "x": 0.25})
-        self.assertEqual(s["period_ms"], {"y": 100.0, "x": 100.0})
+        self.assertTrue(all(90 <= s["period_ms"][a] <= 110 for a in ("y", "x")), s["period_ms"])
         self.assertEqual(len(s["values"]), 2 * len(bench.SCALE_SHARES))
         self.assertEqual(max(raw_magnitudes(calls)), moza.RAW_CEILING)
         for row in s["values"]:
             self.assertGreater(row["square"]["max_dev"], row["square"]["torque"] * 0.99)
             self.assertTrue(row["push"] is None or row["return"]["back"], row["share"])
-        for axis in bench.SCALE_AXES:                                   # plan 4.8 X5, X2
-            self.assertEqual(s["slow"][axis]["share"], 0.2)
-            self.assertTrue(s["slow"][axis]["return"]["back"])
+        self.assertNotIn("slow", s)
+        for axis in bench.SCALE_AXES:                                   # plan 4.9 Y1, 4.8 X2
+            self.assertEqual(s["period"][axis]["share"], 0.04)          # every push moves it
+            self.assertTrue(all(p["return"]["back"] for p in s["period"][axis]["plays"]))
         runs = [row.get("run") for row in r["steps"]["spring"]["rows"]]
         self.assertEqual(runs.count("guard"), 2)
         self.assertEqual(runs.count("knee"), 6)
@@ -710,6 +963,13 @@ class Runs(Tmp):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         r = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(list(r["steps"]), list(bench.STEPS))
+        # AE test 11: twelve steps, none of them period, which runs only by name
+        self.assertEqual(len(r["steps"]), 12)
+        self.assertNotIn("period", bench.STEPS)
+        self.assertNotIn("period squares", p.stdout.split("scale: passed")[1])
+        parser = argparse.ArgumentParser()
+        bench.register(parser.add_subparsers())
+        self.assertEqual(parser.parse_args(["bench", "--step", "period", "--fake"]).step, "period")
         self.assertIsNone(r["stopped"])
         self.assertEqual(r["steps"]["second"]["second_open"], "unavailable")
         self.assertLessEqual(r["steps"]["kill"]["end_after_kill_ms"], bench.KILL_LIMIT_MS)
@@ -792,11 +1052,7 @@ class Helpers(unittest.TestCase):
         with self.assertRaises(base.Refused):
             fb.damper(1, "y", 50, 25.5, 300)
 
-    def test_period_and_equivalent_push(self):
-        import math
-        pts = [(i / 1000.0, 0.004 * math.sin(2 * math.pi * i / 25.0)) for i in range(300)]
-        self.assertAlmostEqual(bench._period_ms(pts), 25.0, delta=0.5)
-        self.assertIsNone(bench._period_ms([(0, 0.0), (0.001, 0.0)]))
+    def test_equivalent_push(self):
         curve = [(0, 0.0), (5, 1.0), (10, 2.0), (15, 3.0)]
         self.assertEqual(bench._equivalent_push(curve, 1.5), 7.5)
         self.assertEqual(bench._equivalent_push(curve, 4.0), 20.0)
