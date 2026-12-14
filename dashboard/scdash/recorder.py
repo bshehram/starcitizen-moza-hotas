@@ -243,7 +243,7 @@ PAGE_SITE = 8                        # `site`, at most this many words
 ENDED_WORDS = ("Complete", "Failed", "Abandoned", "Withdrawn")   # `ended`: views.END_WORDS's words, no other
 
 RIG_KINDS = ("found", "lost", "held", "btn", "axis", "rigstat", "mute", "drop")
-SERVICE_KINDS = ("rule", "master", "reset", "log", "svc")
+SERVICE_KINDS = ("rule", "master", "reset", "log", "svc", "ctx")   # ctx: stage K4's hands context
 EMIT_KINDS = frozenset(RIG_KINDS + SERVICE_KINDS + ("tel", "page"))
 
 _MISSING = object()

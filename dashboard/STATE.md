@@ -649,7 +649,46 @@ of their view (ruling U69). Mission's `others` are the active contracts less the
 `reference/controls.json`. `title` such as `"Mining mode · knob detent 4"`. `status`: null,
 `"flown"`, `"unverified"` or `"trial"`, which the page does not draw (since T221, `DECISIONS.md`
 VW-10: until then the last two had a ring, dimmer words and a key; kept for the docs and the tests).
-Null when the view has none.
+Null when the view has none, and (stage K4, KY-M3) while `hands.context` is `ground`, `tool` or `foot`.
+
+Since stage K4 (plan T781 §4.7; `scdash/keys.py`) the block also has `keys`, `items[].parts` and `extra`,
+from `data/rig/actions.json` (its `inputs` and `lists`) and each `controls.json` part's `actions`. Every
+word is the list's (a game label, a hand-table word, a key's `parts`) or one of the service's own; no
+raw binding string is sent. An invented Mining block:
+
+```json
+{"mode": "mining", "title": "Mining mode · knob detent 4", "keys": "ok",
+ "items": [{"where": "Rocker up / down", "what": "pwr + · pwr -", "status": null,
+            "parts": [{"what": "pwr +", "actions": [{"label": "Increase Mining Laser Power", "tag": "",
+                        "inputs": [{"dev": "mouse", "parts": ["Mouse wheel up"], "tag": "", "changed": false, "shared": false}]}]},
+                      {"what": "pwr -", "actions": []}]},
+           {"where": "Trigger", "what": "fire laser", "status": null,
+            "parts": [{"what": "fire laser", "actions": [{"label": "Fire Mining Laser (Toggle)", "tag": "tap",
+                        "inputs": [{"dev": "mouse", "parts": ["Left mouse button"], "tag": "tap", "changed": true,
+                                    "shared": false, "was": [["Right mouse button"]]},
+                                   {"dev": "pad", "cleared": true, "changed": true, "was": [["A"]]}]}]}]}],
+ "extra": {"title": "Keyboard and mouse only", "total": 1, "items": [
+   {"what": "Toggle Laser Beam (High / low)", "tag": "",
+    "inputs": [{"dev": "kb", "parts": ["Left Alt", "4"], "tag": "", "changed": false, "shared": false}]}]}}
+```
+
+- `keys`: `"ok"`; `"old"` when the list's `_meta.build.version` is not the build the log last named
+  (`state.session.version`; not judged while that is unknown), its `_meta.game_read` is false, or the
+  saved profile's size and time differ from the start-up step's record (judged only when the record
+  holds the saved profile, null included); `"none"` with no usable list: then every item's `parts` and
+  `extra` are null and `where`, `what`, `status` are as before (KY-M6). Worked out at the service's
+  start, when the step publishes and when a game run ends, never at each payload.
+- `items[].parts[]`: one per control of the item (`what` its card words); `actions` in the strip row's
+  order, each with the list's `label`, the action's own mode `tag` (`_meta.activation.<act>.tag`) and
+  `inputs`; an action the list does not have is left out.
+- An input: `dev` (`kb`, `mouse`, `pad`), `parts`, `tag` (its own `mode`'s tag, else the action's),
+  `changed` (true exactly for the user's own binding; then `was`, the replaced bindings' words), `shared`
+  (another action drawn in the same block holds the same device and raw string), `axis` when set. A
+  cleared slot is `{"dev", "cleared": true, "changed": true, "was"}`.
+- `extra`: the strip mode's keyboard-only list (`lists.activities.<mode>`), less the entries whose
+  actionmap is dead in the strip's operator mode (the list's `groups[].modes.dead`; Travel and Cargo have
+  no operator mode, so nothing is left out there), at most 16 items (`keys.KEYS_MAX`), `total` the
+  length after that; null when empty. `title` "Keyboard and mouse only".
 
 **Law** (`law`): `{"jurisdiction": "UEE jurisdiction" or null, "marks": [{"on", "icon", "text"}]}`;
 `icon` `eye` (monitored space) or `noshield` (armistice). `on` true draws `mark--on`. Combat's law
@@ -1796,8 +1835,41 @@ on `GET /api/state`:
  "clock": {"rate": 1.0, "real": 0, "virtual": 0, "session_end": null},
  "flags": {"hangar_stuck": false},
  "state": {"schema": 1, "session": {"…": "…"}, "feed": ["…"], "…": "…"},
- "board": {"schema": 1, "view": {"name": "mining", "…": "…"}, "model": {"…": "…"}, "…": "…"}}
+ "board": {"schema": 1, "view": {"name": "mining", "…": "…"}, "model": {"…": "…"}, "…": "…"},
+ "hands": {"context": "rig", "since_s": null, "title": null, "name": null, "head": null, "keys": null,
+           "groups": null, "total": null}}
 ```
+
+**`hands`** (stage K4, plan T781 §4.6, §4.7): what the user's hands are on, at the message's top level
+beside `board` (the page reads it there; `board.build` makes it as the payload's `hands`, and the service
+lifts it out of `board`). Never null: `{"context": "none", …nulls}` in a board that failed to build.
+`context`: `ground` (the stream's pilot seat of a ground vehicle: `ship.type` "GROUND", or a class
+`ships.json` calls one), `tool` (the state's `held` is a listed tool by its exact class, matched only
+while the game runs, the seat not "pilot" or "seat", drawn at most 1,800 s ago), `foot` (seat "foot",
+not EVA, not downed or dead), `rig` (none of these, on a view with a rig strip), `none` (else). With
+`rig` or `none` every other key is null. An invented tool block:
+
+```json
+{"context": "tool", "since_s": 42, "title": "Tractor beam", "name": "MaxLift Tractor Beam", "head": null, "keys": "ok",
+ "groups": [{"title": "On the controller", "items": [{"what": "Tractor Beam - Increase Distance", "tag": "",
+               "inputs": [{"dev": "pad", "parts": ["RB"], "tag": "", "changed": false, "shared": false},
+                          {"dev": "mouse", "parts": ["Mouse wheel up"], "tag": "", "changed": false, "shared": false}]}]},
+            {"title": "Keyboard and mouse only", "items": [{"what": "Rotate the held object", "tag": "tap",
+               "inputs": [{"dev": "kb", "parts": ["R"], "tag": "tap", "changed": false, "shared": false}]}]}],
+ "total": 2}
+```
+
+`title` the context list's (`lists.contexts`: `ground`, `foot`, `tool.<family>`), else "Ground vehicle"
+or "On foot"; `name` the tool's game name (a multi-tool's own), or the ground vehicle's as the strip
+words the ship (null when not known); `head` a multi-tool's head name (its family then decides the
+list; with no head known the tool's own family, `other` for the plain multi-tool); `since_s` seconds
+since the draw (`tool` only). `groups`: the context's list, items with a gamepad binding first ("On the
+controller", each such item's inputs with the pad's first), the rest under "Keyboard and mouse only",
+each in the list's order; an empty group left out; at most 16 items over both; `total` the list's
+length. With no list: `keys` "none", `groups` and `total` null. The service sends it whatever
+`page.controls` says. A board with a held tool is built again when it stops counting
+(`next_change_ms`). The session recording gets one `ctx` line at each change of `context` or the
+tool's family, `{"c": "tool", "f": "tractor"}` (no id, no class; `f` null but for `tool`).
 
 | Key | What it is |
 | --- | --- |

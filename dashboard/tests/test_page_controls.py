@@ -77,7 +77,7 @@ class Static(unittest.TestCase):
         sets = [w for w, txt in where if re.match(r"%s\s*=[^=]" % WORD_VAR, txt)]
         self.assertEqual(sets, [None, "applyPage"], "assigned at its declaration and in applyPage only")
         reads = [w for w, txt in where if not re.match(r"%s\s*=[^=]" % WORD_VAR, txt)]
-        self.assertEqual(reads, ["controlsBlock"], "read only in controlsBlock")
+        self.assertEqual(reads, ["controlsBlock", "handsHere", "handsSig"], "read only where the rig controls and the hands block are drawn (ST-11, KY-V16)")
         renderers = re.findall(r":\s*(v\w+)", re.search(r"const RENDERERS = \{(.*?)\};", self.js, re.S).group(1))
         self.assertIn("vMining", renderers)
         for name in renderers:

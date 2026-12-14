@@ -5,11 +5,12 @@ written by `tools/gamedata.py actions` (dashboard/RIG.md, "actions.json"). The s
 once, when it starts, and nothing watches it while the service runs (the user's choice).
 Beside it, `data/rig/actions.state.json` records the last check: its result, the builder's
 exit code, how long it took, the list as it then was on disk, and, after a build that read the
-game's files, the size and time of the five files the list was made from.
+game's files, the size and time of the seven files the list was made from.
 
 - **Keep** when the record says `built`, the list's game part was read, the list is on disk with
   the recorded size and time, and each of the five inputs (the game's `build_manifest.id` and
-  `Data.p4k`, `MOZA.xml`, `rig.json`, the builder) has its recorded size and time. That costs a
+  `Data.p4k`, `MOZA.xml`, `rig.json`, the builder, and since stage K4 the game's saved profile,
+  which may be missing, and `reference/keys.hand.json`) has its recorded size and time. That costs a
   few file stats and one read of a file under 1 KB.
 - **Build** otherwise, by running the builder as a child process: after the server is listening
   and the log has been read once (or 30 s after the start), on a thread of its own
@@ -62,9 +63,12 @@ READER_JOIN_SECONDS = 2.0                # after the child's exit, its pipes' la
 TAIL_BYTES = 2048                        # the last bytes of each pipe kept for the service's log
 FACT_CHARS = 40                          # build and generated, as the step reads them from the list
 CONTENT_TYPE = "application/json; charset=utf-8"
-INPUTS = ("manifest", "archive", "profile", "rig", "builder")
+INPUTS = ("manifest", "archive", "profile", "rig", "builder", "saved", "lists")
+OLD_INPUTS = ("manifest", "archive", "profile", "rig", "builder")   # a record written before stage K4
+NULLABLE = ("saved",)                    # the game's saved profile may be missing: recorded as null
 INPUT_WORDS = {"manifest": "build_manifest.id", "archive": "Data.p4k", "profile": "MOZA.xml", "rig": "rig.json",
-               "builder": "the builder"}
+               "builder": "the builder", "saved": "the saved profile", "lists": "keys.hand.json"}
+SAVED_PARTS = ("user", "client", "0", "Profiles", "default", "actionmaps.xml")   # under the LIVE folder
 RESULTS = ("built", "kept-game", "failed")
 # The builder's exit codes (tools/gamedata.py EXIT_*) as the page's reason words.
 # Every other code is "error": 1 and 2 are Python's own (a traceback, an argparse error), a
@@ -83,6 +87,12 @@ def switch(environ=None):
     if value.strip().lower() == "off":
         return "off", None
     return "script", Path(value)
+
+
+def saved_path(live):
+    """The game's saved profile (stage K4, KY-F1): `<LIVE>/user/client/0/Profiles/default/actionmaps.xml`,
+    or None with no LIVE folder. Only ever stat-ed here; the builder reads it."""
+    return Path(live).joinpath(*SAVED_PARTS) if live else None
 
 
 def list_path(data_dir):
@@ -219,7 +229,8 @@ def valid_record(rec):
             return None
     inputs = rec.get("inputs")
     if inputs is not None:
-        if not (isinstance(inputs, dict) and set(inputs) == set(INPUTS) and all(_sig_ok(v) for v in inputs.values())):
+        if not (isinstance(inputs, dict) and set(inputs) in (set(INPUTS), set(OLD_INPUTS))
+                and all(_sig_ok(v) or (v is None and k in NULLABLE) for k, v in inputs.items())):
             return None
     return rec
 
@@ -287,7 +298,7 @@ class Step:
     them), `ready()` (the log has been read once) and `stopping()` (a stop was asked for)."""
 
     def __init__(self, data_dir, live, builder, log, publish, linked, write, error, ready, stopping,
-                 profile=None, rig=None, build_seconds=None, grace=None):
+                 profile=None, rig=None, build_seconds=None, grace=None, saved=None, lists=None, game=None):
         self.data = Path(data_dir)
         self.list = list_path(self.data)
         self.record = record_path(self.data)
@@ -295,6 +306,11 @@ class Step:
         self.builder = Path(builder)
         self.profile = Path(profile) if profile else config.REPO_ROOT / "MOZA.xml"
         self.rig = Path(rig) if rig else config.WEB_DIR / "rig" / "rig.json"
+        # stage K4 (KY-F1): the game's saved profile and the hand table are inputs too
+        self.saved = Path(saved) if saved else saved_path(self.live)
+        self.lists = Path(lists) if lists else config.REFERENCE_DIR / "keys.hand.json"
+        self._game = game                # KY-F3: a callable, True while the game's process is alive
+        self.reruns = 0                  # KY-F2: the runs started after a game run ended
         self.build_seconds = config.ACTIONS_BUILD_SECONDS if build_seconds is None else float(build_seconds)
         self.grace = config.ACTIONS_WAIT_GRACE_SECONDS if grace is None else float(grace)
         self.first_read_wait = FIRST_READ_WAIT_SECONDS
@@ -313,12 +329,14 @@ class Step:
     def inputs(self):
         live = self.live
         return {"manifest": live / "build_manifest.id" if live else None, "archive": live / "Data.p4k" if live else None,
-                "profile": self.profile, "rig": self.rig, "builder": self.builder}
+                "profile": self.profile, "rig": self.rig, "builder": self.builder, "saved": self.saved,
+                "lists": self.lists}
 
     def command(self):
         """The child's command line: no shell, the builder's own arguments."""
         return [sys.executable, str(self.builder), "actions", "--p4k", str(self.live / "Data.p4k"),
                 "--mapping", str(self.profile), "--rig", str(self.rig), "--out", str(self.list),
+                "--lists", str(self.lists)] + (["--saved", str(self.saved)] if self.saved else []) + [
                 "--time-limit", "%g" % self.build_seconds]
 
     # ------------------------------------------------------------------ the thread
@@ -332,6 +350,25 @@ class Step:
                    "build": None, "generated": None, "reason": None})
         self.thread = threading.Thread(target=self._run, name="scdash-actions", daemon=True)
         self.thread.start()
+
+    def rerun(self):
+        """KY-F2: the check once more, after a game run ended with the saved profile changed: on a
+        new `scdash-actions` thread, only when the first run is over and no other is in flight. The
+        run itself starts no child while the game's process is alive (KY-F3). True when started."""
+        if self.thread is None or self.thread.is_alive() or (self._game is not None and self._game()):
+            return False
+        self._ran = False
+        self.reruns += 1
+        self.thread = threading.Thread(target=self._run, name="scdash-actions", daemon=True)
+        self.thread.start()
+        return True
+
+    def saved_changed(self):
+        """Does the saved profile's stat differ from the record's (KY-F2, KY-M6)? False when the
+        record holds no saved profile (a record from before stage K4, or none: the next start builds)."""
+        rec = read_record(self.record)
+        inputs = (rec or {}).get("inputs") or {}
+        return "saved" in inputs and signature(self.saved) != inputs["saved"]
 
     def _run(self):
         try:
@@ -390,6 +427,10 @@ class Step:
             self._error("making the folder of %s" % LIST_NAME)
             return self._end(t0, "failed", None, "error", carry)
         before = served_signature(self.list)
+        if self.reruns and self._game is not None and self._game():
+            # KY-F3: a run after a game run never starts the builder while the game's process is alive
+            self.log.info("actions list: the game is running again: no build now (the next start builds)")
+            return
         self._set(dict(self.block, state="building", reason=None))
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if IS_WINDOWS else {}
         try:
@@ -441,8 +482,10 @@ class Step:
         inputs = record.get("inputs")
         if not inputs:
             return "no inputs recorded"
+        if set(inputs) != set(INPUTS):
+            return "the record is from before the saved profile and the hand table were inputs"
         for k in INPUTS:
-            if now[k] is None:
+            if now[k] is None and k not in NULLABLE:
                 return "%s not found" % INPUT_WORDS[k]
             if now[k] != inputs[k]:
                 return "%s changed" % INPUT_WORDS[k]
@@ -465,8 +508,9 @@ class Step:
                      "generated": (facts or {}).get("generated"), "game_read": bool((facts or {}).get("game_read"))}
         rec = {"schema": RECORD_SCHEMA, "checked": _utc_now(), "result": result, "code": code, "took_ms": took,
                "list": entry}
-        if inputs is not None and all(_sig_ok(inputs.get(k)) for k in INPUTS):
-            rec["inputs"] = {k: list(inputs[k]) for k in INPUTS}
+        if inputs is not None and set(inputs) == set(INPUTS) \
+                and all(_sig_ok(inputs.get(k)) or (k in NULLABLE and inputs.get(k) is None) for k in INPUTS):
+            rec["inputs"] = {k: list(inputs[k]) if inputs[k] is not None else None for k in INPUTS}
         if write:
             try:
                 self._write(self.record, rec)

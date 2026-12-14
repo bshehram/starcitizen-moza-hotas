@@ -85,7 +85,7 @@ class Message(WiringCase):
     def test_the_board_goes_out_beside_the_stage_2_parts(self):
         svc = self.started(RUN_A, running=False)
         msg = json.loads(svc.hub.latest)
-        self.assertEqual(sorted(msg), ["board", "clock", "flags", "service", "state"])
+        self.assertEqual(sorted(msg), ["board", "clock", "flags", "hands", "service", "state"])   # hands: stage K4
         b = msg["board"]
         self.assertEqual(b["schema"], 1)
         self.assertEqual(b["view"]["name"], "idle")
@@ -1645,7 +1645,7 @@ class FailedBoards(FixCase):
         fb = service.fallback_board(svc.plans, RuntimeError("x"))
         # Plan DX §5.3: the failed shapes keep theirs, without `alerts_dismissed` and the plan's
         # `notice_key`, `notice_shown`, `notice_dropped` (no x is drawn on them).
-        self.assertEqual(sorted(fb), sorted(set(normal) - {"alerts_dismissed"}))
+        self.assertEqual(sorted(fb), sorted(set(normal) - {"alerts_dismissed"} | {"hands"}))   # stage K4: lifted out of the message's board
         dx = {"plan": {"notice_key", "notice_shown", "notice_dropped"}, "view": set()}
         for k in ("view", "plan"):
             self.assertEqual(sorted(fb[k]), sorted(set(normal[k]) - dx[k]), k)

@@ -33,6 +33,7 @@ from .rules import SHIP_SEATS, leading, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
 from . import gamepad as gamepadlib                 # T630: the Xbox controller's row on Preflight
+from . import keys as keyslib                        # stage K4: the keys and the hands block
 from .state import CRIPPLED, DESTROYED              # stage CB1: a tally row's level (ruling U90)
 from .words import hours_minutes, money, number, parse_time, scu, ship_class, short_day, signed_percent, week_day
 
@@ -81,6 +82,8 @@ class Ctx:
         self.caught_up = False        # stage TR1: the log is caught up (`hints["caught_up"] is True`), set by board.build
         self.last = None              # plan T539 §5.8: the closing state's hint (`closing.glance`'s dict), set by board.build
         self.gamepad = None           # T630: the Xbox controller's reading (`gamepad.Reader`), set by board.build
+        self.keys = None              # stage K4: {"snap": keys.Snapshot or None, "word": KY-M6's}, set by board.build
+        self.hands = None             # stage K4: the payload's `hands` block, set by board.build before the model
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -112,9 +115,16 @@ def controls(ctx, mode):
     c = ctx.ref.controls(mode)
     if not c:
         return None
+    if (ctx.hands or {}).get("context") in keyslib.HANDS_CONTEXTS:
+        return None                       # stage K4 (KY-M3): the hands are off the rig
     title = c["title"] + (" · %s" % c["knob"] if c.get("knob") else "")
-    return {"mode": mode, "title": title,
+    base = {"mode": mode, "title": title,
             "items": [{"where": i["where"], "what": i["what"], "status": i["status"]} for i in c["items"]]}
+    # stage K4 (plan T781 §4.7): the keys beside each row and the keyboard-only list, in a guard of
+    # their own: a fault leaves the block as it was before, with `keys` "none"
+    k = ctx.keys or {}
+    return _guard(lambda: keyslib.controls_block(base, c["items"], mode, k.get("snap"), k.get("word", "none")),
+                  keyslib.plain(base, c["items"]))
 
 
 def _objective_order(objs):
@@ -2114,7 +2124,7 @@ def cargo_view(ctx):
     keys = None
     cc = ctx.ref.controls("cargo")
     if cc and cc["items"]:
-        keys = [cc["items"][0]]
+        keys = [{k: cc["items"][0][k] for k in ("where", "what", "status")}]   # stage K4: not its `parts`
     head = None
     if c:
         kind = c["type_name"] or (c["kind"] or "Contract").capitalize()
@@ -4008,3 +4018,33 @@ def model(ctx, view, chosen=None):
         chosen = chosen or {}
         return reference_view(ctx, chosen.get("mode", "flight"), chosen.get("auto", "now"))
     return MODELS.get(view, now_view)(ctx)
+
+# ---------------------------------------------------------------------------- the hands (stage K4)
+
+STRIP_VIEWS = ("travel", "mining", "salvage", "combat", "cargo")   # the views whose model carries `controls`
+
+
+def hands(ctx, view):
+    """The payload's `hands` (plan T781 §4.6, §4.7; stage K4): what the user's hands are on, from
+    the stream's model (seat, `eva`, `ship.type`), the ships table (a ground vehicle's class), the
+    state's `held` (only while the game runs: a crash with no quit line leaves it set, review T795)
+    and health, with the list's controls for a ground vehicle, a held tool or on foot. `rig` on a
+    view with a rig strip, else `none`. The ground vehicle's name is the strip's (the ships table's
+    or the log's, never the stream's text); the tool's and its head's are the list's."""
+    st = ctx.state
+    f = ctx.f
+    m = f.readouts if isinstance(f.readouts, dict) else None
+    ship = m.get("ship") if m is not None else None
+    held = st.held if f.live and isinstance(st.held, dict) else None
+    k = ctx.keys or {}
+    snap, word = k.get("snap"), k.get("word", "none")
+    tools = (snap.lists or {}).get("tools") if snap is not None else None
+    w, fam, tool = keyslib.context(f.seat, m.get("eva") if m is not None else None, st.health["status"],
+                                   ship.get("type") if isinstance(ship, dict) else None, _ground_vehicle(ctx),
+                                   held, ctx.now, tools, view in STRIP_VIEWS)
+    name = None
+    if w == "ground":
+        n = _seat_ship_name(ctx, _ship_name(ctx))
+        name = None if n == SEAT_SHIP_WORD else n
+    since = keyslib.held_age(held, ctx.now) if w == "tool" else None
+    return keyslib.hands_block(w, snap, word, tool, fam, since, name)

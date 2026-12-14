@@ -72,6 +72,10 @@ class StepFiles(Case):
         self.profile.write_text("<ActionMaps/>\n", encoding="utf-8")
         self.rig = d / "rig.json"
         self.rig.write_text("{}\n", encoding="utf-8")
+        # stage K4: the saved profile (absent until a test writes it; never an .xml name) and the hand table
+        self.saved = d / "saved-actionmaps.xml.txt"
+        self.lists = d / "keys.hand.json"
+        self.lists.write_text("{}\n", encoding="utf-8")
         self.builder = d / "standin.py"
         shutil.copyfile(h.ACTIONS_STANDIN, self.builder)
         self.planfile = d / "standin-plan.json"
@@ -131,7 +135,8 @@ class StepFiles(Case):
         s = actions.Step(self.inst.data, self.live, self.builder, self.log, publish=self.blocks.append,
                          linked=self.linked, write=service.write_json, error=self.error,
                          ready=ready or (lambda: True), stopping=stopping or (lambda: False),
-                         profile=self.profile, rig=self.rig, build_seconds=build_seconds, grace=grace)
+                         profile=self.profile, rig=self.rig, build_seconds=build_seconds, grace=grace,
+                         saved=self.saved, lists=self.lists)
         self.steps.append(s)
         return s
 
@@ -163,9 +168,11 @@ class StepFiles(Case):
         return s
 
     def stats(self):
-        return {k: [os.stat(p).st_size, os.stat(p).st_mtime_ns] for k, p in
-                (("manifest", self.live / "build_manifest.id"), ("archive", self.live / "Data.p4k"),
-                 ("profile", self.profile), ("rig", self.rig), ("builder", self.builder))}
+        out = {k: [os.stat(p).st_size, os.stat(p).st_mtime_ns] for k, p in
+               (("manifest", self.live / "build_manifest.id"), ("archive", self.live / "Data.p4k"),
+                ("profile", self.profile), ("rig", self.rig), ("builder", self.builder), ("lists", self.lists))}
+        out["saved"] = [os.stat(self.saved).st_size, os.stat(self.saved).st_mtime_ns] if self.saved.exists() else None
+        return out
 
 
 # ---------------------------------------------------------------------------- the rule (15, 16, 23)
@@ -283,7 +290,8 @@ class Results(StepFiles):
         self.assertEqual(s.child.returncode, 0)
         self.assertEqual(self.calls()[0]["argv"], ["actions", "--p4k", str(self.live / "Data.p4k"), "--mapping",
                                                     str(self.profile), "--rig", str(self.rig), "--out",
-                                                    str(self.listfile), "--time-limit", "20"])
+                                                    str(self.listfile), "--lists", str(self.lists), "--saved",
+                                                    str(self.saved), "--time-limit", "20"])
 
     def test_17_kept_game_keeps_the_inputs_of_the_last_built(self):
         self.built()

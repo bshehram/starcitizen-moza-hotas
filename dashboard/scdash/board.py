@@ -52,6 +52,7 @@ from . import dismiss
 from . import picks as pickslib
 from . import rules
 from . import views
+from . import keys as keyslib
 import math
 
 from .plan import PlanStore, clean_user, current_run, quick_timer
@@ -66,7 +67,8 @@ MAX_TEXT = 300            # every text in the payload, whatever the log or the p
 MIN_NOW, MAX_NOW = 31536000.0, 4102444800.0      # 1971 to 2099: a time every date function can word
 
 
-def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None, hints=None):
+def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None, hints=None,
+          keys=None):
     if now is None:
         raise ValueError("build() needs `now`: the state never reads the clock")
     plan_obj, notice, judged = _plan_parts(plan)
@@ -78,7 +80,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
         now = state.session["last_t"] or MIN_NOW
     try:
         payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig, hints,
-                         judged=judged)
+                         judged=judged, keys=keys)
     except Exception as e:                         # noqa: BLE001 - the page gets something, always
         payload = {"schema": SCHEMA,
                    "view": {"name": "now", "rule": "error", "why": "The payload could not be built",
@@ -89,6 +91,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
                             "updated_text": None, "run": None, "run_kind": None},
                    "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
                    "picks": pickslib.empty_block(), "last": None,
+                   "hands": keyslib.hands_none(),       # stage K4: never null
                    "problems": problems + ["build: %s" % e.__class__.__name__]}
     return _clip(state.scrub(payload))
 
@@ -133,7 +136,7 @@ def _clip(x):
 
 
 def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None, hints=None,
-           judged=True):
+           judged=True, keys=None):
     u = clean_user(user)
     gone = frozenset(u["dismissed"])               # plan DX §5.3: the keys the user dismissed
     view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts, tz,   # PLAN T277 NP-R50: `why` in the build's zone
@@ -160,6 +163,10 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     # T630: the Xbox controller's reading (`gamepad.Reader`), for the Preflight view's row; None: no row.
     gp = hints.get("gamepad") if isinstance(hints, dict) else None
     ctx.gamepad = gp if isinstance(gp, dict) else None
+    # Stage K4 (plan T781 §4.6, §4.7): the list's snapshot and its KY-M6 word, then the hands block, in a
+    # guard of its own, before the model: a view's `controls` is null while the hands are off the rig.
+    ctx.keys = keys if isinstance(keys, dict) else None
+    ctx.hands = _guarded(problems, "hands", lambda: views.hands(ctx, view["name"]), keyslib.hands_none())
     model = _guarded(problems, "model", lambda: views.model(ctx, view["name"], view),
                      {"view": view["name"], "unavailable": True})
     last = _guarded(problems, "last", lambda: views.last_known(ctx), None)
@@ -169,6 +176,9 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     # Every worded time switches from "10:24 PM" to "Nov 26, 10:24 PM" at local midnight, so the
     # payload changes then too (stage 3 review).
     nxt = [t for t in (t_next, a_next, next_midnight(now, tz)) if t is not None]
+    since = ctx.hands.get("since_s") if ctx.hands.get("context") == "tool" else None
+    if isinstance(since, int):                     # stage K4: a held tool stops counting after HELD_MAX_S
+        nxt.append(now + max(1.0, keyslib.HELD_MAX_S - since + 1))
     updated = (plan_obj or {}).get("updated_t")
     nkey = notice_key(notice)
     # Plan DX §5.5: a stored note key that is not this note's is forgotten by the service, but only
@@ -192,6 +202,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
         "readouts": ro,
         "picks": ctx.picks,
         "last": last,
+        "hands": ctx.hands,                          # stage K4: the service sends it at the message's top level
         "problems": problems,
     }
     return payload

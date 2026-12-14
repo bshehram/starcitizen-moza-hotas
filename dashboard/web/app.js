@@ -76,6 +76,7 @@
   });
   const CHIP_AT = 6;                   // a head timer chip otherwise (as before stage P2)
   const HANDS_MAX = Object.freeze({ groups: 2, rows: 16 });   // drawn at most, over both groups (KEYS_MAX inside a row)
+  const HANDS_GRID = 64;               // the held height's grid: Chromium lays out in 1/64 px (LayoutUnit)
   const HIDE_ALERT_THE_VIEW_SHOWS = true;   // the Preflight view's failure is not repeated as an alert above it
   const ALERTS_SHOWN = 3;              // alerts drawn at most (the most severe first); the rest are a "+N more" line
   const REQUEST_SECONDS = 8;           // a change with no answer by then is given up and said so
@@ -1428,7 +1429,8 @@
     } else {
       fig.textContent = "Ready";
     }
-    chip.dataset.chip = "";            // its level is set at each fit, by handsBeforeFit (CHIP_AT, or HANDS_BAND.chip)
+    chip.__chip = true;                // its level is set at each fit, by handsBeforeFit (CHIP_AT, or HANDS_BAND.chip);
+                                       // a property, not an attribute: with no hands block the page is as before P2 (T807)
     return cut(chip, CHIP_AT);
   }
 
@@ -1785,14 +1787,15 @@
     if (band) {
       let top = -Infinity;
       for (const n of ui.host.querySelectorAll("[data-cut]")) {
-        if (n.dataset.chip === undefined && !node.contains(n)) top = Math.max(top, +n.dataset.cut || 0);
+        if (!n.__chip && !node.contains(n)) top = Math.max(top, +n.dataset.cut || 0);
       }
       if (top >= HANDS_BAND.block) lift = (Math.floor(Math.round((top - HANDS_BAND.block) * 100) / 10) + 1) / 10;   // the next tenth above it
       const at = (x) => String(Math.round((x + lift) * 100) / 100);
       for (const n of [node].concat(Array.from(node.querySelectorAll("[data-at]")))) n.dataset.cut = at(+n.dataset.at);
       node.dataset.shrink = at(+node.dataset.atShrink);
     }
-    for (const c of ui.host.querySelectorAll("[data-chip]")) {
+    for (const c of ui.host.querySelectorAll("[data-cut]")) {
+      if (!c.__chip) continue;
       c.dataset.cut = String(band ? Math.round((HANDS_BAND.chip + lift) * 100) / 100 : CHIP_AT);
     }
     if (!node) { handsHold = null; return null; }
@@ -1808,7 +1811,10 @@
       handsHold = null;
       return;
     }
-    handsHold = { sig: sig, px: parseFloat(getComputedStyle(node).height) || node.offsetHeight };   // as min-height reads it (border-box), unscaled
+    // as min-height reads it (border-box, unscaled), back on the layout's 1/64 px grid: the computed style gives
+    // three decimals, and 187.734px held a 187.734375 px block at 187.71875 (T807)
+    const px = parseFloat(getComputedStyle(node).height);
+    handsHold = { sig: sig, px: px > 0 ? Math.round(px * HANDS_GRID) / HANDS_GRID : node.offsetHeight };
   }
 
   /* The law pane is drawn when `law` has a jurisdiction, a mark or (Combat, stage CB2 part A) a crime:

@@ -68,6 +68,8 @@ def main():
     ap.add_argument("--mapping")
     ap.add_argument("--rig")
     ap.add_argument("--out")
+    ap.add_argument("--saved")            # stage K4: the saved profile and the hand table
+    ap.add_argument("--lists")
     ap.add_argument("--time-limit", type=float, default=None)
     args = ap.parse_args()
     try:

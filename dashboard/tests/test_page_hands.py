@@ -15,7 +15,10 @@ invented ones (`dashboard/data/design/keys/data.js`, T788: every name and key in
 - drawn on the eleven views with a model, on none of Preflight, Idle and the reference, a view drawn as its
   frame only (no model), a table in the view's place, or with `page.controls` "hide"; never beside a strip,
   and in the strip's place on the five, last on the six (KY-V16, KY-V17);
-- the six other views in the four shapes and at smaller regions, with a sixteen-row on-foot block: every
+- the six other views in the four shapes and at smaller regions, each crowded with its own content (`crowded`:
+  Contracts with the tracker's fullest screen and an "Ended this session" list, Refinery with five rows to refine,
+  Now with notes and other timers, four timers on every board, so a head draws its timer chip), with a
+  sixteen-row on-foot block: every
   unit, line size and type step of the view's own is in the state it is in with `context` "none", but a head
   timer chip (KY-V19); the levels read from the document, and above every `data-cut` of the view's own
   (KY-V20);
@@ -32,7 +35,8 @@ A last test runs a real service and reads `hands` from its payload; it is skippe
 
 With `HANDS_CAPTURES` naming a folder, the screens are written there under the design's names
 (`e3-foot_<view>_<shape>.png`, `e3-<state>_now_P-on.png`, `e3-maxlift_cargo_P-on.png`,
-`e3-ground_travel_P-on.png`, `e3-swap_now_P-on.png`, `e3-swap_selling_P-on.png`); with `HANDS_MEASURED`
+`e3-ground_travel_P-on.png`, `e3-swap_now_P-on.png`, `e3-swap_selling_P-on.png`), and the crowded views as
+`e3-crowd_<view>_<shape>.png`; with `HANDS_MEASURED`
 naming a file, what each screen drew (rows, step, the units the fit dropped).
 
 Run: `python -m unittest discover -s dashboard/tests -p "test_page_hands.py"`."""
@@ -154,13 +158,14 @@ HANDS_FEED = r"""
 (() => {
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   // the view `view` drawn from `model`, the message's `hands` (undefined: none sent), and page.controls `ctl`
-  window.__hands = async (view, model, hands, ctl, picks) => {
+  window.__hands = async (view, model, hands, ctl, picks, timers) => {
     const g = window.__trk;
     g.edit = (p) => {
       if (p.board) {
         p.board.view = Object.assign({}, p.board.view, { name: view, picked: false, auto: view });
         p.board.model = JSON.parse(JSON.stringify(model));
         if (picks !== undefined) p.board.picks = picks;
+        if (timers !== undefined) p.board.timers = JSON.parse(JSON.stringify(timers));
       }
       if (hands === undefined) delete p.hands; else p.hands = JSON.parse(JSON.stringify(hands));
       if (ctl && p.service) p.service.page = Object.assign({}, p.service.page || {}, { controls: ctl });
@@ -205,14 +210,14 @@ OWN = r"""(() => {
   const host = document.getElementById('view-host');
   return Array.from(host.children).filter((b) => !b.classList.contains('hands')).map((b) => ({
     key: b.dataset.key || b.className, cut: b.classList.contains('is-cut') || b.classList.contains('is-hollow'),
-    step: b.dataset.step || null,
-    units: Array.from(b.querySelectorAll('[data-cut]')).map((n) => (n.dataset.chip !== undefined ? 'chip'
+    step: b.dataset.step || null, grow: +getComputedStyle(b).flexGrow,
+    units: Array.from(b.querySelectorAll('[data-cut]')).map((n) => (n.__chip ? 'chip'
            : n.classList.contains('is-cut') || !!n.parentNode.closest('.is-cut') ? 0 : 1)),
-    chips: Array.from(b.querySelectorAll('[data-chip]')).map((n) => [n.dataset.cut, n.classList.contains('is-cut') ? 0 : 1]),
+    chips: Array.from(b.querySelectorAll('[data-cut]')).filter((n) => n.__chip).map((n) => [n.dataset.cut, n.classList.contains('is-cut') ? 0 : 1]),
     leads: Array.from(b.querySelectorAll('[data-lead]')).map((n) => getComputedStyle(n).fontSize),
     box: (() => { const r = b.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; })(),
     maxCut: Math.max(-1, ...Array.from(b.querySelectorAll('[data-cut]')).concat(b.dataset.cut ? [b] : [])
-                              .filter((n) => n.dataset.chip === undefined).map((n) => +n.dataset.cut)),
+                              .filter((n) => !n.__chip).map((n) => +n.dataset.cut)),
   }));
 })()"""
 
@@ -297,11 +302,11 @@ class HandsInTheBrowser(unittest.TestCase):
         if os.environ.get("HANDS_MEASURED") and cls.measured:
             Path(os.environ["HANDS_MEASURED"]).write_text(json.dumps(cls.measured, indent=1, sort_keys=True), encoding="utf-8")
 
-    def show(self, view, model, hands=None, ctl="show", picks=None):
+    def show(self, view, model, hands=None, ctl="show", picks=None, timers=None):
         self.page.js("window.__trk.errs = []")
-        self.page.js("window.__hands(%s, %s, %s, %s%s)" % (json.dumps(view), json.dumps(model),
-                                                         "undefined" if hands is None else json.dumps(hands), json.dumps(ctl),
-                                                         "" if picks is None else ", " + json.dumps(picks)))
+        opt = lambda x: "undefined" if x is None else json.dumps(x)
+        self.page.js("window.__hands(%s, %s, %s, %s, %s, %s)" % (json.dumps(view), json.dumps(model), opt(hands), json.dumps(ctl),
+                                                                 opt(picks), opt(timers)))
         self.assertTrue(self.page.wait("document.getElementById('view-host').className.startsWith('v v--%s')" % view, 10), view)
         time.sleep(0.35)
 
@@ -309,6 +314,32 @@ class HandsInTheBrowser(unittest.TestCase):
         if view == "crafting":                     # the cards' view, not the blueprint table in its place
             return dict(copy.deepcopy(self.models[view]), nothing_picked=False)
         return no_strip(self.models[view]) if view in STRIP_VIEWS else copy.deepcopy(self.models[view])
+
+    def crowded(self, view):
+        """The view's model crowded with its own content, and the board's timers (KY-V19): Contracts with the
+        tracker's fullest screen (twelve held, four more) and an "Ended this session" list, Refinery with five rows
+        to refine, two to leave, its own timer and a note, Now with three long notes and three other timers; every
+        view's board with four running timers, so the views with a head (Mission, Refinery, Crafting, Selling)
+        draw a timer chip (Now and Contracts have no head chip: `headBlock` is not theirs)."""
+        now = int(time.time() * 1000)
+        timers = [{"id": "crowd%d" % i, "kind": "refinery" if i < 2 else "quick", "label": "Invented timer %d" % i,
+                   "where": "Invented Station %d" % i, "where_short": "INV-L%d" % i, "text": "ready at %d:40 PM" % (i + 5),
+                   "state": "running", "started_ms": now - 600000, "ready_ms": now + 3600000 * (i + 1),
+                   "source": "log" if i < 2 else "quick"} for i in range(4)]
+        m = self.model(view)
+        if view == "contracts":
+            screens = T.trk_screens()
+            m = dict(screens["a4-fullest"][0], ended=screens["a13-ended-fullest"][0]["ended"])
+        elif view == "refinery":
+            m["refine"] = [{"ore": ore, "date": None, "bonus": "+%d%%" % (9 - i), "positive": True}
+                           for i, ore in enumerate(("Borase", "Iron", "Copper", "Tungsten", "Beryl"))]
+            m["leave"] = [{"ore": ore, "why": "worth less refined"} for ore in ("Quartz", "Aluminum")]
+            m["timers"] = [dict(timers[0], where_short="here")]
+            m["note"] = "Refine every line, keep the target-quality lots."
+        elif view == "now":
+            m["timer"] = dict(timers[0])
+            m["notes"] = ["An invented note %d, long enough to wrap in a narrow column of the view" % i for i in range(3)]
+        return m, timers
 
     def read(self):
         return self.page.js(READ)
@@ -444,33 +475,40 @@ class HandsInTheBrowser(unittest.TestCase):
 
     # --- KY-V19, KY-V20: the view never pays, but for the chip
     def test_the_view_never_pays_but_for_the_chip(self):
+        # each view crowded with its own content (`crowded`) in every shape and at two smaller regions, and at the full
+        # region also with the band scene's own model, the one the design's captures compare with (e3-foot_*; the
+        # crowded screens are e3-crowd_*)
         for view in FOOT_VIEWS:
             for frame in FRAMES:
                 full = shape(self.page, frame)
                 for tall in (None, full[1] - 200, full[1] - 450):
                     if tall:
                         shape(self.page, frame, tall)
-                    with self.subTest(view=view, frame=frame, tall=tall):
-                        self.show(view, self.model(view), OFF)
-                        base = self.own()
-                        self.show(view, self.model(view), FOOT)
-                        self.no_errors()
-                        got, r = self.own(), self.read()
-                        strip = lambda xs: [dict(x, units=[u for u in x["units"] if u != "chip"], chips=None, box=None, maxCut=None)
-                                            for x in xs]
-                        self.assertEqual(strip(got), strip(base))
-                        lift = round(float(r["level"]) - BAND["block"], 2)   # the band lifted over a view's own higher level
-                        self.assertTrue(all(x["maxCut"] < float(r["level"]) for x in got), [x["maxCut"] for x in got])
-                        if lift:
-                            self.assertEqual(lift, round(int(round(max(x["maxCut"] for x in got) - BAND["block"], 2) * 10 + 1e-9) / 10 + 0.1, 2))
-                        self.assertEqual(float(r["shrink"]), round(BAND["steps"] + lift, 2))
-                        for x in got:                                    # every chip is in the band while the block is there
-                            self.assertTrue(all(float(c[0]) == round(BAND["chip"] + lift, 2) for c in x["chips"]), x["chips"])
-                        if tall is None:
-                            self.capture("e3-foot_%s_%s.png" % (view, frame), self.drawn(r))
-                        # and back: no chip keeps the raised level
-                        self.show(view, self.model(view), OFF)
-                        self.assertTrue(all(float(c[0]) == 6 for x in self.own() for c in x["chips"]))
+                    for kind in (("band", "crowd") if tall is None else ("crowd",)):
+                        with self.subTest(view=view, frame=frame, tall=tall, kind=kind):
+                            model, timers = (self.model(view), None) if kind == "band" else self.crowded(view)
+                            self.show(view, model, OFF, timers=timers)
+                            base = self.own()
+                            self.show(view, model, FOOT, timers=timers)
+                            self.no_errors()
+                            got, r = self.own(), self.read()
+                            strip = lambda xs: [dict(x, units=[u for u in x["units"] if u != "chip"], chips=None, box=None, maxCut=None)
+                                                for x in xs]
+                            self.assertEqual(strip(got), strip(base))
+                            lift = round(float(r["level"]) - BAND["block"], 2)   # the band lifted over a view's own higher level
+                            self.assertTrue(all(x["maxCut"] < float(r["level"]) for x in got), [x["maxCut"] for x in got])
+                            if lift:
+                                self.assertEqual(lift, round(int(round(max(x["maxCut"] for x in got) - BAND["block"], 2) * 10 + 1e-9) / 10 + 0.1, 2))
+                            self.assertEqual(float(r["shrink"]), round(BAND["steps"] + lift, 2))
+                            for x in got:                                    # every chip is in the band while the block is there
+                                self.assertTrue(all(float(c[0]) == round(BAND["chip"] + lift, 2) for c in x["chips"]), x["chips"])
+                            if kind == "crowd" and view not in ("now", "contracts"):   # the views with a head draw the chip
+                                self.assertTrue(any(x["chips"] for x in got), "no timer chip in the head")
+                            if tall is None:
+                                self.capture("e3-%s_%s_%s.png" % ("foot" if kind == "band" else "crowd", view, frame), self.drawn(r))
+                            # and back: no chip keeps the raised level
+                            self.show(view, model, OFF, timers=timers)
+                            self.assertTrue(all(float(c[0]) == 6 for x in self.own() for c in x["chips"]))
         # Now in landscape with the terminal on (the design's region): the block gives way whole
         shape(self.page, "L-on")
         self.show("now", self.model("now"), FOOT)
@@ -483,7 +521,7 @@ class HandsInTheBrowser(unittest.TestCase):
         lv = self.page.js("""(() => { const b = document.querySelector('#view-host > .hands');
             return { shrink: +b.dataset.shrink, later: +b.querySelector('.hands__g:nth-of-type(2) .ctl__item').dataset.cut,
                      rows: +b.querySelector('.hands__g .ctl__item:nth-child(7)').dataset.cut, block: +b.dataset.cut,
-                     chips: Array.from(document.querySelectorAll('#view-host [data-chip]')).map((n) => +n.dataset.cut),
+                     chips: Array.from(document.querySelectorAll('#view-host [data-cut]')).filter((n) => n.__chip).map((n) => +n.dataset.cut),
                      subs: Array.from(b.querySelectorAll('.hands__g > .ctl__sub')).map((n) => n.dataset.cut || null) }; })()""")
         self.assertGreater(lv["shrink"], lv["later"])
         self.assertGreater(lv["later"], lv["rows"])
@@ -500,6 +538,14 @@ class HandsInTheBrowser(unittest.TestCase):
         self.assertEqual(gone, 0)
 
     # --- KY-V21: the held height
+    # Which held view meets a taller list on the swap (plan §4.11: "A taller list makes the block taller and is fitted
+    # in the usual order; the new height is then the one held"). On Now the fit draws the sixteen on-foot rows, and the
+    # MaxLift's seven are shorter; on Cargo, in the strip's place, it cuts the on-foot block to twelve rows at 12 px
+    # (187.7 px), and the MaxLift's five two-device rows with its name line need 189.9 px at 12 px [seen, Dec 14, T807].
+    TALLER = {"now": False, "cargo": True}
+    NATURAL = """(() => { const b = document.querySelector('#view-host > .hands'); const m = b.style.minHeight;
+        b.style.minHeight = ''; const h = b.getBoundingClientRect().height; b.style.minHeight = m; return h; })()"""
+
     def test_the_held_height(self):
         for view in ("now", "cargo"):
             with self.subTest(view=view):
@@ -510,24 +556,51 @@ class HandsInTheBrowser(unittest.TestCase):
                 first, own = self.read(), self.own()
                 self.assertFalse(first["cut"])
                 self.page.js("Array.from(document.getElementById('view-host').children).forEach((n) => { n.__m = 1; })")
-                self.show(view, self.model(view), MAXLIFT)
-                swap = self.read()
-                rebuilt = self.page.js("Array.from(document.getElementById('view-host').children)"
-                                       ".filter((n) => !n.__m && !n.classList.contains('hands')).map((n) => n.dataset.key)")
-                self.assertEqual(rebuilt, [], "a block of the view's own rebuilt by a message that changed only `hands`")
-                self.capture("e3-swap_%s_P-on.png" % view if view == "now" else "e3-maxlift_cargo_P-on.png", self.drawn(swap))
-                region = "(() => { const r = document.getElementById('view').getBoundingClientRect(); return [r.width, r.height]; })()"
-                self.assertEqual(swap["box"], first["box"], "the block keeps its box (%s, %s, %s)" % (first["minH"], swap["minH"], self.page.js(region)))
+                rebuilt = ("Array.from(document.getElementById('view-host').children)"
+                           ".filter((n) => !n.__m && !n.classList.contains('hands')).map((n) => n.dataset.key)")
+                # a shorter list (one row) only leaves room inside the block: its box, and every box of the view's own, stay
+                self.show(view, self.model(view), MT_UNKNOWN)
+                short = self.read()
+                self.assertEqual(short["box"], first["box"], "a shorter list keeps the block's box")
+                self.assertLess(self.page.js(self.NATURAL), short["box"][1] - 1, "the one-row block is held, not its own height")
                 self.assertEqual(self.own(), own, "nothing of the view's own moves")
+                self.assertEqual(self.page.js(rebuilt), [], "a block of the view's own rebuilt by a message that changed only `hands`")
                 self.show(view, self.model(view), FOOT)
                 self.assertEqual(self.read()["box"], first["box"])
                 self.assertEqual(self.own(), own)
+                # the MaxLift: held where its list is no taller, else the block grows by what its list needs, from the top
+                self.show(view, self.model(view), MAXLIFT)
+                swap = self.read()
+                self.assertEqual(self.page.js(rebuilt), [], "a block of the view's own rebuilt by a message that changed only `hands`")
+                self.capture("e3-swap_%s_P-on.png" % view if view == "now" else "e3-maxlift_cargo_P-on.png", self.drawn(swap))
+                after = self.own()
+                if self.TALLER[view]:
+                    grew = swap["box"][1] - first["box"][1]
+                    self.assertGreater(grew, 1, "the MaxLift's list is taller here")
+                    self.assertAlmostEqual(self.page.js(self.NATURAL), swap["box"][1], delta=0.01, msg="grown to its list, no more")
+                    self.assertAlmostEqual(swap["box"][0] + swap["box"][1], first["box"][0] + first["box"][1], delta=1)
+                    # nothing of the view's own is cut, stepped or moved: only a block that stretches into the view's
+                    # spare room (Cargo's `.act__main`, flex-grow) gives the growth back from its foot
+                    self.assertEqual(len(after), len(own))
+                    for a, o in zip(after, own):
+                        if a["grow"] > 0:
+                            self.assertEqual(a["box"][0], o["box"][0], a["key"])
+                            self.assertLessEqual(o["box"][1] - a["box"][1], grew + 1, a["key"])
+                            a, o = dict(a, box=None), dict(o, box=None)
+                        self.assertEqual(a, o, "nothing of the view's own moves")
+                else:
+                    self.assertEqual(swap["box"], first["box"], "the block keeps its box")
+                    self.assertEqual(after, own, "nothing of the view's own moves")
+                # and on foot again: the box the MaxLift left is the one held now
+                self.show(view, self.model(view), FOOT)
+                self.assertEqual(self.read()["box"], swap["box"])
+                self.assertEqual(self.own(), after)
                 # each event that ends a hold renders with no min-height
                 grown = self.model(view)
                 if view == "now":
                     grown["notes"] = list(grown.get("notes") or []) + ["A note the view gained"]
                 else:
-                    grown["unverified"] = "x"            # any change of the view's own data
+                    grown["head"] = "An invented head line"   # the head block's data: a change of the view's own blocks
                 self.show(view, self.model(view), FOOT)
                 self.show(view, grown, MAXLIFT)
                 self.assertEqual(self.read()["minH"], "", "the view's own data changed")

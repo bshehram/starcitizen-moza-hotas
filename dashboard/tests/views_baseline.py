@@ -132,6 +132,12 @@ STRIP_TABLE["now"] += list(AC2B_NOW_PATHS)
 AC2A_NOW_PATHS = ("crafts",)
 STRIP_TABLE["now"] += list(AC2A_NOW_PATHS)
 
+# Stage K4 (plan T781 §4.7, KY-M10): the keys beside each strip row and the keyboard-only list, on the five
+# activity views' `controls`; their `where`, `what` and `status` stay hashed.
+K4_CONTROLS_PATHS = ("controls.keys", "controls.extra", "controls.items.*.parts")
+for _v in ("travel", "mining", "salvage", "combat", "cargo"):
+    STRIP_TABLE.setdefault(_v, []).extend(K4_CONTROLS_PATHS)
+
 
 def sample_names():
     """The sample logs, in name order."""

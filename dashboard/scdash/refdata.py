@@ -895,7 +895,14 @@ class RefData:
                 items = []
                 for it in v.get("items") or []:
                     if isinstance(it, dict) and it.get("where") and it.get("text"):
-                        items.append({"where": it["where"], "what": it["text"], "status": it.get("status")})
+                        # stage K4: each part's text and its [actionmap, action] pairs (stage K2), for
+                        # the keys beside the row (keys.controls_block); never sent as they are
+                        parts = [{"what": pt.get("text"), "actions": [a for a in pt.get("actions") or ()
+                                                                     if isinstance(a, list) and len(a) == 2
+                                                                     and all(isinstance(x, str) for x in a)]}
+                                 for pt in it.get("parts") or () if isinstance(pt, dict)]
+                        items.append({"where": it["where"], "what": it["text"], "status": it.get("status"),
+                                      "parts": parts})
                 out[m] = {"title": v.get("title") or m.title(), "knob": knob.get("hint") if knob else None,
                           "items": items[:12]}
             self._controls = out

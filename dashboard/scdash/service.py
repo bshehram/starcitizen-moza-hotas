@@ -73,6 +73,7 @@ from pathlib import Path
 
 from . import __version__, board as boardlib, config, refdata, theme as themelib, winutil
 from . import actions as actionslib
+from . import keys as keyslib                                  # stage K4: the keys and the hands block
 from . import catalog as cataloglib                          # PLAN T277 stage P2: the catalog
 from . import catalogs as catalogslib                        # stage FW3: the contract and goods catalogs
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
@@ -1163,7 +1164,17 @@ def fallback_board(plans, err):
                      "run": None, "run_kind": None},
             "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
             "picks": pickslib.empty_block(), "last": None,
+            "hands": keyslib.hands_none(),             # stage K4: never null
             "problems": ["service: %s" % err.__class__.__name__]}
+
+
+def _lift_hands(board):
+    """(the board without `hands`, the hands block) for the message (stage K4): the block is never null."""
+    if not isinstance(board, dict):
+        return board, keyslib.hands_none()
+    hands = board.get("hands")
+    rest = {k: v for k, v in board.items() if k != "hands"}
+    return rest, hands if isinstance(hands, dict) else keyslib.hands_none()
 
 
 # ---------------------------------------------------------------------------- the service
@@ -2821,6 +2832,14 @@ class Service:
         switch unset its route serves the default data folder's list, read-only, and its message
         carries a `ready` block read from that list once; `off` or a script path: no block, 404."""
         kind, builder = actionslib.switch()
+        # Stage K4: the list read for the keys (once per change of its size and time, and only when
+        # `_keys_due` is set: at the start, when the step publishes, when a game run ends), its KY-M6
+        # word, and the hands context last recorded (`ctx` lines).
+        self._keys = None
+        self._keys_pack = {"snap": None, "word": "none"}
+        self._keys_version = 0
+        self._keys_due = True
+        self._ctx_last = None
         self._actions = None
         self._actions_block = None       # service.actions in the message; replaced whole, never changed in place
         if self.mode == "replay":
@@ -2833,7 +2852,8 @@ class Service:
         self._actions = actionslib.Step(
             self.paths.data, live, builder, self.log, publish=self._actions_changed,
             linked=lambda path: self._linked(path, include_self=True), write=self._write, error=self._error,
-            ready=lambda: self._first_read_done, stopping=lambda: self._closing)
+            ready=lambda: self._first_read_done, stopping=lambda: self._closing,
+            game=lambda: bool(self.game_running))   # KY-F3: no build after a game run while it runs again
 
     def _start_actions(self):
         """At the start, once the server listens: the step's first block (`checking`) and its thread,
@@ -2864,6 +2884,7 @@ class Service:
             if self._closing:
                 return
             self._actions_block = dict(block)
+            self._keys_due = True                      # stage K4: the list may be new
             self._dirty = True
             if self._first_read_done:
                 self._after_change(self.clock.now())
@@ -5395,6 +5416,7 @@ class Service:
         # condition lines of the service's log are counted afresh for this run of the game.
         self._ro_base = self.reader.follower.sessions
         self._ro_lines = 0
+        self._ctx_last = None                          # stage K4: this run's recording gets the context first
 
     def _game_gone(self):
         self.log.info("the game process is gone")
@@ -5404,6 +5426,8 @@ class Service:
         self._end_session("the game process went away")
         self.game_running = False
         self._log_facts("the game ended")
+        self._keys_due = True                          # stage K4 (KY-M6): the build and the saved profile again
+        self._keys_after_game()                        # KY-F2: a changed saved profile builds the list once
         self._dirty = True
         self.gamewin.game_ended()                      # the window it opened closes a few minutes later
         if self.mode == "replay" and self.exit_when_done:
@@ -5907,7 +5931,66 @@ class Service:
         return (self._resets, s["id"], s["events"], s["unreadable"], self._plan_version, self._user_version,
                 bool(self.game_running), self._ro_version,
                 self._rig_version,                     # stage M2: moved by every change of the operator mode
-                json_text(self._hints()))              # PLAN T277 §4.4: a changed hint reaches the next message
+                self._keys_version,                    # stage K4: a new list or keys word
+                json_text(self._hints()))              # PLAN T277 §4.4: a changed hint reaches the next message (kept last)
+
+    # ------------------------------------------------------------------ the keys (stage K4)
+
+    def _keys_now(self):
+        """The list's snapshot and its KY-M6 word for board.build. Read again only when `_keys_due`
+        (the start, the step's publish, a game run's end): never at every payload."""
+        if self._keys_due:
+            self._keys_due = False
+            try:
+                self._keys_refresh()
+            except Exception:                          # noqa: BLE001 - the keys then read "none"
+                self._error("reading the actions list for the keys")
+                self._keys_pack = {"snap": None, "word": "none"}
+        return self._keys_pack
+
+    def _keys_refresh(self):
+        if self._keys is None:
+            self._keys = keyslib.Loader(self._actions_list)
+        snap = self._keys.load()
+        step = self._actions
+        rec = actionslib.read_record(step.record) if step is not None else None
+        inputs = (rec or {}).get("inputs") or {}
+        known = step is not None and "saved" in inputs
+        word = keyslib.keys_word(snap, self.reader.state.session.get("version"),
+                                 actionslib.signature(step.saved) if known else None, inputs.get("saved"), known)
+        if snap is not self._keys_pack["snap"] or word != self._keys_pack["word"]:
+            self._keys_pack = {"snap": snap, "word": word}
+            self._keys_version += 1
+
+    def _keys_after_game(self):
+        """KY-F2: when a game run ends and the saved profile's stat differs from the step's record, the
+        step runs once more (its own thread and child), now that the game's process is gone."""
+        step = self._actions
+        if step is None or self.game_running:
+            return
+        try:
+            if step.saved_changed() and step.rerun():
+                self.log.info("actions list: the saved profile changed during the game run: checking again")
+        except Exception:                              # noqa: BLE001 - the next start builds
+            self._error("checking the actions list after the game run")
+
+    def _rec_ctx(self, payload):
+        """KY-M9: one `ctx` line at each change of the hands context or the tool's family, `{"c", "f"}`:
+        no id, no class."""
+        h = payload.get("hands") if isinstance(payload, dict) else None
+        word = h.get("context") if isinstance(h, dict) else None
+        if word not in keyslib.CONTEXTS:
+            return
+        fam = None
+        if word == "tool":
+            held = self.reader.state.held or {}
+            snap = self._keys_pack.get("snap")
+            tf = keyslib.tool_family(held.get("class"), held.get("head"),
+                                     (snap.lists or {}).get("tools") if snap is not None else None)
+            fam = tf[0] if tf else None
+        if (word, fam) != self._ctx_last:
+            self._ctx_last = (word, fam)
+            self._rec_emit("ctx", {"c": word, "f": fam})
 
     def _hints(self):
         """`board_hints` with `caught_up` brought up to date (stage FW1): true when the log
@@ -5966,6 +6049,7 @@ class Service:
             payload = self._build_board(now)
         self.board = payload
         self._board_sig = self._board_inputs()
+        self._rec_ctx(payload)                         # stage K4 (KY-M9): a `ctx` line at a change
         nxt = payload.get("next_change_ms")
         # A payload with no next change is one that failed to build: tried again in a minute.
         self._board_next_ms = nxt if isinstance(nxt, (int, float)) else int(round((now + 60.0) * 1000))
@@ -5980,6 +6064,7 @@ class Service:
             return boardlib.build(self.reader.state, self.plans, self.user_data, now, bool(self.game_running),
                                   readouts=self._ro_model,   # stage 6b-B: the model goes here and to pick, nowhere else
                                   rig=self._rig_model(),     # stage M2: so does the operator mode
+                                  keys=self._keys_now(),     # stage K4: the list's snapshot and its word
                                   hints=dict(self._hints()))  # PLAN T277 §4.4 (stages PR, P2 and FW1 fill it)
         except Exception as e:                         # noqa: BLE001
             self._error("building the board")
@@ -6012,8 +6097,10 @@ class Service:
         self._dirty = False
         self._update_board(now)
         state = self.reader.state.to_dict(private=False)
+        # Stage K4: `hands` at the message's top level, beside `board` (the page reads it there), not in it.
+        board, hands = _lift_hands(self.board)
         body = {"service": self._service_block(), "clock": self._clock_block(), "flags": flags, "state": state,
-                "board": self.board}
+                "board": board, "hands": hands}
         # json_text: whatever the plan or the user block held, the message encodes and parses
         # (a lone surrogate becomes U+FFFD, a NaN null); the Hub checks the encoding once more.
         try:
@@ -6024,7 +6111,7 @@ class Service:
             self._error("writing the page's message")
             self.board = fallback_board(self.plans, e)
             self._board_next_ms = int(round((now + 60.0) * 1000))
-            body["board"] = self.board
+            body["board"], body["hands"] = _lift_hands(self.board)
             text = json_text(body, separators=(",", ":"))
         if text == self._last_text:
             return

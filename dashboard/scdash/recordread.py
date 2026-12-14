@@ -624,6 +624,7 @@ SHAPES = {
                 "p95": _opt(_int)},
     "drop": {"n": _opt(_int), "why": _opt(_str), "d": _opt(_str)},
     "svc": {"what": _str}, "log": {"first": _opt(_str)},
+    "ctx": {"c": _str, "f": _opt(_str)},                    # stage K4: the hands context
     "tel": {"full": _opt(_int)},
     # Stage RC1 (ruling U126): the eleven keys of the page's projection, each of the shape the writer
     # lets through (recorder.PAGE_RULES); absent, as in a recording from before RC1, they read null.

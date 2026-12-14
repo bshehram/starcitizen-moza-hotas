@@ -2918,8 +2918,9 @@ group's rows past `CTL_KEEP` at the view's `rowAt` or 7; on the six other views 
 row is hidden by the stylesheet. **The held height:** `fit()` calls `handsBeforeFit()` first (every chip's
 level, both ways; the block's `min-height` from `handsHold` only while the view, the region's border box,
 `ctlWord` and every other block's JSON are as at the last fit, else cleared and forgotten) and
-`handsAfterFit()` last (keeps the block's height, or forgets it when no block is drawn or the fit dropped
-it). Tests: `tests/test_page_hands.py`.
+`handsAfterFit()` last (keeps the block's height on the layout's 1/64 px grid, `HANDS_GRID`, or forgets it
+when no block is drawn or the fit dropped it). A head's timer chip is known by the property `__chip`, not an
+attribute, so with no hands block the page is as it was before P2. Tests: `tests/test_page_hands.py`.
 
 ### Measured (the page, 2026-11-28) [seen]
 
@@ -6886,6 +6887,34 @@ here, and the user's to arrange (stage B): a cold cache (the first
 start after Windows restarts), the game loading, the game in the PU. A second start in any data
 folder showed a peak working set near 70 MB (the private working set stayed at 25 MB) with the
 step `off` too, so that peak is not the step's [seen; its cause not looked into].
+
+## The keys and the hands block (stage K4 of plan T781, 2026-12-14)
+
+`scdash/keys.py` adds the keys beside each strip row, the keyboard-only list under it and the
+message's top-level `hands` (shapes and invented examples: [`STATE.md`](STATE.md), Controls under
+"Blocks the views share", and `hands` under "The message"). Built by Worker T809; not yet reviewed,
+not yet seen on the side monitor.
+
+- **One source:** `data/rig/actions.json` (its `inputs` and `lists`, stages K1a and K1b), read by
+  `keys.Loader` once per change of its size and time, and only when `Service._keys_due` is set: at the
+  start, when the start-up step publishes, when a game run ends. Never at each payload, and no game
+  file. `board.build(..., keys=)` gets `{"snap", "word"}`; `_keys_version` is in the board's inputs.
+- **The context** (`keys.context`, plan §4.6's table) is worked out in `views.hands` at each build,
+  before the model, in a guard of its own: `ground`, `tool` (the state's `held` by its EXACT class in the
+  list's `tools`, review T795; only while the game runs; 1,800 s), `foot`, `rig`, `none`. Off the rig a
+  view's `controls` is null (KY-M3). The service lifts `hands` out of `board` into the message
+  (`_lift_hands`) and writes a `ctx` line to the recording at each change (`_rec_ctx`).
+- **The step's inputs** are seven since K4: the game's saved profile (`actions.saved_path`, may be
+  missing: recorded as null) and `reference/keys.hand.json` join the five; a record written before
+  K4 means build. When a game run ends with the saved profile changed, `Step.rerun()` runs the check
+  once more on its own thread (KY-F2); it starts no child while the game's process is alive (KY-F3).
+- **`keys` "old"** (KY-M6): another build than the log's `FileVersion`, a list whose game part was not
+  read, or the saved profile's stat unlike the record's.
+- **Tests:** `tests/test_keys.py` (every row of §4.6's table, the strip's and the hands block's
+  shapes, `shared`, `changed`, `cleared`, the cut at 16, a dead map, the three `keys` words, KY-M8's
+  strings, the `ctx` lines, KY-F1 to KY-F3 on the step's stand-in); `views_baseline.py` takes K4's three
+  added paths out of the five activity views' digests (`K4_CONTROLS_PATHS`), so the digests did not move
+  (KY-M10).
 
 ## The light look (2026-11-28, settings stage S1)
 
