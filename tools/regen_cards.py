@@ -548,10 +548,12 @@ MTQ_L = [
      'Screen': 'Missile operator mode', 'Where': 'Mode knob, detent 2', 'Group': 'mode knob', 'Actions': ['v_set_missile_mode']},
     {'Label': '19', 'Primary': 'Scan mode', 'Hint': 'knob detent 3',
      'Screen': 'Scanning operator mode', 'Where': 'Mode knob, detent 3 (center)', 'Group': 'mode knob', 'Actions': ['v_set_scan_mode']},
-    {'Label': '20', 'Primary': 'Mining mode', 'Hint': 'knob detent 4',
-     'Screen': 'Mining operator mode', 'Where': 'Mode knob, detent 4', 'Group': 'mode knob', 'Actions': ['v_set_mining_mode']},
-    {'Label': '21', 'Primary': 'Salvage mode', 'Hint': 'knob detent 5',
-     'Screen': 'Salvage operator mode', 'Where': 'Mode knob, detent 5 (full right)', 'Group': 'mode knob', 'Actions': ['v_set_salvage_mode']},
+    {'Label': '20', 'Primary': 'Mining + exit OX tractor view', 'Hint': 'knob detent 4',
+     'Screen': 'Mining, leave OX view', 'Where': 'Mode knob, detent 4',
+     'Group': 'mode knob', 'Actions': ['v_set_mining_mode', 'turret_remote_exit']},
+    {'Label': '21', 'Primary': 'Salvage + OX tractor view', 'Hint': 'knob detent 5',
+     'Screen': 'Salvage mode, OX view', 'Where': 'Mode knob, detent 5 (full right)',
+     'Group': 'mode knob', 'Actions': ['v_set_salvage_mode', 'v_enter_remote_turret_1']},
     {'Label': '22', 'Primary': 'Rocker center', 'Hint': 'rest', 'Unbound': True,
      'Screen': 'Power rocker at rest', 'Where': 'Power rocker, center', 'Group': 'power rocker', 'Actions': []},
     {'Label': '23', 'Primary': 'Master power OFF', 'Hint': 'rocker left',
@@ -778,6 +780,10 @@ MAPS = {
                           'Note': 'The docs do not say in which operator modes docking works.'},
     'spaceship_radar': {'Live': [], 'Unknown': _ALL, 'Why': [],
                         'Note': 'The docs do not say in which operator modes the radar ping works.'},
+    'turret_movement': {'Live': [], 'Unknown': _ALL, 'Why': [],
+                        'Note': ("Unknown in every mode: the turret map is taken to be live only inside a turret, "
+                                 "such as the Golem OX's tractor view, in which the seat is in Salvage mode; these "
+                                 "modes are the pilot seat's operator modes, and the data has no turret state.")},
 }
 
 # The status of each function the docs say something about: the one hand-kept place for the rig's
@@ -925,6 +931,12 @@ STATUS = [
          'Text': "The AP key's press mode is loaded and accepted by the game (2026-12-08), and confirmed in a ship by the user's report of 2026-12-09."},
         {'In': 'reference/ISSUES.md item 35',
          'Text': "The AP key is confirmed working in a ship by the user's report of 2026-12-09, the log and the telemetry agreeing."}]},
+    {'Control': 'js2 20', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§4 Mode switching', 'Text': ("The knob's way out of the OX's tractor view is written, not yet loaded or tried "
+                                            "in a ship (reference/ISSUES.md item 38).")}]},
+    {'Control': 'js2 21', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§4 Mode switching', 'Text': ("The knob's way into the OX's tractor view is written, not yet loaded or tried "
+                                            "in a ship (reference/ISSUES.md item 38).")}]},
     {'Control': 'js2 23', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Set Power Off is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 27', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [

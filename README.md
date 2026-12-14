@@ -3,7 +3,7 @@
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-122_%2B_16_clears-informational)](MOZA.xml)
+[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
@@ -396,7 +396,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  138 actions, each with one `<rebind>`, across 22 action maps — 122 bindings plus 16 clears
+  140 actions, each with one `<rebind>`, across 23 action maps — 124 bindings plus 16 clears
   (12 of game defaults, and 4 that empty slots an earlier version of the profile filled). The
   game keeps a single joystick input per action, so no action carries two.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
@@ -436,6 +436,12 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     reserves a docking tube, which is how the Liberator docks), and AP starts Autoland.
   - Look behind, held on the stick's pinky button.
 
+  **Written, not yet loaded in the game:**
+
+  - The Golem OX's tractor view on the MTQ mode knob (December 14): turning the knob to 5 also
+    enters the view of the OX's rear tractor turret, the only place its beam answers, and turning it
+    off 5 onto 4 leaves it. In the other ships the knob only sets the mode, as before.
+
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 
   - The AB6 wings' present arrangement: the power-assignment taps and the reset together on the
@@ -445,7 +451,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     structural field's mode on the rocker's center, and the cargo jettison held on MTQ A1.
   - A trial for the Golem OX's tractor beam in salvage mode: the beam's distance on the stick's
     lower hat, and detach, throw and reset rotation on three buttons that do nothing else there.
-    Whether these actions reach a ship's tractor beam at all is untried.
+    Whether these actions reach a ship's tractor beam at all is untried; the beam answers only
+    inside its turret's view, which the knob reaches since December 14.
   - The game's stock joystick defaults this profile clears (twelve of them): accepted, not checked
     in flight one by one.
   - Flight / Systems Ready on the MTQ's rocker: seen powering a ship up, not yet seen spinning one
