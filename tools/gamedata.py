@@ -38,7 +38,8 @@ second: the archive is opened with full sharing, its directory read in pieces) a
 Usage (from the project root):
     python tools/gamedata.py check
     python tools/gamedata.py catalog
-    python tools/gamedata.py actions [--check] [--rig <rig.json>] [--out <file>] [--time-limit <s>]
+    python tools/gamedata.py actions [--check] [--rig <rig.json>] [--out <file>] [--saved <actionmaps.xml>]
+                                     [--time-limit <s>]
     python tools/gamedata.py check --p4k "D:\\...\\LIVE\\Data.p4k" --mapping MOZA.xml
 
 Requires Python 3 and a zstd decoder: Python 3.14+ has one built in; on older Pythons run
@@ -63,6 +64,10 @@ ROOT = Path(__file__).resolve().parent.parent          # ...\controls\mappings
 # ...\StarCitizen\LIVE when the repo sits in the game's mappings folder. A clone elsewhere (e.g. on
 # a Mac, with no game installed) may not have that many parents; then --p4k must be given.
 LIVE = ROOT.parents[4] if len(ROOT.parents) > 4 else None
+# The game's saved profile: <...>\user\client\0\Profiles\default\actionmaps.xml, beside the controls folder this repo
+# is in; None when the repo is not in a controls folder (a clone or a worktree elsewhere: pass --saved).
+SAVED = (ROOT.parents[1] / 'Profiles' / 'default' / 'actionmaps.xml'
+         if len(ROOT.parents) > 1 and ROOT.parent.name.lower() == 'controls' else None)
 PROFILE_ENTRY = 'Data\\Libs\\Config\\defaultProfile.xml'
 LABELS_ENTRY = 'Data\\Localization\\english\\global.ini'
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
@@ -482,6 +487,31 @@ def default_binds(action, dev):
     return out
 
 
+def stock_binds(action):
+    """The game's stock keyboard, mouse and gamepad inputs of an action, each with the slot it was
+    written in and its own activation mode: [[slot, input, mode or None], ...], slot 'keyboard',
+    'mouse' or 'gamepad', in default_binds()' order (the attribute, then the child elements). A
+    device child element can carry its own `activationMode` (19 gamepad and 2 keyboard elements in
+    build 4.10.201.48085: v_ads_toggle is `tap` but `hold` on the gamepad); an <inputdata> of its
+    own mode wins over its element's. A child's trigger flags without a mode (`onHold="1"`, 9
+    gamepad elements in 4.10) are not read: they name no mode of the game's table."""
+    out = []
+    for slot in ('keyboard', 'mouse', 'gamepad'):
+        v = action.get(slot)
+        if v and v.strip():
+            out.append([slot, v.strip(), None])
+        for ch in action.findall(slot):
+            own = (attr_any_case(ch, 'activationMode') or '').strip() or None
+            for node in [ch] + ch.findall('inputdata'):
+                i = node.get('input')
+                if i and i.strip():
+                    mode = own
+                    if node is not ch:
+                        mode = (attr_any_case(node, 'activationMode') or '').strip() or own
+                    out.append([slot, i.strip(), mode])
+    return out
+
+
 def attr_any_case(action, name):
     """An attribute of an element, its name matched in any letter case: the game's file writes the
     activation mode as `activationMode` on most actions, `ActivationMode` on 21 and `activationmode`
@@ -820,10 +850,56 @@ SOURCES = {
            'operator mode ("unknown" where the docs do not say).',
     'scope': 'A table in the builder (SCOPE in tools/gamedata.py): which actionmaps belong to a ship, to other '
              'seats and cameras, and to on foot, ground vehicles and menus. The rig is used only in ships.',
+    'saved': "The game's saved profile (Profiles\\default\\actionmaps.xml beside the controls folder), read-only: only "
+             'its keyboard (kb1_), mouse (mo1_) and gamepad (gp1_) rebinds, the bindings the user changed in the '
+             "game's Keybindings menu. Its joystick rebinds are not read here: the stick's side is MOZA.xml's.",
 }
 COUNT_KEYS = ('actions', 'named', 'listed', 'bound', 'unbound', 'stock', 'cleared', 'hidden', 'new')
-PROBLEM_KINDS = ('unknown', 'wrong-map', 'multi-bind', 'no-row', 'other-device', 'extra-default', 'unchecked')
+PROBLEM_KINDS = ('unknown', 'wrong-map', 'multi-bind', 'no-row', 'other-device', 'extra-default', 'unchecked',
+                 'saved-unread', 'saved-unknown', 'unworded-key')
 MOUSE_INPUT = re.compile(r'(mouse\d+|maxis_\w+|mwheel_\w+)')
+SLOT_DEV = {'keyboard': 'kb', 'mouse': 'mouse', 'gamepad': 'pad', 'joystick': 'js'}
+DEV_ORDER = ('kb', 'mouse', 'pad')
+SAVED_MAX = 4 * 1024 * 1024        # a saved profile larger than this is not read (the game's is about 14 KB)
+# A rebind's input in the saved profile: the device prefix (lower case, as the game writes it) names the slot.
+SAVED_INPUT = re.compile(r'(kb|mo|gp|js)\d+_(.*)', re.S)
+SAVED_SLOT = {'kb': 'keyboard', 'mo': 'mouse', 'gp': 'gamepad', 'js': 'joystick'}
+
+# The words for a key (plan T781 4.3): the Xbox controller's names on the gamepad. key_parts() reads them.
+MODIFIER_WORDS = {'lalt': 'Left Alt', 'ralt': 'Right Alt', 'lctrl': 'Left Ctrl', 'rctrl': 'Right Ctrl',
+                  'lshift': 'Left Shift', 'rshift': 'Right Shift'}
+KB_WORDS = {
+    'space': 'Space', 'tab': 'Tab', 'enter': 'Enter', 'backspace': 'Backspace', 'escape': 'Esc',
+    'up': 'Up arrow', 'down': 'Down arrow', 'left': 'Left arrow', 'right': 'Right arrow',
+    'pgup': 'Page Up', 'pgdn': 'Page Down', 'home': 'Home', 'end': 'End', 'insert': 'Insert', 'delete': 'Delete',
+    'comma': ',', 'period': '.', 'lbracket': '[', 'rbracket': ']', 'minus': '-', 'equals': '=', 'pause': 'Pause',
+    'slash': '/',
+    ']': ']',            # the game's file writes this key as the character itself too (build 4.10.201.48085)
+    'np_add': 'Num +', 'np_subtract': 'Num -', 'np_multiply': 'Num *', 'np_divide': 'Num /', 'np_enter': 'Num Enter',
+    'np_period': 'Num .',
+}
+KB_FUNCTION = re.compile(r'f([1-9]|1[0-2])')
+KB_NUMPAD = re.compile(r'np_([0-9])')
+KB_PLAIN = re.compile(r'[a-z0-9]')
+MOUSE_WORDS = {
+    'mouse1': 'Left mouse button', 'mouse2': 'Right mouse button', 'mouse3': 'Middle mouse button',
+    'mouse4': 'Mouse button 4', 'mouse5': 'Mouse button 5', 'mouse1_2': 'Left + right mouse buttons',
+    'mwheel_up': 'Mouse wheel up', 'mwheel_down': 'Mouse wheel down',
+    'maxis_x': 'Mouse left / right', 'maxis_y': 'Mouse up / down', 'maxis_z': 'Mouse wheel',
+}
+PAD_WORDS = {
+    'a': 'A', 'b': 'B', 'x': 'X', 'y': 'Y', 'shoulderl': 'LB', 'shoulderr': 'RB',
+    'triggerl_btn': 'LT', 'triggerr_btn': 'RT', 'triggerl_r_btn': 'LT + RT',
+    'thumbl': 'Left stick press', 'thumbr': 'Right stick press',
+    'thumblx': 'Left stick left / right', 'thumbly': 'Left stick up / down',
+    'thumbrx': 'Right stick left / right', 'thumbry': 'Right stick up / down',
+    'thumbl_up': 'Left stick up', 'thumbl_down': 'Left stick down', 'thumbl_left': 'Left stick left',
+    'thumbl_right': 'Left stick right', 'thumbr_up': 'Right stick up', 'thumbr_down': 'Right stick down',
+    'thumbr_left': 'Right stick left', 'thumbr_right': 'Right stick right',
+    'dpad_up': 'D-pad up', 'dpad_down': 'D-pad down', 'dpad_left': 'D-pad left', 'dpad_right': 'D-pad right',
+    'back': 'View', 'start': 'Menu',
+}
+PAD_MODIFIER = 'shoulderl'         # a modifier on the gamepad when another token follows it
 LIST_MAX = 16 * 1024 * 1024        # an existing list larger than this is not read
 RIG_MAX = 16 * 1024 * 1024
 PART = '.part'                     # the temporary files of a write: '.<name>.<random>.part'
@@ -851,13 +927,83 @@ def keys_of(action):
     """The game's stock bindings, {kb, mouse, pad, js}, a key only when it has any. A mouse input goes
     under `mouse` by its own name: the game's file writes many in its `keyboard` attribute."""
     keys = {}
-    for dev, key in (('keyboard', 'kb'), ('mouse', 'mouse'), ('gamepad', 'pad'), ('joystick', 'js')):
+    for dev in ('keyboard', 'mouse', 'gamepad', 'joystick'):
         for inp in default_binds(action, dev):
-            k = key
-            if dev in ('keyboard', 'mouse'):
-                k = 'mouse' if MOUSE_INPUT.fullmatch(inp.split('+')[-1].strip().lower()) else key
-            keys.setdefault(k, []).append(inp)
+            keys.setdefault(dev_of(dev, inp), []).append(inp)
     return {k: keys[k] for k in ('kb', 'mouse', 'pad', 'js') if k in keys}
+
+
+def dev_of(slot, inp):
+    """The device word of an input written in a slot ('keyboard', 'mouse', 'gamepad', 'joystick'):
+    'kb', 'mouse', 'pad' or 'js'. A mouse input in the keyboard slot is 'mouse', by its own name
+    (its last token): the game's file writes many there (`keyboard="mouse1"`)."""
+    if slot == 'keyboard' and MOUSE_INPUT.fullmatch(inp.split('+')[-1].strip().lower()):
+        return 'mouse'
+    return SLOT_DEV[slot]
+
+
+def is_hmd(raw):
+    """True when one of the input's tokens is head tracking (`HMD_Yaw`): not a key, so in no `inputs`."""
+    return any(t.strip().lower().startswith('hmd_') for t in raw.split('+'))
+
+
+def _word(dev, tok):
+    """The word of one lower-case token, or None."""
+    if dev == 'kb':
+        if KB_PLAIN.fullmatch(tok):
+            return tok.upper()
+        m = KB_FUNCTION.fullmatch(tok) or KB_NUMPAD.fullmatch(tok)
+        if m:
+            return ('F%s' if tok.startswith('f') else 'Num %s') % m.group(1)
+        return KB_WORDS.get(tok)
+    return (MOUSE_WORDS if dev == 'mouse' else PAD_WORDS).get(tok)
+
+
+def key_parts(dev, raw, missing=None):
+    """The words of an input, one per token, modifiers first in the order written (plan T781 4.3):
+    key_parts('kb', 'f5+lalt') is ['Left Alt', 'F5']. dev is 'kb', 'mouse' or 'pad'. Tokens are read
+    in lower case. A token with no word is the game's own name for it, upper-cased, letters, digits
+    and '_' only ('?' when nothing is left), and (dev, token) is appended to `missing` when one is given."""
+    toks = [t.strip().lower() for t in raw.split('+')]
+    toks = [t for t in toks if t] or [raw.strip().lower()]
+    mods, keys = [], []
+    for i, tok in enumerate(toks):
+        if tok in MODIFIER_WORDS:
+            mods.append(MODIFIER_WORDS[tok])
+            continue
+        if dev == 'pad' and tok == PAD_MODIFIER and i < len(toks) - 1:
+            mods.append(PAD_WORDS[tok])
+            continue
+        word = _word(dev, tok)
+        if word is None:
+            word = re.sub(r'[^A-Z0-9_]', '', tok.upper()) or '?'
+            if missing is not None:
+                missing.append((dev, tok))
+        keys.append(word)
+    return mods + keys
+
+
+def key_axis(dev, raw):
+    """True when the input's last key token (modifiers set aside) is an axis: a mouse axis or a stick's."""
+    toks = [t.strip().lower() for t in raw.split('+') if t.strip()]
+    keys = [t for t in toks if t not in MODIFIER_WORDS]
+    last = keys[-1] if keys else ''
+    return bool((dev == 'mouse' and MOUSE_AXES.fullmatch(last)) or (dev == 'pad' and PAD_AXES.fullmatch(last)))
+
+
+def mode_tag(name, press, rel, taps, pt, rt):
+    """The short word a row can carry for an activation mode (plan T781 4.3): 'double tap', 'hold',
+    'hold <n> s' (a wait over 0.25 s), 'tap', or '' (press, and the modes nobody here has checked)."""
+    if name in ('smart_toggle', 'hold_toggle', 'all', 'press_quicker'):
+        return ''
+    if taps > 1:
+        return 'double tap'
+    if (name.startswith('hold') and name != 'hold_toggle') or name.startswith('delayed_hold') \
+            or (press and pt and not rel):
+        return 'hold' if not pt or pt <= 0.25 else 'hold %g s' % pt
+    if rel and not press and rt:
+        return 'tap'
+    return ''
 
 
 def activation_table(profile):
@@ -899,13 +1045,15 @@ def activation_table(profile):
             elif name in ('smart_toggle', 'hold_toggle', 'all', 'press_quicker'):
                 words = ''
             out[name] = {'press': press, 'hold': hold, 'release': rel, 'taps': taps,
-                         'press_after': pt, 'release_within': rt, 'words': words}
+                         'press_after': pt, 'release_within': rt, 'words': words,
+                         'tag': mode_tag(name, press, rel, taps, pt, rt)}
     return out
 
 
 def game_part(profile, labels, manifest):
     """The game's side of the list, from the parsed defaultProfile.xml, global.ini and build manifest:
-    {build, activation, groups: [{id, name, actions: [{id, label, desc, act, press, analog, keys}]}]},
+    {build, activation, groups: [{id, name, actions: [{id, label, desc, act, press, analog, keys, binds}]}]},
+    `binds` being stock_binds(): the keyboard, mouse and gamepad inputs with their slot and own mode,
     every action of every actionmap ('' for a missing name). An archive that yields no actionmap or
     no action is an error, never an empty list."""
     def loc(key):
@@ -922,7 +1070,8 @@ def game_part(profile, labels, manifest):
                 continue
             seen.add(aid)
             rows.append({'id': aid, 'label': loc(a.get('UILabel')), 'desc': loc(a.get('UIDescription')),
-                         'act': activation(a), 'press': has_trigger(a), 'analog': is_analog(a), 'keys': keys_of(a)})
+                         'act': activation(a), 'press': has_trigger(a), 'analog': is_analog(a), 'keys': keys_of(a),
+                         'binds': stock_binds(a)})
         groups.append({'id': name, 'name': loc(am.get('UILabel')), 'actions': rows})
     if not groups or not any(g['actions'] for g in groups):
         raise GameDataError('Data.p4k gave no actionmap or no action: nothing to list.')
@@ -945,7 +1094,7 @@ def usable_list(doc):
     texts = lambda d, keys: all(isinstance(d.get(k, ''), str) for k in keys)       # noqa: E731
     if not (isinstance(meta.get('build'), dict) and all(text_or_none(v) for v in meta['build'].values())
             and isinstance(meta.get('activation'), dict) and isinstance(meta.get('hash'), dict)
-            and text_or_none(meta['hash'].get('game')) and isinstance(meta.get('generated', ''), str)
+            and text_or_none(meta['hash'].get('game')) and text_or_none(meta['hash'].get('saved')) and isinstance(meta.get('generated', ''), str)
             and (meta.get('previous') is None or isinstance(meta['previous'], dict))
             and isinstance(meta.get('removed', []), list) and all(isinstance(x, dict) for x in meta.get('removed', []))):
         return False
@@ -962,6 +1111,8 @@ def usable_list(doc):
             if not (isinstance(keys, dict) and all(isinstance(v, list) and all(isinstance(i, str) for i in v)
                                                    for v in keys.values())):
                 return False
+            if not usable_inputs(a.get('inputs', [])):
+                return False
     return True
 
 
@@ -975,12 +1126,142 @@ def game_from_list(doc):
         for a in g['actions']:
             rows.append({'id': a.get('id'), 'label': '' if a.get('hidden') else a.get('label', ''),
                          'desc': a.get('desc', ''), 'act': a.get('act', ''), 'press': bool(a.get('press')),
-                         'analog': bool(a.get('analog')), 'keys': a.get('keys') or {}})
+                         'analog': bool(a.get('analog')), 'keys': a.get('keys') or {}, 'inputs': a.get('inputs') or []})
         groups.append({'id': g.get('id'), 'name': '' if g.get('unnamed') else g.get('name', ''), 'actions': rows,
                        'total': counts.get('actions', len(rows)), 'named': counts.get('named')})
     meta = doc['_meta']
     return {'build': meta.get('build') or {}, 'activation': meta.get('activation') or {}, 'groups': groups,
-            'hash': (meta.get('hash') or {}).get('game'), 'complete': False}
+            'hash': (meta.get('hash') or {}).get('game'), 'saved_hash': (meta.get('hash') or {}).get('saved'),
+            'complete': False}
+
+
+def usable_inputs(inputs):
+    """True for an `inputs` list as this builder writes it, in the types it reads of a kept one."""
+    if not isinstance(inputs, list):
+        return False
+    for b in inputs:
+        if not (isinstance(b, dict) and b.get('dev') in DEV_ORDER and isinstance(b.get('raw', ''), str)
+                and isinstance(b.get('parts', []), list) and all(isinstance(p, str) for p in b.get('parts', []))):
+            return False
+    return True
+
+
+def saved_slot(inp):
+    """(slot, the text after the prefix) of a saved rebind's input; slot 'keyboard', 'mouse',
+    'gamepad' or 'joystick', or (None, None) for a prefix not known (an upper-case one included: the
+    game writes its prefixes in lower case, and slot_state() does not take `JS1_` either)."""
+    m = SAVED_INPUT.fullmatch(inp or '')
+    if not m:
+        return None, None
+    return SAVED_SLOT[m.group(1)], m.group(2)
+
+
+def saved_overlay(stock_bindings, rebinds):
+    """The one place that decides what an action's keyboard, mouse and gamepad slots hold under the
+    game's saved profile. Pure.
+
+    stock_bindings: stock_binds() of the action, [[slot, input, mode], ...]. rebinds: the saved
+    profile's [(input, mode), ...] for it (profile_bindings()), or None.
+
+    The slot rule [verify: plan T781 F9; no keyboard, mouse or gamepad rebind has been seen in the
+    user's file]: a rebind's prefix names the slot (kb<N>_ keyboard, mo<N>_ mouse, gp<N>_ gamepad), and
+    it replaces every stock input the game wrote in that slot's own attribute or child element, and
+    nothing else: a stock `keyboard="mouse1"` is in the keyboard slot. Several rebinds of one slot:
+    the last wins. Nothing but spaces after the prefix is a clear. js<N>_ rebinds are skipped (the
+    stick's side is MOZA.xml's, slot_state()).
+
+    Returns (bindings, unread): bindings in the slot order keyboard, mouse, gamepad, each a dict
+    {slot, src: 'stock', raw, mode} or {slot, src: 'user', raw, mode, was} or {slot, src: 'user',
+    cleared: True, was}, `was` the stock inputs of the slot it replaced; unread, the inputs of the
+    rebinds whose prefix is not known, in order."""
+    last, unread = {}, []
+    for inp, mode in rebinds or []:
+        slot, rest = saved_slot(inp)
+        if slot is None:
+            unread.append(inp)
+        elif slot != 'joystick':
+            last[slot] = (rest, mode)
+    out = []
+    for slot in ('keyboard', 'mouse', 'gamepad'):
+        stock = [(raw, mode) for s, raw, mode in stock_bindings if s == slot]
+        if slot not in last:
+            out += [{'slot': slot, 'src': 'stock', 'raw': raw, 'mode': mode} for raw, mode in stock]
+            continue
+        rest, mode = last[slot]
+        b = {'slot': slot, 'src': 'user'}
+        if rest.strip():
+            b.update(raw=rest.strip(), mode=(mode or '').strip() or None)
+        else:
+            b['cleared'] = True
+        b['was'] = [raw for raw, _mode in stock]
+        out.append(b)
+    return out, unread
+
+
+def action_inputs(act, bindings, missing=None):
+    """The `inputs` of one action from saved_overlay()'s bindings: [{dev, raw, parts, axis?, mode?, src,
+    was?}, {dev, src, cleared, was}], in the order kb, mouse, pad (each device in the slots' order), each
+    input once, head-tracking inputs left out (also from `was`). `mode` only where the binding's own mode
+    is not the action's `act`. Unworded tokens go to `missing`."""
+    def one(dev, raw):
+        e = {'dev': dev, 'raw': raw, 'parts': key_parts(dev, raw, missing)}
+        if key_axis(dev, raw):
+            e['axis'] = True
+        return e
+
+    out, seen = [], set()
+    for b in bindings:
+        if b.get('cleared'):
+            e = {'dev': SLOT_DEV[b['slot']], 'src': 'user', 'cleared': True}
+        elif is_hmd(b['raw']):
+            continue
+        else:
+            e = one(dev_of(b['slot'], b['raw']), b['raw'])
+            if b['mode'] and b['mode'] != act:
+                e['mode'] = b['mode']
+            e['src'] = b['src']
+        if b['src'] == 'user':
+            e['was'] = [{'raw': r, 'parts': key_parts(dev_of(b['slot'], r), r, missing)}
+                        for r in b['was'] if not is_hmd(r)]
+        key = json.dumps(e, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            out.append(e)
+    return sorted(out, key=lambda e: DEV_ORDER.index(e['dev']))
+
+
+def game_inputs(game, saved_bindings):
+    """Every action's `inputs` under the saved profile, for every action of the game part (listed or
+    not: a list of stage K1b can name an action the list does not hold), with the saved profile's
+    problems and counts. game: game_part()'s result (complete). saved_bindings: profile_bindings() of
+    the saved profile, {} when it was not read.
+
+    Returns (inputs_of {(map, action): inputs}, problems [saved-unread, saved-unknown, then unworded-key,
+    each in first-seen order], counts {rebinds: {kb, mouse, pad}, cleared}: the slots the saved profile
+    changes on actions of this build, by the rebind's prefix)."""
+    missing, inputs_of = [], {}
+    counts = {'rebinds': {'kb': 0, 'mouse': 0, 'pad': 0}, 'cleared': 0}
+    for g in game['groups']:
+        for a in g['actions']:
+            bindings, _unread = saved_overlay(a.get('binds') or [], saved_bindings.get((g['id'], a['id'])))
+            for b in bindings:
+                if b['src'] == 'user':
+                    if b.get('cleared'):
+                        counts['cleared'] += 1
+                    else:
+                        counts['rebinds'][SLOT_DEV[b['slot']]] += 1
+            inputs_of[(g['id'], a['id'])] = action_inputs(a['act'], bindings, missing)
+    problems = []
+    for (m, aid), rebinds in saved_bindings.items():
+        unread = [inp for inp, _mode in rebinds if saved_slot(inp)[0] is None]
+        if unread:
+            problems.append({'kind': 'saved-unread', 'map': m, 'action': aid, 'inputs': unread})
+        known = [inp for inp, _mode in rebinds if saved_slot(inp)[0] not in (None, 'joystick')]
+        if known and (m, aid) not in inputs_of:
+            problems.append({'kind': 'saved-unknown', 'map': m, 'action': aid, 'inputs': known})
+    for dev, tok in dict.fromkeys(missing):
+        problems.append({'kind': 'unworded-key', 'token': tok, 'dev': dev})
+    return inputs_of, problems, counts
 
 
 def rig_parts(rig):
@@ -1039,13 +1320,15 @@ def _counts():
     return {k: 0 for k in COUNT_KEYS}
 
 
-def build_actions(game, profile, rig, previous, today=None, code=None):
+def build_actions(game, profile, rig, previous, today=None, code=None, saved=None):
     """The actions list as a document. Pure: it opens no file.
 
     game: game_part()'s result, or None when the game's files could not be read (then the game part
     of `previous` is kept). profile: profile_bindings() of MOZA.xml. rig: rig.json (schema 2) as a
     dict. previous: the existing list as a dict, or None. today: a datetime.date (the default is
-    today). code: the builder's code hash (the default is builder_code_hash())."""
+    today). code: the builder's code hash (the default is builder_code_hash()). saved: read_saved()'s
+    result for the game's saved profile, or None (not given: every keyboard, mouse and gamepad
+    binding is the game's stock one)."""
     today = today or datetime.date.today()
     prev = previous if usable_list(previous) else None
     game_read = game is not None
@@ -1055,6 +1338,28 @@ def build_actions(game, profile, rig, previous, today=None, code=None):
                                 EXIT_NO_GAME)
         game = game_from_list(prev)
     complete = game.get('complete', True)
+    saved = saved or {'read': False, 'why': 'missing', 'bindings': {}}
+    if complete:
+        inputs_of, saved_problems, saved_counts = game_inputs(game, saved['bindings'] if saved['read'] else {})
+        saved_meta = {'read': bool(saved['read']), 'why': saved['why'], **saved_counts}
+        saved_hash = digest({'read': bool(saved['read']), 'rebinds': [
+            [m, a, [[i, md] for i, md in rb if saved_slot(i)[0] != 'joystick']]
+            for (m, a), rb in sorted(saved['bindings'].items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1])))
+            if any(saved_slot(i)[0] != 'joystick' for i, _md in rb)] if saved['read'] else []})
+    else:
+        # The kept list's inputs stay as they were (the saved profile is not applied without the game's
+        # files); their words are checked again so an unworded key stays a problem.
+        inputs_of, missing = None, []
+        for g in game['groups']:
+            for a in g['actions']:
+                for b in a.get('inputs') or []:
+                    raws = ([b['raw']] if 'raw' in b else []) + [w['raw'] for w in b.get('was') or []
+                                                                 if isinstance(w, dict) and isinstance(w.get('raw'), str)]
+                    for raw in raws:
+                        key_parts(b['dev'], raw, missing)
+        saved_problems = [{'kind': 'unworded-key', 'token': tok, 'dev': dev} for dev, tok in dict.fromkeys(missing)]
+        saved_meta = {'read': False, 'why': 'kept', 'rebinds': {'kb': 0, 'mouse': 0, 'pad': 0}, 'cleared': 0}
+        saved_hash = game.get('saved_hash')
     mode_ids, maps, rows = rig_parts(rig)
     row_of = {}
     for r in rows:
@@ -1120,6 +1425,9 @@ def build_actions(game, profile, rig, previous, today=None, code=None):
             e.update(act=a['act'], press=a['press'], analog=a['analog'])
             if a['keys']:
                 e['keys'] = a['keys']
+            ins = inputs_of.get((gid, a['id'])) if inputs_of is not None else a.get('inputs')
+            if ins:
+                e['inputs'] = ins
             e['state'] = s['state']
             if s['state'] == 'bound':
                 e['input'] = s['input']
@@ -1178,7 +1486,7 @@ def build_actions(game, profile, rig, previous, today=None, code=None):
                 problems.append({'kind': kind, 'map': m, 'action': aid, 'inputs': inputs})
         if (m, aid) in index and s['state'] == 'bound' and s['input'] not in row_of:
             problems.append({'kind': 'no-row', 'map': m, 'action': aid, 'inputs': [s['input']]})
-    problems += problems_late
+    problems += problems_late + saved_problems
 
     by_scope = {s['id']: dict(_counts(), groups=0) for s in SCOPES}
     total = dict(_counts(), groups=0)
@@ -1198,6 +1506,7 @@ def build_actions(game, profile, rig, previous, today=None, code=None):
         'rig': digest([mode_ids, maps, rows]),
         'tables': digest([SCOPE, SCOPES, STATES, SOURCES]),
         'code': code if code is not None else builder_code_hash(),
+        'saved': saved_hash,
     }
     generated = today.isoformat()
     if prev and prev['_meta'].get('hash') == hashes and isinstance(prev['_meta'].get('generated'), str):
@@ -1209,6 +1518,7 @@ def build_actions(game, profile, rig, previous, today=None, code=None):
         'doc': 'dashboard/RIG.md',
         'build': dict(game['build']),
         'game_read': game_read,
+        'saved': saved_meta,
         'previous': previous_build,
         'removed': removed,
         'sources': SOURCES,
@@ -1375,6 +1685,35 @@ def read_profile(path):
     return profile_bindings(root)
 
 
+def read_saved(path):
+    """The game's saved profile's rebinds: {'read': bool, 'why': None | 'missing' | 'unreadable',
+    'bindings': profile_bindings() of it, {} when not read}. Never raises: a missing, unreadable, over-large
+    (SAVED_MAX), empty, cut or non-XML file, or one whose root is not <ActionMaps>, is not read, and every
+    binding is then the game's stock one. Opened with full sharing; nothing of its path is returned."""
+    def unread(why):
+        return {'read': False, 'why': why, 'bindings': {}}
+
+    if path is None:
+        return unread('missing')
+    try:
+        with open_shared(path) as f:
+            raw = _read(f, SAVED_MAX + 1)
+    except FileNotFoundError:
+        return unread('missing')
+    except (OSError, ValueError):
+        return unread('unreadable')
+    if len(raw) > SAVED_MAX:
+        return unread('unreadable')
+    try:
+        root = ET.fromstring(raw)
+        if root.tag != 'ActionMaps':
+            return unread('unreadable')
+        bindings = profile_bindings(root)
+    except (ET.ParseError, ValueError, UnicodeError, RecursionError, MemoryError, TypeError):
+        return unread('unreadable')
+    return {'read': True, 'why': None, 'bindings': bindings}
+
+
 def read_list(path):
     """(the existing list as a dict or None, its bytes or None)."""
     try:
@@ -1507,7 +1846,11 @@ def cmd_actions(args):
             print('The game\'s files could not be read (%s): the game part of the existing list is kept, '
                   'and the profile and rig parts are rebuilt.' % e.message)
             game = None
-        doc = build_actions(game, profile, rig, previous)
+        saved = read_saved(args.saved)
+        if saved['why'] == 'unreadable':
+            print("The game's saved profile could not be read: every keyboard, mouse and gamepad binding is "
+                  "listed as the game's stock one.")
+        doc = build_actions(game, profile, rig, previous, saved=saved)
     except GameDataError as e:
         _cost(t0)
         print(e.message, file=sys.stderr)
@@ -1564,6 +1907,9 @@ def main(argv=None):
                     help='actions: the rig data (default: dashboard/web/rig/rig.json)')
     ap.add_argument('--out', type=Path, default=ROOT / 'dashboard' / 'data' / 'rig' / 'actions.json',
                     help='actions: the list to write (default: dashboard/data/rig/actions.json)')
+    ap.add_argument('--saved', type=Path, default=SAVED,
+                    help="actions: the game's saved profile, for the keyboard, mouse and gamepad bindings the user "
+                         'changed (default: Profiles/default/actionmaps.xml beside the controls folder)')
     ap.add_argument('--check', action='store_true', help='actions: build in memory, write nothing; exit 10 if it would change')
     ap.add_argument('--time-limit', type=seconds, default=None, metavar='SECONDS',
                     help='actions: end with exit 17 when this much time has passed (0: no limit)')

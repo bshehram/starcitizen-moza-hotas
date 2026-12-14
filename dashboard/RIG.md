@@ -284,9 +284,32 @@ more. Its decisions and their reasons are in [`DECISIONS.md`](DECISIONS.md), sec
 AC-7); this is the file as built.
 
 - **Written by** `python tools/gamedata.py actions` (`--check` builds in memory, writes nothing, and
-  exits 10 when the file would change; `--p4k`, `--mapping`, `--rig`, `--out`, `--time-limit`). From
-  the game's `Data.p4k` (its `defaultProfile.xml` and English `global.ini`, read with full sharing and
-  in bounded pieces), `build_manifest.id`, `MOZA.xml` and `web/rig/rig.json`. Read-only toward the game.
+  exits 10 when the file would change; `--p4k`, `--mapping`, `--rig`, `--out`, `--saved`, `--time-limit`).
+  From the game's `Data.p4k` (its `defaultProfile.xml` and English `global.ini`, read with full sharing and
+  in bounded pieces), `build_manifest.id`, `MOZA.xml`, `web/rig/rig.json` and the game's saved profile
+  (`--saved`, default `Profiles\default\actionmaps.xml` beside the controls folder the repo is in; none
+  when the repo is elsewhere, as in a worktree or a clone). Read-only toward the game.
+- **The saved profile** gives the keyboard, mouse and gamepad bindings the user changed in the game
+  (stage K1a of plan T781). Only its `<actionmap>/<action>/<rebind>` elements are read, with full sharing,
+  at most 4 MiB (`SAVED_MAX`), parsed by the standard library. Nothing of its path, and nothing of it but
+  rebinds, reaches the list or the command's output. A missing, empty, cut, non-XML or over-large file, or
+  one whose root is not `<ActionMaps>`, is never an error: every binding is the game's stock one, and
+  `_meta.saved` says why. Its rules, in `saved_overlay()`, the one place that decides them:
+  - the input's prefix names the slot: `kb<N>_` keyboard, `mo<N>_` mouse, `gp<N>_` gamepad, in lower case
+    as the game writes them; `js<N>_` rebinds are skipped (the stick's side stays `MOZA.xml`'s,
+    `slot_state()`), and change nothing in the list, its problems included;
+  - nothing but spaces after the prefix is a clear;
+  - **the slot rule:** a rebind replaces every stock input the game wrote in that slot's own attribute or
+    child element (`keyboard`, `mouse`, `gamepad`) of that action in that actionmap, and nothing else, so a
+    stock `keyboard="mouse1"` is in the keyboard slot. **[verify]**: read from CIG's own layouts
+    (`layout_all_blank.xml` clears each device once), never seen in a file of the user's, which on
+    2026-12-14 held joystick rebinds only;
+  - several rebinds of one slot of one action: the last wins (an action named twice in one actionmap too);
+  - a rebind's own `activationMode` is its mode; a rebind without one has none, whatever the stock child
+    element said **[verify]**;
+  - a prefix not known (an upper-case one included) is a `saved-unread` problem, and a keyboard, mouse or
+    gamepad rebind of an action this build does not have in that actionmap a `saved-unknown` one; neither
+    changes a binding.
 - **It lives in the service's data folder,** git-ignored. There is no tracked copy, and no test
   depends on one.
 - **Written** through a temporary file in the same folder and a rename (retried for about two seconds
@@ -317,14 +340,15 @@ AC-7); this is the file as built.
 | `generated_by`, `doc` | Provenance; `doc` names this file. |
 | `build` | `{version, branch, change, date}` of the build the game part was read from (`build_manifest.id`). |
 | `game_read` | True when this run read the game's files; false when it kept the game part of the list before it. |
+| `saved` | `{read, why, rebinds: {kb, mouse, pad}, cleared}`: whether the game's saved profile was read, and else why (`missing`, `unreadable`, or `kept` when the game's files were not read and the inputs were kept); the slots its rebinds change on actions of this build, counted by the rebind's prefix (a `kb1_mouse2` counts under `kb`), and the slots it clears. The counts are 0 when it was not read. |
 | `previous` | `{version}` of the build the list was made for before this one, or null. |
 | `removed` | `[{group, id, label, state}]`: listed actions of that earlier build that this build no longer has. |
 | `sources`, `states` | In words: how each kind of fact is known, and what each state means. |
-| `activation` | The game's activation modes: `{name: {press, hold, release, taps, press_after, release_within, words}}`; `words` is empty for the modes nobody here has checked (`smart_toggle`, `hold_toggle`, `all`, `press_quicker`). |
-| `hash` | 12 hex digits each: `game` (the build, the activation table, every actionmap and action as parsed, with their resolved names), `profile`, `rig` (the mode ids, the maps' live / dead / unknown, and each row's id, inputs, buttons, unbound flag and modes), `tables` (`SCOPE`, `SCOPES`, `STATES`, `SOURCES`), `code` (the builder's model and actions sections, parsed as `regen_cards.py` parses its own). |
+| `activation` | The game's activation modes: `{name: {press, hold, release, taps, press_after, release_within, words, tag}}`; `words` is empty for the modes nobody here has checked (`smart_toggle`, `hold_toggle`, `all`, `press_quicker`). `tag` is the short word a row can carry: `double tap` (more than one tap), `hold` (a name starting `hold` but `hold_toggle`, or `delayed_hold`, or a press after up to 0.25 s with no release), `hold 0.5 s` / `hold 1.5 s` (the same with a longer wait), `tap` (a release within a time, no press), and `""` for the rest (`press`, and the four unchecked modes). In 4.10: `tap`, `tap_quicker` tap; `double_tap`, `double_tap_nonblocking` double tap; `delayed_press`, `delayed_press_quicker`, `hold`, `hold_no_retrigger`, `delayed_hold`, `delayed_hold_no_retrigger` hold; `delayed_press_medium` hold 0.5 s; `delayed_press_long`, `delayed_hold_long` hold 1.5 s. |
+| `hash` | 12 hex digits each: `game` (the build, the activation table, every actionmap and action as parsed, with their resolved names), `profile`, `rig` (the mode ids, the maps' live / dead / unknown, and each row's id, inputs, buttons, unbound flag and modes), `tables` (`SCOPE`, `SCOPES`, `STATES`, `SOURCES`), `code` (the builder's model and actions sections, parsed as `regen_cards.py` parses its own, the key words and the saved-profile reader included), `saved` (whether the saved profile was read, and its keyboard, mouse and gamepad rebinds with their modes as parsed; a joystick rebind does not move it; kept from the earlier list when the game's files were not read). |
 | `counts` | `groups`, `total` and `scopes.<id>`, each `{groups, actions, named, listed, bound, unbound, stock, cleared, hidden, new}`. `unbound` counts listed actions only; `hidden` counts actions with no menu name that are not listed. Per group and per scope: `listed = bound + unbound + stock + cleared`, and `named + hidden + (listed actions without a name) = actions`. |
 | `unsorted` | Actionmaps of the game in no part of `SCOPE` (shown as `new`). Empty normally. |
-| `problems` | `[{kind, map, action, inputs, defined_in?}]`: `unknown`, `wrong-map` (with `defined_in`), `multi-bind`, `no-row` (a bound input no row of `rig.json` carries), `other-device` (a rebind to a keyboard, mouse or gamepad input), `extra-default` (the game gives the action more than one joystick default, or one with a modifier), `unchecked` (the game's files were not read and the kept list does not hold the action). Empty normally. |
+| `problems` | `[{kind, map, action, inputs, defined_in?}]`: `unknown`, `wrong-map` (with `defined_in`), `multi-bind`, `no-row` (a bound input no row of `rig.json` carries), `other-device` (a rebind to a keyboard, mouse or gamepad input), `extra-default` (the game gives the action more than one joystick default, or one with a modifier), `unchecked` (the game's files were not read and the kept list does not hold the action), `saved-unread` and `saved-unknown` (a rebind of the saved profile with a prefix not known, or for an action this build lacks in that actionmap: `{kind, map, action, inputs}`), `unworded-key` (`{kind, token, dev}`: a key token of any of the build's actions, or of a saved rebind, with no word in the builder's tables, once per device and token; it is shown upper-cased, letters, digits and `_` only). Empty normally. |
 
 **`scopes[]`**: `{id, name}` for `ship` ("In a ship"), `seat` ("Other seats and cameras"), `new`, `off`
 ("On foot, ground, menus"), in that order. `SCOPE` in `gamedata.py` sorts the actionmaps.
@@ -349,6 +373,7 @@ game default still live from a ship, seat or new group counts as busy where that
 | `press` | The game's file gives it a mode or a trigger flag. |
 | `analog` | It has an `optionGroup`, or a stock default that is an axis. An action can be both, or neither. Neither says anything about what a button can fire. |
 | `keys` | The game's stock bindings `{kb, mouse, pad, js}`, a key only when non-empty; a mouse input goes under `mouse` by its own name, whichever attribute holds it. |
+| `inputs` | The keyboard, mouse and gamepad bindings in force: the stock ones, with the saved profile's changes laid over them. In the order kb, mouse, pad, each device in the game's order, each input once; head tracking (`HMD_...`) left out. Absent when there is none. Each `{dev, raw, parts, axis?, mode?, src, was?}`, or `{dev, src, cleared, was}`; the fields are in the next table. |
 | `state` | `bound`, `unbound`, `stock` or `cleared`, as `gamedata.slot_state()` decides it (the function `check` uses for its GHOST lines). |
 | `input`, `mode`, `row` | `bound` only: the profile's input, its `activationMode` when it sets one, the `rig.json` row carrying it (absent, with a `no-row` problem, when none does). |
 | `stock` | `stock` only: `{input, row?, with?}`: the default as it lands on joystick 1, its row, and the `map/action` names the profile binds to the same input. |
@@ -356,9 +381,33 @@ game default still live from a ship, seat or new group counts as busy where that
 | `slot_cleared` | `unbound` only: the profile clears a joystick slot the game gives no default. |
 | `new` | Not in the earlier build's list (until the next build change). |
 
+**`inputs[]`**, one binding each (stage K1a of plan T781):
+
+| Field | Meaning |
+| --- | --- |
+| `dev` | `kb`, `mouse` or `pad`, by the input's own name as `keys` files it (a mouse input the game wrote under `keyboard` is `mouse`); for a clear, the slot's device. |
+| `raw` | The game's string as written; for a user's change, the saved rebind's text after its prefix. |
+| `parts` | The words, one per token, modifiers first in the order written (`f5+lalt` is `["Left Alt", "F5"]`), from the tables in `gamedata.py` (`key_parts()`; the gamepad in the Xbox controller's words: `shoulderl+back` is `["LB", "View"]`). A token with no word is the game's own name, upper-cased, with an `unworded-key` problem. |
+| `axis` | `true` when the last key token is an axis (`maxis_*`, `thumb[lr][xy]`). Absent otherwise. |
+| `mode` | Only when this binding's activation mode is not the action's `act`: the device element's own (`v_ads_toggle` is `tap`, its gamepad element `hold`), or the saved rebind's. A device element's trigger flags without a mode (`onHold="1"`, 9 gamepad elements in 4.10, such as the scanning angle and mining power steps) are not read: they name no mode of the table. |
+| `src` | `stock`, or `user` when the saved profile holds it. |
+| `was` | `user` only: the stock inputs of the slot it replaced, `[{raw, parts}]`, `[]` when the slot was empty. |
+| `cleared` | `user` only, `true`: the user emptied the slot. No `raw`, no `parts`. |
+
+The game part of the builder keeps, per action, `binds` (`stock_binds()`: each stock keyboard, mouse and
+gamepad input with the slot it was written in and its element's own mode), from which `inputs` are made
+for every action of the build, listed or not (`game_inputs()`). **Without the game's files** the kept
+list's `inputs` are kept as they were (their words checked again for `unworded-key`), the saved profile
+is not applied, and `_meta.saved.why` is `kept`. A list written before `inputs` existed is still usable;
+one whose `inputs` are of another shape is a damaged list.
+
 **Counted on 2026-11-28** (build 4.10.201.48085, the profile of that morning): 50 groups, 1,104
 actions, 753 named, 769 listed (119 bound, 608 not bound, 32 stock, 10 cleared), 335 hidden, no
 problem and no unsorted actionmap. In ship groups 431 listed: 119 bound, 310 not bound, 1 stock
 (*Weapon Preset - Fire*), 1 cleared. `tests/test_actions.py` tests the builder on an invented game part
-(`tests/samples/actions_game.json`) and small archives it builds, and on the installed game when
-`Data.p4k` is there.
+(`tests/samples/actions_game.json`, with the input forms added in `inputs_sample()`) and small archives
+it builds, the saved-profile cases on invented files in a temporary folder (named `.xml.txt`), and on the
+installed game when `Data.p4k` is there (with its saved profile, read-only: no `unworded-key`,
+`saved-unread` or `saved-unknown`, the 4.10 tags, `v_ads_toggle`'s modes). Counted on 2026-12-14 (build
+4.10.201.48085, the saved profile of 5:36 AM): 411 listed actions have `inputs`, no problem, and
+`_meta.saved` read with no keyboard, mouse or gamepad rebind.

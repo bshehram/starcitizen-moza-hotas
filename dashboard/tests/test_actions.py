@@ -18,6 +18,7 @@ import inspect
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -152,7 +153,9 @@ def sample_tree(sample):
         for a in am["actions"]:
             ae = ET.SubElement(e, "action", {k: v for k, v in a.items() if k != "children"})
             for ch in a.get("children", []):
-                ET.SubElement(ae, ch["tag"], {k: v for k, v in ch.items() if k != "tag"})
+                ce = ET.SubElement(ae, ch["tag"], {k: v for k, v in ch.items() if k not in ("tag", "children")})
+                for sub in ch.get("children", []):
+                    ET.SubElement(ce, sub["tag"], {k: v for k, v in sub.items() if k != "tag"})
     return root
 
 
@@ -889,6 +892,8 @@ def write_inputs(folder, profile_text=PROFILE):
 
 def run_actions(p4k, mapping, rig, out, *extra, timeout=60, code=None):
     args = ["actions", "--p4k", str(p4k), "--mapping", str(mapping), "--rig", str(rig), "--out", str(out), *extra]
+    if "--saved" not in extra:       # never the real saved profile (the default, from the main checkout)
+        args += ["--saved", str(Path(out).parent / "no-saved-profile.xml.txt")]
     cmd = [sys.executable, str(GAMEDATA), *args] if code is None else [sys.executable, "-c", code, *args]
     return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=str(ROOT))
 
@@ -1407,8 +1412,371 @@ class KeptInterfaces(unittest.TestCase):
         self.assertEqual(gamedata.read_central_directory(io.BytesIO(data)), data[off:off + size])
 
 
+# --------------------------------------------------------------------------- inputs (plan T781, stage K1a)
+def inputs_sample():
+    """The sample with a map of the forms the inputs read: a device child element with its own mode, an
+    <inputdata> list, head tracking, an action with a key on all three devices, an unknown token."""
+    s = load_sample()
+    s["labels"].update({"ui_g_view": "View", "ui_ads": "Precision", "ui_all3": "All three", "ui_hmd": "Head",
+                        "ui_same": "Same mode", "ui_odd": "Odd key", "ui_mixed": "Mixed"})
+    s["actionmaps"].append({"name": "spaceship_view", "UILabel": "@ui_g_view", "actions": [
+        {"name": "v_ads_toggle", "activationMode": "tap", "keyboard": "mouse2", "UILabel": "@ui_ads",
+         "children": [{"tag": "gamepad", "activationMode": "hold", "input": "triggerl_btn"}]},
+        {"name": "v_all3", "activationMode": "press", "keyboard": "c", "mouse": "mwheel_up", "gamepad": "dpad_up",
+         "UILabel": "@ui_all3"},
+        {"name": "v_hmd", "keyboard": "HMD_Yaw", "gamepad": "thumbrx", "UILabel": "@ui_hmd"},
+        {"name": "v_same", "activationMode": "tap", "UILabel": "@ui_same",
+         "children": [{"tag": "gamepad", "activationMode": "tap", "input": "a"},
+                      {"tag": "keyboard", "children": [{"tag": "inputdata", "input": "enter"},
+                                                       {"tag": "inputdata", "input": "np_enter"},
+                                                       {"tag": "inputdata", "input": "enter"}]}]},
+        {"name": "v_odd", "activationMode": "press", "keyboard": "lalt+zzkey", "gamepad": "a", "UILabel": "@ui_odd"},
+        {"name": "v_odd_unlisted", "keyboard": "zzkey"},
+        {"name": "v_mixed", "activationMode": "press", "keyboard": "mouse3", "UILabel": "@ui_mixed",
+         "children": [{"tag": "keyboard", "input": "x"}]},
+    ]})
+    return s
+
+
+def saved_doc(rebinds, *, maps=None):
+    """A saved profile as the game writes it: <ActionMaps><ActionProfiles><actionmap>..., one <action> per
+    (map, action, [(input, mode)]) entry."""
+    out = ['<ActionMaps><ActionProfiles version="1" profileName="default">']
+    for m, a, rbs in rebinds:
+        out.append('<actionmap name="%s"><action name="%s">%s</action></actionmap>' % (m, a, "".join(
+            '<rebind input="%s"%s/>' % (i, ' activationMode="%s"' % md if md else "") for i, md in rbs)))
+    out.append("</ActionProfiles></ActionMaps>")
+    return "".join(out)
+
+
+class SavedFile:
+    """A saved profile written into a temporary folder as .xml.txt (no .xml copy under the repo)."""
+
+    def __init__(self, text=None, raw=None):
+        self.dir = tempfile.mkdtemp(prefix="scdash-saved-")
+        self.path = Path(self.dir) / "actionmaps.xml.txt"
+        if raw is not None:
+            self.path.write_bytes(raw)
+        elif text is not None:
+            self.path.write_text(text, encoding="utf-8")
+
+    def read(self):
+        try:
+            return gamedata.read_saved(self.path)
+        finally:
+            shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def ibuild(saved=None, previous=None, today=TODAY, sample=None, profile=None):
+    return gamedata.build_actions(sample_game(sample or inputs_sample()), profile_of() if profile is None else profile,
+                                  built_rig(), previous, today=today, code="c0de", saved=saved)
+
+
+def saved_of(rebinds):
+    return SavedFile(saved_doc(rebinds)).read()
+
+
+def ins(doc, gid, aid):
+    return entry(doc, gid, aid).get("inputs")
+
+
+def by_dev(doc, gid, aid, dev):
+    return [i for i in ins(doc, gid, aid) if i["dev"] == dev]
+
+
+class Inputs(unittest.TestCase):
+    """KY-D1 to KY-D3, KY-W5: the stock inputs of each listed action."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = reparse(ibuild())
+
+    def test_d1_each_stock_input_once_in_order(self):
+        n = 0
+        for g in self.doc["groups"]:
+            for a in g["actions"]:
+                keys = a.get("keys", {})
+                want = [(d, r) for d in ("kb", "mouse", "pad") for r in dict.fromkeys(keys.get(d, []))
+                        if not r.lower().startswith("hmd_")]
+                got = [(i["dev"], i["raw"]) for i in a.get("inputs", [])]
+                self.assertEqual(got, want, (g["id"], a["id"]))
+                self.assertEqual("inputs" in a, bool(want), (g["id"], a["id"]))
+                n += bool(want)
+        self.assertGreater(n, 10)
+        self.assertNotIn("inputs", entry(self.doc, "spaceship_defensive", "v_decoy"))      # joystick only
+        self.assertEqual([(i["dev"], i["raw"]) for i in ins(self.doc, "spaceship_view", "v_same")],
+                         [("kb", "enter"), ("kb", "np_enter"), ("pad", "a")])           # an <inputdata> once
+
+    def test_d1_order_kb_mouse_pad(self):
+        self.assertEqual([i["dev"] for i in ins(self.doc, "spaceship_view", "v_all3")], ["kb", "mouse", "pad"])
+        self.assertEqual([(i["dev"], i["raw"]) for i in ins(self.doc, "spaceship_view", "v_mixed")],
+                         [("kb", "x"), ("mouse", "mouse3")])                # written mouse first, in one slot
+
+    def test_d2_a_device_elements_own_mode_only_where_it_differs(self):
+        mouse, pad = ins(self.doc, "spaceship_view", "v_ads_toggle")
+        self.assertEqual((mouse["dev"], mouse["raw"], mouse["parts"]), ("mouse", "mouse2", ["Right mouse button"]))
+        self.assertNotIn("mode", mouse)
+        self.assertEqual((pad["dev"], pad["parts"], pad["mode"]), ("pad", ["LT"], "hold"))
+        self.assertTrue(all("mode" not in i for i in ins(self.doc, "spaceship_view", "v_same")))   # tap on tap
+        self.assertTrue(all(i["src"] == "stock" for g in self.doc["groups"] for a in g["actions"]
+                            for i in a.get("inputs", [])))
+
+    def test_d3_a_mouse_input_in_the_keyboard_attribute_is_mouse(self):
+        self.assertEqual(ins(self.doc, "spaceship_salvage", "v_salvage_toggle_beam_spacing_axis"),
+                         [{"dev": "mouse", "raw": "lalt+mouse2", "parts": ["Left Alt", "Right mouse button"],
+                           "src": "stock"}])
+        self.assertEqual(ins(self.doc, "spaceship_movement", "v_pitch_mouse")[0]["axis"], True)
+        self.assertEqual(ins(self.doc, "spaceship_movement", "v_pitch")[0]["axis"], True)          # thumbry
+        self.assertNotIn("axis", ins(self.doc, "spaceship_view", "v_all3")[1])                     # mwheel_up
+
+    def test_w5_head_tracking_is_in_no_inputs(self):
+        self.assertEqual([(i["dev"], i["raw"]) for i in ins(self.doc, "spaceship_view", "v_hmd")], [("pad", "thumbrx")])
+        text = gamedata.dump(self.doc).lower()
+        self.assertNotIn('"raw": "hmd_', text)
+
+    def test_the_game_part_keeps_each_binding_with_its_slot_and_mode(self):
+        g = sample_game(inputs_sample())
+        a = next(a for gr in g["groups"] if gr["id"] == "spaceship_view" for a in gr["actions"] if a["id"] == "v_ads_toggle")
+        self.assertEqual(a["binds"], [["keyboard", "mouse2", None], ["gamepad", "triggerl_btn", "hold"]])
+        self.assertEqual(a["keys"], {"mouse": ["mouse2"], "pad": ["triggerl_btn"]})       # keys as before
+
+
+class Words(unittest.TestCase):
+    """KY-W1, KY-W3, KY-W4."""
+
+    def test_w1(self):
+        kp = gamedata.key_parts
+        self.assertEqual(kp("kb", "f5+lalt"), ["Left Alt", "F5"])
+        self.assertEqual(kp("kb", "ralt+K"), ["Right Alt", "K"])
+        self.assertEqual(kp("pad", "shoulderl+back"), ["LB", "View"])
+        self.assertEqual(kp("pad", "shoulderl"), ["LB"])
+        self.assertEqual(kp("mouse", "lalt+maxis_z"), ["Left Alt", "Mouse wheel"])
+        self.assertEqual(kp("kb", "u+lshift"), ["Left Shift", "U"])
+        self.assertEqual(kp("kb", "np_7"), ["Num 7"])
+        self.assertEqual(kp("pad", "shoulderr+shoulderl"), ["RB", "LB"])          # shoulderl last: not a modifier
+
+    def test_w3_an_unknown_token(self):
+        missing = []
+        self.assertEqual(gamedata.key_parts("kb", "zzkey", missing), ["ZZKEY"])
+        self.assertEqual(gamedata.key_parts("kb", "lalt+zz-k<y>", missing), ["Left Alt", "ZZKY"])
+        self.assertEqual(missing, [("kb", "zzkey"), ("kb", "zz-k<y>")])
+        doc = ibuild()
+        self.assertEqual(ins(doc, "spaceship_view", "v_odd")[0]["parts"], ["Left Alt", "ZZKEY"])
+        found = [p for p in doc["_meta"]["problems"] if p["kind"] == "unworded-key"]
+        self.assertEqual(found, [{"kind": "unworded-key", "token": "zzkey", "dev": "kb"}])   # twice in the build, once
+
+    def test_w4_tags(self):
+        tags = {k: v["tag"] for k, v in sample_game()["activation"].items()}
+        self.assertEqual(tags, {"press": "", "tap": "tap", "delayed_press": "hold", "hold": "hold",
+                                "double_tap": "double tap", "smart_toggle": "", "all": ""})
+        modes = [{"name": "delayed_press_medium", "onPress": "1", "pressTriggerThreshold": "0.5"},
+                 {"name": "delayed_hold_long", "onPress": "1", "onRelease": "1", "pressTriggerThreshold": "1.5"},
+                 {"name": "hold_toggle", "onPress": "1", "onRelease": "1"},
+                 {"name": "press_quicker", "onPress": "1", "onRelease": "1", "releaseTriggerThreshold": "0.15"},
+                 {"name": "tap_quicker", "onRelease": "1", "releaseTriggerThreshold": "0.15"}]
+        root = ET.Element("profile")
+        am = ET.SubElement(root, "ActivationModes")
+        for m in modes:
+            ET.SubElement(am, "ActivationMode", m)
+        self.assertEqual({k: v["tag"] for k, v in gamedata.activation_table(root).items()},
+                         {"delayed_press_medium": "hold 0.5 s", "delayed_hold_long": "hold 1.5 s", "hold_toggle": "",
+                          "press_quicker": "", "tap_quicker": "tap"})
+
+
+class SavedProfile(unittest.TestCase):
+    """KY-D4 to KY-D9, KY-D11: the user's changes from the game's saved profile (invented files)."""
+
+    def test_d4_a_changed_key(self):
+        doc = ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_rctrl+c", None)])]))
+        kb, mouse, pad = ins(doc, "spaceship_view", "v_all3")
+        self.assertEqual(kb, {"dev": "kb", "raw": "rctrl+c", "parts": ["Right Ctrl", "C"], "src": "user",
+                              "was": [{"raw": "c", "parts": ["C"]}]})
+        self.assertEqual((mouse["raw"], mouse["src"], pad["raw"], pad["src"]), ("mwheel_up", "stock", "dpad_up", "stock"))
+        self.assertEqual(doc["_meta"]["saved"], {"read": True, "why": None, "rebinds": {"kb": 1, "mouse": 0, "pad": 0},
+                                                 "cleared": 0})
+
+    def test_d4_a_user_mode_only_where_it_differs(self):
+        doc = ibuild(saved_of([("spaceship_view", "v_all3", [("gp1_y", "delayed_press")]),
+                               ("spaceship_view", "v_ads_toggle", [("mo1_mouse3", "tap")])]))
+        self.assertEqual(by_dev(doc, "spaceship_view", "v_all3", "pad")[0]["mode"], "delayed_press")
+        self.assertEqual(by_dev(doc, "spaceship_view", "v_all3", "pad")[0]["was"], [{"raw": "dpad_up", "parts": ["D-pad up"]}])
+        added = [i for i in ins(doc, "spaceship_view", "v_ads_toggle") if i["src"] == "user"]
+        self.assertEqual(added, [{"dev": "mouse", "raw": "mouse3", "parts": ["Middle mouse button"], "src": "user", "was": []}])
+        stock_mouse = by_dev(doc, "spaceship_view", "v_ads_toggle", "mouse")[0]
+        self.assertEqual((stock_mouse["raw"], stock_mouse["src"]), ("mouse2", "stock"))   # keyboard slot: untouched
+
+    def test_d5_a_clear_per_device(self):
+        for prefix, dev, was in (("kb1_", "kb", [{"raw": "c", "parts": ["C"]}]),
+                                 ("mo1_", "mouse", [{"raw": "mwheel_up", "parts": ["Mouse wheel up"]}]),
+                                 ("gp1_", "pad", [{"raw": "dpad_up", "parts": ["D-pad up"]}])):
+            for text in (prefix + " ", prefix):
+                doc = ibuild(saved_of([("spaceship_view", "v_all3", [(text, None)])]))
+                mine = by_dev(doc, "spaceship_view", "v_all3", dev)
+                self.assertEqual(mine, [{"dev": dev, "src": "user", "cleared": True, "was": was}], text)
+                self.assertEqual(len(ins(doc, "spaceship_view", "v_all3")), 3)
+                self.assertEqual(doc["_meta"]["saved"]["cleared"], 1)
+
+    def test_d5_the_slot_rule_a_keyboard_clear_takes_a_mouse_input_written_under_keyboard(self):
+        doc = ibuild(saved_of([("spaceship_weapons", "v_weapon_preset_attack", [("kb1_ ", None)])]))
+        self.assertEqual(ins(doc, "spaceship_weapons", "v_weapon_preset_attack"),
+                         [{"dev": "kb", "src": "user", "cleared": True, "was": [{"raw": "mouse1", "parts": ["Left mouse button"]}]},
+                          {"dev": "pad", "raw": "triggerr_btn", "parts": ["RT"], "src": "stock"}])
+
+    def test_d6_two_rebinds_of_one_slot_the_last(self):
+        doc = ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_x", None), ("kb1_lalt+y", None)])]))
+        self.assertEqual(by_dev(doc, "spaceship_view", "v_all3", "kb")[0]["raw"], "lalt+y")
+        doc = ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_x", None)]),
+                               ("spaceship_view", "v_all3", [("kb1_ ", None)])]))        # named twice in one map
+        self.assertTrue(by_dev(doc, "spaceship_view", "v_all3", "kb")[0]["cleared"])
+
+    def test_d7_unread_and_unknown(self):
+        doc = ibuild(saved_of([("spaceship_view", "v_all3", [("zz1_x", None), ("KB1_x", None), ("kb_x", None)]),
+                               ("spaceship_view", "v_no_such", [("kb1_x", None), ("js1_button3", None)]),
+                               ("spaceship_movement", "v_all3", [("gp1_a", None)]),
+                               ("spaceship_view", "v_gone", [("js1_button4", None)])]))
+        self.assertTrue(all(i["src"] == "stock" for i in ins(doc, "spaceship_view", "v_all3")))
+        found = [p for p in doc["_meta"]["problems"] if p["kind"].startswith("saved-")]
+        self.assertEqual(found, [
+            {"kind": "saved-unread", "map": "spaceship_view", "action": "v_all3", "inputs": ["zz1_x", "KB1_x", "kb_x"]},
+            {"kind": "saved-unknown", "map": "spaceship_view", "action": "v_no_such", "inputs": ["kb1_x"]},
+            {"kind": "saved-unknown", "map": "spaceship_movement", "action": "v_all3", "inputs": ["gp1_a"]}])
+
+    def test_d8_a_file_not_read(self):
+        cases = {"missing": None, "empty": b"", "cut mid-tag": saved_doc([("spaceship_view", "v_all3", [("kb1_x", None)])]).encode()[:60],
+                 "not xml": b"\x00\xff not xml at all", "another root": b"<profile><actionmap/></profile>",
+                 "a folder": "folder"}
+        for name, raw in cases.items():
+            f = SavedFile()
+            if raw == "folder":
+                f.path.mkdir()
+            elif raw is not None:
+                f.path.write_bytes(raw)
+            s = f.read()
+            self.assertEqual((s["read"], s["why"]), (False, "missing" if name == "missing" else "unreadable"), name)
+            doc = ibuild(s)
+            self.assertTrue(all(i["src"] == "stock" for g in doc["groups"] for a in g["actions"] for i in a.get("inputs", [])))
+            self.assertEqual(doc["_meta"]["saved"]["read"], False)
+        self.assertEqual(gamedata.read_saved(None)["why"], "missing")
+        self.assertEqual(ibuild()["_meta"]["saved"], {"read": False, "why": "missing", "rebinds": {"kb": 0, "mouse": 0, "pad": 0}, "cleared": 0})
+
+    def test_d8_over_the_size_limit(self):
+        doc = saved_doc([("spaceship_view", "v_all3", [("kb1_x", None)])]).encode()
+        f = SavedFile(raw=doc + b" " * 100)                  # cut at the limit it would still parse
+        with mock.patch.object(gamedata, "SAVED_MAX", len(doc) + 10):
+            self.assertEqual(f.read()["why"], "unreadable")
+        with mock.patch.object(gamedata, "SAVED_MAX", len(doc) + 100):
+            self.assertEqual(SavedFile(raw=doc + b" " * 100).read()["why"], None)
+
+    def test_d8_the_command_exit_0_and_never_the_path(self):
+        with tempfile.TemporaryDirectory(prefix="scdash-saved-cli-") as d:
+            p4k = write_game(Path(d) / "game")
+            mapping, rig = write_inputs(d)
+            folder = Path(d) / "Zq7SecretFolder"
+            folder.mkdir()
+            out = Path(d) / "rig" / "actions.json"
+            for raw in (b"<ActionMaps><actionmap name=", saved_doc([("spaceship_movement", "v_ifcs_vector_decoupling_toggle",
+                                                                     [("kb1_rctrl+c", None)])]).encode()):
+                (folder / "actionmaps.xml.txt").write_bytes(raw)
+                r = run_actions(p4k, mapping, rig, out, "--saved", str(folder / "actionmaps.xml.txt"))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertNotIn("Zq7SecretFolder", r.stdout + r.stderr)
+                self.assertNotIn("Zq7SecretFolder", out.read_text(encoding="utf-8"))
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["_meta"]["saved"]["rebinds"]["kb"], 1)
+            self.assertEqual(by_dev(doc, "spaceship_movement", "v_ifcs_vector_decoupling_toggle", "kb")[0]["raw"], "rctrl+c")
+
+    def test_d9_joystick_rebinds_change_nothing(self):
+        plain = reparse(ibuild())
+        js = reparse(ibuild(saved_of([("spaceship_movement", "v_pitch", [("js1_x", None)]),
+                                      ("spaceship_movement", "v_toggle_landing_system", [("js2_button5", None)]),
+                                      ("spaceship_view", "v_gone", [("js1_ ", None)])])))
+        self.assertEqual(js["groups"], plain["groups"])
+        self.assertEqual(js["_meta"]["problems"], plain["_meta"]["problems"])
+        self.assertEqual(js["_meta"]["saved"]["rebinds"], {"kb": 0, "mouse": 0, "pad": 0})
+
+    def test_d11_the_saved_hash_and_the_date(self):
+        a = [("spaceship_view", "v_all3", [("kb1_x", None), ("js1_button3", None)])]
+        first = reparse(ibuild(saved_of(a)))
+        later = datetime.date(2035, 3, 4)
+        same = ibuild(saved_of(a), previous=first, today=later)
+        self.assertEqual(gamedata.dump(same), gamedata.dump(first))                       # nothing moved, nothing new
+        js_only = ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_x", None), ("js1_button9", None)])]),
+                         previous=first, today=later)
+        self.assertEqual(js_only["_meta"]["hash"]["saved"], first["_meta"]["hash"]["saved"])
+        kb = ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_z", None)])]), previous=first, today=later)
+        self.assertNotEqual(kb["_meta"]["hash"]["saved"], first["_meta"]["hash"]["saved"])
+        self.assertEqual(kb["_meta"]["generated"], later.isoformat())
+        mode = ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_x", "tap")])]), previous=first, today=later)
+        self.assertNotEqual(mode["_meta"]["hash"]["saved"], first["_meta"]["hash"]["saved"])
+        unread = ibuild(None, previous=first, today=later)
+        self.assertNotEqual(unread["_meta"]["hash"]["saved"], first["_meta"]["hash"]["saved"])
+
+
+class KeptInputs(unittest.TestCase):
+    """KY-D10: without the game's files the kept list keeps each action's inputs."""
+
+    def test_d10(self):
+        listed = reparse(ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_rctrl+c", None)])])))
+        doc = gamedata.build_actions(None, profile_of(), built_rig(), listed, today=TODAY, code="c0de",
+                                     saved=saved_of([("spaceship_view", "v_all3", [("kb1_q", None)])]))
+        before = {(g["id"], a["id"]): a.get("inputs") for g in listed["groups"] for a in g["actions"]}
+        after = {(g["id"], a["id"]): a.get("inputs") for g in doc["groups"] for a in g["actions"]}
+        self.assertEqual(after, before)
+        self.assertEqual(doc["_meta"]["saved"], {"read": False, "why": "kept", "rebinds": {"kb": 0, "mouse": 0, "pad": 0}, "cleared": 0})
+        self.assertEqual(doc["_meta"]["hash"]["saved"], listed["_meta"]["hash"]["saved"])
+        self.assertIn({"kind": "unworded-key", "token": "zzkey", "dev": "kb"}, doc["_meta"]["problems"])
+
+    def test_a_list_from_before_the_inputs_is_usable_and_a_damaged_one_is_not(self):
+        listed = reparse(ibuild())
+        old = copy.deepcopy(listed)
+        for g in old["groups"]:
+            for a in g["actions"]:
+                a.pop("inputs", None)
+        old["_meta"]["hash"].pop("saved")
+        self.assertTrue(gamedata.usable_list(old))
+        doc = gamedata.build_actions(None, profile_of(), built_rig(), old, today=TODAY, code="c0de")
+        self.assertFalse(any("inputs" in a for g in doc["groups"] for a in g["actions"]))
+        for bad in ("x", [1], [{"dev": "joystick"}], [{"dev": "kb", "raw": 5}], [{"dev": "kb", "parts": "A"}]):
+            damaged = copy.deepcopy(listed)
+            group(damaged, "spaceship_view")["actions"][0]["inputs"] = bad
+            self.assertFalse(gamedata.usable_list(damaged), bad)
+        damaged = copy.deepcopy(listed)
+        damaged["_meta"]["hash"]["saved"] = 5
+        self.assertFalse(gamedata.usable_list(damaged))
+
+
+class CodeHashCoversInputs(unittest.TestCase):
+    """The service rebuilds when builder_code_hash() moves: the new code must be inside it."""
+
+    def test_a_word_and_the_overlay_move_the_hash(self):
+        text = GAMEDATA.read_text(encoding="utf-8")
+        code = "import runpy, sys; g = runpy.run_path(sys.argv[1]); print(g['builder_code_hash']())"
+        with tempfile.TemporaryDirectory(prefix="scdash-codehash-") as d:
+            hashes = []
+            for old, new in ((None, None), ("'space': 'Space'", "'space': 'Spacebar'"),
+                             ("elif slot != 'joystick':", "elif slot not in ('joystick',):"),
+                             ("out.append([slot, v.strip(), None])", "out.append([slot, v.strip(), ''])"),
+                             ("return unread('unreadable')\n    try:", "return unread('missing')\n    try:")):
+                f = Path(d) / "gamedata.py"
+                src = text if old is None else text.replace(old, new, 1)
+                self.assertTrue(old is None or src != text, old)
+                f.write_text(src, encoding="utf-8")
+                r = subprocess.run([sys.executable, "-c", code, str(f)], capture_output=True, encoding="utf-8", timeout=60)
+                hashes.append(r.stdout.strip())
+            self.assertNotIn("unknown", hashes)
+            self.assertEqual(len(set(hashes)), len(hashes), hashes)
+
+
 # --------------------------------------------------------------------------- with the game
 P4K = installed_p4k()
+
+
+def installed_saved():
+    """The game's saved profile beside the installed game (read-only), or None."""
+    if P4K is None:
+        return None
+    p = P4K.parent / "user" / "client" / "0" / "Profiles" / "default" / "actionmaps.xml"
+    return p if p.is_file() else None
 if P4K is None:
     print("test_actions: Data.p4k not found (set SCDASH_LIVE to the game's LIVE folder); "
           "tests 11 to 14 are skipped.", file=sys.stderr)
@@ -1424,7 +1792,9 @@ class WithTheGame(unittest.TestCase):
         cls.out = Path(cls.tmp) / "rig" / "actions.json"
         cls.rig = ROOT / "dashboard" / "web" / "rig" / "rig.json"
         cls.mapping = ROOT / "MOZA.xml"
-        cls.built = run_actions(P4K, cls.mapping, cls.rig, cls.out)
+        cls.saved = installed_saved()
+        cls.extra = ("--saved", str(cls.saved)) if cls.saved else ()
+        cls.built = run_actions(P4K, cls.mapping, cls.rig, cls.out, *cls.extra)
 
     @classmethod
     def tearDownClass(cls):
@@ -1448,14 +1818,44 @@ class WithTheGame(unittest.TestCase):
 
     def test_12_check(self):
         self.assertEqual(self.built.returncode, 0, self.built.stderr)
-        r = run_actions(P4K, self.mapping, self.rig, self.out, "--check")
+        r = run_actions(P4K, self.mapping, self.rig, self.out, "--check", *self.extra)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         text = self.mapping.read_text(encoding="utf-8")
         self.assertIn('input="js2_button57"', text)
         copy_ = Path(self.tmp) / "MOZA.xml.txt"                # a copy outside the repo, not named .xml
         copy_.write_text(text.replace('input="js2_button57"', 'input="js2_button44"', 1), encoding="utf-8")
-        r = run_actions(P4K, copy_, self.rig, self.out, "--check")
+        r = run_actions(P4K, copy_, self.rig, self.out, "--check", *self.extra)
         self.assertEqual(r.returncode, 10, r.stdout + r.stderr)
+
+    def test_15_inputs_words_and_modes(self):
+        """KY-W2, KY-W4, KY-D2 on the installed build; no saved-profile problem in the user's own file."""
+        self.assertEqual(self.built.returncode, 0, self.built.stderr)
+        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        meta = doc["_meta"]
+        kinds = {p["kind"] for p in meta["problems"]}
+        self.assertFalse(kinds & {"unworded-key", "saved-unread", "saved-unknown"}, meta["problems"])
+        if self.saved:
+            self.assertEqual((meta["saved"]["read"], meta["saved"]["why"]), (True, None))
+        tags = {k: v["tag"] for k, v in meta["activation"].items()}
+        want = {"tap": "tap", "tap_quicker": "tap", "double_tap": "double tap", "double_tap_nonblocking": "double tap",
+                "delayed_press": "hold", "delayed_press_quicker": "hold", "hold": "hold", "hold_no_retrigger": "hold",
+                "delayed_hold": "hold", "delayed_hold_no_retrigger": "hold", "delayed_press_medium": "hold 0.5 s",
+                "delayed_press_long": "hold 1.5 s", "delayed_hold_long": "hold 1.5 s", "press": "", "all": "",
+                "smart_toggle": "", "hold_toggle": "", "press_quicker": ""}
+        self.assertEqual({k: tags[k] for k in want if k in tags}, {k: v for k, v in want.items() if k in tags})
+        self.assertTrue(all(t in ("", "tap", "double tap", "hold") or re.fullmatch(r"hold \d+(\.\d+)? s", t)
+                            for t in tags.values()), tags)
+        ads = {i["dev"]: i for i in entry(doc, "spaceship_view", "v_ads_toggle")["inputs"]}
+        self.assertNotIn("mode", ads["mouse"])
+        self.assertEqual(ads["pad"]["mode"], "hold")
+        tree, labels = gamedata.load_game_data(P4K)
+        missing = []
+        for _name, _am, actions in gamedata.game_maps(tree):
+            for a in actions:
+                for slot, raw, _mode in gamedata.stock_binds(a):
+                    if not gamedata.is_hmd(raw):
+                        gamedata.key_parts(gamedata.dev_of(slot, raw), raw, missing)
+        self.assertEqual(missing, [])                       # every token of all the build's actions
 
     def test_13_check_prints_what_it_printed_before(self):
         tree, labels = gamedata.load_game_data(P4K)
