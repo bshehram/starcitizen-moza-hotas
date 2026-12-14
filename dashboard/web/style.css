@@ -1240,6 +1240,59 @@ body.is-offline .band { display: none; }
 .ctl[data-step] .ctl__item::after { transform: translateY(calc(var(--t-s) * -2 / 9)); }
 .ctl[data-step] .ctl__list { row-gap: 2px; }
 
+/* the keys beside the controls (plan T781 §4.11, stage P1; DECISIONS PG-29 to PG-31; the design T788's option A).
+   A key press (.kp): one input of one device, its icon, one cap (.kc) per word, its tag; a row's key
+   line (.kl): one group (.kg) per action that has a press. Every size is the block's --t-s or 1em of it,
+   so the presses step with the block (18, 16, 14, 12) and nothing in one is under 12 px. Tokens only:
+   no new color, size or line; the changed key and the shared tag carry no color (ST-3, ST-4). A press
+   wider than its line wraps (the caps break anywhere) rather than being cut. */
+.kp { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .28em; max-width: 100%; white-space: nowrap; color: var(--c-text); }
+.kp__dev { width: 1.05em; height: 1.05em; align-self: center; color: var(--c-text-3); stroke-width: 1.6; }
+.kc { display: inline-block; padding: 0 .32em; border: 1px solid var(--c-line-2); border-bottom-width: 2px; font-weight: 500;
+      font-stretch: var(--w-semi); line-height: 1.2; color: var(--c-text); text-transform: none; letter-spacing: 0;
+      white-space: normal; overflow-wrap: anywhere; }
+.kp__plus { color: var(--c-text-3); font-weight: 400; }
+.kp__tag { color: var(--c-text-3); font-weight: 400; font-stretch: var(--w-cond); text-transform: none; letter-spacing: .02em; }
+/* a key two actions of the block share: the tag is what tells them apart, so it is boxed, inked and in capitals */
+.kp__tag--shared { padding: 0 .3em; border: 1px solid var(--c-text-3); color: var(--c-text); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+/* the user's own key: the caps filled, then "was" and the game's key in dashed caps */
+.kp--yours .kc { background: var(--c-line-2); border-color: var(--c-text-3); }
+.kp__was, .kp__old { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .28em; }
+.kp__old { gap: .2em; }
+.kp__was { color: var(--c-text-3); font-weight: 400; font-stretch: var(--w-cond); }
+.kp--cleared .kp__was { color: var(--c-text-2); }
+.kp .kc--old { border-style: dashed; border-bottom-width: 1px; border-color: var(--c-line-2); color: var(--c-text-3); background: none; font-weight: 400; }
+.kl { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px var(--s-4); min-width: 0; }
+.kg { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px var(--s-3); min-width: 0; max-width: 100%; }
+.kg__lbl { color: var(--c-text-3); font-stretch: var(--w-cond); }
+/* A strip row with a key line: the line under the job, right-aligned, across the row (KY-V7). The row
+   wraps only while the line is drawn, and its job keeps the box it has without the line: it grows
+   first into the room the dots leave, up to its own width (the flex weight is the job's priority over
+   the dots), so it never drops under the place as a wrapping row's job would. With the keys unit
+   dropped the row is exactly today's. */
+.ctl:not(:has(> .ctl__keysunit.is-cut)) .ctl__item:has(> .kl) { flex-wrap: wrap; row-gap: 1px; }
+.ctl:not(:has(> .ctl__keysunit.is-cut)) .ctl__item:has(> .kl) > dd { flex: 1000000 1 0; max-width: max-content; }
+.ctl__item > .kl { order: 3; flex: 1 0 100%; font-size: var(--t-s); font-weight: 400; text-transform: none; letter-spacing: 0; }
+/* the head's quiet words: the keys may be out of date ("old"); where the keys are while the fit has
+   dropped them (the keys unit, app.js .ctl__keysunit at CTL_KEYS_AT: every key line and the list go) */
+.ctl__old, .ctl__nokeys { margin-left: var(--s-3); color: var(--c-text-3); letter-spacing: .08em; white-space: nowrap; font-weight: 400; }
+.ctl__nokeys { display: none; }
+.ctl__keysunit { display: block; height: 0; }
+.ctl:has(> .ctl__keysunit.is-cut) .ctl__item > .kl, .ctl:has(> .ctl__keysunit.is-cut) > .ctl__extra,
+.ctl:has(> .ctl__keysunit.is-cut) .ctl__old { display: none; }
+.ctl:has(> .ctl__keysunit.is-cut) .ctl__nokeys { display: inline; }
+/* the keyboard-only list under the strip's rows: a sub-head over a hairline, then rows whose answer is
+   the key, the job at the left in the name's ink and the presses at the right. Never a sub-head over no
+   drawn row (KY-V10). Two columns; three in a view region 1,500 px wide or more (KY-V22). */
+.ctl__sub { display: flex; align-items: baseline; gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); padding-top: var(--s-2);
+            border-top: var(--hair); color: var(--c-text-3); }
+.ctl__extra:not(:has(> .ctl__list > .ctl__item:not(.is-cut))) { display: none; }
+.ctl__extra .ctl__list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container view (min-width: 1500px) { .ctl__extra .ctl__list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ctl__item--x dt { max-width: 62%; color: var(--c-text-2); }
+.ctl__item--x dd { font-weight: 400; text-transform: none; letter-spacing: 0; font-stretch: var(--w-semi); }
+.ctl__item--x dd .kl { font-size: var(--t-s); }
+
 /* mining hero */
 .ores { display: grid; gap: var(--s-4); }
 .ore + .ore { padding-top: var(--s-4); border-top: var(--hair); }

@@ -1440,6 +1440,51 @@ the ratio to one decimal, words "1.0 times as heavy": a gain under 5 % is noise 
 leaves out that rung alone; under the old rule it would have left out Taranite's two Overrun (1.04). *Source:*
 `.claude/scbot/notes/T689/` (git-ignored: the figures, and the same formulas coded apart, `indep.py`).
 
+
+**PG-29. A key press is keycaps with the device's icon, on a line under the job (Dec 14).** Beside
+a rig control's job the page shows every other input the game holds for that action: one cap per
+key, a "+" between a modifier and its key, the device's icon before them (controller, keyboard,
+mouse), and the press's own word after them when it has one (tap, hold, hold 0.5 s). The line
+sits under the job, right-aligned, at the controls block's own type size, so it steps down with
+the block to the 12 px floor (PG-14). A key the user changed has filled caps, then "was" and the
+game's key in dashed caps; a key the user removed is the dashed caps and "removed"; a key two
+rows share has its word boxed and in capitals, since the word is what tells them apart. No color
+carries any of it. A row with no other input is the row as it was. *Who:* the user, Dec 14,
+10:40 AM, from the Designer's captures (T788, `dashboard/data/design/keys/`): design A of three.
+*Turned down:* B, the same line in words with the device as a capital word (at 12 px the keys
+melt into the names); C, the caps on the job's own line (least room, but the jobs no longer line
+up); a struck-through old key (a struck "C" read as a currency sign). *Built* in stage P1 (plan
+T781 §4.11, KY-V1 to KY-V8).
+
+**PG-30. On a crowded view the keys and the keyboard-only list give way first (Dec 14).** The keys
+are a reference the user looks up, so they never cost a view anything of its own. In the controls
+block the order is: the keyboard-only list's rows, last first (they go before the block's text
+steps down: the rig reference holds the list); the type steps, 18 to 12 px (PG-14); the rows past
+the sixth (on Mining they keep PG-13's place); then every key line at once, and the head says
+"keys in the rig reference". Only then does anything of the view's own give way. Never one row's
+key alone: a row without its key would read as a row that has none. The list is not drawn while
+the keys are dropped, and its heading never stands over no row. *Who:* the user, Dec 14, 10:40 AM,
+the Designer's recommendation on both points. *Its cost, as built:* on the built page, in the crowded scenes of `tests/test_page_keys.py` at the design's regions (Dec 14,
+headless), the keys are dropped on Mining in all four shapes, on Cargo in portrait and in landscape with
+the terminal on, and on Combat in landscape with the terminal on; they stay on Travel and Salvage in
+every shape, on Combat in portrait (at 12 px with the terminal on) and in landscape with the terminal
+off, and on Cargo in landscape with the terminal off. The keyboard-only list showed only on Salvage. *The levels* are the Architect's (T791), because the Designer's one number for the
+keys (6.9) sat under blocks Travel and Salvage already had above it: the list's rows 8.5, the type
+steps 8 as before, a keyed block's rows past the sixth 7.95, the keys 7.9; a block that draws no
+key keeps its rows at 7. So on Travel and Salvage a keyed block's rows past the sixth go before
+"Your stops there", "On arrival" and "Sell", where an unkeyed block's go after them. *Turned down:*
+the keys first of all (today's view exactly, keys only in spare room: Travel and Combat in
+portrait would show none); keys kept at the cost of a view's own lines. Plan T781 §4.11, KY-V9 to
+KY-V15.
+
+**PG-31. One order of the devices everywhere: controller, keyboard, mouse (Dec 14).** In a strip
+row, in the keyboard-only list, in the hands block, on the rig reference's pages and in Find, the
+inputs of one action are drawn in that order. One order the eye learns; the hands block is the
+surface seen most and leads with the controller. *Who:* the user, Dec 14, 10:40 AM, the
+Designer's recommendation. *Its cost:* a strip row reads the controller's button before the
+keyboard's key. The words for the controller are the Xbox controller's (LB, RB, LT, RT, View,
+Menu), made by the list's builder, not by the page. Plan T781 §4.3, KY-V2.
+
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen

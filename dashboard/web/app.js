@@ -42,6 +42,20 @@
   // style.css holds a `.ctl[data-step="N"]` rule for each N, and the static tests hold the two together.
   const CTL_SHRINK = 8;
   const CTL_STEPS = "18 16 14 12";
+  // The keys beside the controls (plan T781 §4.11, stage P1; DECISIONS PG-30): a block that draws at
+  // least one key line is "keyed", and its own parts give way before anything of the view's, in this
+  // order: the keyboard-only list's rows (last first), the type steps (CTL_SHRINK), the controls past
+  // the first CTL_KEEP, then every key line at once (the keys unit: the head then says "keys in the rig
+  // reference"). A view that sets its own `rowAt` keeps it (Mining's 2.45, PG-13: there the keys go
+  // before the rows). A block with no key line keeps today's levels.
+  const CTL_ROWS_AT = 7;               // a control past the first CTL_KEEP in a block with no key line (as before)
+  const CTL_LIST_AT = 8.5;             // a keyboard-only list row: before the type steps
+  const CTL_KEYED_ROWS_AT = 7.95;      // a keyed block's control past the first CTL_KEEP: after the steps
+  const CTL_KEYS_AT = 7.9;             // the keys unit: after the block's own rows, above every view's data-cut
+  // what is drawn of the payload at most (more is cut, not an error): list rows, parts of a row, actions
+  // of a part, inputs of an action, words of a press, entries of `was`
+  const KEYS_MAX = Object.freeze({ list: 16, parts: 3, actions: 3, inputs: 6, words: 4, was: 4 });
+  const KEY_DEVS = ["pad", "kb", "mouse"];   // the drawn order, everywhere: controller, keyboard, mouse (D3)
   const HIDE_ALERT_THE_VIEW_SHOWS = true;   // the Preflight view's failure is not repeated as an alert above it
   const ALERTS_SHOWN = 3;              // alerts drawn at most (the most severe first); the rest are a "+N more" line
   const REQUEST_SECONDS = 8;           // a change with no answer by then is given up and said so
@@ -1497,22 +1511,127 @@
     }));
   }
 
+  /* A key press (plan T781 §4.11 surface 1, KY-V1 to KY-V4; shared with the hands block and the rig
+     reference): one input of the payload, `{dev, parts, tag, changed, was, shared}` or a cleared slot
+     `{dev, cleared, was}`. The icon of its `dev` (never worked out of the words), one cap per word of
+     `parts` joined by "+", then the tag when there is one, boxed when `shared`. `changed`: the caps
+     filled, then "was" and each replaced binding in dashed caps. `cleared`: the icon, the replaced
+     bindings in dashed caps, "removed"; with nothing replaced nothing. Anything else draws nothing. */
+  function keyWords(xs) {              // one binding's words: a list of one or more strings, at most KEYS_MAX.words
+    if (!Array.isArray(xs) || !xs.length || !xs.every((w) => typeof w === "string" && w)) return null;
+    return xs.slice(0, KEYS_MAX.words);
+  }
+  function keyCaps(words, old) {
+    const out = [];
+    words.forEach((w, i) => { if (i) out.push(h("span", "kp__plus", "+")); out.push(h("span", old ? "kc kc--old" : "kc", w)); });
+    return old ? h("span", "kp__old", out) : out;
+  }
+  function keyPress(x) {
+    if (!x || typeof x !== "object" || KEY_DEVS.indexOf(x.dev) < 0) return null;
+    const was = (Array.isArray(x.was) ? x.was.slice(0, KEYS_MAX.was) : []).map(keyWords).filter(Boolean);
+    if (x.cleared === true) {
+      return was.length ? h("span", "kp kp--cleared", icon(x.dev, "kp__dev"),
+                            h("span", "kp__was", was.map((w) => keyCaps(w, true)), "removed")) : null;
+    }
+    const words = keyWords(x.parts);
+    if (!words) return null;
+    const tag = typeof x.tag === "string" ? x.tag : "";
+    const changed = x.changed === true;
+    return h("span", "kp" + (changed ? " kp--yours" : ""), icon(x.dev, "kp__dev"), keyCaps(words, false),
+             tag ? h("span", "kp__tag" + (x.shared === true ? " kp__tag--shared" : ""), tag) : null,
+             changed && was.length ? h("span", "kp__was", "was", was.map((w) => keyCaps(w, true))) : null);
+  }
+  /* An action's inputs as presses, controller, keyboard, mouse, each device's in the payload's order
+     (KY-V2); each press in a guard of its own. */
+  function keyPresses(inputs) {
+    if (!Array.isArray(inputs)) return [];
+    const xs = inputs.slice(0, KEYS_MAX.inputs), out = [];
+    for (const d of KEY_DEVS) {
+      for (const x of xs) {
+        if (!x || x.dev !== d) continue;
+        const p = guarded("key press", () => keyPress(x));
+        if (p) out.push(p);
+      }
+    }
+    return out;
+  }
+  function keyLine(inputs) {           // a group of presses as one key line (a list row; the hands block's)
+    const ps = keyPresses(inputs);
+    return ps.length ? h("span", "kl", h("span", "kg", ps)) : null;
+  }
+  /* A strip row's key line (surface 2, KY-V6): one group per action that has a press, in the payload's
+     order, labeled with the action's label when its part has more than one action, else with the
+     part's job when the item has more than one part, else not at all. None: null, and the row is
+     today's. */
+  function rowKeys(x) {
+    if (!x || !Array.isArray(x.parts)) return null;
+    const parts = x.parts.slice(0, KEYS_MAX.parts).filter((p) => p && typeof p === "object" && Array.isArray(p.actions));
+    const groups = [];
+    for (const p of parts) {
+      const acts = p.actions.slice(0, KEYS_MAX.actions).filter((a) => a && typeof a === "object");
+      for (const a of acts) {
+        const ps = keyPresses(a.inputs);
+        if (!ps.length) continue;
+        const lbl = acts.length > 1 ? a.label : parts.length > 1 ? p.what : null;
+        groups.push(h("span", "kg", typeof lbl === "string" && lbl ? h("span", "kg__lbl", lbl) : null, ps));
+      }
+    }
+    return groups.length ? h("span", "kl", groups) : null;
+  }
+  /* The keyboard-only list under the strip's rows (surface 3, KY-V9): a box of its own "+N more" scope
+     (the head keeps counting the strip's rows alone), a sub-head with the title and "+N more in the rig
+     reference" (N: `total` less the rows drawn, plus the rows the fit drops), then a row per item with a
+     press, the job at the left and the presses at the right, each a counted row at CTL_LIST_AT. The
+     box has no level of its own: the stylesheet hides it with no drawn row and while the keys unit is
+     dropped (KY-V10). Not the shape of §4.7, or no row: null. */
+  function keysList(e) {
+    if (!e || typeof e !== "object" || typeof e.title !== "string" || !e.title || !Array.isArray(e.items)) return null;
+    if (typeof e.total !== "number" || !isFinite(e.total) || e.total < 0) return null;
+    const rows = [];
+    for (const x of e.items.slice(0, KEYS_MAX.list)) {
+      const row = guarded("controls list row", () => {
+        if (!x || typeof x !== "object" || typeof x.what !== "string" || !x.what) return null;
+        const kl = keyLine(x.inputs);
+        return kl ? countRow(h("div", "ctl__item ctl__item--x", h("dt", "", x.what), h("dd", "", kl)), CTL_LIST_AT) : null;
+      });
+      if (row) rows.push(row);
+    }
+    if (!rows.length) return null;
+    const more = moreLine("span", "ctl__more", "below", Math.max(0, Math.floor(e.total) - rows.length));
+    more.dataset.word = "in the rig reference";
+    writeMoreOne(more);
+    const box = h("div", "ctl__extra", h("h3", "ctl__sub cap", h("span", "", e.title), more), h("dl", "ctl__list", rows));
+    box.dataset.moreScope = "";
+    return box;
+  }
+
   /* The controls strip: the handful of stick and throttle controls for this mode, each control's
      name and job whole (they wrap: T221, the README review saw a third job and two names cut in
      portrait). What they do, never whether they were checked in a ship: the rows' `status` is not
-     drawn (T221, DECISIONS VW-10). */
+     drawn (T221, DECISIONS VW-10). With `keys` "ok" or "old" (stage P1) a row whose actions hold
+     presses gains a key line under its job and the block the keyboard-only list under its rows; with
+     `keys` "none", absent or unknown the block is the one drawn before (KY-V8). */
   function controlsBlock(c, prio, rowAt) {
     if (ctlWord === "hide") return null;   // page.controls (DX-P1): drawBlocks skips it, and fit() gives its room to the view
     return B("ctl", "ctl frame", c, (d) => {
+      const keyed = d.keys === "ok" || d.keys === "old";
+      const lines = d.items.map((x) => (keyed ? guarded("controls keys", () => rowKeys(x)) || null : null));
+      const anyKeys = lines.some(Boolean);
+      const extra = keyed ? guarded("controls list", () => keysList(d.extra)) || null : null;
       const n = h("div", "",
                   h("h2", "ctl__title cap", icon("stick"), h("span", "", d.title),
-                    moreLine("span", "ctl__more", "below", 0)),      // how many controls the fit dropped, in the head: no line of its own
+                    moreLine("span", "ctl__more", "below", 0),       // how many controls the fit dropped, in the head: no line of its own
+                    d.keys === "old" && (anyKeys || extra) ? h("span", "ctl__old", "keys may be out of date") : null,
+                    anyKeys ? h("span", "ctl__nokeys", "keys in the rig reference") : null),   // shown while the keys unit is dropped
                   h("dl", "ctl__list", d.items.map((x, i) => {
-                    const item = h("div", "ctl__item", h("dt", "", x.where || ""), h("dd", "", x.what || ""));
+                    const item = h("div", "ctl__item", h("dt", "", x.where || ""), h("dd", "", x.what || ""), lines[i]);
                     // past the first CTL_KEEP, a control is the first thing a crowded view drops (7, after
-                    // the type steps), or at `rowAt` where the view sets one (Mining: DECISIONS PG-13, Dec 8)
-                    return i >= CTL_KEEP ? countRow(item, rowAt || 7) : item;
-                  })));
+                    // the type steps), or at `rowAt` where the view sets one (Mining: DECISIONS PG-13, Dec 8);
+                    // in a keyed block at CTL_KEYED_ROWS_AT, before its keys (stage P1)
+                    return i >= CTL_KEEP ? countRow(item, rowAt || (anyKeys ? CTL_KEYED_ROWS_AT : CTL_ROWS_AT)) : item;
+                  })),
+                  extra,
+                  anyKeys ? cut(h("i", "ctl__keysunit"), CTL_KEYS_AT) : null);   // every key line, as one unit of the fit
       n.dataset.moreScope = "";
       // the text steps down first (the fit writes data-step="N"; the stylesheet re-scopes the type tokens)
       n.dataset.shrink = String(CTL_SHRINK);

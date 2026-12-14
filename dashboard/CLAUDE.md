@@ -2870,6 +2870,32 @@ entry of their own; the rest are stated here.
   with the terminal on and off, and looked at by its builder and its reviewer: alignment, spacing,
   hierarchy, nothing clipped. A view that works but looks rough is not done.
 
+**The keys beside the controls (plan T781 stage P1, Dec 14; DECISIONS PG-29 to PG-31).** With the
+controls block's `keys` "ok" or "old" (stage K4's payload, `STATE.md`), a row whose actions hold other
+inputs gains one key line under its job (`.kl`, made by `rowKeys`), one group (`.kg`) per action with a
+press, labeled by the action's label when its part has more than one action, else by the part's job when
+the item has more than one part. A press is `keyPress(input)` (`.kp`: the `dev`'s icon `#i-pad`, `#i-kb`
+or `#i-mouse` from the sprite, one `.kc` cap per word joined by "+", the tag; `.kp--yours` with "was" and
+dashed `.kc--old` caps for a changed key, `.kp--cleared` with "removed" for a cleared one, nothing for a
+cleared one that replaced nothing; `.kp__tag--shared` boxed); `keyPresses(inputs)` orders a list
+controller, keyboard, mouse, and `keyLine(inputs)` makes one group of them (the keyboard-only list's rows,
+and stages P2 and P3). The keyboard-only list (`keysList`, `.ctl__extra`, its own "+N more" scope, a
+sub-head `h3.ctl__sub` with "+N more in the rig reference") sits under the rows, in two columns, three in
+a view region 1,500 px wide or more. Each new part is drawn in a guard of its own and only from the
+payload's shape (a malformed part is left out, the row and the block still drawn); `KEYS_MAX` bounds what
+is drawn. With `keys` "none", absent or unknown the block is the one drawn before. **The fit's levels**
+are named beside `CTL_SHRINK`: the list's rows `CTL_LIST_AT` 8.5 (before the type steps), a keyed block's
+rows past the sixth `CTL_KEYED_ROWS_AT` 7.95 (a view's own `rowAt` kept: Mining's 2.45), and every key
+line at once `CTL_KEYS_AT` 7.9, as one empty element `i.ctl__keysunit`, made only when the block draws a
+key line; while it is dropped the stylesheet hides every key line, the list and the "old" note and shows
+"keys in the rig reference" in the head. A block with no key line keeps rows past the sixth at
+`CTL_ROWS_AT` 7. The list's box and its sub-head are hidden by the stylesheet while no row of it is drawn,
+so the fit's second pass cannot leave a sub-head alone. `fit()` is unchanged. A keyed row wraps only while
+its line is drawn, and its job keeps the box it has without the line (KY-V7). Tests:
+`tests/test_page_keys.py` (the fifteen row states, the list, the crowded scenes of the five views in the
+four shapes at the design's regions, hostile shapes, `keys` none and absent against main's page; about
+6 min); captures of the built page in the git-ignored `data/design/keys/built/`.
+
 ### Measured (the page, 2026-11-28) [seen]
 
 By the page's builder: headless Edge (`--headless=new`, a profile of its own) showing the page of

@@ -5184,7 +5184,7 @@ CTL_FIT = r"""
   const steps = (ctl.dataset.steps || "").split(/\s+/).filter(Boolean), least = steps[steps.length - 1];
   const now = ctl.dataset.step || "full";
   Object.assign(out, { step: now, kept: shown(ctl), cut: ctl.dataset.cut || null, shrink: ctl.dataset.shrink || null,
-                       steps: ctl.dataset.steps || null, levels: Array.from(new Set(all.map(lvl))).sort((a, b) => b - a),
+                       steps: ctl.dataset.steps || null, levels: Array.from(new Set(all.filter((n) => !n.closest(".ctl__extra")).map(lvl))).sort((a, b) => b - a),   // the keyboard-only list's rows stand above the steps (stage P1, PG-30)
                        isOver: v.classList.contains("is-over"),
                        dropped: all.filter((n) => n.classList.contains("is-cut") && !n.parentElement.closest(".is-cut"))
                                    .map((n) => n.dataset.group || n.dataset.key || n.className.replace(" is-cut", "")) });
@@ -5343,7 +5343,8 @@ class ControlsStepsInTheBrowser(unittest.TestCase):
                     self.assertEqual(f["sizes"], [float(n)], what)
 
     def test_the_steps_go_first_and_mining_s_block_at_2_15(self):
-        """In each view the steps' level is above every data-cut; Mining's block gives way at 2.15."""
+        """In each view the steps' level is above every data-cut but the keyboard-only list's (its rows go
+        first, at 8.5: stage P1, DECISIONS PG-30); Mining's block gives way at 2.15."""
         for name, page in self.pages():
             for w, h, term in FOUR_SHAPES:
                 self.shape(page, w, h, term)
