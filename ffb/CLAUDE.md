@@ -13,7 +13,7 @@ band's `FFB` row, the settings part and its window, `POST /api/ffb`) is in
 Labels as everywhere here: `[seen]` read on this PC (with the date), `[told]` the user's word (as
 relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
-## Where it stands (2026-12-13, about 8:50 PM; `main` at `52eb4f2`)
+## Where it stands (2026-12-14, about 12:20 AM; `main` at `77ee01e`)
 
 - **Built:** the service with 33 effects, the bench, the flight reader and the logon task's code
   (stages B1 to E6 and E7a/b of the plan, each with its tests). The effects are the 14 of plan
@@ -32,12 +32,23 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   7:56 PM (ten steps `ok`, `second` failed: a second program could open the base, which led to the
   hold below); K5 at 8:20 PM, exit 0: the real governor at a bench cap of 7.5 % and master 10
   played the 14 flight effects and the 6 mining and salvage effects alone and five stacks, every
-  scene ok. **Not benched on the base yet:** the ping and the twelve other effects of §13.16 (not in
-  K5's scenes; since Dec 13, 9:29 PM the bench's lists and `effects` script hold them, T754, and the
-  rig run is left), and nothing at 70 %: the bench stays at 7.5 % hands off.
+  scene ok. **All 33 benched since:** K6 (9:30 PM) and K6b (9:40 PM) failed six plays on the free
+  stick's own swing and the bench's clock; after tuning rounds 0 and 1 and the review fixes, K6c
+  (10:12 PM) and K6d (11:45 PM) passed `bursts` and `effects` (every effect alone and every stack,
+  no scene with the free stick over 3 % out), and J6 (10:43 PM) showed a reader beside a playing
+  sender harmless. Nothing at 70 %: the bench stays at 7.5 % hands off.
+- **Tuned without the user (plan §13.9 rounds 0 and 1):** round 0 from a no-force replay of 60 of
+  the user's recorded sessions (K0; plan §13.19, `10eda36`): buffet starts near a Golem's top speed
+  at sea level, a quantum spell needs the drive's mark (no false spools in Arena Commander), the
+  ground rush clears at a radar altitude of 0 or below, proximity is quiet 5 s after a lift-off,
+  autopilot outranks the proximity knock, and the quantum exit and engines-off thumps got shapes of
+  their own. Round 1 from the bench (plan §13.20, `e937c69`): nothing plays above 120 ms (ping,
+  fuel, tunnel exit, power on reshaped). The reviews' fixes (plan §13.21, `fecb3c3`, `efc47cf`,
+  `77ee01e`): the bench counts flips to catch an over-play; a tunnel goes quiet on a seat change
+  instead of letting thrust shake; autopilot waits 0.2 s. Rounds 2 and 3 are the user's flights.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
-  existent" `[told]`. **Not flown since: not at 70 %, not with the 33.** Benched is not flown, and
+  existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
   no effect is tuned (plan §13.9: each is "at its starting shape" until a flight after its last
   change shows no false and no missing play and the user's word on it is on record).
 - **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
