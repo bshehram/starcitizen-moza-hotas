@@ -17,14 +17,27 @@ game, and closes them when the game goes. Nothing here sends anything to a devic
   that is, the governor works out (plan G9). A device not found, or lost, is looked for again every
   RETRY_S. Since plan section 13.6 the AB6 is always looked for too, and each read also gives
   `now`, a `RigNow` (R56): the buttons held at the newest mask of each device, the buttons that
-  went down since the last read over every mask the backend handed out (a tuple of masks when its
-  watched buttons changed more than once, H13; the last mask of the read before included), the
-  AB6's stick and the MTQ's two levers through `axis_value`. The first read after a device is
+  went down since the last read, every press and release since the last read in order (T730),
+  the AB6's stick and the MTQ's two levers through `axis_value`. The first read after a device is
   found counts no press, and a device not readable gives None for its fields. The AB6 not readable
-  never makes the rig not `ready`: only the MTQ (and a rig switch's device) does. What the masks
-  cannot show: a press and release of a button the backend does not watch (the AB6's watched
-  buttons are 4 and 24) wholly inside one read, which the backend then hands out as one mask with
-  no change [verify: the backend's `changes()` would see it]. `switch` is read from `limits.SWITCH`'s device (None since the user's
+  never makes the rig not `ready`: only the MTQ (and a rig switch's device) does.
+  Where the presses come from (T730; plan 13.10.5, "What the beliefs need from the rig's read"):
+  the backend's `changes(key)`, asked right after each `buttons(key)`, which with recording on
+  gives every button's press and release since the last `buttons(key)`, in the order the device
+  reported them, each report compared with the one before it, the newest of the read before
+  included. So a press and release of any button wholly inside one read is a press (the AB6's
+  trigger, its hats and rocker, the MTQ's A1 to A3) [ref: riginput's `changes`; over its fakes,
+  dashboard/tests/test_riginput_record.py, EveryButton, "a press and its release inside one
+  batch"]. Chosen over a longer watch list because the watch list (`riginput.WATCHED`) is the
+  dashboard's and shapes the masks its own reader takes, and `changes()` covers buttons 1 to 128
+  with their releases. When the backend has no `changes`, records no buttons for the device
+  (`found` None), answers in another shape or raises (counted), that read's presses come from the
+  masks instead: every mask the backend handed out (a tuple of masks when its watched buttons
+  changed more than once, H13; the newest mask of the read before included), so there a press and
+  release of a button it does not watch (on the AB6 4 and 24 are watched) wholly inside one read
+  is lost. `read_from` says per device which it was. What neither can show: a change in the part
+  of the device's queue that a full batch dropped (`changes()` marks a change found at such a
+  batch's first report with its `gap`) [ref: riginput]. `switch` is read from `limits.SWITCH`'s device (None since the user's
   answer to Q1, so today `switch` is None). The foreground window's process id is asked at most
   once every FG_EVERY_S.
 - `Stream`: one `TelemetryReader` of the dashboard's, with a schema cache of our own
@@ -73,11 +86,19 @@ RigState = namedtuple("RigState", "knob switch ready now", defaults=(None,))
 
 # Plan section 13.6 (R56). ab6_held, mtq_held: frozenset of the button numbers held at the newest
 # mask, None when that device is not readable. ab6_pressed, mtq_pressed: tuple of the button numbers
-# that went down since the last read, in order, over every mask the backend handed out (the last
-# mask of the read before included); None when not readable, () at the first read after the device
-# is found. stick: (x, y) of the AB6, each 0 to 1 or None; None when the AB6 is not readable.
-# flaps, speedbrake: the MTQ's two levers, 0 to 1 or None.
-RigNow = namedtuple("RigNow", "ab6_held ab6_pressed mtq_held mtq_pressed stick flaps speedbrake")
+# that went down since the last read, in order: from the backend's `changes()` (every button, a tap
+# inside one read included) or else over every mask the backend handed out (the last mask of the
+# read before included); None when not readable, () at the first read after the device is found.
+# stick: (x, y) of the AB6, each 0 to 1 or None; None when the AB6 is not readable. flaps,
+# speedbrake: the MTQ's two levers, 0 to 1 or None.
+# Added by T730, last and with a default of None, so a RigNow made with the seven fields above still
+# is one: ab6_changes, mtq_changes: tuple of (button, 1 pressed or 0 released) since the last read,
+# in the order the device reported them (within one report or one mask step, the lowest button
+# first); the same source, the same None and the same () at the first read as the presses, whose
+# order it keeps: its presses are exactly `*_pressed`.
+RigNow = namedtuple("RigNow", "ab6_held ab6_pressed mtq_held mtq_pressed stick flaps speedbrake "
+                    "ab6_changes mtq_changes", defaults=(None, None))
+CHANGES, MASKS = "changes", "masks"     # Rig.read_from's words: where a read's presses came from
 
 
 class Fenced(Exception):
@@ -111,6 +132,32 @@ def default_backend():
     if fenced():
         raise Fenced("no HID backend under the tests' fence")
     return _riginput().default_backend()
+
+
+def _whole(v):
+    """An int that is not a bool."""
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _found(answer):
+    """riginput's `changes(key)` answer, (found, moved, reports, full), as a tuple of (button, 1 or
+    0) in `found`'s order; None when it is not that shape, `found` is None (the device records no
+    buttons), or any change in it is not a tuple (or list) whose first two items are a button 1 to
+    MAX_BUTTON and 1 (pressed) or 0 (released). `pos` and `gap` are not kept."""
+    if not (isinstance(answer, tuple) and len(answer) == 4):
+        return None
+    found = answer[0]
+    if not isinstance(found, (list, tuple)):
+        return None
+    out = []
+    for change in found:
+        if not (isinstance(change, (tuple, list)) and len(change) >= 2):
+            return None
+        button, down = change[0], change[1]
+        if not (_whole(button) and 1 <= button <= MAX_BUTTON and _whole(down) and down in (0, 1)):
+            return None
+        out.append((button, down))
+    return tuple(out)
 
 
 def write_json(path, obj):
@@ -184,6 +231,7 @@ class Rig:
         self._fg = None                 # (pid or None, when asked)
         self._not_yet = None
         self.errors = 0                 # raises seen, of any backend call
+        self.read_from = {}             # device name -> CHANGES or MASKS at the last read (readable)
 
     def _switch_device(self):
         if limits.SWITCH is None:
@@ -235,6 +283,7 @@ class Rig:
     def _lost(self, name, key, now):
         self._keys.pop(name, None)
         self._last.pop(name, None)
+        self.read_from.pop(name, None)
         self._next_find[name] = now + limits.RETRY_S
         try:
             self._backend.release(key)
@@ -264,23 +313,50 @@ class Rig:
         self._lost(name, key, now)
         return None
 
-    def _presses(self, name, masks):
-        """(held, pressed) of one device from this read's masks (RigNow's fields); (None, None)
-        when it is not readable. A press is a bit that rose from the mask before it, the newest mask
-        of the last read counting as the first one before; with no last read (the device just
-        found) nothing counts."""
+    def _changes(self, name, masks):
+        """This read's presses and releases of one device from the backend's `changes(key)`, asked
+        right after its `buttons(key)` (T730): a tuple of (button, 1 or 0) in report order. None when
+        the device is not readable (`masks` None: nothing is asked), and None, the masks then
+        speaking for this read, when the backend gives none: no `changes`, an answer that is not a
+        tuple of four (None: not held or recording off), `found` None (no button run for the
+        device), any change that is not (button 1 to MAX_BUTTON, 1 or 0, ...), or a raise
+        (counted). Sets `read_from`."""
         if masks is None:
-            return None, None
+            self.read_from.pop(name, None)
+            return None
+        got = None
+        key = self._keys.get(name)
+        ask = getattr(self._backend, "changes", None)
+        if key is not None and callable(ask):
+            try:
+                got = _found(ask(key))
+            except Exception:
+                self.errors += 1
+                got = None
+        self.read_from[name] = MASKS if got is None else CHANGES
+        return got
+
+    def _presses(self, name, masks, changes=None):
+        """(held, pressed, changes) of one device (RigNow's fields); (None, None, None) when it is
+        not readable. With `changes` (from `_changes`) the presses and releases are those, in their
+        order. Without, from the masks: a change is a bit that differs from the mask before it, the
+        newest mask of the last read counting as the first one before (lowest button first within
+        one mask). A press is a change to 1. With no last read (the device just found) nothing
+        counts. Held is always the newest mask's."""
+        if masks is None:
+            return None, None, None
         top = (1 << MAX_BUTTON) - 1
         before = self._last.get(name)
-        pressed = []
-        if before is not None:
+        order = []
+        if before is not None and changes is not None:
+            order = list(changes)
+        elif before is not None:
             for mask in masks:
-                rose = mask & ~before & top
-                while rose:
-                    low = rose & -rose
-                    pressed.append(low.bit_length())
-                    rose ^= low
+                moved = (mask ^ before) & top
+                while moved:
+                    low = moved & -moved
+                    order.append((low.bit_length(), 1 if mask & low else 0))
+                    moved ^= low
                 before = mask
         newest = masks[-1] & top
         self._last[name] = newest
@@ -289,7 +365,7 @@ class Rig:
             low = newest & -newest
             held.append(low.bit_length())
             newest ^= low
-        return frozenset(held), tuple(pressed)
+        return frozenset(held), tuple(b for b, down in order if down), tuple(order)
 
     def _axis(self, name, axis):
         """An axis's value 0 to 1 from the backend's `axis_value`, or None (not readable, no such
@@ -314,9 +390,11 @@ class Rig:
         if not self._ensure_backend(now):
             return RigState(None, None, False, None)
         mtq = self._masks(MTQ, now)
+        mtq_changes = self._changes(MTQ, mtq)
         ab6 = self._masks(AB6, now)
-        mtq_held, mtq_pressed = self._presses(MTQ, mtq)
-        ab6_held, ab6_pressed = self._presses(AB6, ab6)
+        ab6_changes = self._changes(AB6, ab6)
+        mtq_held, mtq_pressed, mtq_changes = self._presses(MTQ, mtq, mtq_changes)
+        ab6_held, ab6_pressed, ab6_changes = self._presses(AB6, ab6, ab6_changes)
         newest = {MTQ: None if mtq is None else mtq[-1], AB6: None if ab6 is None else ab6[-1]}
         knob = None if mtq is None else frozenset(
             b for b in limits.KNOB_DETENTS if (newest[MTQ] >> (b - 1)) & 1)
@@ -328,7 +406,8 @@ class Rig:
         stick = None if ab6 is None else tuple(self._axis(AB6, a) for a in STICK_AXES)
         now_ = RigNow(ab6_held, ab6_pressed, mtq_held, mtq_pressed, stick,
                       None if mtq is None else self._axis(MTQ, FLAPS_AXIS),
-                      None if mtq is None else self._axis(MTQ, SPEEDBRAKE_AXIS))
+                      None if mtq is None else self._axis(MTQ, SPEEDBRAKE_AXIS),
+                      ab6_changes, mtq_changes)
         return RigState(knob, switch, ready, now_)
 
     def foreground(self):
@@ -360,6 +439,7 @@ class Rig:
                 pass
         self._keys.clear()
         self._last.clear()
+        self.read_from.clear()
         try:
             backend.close()
         except Exception:

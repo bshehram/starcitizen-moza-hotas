@@ -177,7 +177,7 @@ class RigNowRead(unittest.TestCase):
         state = rig.read()
         self.assertTrue(state.ready)
         self.assertEqual(state.now, sources.RigNow(None, None, frozenset({17}), (), None, None,
-                                                   None))
+                                                   None, None, ()))
         rig, backend, clock = self.rig({"ab6": bit(1)})
         state = rig.read()
         self.assertFalse(state.ready)
@@ -202,6 +202,213 @@ class RigNowRead(unittest.TestCase):
 
 
 _axis_value = Backend.axis_value
+
+
+class ChangesBackend(Backend):
+    """The stand-in with riginput's `changes(key)`, recording on (T730). `next_found` {device name:
+    what the next `buttons(key)` call finds: a list of (button, 1 or 0, pos, gap), None (the device
+    records no buttons), or an exception class, raised by `changes`}; nothing given is no change.
+    `changes(key)` answers (found, moved, reports, full) about the last `buttons(key)` call, as the
+    real one does; `whole` {device name: an answer given as it is instead}. `calls` lists both
+    calls in order."""
+
+    def __init__(self, masks, found=None, **kw):
+        super().__init__(masks, **kw)
+        self.next_found = {} if found is None else found
+        self.whole = {}
+        self.last_found = {}
+        self.calls = []
+
+    def buttons(self, key):
+        name = key[4:]
+        self.calls.append(("buttons", name))
+        self.last_found[name] = self.next_found.pop(name, [])
+        return super().buttons(key)
+
+    def changes(self, key):
+        name = key[4:]
+        self.calls.append(("changes", name))
+        if name in self.whole:
+            return self.whole[name]
+        found = self.last_found.get(name, [])
+        if isinstance(found, type) and issubclass(found, Exception):
+            raise found("stand-in")
+        return found, (), 1, 0
+
+
+def tap(button, pos=0):
+    """A press and its release wholly inside one read, as `changes()` lists them."""
+    return [(button, 1, pos + 1, 0), (button, 0, pos, 0)]
+
+
+# Brief T730 and plan 13.10.5 (M15): the tool buttons, and every button an effect of 13.4 reads.
+AB6_TOOL_BUTTONS = (1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 22, 23, 24)
+MTQ_TOOL_BUTTONS = (1, 2, 3)
+
+
+class EveryPress(unittest.TestCase):
+    """T730: every press of every button reaches RigNow's presses, a tap wholly inside one read
+    included, from the backend's `changes()`; the masks when it gives none; `ab6_changes` and
+    `mtq_changes` hand on the presses and releases in order."""
+
+    def rig(self, masks, found=None, plain=False):
+        clock = tl.Clock(0.0)
+        backend = Backend(masks) if plain else ChangesBackend(masks, found)
+        rig = sources.Rig(lambda: backend, clock=clock)
+        rig.read()                                             # the first read: nothing counts
+        return rig, backend, clock
+
+    def assertPressesAreTheChanges(self, now):
+        for pressed, changes in ((now.ab6_pressed, now.ab6_changes),
+                                 (now.mtq_pressed, now.mtq_changes)):
+            if changes is None:
+                self.assertIsNone(pressed)
+            else:
+                self.assertEqual(pressed, tuple(b for b, down in changes if down))
+
+    def test_T730_a_tap_of_ab6_1_and_of_mtq_1_wholly_inside_one_read_is_a_press(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        backend.next_found = {"ab6": tap(1), "mtq": tap(1, pos=4)}
+        now = rig.read().now                                   # the masks show no change at all
+        self.assertEqual((now.ab6_held, now.ab6_pressed), (frozenset(), (1,)))
+        self.assertEqual((now.mtq_held, now.mtq_pressed), (frozenset({17}), (1,)))
+        self.assertEqual((now.ab6_changes, now.mtq_changes), (((1, 1), (1, 0)), ((1, 1), (1, 0))))
+        self.assertEqual(rig.read_from, {"ab6": sources.CHANGES, "mtq": sources.CHANGES})
+        self.assertPressesAreTheChanges(now)
+        now = rig.read().now                                   # nothing new: no press again
+        self.assertEqual((now.ab6_pressed, now.mtq_pressed, now.ab6_changes), ((), (), ()))
+
+    def test_T730_the_masks_alone_lose_that_tap(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)}, plain=True)
+        now = rig.read().now                                   # what E1 gave: the tap is lost
+        self.assertEqual((now.ab6_pressed, now.mtq_pressed, now.ab6_changes), ((), (), ()))
+        self.assertEqual(rig.read_from, {"ab6": sources.MASKS, "mtq": sources.MASKS})
+
+    def test_T730_every_tool_button_and_every_effect_button(self):
+        for device, buttons, other in (("ab6", AB6_TOOL_BUTTONS + (4, 49, 62, 128), "mtq"),
+                                       ("mtq", MTQ_TOOL_BUTTONS + (25, 65, 128), "ab6")):
+            for button in buttons:
+                rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+                backend.next_found = {device: tap(button)}
+                now = rig.read().now
+                self.assertEqual(getattr(now, device + "_pressed"), (button,), (device, button))
+                self.assertEqual(getattr(now, device + "_changes"), ((button, 1), (button, 0)))
+                self.assertEqual(getattr(now, other + "_pressed"), (), (device, button))
+
+    def test_T730_presses_and_releases_in_report_order(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        backend.masks["ab6"] = bit(1)
+        backend.next_found = {"ab6": [(8, 1, 9, 0), (1, 1, 7, 0), (8, 0, 5, 0), (1, 0, 4, 0),
+                                      (1, 1, 2, 0), (24, 1, 1, 0), (24, 0, 0, 0)],
+                              "mtq": [(2, 1, 3, 1), (3, 1, 3, 1), (2, 0, 1, 0), (3, 0, 0, 0)]}
+        now = rig.read().now
+        self.assertEqual((now.ab6_held, now.ab6_pressed), (frozenset({1}), (8, 1, 1, 24)))
+        self.assertEqual(now.ab6_changes, ((8, 1), (1, 1), (8, 0), (1, 0), (1, 1), (24, 1),
+                                           (24, 0)))
+        self.assertEqual((now.mtq_pressed, now.mtq_changes),
+                         ((2, 3), ((2, 1), (3, 1), (2, 0), (3, 0))))
+        self.assertPressesAreTheChanges(now)
+
+    def test_T730_a_hold_s_release_and_a_new_press_inside_one_read(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        backend.masks["ab6"] = bit(1)
+        backend.next_found = {"ab6": [(1, 1, 0, 0)]}
+        self.assertEqual(rig.read().now.ab6_pressed, (1,))
+        for _ in range(6):                                     # held: no change
+            self.assertEqual(rig.read().now.ab6_changes, ())
+        backend.next_found = {"ab6": [(1, 0, 3, 0), (1, 1, 1, 0)]}
+        now = rig.read().now                                   # the newest mask still holds 1
+        self.assertEqual((now.ab6_held, now.ab6_pressed, now.ab6_changes),
+                         (frozenset({1}), (1,), ((1, 0), (1, 1))))
+
+    def test_T730_no_press_at_the_first_read_or_after_the_device_was_not_readable(self):
+        riginput = sources._riginput()
+        clock = tl.Clock(0.0)
+        backend = ChangesBackend({"ab6": 0, "mtq": bit(17)}, {"ab6": tap(1), "mtq": tap(2)})
+        rig = sources.Rig(lambda: backend, clock=clock)
+        now = rig.read().now
+        self.assertEqual((now.ab6_pressed, now.ab6_changes, now.mtq_pressed, now.mtq_changes),
+                         ((), (), (), ()))
+        for gone in (riginput.NOT_YET, None):
+            backend.masks["ab6"] = gone
+            now = rig.read().now
+            self.assertEqual((now.ab6_held, now.ab6_pressed, now.ab6_changes), (None, None, None))
+            self.assertNotIn("ab6", rig.read_from)
+            clock.step(limits.RETRY_S + 0.1)
+            backend.masks["ab6"] = 0
+            backend.next_found = {"ab6": tap(1)}
+            self.assertEqual(rig.read().now.ab6_changes, (), gone)    # found again: a first read
+            backend.next_found = {"ab6": tap(1)}
+            self.assertEqual(rig.read().now.ab6_pressed, (1,), gone)
+
+    def test_T730_changes_asked_right_after_buttons_and_only_of_a_readable_device(self):
+        riginput = sources._riginput()
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        backend.calls.clear()
+        rig.read()
+        self.assertEqual(backend.calls, [("buttons", "mtq"), ("changes", "mtq"),
+                                         ("buttons", "ab6"), ("changes", "ab6")])
+        backend.masks["ab6"] = riginput.NOT_YET
+        backend.calls.clear()
+        rig.read()
+        self.assertEqual(backend.calls, [("buttons", "mtq"), ("changes", "mtq"),
+                                         ("buttons", "ab6")])
+
+    def test_T730_the_masks_speak_when_changes_gives_nothing_usable(self):
+        bad_found = (None, RuntimeError, "x", [(0, 1, 0, 0)], [(129, 1, 0, 0)], [(True, 1, 0, 0)],
+                     [("1", 1, 0, 0)], [(1, 2, 0, 0)], [(1, True, 0, 0)], [(1,)], [None],
+                     [(1, 1, 0, 0), (2, -1, 0, 0)], [(1.0, 1, 0, 0)])
+        bad_whole = (None, (), ([],), ([], (), 1), ([], (), 1, 0, 9), [[], (), 1, 0], "x")
+        cases = [("found", f) for f in bad_found] + [("whole", w) for w in bad_whole]
+        for kind, bad in cases:
+            rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+            errors = rig.errors
+            backend.masks["ab6"] = (bit(2), 0, bit(9))         # a watched-style tuple of masks
+            if kind == "found":
+                backend.next_found = {"ab6": bad}
+            else:
+                backend.whole["ab6"] = bad
+            now = rig.read().now
+            self.assertEqual((now.ab6_pressed, now.ab6_changes),
+                             ((2, 9), ((2, 1), (2, 0), (9, 1))), (kind, bad))
+            self.assertEqual(rig.read_from["ab6"], sources.MASKS, (kind, bad))
+            self.assertEqual(rig.read_from["mtq"], sources.CHANGES, (kind, bad))
+            self.assertEqual(rig.errors - errors, 1 if bad is RuntimeError else 0, (kind, bad))
+            self.assertPressesAreTheChanges(now)
+            backend.masks["ab6"] = bit(9)                      # the next read: changes() again
+            backend.whole.clear()
+            backend.next_found = {"ab6": tap(1)}
+            self.assertEqual(rig.read().now.ab6_pressed, (1,), (kind, bad))
+            self.assertEqual(rig.read_from["ab6"], sources.CHANGES, (kind, bad))
+
+    def test_T730_a_list_change_and_extra_items_are_taken(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        backend.next_found = {"ab6": ([12, 1, 0, 0], (12, 0))}
+        now = rig.read().now
+        self.assertEqual((now.ab6_pressed, now.ab6_changes), ((12,), ((12, 1), (12, 0))))
+
+    def test_T730_masks_give_their_changes_in_order_lowest_button_first_in_a_mask(self):
+        rig, backend, _c = self.rig({"ab6": bit(3), "mtq": bit(17)}, plain=True)
+        backend.masks["ab6"] = (bit(1, 2), bit(2, 5), bit(5))
+        now = rig.read().now
+        self.assertEqual(now.ab6_changes, ((1, 1), (2, 1), (3, 0), (1, 0), (5, 1), (2, 0)))
+        self.assertEqual(now.ab6_pressed, (1, 2, 5))
+        self.assertPressesAreTheChanges(now)
+
+    def test_T730_the_seven_fields_keep_their_places_and_the_two_new_default_to_none(self):
+        self.assertEqual(sources.RigNow._fields,
+                         ("ab6_held", "ab6_pressed", "mtq_held", "mtq_pressed", "stick", "flaps",
+                          "speedbrake", "ab6_changes", "mtq_changes"))
+        old = sources.RigNow(frozenset({1}), (1,), frozenset({17}), (), None, 0.2, 0.0)
+        self.assertEqual((old.ab6_changes, old.mtq_changes), (None, None))
+        self.assertEqual(old[:7], (frozenset({1}), (1,), frozenset({17}), (), None, 0.2, 0.0))
+        self.assertEqual(old._replace(ab6_pressed=()).ab6_changes, None)
+
+    def test_T730_close_forgets_where_the_reads_came_from(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        self.assertEqual(set(rig.read_from), {"ab6", "mtq"})
+        rig.close()
+        self.assertEqual(rig.read_from, {})
 
 
 class StreamPassThrough(unittest.TestCase):
