@@ -350,9 +350,12 @@ class CarryOn(Tmp):
         self.assertTrue(failed_rows)
         code, lines = self.judged(self.out)
         self.assertEqual(code, bench.EXIT_FAIL)
-        self.assertEqual([ln.split(":")[0] for ln in lines[:-1] if not ln.endswith(": ok")],
+        self.assertEqual([ln.split(":")[0] for ln in lines[:-4] if not ln.endswith(": ok")],
                          failed_rows)
-        self.assertEqual(lines[-1], "judge: FAILED, %d plays" % len(failed_rows))
+        self.assertEqual(lines[-4], "judge: FAILED, %d plays" % len(failed_rows))
+        # then the spring read again (plan 13.18.5, R82): a line an axis and its finding
+        self.assertEqual([ln.split(":")[0] for ln in lines[-3:]], ["spring, y", "spring, x", "spring"])
+        self.assertEqual(lines[-1], 'spring: found 10000, why ""')
         for s in ("periodic", "bursts"):                 # the same words, play by play
             for row in r["steps"][s]["rows"]:
                 self.assertIn("%s, %s: %s" % (s, row["name"], "; ".join(row["failed"]) or "ok"),
@@ -366,12 +369,16 @@ class CarryOn(Tmp):
         p = subprocess.run([sys.executable, str(bench.ENTRY), "bench", "--judge", str(self.out)],
                            capture_output=True, text=True, timeout=120)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(p.stdout.strip().splitlines()[-1], "judge: ok")
-        self.assertEqual(len(p.stdout.strip().splitlines()), 11 + 15 + 1)
+        self.assertEqual(p.stdout.strip().splitlines()[-4], "judge: ok")
+        self.assertEqual(p.stdout.strip().splitlines()[-1], 'spring: found 10000, why ""')
+        self.assertEqual(len(p.stdout.strip().splitlines()), 11 + 15 + 1 + 3)
         for s in ("periodic", "bursts"):                      # as K3's file: figures, no reads
             for row in r["steps"][s]["rows"]:
                 row.pop("trace")
         bare = self.tmp / "bare.json"
+        bare.write_text(json.dumps(r), encoding="utf-8")
+        self.assertEqual(self.judged(bare)[0], bench.EXIT_OK)     # judged for its spring alone
+        r["steps"].pop("spring")
         bare.write_text(json.dumps(r), encoding="utf-8")
         self.assertEqual(self.judged(bare)[0], bench.EXIT_USAGE)
         self.assertEqual(self.judged(self.tmp / "missing.json")[0], bench.EXIT_USAGE)
@@ -393,7 +400,8 @@ class CarryOn(Tmp):
                 mock.patch.object(bench, "scales_missing", no), \
                 contextlib.redirect_stdout(io.StringIO()) as said:
             self.assertEqual(bench.cmd_bench(args), bench.EXIT_OK)
-        self.assertTrue(said.getvalue().endswith("judge: ok\n"))
+        self.assertIn("judge: ok\n", said.getvalue())
+        self.assertTrue(said.getvalue().endswith('spring: found 10000, why ""\n'))
         real = bench._play_proof
 
         def stricter(*a, **kw):
@@ -402,7 +410,7 @@ class CarryOn(Tmp):
             return out
         with mock.patch.object(bench, "_play_proof", stricter):
             code, lines = self.judged(self.out)
-        self.assertEqual((code, lines[-1]), (bench.EXIT_FAIL, "judge: FAILED, 26 plays"))
+        self.assertEqual((code, lines[-4]), (bench.EXIT_FAIL, "judge: FAILED, 26 plays"))
 
     def test_R76_a_stick_not_back_still_ends_the_run_at_that_step(self):
         for steps, where in ((("periodic", "bursts"), "periodic"), (("response", "push"), "response")):

@@ -21,7 +21,10 @@ with the base's settings as `info()` reads them.
   ...", writes `failed_steps` and exits 1; a stick not back in one of them still stops it (`halt`).
 - **`--judge FILE`** (V7): judges the `periodic` and `bursts` rows of a result file again from their
   `trace` and `rest` with `_play_proof`, the function the live step calls; no device, no gate, nothing
-  written; exit 0, 1, or 2 for a file that cannot be read or holds no trace.
+  written; exit 0, 1, or 2 for a file that cannot be read or holds no trace. Then it reads a stored
+  `spring` step again from its rows (`spring_read`, plan 13.18.5, R82) and prints it; that part
+  never changes the exit code, and a file with a `spring` step and no play is judged for it alone
+  (exit 0).
 - **The clock** (V1): a run in real time reads `REAL_CLOCK` (`time.perf_counter`), the real bench, the
   HID stick, the children and the fake in real time alike.
   `--from X` (plan 4.10 Z12, R54) runs X and every later step under the gate, never `scale`.
@@ -88,9 +91,13 @@ with the base's settings as `info()` reads them.
   4.7 W4); a send that would is a stop.
 - **The bench's own stop:** the stick more than 30 % of travel from its resting center, or no new
   HID report for 200 ms: `stop_all`, close, write what it has, exit 1.
-- **`kill` and `second`** never load the SDK in the process that measures (a second SDK client sees
-  no devices [ref: plan F8]): their children hold the base (`--child`), and when this process has
-  loaded the SDK already it runs them in a fresh process of its own.
+- **`kill` and `second`** never load the SDK in the process that measures, and take no hold there:
+  their children hold the base (`--child`), and when this process has loaded the SDK already it
+  runs them in a fresh process of its own. (Plan F8's "a second SDK client sees no devices" did not
+  hold on this PC: K3b's second process opened the base, plan 13.18 J4. So the machine's one hold,
+  `hold.py`, is what keeps a second sender off, and `second` proves it with real processes, L8.)
+- **The machine's hold** (plan 13.18 L6): a real run refuses with exit 3 and one line while another
+  scffb program holds it, before anything is loaded; each sending open takes it (`BenchBase`).
 - **`--fake`:** every step on `FakeBenchBase` (`base.FakeBase` with the push, the damper and a
   simulated torque reading with a rest level; a test sets what a re-send does, `resend`) and a
   simulated stick (`SimStick`: follows a push with an overshoot and a square of 50 ms or slower, not
@@ -99,8 +106,8 @@ with the base's settings as `info()` reads them.
 - Position is 0 to 1 per axis (`riginput.HidBackend.axis_value`, three decimals). The `scale` step
   writes positions and displacements as fractions of travel; the other steps write percent of
   travel (`_pct`). Torques are the SDK's numbers (`moza.FULL_TORQUE` at full torque). Exit codes: 0
-  every step passed, 1 a step failed or the bench stopped, 2 usage, 6 a full scale is None, 7
-  refused by the gate.
+  every step passed, 1 a step failed or the bench stopped, 2 usage, 3 the machine's hold is another
+  scffb program's, 6 a full scale is None, 7 refused by the gate.
 """
 import json
 import math
@@ -112,7 +119,7 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from . import base, limits
+from . import base, hold, limits
 
 STEPS = ("scale", "smoke", "rest", "periodic", "bursts", "push", "spring", "damper", "life", "kill",
          "response", "effects", "second", "after")
@@ -120,6 +127,8 @@ NO_SDK_STEPS = ("kill", "second")          # the measuring process holds only th
 DATA = Path(__file__).resolve().parent.parent / "data" / "bench"
 ENTRY = Path(__file__).resolve().parent.parent / "scffb.py"
 EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_SCALE, EXIT_GATE = 0, 1, 2, 6, 7
+EXIT_LOCKED = 3         # the machine's hold is another scffb program's (plan 13.18 L6; run's own 3)
+SECOND_FREED_S, SECOND_POLL_S = 2.0, 0.02   # `second`: the hold free within 2 s, read every 20 ms
 
 MAX_EXCURSION = 0.30            # of travel from the resting center: the bench's own stop
 HID_SILENCE_S = 0.2             # no new report for this long: the bench's own stop
@@ -262,11 +271,14 @@ STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
 # SPRING_SATURATIONS (percents in the counted unit, raw 250, 500, 1,000 and 2,500 at
 # FULL_SCALE["saturation"] 10000; a quarter of torque at most whatever the unit, so K4 at a new unit
 # sends up to raw SATURATION_CEILING). A play at least SPRING_NEAR out gives the spring's torque
-# T = P - P0(d) (P0 the baselines' line, `_equivalent_push`); nearer, only "at least". A saturation
-# whose two pushes give T within SPRING_LEVEL % of torque has a level (their mean), and its unit is
-# raw x 100 / level; `found` is the band of UNIT_BANDS that two saturations' units fall in, else
-# "not known" (`_spring_found`). The guard of plan 4.10 stays: a spring that leaves the stick further
-# out than its push alone (GUARD_TIMES and GUARD_FLOOR more) pushed away from the center.
+# T = P - P0(d) (P0 the baselines' line, `_equivalent_push`, from its foot, `_spring_curve`: plan
+# 13.18.5); nearer, only "at least". A lower saturation whose two pushes give T within SPRING_LEVEL %
+# of torque, and which is seen to clip (the highest saturation's T under the larger push, T_top, at
+# least SPRING_CLIP more than its own), has a level (their mean), and its unit is raw x 100 / level;
+# `found` is the band of UNIT_BANDS that two saturations' units fall in, else "not known"
+# (`_spring_found`), with `why` (`spring_read`). The guard of plan 4.10 stays: a spring that leaves
+# the stick further out than its push alone (GUARD_TIMES and GUARD_FLOOR more) pushed away from the
+# center.
 SPRING_BASELINES = (3.4, 5.0, 7.5, 11.0)
 SPRING_PUSHES = (7.5, 11.0)
 SPRING_COEFFICIENT = 100
@@ -274,6 +286,7 @@ SPRING_SATURATIONS = (2.5, 5.0, 10.0, 25.0)
 SPRING_REPEATS = 3
 SPRING_NEAR = 0.3               # percent of travel
 SPRING_LEVEL = 0.8              # percent of torque
+SPRING_CLIP = 0.6               # percent of torque, two HID steps: a saturation seen to clip (13.18.5)
 UNIT_BANDS = (("10000", 8000, 12000), ("32767", 26000, 40000), ("65535", 52000, 80000))
 SPRING_LEAD_S = 0.1             # the push starts 100 ms after the spring
 GUARD_TIMES, GUARD_FLOOR = 1.1, 0.002   # the guard: over 1.1 x the baseline AND 0.2 % of travel more
@@ -516,10 +529,9 @@ class FakeBenchBase(base.FakeBase):
     default, as the real base's update-then-start does) starts the effect's life again; "ignored"
     changes nothing while the slot holds an effect (until stop, stop_all or close); "gap" leaves a
     live effect's life as it stands, and a send after its end starts a new effect. An effect shorter
-    than `min_play_ms` reads as no torque. With `lock`, open() holds that file
-    exclusively (a second holder is BaseUnavailable, as plan F8 says a second SDK program is); with
-    `trace`, every periodic's and constant's end is appended to it, with its kind, axis and size
-    (the kill step).
+    than `min_play_ms` reads as no torque. It holds nothing itself: a `--fake` child takes the real
+    `hold` on its `--lock` file (`run_child`, plan 13.18 L7). With `trace`, every periodic's and
+    constant's end is appended to it, with its kind, axis and size (the kill step).
 
     Plan 13.17.4 V8, test knobs that let the fake show what the base showed, all off by default:
     `overplay_ms`, every periodic's reading goes on that long past its duration (negative: it ends
@@ -529,9 +541,9 @@ class FakeBenchBase(base.FakeBase):
     by the amount after each periodic's reading ends. Only the torque reading moves with them, not
     the stick."""
 
-    def __init__(self, clock, lock=None, trace=None):
+    def __init__(self, clock, trace=None):
         super().__init__(clock)
-        self._lock, self._trace, self._lock_fd = lock, trace, None
+        self._trace = trace
         self.rest_level = {"x": -0.008, "y": 0.0045}     # as the real base's wander (plan 4.6)
         self.torque_factor = 1.0                          # a test: more or less torque per raw unit
         self.gain = lambda e: 1.0           # a test: a factor on one live effect's reading (base.Live)
@@ -565,15 +577,6 @@ class FakeBenchBase(base.FakeBase):
             if p[0] is prev and p[1] > t:
                 p[1] = t
 
-    def open(self):
-        if self._lock is not None and self._lock_fd is None:
-            try:
-                self._lock_fd = os.open(str(self._lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
-                raise base.BaseUnavailable("held") from None
-        return super().open()
-
-
     def _traced(self, slot):
         if self._trace is not None and slot in self._live:
             e = self._live[slot]
@@ -606,10 +609,6 @@ class FakeBenchBase(base.FakeBase):
     def close(self):
         self._cut(tuple(self._live), self.clock())
         super().close()
-        if self._lock_fd is not None:
-            os.close(self._lock_fd)
-            self._lock_fd = None
-            os.unlink(str(self._lock))
 
     def _extra(self, kind, args, slot, axis, magnitude, duration_ms, coefficient, check):
         t = self._enter(kind, args)
@@ -1689,19 +1688,23 @@ class Bench:
         """Plan 13.7 (R61): the spring's unit, on y then x. The baselines (SPRING_BASELINES, a push
         alone), then each saturation of SPRING_SATURATIONS with SPRING_PUSHES, every play
         SPRING_REPEATS times and the median of its place taken (`d`, percent of travel), each with
-        its return. A play at least SPRING_NEAR out gives the spring's torque T = P - P0(d); a nearer
-        one `T_at_least`. Per saturation its `level` (the two pushes' T within SPRING_LEVEL) and
-        `unit`; then `found` (`_spring_found`). Fails on a return (R53) and on the guard (a spring
-        that leaves the stick further out than its push alone); `found` "not known" is a result,
-        not a failure (13.7's table: back to an Architect with the rows)."""
+        its return. The reading is `spring_read`, a function of the rows alone (plan 13.18.5, R82;
+        `bench --judge` calls it too): T or `T_at_least` on each spring row from the baselines'
+        line from its foot, `clip` under the larger push, the levels (a lower saturation seen to
+        clip, its two pushes' T within SPRING_LEVEL) and their `unit`, `found`, `why`, `slopes`,
+        `base_slope` and `foot`. Fails on a return (R53) and on the guard (a spring that leaves the
+        stick further out than its push alone); `found` "not known" is a result, not a failure
+        (13.7's table: back to an Architect with the rows). A step that fails keeps `found`, `why`,
+        `slopes` and `base_slope` None; its finished rows still get their T."""
         from .moza import FULL_SCALE, raw
         for pct in set(SPRING_BASELINES) | set(SPRING_PUSHES):
             push_size(pct)                                # before anything is sent
         raws = {s: raw("saturation", s) for s in SPRING_SATURATIONS}      # Refused: nothing sent
         self.open()
         rest = self.measure_torque_rest()
-        rows, failed, levels = [], [], []
-        out = {"rows": rows, "failed": failed, "levels": levels, "found": None,
+        rows, failed = [], []
+        out = {"rows": rows, "failed": failed, "levels": [], "found": None, "why": None,
+               "slopes": None, "base_slope": None, "foot": None,
                "coefficient": SPRING_COEFFICIENT, "repeats": SPRING_REPEATS,
                "saturation_scale": FULL_SCALE.get("saturation"),
                "saturations": [{"pct": s, "raw": raws[s]} for s in SPRING_SATURATIONS],
@@ -1720,6 +1723,10 @@ class Bench:
                     return None, plays
             return _median([q["end_pct"] for q in plays]), plays
 
+        def stopped():
+            spring_read(rows)               # the finished rows' T; the step has no finding
+            return out
+
         for axis in ("y", "x"):
             base_d = {}
             for push in SPRING_BASELINES:
@@ -1727,32 +1734,20 @@ class Bench:
                 rows.append({"axis": axis, "run": "baseline", "push": push, "saturation": None,
                              "raw": None, "d": d, "plays": plays})
                 if d is None:
-                    return out
+                    return stopped()
                 base_d[push] = d
-            curve = [(0.0, 0.0)] + [(q, base_d[q]) for q in SPRING_BASELINES]
             for s in SPRING_SATURATIONS:
-                ts = {}
                 for push in SPRING_PUSHES:
                     d, plays = median_run(axis, push, s)
                     row = {"axis": axis, "run": "spring", "push": push, "saturation": s,
                            "raw": raws[s], "d": d, "plays": plays, "T": None, "T_at_least": None}
                     rows.append(row)
                     if d is None:
-                        return out
+                        return stopped()
                     if d > GUARD_TIMES * base_d[push] and d - base_d[push] > _pct(GUARD_FLOOR):
                         failed.append("the spring pushed away from the center on %s" % axis)
-                        return out
-                    eq = _equivalent_push(curve, max(d, SPRING_NEAR))
-                    if eq is not None:
-                        row["T" if d >= SPRING_NEAR else "T_at_least"] = round(push - eq, 3)
-                    ts[push] = row["T"]
-                t1, t2 = (ts[q] for q in SPRING_PUSHES)
-                if t1 is not None and t2 is not None and abs(t1 - t2) <= SPRING_LEVEL + 1e-9 and \
-                        t1 + t2 > 0:
-                    level = (t1 + t2) / 2.0
-                    levels.append({"axis": axis, "saturation": s, "raw": raws[s],
-                                   "level": round(level, 3), "unit": round(raws[s] * 100.0 / level)})
-        out["found"] = _spring_found(levels)
+                        return stopped()
+        out.update(spring_read(rows))
         out["unit_changes"] = out["found"] not in ("not known", str(FULL_SCALE.get("saturation")))
         return out
 
@@ -1893,16 +1888,51 @@ class Bench:
             out["failed"] = []
         return out
 
+    def hold_file(self):
+        """The hold the children take (plan 13.18 L7): in a --fake run a file beside the results
+        (`--lock`; its note is `<stem>-hold.json`, never the results file), in a real run the
+        machine's, `hold.path()`. Never written into a record (a real one is under the user's
+        profile)."""
+        return self.out.with_name(self.out.stem + "-hold.lock") if self.fake else hold.path()
+
     def step_second(self):
+        """Plan 13.18 L8 (R79), no force sent: with a `hold` child holding the base, (1) a second
+        `hold` child must answer "locked" (`second_hold`); (2) an `open` child, a reader in a real
+        run, records the SDK's own answer to a second program (`sdk_second_open`, no rule); (3) after
+        the holder is ended, `hold.held()` must read false within SECOND_FREED_S (`freed_ms`, from
+        the kill). This process takes no hold and loads no SDK (NO_SDK_STEPS)."""
+        out = {"second_hold": None, "sdk_second_open": None, "freed_ms": None, "failed": []}
+        path = self.hold_file()
         holder = self.child("hold")
         try:
-            second = self.child("open", wait_ready=False)
-            answer = second.stdout.readline().strip()
-            second.wait(30)
-        finally:
+            for what, key in (("hold", "second_hold"), ("open", "sdk_second_open")):
+                p = self.child(what, wait_ready=False)
+                try:
+                    out[key] = p.stdout.readline().strip() or "no answer"
+                    if out[key] != "ready":             # a child that is ready runs until killed
+                        try:
+                            p.wait(30)
+                        except subprocess.TimeoutExpired:
+                            pass
+                finally:
+                    _end(p)
+        except BaseException:
             _end(holder)
-        return {"second_open": answer,
-                "failed": [] if answer == "unavailable" else ["a second open was not refused"]}
+            raise
+        t_kill = REAL_CLOCK()
+        _end(holder)
+        while True:
+            if not hold.held(path):
+                out["freed_ms"] = round((REAL_CLOCK() - t_kill) * 1000)
+                break
+            if REAL_CLOCK() - t_kill > SECOND_FREED_S:
+                break
+            time.sleep(SECOND_POLL_S)
+        if out["second_hold"] != "locked":
+            out["failed"].append("a second program was not held off (%s)" % out["second_hold"])
+        if out["freed_ms"] is None:
+            out["failed"].append("the hold was not freed by the holder's end")
+        return out
 
     def step_after(self):
         info = self.open().info()
@@ -1934,13 +1964,15 @@ class Bench:
         if self.gate_file is not None:
             cmd += ["--expect", str(self.gate_file)]
         if self.fake:
-            cmd += ["--fake", "--lock", str(self.out.with_suffix(".lock")),
+            cmd += ["--fake", "--lock", str(self.hold_file()),
                     "--trace", str(self.out.with_suffix(".trace"))]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         if wait_ready:
             word = p.stdout.readline().strip()
             if word != "ready":
                 _end(p)
+                if word == "locked":                    # plan 13.18 L6: not ours to wait for
+                    raise BenchStop("the base is held by another scffb program")
                 raise BenchStop("the child did not start: %s (%s)" % (what, word or "no answer"))
         return p
 
@@ -2006,10 +2038,11 @@ class Bench:
                 pass
             self.close()
             self.write()
-            if self.fake:
-                for suffix in (".lock", ".trace"):
+            if self.fake:                       # the children's trace, their hold and its note
+                lock = self.hold_file()
+                for leftover in (self.out.with_suffix(".trace"), lock, lock.with_suffix(".json")):
                     try:
-                        self.out.with_suffix(suffix).unlink()
+                        leftover.unlink()
                     except OSError:
                         pass
 
@@ -2150,14 +2183,115 @@ def _period_checks(out):
 def _equivalent_push(curve, disp_pct):
     """The baseline push that moves the stick as far as `disp_pct`, by a straight line between the
     baselines [(push, displacement %)] with 0 at 0; None when the baselines do not rise or the
-    largest moved less than 0.5 % of travel ("not measurable", the breakout force)."""
-    if curve[-1][1] < _pct(MOVED) or any(b[1] <= a[1] for a, b in zip(curve, curve[1:])):
+    largest moved less than 0.5 % of travel ("not measurable", the breakout force); the line from
+    its foot is `_spring_curve`'s (plan 13.18.5)."""
+    if len(curve) < 2 or curve[-1][1] < _pct(MOVED) or \
+            any(b[1] <= a[1] for a, b in zip(curve, curve[1:])):
         return None
     for (p0, d0), (p1, d1) in zip(curve, curve[1:]):
         if disp_pct <= d1:
             return round(p0 + (p1 - p0) * (disp_pct - d0) / (d1 - d0), 3)
     (p0, d0), (p1, d1) = curve[-2], curve[-1]
     return round(p0 + (p1 - p0) * (disp_pct - d0) / (d1 - d0), 3)
+
+
+def _spring_curve(base_d):
+    """Plan 13.18.5: the line of baselines [(push, d)], pushes rising, from its foot. When the
+    lowest push moved the stick at least SPRING_NEAR the line starts at (0, 0); otherwise at the
+    last baseline that moved it less than SPRING_NEAR, as it read, and the ones before it are left
+    out (K3b: a 3.4 % push that left the stick at 0.0 had cost every row its T, J10)."""
+    pts = sorted((float(q), float(d)) for q, d in base_d.items())
+    if not pts:
+        return []
+    if pts[0][1] >= SPRING_NEAR:
+        return [(0.0, 0.0)] + pts
+    foot = max(i for i, (_, d) in enumerate(pts) if d < SPRING_NEAR)
+    return pts[foot:]
+
+
+def spring_read(rows):
+    """Plan 13.7 steps 3 and 4 as amended by 13.18.5 (R82), from the rows alone (`axis`, `run`,
+    `push`, `saturation`, `raw`, `d`): the live step and `bench --judge` both call it. On each axis
+    with baselines, every spring row gets `T` (`d` at least SPRING_NEAR) or `T_at_least` (nearer),
+    T = P - P0(max(d, SPRING_NEAR)) on `_spring_curve`'s line, three decimals, both None when no
+    line can be made. Under the larger push each row gets `clip` = T_top - T (three decimals; None
+    when either is unknown, and on the highest saturation's own row, the reference), T_top being
+    that row's T, or its T_at_least when it has no T. A lower saturation has a level when its two
+    pushes' T are known, within SPRING_LEVEL of each other, sum above 0, and its clip under the
+    larger push is at least SPRING_CLIP; the highest never has one. Returns {"levels", "found",
+    "why", "slopes", "base_slope", "foot"}: `found` by `_spring_found`; `why` "" when `found` is a
+    band, else the first of "baselines" (an axis with no line, so no T), "no clip" (no lower
+    saturation clipped on either axis), "one level", "disagree"; `slopes` per axis the median of
+    T / d over the larger push's rows with a T, `base_slope` the baselines' top segment
+    (P_last - P_before) / (d_last - d_before), each two decimals or None; `foot` the line's first
+    point per axis, or None. The rows are changed in place; nothing else is read or written."""
+    axes = []
+    for r in rows:
+        if r.get("axis") not in axes:
+            axes.append(r.get("axis"))
+    levels = []
+    slopes, base_slope, foot = ({"y": None, "x": None} for _ in range(3))
+    no_line = clipped = False
+    for axis in axes:
+        mine = [r for r in rows if r.get("axis") == axis]
+        base_d = {r["push"]: r["d"] for r in mine if r.get("run") == "baseline"
+                  and r.get("d") is not None}
+        springs = [r for r in mine if r.get("run") == "spring" and r.get("d") is not None]
+        curve = _spring_curve(base_d)
+        line = _equivalent_push(curve, 0.0) is not None
+        foot[axis] = list(curve[0]) if line else None
+        pts = sorted(base_d.items())
+        if len(pts) >= 2 and pts[-1][1] != pts[-2][1]:
+            base_slope[axis] = round((pts[-1][0] - pts[-2][0]) / (pts[-1][1] - pts[-2][1]), 2)
+        for r in springs:
+            r["T"] = r["T_at_least"] = None
+            eq = _equivalent_push(curve, max(r["d"], SPRING_NEAR))
+            if eq is not None:
+                r["T" if r["d"] >= SPRING_NEAR else "T_at_least"] = round(r["push"] - eq, 3)
+        if springs and not line:
+            no_line = True
+        pushes = sorted({r["push"] for r in springs})
+        if not pushes:
+            continue
+        larger = pushes[-1]
+        by_s = {}
+        for r in springs:
+            by_s.setdefault(r["saturation"], {})[r["push"]] = r
+        top = max(by_s)
+        top_row = by_s[top].get(larger)
+        t_top = None if top_row is None else \
+            top_row["T"] if top_row["T"] is not None else top_row["T_at_least"]
+        for s, at_s in sorted(by_s.items()):
+            row = at_s.get(larger)
+            if row is not None:
+                row["clip"] = None if s == top or t_top is None or row["T"] is None else \
+                    round(t_top - row["T"], 3)
+            if s == top or row is None or row["clip"] is None or \
+                    row["clip"] < SPRING_CLIP - 1e-9:
+                continue
+            clipped = True
+            ts = [at_s[q]["T"] if q in at_s else None for q in pushes]
+            if len(ts) < 2 or None in ts or max(ts) - min(ts) > SPRING_LEVEL + 1e-9 or sum(ts) <= 0:
+                continue
+            level = sum(ts) / float(len(ts))
+            levels.append({"axis": axis, "saturation": s, "raw": row["raw"],
+                           "level": round(level, 3), "unit": round(row["raw"] * 100.0 / level)})
+        ratios = [r["T"] / r["d"] for r in springs if r["push"] == larger and r["T"] is not None
+                  and r["d"] > 0]
+        slopes[axis] = None if not ratios else round(statistics.median(ratios), 2)
+    found = _spring_found(levels)
+    if found != "not known":
+        why = ""
+    elif no_line:
+        why = "baselines"
+    elif not clipped:
+        why = "no clip"
+    elif len(levels) == 1:
+        why = "one level"
+    else:
+        why = "disagree"
+    return {"levels": levels, "found": found, "why": why, "slopes": slopes,
+            "base_slope": base_slope, "foot": foot}
 
 
 def period_error_ms(gap_ms, flips):
@@ -2932,13 +3066,39 @@ def run_child(what, fake, lock=None, trace=None, expect=None, out=None):
     the service re-sends; plan 4.10 Z11). A child that sends force (push) or holds the base for one
     (hold) first checks the gate against the result file `expect` names, with the base's info()
     now, and answers "refused" otherwise (also when that record gives no home share). Its answers
-    go to `out` (default: this process's standard output, kept ours under quiet())."""
+    go to `out` (default: this process's standard output, kept ours under quiet()).
+
+    The machine's hold (plan 13.18 L6, L7; R81): a real `hold` or `push` child opens a sending
+    `BenchBase`, which takes the hold before anything loads; another holder is "locked" and exit
+    EXIT_LOCKED (`base.BaseHeld`, caught before the plain BaseUnavailable it subclasses). A real
+    `open` child is a reader (`BenchBase(reader=True)`): it takes no hold, so its "opened" or
+    "unavailable" is the SDK's own answer to a second program. Under --fake a `hold` or `push` child
+    takes the real `hold` on the `lock` file (`--lock`) before its base opens and keeps it until it
+    ends ("locked" and EXIT_LOCKED on `hold.Held`); with no `lock` it takes none; `open` takes
+    nothing and answers "opened"."""
     if out is None:
         out = os.fdopen(os.dup(1), "w", buffering=1)
-    b = FakeBenchBase(REAL_CLOCK, lock=lock, trace=trace) if fake else _real_base()
+    taken = None
+    if fake and what != "open" and lock is not None:
+        try:
+            taken = hold.take("bench", Path(lock))
+        except hold.Held:
+            out.write("locked\n")
+            return EXIT_LOCKED
+        except hold.Unusable:
+            out.write("unavailable\n")
+            return EXIT_FAIL
+    b = FakeBenchBase(REAL_CLOCK, trace=trace) if fake else _real_base(reader=what == "open")
     try:
         b.open()
+    except base.BaseHeld:
+        if taken is not None:
+            taken.release()
+        out.write("locked\n")
+        return EXIT_LOCKED
     except base.BaseUnavailable:
+        if taken is not None:
+            taken.release()
         out.write("unavailable\n")
         return EXIT_FAIL
     try:
@@ -2969,7 +3129,11 @@ def run_child(what, fake, lock=None, trace=None, expect=None, out=None):
             if what == "push":
                 b.constant(SLOT_B, "y", pct, limits.MAX_LIFE_MS)
     finally:
-        b.close()
+        try:
+            b.close()
+        finally:
+            if taken is not None:               # after the base, as MozaBase gives its hold back
+                taken.release()
 
 
 def _expected(path, fake, info):
@@ -2984,9 +3148,25 @@ def _expected(path, fake, info):
     return gate_word(step, info)
 
 
-def _real_base():
+def _holder_words(note):
+    """(what, pid) from the hold's note for the refusal's line, each "?" when missing or not a
+    short lower-case word and a whole number (the note is another process's file, never trusted;
+    the same rule as moza's refusal)."""
+    note = note if isinstance(note, dict) else {}
+    what, pid = note.get("what"), note.get("pid")
+    if not (isinstance(what, str) and 0 < len(what) <= 16 and what.isascii() and what.isalpha()
+            and what.islower()):
+        what = "?"
+    if not (isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid < 1 << 32):
+        pid = "?"
+    return what, pid
+
+
+def _real_base(reader=False):
+    """The real base: a sending BenchBase, which takes the machine's hold at its open, or with
+    `reader` one that takes none and sends nothing (the `open` child, plan 13.18 L6)."""
     from .moza import BenchBase
-    return BenchBase()
+    return BenchBase(reader=reader)
 
 
 def judge(path, say=print):
@@ -2995,7 +3175,9 @@ def judge(path, say=print):
     (`trace`, `rest`, `axis`, `bench_size`, `period_ms`, `duration_ms`, and the stick's `mean_pct`)
     by `_play_proof`, the function the live step calls. A line a play, then "judge: ok" (exit 0) or
     "judge: FAILED, n plays" (exit 1); exit 2 for a file that cannot be read, a row with a trace
-    that cannot be judged, or a file whose rows hold no trace."""
+    that cannot be judged, or a file whose rows hold no trace and that has no `spring` step to read.
+    After the plays, a `spring` step with rows is read again (`judge_spring`, plan 13.18.5, R82),
+    which never changes the exit code; with no play and a spring read, exit 0."""
     try:
         steps = json.loads(Path(path).read_text(encoding="utf-8"))["steps"]
         if not isinstance(steps, dict):
@@ -3021,11 +3203,63 @@ def judge(path, say=print):
             plays += 1
             failed += bool(proof["failed"])
             say("%s, %s: %s" % (step, row.get("name"), "; ".join(proof["failed"]) or "ok"))
+    if plays:
+        say("judge: FAILED, %d plays" % failed if failed else "judge: ok")
+    spring = steps.get("spring")
+    spring_rows = spring.get("rows") if isinstance(spring, dict) else None
+    spring_judged = bool(spring_rows) and isinstance(spring_rows, list) and \
+        judge_spring(spring_rows, say)
     if not plays:
+        if spring_judged:               # plan 13.18.5: a file judged for its spring alone
+            return EXIT_OK
         say("judge: no row of periodic or bursts in %s holds a trace" % Path(path).name)
         return EXIT_USAGE
-    say("judge: FAILED, %d plays" % failed if failed else "judge: ok")
     return EXIT_FAIL if failed else EXIT_OK
+
+
+def _judge_word(v):
+    return "-" if v is None else str(v)
+
+
+def judge_spring(rows, say=print):
+    """Plan 13.18.5 (R82): a stored `spring` step read again from its rows' `d` values by
+    `spring_read`, the live step's own function; a line an axis (its foot, T under each push by
+    saturation, ">=" for an "at least", the clips, the levels, the slope and the baselines' slope),
+    then "spring: found <word>, why <word>" (why "" printed as ""). Prints only; True when read,
+    False (and one line) when the rows cannot be read. It never decides judge's exit code but for
+    a file with no play (judged for the spring alone)."""
+    try:
+        rows = [dict(r) for r in rows]
+        r = spring_read(rows)
+        for axis in ("y", "x"):
+            springs = [q for q in rows if q.get("axis") == axis and q.get("run") == "spring"
+                       and q.get("d") is not None]
+            if not springs and r["foot"].get(axis) is None:
+                continue
+            raws = sorted({q["raw"] for q in springs})
+            parts = ["foot %s" % ("-" if r["foot"].get(axis) is None
+                                  else "(%s, %s)" % tuple(r["foot"][axis])),
+                     "raw %s" % " ".join(str(x) for x in raws)]
+            for push in sorted({q["push"] for q in springs}, reverse=True):
+                at = {q["raw"]: q for q in springs if q["push"] == push}
+                parts.append("T under %s %%: %s" % (push, " ".join(
+                    _judge_word(at[x]["T"]) if at[x]["T"] is not None or at[x]["T_at_least"] is None
+                    else ">=%s" % at[x]["T_at_least"] for x in raws if x in at)))
+                if "clip" in next(iter(at.values())):
+                    parts.append("clip %s" % " ".join(_judge_word(at[x].get("clip"))
+                                                      for x in raws if x in at))
+            lv = [q for q in r["levels"] if q["axis"] == axis]
+            parts.append("levels %s" % (", ".join("raw %s %s (unit %s, band %s)" % (
+                q["raw"], q["level"], q["unit"], _judge_word(q.get("band"))) for q in lv)
+                if lv else "none"))
+            parts.append("slope %s, base slope %s" % (_judge_word(r["slopes"].get(axis)),
+                                                      _judge_word(r["base_slope"].get(axis))))
+            say("spring, %s: %s" % (axis, "; ".join(parts)))
+    except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as e:
+        say("spring: cannot be judged (%s)" % type(e).__name__)
+        return False
+    say("spring: found %s, why %s" % (r["found"], r["why"] or '""'))
+    return True
 
 
 # -- the command ---------------------------------------------------------------------------------
@@ -3041,7 +3275,7 @@ def register(subparsers):
     p.add_argument("--out", help="the results file (default ffb/data/bench/bench-<stamp>.json)")
     p.add_argument("--child", choices=("push", "hold", "open"), help="(internal) hold the base")
     p.add_argument("--expect", help="(internal) the result file whose scale step opens the gate")
-    p.add_argument("--lock", help="(internal, --fake) the fake base's hold")
+    p.add_argument("--lock", help="(internal, --fake) the hold file the fake children take")
     p.add_argument("--trace", help="(internal, --fake) the child's effects' ends")
     p.set_defaults(func=cmd_bench)
 
@@ -3069,6 +3303,10 @@ def cmd_bench(args):
         if GAME_PROCESS in process_names():
             print("bench: refused, the game is running")
             return EXIT_FAIL
+        if hold.held():                         # plan 13.18 L6 (R81): before anything is loaded
+            print("bench: refused, another scffb program holds the base (%s, pid %s)"
+                  % _holder_words(hold.note()))
+            return EXIT_LOCKED
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) if args.out else DATA / ("bench-%s.json" % stamp)
     steps = (args.step,) if args.step else \

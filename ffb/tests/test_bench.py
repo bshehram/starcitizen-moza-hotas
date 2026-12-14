@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import scffb_testlib as tl
-from scffb import base, bench, limits, moza
+from scffb import base, bench, hold, limits, moza
 
 EFFECTS = ("periodic", "constant", "spring", "damper")
 SIZE = {"periodic": 3, "constant": 2, "spring": 3, "damper": 3}      # the magnitude's place
@@ -243,7 +243,7 @@ class Gate(Tmp):
                              bench.EXIT_GATE, expect)
             self.assertEqual(said.getvalue(), "refused\n")
         self.assertFalse(trace.exists())                 # no periodic was sent
-        self.assertFalse(lock.exists())                  # and the base was released
+        self.assertFalse(hold.held(lock))                # and the hold was given back (13.18 L7)
 
 
 class ScaleStops(Tmp):
@@ -1032,7 +1032,10 @@ class Runs(Tmp):
         bench.register(parser.add_subparsers())
         self.assertEqual(parser.parse_args(["bench", "--step", "period", "--fake"]).step, "period")
         self.assertIsNone(r["stopped"])
-        self.assertEqual(r["steps"]["second"]["second_open"], "unavailable")
+        sec = r["steps"]["second"]                        # plan 13.18 L8 (R79)
+        self.assertEqual((sec["second_hold"], sec["sdk_second_open"], sec["failed"]),
+                         ("locked", "opened", []))
+        self.assertLess(sec["freed_ms"], 2000)
         self.assertLessEqual(r["steps"]["kill"]["end_after_kill_ms"], bench.KILL_LIMIT_MS)
         self.assertEqual(sorted(x.suffix for x in self.tmp.iterdir()), [".json"] * 3)
         self.assertIn("scale: passed, found 32767", p.stdout)
