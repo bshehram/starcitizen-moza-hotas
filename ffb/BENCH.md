@@ -6,7 +6,9 @@ What the hands-off bench measures on the AB6, and the units it sends in. Device 
 cap (plan §4.6, §4.7); `scale` has run on the base twice at the 25 % cap (4:29 and 5:07 PM, under
 *Results*), and failed both times; the period is now proved on the torque reading, with a step
 `period` of its own (plan §4.9). At 5:44 PM `period` passed on the base, carrying the 5:07 PM
-ladder: the scale and the period unit are confirmed.** The cap is the user's answer to N2 (about 3:56 PM): 25 % of the base's full torque, raw
+ladder: the scale and the period unit are confirmed. Since about 6 PM the steps after `scale` are
+cut to what the service plays and to how the stick answered at set A (plan §4.10), and run by
+`bench --from smoke`; they have not run on the base yet.** The cap is the user's answer to N2 (about 3:56 PM): 25 % of the base's full torque, raw
 8,192. `moza.UNITS_CONFIRMED` is the 5:44 PM run's record (`{"stamp": "20261213-174420",
 "full_scale": 32767, "raw_ceiling": 8192}`), so the service's `MozaBase` may send effects inside the
 cap (R42, R45); a change of the ceiling sets it back to `None` until the bench has run at the new one.
@@ -107,9 +109,16 @@ centering on at 20 with a zone of 10, mode 2 integrated), nothing touches the st
    <file>` or `scale: FAILED <the rule>`. Exit 0 passed, 1 failed, 7 refused. It is not part of a
    `bench` with no `--step`; a passed one is the newest passed `scale` record, so the other steps'
    gate reads it.
-2. `python ffb/scffb.py bench`, every step in order, `scale` again first, about 4 minutes. One line a
-   step (`<step>: ok {...}` or `FAILED`), then `bench: done, results in bench-<stamp>.json` (in
-   `ffb/data/bench/`). It ends at the first failed step.
+2. **`python ffb/scffb.py bench --from smoke`** (plan §4.10 Z12, R54), after a passed `period` run:
+   the eleven later steps (smoke, rest, periodic, bursts, push, spring, damper, life, kill, second,
+   after), about two minutes, under the gate and without `scale` (`--from X` runs X and every later
+   step; with `--step` as well it prints `bench: --step and --from do not go together` and exits 2).
+   One line a step (`<step>: ok {...}` or `FAILED`, a return record shown as its `back` and `ms`),
+   then `bench: done, results in bench-<stamp>.json` (in `ffb/data/bench/`). It ends at the first
+   failed step; refused, it exits 7 having sent nothing. `kill` and `second` run in fresh processes,
+   each gated on the same newest `scale` record. `python ffb/scffb.py bench` with no option is the
+   whole run, `scale` again first and then every step, about 4 minutes: for a new cap or a changed
+   base.
 
 A step asked for alone (`--step smoke`, ...) runs only when the newest result file with a `scale`
 step, of the same kind (real or `--fake`), has it passed at the present full scale and raw ceiling
@@ -133,9 +142,15 @@ at the largest push that did not move the stick (raw 737 by the 5:07 PM run), ti
 reading, which should not move it either. It stops itself
 if the stick moves more than a tenth of its travel or the torque reads over 0.41 (twice the cap's own
 reading, half of full torque), and before a value that would pass either by the last square's
-reading. In the full bench: buzzes and taps up to the cap, a 40 Hz buzz of half a second
-(`life`), a 200 ms back and forth for about a second (`kill`). Anything more is a reason to switch
-force feedback off in Cockpit or pull the USB cable. **The bench's own stop:** the stick more than
+reading. In `bench --from smoke` (plan §4.10, in its words): the stick works by itself for about two
+minutes. Most of it is faint buzzing that does not move it: the service's own effects at their real
+sizes, 2.4 to 7.5 % of the base's torque. Between them about forty short pushes of a third of a
+second, the largest at 11 % of the base's torque (0.44 of the cap), which twitch the stick up to 3 %
+of its travel in either direction on either axis; it is back in its center within a third of a
+second each time. Once, near the end, the stick leans about 1 % of its travel forward or back for
+about two seconds and lets go (`kill`). Nothing plays at the cap, and the later steps stop
+themselves (`stop_all`, exit 1) if the stick moves more than a tenth of its travel. Anything more is
+a reason to switch force feedback off in Cockpit or pull the USB cable. **The bench's own stop:** the stick more than
 30 % of travel from its rest, or no HID report for 200 ms: `stop_all`, close, exit 1.
 
 ## The steps
@@ -150,17 +165,38 @@ does not read it, so the stick is sampled at the HID's full rate (about 600 a se
 | Step | Plays | Records | Fails when |
 | --- | --- | --- | --- |
 | scale | per axis (y, x) and value (shares 0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0, each at most 1.55 times the last): a square, 25 ms period, 400 ms, read by the torque; then a push, 300 ms, and its return, while pushes are sent (below); after each axis's ladder the period proof (below): two squares at the period share, 100 and 140 ms asked, 500 ms each, read by the torque, each with its return | `cap_pct`, `full_scale`, `raw_ceiling`, `stop_torque`; `info()` before and after the session start; the rest center and noise and the torque's rest; per value its share, percent and raw, the square's peak to peak and mean (both axes), `peak` (its largest distance from rest, either axis), its torque (the median size of the reading less the rest, 50 to 350 ms) and `max_dev` (the largest such size), the push's end (the mean of its last 50 ms), peak (its largest distance from rest, either axis) and first torque, `back` and `return`; for a value with no push, `push`, `back` and `return` null and `push_skipped` (why); the period proof (`period`, below); E, `found`, `share_at_cap`, `strength_scales_sdk`, `push_positive_moves`, `period_ms`, `first_moving_pct` | a stop rule, the stick not back within 1 % of travel in 3 s after a push or a period square (R47), and the end checks: *axis* (the push at the highest share that has one moved its axis at least 3 times the other; when it moved neither 0.5 %, or no value has a push, the cap's square torque did; neither: "no response"), *sign* (one sign of push per axis, over the values with a push), *mean* (every square within 0.5 % of rest), *E* (under 26,000 on an axis: "more torque per raw unit than the scale says", R44); then *period* (R49: on each axis both period squares give a period within a tenth of what was asked, 90 to 110 and 126 to 154 ms, and the stick's mean under each is within 0.5 % of rest) |
-| smoke | `info()`, rest, session start, `info()`; a push on y; a sine of 0.2 (25 ms, 200 ms); `stop_all`; the push; `close`, `open`; the push; `info()` | the three pushes' settled displacements (`push_pct`) and largest excursions (`peak_pct`), no torque reads; the return | `info()` changed, the first push under 0.2 %, a later push farther from the first than the larger of 10 % of it and 0.2 % of travel, no return within 1 %. Its push is 0.4 when `scale`'s 0.44 push moved y at least 0.5 %; else the cap when `scale`'s push at the cap left y at least 0.2 % from rest; else "the base holds the stick against the cap" |
+| smoke | `info()`, rest, session start, `info()`; a push on y at the home share (300 ms); a sine of 0.2 (25 ms, 200 ms); `stop_all`; the push; `close`, `open`; the push; `info()`; each push and the sine from a still stick and followed by its return | `share` (the home share), `push_size`; the three pushes' settled displacements (`push_pct`) and largest excursions (`peak_pct`), no torque reads; `returns` (the three pushes'), `sine_pp_pct`, `sine_return`; `return_pct` (the rest after the last push against the first) | no home share in the gate's `scale` record, before anything is sent ("no push of the scale step moved y 0.5 % of travel and was home within 100 ms: an Architect cuts this step"); a return not back; `info()` changed, the first push under 0.2 %, a later push farther from the first than the larger of 10 % of it and 0.2 % of travel, no return within 1 % |
 | rest | nothing, 2 s | center, noise, sample rate | (at least 200 samples a second expected) |
-| periodic | sine 0.2 to 1.0, period 15 to 100 ms, 400 ms, both axes | peak to peak and mean (% of travel); `torque`, `torque_other` (the median size of the reading less the rest, from 50 ms to the effect's end) and `reads` | a mean above 0.5 % of travel |
-| bursts | gear and VTOL 0.6, touchdown 0.8, countermeasure 0.72 (the built percents / 25) | peak to peak, mean, torque, `reads` | (recorded) |
-| push | constant 0.4 and 1.0, 300 ms, each axis, each direction | peak and end, torque | (recorded) |
-| spring | per axis, a push 100 ms after an added spring (500 ms): baselines 0.2, 0.4, 0.6 with no spring; the guard, 0.2 against coefficient 25, saturation 0.2; stiffness, 0.2 against 25, 50, 100 at saturation 0.8; the knee, coefficient 100: 0.4 against 0.2, 0.6 against 0.4, 0.8 against 0.2 | end and peak, torque; per spring run the baseline push that moves the stick as far (`equivalent_push`), the push the spring took (`taken`) and `taken / saturation`; "not measurable" (null) when the largest baseline moved under 0.5 % | the guard moved the stick more than 1.1 times the smallest baseline and 0.2 % of travel more |
-| damper | a 0.6 push on y, then 500 ms of settling, without and with a damper (coefficient 100, saturation 0.4, from 100 ms before the push through the settle) | settle ms, peak | (recorded) |
-| life | one square on y at the cap, 25 ms, 500 ms, never refreshed; the torque read for 1 s | `end_ms`: the last read whose size of (y reading less rest) is over a third of the cap's reading (0.068 at 25), the stick's peak to peak | under 5 reads over that floor in the first 400 ms; `end_ms` outside 440 to 550 |
-| kill | a child process refreshes a square on y at the cap (200 ms period, 500 ms life, every 200 ms); the bench kills it after 1 s | the stick's peak to peak before the kill (last 0.5 s), the movement's end after the kill (0.2 % of travel, the HID's full rate) | before the kill under 0.5 % ("the kill cannot be timed"); the end later than 700 ms (the force's 500 and the stick's way back) |
+| periodic | sines, 400 ms, on x then y, at every size of the service's periodic effects and the hands-off limit (2.4, 3.7, 4.6, 5.5, 6.1 and 7.5 %) by every period (25, 50, 60, 70 ms): 48 plays, each from a still stick and followed by its return | per row `axis`, `magnitude` (% of full torque), `period_ms`, `pp_pct` and `mean_pct` (% of travel), `torque`, `torque_other` (the median size of the reading less the rest, from 50 ms to the effect's end), `max_dev` (the largest such size on the commanded axis), `reads`, `return` | a size of `effects.py` above the hands-off limit, before anything is sent ("an effect's size (...) is above the bench's hands-off limit (...): an Architect cuts the bench again"); a return not back; a mean above 0.5 % of travel |
+| bursts | the four one-shots as `effects.py` defines them: gear (y) and VTOL (x) 4.6 %, 50 ms, 100 ms; touchdown (y) 6.1 %, 60 ms, 120 ms; countermeasure (y) 5.5 %, 60 ms, 60 ms; squares, the torque read from 5 ms after the start, each from a still stick and followed by its return | `name`, `axis`, `magnitude`, `period_ms`, `duration_ms`, `pp_pct`, `mean_pct`, `torque`, `torque_other`, `max_dev`, `reads`, `shown` (`max_dev` at least a third of the command's reading), `return` | the hands-off test as `periodic`'s; a return not back; a burst not `shown` ("the ... burst does not show in the torque reading"); a mean above 0.5 % ("the ... burst left the stick leaning") |
+| push | constants of 0.2, 0.3 and 0.44 of the cap (5, 7.5, 11 % at 25), 300 ms, rising, y then x, positive then negative, each from a still stick and followed by its return; a share is sent only where `scale`'s push of it on that axis peaked at most 5 % of travel, and, after the first of an axis and direction, when the last sent push's peak, grown by the share and by 1.7, stays within 10 % | per row `axis`, `share`, `magnitude`, `sent`; when sent `peak_pct`, `end_pct`, `torque`, `first_torque`, `return` | a return not back |
+| spring | per axis, ten runs, each a 300 ms push 100 ms after an added spring (500 ms) and followed by its return: baselines 0.136, 0.2, 0.3, 0.44 with no spring; the guard, a push of 0.3 against coefficient 25, saturation 0.2; stiffness, 0.44 against 25, 50, 100 at saturation 0.4; the knee, coefficient 100, 0.44 against saturations 0.1 and 0.2 | per run `share`, `push` (%), `coefficient`, `saturation` (%), end and peak, torque, `return`; per spring run the baseline push that moves the stick as far (`equivalent_push`), the push the spring took (`taken`) and `taken / saturation`; "not measurable" (null) when the largest baseline moved under 0.5 % | a return not back; the guard moved the stick more than 1.1 times the baseline of the same push (0.3) and 0.2 % of travel more |
+| damper | a push of 0.44 on y without and with a damper (coefficient 100, saturation 0.4, from 100 ms before the push and sent again after it, alive through the return), each from a still stick | `without` and `with`, each `peak_pct`, `end_pct`, `return` | a return not back (no other rule: the service has no damper) |
+| life | at the still share of y (7.5 % at 5:07 PM), a 25 ms square on y, 500 ms: **once**, the torque read for 1 s; then **re-sent**, four sends 0.2 s apart each with a life of 500 ms, the torque read 0.2 s after each but the last and 1 s after it; each play from a still stick and followed by its return | `share`, `pct`, `floor` (a third of that command's reading: 0.0205 at 7.5 %), `end_ms` (the first play's); `once`: `end_ms` (the last read whose size of (y reading less rest) is over the floor), `reads`, `shown_reads`, `pp_pct`, `return`; `resent`: the same with `sends_ms` (each send's time since the first) and `gap_ms` (the longest time between two reads over the floor) | no still share, before anything is sent; a return not back; under 5 reads over the floor in the first 400 ms; the first play's end outside 440 to 550 ms; the re-sent play cut out for more than 60 ms ("the re-sent effect cut out for ... ms"), or its end outside 440 to 550 ms after the last send ("the re-sent effect ended at ... ms, ... expected"). Play 2 is not sent when play 1 failed |
+| kill | from a still stick, a child process holds a constant push on y at the home share (a life of 500 ms, sent again every 0.2 s, as the service re-sends); the bench watches the stick 1 s, kills the child, and watches 1.5 s more | `share`, `pct`, `held_pct` (the mean of y less the center over the last 0.5 s before the kill), `end_after_kill_ms` (the last sample more than 0.2 % of travel from the center, at the HID's full rate), `after` (`[ms, % of travel]` at 0, 100, 200, 300, 400, 500, 600, 700, 1,000 and 1,500 ms after the kill); when not held, `before` every 100 ms | no home share; `held_pct` under 0.5 % ("the child's push does not hold the stick out: the kill cannot be timed"); no sample out after the kill ("the stick was not out at the kill"); the end later than 700 ms (the force's 500 and the stick's way back: "the push outlived the killed process") |
 | second | a second child opens while one holds the base | its answer | not `unavailable` |
 | after | `info()` once more | | differs from smoke's first `info()` |
+
+**The later steps' sizes** (plan §4.10 Z1, Z2, Z9; R52, R53), from the gate's `scale` record and two
+limits set from the 5:07 PM `return` records at set A (`bench-20261213-170749.json`, where a push of
+up to 7.5 % of torque came home within 50 ms without a swing, one of 11 % swung once, and a 40 Hz
+square of up to 7.5 % did not move the stick):
+
+- **The hands-off limits**, in percent of full torque, not shares of the cap (the stick answers the
+  torque): a push of at most 11 % (`HANDS_OFF_PUSH_PCT`, 0.44 of the 25 % cap) and a periodic effect
+  of at most 7.5 % (`HANDS_OFF_PCT`, 0.3 of it). No step but `scale` and `period` sends more, a
+  saturation above 0.4 of the cap, or anything at the cap. A push of a later step above 11 % (at
+  another cap) stops the bench before it is sent: "a push of the later steps (...) is above the
+  bench's hands-off limit (11.0 %): an Architect cuts the bench again".
+- **The home share** (`smoke`, `kill`): the highest share of y's ladder of at most 11 % whose push
+  came back, left the stick at least 0.5 % of travel out (`end`) and whose return curve was within
+  0.2 % of rest at every point from 100 ms on. 0.3 (7.5 %) on y and on x at 5:07 PM.
+- **The still share** (`life`): the highest share of y's ladder of at most 7.5 % whose 40 Hz square
+  moved the stick under half an HID step peak to peak (`PERIOD_STILL`). 0.3 on y at 5:07 PM.
+- **Still before, `return` after:** every play of a later step starts from a still stick and is
+  followed by a `return` record (below); a stick not back in 3 s fails the step, which keeps what it
+  measured. The later steps stop (`stop_all`, exit 1) when the stick passes 10 % of travel from its
+  center: "the stick passed 10 % of travel from the center".
 
 What the `scale` numbers mean (plan §4.7 W6): E is the raw value that would read as the motor's full
 torque (0.8192), the least-squares slope through the origin of (square torque / 0.8192) against the
@@ -333,8 +369,8 @@ ladder was carried ("made at 25.0 % of torque"); `scale` passed, `found` "32767"
 | x | 140 ms | 143.8 ms | 6 | 28 | 0.00 % | 0.0409 | 125 ms |
 
 All four within a tenth of asked, so the period's raw unit is the millisecond, and the stick did not
-move. `moza.UNITS_CONFIRMED` is set to this record. The full bench waits for the build of plan
-§4.10 (the later steps cut from the 5:07 PM `return` records).
+move. `moza.UNITS_CONFIRMED` is set to this record. The later steps, cut from the 5:07 PM `return`
+records (plan §4.10), run next as `bench --from smoke`; no result of theirs is written here yet.
 
 ## For the user's Spring decision
 
@@ -357,12 +393,25 @@ the pushes under the travel stop on a stick modeled on the 4:29 PM run (R48), th
 torque reading's flips on made-up readings and on a fake base whose read costs 19 ms and whose
 reading can play at another period, the period share, the `period` step's carried ladder and its
 eight refusals with nothing sent (R49, R50), the per-axis sum on every command, the whole bench at a cap of 15, every torque step against
-its own rest, `life` and `kill` against effects that end late or early, smoke's settled pushes, its
-floor and its percent, `bench --fake` writing every step, the R4 fence). The tests named H1 to H6
+its own rest, smoke's settled pushes, its floor and its percent, `bench --fake` writing every step,
+the R4 fence; and for plan §4.10 (R51 to R54, in LaterShares and LaterSteps, numbered as its AO): the
+home and still shares on rows made to the 5:07 PM numbers and, when that git-ignored file is
+present, on the file itself (0.3, 0.3, 0.3), `push_pct`'s refusal at a cap of 40, `bench --from
+smoke` under the gate with nothing above the hands-off limits in its command log, its refusal and
+its exit 2 beside `--step`, smoke at the home share, a slow stick waited for and a parked one failing
+with nothing sent after, the 10 % stop, `periodic`'s grid read from `effects.py` and its refusal of
+a size above 7.5 %, the bursts shown by the torque (and one too short for the base not shown),
+`push`'s peak rule, the spring's twenty runs and its guard against the baseline of its own push,
+`life`'s two plays against a base whose re-send leaves a gap, is ignored, or an effect that lives
+200 ms too long, `kill` on a held push in real time with the child's sends read from its trace,
+and against a push that outlives the kill or does not hold the stick out, and `damper`'s two
+returns). The fake base's `resend` ("extends", "ignored", "gap") and `min_play_ms` are test knobs. The tests named H1 to H6
 and P8 to P14 are the breaks of brief M2 (`.claude/scbot/notes/T693/briefs/M2.md`, git-ignored),
 and those numbered 1 to 10 (`test_1_...` to `test_10_...`) in ReturnRule, PushesUnderTheStop and
 ScaleStops are the tests of its "What 4.8 adds" Y; those in TorquePeriod, PeriodProof and PeriodStep,
 and `test_H5_6` and `test_7_5`, carry the numbers of its "What 4.9 adds" AE (11 is in the `bench
 --fake` test). `python ffb/scffb.py bench --fake --out <a scratch file>` runs every step on the
-stand-ins in about 5 s and exits 0; `python ffb/scffb.py bench --fake --step period --out <a file in
-the same folder>` then carries that run's ladder and exits 0.
+stand-ins in about 6 s and exits 0; `python ffb/scffb.py bench --fake --step period --out <a file in
+the same folder>` then carries that run's ladder and exits 0, and `python ffb/scffb.py bench --fake
+--from smoke --out <a file in the same folder>` runs the eleven later steps under that ladder and
+exits 0.
