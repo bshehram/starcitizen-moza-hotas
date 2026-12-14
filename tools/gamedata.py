@@ -571,6 +571,30 @@ def game_maps(profile):
 
 JS_INPUT = re.compile(r'js\d+_')
 CLEAR = re.compile(r'js\d+_\s*')
+DEVICE_PREFIX = re.compile(r'(js|gp|kb|mo)\d+_')
+PAD_CLEAR = re.compile(r'gp\d+_\s*')
+
+
+def device_of(inp):
+    """The device type a profile's input names by its prefix: 'js' (js<N>_), 'gp' (gp<N>_), 'kb'
+    (kb<N>_) or 'mo' (mo<N>_), in lower case, <N> one or more digits, the input stripped first; None
+    for anything else (empty, no prefix, an upper-case one). An action has one slot per device type
+    (root CLAUDE.md §2.5), and a rebind fills the slot its prefix names (plan T790 §5.2)."""
+    m = DEVICE_PREFIX.match((inp or '').strip())
+    return m.group(1) if m else None
+
+
+def pad_slot(rebinds):
+    """What a profile puts in an action's gamepad slot: None when it has no gamepad rebind; else, for
+    the last one, {'input': 'gp1_y', 'mode': 'press' or None} or {'cleared': True} when nothing but
+    spaces follows the prefix. rebinds: the profile's [(input, mode), ...] for the action, or None."""
+    pad = [(inp.strip(), mode) for inp, mode in rebinds or [] if device_of(inp) == 'gp']
+    if not pad:
+        return None
+    inp, mode = pad[-1]
+    if PAD_CLEAR.fullmatch(inp):
+        return {'cleared': True}
+    return {'input': inp, 'mode': (mode or '').strip() or None}
 
 
 def profile_bindings(root):
@@ -593,7 +617,8 @@ def slot_state(js_defaults, rebinds):
     rebinds: the profile's [(input, mode), ...] for it, or None when the profile does not name it.
 
     The game keeps one joystick input per action: the last joystick <rebind> wins. A rebind to
-    another device (kb1_, mo1_, gp1_) leaves the joystick slot as it was. A clear is a joystick
+    another device (kb1_, mo1_, gp1_) leaves the joystick slot as it was (one slot per device type,
+    device_of(); the gamepad's is pad_slot()). A clear is a joystick
     prefix with nothing after it but spaces ("js1_ "). An <action> with no <rebind> leaves the
     action as the game has it. A game joystick default lands on joystick 1; with more than one, or
     one with a modifier, the first plain one is taken.
@@ -601,13 +626,16 @@ def slot_state(js_defaults, rebinds):
     Returns {'state': 'bound' | 'cleared' | 'stock' | 'unbound', and 'input' + 'mode' (bound),
     'live' (stock: the default as it lands on js1), 'cleared' (the removed default), 'slot_cleared'
     (unbound: the profile clears a slot the game gives no default), 'kinds': problems found
-    ('multi-bind', 'other-device', 'extra-default')}."""
+    ('multi-bind': two or more rebinds of one device type, two with no known prefix counting as one
+    type; 'other-device': a rebind whose device is neither the joystick nor the gamepad, since
+    MOZA.xml carries a gamepad block on purpose (plan T790 D5); 'extra-default')}."""
     rebinds = rebinds or []
     kinds = []
-    if len(rebinds) > 1:
+    devices = [device_of(inp) for inp, _mode in rebinds]
+    if len(set(devices)) < len(devices):
         kinds.append('multi-bind')
     js = [(inp.strip(), mode) for inp, mode in rebinds if JS_INPUT.match(inp.strip())]
-    if len(js) < len(rebinds):
+    if any(d not in ('js', 'gp') for d in devices):
         kinds.append('other-device')
     default = None
     if js_defaults:
@@ -771,15 +799,32 @@ def cmd_check(args):
     print('Game:    Star Citizen Alpha %s (%s)' % (info['short'], info['long']))
     print('Mapping: %s' % args.mapping)
     print('')
-    multi = [(key, [i for i, _mode in rebinds]) for key, rebinds in bindings.items() if len(rebinds) > 1]
+    # One slot per device type (root CLAUDE.md §2.5): a MULTI-BIND is two or more rebinds of one device
+    # type, one line per such group, by the rule slot_state() uses (plan T790 §5.2).
+    multi = []
+    for key, rebinds in bindings.items():
+        groups = {}
+        for i, _mode in rebinds:
+            groups.setdefault(device_of(i), []).append(i)
+        multi += [(key, dev, inputs) for dev, inputs in groups.items() if len(inputs) > 1]
+    pad = [(key, i, mode) for key, rebinds in bindings.items() for i, mode in rebinds if device_of(i) == 'gp']
+    pad_parts = set()                                    # every token of every stock gamepad binding of the build
+    for name, _am, actions in maps:
+        for a in actions:
+            for b in default_binds(a, 'gamepad'):
+                pad_parts.update(b.split('+'))
+    pad_bad = [(key, i, part) for key, i, _mode in pad if not PAD_CLEAR.fullmatch(i.strip())
+               for part in i.strip()[len(DEVICE_PREFIX.match(i.strip()).group(0)):].split('+') if part not in pad_parts]
     print('OK: %d   UNKNOWN: %d   WRONG-MAP: %d   MULTI-BIND: %d' % (ok, len(unknown), len(wrong), len(multi)))
     for m, a in unknown:
         print('  UNKNOWN    %s / %s  - no such action in this build' % (m, a))
+    for (m, a), i, part in pad_bad:
+        print('  PAD-INPUT %s / %s  - %r: no stock gamepad binding of this build uses %r' % (m, a, i, part))
     for (m, a), maps_ in wrong:
         print('  WRONG-MAP  %s / %s  - the game defines it in: %s' % (m, a, ', '.join(maps_)))
-    for (m, a), inputs in multi:
-        print('  MULTI-BIND %s / %s  - %d rebinds (%s); the game keeps only the last'
-              % (m, a, len(inputs), ', '.join(repr(i) for i in inputs)))
+    for (m, a), dev, inputs in multi:
+        print('  MULTI-BIND %s / %s  - %d %s rebinds (%s); the game keeps only the last'
+              % (m, a, len(inputs), DEVICE_WORDS[dev], ', '.join(repr(i) for i in inputs)))
     strays = stray_profiles(args.mapping)
     for path in strays:
         print('  STRAY-PROFILE %s  - a second control profile under the mappings folder; the game '
@@ -802,7 +847,64 @@ def cmd_check(args):
     print('Other un-overridden joystick defaults (input not otherwise used by this profile): %d' % len(quiet))
     for m, a, j, mode, _clash in quiet:
         print('  js1_%-10s %s / %s (%s)' % (j, m, a, mode or '-'))
-    return 1 if (unknown or wrong or multi or strays) else 0
+    if pad:
+        print('')
+        print('Gamepad rebinds in this profile: %d' % len(pad))
+        for line in pad_lines(pad, maps, in_map, bindings):
+            print(line)
+    return 1 if (unknown or wrong or multi or strays or pad_bad) else 0
+
+
+DEVICE_WORDS = {'js': 'joystick', 'gp': 'gamepad', 'kb': 'keyboard', 'mo': 'mouse', None: 'unknown-device'}
+# The game's on-foot actionmaps, where a gamepad input of MOZA.xml's controller block may already do
+# something (plan T790 §5.2); `check`'s "shares on foot:" lines read them.
+ON_FOOT_MAPS = ('player', 'prone', 'tractor_beam', 'mining', 'incapacitated', 'zero_gravity_eva',
+                'zero_gravity_traversal', 'player_choice', 'player_input_optical_tracking', 'player_emotes')
+
+
+def pad_lines(pad, maps, in_map, bindings):
+    """`check`'s gamepad section, one line per gamepad rebind in the profile's order: the input as
+    written (a clear as `gp1_ (clear)`), the actionmap and action, the mode in force (the rebind's own,
+    else the action's stock mode, '-' for none), and the action's own stock gamepad binding it replaces
+    ('nothing' when blank; with a note when the action's element has no gamepad attribute and no
+    <gamepad> child). Then, when another action of an on-foot actionmap has the same input in force on
+    the gamepad (its gamepad rebind in this profile if it has one, else each of its stock gamepad
+    inputs; inputs compared whole, after the prefix), a `shares on foot:` line. Information only."""
+    in_force = {}                                        # input after the prefix -> ['map / action (mode)', ...]
+    for name, _am, actions in maps:
+        if name not in ON_FOOT_MAPS:
+            continue
+        for a in actions:
+            mine = pad_slot(bindings.get((name, a.get('name'))))
+            if mine is None:
+                inputs, mode = default_binds(a, 'gamepad'), activation(a)
+            elif mine.get('cleared'):
+                continue
+            else:
+                inputs = [mine['input'][len(DEVICE_PREFIX.match(mine['input']).group(0)):]]
+                mode = mine['mode'] or activation(a)
+            for i in dict.fromkeys(inputs):
+                in_force.setdefault(i, []).append(((name, a.get('name')), '%s / %s (%s)' % (name, a.get('name'), mode or '-')))
+    out = []
+    for (m, a), inp, mode in pad:
+        written = inp.strip()
+        el = in_map.get((m, a))
+        if PAD_CLEAR.fullmatch(written):
+            shown, rest = written + ' (clear)', None
+        else:
+            shown, rest = written, written[len(DEVICE_PREFIX.match(written).group(0)):]
+        if el is None:
+            mode_text, stock = (mode or '').strip() or '-', '? (not an action of this actionmap in this build)'
+        else:
+            mode_text = (mode or '').strip() or activation(el) or '-'
+            stock = ', '.join(default_binds(el, 'gamepad')) or 'nothing'
+            if el.get('gamepad') is None and not el.findall('gamepad'):
+                stock += " (the game's file gives this action no gamepad slot)"
+        out.append('  %-24s %s / %s (%s)  replaces stock: %s' % (shown, m, a, mode_text, stock))
+        shares = [text for key, text in in_force.get(rest, []) if key != (m, a)] if rest is not None else []
+        if shares:
+            out.append('      shares on foot: %s' % '; '.join(shares))
+    return out
 
 
 # --------------------------------------------------------------------------- actions list
@@ -860,7 +962,8 @@ SOURCES = {
 }
 COUNT_KEYS = ('actions', 'named', 'listed', 'bound', 'unbound', 'stock', 'cleared', 'hidden', 'new')
 PROBLEM_KINDS = ('unknown', 'wrong-map', 'multi-bind', 'no-row', 'other-device', 'extra-default', 'unchecked',
-                 'saved-unread', 'saved-unknown', 'unworded-key', 'list-unknown', 'list-unworded', 'lists-unread')
+                 'saved-unread', 'saved-unknown', 'unworded-key', 'list-unknown', 'list-unworded', 'lists-unread',
+                 'more')
 LIST_KINDS = ('list-unknown', 'list-unworded', 'lists-unread')     # the lists' problems (plan T781 4.9)
 HAND = ROOT / 'dashboard' / 'reference' / 'keys.hand.json'
 HAND_MAX = 1024 * 1024             # a hand table larger than this is not read (4.10's is about 8 KB)
@@ -868,6 +971,10 @@ MOUSE_INPUT = re.compile(r'(mouse\d+|maxis_\w+|mwheel_\w+)')
 SLOT_DEV = {'keyboard': 'kb', 'mouse': 'mouse', 'gamepad': 'pad', 'joystick': 'js'}
 DEV_ORDER = ('kb', 'mouse', 'pad')
 SAVED_MAX = 4 * 1024 * 1024        # a saved profile larger than this is not read (the game's is about 14 KB)
+SAVED_TEXT_MAX = 100               # a saved rebind's input longer than this is not applied; a name or input of the
+                                   # saved profile is cut to this in a problem (review T792 F2)
+PROBLEMS_MAX = 100                 # problems of one kind from the saved profile's part listed at most, then a
+                                   # counted {kind: 'more', of, count} (review T792 F2)
 # A rebind's input in the saved profile: the device prefix (lower case, as the game writes it) names the slot.
 SAVED_INPUT = re.compile(r'(kb|mo|gp|js)\d+_(.*)', re.S)
 SAVED_SLOT = {'kb': 'keyboard', 'mo': 'mouse', 'gp': 'gamepad', 'js': 'joystick'}
@@ -1162,21 +1269,48 @@ def game_from_list(doc):
             'complete': False}
 
 
-def usable_inputs(inputs):
-    """True for an `inputs` list as this builder writes it, in the types it reads of a kept one."""
-    if not isinstance(inputs, list):
+def _texts(value):
+    """True for a list of texts."""
+    return isinstance(value, list) and all(isinstance(p, str) for p in value)
+
+
+def usable_input(b):
+    """True for one entry of `inputs` of the shape action_inputs() writes (RIG.md, `inputs[]`): `dev`
+    kb, mouse or pad; `src` stock or user; a cleared one {dev, src: user, cleared: true, was} and
+    nothing else; any other one `raw` a text and `parts` a list of texts, `axis` true when present,
+    `mode` a text when present; `was` (user only, and always on a user one) a list of {raw: text,
+    parts: [texts]}. The kept list's entries are carried into the new list as they are, so an entry of
+    another shape makes the list a damaged one (review T792 F3)."""
+    if not (isinstance(b, dict) and isinstance(b.get('dev'), str) and b['dev'] in DEV_ORDER
+            and isinstance(b.get('src'), str) and b['src'] in ('stock', 'user')):
         return False
-    for b in inputs:
-        if not (isinstance(b, dict) and b.get('dev') in DEV_ORDER and isinstance(b.get('raw', ''), str)
-                and isinstance(b.get('parts', []), list) and all(isinstance(p, str) for p in b.get('parts', []))):
+    if b['src'] == 'user':
+        was = b.get('was')
+        if not (isinstance(was, list) and all(isinstance(w, dict) and isinstance(w.get('raw'), str) and _texts(w.get('parts'))
+                                              for w in was)):
             return False
-    return True
+    elif 'was' in b:
+        return False
+    if 'cleared' in b:
+        return b['cleared'] is True and b['src'] == 'user' and set(b) == {'dev', 'src', 'cleared', 'was'}
+    return (isinstance(b.get('raw'), str) and _texts(b.get('parts')) and b.get('axis', True) is True
+            and isinstance(b.get('mode', ''), str)
+            and set(b) <= {'dev', 'raw', 'parts', 'axis', 'mode', 'src', 'was'})
+
+
+def usable_inputs(inputs):
+    """True for an `inputs` list as this builder writes it, every entry of the shape usable_input() reads."""
+    return isinstance(inputs, list) and all(usable_input(b) for b in inputs)
 
 
 def saved_slot(inp):
     """(slot, the text after the prefix) of a saved rebind's input; slot 'keyboard', 'mouse',
     'gamepad' or 'joystick', or (None, None) for a prefix not known (an upper-case one included: the
-    game writes its prefixes in lower case, and slot_state() does not take `JS1_` either)."""
+    game writes its prefixes in lower case, and slot_state() does not take `JS1_` either), and for an
+    input over SAVED_TEXT_MAX characters, which the game does not write (review T792 F2: it is not
+    applied, so a file of one long rebind cannot fill the list with its words)."""
+    if len(inp or '') > SAVED_TEXT_MAX:
+        return None, None
     m = SAVED_INPUT.fullmatch(inp or '')
     if not m:
         return None, None
@@ -1280,15 +1414,38 @@ def game_inputs(game, saved_bindings):
             inputs_of[(g['id'], a['id'])] = action_inputs(a['act'], bindings, missing)
     problems = []
     for (m, aid), rebinds in saved_bindings.items():
-        unread = [inp for inp, _mode in rebinds if saved_slot(inp)[0] is None]
+        unread = [cut(inp) for inp, _mode in rebinds if saved_slot(inp)[0] is None]
         if unread:
-            problems.append({'kind': 'saved-unread', 'map': m, 'action': aid, 'inputs': unread})
-        known = [inp for inp, _mode in rebinds if saved_slot(inp)[0] not in (None, 'joystick')]
+            problems.append({'kind': 'saved-unread', 'map': cut(m), 'action': cut(aid), 'inputs': unread})
+        known = [cut(inp) for inp, _mode in rebinds if saved_slot(inp)[0] not in (None, 'joystick')]
         if known and (m, aid) not in inputs_of:
-            problems.append({'kind': 'saved-unknown', 'map': m, 'action': aid, 'inputs': known})
+            problems.append({'kind': 'saved-unknown', 'map': cut(m), 'action': cut(aid), 'inputs': known})
     for dev, tok in dict.fromkeys(missing):
         problems.append({'kind': 'unworded-key', 'token': tok, 'dev': dev})
-    return inputs_of, problems, counts
+    return inputs_of, capped(problems), counts
+
+
+def cut(text):
+    """A text of the saved profile as a problem shows it: at most SAVED_TEXT_MAX characters, a cut one
+    ending in an ellipsis (a name or an input is not over it in a file the game wrote)."""
+    text = str(text)
+    return text if len(text) <= SAVED_TEXT_MAX else text[:SAVED_TEXT_MAX] + '…'
+
+
+def capped(problems):
+    """The first PROBLEMS_MAX problems of each kind, in order, then for each kind with more one
+    {'kind': 'more', 'of': kind, 'count': the problems of that kind left out}, in the order the kinds
+    first came. With the cut texts, this bounds what a saved profile the game did not write can add to
+    the list (review T792 F2: 400,000 unworded tokens made a list of 32 MB)."""
+    shown, more, out = {}, {}, []
+    for p in problems:
+        k = p.get('kind')
+        if shown.get(k, 0) < PROBLEMS_MAX:
+            shown[k] = shown.get(k, 0) + 1
+            out.append(p)
+        else:
+            more[k] = more.get(k, 0) + 1
+    return out + [{'kind': 'more', 'of': k, 'count': n} for k, n in more.items()]
 
 
 # The lists (plan T781 4.4, stage K1b): the hand table says which actionmaps an activity or a context
@@ -1638,7 +1795,7 @@ def build_actions(game, profile, rig, previous, today=None, code=None, saved=Non
                                                                  if isinstance(w, dict) and isinstance(w.get('raw'), str)]
                     for raw in raws:
                         key_parts(b['dev'], raw, missing)
-        saved_problems = [{'kind': 'unworded-key', 'token': tok, 'dev': dev} for dev, tok in dict.fromkeys(missing)]
+        saved_problems = capped([{'kind': 'unworded-key', 'token': tok, 'dev': dev} for dev, tok in dict.fromkeys(missing)])
         saved_meta = {'read': False, 'why': 'kept', 'rebinds': {'kb': 0, 'mouse': 0, 'pad': 0}, 'cleared': 0}
         saved_hash = game.get('saved_hash')
     mode_ids, maps, rows = rig_parts(rig)
@@ -2021,7 +2178,9 @@ def read_saved(path):
         if root.tag != 'ActionMaps':
             return unread('unreadable')
         bindings = profile_bindings(root)
-    except (ET.ParseError, ValueError, UnicodeError, RecursionError, MemoryError, TypeError):
+    except (ET.ParseError, ValueError, LookupError, RecursionError, MemoryError, TypeError):
+        # LookupError: an XML declaration naming an encoding Python does not know (review T792 F1);
+        # UnicodeError is a ValueError
         return unread('unreadable')
     return {'read': True, 'why': None, 'bindings': bindings}
 

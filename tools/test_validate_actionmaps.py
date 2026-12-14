@@ -231,5 +231,60 @@ class CountsLine(Case):
         self.assertEqual(parsed, {"exit": 0, "counts": counts(OK=1), "note": True}, out)
 
 
+
+TB = ("tractor_beam", "tractor_beam_increase_distance")      # a joystick clear and a gamepad rebind (plan T790 §5.1)
+ROT_Y = ("tractor_beam", "tractor_beam_rotate_y")            # a gamepad rebind alone
+
+
+class GamepadSlot(Case):
+    """Plan T790 XT-12, XT-13, XT-15 (stage B1): the joystick and the gamepad slot compared per action,
+    one result per action, the order of the devices not counting; a gamepad rebind the profile does
+    not declare is a LEFTOVER, a keyboard one is not; the unread-prefix line."""
+
+    def test_xt12_both_slots_equal_in_the_other_order(self):
+        code, out, parsed = self.run_validator({TB: [rb(CLEAR), rb("gp1_y", "press")]},
+                                               {TB: [rb("gp1_y", "press"), rb(CLEAR)]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+        self.assertEqual(self.section(out, LISTED), [])
+
+    def test_xt12_the_gamepad_rebind_missing(self):
+        code, out, parsed = self.run_validator({TB: [rb(CLEAR), rb("gp1_y", "press")]}, {TB: [rb(CLEAR)]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
+        self.assertEqual(self.section(out, "INPUT-DIFF"),
+                         ["tractor_beam / tractor_beam_increase_distance: MOZA=[clear (js1_), gp1_y press]  GAME=[clear (js1_)]"])
+
+    def test_xt12_another_gamepad_input(self):
+        code, out, parsed = self.run_validator({TB: [rb(CLEAR), rb("gp1_y", "press")]}, {TB: [rb(CLEAR), rb("gp1_b", "press")]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
+        code, out, parsed = self.run_validator({TB: [rb(CLEAR), rb("gp1_y", "press")]}, {TB: [rb("js1_button3"), rb("gp1_y", "press")]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
+
+    def test_xt12_a_gamepad_only_action_not_in_the_export(self):
+        code, out, parsed = self.run_validator({ROT_Y: [rb("gp1_shoulderl+thumbry")], TB: [rb(CLEAR), rb("gp1_y", "press")],
+                                                NAV: [rb("js2_button5", "press")]}, {})
+        self.assertEqual((code, parsed["counts"]), (0, counts(NIE=3)), out)
+        self.assertEqual(self.section(out, "NOT-IN-EXPORT"), ["tractor_beam_rotate_y: MOZA=[tractor_beam] gamepad",
+                                                              "tractor_beam_increase_distance: MOZA=[tractor_beam] joystick, gamepad",
+                                                              "v_master_mode_cycle: MOZA=[spaceship_movement]"])
+
+    def test_xt13_an_undeclared_gamepad_rebind_is_a_leftover_and_a_keyboard_one_is_not(self):
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press")]},
+                                               {NAV: [rb("js2_button5", "press")], LIGHTS: [rb("gp1_a")]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(OK=1, LEFTOVER=1)), out)
+        self.assertEqual(self.section(out, "LEFTOVER"), ["lights_controller / v_lights_on: GAME=[gp1_a]"])
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press")]},
+                                               {NAV: [rb("js2_button5", "press")], LIGHTS: [rb("kb1_l")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+
+    def test_xt15_the_unread_prefix_line(self):
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press")]},
+                                               {NAV: [rb("js2_button5", "press")], LIGHTS: [rb("xi1_y"), rb("kb1_l")],
+                                                PIN: [rb("xi1_a"), rb("GP1_b")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+        self.assertIn("Rebinds in the export with a prefix this tool does not read: 3 (GP1_: 1, xi1_: 2)", out)
+        code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press")]}, {NAV: [rb("js2_button5", "press")]})
+        self.assertNotIn("prefix this tool does not read", out)
+
+
 if __name__ == "__main__":
     unittest.main()

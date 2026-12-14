@@ -17,14 +17,29 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - `python tools/gamedata.py check` — run this **first** after any edit to
     [`../MOZA.xml`](../MOZA.xml) and after every game patch. `UNKNOWN` = the action name no longer
     exists; `WRONG-MAP` = the game will silently drop it; `MULTI-BIND` = the action has more
-    than one `<rebind>`, and the game keeps only the last (added 2026-11-26 after a second rebind
-    silently replaced the throttle's reverse axis and Autoland); `STRAY-PROFILE` = another
+    than one `<rebind>` of one device type, and the game keeps only the last (added 2026-11-26 after
+    a second rebind silently replaced the throttle's reverse axis and Autoland; per device type since
+    plan T790 stage B1, 2026-12-14: an action has one slot per device type, `device_of()`, so a
+    joystick rebind beside a gamepad one is none, and the line names the device, "2 joystick
+    rebinds"); `PAD-INPUT` = a gamepad rebind with a `+`-separated part no stock gamepad binding of
+    the build uses (a typing mistake the game would drop; printed after the `UNKNOWN` lines, exit 1); `STRAY-PROFILE` = another
     control-profile `.xml` somewhere under the mappings folder, which the game lists in its
     profile menu as a second "MOZA (1)" (added 2026-11-28 after a session's before-copy did
     exactly that; printed only when one is found, dot-folders skipped); `GHOST` = a stock joystick binding
     (they land on `js1`) the profile neither rebinds nor clears. A ghost on an input the profile
     also uses double-fires wherever both maps are active — judge each one by whether the two
     contexts can be live together; many (spectator, menus, turret aim) are harmless or wanted.
+    When the profile has a gamepad rebind (`gp<N>_`), a section follows the two `GHOST` lists
+    (`pad_lines()`): one line per gamepad rebind in the profile's order, with the mode in force and
+    the action's stock gamepad binding it replaces, and a `shares on foot:` line when an action of
+    `ON_FOOT_MAPS` has the same input in force on the gamepad (the profile's gamepad rebind of it,
+    else its stock inputs; information only). A profile with no gamepad rebind prints exactly what it
+    printed before B1 (test 13 compares the old `cmd_check` on the real profile with its gamepad
+    rebinds taken out of a copy). `slot_state()`'s `multi-bind` and `other-device` follow the same
+    rule (a gamepad rebind is no problem in the actions list; a keyboard or mouse one is), and
+    `pad_slot()` says what the gamepad slot holds. Tests: `GamepadSlot` and `GamepadWithTheGame` in
+    `dashboard/tests/test_actions.py`. Note: with `--mapping` outside the repo, `check` counts the
+    repo's own `MOZA.xml` as a `STRAY-PROFILE` and exits 1.
   - `python tools/gamedata.py catalog` — rewrites the catalog in
     [`../reference/`](../reference/CLAUDE.md) and removes the previous snapshot. After it runs,
     update the version stamp in [`../CLAUDE.md`](../CLAUDE.md).
@@ -74,13 +89,19 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `INPUT-DIFF` = the game holds a different input for that action (a lost or replaced binding, or
   the profile not loaded since an edit), and `LEFTOVER` = a joystick binding the game holds that
   `MOZA.xml` does not declare (loading is an overlay, so a binding removed from the file lingers
-  in the game). A clear the game holds counts as the clear whatever `activationMode` it keeps on
+  in the game). Since plan T790 stage B1 (2026-12-14) it reads the gamepad slot (`gp<N>_`) beside
+  the joystick's: each action's two slots compared device by device (their order inside an
+  `<action>` does not count), one result per action, the `INPUT-DIFF` line joystick first, a gamepad
+  rebind on an action the profile does not declare a `LEFTOVER`, the devices named on a
+  `NOT-IN-EXPORT` line when a gamepad is one, and an information line counting the export's rebinds
+  whose prefix is none of `js`, `gp`, `kb`, `mo` (the guard for the game writing a gamepad rebind back
+  in another form). Keyboard and mouse rebinds stay out of it. A clear the game holds counts as the clear whatever `activationMode` it keeps on
   it (since 2026-12-08, when a load kept the old mode on a clear: root `CLAUDE.md` §2.5), and such
   clears are listed apart, as information. Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. Before that date it
   compared actionmaps only and reported a clean result while two bindings were lost. Reads local
   files only. It can only be as fresh as the last time the profile was loaded in-game: the game
   writes the export when it quits, so load, quit, then run. Tests: `python tools/test_validate_actionmaps.py`
-  (14 tests, about 1 s, since T493: invented profiles and exports in a temporary folder, never
+  (20 tests, about 1.5 s; 14 since T493, the gamepad slot's 6 in `GamepadSlot` since T790 B1: invented profiles and exports in a temporary folder, never
   `MOZA.xml` or the game's files; a clear held with a leftover mode or multiTap, a clear not taken, a
   binding's mode differing both ways, and the counts line as the dashboard's `parse_validator` reads
   it; `VALIDATE_TOOL` names another copy of the script, so the tests of the 2026-12-08 rule can be
@@ -138,7 +159,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   [`../diagrams/`](../diagrams/CLAUDE.md) plus binding tables embedded in the script. Key rules:
   - The cards are **not auto-derived from [`../MOZA.xml`](../MOZA.xml)**. When a binding changes,
     edit the matching row in this script *and* the XML, then re-run. See [`../CLAUDE.md` §8.3](../CLAUDE.md).
-    The script does read the XML for the dashboard files. It makes every file (rig and cards) in
+    The script does read the XML for the dashboard files, its joystick rebinds and clears only
+    (`read_profile()`, since plan T790 stage B1: a gamepad rebind is no rig input and does not name
+    the action; `test_rig.ReadProfileJoystickOnly`). It makes every file (rig and cards) in
     memory, checks them, and writes **nothing** when the tables and the XML disagree: a bound input
     with no row, a row whose input is bound nowhere, a row whose `Actions` / `VariantActions` are
     not the actions bound on its input, a variant with no action in its mode, two jobs live in one

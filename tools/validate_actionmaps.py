@@ -11,7 +11,10 @@ WHY THIS EXISTS
   Facts that make that file a validator (all seen in real exports):
     1. The game files each ACCEPTED action under its TRUE actionmap, and DROPS an action placed in
        the wrong one.
-    2. The game keeps ONE joystick binding per action. If a profile lists two, the last wins.
+    2. The game keeps ONE binding per action AND DEVICE TYPE: one joystick input, one gamepad input
+       (root CLAUDE.md §2.5). If a profile lists two of one device, the last wins. The gamepad slot
+       (`gp<N>_`) is read beside the joystick's since plan T790 (2026-12-14); keyboard and mouse
+       rebinds stay out of this tool.
     3. Loading a profile is an OVERLAY: an action the file does not mention keeps whatever binding
        the game already had, including one from an earlier version of the profile.
     4. The overlay reaches a rebind's activationMode too (seen once, 2026-12-08): a clear loaded
@@ -21,13 +24,17 @@ WHY THIS EXISTS
        ones held with a leftover mode are listed apart, as information.
   So: load your profile in-game (Options > Keybindings, or `pp_rebindkeys MOZA.xml`), then run this.
     - MISMATCH      = the action is in the export under a DIFFERENT map -> MOZA.xml is wrong, fix it.
-    - INPUT-DIFF    = right map, but the game holds a different input than MOZA.xml asks for (the
-                      binding was lost or replaced, or the profile has not been loaded since an edit).
-    - LEFTOVER      = the game holds a joystick binding MOZA.xml does not declare (left by an older
-                      version of the profile, or made in the game's menu). It still fires. Clear it
-                      in the Keybindings menu, or add a temporary clear to MOZA.xml.
+    - INPUT-DIFF    = right map, but the game holds a different input than MOZA.xml asks for in the
+                      joystick or the gamepad slot, a slot only one side holds included (the binding
+                      was lost or replaced, or the profile has not been loaded since an edit). The
+                      line shows the joystick's rebinds first, then the gamepad's.
+    - LEFTOVER      = the game holds a joystick or gamepad binding on an action MOZA.xml does not
+                      declare (left by an older version of the profile, or made in the game's menu:
+                      the rest of the controller is meant to be stock). It still fires. Clear it in
+                      the Keybindings menu, or add a temporary clear to MOZA.xml.
     - NOT-IN-EXPORT = the export does not list this action. Either the binding equals an SC default
-                      (benign: the export lists only what differs from stock) or it was DROPPED.
+                      (benign: the export lists only what differs from stock) or it was DROPPED. An
+                      action MOZA.xml gives a gamepad rebind has its devices named on the line.
     - OK            = same actionmap and same input as MOZA.xml (for a clear: the clear, whatever
                       mode the game keeps on it, fact 4).
 
@@ -35,6 +42,9 @@ USAGE (from the project root; any OS with Python 3.8+, no extra packages):
     python tools/validate_actionmaps.py
     python tools/validate_actionmaps.py --profile /path/to/actionmaps.xml
 
+Results count one per action, whichever slots it has; the order of the devices inside an <action>
+does not matter. A rebind in the export whose prefix is none of js, gp, kb or mo is counted on an
+information line (the guard for the game writing a gamepad rebind back in another form).
 Exit code is non-zero on any MISMATCH, INPUT-DIFF or LEFTOVER (handy for a quick gate).
 """
 
@@ -47,25 +57,47 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent           # ...\controls\mappings
 CLIENT0 = ROOT.parent.parent                            # ...\user\client\0 when run in the game folder
 JOYSTICK = re.compile(r'^js\d+_')
+SLOT = re.compile(r'^(js|gp)\d+_')                       # the two slots this tool reads, joystick and gamepad
+KNOWN = re.compile(r'^(js|gp|kb|mo)\d+_')                 # the prefixes of tools/gamedata.py device_of()
+DEVICES = ('js', 'gp')
 
 
 def bindings(path):
-    """{(actionmap, action): [joystick rebind, ...]} in file order. Structure-agnostic: MOZA.xml is
-    ActionMaps>actionmap, the game export is ActionMaps>ActionProfiles>actionmap. A rebind is the
-    tuple (input, activationMode, multiTap); only joystick inputs are kept, because MOZA.xml is a
-    joystick profile and keyboard or gamepad changes made in the game are not its business."""
+    """{(actionmap, action): [joystick or gamepad rebind, ...]} in file order. Structure-agnostic:
+    MOZA.xml is ActionMaps>actionmap, the game export is ActionMaps>ActionProfiles>actionmap. A
+    rebind is the tuple (input, activationMode, multiTap); only joystick and gamepad inputs are kept
+    (MOZA.xml is the rig's profile with a small controller block; keyboard and mouse changes made in
+    the game are not its business)."""
     out = {}
     for m in ET.parse(path).getroot().iter('actionmap'):
         for a in m.findall('action'):
             rebinds = [(r.get('input'), r.get('activationMode'), r.get('multiTap'))
-                       for r in a.findall('rebind') if JOYSTICK.match(r.get('input') or '')]
+                       for r in a.findall('rebind') if SLOT.match((r.get('input') or '').strip())]
             out.setdefault((m.get('name'), a.get('name')), []).extend(rebinds)
     return out
 
 
+def unread_prefixes(path):
+    """{prefix: count} of the rebinds in a file whose input has none of the prefixes js, gp, kb, mo
+    (tools/gamedata.py device_of()'s rule): the text up to its first `_`, or the whole input."""
+    out = {}
+    for r in ET.parse(path).getroot().iter('rebind'):
+        inp = (r.get('input') or '').strip()
+        if not KNOWN.match(inp):
+            m = re.match(r'[^_]*_', inp)
+            key = m.group(0) if m else (inp or '(empty)')
+            out[key] = out.get(key, 0) + 1
+    return out
+
+
+def slots(rebinds):
+    """{device: [its rebinds in order]} for the joystick and the gamepad."""
+    return {d: [r for r in rebinds if SLOT.match((r[0] or '').strip()).group(1) == d] for d in DEVICES}
+
+
 def is_clear(inp):
-    """A joystick clear: the device prefix and nothing after it (`js1_ `)."""
-    return JOYSTICK.match(inp or '') is not None and not inp[inp.index('_') + 1:].strip()
+    """A joystick or gamepad clear: the device prefix and nothing after it (`js1_ `, `gp1_ `)."""
+    return SLOT.match(inp or '') is not None and not inp[inp.index('_') + 1:].strip()
 
 
 def as_compared(rebinds):
@@ -116,21 +148,23 @@ def main():
         if action not in filed:
             not_in_export.append((action, amap))
         elif amap in filed[action]:
-            held = game[(amap, action)]
-            if as_compared(held) == as_compared(wanted):
+            held, want = slots(game[(amap, action)]), slots(wanted)       # compared device by device
+            if all(as_compared(held[d]) == as_compared(want[d]) for d in DEVICES):
                 ok += 1
-                if held != wanted:
-                    moded_clears.append((action, amap, show(held)))
+                if held != want:
+                    moded_clears.append((action, amap, show(held['js'] + held['gp'])))
             else:
-                input_diff.append((action, amap, show(wanted), show(held)))
+                input_diff.append((action, amap, show(want['js'] + want['gp']), show(held['js'] + held['gp'])))
         else:
             unclaimed = [m for m in filed[action] if (m, action) not in moza]
             if unclaimed:
                 mismatch.append((action, amap, ','.join(unclaimed)))
             else:
                 not_in_export.append((action, amap))
+    pads = {key for key, wanted in moza.items() if slots(wanted)['gp']}
+    unread = unread_prefixes(args.profile)
 
-    leftover = [(action, amap, show(held)) for (amap, action), held in game.items()
+    leftover = [(action, amap, show(slots(held)['js'] + slots(held)['gp'])) for (amap, action), held in game.items()
                 if held and (amap, action) not in moza]
 
     newer = args.mapping.stat().st_mtime > args.profile.stat().st_mtime
@@ -161,7 +195,13 @@ def main():
     if not_in_export:
         print('\n=== NOT-IN-EXPORT (game default OR dropped - verify the ones that matter) ===')
         for action, amap in not_in_export:
-            print('  %s: MOZA=[%s]' % (action, amap))
+            words = ''
+            if (amap, action) in pads:          # the devices named only where the gamepad is one (plan T790 §5.3)
+                words = ' gamepad' if not slots(moza[(amap, action)])['js'] else ' joystick, gamepad'
+            print('  %s: MOZA=[%s]%s' % (action, amap, words))
+    if unread:
+        print('\nRebinds in the export with a prefix this tool does not read: %d (%s)'
+              % (sum(unread.values()), ', '.join('%s: %d' % kv for kv in sorted(unread.items()))))
     problems = len(mismatch) + len(input_diff) + len(leftover)
     print()
     print('The game holds exactly what MOZA.xml declares.' if not problems

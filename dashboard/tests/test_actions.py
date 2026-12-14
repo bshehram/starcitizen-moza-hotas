@@ -1745,6 +1745,133 @@ class KeptInputs(unittest.TestCase):
         self.assertFalse(gamedata.usable_list(damaged))
 
 
+class ReviewT792(unittest.TestCase):
+    """Review T792's findings on stage K1a (`.claude/scbot/notes/T792/NOTES.md`), each with a test that
+    fails without its fix."""
+
+    def test_f1_an_unknown_encoding_in_the_declaration_is_unreadable(self):
+        good = saved_doc([("spaceship_view", "v_all3", [("kb1_x", None)])]).encode()
+        s = SavedFile(raw=b'<?xml version="1.0" encoding="x-no-such-codec"?>' + good).read()
+        self.assertEqual((s["read"], s["why"], s["bindings"]), (False, "unreadable", {}))
+
+    def test_f1_the_command_exits_0(self):
+        with tempfile.TemporaryDirectory(prefix="scdash-saved-enc-") as d:
+            p4k = write_game(Path(d) / "game")
+            mapping, rig = write_inputs(d)
+            saved = Path(d) / "actionmaps.xml.txt"
+            saved.write_bytes(b'<?xml version="1.0" encoding="x-no-such-codec"?><ActionMaps/>')
+            out = Path(d) / "rig" / "actions.json"
+            r = run_actions(p4k, mapping, rig, out, "--saved", str(saved))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["_meta"]["saved"]["why"], "unreadable")
+
+    def test_f3_kept_inputs_of_another_shape_are_a_damaged_list(self):
+        listed = reparse(ibuild(saved_of([("spaceship_view", "v_all3", [("kb1_rctrl+c", None), ("gp1_ ", None)])])))
+        self.assertTrue(gamedata.usable_list(listed))
+        kb, mouse, pad = (0, 1, 2)          # v_all3: the user's key, the stock mouse input, the user's clear
+        self.assertEqual([i["dev"] for i in ins(listed, "spaceship_view", "v_all3")], ["kb", "mouse", "pad"])
+        self.assertTrue(ins(listed, "spaceship_view", "v_all3")[pad]["cleared"])
+        drop = object()
+        bad = [(kb, {"was": 5}), (kb, {"was": True}), (kb, {"was": "abc"}), (kb, {"was": [5]}), (kb, {"was": [{"raw": 1}]}),
+               (kb, {"was": [{"raw": "c"}]}), (kb, {"was": [{"raw": "c", "parts": "C"}]}), (kb, {"was": drop}),
+               (kb, {"src": 5}), (kb, {"src": "other"}), (kb, {"src": drop}), (kb, {"mode": [1]}), (kb, {"axis": "x"}),
+               (kb, {"axis": False}), (kb, {"cleared": True}), (kb, {"zz": 1}), (kb, {"raw": drop}), (kb, {"dev": ["kb"]}),
+               (mouse, {"was": []}), (mouse, {"src": "user"}), (pad, {"raw": "x"}), (pad, {"parts": []}),
+               (pad, {"cleared": False}), (pad, {"cleared": 1}), (pad, {"src": "stock"}), (pad, {"was": drop})]
+        for i, patch in bad:
+            damaged = copy.deepcopy(listed)
+            entry_ = ins(damaged, "spaceship_view", "v_all3")[i]
+            for k, v in patch.items():
+                if v is drop:
+                    entry_.pop(k, None)
+                else:
+                    entry_[k] = v
+            self.assertFalse(gamedata.usable_list(damaged), (i, patch))
+            with self.assertRaises(gamedata.GameDataError) as e:           # no list to keep: never a TypeError
+                gamedata.build_actions(None, profile_of(), built_rig(), damaged, today=TODAY, code="c0de")
+            self.assertEqual(e.exception.exit_code, gamedata.EXIT_NO_GAME, (i, patch))
+        good = copy.deepcopy(listed)
+        ins(good, "spaceship_view", "v_all3")[kb].update(mode="tap", axis=True)
+        self.assertTrue(gamedata.usable_list(good))
+
+    def test_f4_the_default_saved_profile_is_the_one_beside_the_controls_folder(self):
+        # A copy of the builder in a folder laid out as the game's (<client>\0\controls\mappings\tools), with
+        # the saved profile where the game writes it; this temporary folder is outside the repo, and the
+        # saved profile is the game's own file, not a control profile.
+        with tempfile.TemporaryDirectory(prefix="scdash-default-saved-") as d:
+            client = Path(d) / "user" / "client" / "0"
+            tools = client / "controls" / "mappings" / "tools"
+            tools.mkdir(parents=True)
+            shutil.copy2(GAMEDATA, tools / "gamedata.py")
+            saved = client / "Profiles" / "default" / "actionmaps.xml"
+            saved.parent.mkdir(parents=True)
+            saved.write_text(saved_doc([("spaceship_movement", "v_ifcs_vector_decoupling_toggle", [("kb1_rctrl+c", None)])]),
+                             encoding="utf-8")
+            p4k = write_game(Path(d) / "game")
+            mapping, rig = write_inputs(d)
+            out = Path(d) / "rig" / "actions.json"
+            r = subprocess.run([sys.executable, str(tools / "gamedata.py"), "actions", "--p4k", str(p4k), "--mapping",
+                                str(mapping), "--rig", str(rig), "--out", str(out)],          # no --saved: the default
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=60, cwd=d)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["_meta"]["saved"]["read"], True)
+            self.assertEqual(doc["_meta"]["saved"]["rebinds"]["kb"], 1)
+            self.assertEqual(by_dev(doc, "spaceship_movement", "v_ifcs_vector_decoupling_toggle", "kb")[0]["raw"], "rctrl+c")
+
+    def test_f2_an_input_over_the_limit_is_not_applied_and_is_shown_cut(self):
+        long = "kb1_" + "+".join("zq%d" % i for i in range(400))
+        doc = ibuild(saved_of([("spaceship_view", "v_all3", [(long, None)])]))
+        self.assertTrue(all(i["src"] == "stock" for i in ins(doc, "spaceship_view", "v_all3")))
+        found = [p for p in doc["_meta"]["problems"] if p["kind"] == "saved-unread"]
+        self.assertEqual(found, [{"kind": "saved-unread", "map": "spaceship_view", "action": "v_all3",
+                                  "inputs": [long[:gamedata.SAVED_TEXT_MAX] + "…"]}])
+        at = "kb1_" + "x" * (gamedata.SAVED_TEXT_MAX - 4)                   # exactly at the limit: applied
+        doc = ibuild(saved_of([("spaceship_view", "v_all3", [(at, None)])]))
+        self.assertEqual(by_dev(doc, "spaceship_view", "v_all3", "kb")[0]["raw"], at[4:])
+
+    def test_f2_problems_of_a_kind_are_capped_with_a_count(self):
+        name = "m" * 5000
+        doc = ibuild(saved_of([(name, "v_a%d" % i, [("kb1_x", None)]) for i in range(150)]))
+        unknown = [p for p in doc["_meta"]["problems"] if p["kind"] == "saved-unknown"]
+        self.assertEqual(len(unknown), gamedata.PROBLEMS_MAX)
+        self.assertEqual(unknown[0], {"kind": "saved-unknown", "map": "m" * gamedata.SAVED_TEXT_MAX + "…",
+                                      "action": "v_a0", "inputs": ["kb1_x"]})
+        self.assertIn({"kind": "more", "of": "saved-unknown", "count": 50}, doc["_meta"]["problems"])
+        mixed = [{"kind": "a", "n": i} for i in range(103)] + [{"kind": "b"}] + [{"kind": "a", "n": 103}]
+        self.assertEqual(gamedata.capped(mixed), mixed[:100] + [{"kind": "b"}, {"kind": "more", "of": "a", "count": 4}])
+        self.assertEqual(gamedata.capped(mixed[:100]), mixed[:100])
+
+    def test_f2_a_pathological_saved_file_adds_little_to_the_list(self):
+        # The review's case (one rebind of 400,000 unworded tokens made a list of 32 MB), with many unread
+        # rebinds under a long map name beside it, the file just under SAVED_MAX
+        tokens = "kb1_" + "+".join("zq%d" % i for i in range(200000))
+        rebinds = [("spaceship_view", "v_all3", [(tokens, None)])] + [("x" * 150, "v_b%d" % i, [("zz1_x", None)])
+                                                                        for i in range(10000)]
+        text = saved_doc(rebinds)
+        self.assertGreater(len(text), 3 * 1024 * 1024)
+        self.assertLess(len(text), gamedata.SAVED_MAX)
+        s = SavedFile(text).read()
+        self.assertTrue(s["read"])
+        base = len(gamedata.dump(ibuild()).encode("utf-8"))
+        size = len(gamedata.dump(ibuild(s)).encode("utf-8"))
+        self.assertLess(size - base, 100000, size)
+
+    def test_f5_an_inputdata_of_its_own_mode(self):
+        el = ET.fromstring('<action name="a" activationMode="press"><keyboard activationMode="tap">'
+                           '<inputdata input="x" activationMode="hold"/><inputdata input="y"/></keyboard>'
+                           '<gamepad><inputdata input="a" ActivationMode="double_tap"/></gamepad></action>')
+        self.assertEqual(gamedata.stock_binds(el), [["keyboard", "x", "hold"], ["keyboard", "y", "tap"],
+                                                    ["gamepad", "a", "double_tap"]])
+        s = inputs_sample()
+        v_same = next(a for m in s["actionmaps"] if m["name"] == "spaceship_view" for a in m["actions"] if a["name"] == "v_same")
+        kb = next(c for c in v_same["children"] if c["tag"] == "keyboard")
+        kb["children"][1]["activationMode"] = "double_tap"                   # np_enter
+        doc = ibuild(sample=s)
+        got = {i["raw"]: i.get("mode") for i in by_dev(doc, "spaceship_view", "v_same", "kb")}
+        self.assertEqual(got, {"enter": None, "np_enter": "double_tap"})
+
+
 class CodeHashCoversInputs(unittest.TestCase):
     """The service rebuilds when builder_code_hash() moves: the new code must be inside it."""
 
@@ -2134,6 +2261,185 @@ class TheHandTable(unittest.TestCase):
 # --------------------------------------------------------------------------- with the game
 P4K = installed_p4k()
 
+# --------------------------------------------------------------------------- the gamepad slot (plan T790, stage B1)
+PAD_REBIND = re.compile(r'[ \t]*<rebind input="gp\d+_[^"]*"[^>]*/>[^\n]*\n?')     # a gamepad rebind line, its comment too
+
+# Plan T790 §5.1, layout 1: seven gamepad rebinds, four new <action> elements, the header's two lines.
+LAYOUT1_BESIDE = {"tractor_beam_reset_rotation": '<rebind input="gp1_shoulderl+a"/>',
+                  "tractor_beam_increase_distance": '<rebind input="gp1_y" activationMode="press"/>',
+                  "tractor_beam_decrease_distance": '<rebind input="gp1_x" activationMode="press"/>'}
+LAYOUT1_NEW = ('<action name="tractor_beam_rotate"><rebind input="gp1_shoulderl"/></action>'
+               '<action name="tractor_beam_rotate_x"><rebind input="gp1_shoulderl+thumbrx"/></action>'
+               '<action name="tractor_beam_rotate_y"><rebind input="gp1_shoulderl+thumbry"/></action>'
+               '<action name="tractor_beam_rotate_z_up"><rebind input="gp1_shoulderl+shoulderr"/></action>')
+
+
+def with_layout1(text, beside=None, new=LAYOUT1_NEW):
+    """A profile's text with layout 1's controller block put in its tractor_beam actionmap, a gamepad
+    rebind after the joystick one in three actions and four new actions, and the gamepad in the header.
+    The result is a string: written to a file it is named .xml.txt, outside the repo."""
+    beside = LAYOUT1_BESIDE if beside is None else beside
+    for name, rebind in beside.items():
+        text, n = re.subn(r'(<action name="%s">.*?)(\s*</action>)' % name, lambda m: m.group(1) + rebind + m.group(2),
+                          text, count=1, flags=re.S)
+        assert n == 1, name
+    text, n = re.subn(r'(<actionmap name="tractor_beam">.*?)(\s*</actionmap>)', lambda m: m.group(1) + new + m.group(2),
+                      text, count=1, flags=re.S)
+    assert n == 1
+    text = text.replace('<joystick instance="2"/>', '<joystick instance="2"/><gamepad instance="1"/>', 1)
+    text = text.replace('<modifiers', '<options type="gamepad" instance="1" Product="Controller (Gamepad)"/><modifiers', 1)
+    return text
+
+
+class GamepadSlot(unittest.TestCase):
+    """Plan T790 XT-1, XT-2, XT-4: one slot per device type, without the game."""
+
+    def test_xt1_device_of(self):
+        for inp, dev in (("js1_button2", "js"), ("js12_x", "js"), ("gp1_y", "gp"), ("gp1_shoulderl+thumbrx", "gp"),
+                         ("kb1_lalt+k", "kb"), ("mo1_mouse2", "mo"), (" js1_ ", "js"), ("", None), ("JS2_button1", None),
+                         ("button3", None), ("gp_y", None), (None, None)):
+            self.assertEqual(gamedata.device_of(inp), dev, inp)
+
+    def test_xt2_a_multi_bind_is_two_rebinds_of_one_device(self):
+        st = gamedata.slot_state
+        for defaults, state in (([], "unbound"), (["button3"], "cleared")):
+            s = st(defaults, [("js1_ ", None), ("gp1_y", "press")])
+            self.assertEqual((s["state"], s["kinds"]), (state, []))
+        self.assertIn("multi-bind", st([], [("js1_button2", None), ("js1_button3", None)])["kinds"])
+        self.assertEqual(st([], [("gp1_y", None), ("gp1_x", None)])["kinds"], ["multi-bind"])
+        s = st([], [("js1_button2", None), ("kb1_e", None)])
+        self.assertEqual((s["state"], s["input"], s["kinds"]), ("bound", "js1_button2", ["other-device"]))
+        self.assertEqual(st([], [("zz1_x", None), ("button3", None)])["kinds"], ["multi-bind", "other-device"])
+        self.assertEqual(st([], [("gp1_y", None), ("js2_button5", "press")])["input"], "js2_button5")
+
+    def test_xt4_pad_slot(self):
+        ps = gamedata.pad_slot
+        self.assertIsNone(ps(None))
+        self.assertIsNone(ps([("js1_button2", None), ("kb1_e", None)]))
+        self.assertEqual(ps([("js1_ ", None), ("gp1_y", "press")]), {"input": "gp1_y", "mode": "press"})
+        self.assertEqual(ps([("gp1_shoulderl+a", None)]), {"input": "gp1_shoulderl+a", "mode": None})
+        self.assertEqual(ps([("gp1_y", None), ("gp1_x", " tap ")]), {"input": "gp1_x", "mode": "tap"})
+        for clear in ("gp1_ ", "gp1_", " gp2_  "):
+            self.assertEqual(ps([("gp1_y", None), (clear, None)]), {"cleared": True}, clear)
+
+    def test_xt11_the_list_holds_no_problem_for_a_gamepad_rebind(self):
+        text = PROFILE.replace('activationMode="delayed_press"/></action>\n  <action name="v_strafe_up"',
+                               'activationMode="delayed_press"/><rebind input="gp1_y" activationMode="press"/></action>\n'
+                               '  <action name="v_strafe_up"', 1)
+        text = text.replace('<action name="v_toggle_landing_system"><rebind input="js1_ "/></action>',
+                            '<action name="v_toggle_landing_system"><rebind input="js1_ "/><rebind input="gp1_x"/></action>', 1)
+        self.assertEqual(text.count("gp1_"), 2)
+        plain, doc = build(), build(profile=gamedata.profile_bindings(ET.fromstring(text)))
+        self.assertIn(("other-device", "spaceship_movement", "v_ifcs_toggle_esp"), problems(doc))       # the keyboard's
+        self.assertEqual(problems(doc), problems(plain))
+        for aid in ("v_autoland", "v_toggle_landing_system"):
+            self.assertEqual(entry(doc, "spaceship_movement", aid), entry(plain, "spaceship_movement", aid), aid)
+
+
+@unittest.skipIf(P4K is None, "Data.p4k not found")
+class GamepadWithTheGame(unittest.TestCase):
+    """Plan T790 XT-6 to XT-10 and XT-11 on the installed game (read-only), with the real profile."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="scdash-actions-pad-")
+        cls.real = PAD_REBIND.sub("", (ROOT / "MOZA.xml").read_text(encoding="utf-8"))
+        cls.game = gamedata.load_game_data(P4K)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def check(self, text, name="fixture"):
+        path = Path(self.tmp) / (name + ".xml.txt")
+        path.write_text(text, encoding="utf-8")
+        # stray_profiles() off: with --mapping outside the repo, the repo's own MOZA.xml is a STRAY-PROFILE
+        with mock.patch.object(gamedata, "load_game_data", lambda p: self.game), \
+                mock.patch.object(gamedata, "stray_profiles", lambda m: []):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = gamedata.cmd_check(mock.Mock(p4k=P4K, mapping=path))
+        return code, out.getvalue()
+
+    def test_xt6_xt8_a_joystick_and_a_gamepad_rebind_on_one_action(self):
+        code, out = self.check(with_layout1(self.real))
+        self.assertEqual(code, 0, out)
+        self.assertIn("MULTI-BIND: 0", out)
+        self.assertNotIn("MULTI-BIND ", out)
+        self.assertNotIn("PAD-INPUT", out)
+        section = out[out.index("Gamepad rebinds in this profile: 7"):]
+        at = 0
+        for want in ("  gp1_y                    tractor_beam / tractor_beam_increase_distance (press)  replaces stock: shoulderr",
+                     "  gp1_x                    tractor_beam / tractor_beam_decrease_distance (press)  replaces stock: shoulderl",
+                     "      shares on foot: player / reload (tap); player / holster (delayed_press_medium)",
+                     "  gp1_shoulderl            tractor_beam / tractor_beam_rotate (hold)  replaces stock: nothing",
+                     "  gp1_shoulderl+thumbry    tractor_beam / tractor_beam_rotate_y (-)  replaces stock: nothing "
+                     "(the game's file gives this action no gamepad slot)",
+                     "      shares on foot: zero_gravity_eva / eva_strafe_vertical (-)"):
+            i = section.find(want, at)
+            self.assertGreaterEqual(i, 0, want + "\n" + section)
+            at = i + len(want)
+        lines = section.splitlines()[1:]
+        self.assertEqual(len([ln for ln in lines if ln.startswith("  gp1_")]), 7)
+        self.assertTrue(lines[0].startswith("  gp1_shoulderl+a "), lines[0])          # the profile's order
+        self.assertIn("tractor_beam_reset_rotation", lines[0])
+
+    def test_xt5_no_gamepad_rebind_no_section(self):
+        code, out = self.check(self.real, "real")
+        self.assertNotIn("Gamepad rebinds", out)
+        self.assertEqual(code, 0, out)
+
+    def test_xt9_shares_use_the_bindings_in_force(self):
+        _code, out = self.check(with_layout1(self.real))
+        lines = out[out.index("Gamepad rebinds in this profile"):].splitlines()
+        after = {lines[i].split()[0]: lines[i + 1] if i + 1 < len(lines) and "shares on foot" in lines[i + 1] else ""
+                 for i in range(1, len(lines)) if lines[i].startswith("  gp1_")}
+        self.assertIn("player / reload", after["gp1_x"])
+        self.assertIn("player / holster", after["gp1_x"])
+        self.assertEqual(after["gp1_shoulderl"], "")                       # stock pull (LB) is moved to X
+        self.assertIn("zero_gravity_eva / eva_strafe_vertical", after["gp1_shoulderl+thumbry"])
+        # without the rebind of pull, plain LB is stock pull's again, and the exit code stays 0
+        beside = dict(LAYOUT1_BESIDE)
+        del beside["tractor_beam_decrease_distance"]
+        code, out = self.check(with_layout1(self.real, beside=beside), "no_pull")
+        lines = out[out.index("Gamepad rebinds in this profile: 6"):].splitlines()
+        i = next(n for n, ln in enumerate(lines) if ln.startswith("  gp1_shoulderl "))
+        self.assertIn("tractor_beam / tractor_beam_decrease_distance", lines[i + 1])
+        self.assertEqual(code, 0)
+
+    def test_xt8_the_mode_in_force_is_the_rebinds_own(self):
+        new = LAYOUT1_NEW.replace('"gp1_shoulderl"/>', '"gp1_shoulderl" activationMode="double_tap"/>', 1)
+        _code, out = self.check(with_layout1(self.real, new=new))
+        self.assertIn("  gp1_shoulderl            tractor_beam / tractor_beam_rotate (double_tap)  replaces stock: nothing", out)
+
+    def test_xt7_two_gamepad_rebinds_on_one_action(self):
+        beside = dict(LAYOUT1_BESIDE, tractor_beam_increase_distance='<rebind input="gp1_y"/><rebind input="gp1_b"/>')
+        code, out = self.check(with_layout1(self.real, beside=beside))
+        self.assertEqual(code, 1)
+        self.assertIn("MULTI-BIND: 1", out)
+        self.assertIn("  MULTI-BIND tractor_beam / tractor_beam_increase_distance  - 2 gamepad rebinds ('gp1_y', 'gp1_b'); "
+                      "the game keeps only the last", out)
+
+    def test_xt10_a_part_no_stock_gamepad_binding_uses(self):
+        for bad, part in (("gp1_sholderl", "sholderl"), ("gp1_shoulderl+thumbrz", "thumbrz")):
+            new = LAYOUT1_NEW.replace('"gp1_shoulderl"/>', '"%s"/>' % bad, 1)
+            code, out = self.check(with_layout1(self.real, new=new))
+            self.assertEqual(code, 1, out)
+            self.assertIn("  PAD-INPUT tractor_beam / tractor_beam_rotate  - %r: no stock gamepad binding of this build "
+                          "uses %r" % (bad, part), out)
+            self.assertEqual(out.count("PAD-INPUT"), 1)
+        code, out = self.check(with_layout1(self.real))
+        self.assertNotIn("PAD-INPUT", out)                                  # gp1_shoulderl+thumbrx among them
+
+    def test_xt11_the_list_on_the_real_profile_with_the_block(self):
+        mapping = Path(self.tmp) / "list.xml.txt"
+        mapping.write_text(with_layout1(self.real), encoding="utf-8")
+        out = Path(self.tmp) / "rig" / "actions.json"
+        r = run_actions(P4K, mapping, ROOT / "dashboard" / "web" / "rig" / "rig.json", out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        kinds = {(p["kind"], p.get("action")) for p in doc["_meta"]["problems"]}
+        self.assertFalse({k for k in kinds if k[0] in ("multi-bind", "other-device")}, kinds)
+
 
 def installed_saved():
     """The game's saved profile beside the installed game (read-only), or None."""
@@ -2263,8 +2569,14 @@ class WithTheGame(unittest.TestCase):
         self.assertFalse([i for i in foot if i.get("worded")])
 
     def test_13_check_prints_what_it_printed_before(self):
+        # The real profile with its gamepad rebinds taken out, in a copy outside the repo (plan T790
+        # XT-5): the old check knew no gamepad slot, and the new prints a gamepad section only for them.
+        nopad = Path(self.tmp) / "moza_nopad.xml.txt"
+        nopad.write_text(PAD_REBIND.sub("", self.mapping.read_text(encoding="utf-8")), encoding="utf-8")
+        self.assertFalse([i for rb in gamedata.profile_bindings(ET.parse(nopad).getroot()).values() for i, _m in rb
+                          if gamedata.device_of(i) == "gp"])
         tree, labels = gamedata.load_game_data(P4K)
-        args = mock.Mock(p4k=P4K, mapping=self.mapping)
+        args = mock.Mock(p4k=P4K, mapping=nopad)
         with mock.patch.object(gamedata, "load_game_data", lambda p: (tree, labels)):
             with contextlib.redirect_stdout(io.StringIO()) as new:
                 new_code = gamedata.cmd_check(args)

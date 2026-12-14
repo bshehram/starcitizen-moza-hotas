@@ -1432,15 +1432,19 @@ def fingerprint(art, box):
 
 
 def read_profile():
-    """MOZA.xml: the bindings [(actionmap, action, input, activationMode or None)] in file order, clears
-    left out, and the set of (actionmap, action) the file names at all (a rebind or a clear)."""
+    """MOZA.xml: the rig's bindings [(actionmap, action, input, activationMode or None)] in file order,
+    clears left out, and the set of (actionmap, action) with a joystick rebind or a joystick clear.
+    Only joystick inputs (js<N>_) are the rig's: a rebind of another device (the controller's gp1_
+    block, plan T790 §5.4) is no rig input and does not count as naming the action."""
     root = ET.parse(str(PROFILE)).getroot()
     binds, named = [], set()
     for am in root.iter('actionmap'):
         for a in am.findall('action'):
-            named.add((am.get('name'), a.get('name')))
             for r in a.findall('rebind'):
                 inp = r.get('input') or ''
+                if not re.match(r'js\d+_', inp.strip()):
+                    continue                              # another device's slot
+                named.add((am.get('name'), a.get('name')))
                 if re.fullmatch(r'[a-z]+\d+_\s*', inp):
                     continue                              # "js1_ " clears a stock binding
                 binds.append((am.get('name'), a.get('name'), inp, r.get('activationMode')))
