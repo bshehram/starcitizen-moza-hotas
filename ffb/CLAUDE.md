@@ -163,9 +163,7 @@ personal is written in any of them.
 4. **E7c:** `flight.py` judges the thirteen of §13.16 (built Dec 13, T751: 18 cue kinds, the tunnel
    bed and ground rush, dropped cues counted apart). Left: the bench's `periodic`, `bursts` and
    `effects` lists for them, after HOLD-B; then the lead runs K5 and K6 again.
-5. **`status` does not say whether the logon task is installed:** `task.installed()` exists, but
-   `service.py`'s `status` does not call it (T1's note). `install` reads nothing back after
-   `/Create` and has no fallback when the scheduler refuses.
-6. **Wording outside this folder:** the dashboard's README says nothing of the force feedback part
-   of its settings; `cockpit/CLAUDE.md`'s preset table says the SDK's effects play "only in"
-   Integrated, while the service accepts Telemetry (0) as well (plan F8 `[ref: SC FFB]`).
+5. **`install` reads nothing back after `/Create`** and has no fallback when the scheduler refuses
+   (T1's note). Since Dec 13, 9:10 PM, `status` with no service running also prints whether the
+   logon task is installed (`service.task_word`: installed, not installed, or not known when the
+   scheduler could not be asked, as under the tests' fence).

@@ -1132,10 +1132,21 @@ def cmd_run(args):
     return EXIT_OK
 
 
+def task_word():
+    """The logon task in a word: "installed", "not installed", or "not known" when the scheduler
+    could not be asked (under the tests' fence it never is: task.Blocked)."""
+    from . import task as task_mod
+    try:
+        return "installed" if task_mod.installed() else "not installed"
+    except (task_mod.SchedulerError, OSError):
+        return "not known"
+
+
 def cmd_status(args):
     data = _data(args)
     if not lock_held(data / LOCK):
         print("scffb: no service is running")
+        print("scffb: the logon task is %s" % task_word())
         return EXIT_OK
     try:
         with open(data / STATUS, "r", encoding="utf-8") as fh:

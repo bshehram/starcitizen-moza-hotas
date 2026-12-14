@@ -31,10 +31,12 @@ class Commands(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def test_R32_status_and_stop_with_no_service_say_so(self):
-        for command in ("status", "stop"):
-            out = cli(command, "--data", self.tmp)
-            self.assertEqual((out.returncode, out.stdout.strip()),
-                             (0, "scffb: no service is running"), command)
+        out = cli("stop", "--data", self.tmp)
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "scffb: no service is running"))
+        # status also names the logon task; under the fence the scheduler is never asked (task.Blocked)
+        out = cli("status", "--data", self.tmp)
+        self.assertEqual((out.returncode, out.stdout.strip().splitlines()),
+                         (0, ["scffb: no service is running", "scffb: the logon task is not known"]))
 
     def test_R32_set_writes_the_whole_file_and_refuses_what_it_cannot(self):
         out = cli("set", "enabled", "false", "--data", self.tmp)
