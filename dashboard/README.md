@@ -1110,6 +1110,24 @@ values, and without the Claude terminal's column also the rest as one line of it
 reference it is a single line. Nothing is written to disk. It is off in a fresh copy; `"stats":
 {"enabled": true}` in `data/config.json` is the same as On.
 
+## Optional: force feedback
+
+When the force feedback service for the MOZA AB6 base is installed ([its README](../ffb/README.md)),
+the dashboard shows it and switches it. Nothing of it shows while the service is not installed.
+
+- **The ship band** has an **FFB** row under LAMP: a filled square and "Live" while effects play, an
+  empty square and the reason while they do not (not in front, not seated, switched off, and so on), a
+  red mark on a fault, "Dry run" when the service runs without sending force, and "?" when its state
+  is not known.
+- **Settings** opens with a **Force feedback** part: Off / On, a line that says what the service is
+  doing, a line when its settings file is not valid, and **Strength and effects**, which opens a window
+  of its own: the switch, the overall strength, and one row per effect with its own Off / On and
+  strength. The cap line under them says how much of the base's force the service may ever send,
+  whatever is set here.
+
+A change is written to the service's own settings file, and the service follows it within two seconds.
+No control on the rig switches force feedback; the dashboard and the service's `set` command do.
+
 ## Optional: the Claude terminal
 
 The terminal region beside the views (below them in portrait) can run Claude Code in the repo's
