@@ -38,17 +38,17 @@ SLOT = {"boost": 1, "gear": 2, "vtol": 3, "touchdown": 4, "countermeasure": 5, "
 STIFF_SLOTS = {"x": 7, "y": 8}
 
 # --- boost (R21): while boost_engaged is true, continuous -------------------------------------
-BOOST_PCT, BOOST_PERIOD_MS = 75.0, 50         # raw 24,575; 20 Hz (the user: 'exactly the full ceiling 75%', Dec 13 ~6:25 PM)
+BOOST_PCT, BOOST_PERIOD_MS = 70.0, 50         # raw 22,937; 20 Hz (the user: 'set the cap to be 70%', Dec 13 ~6:28 PM)
 
 # --- gear and vtol (R22, R23): once at each change into one of the four states ----------------
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
-THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 75.0, 50, 100, 300    # raw 24,575 (exactly the 75 % cap)
+THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 70.0, 50, 100, 300    # raw 22,937 (70 %, under the 75 % ceiling)
 
 # --- touchdown (R24): learned rest height per ship class --------------------------------------
 TD_TOL = 0.15                  # m: "within" the rest height
 TD_SINK = 0.3                  # m/s: the least sink rate that bumps
 TD_SINK_FULL = 5.0             # m/s: the sink rate of the largest bump
-TD_PCT = (75.0, 75.0)          # the bump at TD_SINK and at TD_SINK_FULL, linear between (raw
+TD_PCT = (70.0, 70.0)          # the bump at TD_SINK and at TD_SINK_FULL, linear between (raw
                                # 786 and 1,999)
 TD_ARM_M = 1.0                 # m above the rest height that arms it
 TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is the rest height
@@ -60,7 +60,7 @@ REST_MAX_M = 50.0              # a learned height outside 0 to this is not kept 
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 # --- countermeasure (R25): a count lower by 1 to 8 -------------------------------------------
-CM_PCT, CM_PERIOD_MS, CM_MS = 75.0, 60, 60     # raw 24,575 (exactly the 75 % cap)
+CM_PCT, CM_PERIOD_MS, CM_MS = 70.0, 60, 60     # raw 22,937 (70 %, under the 75 % ceiling)
 CM_GAP_MS = 150                # launches inside this count as one; also the one-shot's min gap
 CM_MAX_DROP = 8
 CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
@@ -68,7 +68,7 @@ CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
 # --- buffet (R26): q = density * speed^2 over Q_MIN, continuous; off until M3 -----------------
 Q_MIN = None
 Q_MAX = None
-BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 75.0, 70, 0.5    # at most raw 24,575 (still off: Q_MIN / Q_MAX unset)
+BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 70.0, 70, 0.5    # at most raw 22,937 (still off: Q_MIN / Q_MAX unset)
 
 # --- stiffness (R27, R18): an added spring while filtered G is over G0 ------------------------
 G0, G1 = 2.0, 8.0              # coefficient 0 at G0, 100 at G1, linear
