@@ -2607,7 +2607,7 @@ a value changes. A look begun before a change from the page is dropped (that cha
   else 100; with an invalid file, a fresh status's or null.
 - `cap`: a fresh status's `cap` when it is a finite number over 0 and at most 100, else null. The
   dashboard holds no number for it.
-- `effects`, at most 32 rows `{"name", "label", "text", "on", "strength"}`. With a fresh status: each
+- `effects`, at most 64 rows `{"name", "label", "text", "on", "strength"}`. With a fresh status: each
   name it lists that matches `[a-z][a-z0-9_]{0,31}`, in its order; `on` and `strength` the file's where
   it names them, else the status's (a status value that is not a bool, or not a number from 0 to 100, is
   null). With no fresh status: the file's entries that hold both keys, in the file's order. With an

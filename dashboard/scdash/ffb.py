@@ -48,7 +48,7 @@ MAX_BYTES = 64 * 1024                  # either file larger than this is not rea
 FRESH_SECONDS = 10.0                   # a status older than this by `written` is not known (plan T693 §5.7)
 AHEAD_SECONDS = 5.0                    # nor one written this far ahead of the dashboard's clock
 RETRY_SECONDS = 0.05                   # one failed open of the status is tried again after this
-MAX_EFFECTS = 32                       # at most this many effect rows in the block
+MAX_EFFECTS = 64                       # at most this many effect rows in the block (33 planned, Dec 13)
 SET_TIMEOUT_SECONDS = 3.0              # the writer's run (about 65 ms [seen Dec 13])
 LOOK_SECONDS = 2.0                     # the service's look at the files while installed (it writes every 2 s)
 

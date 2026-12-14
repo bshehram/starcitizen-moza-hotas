@@ -264,8 +264,8 @@ class Block(unittest.TestCase):
         self.assertEqual(names(ffb.block(True, status(effects=many), "ok", {})), sorted(many))
         self.assertEqual(ffb.block(True, status(effects={}), "ok", {})["effects"], [])
         self.assertEqual(ffb.block(True, status(effects=[1]), "ok", {})["effects"], [])
-        lots = {"e%02d" % i: {"on": True, "strength": 1} for i in range(40)}
-        self.assertEqual(len(ffb.block(True, status(effects=lots), "ok", {})["effects"]), 32)
+        lots = {"e%02d" % i: {"on": True, "strength": 1} for i in range(ffb.MAX_EFFECTS + 8)}
+        self.assertEqual(len(ffb.block(True, status(effects=lots), "ok", {})["effects"]), ffb.MAX_EFFECTS)
 
     def test_with_no_fresh_status_the_files_complete_entries(self):
         named = {"effects": {"vtol": {"on": False, "strength": 30}, "gear": {"on": True}, "boost": {"on": True, "strength": 5}}}
