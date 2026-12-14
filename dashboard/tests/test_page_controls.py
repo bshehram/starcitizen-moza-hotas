@@ -205,7 +205,8 @@ POPUP_BOX = r"""
   const d = document.getElementById("settings"), b = d.querySelector(".set__box"), br = b.getBoundingClientRect(), r = d.getBoundingClientRect();
   const inside = (el) => { const x = el.getBoundingClientRect(); return x.height > 0 && x.top >= br.top - 0.5 && x.bottom <= br.bottom + 0.5
                                                                     && x.left >= br.left - 0.5 && x.right <= br.right + 0.5; };
-  const items = Array.from(d.querySelectorAll(".set__part")).map((p) => [p.querySelector("h3").textContent, p]).concat([["Done", document.getElementById("set-done")]]);
+  // the parts in the pop-up as drawn: the Force feedback part is hidden while the service is not installed (stage B3b-2)
+  const items = Array.from(d.querySelectorAll(".set__part:not([hidden])")).map((p) => [p.querySelector("h3").textContent, p]).concat([["Done", document.getElementById("set-done")]]);
   return { items: items.map((x) => x[0]), out: items.filter((x) => !inside(x[1])).map((x) => x[0]),
            scrolls: b.scrollHeight > b.clientHeight + 1, overflowY: getComputedStyle(b).overflowY,
            inWindow: r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5,

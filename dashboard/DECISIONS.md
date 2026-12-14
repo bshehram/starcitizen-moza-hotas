@@ -43,11 +43,11 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-56
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-28
-6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13
+6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-18 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
-10. [Telemetry](#10-telemetry): TM-1 to TM-26
+10. [Telemetry](#10-telemetry): TM-1 to TM-27
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-14
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-16
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -1623,6 +1623,28 @@ with every value at ok. An exception, at the user's word, to ST-15's mark and wo
 glance for the user, who reads it by color. *Who:* the user; made by the lead, the browser suite skipped at the
 user's word ("we can skiop the long exhaustive test cycle for this change").
 
+**ST-18. Force feedback in Settings, and a window of its own for the strengths (Dec 13, the user's pick of about
+6:19 PM; plan T693, stage B3b-2).** The settings pop-up has a part "Force feedback": the pop-up's own Off / On
+from the settings file's `enabled`, the state line (the band's word in its look, then the status's sentence), a
+line for a refusal, the button "Strength and effects" and a help line ("Overall strength 80 %, 5 of 7 effects
+on."). The button opens a second `<dialog class="set">` with `showModal()` over the pop-up, which stays open
+under it; Escape and Done close the window only, and the focus goes back to the button. The window repeats the
+switch and the state line (one setting, two places, both drawn from the message), then Overall and one row per
+effect, each with Off / On and a strength in percent, and a read-only cap line. The rows and the cap come from
+the service's status alone: the page holds no effect name and no cap figure (the cap moved four times on Dec 13),
+and the cap line words the status's `cap` ("?" when it is not known). One writer: a change goes out as
+`POST /api/ffb`, which runs the service's own `python ffb/scffb.py set` (stage B3b-1); one change at a time with
+every other setting, the control busy until a message carries it, a refusal's words on the control's line. A
+settings file the service could not read disables every control in both places under the amber line. Not
+installed, or a replay: no part, and the window cannot open. Both dialogs are drawn smaller to fit by one rule
+(ST-16's steps, each dialog with its own key). *Who:* the user (part 2 of the Designer's T717 design: the switch
+and the state line in Settings, the strengths, the effects and the cap in a pop-up of its own; nothing when not
+installed; Dec 13, about 6:19 PM). The lead's (written into the brief by the T720 Architect, from the lead's
+"make the switch easy to reach"), open to the user's: the part is the **first** of the pop-up (the mockup had it
+after Rig controls), because the dashboard's switch is the one on and off for force feedback; and the window
+opens **over** Settings, not in its place, so Escape returns to Settings. Built in T737 and T739. *Source:*
+`design/ffb/DESIGN.md`, Part 2; the plan's §7.
+
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
 window; "already open" from the shortcut is a message box and does not bring the window forward; the
@@ -2191,6 +2213,22 @@ first, against Q2); MODE with Speed (Speed's value changes every second, and its
 value column by 30 px). A new MODE word is measured in the band before it ships. *Who:* the cell's
 design (T177), Claude's, open to change. *Source:* `design/modes/MODE-CELL.md`, "Considered and
 rejected", "Decisions".
+
+**TM-27. Force feedback is a second row of LAMP's cell (Dec 13, the user's pick of about 6:19 PM; plan T693,
+stage B3b-2).** The ship band says whether force feedback is live in a row `FFB` under LAMP, in the two-row form
+of MODE / Flight and Gear / VTOL (`.rd--lamp.rd--two`): form A of the Designer's three (T717). The looks and the
+words are the Designer's: the filled accent square and "Live" only while effects play; the empty square and the
+reason in `--c-text-2` when nothing is wrong; "Dry run" in `--c-text` with the empty square, never the filled
+one, and only in place of "Live"; the octagon and the word in `--c-bad` on a fault; "?" in `--c-text-3` when the
+service's status is not known. The word and its kind come from the service's block (`service.ffb`, STATE.md
+"Force feedback"), none from the page. Not installed, a replay, or the tests' fence: no row, no `rd--two`, and
+LAMP's cell and the band exactly as before. The row is not a reading of the stream, so the band's stale look
+leaves it alone. No word for a rig mute anywhere: the user, about 6:26 PM, "the effects switch should be in SC
+Dashboard only and not in the rig" [told, through the lead]. Portrait keeps the band's two lines and the view's
+height with the suite's longest band values and "Not in front" (`test_page_ffb` V3; the mockup measured 1006 px,
+the terminal on). *Who:* the user (form A, the words, "Dry run" only in place of "Live", nothing when not
+installed: Dec 13, about 6:19 PM; no rig mute: about 6:26 PM); the Designer's looks and words (T717). Built in
+T737 and T739. *Source:* `design/ffb/DESIGN.md`, Part 1; the plan's §7.
 
 ## 11. The Claude terminal
 

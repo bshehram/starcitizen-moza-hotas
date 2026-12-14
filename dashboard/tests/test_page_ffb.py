@@ -22,7 +22,9 @@ import unittest
 from pathlib import Path
 
 import browser_gate
+import scdash_testlib  # noqa: F401 - the path to scdash
 import test_page_browser as B
+from scdash import ffb as ffbmod
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 EFFECTS7 = ("boost", "gear", "vtol", "touchdown", "countermeasure", "buffet", "stiffness")
@@ -336,6 +338,12 @@ class FfbInTheBrowser(unittest.TestCase):
             self.assertEqual(after["lines"], 2)
             self.assertEqual(after["view"][3], before["view"][3], "the view as tall as without the row")
             self.assertGreaterEqual(after["wordFont"], 18)
+            # landscape at the same longest values (the band may take a second line): the word stays whole
+            self.page.size(1920, 1080)
+            land = self.band()
+            self.assertEqual(land["word"], "Not in front")
+            self.assertTrue(land["wordFull"], "never cut, landscape at the longest values")
+            self.assertLessEqual(land["wordH"], 30, "never wrapped, landscape at the longest values %s" % land)
         finally:
             self.seat(214, cls="ORIG_m80", entity="TEST_M80_1", gear="DEPLOYED", vtol="DEPLOYED", coupled=True, cm=(24, 16),
                       lights=True, lamp=False)
@@ -344,6 +352,22 @@ class FfbInTheBrowser(unittest.TestCase):
         b = self.band()
         self.assertEqual(b["lines"], 1, "landscape, everyday values: one line")
         self.assertGreaterEqual(b["wordFont"], 18)
+        # the two state lines, where the word's own nowrap is all that holds it (in the band `.rd` holds it too):
+        # beside the status's longest sentence the word stays whole on one line, both ways up
+        longest = max((r[2] for r in ffbmod.ROWS.values()), key=len)
+        for w, h in ((1080, 1920), (1920, 1080)):
+            self.page.size(w, h)
+            self.over(block(kind="fault", word="Base faults", text=longest))
+            self.open_window()
+            for sel in ("#set-ffb-state .ffb", "#ffbw-state .ffb"):
+                got = self.page.js("""((sel) => { const w = document.querySelector(sel), t = w.lastElementChild;   // the word's own span
+                  return { h: t.getBoundingClientRect().height, font: parseFloat(getComputedStyle(t).fontSize),
+                           full: w.scrollWidth <= w.clientWidth + 1, word: w.textContent }; })(%s)""" % json.dumps(sel))
+                self.assertEqual(got["word"], "Base faults", sel)
+                self.assertTrue(got["full"], (w, h, sel, got))
+                self.assertLess(got["h"], 1.5 * got["font"], ("one line", w, h, sel, got))
+            self.page.js("document.getElementById('ffbw').close(); document.getElementById('settings').close()")
+            time.sleep(0.2)
 
     # V5
     def test_v5_settings_in_portrait_at_15_or_larger(self):
@@ -510,6 +534,10 @@ class FfbInTheBrowser(unittest.TestCase):
             self.assertEqual(self.page.js("document.querySelector('#%s .ffb').textContent" % el), "?")
             self.assertIn("not known", self.page.js("document.getElementById('%s').textContent" % el))
         self.assertEqual(self.page.js("document.getElementById('ffbw-cap').textContent"), "? The service's status is not known.")
+        # the "?" is a word in the line, not the page's boxed quality badge (`.q`, a border and padding: T739's capture)
+        q = self.page.js("(() => { const s = getComputedStyle(document.querySelector('#ffbw-cap b')); "
+                         "return [s.borderTopStyle, s.paddingLeft, s.display]; })()")
+        self.assertEqual(q, ["none", "0px", "inline"])
         self.assertFalse(self.page.js("document.querySelector('#set-ffb input[value=\"off\"]').disabled"), "the switch usable")
 
     # V13

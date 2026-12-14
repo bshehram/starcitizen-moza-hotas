@@ -8542,7 +8542,7 @@
     if (cap !== ffbCapDrawn || !fw.cap.firstChild) {
       ffbCapDrawn = cap;
       fw.cap.textContent = "";
-      if (cap === null) fw.cap.append(h("b", "q", "?"), " The service's status is not known.");
+      if (cap === null) fw.cap.append(h("b", "ffbset__q", "?"), " The service's status is not known.");   // not `.q`: the page's quality badge
       else fw.cap.append(h("b", "", cap + " %"), " of the base's full force is the most the service sends, whatever is set here." +
                          " Each strength is a share of its effect's own size.");
     }

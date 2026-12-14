@@ -695,7 +695,7 @@ body.is-offline .band { display: none; }
                  color: var(--c-text-3); }
 .ffbset__ro dd { margin: 0; color: var(--c-text-2); }
 .ffbset__ro dd b { font-weight: 600; color: var(--c-text); }
-.ffbset__ro dd .q { color: var(--c-text-3); font-weight: 600; }
+.ffbset__ro dd .ffbset__q { color: var(--c-text-3); font-weight: 600; }
 .ffbset--invalid .ffbset__grid { opacity: .6; }
 /* the steps (fitSettings, SET_STEPS): N px for the small text, the rest in proportion to N / 18, rounded */
 .set[data-step="17"] { --t-cap: 17px; --t-s: 17px; --t-m: 20px; --t-l: 25px; --set-row: 45px; --s-1: 4px; --s-2: 8px; --s-3: 11px; --s-4: 15px; --s-5: 23px; }

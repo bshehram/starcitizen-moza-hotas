@@ -1,9 +1,8 @@
 # `dashboard/` — working notes for Claude
 
-**Where it stands (2026-12-11).** Every stage of the dashboard's plans is built and on `main`, but
+**Where it stands (2026-12-13).** Every stage of the dashboard's plans is built and on `main`, but
 the base color's stage B, which the settings pop-up overtook (*The build's stage names* below). The
-whole suite (`python dashboard/tests/run_parallel.py`, *Running*) ran 4,792 tests on 2026-12-11,
-and that day's one real failure is fixed (T602). Built and tested, not yet seen in a session: the
+whole suite (`python dashboard/tests/run_parallel.py`, *Running*) ran 5,278 tests on 2026-12-13 (T739), all passing. Built and tested, not yet seen in a session: the
 Crafting view, the blueprint table, Now's two lines, Idle's fleet block, and four page parts of Dec 9
 (*Only the user can check*). Open tasks, each with its brief and notes: `python tools/scbot.py queue
 list`. Keep this block true by correcting the part a new fact touches; `git log` has the order things
@@ -82,6 +81,11 @@ What exists, each with its section below:
   page splits the bottom row into the Events feed and the panel (stage S3). Its switch is
   `stats.enabled`, off by default, set from the pop-up's System stats Off / On ("The stats panel"
   below). Built and tested; not yet seen on the side monitor.
+- **Force feedback** (plan T693, Dec 13; `.claude/scbot/notes/T693/PLAN.md`, git-ignored): the service reads the
+  force feedback service's files into `service.ffb` and runs that service's own `set` for a change (stage B3b-1),
+  and the page draws an FFB row under LAMP in the ship band, a Force feedback part first in the settings pop-up
+  and a window of its own for the strengths and the effects (stage B3b-2) ("Force feedback" below). Built and
+  tested; not yet seen on the side monitor.
 
 A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the terminal ("A
 browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the
@@ -742,7 +746,7 @@ channels joined before the pilot's seat); none settles its point yet.
 | `scdash/rules.py` | The view rules as a table (`RULES`, first fit wins), the hand pick and the context that keeps or drops it, and the "reference" pick, which nothing drops. Plan T277 stage PR: `sold_here` and `refinery_here`, in that order below every older rule (stage FW6's `bought` follows them, then `else`), with Now's context key, fitting only with no plan run current ("The dashboard without a game plan" below). |
 | `scdash/alerts.py` | Alerts (held while their condition holds, or timed from their event's own time) and timers (the plan's and the user's quick ones; a completion notice clears the earliest refinery timer it can belong to). Since T207 `preflight_alert(pf, state)`, `missing_labels`, `missing_why`, `JOY_OFF_WHY` and `JOY_REFUSED_LINE`: the MOZA pair's words as before; any other list names one missing device by its label and counts two or more (review T210 S1). |
 | `scdash/gamepad.py` | T630, the Xbox controller's row on the Preflight view ("The preflight's gamepad row"): `judge` (pure: USB, then a Bluetooth collection, then any XInput pad, else absent), `clean`, `row` (the model's `gamepad`, `WORDS`), `pick_usb` and `bluetooth_pad` / `pick_bluetooth` (pure, over device ids), `Reader` (the service's; never raises; nothing under the tests' fence but `TEST_ENV`'s reading), and the Windows side loaded at the first read: cfgmgr32's present-node lists (USB, HID) and xinput1_4's `XInputGetState`, read only, no handle to any process. Standard library only. Tests: `tests/test_gamepad.py`. |
-| `scdash/ffb.py` | Plan T693 stage B3b-1, force feedback's side in the dashboard, standard library only and nothing imported from `ffb/`: `installed` (one stat of `ffb/data/lock`, never opened), `status_look` / `read_status` (`status.json`, strict: the 10 s rule, 5 s ahead, one retry after 50 ms, the last good parse over one unlucky read), `read_settings` (`settings.json`, invalid by `scffb.settings.load`'s rules, only what the file names), `block` (pure: `service.ffb`, the words of `ROWS` and `EFFECT_WORDS`), `look_words` (`status.ffb`), `parse_change` (a request's key and value to `set`'s arguments) and `Writer` (runs `python ffb/scffb.py set`; never raises). Wired in `service.py` by `_refresh_ffb`, `_ffb_read`, `_ffb_set` and `_api_ffb`. Shapes: `STATE.md`, "Force feedback". Tests: `test_ffb.py`, `test_ffb_service.py`. |
+| `scdash/ffb.py` | Plan T693 stage B3b-1, force feedback's side in the dashboard, standard library only and nothing imported from `ffb/`: `installed` (one stat of `ffb/data/lock`, never opened), `status_look` / `read_status` (`status.json`, strict: the 10 s rule, 5 s ahead, one retry after 50 ms, the last good parse over one unlucky read only: a read that fails twice, or bytes that are not JSON), `read_settings` (`settings.json`, invalid by `scffb.settings.load`'s rules, only what the file names), `block` (pure: `service.ffb`, the words of `ROWS` and `EFFECT_WORDS`), `look_words` (`status.ffb`), `parse_change` (a request's key and value to `set`'s arguments) and `Writer` (runs `python ffb/scffb.py set`; never raises). Wired in `service.py` by `_refresh_ffb`, `_ffb_read`, `_ffb_set` and `_api_ffb`. Shapes: `STATE.md`, "Force feedback". Tests: `test_ffb.py`, `test_ffb_service.py`. |
 | `scdash/dismiss.py` | Plan DX, stage DX-S (Dec 9; DECISIONS PG-20): the keys of the boxes the user can dismiss. `key(kind, *parts)` is `"a"` (an alert) or `"n"` (the plan's note) and 24 hex digits of a SHA-256 (`KEY_RE`): for an alert over its `id`, `level`, `kind` and `title`, and for the preflight alert the missing devices' names and labels; for the note over its text; never over `text` or `do`. `clean` reads the user block's `dismissed` with bounds (the last `KEY_TAIL` entries, at most `MAX_KEYS` 200 kept, newest last); `added` and `notes_kept` are the lists of the operations `("dismiss", key)` and `("dismiss_notes", key)`. Pure and standard library only. Tests: `tests/test_dismiss.py`. |
 | `scdash/views.py` | One ready-to-draw model per view, already worded and in display units. Since stage M3 `readouts(ctx)` also words the MODE cell (`_mode`: the master part from the stream's model, the operator part from `ctx.rig`, through `MASTER_WORDS`, `OPERATOR_WORDS`, `MODE_WORDS` for the joined words such as "SCM/GUN", and `LASER_WORDS` while `operatormode.LASER_TRACKING` is on) and sets `verified` from `readouts.shown()` and `readouts.verified()` over what the band draws. `preflight_view` words the check from the state's list (T207): the MOZA pair as before, another list by one label or a count with an order note that makes no claim, an empty one as verdict "off", and a refused one with the quiet `setting` line (review T210 S1, S2, N1). Plan T277 stage P3: every view's model with no plan run current, looked up by `effective_place(ctx)` (the plan leg's spot, the place picked by hand, the log's place as a spot, through a spot's `places`, or through its body) and the picks in `ctx.picks` ("The dashboard without a game plan" below). Stage CB1 (rulings U85 to U91): Combat's `brief` beside the contract block (`caption`, `group`, `expect` with `expect_more`, and on foot `site`, `marks`, `harm`), `after` with `after_more` and `after_est_from` (the picked combat families' cards: `catalogs.family_card` over the pick's part, with its `up_to` words and four tones added), `tally.recent` (`State.tally_recent`), `ship.fit` (`RefData.stock_fit`) and `law.crime` (on Combat's law block only), each in a guard of its own; which facts carry "warn" is one table, `COMBAT_WARN` (the user's answer of 2026-12-08 and the lead's rulings, U87), with `CARD_INDOORS_WARN`, and since stage MIX (T468) `WHERE_WARN` and `CARD_PARTLY_WARN`, by which a "Partly indoors" site is never toned. `_site` reads its lookup through `_site_lookup` and words it with `_site_words`, which Combat's `brief.site` shares, so the two say the same three words. Since stage CG1a (T497; on `main` Dec 9, `512361f`) Cargo's model gains `manifest` (every held cargo contract's stops by place, `total`, `left`, the seated ship's grid against what is still to deliver, the counts `no_stops`, `short`, `unsized` and `no_pickup` and their worded `notes`; `unsized` counts an open drop-off whose SCU is not known, in boxes or with no unit and no item, ruling U116), `brief` (the shown contract's haul from its record) and `pickup` ("Pickup: ?"); Travel's gains `stops_there`, whose figure reads "at least" when a drop-off counted in boxes is among them (review T501, F-C). Cargo's one caution is `CARGO_WARN` (`"grid"`, DECISIONS VW-38). Bounds `MAX_MANIFEST_STOPS` 16, `MAX_MANIFEST_PLACES` 8, `MAX_STOPS_THERE` 3. Tests: `tests/test_views_cargo.py`; [`STATE.md`](STATE.md) (`cargo`, `travel`) describes every key; the samples' digests are unchanged (the four paths are in `tests/views_baseline.py`'s `STRIP_TABLE`). Drawn since stage CG2 part A1 (Dec 9). Since stage CG1b (T520; on `main` Dec 9, `c5818c3`) Cargo's model gains `goods` (a card per picked good: `catalogs.goods_card`'s key, buy, sell and margin, `for_ship` "est. ... for 64 SCU", `at_here` from `RefData.goods_prices`' `at`), `goods_from`, `goods_line` ("Your picks · 4:11 PM"), `buy_here` (what the terminal here sells that pays more elsewhere, `RefData.sells`) and `trades` (this session's counted commodity buys and sales, the sums, `open`, `last_session` from the ledger hint); Travel's gains `goods_there`, Selling's `goods`. Each in a guard of its own (`views._cargo_trade`). Bounds `MAX_GOODS` 6, `MAX_BUY_HERE` 8, `MAX_TRADE_ROWS` 6, `MAX_OPEN` 3, `MAX_GOODS_THERE` 6, `MAX_SELL_GOODS` 7. Tests: `tests/test_views_trade.py`; [`STATE.md`](STATE.md) (`cargo`, `travel`, `selling`) describes every key; the seven paths are in `tests/views_baseline.py`'s `STRIP_TABLE` (`CG1B_*_PATHS`). Drawn since stage CG2 part A2 (Dec 9). Stage AC2b (rulings U122 to U125): Idle's `fleet` (`fleet_block`, in a guard of its own: where each ship of the fleet was last seen, from the state's own vehicles and the ledger hint's `ships`; only a class `RefData.ship` marks `fleet`, one row a class by the newest, the state's on a tie, the words in `FLEET_WORDS`, at most `MAX_FLEET` = 6 rows with `more`) and Now's `health` (`injury_words`, the newest injury in the words Combat's `health` also takes from it; null with no injury). Neither was drawn until AC3; both are drawn since its part L (`30147ed`). Since stage AC2a (rulings U120, U125) `crafting_view` is the Crafting view's model (`MODELS["crafting"]`; in `plan.VIEWS` since stage AC3 part V, picked by hand only and chosen by no rule): a card per picked blueprint (`craft_card`, each in a guard of its own), its name, kind and time in the blueprint catalog's own words (`catalogs.kind_text`, `time_text`), its needs with Mining's `found` and refine words, its contract families (`RefData.families_awarding`: null for a missing table, `[]` for none), and what its two actions would send (`pick_ores` for `POST /api/picks/ores`, `timer_min` for `POST /api/timers/add`; `CARD_PICK_ORES` and `CARD_TIMER_MAX` are the routes' bounds, and `test_views_crafting` holds them equal). Now's `crafts` is `now_crafts`; Idle's "Picked" entry names the picked blueprints after the ores and the place. `_fleet_candidates` leaves out a place that names the user's own parked ship (T582; `PARKED_WORDS`). `test_views_crafting.py` (stage AC2a, 37 tests, about 1 s): the Crafting view's model, Now's `crafts`, Idle's "Picked" line and the fleet row's parked-ship rule, over invented tables in a temporary folder (a blueprint table, `test_catalogs.briefs_doc` with six families added, an ore table and a refinery table); its `Case.view` checks every model it builds against `MAX_LINE` and the four words of owning ("owned", "you have", "missing", "still needed"). Idle's entry with no blueprint picked, and Now's `picked`, are held to literals taken from an export of 57285f3. `views_baseline.AC2A_NOW_PATHS` takes Now's `crafts` out of the samples' digests. |
 | `scdash/board.py` | **Stage 3's entry point:** `board.build(state, plans, user, now, game_running, tz=None, readouts=None, rig=None, hints=None)` (stage 6b-B's stream model; stage M2's operator mode, put in the views' context as `ctx.rig` and nothing more; plan T277 stage P1's `hints`, the service's `board_hints`, read by the payload's `picks` block) returns the chosen view and why, its model, the strip, alerts, timers, the plan notice and the unmapped contracts. Pure, no clock, scrubbed, every text bounded; a part that fails is left empty and named in `problems`. `pick()`, `add_quick_timer()` and `remove_quick_timer()` make what the service saves in the user block. **[`STATE.md`](STATE.md) describes the payload exactly, with what is unverified:** the page is built from it. Called by the service (`Service._update_board`). |
@@ -2565,7 +2569,8 @@ word wider than Flight's value (81 px coupled, 132 with the triangle and Decoupl
 the first cell, and the coupled states' least room in portrait is 54.8 px (T202, tabular figures:
 gear and VTOL moving with H2 at 100%, FRACTURE; 64.8 with H2 under 100%, where review T187 measured
 66 with proportional figures).
-Lights and LAMP are words drawn as Flight is (`drawWord`, no triangle). QT is stacked under H2 in
+Lights and LAMP are words drawn as Flight is (`drawWord`, no triangle). Since plan T693 stage B3b-2 LAMP's cell takes
+a second row, FFB, while the force feedback service is installed ("Force feedback", "The page"; DECISIONS TM-27). QT is stacked under H2 in
 the H2 cell, as the user asked ("a QT fuel bar underneath it"): the cell is a grid of three columns
 and QT's row (`.rd__qt`, `display: contents`) shares H2's columns, so it adds no width and, the two
 rows fitting one line, no height; it is shown only while `qt_fuel` is not null, and never says
@@ -6549,11 +6554,11 @@ The page's side of plan T658 (the service's side is `scdash/sysstats.py` in the 
   time than off (`TaskDuration`; layout 0.35, style 0.16, script 0.16), under the plan's 2 ms. The script
   is `.claude/scbot/notes/T671/r8_cost.py` (git-ignored).
 
-## Force feedback (plan T693 stage B3b-1, 2026-12-13)
+## Force feedback (plan T693 stages B3b-1 and B3b-2, 2026-12-13)
 
 The dashboard's side of the force feedback service (`ffb/`, a process of its own; the plan is
-`.claude/scbot/notes/T693/PLAN.md`, git-ignored). This stage is the service's half: the message's
-`service.ffb` block, `status.ffb` and `POST /api/ffb`; nothing is drawn yet (the page is stage B3b-2).
+`.claude/scbot/notes/T693/PLAN.md`, git-ignored). Stage B3b-1 is the service's half: the message's
+`service.ffb` block, `status.ffb` and `POST /api/ffb`; stage B3b-2 is the page ("The page", at this section's end).
 Shapes and answers: `STATE.md`, "Force feedback". Module: `scdash/ffb.py`.
 
 - **Read, never written.** The dashboard reads `ffb/data/status.json` and `ffb/data/settings.json`, stats
@@ -6563,7 +6568,8 @@ Shapes and answers: `STATE.md`, "Force feedback". Module: `scdash/ffb.py`.
   the rules on disk write the file, so an effect added to `ffb/` after the dashboard started is never
   dropped from it. Do not import `scffb` into `scdash/`: only `tests/test_ffb.py` imports
   `scffb.settings`, to hold `read_settings` to `load`.
-- **No list of effects.** The rows are whatever names the status lists (plan T693 §13 has fourteen);
+- **No list of effects.** The rows are whatever names the status lists (33 since Dec 13: the 21 of plan T693 §13 and the 13 of §13.16, the ping
+  counted once; the block holds up to `MAX_EFFECTS`, 64);
   `ffb.EFFECT_WORDS` only gives words for seven of them, and a status entry may carry its own `label`
   and `text`.
 - **The fence.** No test instance reads or writes the real `ffb/data/`: under `SCDASH_TEST_NO_GAME` a
@@ -6580,6 +6586,75 @@ Shapes and answers: `STATE.md`, "Force feedback". Module: `scdash/ffb.py`.
 - Tests: `python -m unittest test_ffb test_ffb_service` from `dashboard/tests` (45 tests, about 7 s; the
   writer's tests run the real `ffb/scffb.py set` on temporary folders, so they need `ffb/scffb/` to
   import).
+
+### The page (stage B3b-2, 2026-12-13)
+
+The design the user picked on Dec 13, about 6:19 PM (DECISIONS TM-27 and ST-18; the Designer's mockups are in the
+git-ignored `data/design/ffb/`, T717): built in T737 and finished in T739. Everything comes from `service.ffb`,
+checked again by the page (`ffbOf`: the kinds, the name rule, an array of rows) and written with `textContent`;
+`null` or absent draws nothing and leaves the page as it was. The code is the block "force feedback" in
+`web/app.js`, right before `wireSettings()`; the style is `.ffb` and its kinds, `.rd--lamp.rd--two`, `.rd .ffb`
+and `.ffbset__*` in `web/style.css`, copied from the Designer's `ffb.css` (tokens only, no forms B and C).
+
+- **The band:** LAMP's cell takes a second row, `FFB` and the block's `word` (`makeBand`, `drawBand`), and the
+  class `rd--two` only while the row is there; the row's word and kind are in the band's redraw key. `live`: the
+  filled accent square (the word's `::before`), the word in `--c-text`; `rest`: the empty square, `--c-text-2`;
+  `dry`: the empty square, `--c-text`, never the filled one; `fault`: no square, `#i-stop` and `--c-bad`;
+  `unknown`: "?" in `--c-text-3`. The word never wraps (`white-space: nowrap`). The band's stale look leaves the
+  row alone (`.band.is-stale > .rd--two > :not(.rd--ffbrow)`): it is not a reading of the stream.
+- **The settings pop-up's first part**, "Force feedback" (`#set-ffb`, hidden while there is no block): the pop-up's
+  Off / On (radios `ffb`) from `enabled`, unchecked while the file is invalid (the block's `enabled` is then null);
+  the state line (the word in its look, then `text`); the amber line for an invalid file; a refusal line; the
+  button "Strength and effects"; the help line ("Overall strength 80 %, 5 of 7 effects on.", or with no rows
+  "... The effects are listed while the force feedback service runs.").
+- **The window** is a second `<dialog class="set" id="ffbw">`, after the settings dialog, opened by the button
+  with `showModal()` over the pop-up, which stays open; X, Done, Escape and a press and release on the dimmed page
+  close the window only, and the focus goes back to the button (`ffbClosed`). The settings pop-up's Tab trap
+  stands aside while it is open. In it: the same switch (radios `ffbw`) and state line, the help, the amber line,
+  the grid (Overall, `data-key="master"`, then one `.lim__r` per entry of `effects`, in its order, built again only
+  when the names or their order change: `ffbBuild`), the line for no rows, and the cap line from `cap` (a whole
+  number as it is, else one decimal; null: "?"), no figure for it in the code.
+- **A change** is `POST /api/ffb` through `request` (`sendFfb`), one at a time with every other setting (`busy`,
+  `setWait`, `limWait`, `ffbWait`); the control is busy (`aria-busy`) from the click until a message carries the
+  value (`ffbCarried`), `SET_HOLD_MS` at most; a refusal puts the service's words on the control's line and the
+  control goes back to the value in force. A strength field takes digits only, three at most; Enter or leaving
+  the row sends it when it is 0 to 100 and not the value in force; over 100 it is marked (`aria-invalid`) and not
+  sent; Arrow Up and Down move it by 5. A field typed in and not sent keeps what was typed when a message comes.
+- **Fitting:** both dialogs are drawn smaller to fit by one rule, `fitDialog` (`SET_STEPS`, ST-16), each with its
+  own key (`fitSettings`, `ffbFit`).
+- **Not drawn:** no word for a rig mute (no knob anywhere), no `.rd--ffb` or `.si--ffb` (forms B and C), no
+  `.ffbset__none`.
+
+**Measured** (T739, 2026-12-13, 8:18 PM, the game not running, headless Edge, the terminal on, the scene of
+`test_page_ffb`) [seen]: the band at 1080 x 1920 keeps its two lines and the view its 1,006 px in every state; LAMP's cell is 146 px wide
+without the row and with "?", 170 with "Live", 207 with "Dry run", 254 with "Not in front" and 257 with "Base
+faults" (the mockup measured 146, 170 and 254). At 1920 x 1080 the band keeps one line at everyday values (LAMP's
+cell 138 to 249 px). The settings pop-up at 1080 x 1920 is drawn at step 16 without the part, 15 with it (the
+mockup measured 15) and 14 with the invalid file's amber line; at 1920 x 1080 it is at step 12 and scrolls inside
+itself, as it did before the part (content 1,175 px without it, 1,307 with it, 1,345 with the amber line, in a
+1,046 px box). The window with seven effects has no step: 985 px high in portrait and 925 in landscape (1,070 and
+1,006 with the amber line). With the 33 effects the service lists on `main`: step 13 and no scroll in portrait
+(1,822 px), step 12 and a scroll inside itself in landscape (1,600 px in 1,046).
+
+**Tests:** `python -m unittest test_page_ffb` from `dashboard/tests` (20: six as text, V13, V14, V15, V17, the part
+first and the window after the settings dialog, only the rules the build uses; fourteen in headless Edge, V1 to
+V16, about 50 s). Pinned lists the build extended: `test_page_static.py` (the heads, `fitDialog`, the band's
+calls, two `set` dialogs), `test_page_controls.py` (`POPUP_BOX` counts only the parts not hidden) and
+`test_page_terminal.py` (`StaticRules`: `showModal` on `sp.dlg` and `fw.dlg` only). The six breaks of the brief,
+each made in a scratch export and restored, and the tests that caught them: the filled square for `dry` (V2); `white-space: nowrap` off the
+word (V3: in the band `.rd` keeps it on one line anyway, so V3 also holds the two state lines, where the word's own
+rule is all there is, beside the status's longest sentence, both ways up); the rows from a fixed list (V14 as text
+and in Edge, with V7, V9 and V10); `innerHTML` for a label (V15 as text, and V14/V15 in Edge); the busy mark
+dropped (V8); the invalid state's controls enabled (V11). The captures found one more: the cap line's "?" took the
+page's boxed quality badge (`.q`, a border and padding); it is `.ffbset__q` since, and V12 holds it plain.
+
+**Captures** of every state, portrait and landscape, are in the git-ignored `data/design/ffb/built/`
+(`<part>-<state>_<P|L>.png`, `measured.json`), made by `.claude/scbot/notes/T739/cap.py`. 34, taken at 8:18 PM: the band in each kind and not installed, Settings normal, invalid, not known and not
+installed, the window normal, invalid, not known and with 33 effects (also scrolled to its end), and the band and
+the window in the light look. Beside the Designer's (`data/design/ffb/captures/`): the band is the mockup's form A
+(LAMP's cell as wide, the view as tall); Settings has the part first, where the mockup had it after Rig controls
+(ST-18); the window has no knob line, its cap line words the status's `cap`, and its foot names
+`ffb/data/settings.json` (the brief's changes).
 
 ## The base color (2026-11-28)
 
@@ -7077,6 +7152,8 @@ view; DECISIONS ST-11), is taken by `POST /api/settings` since plan DX's stage D
 live as `page.orientation` is and sent as `service.page.controls`; its part in the pop-up and the
 views without the block are stage DX-P1's (the fifth part, below, and "Rig controls" in "The page"). Tests: `tests/test_controls_setting.py`
 (DX-R20 to R23).
+Since plan T693 stage B3b-2 the pop-up's first part is Force feedback, shown only while the force feedback service
+is installed, with a window of its own opened over the pop-up ("Force feedback", "The page"; DECISIONS ST-18).
 
 - **The gear** is the strip's last thing, 10 px after the switcher: the cell stays `.sw` (a `<div>`
   now) holding the `<nav class="sw__nav">` of views (`display: contents`, so every rule for `.sw`

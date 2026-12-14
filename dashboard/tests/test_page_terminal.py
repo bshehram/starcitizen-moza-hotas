@@ -338,7 +338,8 @@ class StaticRules(unittest.TestCase):
                     r"\balert\s*\(", r"\bconfirm\s*\(", r"\bprompt\s*\(", r"\bwindow\.open\s*\(", r"\bopen\s*\(\s*[\"']"):
             hits = [m.group(0) for m in re.finditer(bad, js)]
             self.assertEqual(hits, [], bad)
-        self.assertEqual(re.findall(r"\b(\w+)\.showModal\(", js), ["dlg"], "the settings pop-up's own, and nothing else")
+        # the settings pop-up's own, and since plan T693 stage B3b-2 force feedback's window, opened over it
+        self.assertEqual(re.findall(r"\b(\w+\.\w+)\.showModal\(", js), ["sp.dlg", "fw.dlg"], "the two dialogs' own, and nothing else")
 
     def test_onbinary_is_never_used(self):
         self.assertNotIn("onBinary", js_code())
