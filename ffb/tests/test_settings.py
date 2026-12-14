@@ -343,5 +343,14 @@ class Settings(unittest.TestCase):
         self.assertEqual(max(mags), tl.effects.BOOST_PCT)
 
 
+class HugeNumbers(unittest.TestCase):
+    """The lead, Dec 13 ~7:31 PM (T725's note): a master or strength too large for a float takes
+    the default instead of raising OverflowError."""
+
+    def test_a_400_digit_master_does_not_raise(self):
+        self.assertEqual(S._pct(10 ** 400, "default"), "default")
+        self.assertEqual(S._pct(-(10 ** 400), "default"), "default")
+        self.assertEqual(S._pct(150, "default"), 100.0)
+
 if __name__ == "__main__":
     unittest.main()

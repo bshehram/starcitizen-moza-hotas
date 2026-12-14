@@ -260,7 +260,7 @@ class WiderFields(unittest.TestCase):
         bad_bool = (1, 0, "true", "on", None, 1.0, [True], {"active": True})
         bad_word = ("minor_on", "Lit", 3, 1.0, None, True, "X" * 40, "", "MINOR ON")
         bad_frac = ("0.5", True, False, None, float("nan"), float("inf"), -float("inf"), 3.4e38,
-                    -0.001, -1e-9, 1.0000001, 1.001, 1.4, 7, -1, [0.5])
+                    -0.0011, -0.01, 1.0011, 1.01, 1.4, 7, -1, [0.5])   # past FRAC_SLACK (EdgeNumbers)
         for name, values in ([(n, bad_bool) for n in BOOLS] + [(n, bad_word) for n in WORDS] +
                              [(n, bad_frac) for n in FRACS]):
             for value in values:
@@ -340,6 +340,24 @@ class DashboardRules(unittest.TestCase):
         self.assertEqual(differ, 0)
         self.assertEqual(seen, {"master": {"SCM", "NAV", None}, "jump": {True, False, None}})
 
+
+class EdgeNumbers(unittest.TestCase):
+    """The lead, Dec 13 ~7:31 PM (T733's and T725's notes): a fraction within FRAC_SLACK outside
+    0..1 is clamped (the dashboard passes -0.001..1.001, so a boost reserve of 1.0005 still reads
+    full); an int too large for a float reads None instead of raising."""
+
+    def test_a_fraction_just_outside_is_clamped_and_one_further_is_none(self):
+        from scffb import model
+        self.assertEqual(model._frac(1.0005), 1.0)
+        self.assertEqual(model._frac(-0.0005), 0.0)
+        self.assertEqual(model._frac(0.5), 0.5)
+        self.assertIsNone(model._frac(1.002))
+        self.assertIsNone(model._frac(-0.002))
+
+    def test_a_huge_int_reads_none(self):
+        from scffb import model
+        self.assertIsNone(model._num(10 ** 400))
+        self.assertIsNone(model._frac(10 ** 400))
 
 if __name__ == "__main__":
     unittest.main()

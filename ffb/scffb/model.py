@@ -119,16 +119,27 @@ def _bool(value):
 
 
 def _num(value):
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) \
-            and abs(value) < FLOAT_SENTINEL:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:                                     # an int too large for a float raises here
+        finite = math.isfinite(value)
+    except OverflowError:
+        return None
+    if finite and abs(value) < FLOAT_SENTINEL:
         return float(value)
     return None
 
 
 def _frac(value):
-    """A fraction: a finite number from 0 to 1 inclusive, else None (plan 13.16.6)."""
+    """A fraction: a finite number from 0 to 1 inclusive, else None (plan 13.16.6). A value within
+    FRAC_SLACK outside it (the dashboard's reader passes -0.001 to 1.001) is clamped into it."""
     value = _num(value)
-    return value if value is not None and 0.0 <= value <= 1.0 else None
+    if value is None or not -FRAC_SLACK <= value <= 1.0 + FRAC_SLACK:
+        return None
+    return min(1.0, max(0.0, value))
+
+
+FRAC_SLACK = 0.001
 
 
 def _count(readings, name):

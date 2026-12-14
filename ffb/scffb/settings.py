@@ -80,8 +80,12 @@ DEFAULTS = Settings(True, 100.0, None,
 
 
 def _pct(value, default):
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return float(min(100.0, max(0.0, value)))
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:                                 # an int too large for a float raises here
+            if math.isfinite(value):
+                return float(min(100.0, max(0.0, value)))
+        except OverflowError:
+            pass
     return default
 
 
