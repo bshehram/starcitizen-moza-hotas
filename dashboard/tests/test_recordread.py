@@ -1772,6 +1772,57 @@ class JumpRule(Case):
         self.assertEqual(recordcheck.jump_spells(ctx), [])
         self.assertIsNone(recordcheck.c26(ctx))
 
+    def test_arena_commander_nav_with_esp_off_is_no_jump(self):
+        # T761: the M80 in Arena Commander (Dec 13, 6:04 PM): ESP off for the whole flight, so NAV alone met
+        # the rule and the page drew the dash [seen]; with no drive's mark (readouts.JumpMark) no spell here
+        b = self.dash(Build(tel=dict(BASE_TEL, speed_limiter=True, esp=False, g_safe=True,
+                                     power_shield_emitters=True, gear="RETRACTED")), 300, False, "SCM") \
+            .tel(20_000, warn_qdrv="NOMINAL", power_shield_generators=False, power_shield_emitters=False,
+                 speed_mps=220.0)
+        self.dash(b, 20_100, True, "NAV").tel(25_000, g_safe=False, speed_mps=480.0) \
+            .tel(46_000, warn_qdrv="OFF", power_shield_generators=True, power_shield_emitters=True, g_safe=True)
+        self.dash(b, 46_100, False, "SCM").tel(60_000, warn_qdrv="NOMINAL", power_shield_generators=False,
+                                                power_shield_emitters=False)
+        self.dash(b, 60_100, True, "NAV").tel(90_000, speed_mps=300.0)
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.jump_spells(ctx), [])
+        self.assertIsNone(recordcheck.c26(ctx))
+
+    def test_g_safe_on_at_the_start_is_no_jump(self):
+        # T761: Dec 8, 7:43 PM, the Golem OX: ESP off with G-safe on, G-safe off 13 s later, the speed climbing
+        # [seen]: no drive's mark at the spell's start, so no spell, also once G-safe goes off
+        b = Build(tel=dict(BASE_TEL, **NAV_TEL, speed_limiter=True, g_safe=True, gear="RETRACTED")) \
+            .tel(10_000, esp=False).tel(23_000, g_safe=False, speed_mps=69.0).tel(30_000, speed_mps=540.0)
+        self.assertEqual(recordcheck.jump_spells(self.ctx(b)), [])
+
+    def test_the_drive_mark_is_read_a_turn_before_the_change(self):
+        # T761: a recording writes a line only on a change, so ESP's last true reading before a jump can be
+        # long before its line; the service took it a turn (TURN_MS) before the change. The same jump with
+        # G-safe on at its start is none
+        for g, want in ((False, [(40_000, 70_000, True)]), (True, [])):
+            with self.subTest(g_safe=g):
+                b = Build(tel=dict(BASE_TEL, **NAV_TEL, speed_limiter=True, g_safe=True, gear="RETRACTED",
+                                   speed_mps=500.0)) \
+                    .tel(40_000, esp=False, g_safe=g).tel(70_000, esp=True, g_safe=True)
+                self.assertEqual(recordcheck.jump_spells(self.ctx(b)), want)
+        self.assertEqual(recordcheck.TURN_MS, 1000)
+
+    def test_the_pilot_back_in_the_seat(self):
+        # T761: the pilot stands up in the middle of a jump and sits back down in it [seen, twice]: the vehicle
+        # (its class here, the recording keeps no entity name) of the last marked spell, ESP not read true
+        # since, is the same jump, G-safe on or not; a seat taken in a jump with no jump before has no history
+        # in its stay, and is one with G-safe off
+        nav = dict(BASE_TEL, **NAV_TEL, speed_limiter=True, g_safe=True, gear="RETRACTED", speed_mps=500.0)
+        up = dict(in_vehicle=False, locomotion="ON_FOOT", speed_limiter=None, esp=None, g_safe=None)
+        b = Build(tel=nav).tel(10_000, esp=False, g_safe=False).tel(20_000, **up) \
+            .tel(220_000, in_vehicle=True, locomotion="SEATED", speed_limiter=True, esp=False, g_safe=True) \
+            .tel(260_000, esp=True)
+        self.assertEqual(recordcheck.jump_spells(self.ctx(b)), [(10_000, 20_000, True), (220_000, 260_000, True)])
+        b = Build(tel=nav).tel(20_000, **up) \
+            .tel(220_000, in_vehicle=True, locomotion="SEATED", speed_limiter=True, esp=False, g_safe=False) \
+            .tel(260_000, esp=True)
+        self.assertEqual(recordcheck.jump_spells(self.ctx(b)), [(220_000, 260_000, True)])
+
     def test_a_hop_with_no_arrival_line_is_a_jump(self):
         # seated in a dark ship (the pair holds), flight ready (ESP on), NAV, the quantum key, a hop of 18 s to a
         # marker: the log has no arrival for a hop [seen, T292; that it is a jump is inferred]

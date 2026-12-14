@@ -49,10 +49,11 @@ CHECKED = frozenset({"decoys", "noise",
                      "light_amplification", "power_weapons", "power_engines",
                      "power_shield_generators", "power_shield_emitters", "balance_auec"})
 # What readouts.USED holds that the user has not compared: QT fuel, the main power lamp, the seat
-# and the vehicle's class, the jump rule's two flags, and since stage M1 the master mode's
-# quantum-drive light and 5.0's master mode field (`warn_shld` is not used: T166 F5).
+# and the vehicle's class, the jump rule's two flags, since stage M1 the master mode's
+# quantum-drive light and 5.0's master mode field (`warn_shld` is not used: T166 F5), and since
+# T761 the drive mark's G-safe (readouts.JUMP_MARK).
 NOT_CHECKED = {"fuel_quantum_frac", "power_powerplants", "locomotion", "in_vehicle", "crew_role",
-               "vehicle_class", "speed_limiter", "esp", "warn_qdrv", "master_mode"}
+               "vehicle_class", "speed_limiter", "esp", "warn_qdrv", "master_mode", "g_safe"}
 
 
 # --------------------------------------------------------------------------- synthetic stream
@@ -415,7 +416,7 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(set(ro.USED) - tr.VERIFIED, NOT_CHECKED)
         # The shown set's parts are all readings the model uses, and cover it but for nothing.
         self.assertEqual(set(ro.BAND) | set(ro.MASTER_RULE) | set(ro.MASTER_FIELD) | set(ro.NEVER_SHOWN)
-                         | {"balance_auec", "fuel_quantum_frac", "speed_mps", "speed_limiter", "esp", "vtol"},
+                         | {"balance_auec", "fuel_quantum_frac", "speed_mps", "speed_limiter", "esp", "g_safe", "vtol"},
                          set(ro.USED))
         with mock.patch.object(tr, "VERIFIED", frozenset({"speed_mps"})):
             info = tr.Readings(SCHEMA, fake.RESPONSE).info
@@ -2047,12 +2048,15 @@ class ShownSetTest(unittest.TestCase):
         rule = set(ro.JUMP_RULE)
         self.assertEqual(rule, {"speed_limiter", "esp", "warn_qdrv", "power_engines", "power_shield_generators",
                                 "power_shield_emitters"})
+        # T761: the drive's mark reads ESP and G-safe, and its readings count with the rule's
+        self.assertEqual(ro.JUMP_MARK, ("esp", "g_safe"))
+        rule |= set(ro.JUMP_MARK)
         # in a jump, and while not known (None: `views` draws the dash for both), the rule's readings
         for jump in (True, None):
             names = self.read(model("pilot", master=None, jump=jump, speed=None))[1]
             self.assertEqual(names, (self.BASE - {"speed_mps"}) | rule, "the dash comes from them (%s)" % jump)
         names = self.read(model("pilot", master=None, jump=False))[1]
-        self.assertFalse(names & {"speed_limiter", "esp", "warn_qdrv"})
+        self.assertFalse(names & {"speed_limiter", "esp", "warn_qdrv", "g_safe"})
         self.assertIn("speed_mps", names)
         # from the stream (T292's rule: the pair, the quantum light lit, the engines on, the shields off)
         nav = ("powerplants", "engines", "weapons")
@@ -2315,6 +2319,178 @@ class JumpRuleTest(unittest.TestCase):
 
 
 _ABSENT = object()
+
+
+def nav(**kw):
+    """A NAV snapshot's readings as the stream's reader holds them (T761): the jump rule's NAV with the
+    engines on, ESP and G-safe on, `kw` over them (None: not sent; _ABSENT: left out). Values invented,
+    in the recordings' shape."""
+    r = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT", "vehicle_class": "DRAK_Golem",
+         "vehicle_entity": "TEST_Golem_1", "speed_mps": 500.0, "speed_limiter": True, "esp": True,
+         "g_safe": True, "warn_qdrv": "NOMINAL", "power_powerplants": True, "power_engines": True,
+         "power_weapons": True, "power_shield_generators": False, "power_shield_emitters": False}
+    r.update(kw)
+    return {"readings": {k: v for k, v in r.items() if v is not _ABSENT}}
+
+
+JUMPING = {"esp": False, "g_safe": False}          # the drive engaged: ESP and G-safe off together
+
+
+class JumpMarkTest(unittest.TestCase):
+    """T761: the drive's mark (readouts.JUMP_MARK, `JumpMark`). A spell of the jump rule is a jump only
+    when its first snapshot has ESP read true at most JUMP_EDGE_S before and G-safe not read on, or no
+    ESP read yet in the stay and G-safe off, or the vehicle of the last marked spell with ESP not read
+    true since; else `jump` is False and the speed shows. Each case is one seen in the recordings
+    (readouts.JUMP_MARK names them); the values are invented in their shape."""
+
+    def setUp(self):
+        self.r, self.reader, self.clock = held()
+
+    def at(self, dt, snapshot, age=0.0):
+        """The ship part after `dt` seconds with `snapshot` the reader's newest (None: no ship part)."""
+        self.clock.t += dt
+        self.reader.snap, self.reader.age = snapshot, age
+        m = self.r.sample()
+        return m["ship"] if isinstance(m, dict) else None
+
+    def jump(self, dt, snapshot, age=0.0):
+        return self.at(dt, snapshot, age)["jump"]
+
+    def nav_flown(self, **kw):
+        """Seated in NAV, ESP on, past the stay's settle second."""
+        self.at(0.0, nav(**kw))
+        self.assertIs(self.jump(1.0, nav(**kw)), False)
+
+    def test_arena_commander_nav_is_no_jump(self):
+        """Dec 13, 6:04 to 6:16 PM, the M80 in Arena Commander: ESP false for the whole flight, so NAV
+        alone met the rule and the band showed the dash through three NAV stretches [seen]."""
+        scm = dict(esp=False, warn_qdrv="OFF", power_shield_generators=True, power_shield_emitters=True)
+        self.at(0.0, nav(**scm))
+        self.assertIs(self.jump(1.0, nav(**scm)), False)
+        for _ in range(3):
+            sh = self.at(1.0, nav(esp=False))
+            self.assertIs(sh["jump"], False, "the rule holds with no mark")
+            self.assertEqual(sh["speed"], 500)
+        # a boost in NAV turns G-safe off inside the spell: still no jump, the mark is the start's
+        sh = self.at(1.0, nav(esp=False, g_safe=False, speed_mps=640.0))
+        self.assertEqual((sh["jump"], sh["speed"]), (False, 640))
+        # a reading the rule needs not sent: no mark, so not "not known" either, the speed
+        sh = self.at(1.0, nav(esp=False, g_safe=False, power_shield_emitters=None))
+        self.assertEqual((sh["jump"], sh["speed"]), (False, 500))
+        # back to SCM and into NAV again, ESP still false: a new spell, still without a mark
+        self.at(1.0, nav(**scm))
+        self.assertIs(self.jump(1.0, nav(esp=False)), False)
+        # the old rule alone (one snapshot, `clean`) reads a jump here: the mark is all that differs
+        self.assertIs(ro.clean(nav(esp=False))["ship"]["jump"], True)
+
+    def test_a_jump_from_the_drive_edge(self):
+        """ESP on in NAV, then ESP and G-safe off with the rule holding: a jump, the dash, to its end."""
+        self.nav_flown()
+        sh = self.at(1.0, nav(**JUMPING))
+        self.assertEqual((sh["jump"], sh["speed"]), (True, None))
+        for dt, kw in ((60.0, JUMPING), (1.0, dict(esp=False, g_safe=True)),
+                       (1.0, dict(esp=False, g_safe=True, power_shield_emitters=None))):
+            # nothing after the start reads G-safe; a reading not sent is "not known", the dash still
+            self.assertIs(self.jump(dt, nav(**kw)), None if "power_shield_emitters" in kw else True)
+        sh = self.at(1.0, nav())
+        self.assertEqual((sh["jump"], sh["speed"]), (False, 500), "ESP back on: the jump over")
+        # the band draws the speed's dash in the jump, and the shown set counts the mark's readings
+        self.nav_flown()
+        self.clock.t += 1.0
+        self.reader.snap = nav(**JUMPING)
+        m = self.r.sample()
+        self.assertTrue({"esp", "g_safe"} <= set(ro.shown(m)))
+        self.assertNotIn("speed_mps", ro.shown(m))
+
+    def test_the_edge_window(self):
+        """ESP true at most JUMP_EDGE_S before the spell's first snapshot, each at its own time (the
+        clock less the snapshot's age)."""
+        self.assertEqual(ro.JUMP_EDGE_S, 2.5)
+        for gap, age, want in ((ro.JUMP_EDGE_S, 0.0, True), (ro.JUMP_EDGE_S + 0.1, 0.0, False),
+                               (1.0, 0.0, True), (3.4, 2.0, True), (4.6, 2.0, False)):
+            with self.subTest(gap=gap, age=age):
+                self.setUp()
+                self.nav_flown()
+                self.assertIs(self.jump(gap, nav(**JUMPING), age=age), want)
+
+    def test_g_safe_on_at_the_start_is_no_jump(self):
+        """Dec 8, 7:43 PM, the Golem OX: ESP off with G-safe on, then G-safe off 13 s later and the speed
+        climbing past 540 m/s [seen]: no jump, the speed shown throughout."""
+        self.nav_flown(speed_mps=0.0)
+        sh = self.at(1.0, nav(esp=False, g_safe=True, speed_mps=0.0))
+        self.assertEqual((sh["jump"], sh["speed"]), (False, 0))
+        for dt, v in ((13.0, 69.4), (1.0, 146.2), (5.0, 543.2)):
+            sh = self.at(dt, nav(esp=False, g_safe=False, speed_mps=v))
+            self.assertEqual((sh["jump"], sh["speed"]), (False, round(v)))
+
+    def test_g_safe_not_sent_keeps_the_edge(self):
+        """A G-safe not sent (None, or the reading absent) does not rule the edge out."""
+        for g in (None, _ABSENT):
+            with self.subTest(g=g):
+                self.setUp()
+                self.nav_flown(g_safe=g)
+                self.assertIs(self.jump(1.0, nav(esp=False, g_safe=g)), True)
+
+    def test_no_history_in_the_stay(self):
+        """The stay's first snapshots already in a jump (the pilot back in the seat, the stream or the
+        service starting in one [seen]): a jump with G-safe off; with G-safe on or not sent, none."""
+        for g, want in ((False, True), (True, False), (None, False)):
+            with self.subTest(g=g):
+                self.setUp()
+                self.assertIsNone(self.at(0.0, nav(esp=False, g_safe=g)), "the settle second")
+                self.assertIs(self.jump(1.0, nav(esp=False, g_safe=g)), want)
+        # a first message without ESP (partial) is no ESP read: the next one, in a jump, has no history
+        self.setUp()
+        self.at(0.0, nav(esp=None, g_safe=False))
+        self.assertIs(self.jump(1.0, nav(**JUMPING)), True)
+        # ESP read false first in the stay (Arena Commander's SCM): history, so no mark from it
+        self.setUp()
+        self.at(0.0, nav(esp=False, warn_qdrv="OFF", power_shield_generators=True, power_shield_emitters=True))
+        self.assertIs(self.jump(1.0, nav(**JUMPING)), False)
+        # another vehicle's part straight after is a new stay, with no history of its own
+        self.assertIsNone(self.at(1.0, nav(vehicle_entity="TEST_Golem_2", **JUMPING)),
+                          "the new stay's settle second: no ship part")
+        self.assertIs(self.jump(1.0, nav(vehicle_entity="TEST_Golem_2", **JUMPING)), True)
+
+    def test_the_same_jump_again(self):
+        """Dec 5, about 6:03 PM, the Golem: the engines read off for 2 s in the middle of a jump whose
+        speed stayed frozen [seen]: after it the rule holds again with no edge, the same jump."""
+        self.nav_flown()
+        self.assertIs(self.jump(1.0, nav(speed_mps=733.9, **JUMPING)), True)
+        self.assertIs(self.jump(1.0, nav(speed_mps=733.9, power_engines=False, **JUMPING)), False)
+        self.assertIs(self.jump(2.0, nav(speed_mps=733.9, **JUMPING)), True, "ESP not read true since")
+        # ESP read true ends it: a later spell with no edge is no jump
+        self.assertIs(self.jump(1.0, nav()), False)
+        self.assertIs(self.jump(1.0, nav(power_engines=False, **JUMPING)), False)
+        self.assertIs(self.jump(4.0, nav(**JUMPING)), False, "ESP read true since the last jump")
+
+    def test_the_pilot_back_in_the_seat(self):
+        """The pilot stood up in the middle of a jump and sat back down in it [seen, twice]: the same
+        vehicle with ESP not read true since is the same jump, also with G-safe not sent; another
+        vehicle is not."""
+        foot = {"readings": {"locomotion": "ON_FOOT", "in_vehicle": False, "balance_auec": BALANCE}}
+        for entity, want in (("TEST_Golem_1", True), ("TEST_Golem_2", False)):
+            with self.subTest(entity=entity):
+                self.setUp()
+                self.nav_flown()
+                self.assertIs(self.jump(1.0, nav(**JUMPING)), True)
+                self.assertIsNone(self.at(1.0, foot))
+                self.assertIsNone(self.at(200.0, foot))
+                back = nav(esp=False, g_safe=None, vehicle_entity=entity)
+                self.assertIsNone(self.at(1.0, back), "the settle second")
+                self.assertIs(self.jump(1.0, back), want)
+
+    def test_the_mark_alone(self):
+        """`JumpMark` on its own: odd readings never raise and mark nothing."""
+        mk = ro.JumpMark()
+        for r in ({}, {"esp": "x", "g_safe": 1}, {"speed_limiter": True, "esp": False}):
+            self.assertIs(mk.step(r, 1.0), False)
+        jumping = nav(**JUMPING)["readings"]
+        self.assertIs(mk.step(nav()["readings"], 10.0, b"k"), False)
+        self.assertIs(mk.step(jumping, 11.0, b"k"), True)
+        mk.new_stay()
+        self.assertIs(mk.step(jumping, 12.0, b"k"), True, "the same vehicle, ESP not read true since")
+        self.assertIs(mk.step(jumping, 13.0, None), True, "the spell in hand keeps its mark")
 
 
 class CheckedInFlightTest(unittest.TestCase):

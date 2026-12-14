@@ -1045,20 +1045,42 @@ def c25(ctx):
     return _parts(view=view, line=line)
 
 
+# The service's turn (`Readouts.sample()`, once a second): a recording writes a `tel` line only when a
+# reading changed, so the snapshot the service took a turn before a change is read at this distance
+# before it (jump_spells, for the drive's mark).
+TURN_MS = 1000
+# What jump_spells reads: the jump rule's readings, the drive mark's, and the stay's (the recording
+# keeps no entity name: the vehicle's class is its key).
+JUMP_NAMES = readouts.JUMP_RULE + tuple(n for n in readouts.JUMP_MARK if n not in readouts.JUMP_RULE) \
+    + ("in_vehicle", "vehicle_class")
+
+
 def jump_spells(ctx):
     """[(m0, m1, jump)]: the spells in which readouts' jump rule (`readouts._jump` over the readings of
-    `readouts.JUMP_RULE`, the one rule the page's speed dash follows) does not read False: `jump` True
-    (a quantum jump) or None (not known: the limiter-ESP pair holds and one of the rule's other readings
-    is not sent). m0 the change that began one, m1 the change that ended it or the recording's last line;
-    a change from True to None (or back) ends one spell and begins the next. Until T317 (2026-12-05) this
-    read the limiter-ESP pair alone, which also held in a ship seated powered off, powering up or down,
-    and landing in SCM with the gear down: 23 of its 36 spells in the recordings of 2026-12-04 and 05
-    were no jump [seen, T292]."""
-    names = readouts.JUMP_RULE
+    `readouts.JUMP_RULE`, the one rule the page's speed dash follows) does not read False and that carry
+    the drive's mark (`readouts.JumpMark`, the page's own since T761: `readouts.JUMP_MARK` has the rule):
+    `jump` True (a quantum jump) or None (not known: the limiter-ESP pair holds and one of the rule's
+    other readings is not sent). m0 the change that began one, m1 the change that ended it or the
+    recording's last line; a change from True to None (or back) ends one spell and begins the next.
+    The readings are walked through one JumpMark as the service samples them: at each change, and a
+    turn (TURN_MS) before it with the readings then held, each at its own time; the stay's key is the
+    vehicle's class. A spell of the rule without the mark is no spell here (Arena Commander's NAV, ESP
+    off for a whole flight [seen, T761]). Until T761 (2026-12-13) every spell of the rule counted.
+    Until T317 (2026-12-05) this read the limiter-ESP pair alone, which also held in a ship seated
+    powered off, powering up or down, and landing in SCM with the gear down: 23 of its 36 spells in
+    the recordings of 2026-12-04 and 05 were no jump [seen, T292]."""
+    names = JUMP_NAMES
     moments = sorted({m for n in names for m, _ in (ctx.rec.tel.get(n) or ())})
-    out, start, cur = [], None, False
+    mark = readouts.JumpMark()
+    out, start, cur, fed = [], None, False, None
     for m in moments:
-        now = readouts._jump({n: ctx.reading(n, m) for n in names})
+        for t in ((m - TURN_MS,) if fed is None or fed < m - TURN_MS else ()) + (m,):
+            r = {n: ctx.reading(n, t) for n in names}
+            marked = mark.follow(r, t / 1000.0, r["vehicle_class"] if r["in_vehicle"] is True else None)
+        fed = m
+        now = readouts._jump(r)
+        if now is not False and not marked:
+            now = False
         if now is cur:
             continue
         if cur is not False:
@@ -1078,7 +1100,8 @@ def _not_sent(ctx, m):
 
 def c26(ctx):
     """Item 26 (T278, fault D; on readouts' jump rule since T317): a jump is a spell in which the
-    readings' jump rule (`jump_spells`, `readouts._jump`) reads True. FOLLOW_MS after its start the page
+    readings' jump rule (`jump_spells`, `readouts._jump`) reads True, with the drive's mark at its start
+    (`readouts.JumpMark`, since T761: Arena Commander's NAV with ESP off is none). FOLLOW_MS after its start the page
     must show the speed dash and MODE NAV (`agreed`, else `differed`; its stale mark and QT are given,
     not judged); a jump no longer than FOLLOW_MS, or with no page lines or the band not drawn, is
     `seen`. A quantum arrival of the ship the pilot is in (the log's `quantum_arrived` with the readings'

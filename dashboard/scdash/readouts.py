@@ -145,6 +145,36 @@ MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
 #   a jump.
 JUMP_RULE = ("speed_limiter", "esp", "warn_qdrv", "power_engines", "power_shield_generators",
              "power_shield_emitters")
+# The drive's mark (T761, 2026-12-13; the force feedback service's own, `ffb/scffb/effects.py`
+# QUANTUM_EDGE_S, plan T693 13.19 T2). The rule above also holds in Arena Commander's NAV, where ESP
+# reads false for a whole flight: in the user's flight of Dec 13, 6:04 to 6:16 PM (the M80), its three
+# NAV stretches read as jumps and the band showed the speed's dash through them [seen, the recording,
+# T753 and T761]. So a spell of the rule (the fresh snapshots in a row in which `_jump` does not read
+# False) is a jump only when its first snapshot carries one of three marks (`JumpMark`); without one,
+# the model's `jump` is False, the speed shown, for the whole spell:
+# - the drive's edge: `esp` read True at a snapshot at most JUMP_EDGE_S before, and `g_safe` not read
+#   True. The drive turns ESP and G-safe off together [seen, T753: in the start's reading in 21 of 22
+#   jumps]. A G-safe read True rules the edge out: Dec 8, 7:43 PM, the Golem OX, ESP off with G-safe
+#   on and the speed climbing past 540 m/s, no jump [seen, T753 and T761]. A G-safe not sent does not
+#   (the FFB service needs it read False): a build without the reading keeps the edge [verify];
+# - no history: the stay (the vehicle's part, `Readouts._from`) has not yet read `esp` as a flag, and
+#   `g_safe` reads False: the pilot back in the seat in the middle of a jump, or the stream or the
+#   service starting in one [seen: two returns, and three recordings that open in a jump];
+# - the same jump again: the vehicle is the one of the last marked spell (its key, `_key`), and `esp`
+#   has not read True since: the pilot back in the seat, or a two-second engines-off reading in the
+#   middle of a jump whose speed stayed frozen (Dec 5, about 6:03 PM, the Golem) [seen]. Of the 196
+#   marked spells that ended inside a recording, 193 ended at a reading of ESP True [seen, T761],
+#   which ends this mark; the other three, the two pilots who stood up and that blip.
+# JUMP_EDGE_S: the service samples once a second (`Readouts.sample`), where the FFB service reads every
+# 63 ms. Between the recordings' consecutive lines in a vehicle, 92 % of the 30,375 gaps under 3 s are
+# 0.9 to 1.1 s and about 0.3 % 1.1 to 1.9 s (a late turn) [seen, T761]. So the edge is the snapshot a
+# turn before the spell: 2.5 s covers a late turn and a turn that took no new snapshot (about 2.0 s),
+# and stays under the reader's own STALE_S (3.0 s).
+# Checked over the 64 recordings of Dec 4 to 13 [seen, T761, the snapshots in the recordings' order]:
+# of the 200 spells that read a jump in the PU sessions, 199 still do (the one that does not is the
+# Dec 8 boost above), and Arena Commander's 3 read none.
+JUMP_MARK = ("esp", "g_safe")
+JUMP_EDGE_S = 2.5
 # The stream's event that starts the operator mode afresh (read
 # by stage M2): counted in the model as `seat_entries`, never kept.
 SEAT_EVENT = "ACTOR_ENTER_SEAT"
@@ -155,7 +185,7 @@ SEAT_EVENT = "ACTOR_ENTER_SEAT"
 # of what the model reads; the tests pin which of it the user has not compared with the cockpit.
 # `warn_shld` is not used: the shield power flags say the same, and the rule reads them.
 USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "speed_mps",
-        "speed_limiter", "esp", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
+        "speed_limiter", "esp", "g_safe", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
         "power_shield_emitters", "decoys", "noise", "warn_qdrv", "master_mode")
@@ -210,8 +240,10 @@ def clean(snapshot, vtol_ok=False):
     carries no count, and `Readouts.sample()` puts its own in. `master_field`: True when the
     snapshot carries 5.0's `master_mode` reading, which then decides `master` alone (for the key
     ring's shown set, `shown()`). Whether the readings are checked is not in the model: it depends
-    on what the band draws, which the view decides (`shown()`, `verified()`). dashboard/STATE.md,
-    "`readouts`", has each value's range and words."""
+    on what the band draws, which the view decides (`shown()`, `verified()`). `jump` here is the rule
+    of the one snapshot (JUMP_RULE): one snapshot carries no history, and `Readouts` applies the drive's
+    mark (JUMP_MARK) over the snapshots in order. dashboard/STATE.md, "`readouts`", has each value's
+    range and words."""
     try:
         return _clean(snapshot, vtol_ok is True, False)
     except Exception:                      # noqa: BLE001 - hostile data never reaches the caller
@@ -257,7 +289,7 @@ def _jump(r):
     return True
 
 
-def _clean(snapshot, vtol_ok, hide_ship):
+def _clean(snapshot, vtol_ok, hide_ship, mark=True):
     if not isinstance(snapshot, dict):
         return None
     r = snapshot.get("readings")
@@ -281,6 +313,8 @@ def _clean(snapshot, vtol_ok, hide_ship):
         # In a quantum jump the speed is frozen at its value when the drive engaged: JUMP_RULE above
         # (since T292, 2026-12-05; before, `speed_limiter` on with `esp` off alone).
         jump = _jump(r)                    # True, False, or None: not known (no speed then either)
+        if jump is not False and mark is not True:
+            jump = False                   # the rule without the drive's mark (JUMP_MARK above, T761)
         vtol = w.get("vtol") if "vtol" in w else r.get("vtol")
         ship = {"class": _class(r.get("vehicle_class")),
                 "speed": None if jump is not False else _speed(r.get("speed_mps")),
@@ -306,8 +340,9 @@ def shown(model, balance=False, qt=False, vtol=False, master=False):
     """The names of the readings the band shows for `model` (one `clean()` made), as the design's
     table counts them (stage M3): BAND always while the ship part is there; `balance_auec` while
     the balance is drawn; `fuel_quantum_frac` only while QT's row is drawn; `speed_mps` while the
-    ship part's `jump` is False and, while it is not (True, or None: not known), JUMP_RULE's readings
-    instead (the speed's dash comes from them; `views` draws the dash for a `jump` that is not False); `vtol`
+    ship part's `jump` is False and, while it is not (True, or None: not known), JUMP_RULE's and
+    JUMP_MARK's readings instead (the speed's dash comes from them; `views` draws the dash for a `jump`
+    that is not False); `vtol`
     only while its row (under Gear) is drawn; the master part's names only while the MODE cell draws
     a master word: MASTER_FIELD when the ship part's `master_field` is True, else MASTER_RULE while
     MASTER_RULE_CHECKED is not True (read at each call; once it is, the rule's check stands for its
@@ -327,7 +362,7 @@ def shown(model, balance=False, qt=False, vtol=False, master=False):
     if qt is True:
         names.add("fuel_quantum_frac")
     if sh.get("jump") is not False:
-        names.update(JUMP_RULE)
+        names.update(JUMP_RULE + JUMP_MARK)
     else:
         names.add("speed_mps")
     if vtol is True:
@@ -417,6 +452,69 @@ def _port(v):
     return isinstance(v, int) and not isinstance(v, bool) and 0 < v < 65536
 
 
+# --------------------------------------------------------------------------- the drive's mark
+
+_NO_STAY = object()             # JumpMark's stay key while no vehicle's part is read
+
+
+class JumpMark:
+    """The drive's mark over one run of snapshots in order (JUMP_MARK and JUMP_EDGE_S above have the
+    rule and how it is known; T761): the one place the rule lives. `Readouts` holds one and gives it
+    every fresh snapshot, the stay's settle second included; the recording checker
+    (`recordcheck.jump_spells`) walks a recording's readings through one. `follow()` takes a
+    snapshot's readings with its vehicle's key, keeps the stay (a new key, or a snapshot not in a
+    vehicle, starts it afresh) and says whether the spell of the rule it is in carries a mark;
+    `new_stay()` also ends the stay (the stream lost); `step()` is the mark alone. It keeps no reading:
+    the time of the last snapshot whose `esp` read True, two flags and vehicle comparison keys. Never
+    raises for a dict of any readings and a number `t`."""
+
+    def __init__(self):
+        self._stay = _NO_STAY     # the stay's vehicle key (`follow`)
+        self._esp_t = None        # the time of the last snapshot whose `esp` read True
+        self._spell = None        # None: no spell of the rule; else whether the spell in hand has a mark
+        self._esp_seen = False    # this stay has read `esp` as a flag (True or False)
+        self._armed = None        # the key of the last marked spell's vehicle, until `esp` reads True
+
+    def new_stay(self):
+        """A vehicle's part begins or ends (another key, the seat left, the stream lost): the spell in
+        hand ends and the stay's history goes. ESP's time and the armed vehicle stay."""
+        self._spell, self._esp_seen, self._stay = None, False, _NO_STAY
+
+    def follow(self, r, t, key=None):
+        """`step()` within the stay: a snapshot not in a vehicle (`in_vehicle` not True) ends the stay,
+        and one in a vehicle whose `key` is not the stay's starts a new one first. `key`: the vehicle's
+        comparison key (`Readouts`: the entity's digest; a recording, which keeps no entity name: its
+        class), None when not sent."""
+        if r.get("in_vehicle") is not True:
+            self.new_stay()
+        elif key != self._stay:
+            self.new_stay()
+            self._stay = key
+        return self.step(r, t, key)
+
+    def step(self, r, t, key=None):
+        """Whether the spell of the rule that the readings `r` (a snapshot's, at time `t` on the
+        caller's clock) are in carries a mark: True, or False when `_jump(r)` reads False or the spell
+        has none. `key`: the vehicle's comparison key (`_key`), or None (no third mark then). The mark
+        is decided at the spell's first snapshot and kept to its end."""
+        if _jump(r) is False:
+            self._spell = None
+        elif self._spell is None:
+            g = r.get("g_safe")
+            edge = self._esp_t is not None and t - self._esp_t <= JUMP_EDGE_S and g is not True
+            fresh = not self._esp_seen and g is False
+            again = key is not None and key == self._armed
+            self._spell = edge or fresh or again
+            if self._spell:
+                self._armed = key
+        esp = r.get("esp")
+        if esp is True:
+            self._esp_t, self._armed = t, None
+        if isinstance(esp, bool):
+            self._esp_seen = True
+        return self._spell is True
+
+
 # --------------------------------------------------------------------------- the reader held
 
 class Readouts:
@@ -443,6 +541,7 @@ class Readouts:
         self._vtol_moved = False      # the stream has shown this stay's VTOL word change (TM-19)
         self._vtol_word = None        # this stay's last VTOL word read past its settle second
         self._vtol_classes = {}       # the classes whose VTOL it has shown so, oldest first (kept for life)
+        self._jumps = JumpMark()      # the drive's mark over the fresh snapshots (JUMP_MARK, T761)
         self._events = 0              # stream events taken (counted, not used)
         self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
         if reader is None:
@@ -570,7 +669,9 @@ class Readouts:
         else:
             self._forget_vehicle()
         try:
-            return _clean(snap, SHOW_VTOL and vtol_ok, hide)
+            # every fresh snapshot, hidden or not, at its own time (the clock's, less its age)
+            mark = self._jumps.follow(r, now - age, self._vehicle)
+            return _clean(snap, SHOW_VTOL and vtol_ok, hide, mark)
         except Exception:                  # noqa: BLE001 - as clean()
             return None
 
@@ -586,9 +687,10 @@ class Readouts:
 
     def _forget_vehicle(self):
         """The vehicle's part is gone (the seat left, the stream lost): its key, its settle second,
-        its own VTOL flag and its last VTOL word go; the classes remembered stay (MAX_VTOL_CLASSES
-        above)."""
+        its own VTOL flag and its last VTOL word go, and the jump mark's stay (`JumpMark.new_stay`);
+        the classes remembered stay (MAX_VTOL_CLASSES above)."""
         self._since, self._vehicle, self._vtol_moved, self._vtol_word = None, None, False, None
+        self._jumps.new_stay()
 
     # -- status --------------------------------------------------------------
 
