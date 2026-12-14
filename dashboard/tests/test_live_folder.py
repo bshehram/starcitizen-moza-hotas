@@ -473,6 +473,7 @@ ALLOWED = {
     ("scdash.py", "_live_unknown", ENV, "config.LIVE_ENV"): "\"LIVE folder unknown\" names the variable",
     ("scdash/rules.py", "<module>", LIVE_KEY, "'live'"): "rules.LIVE, the pick that ends a hand pick",
     ("scdash/views.py", "strip", LIVE_KEY, "'live'"): "the status strip's tone word",
+    ("scdash/ffb.py", "<module>", LIVE_KEY, "'live'"): "ffb.LIVE, the force feedback block's `kind` word (plan T693 B3b-1)",
     ("scdash.py", "<module>", LIVE_KEY, "'live'"): "_OVERRIDES: the args attribute of --live, which the task cannot pass on",
     # The one exemption from the order (the lead's ruling for T248): the screenshot tool's wrapper
     # `default_live` takes SCDASH_LIVE, else the repo's place, and skips config.json's `live` on

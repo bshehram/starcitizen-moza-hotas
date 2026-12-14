@@ -1766,7 +1766,7 @@ on `GET /api/state`:
 
 | Key | What it is |
 | --- | --- |
-| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found` (false: no game log at the path the service follows; the page's feed, when it has no line, then says "No game log yet: the game makes one when it starts", or with the game running "The game is running, but its log has not been found", T142), `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out: since stage S4 the terminal's switch in force, which can change while the service runs; a page served with the other `data-terminal` reloads itself, stage S4-B), `theme` (below), `page` (below), `actions` (below; absent when the service runs no actions step). |
+| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found` (false: no game log at the path the service follows; the page's feed, when it has no line, then says "No game log yet: the game makes one when it starts", or with the game running "The game is running, but its log has not been found", T142), `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out: since stage S4 the terminal's switch in force, which can change while the service runs; a page served with the other `data-terminal` reloads itself, stage S4-B), `theme` (below), `page` (below), `actions` (below; absent when the service runs no actions step), `ffb` (plan T693 stage B3b-1: null unless the force feedback service has run on this PC; "Force feedback" below). |
 | `clock` | The page's "now" is `virtual + (Date.now() - real) * rate`: the system clock live (`rate` 1, `real` and `virtual` 0), the replay's clock in a replay (`rate` 0 once the replay is over). `session_end`: milliseconds, once the game is not running, else null. |
 | `flags` | Facts that need the clock and are not in the board: `hangar_stuck`. |
 | `state` | `State.to_dict(private=False)`: the stage 2 state, with the stage 3 additions above. The page reads two parts of it, below. |
@@ -1966,6 +1966,7 @@ object names a key twice, at any depth (400 `a field is named twice`; stage FW1)
 | `POST /api/picks/pin` | `{"mission": "<mission id>"}` or `{"mission": null}` | `{"ok": true, "view": {...}}`. Pins a contract whose status is active in the state (stored as `{"mission", "at", "at_event"}`), or clears the pin (the key then absent). 400 `no such contract held`, with no id in it (review T453; any id not active in the state, or not a text of 1 to 120 characters without control or bidi characters). **503** `still reading the log: pick again in a moment` while catching up on a large log, as `/api/view`. |
 | `POST /api/contracts/dismiss` | `{"mission": "<mission id>"}`, nothing else | `{"ok": true, "view": {...}}` (stage FW5). Takes a carried contract out of the tracker: adds the id to the user block's `tracker.dismissed` (moved to the end when it is there; past 30 the oldest goes) and works the ledger's hints out again, so the next message has it. 400 `no such carried contract` unless the id is a carried row now (`ledger.carried_now`: a row of the hint the state does not hold); 503 `still reading the log: try again in a moment` while a large log is caught up. A refusal leaves the user block and `state.json` as they were. |
 | `POST /api/dismiss` | `{"key": "<box key>"}`, nothing else | Plan DX §5.4. `{"ok": true, "hidden": true, "view": {...}}` when the key is a box now (an alert that holds, before the cut and whatever is dismissed, or the plan's note: `board.held_keys`), dismissed already or not: the operation `("dismiss", key)`, so the next message leaves the alert out (or has `plan.notice_shown` false). `{"ok": true, "hidden": false, "view": {...}}` for a key of the right shape that is no box now: nothing is stored, the user block's version does not move, `state.json` is not written. 400 with `body_fields`' own words for a body whose fields are not exactly `key`; 400 `key must be a box's key as the page was sent it` for a key that is not `[an]` and 24 hex digits; 503 `still reading the log: try again in a moment` while a large log is caught up, and `_locked_change`'s 503s. Behind `CHANGE` (the token and this server's `Host`). The request's key is never echoed. |
+| `POST /api/ffb` | `{"key": "<name>", "value": <value>}`: `enabled` or `<effect>.on` with `"on"` or `"off"`, `master` or `<effect>.strength` with a whole number 0 to 100 (plan T693 stage B3b-1) | `{"ok": true, "ffb": {...}, "view": {...}}`: the new `service.ffb`, written by the force feedback service's own `set`; 400, 409 and 503 as "Force feedback" below says. |
 | `POST /api/shutdown` | `{"reason": "<text>"}` (optional) | `{"ok": true, "pid"}`; the service stops. For the commands, not the page. |
 
 **The changing routes above (the pick routes too) can also answer 503**, each as `{"error": "<reason>"}`, and each means
@@ -2070,7 +2071,7 @@ disk yet when the answer goes out:
 | Status | When |
 | --- | --- |
 | 400 | A bad target; a body cut short, not JSON, nested too deeply, not an object; a field missing, unknown or out of range (the reason names it); a timer label with no visible character. |
-| 409 | `POST /api/settings` only: the base fixed by `--base`, `terminal.enabled`, `frames.enabled`, `stats.enabled` or `stats.limits` in a replay, or a `config.json` the service will not change (the table above). |
+| 409 | `POST /api/settings` and `POST /api/ffb` only: the base fixed by `--base`, `terminal.enabled`, `frames.enabled`, `stats.enabled` or `stats.limits` in a replay, or a `config.json` the service will not change (the table above); for `POST /api/ffb`, "Force feedback" below. |
 | 403 | A wrong or doubled `Host`; a `Sec-Fetch-Site` from another site; a wrong, doubled or (on a change) missing `Origin`; the token missing, doubled or wrong. |
 | 404 | No such path (a request path is only looked up in a fixed table: no file outside it can be reached). |
 | 405 | A method the path does not take (`HEAD` included). |
@@ -2564,6 +2565,90 @@ state stream, `samples` the samples since the sampler was made, `last_ms` the me
 `unavailable: <words>` or `not read yet`. `scdash.py status` prints it as one line:
 `Stats     on: sampling for 1 page, 0.9 ms a sample (gpu ok, cpu power ok)` (CPU load and memory added
 when they are not read), `Stats     on: no page open, not sampling`, or `Stats     off (<why>)`.
+
+### Force feedback: `service.ffb`, `status.ffb`, `POST /api/ffb`
+
+Plan T693 stage B3b-1 (the plan is `.claude/scbot/notes/T693/PLAN.md`, git-ignored; the code is
+`scdash/ffb.py`, its wiring `Service._refresh_ffb`, `_ffb_read`, `_ffb_set` and `_api_ffb`). The force
+feedback service (`ffb/`, a process of its own) keeps its files in `ffb/data/`; the dashboard reads
+`status.json` and `settings.json` there and writes nothing there itself. The page's side is stage B3b-2.
+
+**Installed** means `ffb/data/lock` exists: the service makes it at its first run and leaves it. The
+dashboard stats it and never opens it. In a replay nothing is installed, and in a test instance under
+the tests' fence (`SCDASH_TEST_NO_GAME`) neither, unless `SCDASH_TEST_FFB` names a folder (a test may
+also give `Service(ffb=(folder, script))`). While installed the loop looks every 2 s
+(`ffb.LOOK_SECONDS`, the loop woken for it), while not with one stat every `process_check_seconds`; the
+files are read outside the lock. The block carries no time, so a message goes out only when a word or
+a value changes. A look begun before a change from the page is dropped (that change set a newer block).
+
+**`service.ffb`**: null when not installed; else (invented values):
+
+```json
+{"known": true, "word": "Not seated", "kind": "rest",
+ "text": "Plays once you sit in the pilot's seat of a ship.",
+ "enabled": true, "settings": "ok", "master": 80, "cap": 60,
+ "effects": [{"name": "boost", "label": "Boost", "text": "A rumble while you boost", "on": true, "strength": 70},
+             {"name": "hull_groan", "label": "Hull groan", "text": "", "on": false, "strength": 100}]}
+```
+
+- `known`, `word`, `kind` (`live`, `dry`, `rest`, `fault` or `unknown`) and `text` come from `status.json`
+  alone, through the table `ffb.ROWS`, with `active` (`Live`, or `Dry run` when `dry` is true) and `off`
+  with why `settings` (`Off`, or `Bad settings` when `settings` below is `invalid`). A status that is
+  missing, unreadable, more than 10 s older than the dashboard's clock by its `written` or more than 5 s
+  ahead of it, or a `(state, why)` pair the table lacks (`muted`, `off` with `switch`, a why it does not
+  know): `known` false, `?`, `unknown`, "The service's status is not known.", never the raw words. One
+  failed open is tried again after 50 ms, and the last good parse covers one unlucky read while its own
+  `written` is within 10 s; a missing file is never covered (the service removes it when it ends).
+- `enabled` comes from `settings.json` alone: its value (one that is not a bool is false), true when the
+  file or the key is absent, null when the file is invalid. `settings` is the dashboard's own reading of
+  the file: `ok`, `default` (no file) or `invalid`, by `scffb.settings.load`'s rules (`test_ffb.py`
+  holds the two together on a table of files).
+- `master`: the file's when it names it (a finite number, clamped to 0..100), else a fresh status's,
+  else 100; with an invalid file, a fresh status's or null.
+- `cap`: a fresh status's `cap` when it is a finite number over 0 and at most 100, else null. The
+  dashboard holds no number for it.
+- `effects`, at most 32 rows `{"name", "label", "text", "on", "strength"}`. With a fresh status: each
+  name it lists that matches `[a-z][a-z0-9_]{0,31}`, in its order; `on` and `strength` the file's where
+  it names them, else the status's (a status value that is not a bool, or not a number from 0 to 100, is
+  null). With no fresh status: the file's entries that hold both keys, in the file's order. With an
+  invalid file: the status's values. `label` and `text` are the status entry's own (`label` 1 to 24
+  characters, `text` up to 60, letters, digits, spaces and `,.'()/%-` only), else `ffb.EFFECT_WORDS`,
+  else the name with `_` as a space and a capital first letter, and "". No list in the dashboard decides
+  which effects exist.
+
+**`status.ffb`**: `{"installed", "status", "state", "why", "settings"}`: `status` is `fresh`, `stale`,
+`missing` or `unreadable`; `state` and `why` the status's when they are words of the service's shape,
+else null; all null but `installed` when not installed.
+
+**`POST /api/ffb`**, guard CHANGE, `{"key": "<name>", "value": <value>}`, exactly those two fields:
+
+| key | value | the argument to `set` |
+| --- | --- | --- |
+| `enabled` | `"on"` or `"off"` | `true` / `false` |
+| `master` | a whole number 0 to 100, a JSON integer (not a bool, not `80.5`, not `80.0`, not `"80"`) | its digits |
+| `<effect>.on` | `"on"` or `"off"` | `true` / `false` |
+| `<effect>.strength` | a whole number 0 to 100 | its digits |
+
+`<effect>` matches the name rule and is a name of the block in force. The change runs `python
+ffb/scffb.py set --data <folder> <key> <value>` (`ffb.Writer`: the script and the folder fixed when the
+service is made, `cwd` the repo root, every stream at the null device, no window, at most 3 s; about
+65 ms), under the main lock (`_locked_change`). Its key and value are built from fixed words and the
+checked values only (`ffb.parse_change`), so no argument begins with `-`. On exit 0 both files are read
+again at once and the answer is `{"ok": true, "ffb": <the block>, "view": {...}}`; the message that
+follows carries the block. Nothing is set from the request itself. One line in `service.log` per run:
+`force feedback: <key> set to <value>: <ok|invalid|refused|failed>`.
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 400 | `key must be enabled, master, <effect>.on or <effect>.strength`, `value must be on or off`, `value must be a whole number from 0 to 100`, `unexpected field ...` | a body, key or value outside the table (nothing run) |
+| 400 | `the force feedback service lists no effect '<name>'` | an effect the block in force does not list (nothing run) |
+| 409 | `a replay has no force feedback` | a replay |
+| 409 | `the force feedback service has never run here: nothing was changed` | not installed |
+| 409 | `the force feedback settings file is not valid: nothing was changed; fix it or delete it` | the file invalid before the run (nothing run), or exit 1 with the file invalid after it |
+| 409 | `the force feedback service does not take that setting` | exit 2: a key or value the service's code on disk does not take |
+| 503 | `the force feedback settings could not be written: nothing was changed` | any other exit, a time-out or an OSError; and exit 1 on a file that still reads valid (the script itself failed, such as an import error) |
+
+An invalid settings file is never replaced: the dashboard never writes there, and `set` refuses it.
 
 ## The terminal
 

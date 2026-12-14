@@ -102,6 +102,7 @@ from . import operatormode as operatorlib, riginput as riginputlib
 from . import recorder as recorderlib                       # stage R3: the session recorder
 from . import gamepad as gamepadlib                         # T630: the Xbox controller on the Preflight view
 from . import closing as closinglib                         # plan T539 §5.8: the closing state's glance
+from . import ffb as ffblib                                 # plan T693 stage B3b-1: force feedback
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -1600,7 +1601,8 @@ class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
                  exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None,
-                 readouts=None, riginput=None, frame_source=None, gamepad=None, stats_sources=None):
+                 readouts=None, riginput=None, frame_source=None, gamepad=None, stats_sources=None,
+                 ffb=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color and the appearance.
@@ -1745,6 +1747,28 @@ class Service:
         self._next_pad = 0.0                      # the next read (mono)
         self._pad_said = None                     # the link last said in the log
         self._pad_failed_said = False             # a failed read said once
+        # Plan T693 stage B3b-1: force feedback (scdash/ffb.py). The folder of the force feedback service's
+        # files and its writer are fixed here, never from a request. `ffb` is a test's (folder, script).
+        # Live with none given: ffb/data/ and ffb/scffb.py; under the tests' fence the folder named by
+        # SCDASH_TEST_FFB, else none, so no test instance reads or writes the real ffb/data/. A replay: none.
+        self._ffb_folder, self._ffb_writer, self._ffb_fenced = None, None, False
+        if mode == "live":
+            script = config.REPO_ROOT / "ffb" / "scffb.py"
+            if ffb is not None:
+                self._ffb_folder, script = Path(ffb[0]), Path(ffb[1])
+            elif os.environ.get(GAME_FENCE_ENV):
+                named = os.environ.get(ffblib.TEST_ENV)
+                self._ffb_folder, self._ffb_fenced = (Path(named) if named else None), not named
+            else:
+                self._ffb_folder = config.REPO_ROOT / "ffb" / "data"
+            if self._ffb_folder is not None:
+                self._ffb_writer = ffblib.Writer(script, self._ffb_folder)
+        self._ffb_block = None                    # service.ffb: replaced whole, never changed in place
+        self._ffb_look = ffblib.look_words(False, None, None, None)    # status.ffb
+        self._ffb_last = None                     # the last good parse of status.json (`ffblib.status_look`)
+        self._ffb_next = 0.0                      # the next look (mono)
+        self._ffb_gen = 0                         # one higher at each change from the page: an older look is dropped
+        self._ffb_wall = time.time                # the clock `written` is judged by (tests replace it)
         self._ledger_session = _NOT_LOOKED        # stage FW5: the session the ledger's walk was last started for
         self._ledger_for = False                  # the session of the walk whose digests are kept
         self._ledger_walked = None                # that walk's (digests, reached_back, skipped)
@@ -1897,6 +1921,8 @@ class Service:
                        GAME_FENCE_ENV, self.settings["game_process"])
         if isinstance(self.probe, ProcessProbe) and self.probe.launcher == FENCED_LAUNCHER:
             lg.warning("%s is set: the RSI Launcher's process is never looked for (the tests' fence)", GAME_FENCE_ENV)
+        if self._ffb_fenced:                           # plan T693 stage B3b-1
+            lg.warning("%s is set: the force feedback service's files are never read (the tests' fence)", GAME_FENCE_ENV)
         if self.background and self.paths.stopped.exists():
             lg.info("not starting: stopped on purpose (the marker %s; `start` removes it)", self.paths.stopped.name)
             self.refusal = ("stopped",)
@@ -2095,6 +2121,7 @@ class Service:
         srv.route("POST", "/api/picks/pin", self._api_picks_pin, CHANGE)
         srv.route("POST", "/api/contracts/dismiss", self._api_contracts_dismiss, CHANGE)    # stage FW5
         srv.route("POST", "/api/dismiss", self._api_dismiss, CHANGE)          # plan DX §5.4: a box's x
+        srv.route("POST", "/api/ffb", self._api_ffb, CHANGE)                  # plan T693 stage B3b-1: one setting
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # stage FW3
@@ -2522,6 +2549,48 @@ class Service:
                          "page": {"orientation": self.page_orientation, "controls": self.page_controls}}
         return self._locked_change(do)
 
+    def _api_ffb(self, req):
+        """POST /api/ffb, {"key": "<name>", "value": <value>} (plan T693 stage B3b-1; dashboard/STATE.md,
+        "Force feedback"): `enabled` and `<effect>.on` take "on" or "off", `master` and `<effect>.strength` a
+        whole number 0 to 100, and an effect must be one the block in force lists. The change is written by
+        the force feedback service's own `set` (`ffblib.Writer`), its arguments from `ffblib.parse_change`
+        alone, its script and folder from the service's making. On a write both files are read again at
+        once and the answer carries the new block; nothing is set from the request itself."""
+        try:
+            body = body_fields(req.json, ("key", "value"))
+            name, set_key, set_value = ffblib.parse_change(body["key"], body["value"])
+        except (BadRequest, ValueError) as e:
+            return 400, {"error": str(e)}
+        shown = body["value"]
+
+        def do(now):
+            if self.mode != "live":
+                return 409, {"error": ffblib.REPLAY_ERROR}
+            if self._ffb_writer is None or not ffblib.installed(self._ffb_folder):
+                return 409, {"error": ffblib.NOT_INSTALLED_ERROR}
+            current = self._ffb_block
+            if current is None:                    # installed since the last look: look now
+                current = self._ffb_read()[2]
+            if name is not None and name not in [e.get("name") for e in (current or {}).get("effects") or ()]:
+                return 400, {"error": "the force feedback service lists no effect %r" % name}
+            if ffblib.read_settings(self._ffb_folder)[0] == "invalid":
+                return 409, {"error": ffblib.INVALID_ERROR}
+            got = self._ffb_writer.set(set_key, set_value)
+            if got == "invalid" and ffblib.read_settings(self._ffb_folder)[0] != "invalid":
+                got = "failed"                       # exit 1 on a file that reads valid: the script itself failed
+            self.log.info("force feedback: %s set to %s: %s", set_key, shown, got)
+            if got == "invalid":
+                return 409, {"error": ffblib.INVALID_ERROR}
+            if got == "refused":
+                return 409, {"error": ffblib.REFUSED_ERROR}
+            if got != "ok":
+                return 503, {"error": ffblib.FAILED_ERROR}
+            self._ffb_gen += 1
+            _, look, block, status = self._ffb_read()
+            self._ffb_set(look, block, status)
+            return 200, {"ok": True, "ffb": block}
+        return self._locked_change(do)
+
     def _write_setting(self, key, value):
         """Set `key` to `value` in config.json (under the lock): True when the file was written,
         False when it held that value already (compared after parsing: "#0000FF" holds 0,0,255),
@@ -2740,6 +2809,7 @@ class Service:
             "record": self._rec_status(),              # stage R3: the switch and counts, never a recorded value
             "frames": self._fr_status(),               # T619 stage F3: the switch and the capture's state
             "stats": self._st_status(),                # T658 stage S2: the switch and the sampler's figures
+            "ffb": dict(self._ffb_look),              # plan T693 stage B3b-1: what was read, in words
         }))
 
     # ------------------------------------------------------------------ the actions list
@@ -4851,6 +4921,8 @@ class Service:
             wait = min(wait, max(0.05, due - mono))
         if self.riginput is not None and self.riginput.pending():
             wait = min(wait, RIG_PRESS_WAIT_SECONDS)   # stage M2: a press is taken by a turn this soon
+        if self._ffb_look.get("installed"):           # plan T693 stage B3b-1: the force feedback look
+            wait = min(wait, max(0.05, self._ffb_next - mono))
         wait = self._rec_wait(wait, mono)              # stage R3: a turn a second while a recording is asked for
         # The server is looked at every turn: at least every SERVER_CHECK_SECONDS.
         return min(wait, s["process_check_seconds"], config.SERVER_CHECK_SECONDS)
@@ -5063,6 +5135,8 @@ class Service:
             busy = True                                # stage FW5: the same for the ledger's hints
         if self._refresh_gamepad():
             busy = True                                # T630: the next turn builds with the new reading
+        if self._refresh_ffb():
+            busy = True                                # plan T693 stage B3b-1: the next turn sends the new block
         return busy
 
     def _refresh_gamepad(self):
@@ -5090,6 +5164,45 @@ class Service:
             changed = self.board_hints.get("gamepad") != reading
             self.board_hints["gamepad"] = reading
         return changed
+
+    def _refresh_ffb(self):
+        """Plan T693 stage B3b-1: `service.ffb` (scdash/ffb.py), looked at every ffblib.LOOK_SECONDS while the
+        force feedback service is installed (its `lock` exists), else one stat of `lock` every
+        process_check_seconds. The files are read outside the lock on the loop's own thread, the block set
+        under it. True when the block changed: it carries no age and no time, so a message goes out only
+        when a word or a value changes. A look begun before a change from the page is dropped: that
+        change set a newer block. Nothing in a replay, nor under the tests' fence unless a test names a
+        folder."""
+        if self._ffb_folder is None:
+            return False
+        mono = self.mono()
+        if mono < self._ffb_next:
+            return False
+        gen = self._ffb_gen
+        now_installed, look, block, status = self._ffb_read()
+        self._ffb_next = mono + (ffblib.LOOK_SECONDS if now_installed else self.settings["process_check_seconds"])
+        with self._lock:
+            if gen != self._ffb_gen:
+                return False
+            return self._ffb_set(look, block, status)
+
+    def _ffb_read(self):
+        """(installed, status.ffb, service.ffb, the status in use): one look at the force feedback folder."""
+        if not ffblib.installed(self._ffb_folder):
+            return False, ffblib.look_words(False, None, None, None), None, None
+        status, status_word = ffblib.status_look(self._ffb_folder, self._ffb_wall(), self._ffb_last)
+        word, named = ffblib.read_settings(self._ffb_folder)
+        return (True, ffblib.look_words(True, status, status_word, word),
+                ffblib.block(True, status, word, named), status)
+
+    def _ffb_set(self, look, block, status):
+        """Under the lock: a look's results kept; True (and the turn dirty) when the block changed."""
+        self._ffb_look, self._ffb_last = look, status
+        if block == self._ffb_block:
+            return False
+        self._ffb_block = block
+        self._dirty = True
+        return True
 
     def _refresh_last_seen(self):
         """PLAN T277 §4.3: work out the place suggestion (`board_hints["last_seen"]`) at the
@@ -5936,6 +6049,7 @@ class Service:
                "replay": self._replay_block(), "terminal": bool(self.term_on),   # the switch in force (S4)
                "frames": self._fr_block(),              # T619 stage F3: the switch and the pop-up's state words
                "stats": self._st_block(),               # T658 stage S2: the switch; S5: the limits' rows
+               "ffb": self._ffb_block,                  # plan T693 stage B3b-1: None when not installed
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation,    # with `controls` (plan DX §5.7)
                         "controls": self.page_controls}}
