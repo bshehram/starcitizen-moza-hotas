@@ -62,15 +62,20 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   (no "leftt"), and two closing lines are worded for either part. Not yet reviewed again.
 - **The hands-off `offset` step (plan §13.23, stage G-O, T776, Dec 14): built and tested on the fakes
   only, never run on the base; reviewed (T777: pass after fixes), and its fix round (T778, plan
-  §13.23.13) built on the fakes, not yet on `main`.** A raw spring whose center is moved to the end of
+  §13.23.13) on `main` as `342a460`.** A raw spring whose center is moved to the end of
   the travel (`BenchBase.spring_raw`'s `center`, the raw `centerPointOffset`, refused past
   `moza.BENCH_CENTER_MAX` 32,767; the service's `_condition` keeps 0) is read as a push, through the
   same run's constant pushes (BENCH.md, "The steps"). Since T778: R138's stop "late" (a stick further
   out after a play's window than its own peak there by `MOVED`, held from each window's end to the
   next send, `stop_all` at once), R139's tests (a reading that shows 2/3 of the pull, or none), a test
   each for the rulings the review found untested, and `why` words for a record with a side missing,
-  doubled or none. Open: onset lags R138 does not cover (about 0.28 s, and 1 s or more, on the fake;
-  BENCH.md), an Architect's (plan §13.23.14). Its run is K7a, the lead's, before K7.
+  doubled or none. Since T779 (plan §13.23.14, R140 to R145; built on the fakes, not yet on `main`,
+  not reviewed): no level is raised on silence. `offset_kind` decides every spring level before its
+  send (kind 1 safe by `offset_bound`'s envelope, 2 raised on a clean sighting, 3 under one); phase
+  A climbs at raw saturation 200, then echo nulls, phase C (raw 300 to 7,209), the new phase K (the
+  coefficient's line, `ask_per_c`) and phase B (raw 50 to 140); a quiet check before every send and
+  `stop_all` after every window; "late" names a `where`. The lag grid (onsets 0 to 5 s) is in
+  BENCH.md. Its run is K7a, the lead's, before K7.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -218,7 +223,7 @@ personal is written in any of them.
    faults; T772 fixed them (plan §13.22.15, on `main` as 4823e55). The user then chose (about
    7:50 AM, plan §13.23) a hands-off `offset` step first (a spring whose center is moved to the
    end of the travel; stage G-O, built by T776 on the fakes, reviewed by T777, its fix
-   round T778 with the onset lags R138 leaves open for an Architect), its run K7a, then K7
+   round T778, and T779's re-cut of its ladder for any onset lag, plan §13.23.14), its run K7a, then K7
    with the user, then stage G-B (R137:
    `grip`'s unit equals `offset`'s), and G-C only if `coef` reads "linear" and plan §13.22.9's second
    row holds.
