@@ -121,15 +121,16 @@ PERIOD_RAW_PER_MS = 1
 # THE RAW CEILINGS (plan section 4.5 U2, section 4.7 W3, R2's raw half), one per field, each the
 # largest raw value of that field ever handed to the DLL, in size, checked on the integer that would
 # be sent, after the conversion and before any DLL call; none follows FULL_SCALE.
-# RAW_CEILING is a `magnitude`'s alone: the raw value of limits.HARD_CAP_PCT, at most 10 above what
-# the cap converts to (25 % of 32767 is 8,191.75), written as a literal. It is changed only together
-# with HARD_CAP_PCT, on the user's word (8192 since the user's answer to N2, Dec 13, about 3:56 PM:
-# 25 % of full torque, about 7 N at the grip by plan 4.7's estimate); a test pins the two together,
-# so either one raised alone raises nothing.
+# RAW_CEILING is a `magnitude`'s alone: the raw value of limits.HARD_CAP_PCT, from 0 to 10 above what
+# the cap converts to (75 % of 32767 is 24,575.25, sent as 24,575), written as a literal. It is
+# changed only together with HARD_CAP_PCT, on the user's word (8192 at 25 % of full torque from the
+# user's answer to N2, Dec 13, about 3:56 PM; 24576 at 75 % since about 6:28 PM); a test pins the two
+# together, so either one raised alone raises nothing.
 RAW_CEILING = 24576     # 75 % of full torque, the user's "full hard raw 24,576" (Dec 13, about 6:28 PM; 26214
 # at 80 % minutes before, 24576 from about 6:12 PM, 8192 at 25 % before)
 # A saturation's raw limit in size (plan 4.7 W3): unchanged at 2500 because a saturation's unit is not
-# measured (if it is 10000, raw 2,500 is already a quarter of full torque).
+# measured (if it is 10000, raw 2,500 is already a quarter of full torque). limits.SPRING_CAP_PCT
+# (25.0) is the most it lets through at that unit; a test pins the two together.
 SATURATION_CEILING = 2500
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000

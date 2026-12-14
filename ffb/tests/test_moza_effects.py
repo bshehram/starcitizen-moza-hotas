@@ -3,7 +3,8 @@ against a stand-in DLL object. No test loads the real DLL or reaches a device.
 
 moza.py ships with the units of plan sections 4.5 and 4.7 (a magnitude's 100 % is raw 32767,
 measured; a coefficient's and a saturation's 1 % is 100 raw units; a period in ms), the raw ceilings
-of the user's cap (a magnitude 8,192, a saturation 2,500, a coefficient 10,000) and UNITS_CONFIRMED
+of the user's cap (a magnitude 24,576 at the cap of 75 %, a saturation 2,500, a coefficient 10,000;
+tests that send 25 % or pin raw 8,192 are about the conversion, not the cap) and UNITS_CONFIRMED
 None. The tests of the field mapping set UNITS_CONFIRMED to a made-up record at the present full
 scale and ceiling (`Effects.units`) so that MozaBase sends; `Gate` tests the gate itself."""
 import ctypes
@@ -89,10 +90,68 @@ def record(stamp="test-stamp", **change):
 
 
 def ceilings_agree():
-    """Plan 4.7 L: the cap, the spring's share and the magnitude's raw ceiling move together."""
-    cap = limits.HARD_CAP_PCT
-    return (limits.SPRING_CAP_PCT == round(0.4 * cap, 1)
-            and 0 <= moza.RAW_CEILING - int(round(cap / 100.0 * 32767)) <= 10)
+    """Plan 4.7 L and R2's last line (plan 4.11): the magnitude's raw ceiling is from 0 to 10 above
+    what the cap converts to, and the spring cap is at most the cap and the most the saturation
+    ceiling lets through (0.1 more is refused). W4's "40 % of the cap" is superseded: 25.0 on the
+    user's word (Dec 13, about 6:21 PM)."""
+    cap, spring = limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT
+    if not 0 <= moza.RAW_CEILING - int(round(cap / 100.0 * 32767)) <= 10 or spring > cap:
+        return False
+    try:
+        if moza.raw("saturation", spring) > moza.SATURATION_CEILING:
+            return False
+    except base.Refused:
+        return False
+    try:
+        moza.raw("saturation", spring + 0.1)
+    except base.Refused:
+        return True
+    return False
+
+
+def torque_reads(text):
+    """[(the enclosing function, line, how)] of every torque read in a module's code (docstrings and
+    comments do not count): a call of `torque` or `x.torque`, or a getattr of "torque"."""
+    import ast
+    found = []
+
+    def walk(node, fn):
+        for child in ast.iter_child_nodes(node):
+            inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else fn
+            if isinstance(child, ast.Call):
+                f = child.func
+                if (isinstance(f, ast.Attribute) and f.attr == "torque") or \
+                        (isinstance(f, ast.Name) and f.id == "torque"):
+                    found.append((fn, child.lineno, "call"))
+                elif isinstance(f, ast.Name) and f.id == "getattr" and len(child.args) >= 2 and \
+                        isinstance(child.args[1], ast.Constant) and child.args[1].value == "torque":
+                    found.append((fn, child.lineno, "getattr"))
+            walk(child, inner)
+    walk(ast.parse(text), None)
+    return found
+
+
+def trace_gated_calls(text, method):
+    """For each call of `self.<method>(...)` in the module: True when an enclosing `if` tests both
+    `self.trace` and "active" (R60), else False."""
+    import ast
+    out = []
+
+    def walk(node, tests):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and \
+                node.func.attr == method:
+            out.append(any("self.trace" in s and "'active'" in s.replace('"', "'") for s in tests))
+        if isinstance(node, ast.If):
+            walk(node.test, tests)
+            for n in node.body:
+                walk(n, tests + [ast.unparse(node.test)])
+            for n in node.orelse:
+                walk(n, tests)
+            return
+        for child in ast.iter_child_nodes(node):
+            walk(child, tests)
+    walk(ast.parse(text), [])
+    return out
 
 
 class Effects(Temp):
@@ -130,24 +189,35 @@ class Shipped(Effects):
     def test_moza_ships_with_the_plans_units_ceiling_and_gate(self):
         self.assertEqual(moza.FULL_SCALE, PLAN_SCALE)
         self.assertEqual(moza.PERIOD_RAW_PER_MS, 1)
-        self.assertEqual(moza.RAW_CEILING, 8192)              # the user's N2: 25 % of 32767
+        self.assertEqual(moza.RAW_CEILING, 24576)     # the user's "full hard raw 24,576" (Dec 13, 6:28 PM)
         self.assertEqual(moza.SATURATION_CEILING, 2500)
         self.assertEqual(moza.COEFFICIENT_CEILING, 10000)
         self.assertEqual((moza.FULL_TORQUE, moza.TORQUE_RANGE), (0.8192, 1.694))
-        self.assertEqual((limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT), (25.0, 10.0))
+        self.assertEqual((limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT), (75.0, 25.0))
 
     def test_L_the_cap_the_spring_cap_and_the_raw_ceiling_agree(self):
         self.assertTrue(ceilings_agree())
-        cap = limits.HARD_CAP_PCT
-        self.assertEqual(moza.raw("magnitude", cap), moza.RAW_CEILING)
-        self.assertEqual(moza.raw("magnitude", -cap), -moza.RAW_CEILING)
+        cap, spring = limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT
+        top = moza.raw("magnitude", cap)                       # 75 % is raw 24,575, the ceiling 24,576
+        self.assertTrue(0 <= moza.RAW_CEILING - top <= 10, (top, moza.RAW_CEILING))
+        self.assertEqual(moza.raw("magnitude", -cap), -top)
         with self.assertRaises(base.Refused):
             moza.raw("magnitude", cap + 0.1)
-        for name, value in (("HARD_CAP_PCT", cap + 5), ("SPRING_CAP_PCT", 12.0)):
+        self.assertLessEqual(spring, cap)
+        self.assertLessEqual(moza.raw("saturation", spring), moza.SATURATION_CEILING)
+        with self.assertRaises(base.Refused):
+            moza.raw("saturation", spring + 0.1)               # the most the ceiling lets through
+        for name, value in (("HARD_CAP_PCT", cap + 5), ("SPRING_CAP_PCT", spring + 0.1),
+                            ("SPRING_CAP_PCT", spring + 5)):
             with mock.patch.object(limits, name, value):
-                self.assertFalse(ceilings_agree(), name)       # either one raised alone
+                self.assertFalse(ceilings_agree(), (name, value))   # either one raised alone
+        with mock.patch.object(limits, "SPRING_CAP_PCT", spring - 1):
+            self.assertFalse(ceilings_agree())                 # under the most it lets through
         with mock.patch.object(moza, "RAW_CEILING", moza.RAW_CEILING + 11):
             self.assertFalse(ceilings_agree())
+        with mock.patch.object(limits, "HARD_CAP_PCT", spring - 1), \
+                mock.patch.object(moza, "RAW_CEILING", int(round((spring - 1) / 100.0 * 32767))):
+            self.assertFalse(ceilings_agree())                 # the spring cap above the cap
 
     def test_P10_the_cap_raised_alone_raises_no_force(self):
         cap = limits.HARD_CAP_PCT + 5
@@ -216,28 +286,40 @@ class RawCeiling(Effects):
     coefficient), whatever FULL_SCALE holds."""
 
     def test_the_cap_arrives_as_the_raw_ceiling(self):
+        # The cap arrives from 0 to 10 under the raw ceiling (75 % is raw 24,575, the ceiling 24,576),
+        # the spring cap as the saturation ceiling itself.
+        cap, spring = limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT
+        top = int(round(cap / 100.0 * 32767))
+        self.assertTrue(0 <= moza.RAW_CEILING - top <= 10)
         b = self.opened(moza.BenchBase)
-        b.periodic(1, "sine", "y", 25.0, 25, 200)
-        b.constant(2, "x", -25.0, 300)
-        b.spring(7, "y", 100, 25.0, 500)
+        b.periodic(1, "sine", "y", cap, 25, 200)
+        b.constant(2, "x", -cap, 300)
+        b.spring(7, "y", 100, spring, 500)
         sent = {s[0]: s[1] for s in self.lib.sent}
-        self.assertEqual(sent[606][1], 8192)
-        self.assertEqual(sent[604][1], -8192)
+        self.assertEqual(sent[606][1], top)
+        self.assertEqual(sent[604][1], -top)
         self.assertEqual(sent[607][3:7], [10000, 10000, 2500, 2500])
 
     def test_a_larger_magnitude_scale_cannot_raise_the_force(self):
+        # With a full scale of 65535 the raw ceiling is reached at half the cap's percent: the largest
+        # percent whose raw value is still inside it (37.5 % at 24,576: raw 24,576), and 0.1 above it.
+        edge = math.floor(moza.RAW_CEILING / 65535.0 * 1000) / 10.0
+        cap = limits.HARD_CAP_PCT
+        self.assertLess(edge + 0.1, cap)            # refused by the raw ceiling, not by the cap
         with mock.patch.dict(moza.FULL_SCALE, {"magnitude": 65535}):
             b = self.opened(moza.BenchBase)
-            for pct in (25.0, 12.6):                # raw 16,384 and 8,257
+            for pct in (cap, round(edge + 0.1, 1)):     # raw 49,151 and 24,641 at the cap of 75
                 self.assert_refused(lambda: b.periodic(1, "sine", "y", pct, 25, 200))
                 self.assert_refused(lambda: b.constant(2, "y", pct, 300))
                 self.assert_refused(lambda: b.constant(2, "y", -pct, 300))
             self.assertEqual(self.lib.sent, [])
-            b.periodic(1, "sine", "y", 12.5, 25, 200)
-            b.constant(2, "y", -12.5, 300)
+            b.periodic(1, "sine", "y", edge, 25, 200)
+            b.constant(2, "y", -edge, 300)
             sent = {s[0]: s[1] for s in self.lib.sent}
-            self.assertEqual(sent[606][1], 8192)
-            self.assertEqual(sent[604][1], -8192)
+            expected = int(round(edge / 100.0 * 65535))
+            self.assertLessEqual(expected, moza.RAW_CEILING)
+            self.assertEqual(sent[606][1], expected)
+            self.assertEqual(sent[604][1], -expected)
 
     def test_a_saturation_scale_of_32767_cannot_raise_the_force(self):
         with mock.patch.dict(moza.FULL_SCALE, {"saturation": 32767}):
@@ -349,9 +431,29 @@ class Torque(Effects):
                                       "Moza_DeviceParameterFetchSync"})
         self.assertEqual(self.lib.sent, [])
 
-    def test_the_service_never_reads_it(self):
-        for name in ("service.py", "governor.py", "sources.py", "effects.py", "base.py"):
+    def test_the_service_reads_it_only_through_the_governor_under_trace(self):
+        # Plan 13 R60 (the lead's ruling, Dec 13): the service reads the torque only with --trace,
+        # while active, through Governor.torque(); nothing else of the service reads it.
+        reads = {name: torque_reads((tl.PACKAGE / name).read_text(encoding="utf-8"))
+                 for name in ("service.py", "governor.py", "sources.py", "effects.py", "base.py")}
+        for name in ("sources.py", "effects.py"):
             self.assertNotIn("torque(", (tl.PACKAGE / name).read_text(encoding="utf-8"), name)
+        self.assertEqual(reads["sources.py"] + reads["effects.py"] + reads["base.py"], [])
+        self.assertTrue(all(fn == "torque" for fn, _, _ in reads["governor.py"]), reads)
+        self.assertTrue(all(fn == "_read_torque" for fn, _, _ in reads["service.py"]), reads)
+        calls = trace_gated_calls((tl.PACKAGE / "service.py").read_text(encoding="utf-8"),
+                                  "_read_torque")
+        self.assertTrue(calls and all(calls), calls)    # every call under `self.trace` and "active"
+
+    def test_the_torque_rule_can_fail(self):
+        self.assertEqual(torque_reads("def f(b):\n    return b.torque()\n"), [("f", 2, "call")])
+        self.assertEqual(torque_reads("def g(b):\n    r = getattr(b, 'torque', None)\n"),
+                         [("g", 2, "getattr")])
+        self.assertEqual(torque_reads('def torque(self):\n    """b.torque() in words"""\n'), [])
+        self.assertEqual(trace_gated_calls("def t(self):\n    if self.trace:\n        self.r(1)\n"
+                                           "    self.r(2)\n", "r"), [False, False])
+        self.assertEqual(trace_gated_calls("def t(self):\n    if self.trace and s == 'active':\n"
+                                           "        self.r(1)\n", "r"), [True])
 
     def test_not_listed_is_a_fault(self):
         self.lib = CommandLib(extra={})
@@ -374,17 +476,23 @@ class Refusals(Effects):
 
     def test_R2_magnitude_and_saturation(self):
         b = self.opened(moza.BenchBase)
-        for bad in (25.01, math.nan, math.inf, -1, "5", None, True):
+        cap, spring = limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT
+        for bad in (cap + 0.01, math.nan, math.inf, -1, "5", None, True):
             self.assert_refused(lambda: b.periodic(1, "sine", "y", bad, 25, 200))
             self.assert_refused(lambda: b.spring(7, "y", 50, bad, 500))
             self.assert_refused(lambda: b.damper(7, "y", 50, bad, 500))
             if bad != -1:
                 self.assert_refused(lambda: b.constant(2, "y", bad, 300))
-        self.assert_refused(lambda: b.constant(2, "y", -25.01, 300))
+        for bad in (spring + 0.01, cap):                   # a saturation: over its raw ceiling
+            self.assert_refused(lambda: b.spring(7, "y", 50, bad, 500))
+            self.assert_refused(lambda: b.damper(7, "y", 50, bad, 500))
+        self.assert_refused(lambda: b.constant(2, "y", -(cap + 0.01), 300))
         self.assert_refused(lambda: b.constant(2, "y", -math.inf, 300))
-        b.periodic(1, "sine", "y", 25.0, 25, 200)          # the cap itself passes
-        b.constant(2, "y", -25.0, 300)
-        self.assertTrue(self.lib.sent)
+        self.assertEqual(self.lib.sent, [])
+        b.periodic(1, "sine", "y", cap, 25, 200)           # the cap itself passes
+        b.constant(2, "y", -cap, 300)
+        b.spring(7, "y", 50, spring, 500)                  # and the spring cap as a saturation
+        self.assertLessEqual({604, 606, 607}, {s[0] for s in self.lib.sent})
 
     def test_R3_duration(self):
         b = self.opened(moza.BenchBase)
@@ -397,7 +505,7 @@ class Refusals(Effects):
     def test_slot_axis_wave_period_coefficient(self):
         b = self.opened(moza.BenchBase)
         self.assert_refused(lambda: b.periodic(0, "sine", "y", 5, 25, 200))
-        self.assert_refused(lambda: b.periodic(9, "sine", "y", 5, 25, 200))
+        self.assert_refused(lambda: b.periodic(max(limits.SLOTS) + 1, "sine", "y", 5, 25, 200))
         self.assert_refused(lambda: b.periodic(1, "sine", "z", 5, 25, 200))
         self.assert_refused(lambda: b.periodic(1, "triangle", "y", 5, 25, 200))
         self.assert_refused(lambda: b.periodic(1, "sine", "y", 5, 9, 200))
@@ -406,7 +514,7 @@ class Refusals(Effects):
         self.assert_refused(lambda: b.spring(7, "y", -1, 10, 500))
         self.assert_refused(lambda: b.damper(3, "y", 101, 10, 500))
         self.assert_refused(lambda: b.constant(2, "z", 5, 300))
-        self.assert_refused(lambda: b.stop(9))
+        self.assert_refused(lambda: b.stop(max(limits.SLOTS) + 1))
 
     def test_only_the_effect_commands_can_be_sent(self):
         b = self.opened()
