@@ -67,7 +67,8 @@ class Flight:
         for line in self.snaps:
             if a <= line["t"] - T0 < b:
                 for k, v in values.items():
-                    if k in ("rig", "fire_mode", "load", "q", "state", "knob", "tools"):
+                    if k in ("rig", "fire_mode", "load", "q", "state", "knob", "tools", "tunnel",
+                             "tunnel_g", "rush"):
                         line[k] = v
                     else:
                         line["inputs"][k] = v
@@ -175,7 +176,11 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("Not judged: thrust, boost kick, gunfire, hit, missile launch, missile "
                       "warning, buffet, quantum spool, quantum exit, stiffness, engines on, "
-                      "engines off, laser, module, tool mode, jettison, beam, tractor.", text)
+                      "engines off, laser, module, tool mode, jettison, beam, tractor, tunnel "
+                      "entry, tunnel bed, tunnel exit, proximity, proximity major, ground rush, "
+                      "autopilot, shields up, shields down, to nav, to scm, power on, air edge, "
+                      "liftoff, boost ready, ping, lights, night vision, fuel quarter, fuel "
+                      "tenth.", text)
         row = [ln for ln in text.splitlines() if ln.startswith("gear ")][0].split()
         self.assertEqual(row[1:6], ["1", "1", "0", "0", "0"])
 
@@ -484,6 +489,343 @@ class MiningAndSalvage(unittest.TestCase):
         self.assertEqual([x[:4] for x in self.findings(text)], [["+6.000", "s", "missing", "tractor"]])
         f.play(6.03, "tractor", "tractor throw", 160)
         self.assertEqual(self.read(f)[0], 0)
+
+
+WIDE_INPUTS = {"esp": True, "g_safe": True, "warn_prox": "NOMINAL", "warn_shld": "NOMINAL",
+               "power_powerplants": True, "power_shields": True, "power_sensors": True,
+               "lights_on": False, "lamp": False, "boost_reserves": 1.0, "fuel_hydrogen": 0.9}
+
+
+def wide(f):
+    """A made flight with section 13.16.6's fields: the eleven Inputs fields, quiet, and the
+    trace's `tunnel`, `tunnel_g` and `rush` beside `load`."""
+    for line in f.snaps:
+        line["inputs"].update(WIDE_INPUTS)
+        line.update({"tunnel": False, "tunnel_g": None, "rush": False})
+    return f
+
+
+def dropped(f, s, effect, why):
+    f.play(s, effect, why + " (dropped)", None)
+    f.log[-1].update(sent=False, magnitude=None)
+    return f
+
+
+TUNNEL = (20.5, 44.125)          # wider_flight's tunnel: opened by 203.94 G, closed by the speed
+
+
+def wider_flight():
+    """Section 13.16.4's cues each lit once and played 30 ms later, a tunnel and a ground-rush
+    spell, every value invented. At 1.0 s the power plant and the headlights change in one
+    snapshot: `power on` plays and `lights` is dropped by the chooser (logged "sent": false)."""
+    f = wide(Flight(seconds=50.0))
+    f.at(0.5, 1.0, power_powerplants=False).at(1.0, 50.0, lights_on=True)
+    f.play(1.03, "power", "power on", 450)
+    dropped(f, 1.03, "switch", "lights")
+    f.at(3.0, 3.5, warn_prox="MINOR_ON").play(3.03, "proximity", "proximity", 30)
+    f.at(5.0, 5.5, warn_prox="MAJOR_ON").play(5.03, "proximity", "proximity major", 50)
+    f.at(6.0, 7.0, warn_shld="MAJOR_ON")
+    f.play(6.03, "shields", "shields down", 240).play(7.03, "shields", "shields up", 100)
+    f.at(8.0, 9.0, master="NAV").play(8.03, "master_mode", "to nav", 180)
+    f.play(9.03, "master_mode", "to scm", 100)
+    f.at(10.0, 14.0, atmospheric_density=1.2)
+    f.play(10.03, "air_edge", "air edge", 90).play(14.03, "air_edge", "air edge", 90)
+    f.at(11.0, 12.0, boost_reserves=0.3).play(12.03, "boost_ready", "boost ready", 40)
+    f.at(12.5, 13.0, landed=True).play(13.03, "liftoff", "liftoff", 80)
+    f.press(15.0, 20).rig_at(15.0, 15.5, ab6_held=[20]).play(15.53, "ping", "ping", 400)
+    f.at(16.0, 50.0, lamp=True).play(16.03, "switch", "night vision", 20)
+    f.at(16.5, 17.0, fuel_hydrogen=0.26).at(17.0, 17.5, fuel_hydrogen=0.24)
+    f.at(17.5, 18.0, fuel_hydrogen=0.12).at(18.0, 50.0, fuel_hydrogen=0.09)
+    f.play(17.03, "fuel", "fuel quarter", 400).play(18.03, "fuel", "fuel tenth", 400)
+    f.at(19.0, 19.5, esp=False, g_safe=False).play(19.03, "autopilot", "autopilot", 240)
+    # the tunnel: NAV from 20.0; 203.94 G at 20.5; the speed settles 2 snapshots later and stands
+    # until 44.0; G 30 inside (the bed from 21.0); the trace's own tunnel_g 10, then 20 from 30.0
+    f.at(20.0, 50.0, master="NAV").play(20.03, "master_mode", "to nav", 180)
+    f.at(20.5, 20.5625, g_force=203.94, speed_mps=140.0).at(20.5625, 20.625, speed_mps=150.0)
+    f.at(20.5625, 44.0, g_force=30.0).at(20.625, 44.0, speed_mps=166.2)
+    f.at(44.0, 50.0, speed_mps=200.0)
+    f.at(20.5, 44.125, tunnel=True, load=0.8)          # thrust and stiffness not wanted inside
+    f.at(21.0, 30.0, tunnel_g=10.0).at(30.0, 44.125, tunnel_g=20.0)
+    f.play(20.53, "tunnel", "tunnel entry", 240)
+    f.play(21.03, "tunnel", "tunnel", 500).play(44.155, "tunnel", "tunnel exit", 150)
+    f.end(44.155, "tunnel")
+
+    def x(t):                       # the stick: 0.4 % on x inside the bed, 0.1 % before it
+        wiggle = 0.002 if 21.0 <= t < 44.125 else 0.0005
+        return 0.5 + (wiggle if round(t / 0.05) % 2 else -wiggle), 0.5
+    f.stick(15.5, 45.0, x)
+    # the ground rush: 21 m at 20 m/s down, then 18 m at 22, then 30 m at 9 (clear 0.3 s later)
+    f.at(46.0, 46.5, radar_altitude_m=21.0, vertical_speed_mps=-20.0)
+    f.at(46.5, 47.0, radar_altitude_m=18.0, vertical_speed_mps=-22.0)
+    f.at(47.0, 48.0, radar_altitude_m=30.0, vertical_speed_mps=-9.0)
+    f.at(46.0, 47.3125, rush=True)
+    f.play(46.03, "ground_rush", "ground rush", 500).end(47.34, "ground_rush")
+    return f
+
+
+class WiderSet(unittest.TestCase):
+    """Stage E7c (RW8): section 13.16.4's thirteen found again from the trace's own inputs and
+    presses, paired with the effect log's plays within 150 ms, a dropped cue counted apart."""
+    setUp, tearDown = FlightTests.setUp, FlightTests.tearDown
+    read, findings = FlightTests.read, FlightTests.findings
+
+    def rows(self, text):
+        return {ln.split()[0]: ln.split()[1:7] for ln in text.splitlines()
+                if ln.split() and ln.split()[0] in flight.WIDER}
+
+    def test_RW8_a_clean_flight_with_one_dropped_cue_exits_0_and_counts_the_drop(self):
+        code, text = self.read(wider_flight())
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.rows(text), {      # plays, signals, missing, false, excused, dropped
+            "tunnel": ["3", "3", "0", "0", "0", "0"], "proximity": ["2", "2", "0", "0", "0", "0"],
+            "ground_rush": ["1", "1", "0", "0", "0", "0"],
+            "autopilot": ["1", "1", "0", "0", "0", "0"], "shields": ["2", "2", "0", "0", "0", "0"],
+            "master_mode": ["3", "3", "0", "0", "0", "0"], "power": ["1", "1", "0", "0", "0", "0"],
+            "air_edge": ["2", "2", "0", "0", "0", "0"], "liftoff": ["1", "1", "0", "0", "0", "0"],
+            "boost_ready": ["1", "1", "0", "0", "0", "0"], "ping": ["1", "1", "0", "0", "0", "0"],
+            "switch": ["1", "2", "0", "0", "0", "1"], "fuel": ["2", "2", "0", "0", "0", "0"]})
+        self.assertIn("Dropped by the effects' chooser and logged, so answered (section 13.16.5): "
+                      "lights at +1.000 s.", text)
+        self.assertIn('1 cue the effects dropped ("sent": false) left out, not plays', text)
+        self.assertNotIn("answered no signal", text)
+        self.assertNotIn("not judged", text.split("Not judged")[0].split("\ntunnel ")[1])
+
+    def test_RW8_a_missing_tunnel_exit_and_a_proximity_with_no_lighting_exit_1_named(self):
+        f = wider_flight()
+        f.log = [o for o in f.log if o["why"] != "tunnel exit"]
+        f.play(30.0, "proximity", "proximity", 30)
+        code, text = self.read(f)
+        self.assertEqual(code, 1, text)
+        self.assertEqual([x[:5] for x in self.findings(text)],
+                         [["+30.000", "s", "false", "proximity", "no"],
+                          ["+44.125", "s", "missing", "tunnel", "exit"]])
+
+    def test_the_figures_of_the_tunnel_and_the_ground_rush_worked_out_by_hand(self):
+        code, text = self.read(wider_flight())
+        part = text.split("Tunnels and ground rush (section 13.16; evidence, no pass mark):\n")[1]
+        # tunnel_g: the trace's own, 144 lines at 10 (21.0 to 30.0) and 226 at 20; the bed's size
+        # 70 x (g - 5) / 40: 8.75 and 26.25
+        self.assertEqual(part.split("\n\n")[0].splitlines(), [
+            "Tunnel at +20.500 s: 23.62 s, closed by the exit; the opening reading 203.9 G; 2 "
+            "snapshots (0.125 s) from it to the speed standing still",
+            "  tunnel_g: median 20.0, nine in ten 20.0, largest 20.0 (370); the bed's size: "
+            "median 26.2 %, nine in ten 26.2 %, largest 26.2 % (370)",
+            "  stick p-p inside: x 0.4 %, y 0.0 %; in the 5 s before: x 0.1 %, y 0.0 %",
+            "Ground rush at +46.000 s: 1.31 s; lowest radar altitude 18.0 m; largest sink "
+            "22.0 m/s"])
+        self.assertEqual(code, 0, text)
+        f = wider_flight().at(21.0, 25.0, tunnel_g=None)     # no own reading: the restated filter
+        snaps = flight.read_trace(f.write(self.data))[0]
+        keys = flight.read_trace(f.write(self.data))[2]
+        tun = flight.wider(snaps, keys).tunnels[0]
+        g = flight.tunnel_figures(snaps, [], tun)["g"]
+        self.assertAlmostEqual(g[2], 30.0 * (1 - 2.718281828 ** (-(25.0 - 20.5625) / 0.3)), 3)
+        self.assertEqual(g[3], 370)
+        self.assertEqual(flight._nine_in_ten(list(range(1, 11))), 9)
+        self.assertEqual(flight._nine_in_ten(list(range(1, 12))), 10)
+
+    def test_thrust_and_stiffness_are_expected_inside_a_tunnel_only_with_no_tunnel(self):
+        f = wider_flight()
+        f.play(20.53, "thrust", "thrust", 500).end(44.155, "thrust")
+        code, text = self.read(f)
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["false", "thrust"]])
+        f = wider_flight().at(20.5, 20.5625, g_force=100.0)    # under 150 G: no tunnel opens
+        code, text = self.read(f)
+        self.assertIn(["missing", "stiffness"], [x[2:4] for x in self.findings(text)])
+        self.assertIn(["missing", "thrust"], [x[2:4] for x in self.findings(text)])
+        self.assertIn(["false", "tunnel"], [x[2:4] for x in self.findings(text)])
+
+    def test_a_tunnel_under_20_s_closes_silently_and_one_in_scm_never_opens(self):
+        f = wide(Flight(seconds=10.0)).at(1.0, 10.0, master="NAV")
+        f.at(2.0, 2.0625, g_force=203.94).at(2.0, 6.0, speed_mps=166.2).at(6.0, 10.0, speed_mps=90.0)
+        f.play(1.03, "master_mode", "to nav", 180).play(2.03, "tunnel", "tunnel entry", 240)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertIn("closed silently, under 20 s", text)
+        f.play(6.155, "tunnel", "tunnel exit", 150)
+        code, text = self.read(f)
+        self.assertEqual([x[2:5] for x in self.findings(text)], [["false", "tunnel", "exit"]])
+        f = wide(Flight(seconds=10.0)).at(2.0, 2.0625, g_force=203.94)        # SCM: nothing
+        self.assertEqual(self.read(f)[0], 0)
+        self.assertNotIn("Tunnel at", self.read(f)[1])
+
+    def test_gunfire_is_not_expected_while_the_alarm_is_on(self):
+        # the trigger held in guns mode only while the alarm is on (46.0 to 47.3125): no gunfire
+        f = wider_flight().rig_at(46.0, 47.3125, ab6_held=[1]).at(45.0, 50.0, master="SCM")
+        f.play(45.03, "master_mode", "to scm", 100)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        # with the alarm off in settings, gunfire keeps its slot: due, and missing
+        (self.data / "settings.json").write_text(json.dumps(
+            {"effects": {"ground_rush": {"on": False, "strength": 100}}}), encoding="utf-8")
+        f.log = [o for o in f.log if o["effect"] != "ground_rush"]
+        code, text = self.read(f)
+        self.assertEqual([x[:4] for x in self.findings(text)],
+                         [["+46.000", "s", "missing", "gunfire"]])
+        # and a gunfire play inside the alarm is false
+        (self.data / "settings.json").unlink()
+        f = wider_flight().at(45.0, 50.0, master="SCM").play(45.03, "master_mode", "to scm", 100)
+        f.play(46.53, "gunfire", "gunfire", 500).end(47.0, "gunfire")
+        code, text = self.read(f)
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["false", "gunfire"]])
+
+    def test_a_cue_with_no_room_is_excused_and_a_stray_drop_is_noted(self):
+        f = wider_flight().at(9.0, 50.0, gear="DEPLOYING").play(8.99, "gear", "gear", 100)
+        f.log = [o for o in f.log if o["why"] != "to scm"]
+        dropped(f, 25.0, "proximity", "proximity")
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertIn("to scm no room at +9.000 s", text)
+        self.assertIn("1 of them answered no signal of their own within 150 ms", text)
+
+    def test_proximity_keeps_its_two_gaps_and_is_none_when_landed(self):
+        # a second minor inside 3 s is none; a major 1 s after a major is none, 2 s after is one
+        self.assertEqual(self._run({}), {})
+        self.assertEqual(self._run({
+            (2.0, 2.5): {"warn_prox": "MINOR_ON"}, (3.0, 3.5): {"warn_prox": "MINOR_ON"},
+            (4.0, 4.5): {"warn_prox": "MAJOR_ON"}, (5.0, 5.5): {"warn_prox": "MAJOR_FLASHING"},
+            (6.0, 6.5): {"warn_prox": "MAJOR_ON"},
+            (9.0, 9.5): {"warn_prox": "MINOR_ON"}, (8.5, 12.0): {"landed": True}}),
+            {"proximity": [2.0], "proximity major": [4.0, 6.0]})
+
+    def test_a_candidate_outside_the_gate_still_moves_its_gap(self):
+        # a minor lighting at 2.0 while the state is `ready` is no signal, but its rule's gap
+        # moves: the one at 3.0 (inside 3 s) is none either; the one at 6.0 is one
+        self.assertEqual(self._run({(2.0, 2.5): {"warn_prox": "MINOR_ON", "state": "ready"},
+                                    (3.0, 3.5): {"warn_prox": "MINOR_ON"},
+                                    (6.0, 6.5): {"warn_prox": "MINOR_ON"}}),
+                         {"proximity": [6.0]})
+
+    def test_the_kinds_axes_and_ranks_are_13_16_4s(self):
+        plan = {"tunnel entry": "y0", "tunnel bed": "x2", "tunnel exit": "y0", "proximity": "x0",
+                "proximity major": "x0", "ground rush": "y1", "autopilot": "y0",
+                "shields up": "x0", "shields down": "x0", "to nav": "y0", "to scm": "y0",
+                "power on": "y0", "air edge": "x0", "liftoff": "y0", "boost ready": "y0",
+                "ping": "x0", "lights": "y0", "night vision": "y0", "fuel quarter": "y0",
+                "fuel tenth": "y0"}
+        self.assertEqual({k.name: k.axis + str(k.rank) for k in flight.KINDS
+                          if k.effect in flight.WIDER}, plan)
+        # and the axis is what "no room" reads: a proximity under a hit (x) is excused
+        f = wider_flight().at(30.0, 31.0, warn_prox="MINOR_ON", warn_hit="MAJOR_ON")
+        f.play(29.99, "hit", "hit", 80)
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertIn("proximity no room at +30.000 s", text)
+
+    def test_boost_ready_needs_the_reserves_at_0_995_and_the_boost_off(self):
+        self.assertEqual(self._run({(2.0, 3.0): {"boost_reserves": 0.4},
+                                    (3.0, 5.0): {"boost_reserves": 0.95},
+                                    (5.0, 6.0): {"boost_reserves": 0.996, "boost_engaged": True},
+                                    (6.0, 12.0): {"boost_reserves": 0.996}}),
+                         {"boost ready": [6.0]})
+
+    def test_a_trace_from_before_section_13_16_is_not_judged_on_the_master_mode(self):
+        f = Flight().at(5.0, 20.0, master="NAV")        # E6's lines: `master`, no `tunnel` key
+        code, text = self.read(f)
+        self.assertEqual(code, 0, text)
+        self.assertIn("to nav (the trace has no tunnel)", text)
+
+    def _run(self, changes):
+        f = wide(Flight(seconds=12.0))
+        for (a, b), values in changes.items():
+            f.at(a, b, **values)
+        snaps, _st, keys, _c = flight.read_trace(f.write(self.data))
+        ev = flight.wider(snaps, keys).events
+        return {k: [round(t - T0, 4) for t, _d in v] for k, v in ev.items() if v}
+
+    def test_autopilot_master_mode_switch_ping_and_fuel_rules(self):
+        # autopilot: both fall together (fires); 2 snapshots apart (fires once); G-safe off 5 s
+        # first (nothing); power_engines false at the snapshot before (nothing); jump and gear up
+        self.assertEqual(self._run({(2.0, 2.5): {"esp": False, "g_safe": False},
+                                    (4.0, 4.5): {"g_safe": False}, (4.125, 4.5): {"esp": False}}),
+                         {"autopilot": [2.0, 4.125]})
+        self.assertEqual(self._run({(1.0, 7.0): {"g_safe": False}, (6.0, 7.0): {"esp": False},
+                                    (8.0, 8.5): {"esp": False, "g_safe": False, "jump": True},
+                                    (9.9375, 10.0): {"power_engines": False},
+                                    (10.0, 10.5): {"esp": False, "g_safe": False}}), {})
+        # master: a switch after over 1 s not known is no cue; inside 1 s of the last word it is
+        self.assertEqual(self._run({(2.0, 3.25): {"master": None}, (3.25, 6.0): {"master": "NAV"},
+                                    (6.0, 6.75): {"master": None},
+                                    (6.75, 12.0): {"master": "SCM"}}), {"to scm": [6.75]})
+        # switch: under 0.3 s apart the second is none; ping: a tap inside one line, sensors off
+        got = self._run({(2.0, 12.0): {"lights_on": True}, (2.25, 12.0): {"lamp": True},
+                         (3.0, 12.0): {"lights_on": False}})
+        self.assertEqual(got, {"lights": [2.0, 3.0]})
+        f = wide(Flight(seconds=6.0)).press(2.0, 20).press(4.0, 20).at(3.9, 6.0, power_sensors=False)
+        snaps, _st, keys, _c = flight.read_trace(f.write(self.data))
+        self.assertEqual([round(t - T0, 3) for t, _d in flight.wider(snaps, keys).events["ping"]],
+                         [2.0])
+        # fuel: a fall of 0.05 or more through a mark is none (a refuel's reading, a jump in it)
+        self.assertEqual(self._run({(2.0, 3.0): {"fuel_hydrogen": 0.27},
+                                    (3.0, 4.0): {"fuel_hydrogen": 0.2},
+                                    (4.0, 12.0): {"fuel_hydrogen": 0.1}}), {})
+
+
+class WiderAgreesWithEffects(unittest.TestCase):
+    """The restated rules against effects.py's own: random made snapshots through
+    `effects.wanted` (the cue chosen and the cues dropped, the tunnel open, the bed at 1 % or more,
+    the alarm on) and through `flight.wider` give the same, line for line. The ping, a rig stand-in
+    on the tick clock, is tested by hand above."""
+
+    def test_random_snapshots_give_the_same_cues_tunnel_bed_and_alarm(self):
+        import random
+        from scffb import effects, model
+        choices = {
+            "warn_prox": ["NOMINAL", "MINOR_ON", "MINOR_FLASHING", "MAJOR_ON", "MAJOR_FLASHING", None],
+            "warn_shld": ["NOMINAL", "MAJOR_ON", "MAJOR_FLASHING", None],
+            "esp": [True, False, None], "g_safe": [True, False, None],
+            "power_powerplants": [True, False, None], "power_shields": [True, False, None],
+            "power_engines": [True, False, None], "lights_on": [True, False, None],
+            "lamp": [True, False, None], "boost_reserves": [0.2, 0.6, 0.996, 1.0, None],
+            "boost_engaged": [True, False], "fuel_hydrogen": [0.3, 0.26, 0.24, 0.2, 0.11, 0.09, None],
+            "landed": [True, False, False, None], "master": ["SCM", "NAV", "NAV", None],
+            "atmospheric_density": [0.0, 0.01, 1.2, 0.5, None],
+            "g_force": [1.0, 30.0, 203.94, 60.0, 4.0, None],
+            "radar_altitude_m": [None, 21.0, 30.0, 5.0, 0.0],
+            "vertical_speed_mps": [0.0, -20.0, -9.0, -12.0, -7.0, None],
+            "jump": [False, True], "gear": ["RETRACTED", "DEPLOYED", "DEPLOYING"],
+            "entity_changed": [False] * 30 + [True]}
+        rate = {"speed_mps": 0.002, "g_force": 0.005, "entity_changed": 0.05}
+        seen = {"cues": 0, "exit": 0, "bed": 0, "rush": 0}
+        for seed in range(12):
+            rnd = random.Random(seed)
+            values = {k: v[0] for k, v in choices.items()}
+            values.update(in_vehicle=True, speed_mps=166.2)
+            state, prev, lines, mine = effects.State(), None, [], []
+            for i in range(3000):
+                for k, v in choices.items():
+                    if rnd.random() < rate.get(k, 0.06 if seed % 2 else 0.02):
+                        values[k] = rnd.choice(v)
+                if rnd.random() < rate["speed_mps"]:
+                    values["speed_mps"] = rnd.choice([166.2, 166.5, 200.0, None, 2.0])
+                if values["entity_changed"] and rnd.random() < 0.5:
+                    values["entity_changed"] = False
+                t = T0 + i * STEP
+                inputs = model.Inputs(seq=i + 1, t=t, **values)
+                cmds = effects.wanted(inputs, prev, state)
+                cues = sorted([c.why for c in cmds if c.slot == effects.CUE_SLOT]
+                              + [d["why"] for d in state.dropped])
+                bed = any(c.effect == "tunnel" and c.continuous and c.magnitude >= 1.0
+                          for c in cmds)
+                mine.append((round(t, 4), cues, state.tunnel is not None, bed, state.rush_on))
+                lines.append(dict(values, t=t))
+                prev = inputs
+            snaps = [flight.Snap(o["t"], "active", o.get) for o in lines]
+            wide_ = flight.wider(snaps, set(lines[0]) | {"tunnel", "rush"})
+            by_t = {}
+            for kind, sigs in wide_.events.items():
+                for t, _d in sigs:
+                    by_t.setdefault(round(t, 4), []).append(kind)
+            for (t, cues, tun, bed, rush), s in zip(mine, snaps):
+                self.assertEqual(sorted(by_t.get(t, [])), cues, (seed, t - T0))
+                self.assertEqual(id(s) in wide_.tunnel, tun, (seed, t - T0))
+                self.assertEqual(id(s) in wide_.bed, bed, (seed, t - T0))
+                self.assertEqual(id(s) in wide_.rush, rush, (seed, t - T0))
+                seen["cues"] += len(cues)
+                seen["exit"] += "tunnel exit" in cues
+                seen["bed"] += bed
+                seen["rush"] += rush
+        self.assertTrue(all(seen.values()), seen)          # each part was reached
 
 
 if __name__ == "__main__":

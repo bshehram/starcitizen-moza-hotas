@@ -160,8 +160,9 @@ personal is written in any of them.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82, the user's
    question).
 3. **The hold:** reviewed (T748), passed and fixed; HOLD-B and K3c to come; whether a reader's close beside a playing sender cuts its effects (T748's F4) is not shown.
-4. **E7c:** the bench's `periodic`, `bursts` and `effects` lists and `flight.py` for the thirteen of
-   §13.16; then the lead runs K5 and K6 again.
+4. **E7c:** `flight.py` judges the thirteen of §13.16 (built Dec 13, T751: 18 cue kinds, the tunnel
+   bed and ground rush, dropped cues counted apart). Left: the bench's `periodic`, `bursts` and
+   `effects` lists for them, after HOLD-B; then the lead runs K5 and K6 again.
 5. **`status` does not say whether the logon task is installed:** `task.installed()` exists, but
    `service.py`'s `status` does not call it (T1's note). `install` reads nothing back after
    `/Create` and has no fallback when the scheduler refuses.

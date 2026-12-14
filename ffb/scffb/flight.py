@@ -43,6 +43,27 @@ power presses in "on" time, and the stick's peak to peak during the hum. They ar
 move no exit code. A `start` line with `"sent": false` (a cue the effects dropped, 13.16.5) is no
 play: it is left out and counted in the notes.
 
+The wider set (section 13.16, stage E7c, RW8): the thirteen of 13.16.4 are judged from the trace's
+own `inputs` and `rig` presses by the rules of their rows, restated here (a rule's own gap, kept
+for every candidate outside the settle window whether it played or not, means a signal inside it
+is none; the tunnel's opening, following and closing; the alarm's 0.3 s). The cues (`tunnel
+entry`, `tunnel exit`, `proximity`, `proximity major`, `autopilot`, `shields up`, `shields down`,
+`to nav`, `to scm`, `power on`, `air edge`, `liftoff`, `boost ready`, `ping`, `lights`, `night
+vision`, `fuel quarter`, `fuel tenth`) are events, matched as above; a signal answered by a
+`"sent": false` line of its own cue within 150 ms (the chooser dropped it, 13.16.5) is not missing
+and is counted apart as "dropped". `tunnel bed` (the tunnel's bed, its size at 1 % or more of
+torque) and `ground rush` are spells. While the restated tunnel is open `thrust` and `stiffness`
+are not expected, and while the alarm is on `gunfire` is not (unless `ground_rush` is off in
+settings.json). These rules need the trace's `tunnel` and `rush` keys (13.16.6), so a trace of a
+service before section 13.16 is not judged on them. Per tunnel it prints the opening's time, the
+snapshots from the opening reading to the speed standing still (the first line from which the
+next TUNNEL_MOVED_N readings stay within TUNNEL_MOVED_MPS of it), the length and how it closed,
+`tunnel_g`'s spread (the trace's own `tunnel_g` on the lines from TUNNEL_ARM_S after the opening,
+the restated filter where a line has none: median, nine in ten by nearest rank, largest), the
+bed's size spread from the same values, and the stick's peak to peak on x and y inside (from
+TUNNEL_ARM_S) against the 5 s before; per `ground_rush` spell its length, the lowest radar
+altitude and the largest sink rate. They are evidence and move no exit code.
+
 A trace written before section 13 (tonight's two, Dec 13) has none of the new fields. It is read
 for what it has, and every kind whose fields it lacks is listed as not judged; the boost kick needs
 `boost_critical`, which came with it. An effect switched off in DIR/settings.json is not judged
@@ -100,6 +121,24 @@ LEVER_MOVE = 0.02                               # a lever move: `flaps` changes 
 ROCKER = (22, 23)                               # js1: the rocker's power presses
 BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")   # 13.10.5's words
 DEFAULT_OFF = ("tractor",)                      # off by default (N5): judged only when switched on
+# Section 13.16.4's thirteen (stage E7c, RW8), as effects.py names them.
+EPS = 1e-6                                      # effects.HOLD_EPS_S
+TUNNEL_G, TUNNEL_ARM_S, TUNNEL_MOVED_MPS, TUNNEL_MOVED_N = 150.0, 0.5, 0.5, 3
+TUNNEL_EXIT_AFTER_S, TUNNEL_MAX_S, TUNNEL_G_LOST_S = 20.0, 150.0, 1.0
+TUNNEL_PCT, TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 70.0, 80.0, 0.3, 5.0, 45.0
+TUNNEL_BEFORE_S = 5.0                           # the stick in the 5 s before a tunnel
+RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
+AP_WINDOW_S, MASTER_SEEN_S = 0.3, 1.0
+AIR_STEP, AIR_THIN, AIR_SPEED_MPS, AIR_LOOKBACK = 0.4, 0.02, 3.0, 4
+BOOST_ARM_BELOW, BOOST_FULL = 0.5, 0.995
+FUEL_MARKS, FUEL_MAX_FALL = ((0.25, "fuel quarter"), (0.10, "fuel tenth")), 0.05
+PING = 20                                       # js1: "Activate Ping (Hold & Release)"
+CUE_GAP_S = {"proximity": 3.0, "proximity major": 1.5, "shields up": 2.0, "shields down": 2.0,
+             "master_mode": 1.0, "power": 3.0, "air_edge": 3.0, "liftoff": 3.0, "ping": 1.0,
+             "switch": 0.3}
+MINOR, MAJOR = ("MINOR_ON", "MINOR_FLASHING"), ("MAJOR_ON", "MAJOR_FLASHING")
+DROPPED = " (dropped)"                          # service.DROPPED
+NEED_TUNNEL = ("g_force", "master", "landed", "speed_mps", "tunnel")
 
 # kind: its effect (the log's `effect`), axis ("x", "y" or "xy"), rank (0 event, 1 cadence,
 # 2 bed, 3 the spring), shape ("event" or "spell"), min_gap in s, the gap's group, the fields the
@@ -134,18 +173,48 @@ KINDS = (
     Kind("jettison", "jettison", "y", 0, "event", 1.0, "jettison", ("knob", "rig")),
     Kind("beam", "beam", "x", 2, "spell", None, None, ("knob", "tools")),
     Kind("tractor", "tractor", "x", 0, "event", 0.4, "tractor", ("knob", "rig")),
+    # Section 13.16.4 (stage E7c): every cue is an event on its own axis whose gap its rule keeps
+    # (so none here); the tunnel's bed and the alarm are spells.
+    Kind("tunnel entry", "tunnel", "y", 0, "event", None, None, NEED_TUNNEL),
+    Kind("tunnel bed", "tunnel", "x", 2, "spell", None, None, NEED_TUNNEL),
+    Kind("tunnel exit", "tunnel", "y", 0, "event", None, None, NEED_TUNNEL),
+    Kind("proximity", "proximity", "x", 0, "event", None, None, ("warn_prox", "landed")),
+    Kind("proximity major", "proximity", "x", 0, "event", None, None, ("warn_prox", "landed")),
+    Kind("ground rush", "ground_rush", "y", 1, "spell", None, None,
+         ("landed", "radar_altitude_m", "vertical_speed_mps", "rush")),
+    Kind("autopilot", "autopilot", "y", 0, "event", None, None,
+         ("esp", "g_safe", "power_engines", "power_powerplants", "landed", "jump", "gear")),
+    Kind("shields up", "shields", "x", 0, "event", None, None, ("warn_shld", "power_shields")),
+    Kind("shields down", "shields", "x", 0, "event", None, None, ("warn_shld", "power_shields")),
+    Kind("to nav", "master_mode", "y", 0, "event", None, None, ("master", "tunnel")),
+    Kind("to scm", "master_mode", "y", 0, "event", None, None, ("master", "tunnel")),
+    Kind("power on", "power", "y", 0, "event", None, None, ("power_powerplants",)),
+    Kind("air edge", "air_edge", "x", 0, "event", None, None,
+         ("atmospheric_density", "landed", "speed_mps", "tunnel")),
+    Kind("liftoff", "liftoff", "y", 0, "event", None, None, ("landed", "power_engines", "tunnel")),
+    Kind("boost ready", "boost_ready", "y", 0, "event", None, None,
+         ("boost_reserves", "boost_engaged")),
+    Kind("ping", "ping", "x", 0, "event", None, None, ("rig", "power_sensors", "power_powerplants")),
+    Kind("lights", "switch", "y", 0, "event", None, None, ("lights_on", "lamp")),
+    Kind("night vision", "switch", "y", 0, "event", None, None, ("lights_on", "lamp")),
+    Kind("fuel quarter", "fuel", "y", 0, "event", None, None, ("fuel_hydrogen",)),
+    Kind("fuel tenth", "fuel", "y", 0, "event", None, None, ("fuel_hydrogen",)),
 )
 KIND = {k.name: k for k in KINDS}
+WIDER = ("tunnel", "proximity", "ground_rush", "autopilot", "shields", "master_mode", "power",
+         "air_edge", "liftoff", "boost_ready", "ping", "switch", "fuel")      # 13.16.4's order
 EFFECTS = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
            "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
-           "engines", "laser", "module", "tool_mode", "jettison", "beam", "tractor")
+           "engines", "laser", "module", "tool_mode", "jettison", "beam", "tractor") + WIDER
 # The kind an effect's continuous play is (its start and end lines bound it).
 CONTINUOUS = {"thrust": "thrust", "boost": "boost", "gunfire": "gunfire", "buffet": "buffet",
-              "quantum": "quantum spool", "stiffness": "stiffness", "laser": "laser", "beam": "beam"}
-LINE_KEYS = ("rig", "fire_mode", "load", "q", "knob", "tools")
+              "quantum": "quantum spool", "stiffness": "stiffness", "laser": "laser", "beam": "beam",
+              "tunnel": "tunnel bed", "ground_rush": "ground rush"}
+LINE_KEYS = ("rig", "fire_mode", "load", "q", "knob", "tools", "tunnel", "tunnel_g", "rush")
 
 Snap = namedtuple("Snap", "t state get")
 Play = namedtuple("Play", "kind t0 t1")
+Drop = namedtuple("Drop", "kind t")           # a "sent": false line of a cue (13.16.5)
 Finding = namedtuple("Finding", "t what kind detail")
 
 
@@ -261,8 +330,9 @@ def read_log(paths, t_first, t_last, start=None):
     trace's clock, files not found, cut, dropped). A line is in the span by its mono_ns; with
     `start` its wall time must also lie within WALL_MARGIN_S of the trace's span (another boot). A
     `start` line with `"sent": false` is a cue the effects' chooser dropped (section 13.16.5): no
-    play, so it is left out and only counted (`dropped`, in the span)."""
-    lines, missing, cut, dropped = [], [], False, 0
+    play, so it is left out of the lines and listed apart (`dropped`, in the span, as (t, effect,
+    its why without " (dropped)"))."""
+    lines, missing, cut, dropped = [], [], False, []
     lo_wall = hi_wall = None
     if start is not None:
         lo_wall = start - timedelta(seconds=WALL_MARGIN_S)
@@ -286,10 +356,11 @@ def read_log(paths, t_first, t_last, start=None):
                 wall = _wall(obj.get("t"))
                 if wall is None or wall.tzinfo is None or not (lo_wall <= wall <= hi_wall):
                     continue
-            if obj.get("sent") is False:
-                dropped += 1
-                continue
             why = obj.get("why") if isinstance(obj.get("why"), str) else ""
+            if obj.get("sent") is False:
+                dropped.append((t, obj["effect"],
+                                why[:-len(DROPPED)] if why.endswith(DROPPED) else why))
+                continue
             lines.append((t, obj["effect"], obj["event"], why, _num(obj.get("duration_ms"))))
     lines.sort(key=lambda x: x[0])
     return lines, missing, cut, dropped
@@ -304,6 +375,12 @@ def kind_of(effect, why):
         return "quantum exit" if why == "quantum exit" else "quantum spool"
     if effect == "engines":
         return "engines off" if why == "engines off" else "engines on"
+    if effect == "tunnel":                      # 13.16.4 #21: two cues and the bed
+        return why if why in ("tunnel entry", "tunnel exit") else "tunnel bed"
+    if effect == "ground_rush":
+        return "ground rush"
+    if effect in WIDER:                         # a cue: its kind is its why word
+        return why if why in KIND and KIND[why].effect == effect else None
     name = {"missile_launch": "missile launch", "missile_warning": "missile warning",
             "tool_mode": "tool mode"}.get(effect, effect)
     return name if name in KIND else None
@@ -500,9 +577,253 @@ def _touchdowns(snaps, rest_seed):
     return out
 
 
-def signals(snaps, rest_seed=None):
+# --- section 13.16.4's thirteen, restated (stage E7c) ------------------------------------------
+# events: {kind: [(t, detail)]} of the cues inside the gate and outside the settle window; bed,
+# tunnel, rush: the ids of the lines where the bed is live (1 % or more), a tunnel open, the alarm
+# on (any state); tunnels and rushes: the records the figures print.
+Wider = namedtuple("Wider", "events bed tunnel rush tunnels rushes")
+
+
+def _gap_ok(cue_t, key, t):
+    last = cue_t.get(key)
+    return last is None or t - last >= CUE_GAP_S[key] - EPS
+
+
+def _bed_pct(g):
+    return TUNNEL_PCT * min(1.0, max(0.0, (g - TUNNEL_G_FLOOR) / (TUNNEL_G_FULL - TUNNEL_G_FLOOR)))
+
+
+def _tunnel_step(tun, s, i, settling, tunnels):
+    """13.16.4 #21 on one line: (the cue's word or None, the open tunnel or None). A new tunnel's
+    record is appended to `tunnels`; a closed one gets its `end` and `how`."""
+    t, g, v = s.t, _num(s.get("g_force")), _num(s.get("speed_mps"))
+    if tun is None:
+        if settling or g is None or g < TUNNEL_G or s.get("master") != "NAV" \
+                or s.get("landed") is not False or v is None:
+            return None, None
+        tun = {"i0": i, "t0": t, "g0": g, "v0": v, "moved": 0, "g": 0.0, "g_t": t, "lost": None,
+               "end": None, "how": None, "lines": []}
+        tunnels.append(tun)
+        return "tunnel entry", tun
+    age, close, word, how = t - tun["t0"], False, None, None
+    if settling:
+        close, how = True, "silently, in the settle window"
+    elif age >= TUNNEL_MAX_S - EPS:
+        close, how = True, "silently, at %d s" % TUNNEL_MAX_S
+    elif g is None:
+        tun["lost"] = t if tun["lost"] is None else tun["lost"]
+        if t - tun["lost"] > TUNNEL_G_LOST_S + EPS:
+            close, how = True, "silently, g_force not known over %d s" % TUNNEL_G_LOST_S
+    else:
+        tun["lost"] = None
+    if not close:
+        if age < TUNNEL_ARM_S - EPS and v is not None:
+            tun["v0"] = v                          # follows the newest reading for 0.5 s
+        moved = v is None or abs(v - tun["v0"]) > TUNNEL_MOVED_MPS
+        tun["moved"] = tun["moved"] + 1 if moved else 0
+        if tun["moved"] >= TUNNEL_MOVED_N:
+            close = True
+            word, how = ("tunnel exit", "by the exit") \
+                if age >= TUNNEL_EXIT_AFTER_S - EPS else (None, "silently, under %d s"
+                                                          % TUNNEL_EXIT_AFTER_S)
+    if close:
+        tun["end"], tun["how"] = t, how
+        return word, None
+    if g is not None:
+        gt = min(max(g, 0.0), TUNNEL_G_MAX)
+        if t > tun["g_t"]:
+            tun["g"] += (gt - tun["g"]) * (1.0 - math.exp(-(t - tun["g_t"]) / TUNNEL_G_TAU_S))
+        tun["g_t"] = t
+    return None, tun
+
+
+def _rush_step(rush, s, settling):
+    """13.16.4 #23 on one line: whether the alarm is on after it. `rush` is {"on", "clear"}."""
+    alt, vs = _num(s.get("radar_altitude_m")), _num(s.get("vertical_speed_mps"))
+    sink, landed = (None if vs is None else -vs), s.get("landed")
+    if settling:
+        rush["on"], rush["clear"] = False, None
+    elif not rush["on"]:
+        rush["clear"] = None
+        rush["on"] = landed is False and alt is not None and alt > 0 and sink is not None \
+            and sink > RUSH_SINK_ON and alt / sink < RUSH_TIME_ON_S
+    else:
+        clear = landed is not False or alt is None or sink is None or sink < RUSH_SINK_OFF \
+            or alt / sink > RUSH_TIME_OFF_S
+        if not clear:
+            rush["clear"] = None
+        else:
+            rush["clear"] = s.t if rush["clear"] is None else rush["clear"]
+            if s.t - rush["clear"] >= RUSH_CLEAR_S - EPS:
+                rush["on"], rush["clear"] = False, None
+    return rush["on"]
+
+
+def _cue_rules(s, prev, m, cue_t):
+    """The cue rules of 13.16.4 on one line, in effects.CUE_RULES's order: [(why, gap keys,
+    detail)]. `m` is the rules' memory, kept on every line whatever the state."""
+    t, out = s.t, []
+
+    def was(name):
+        return None if prev is None else prev.get(name)
+    # proximity (#22)
+    now, before = s.get("warn_prox"), was("warn_prox")
+    if s.get("landed") is False:
+        if now in MAJOR and (before == "NOMINAL" or before in MINOR) \
+                and _gap_ok(cue_t, "proximity major", t):
+            out.append(("proximity major", ("proximity", "proximity major"),
+                        "warn_prox %s -> %s" % (before, now)))
+        elif now in MINOR and before == "NOMINAL" and _gap_ok(cue_t, "proximity", t):
+            out.append(("proximity", ("proximity",), "warn_prox %s -> %s" % (before, now)))
+    # autopilot (#24)
+    esp, safe = s.get("esp"), s.get("g_safe")
+    if esp is True and safe is True:
+        m["ifcs_on_t"], m["ap_armed"] = t, True
+    elif esp is False and safe is False and m["ap_armed"]:
+        m["ap_armed"] = False                          # once per falling, played or not
+        if m["ifcs_on_t"] is not None and t - m["ifcs_on_t"] <= AP_WINDOW_S + EPS \
+                and s.get("power_engines") is True and was("power_engines") is True \
+                and s.get("power_powerplants") is True and s.get("landed") is False \
+                and not (s.get("jump") is True and s.get("gear") != "DEPLOYED"):
+            out.append(("autopilot", (), "esp and g_safe fell"))
+    # shields (#25)
+    now, before = s.get("warn_shld"), was("warn_shld")
+    if before in MAJOR and now == "NOMINAL" and s.get("power_shields") is True \
+            and _gap_ok(cue_t, "shields up", t):
+        out.append(("shields up", ("shields up",), "warn_shld %s -> NOMINAL" % before))
+    elif before == "NOMINAL" and now in MAJOR and was("power_shields") is True \
+            and _gap_ok(cue_t, "shields down", t):
+        out.append(("shields down", ("shields down",), "warn_shld NOMINAL -> %s" % now))
+    # master_mode (#26)
+    word, known = s.get("master"), m["master"]
+    if word in ("SCM", "NAV"):
+        if known is not None and word != known[0] and t - known[1] <= MASTER_SEEN_S + EPS \
+                and _gap_ok(cue_t, "master_mode", t):
+            out.append(("to nav" if word == "NAV" else "to scm", ("master_mode",),
+                        "master %s -> %s" % (known[0], word)))
+        m["master"] = (word, t)
+    # power (#27)
+    if was("power_powerplants") is False and s.get("power_powerplants") is True \
+            and _gap_ok(cue_t, "power", t):
+        out.append(("power on", ("power",), "power_powerplants false -> true"))
+    # air_edge (#28)
+    d, speed = _num(s.get("atmospheric_density")), _num(s.get("speed_mps"))
+    if d is not None and s.get("landed") is False and speed is not None \
+            and speed >= AIR_SPEED_MPS and _gap_ok(cue_t, "air_edge", t):
+        for old in m["density"]:
+            if old is not None and abs(d - old) >= AIR_STEP - 1e-9 and min(d, old) <= AIR_THIN:
+                out.append(("air edge", ("air_edge",),
+                            "atmospheric_density %.3f -> %.3f" % (old, d)))
+                break
+    m["density"].append(d)
+    # liftoff (#29)
+    if was("landed") is True and s.get("landed") is False and s.get("power_engines") is True \
+            and _gap_ok(cue_t, "liftoff", t):
+        out.append(("liftoff", ("liftoff",), "landed true -> false"))
+    # boost_ready (#30)
+    r = _num(s.get("boost_reserves"))
+    if r is not None and r < BOOST_ARM_BELOW:
+        m["boost_armed"] = True
+    elif m["boost_armed"] and r is not None and r >= BOOST_FULL - 1e-9 \
+            and s.get("boost_engaged") is False:
+        m["boost_armed"] = False
+        out.append(("boost ready", (), "boost_reserves full again"))
+    # switch (#32): the first of the two that changed, under one gap
+    for name, why in (("lights_on", "lights"), ("lamp", "night vision")):
+        now, before = s.get(name), was(name)
+        if isinstance(now, bool) and isinstance(before, bool) and now != before:
+            if _gap_ok(cue_t, "switch", t):
+                out.append((why, ("switch",), "%s %s -> %s" % (
+                    name, str(before).lower(), str(now).lower())))
+            break
+    # fuel (#33)
+    now, before = _num(s.get("fuel_hydrogen")), _num(was("fuel_hydrogen"))
+    if now is not None and before is not None and 0 <= before - now < FUEL_MAX_FALL:
+        for mark, why in FUEL_MARKS:
+            if before > mark >= now:
+                out.append((why, (), "fuel_hydrogen %.3f -> %.3f" % (before, now)))
+                break
+    return out
+
+
+def _ping_step(s, m, live):
+    """13.16.4 #31's release on one line, as effects._ping on the rig's ticks: js1 20 not held now
+    after a press counted while live (held at the line before, or pressed inside this line)."""
+    held = _buttons(_rig(s), "ab6_held")
+    if not live or held is None:
+        m["ping_armed"] = False
+        return False
+    count = PING in (_buttons(_rig(s), "ab6_pressed") or ())
+    fired = m["ping_armed"] and (count or PING not in held)
+    if count and PING not in held:
+        fired = True
+    m["ping_armed"] = PING in held and (count or m["ping_armed"])
+    return fired
+
+
+def wider(snaps, keys):
+    """Section 13.16.4's thirteen found again from the trace (a Wider). The tunnel and its bed
+    need the trace's `tunnel` key, the alarm its `rush` key (13.16.6); the cues need their fields
+    (KINDS' `needs` decide what is judged). Every rule runs on every line, as `effects.wanted` runs
+    on every snapshot; a candidate outside the settle window marks its rule's gap; it is a signal
+    only while the state is `active`."""
+    out = Wider({k.name: [] for k in KINDS if k.effect in WIDER and k.shape == "event"},
+                set(), set(), set(), [], [])
+    m = {"ifcs_on_t": None, "ap_armed": False, "master": None, "boost_armed": False,
+         "ping_armed": False, "density": deque(maxlen=AIR_LOOKBACK)}
+    cue_t, prev, settle_until, tun = {}, None, None, None
+    rush, spell = {"on": False, "clear": None}, None
+    for i, s in enumerate(snaps):
+        appeared = s.get("in_vehicle") is True and (prev is None or prev.get("in_vehicle")
+                                                    is not True)
+        if appeared or s.get("entity_changed") is True:
+            settle_until = s.t + SETTLE_S
+        settling = settle_until is not None and s.t < settle_until
+        active = s.state == "active"
+        cands = []
+        if "tunnel" in keys:
+            was_open = tun
+            word, tun = _tunnel_step(tun, s, i, settling, out.tunnels)
+            if word == "tunnel entry":
+                cands.append((word, (), "g_force %.1f in NAV" % tun["g0"]))
+            elif word == "tunnel exit":
+                cands.append((word, (), "the speed moved after %.1f s"
+                              % (s.t - was_open["t0"])))
+            if tun is not None:
+                out.tunnel.add(id(s))
+                if s.t - tun["t0"] >= TUNNEL_ARM_S - EPS:
+                    tun["lines"].append((i, tun["g"]))
+                    if _bed_pct(tun["g"]) >= FLOOR_PCT:
+                        out.bed.add(id(s))
+        if "rush" in keys:
+            if _rush_step(rush, s, settling):
+                out.rush.add(id(s))
+                if spell is None:
+                    spell = []
+                    out.rushes.append(spell)
+                spell.append(i)
+            else:
+                spell = None
+        cands += _cue_rules(s, prev, m, cue_t)
+        if not settling:
+            for why, gaps, detail in cands:
+                for key in gaps:
+                    cue_t[key] = s.t
+                if active:
+                    out.events[why].append((s.t, detail))
+        if _ping_step(s, m, active) and not settling and s.get("power_sensors") is True \
+                and s.get("power_powerplants") is True and _gap_ok(cue_t, "ping", s.t):
+            cue_t["ping"] = s.t
+            out.events["ping"].append((s.t, "js1 button %d released" % PING))
+        prev = s
+    return out
+
+
+def signals(snaps, rest_seed=None, wide=None, off=()):
     """{kind: [(t, detail)]} for events and {kind: [(a, b)]} for spells, inside the gate. Events of
-    the stream are not counted inside the settle window."""
+    the stream are not counted inside the settle window. With `wide` (a Wider) the thirteen of
+    section 13.16 join, `thrust` and `stiffness` are not expected while a tunnel is open, nor
+    `gunfire` while the alarm is on (unless `ground_rush` is in `off`)."""
     events = {k.name: [] for k in KINDS if k.shape == "event"}
     prev, settle_until, cm_last, settled = None, None, None, set()
     hold = None                       # jettison: [the line that pressed MTQ 1, fired] while held
@@ -555,7 +876,19 @@ def signals(snaps, rest_seed=None):
     for s in _touchdowns(snaps, rest_seed or {}):
         if id(s) in settled:
             events["touchdown"].append((s.t, "radar altitude at the rest height"))
-    spells = {name: _spells(snaps, rule) for name, rule in SPELL_RULES.items()}
+    rules = dict(SPELL_RULES)
+    if wide is not None:
+        events.update(wide.events)
+        tunnel, rush, bed = wide.tunnel, wide.rush, wide.bed
+        for name in ("thrust", "stiffness"):       # not wanted while a tunnel is open (X3)
+            rules[name] = (lambda rule: lambda s: rule(s) and id(s) not in tunnel)(rules[name])
+        if "ground_rush" not in off:               # the alarm has gunfire's slot (X2)
+            rules["gunfire"] = lambda s: _gunfire(s) and id(s) not in rush
+        rules["tunnel bed"] = lambda s: id(s) in bed
+        rules["ground rush"] = lambda s: id(s) in rush
+    else:
+        rules["tunnel bed"] = rules["ground rush"] = lambda s: False
+    spells = {name: _spells(snaps, rule) for name, rule in rules.items()}
     spells["quantum spool"] = []
     active = _active_spans(snaps)
     for start, end, ended in _jumps(snaps):
@@ -616,18 +949,26 @@ def _covered(spans, a, b):
     return touched and pos >= b - 1e-9
 
 
-def judge(kind, events, spells, plays):
-    """(signals, missing, false, excused) of one kind; the last three are lists of Finding."""
+def judge(kind, events, spells, plays, drops=()):
+    """(signals, missing, false, excused, dropped) of one kind; the last four are lists of Finding.
+    A signal a play does not answer is answered by a `"sent": false` line of its own cue within
+    TOL_S (`drops`, section 13.16.5): "dropped", not missing."""
     mine = [p for p in plays if p.kind == kind.name]
-    missing, false, excused = [], [], []
+    missing, false, excused, dropped = [], [], [], []
     if kind.shape == "event":
         sigs = events[kind.name]
         group = [p for p in plays if KIND[p.kind].group == kind.group] if kind.group else mine
         unused = list(mine)                # one play answers one signal, the nearest first
+        spare = [d for d in drops if d.kind == kind.name]          # and one drop one signal
         for t, detail in sorted(sigs):
             near = [p for p in unused if abs(p.t0 - t) <= TOL_S]
             if near:
                 unused.remove(min(near, key=lambda p: abs(p.t0 - t)))
+                continue
+            near = [d for d in spare if abs(d.t - t) <= TOL_S]
+            if near:
+                spare.remove(min(near, key=lambda d: abs(d.t - t)))
+                dropped.append(Finding(t, "dropped", kind.name, detail))
                 continue
             if kind.gap and any(t - kind.gap <= p.t0 < t for p in group):
                 excused.append(Finding(t, "gap", kind.name, detail))
@@ -640,7 +981,7 @@ def judge(kind, events, spells, plays):
         for p in unused:
             false.append(Finding(p.t0, "false", kind.name,
                                  "no signal of its own within %d ms" % round(TOL_S * 1000)))
-        return len(sigs), missing, false, excused
+        return len(sigs), missing, false, excused, dropped
     sigs = spells[kind.name]
     for a, b in sigs:
         if any(p.t0 <= b + TOL_S and p.t1 >= a - TOL_S for p in mine):
@@ -661,7 +1002,7 @@ def judge(kind, events, spells, plays):
         if not any(a <= p.t1 + TOL_S and b >= p.t0 - TOL_S for a, b in sigs):
             false.append(Finding(p.t0, "false", kind.name,
                                  "played %.2f s, its signal not live" % (p.t1 - p.t0)))
-    return len(sigs), missing, false, excused
+    return len(sigs), missing, false, excused, dropped
 
 
 def _samples(sticks, a, b, index, closed=True):
@@ -807,6 +1148,86 @@ def _print_figures(out, name, fig):
         % (_fmt(st["x"]), _fmt(st["y"]), _fmt(st["x before"]), _fmt(st["y before"])))
 
 
+# --- section 13.16's figures (the tunnels and the ground rush) ----------------------------------
+def _nine_in_ten(vals):
+    """The value nine in ten readings are at or under (nearest rank), or None."""
+    vals = sorted(vals)
+    return vals[max(0, math.ceil(0.9 * len(vals)) - 1)] if vals else None
+
+
+def _still(snaps, tun, last):
+    """The index of the first line, from the tunnel's opening to `last`, from which the next
+    TUNNEL_MOVED_N readings of the speed stay within TUNNEL_MOVED_MPS of its own; None if none."""
+    for i in range(tun["i0"], last - TUNNEL_MOVED_N + 1):
+        v = _num(snaps[i].get("speed_mps"))
+        nxt = [_num(snaps[j].get("speed_mps")) for j in range(i + 1, i + 1 + TUNNEL_MOVED_N)]
+        if v is not None and all(w is not None and abs(w - v) <= TUNNEL_MOVED_MPS for w in nxt):
+            return i
+    return None
+
+
+def tunnel_figures(snaps, sticks, tun):
+    """One tunnel's figures (13.16.7's F7): `t0`, `g0` (the opening reading), `length_s` (None when
+    the trace ends with it open), `how`, `still` (snapshots from the opening reading to the speed
+    standing still, and the time, or None), `g` and `bed` (median, nine in ten, largest, readings)
+    of `tunnel_g` and the bed's size, and `stick` (peak to peak on x and y inside from TUNNEL_ARM_S,
+    and in the TUNNEL_BEFORE_S before the opening)."""
+    end = tun["end"] if tun["end"] is not None else snaps[-1].t
+    last = next((i for i in range(tun["i0"], len(snaps)) if snaps[i].t >= end), len(snaps) - 1)
+    i = _still(snaps, tun, last)
+    gs = []
+    for j, restated in tun["lines"]:
+        own = _num(snaps[j].get("tunnel_g"))
+        gs.append(own if own is not None else restated)
+    beds = [_bed_pct(g) for g in gs]
+
+    def spread(vals):
+        return (None, None, None, 0) if not vals else \
+            (_median(vals), _nine_in_ten(vals), max(vals), len(vals))
+    a = tun["t0"] + TUNNEL_ARM_S
+    return {"t0": tun["t0"], "g0": tun["g0"], "how": tun["how"] or "open at the trace's end",
+            "length_s": None if tun["end"] is None else tun["end"] - tun["t0"],
+            "still": None if i is None else (i - tun["i0"], snaps[i].t - tun["t0"]),
+            "g": spread(gs), "bed": spread(beds),
+            "stick": {axis: (peak_to_peak(sticks, a, end, axis, closed=False),
+                             peak_to_peak(sticks, tun["t0"] - TUNNEL_BEFORE_S, tun["t0"], axis,
+                                          closed=False)) for axis in ("x", "y")}}
+
+
+def rush_figures(snaps, spell):
+    """One ground-rush spell's figures (F10): `t0`, `length_s` (to the line that ended it, or the
+    trace's last), the lowest radar altitude and the largest sink rate over its lines."""
+    nxt = spell[-1] + 1
+    end = snaps[nxt].t if nxt < len(snaps) else snaps[spell[-1]].t
+    alts = [_num(snaps[i].get("radar_altitude_m")) for i in spell]
+    sinks = [-v for v in (_num(snaps[i].get("vertical_speed_mps")) for i in spell) if v is not None]
+    alts = [a for a in alts if a is not None]
+    return {"t0": snaps[spell[0]].t, "length_s": end - snaps[spell[0]].t,
+            "lowest_m": min(alts) if alts else None, "sink_mps": max(sinks) if sinks else None}
+
+
+def _print_wider(out, wide, snaps, sticks, t_first):
+    def three(v, unit=""):
+        return "-" if v[3] == 0 else "median %.1f%s, nine in ten %.1f%s, largest %.1f%s (%d)" % (
+            v[0], unit, v[1], unit, v[2], unit, v[3])
+    for tun in wide.tunnels:
+        f = tunnel_figures(snaps, sticks, tun)
+        out("Tunnel at +%.3f s: %s, closed %s; the opening reading %.1f G; %s" % (
+            f["t0"] - t_first, "-" if f["length_s"] is None else "%.2f s" % f["length_s"],
+            f["how"], f["g0"], "the speed never stood still" if f["still"] is None else
+            "%d snapshots (%.3f s) from it to the speed standing still" % f["still"]))
+        out("  tunnel_g: %s; the bed's size: %s" % (three(f["g"]), three(f["bed"], " %")))
+        st = f["stick"]
+        out("  stick p-p inside: x %s, y %s; in the %d s before: x %s, y %s" % (
+            _fmt(st["x"][0]), _fmt(st["y"][0]), TUNNEL_BEFORE_S, _fmt(st["x"][1]),
+            _fmt(st["y"][1])))
+    for spell in wide.rushes:
+        f = rush_figures(snaps, spell)
+        out("Ground rush at +%.3f s: %.2f s; lowest radar altitude %s; largest sink %s" % (
+            f["t0"] - t_first, f["length_s"], _fmt(f["lowest_m"], " m"),
+            _fmt(f["sink_mps"], " m/s")))
+
+
 # --- the command --------------------------------------------------------------------------------
 def _settings_off(data_dir):
     """The effects switched off (or at strength 0) in DIR/settings.json now, and those off by
@@ -858,8 +1279,10 @@ def read_flight(trace, data_dir, logs=None, out=print):
         out("scffb: cannot read: %s" % e)
         return EXIT_UNREADABLE
     plays, unknown = plays_of(lines, t_last)
+    drops = [Drop(kind_of(effect, why), t) for t, effect, why in dropped]
     off = _settings_off(data_dir)
-    events, spells = signals(snaps, _learned(data_dir))
+    wide = wider(snaps, keys)
+    events, spells = signals(snaps, _learned(data_dir), wide, off)
     active = sum(b - a for a, b in _active_spans(snaps))
 
     not_judged, results = {}, {}
@@ -870,15 +1293,15 @@ def read_flight(trace, data_dir, logs=None, out=print):
         elif kind.effect in off:
             not_judged[kind.name] = "off in settings.json now"
         else:
-            results[kind.name] = judge(kind, events, spells, plays)
+            results[kind.name] = judge(kind, events, spells, plays, drops)
 
     out("flight: %s: %d snapshots over %.1f s, %.1f s active, %d stick lines"
         % (Path(trace).name, len(snaps), t_last - t_first, active, len(sticks)))
     out("effect log: %d plays in the trace's span, from %s; matched by mono_ns within %d ms"
         % (len(plays), ", ".join(p.name for p in paths if p.name not in not_found) or "no file",
            round(TOL_S * 1000)))
-    head = "%-16s %6s %8s %8s %6s %8s  %-20s %s" % (
-        "effect", "plays", "signals", "missing", "false", "excused",
+    head = "%-16s %6s %8s %8s %6s %8s %8s  %-20s %s" % (
+        "effect", "plays", "signals", "missing", "false", "excused", "dropped",
         "stick p-p in plays", "before")
     out("")
     out(head + "   (stick: median and largest, % of travel)")
@@ -899,14 +1322,14 @@ def read_flight(trace, data_dir, logs=None, out=print):
         stick = "-" if not during else "%s, %s" % (_fmt(_median(during)), _fmt(max(during)))
         if judged:
             n = [sum(len(results[k.name][i]) if i else results[k.name][0] for k in judged)
-                 for i in range(4)]
+                 for i in range(5)]
             for k in judged:
                 findings += results[k.name][1] + results[k.name][2]
-            row = "%-16s %6d %8d %8d %6d %8d  %-20s %s" % (
-                effect, len(mine), n[0], n[1], n[2], n[3], stick, _fmt(_median(before)))
+            row = "%-16s %6d %8d %8d %6d %8d %8d  %-20s %s" % (
+                effect, len(mine), n[0], n[1], n[2], n[3], n[4], stick, _fmt(_median(before)))
         else:
-            row = "%-16s %6d %8s %8s %6s %8s  %-20s %s" % (
-                effect, len(mine), "-", "-", "-", "-", stick, _fmt(_median(before)))
+            row = "%-16s %6d %8s %8s %6s %8s %8s  %-20s %s" % (
+                effect, len(mine), "-", "-", "-", "-", "-", stick, _fmt(_median(before)))
         skipped = [k.name for k in kinds if k.name in not_judged]
         if skipped:
             row += "   not judged: %s" % "; ".join(
@@ -925,6 +1348,10 @@ def read_flight(trace, data_dir, logs=None, out=print):
         out("Excused (section 13.5's gap and room): %s."
             % ", ".join("%s %s at +%.3f s" % (f.kind, f.what, f.t - t_first)
                         for f in sorted(excused)))
+    answered = [f for name in results for f in results[name][4]]
+    if answered:
+        out("Dropped by the effects' chooser and logged, so answered (section 13.16.5): %s."
+            % ", ".join("%s at +%.3f s" % (f.kind, f.t - t_first) for f in sorted(answered)))
     figures = [(name, tool_figures(snaps, sticks, plays, mode))
                for name, mode in (("Mining", MINING), ("Salvage", SALVAGE))]
     figures = [(name, fig) for name, fig in figures if fig is not None]
@@ -933,6 +1360,10 @@ def read_flight(trace, data_dir, logs=None, out=print):
         out("Mining and Salvage (section 13.10.7; evidence, no pass mark):")
         for name, fig in figures:
             _print_figures(out, name, fig)
+    if wide.tunnels or wide.rushes:
+        out("")
+        out("Tunnels and ground rush (section 13.16; evidence, no pass mark):")
+        _print_wider(out, wide, snaps, sticks, t_first)
     out("")
     if findings:
         out("False and missing plays, by time (seconds from the trace's start):")
@@ -962,7 +1393,11 @@ def read_flight(trace, data_dir, logs=None, out=print):
         notes.append("effects in the log this does not know: %s" % ", ".join(sorted(unknown)))
     if dropped:
         notes.append("%d cue%s the effects dropped (\"sent\": false) left out, not plays"
-                     % (dropped, "" if dropped == 1 else "s"))
+                     % (len(dropped), "" if len(dropped) == 1 else "s"))
+        stray = sum(1 for d in drops if d.kind in results) - len(answered)
+        if stray:
+            notes.append("%d of them answered no signal of their own within %d ms"
+                         % (stray, round(TOL_S * 1000)))
     if notes:
         out("")
         out("Notes: %s." % "; ".join(notes))
