@@ -398,6 +398,14 @@ stopped, hands off; `python tools/cockpit_preset.py check --base` 0 differences 
 The torque followed the command to the ceiling on both axes, and a free stick moved at most 2.6 % of
 travel under the 100 Hz square at 75 %. `moza.UNITS_CONFIRMED` is set to this record.
 
+**The 7:03 PM `life` and `kill` runs** `[seen, ffb/data/bench/bench-20261213-190318.json and -190326.json]`,
+the same conditions, code adde3cc run from an export, with the 7:00 PM `scale` record as the gate:
+`python ffb/scffb.py bench --step life`, exit 0: an effect of 6.75 % of torque sent once ended at
+531 ms (500 asked), and sent again four times (at 0, 203, 406, 609 ms) played with no gap over 32 ms
+and ended at 1,109 ms; the stick did not move and was back in 125 ms. `python ffb/scffb.py bench
+--step kill`, exit 0: the child held a push of 10.2 % of torque (the stick 1.3 % out); 359 ms after
+the child was killed the stick was back at center. The dead-man switch (R3) holds on the base.
+
 ## For the user's Spring decision
 
 Not measured yet: how far a push at the cap moves the stick at today's Spring (`push`), and the
