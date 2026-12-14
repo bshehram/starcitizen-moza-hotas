@@ -16,7 +16,9 @@ that patches one sees every user follow it.
 # feel strong at all, we should go full max"; then 75 % of torque, about 21 N at the grip). SPRING_CAP_PCT
 # stays 10.0 until the spring's saturation unit is measured (plan 4.7 W4): 30.0 would pass moza's
 # SATURATION_CEILING of raw 2,500.
-HARD_CAP_PCT = 75.0
+# 80.0 since about 6:28 PM the same day: "increase the ceiling max to 80% and set the cap to a proper
+# full raw accurate 75%" (the effects at exactly 75 %, raw 24,575, under this 80 % ceiling).
+HARD_CAP_PCT = 80.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
 # outlive the service by more than this (R3). SC FFB uses 600 [ref: SC FFB].
