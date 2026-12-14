@@ -24,9 +24,10 @@
    counts one fault and answers `waiting`, why `base` (G6); FAULT_LATCH ticks in a row with a
    fault latch `fault`, left by a new Governor (a restart) or by the switch seen off (R12).
    Nothing raises out of `tick`. One exception: a `Refused` whose exception carries
-   `not_a_fault = True` (`moza.SpringUnconfirmed` until the spring's bench step has passed, plan
-   13.7) is a skipped command, not a fault: nothing latches, nothing is stopped, and that slot
-   and kind are not sent again by this Governor (`_not_a_fault`);
+   `not_a_fault = True` (`moza.SpringUnconfirmed` while `moza.SPRING_CONFIRMED` is not the record
+   of a passed `grip` step at the present saturation scale and ceiling, plan 13.7 and 13.22 R122;
+   set since stage G-B, Dec 14) is a skipped command, not a fault: nothing latches, nothing is
+   stopped, and that slot and kind are not sent again by this Governor (`_not_a_fault`);
 6. an internal error (G1): an effect raised, `flags.error` is set (the service's own code raised
    before the governor was called, the model say), or the governor itself raised (the last catch,
    whose `gate` then has its five keys, each None). That tick is `ready`, why `internal error`,
@@ -608,8 +609,9 @@ class Governor:
 
     def _not_a_fault(self, cmd, exc):
         """A refusal whose exception carries `not_a_fault = True` (moza.SpringUnconfirmed while
-        SPRING_CONFIRMED is None, plan 13.7; the lead's ruling, Dec 13): a skipped command, not a
-        fault. Nothing is recorded live, nothing is stopped, the fault run does not move; the
+        SPRING_CONFIRMED does not hold, plan 13.7, 13.22 R122; the lead's ruling, Dec 13): a
+        skipped command, not a fault. Nothing is recorded live, nothing is stopped, the fault run
+        does not move; the
         command's slot and kind are not asked of the base again by this Governor (the gate is a
         constant, so it holds until a restart), so they take no room in the axis's sum and no
         call of the budget. The first such refusal of each class shows once in its tick's Result:

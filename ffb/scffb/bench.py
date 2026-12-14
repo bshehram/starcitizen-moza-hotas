@@ -324,9 +324,10 @@ STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
 # Plan 13.7 (R61): the spring's unit. On each axis, every play SPRING_REPEATS times, the median of
 # its place `d` (the mean over the push's last 50 ms, percent of travel): the baselines (a push alone,
 # SPRING_BASELINES % of torque), then SPRING_PUSHES with a spring of SPRING_COEFFICIENT at each of
-# SPRING_SATURATIONS (percents in the counted unit, raw 250, 500, 1,000 and 2,500 at
-# FULL_SCALE["saturation"] 10000; a quarter of torque at most whatever the unit, so K4 at a new unit
-# sends up to raw SATURATION_CEILING). A play at least SPRING_NEAR out gives the spring's torque
+# SPRING_SATURATIONS (percents in the counted unit of 10000, sent as the fixed raws 250, 500, 1,000
+# and 2,500 of SPRING_SATURATION_RAWS whatever FULL_SCALE["saturation"] holds: since stage G-B, Dec
+# 14, that scale is the measured 32767, raw 2,500 is 7.6 % of full torque). A play at least
+# SPRING_NEAR out gives the spring's torque
 # T = P - P0(d) (P0 the baselines' line, `_equivalent_push`, from its foot, `_spring_curve`: plan
 # 13.18.5); nearer, only "at least". A lower saturation whose two pushes give T within SPRING_LEVEL %
 # of torque, and which is seen to clip (the highest saturation's T under the larger push, T_top, at
@@ -339,6 +340,12 @@ SPRING_BASELINES = (3.4, 5.0, 7.5, 11.0)
 SPRING_PUSHES = (7.5, 11.0)
 SPRING_COEFFICIENT = 100
 SPRING_SATURATIONS = (2.5, 5.0, 10.0, 25.0)
+# The raws the step sends (the lead's ruling on stage G-B, Dec 14): each saturation of
+# SPRING_SATURATIONS at the counted unit of 10000, and the coefficient's 100 %, sent through the
+# bench's raw path (`spring_raw`) so that G-B's measured scale (FULL_SCALE["saturation"] 32767) does
+# not move what this hands-off step sends: the raws that were benched and reviewed (R52, R62).
+SPRING_SATURATION_RAWS = (250, 500, 1000, 2500)
+SPRING_COEFFICIENT_RAW = 10000
 SPRING_REPEATS = 3
 SPRING_NEAR = 0.3               # percent of travel
 SPRING_LEVEL = 0.8              # percent of torque
@@ -2529,10 +2536,13 @@ class Bench:
         stick further out than its push alone); `found` "not known" is a result, not a failure
         (13.7's table: back to an Architect with the rows). A step that fails keeps `found`, `why`,
         `slopes` and `base_slope` None; its finished rows still get their T."""
-        from .moza import FULL_SCALE, raw
+        from .moza import FULL_SCALE, BenchBase
         for pct in set(SPRING_BASELINES) | set(SPRING_PUSHES):
             push_size(pct)                                # before anything is sent
-        raws = {s: raw("saturation", s) for s in SPRING_SATURATIONS}      # Refused: nothing sent
+        raws = dict(zip(SPRING_SATURATIONS, SPRING_SATURATION_RAWS))  # fixed raws, whatever the scale
+        for r in SPRING_SATURATION_RAWS:                  # Refused: nothing sent
+            BenchBase._check_spring_raw(SLOT_SPRING, "y", SPRING_COEFFICIENT_RAW, r,
+                                        limits.MAX_LIFE_MS)
         self.open()
         rest = self.measure_torque_rest()
         rows, failed = [], []
@@ -2547,7 +2557,8 @@ class Bench:
             """(median d or None when a return failed, the plays' compact records)."""
             plays = []
             for _ in range(SPRING_REPEATS):
-                r = self.spring_run(axis, push, None if s is None else SPRING_COEFFICIENT, s)
+                r = self.spring_run(axis, push, None if s is None else SPRING_COEFFICIENT_RAW,
+                                    None if s is None else raws[s], raw=s is not None)
                 plays.append({"end_pct": r["end_pct"], "peak_pct": r["peak_pct"],
                               "torque": r["torque"], "return": r["return"]})
                 if not r["return"]["back"]:

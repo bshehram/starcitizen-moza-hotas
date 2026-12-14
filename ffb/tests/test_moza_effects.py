@@ -16,7 +16,10 @@ import scffb_testlib as tl  # noqa: F401  (the fence and sys.path, before anythi
 from scffb import base, limits, moza
 from test_moza_reads import FakeLib, Temp, obj
 
-PLAN_SCALE = {"magnitude": 32767, "coefficient": 10000, "saturation": 10000}   # plan 4.7 W1
+# Plan 4.7 W1 (the magnitude), 13.22.10 R122 (the saturation, measured by `grip`, stage G-B, Dec 14).
+PLAN_SCALE = {"magnitude": 32767, "coefficient": 10000, "saturation": 32767}
+# The passed `grip` record of K7 (Dec 14, 2:13 PM), as SPRING_CONFIRMED ships it (stage G-B, R122).
+GRIP_RECORD = {"stamp": "20261214-141337", "unit": 32767, "ceiling": 8192}
 SENDERS = ("Moza_DeviceCommandSend", "Moza_DeviceCommandSendSync", "Moza_ValueCreate")
 # BenchBase's extra reads: name -> (id, value). The torque comes back as a double (T700's read).
 EXTRA = {name: (1000 + i, 10 + i) for i, (_, name) in enumerate(moza.BENCH_PARAMETERS)}
@@ -90,8 +93,10 @@ def record(stamp="test-stamp", **change):
 
 
 def spring_record(stamp="test-spring", **change):
-    """A SPRING_CONFIRMED record at the present saturation scale, with `change` applied."""
-    out = {"stamp": stamp, "unit": moza.FULL_SCALE["saturation"]}
+    """A SPRING_CONFIRMED record at the present saturation scale and saturation ceiling, with
+    `change` applied."""
+    out = {"stamp": stamp, "unit": moza.FULL_SCALE["saturation"],
+           "ceiling": moza.SATURATION_CEILING}
     out.update(change)
     return out
 
@@ -201,7 +206,8 @@ class Shipped(Effects):
         self.assertEqual(moza.FULL_SCALE, PLAN_SCALE)
         self.assertEqual(moza.PERIOD_RAW_PER_MS, 1)
         self.assertEqual(moza.RAW_CEILING, 24576)     # the user's "full hard raw 24,576" (Dec 13, 6:28 PM)
-        self.assertEqual(moza.SATURATION_CEILING, 2500)
+        self.assertEqual(moza.SATURATION_CEILING, 8192)   # a quarter at the unit `grip` found (R122)
+        self.assertEqual(moza.SPRING_CONFIRMED, GRIP_RECORD)
         self.assertEqual(moza.COEFFICIENT_CEILING, 10000)
         self.assertEqual((moza.FULL_TORQUE, moza.TORQUE_RANGE), (0.8192, 1.694))
         self.assertEqual((limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT), (75.0, 25.0))
@@ -309,7 +315,8 @@ class RawCeiling(Effects):
         sent = {s[0]: s[1] for s in self.lib.sent}
         self.assertEqual(sent[606][1], top)
         self.assertEqual(sent[604][1], -top)
-        self.assertEqual(sent[607][3:7], [10000, 10000, 2500, 2500])
+        self.assertEqual(sent[607][3:7], [10000, 10000, 8192, 8192])   # a true quarter (R122)
+        self.assertEqual(moza.SATURATION_CEILING, 8192)
 
     def test_a_larger_magnitude_scale_cannot_raise_the_force(self):
         # With a full scale of 65535 the raw ceiling is reached at half the cap's percent: the largest
@@ -332,16 +339,18 @@ class RawCeiling(Effects):
             self.assertEqual(sent[606][1], expected)
             self.assertEqual(sent[604][1], -expected)
 
-    def test_a_saturation_scale_of_32767_cannot_raise_the_force(self):
-        with mock.patch.dict(moza.FULL_SCALE, {"saturation": 32767}):
+    def test_a_saturation_scale_of_65535_cannot_raise_the_force(self):
+        # Since stage G-B the scale is 32767 and the ceiling 8,192 (R122); a larger scale still
+        # cannot raise the raw force: the ceiling does not follow FULL_SCALE (raw 8,257 at 12.6 %).
+        with mock.patch.dict(moza.FULL_SCALE, {"saturation": 65535}):
             b = self.opened(moza.BenchBase)
-            for pct in (25.0, 8.0):
+            for pct in (25.0, 12.6):
                 self.assert_refused(lambda: b.spring(7, "y", 50, pct, 500))
                 self.assert_refused(lambda: b.damper(8, "y", 50, pct, 500))
             self.assertEqual(self.lib.sent, [])
-            b.spring(7, "y", 50, 7.0, 500)
+            b.spring(7, "y", 50, 12.5, 500)
             sent = {s[0]: s[1] for s in self.lib.sent}
-            self.assertEqual(sent[607][5:7], [2294, 2294])
+            self.assertEqual(sent[607][5:7], [8192, 8192])
 
     def test_no_coefficient_arrives_above_10000(self):
         b = self.opened(moza.BenchBase)
@@ -360,17 +369,19 @@ class RawCeiling(Effects):
             self.assertEqual(moza.raw("magnitude", 3.0), 983)
             with self.assertRaises(base.Refused):
                 moza.raw("magnitude", 3.1)                   # raw 1,016
-            self.assertEqual(moza.raw("saturation", 20.0), 2000)
+            self.assertEqual(moza.raw("saturation", 20.0), 6553)     # 20 % of 32767 (R122)
             self.assertEqual(moza.raw("coefficient", 100), 10000)
-        with mock.patch.object(moza, "RAW_CEILING", 4915):
+        with mock.patch.object(moza, "RAW_CEILING", 9000):
+            self.assertEqual(moza.raw("magnitude", 25.01), 8195)
             with self.assertRaises(base.Refused):
-                moza.raw("saturation", 25.01)                # raw 2,501
+                moza.raw("saturation", 25.01)                # raw 8,195, over 8,192
             with self.assertRaises(base.Refused):
                 moza.raw("saturation", -25.01)
         with mock.patch.object(moza, "SATURATION_CEILING", 1000):
             self.assertEqual(moza.raw("magnitude", 25.0), 8192)
+            self.assertEqual(moza.raw("saturation", 3.05), 999)
             with self.assertRaises(base.Refused):
-                moza.raw("saturation", 10.01)
+                moza.raw("saturation", 3.06)                 # raw 1,003
 
 
 class Gate(Effects):
@@ -489,50 +500,70 @@ class Torque(Effects):
 
 
 class SpringGate(Effects):
-    """R61 (plan 13.7): MozaBase sends no spring unless SPRING_CONFIRMED is the record of a passed
-    `spring` step at the present saturation scale; BenchBase is not held by it (the bench measures
-    the unit). UNITS_CONFIRMED is valid here, so only the spring's gate is in play."""
+    """R61 (plan 13.7), G8 and R122 (plan 13.22.4, 13.22.10): MozaBase sends no spring unless
+    SPRING_CONFIRMED is the record of a passed `grip` step at the present saturation scale whose
+    `ceiling`, a whole number, is at least the present SATURATION_CEILING; BenchBase is not held by
+    it (the bench measures the unit). UNITS_CONFIRMED is valid here, so only the spring's gate is in
+    play."""
 
-    def test_ships_as_none_or_a_record(self):
+    def test_ships_with_the_grip_record(self):
         import ast
         text = (tl.PACKAGE / "moza.py").read_text(encoding="utf-8")
         line = [s for s in text.splitlines() if s.startswith("SPRING_CONFIRMED =")]
         self.assertEqual(len(line), 1)
         value = ast.literal_eval(line[0].split("=", 1)[1].strip())
-        self.assertTrue(value is None or (isinstance(value, dict) and value.get("stamp")
-                                          and value.get("unit") == moza.FULL_SCALE["saturation"]),
-                        value)
+        self.assertEqual(value, GRIP_RECORD)
+        self.assertEqual(value["unit"], moza.FULL_SCALE["saturation"])
+        self.assertLessEqual(moza.SATURATION_CEILING, value["ceiling"])
 
-    def test_none_or_another_unit_refuses_with_no_dll_call(self):
+    def test_R122_another_unit_a_lower_ceiling_or_none_refuses_with_no_dll_call(self):
         b = self.opened()
-        for spring in (None, "20261213-200000: found 10000", {"stamp": "s"}, spring_record(""),
-                       spring_record(None), spring_record(unit=32767), spring_record(unit=None),
-                       spring_record(unit=True), spring_record(unit="10000"), ["s", 10000]):
+        cap, top = limits.SPRING_CAP_PCT, moza.SATURATION_CEILING
+        for spring in (None, "20261214-141337: found 32767", {"stamp": "s"}, ["s", 32767, 8192],
+                       spring_record(""), spring_record("  "), spring_record(None),
+                       spring_record(unit=10000), spring_record(unit=65535),      # another unit
+                       spring_record(unit=None), spring_record(unit=True),
+                       spring_record(unit="32767"),
+                       spring_record(ceiling=top - 1), spring_record(ceiling=2500),  # a lower one
+                       spring_record(ceiling=0), spring_record(ceiling=-top),
+                       {"stamp": "s", "unit": moza.FULL_SCALE["saturation"]},     # no ceiling
+                       spring_record(ceiling=None), spring_record(ceiling=str(top)),
+                       spring_record(ceiling=float(top)),                       # not a whole number
+                       spring_record(ceiling=float("inf")), spring_record(ceiling=float("nan"))):
             with mock.patch.object(moza, "SPRING_CONFIRMED", spring):
-                self.assert_refused(lambda: b.spring(7, "x", 50, 10, 500), moza.SpringUnconfirmed)
+                self.assert_refused(lambda: b.spring(7, "y", 100, cap, 500), moza.SpringUnconfirmed)
+                self.assert_refused(lambda: b.spring(8, "x", 50, 1, 500), moza.SpringUnconfirmed)
+        with mock.patch.object(moza, "SATURATION_CEILING", 1), \
+                mock.patch.object(moza, "SPRING_CONFIRMED", spring_record(ceiling=True)):
+            self.assert_refused(lambda: b.spring(7, "y", 50, 10, 500), moza.SpringUnconfirmed)
+        with mock.patch.object(moza, "SATURATION_CEILING", top + 1):     # a ceiling raised since
+            self.assert_refused(lambda: b.spring(7, "y", 100, cap, 500), moza.SpringUnconfirmed)
+        with mock.patch.dict(moza.FULL_SCALE, {"saturation": 65535}):    # a unit changed since
+            self.assert_refused(lambda: b.spring(7, "y", 100, 10, 500), moza.SpringUnconfirmed)
         self.assertEqual(self.new_calls(), [])
         self.assertFalse(b.started)
         self.assertTrue(issubclass(moza.SpringUnconfirmed, base.Refused))
         self.assertIs(moza.SpringUnconfirmed.not_a_fault, True)     # the governor skips it (T734)
         self.assertFalse(getattr(moza.UnitsUnconfirmed, "not_a_fault", False))
-        with mock.patch.object(moza, "SPRING_CONFIRMED", spring_record()), \
-                mock.patch.dict(moza.FULL_SCALE, {"saturation": 32767}):   # a unit changed since
-            self.assert_refused(lambda: b.spring(7, "x", 50, 5, 500), moza.SpringUnconfirmed)
-        b.periodic(1, "sine", "y", 5, 25, 200)          # the other effects are not held by it
+        with mock.patch.object(moza, "SPRING_CONFIRMED", None):
+            b.periodic(1, "sine", "y", 5, 25, 200)      # the other effects are not held by it
         self.assertEqual([s[0] for s in self.lib.sent if s[0] in (606, 607)], [606])
 
-    def test_a_record_at_this_unit_sends(self):
+    def test_R122_the_record_sends_the_spring_cap_at_the_raw_ceiling(self):
         b = self.opened()
-        with mock.patch.object(moza, "SPRING_CONFIRMED", spring_record()):
-            b.spring(7, "x", 50, 10, 500)
-        self.assertEqual([s[0] for s in self.lib.sent if s[0] in (606, 607)], [607])
-        with mock.patch.object(moza, "SPRING_CONFIRMED", spring_record(unit=32767)), \
-                mock.patch.dict(moza.FULL_SCALE, {"saturation": 32767}):
-            b.spring(7, "x", 50, 5, 500)
-        self.assertEqual([s[1][5] for s in self.lib.sent if s[0] == 607], [1000, 1638])
+        cap = limits.SPRING_CAP_PCT
+        b.spring(7, "y", 100, cap, 500)                 # as shipped: GRIP_RECORD
+        with mock.patch.object(moza, "SPRING_CONFIRMED", spring_record(ceiling=16384)):
+            b.spring(8, "x", 50, 10, 500)               # a record above the ceiling holds too
+        sent = [s[1] for s in self.lib.sent if s[0] == 607]
+        self.assertEqual([v[:7] for v in sent], [[7, 0, 0, 10000, 10000, 8192, 8192],
+                                                 [8, 0, 0, 5000, 5000, 3277, 3277]])
+        self.assertEqual(sent[0][5], moza.SATURATION_CEILING)     # the table's row 32767: 8,192
+        self.assertEqual(moza.raw("saturation", cap), moza.SATURATION_CEILING)
 
     def test_benchbase_sends_either_way(self):
-        for spring in (None, spring_record(unit=65535), spring_record()):
+        for spring in (None, spring_record(unit=65535), spring_record(ceiling=2500),
+                       {"stamp": "s", "unit": moza.FULL_SCALE["saturation"]}, spring_record()):
             self.lib = CommandLib()
             with mock.patch.object(moza, "SPRING_CONFIRMED", spring):
                 self.opened(moza.BenchBase).spring(7, "x", 50, 10, 500)
@@ -642,11 +673,12 @@ class Mapping(Effects):
         b = self.opened(moza.BenchBase)
         b.spring(7, "x", 50, 10, 500)
         self.assertIn((603, [8, 7], True), self.lib.sent)
-        self.assertIn((607, [7, 0, 0, 5000, 5000, 1000, 1000, 0, 500, 7, 9000, 9000], False),
+        # Saturations at the measured unit (R122): 10 % of 32767 is raw 3,277, 15 % raw 4,915.
+        self.assertIn((607, [7, 0, 0, 5000, 5000, 3277, 3277, 0, 500, 7, 9000, 9000], False),
                       self.lib.sent)
         b.damper(8, "y", 100, 15, 400)
         self.assertIn((603, [9, 8], True), self.lib.sent)
-        self.assertIn((607, [8, 0, 0, 10000, 10000, 1500, 1500, 0, 400, 7, 0, 0], False),
+        self.assertIn((607, [8, 0, 0, 10000, 10000, 4915, 4915, 0, 400, 7, 0, 0], False),
                       self.lib.sent)
 
     def test_constant_fields_and_direction(self):
@@ -698,7 +730,7 @@ class Mapping(Effects):
     def test_raw_rounds_and_follows_the_scale(self):
         self.assertEqual(moza.raw("magnitude", 12.345), 4045)
         self.assertEqual(moza.raw("magnitude", -25), -8192)
-        self.assertEqual(moza.raw("saturation", 12.345), 1234)
+        self.assertEqual(moza.raw("saturation", 12.345), 4045)      # the scale 32767 (R122)
         self.assertEqual(moza.raw_period(25), 25)
 
 
@@ -731,7 +763,10 @@ class RawSpring(Effects):
 
     def test_R120_the_raw_path_is_the_benchs_alone(self):
         self.assertFalse(hasattr(moza.MozaBase, "spring_raw"))
-        self.assertEqual((moza.COEFFICIENT_CEILING, moza.SATURATION_CEILING), (10000, 2500))
+        # R120 kept `raw()`'s ceilings at 10,000 and 2,500 through stage G-A; stage G-B moved the
+        # saturation's to 8,192 after the passed `grip` (R122). The bench's own stay above them.
+        self.assertEqual((moza.COEFFICIENT_CEILING, moza.SATURATION_CEILING), (10000, 8192))
+        self.assertLess(moza.SATURATION_CEILING, moza.BENCH_SATURATION_CEILING)
         with self.assertRaises(base.Refused):
             moza.raw("saturation", 25.01)
         with self.assertRaises(base.Refused):

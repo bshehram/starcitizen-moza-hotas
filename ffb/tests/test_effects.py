@@ -435,7 +435,9 @@ class RawPin(unittest.TestCase):
                 "countermeasure": effects.CM_PCT, "touchdown least": effects.TD_PCT[0],
                 "touchdown most": effects.TD_PCT[1], "buffet most": effects.BUFFET_PCT}
         self.assertEqual({k: moza.raw("magnitude", v) for k, v in sent.items()}, self.AFTER)
-        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 2500)   # 25.0 (W4)
+        # 25.0 (W4): raw 2,500 at the convention's unit until stage G-B; since then a true quarter
+        # of full torque at the unit `grip` measured, raw 8,192 (plan 13.22 R122).
+        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 8192)
 
     def test_W4_the_springs_saturation_follows_the_spring_cap(self):
         with mock.patch.object(limits, "SPRING_CAP_PCT", 6.0):

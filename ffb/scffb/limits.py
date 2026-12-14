@@ -40,14 +40,16 @@ MAX_CMDS_PER_S = 60
 # The most of HARD_CAP_PCT an added spring's saturation may take on an axis (plan 5.4, G3): the
 # governor counts a live spring by its saturation as sent, whole, whatever its coefficient (it may
 # ask for all of it at a deflection the governor does not read), and no other effect changes that
-# saturation, so the periodic effects of the axis share what is left. A saturation counts as its raw
-# value / 100 percent of full torque (the worst case of its unmeasured unit, plan 4.7 W4). It was 40 %
-# of the cap, the user's "10 of the 25" (Dec 13, about 2:08 PM): 10.0 at a cap of 25 (raw saturation
-# 1,000). 25.0 since Dec 13 ~6:21 PM (the user: every effect as close to the 75 % cap as possible):
-# the most moza's SATURATION_CEILING (raw 2,500) allows, counted at its worst-case unit (raw / 100 =
-# 25 %). Tests pin it at most the cap, its raw saturation at most SATURATION_CEILING, and 0.1 more
-# refused (no longer a share of the cap). Its true torque waits on the bench's `spring` step (plan
-# section 13.7).
+# saturation, so the periodic effects of the axis share what is left. A saturation's percent is a true
+# percent of full torque since stage G-B (Dec 14): its unit, raw 32767 = 100 %, was measured by the
+# bench's hands-on `grip` step (plan 13.22 R122; moza.FULL_SCALE["saturation"], ffb/BENCH.md row K7);
+# before that it was counted as its raw value / 100, the worst case of its unmeasured unit (plan 4.7
+# W4). It was 40 % of the cap, the user's "10 of the 25" (Dec 13, about 2:08 PM): 10.0 at a cap of 25
+# (raw saturation 1,000). 25.0 since Dec 13 ~6:21 PM (the user: every effect as close to the 75 % cap
+# as possible): then the most moza's SATURATION_CEILING (raw 2,500) allowed at the worst-case unit;
+# since stage G-B a true quarter of full torque, raw 8,192 at the measured unit, which the `grip`
+# record sent on both axes (moza.SATURATION_CEILING 8,192). Tests pin it at most the cap, its raw
+# saturation at most SATURATION_CEILING, and 0.1 more refused (no longer a share of the cap).
 SPRING_CAP_PCT = 25.0
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working: 1 to 8

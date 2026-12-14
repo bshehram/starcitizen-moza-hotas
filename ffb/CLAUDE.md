@@ -21,10 +21,14 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   ping, eleven cues on the shared slot 24, the jump tunnel, the ground rush); the names are
   `effects.EFFECTS` and `settings.NAMES`. Every effect is 70 % of the base's full torque (raw
   22,937) under a 75 % ceiling (raw 24,576), the user's numbers of about 6:28 PM `[told]`.
-  `stiffness` is skipped while `moza.SPRING_CONFIRMED` is `None`: `MozaBase.spring` refuses with no
-  DLL call (`SpringUnconfirmed`, not a fault), because the spring's unit cannot be found hands off on
-  this base (plan §13.18.5; the bench's `spring` step read "not known" at 7:56 PM) `[seen,
-  BENCH.md]`.
+  **`stiffness` plays since stage G-B (T812, Dec 14), not yet flown:** the spring's unit was measured
+  hands on by `grip` (K7, 2:13 PM, `ffb/data/bench/bench-20261214-141337.json`, passed: `found` 32767,
+  `sat_raw_max` 8,192) `[seen, BENCH.md]`, so `moza.FULL_SCALE["saturation"]` is 32767,
+  `SATURATION_CEILING` 8,192 (a true quarter of torque, `SPRING_CAP_PCT` 25.0) and
+  `SPRING_CONFIRMED` `{"stamp": "20261214-141337", "unit": 32767, "ceiling": 8192}`. Until then
+  `MozaBase.spring` refused with no DLL call (`SpringUnconfirmed`, not a fault): the unit could not be
+  found hands off (plan §13.18.5). The gate still refuses a record of another unit, or whose
+  `ceiling` (an int) is under `SATURATION_CEILING` or missing (R122).
 - **Benched on the real base, hands off, the game closed** `[seen, BENCH.md and its result files]`:
   `scale` at the 75 % ceiling passed at 7:00 PM (its record is `moza.UNITS_CONFIRMED`, the gate
   that lets `MozaBase` send at all); `life` and `kill` passed at 7:03 PM (an effect ended at 531 ms
@@ -46,12 +50,13 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   fuel, tunnel exit, power on reshaped). The reviews' fixes (plan §13.21, `fecb3c3`, `efc47cf`,
   `77ee01e`): the bench counts flips to catch an over-play; a tunnel goes quiet on a seat change
   instead of letting thrust shake; autopilot waits 0.2 s. Rounds 2 and 3 are the user's flights.
-- **The hands-on spring step `grip` (plan §13.22, stage G-A, T769, Dec 14): built and tested on the
-  fakes only, never run on the base.** It finds the spring's unit with the user holding the stick at
+- **The hands-on spring step `grip` (plan §13.22, stage G-A, T769, Dec 14): ran on the base as K7
+  on Dec 14 (2:12 PM void, "released"; 2:13 PM passed, unit 32767).** It finds the spring's unit with the user holding the stick at
   the end of its travel (BENCH.md, "The steps" and K7), through the bench's raw spring
-  (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 16,384); the
-  service's ceilings and `SPRING_CONFIRMED` are unchanged (stage G-B moves them after a passed real
-  run). Its hands-off partner **`coef` (G-A part 2, T770): ran on the base on Dec 14 at 7:40 AM,
+  (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 16,384); stage G-B
+  (T812) set the service's saturation scale, ceiling and `SPRING_CONFIRMED` from the passed run. The
+  hands-off `spring` step (K3's) sends fixed raws since (250 to 2,500, `SPRING_SATURATION_RAWS`, the
+  lead's ruling): the new scale moves nothing the hands-off bench sends there. Its hands-off partner **`coef` (G-A part 2, T770): ran on the base on Dec 14 at 7:40 AM,
   exit 0, "linear" (BENCH.md row K-coef; x a straight line, y not a spring's numbers)**: is a spring coefficient above raw 10,000 taken, and does a free stick
   rest under it (raw 10,000, 20,000 and 32,767; `coef_read`'s word "linear", "clamped" or "not
   clear"). Since T770 `grip` also waits 3 s after its `hands_off` line before the rest (the lead's
@@ -151,7 +156,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
 | Property | Enforced in | Shown by |
 | --- | --- | --- |
-| No force above the ceiling, from any caller. | `base.check_command` (percent at most `limits.HARD_CAP_PCT`, duration 1 to `MAX_LIFE_MS`) in `FakeBase` and in `MozaBase` before any DLL call (R2); `moza.raw()` on the integer sent, per field (`RAW_CEILING` 24,576, `SATURATION_CEILING` 2,500, `COEFFICIENT_CEILING` 10,000); the governor's per-axis sum (R5, §13.5). | `test_moza_effects.py` (the shipped ceilings, the raw ceiling with the cap), `test_governor_stack.py` (2,000 random sets), `test_fence.py` (the plan's constants). |
+| No force above the ceiling, from any caller. | `base.check_command` (percent at most `limits.HARD_CAP_PCT`, duration 1 to `MAX_LIFE_MS`) in `FakeBase` and in `MozaBase` before any DLL call (R2); `moza.raw()` on the integer sent, per field (`RAW_CEILING` 24,576, `SATURATION_CEILING` 8,192 since stage G-B, `COEFFICIENT_CEILING` 10,000); the governor's per-axis sum (R5, §13.5). | `test_moza_effects.py` (the shipped ceilings, the raw ceiling with the cap), `test_governor_stack.py` (2,000 random sets), `test_fence.py` (the plan's constants). |
 | A percent is never more force than it says. | `moza.FULL_SCALE["magnitude"]` 32767, measured on the base (plan §4.7); the gate `UNITS_CONFIRMED` (a record whose numbers equal the present constants, else `UnitsUnconfirmed` before any DLL call, R42, R45). | The 7:00 PM `scale` record; `test_moza_effects.py`. |
 | No force outlives the service by more than `MAX_LIFE_MS` (500 ms). | A duration on every command, refreshed every `REFRESH_S` while wanted; no "infinite" path (R3). | `life` and `kill` on the base (7:03 PM, and again in K3b). |
 | No force without fresh data, a seated pilot in a spaceship, the game in front and the switch on. | `Governor.tick`, the one function every send passes (R6, R7, R8): its gate keys `fresh`, `seated`, `pilot`, `spaceship`, `front`; `enabled` in the settings. No rig mute (`limits.MUTED_DETENTS` is `()`, `SWITCH` `None`). | `test_governor*.py`; `test_fence.py` (no `Base` call outside `governor.py` and `bench.py`). |
@@ -176,8 +181,12 @@ nothing of them is read from a file, and settings can only lower a strength.
 - **An effect's shape and timing** (period, length, gap, threshold): changed in tuning, each change
   a row in BENCH.md's "Tuning" with its evidence and the user's words (plan §13.9); a third change
   of the same value on the same effect goes back to an Architect.
-- **`SPRING_CONFIRMED`**: set only from a passed bench record of the spring's unit, which cannot be
-  measured hands off on this base (plan §13.18.5, R82, a question for the user).
+- **The spring's scale, ceiling and gate** (`moza.FULL_SCALE["saturation"]` 32767,
+  `SATURATION_CEILING` 8,192, `SPRING_CONFIRMED` with `stamp`, `unit` and `ceiling`): set only from
+  a passed real `grip` record (stage G-B, plan §13.22 R122); the gate refuses unless the record's
+  unit is the present scale and its `ceiling` at least the present `SATURATION_CEILING` (plan
+  §13.22.4 G8), so either one changed alone closes the service's spring until the bench has run at
+  it. The coefficient's scale (10000, the convention) moves only in stage G-C, on an Architect's word.
 - **No rig mute, no rig switch, no hands-off guard, no heat or duty limit of ours:** the user's
   words of Dec 13 (about 6:26 PM, 12:50 PM, 6:36 PM and 6:25 PM) `[told]`. Do not add one unasked.
 - **Off by default:** `tractor` (`settings.DEFAULT_OFF`), until the throw on js1 2 is reported
@@ -241,7 +250,14 @@ personal is written in any of them.
    reads the newest launch (an earlier one by its file name); traces are trimmed to 14 days and
    500 MB (the data files below). A launch that never got a snapshot (the telemetry stream off)
    leaves an empty file, the newest: name the flight's file to `flight` then.
-2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82). The user
+2. **`stiffness` plays since stage G-B (Dec 14), not flown.** Open: (a) **R137, the lead's check:**
+   when the hands-off `offset` step (K7a) passes, its unit must equal `grip`'s (32767, K7 of 2:13
+   PM); if they differ, `SPRING_CONFIRMED` goes back to `None` and both records go to an Architect.
+   (b) The `damper` step still sends `DAMPER_SATURATION` 10 % through `raw()`, now raw 3,277 at the
+   new scale (was 1,000): the lead's ruling (A2) is `BenchBase.damper_raw` and the step sending raw
+   1,000, not yet built (`test_bench.FullSet.test_R62` fails until then). (c) G-C only if plan
+   §13.22.9's second row holds. History: the user
+   chose, on Dec 14 about 6:05 AM, to measure the unit hands on (plan Q-S, R82). The user
    chose, on Dec 14 about 6:05 AM, to measure it hands on (plan Q-S): planned as plan §13.22; its
    steps `grip` (T769) and `coef` (T770) are built (stage G-A); `coef` ran on the base on Dec 14
    (7:40 AM, "linear"), `grip` never. Review T771 found `grip`'s motor-full fault and four build

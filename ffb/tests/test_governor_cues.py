@@ -1,7 +1,7 @@
 """Section 13.16 through the real governor on a FakeBase (stage E7b): RW10, a slot that changes
 its effect (the tunnel's bed on thrust's slot 9, the ground-rush alarm on gunfire's slot 12) or,
 for the cue slot 24, its axis; and the lead's not-a-fault refusal (a `Refused` whose exception
-carries `not_a_fault = True`, moza.SpringUnconfirmed while SPRING_CONFIRMED is None, is a skipped
+carries `not_a_fault = True`, moza.SpringUnconfirmed while SPRING_CONFIRMED does not hold, is a skipped
 command and never latches the service). Invented values only."""
 import unittest
 from unittest import mock
@@ -180,6 +180,55 @@ class NotAFault(unittest.TestCase):
             self.skipTest("moza.SpringUnconfirmed comes with stage E3 (T732)")
         self.assertTrue(issubclass(cls, base.Refused))
         self.assertIs(getattr(cls, "not_a_fault", None), True)
+
+
+class RealSpringGate(unittest.TestCase):
+    """R122 (plan 13.22.10, stage G-B): `stiffness` through the governor, with moza's real spring
+    gate (`MozaBase._spring_gate`, module constants only) in front of the FakeBase's spring: skipped,
+    not a fault, while SPRING_CONFIRMED does not hold; sent on both axes once it holds, as it ships
+    since the passed `grip` record of Dec 14."""
+
+    @staticmethod
+    def drive_gated():
+        from scffb import moza
+        real = base.FakeBase.spring
+
+        def gated(fake, *args, **kw):
+            moza.MozaBase._spring_gate(fake)
+            return real(fake, *args, **kw)
+        with mock.patch.object(base.FakeBase, "spring", gated):
+            return fx.drive(NotAFault.flight())
+
+    def springs(self, r):
+        return [c for c in r.base.calls if c.method == "spring" and c.outcome == "ok"]
+
+    def test_closed_gate_skips_stiffness_not_a_fault(self):
+        from scffb import moza
+        record = dict(moza.SPRING_CONFIRMED)
+        for closed in (None, dict(record, ceiling=moza.SATURATION_CEILING - 1),
+                       dict(record, unit=10000), {"stamp": "s", "unit": record["unit"]}):
+            with mock.patch.object(moza, "SPRING_CONFIRMED", closed):
+                r = self.drive_gated()
+            self.assertEqual(self.springs(r), [], closed)
+            self.assertEqual(r.governor.counts["faults"], 0, closed)
+            self.assertEqual(r.governor.counts["not_a_fault"], 2, closed)    # slots 7 and 8
+            shown = [res for _t, res, _i in r.results if res.error is not None]
+            self.assertEqual([(res.error, res.skipped) for res in shown],
+                             [("SpringUnconfirmed", 1)], closed)
+            self.assertNotIn("fault", {res.state for _t, res, _i in r.results}, closed)
+
+    def test_open_gate_as_shipped_sends_stiffness(self):
+        from scffb import moza
+        self.assertIsNotNone(moza.SPRING_CONFIRMED)
+        r = self.drive_gated()
+        sent = self.springs(r)
+        self.assertEqual({c.args[0] for c in sent}, {7, 8})           # both axes' slots
+        self.assertEqual({c.args[1] for c in sent}, {"x", "y"})
+        self.assertEqual(r.governor.counts.get("not_a_fault", 0), 0)
+        self.assertEqual(r.governor.counts["faults"], 0)
+        self.assertTrue(all(0 < c.args[3] <= limits.SPRING_CAP_PCT for c in sent))
+        self.assertTrue(all(moza.raw("saturation", c.args[3]) <= moza.SATURATION_CEILING
+                            for c in sent))
 
 
 if __name__ == "__main__":

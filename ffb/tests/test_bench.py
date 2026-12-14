@@ -1363,18 +1363,44 @@ class LaterSteps(Tmp):
         self.assertEqual(len(rows), 2 * (4 + 4 * 2))
         self.assertTrue(all(len(r["plays"]) == 3 for r in rows))
         self.assertTrue(all(q["return"]["back"] for r in rows for q in r["plays"]))
-        springs = [c for c in self.sent() if c.method == "spring"]
-        self.assertEqual(sorted({c.args[3] for c in springs}), [2.5, 5.0, 10.0, 25.0])
+        # Since stage G-B the step sends its saturations as fixed raws through the bench's raw path
+        # (the lead's ruling, Dec 14): the same raws as before, 250 to 2,500, coefficient 10,000.
+        springs = [c for c in self.calls() if c.method == "spring_raw" and c.outcome == "ok"]
+        self.assertEqual(sorted({c.args[3] for c in springs}), [250, 500, 1000, 2500])
         self.assertEqual([x["raw"] for x in s["saturations"]], [250, 500, 1000, 2500])
-        self.assertEqual({c.args[2] for c in springs}, {100})
+        self.assertEqual([x["pct"] for x in s["saturations"]], [2.5, 5.0, 10.0, 25.0])
+        self.assertEqual({c.args[2] for c in springs}, {10000})
+        self.assertEqual([c for c in self.sent() if c.method == "spring"], [])
         self.assertEqual({r["push"] for r in rows if r["run"] == "spring"}, {7.5, 11.0})
         self.assertEqual(s["found"], "10000")
-        self.assertFalse(s["unit_changes"])
+        # The fake's unit 10000 is not the present scale (32767 since stage G-B): a change.
+        self.assertEqual(s["unit_changes"], moza.FULL_SCALE["saturation"] != 10000)
         b = self.bench()
         self.stick.spring_unit, self.stick.spring_gain = None, -2.0   # pushes away from the center
         self.assertEqual(b.run(("spring",)), bench.EXIT_FAIL)
         self.assertEqual(self.result()["steps"]["spring"]["failed"],
                          ["the spring pushed away from the center on y"])
+
+    def test_G_B_the_spring_steps_raws_do_not_follow_the_saturation_scale(self):
+        """The lead's ruling on stage G-B (R52, R62): the hands-off `spring` step sends the same
+        raws whether FULL_SCALE["saturation"] is the convention's 10000 or the measured 32767."""
+        got = {}
+        for scale in (10000, 32767):
+            with mock.patch.dict(moza.FULL_SCALE, {"saturation": scale}):
+                self.record("bench-g.json", PASSED)
+                b = self.bench()
+                mark = len(self.calls())
+                self.assertEqual(b.run(("spring",)), bench.EXIT_OK, self.said)
+                calls = self.calls()[mark:]
+                got[scale] = sorted((c.args[2], c.args[3]) for c in calls
+                                    if c.method == "spring_raw" and c.outcome == "ok")
+                self.assertEqual([c for c in calls if c.method == "spring"], [], scale)
+                self.assertEqual([x["raw"] for x in self.result()["steps"]["spring"]["saturations"]],
+                                 [250, 500, 1000, 2500], scale)
+        self.assertTrue(got[10000])
+        self.assertEqual(got[10000], got[32767])
+        self.assertEqual({r for _c, r in got[32767]}, {250, 500, 1000, 2500})
+        self.assertEqual({c for c, _r in got[32767]}, {10000})
 
     def test_13_life_once_and_re_sent(self):
         self.record("bench-g.json", PASSED)
@@ -1485,15 +1511,22 @@ class FullSet(Tmp):
             self.assertGreaterEqual(len({lv["saturation"] for lv in s["levels"]}), 2)
             for lv in s["levels"]:            # unit = raw x 100 / level, the level read as T
                 self.assertAlmostEqual(lv["unit"], unit, delta=0.02 * unit)
-            self.assertEqual(s["unit_changes"], unit != 10000)
+            # `unit_changes`: the found unit is not the present scale (32767 since stage G-B).
+            self.assertEqual(s["unit_changes"], unit != moza.FULL_SCALE["saturation"])
 
     def test_R61_a_spring_that_never_levels_is_not_known(self):
+        # The two fakes below are written in the counted unit of 10000 (the stiffness of
+        # `spring_gain`, and a raw saturation / 100 as its percent): since stage G-B the step sends
+        # its fixed raws (250 to 2,500) and the scale is 32767, so the counted unit is set here.
+        scale = mock.patch.dict(moza.FULL_SCALE, {"saturation": 10000})
+        scale.start()
+        self.addCleanup(scale.stop)
         s = self.spring_found(spring_unit=None)       # a stiffness that grows with the push
         self.assertEqual((s["found"], s["levels"]), ("not known", []))
         # two pushes whose T differ by 1 % of torque around the level of a unit of 10000: their
         # mean would say "10000", but neither saturation levels
         s = self.spring_found(_sprung=lambda push, settled, spring: settled / push * max(
-            push - spring.magnitude * (1.2 if push > 8 else 0.8), 0.0))
+            push - spring.magnitude / 100.0 * (1.2 if push > 8 else 0.8), 0.0))
         self.assertEqual((s["found"], s["levels"]), ("not known", []))
         rows = [r for r in s["rows"] if r["run"] == "spring" and r["saturation"] == 2.5
                 and r["axis"] == "y"]

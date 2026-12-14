@@ -130,7 +130,7 @@ profile.
 | `touchdown` | A bump as the ship sets down, firmer for a harder landing. |
 | `buffet` | A shake in fast flight through thick air: it starts near a Golem's top speed at sea level and grows with speed and air density. |
 | `quantum` | A spool as a quantum jump starts, and a thump as a long one ends. |
-| `stiffness` | The stick stiffens under G. **Not playing yet:** the spring it adds waits until its size can be measured on the base. |
+| `stiffness` | The stick stiffens under G. Its added spring's size was measured on the base with your hand on the stick (Dec 14), so it plays now, at most a quarter of full torque. **Not flown yet.** |
 | `engines` | A shudder as the engines come on, a thunk as they go off. |
 
 **Mining and salvage (6)**

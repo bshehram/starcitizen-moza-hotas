@@ -16,8 +16,10 @@ change of the ceiling sets it back to `None` until the bench has run at the new 
 MOZA states no full scale for the force fields and no unit for `period`, in English or in Chinese
 (plan §4.5). **A `magnitude`'s full scale is measured on this base: raw 32767 is 100 % of its full
 torque** (plan §4.7, *Results* below), so a percent of a magnitude is a true percent of full torque.
-A coefficient's and a saturation's are still **a convention, `[ref]`, not MOZA's statement: 1 % is
-100 raw SDK units**; no run has sent either. A period is sent in milliseconds (the re-cut `scale`
+**A saturation's full scale is measured too, since stage G-B (Dec 14): raw 32767 is 100 % of full
+torque**, found by the hands-on `grip` step (K7, row K7 below; plan §13.22, R122). A coefficient's
+is still **a convention, `[ref]`, not MOZA's statement: 1 % is 100 raw SDK units** (`coef` read raw
+10,000 to 32,767 "linear", row K-coef; moving it is stage G-C's). A period is sent in milliseconds (the re-cut `scale`
 measures it). The projects below were read for facts, no code taken (SC FFB is GPL-3.0, the other two
 MIT).
 
@@ -27,7 +29,8 @@ MIT).
 | (was) `FULL_SCALE["magnitude"]` 10000 | "magnitude / coefficients: 0..10000 (10000 = full force)" | SC FFB (`Subs-Curated-Bindings/SC-FFB`), `moza.py` |
 | (was) `FULL_SCALE["magnitude"]` 10000 | "Magnitudes are MOZA SDK units; ±10000 is presumably full scale." | `pinadesignjp/starcitizen-moza-ffb`, `docs/TUNING.md` |
 | `FULL_SCALE["coefficient"]` 10000 | "coeff scale: 0..10000 = 0..100% of the base's effect strength." | `torobucks/ACE8FFBMozaDirect`, `bridge/AceBridge/MozaSdk.cs` |
-| `FULL_SCALE["saturation"]` 10000 | Sent as 10000 for both saturations of every condition effect. | the same file; SC FFB's `condition(... saturation=10000 ...)` |
+| `FULL_SCALE["saturation"]` 32767 | Measured (stage G-B): `grip` on the base with the user's hand, `found` 32767, both axes on the line (y units 28,100 to 32,900, x 32,200 to 32,700, 8 levels each), the spring's full pull 24.7 % (y) and 24.9 % (x) of torque at raw 8,192 | `bench-20261214-141337.json`; plan §13.22 R122 |
+| (was) `FULL_SCALE["saturation"]` 10000 | Sent as 10000 for both saturations of every condition effect. | the same file; SC FFB's `condition(... saturation=10000 ...)` |
 | `PERIOD_RAW_PER_MS` 1 | "the sine period is in **milliseconds** (DirectInput's microsecond convention was wrong for this SDK and made rumble play a multi-second cycle)" | `torobucks/ACE8FFBMozaDirect`, `README.md` |
 | MOZA itself | "\| `magnitude` \| `int16` \| Force magnitude \|", example `constant.magnitude = 600;`: no range, in the English or the Chinese guide | `FlightBase_Force_Feedback_Command_Guide.md` §5.1 |
 | The torque reading | "Return X-axis motor output torque, scaled up by 10000 ... ∈[-16940,16940]" (the range, `moza.TORQUE_RANGE` 1.694, is about 2.07 times the reading at full torque, `moza.FULL_TORQUE` 0.8192) | MOZA's command repository inside `MOZA_SDK.dll`, `MainGet_Steer_TorqueOutX` |
@@ -39,12 +42,20 @@ at most 3.7 (1,212), the springs' saturation `limits.SPRING_CAP_PCT` (10.0 at th
 Three things hold whatever the true scales are:
 
 - **The raw ceilings** (plan §4.5 U2, §4.7 W3, R2's raw half), one per field. `moza.raw()` refuses,
-  before any DLL call, a `magnitude` whose raw integer is above `moza.RAW_CEILING` (8,192) in size, a
-  saturation above `moza.SATURATION_CEILING` (2,500, unchanged: its unit is not measured) and a
-  coefficient above 10,000. It reads the integer that would be sent and does not use `FULL_SCALE`.
-  `RAW_CEILING` is the raw value of `limits.HARD_CAP_PCT` (25 % of 32767 is 8,191.75) and moves only
-  with it and `limits.SPRING_CAP_PCT` (40 % of the cap), on the user's word: a test pins the three,
-  so either one raised alone raises nothing.
+  before any DLL call, a `magnitude` whose raw integer is above `moza.RAW_CEILING` (24,576, 75 % of
+  full torque) in size, a saturation above `moza.SATURATION_CEILING` (8,192, a true quarter, since
+  stage G-B; 2,500 before, while its unit was not measured) and a coefficient above 10,000. It reads
+  the integer that would be sent and does not use `FULL_SCALE`. `RAW_CEILING` is the raw value of
+  `limits.HARD_CAP_PCT` and moves only with it, on the user's word; `limits.SPRING_CAP_PCT` (25.0) is
+  the most `SATURATION_CEILING` lets through: tests pin both pairs, so either one raised alone raises
+  nothing.
+- **The spring's gate** (`moza.SPRING_CONFIRMED`, plan §13.7 R61, §13.22.4 G8, R122): `{"stamp":
+  "20261214-141337", "unit": 32767, "ceiling": 8192}`, the passed `grip` record. `MozaBase.spring`
+  raises `moza.SpringUnconfirmed` (not a fault: `stiffness` is skipped) before any DLL call unless the
+  record's unit is the present `FULL_SCALE["saturation"]` and its `ceiling`, an int, is at least the
+  present `SATURATION_CEILING`. `BenchBase` is not held by it. The hands-off `spring` step sends
+  fixed raws (250, 500, 1,000, 2,500, `SPRING_SATURATION_RAWS`) whatever the scale (the lead's
+  ruling on G-B, R52, R62).
 - **The service's gate** (`moza.UNITS_CONFIRMED`, U3, R42, R45): unless it is a record
   `{"stamp": ..., "full_scale": 32767, "raw_ceiling": <RAW_CEILING>}` whose numbers equal the present
   constants, `MozaBase.periodic` and `.spring` raise `moza.UnitsUnconfirmed` (a `Refused`) before any
@@ -677,6 +688,7 @@ The game closed, MOZA Cockpit open at set A, hands off, `python tools/cockpit_pr
   | BR4 re-judge | Dec 13, about 11:30 PM, T764, no device: `bench --judge` under plan §13.21 BR4 (the flip count, the end bound on a still stick) on the stored files [seen] | `-195614` exit 0; `-213012` exit 0 (13 plays); `-213042` exit 1 (`tunnel exit`, `ping`, `fuel`, as before); `-214007` exit 1 (`ping`, `fuel`); **`-221223` (K6c bursts) exit 0, 33 plays** | The over-play hole of BR1 (review T759 F1) is closed on made plays: every over-play of 100 ms or more fails at the base's read gaps from 70 ms up, no clean play fails (8,640 made); K6c still passes. |
   | K6d | Dec 13, 11:45:12 to 11:48:12 PM, the lead, `bench --step bursts` and `--step effects` from an export of `efc47cf` (plan §13.21: the bench's flip count BR4, and the effects' fixes TN1, AP1, BO1, ST1), same gate and conditions as K6. Files `bench-20261213-234513.json`, `-234613.json` [seen]. | **Both exit 0:** `bursts` ok (33 rows, judged under BR4), `effects` ok (every effect alone and every stack, no scene with the free stick over 3.0 %). Every send at or under 7.5. | The review fixes play on the base as the bench claims; `check --base` 0 differences before (11:45 PM) and after (11:48 PM). |
   | K-coef | Dec 14, 7:40:24 to 7:42 AM, the lead, `bench --step coef` from the main checkout at `3767f8a` (`ffb` as `5e826d5`, reviewed by T773: the code right, test gaps only), the Dec 13 7:00 PM `scale` record as the gate, game closed, the service stopped, hands off, on the user's OK for hands-off runs (about 7:25 AM). File `bench-20261214-074024.json` [seen]. | **Exit 0, `coef: linear`** (the one-sided rule: each larger coefficient pulls more). Slopes, % of torque per % of travel under the larger push at saturation raw 2,500: y 0.061 / 0.558 / 1.221, x 0.618 / 1.245 / 2.536 at raw 10,000 / 20,000 / 32,767; ratios y 9.15 / 20.02, x 2.01 / 4.10 (a straight line gives 2.0 / 3.28); every rest proof 0.0 to 0.1 % of travel peak to peak. | x is a straight line in the coefficient, full scale raw 32,767 (plan §13.23 P13); y's numbers are not a spring's (0.061 where K3b read 0.38 with the same command), so y's coefficient is taken from `offset` or `grip`, never from `coef`'s y (§13.23.8). `check --base` 0 differences before (7:39 AM) and after (7:42 AM); the service started again 7:42 AM. |
+  | K7 | Dec 14, the lead, `bench --step grip` with the user's hand on the stick (the user chose `grip` before the hands-off `offset`, 2:11 PM). First try 2:12 PM, `bench-20261214-141212.json`: void, "released" on x. Second try 2:13:37 PM, `bench-20261214-141337.json` [seen]. | **Passed.** `bench --judge`: `grip: found 32767, why "", passed, unit 32767, largest saturation sent raw 8192`. y held at 48.5 % of travel, on the line 8 levels, units 28,100 to 32,900, full pull 24.7 % of torque at raw 8,192, life 502 ms ok; x held at -50.0 %, 8 levels, units 32,200 to 32,700, full pull 24.9 % at raw 8,192, life 517 ms ok. | Stage G-B (T812) set `FULL_SCALE["saturation"]` 32767, `SATURATION_CEILING` 8,192 (`sat_raw_max` reached it) and `SPRING_CONFIRMED` `{"stamp": "20261214-141337", "unit": 32767, "ceiling": 8192}`: `stiffness` now plays in the service, **not yet flown**. No passed `offset` record yet: when one passes, the lead checks R137 (its unit equals 32767). The gain table of plan §13.22.9 is `--judge`'s last two lines (y at 10, 25, 40 % of travel: +22, +36, +39 %; x at 25, 40 %: +34, +39 %). |
 
 - **K3b** `python ffb/scffb.py bench --from smoke`, after the code of plan §13.17.4 is on `main`, under K3's conditions and with the same gate, about 5 minutes (K3's 4 and about 35 s of rests and tails), the largest forces as K3's. Passes on exit 0. Whatever the exit it runs through `response` unless a stick does not come back (V6). On the rows of `boost`, `boost critical` and `gunfire`: `late_flips` empty and `end_ms` past 550 is the stick's way home, nothing more; a late flip, or a `trace` whose reads after 550 ms still swing a command each way, is the base playing past the duration (to an Architect with the file, before any flight); another rule of V4 failing goes to an Architect too, and its correction is tried with `python ffb/scffb.py bench --judge <the file>` (no device, nothing written).
 - **K4** `python ffb/scffb.py bench --step spring`, only when K3's `found` changed constants, about 75 s:
@@ -698,7 +710,9 @@ The game closed, MOZA Cockpit open at set A, hands off, `python tools/cockpit_pr
   since stage E7c 43 scenes and about 104 s, the tunnel alone 21.4 s, mostly silent after its 10 s of G):
   the real governor at a cap of 7.5 % and master 10. Largest force: a periodic of 7.0 % of torque on one
   axis, never more than 7.5 % live on an axis in sum (refused before sending otherwise), a spring of
-  saturation 2.5 % (raw 250 at the unit of 10000) with a coefficient of at most 10 beside them. What the
+  saturation 2.5 % (raw 250 at the unit of 10000; since stage G-B a true 2.5 %, raw 819, left as it
+  is on the lead's ruling: the step plays the service's own path, inside R52 and the 7.5 % bench cap)
+  with a coefficient of at most 10 beside them. What the
   user sees: the stick humming, knocking and thumping in short scenes, a heavier spring for a second or
   two in three of them, the stick moving a fraction of a percent of travel. Passes on exit 0 with
   `effects` `ok` (the step is `effects` alone: no later step runs).

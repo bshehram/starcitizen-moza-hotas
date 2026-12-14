@@ -22,15 +22,18 @@ units (`UNITS_CONFIRMED`).
   2026-12-13, T700: the command guide, the API reference, the developer guide, the headers, the
   examples and the command repository inside the DLL; T701: the Chinese package too]. So the units
   are partly measured: a `magnitude`'s full scale is 32767, measured on this base with its own
-  torque limiter (plan section 4.7 W1); a coefficient's and a saturation's are still the
+  torque limiter (plan section 4.7 W1); a saturation's is 32767 too, measured on this base by the
+  bench's hands-on `grip` step (plan 13.22, R122; ffb/BENCH.md row K7); a coefficient's is still the
   community's convention, 1 % = 100 raw units (plan section 4.5 U1, `[ref]`; `ffb/BENCH.md` quotes
   each source), and a period is in ms. Three things hold whatever the true scales are: no raw
   `magnitude` above `RAW_CEILING`, no saturation above `SATURATION_CEILING` and no coefficient above
   `COEFFICIENT_CEILING` reaches the DLL, checked on the integer that would be sent (U2, R2's raw half,
   plan section 4.7 W3); `MozaBase` sends no effect unless `UNITS_CONFIRMED` is the record of a passed
-  `scale` step at the present full scale and raw ceiling (U3, R42, R45); and `BenchBase`, the bench's,
-  is not held by that gate (the bench has its own, R43, R46). A full scale set back to None refuses
-  every send that needs it (`ScaleUnset`).
+  `scale` step at the present full scale and raw ceiling (U3, R42, R45), and no spring unless
+  `SPRING_CONFIRMED` is the record of a passed `grip` step at the present saturation scale and at or
+  above the present `SATURATION_CEILING` (plan 13.7 R61, 13.22.4 G8, R122); and `BenchBase`, the
+  bench's, is held by neither gate (the bench has its own, R43, R46). A full scale set back to None
+  refuses every send that needs it (`ScaleUnset`).
 - **The FFB session** starts at the first effect (or at `start_ffb()`): `MainCtrl_FfbControl(2)`
   then `(1)`, as MOZA's guide section 4 gives it. `open()` and `info()` stay reads only, and
   `close()` sends `stop_all` first only when a session was started.
@@ -111,14 +114,23 @@ COMMAND_TIMEOUT_MS = 100            # the guide's example: sendSync(..., 100)
 #   8192, which the reading's slope at Max torque 100 reaches at raw 646 to 651, so 100 % is raw
 #   32,290 to 32,550 on y; ffb/data/bench/bench-20261213-151539.json, -151626.json, -153703.json].
 #   A percent of a magnitude is a true percent of full torque.
-# - `coefficient` and `saturation`: 10000, the community's CONVENTION, NOT measured (no run has sent
-#   one) [ref: SC FFB (Subs-Curated-Bindings/SC-FFB) moza.py: "magnitude / coefficients: 0..10000
-#   (10000 = full force)"; pinadesignjp/starcitizen-moza-ffb docs/TUNING.md: "±10000 is presumably
-#   full scale"; torobucks/ACE8FFBMozaDirect bridge/AceBridge/MozaSdk.cs: "coeff scale: 0..10000 =
-#   0..100% of the base's effect strength", saturations sent as 10000]. So a saturation's percent is
-#   its raw value / 100, the worst case of its candidate units for the per-axis sum (plan 4.7 W4).
+# - `saturation`: raw 32767 is 100 % of the base's full torque, MEASURED (stage G-B, plan 13.22 R122)
+#   [seen 2026-12-14: the bench's hands-on `grip` step, run K7 at 2:13 PM with the user's hand
+#   holding the stick at the end of its travel, ffb/data/bench/bench-20261214-141337.json, passed;
+#   `bench --judge` on it: found 32767, unit 32767, the largest saturation sent raw 8192; on the line
+#   8 levels on each axis, units 28,100 to 32,900 on y and 32,200 to 32,700 on x; the spring's full
+#   pull 24.7 % of torque on y and 24.9 % on x at raw 8,192]. A percent of a saturation is a true
+#   percent of full torque. Until then it was 10000, the community's convention below, and a
+#   saturation's percent was counted as its raw value / 100, the worst case of its candidate units
+#   (plan 4.7 W4).
+# - `coefficient`: 10000, the community's CONVENTION, NOT measured as a full scale [ref: SC FFB
+#   (Subs-Curated-Bindings/SC-FFB) moza.py: "magnitude / coefficients: 0..10000 (10000 = full
+#   force)"; pinadesignjp/starcitizen-moza-ffb docs/TUNING.md: "±10000 is presumably full scale";
+#   torobucks/ACE8FFBMozaDirect bridge/AceBridge/MozaSdk.cs: "coeff scale: 0..10000 = 0..100% of the
+#   base's effect strength", saturations sent as 10000]. The bench's `coef` step read raw 10,000 to
+#   32,767 "linear" (Dec 14, 7:40 AM); moving it is stage G-C's, only on an Architect's word.
 # Changing an entry is an Architect's (U5).
-FULL_SCALE = {"magnitude": 32767, "coefficient": 10000, "saturation": 10000}
+FULL_SCALE = {"magnitude": 32767, "coefficient": 10000, "saturation": 32767}
 # MainCtrl_FfbPeriodic's `period` (uint32): raw units per millisecond, i.e. ms [ref:
 # torobucks/ACE8FFBMozaDirect README.md: "the sine period is in milliseconds (DirectInput's
 # microsecond convention was wrong for this SDK and made rumble play a multi-second cycle)"; the
@@ -134,18 +146,22 @@ PERIOD_RAW_PER_MS = 1
 # together, so either one raised alone raises nothing.
 RAW_CEILING = 24576     # 75 % of full torque, the user's "full hard raw 24,576" (Dec 13, about 6:28 PM; 26214
 # at 80 % minutes before, 24576 from about 6:12 PM, 8192 at 25 % before)
-# A saturation's raw limit in size (plan 4.7 W3): unchanged at 2500 because a saturation's unit is not
-# measured (if it is 10000, raw 2,500 is already a quarter of full torque). limits.SPRING_CAP_PCT
-# (25.0) is the most it lets through at that unit; a test pins the two together.
-SATURATION_CEILING = 2500
+# A saturation's raw limit in size (plan 4.7 W3, 13.22.10 R122): the raw value of a quarter of full
+# torque at the measured unit (25 % of 32767 is 8,191.75, sent as 8,192), and no more than the
+# largest raw saturation the passed `grip` record sent on both axes (`sat_raw_max` 8,192, the
+# `ceiling` of SPRING_CONFIRMED below; plan 13.22.4 G8: nothing is sent in flight that the bench has
+# not sent). limits.SPRING_CAP_PCT (25.0) is the most it lets through; a test pins the two together.
+# It was 2500 until stage G-B (Dec 14), while the unit was not measured (at a unit of 10000 raw
+# 2,500 is a quarter; at the measured 32767 it is 7.6 % of full torque).
+SATURATION_CEILING = 8192
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
 # THE BENCH'S OWN RAW CEILINGS FOR A SPRING (plan 13.22.4 G7, R120): `BenchBase.spring_raw` alone is
 # held to them, never `raw()` and never MozaBase. The `grip` step sends saturations above raw 2,500
 # (to a true quarter of torque at a saturation's unit of 32767 or 65535) before that unit is in the
 # constants, each only as the hold's own readings allow (plan 13.22.5), and `coef` coefficients above
-# raw 10,000. The service's ceilings above do not move with them (stage G-B moves SATURATION_CEILING
-# after a passed real `grip`).
+# raw 10,000. The service's ceilings above do not move with them (stage G-B moved SATURATION_CEILING
+# to 8,192 after the passed real `grip` of Dec 14, 2:13 PM).
 BENCH_COEFFICIENT_CEILING = 32767
 BENCH_SATURATION_CEILING = 16384
 # The `offset` step (plan 13.23, OF2, R131): a raw spring's center, `centerPointOffset`, in the
@@ -165,15 +181,22 @@ BENCH_CENTER_MAX = 32767
 # 4.11's fast square to 75 %: torque 77.2 % on y and 81.1 % on x at 75 %, top g 0.984 / 0.903, periods
 # 105.5 / 103.5 ms; ffb/BENCH.md *Results*). The 25 % record before it: stamp 20261213-174420, raw_ceiling 8192.
 UNITS_CONFIRMED = {"stamp": "20261213-190022", "full_scale": 32767, "raw_ceiling": 24576}
-# THE SPRING'S GATE (plan section 13.7, R61): None, or the record of the bench's passed `spring` step
-# on this base: {"stamp": "<the result file's stamp>", "unit": <its `found` as a number: 10000, 32767
-# or 65535>}. `MozaBase.spring` is refused before any DLL call unless it is such a dict, its stamp a
-# non-empty string and its unit equal to the present FULL_SCALE["saturation"] (so a saturation's scale
-# changed after that run closes the service's spring until the bench has run at it); `BenchBase` is not
-# held by it (the bench measures the unit). Set only from a passed real `spring` run (K3, or K4 after
-# the `found` row's constants changed: ffb/BENCH.md quotes it). Until then the service sends no spring:
-# `stiffness` is refused at the base, and every other effect plays.
-SPRING_CONFIRMED = None
+# THE SPRING'S GATE (plan section 13.7, R61; 13.22.4 G8, 13.22.10 R122): None, or the record of the
+# bench's passed `grip` step on this base: {"stamp": "<the result file's stamp>", "unit": <its `found`
+# as a number: 10000, 32767 or 65535>, "ceiling": <its `sat_raw_max`, the largest raw saturation it
+# sent on both axes>}. `MozaBase.spring` is refused before any DLL call unless it is such a dict, its
+# stamp a non-empty string, its unit equal to the present FULL_SCALE["saturation"] (so a saturation's
+# scale changed after that run closes the service's spring until the bench has run at it) and its
+# ceiling a whole number (an int, not a bool) at least the present SATURATION_CEILING (so a raised
+# ceiling closes it too: nothing is sent in flight that the bench has not sent); a record without a
+# ceiling is refused. `BenchBase` is not held by it (the bench measures the unit). Set only from a
+# passed real `grip` run (stage G-B: ffb/BENCH.md row K7 quotes it). With it None the service sends no
+# spring: `stiffness` is refused at the base (skipped, not a fault), and every other effect plays.
+# Set Dec 14, 2026, from the passed real `grip` run of 2:13 PM (K7, the user's second try; the first,
+# 2:12 PM, was void, "released" on x): ffb/data/bench/bench-20261214-141337.json, `found` 32767, unit
+# 32767, `sat_raw_max` 8192. The hands-off `offset` step (K7a) has no passed record yet; when one
+# passes, its unit must equal this one (plan 13.23.7 R137), which the lead checks.
+SPRING_CONFIRMED = {"stamp": "20261214-141337", "unit": 32767, "ceiling": 8192}
 # The raw fields' own ranges (the generated header's types).
 RAW_RANGE = {"magnitude": (-32768, 32767), "coefficient": (-32768, 32767),
              "saturation": (0, 65535), "period": (1, 0xFFFFFFFF), "duration": (1, 65535)}
@@ -331,10 +354,11 @@ class UnitsUnconfirmed(base.Refused):
 
 
 class SpringUnconfirmed(base.Refused):
-    """A service spring while SPRING_CONFIRMED is not the record of a passed `spring` step at the
-    present saturation scale (plan 13.7, R61): refused before any DLL call. `not_a_fault`: the
-    governor takes it as a skipped command, not a fault (the lead's ruling, Dec 13: until K3 sets
-    SPRING_CONFIRMED, `stiffness` must not latch the service)."""
+    """A service spring while SPRING_CONFIRMED is not the record of a passed `grip` step at the
+    present saturation scale and at or above the present SATURATION_CEILING (plan 13.7 R61, 13.22.4
+    G8, R122): refused before any DLL call. `not_a_fault`: the governor takes it as a skipped
+    command, not a fault (the lead's ruling, Dec 13: while SPRING_CONFIRMED does not hold,
+    `stiffness` must not latch the service)."""
     not_a_fault = True
 
 
@@ -847,12 +871,18 @@ class MozaBase(base.Base):
             raise UnitsUnconfirmed("units not confirmed by the bench at this ceiling")
 
     def _spring_gate(self):
-        """Plan 13.7, R61: the service's spring waits for the bench's `spring` step, made at the
-        present saturation scale."""
+        """Plan 13.7 R61, 13.22.4 G8, R122: the service's spring waits for the bench's `grip` step,
+        made at the present saturation scale, and sends no saturation ceiling the bench has not
+        sent: the record's `ceiling` is a whole number (an int, not a bool or a float) at least the
+        present SATURATION_CEILING. A record without one is refused."""
         s = SPRING_CONFIRMED
         if not (isinstance(s, dict) and isinstance(s.get("stamp"), str) and s["stamp"].strip()
                 and _same(s.get("unit"), FULL_SCALE.get("saturation"))):
             raise SpringUnconfirmed("the spring's unit not confirmed by the bench")
+        ceiling = s.get("ceiling")
+        if not (isinstance(ceiling, int) and not isinstance(ceiling, bool)
+                and SATURATION_CEILING <= ceiling):
+            raise SpringUnconfirmed("the spring's ceiling not confirmed by the bench")
 
     def periodic(self, slot, wave, axis, magnitude, period_ms, duration_ms):
         base.check_command("periodic", slot, axis, magnitude, period_ms, duration_ms, wave=wave)
