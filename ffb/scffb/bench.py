@@ -14,15 +14,21 @@ with the base's settings as `info()` reads them.
   (raw 32767, plan 4.7 W1).
 - **Steps** (`STEPS`, in order; no `--step` runs them all): scale, smoke, rest, periodic, bursts,
   push, spring, damper, life, kill, second, after. A step that fails stops the bench there (exit 1).
-- **`scale` first** (plan 4.5 U4, 4.6 B, 4.7 O; R43, R44): a staircase from 4 % of the cap to the
-  cap (`SCALE_SHARES`), no value more than 1.55 times the one before, on y then on x, each value as
-  a 40 Hz square read by the torque and then as a 300 ms push; after each axis's ladder a slow
-  square at the cap (period 100 ms, 500 ms) whose movement proves the period. Its stop rules (the
-  stick 10 % of travel from rest, a torque reading over twice the cap's own, or a next value that
-  would pass either by the last one's reading) end it at once with `stop_all`. Its checks (axis,
-  sign, mean, period, and E under `E_BAND`) fail it. It finds E per axis against `moza.FULL_TORQUE`
-  and classifies the scale ("32767", "weaker", "not known"); it never changes a unit. Its result
-  records `cap_pct`, `full_scale` and `raw_ceiling` (R46).
+- **`scale` first** (plan 4.5 U4, 4.6 B, 4.7 O, 4.8; R43, R44, R47, R48): a staircase from 4 % of
+  the cap to the cap (`SCALE_SHARES`), no value more than 1.55 times the one before, on y then on x,
+  each value as a 40 Hz square read by the torque and then as a 300 ms push. A push is sent only
+  while the last push's largest excursion, times the step in share, times `SCALE_GROWTH`, stays
+  within 10 % of travel; after the first that would not, the axis's values are squares only (X4).
+  After each push the stick gets `RETURN_WAIT_S` to come back (`wait_back`), and how it came back
+  is recorded (`return`); not back fails the step (X1, X2). After each axis's ladder a slow square
+  (period 100 ms, 500 ms) whose movement proves the period, at the lowest share whose push swung the
+  stick `SLOW_MIN_PEAK` of travel, at the cap when none did (X5), with its own return. Its stop
+  rules (the stick 10 % of travel from rest, a torque reading over twice the cap's own, or a next
+  value that would pass either by the last square's reading) end it at once with `stop_all`. Its
+  checks (axis, sign, mean, period, and E under `E_BAND`) fail it; the axis and sign checks read
+  the rows that have a push (X6). It finds E per axis against `moza.FULL_TORQUE` and classifies the
+  scale ("32767", "weaker", "not known"); it never changes a unit. Its result records `cap_pct`,
+  `full_scale` and `raw_ceiling` (R46).
 - **The torque reading** (plan 4.6 A): a step that reads torque measures the rest level first
   (`measure_torque_rest`), in its own process, and reads every torque against it; a step that does
   not need torque does not read it (a read takes about 19 ms on the real base and cuts the
@@ -33,7 +39,7 @@ with the base's settings as `info()` reads them.
   the base's `info()` now. A child that would send force (`--child square`) checks the same itself
   (`--expect`).
 - **Every push starts with the stick still:** within 1 % of travel of the rest center and moved
-  less than 0.2 % in the last 100 ms, waited for up to 2 s.
+  less than 0.2 % in the last 100 ms, waited for up to 3 s (`RETURN_WAIT_S`, plan 4.8 X3).
 - **The per-axis sum** (plan 4.5 U6): the bench's own live commands on one axis never add up to more
   than the cap, magnitudes and saturations together (a saturation counts as its raw value / 100, plan
   4.7 W4); a send that would is a stop.
@@ -44,8 +50,8 @@ with the base's settings as `info()` reads them.
   loaded the SDK already it runs them in a fresh process of its own.
 - **`--fake`:** every step on `FakeBenchBase` (`base.FakeBase` with the push, the damper and a
   simulated torque reading with a rest level) and a simulated stick (`SimStick`: follows a push with
-  an overshoot and a square of 50 ms or slower, not a 25 ms one), on a simulated clock (the
-  children's steps in real time).
+  an overshoot and a square of 50 ms or slower, not a 25 ms one, and is home at once after a push
+  unless a test sets how it comes back), on a simulated clock (the children's steps in real time).
 - Position is 0 to 1 per axis (`riginput.HidBackend.axis_value`, three decimals). The `scale` step
   writes positions and displacements as fractions of travel; the other steps write percent of
   travel (`_pct`). Torques are the SDK's numbers (`moza.FULL_TORQUE` at full torque). Exit codes: 0
@@ -104,8 +110,13 @@ CHILD_SQUARE = ("square", "y", 1.0, 200)
 KILL_HOLD_S, KILL_PP_S = 1.0, 0.5
 KILL_LIMIT_MS = limits.MAX_LIFE_MS + 200     # the force's life, and the stick's way back to rest
 
-# Every push starts with the stick still (brief M2, "Rules that are easy to break").
-STILL_NEAR, STILL_MOVE, STILL_SPAN_S, STILL_WAIT_S = 0.01, 0.002, 0.1, 2.0
+# Every push starts with the stick still (brief M2, "Rules that are easy to break"), and the same
+# test says when a released stick is back (plan 4.8 X1, X3; R47): `wait_back`.
+STILL_NEAR, STILL_MOVE, STILL_SPAN_S = 0.01, 0.002, 0.1
+RETURN_WAIT_S = 3.0        # how long a hands-off stick gets to come home (X1, X3)
+RETURN_TAIL_S = 0.3        # sampled on after "back": the rest place is read at its end
+RETURN_CURVE_MS = (0, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000)
+RETURN_TORQUE_READS = 5    # after a return that failed, and only then
 END_SPAN_S = 0.05               # a push's end displacement: the mean of its last 50 ms
 MOVED = 0.005                   # a push "moved" the stick: 0.5 % of travel
 
@@ -115,7 +126,9 @@ SCALE_AXES = ("y", "x")
 SCALE_STOP_TRAVEL = 0.10        # 10 % of travel; the torque line is scale_stop_torque()
 SQUARE_PERIOD_MS, SQUARE_MS, SCALE_PUSH_MS = 25, 400, 300
 SQUARE_WINDOW_S = (0.05, 0.35)  # the square torque: reads from 50 to 350 ms after the start
-SCALE_GAP_S, SCALE_BACK_S, SCALE_BACK = 0.3, 0.5, 0.01
+SCALE_GAP_S, SCALE_BACK = 0.3, 0.01
+SCALE_GROWTH = 1.7         # a largest excursion may grow this much faster than the share (X4)
+SLOW_MIN_PEAK = 0.01       # the slow square plays where a push swung the stick 1 % of travel (X5)
 TORQUE_READS = 20               # the rest level: this many back-to-back reads
 FIRST_TORQUE_S = 0.005
 AXIS_RATIO = 3
@@ -166,7 +179,7 @@ class BenchStop(Exception):
 
 
 class NotStill(BenchStop):
-    """The stick was not still within STILL_WAIT_S before a push."""
+    """The stick was not still within RETURN_WAIT_S before a push."""
 
 
 class GateRefused(BenchStop):
@@ -321,7 +334,13 @@ class SimStick:
     `follow(period_ms)`: 1 from 50 ms up, 0 below (the real base shows no 25 ms square, plan 4.6);
     `period_map` (a test) plays it at another period. `trace`: the effects' ends a child wrote (the
     kill step), the child's 200 ms square moving y by +-`child_amp` while one is live. A little
-    noise."""
+    noise.
+
+    After a push ends (plan 4.8 Y) the stick is home at once, unless a test sets how it comes back:
+    `home_s`, a straight line from where the push left it to its rest place over that long;
+    `park(left)`, the rest place (a fraction of travel, signed with the push) for a push that left
+    it `left` out, 0 by default; `swing` = (amplitude, seconds, period s), a swing through the center
+    of that amplitude for that long (in place of `home_s`), then the rest place."""
 
     def __init__(self, clock, fake=None, trace=None, center=(0.5, 0.5)):
         self.clock, self.fake, self.trace, self.center = clock, fake, trace, center
@@ -331,16 +350,31 @@ class SimStick:
         self.period_map = lambda period_ms: period_ms
         self.overshoot, self.overshoots, self.push_factors = 0.15, None, None
         self.child_amp = 0.008
+        self.home_s, self.park, self.swing = 0.0, lambda left: 0.0, None
         self._starts = []
+        self._pushes = {}                   # start: the push and, once it has ended, its return
 
     def _nth(self, values, n, default):
         return values[n] if values is not None and n < len(values) else default
+
+    def _after(self, p, t):
+        """A push's displacement `t - ended` after its end (plan 4.8 Y); None once it is at its
+        rest place for good."""
+        dt = t - p["ended"]
+        if self.swing is not None:
+            amp, span, period = self.swing
+            if dt < span:
+                return p["sign"] * amp * math.cos(2 * math.pi * dt / period)
+        elif dt < self.home_s:
+            return p["rest"] + (p["left"] - p["rest"]) * (1 - dt / self.home_s)
+        return p["rest"] if p["rest"] else None
 
     def poll(self):
         t = self.clock()
         pos = {"x": self.center[0], "y": self.center[1]}
         live = self.fake.live(t).values() if self.fake is not None and self.fake.opened else ()
         springs = {e.axis: e for e in live if e.kind == "spring"}
+        now_live = set()
         for e in live:
             if e.kind == "constant":
                 if e.start not in self._starts:
@@ -351,11 +385,26 @@ class SimStick:
                 over = self._nth(self.overshoots, n, self.overshoot)
                 settled = self.response(abs(e.magnitude)) * self._nth(self.push_factors, n, 1.0)
                 shape = 1 + over * math.exp(-(t - e.start) / 0.03)
-                pos[e.axis] += math.copysign(settled * shape, e.magnitude) / stiff
+                here = math.copysign(settled * shape, e.magnitude) / stiff
+                pos[e.axis] += here
+                now_live.add(e.start)
+                self._pushes[e.start] = {"axis": e.axis, "sign": math.copysign(1.0, e.magnitude),
+                                         "left": here, "end": e.end, "ended": None}
             elif e.kind == "periodic":
                 phase = math.sin(2 * math.pi * (t - e.start) / (self.period_map(e.period_ms) / 1000.0))
                 wave = (1.0 if phase >= 0 else -1.0) if e.wave == "square" else phase
                 pos[e.axis] += e.magnitude * 0.0008 * self.follow(e.period_ms) * wave
+        for start, p in list(self._pushes.items()):          # the pushes that have ended
+            if start in now_live:
+                continue
+            if p["ended"] is None:
+                p["ended"] = min(p["end"], t)
+                p["rest"] = p["sign"] * self.park(abs(p["left"]))
+            d = self._after(p, t)
+            if d is None:
+                del self._pushes[start]
+            else:
+                pos[p["axis"]] += d
         if self.trace is not None and _trace_end(self.trace) > t:
             pos["y"] += self.child_amp * (1.0 if math.sin(2 * math.pi * t / 0.2) >= 0 else -1.0)
         if self.bump is not None:
@@ -526,22 +575,75 @@ class Bench:
         return {"x": cx, "y": cy, "n": len(samples), "rate_hz": round(len(samples) / seconds),
                 "noise_pp_pct": {"x": _pct(_pp(samples, 1)), "y": _pct(_pp(samples, 2))}}
 
-    def wait_still(self):
-        """Until the stick is within STILL_NEAR of the rest center and moved less than STILL_MOVE
-        in the last STILL_SPAN_S, on both axes; NotStill after STILL_WAIT_S."""
+    def wait_back(self, limit_s=RETURN_WAIT_S):
+        """(t_back, samples): samples in 20 ms holds (the bench's own stops hold) until the stick is
+        back: at least STILL_SPAN_S after the wait began, the window of the last STILL_SPAN_S is not
+        empty, its last sample is within STILL_NEAR of the rest center and its peak to peak under
+        STILL_MOVE, on both axes (plan 4.8 X1). `t_back` is the clock then, None once `limit_s` has
+        passed; `samples` is every sample taken."""
         start = self.clock()
-        window = []
+        samples, window = [], []
         while True:
-            window += self.hold(0.02)
+            got = self.hold(0.02)
+            samples += got
+            window += got
             now = self.clock()
             window = [s for s in window if s[0] >= now - STILL_SPAN_S]
             if now - start >= STILL_SPAN_S and window and \
                     abs(window[-1][1] - self.center[0]) <= STILL_NEAR and \
                     abs(window[-1][2] - self.center[1]) <= STILL_NEAR and \
                     _pp(window, 1) < STILL_MOVE and _pp(window, 2) < STILL_MOVE:
-                return
-            if now - start >= STILL_WAIT_S:
-                raise NotStill("the stick was not still within %s s" % STILL_WAIT_S)
+                return now, samples
+            if now - start >= limit_s:
+                return None, samples
+
+    def wait_still(self):
+        """wait_back(); NotStill when the stick is not back within RETURN_WAIT_S (plan 4.8 X3)."""
+        if self.wait_back()[0] is None:
+            raise NotStill("the stick was not still within %s s" % RETURN_WAIT_S)
+
+    def _return(self, axis, t_end):
+        """Plan 4.8 X2 (R47): how the stick comes back after an effect whose measure loop returned
+        at `t_end`. Waits with wait_back(), samples RETURN_TAIL_S more when back, and returns the
+        record: back, ms, out_ms, rest (both axes, the mean of the last END_SPAN_S of everything
+        sampled), min and max (the commanded axis), curve ([ms, displacement] at RETURN_CURVE_MS),
+        samples, and torque_at_fail when not back (RETURN_TORQUE_READS reads minus the rest
+        level). Displacements are signed fractions of travel."""
+        t_back, samples = self.wait_back()
+        if t_back is not None:
+            samples = samples + self.hold(RETURN_TAIL_S)
+        i = 1 if axis == "x" else 2
+        c = {"x": self.center[0], "y": self.center[1]}
+        d = [s[i] - c[axis] for s in samples]
+        far = [s[0] for s in samples
+               if max(abs(s[1] - c["x"]), abs(s[2] - c["y"])) > SCALE_BACK]
+        tail = [s for s in samples if s[0] >= samples[-1][0] - END_SPAN_S] if samples else []
+        curve, j = [], 0
+        for ms in RETURN_CURVE_MS:               # the last sample at or before t_end + ms
+            t = t_end + ms / 1000.0
+            if not samples or t > samples[-1][0]:
+                break
+            while j + 1 < len(samples) and samples[j + 1][0] <= t:
+                j += 1
+            curve.append([ms, _r(d[j])])
+        rec = {"back": t_back is not None,
+               "ms": None if t_back is None else round((t_back - t_end) * 1000),
+               "out_ms": round((far[-1] - t_end) * 1000) if far else 0,
+               "rest": {a: _r(sum(s[k] - c[a] for s in tail) / len(tail)) if tail else None
+                        for a, k in (("y", 2), ("x", 1))},
+               "min": _r(min(d)) if d else None, "max": _r(max(d)) if d else None,
+               "curve": curve, "samples": len(samples)}
+        if t_back is None:
+            reads = []
+            for _ in range(RETURN_TORQUE_READS):
+                begun = self.clock()
+                reads.append(self.base.torque())
+                if self.clock() - begun < POLL_S:
+                    self.sleep(POLL_S)
+            rec["torque_at_fail"] = {
+                a: _r(sum(r[k] for r in reads) / len(reads) - self.torque_rest[a])
+                for a, k in (("y", 1), ("x", 0))}
+        return rec
 
     def disp(self, samples, axis):
         """Displacements from the center on one axis, as fractions of travel."""
@@ -657,38 +759,64 @@ class Bench:
             return fail("opening: the rest position moved more than 1 % of travel")
         line = (SCALE_STOP_TRAVEL, scale_stop_torque())
         where = None
+        stop = round(SCALE_STOP_TRAVEL * 100)
         try:
             for axis in SCALE_AXES:
-                last = None
+                last, last_push, no_push = None, None, False
                 for share in SCALE_SHARES:
                     pct = at(share)
                     where = "%s at %s of the cap, %s %% (raw %d)" % (axis, share, _r(pct, 4),
                                                                       raw("magnitude", pct))
-                    if last is not None:
+                    if last is not None:                       # the "next value" rule (X4, 3)
                         k = share / last["share"]
-                        if last["far"] * k > SCALE_STOP_TRAVEL:
-                            return fail("next value: the last push's %s of travel times %.2f would "
-                                        "pass 10 %%, %s not sent" % (last["far"], k, where))
+                        if last["peak"] * k * SCALE_GROWTH > SCALE_STOP_TRAVEL:
+                            return fail("next value: the last square's largest excursion %s %% "
+                                        "times %.2f times %s would pass %d %%, %s not sent"
+                                        % (_r(100 * last["peak"], 2), k, SCALE_GROWTH, stop, where))
                         if last["max_torque"] * k > line[1]:
                             return fail("next value: the last largest torque %s times %.2f would "
                                         "pass %s, %s not sent" % (last["max_torque"], k,
                                                                  _r(line[1]), where))
-                    row = self._scale_value(axis, share, pct, line, raw("magnitude", pct))
+                    skipped = None                             # no push past the stop (X4, 1)
+                    if last_push is not None:
+                        k = share / last_push["share"]
+                        if no_push or last_push["peak"] * k * SCALE_GROWTH > SCALE_STOP_TRAVEL:
+                            no_push = True                     # for the rest of this axis
+                            skipped = ("the last push's largest excursion %s %% times %.2f times %s "
+                                       "would pass %d %%" % (_r(100 * last_push["peak"], 2), k,
+                                                             SCALE_GROWTH, stop))
+                    row = self._scale_value(axis, share, pct, line, raw("magnitude", pct),
+                                            push=not no_push)
+                    if skipped is not None:
+                        row["push_skipped"] = skipped
                     out["values"].append(row)
                     sq, pu = row["square"], row["push"]
-                    self.say("scale: %s raw %d (%s %%): square pp %.2f %% mean %+.2f %%, push %+.2f %%"
-                             " of travel, torque %.4f (%.1f %% of full)"
+                    ret = row["return"]
+                    self.say("scale: %s raw %d (%s %%): square pp %.2f %% mean %+.2f %%, %s, torque "
+                             "%.4f (%.1f %% of full)%s"
                              % (axis, row["raw"], _r(pct, 4), 100 * (sq["pp"] or 0),
-                                100 * (sq["mean"] or 0), 100 * (pu["end"] or 0), sq["torque"] or 0,
-                                100 * (sq["torque"] or 0) / FULL_TORQUE))
-                    if not row["back"]:
-                        return fail("the stick did not come back within 1 %% of travel, %s" % where)
-                    last = {"share": share, "far": max(abs(pu["end"] or 0), abs(pu["other"] or 0)),
-                            "max_torque": max(sq["max_torque"], pu["max_torque"])}
-                where = "%s, the slow square at the cap" % axis
-                out["slow"][axis] = slow = self._slow_square(axis, line)
-                self.say("scale: %s slow square: pp %.2f %% of travel, period %s ms"
-                         % (axis, 100 * (slow["pp"] or 0), slow["period_ms"]))
+                                100 * (sq["mean"] or 0),
+                                "no push" if pu is None else
+                                "push %+.2f %% of travel" % (100 * (pu["end"] or 0)),
+                                sq["torque"] or 0, 100 * (sq["torque"] or 0) / FULL_TORQUE,
+                                "" if ret is None else _back_words(ret)))
+                    if pu is not None and not row["back"]:
+                        return fail(_not_back(ret, where))
+                    last = {"share": share, "peak": sq["peak"] or 0,
+                            "max_torque": max(sq["max_torque"],
+                                              pu["max_torque"] if pu is not None else 0)}
+                    if pu is not None:
+                        last_push = {"share": share, "peak": pu["peak"] or 0}
+                rows = [v for v in out["values"] if v["axis"] == axis]
+                slow_share = next((v["share"] for v in rows if v["push"] is not None
+                                   and (v["push"]["peak"] or 0) >= SLOW_MIN_PEAK), 1.0)
+                where = "%s, the slow square at %s of the cap" % (axis, slow_share)
+                out["slow"][axis] = slow = self._slow_square(axis, line, slow_share)
+                self.say("scale: %s slow square at %s of the cap: pp %.2f %% of travel, period %s ms%s"
+                         % (axis, slow_share, 100 * (slow["pp"] or 0), slow["period_ms"],
+                            _back_words(slow["return"])))
+                if not slow["return"]["back"]:
+                    return fail(_not_back(slow["return"], where))
         except ScaleLine as e:
             self.stop_all()
             return fail("stop: %s, %s" % (e, where))
@@ -700,37 +828,41 @@ class Bench:
         out["passed"] = True
         return out
 
-    def _scale_value(self, axis, share, pct, line, raw_value):
+    def _scale_value(self, axis, share, pct, line, raw_value, push=True):
+        """One value of the ladder: the square and its gap, then (with `push`) the push and its
+        return (plan 4.8 X1, X2, X4). Without a push the row's push, back and return are None."""
         self.wait_still()
         t0 = self.clock()
         self.periodic(SLOT_B, "square", axis, pct, SQUARE_PERIOD_MS, SQUARE_MS)
         samples, reads = self.measure(SQUARE_MS / 1000.0, torque=True, line=line)
         square = self._square_summary(t0, samples, reads, axis)
         self.hold(SCALE_GAP_S)
-        push = self.push(pct, axis, SCALE_PUSH_MS, line=line)
-        back = self.hold(SCALE_BACK_S)
-        tail = [s for s in back if s[0] >= back[-1][0] - END_SPAN_S] if back else []
-        ok = bool(tail) and \
-            abs(sum(s[1] for s in tail) / len(tail) - self.center[0]) <= SCALE_BACK and \
-            abs(sum(s[2] for s in tail) / len(tail) - self.center[1]) <= SCALE_BACK
-        return {"axis": axis, "share": share, "pct": pct, "raw": raw_value, "square": square,
-                "push": push, "back": ok}
+        row = {"axis": axis, "share": share, "pct": pct, "raw": raw_value, "square": square,
+               "push": None, "back": None, "return": None}
+        if push:
+            row["push"] = self.push(pct, axis, SCALE_PUSH_MS, line=line)
+            row["return"] = self._return(axis, self.clock())
+            row["back"] = row["return"]["back"]
+        return row
 
-    def _slow_square(self, axis, line):
-        """Plan 4.6 B: a square at the cap, period SLOW_PERIOD_MS, for SLOW_MS, from a still stick,
-        measured without torque reads (the travel line holds). Its period is `_period_ms` over the
-        whole play."""
+    def _slow_square(self, axis, line, share=1.0):
+        """Plan 4.6 B, 4.8 X5: a square at `share` of the cap, period SLOW_PERIOD_MS, for SLOW_MS,
+        from a still stick, measured without torque reads (the travel line holds), then its return
+        (X2). Its period is `_period_ms` over the whole play."""
+        from .moza import raw
         self.wait_still()
         t0 = self.clock()
-        self.periodic(SLOT_B, "square", axis, cap(), SLOW_PERIOD_MS, SLOW_MS)
+        self.periodic(SLOT_B, "square", axis, at(share), SLOW_PERIOD_MS, SLOW_MS)
         samples, _ = self.measure(SLOW_MS / 1000.0, line=line)
-        self.hold(SCALE_GAP_S)
+        ret = self._return(axis, self.clock())
         other = "x" if axis == "y" else "y"
         d, e = self.disp(samples, axis), self.disp(samples, other)
-        return {"pp": _r(max(d) - min(d)) if d else None, "mean": _r(sum(d) / len(d)) if d else None,
+        return {"share": share, "pct": at(share), "raw": raw("magnitude", at(share)),
+                "pp": _r(max(d) - min(d)) if d else None, "mean": _r(sum(d) / len(d)) if d else None,
                 "pp_other": _r(max(e) - min(e)) if e else None, "samples": len(samples),
                 "period_ms": _period_ms([(s[0], v) for s, v in zip(samples, d)
-                                         if s[0] <= t0 + SLOW_MS / 1000.0])}
+                                         if s[0] <= t0 + SLOW_MS / 1000.0]),
+                "return": ret}
 
     def _square_summary(self, t0, samples, reads, axis):
         other = "x" if axis == "y" else "y"
@@ -739,6 +871,7 @@ class Bench:
         lo, hi = t0 + SQUARE_WINDOW_S[0], t0 + SQUARE_WINDOW_S[1]
         win = [r for r in reads if lo <= r[0] <= hi]
         return {"pp": _r(max(d) - min(d)) if d else None, "mean": _r(sum(d) / len(d)) if d else None,
+                "peak": _r(max(max(abs(a), abs(b)) for a, b in zip(d, e))) if d else None,
                 "pp_other": _r(max(e) - min(e)) if e else None,
                 "mean_other": _r(sum(e) / len(e)) if e else None,
                 "torque": _r(_median([abs(r[k] - self.torque_rest[axis]) for r in win])),
@@ -750,13 +883,15 @@ class Bench:
     def smoke_push(self):
         """Smoke's push (plan 4.6 V4, 4.7 O): 0.4 of the cap when scale's 0.44 push moved y at
         least 0.5 % of travel; else the cap when scale's push at the cap left y at least MIN_PUSH
-        from rest; else None (the base holds the stick against the cap)."""
+        from rest; else None (the base holds the stick against the cap). A row whose push was not
+        sent (plan 4.8 X4) counts as one whose push moved the stick (X6)."""
         rows = [v for v in (self.scale or {}).get("values", []) if v.get("axis") == "y"]
         check = next((v for v in rows if v.get("share") == SMOKE_CHECK_SHARE), None)
         top = next((v for v in rows if v.get("share") == SCALE_SHARES[-1]), None)
-        if check is not None and abs(check["push"]["end"] or 0) >= MOVED:
+        if check is not None and (check.get("push") is None
+                                  or abs(check["push"]["end"] or 0) >= MOVED):
             return at(SMOKE_PUSH_SHARE)
-        if top is not None and abs(top["push"]["end"] or 0) >= MIN_PUSH:
+        if top is not None and (top.get("push") is None or abs(top["push"]["end"] or 0) >= MIN_PUSH):
             return cap()
         return None
 
@@ -1119,6 +1254,19 @@ def _pp_rest(rest, axis):
     return rest["noise_pp_pct"][axis] / 100.0
 
 
+def _back_words(ret):
+    """The say line's end for a return record (plan 4.8 U)."""
+    return ", back in %d ms" % ret["ms"] if ret["back"] else ", not back"
+
+
+def _not_back(ret, where):
+    """The scale step's failed rule for a return that was not back (plan 4.8 U, R47)."""
+    rest = ret["rest"]
+    return ("the stick did not come back within %s %% of travel in %s s, %s: it rests at y %+.2f %%, "
+            "x %+.2f %%" % ("%g" % (100 * STILL_NEAR), "%g" % RETURN_WAIT_S, where,
+                            100 * (rest["y"] or 0), 100 * (rest["x"] or 0)))
+
+
 def _median(values):
     return statistics.median(values) if values else None
 
@@ -1204,11 +1352,13 @@ def _scale_checks(out, noise):
             return "the cap was not reached on %s" % axis
         top = rows[-1]
         out["share_at_cap"][axis] = _r((top["square"]["torque"] or 0) / FULL_TORQUE, 4)
-        cmd, oth = abs(top["push"]["end"] or 0), abs(top["push"]["other"] or 0)
+        pushed = [r for r in rows if r["push"] is not None]       # plan 4.8 X6
+        hp = pushed[-1]["push"] if pushed else None
+        cmd, oth = (abs(hp["end"] or 0), abs(hp["other"] or 0)) if hp else (0, 0)
         if max(cmd, oth) >= MOVED:
             if cmd < AXIS_RATIO * oth:
-                why = why or "axis: at the cap the push on %s moved the other axis %s, itself %s" \
-                    % (axis, oth, cmd)
+                why = why or "axis: at %s of the cap the push on %s moved the other axis %s, " \
+                    "itself %s" % (pushed[-1]["share"], axis, oth, cmd)
         else:
             tq, to = top["square"]["torque"] or 0, top["square"]["torque_other"] or 0
             if tq < E_NOISE_TIMES * noise or tq == 0:
@@ -1216,12 +1366,12 @@ def _scale_checks(out, noise):
             elif tq < AXIS_RATIO * to:
                 why = why or "axis: at the cap the square torque on %s is %s, the other's %s" \
                     % (axis, tq, to)
-        moving = [r for r in rows if abs(r["push"]["end"] or 0) > MOVED]
+        moving = [r for r in pushed if abs(r["push"]["end"] or 0) > MOVED]
         signs = {r["push"]["end"] > 0 for r in moving}
         if len(signs) > 1:
             why = why or "sign: a positive push moved %s both ways" % axis
         out["push_positive_moves"][axis] = None if not signs else ("+" if signs.pop() else "-")
-        out["first_moving_pct"][axis] = next((r["pct"] for r in rows
+        out["first_moving_pct"][axis] = next((r["pct"] for r in pushed
                                               if abs(r["push"]["end"] or 0) >= MOVED), None)
         bad = [r["pct"] for r in rows if abs(r["square"]["mean"] or 0) > SCALE_MEAN]
         if bad:

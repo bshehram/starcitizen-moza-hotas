@@ -1,7 +1,9 @@
 """bench.py (plan T693 stage M2: R1, R3, R4, R19, R43 to R46, section 4.5 U4 and U6, section 4.6
-part 3 and section 4.7) on FakeBenchBase and a simulated stick. No test loads the real DLL, opens a
-device or reads real HID (the fence of scffb_testlib). The tests named Hn and Pn are the breaks of
-brief M2's "What 4.6 adds" H and "What 4.7 adds" P: each fails when its rule is broken."""
+part 3, section 4.7 and section 4.8: R47, R48) on FakeBenchBase and a simulated stick. No test loads
+the real DLL, opens a device or reads real HID (the fence of scffb_testlib). The tests named Hn and
+Pn are the breaks of brief M2's "What 4.6 adds" H and "What 4.7 adds" P: each fails when its rule is
+broken. The tests numbered 1 to 10 (test_1_..., in ReturnRule, PushesUnderTheStop and ScaleStops)
+are those of "What 4.8 adds" Y."""
 import argparse
 import io
 import json
@@ -234,12 +236,19 @@ class ScaleStops(Tmp):
         self.assertEqual(max(abs(c.args[SIZE[c.method]]) for c in self.sent()), 7.5)
         self.assert_none_after_stop_all()
 
-    def test_a_next_value_that_would_pass_the_line_is_not_sent(self):
-        code = self.run_scale(response=lambda p: 0.001 * p if p < 5 else 0.08)
-        self.assertEqual(code, bench.EXIT_FAIL)
+    def test_8_a_square_that_would_pass_the_line_stops_the_next_value(self):
+        # plan 4.8 X4: the "next value" rule reads the last square's largest excursion; a square of
+        # 11 % moves the stick 4.4 % here, and 4.4 x 1.5 x 1.7 passes 10 %
+        b = self.bench()
+        self.stick.follow = lambda p: 5.0 if p == bench.SQUARE_PERIOD_MS else (1.0 if p >= 50 else 0.0)
+        self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
         rule = self.result()["steps"]["scale"]["failed_rule"]
-        self.assertTrue(rule.startswith("next value"), rule)
-        self.assertEqual(max(abs(c.args[SIZE[c.method]]) for c in self.sent()), 5)
+        self.assertTrue(rule.startswith("next value: the last square's largest excursion 4.4"), rule)
+        self.assertIn("times 1.50 times 1.7 would pass 10 %, y at 0.66 of the cap", rule)
+        self.assertTrue(rule.endswith("(raw 5407) not sent"), rule)
+        mags = raw_magnitudes(self.calls())
+        self.assertNotIn(5407, mags)
+        self.assertEqual(max(mags), 3604)
 
     def test_a_torque_reading_past_the_line_stops_at_once(self):
         def strong(fb, reading):
@@ -279,8 +288,10 @@ class ScaleStops(Tmp):
         s = self.result()["steps"]["scale"]
         self.assertEqual(s["period_ms"], {"y": 100.0, "x": 100.0})
         slow = [c for c in self.calls() if c.method == "periodic" and c.args[4] == 100]
+        # plan 4.8 X5: at the lowest share whose push swung the stick 1 % (0.2: 1 % x 1.15 here)
         self.assertEqual([(c.args[2], c.args[3], c.args[5]) for c in slow],
-                         [("y", limits.HARD_CAP_PCT, 500), ("x", limits.HARD_CAP_PCT, 500)])
+                         [("y", bench.at(0.2), 500), ("x", bench.at(0.2), 500)])
+        self.assertEqual({a: s["slow"][a]["share"] for a in ("y", "x")}, {"y": 0.2, "x": 0.2})
 
     def test_P12_more_torque_per_raw_unit_than_the_scale_fails(self):
         self.assertEqual(self.run_scale(torque_factor=1.4), bench.EXIT_FAIL)
@@ -302,6 +313,227 @@ class ScaleStops(Tmp):
         self.stick.poll = swapped
         self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
         self.assertTrue(self.result()["steps"]["scale"]["failed_rule"].startswith("axis"))
+
+
+def measured(p):
+    """The AB6 at set A as the 4:29 PM run showed it (plan 4.8 reading 2): a push of p % of full
+    torque settles at (p - 3.25) / 3.76 % of travel, nothing under 3.25 %."""
+    return max(0.0, (p - 3.25) / 3.76) / 100.0
+
+
+class ReturnRule(Tmp):
+    """R47 (plan 4.8 X1 to X3): the return waits for the stick, up to RETURN_WAIT_S, and is
+    recorded. Tests 1 to 4 and 10 of brief M2 "What 4.8 adds" Y, and one for the tail."""
+
+    def scale(self, **stick):
+        b = self.bench()
+        for name, value in stick.items():
+            setattr(self.stick, name, value)
+        code = b.run(("scale",))
+        return code, self.result()["steps"]["scale"]
+
+    def test_1_home_after_1_2_s(self):
+        code, s = self.scale(home_s=1.2)
+        self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
+        ret = next(r for r in s["values"] if r["axis"] == "y" and r["share"] == 0.66)["return"]
+        self.assertTrue(ret["back"])
+        self.assertTrue(1100 <= ret["ms"] <= 1500, ret["ms"])
+        self.assertGreater(ret["out_ms"], 500)
+        self.assertIn(1000, [p[0] for p in ret["curve"]])
+        self.assertGreater(ret["samples"], 1000)      # 1.2 s and the tail, about one a ms
+        self.assertLess(ret["min"], 0.001)
+        self.assertGreater(ret["max"], 0.03)
+        curve = dict(ret["curve"])                    # 3.3 % out at 0, falling in a straight line
+        self.assertAlmostEqual(curve[0], 0.033, delta=0.001)
+        self.assertAlmostEqual(curve[500], 0.033 * (1 - 0.5 / 1.2), delta=0.001)
+        self.assertEqual(max(curve), 1500)
+        self.assertTrue(all(r["return"]["back"] for r in s["values"]))
+        self.assertNotIn("torque_at_fail", ret)
+
+    def test_2_a_stick_that_parks_out_fails_the_step_and_says_where(self):
+        code, s = self.scale(park=lambda left: 0.015 if left >= 0.03 else 0.0)
+        self.assertEqual(code, bench.EXIT_FAIL)
+        rule = s["failed_rule"]
+        self.assertTrue(rule.startswith("the stick did not come back within 1 % of travel in 3 s, "
+                                        "y at 0.66 of the cap, 16.5 % (raw 5407): it rests at y "),
+                        rule)
+        self.assertRegex(rule, r"it rests at y \+1\.(49|50|51) %, x [+-]0\.0\d %$")
+        ret = s["values"][-1]["return"]
+        self.assertFalse(ret["back"])
+        self.assertIsNone(ret["ms"])
+        self.assertAlmostEqual(ret["rest"]["y"], 0.015, delta=0.001)    # one HID step
+        self.assertEqual(set(ret["torque_at_fail"]), {"y", "x"})
+        self.assertTrue(all(abs(v) < 0.002 for v in ret["torque_at_fail"].values()), ret)
+        self.assertGreaterEqual(ret["out_ms"], 2900)                    # out all the three seconds
+        calls = self.calls()
+        last = max(i for i, c in enumerate(calls) if c.method == "constant")
+        self.assertEqual(moza.raw("magnitude", calls[last].args[2]), 5407)
+        self.assertEqual([c for c in calls[last + 1:] if c.method in EFFECTS], [])
+
+    def test_2b_after_the_slow_square_too(self):
+        b = self.bench()
+        real, seen = self.stick.poll, []
+
+        def leaning():
+            t, x, y = real()
+            if not seen and any(c.method == "periodic" and c.args[4] == bench.SLOW_PERIOD_MS
+                                for c in self.bases[-1].calls[-2:]):
+                seen.append(t)
+            return (t, x, y + 0.02) if seen else (t, x, y)
+        self.stick.poll = leaning
+        self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
+        s = self.result()["steps"]["scale"]
+        self.assertRegex(s["failed_rule"], r"^the stick did not come back within 1 % of travel in "
+                                           r"3 s, y, the slow square at 0\.2 of the cap: it rests "
+                                           r"at y \+(1\.99|2\.0\d) %, x [+-]0\.0\d %$")
+        self.assertFalse(s["slow"]["y"]["return"]["back"])
+        self.assertIn("torque_at_fail", s["slow"]["y"]["return"])
+
+    def test_3_a_swing_through_the_center_is_waited_out(self):
+        code, s = self.scale(swing=(0.02, 0.8, 0.2))
+        self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
+        for row in s["values"]:
+            ret = row["return"]
+            self.assertGreaterEqual(ret["ms"], 800, row["share"])
+            self.assertLess(ret["min"], 0)
+            self.assertGreater(ret["max"], 0)
+
+    def test_4_home_at_once_goes_on_at_once(self):
+        b = self.bench()
+        self.stick.home_s = 0.2
+        real, waits = b.wait_back, []
+
+        def timed(limit_s=bench.RETURN_WAIT_S):
+            t0 = b.clock()
+            got = real(limit_s)
+            waits.append(b.clock() - t0)
+            return got
+        b.wait_back = timed
+        self.assertEqual(b.run(("scale",)), bench.EXIT_OK)
+        s = self.result()["steps"]["scale"]
+        rets = [r["return"] for r in s["values"]] + [s["slow"][a]["return"] for a in ("y", "x")]
+        self.assertTrue(all(r["back"] and r["ms"] < 400 for r in rets), rets)
+        self.assertLess(max(waits), 1.0)
+        top = next(r for r in s["values"] if r["share"] == 1.0)["return"]
+        self.assertEqual([p[0] for p in top["curve"]][-1], 500)        # sampled about 0.55 s
+        self.assertTrue(any("back in" in said for said in self.said))
+
+    def test_10_wait_still_waits_3_s(self):
+        b = self.bench()
+        b.rest()
+        self.stick.bump = ("y", 0.02)
+        t0 = b.clock()
+        with self.assertRaises(bench.NotStill) as caught:
+            b.wait_still()
+        self.assertTrue(3.0 <= b.clock() - t0 < 3.05, b.clock() - t0)
+        self.assertEqual(str(caught.exception), "the stick was not still within 3.0 s")
+
+    def test_the_rest_place_is_read_at_the_tails_end(self):
+        # a stick that is "back" (within 1 %, still by the 0.2 % rule) but still creeping home:
+        # its rest place is where it is RETURN_TAIL_S later, not where it was at "back"
+        b = self.bench()
+        b.open()
+        b.rest()
+        self.stick.response = lambda p: 0.009
+        self.stick.home_s = 1.0
+        b.push(5.0, "y", 300, torque=False)
+        ret = b._return("y", b.clock())
+        self.assertTrue(ret["back"])
+        self.assertLess(ret["ms"], 200)
+        self.assertEqual(ret["out_ms"], 0)
+        want = 0.009 * (1 - (ret["ms"] / 1000.0 + bench.RETURN_TAIL_S - bench.END_SPAN_S / 2))
+        self.assertAlmostEqual(ret["rest"]["y"], want, delta=0.0005)
+        self.assertAlmostEqual(ret["rest"]["x"], 0.0, delta=0.0003)
+
+
+class PushesUnderTheStop(Tmp):
+    """R48 (plan 4.8 X4 to X6): no push past the travel stop, the slow square's share, and the
+    checks on rows without a push. Tests 5 to 7 and 9 of brief M2 "What 4.8 adds" Y (8 is in
+    ScaleStops)."""
+
+    def scale(self, response, **stick):
+        b = self.bench()
+        self.stick.response = response
+        for name, value in stick.items():
+            setattr(self.stick, name, value)
+        real, self.far = self.stick.poll, 0.0
+
+        def watched():
+            s = real()
+            self.far = max(self.far, abs(s[1] - 0.5), abs(s[2] - 0.5))
+            return s
+        self.stick.poll = watched
+        code = b.run(("scale",))
+        return code, self.result()["steps"]["scale"]
+
+    def test_5_the_measured_stick_at_the_25_cap(self):
+        self.assertEqual(limits.HARD_CAP_PCT, 25.0)
+        code, s = self.scale(measured, overshoot=0.4, home_s=0.3)
+        self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
+        self.assertEqual(s["found"], "32767")
+        for axis in ("y", "x"):
+            rows = [r for r in s["values"] if r["axis"] == axis]
+            self.assertEqual([r["share"] for r in rows if r["push"] is not None],
+                             list(bench.SCALE_SHARES[:-1]), axis)
+            top = rows[-1]
+            self.assertEqual((top["share"], top["push"], top["back"], top["return"]),
+                             (1.0, None, None, None))
+            self.assertRegex(top["push_skipped"], r"^the last push's largest excursion 4\.\d+ % "
+                                                  r"times 1\.52 times 1\.7 would pass 10 %$")
+            self.assertTrue(all("push_skipped" not in r for r in rows[:-1]))
+            self.assertEqual(s["slow"][axis]["share"], 0.3)
+            self.assertEqual((s["slow"][axis]["pct"], s["slow"][axis]["raw"]), (7.5, 2458))
+            self.assertTrue(s["slow"][axis]["return"]["back"])
+        squares = [(c.args[2], c.args[3]) for c in self.calls()
+                   if c.method == "periodic" and c.args[4] == bench.SQUARE_PERIOD_MS]
+        self.assertIn(("y", 25.0), squares)
+        self.assertIn(("x", 25.0), squares)
+        self.assertNotIn(25.0, [c.args[2] for c in self.calls() if c.method == "constant"])
+        self.assertLess(self.far, bench.SCALE_STOP_TRAVEL)
+        self.assertEqual(s["push_positive_moves"], {"y": "+", "x": "+"})
+        self.assertTrue(any("no push" in said for said in self.said))
+
+    def test_6_a_stiffer_stick_gets_every_push(self):
+        code, s = self.scale(lambda p: measured(p) / 3, overshoot=0.4, home_s=0.3)
+        self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
+        self.assertTrue(all(r["push"] is not None and r["return"]["back"] for r in s["values"]))
+        self.assertEqual(len(s["values"]), 2 * len(bench.SCALE_SHARES))
+        # its largest excursions: 0.96 % at 0.44 of the cap, 1.6 % at 0.66
+        self.assertEqual({a: s["slow"][a]["share"] for a in ("y", "x")}, {"y": 0.66, "x": 0.66})
+
+    def test_7_no_push_reaches_1_percent_the_slow_square_at_the_cap(self):
+        code, s = self.scale(lambda p: p * 0.00015)
+        self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
+        for axis in ("y", "x"):
+            self.assertEqual((s["slow"][axis]["share"], s["slow"][axis]["pct"]), (1.0, 25.0))
+        self.assertIsNone(s["first_moving_pct"]["y"])
+
+    def test_9_smoke_takes_a_row_without_a_push_as_moved(self):
+        b = self.bench()
+        rows = [{"axis": "y", "share": 0.3, "push": {"end": 0.001}},
+                {"axis": "y", "share": 0.44, "push": None}, {"axis": "y", "share": 1.0, "push": None}]
+        b.scale = {"values": rows}
+        self.assertEqual(b.smoke_push(), bench.at(bench.SMOKE_PUSH_SHARE))
+        rows[1]["push"] = {"end": 0.001}
+        self.assertEqual(b.smoke_push(), limits.HARD_CAP_PCT)      # the cap's row has no push
+        rows[2]["push"] = {"end": 0.001}
+        self.assertIsNone(b.smoke_push())
+
+    def test_the_axis_check_reads_the_highest_row_with_a_push(self):
+        # the pushes stop at 0.66 (the measured stick); every push on y moves x as far: the axis
+        # check reads the 0.66 push, not the cap's row, which has none
+        b = self.bench()
+        self.stick.response, self.stick.overshoot, self.stick.home_s = measured, 0.4, 0.3
+        real = self.stick.poll
+
+        def crossed():
+            t, x, y = real()
+            return t, x + (y - 0.5), y
+        self.stick.poll = crossed
+        self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL)
+        rule = self.result()["steps"]["scale"]["failed_rule"]
+        self.assertTrue(rule.startswith("axis: at 0.66 of the cap the push on y moved the other "
+                                        "axis"), rule)
 
 
 class Stops(Tmp):
@@ -419,6 +651,10 @@ class Runs(Tmp):
         self.assertEqual(max(raw_magnitudes(calls)), moza.RAW_CEILING)
         for row in s["values"]:
             self.assertGreater(row["square"]["max_dev"], row["square"]["torque"] * 0.99)
+            self.assertTrue(row["push"] is None or row["return"]["back"], row["share"])
+        for axis in bench.SCALE_AXES:                                   # plan 4.8 X5, X2
+            self.assertEqual(s["slow"][axis]["share"], 0.2)
+            self.assertTrue(s["slow"][axis]["return"]["back"])
         runs = [row.get("run") for row in r["steps"]["spring"]["rows"]]
         self.assertEqual(runs.count("guard"), 2)
         self.assertEqual(runs.count("knee"), 6)
