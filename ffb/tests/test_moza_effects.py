@@ -89,6 +89,13 @@ def record(stamp="test-stamp", **change):
     return out
 
 
+def spring_record(stamp="test-spring", **change):
+    """A SPRING_CONFIRMED record at the present saturation scale, with `change` applied."""
+    out = {"stamp": stamp, "unit": moza.FULL_SCALE["saturation"]}
+    out.update(change)
+    return out
+
+
 def ceilings_agree():
     """Plan 4.7 L and R2's last line (plan 4.11): the magnitude's raw ceiling is from 0 to 10 above
     what the cap converts to, and the spring cap is at most the cap and the most the saturation
@@ -377,7 +384,8 @@ class Gate(Effects):
 
     def test_mozabase_sends_once_set(self):
         b = self.opened()
-        with mock.patch.object(moza, "UNITS_CONFIRMED", record("20261213-150000")):
+        with mock.patch.object(moza, "UNITS_CONFIRMED", record("20261213-150000")), \
+                mock.patch.object(moza, "SPRING_CONFIRMED", spring_record()):
             b.periodic(1, "sine", "y", 5, 25, 200)
             b.spring(7, "x", 50, 10, 500)
         self.assertEqual([s[0] for s in self.lib.sent if s[0] in (606, 607)], [606, 607])
@@ -417,14 +425,15 @@ class Torque(Effects):
 
     def test_reads_the_two_parameters_as_numbers(self):
         b = self.opened(moza.BenchBase)
-        self.assertEqual(b.torque(), (-0.0076, 0.0014))
+        self.assertEqual(b.torque_xy(), (-0.0076, 0.0014))
+        self.assertEqual(b.torque(), {"x": -0.0076, "y": 0.0014})      # plan 13.6's shape
         self.assertEqual(set(self.new_calls()), {"Moza_DeviceParameterFetchSync"})
         self.assertEqual(self.lib.sent, [])
 
     def test_mozabase_reads_it_too_looking_the_ids_up_once(self):
         b = self.opened()
-        self.assertEqual(b.torque(), (-0.0076, 0.0014))
-        self.assertEqual(b.torque(), (-0.0076, 0.0014))
+        self.assertEqual(b.torque(), {"x": -0.0076, "y": 0.0014})
+        self.assertEqual(b.torque_xy(), (-0.0076, 0.0014))
         calls = self.new_calls()
         self.assertEqual(calls.count("Moza_DeviceParameterGetIdByName"), 2)
         self.assertEqual(set(calls), {"Moza_DeviceParameterGetIdByName",
@@ -459,8 +468,12 @@ class Torque(Effects):
         self.lib = CommandLib(extra={})
         b = self.opened(moza.BenchBase)
         with self.assertRaises(base.BaseFault):
-            b.torque()
+            b.torque_xy()
+        self.assertIsNone(b.torque())                   # plan 13.6: None when it cannot be read
         self.assertEqual(self.new_calls(), [])
+        b.close()
+        with self.assertRaises(base.BaseUnavailable):
+            b.torque()
 
     def test_benchbase_info_reads_the_bench_parameters_and_mozabase_does_not(self):
         info = self.opened(moza.BenchBase).info()
@@ -469,6 +482,57 @@ class Torque(Effects):
         plain = self.opened().info()
         self.assertFalse(set(k for k, _ in moza.BENCH_PARAMETERS) & set(plain))
         self.assertNotIn("torque_x", info)
+
+
+class SpringGate(Effects):
+    """R61 (plan 13.7): MozaBase sends no spring unless SPRING_CONFIRMED is the record of a passed
+    `spring` step at the present saturation scale; BenchBase is not held by it (the bench measures
+    the unit). UNITS_CONFIRMED is valid here, so only the spring's gate is in play."""
+
+    def test_ships_as_none_or_a_record(self):
+        import ast
+        text = (tl.PACKAGE / "moza.py").read_text(encoding="utf-8")
+        line = [s for s in text.splitlines() if s.startswith("SPRING_CONFIRMED =")]
+        self.assertEqual(len(line), 1)
+        value = ast.literal_eval(line[0].split("=", 1)[1].strip())
+        self.assertTrue(value is None or (isinstance(value, dict) and value.get("stamp")
+                                          and value.get("unit") == moza.FULL_SCALE["saturation"]),
+                        value)
+
+    def test_none_or_another_unit_refuses_with_no_dll_call(self):
+        b = self.opened()
+        for spring in (None, "20261213-200000: found 10000", {"stamp": "s"}, spring_record(""),
+                       spring_record(None), spring_record(unit=32767), spring_record(unit=None),
+                       spring_record(unit=True), spring_record(unit="10000"), ["s", 10000]):
+            with mock.patch.object(moza, "SPRING_CONFIRMED", spring):
+                self.assert_refused(lambda: b.spring(7, "x", 50, 10, 500), moza.SpringUnconfirmed)
+        self.assertEqual(self.new_calls(), [])
+        self.assertFalse(b.started)
+        self.assertTrue(issubclass(moza.SpringUnconfirmed, base.Refused))
+        self.assertIs(moza.SpringUnconfirmed.not_a_fault, True)     # the governor skips it (T734)
+        self.assertFalse(getattr(moza.UnitsUnconfirmed, "not_a_fault", False))
+        with mock.patch.object(moza, "SPRING_CONFIRMED", spring_record()), \
+                mock.patch.dict(moza.FULL_SCALE, {"saturation": 32767}):   # a unit changed since
+            self.assert_refused(lambda: b.spring(7, "x", 50, 5, 500), moza.SpringUnconfirmed)
+        b.periodic(1, "sine", "y", 5, 25, 200)          # the other effects are not held by it
+        self.assertEqual([s[0] for s in self.lib.sent if s[0] in (606, 607)], [606])
+
+    def test_a_record_at_this_unit_sends(self):
+        b = self.opened()
+        with mock.patch.object(moza, "SPRING_CONFIRMED", spring_record()):
+            b.spring(7, "x", 50, 10, 500)
+        self.assertEqual([s[0] for s in self.lib.sent if s[0] in (606, 607)], [607])
+        with mock.patch.object(moza, "SPRING_CONFIRMED", spring_record(unit=32767)), \
+                mock.patch.dict(moza.FULL_SCALE, {"saturation": 32767}):
+            b.spring(7, "x", 50, 5, 500)
+        self.assertEqual([s[1][5] for s in self.lib.sent if s[0] == 607], [1000, 1638])
+
+    def test_benchbase_sends_either_way(self):
+        for spring in (None, spring_record(unit=65535), spring_record()):
+            self.lib = CommandLib()
+            with mock.patch.object(moza, "SPRING_CONFIRMED", spring):
+                self.opened(moza.BenchBase).spring(7, "x", 50, 10, 500)
+            self.assertEqual([s[0] for s in self.lib.sent if s[0] == 607], [607], spring)
 
 
 class Refusals(Effects):

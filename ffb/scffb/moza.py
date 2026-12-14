@@ -45,7 +45,7 @@ units (`UNITS_CONFIRMED`).
   to `MOZA_COMMAND_INFO` are packed to 1 byte; `MOZA_ERRNO` is an int, 0 = no error.
 
 What the AB6 says is read with `MozaBase.open()` / `info()` (the base protocol, plan section 5.3);
-`MozaBase.torque()` reads the motor's torque (a read; the service never calls it). `BenchBase` adds a
+`MozaBase.torque_xy()` reads the motor's torque (a read; `torque()` hands it to the service as plan 13.6 words it, only with --trace). `BenchBase` adds a
 constant push and a damper for the bench alone (R4: only `bench.py` names it), and reads more of the
 base's settings in `info()` (`BENCH_PARAMETERS`).
 """
@@ -147,6 +147,15 @@ COEFFICIENT_CEILING = 10000
 # 4.11's fast square to 75 %: torque 77.2 % on y and 81.1 % on x at 75 %, top g 0.984 / 0.903, periods
 # 105.5 / 103.5 ms; ffb/BENCH.md *Results*). The 25 % record before it: stamp 20261213-174420, raw_ceiling 8192.
 UNITS_CONFIRMED = {"stamp": "20261213-190022", "full_scale": 32767, "raw_ceiling": 24576}
+# THE SPRING'S GATE (plan section 13.7, R61): None, or the record of the bench's passed `spring` step
+# on this base: {"stamp": "<the result file's stamp>", "unit": <its `found` as a number: 10000, 32767
+# or 65535>}. `MozaBase.spring` is refused before any DLL call unless it is such a dict, its stamp a
+# non-empty string and its unit equal to the present FULL_SCALE["saturation"] (so a saturation's scale
+# changed after that run closes the service's spring until the bench has run at it); `BenchBase` is not
+# held by it (the bench measures the unit). Set only from a passed real `spring` run (K3, or K4 after
+# the `found` row's constants changed: ffb/BENCH.md quotes it). Until then the service sends no spring:
+# `stiffness` is refused at the base, and every other effect plays.
+SPRING_CONFIRMED = None
 # The raw fields' own ranges (the generated header's types).
 RAW_RANGE = {"magnitude": (-32768, 32767), "coefficient": (-32768, 32767),
              "saturation": (0, 65535), "period": (1, 0xFFFFFFFF), "duration": (1, 65535)}
@@ -301,6 +310,14 @@ class ScaleUnset(base.Refused):
 class UnitsUnconfirmed(base.Refused):
     """A service effect while UNITS_CONFIRMED is not the record of a passed `scale` step at the
     present full scale and raw ceiling (R42, R45): refused before any DLL call."""
+
+
+class SpringUnconfirmed(base.Refused):
+    """A service spring while SPRING_CONFIRMED is not the record of a passed `spring` step at the
+    present saturation scale (plan 13.7, R61): refused before any DLL call. `not_a_fault`: the
+    governor takes it as a skipped command, not a fault (the lead's ruling, Dec 13: until K3 sets
+    SPRING_CONFIRMED, `stiffness` must not latch the service)."""
+    not_a_fault = True
 
 
 def _number(value):
@@ -666,11 +683,22 @@ class MozaBase(base.Base):
         return out
 
     def torque(self):
+        """The base protocol's read (plan 13.6): {"x": .., "y": ..}, the motor's torque reading per
+        axis as `torque_xy` reads it, or None when the SDK does not give the parameters. The service
+        calls it only with --trace, through `Governor.torque()` (R60)."""
+        try:
+            tx, ty = self.torque_xy()
+        except base.BaseUnavailable:
+            raise
+        except base.BaseFault:
+            return None
+        return {"x": tx, "y": ty}
+
+    def torque_xy(self):
         """(x, y): the motor's output torque now, as the SDK hands it back (FULL_TORQUE at 100 % of
         the base's torque), read with SDK parameters 95 and 96 through `Sdk.read`: a read, never a
         write (R1). Their ids are looked up by name at the first call (BenchBase's at its open). The
-        service never calls it (plan 4.6 A: B2b's `--effects` reads it). BaseFault when the SDK does
-        not give the parameters."""
+        bench reads it (plan 4.6 A). BaseFault when the SDK does not give the parameters."""
         if self.handle is None:
             raise base.BaseUnavailable("not open")
         for key, name in TORQUE_PARAMETERS:
@@ -742,6 +770,14 @@ class MozaBase(base.Base):
                 and _same(u.get("raw_ceiling"), RAW_CEILING)):
             raise UnitsUnconfirmed("units not confirmed by the bench at this ceiling")
 
+    def _spring_gate(self):
+        """Plan 13.7, R61: the service's spring waits for the bench's `spring` step, made at the
+        present saturation scale."""
+        s = SPRING_CONFIRMED
+        if not (isinstance(s, dict) and isinstance(s.get("stamp"), str) and s["stamp"].strip()
+                and _same(s.get("unit"), FULL_SCALE.get("saturation"))):
+            raise SpringUnconfirmed("the spring's unit not confirmed by the bench")
+
     def periodic(self, slot, wave, axis, magnitude, period_ms, duration_ms):
         base.check_command("periodic", slot, axis, magnitude, period_ms, duration_ms, wave=wave)
         self._units_gate()
@@ -774,6 +810,7 @@ class MozaBase(base.Base):
         base.check_command("spring", slot, axis, saturation, None, duration_ms,
                            coefficient=coefficient)
         self._units_gate()
+        self._spring_gate()
         self._condition("spring", slot, axis, coefficient, saturation, duration_ms)
 
     def stop(self, slot):
@@ -847,6 +884,10 @@ class BenchBase(MozaBase):
 
     def _units_gate(self):
         """The bench sends whatever UNITS_CONFIRMED holds (its `scale` step is its gate)."""
+
+    def _spring_gate(self):
+        """The bench sends a spring whatever SPRING_CONFIRMED holds: its `spring` step measures the
+        unit (plan 13.7)."""
 
     def constant(self, slot, axis, magnitude, duration_ms):
         """A constant push on one axis; the sign of `magnitude` is its direction."""

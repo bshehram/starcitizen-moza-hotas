@@ -14,16 +14,18 @@ with the base's settings as `info()` reads them.
   with the cap (plan 4.11 C3, C8). Coefficients are percents. A magnitude's percent is of the base's
   full torque (raw 32767, plan 4.7 W1).
 - **Steps** (`STEPS`, in order; no `--step` runs them all): scale, smoke, rest, periodic, bursts,
-  push, spring, damper, life, kill, second, after. A step that fails stops the bench there (exit 1).
+  push, spring, damper, life, kill, response, second, after. A step that fails stops the bench there (exit 1).
   `--from X` (plan 4.10 Z12, R54) runs X and every later step under the gate, never `scale`.
 - **The later steps** (every step after `scale`, plan 4.10 Z1 to Z11, R51 to R53) play what the
   service plays and never the cap: pushes of at most `HANDS_OFF_PUSH_PCT` (`push_size`), periodic
   effects of at most `HANDS_OFF_PCT`, both percents of full torque, frozen at the sizes of plan 4.10
-  (4.11 C8: `SMOKE_SINE`, `PERIODIC_PCTS`, `PUSH_PCTS`, `SPRING_*`, `DAMPER_*`); `smoke` and `kill`
-  push at the `home_share` of the gate's `scale` record, `life` plays at its `still_share`;
-  `periodic` plays `PERIODIC_PCTS` at the service's periods and `bursts` the service's one-shots
-  with their periods and lengths at most `HANDS_OFF_PCT`, both read from `effects.py`; neither
-  fails on the service's sizes. Every play starts from a still
+  (4.11 C8: `SMOKE_SINE`, `PUSH_PCTS`, `DAMPER_*`); `smoke` and `kill` push at the `home_share` of
+  the gate's `scale` record (its largest value at or under 11 % of torque), `life` plays at its
+  `still_share` (at or under 7.5 %), whatever the cap (plan 13.7, R62); `periodic` and `bursts` play
+  every effect of plan 13.4 with its own wave, axis, period and length, read from `effects.py`, at
+  its bench size (`bench_size`), each proved by the torque reading (`_play_proof`); `spring` measures
+  the spring's unit (`found`, plan 13.7, R61); `response` the stick's answer by period (13.9, R63).
+  Every play starts from a still
   stick and is followed by a `return` record; a stick not back fails the step, and the stick 10 %
   of travel from its center (`LATER_STOP_TRAVEL`) stops the bench.
 - **`scale` first** (plan 4.5 U4, 4.6 B, 4.7 O, 4.8; R43, R44, R47, R48): a staircase from 4 % of
@@ -35,7 +37,7 @@ with the base's settings as `info()` reads them.
   square and the push (X4); after the first push that would not, the axis's values have no push.
   Above `SLOW_SQUARE_PCT` each value must read, by its fast square, at most `TOP_OVER` times the
   fast square's line over the values both squares played, whose ratio to the 40 Hz line must be
-  within `FAST_GAIN` (`_top_check`, R55); E is read from the 40 Hz squares alone. `reached` says
+  within `FAST_GAIN` (`_top_check`, R72); E is read from the 40 Hz squares alone. `reached` says
   per axis how far the ladder got.
   After each push the stick gets `RETURN_WAIT_S` to come back (`wait_back`), and how it came back
   is recorded (`return`); not back fails the step (X1, X2). After each axis's ladder the period
@@ -96,7 +98,7 @@ from pathlib import Path
 from . import base, limits
 
 STEPS = ("scale", "smoke", "rest", "periodic", "bursts", "push", "spring", "damper", "life", "kill",
-         "second", "after")
+         "response", "second", "after")
 NO_SDK_STEPS = ("kill", "second")          # the measuring process holds only the HID reader
 DATA = Path(__file__).resolve().parent.parent / "data" / "bench"
 ENTRY = Path(__file__).resolve().parent.parent / "scffb.py"
@@ -135,8 +137,24 @@ SMOKE_SINE = (5.0, 25, 200)     # (percent, period ms, duration ms) between the 
 # periodic and bursts (plan 4.10 Z4, Z5; 4.11 C8): the service's periods and lengths, read from
 # effects.py when the step runs (service_periods, service_bursts), at sizes a free stick can take:
 # `periodic` sines of PERIODIC_PCTS, `bursts` each one-shot at min(its size, HANDS_OFF_PCT); R4's mean.
-PERIODIC_MS = 400
-PERIODIC_PCTS = (2.5, 5.0, 7.5)
+# Plan 13.7 (R62): `periodic` plays each continuous effect of section 13.4 (`service_periodics`) and
+# `bursts` each one-shot (`service_bursts`), with its own wave, axis, period and length (a continuous
+# effect for limits.MAX_LIFE_MS, its refresh's life), at its bench size min(its size, HANDS_OFF_PCT);
+# the record carries both. Each play is proved by the torque reading (`_play_proof`): its period within
+# PERIOD_TOL by the sign flips (R49's count), judged where the play holds at least PERIODIC_FLIPS
+# (periodic) or BURST_FLIPS (bursts) flips and the reads come at most a quarter period apart
+# (`READS_PER_PERIOD`; else "not resolvable", recorded and not failed [verify: plan 13.7 asks for the
+# period of every play; a one-period burst gives one flip, and the real base reads about every 19 ms]);
+# its length (the last read over a third of the command's own reading from LENGTH_EARLY_MS before its
+# length to LENGTH_LATE_MS after); its axis (the commanded axis's median reading at least AXIS_RATIO
+# times the other's); and R4's mean. Each play is read for PLAY_TAIL_S past its length.
+PERIODIC_FLIPS, BURST_FLIPS, READS_PER_PERIOD = 5, 3, 4
+LENGTH_EARLY_MS, LENGTH_LATE_MS = 60, 50
+PLAY_TAIL_S = 0.15
+# response (plan 13.9, R63): on each axis a HANDS_OFF_PCT sine for RESPONSE_MS at each period of
+# RESPONSE_PERIODS_MS: the stick's peak to peak and the torque reading at each.
+RESPONSE_PERIODS_MS = (20, 25, 28, 33, 40, 50, 60, 70, 100, 140, 200)
+RESPONSE_MS = 500
 # push (Z6): rising, both directions; a size is sent only where the ladder's push at it or the next
 # value above peaked under PUSH_MAX_PEAK of travel.
 PUSH_PCTS = (5.0, 7.5, 11.0)
@@ -205,10 +223,25 @@ STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
 # The spring step (plan 4.5 U6, 4.10 Z7, 4.11 C8: the spring the service may send, under a push that
 # still settles; at most 21 % of torque on an axis), each (push %, coefficient, saturation %). A cap
 # under 21 % cannot run it: the sum guard in `_send` stops it.
+# Plan 13.7 (R61): the spring's unit. On each axis, every play SPRING_REPEATS times, the median of
+# its place `d` (the mean over the push's last 50 ms, percent of travel): the baselines (a push alone,
+# SPRING_BASELINES % of torque), then SPRING_PUSHES with a spring of SPRING_COEFFICIENT at each of
+# SPRING_SATURATIONS (percents in the counted unit, raw 250, 500, 1,000 and 2,500 at
+# FULL_SCALE["saturation"] 10000; a quarter of torque at most whatever the unit, so K4 at a new unit
+# sends up to raw SATURATION_CEILING). A play at least SPRING_NEAR out gives the spring's torque
+# T = P - P0(d) (P0 the baselines' line, `_equivalent_push`); nearer, only "at least". A saturation
+# whose two pushes give T within SPRING_LEVEL % of torque has a level (their mean), and its unit is
+# raw x 100 / level; `found` is the band of UNIT_BANDS that two saturations' units fall in, else
+# "not known" (`_spring_found`). The guard of plan 4.10 stays: a spring that leaves the stick further
+# out than its push alone (GUARD_TIMES and GUARD_FLOOR more) pushed away from the center.
 SPRING_BASELINES = (3.4, 5.0, 7.5, 11.0)
-SPRING_GUARD = (7.5, 25, 5.0)   # compared with the baseline of the same push
-SPRING_STIFF = ((11.0, 25, 10.0), (11.0, 50, 10.0), (11.0, 100, 10.0))
-SPRING_KNEE = ((11.0, 100, 2.5), (11.0, 100, 5.0))
+SPRING_PUSHES = (7.5, 11.0)
+SPRING_COEFFICIENT = 100
+SPRING_SATURATIONS = (2.5, 5.0, 10.0, 25.0)
+SPRING_REPEATS = 3
+SPRING_NEAR = 0.3               # percent of travel
+SPRING_LEVEL = 0.8              # percent of torque
+UNIT_BANDS = (("10000", 8000, 12000), ("32767", 26000, 40000), ("65535", 52000, 80000))
 SPRING_LEAD_S = 0.1             # the push starts 100 ms after the spring
 GUARD_TIMES, GUARD_FLOOR = 1.1, 0.002   # the guard: over 1.1 x the baseline AND 0.2 % of travel more
 # The damper step (Z8): a push of 11 % with and without a damper of saturation 10 % (of torque).
@@ -274,21 +307,48 @@ def still_share(rows):
     return max(ok) if ok else None
 
 
-def service_periods():
-    """The sorted distinct periods (ms) of the service's periodic effects, read at the call."""
+def service_periodics():
+    """The continuous effects of plan 13.4 as effects.py defines them, read at the call (13.7, R62):
+    {name: (wave, axis, size %, period ms, length ms)}, each for its refresh's life (MAX_LIFE_MS); the
+    axes and waves are 13.4's. Gunfire's two stages and boost's critical wave are plays of their own."""
     from . import effects as e
-    return sorted({e.BOOST_PERIOD_MS, e.THUNK_PERIOD_MS, e.TD_PERIOD_MS, e.CM_PERIOD_MS,
-                   e.BUFFET_PERIOD_MS})
+    life = limits.MAX_LIFE_MS
+    return {"thrust": ("sine", "x", e.THRUST_PCT, e.THRUST_PERIOD_MS, life),
+            "boost": ("sine", "y", e.BOOST_PCT, e.BOOST_PERIOD_MS, life),
+            "boost critical": ("square", "y", e.BOOST_PCT, e.BOOST_CRIT_PERIOD_MS, life),
+            "gunfire": ("square", "y", e.GUN_PCT, e.GUN_PERIOD_MS, life),
+            "gunfire 2": ("square", "y", e.GUN_PCT, e.GUN_2_PERIOD_MS, life),
+            "buffet": ("sine", "x", e.BUFFET_PCT, e.BUFFET_PERIOD_MS, life),
+            "quantum spool": ("sine", "x", e.QUANTUM_PCT, e.QUANTUM_PERIOD_MS, life)}
+
+
+def service_periods():
+    """The sorted distinct periods (ms) of the service's continuous effects, read at the call."""
+    return sorted({v[3] for v in service_periodics().values()})
 
 
 def service_bursts():
-    """The service's four one-shots as effects.py defines them, read at the call (plan 4.10 Z5):
-    {name: (wave, axis, size %, period ms, length ms)}; the touchdown at its largest."""
+    """The one-shots of plan 13.4 as effects.py defines them, read at the call (13.7, R62):
+    {name: (wave, axis, size %, period ms, length ms)}; the touchdown at its largest. The axes and
+    waves are 13.4's (`effects` checks the governor's own against them)."""
     from . import effects as e
-    return {"gear": ("square", "y", e.THUNK_PCT, e.THUNK_PERIOD_MS, e.THUNK_MS),
+    return {"boost kick": ("square", "y", e.KICK_PCT, e.KICK_PERIOD_MS, e.KICK_MS),
+            "hit": ("square", "x", e.HIT_PCT, e.HIT_PERIOD_MS, e.HIT_MS),
+            "countermeasure": ("square", "y", e.CM_PCT, e.CM_PERIOD_MS, e.CM_MS),
+            "missile launch": ("square", "x", e.LAUNCH_PCT, e.LAUNCH_PERIOD_MS, e.LAUNCH_MS),
+            "missile warning": ("square", "x", e.WARN_PCT, e.WARN_PERIOD_MS, e.WARN_MS),
+            "gear": ("square", "y", e.THUNK_PCT, e.THUNK_PERIOD_MS, e.THUNK_MS),
             "vtol": ("square", "x", e.THUNK_PCT, e.THUNK_PERIOD_MS, e.THUNK_MS),
             "touchdown": ("square", "y", e.TD_PCT[1], e.TD_PERIOD_MS, e.TD_MS),
-            "countermeasure": ("square", "y", e.CM_PCT, e.CM_PERIOD_MS, e.CM_MS)}
+            "quantum exit": ("square", "x", e.EXIT_PCT, e.EXIT_PERIOD_MS, e.EXIT_MS),
+            "engines on": ("sine", "y", e.ENGINES_PCT, e.ENGINES_ON_PERIOD_MS, e.ENGINES_ON_MS),
+            "engines off": ("square", "y", e.ENGINES_PCT, e.ENGINES_OFF_PERIOD_MS,
+                            e.ENGINES_OFF_MS)}
+
+
+def bench_size(size):
+    """Plan 13.7 (P8, R62): an effect's bench size, min(its size, HANDS_OFF_PCT)."""
+    return min(size, HANDS_OFF_PCT)
 
 
 class BenchStop(Exception):
@@ -495,6 +555,11 @@ class FakeBenchBase(base.FakeBase):
                                                coefficient=coefficient))
 
     def torque(self):
+        """The base protocol's read (plan 13.6): {"x", "y"}, as torque_xy reads it."""
+        tx, ty = self.torque_xy()
+        return {"x": tx, "y": ty}
+
+    def torque_xy(self):
         from .moza import FULL_TORQUE
         if not self.opened:
             raise base.BaseUnavailable("closed")
@@ -540,6 +605,10 @@ class SimStick:
         self.overshoot, self.overshoots, self.push_factors = 0.15, None, None
         self.child_amp = 0.008
         self.spring_gain = 3.0              # a test: below 0, an added spring pushes away (4.10 AO)
+        # plan 13.7: an added spring of coefficient c pulls back with spring_k x c / 100 % of torque
+        # per unit of travel up to its level, raw x 100 / spring_unit % (it levels); spring_unit None:
+        # the spring_gain stiffness, which never levels
+        self.spring_unit, self.spring_k = 10000, 5000.0
         self.home_s, self.park, self.swing = 0.0, lambda left: 0.0, None
         self._starts = []
         self._pushes = {}                   # start: the push and, once it has ended, its return
@@ -559,6 +628,15 @@ class SimStick:
             return p["rest"] + (p["left"] - p["rest"]) * (1 - dt / self.home_s)
         return p["rest"] if p["rest"] else None
 
+    def _sprung(self, push, settled, spring):
+        """Where a push of `push` % (alone it settles at `settled`) settles under `spring`."""
+        from .moza import FULL_SCALE
+        slope = settled / push if push else 0.0
+        level = spring.magnitude * FULL_SCALE["saturation"] / float(self.spring_unit)
+        k = self.spring_k * spring.coefficient / 100.0
+        d = slope * push / (1 + slope * k)
+        return slope * max(push - level, 0.0) if k * d > level else d
+
     def poll(self):
         t = self.clock()
         pos = {"x": self.center[0], "y": self.center[1]}
@@ -571,10 +649,13 @@ class SimStick:
                     self._starts.append(e.start)
                 n = self._starts.index(e.start)
                 s = springs.get(e.axis)
-                stiff = 1 + (self.spring_gain * s.coefficient / 100.0 * s.magnitude / 10.0
-                             if s else 0)
                 over = self._nth(self.overshoots, n, self.overshoot)
                 settled = self.response(abs(e.magnitude)) * self._nth(self.push_factors, n, 1.0)
+                if s is not None and self.spring_unit is not None:      # plan 13.7: it levels
+                    settled, stiff = self._sprung(abs(e.magnitude), settled, s), 1
+                else:
+                    stiff = 1 + (self.spring_gain * s.coefficient / 100.0 * s.magnitude / 10.0
+                                 if s else 0)
                 shape = 1 + over * math.exp(-(t - e.start) / 0.03)
                 here = math.copysign(settled * shape, e.magnitude) / stiff
                 pos[e.axis] += here
@@ -754,7 +835,7 @@ class Bench:
                         raise ScaleLine("the stick passed %d %% of travel from its rest"
                                         % round(line[0] * 100))
             if torque:
-                tx, ty = self.base.torque()
+                tx, ty = self.base.torque_xy()
                 reads.append((self.clock(), tx, ty))
                 if line is not None and max(abs(tx), abs(ty)) > line[1]:
                     raise ScaleLine("a torque reading passed %s" % line[1])
@@ -839,7 +920,7 @@ class Bench:
             reads = []
             for _ in range(RETURN_TORQUE_READS):
                 begun = self.clock()
-                reads.append(self.base.torque())
+                reads.append(self.base.torque_xy())
                 if self.clock() - begun < POLL_S:
                     self.sleep(POLL_S)
             rec["torque_at_fail"] = {
@@ -888,7 +969,7 @@ class Bench:
         b, reads, t_first = self.base, [], self.clock()
         for _ in range(TORQUE_READS):
             begun = self.clock()
-            tx, ty = b.torque()
+            tx, ty = b.torque_xy()
             reads.append((self.clock(), tx, ty))
             if self.clock() - begun < POLL_S:
                 self.sleep(POLL_S)
@@ -1284,60 +1365,88 @@ class Bench:
         d, tq = self.play_torque(send, seconds, axis, duration_ms, first_s=first_s)
         return d, tq, self._return(axis, self.clock())
 
-    def step_periodic(self):
-        """Plan 4.10 Z4, 4.11 C8 (R4, R52): sines of every size of PERIODIC_PCTS (percent of
-        torque, not the service's sizes) at every period of the service, on x then y; R4's mean."""
+    def _effect_play(self, name, spec, min_flips, noun):
+        """One play of `periodic` or `bursts` (plan 13.7, R62) from a still stick: the effect of
+        `spec` (wave, axis, size, period, length) at its bench size on SLOT_B, the stick and the
+        torque read for its length and PLAY_TAIL_S more, then its return. The record: its name,
+        wave, axis, `size` (the service's) and `bench_size` (what was sent), the stick's peak to
+        peak and mean over its length, the proofs of `_play_proof` and `failed` (words)."""
+        wave, axis, size, period, length = spec
+        m = bench_size(size)
+        self.wait_still()
+        t0 = self.clock()
+        self.periodic(SLOT_B, wave, axis, m, period, length)
+        samples, reads = self.measure(length / 1000.0 + PLAY_TAIL_S, torque=True)
+        ret = self._return(axis, self.clock())
+        row = _shake(axis, m, period, self.disp(
+            [s for s in samples if s[0] <= t0 + length / 1000.0], axis))
+        row.update(name=name, wave=wave, size=size, bench_size=m, duration_ms=length)
+        row.update(_play_proof(reads, t0, axis, m, period, length, min_flips, self.torque_rest))
+        row["return"] = ret
+        why = []
+        if row["period_check"] == "not read":
+            why.append("the %s %s's period was not read (%d flips)" % (name, noun, row["flips"]))
+        elif row["period_check"] == "off":
+            why.append("the %s %s's period is %s ms, %d asked" % (name, noun, row["period_read_ms"],
+                                                                 period))
+        if row["end_ms"] is None:
+            why.append("the %s %s does not show in the torque reading" % (name, noun))
+        elif not length - LENGTH_EARLY_MS <= row["end_ms"] <= length + LENGTH_LATE_MS:
+            why.append("the %s %s ended at %d ms, %d expected" % (name, noun, row["end_ms"], length))
+        elif row["torque"] is None or row["torque"] < AXIS_RATIO * (row["torque_other"] or 0):
+            why.append("the %s %s shows on the other axis" % (name, noun))
+        if row["mean_pct"] is not None and abs(row["mean_pct"]) > MEAN_LIMIT_PCT:
+            why.append("the %s %s left the stick leaning" % (name, noun))
+        row["failed"] = why
+        return row
+
+    def _effect_plays(self, table, min_flips, noun):
+        """Every effect of `table` once (plan 13.7, R62); a stick not back ends the step there."""
         self.open()
         rest = self.measure_torque_rest()
         out = {"rows": [], "torque_rest": self._rest_record(rest), "failed": []}
-        rows = out["rows"]
-        for axis in ("x", "y"):
-            for m in PERIODIC_PCTS:
-                for period in service_periods():
-                    d, tq, ret = self._periodic_play(
-                        lambda: self.periodic(SLOT_B, "sine", axis, m, period, PERIODIC_MS),
-                        axis, PERIODIC_MS / 1000.0, PERIODIC_MS)
-                    row = _shake(axis, m, period, d)
-                    row.update(tq)
-                    row["return"] = ret
-                    rows.append(row)
-                    if not ret["back"]:
-                        out["failed"] = [_not_back(ret, "periodic, %s at %s %%, %d ms"
-                                                   % (axis, m, period))]
-                        return out
-        bad = [r for r in rows if abs(r["mean_pct"]) > MEAN_LIMIT_PCT]
-        if bad:
-            out["failed"] = ["%d periodic means above %s %% of travel" % (len(bad), MEAN_LIMIT_PCT)]
+        for name, spec in table.items():
+            row = self._effect_play(name, spec, min_flips, noun)
+            out["rows"].append(row)
+            if not row["return"]["back"]:
+                out["failed"].append(_not_back(row["return"], "%s, the %s %s"
+                                               % ("bursts" if noun == "burst" else "periodic",
+                                                  name, noun)))
+                return out
+            out["failed"] += row["failed"]
         return out
 
+    def step_periodic(self):
+        """Plan 13.7 (R62): every continuous effect of 13.4 (`service_periodics`) with its own wave,
+        axis and period, for its refresh's life, at its bench size; each proved by `_effect_play`."""
+        return self._effect_plays(service_periodics(), PERIODIC_FLIPS, "play")
+
     def step_bursts(self):
-        """Plan 4.10 Z5, 4.11 C8: the service's four one-shots with the waves, axes, periods and
-        lengths effects.py defines, each at min(its size, HANDS_OFF_PCT) (the service's size is
-        `service_pct`), the torque read from FIRST_TORQUE_S; each must show (a read of a third of
-        its command's reading), and no mean over R4's limit."""
-        from .moza import FULL_TORQUE
-        bursts = service_bursts()
+        """Plan 13.7 (R62): every one-shot of 13.4 (`service_bursts`) with its own wave, axis,
+        period and length, at its bench size; each proved by `_effect_play`."""
+        return self._effect_plays(service_bursts(), BURST_FLIPS, "burst")
+
+    def step_response(self):
+        """Plan 13.9 (R63): the stick's own answer by period. On y then x a HANDS_OFF_PCT sine for
+        RESPONSE_MS at each of RESPONSE_PERIODS_MS from a still stick, read with the torque: the
+        stick's peak to peak and mean, the torque reading, then the return. No rule but the return:
+        the rows are the result (eleven an axis)."""
         self.open()
         rest = self.measure_torque_rest()
-        out = {"rows": [], "torque_rest": self._rest_record(rest), "failed": []}
-        for name, (wave, axis, size, period, duration) in bursts.items():
-            m = min(size, HANDS_OFF_PCT)
-            d, tq, ret = self._periodic_play(
-                lambda: self.periodic(SLOT_B, wave, axis, m, period, duration), axis, 0.4, duration,
-                first_s=FIRST_TORQUE_S)
-            row = _shake(axis, m, period, d)
-            row.update(tq, name=name, duration_ms=duration, service_pct=size)
-            row["shown"] = tq["max_dev"] is not None and \
-                tq["max_dev"] >= m / 100.0 * FULL_TORQUE / 3 - 1e-9
-            row["return"] = ret
-            out["rows"].append(row)
-            if not ret["back"]:
-                out["failed"].append(_not_back(ret, "bursts, the %s burst" % name))
-                return out
-            if not row["shown"]:
-                out["failed"].append("the %s burst does not show in the torque reading" % name)
-            if row["mean_pct"] is not None and abs(row["mean_pct"]) > MEAN_LIMIT_PCT:
-                out["failed"].append("the %s burst left the stick leaning" % name)
+        out = {"rows": [], "magnitude": HANDS_OFF_PCT, "duration_ms": RESPONSE_MS,
+               "torque_rest": self._rest_record(rest), "failed": []}
+        for axis in ("y", "x"):
+            for period in RESPONSE_PERIODS_MS:
+                d, tq, ret = self._periodic_play(
+                    lambda: self.periodic(SLOT_B, "sine", axis, HANDS_OFF_PCT, period, RESPONSE_MS),
+                    axis, RESPONSE_MS / 1000.0, RESPONSE_MS)
+                row = _shake(axis, HANDS_OFF_PCT, period, d)
+                row.update(tq)
+                row["return"] = ret
+                out["rows"].append(row)
+                if not ret["back"]:
+                    out["failed"] = [_not_back(ret, "response, %s at %d ms" % (axis, period))]
+                    return out
         return out
 
     def step_push(self):
@@ -1402,57 +1511,76 @@ class Bench:
                 "first_torque": p["first_torque"], "return": ret}
 
     def step_spring(self):
-        """Plan 4.5 U6, 4.10 Z7, 4.11 C8: per axis the baselines, the guard (against the baseline of
-        its own push), stiffness, the knee: ten runs, each followed by its return; push and
-        saturation live on an axis at most 21 % of torque (the sum guard stops a smaller cap)."""
-        for pct in set(SPRING_BASELINES) | {SPRING_GUARD[0]} | \
-                {r[0] for r in SPRING_STIFF + SPRING_KNEE}:
+        """Plan 13.7 (R61): the spring's unit, on y then x. The baselines (SPRING_BASELINES, a push
+        alone), then each saturation of SPRING_SATURATIONS with SPRING_PUSHES, every play
+        SPRING_REPEATS times and the median of its place taken (`d`, percent of travel), each with
+        its return. A play at least SPRING_NEAR out gives the spring's torque T = P - P0(d); a nearer
+        one `T_at_least`. Per saturation its `level` (the two pushes' T within SPRING_LEVEL) and
+        `unit`; then `found` (`_spring_found`). Fails on a return (R53) and on the guard (a spring
+        that leaves the stick further out than its push alone); `found` "not known" is a result,
+        not a failure (13.7's table: back to an Architect with the rows)."""
+        from .moza import FULL_SCALE, raw
+        for pct in set(SPRING_BASELINES) | set(SPRING_PUSHES):
             push_size(pct)                                # before anything is sent
+        raws = {s: raw("saturation", s) for s in SPRING_SATURATIONS}      # Refused: nothing sent
         self.open()
         rest = self.measure_torque_rest()
-        rows, failed = [], []
-        out = {"rows": rows, "failed": failed, "torque_rest": self._rest_record(rest)}
+        rows, failed, levels = [], [], []
+        out = {"rows": rows, "failed": failed, "levels": levels, "found": None,
+               "coefficient": SPRING_COEFFICIENT, "repeats": SPRING_REPEATS,
+               "saturation_scale": FULL_SCALE.get("saturation"),
+               "saturations": [{"pct": s, "raw": raws[s]} for s in SPRING_SATURATIONS],
+               "torque_rest": self._rest_record(rest)}
 
-        def done(r):
-            rows.append(r)
-            if not r["return"]["back"]:
-                failed.append(_not_back(r["return"], "spring, %s, a push of %s %%"
-                                        % (r["axis"], r["push"])))
-            return r["return"]["back"]
+        def median_run(axis, push, s):
+            """(median d or None when a return failed, the plays' compact records)."""
+            plays = []
+            for _ in range(SPRING_REPEATS):
+                r = self.spring_run(axis, push, None if s is None else SPRING_COEFFICIENT, s)
+                plays.append({"end_pct": r["end_pct"], "peak_pct": r["peak_pct"],
+                              "torque": r["torque"], "return": r["return"]})
+                if not r["return"]["back"]:
+                    failed.append(_not_back(r["return"], "spring, %s, a push of %s %%%s" % (
+                        axis, push, "" if s is None else " with a saturation of %s %%" % s)))
+                    return None, plays
+            return _median([q["end_pct"] for q in plays]), plays
+
         for axis in ("y", "x"):
-            base_rows = []
-            for p in SPRING_BASELINES:
-                r = self.spring_run(axis, p)
-                base_rows.append(r)
-                if not done(r):
+            base_d = {}
+            for push in SPRING_BASELINES:
+                d, plays = median_run(axis, push, None)
+                rows.append({"axis": axis, "run": "baseline", "push": push, "saturation": None,
+                             "raw": None, "d": d, "plays": plays})
+                if d is None:
                     return out
-            curve = [(0.0, 0.0)] + [(r["push"], r["end_pct"]) for r in base_rows]
-            push, c, s = SPRING_GUARD
-            guard = self.spring_run(axis, push, c, s)
-            guard["run"] = "guard"
-            if not done(guard):
-                return out
-            same = next(r for r in base_rows if r["push"] == push)
-            b5 = same["end_pct"]
-            if guard["end_pct"] > GUARD_TIMES * b5 and guard["end_pct"] - b5 > _pct(GUARD_FLOOR):
-                failed.append("the spring pushed away from the center on %s" % axis)
-                break
-            for kind, runs in (("stiffness", SPRING_STIFF), ("knee", SPRING_KNEE)):
-                for push, c, s in runs:
-                    r = self.spring_run(axis, push, c, s)
-                    r["run"] = kind
-                    if not done(r):
+                base_d[push] = d
+            curve = [(0.0, 0.0)] + [(q, base_d[q]) for q in SPRING_BASELINES]
+            for s in SPRING_SATURATIONS:
+                ts = {}
+                for push in SPRING_PUSHES:
+                    d, plays = median_run(axis, push, s)
+                    row = {"axis": axis, "run": "spring", "push": push, "saturation": s,
+                           "raw": raws[s], "d": d, "plays": plays, "T": None, "T_at_least": None}
+                    rows.append(row)
+                    if d is None:
                         return out
-            for r in rows:
-                if r["axis"] == axis and r["coefficient"] is not None:
-                    eq = _equivalent_push(curve, r["end_pct"])
-                    r["equivalent_push"] = eq
-                    r["taken"] = None if eq is None else round(r["push"] - eq, 3)
-                    r["taken_per_saturation"] = None if eq is None else \
-                        round((r["push"] - eq) / r["saturation"], 3)
-                elif r["axis"] == axis:
-                    r["run"] = "baseline"
-        return {"rows": rows, "failed": failed, "torque_rest": self._rest_record(rest)}
+                    if d > GUARD_TIMES * base_d[push] and d - base_d[push] > _pct(GUARD_FLOOR):
+                        failed.append("the spring pushed away from the center on %s" % axis)
+                        return out
+                    eq = _equivalent_push(curve, max(d, SPRING_NEAR))
+                    if eq is not None:
+                        row["T" if d >= SPRING_NEAR else "T_at_least"] = round(push - eq, 3)
+                    ts[push] = row["T"]
+                t1, t2 = (ts[q] for q in SPRING_PUSHES)
+                if t1 is not None and t2 is not None and abs(t1 - t2) <= SPRING_LEVEL + 1e-9 and \
+                        t1 + t2 > 0:
+                    level = (t1 + t2) / 2.0
+                    levels.append({"axis": axis, "saturation": s, "raw": raws[s],
+                                   "level": round(level, 3), "unit": round(raws[s] * 100.0 / level)})
+        out["found"] = _spring_found(levels)
+        out["unit_changes"] = out["found"] not in ("not known", str(FULL_SCALE.get("saturation")))
+        return out
+
 
     def step_damper(self):
         """Plan 4.10 Z8, 4.11 C8: a push of DAMPER_PUSH % of torque on y without and with an SDK
@@ -1798,12 +1926,12 @@ def _torque_flips(points, dead):
     return flips
 
 
-def _torque_period(points, dead):
+def _torque_period(points, dead, min_flips=PERIOD_MIN_FLIPS):
     """Plan 4.9 AB (R49): (period ms or None, flips) of a square's torque reading: twice the span
     from the first flip to the last over the flips less one, to 0.1 ms; None under PERIOD_MIN_FLIPS
     flips. The span, never a single gap: with a read every 19 ms one gap at 100 ms is 38 or 57 ms."""
     flips = _torque_flips(points, dead)
-    if len(flips) < PERIOD_MIN_FLIPS:
+    if len(flips) < min_flips:
         return None, len(flips)
     return round(2000 * (flips[-1] - flips[0]) / (len(flips) - 1), 1), len(flips)
 
@@ -1846,6 +1974,55 @@ def _equivalent_push(curve, disp_pct):
     return round(p0 + (p1 - p0) * (disp_pct - d0) / (d1 - d0), 3)
 
 
+def _play_proof(reads, t0, axis, m, period, length, min_flips, rest):
+    """Plan 13.7 (R62): what the torque reading shows of one play of `m` % sent at `t0` for
+    `length` ms with `period`: the median size of (reading - rest) on the commanded and the other
+    axis over its length (from FIRST_TORQUE_S), `max_dev`, `reads`, `end_ms` (the last read over a
+    third of the command's own reading, after its start), and the period by R49's sign flips with a
+    dead band of PERIOD_DEAD of that reading: `period_check` "ok", "off" (outside PERIOD_TOL), "not
+    read" (fewer flips than the play holds), or "not resolvable: ..." when the play holds fewer
+    than `min_flips` flips or the reads come further apart than a READS_PER_PERIOD-th of the period
+    (recorded, never failed)."""
+    from .moza import FULL_TORQUE
+    k, ko = (1, 2) if axis == "x" else (2, 1)
+    other = "y" if axis == "x" else "x"
+    own = m / 100.0 * FULL_TORQUE
+    win = [r for r in reads if t0 + FIRST_TORQUE_S <= r[0] <= t0 + length / 1000.0]
+    over = [r[0] for r in reads if r[0] >= t0 and abs(r[k] - rest[axis]) > own / 3]
+    out = {"torque": _r(_median([abs(r[k] - rest[axis]) for r in win])),
+           "torque_other": _r(_median([abs(r[ko] - rest[other]) for r in win])),
+           "max_dev": _r(max((abs(r[k] - rest[axis]) for r in win), default=None)),
+           "reads": len(win), "end_ms": round((over[-1] - t0) * 1000) if over else None,
+           "period_read_ms": None, "flips": None}
+    interval = _median([b[0] - a[0] for a, b in zip(win, win[1:])])
+    expected = int(2 * length / period) - 1
+    if expected < min_flips:
+        out["period_check"] = "not resolvable: %d flips in its length, %d needed" % (
+            max(expected, 0), min_flips)
+    elif interval is None or interval * 1000.0 > period / float(READS_PER_PERIOD):
+        out["period_check"] = "not resolvable: a read every %s ms" % (
+            None if interval is None else round(interval * 1000.0, 1))
+    else:
+        per, flips = _torque_period([(r[0], r[k] - rest[axis]) for r in win], PERIOD_DEAD * own,
+                                    min_flips)
+        out["period_read_ms"], out["flips"] = per, flips
+        out["period_check"] = "not read" if per is None else \
+            ("ok" if period * (1 - PERIOD_TOL) <= per <= period * (1 + PERIOD_TOL) else "off")
+    return out
+
+
+def _spring_found(levels):
+    """Plan 13.7 step 4 (R61): the band of UNIT_BANDS ("10000", "32767", "65535") that the units of
+    at least two saturations with a level (either axis) all fall in; "not known" with fewer than
+    two, or when two disagree (other bands, or none). Each level gets its `band`."""
+    for lv in levels:
+        lv["band"] = next((w for w, lo, hi in UNIT_BANDS if lo <= lv["unit"] <= hi), None)
+    words = {lv["band"] for lv in levels}
+    if len({lv["saturation"] for lv in levels}) >= 2 and len(words) == 1 and None not in words:
+        return words.pop()
+    return "not known"
+
+
 def _scale_e(rows, noise):
     """(E, None) for one axis's values, or (None, why not). E is the raw value whose torque reading
     would be FULL_TORQUE, a line through zero; the values must rise, the top E_TOP of them (two low
@@ -1869,7 +2046,7 @@ def _scale_e(rows, noise):
 
 
 def _top_check(rows, noise, axis):
-    """Plan 4.11 C2 (R55): (record, the failing words or None) for one axis's ladder rows. The
+    """Plan 4.11 C2 (R72): (record, the failing words or None) for one axis's ladder rows. The
     fast square's line through zero (reading per raw unit) is fitted over the rows where both
     squares read (each at E_NOISE_TIMES the rest noise, with E_MIN_READS reads); `g`, its ratio to
     the 40 Hz square's line, must be within FAST_GAIN; each row above SLOW_SQUARE_PCT (no 40 Hz
