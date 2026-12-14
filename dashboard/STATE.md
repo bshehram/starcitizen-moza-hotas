@@ -1747,8 +1747,7 @@ location code then, or null). The summary gains, per contract, `objectives` (`{"
 (`player`, `item_class`, `item_id`) for `Port[weapon_attach_hand_right]`, `item_head` (`player`,
 `item_class`) for `Port[module_attach]`, and `item_stowed` (`player`, `item_id`) for any other port. The
 parser passes a head's line or another port's line on only while that player has an item drawn, and
-another port's only for that item's id: its memory of each player's drawn item (`EventParser._hand`, at
-most 8 players) ends with the stow, the player's body line and a new session. So the magazine, optics,
+another port's only for that item's id: its memory of each player's drawn item (`EventParser._hand`, at most 8 players, the oldest dropped first but never the session's first player on a hand or body line, taken to be the user [verify]: T799) ends with the stow, the player's body line and a new session. So the magazine, optics,
 canister and pocket lines of a session (about 125 attachment lines in all) make no event. A line whose
 class or port is not `[A-Za-z0-9_]{1,120}`, whose id is not `\d{1,20}`, of another shape, or longer than
 1,000 characters (`events.MAX_ATTACH`; the longest real one is 313) makes no event and counts as nothing;

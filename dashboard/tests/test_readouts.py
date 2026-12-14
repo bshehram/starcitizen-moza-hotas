@@ -474,6 +474,12 @@ class TypeAndEvaTest(unittest.TestCase):
         m = ro.clean(snap({"actor": actor("SEATED")}))         # seated with no vehicle part (a chair)
         self.assertIs(m["eva"], False)
         self.assertIsNone(m["seat"])
+        # a vehicle part that lingered (seat None, as in test_each_seat): `eva` still follows `locomotion`
+        # (T799, review T795 finding 2, its mutant M29)
+        for word, eva in (("EVA", True), ("ON_FOOT", False)):
+            m = ro.clean(snap(dict(ship_msg(), actor=actor(word))))
+            self.assertIs(m["eva"], eva, word)
+            self.assertIsNone(m["seat"], word)
         # no locomotion reading: the balance alone, or a vehicle part alone
         s = snap({"actor": actor("ON_FOOT")})
         del s["readings"]["locomotion"]

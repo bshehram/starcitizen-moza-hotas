@@ -723,7 +723,8 @@ ATTACH_RE = re.compile(r"Player\[([^\]]{1,200})\] Attachment\[[^\]\[,]{1,300}, (
 HAND_PORT = "weapon_attach_hand_right"
 HEAD_PORT = "module_attach"
 HAND_KINDS = ("item_drawn", "item_head", "item_stowed")
-MAX_HAND_PLAYERS = 8      # players whose last drawn item the parser remembers (one player in every log [seen])
+MAX_HAND_PLAYERS = 8      # players whose last drawn item the parser remembers (one player in every log [seen]);
+                          # the session's first player is never the one dropped (EventParser._hand, T799)
 MAX_ATTACH = 1000         # a longer attachment line (not the body's) is refused whole: the longest real one
                           # is 313 characters [seen 2026-12-14: 12,615 attachment lines in 101 logs]
 # From CSR sc_livelog.py line 35 (MISSION_RE). Changed: the reason captured too, and bounded.
@@ -1718,12 +1719,14 @@ class EventParser:
         self.session = ""
         self._last_t = 0.0
         self._drawn = {}          # player -> the id of the item last drawn and not yet stowed (T787)
+        self._first = None        # the session's first player on a hand or body line: kept in _drawn (T799)
 
     def reset(self):
         self.reader.reset()
         self.session = ""
         self._last_t = 0.0
         self._drawn = {}
+        self._first = None
 
     def begin(self, first_line):
         """Name the session from the log's first line before reading it (the follower knows it)."""
@@ -1768,6 +1771,7 @@ class EventParser:
             if isinstance(ev, SessionStart):
                 self.session = ev.name
                 self._drawn = {}
+                self._first = None
         return ev
 
     def _hand(self, ev):
@@ -1775,13 +1779,22 @@ class EventParser:
         makes no event: a head's line or another port's line is passed on only while its player has an
         item drawn, another port's only for that item's id (the stow, which ends the memory). A draw
         is remembered for its player (the newest MAX_HAND_PLAYERS players), and the player's body line
-        ends it, as it ends the state's `held`. The state decides what each event means."""
+        ends it, as it ends the state's `held`. The state decides what each event means.
+
+        The player dropped is the oldest one but the session's first player on a hand or body line
+        (`_first`; T799, review T795 finding 1), taken to be the user: the user's own load burst opens
+        a session's attachment lines [verify: each of the user's 101 logs names one player, so which
+        player comes first with others about is not seen]. So other players' draws cannot forget the
+        user's draw, which would make the user's stow line silent and leave `held` set."""
         d = self._drawn
+        if self._first is None:
+            self._first = ev.player
         if ev.kind == "item_drawn":
             d.pop(ev.player, None)
             d[ev.player] = ev.item_id
             while len(d) > MAX_HAND_PLAYERS:
-                del d[next(iter(d))]
+                # the oldest other one: 9 are held here and at most one is the first
+                del d[next(p for p in d if p != self._first)]
             return ev
         if ev.kind == "body_received":
             d.pop(ev.player, None)

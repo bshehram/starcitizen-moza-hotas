@@ -60,6 +60,19 @@ def parse(lines):
     return p.take()
 
 
+def others(ms, n=E.MAX_HAND_PLAYERS + 2):
+    """Draws by `n` other players, one a millisecond from `ms` (more than the parser remembers)."""
+    return [draw(ms + k, "grin_tractor_01", "9000000001%02d" % k, player="Other_%d" % k) for k in range(n)]
+
+
+def feed(p, lines):
+    """Lines into a parser that has begun: the events they make."""
+    data = [x.encode("utf-8") for x in lines]
+    p.lines(data, [k * 400 for k in range(len(data))])
+    p.flush()
+    return p.take()
+
+
 def run(lines, login=True):
     """A State fed the lines (after the session's first line and the login): (state, [held after each event])."""
     st = State(lib.NAMES)
@@ -115,7 +128,42 @@ class HandEventsTest(unittest.TestCase):
         p.flush()
         p.take()
         self.assertEqual(len(p._drawn), E.MAX_HAND_PLAYERS)
-        self.assertNotIn("P0", p._drawn, "the oldest player goes first")
+        # the oldest players go first, but never the session's first player (P0 here; T799)
+        self.assertEqual(list(p._drawn), ["P0"] + ["P%d" % k for k in range(6, E.MAX_HAND_PLAYERS + 5)])
+
+    def test_the_sessions_first_player_is_never_forgotten(self):
+        # T799 (review T795 finding 1, its check A5): the draws of more players than the memory holds,
+        # after the user's, do not drop the user's, so the user's stow still makes its event
+        evs = [(e.kind, getattr(e, "player", None)) for e in parse([FIRST, draw(0)] + others(10) + [stow(2000)])]
+        self.assertEqual(evs[-1], ("item_stowed", "Pilot_One"))
+        # a body line names the session's first player as well as a draw does
+        lines = [FIRST, body(0), draw(5, "grin_tractor_01", "900000000031", player="Early_Pilot"), draw(9)]
+        evs = [(e.kind, getattr(e, "player", None)) for e in parse(lines + others(10) + [stow(2000)])]
+        self.assertEqual(evs[-1], ("item_stowed", "Pilot_One"))
+        # a new session, and the parser's reset, forget the first player: the next session's first is kept
+        second = FIRST.replace("(02 00 00)", "(03 00 00)")
+        later = [draw(3000, "grin_tractor_01", "900000000031", player="Next_Pilot")] + others(3010) + \
+                [stow(5000, "grin_tractor_01", "900000000031", player="Next_Pilot")]
+        evs = [(e.kind, getattr(e, "player", None)) for e in parse([FIRST, draw(0), second] + later)]
+        self.assertEqual(evs[-1], ("item_stowed", "Next_Pilot"))
+        p = E.EventParser()
+        p.begin(FIRST.encode())
+        feed(p, [FIRST, draw(0)])
+        p.reset()                     # and with no session line after it (a log read from an offset)
+        p.begin(second.encode())
+        evs = [(e.kind, getattr(e, "player", None)) for e in feed(p, later)]
+        self.assertEqual(evs[-1], ("item_stowed", "Next_Pilot"))
+
+    def test_a_port_or_an_id_out_of_range_makes_no_event(self):
+        # T799 (review T795 finding 2, its mutants M13 and M14), with an item drawn so that a stow's line
+        # would be passed on: a port with a character outside [A-Za-z0-9_] makes no stow, an id of 21
+        # digits no draw, and an id of 20 digits makes one
+        drawn = [("item_drawn", "grin_multitool_01", "900000000021")]
+        for port in ("utility-attach_1", "wep_stocked-2", "wep_stocked.2"):
+            self.assertEqual(self.kinds([draw(0), stow(100, port=port)]), drawn, port)
+        self.assertEqual(self.kinds([draw(0, item_id="9" * 21)]), [])
+        self.assertEqual(self.kinds([draw(0, item_id="9" * 20)]), [("item_drawn", "grin_multitool_01", "9" * 20)])
+        self.assertEqual(self.kinds([draw(0), stow(100, item_id="9" * 21)]), drawn)
 
     def test_malformed_and_overlong_lines_make_nothing(self):
         bad = [
@@ -182,6 +230,10 @@ class HeldTest(unittest.TestCase):
         self.assertIsNone(st.held["head"], "70 ms after the draw of the item held")
         st, _ = run([head(10000), draw(10000)])                            # a head before the draw: not its head
         self.assertIsNone(st.held["head"])
+        # a head's line written after the draw but stamped 10 ms before it: not its head (T799, review
+        # T795 finding 2, its mutant M3 and probe A9)
+        st, _ = run([draw(10000), head(9990)])
+        self.assertEqual((st.held["class"], st.held["head"]), ("grin_multitool_01", None))
 
     def test_a_body_a_quit_and_a_session_clear_it(self):
         st, _ = run([draw(0), body(5000)])
@@ -205,6 +257,26 @@ class HeldTest(unittest.TestCase):
         # before the login line (a log fragment), any name counts, as for the body (State._mine)
         st, _ = run([draw(0, player="Someone")], login=False)
         self.assertEqual(st.held["class"], "grin_multitool_01")
+
+    def test_the_users_stow_after_other_players_draws_ends_it(self):
+        # T799 (review T795 finding 1, its check A5): more players than the parser remembers draw after
+        # the user; the user's stow still ends `held`
+        st, trace = run([draw(0)] + others(10) + [stow(2000)])
+        self.assertEqual(trace[-2]["class"], "grin_multitool_01")
+        self.assertIsNone(st.held)
+
+    def test_another_players_stow_of_the_held_id_changes_nothing(self):
+        # T799 (review T795 finding 2, its mutant M10): the state's own player check on a stow. Through
+        # the parser, another player's stow of the held id reaches the state only after that player's
+        # own draw of the same id, as a crafted log could have it
+        st, _ = run([draw(0), draw(10, player="Other_Pilot"), stow(20, player="Other_Pilot")])
+        self.assertEqual(st.held["class"], "grin_multitool_01")
+        # and the state alone, given the event: another player's changes nothing, the user's ends it
+        st, _ = run([draw(0)])
+        st.apply(E.ItemStowed(st.session["id"], 10 ** 6, st.session["last_t"] + 1, "Other_Pilot", "900000000021"))
+        self.assertEqual(st.held["class"], "grin_multitool_01")
+        st.apply(E.ItemStowed(st.session["id"], 10 ** 6 + 1, st.session["last_t"] + 1, "Pilot_One", "900000000021"))
+        self.assertIsNone(st.held)
 
     def test_malformed_overlong_and_foreign_lines_change_nothing(self):
         bad = [draw(5, "grin-tractor"), draw(5, player="P" * 10000), stow(5, port="x" * 10000),
