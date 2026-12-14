@@ -21,7 +21,7 @@ in-game.
 [`diagrams/`](diagrams/README.md) · [`cards/`](cards/README.md) ·
 [`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
 [`prompts/`](prompts/README.md) · [`dashboard/`](dashboard/README.md) ·
-[`cockpit/`](cockpit/README.md).
+[`cockpit/`](cockpit/README.md) · [`ffb/`](ffb/README.md) (optional force feedback for the AB6).
 
 The repo also holds **SC Dashboard**, a side-screen companion for any Star Citizen player on
 Windows, MOZA rig or not: see [SC Dashboard](#sc-dashboard) below, and

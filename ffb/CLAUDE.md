@@ -1,0 +1,170 @@
+# `ffb/` - working notes for Claude
+
+The AB6 force-feedback service, `scffb`: a Python process of its own, beside the dashboard, that
+reads the game's telemetry stream (through the dashboard's reader, by import) and the rig's HID
+state, and adds short-lived effects to the AB6 base through MOZA's Flight SDK. The base's own Spring
+stays the centering; a dead service leaves the stick as it is without one. The human guide is
+[`README.md`](README.md). The plan, with every requirement (R1 to R82) and the reasons, is
+`.claude/scbot/notes/T693/PLAN.md` (git-ignored; its header lists each amendment and the lead's
+rulings); the bench's units, steps and results are [`BENCH.md`](BENCH.md). The dashboard's side (the
+band's `FFB` row, the settings part and its window, `POST /api/ffb`) is in
+[`../dashboard/CLAUDE.md`](../dashboard/CLAUDE.md), "Force feedback".
+
+Labels as everywhere here: `[seen]` read on this PC (with the date), `[told]` the user's word (as
+relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
+
+## Where it stands (2026-12-13, about 8:50 PM; `main` at `52eb4f2`)
+
+- **Built:** the service with 33 effects, the bench, the flight reader and the logon task's code
+  (stages B1 to E6 and E7a/b of the plan, each with its tests). The effects are the 14 of plan
+  §13.4 (flight and combat), the 6 of §13.10.4 (mining and salvage) and the 13 of §13.16 (the radar
+  ping, eleven cues on the shared slot 24, the jump tunnel, the ground rush); the names are
+  `effects.EFFECTS` and `settings.NAMES`. Every effect is 70 % of the base's full torque (raw
+  22,937) under a 75 % ceiling (raw 24,576), the user's numbers of about 6:28 PM `[told]`.
+  `stiffness` is skipped while `moza.SPRING_CONFIRMED` is `None`: `MozaBase.spring` refuses with no
+  DLL call (`SpringUnconfirmed`, not a fault), because the spring's unit cannot be found hands off on
+  this base (plan §13.18.5; the bench's `spring` step read "not known" at 7:56 PM) `[seen,
+  BENCH.md]`.
+- **Benched on the real base, hands off, the game closed** `[seen, BENCH.md and its result files]`:
+  `scale` at the 75 % ceiling passed at 7:00 PM (its record is `moza.UNITS_CONFIRMED`, the gate
+  that lets `MozaBase` send at all); `life` and `kill` passed at 7:03 PM (an effect ended at 531 ms
+  for 500 asked; with the sender killed mid-push the stick was at center 359 ms later); K3b at
+  7:56 PM (ten steps `ok`, `second` failed: a second program could open the base, which led to the
+  hold below); K5 at 8:20 PM, exit 0: the real governor at a bench cap of 7.5 % and master 10
+  played the 14 flight effects and the 6 mining and salvage effects alone and five stacks, every
+  scene ok. **Not benched:** the ping and the twelve other effects of §13.16 (not in K5's scenes;
+  stage E7c adds them), and nothing at 70 %: the bench stays at 7.5 % hands off.
+- **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
+  at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
+  existent" `[told]`. **Not flown since: not at 70 %, not with the 33.** Benched is not flown, and
+  no effect is tuned (plan §13.9: each is "at its starting shape" until a flight after its last
+  change shows no false and no missing play and the user's word on it is on record).
+- **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
+  hold (`hold.py`) before MOZA's DLL loads and gives it back after the SDK's end. The probe and
+  `python tools/cockpit_preset.py check --base` are readers, take no hold, and work beside the
+  service (plan §13.18). **Under review (T748).** HOLD-B (the bench's `second` step proving the
+  hold) and the lead's K3c are still to come.
+- **The logon task `scffb`** was installed at 6:01 PM on Dec 13 by the lead, on the user's OK
+  `[told]`. Read at 8:43 PM `[seen]`: `python ffb/scffb.py status` printed "scffb: no service is
+  running" (exit 0, expected: the service was stopped); `schtasks /query /tn scffb` listed `scffb`,
+  status Ready, next run N/A (exit 0); its verbose listing gives the last result 267011 (the
+  scheduler's "has not yet run": the five-minute repetition begins at the next sign-in) and the
+  action `pythonw.exe ffb\scffb.py run --background`, started in the main checkout.
+
+## Module map
+
+| File | What it does | Pure? |
+| --- | --- | --- |
+| `scffb.py` | The entry script: a dispatcher that imports only the module of the command asked for (`run --dry` never imports `moza.py`). Exit 0 done, 2 usage, 3 lock held, 4 SDK file mismatch. | - |
+| `scffb/limits.py` | Every safety constant (below). Read as `limits.NAME` at the moment of use, so a test's patch reaches every user. | constants |
+| `scffb/base.py` | The base protocol, `check_command` (the single list of refusals: the cap, the duration), `FakeBase`. | yes |
+| `scffb/moza.py` | The only module that loads MOZA's DLL (`ctypes`): `MozaBase` (the service's), `BenchBase` (the bench's, the one class with a constant push and a damper, R4), `raw()` (each field's raw ceiling), the reads (`info()`, `torque()`), the gates `UNITS_CONFIRMED` and `SPRING_CONFIRMED`. | no |
+| `scffb/hold.py` | The machine's one hold for a sending base (`%LOCALAPPDATA%\scffb\hold.lock`, or `SCFFB_HOLD`). | no |
+| `scffb/sdkfile.py` | The pinned manifest, the hash check through the handle that is loaded, `sdk fetch` and `sdk verify`. | no |
+| `scffb/model.py` | A stream snapshot to the `Inputs` the effects and the gate read. | yes |
+| `scffb/effects.py` | Inputs, the rig's state and the settings to the wanted commands, one function per effect; the rig stand-ins (gunfire, missile launch, mining and salvage beliefs, the ping), the cues' chooser. Sends nothing, keeps no clock. | yes |
+| `scffb/governor.py` | The gate, the caps, the per-axis stacking by rank, the refresh, the call budget, the fault latch; the only caller of a `Base` (bench aside). | yes |
+| `scffb/sources.py` | The game's and MOZA device service's processes, the rig's HID (every press of both devices), the telemetry stream. | no |
+| `scffb/settings.py` | `data/settings.json`: defaults, validation, clamping, the whole-file write. | no |
+| `scffb/service.py` | The loop and its states, the lock, `status.json`, the logs, the trace, the replay; `run`, `status`, `stop`, `set`, `replay`. | no |
+| `scffb/task.py` | The logon task (`install`, `uninstall`), `schtasks` by full path, the account by its SID. | no |
+| `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
+| `scffb/bench.py` | The hands-off bench (`bench --step NAME`, `--from`, `--judge`). | no |
+| `scffb/flight.py` | A flight's trace and effect log to each effect's plays, false and missing plays, the stick's movement. No device. | no |
+| `sdk/`, `sdk_manifest.json` | `MOZA_SDK.dll` 1.0.0.6, committed unchanged (nothing of MOZA's forbids it, `sdk/MOZA-TERMS.txt`), and its pin. | - |
+| `tests/` | The suite; `scffb_testlib.py` sets the fence. | - |
+
+## The safety properties (plan §9, as they hold on `main`)
+
+| Property | Enforced in | Shown by |
+| --- | --- | --- |
+| No force above the ceiling, from any caller. | `base.check_command` (percent at most `limits.HARD_CAP_PCT`, duration 1 to `MAX_LIFE_MS`) in `FakeBase` and in `MozaBase` before any DLL call (R2); `moza.raw()` on the integer sent, per field (`RAW_CEILING` 24,576, `SATURATION_CEILING` 2,500, `COEFFICIENT_CEILING` 10,000); the governor's per-axis sum (R5, §13.5). | `test_moza_effects.py` (the shipped ceilings, the raw ceiling with the cap), `test_governor_stack.py` (2,000 random sets), `test_fence.py` (the plan's constants). |
+| A percent is never more force than it says. | `moza.FULL_SCALE["magnitude"]` 32767, measured on the base (plan §4.7); the gate `UNITS_CONFIRMED` (a record whose numbers equal the present constants, else `UnitsUnconfirmed` before any DLL call, R42, R45). | The 7:00 PM `scale` record; `test_moza_effects.py`. |
+| No force outlives the service by more than `MAX_LIFE_MS` (500 ms). | A duration on every command, refreshed every `REFRESH_S` while wanted; no "infinite" path (R3). | `life` and `kill` on the base (7:03 PM, and again in K3b). |
+| No force without fresh data, a seated pilot in a spaceship, the game in front and the switch on. | `Governor.tick`, the one function every send passes (R6, R7, R8): its gate keys `fresh`, `seated`, `pilot`, `spaceship`, `front`; `enabled` in the settings. No rig mute (`limits.MUTED_DETENTS` is `()`, `SWITCH` `None`). | `test_governor*.py`; `test_fence.py` (no `Base` call outside `governor.py` and `bench.py`). |
+| No net push. | The protocol has no offset; only `BenchBase` has a constant and a damper, and only `bench.py` names it (R4). | `test_fence.py`. |
+| Nothing of the device's settings changes. | `moza.py`'s command table: effect commands and reads only (R1). | `test_moza_*.py`; `cockpit_preset.py check --base` before and after a bench. |
+| The loaded file is the pinned file. | `sdkfile.held` (the hash read through the handle that stays open while the DLL loads, R14 to R16). | `test_sdkfile.py`. |
+| A fault anywhere ends in silence. | The tick's top-level catch; `stop_all` on leaving `active`; `FAULT_LATCH` (10) base faults in a row latch `fault` (R12). | `test_governor*.py`, `test_service.py`. |
+| One sender on the machine. | `hold.take` inside `MozaBase.open()` (R77 to R80). Under review (T748). | `test_hold.py`; HOLD-B's `second` step, to come. |
+| Tests cannot move the stick. | The fence (R19, below). | `test_fence.py`; any test run. |
+
+## The constants, and who may change one
+
+The safety constants are in `scffb/limits.py` and the raw ceilings and gates in `scffb/moza.py`;
+nothing of them is read from a file, and settings can only lower a strength.
+
+- **The ceiling** (`limits.HARD_CAP_PCT` 75.0 with `moza.RAW_CEILING` 24,576, which a test pins
+  together) and **the life** (`MAX_LIFE_MS` 500): the user's word only. A changed ceiling needs
+  `moza.UNITS_CONFIRMED` set back to `None`, and the service sends nothing until the lead's
+  `bench --step scale` has passed at the new one (BENCH.md, "Running it").
+- **The sizes** (70.0 % on every effect in `effects.py`, the spring's `SPRING_CAP_PCT` 25.0): the
+  user's default; one moves only with a reason the lead puts to the user (plan §13.9).
+- **An effect's shape and timing** (period, length, gap, threshold): changed in tuning, each change
+  a row in BENCH.md's "Tuning" with its evidence and the user's words (plan §13.9); a third change
+  of the same value on the same effect goes back to an Architect.
+- **`SPRING_CONFIRMED`**: set only from a passed bench record of the spring's unit, which cannot be
+  measured hands off on this base (plan §13.18.5, R82, a question for the user).
+- **No rig mute, no rig switch, no hands-off guard, no heat or duty limit of ours:** the user's
+  words of Dec 13 (about 6:26 PM, 12:50 PM, 6:36 PM and 6:25 PM) `[told]`. Do not add one unasked.
+- **Off by default:** `tractor` (`settings.DEFAULT_OFF`), until the throw on js1 2 is reported
+  working in the Golem OX. `enabled` defaults to true (the user, about 2:08 PM) `[told]`.
+- **A new effect** touches `effects.py`, `settings.NAMES`, `limits.SLOTS` if it needs a slot, the
+  bench's lists and `flight.py`, and the table in [`README.md`](README.md). The dashboard holds no
+  list of effects (its rows come from the status); `dashboard/scdash/ffb.py`'s `EFFECT_WORDS` only
+  gives words for seven.
+
+## The tests and their fence
+
+- The whole suite: `python -m unittest discover -s ffb/tests -p "test_*.py"`; the bench's alone:
+  `-p "test_bench*.py"`. The dashboard's half: `python -m unittest test_ffb test_ffb_service` from
+  `dashboard/tests`. No test needs the device, the game or the network.
+- **The fence (R19):** importing `tests/scffb_testlib.py` sets `SCFFB_TEST=1`, under which the real
+  SDK loader raises `sdkfile.Fenced`, the network fetch is refused, and the hold refuses the
+  machine's file (`SCFFB_HOLD` names one in a temporary folder of the test's own process);
+  `SCFFB_SCHTASKS` stands in for `schtasks`. `test_fence.py` also checks that the pure modules use
+  no clock, thread, file or `ctypes`, and that nothing but `governor.py` (and `bench.py`) calls a
+  `Base`.
+- Like every test here: break the code on purpose and see the test catch it before counting it.
+
+## Who runs what
+
+- **Touches the device** (loads the SDK, opens the base): `run` without `--dry`, `bench`, `probe`.
+  Also `install` and `uninstall` (a Windows setting). **Only the lead runs these, after asking the
+  user at that moment** (plan §1, decision 3); a crew member never does. A bench needs the game
+  closed, MOZA Cockpit open with the base as BENCH.md's "Running it" sets it, nothing touching the
+  stick, and `python tools/cockpit_preset.py check --base` with no difference; `probe` refuses while
+  the game runs.
+- **No device, anyone:** `status`, `stop`, `set`, `replay`, `flight`, `run --dry`, `sdk verify`;
+  `sdk fetch` downloads MOZA's zip (about 100 MB) and touches no device. Heavy runs (the suite) wait
+  while the game runs, as everywhere in this repo.
+- A service from another checkout or worktree: `install` uses `schtasks /F`, so it replaces a task
+  named `scffb` wherever it points; check the action's folder (`schtasks /query /tn scffb /v`)
+  before installing from anywhere but the main checkout.
+
+## The files under `ffb/data/` (git-ignored)
+
+`lock` (held for the process's life), `stop` (the `stop` command's request), `status.json` (written
+whole every 2 s and at each change, removed at the end; the dashboard reads it), `settings.json`
+(written by `set`, which the dashboard runs), `learned.json` (touchdown's rest heights per ship
+class), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log` and
+`log/effects-YYYYMMDD.jsonl` (UTC dates, kept 14 days and 20 MB), `trace/` (with `run --trace`),
+`bench/bench-<stamp>.json` (each bench run's record, with the lead's `.out` captures beside some).
+Outside the repo: the hold, `%LOCALAPPDATA%\scffb\hold.lock` with its note `hold.json`. Nothing
+personal is written in any of them.
+
+## What is open (2026-12-13, about 8:50 PM)
+
+1. **Not flown at today's sizes or with the 33.** The flights F1 to F4 of plan §13.8, read with
+   `python ffb/scffb.py flight`, then the tuning rounds of §13.9 for every effect.
+2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82, the user's
+   question).
+3. **The hold under review (T748);** HOLD-B and K3c to come.
+4. **E7c:** the bench's `periodic`, `bursts` and `effects` lists and `flight.py` for the thirteen of
+   §13.16; then the lead runs K5 and K6 again.
+5. **`status` does not say whether the logon task is installed:** `task.installed()` exists, but
+   `service.py`'s `status` does not call it (T1's note). `install` reads nothing back after
+   `/Create` and has no fallback when the scheduler refuses.
+6. **Wording outside this folder:** the dashboard's README says nothing of the force feedback part
+   of its settings; `cockpit/CLAUDE.md`'s preset table says the SDK's effects play "only in"
+   Integrated, while the service accepts Telemetry (0) as well (plan F8 `[ref: SC FFB]`).

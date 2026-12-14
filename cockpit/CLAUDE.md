@@ -94,7 +94,7 @@ root `CLAUDE.md` §1.1. "Default" in the reasons is MOZA's AB6 idle preset.
 
 | Setting (Cockpit's label) | Parameter | Value | Why |
 | --- | --- | --- | --- |
-| Force Feedback Mode | `Main_CtrlModeSet` | 2 (Integrated) | MOZA recommends it, and the SDK's effects (`ffb/`) play only in it. |
+| Force Feedback Mode | `Main_CtrlModeSet` | 2 (Integrated) | MOZA recommends it, and the SDK's effects (`ffb/`) play in it or in Telemetry (0), not in DirectInput (1) **[ref: SC FFB]**. |
 | Temperature Control | `Main_Steer_TempProtectMode` | 2 (Aggressive) | Conservative may fade the force in a long fight. 2 is taken to be Aggressive from a screenshot beside a read **[verify]**. |
 | Maximum Torque Output | `Main_Steer_TorqueMax` | 100 | It clips, it does not scale; every official MOZA preset uses 100. |
 | Overall Force Feedback Intensity | `Main_Steer_AllStrengthCoefficient` | 100 | The volume of everything the base does, its own spring included; 100 until 2:15 PM on 2026-12-13, 75 for half an hour, then back to 100 (the user's choice). |
