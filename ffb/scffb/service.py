@@ -39,6 +39,18 @@ for the process's life: a second `run` exits with 3, R10), `stop` (the `stop` co
 every 2 s, removed when the service ends), `settings.json` (section 5.6, R31), `learned.json`
 (touchdown's rest heights), `schema.json` (the stream reader's cache), `log/scffb-YYYYMMDD.log`
 and `log/effects-YYYYMMDD.jsonl` (R30, trimmed to 14 days and 20 MB), `trace/` (`--trace`, R33).
+
+**The trace** (`--trace`, R33, plan section 13.6, R60): one line per new snapshot with the model's
+Inputs, the state, the flags, the rig's buttons and levers (`rig`, from `sources.RigNow`, or null;
+its presses are every press since the last line, so none seen on a tick without a new snapshot is
+lost), the effects' fire mode and load (`effects.State.fire_mode`, `.load`) and `q`, the instant
+density x speed^2 of the line's own Inputs (the value `buffet` compares with Q_MIN and Q_MAX; it
+filters its size, not q);
+and, on every tick while the state is `active`, a line `{"t", "stick", "torque"}`: the AB6's X and
+Y (0 to 1, null for one not readable) and the newest motor torque reading per axis, which the
+service asks of the base (`Governor.torque()`) only with `--trace`, at most every TORQUE_S, while
+`active` (null until one is read). Nothing personal is in either. An old trace line, without these
+fields, still reads (`inputs_from_trace`).
 Every word written is a fixed word or a schema enum name: never an exception's text, a path, a
 process id or a field of a snapshot outside `model.Inputs`. The process's own CPU seconds are in
 the log at each state change and at the end (R34 is measured from them).
@@ -77,6 +89,7 @@ LOG_MAX_BYTES = 20 * 1024 * 1024
 LEARN_STEP_M = 0.05             # learned.json saved when a rest height moves more than this
 MAX_LEARNED_BYTES = 64 * 1024
 STOP_WAIT_S = 15.0              # `stop` waits this long for the lock (an open can take 5 s)
+TORQUE_S = 0.2                  # with --trace, the base's torque read at most this often (R60)
 LOCK_TRIES, LOCK_WAIT_S = 3, 0.2
 REPLAY_TAIL_S = 1.0
 DRY_KEEP_CALLS = 1000           # the dry FakeBase's record is cut to this many calls
@@ -92,12 +105,19 @@ DRY_INFO = dict(DEFAULT_INFO, mode_value=2, work_mode_value=0, ffb_on=True)
 
 # --- small helpers --------------------------------------------------------------------------------
 
-def make_flags(switch=None, knob=None, front=None, waiting="", error=False):
-    """governor.Flags, with `error` when the governor has the field (stage B1F adds it)."""
+def make_flags(switch=None, knob=None, front=None, waiting="", error=False, rig=None):
+    """governor.Flags, with `error` and `rig` (a `sources.RigNow`, plan 13.6) when the governor
+    has the field (stage B1F adds `error`, stage E2 `rig`)."""
     kw = {"switch": switch, "knob": knob, "front": front, "waiting": waiting}
     if "error" in governor.Flags._fields:
         kw["error"] = error
+    if "rig" in governor.Flags._fields:
+        kw["rig"] = rig
     return governor.Flags(**kw)
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _is_int(value):
@@ -342,15 +362,83 @@ class Logs:
 
 # --- the trace (R33) ------------------------------------------------------------------------------
 
-def trace_line(inputs, state, why, flags):
-    """One trace line: the model's Inputs (its fields only), the state and the flags."""
+def _unit(value, places=4):
+    """A number 0 to 1 rounded, or None."""
+    if _number(value) and 0.0 <= value <= 1.0:
+        return round(float(value), places)
+    return None
+
+
+def _buttons(value):
+    """A held set or a press tuple as a list of button numbers (a set sorted), or None."""
+    if isinstance(value, (set, frozenset)):
+        return sorted(b for b in value if _is_int(b))
+    if isinstance(value, tuple):
+        return [b for b in value if _is_int(b)]
+    return None
+
+
+def trace_rig(rig):
+    """The trace's `rig` part of a `sources.RigNow` (its stick goes in the stick line), or None."""
+    if not isinstance(rig, sources.RigNow):
+        return None
+    return {"ab6_held": _buttons(rig.ab6_held), "ab6_pressed": _buttons(rig.ab6_pressed),
+            "mtq_held": _buttons(rig.mtq_held), "mtq_pressed": _buttons(rig.mtq_pressed),
+            "flaps": _unit(rig.flaps), "speedbrake": _unit(rig.speedbrake)}
+
+
+def dynamic_pressure(inputs):
+    """q = atmospheric density x speed^2 of one snapshot (plan 13.4, H8), the instant value, not
+    filtered, rounded to 0.1; or None."""
+    rho, v = inputs.atmospheric_density, inputs.speed_mps
+    if not (_number(rho) and _number(v)):
+        return None
+    q = float(rho) * float(v) * float(v)
+    return round(q, 1) if math.isfinite(q) else None
+
+
+def trace_line(inputs, state, why, flags, rig=None, effects_state=None):
+    """One trace line: the model's Inputs (its fields only), the state, the flags, and since plan
+    section 13.6 the rig's part (`trace_rig`), the effects' fire mode and load, and `q`."""
     knob = flags.knob
+    fire = getattr(effects_state, "fire_mode", None)
+    load = getattr(effects_state, "load", None)
     obj = {"t": inputs.t, "inputs": {f: getattr(inputs, f) for f in model.FIELDS},
            "state": state, "why": why,
            "flags": {"switch": flags.switch,
                      "knob": sorted(knob) if isinstance(knob, (set, frozenset)) else knob,
                      "front": flags.front, "waiting": flags.waiting,
-                     "error": bool(getattr(flags, "error", False))}}
+                     "error": bool(getattr(flags, "error", False))},
+           "rig": trace_rig(rig),
+           "fire_mode": fire if fire in ("guns", "missiles") else None,
+           "load": round(float(load), 3) if _number(load) else None,
+           "q": dynamic_pressure(inputs)}
+    return json.dumps(obj, separators=(",", ":")) + "\n"
+
+
+def rig_from_trace(obj):
+    """A `sources.RigNow` (with no stick) from a trace line's `rig`, or None (an old line too)."""
+    part = obj.get("rig") if isinstance(obj, dict) else None
+    if not isinstance(part, dict):
+        return None
+
+    def ints(key, kind):
+        v = part.get(key)
+        return kind(b for b in v if _is_int(b)) if isinstance(v, list) else None
+
+    def unit(key):
+        return _unit(part.get(key))
+    return sources.RigNow(ints("ab6_held", frozenset), ints("ab6_pressed", tuple),
+                          ints("mtq_held", frozenset), ints("mtq_pressed", tuple), None,
+                          unit("flaps"), unit("speedbrake"))
+
+
+def stick_line(t, stick, torque):
+    """The trace's line of one active tick: the AB6's X and Y and the newest torque reading."""
+    pair = stick if isinstance(stick, tuple) and len(stick) == 2 else (None, None)
+    reading = torque if isinstance(torque, tuple) and len(torque) == 2 else (None, None)
+    obj = {"t": round(float(t), 3), "stick": [_unit(v) for v in pair],
+           "torque": [round(float(v), 4) if _number(v) else None for v in reading]}
     return json.dumps(obj, separators=(",", ":")) + "\n"
 
 
@@ -410,6 +498,9 @@ class Service:
         self._last_start = {}
         self._last_seq = None
         self._trace_fh = None
+        self._torque = None             # the newest torque reading, (x, y), with --trace
+        self._trace_presses = {"ab6": [], "mtq": []}   # presses since the last snapshot line
+        self._next_torque = None
         now = clock()
         self._next_plist = self._next_settings = self._next_status = self._next_stop = now
         self._stop = False
@@ -558,6 +649,7 @@ class Service:
         self.governor.close()                   # stops everything first; never raises
         self.base_open = False
         self.base_info = None
+        self._torque = None
 
     def _open_base(self):
         self._write_status()                     # an open can hold the loop for 5 s
@@ -632,14 +724,18 @@ class Service:
             waiting = base_word
         if waiting not in governor.WAITING_WHYS:
             waiting = ""
+        now_rig = getattr(rig, "now", None)
+        now_rig = now_rig if isinstance(now_rig, sources.RigNow) else None
         self.looks = {"switch": rig.switch, "knob": rig.knob, "front": front, "waiting": waiting,
-                      "rig": rig.ready, "snap": snap, "age": age, "stream": age is not None}
+                      "rig": rig.ready, "rig_now": now_rig,
+                      "ab6": now_rig is not None and now_rig.ab6_held is not None,
+                      "snap": snap, "age": age, "stream": age is not None}
         return self.looks
 
     def _govern(self, inputs, age, looks, error):
         flags = make_flags(looks.get("switch"), looks.get("knob"), looks.get("front"),
                            looks.get("waiting", "base") if not self.sdk_latched else "sdk file",
-                           error)
+                           error, looks.get("rig_now"))
         self._called = True
         return self.governor.tick(inputs, age, flags, self.settings), flags
 
@@ -651,7 +747,7 @@ class Service:
             snap, age = looks["snap"], looks["age"]
             inputs = self.model.read(snap, now - age) if snap is not None else None
             result, flags = self._govern(inputs, age, looks, False)
-            self._after(result, flags, inputs, now)
+            self._after(result, flags, inputs, now, looks)
             if self._error_name is not None:
                 self.logs.line("internal error ends")
                 self._error_name = None
@@ -666,7 +762,7 @@ class Service:
                 except Exception:
                     pass
 
-    def _after(self, result, flags, inputs, now):
+    def _after(self, result, flags, inputs, now, looks=None):
         self.result = result
         if result.fault and self.base_open:
             self._close_base()
@@ -676,15 +772,56 @@ class Service:
             self._close_base()
         self._log_effects(result, now)
         self._save_learned()
+        rig = (looks or {}).get("rig_now")
+        if self.trace:
+            rig = self._trace_rig(rig)
         if self.trace and inputs is not None and inputs.seq != self._last_seq:
             self._last_seq = inputs.seq
-            self._trace_fh.write(trace_line(inputs, result.state, result.why, flags))
+            self._trace_fh.write(trace_line(inputs, result.state, result.why, flags, rig,
+                                            self.effects_state))
+            self._trace_presses = {"ab6": [], "mtq": []}
+        if self.trace and result.state == "active":
+            self._read_torque(now)
+            self._trace_fh.write(stick_line(now, rig.stick if rig is not None else None,
+                                            self._torque))
         if self.dry and len(getattr(self.device, "calls", ())) > 2 * DRY_KEEP_CALLS:
             del self.device.calls[:-DRY_KEEP_CALLS]
         if self.sdk_latched:
             self._set_state("fault", "sdk file changed")
         else:
             self._set_state(result.state, result.why)
+
+    def _trace_rig(self, rig):
+        """The tick's RigNow with, as its presses, every press since the last snapshot line: a
+        trace line is written only for a new snapshot (about every 63 ms, H1) and the loop ticks
+        every TICK_S, so a press on a tick with no new snapshot would otherwise be missing from
+        the trace. A device not readable now and with no press kept reads None."""
+        if rig is None:
+            return None
+        kept = self._trace_presses
+        for name, pressed in (("ab6", rig.ab6_pressed), ("mtq", rig.mtq_pressed)):
+            if pressed:
+                kept[name].extend(pressed)
+        return rig._replace(
+            ab6_pressed=tuple(kept["ab6"]) if kept["ab6"] or rig.ab6_pressed is not None else None,
+            mtq_pressed=tuple(kept["mtq"]) if kept["mtq"] or rig.mtq_pressed is not None else None)
+
+    def _read_torque(self, now):
+        """With --trace while active: the base's torque reading through the governor, at most
+        every TORQUE_S (R60). A reading that is not {"x": number, "y": number} is not kept; a raise
+        is not known. A governor without `torque()` (before stage E2) reads nothing."""
+        if self._next_torque is not None and now < self._next_torque:
+            return
+        self._next_torque = now + TORQUE_S
+        read = getattr(self.governor, "torque", None)
+        if not callable(read):
+            return
+        try:
+            got = read()
+        except Exception:
+            return
+        if isinstance(got, dict) and _number(got.get("x")) and _number(got.get("y")):
+            self._torque = (float(got["x"]), float(got["y"]))
 
     def _log_effects(self, result, now):
         wall = self.wall()
@@ -746,10 +883,18 @@ class Service:
         info = self.base_info if isinstance(self.base_info, dict) else {}
         mode = info.get("mode")
         effs = {}
-        playing = r.playing if r is not None else frozenset()
-        for name in effects.EFFECTS:
+        # An effect sent under a name of its own that follows another's settings (the boost kick,
+        # "boost_kick", follows "boost": effects.setting_name) shows under that setting's name.
+        setting = getattr(effects, "setting_name", None)
+        setting = setting if callable(setting) else (lambda e: e)
+        playing = {setting(e) for e in (r.playing if r is not None else ())}
+        lasts = {}
+        for effect, when in self._last_start.items():
+            name = setting(effect)
+            lasts[name] = max(when, lasts.get(name, when))
+        for name in settings_mod.NAMES:
             es = self.settings.effect(name)
-            last = self._last_start.get(name)
+            last = lasts.get(name)
             effs[name] = {"on": es.on, "strength": _plain(es.strength), "playing": name in playing,
                           "last": _iso(last) if last is not None else None}
         return {
@@ -760,7 +905,8 @@ class Service:
             "muted": r.muted if r is not None and isinstance(r.muted, bool) else None,
             "sources": {"game": bool(self.game.running), "stream": bool(looks.get("stream")),
                         "stream_age_ms": int(age * 1000) if isinstance(age, (int, float)) else None,
-                        "rig": bool(looks.get("rig")), "cockpit": bool(self.game.cockpit),
+                        "rig": bool(looks.get("rig")), "ab6": bool(looks.get("ab6")),
+                        "cockpit": bool(self.game.cockpit),
                         "sdk_file": self.sdk_word, "base": "open" if self.base_open else "closed",
                         "base_mode": _word(mode) if isinstance(mode, str) and _word(mode) else None},
             "gate": gate, "cap": _plain(float(limits.HARD_CAP_PCT)),
@@ -796,7 +942,8 @@ def format_call(call):
 
 
 def _replay_items(path):
-    """[(t, Inputs or snapshot, is_inputs)] from a trace of ours or a dashboard capture."""
+    """[(t, Inputs or snapshot, is_inputs, RigNow or None)] from a trace of ours or a dashboard
+    capture; a trace's stick lines are skipped."""
     with open(path, "rb") as fh:
         head = fh.read(16)
     if not head.lstrip().startswith(b"{"):         # not JSON lines: a capture, or nothing
@@ -816,7 +963,7 @@ def _replay_items(path):
             snap = rdg.build(decoded) if decoded is not None else None
             if snap is not None:
                 snap.pop("events", None)
-                out.append((float(t), snap, False))
+                out.append((float(t), snap, False, None))
         return out
     out = []
     with open(path, "r", encoding="utf-8") as fh:
@@ -824,10 +971,13 @@ def _replay_items(path):
             line = line.strip()
             if not line:
                 continue
-            inputs = inputs_from_trace(json.loads(line))
+            obj = json.loads(line)
+            if isinstance(obj, dict) and "stick" in obj and "inputs" not in obj:
+                continue                            # an active tick's stick line (plan 13.6)
+            inputs = inputs_from_trace(obj)
             if inputs is None:
                 raise ValueError("not a trace line")
-            out.append((float(inputs.t), inputs, True))
+            out.append((float(inputs.t), inputs, True, rig_from_trace(obj)))
     return out
 
 
@@ -844,8 +994,8 @@ def replay(path, cfg=None):
     gov = governor.Governor(fake, clock)
     gov.open()
     reader = model.Model()
-    flags = make_flags(switch=True if limits.SWITCH is not None else None,
-                       knob=frozenset({limits.KNOB_DETENTS[0]}), front=True, waiting="")
+    flag_kw = dict(switch=True if limits.SWITCH is not None else None,
+                   knob=frozenset({limits.KNOB_DETENTS[0]}), front=True, waiting="")
     cfg = cfg if cfg is not None else settings_mod.DEFAULTS._replace(enabled=True)
     start, end = items[0][0], items[-1][0] + REPLAY_TAIL_S
     i, newest, k = 0, None, 0
@@ -854,14 +1004,23 @@ def replay(path, cfg=None):
         if now > end + 1e-9:
             break
         clock_t[0] = now
+        fresh = {"ab6": [], "mtq": []}             # the presses of every line this tick took
         while i < len(items) and items[i][0] <= now + 1e-9:
             newest = items[i]
+            if newest[3] is not None:
+                fresh["ab6"].extend(newest[3].ab6_pressed or ())
+                fresh["mtq"].extend(newest[3].mtq_pressed or ())
             i += 1
-        inputs = age = None
+        inputs = age = rig = None
         if newest is not None:
             age = now - newest[0]
             inputs = newest[1] if newest[2] else reader.read(newest[1], newest[0])
-        gov.tick(inputs, age, flags, cfg)
+            rig = newest[3]
+            if rig is not None:                     # a line's presses count at one tick only
+                rig = rig._replace(
+                    ab6_pressed=tuple(fresh["ab6"]) if rig.ab6_pressed is not None else None,
+                    mtq_pressed=tuple(fresh["mtq"]) if rig.mtq_pressed is not None else None)
+        gov.tick(inputs, age, make_flags(rig=rig, **flag_kw), cfg)
         k += 1
     return [format_call(c) for c in fake.calls if c.method != "open"]
 
@@ -925,11 +1084,12 @@ def _set_value(key, text):
     """(path in the settings object, value), or None for a key or value not allowed."""
     low = text.strip().lower()
     parts = key.split(".")
-    if key == "enabled" or (len(parts) == 2 and parts[0] in effects.EFFECTS and parts[1] == "on"):
+    if key == "enabled" or (len(parts) == 2 and parts[0] in settings_mod.NAMES
+                            and parts[1] == "on"):
         if low not in ("true", "false"):
             return None
         value = low == "true"
-    elif key == "master" or (len(parts) == 2 and parts[0] in effects.EFFECTS
+    elif key == "master" or (len(parts) == 2 and parts[0] in settings_mod.NAMES
                              and parts[1] == "strength"):
         try:
             value = float(low)

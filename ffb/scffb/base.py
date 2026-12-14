@@ -90,6 +90,11 @@ class Base:
         """The same dict as `open`, read again (reads only)."""
         raise NotImplementedError
 
+    def torque(self):
+        """A read (plan section 13.6): the motor's torque reading per axis as the bench reads it,
+        {"x": 0.0304, "y": -0.0012}, or None when it cannot be read. Sends nothing."""
+        raise NotImplementedError
+
     def periodic(self, slot, wave, axis, magnitude, period_ms, duration_ms):
         """A zero-mean periodic effect on one axis, for `duration_ms` from now; a second command
         to a live slot replaces it and restarts its duration."""
@@ -128,7 +133,8 @@ class FakeBase(Base):
     second command to its slot restarts it, and `stop` and `stop_all` end it.
 
     `fail_on(method, ...)` makes a method raise. It starts closed: an effect call before `open`
-    raises BaseUnavailable, as the real one would."""
+    raises BaseUnavailable, as the real one would. `torque()` returns `torque_reading`, which a
+    test sets (default None), and records the call as `info()` does."""
 
     def __init__(self, clock, info=None):
         self.clock = clock
@@ -138,6 +144,7 @@ class FakeBase(Base):
         self._fail = {}                 # method -> [exception, good calls left, failures left]
         self._made = {}                 # method -> calls made so far
         self.opened = False
+        self.torque_reading = None      # what torque() returns
 
     # --- what the tests ask -----------------------------------------------------------------
     def fail_on(self, method, exc=BaseFault, after=0, times=None):
@@ -194,6 +201,13 @@ class FakeBase(Base):
         self._need_open(t, "info", ())
         self.calls.append(Call(t, "info", (), "ok", None))
         return dict(self._info)
+
+    def torque(self):
+        t = self._enter("torque", ())
+        self._need_open(t, "torque", ())
+        self.calls.append(Call(t, "torque", (), "ok", None))
+        reading = self.torque_reading
+        return dict(reading) if isinstance(reading, dict) else reading
 
     def _start(self, t, method, args, live):
         try:

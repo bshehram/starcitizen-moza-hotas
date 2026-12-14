@@ -20,6 +20,10 @@
   `enabled` false, so a broken file means off (G7).
 - No setting can raise a magnitude: an effect's magnitude is its own maximum x strength x master,
   and the governor caps the result at HARD_CAP_PCT whatever this file says.
+- The effects are `NAMES`, plan section 13.4's fourteen in its table's order, every one on at 100
+  by default (`buffet` too, since section 13.6; the boost kick follows `boost`). A file written
+  with the seven of before reads as it did, the new keys at their defaults (`schema` stays 1).
+  `effects.EFFECTS` names the same effects (a test checks every one of its names is here).
 
 `save` writes the whole file through a temporary file in the same folder, then replaces it.
 """
@@ -31,11 +35,13 @@ import tempfile
 from collections import namedtuple
 from pathlib import Path
 
-from .effects import EFFECTS
-
 SCHEMA = 1
 MAX_BYTES = 64 * 1024
-DEFAULT_OFF = ("buffet",)          # built and off until M3 gives its numbers (R26)
+# Plan section 13.4's fourteen effects, in its table's order (the file's keys, and status.json's).
+NAMES = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch", "missile_warning",
+         "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness", "engines")
+# Effects off by default: none since section 13.6 (`buffet` was, until M3 gave its numbers, R26).
+DEFAULT_OFF = ()
 TOP_KEYS = ("schema", "enabled", "master", "stream_port", "effects")
 EFFECT_KEYS = ("on", "strength")
 
@@ -44,7 +50,7 @@ OFF = EffectSetting(False, 0.0)
 
 
 class Settings(namedtuple("Settings", "enabled master stream_port effects unknown")):
-    """`effects` is a tuple of (name, EffectSetting) in EFFECTS order; `unknown` the count of
+    """`effects` is a tuple of (name, EffectSetting) in NAMES order; `unknown` the count of
     unknown keys the file had."""
     __slots__ = ()
 
@@ -56,7 +62,7 @@ class Settings(namedtuple("Settings", "enabled master stream_port effects unknow
 
 
 DEFAULTS = Settings(True, 100.0, None,
-                    tuple((n, EffectSetting(n not in DEFAULT_OFF, 100.0)) for n in EFFECTS), 0)
+                    tuple((n, EffectSetting(n not in DEFAULT_OFF, 100.0)) for n in NAMES), 0)
 
 
 def _pct(value, default):
@@ -78,7 +84,7 @@ def from_obj(obj):
         port = None
     given = obj.get("effects")
     given = given if isinstance(given, dict) else {}
-    unknown += sum(1 for k in given if k not in EFFECTS)
+    unknown += sum(1 for k in given if k not in NAMES)
     effects = []
     for name, default in DEFAULTS.effects:
         entry = given.get(name)

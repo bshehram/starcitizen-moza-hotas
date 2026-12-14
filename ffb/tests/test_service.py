@@ -31,12 +31,27 @@ def bit(*buttons):
 class Backend:
     """A stand-in HID backend: `masks` {device name: mask, None, NOT_YET or an exception}."""
 
-    def __init__(self, masks, fg=100):
+    def __init__(self, masks, fg=100, axes=None):
         self.masks, self.fg = masks, fg
+        self.axes = {} if axes is None else axes      # {(device name, axis name): value or exception}
         self.found, self.released, self.closed = [], [], 0
         self.find_raises = None
+        self.recording = 0                            # record_all() calls, and the finds before one
+        self.found_before_recording = 0
+
+    def record_all(self):
+        self.recording += 1
+        return True
+
+    def axis_value(self, key, name):
+        value = self.axes.get((key[4:], name))
+        if isinstance(value, type) and issubclass(value, Exception):
+            raise value("stand-in")
+        return value
 
     def find(self, names):
+        if not self.recording:
+            self.found_before_recording += 1
         self.found.append(tuple(names))
         if self.find_raises:
             raise self.find_raises("stand-in")
@@ -305,27 +320,31 @@ class Switch(Base):
                 self.assertSilent(h)
         h = harness(tempfile.mkdtemp(dir=self.tmp), masks={"mtq": bit(17), "ab6": bit(57)})
         steps(h, 1.0)
-        self.assertNotIn("ab6", sum(h.backend.found, ()))      # SWITCH None: the AB6 never opened
+        self.assertIsNone(h.seen[-1].switch)                    # SWITCH None: no rig switch
+        self.assertEqual(h.svc.state, "active")
+        self.assertIn("ab6", sum(h.backend.found, ()))          # looked for all the same (13.6)
 
 
 class Knob(Base):
-    def test_R9_the_held_set_is_handed_over_and_the_newest_wins(self):
+    def test_the_held_set_is_handed_over_and_the_knob_mutes_nothing(self):
+        """R9 is withdrawn (plan 13.11; the user, Dec 13, about 6:26 PM: the switch is in the
+        dashboard only): with the shipped constants no detent, between detents and a knob never
+        seen mute nothing. (Whether a patched MUTED_DETENTS still mutes is the governor's test.)"""
+        self.assertEqual(limits.MUTED_DETENTS, ())
         h = harness(self.tmp)
         steps(h, 0.5)
         self.assertEqual(h.seen[-1].knob, frozenset({17}))
         self.assertEqual(h.svc.state, "active")
-        h.backend.masks["mtq"] = bit(17, 19)                     # 19 is the new one: Scan
-        steps(h, 0.5)
-        self.assertEqual(h.seen[-1].knob, frozenset({17, 19}))
-        self.assertEqual((h.svc.state, h.svc.why), ("muted", "knob on 3"))
-        self.assertSilent(h)
-        h.backend.masks["mtq"] = 0                               # between detents: the last stays
-        steps(h, 0.5)
-        self.assertEqual(h.seen[-1].knob, frozenset())
-        self.assertEqual((h.svc.state, h.svc.why), ("muted", "knob on 3"))
-        h.backend.masks["mtq"] = bit(18)
-        steps(h, 0.5)
-        self.assertEqual(h.svc.state, "active")
+        for mask, held in ((bit(17, 19), {17, 19}), (bit(19), {19}), (bit(20), {20}),
+                           (bit(21), {21}), (0, set()), (bit(18), {18})):
+            h.backend.masks["mtq"] = mask
+            steps(h, 0.5)
+            self.assertEqual(h.seen[-1].knob, frozenset(held))
+            self.assertEqual((h.svc.state, h.svc.why), ("active", ""), mask)
+            self.assertIs(status(h)["muted"], False)
+        h = harness(tempfile.mkdtemp(dir=self.tmp), masks={"mtq": 0})   # never seen on a detent
+        steps(h, 1.0)
+        self.assertEqual((h.svc.state, h.svc.why), ("active", ""))
 
     def test_R9_mtq_not_readable_is_waiting_rig(self):
         riginput = sources._riginput()
@@ -362,10 +381,13 @@ class Errors(Base):
         self.assertNotIn("C:/x", log)
 
     def test_R12_states_above_ready_keep_their_word(self):
+        # The knob mutes nothing since Dec 13 (no rig mute): the settings' switch is the stop.
         h = harness(self.tmp, masks={"mtq": bit(20)})
+        write_settings(h, {"schema": 1, "enabled": False})
         h.svc.model.read = mock.Mock(side_effect=KeyError("x"))
-        steps(h, 1.0)
-        self.assertEqual((h.svc.state, h.svc.why), ("muted", "knob on 4"))
+        steps(h, 2.1)
+        self.assertEqual((h.svc.state, h.svc.why), ("off", "settings"))
+        self.assertSilent(h)
 
     def test_R12_every_source_raising_never_ends_the_loop(self):
         for what in ("latest", "buttons", "find", "foreground", "plist", "info", "open",
@@ -408,25 +430,37 @@ class StatusFile(Base):
             "sources", "gate", "cap", "master", "settings", "effects", "counts", "game_ffb_frames"}
 
     def test_R29_shape_and_nothing_personal_in_status_logs_and_trace(self):
-        h = harness(self.tmp, trace=True)
-        steps(h, 3.0)
+        # The snapshot carries plan 13.6's readings and a weapons list with invented words of its
+        # own beside `ready_to_fire`; none of them, nor the R29 values, may reach a file (R60).
+        snap = fx.snapshot(boost_engaged=True, g_limit=13.6, warn_hit="NOMINAL",
+                           power_weapons=True, power_engines=True, warn_qdrv="OFF",
+                           other={"weapons": {"weapons": [{"ready_to_fire": True,
+                                                            "name": "INVENTED_GUN_7733"}]}})
+        with mock.patch.object(governor.Governor, "torque", _torque, create=True):
+            h = harness(self.tmp, trace=True, snap=snap, masks={"mtq": bit(17), "ab6": bit(1)})
+            h.fake.torque_reading = {"x": 0.0304, "y": -0.0012}
+            steps(h, 3.0)
         st = status(h)
         self.addCleanup(h.svc.shutdown)
         self.assertEqual(set(st), self.KEYS)
-        self.assertEqual(set(st["sources"]), {"game", "stream", "stream_age_ms", "rig", "cockpit",
-                                              "sdk_file", "base", "base_mode"})
+        self.assertEqual(set(st["sources"]), {"game", "stream", "stream_age_ms", "rig", "ab6",
+                                              "cockpit", "sdk_file", "base", "base_mode"})
+        self.assertIs(st["sources"]["ab6"], True)
         self.assertEqual(set(st["gate"]), {"seated", "pilot", "spaceship", "front", "fresh"})
         self.assertEqual(set(st["counts"]), {"commands", "refused", "faults", "lapsed", "errors"})
-        self.assertEqual(set(st["effects"]), set(tl.effects.EFFECTS))
-        self.assertEqual((st["state"], st["cap"], st["knob"], st["settings"]), ("active", 25, 1, "default"))
+        self.assertEqual(tuple(st["effects"]), settings.NAMES)               # the fourteen
+        self.assertEqual((st["state"], st["cap"], st["knob"], st["settings"]),
+                         ("active", limits.HARD_CAP_PCT, 1, "default"))
         self.assertTrue(st["effects"]["boost"]["playing"])
+        self.assertTrue(h.fake.made("torque"))
         texts = []
         for root, _dirs, files in os.walk(self.tmp):
             for name in files:
                 with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
                     texts.append(fh.read())
         blob = "\n".join(texts)
-        for secret in (str(fx.BALANCE), fx.SEAT, fx.ENTITY_A, fx.PRESET, "100000001"):
+        for secret in (str(fx.BALANCE), fx.SEAT, fx.ENTITY_A, fx.PRESET, "100000001",
+                       "INVENTED_GUN_7733"):
             self.assertNotIn(secret, blob)
 
     def test_R29_gate_keys_null_when_not_worked_out(self):
@@ -547,11 +581,20 @@ class Trace(Base):
         h.svc.shutdown()
         folder = os.path.join(self.tmp, "trace")
         lines = [json.loads(x) for x in read(os.path.join(folder, os.listdir(folder)[0])).splitlines()]
-        self.assertEqual(len(lines), 2)                             # one per new snapshot
-        for line in lines:
-            self.assertEqual(set(line), {"t", "inputs", "state", "why", "flags"})
+        snaps = [x for x in lines if "inputs" in x]
+        sticks = [x for x in lines if "inputs" not in x]
+        self.assertEqual(len(snaps), 2)                             # one per new snapshot
+        for line in snaps:
+            self.assertEqual(set(line), {"t", "inputs", "state", "why", "flags", "rig",
+                                         "fire_mode", "load", "q"})
             self.assertEqual(set(line["inputs"]), set(model.FIELDS))
-        self.assertEqual(lines[0]["flags"]["knob"], [17])
+        self.assertEqual(snaps[0]["flags"]["knob"], [17])
+        # one stick line per active tick (plan 13.6), and nothing else
+        self.assertGreater(len(sticks), 10)
+        for line in sticks:
+            self.assertEqual(set(line), {"t", "stick", "torque"})
+        gaps = {round(b["t"] - a["t"], 3) for a, b in zip(sticks, sticks[1:])}
+        self.assertEqual(gaps, {limits.TICK_S})
 
     def test_replay_of_B1_fixtures_as_traces_gives_what_B1_tests_expect(self):
         """Done when 3."""
@@ -568,6 +611,216 @@ class Trace(Base):
                 for t, snap in make():
                     fh.write(service.trace_line(reader.read(snap, t), "active", "", flags))
             self.assertEqual(service.replay(path), want, name)
+
+
+def _torque(self):
+    """Governor.torque() as plan 13.6 words it (a pass-through to the base), for the tests that
+    run before stage E2 gives the governor its own; with E2's in place, it is used instead."""
+    return self.base.torque()
+
+
+def trace_lines(tmp):
+    folder = os.path.join(tmp, "trace")
+    return [json.loads(x) for x in read(os.path.join(folder, os.listdir(folder)[0])).splitlines()]
+
+
+class NewTrace(Base):
+    """Plan section 13.6 in the service (R60): the rig, the stick and torque line, status."""
+
+    def harness(self, trace=True, **kw):
+        torque = governor.Governor.torque if hasattr(governor.Governor, "torque") else _torque
+        patcher = mock.patch.object(governor.Governor, "torque", torque, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        h = harness(tempfile.mkdtemp(dir=self.tmp), trace=trace, **kw)
+        h.backend.axes.update({("ab6", "X"): 0.5012, ("ab6", "Y"): 0.4987,
+                               ("mtq", "SL0"): 0.21, ("mtq", "SL1"): 0.0})
+        h.fake.torque_reading = {"x": 0.0304, "y": -0.0012}
+        return h
+
+    def test_R60_the_rig_the_stick_and_the_torque_in_the_trace(self):
+        h = self.harness(masks={"mtq": bit(17, 22), "ab6": bit(1)})
+        steps(h, 1.0)
+        h.svc.shutdown()
+        lines = trace_lines(h.tmp)
+        snaps = [x for x in lines if "inputs" in x]
+        sticks = [x for x in lines if "stick" in x]
+        self.assertEqual(snaps[-1]["rig"], {"ab6_held": [1], "ab6_pressed": [],
+                                            "mtq_held": [17, 22], "mtq_pressed": [],
+                                            "flaps": 0.21, "speedbrake": 0.0})
+        self.assertEqual(snaps[0]["rig"]["ab6_pressed"], [])        # the first read: no press
+        self.assertEqual(sticks[-1]["stick"], [0.5012, 0.4987])
+        self.assertEqual(sticks[-1]["torque"], [0.0304, -0.0012])
+        for name in ("g_limit", "master", "jump", "weapons_ready"):
+            self.assertIn(name, snaps[-1]["inputs"])
+        self.assertIn(snaps[-1]["fire_mode"], ("guns", "missiles", None))
+        self.assertEqual(snaps[-1]["q"], 0.0)
+
+    def test_R60_the_effects_state_and_q_as_written(self):
+        from types import SimpleNamespace as NS
+        inputs = model.Model().read(fx.snapshot(speed_mps=100.0, other=fx.density(1.53)), 1.0)
+        flags = service.make_flags(knob=17, front=True)
+        cases = ((None, (None, None)), (NS(), (None, None)),
+                 (NS(fire_mode="guns", load=0.62049), ("guns", 0.62)),
+                 (NS(fire_mode="missiles", load=1), ("missiles", 1.0)),
+                 (NS(fire_mode="rockets", load=float("nan")), (None, None)),
+                 (NS(fire_mode=None, load=True), (None, None)))
+        for state, want in cases:
+            line = json.loads(service.trace_line(inputs, "active", "", flags, None, state))
+            self.assertEqual((line["fire_mode"], line["load"]), want, state)
+            self.assertEqual((line["q"], line["rig"]), (15300.0, None))
+        no_speed = model.Model().read(fx.snapshot(speed_mps=fx.ABSENT), 1.0)
+        self.assertIsNone(json.loads(service.trace_line(no_speed, "active", "", flags))["q"])
+
+    def test_R60_torque_only_with_trace_only_while_active_at_most_every_0_2_s(self):
+        h = self.harness(trace=False)
+        steps(h, 2.0)
+        self.assertEqual(h.svc.state, "active")
+        self.assertEqual(h.fake.made("torque"), [])                 # a dry run without --trace
+        h = self.harness()
+        steps(h, 2.0)
+        calls = [c.t for c in h.fake.made("torque")]
+        self.assertGreater(len(calls), 5)
+        self.assertTrue(all(b - a >= service.TORQUE_S - 1e-9 for a, b in zip(calls, calls[1:])))
+        write_settings(h, {"schema": 1, "enabled": False})       # off: no read, no stick line
+        steps(h, 2.1)
+        self.assertEqual(h.svc.state, "off")
+        before = len(h.fake.made("torque"))
+        lines_before = len([x for x in trace_lines(h.tmp) if "stick" in x])
+        steps(h, 1.0)
+        self.assertEqual(len(h.fake.made("torque")), before)
+        self.assertEqual(len([x for x in trace_lines(h.tmp) if "stick" in x]), lines_before)
+        h.svc.shutdown()
+
+    def test_R60_a_torque_reading_that_is_not_one_is_not_kept_and_a_raise_reads_nothing(self):
+        h = self.harness()
+        h.fake.torque_reading = None
+        steps(h, 0.5)
+        h.fake.torque_reading = {"x": "0.1", "y": 0.0}
+        steps(h, 0.5)
+        h.fake.fail_on("torque")
+        steps(h, 0.5)
+        self.assertEqual(h.svc.state, "active")
+        h.svc.shutdown()
+        sticks = [x for x in trace_lines(h.tmp) if "stick" in x]
+        self.assertTrue(sticks)
+        self.assertTrue(all(x["torque"] == [None, None] for x in sticks))
+
+    def test_R60_a_press_between_two_snapshot_lines_is_in_the_next_one(self):
+        h = self.harness(masks={"mtq": bit(17), "ab6": 0})
+        steps(h, 0.5)                                # the same snapshot object: no new line
+        h.backend.masks["ab6"] = (bit(2), 0)         # a press and release inside one read
+        steps(h, limits.TICK_S)
+        h.backend.masks["ab6"] = 0
+        steps(h, 0.2)
+        h.reader.snap = fx.snapshot(boost_engaged=True)
+        steps(h, limits.TICK_S)
+        h.reader.snap = fx.snapshot(boost_engaged=True)
+        steps(h, limits.TICK_S)
+        h.svc.shutdown()
+        snaps = [x for x in trace_lines(h.tmp) if "inputs" in x]
+        self.assertEqual([x["rig"]["ab6_pressed"] for x in snaps], [[], [2], []])
+
+    def test_R60_the_ab6_missing_is_not_waiting_and_status_says_so(self):
+        h = self.harness(masks={"mtq": bit(17)})
+        steps(h, 1.0)
+        self.assertEqual(h.svc.state, "active")
+        st = status(h)
+        self.assertEqual((st["sources"]["rig"], st["sources"]["ab6"]), (True, False))
+        h.svc.shutdown()
+        lines = trace_lines(h.tmp)
+        snap = [x for x in lines if "inputs" in x][-1]
+        self.assertEqual((snap["rig"]["ab6_held"], snap["rig"]["ab6_pressed"]), (None, None))
+        self.assertEqual([x for x in lines if "stick" in x][-1]["stick"], [None, None])
+
+    def test_R60_flags_carry_the_rig_once_the_governor_has_the_field(self):
+        h = self.harness(masks={"mtq": bit(17), "ab6": bit(1, 6)})
+        steps(h, 0.5)
+        if "rig" not in governor.Flags._fields:
+            self.skipTest("governor.Flags has no `rig` before stage E2")
+        rig = h.seen[-1].rig
+        self.assertIsInstance(rig, sources.RigNow)
+        self.assertEqual((rig.ab6_held, rig.stick), (frozenset({1, 6}), (0.5012, 0.4987)))
+
+    def test_R60_the_boost_kick_shows_as_boost_in_status(self):
+        if not callable(getattr(service.effects, "setting_name", None)):
+            self.skipTest("effects.setting_name comes with stage E2")
+        h = self.harness(snap=fx.snapshot(boost_engaged=False))
+        steps(h, 1.0)
+        st = status(h)
+        self.assertEqual((st["effects"]["boost"]["playing"], st["effects"]["boost"]["last"]),
+                         (False, None))
+        h.svc.result = h.svc.result._replace(playing=frozenset({"boost_kick"}))
+        h.svc._last_start = {"boost_kick": 1.8e9 + 5.0, "boost": 1.8e9 + 2.0}
+        st = h.svc.status()
+        self.assertEqual((st["effects"]["boost"]["playing"], st["effects"]["boost"]["last"]),
+                         (True, service._iso(1.8e9 + 5.0)))
+        self.assertNotIn("boost_kick", st["effects"])
+
+    def test_R60_set_takes_the_new_effect_names(self):
+        self.assertEqual(service._set_value("thrust.on", "false"), (["thrust", "on"], False))
+        self.assertEqual(service._set_value("missile_warning.strength", "40"),
+                         (["missile_warning", "strength"], 40))
+        self.assertIsNone(service._set_value("wind.on", "true"))
+
+    def test_R55_an_old_trace_line_still_reads_and_replays(self):
+        reader = model.Model()
+        old_fields = model.FIELDS[:model.FIELDS.index("g_limit")]
+        path = os.path.join(self.tmp, "old.jsonl")
+        flags = service.make_flags(knob=17, front=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            for t, snap in fx.boost():
+                obj = json.loads(service.trace_line(reader.read(snap, t), "active", "", flags))
+                obj = {"t": obj["t"], "inputs": {f: obj["inputs"][f] for f in old_fields},
+                       "state": "active", "why": "", "flags": obj["flags"]}
+                fh.write(json.dumps(obj) + "\n")
+        first = json.loads(read(path).splitlines()[0])
+        inputs = service.inputs_from_trace(first)
+        self.assertEqual(tuple(getattr(inputs, f) for f in model.FIELDS[len(old_fields):]),
+                         (None,) * (len(model.FIELDS) - len(old_fields)))
+        self.assertIsNone(service.rig_from_trace(first))
+        run = tl.run(fx.boost())
+        self.assertEqual(service.replay(path),
+                         [service.format_call(c) for c in run.base.calls if c.method != "open"])
+
+    def test_R60_a_traced_press_reaches_the_replay_once(self):
+        reader = model.Model()
+        flags = service.make_flags(knob=17, front=True)
+        rig = sources.RigNow(frozenset({2}), (2,), frozenset({17}), (), None, None, None)
+        quiet = rig._replace(ab6_pressed=())
+        path = os.path.join(self.tmp, "press.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            for k, (t, snap) in enumerate(fx.boost()):
+                if k % 4:                                  # a line every 4 snapshots: each one
+                    continue                               # lasts several ticks of the replay
+                fh.write(service.trace_line(reader.read(snap, t), "active", "", flags,
+                                            rig if k in (8, 12) else quiet))
+                if k == 8:
+                    fh.write(service.stick_line(t, (0.5, 0.5), None))
+        seen = []
+        real = governor.Governor.tick
+
+        def spy(gov, inputs, age, flags=None, cfg=None):
+            seen.append(getattr(flags, "rig", None))
+            return real(gov, inputs, age, flags, cfg)
+        with mock.patch.object(governor.Governor, "tick", spy):
+            service.replay(path)
+        if "rig" not in governor.Flags._fields:
+            self.skipTest("governor.Flags has no `rig` before stage E2")
+        presses = [r.ab6_pressed for r in seen if r is not None and r.ab6_pressed]
+        self.assertEqual(presses, [(2,), (2,)])           # one per traced line, not per tick
+        self.assertGreater(len([r for r in seen if r is not None]), 10)
+
+    def test_R60_a_new_trace_with_stick_lines_replays(self):
+        h = self.harness(masks={"mtq": bit(17), "ab6": bit(1)})
+        steps(h, 1.0)
+        h.svc.shutdown()
+        folder = os.path.join(h.tmp, "trace")
+        path = os.path.join(folder, os.listdir(folder)[0])
+        self.assertTrue(service.replay(path))
+        rig = service.rig_from_trace([x for x in trace_lines(h.tmp) if "inputs" in x][-1])
+        self.assertEqual(rig, sources.RigNow(frozenset({1}), (), frozenset({17}), (), None, 0.21,
+                                             0.0))
 
 
 class Console(Base):

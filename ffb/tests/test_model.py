@@ -31,8 +31,11 @@ class ModelTest(unittest.TestCase):
     def test_no_vehicle_part_means_every_vehicle_field_none(self):
         snap = fx.snapshot(vehicle=False)
         snap["readings"].update(gear="DEPLOYED", g_force=3.0, boost_engaged=True, decoys=4,
-                                speed_mps=10.0, weapon_preset="x")
-        snap["other"] = fx.density(1.0)
+                                speed_mps=10.0, weapon_preset="x", g_limit=9.0,
+                                boost_critical=True, warn_hit="MAJOR_ON", warn_misl="MAJOR_ON",
+                                power_engines=True, power_weapons=True, warn_qdrv="OFF",
+                                speed_limiter=True, esp=False)
+        snap["other"] = dict(fx.density(1.0), weapons={"weapons": [{"ready_to_fire": True}]})
         i = self.read(snap)
         self.assertIs(i.in_vehicle, False)
         for name in tl.model.FIELDS:
@@ -101,6 +104,122 @@ class ModelTest(unittest.TestCase):
     def test_inputs_is_immutable(self):
         with self.assertRaises(AttributeError):
             Inputs().gear = "X"
+
+
+# --- plan section 13.6: the nine new fields (R55) ------------------------------------------------
+
+NEW = ("g_limit", "boost_critical", "warn_hit", "warn_misl", "power_engines", "power_weapons",
+       "weapons_ready", "master", "jump")
+SCM = dict(warn_qdrv="OFF", power_engines=True, power_shield_generators=True,
+           power_shield_emitters=True, speed_limiter=False, esp=True)
+JUMP = dict(warn_qdrv="NOMINAL", power_engines=True, power_shield_generators=False,
+            power_shield_emitters=False, speed_limiter=True, esp=True)
+
+
+def _ready(*flags):
+    return {"weapons": {"weapons": [{"ready_to_fire": f} for f in flags]}}
+
+
+class NewFields(unittest.TestCase):
+    def read(self, **values):
+        return Model().read(fx.snapshot(**values), 1.0)
+
+    def test_R55_the_nine_fields_are_inputs_fields(self):
+        self.assertEqual(tl.model.FIELDS[-len(NEW):], NEW)
+        self.assertEqual(len(set(tl.model.FIELDS)), len(tl.model.FIELDS))
+        self.assertEqual(tuple(getattr(Inputs(seq=1, t=0.0), n) for n in NEW), (None,) * len(NEW))
+
+    def test_R55_each_field_present(self):
+        i = Model().read(fx.snapshot(other=_ready(False, True), g_limit=13.6, boost_critical=True,
+                                     warn_hit="MAJOR_FLASHING", warn_misl="NOMINAL",
+                                     power_weapons=True, **SCM), 1.0)
+        self.assertEqual((i.g_limit, i.boost_critical, i.warn_hit, i.warn_misl, i.power_engines,
+                          i.power_weapons, i.weapons_ready, i.master, i.jump),
+                         (13.6, True, "MAJOR_FLASHING", "NOMINAL", True, True, True, "SCM", False))
+        self.assertEqual(self.read(g_limit=0).g_limit, 0.0)               # it does read 0 (H4)
+        self.assertIs(self.read(boost_critical=False, power_engines=False).power_engines, False)
+
+    def test_R55_each_field_absent_is_none(self):
+        i = self.read(g_limit=fx.ABSENT)
+        for name in NEW:
+            if name == "jump":
+                continue          # the rule's pair missing reads False, as the dashboard's (H9)
+            self.assertIsNone(getattr(i, name), name)
+        self.assertIs(i.jump, False)
+
+    def test_R55_each_field_of_a_wrong_type_is_none(self):
+        bad = {"g_limit": ("9", True, -1.0, float("nan"), float("inf"), 3.4e38, None),
+               "boost_critical": (1, "true", None, 0),
+               "warn_hit": ("major_on", 3, None, "X" * 40, ""),
+               "warn_misl": ("Lit", 1.0, None),
+               "power_engines": (1, "on", None),
+               "power_weapons": (0, "off", None)}
+        for name, values in bad.items():
+            for value in values:
+                self.assertIsNone(getattr(self.read(**{name: value}), name), (name, value))
+
+    def test_R55_weapons_ready(self):
+        cases = ((_ready(True), True), (_ready(False, True), True), (_ready(False, False), False),
+                 (_ready(), False), (_ready(1, "true", None), False),
+                 ({"weapons": {"weapons": ["x", 3, [True]]}}, False),
+                 ({"weapons": {"weapons": {"ready_to_fire": True}}}, None),
+                 ({"weapons": {"other": []}}, None), ({"weapons": []}, None), ({}, None))
+        for other, want in cases:
+            self.assertIs(Model().read(fx.snapshot(other=other), 1.0).weapons_ready, want, other)
+
+    def test_R55_master_and_jump_through_the_model(self):
+        self.assertEqual((self.read(**SCM).master, self.read(**SCM).jump), ("SCM", False))
+        i = self.read(**JUMP)
+        self.assertEqual((i.master, i.jump), ("NAV", False))               # esp on: no jump
+        i = self.read(**dict(JUMP, esp=False))
+        self.assertEqual((i.master, i.jump), ("NAV", True))
+        self.assertIsNone(self.read(**dict(JUMP, esp=False, warn_qdrv=fx.ABSENT)).jump)
+        self.assertEqual(self.read(**dict(JUMP, master_mode="SCM")).master, "SCM")
+        self.assertIsNone(self.read(**dict(JUMP, master_mode="STEALTH")).master)
+
+
+class DashboardRules(unittest.TestCase):
+    """master_of and jump_of equal the dashboard's `_master` and `_jump` on every combination of
+    their inputs (R55): each reading absent, of its own type, None, and of another type."""
+
+    @classmethod
+    def setUpClass(cls):
+        import sys
+        dash = str(tl.FFB.parent / "dashboard")
+        if dash not in sys.path:
+            sys.path.append(dash)
+        from scdash import readouts
+        cls.readouts = readouts
+
+    def test_R55_the_dashboards_words_are_the_models(self):
+        self.assertEqual(tuple(self.readouts.QDRV_LIT), tl.model.QDRV_LIT)
+        self.assertEqual(dict(self.readouts.MASTER_MODES), tl.model.MASTER_MODES)
+
+    def test_R55_master_and_jump_on_the_whole_grid(self):
+        import itertools
+        absent = object()
+        flags = ("power_shield_generators", "power_shield_emitters", "power_engines",
+                 "power_powerplants", "speed_limiter", "esp")
+        domains = [("master_mode", (absent, "NAVIGATION", "SCM", "STEALTH", None)),
+                   ("warn_qdrv", (absent, "OFF", "NOMINAL", "MINOR_FLASHING", "MINOR_ON",
+                                  "MAJOR_FLASHING", "MAJOR_ON", "UNSPECIFIED", None, 3))]
+        domains += [(f, (absent, True, False, None, 1)) for f in flags]
+        names = [d[0] for d in domains]
+        n = differ = 0
+        seen = {"master": set(), "jump": set()}
+        for combo in itertools.product(*(d[1] for d in domains)):
+            r = {k: v for k, v in zip(names, combo) if v is not absent}
+            m, j = tl.model.master_of(r), tl.model.jump_of(r)
+            if m != self.readouts._master(r) or j is not self.readouts._jump(r):
+                differ += 1
+                if differ < 4:
+                    print("differs:", r, m, j)
+            seen["master"].add(m)
+            seen["jump"].add(j)
+            n += 1
+        self.assertEqual(n, 5 * 10 * 5 ** 6)
+        self.assertEqual(differ, 0)
+        self.assertEqual(seen, {"master": {"SCM", "NAV", None}, "jump": {True, False, None}})
 
 
 if __name__ == "__main__":

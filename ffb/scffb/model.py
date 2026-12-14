@@ -22,6 +22,16 @@ touchdown effect learns by class). A state word is kept only when it looks like 
 No clock: the caller gives each snapshot's time `t` (the time it was received, on the caller's
 monotonic clock), and the same snapshot object read again gives the same Inputs, with the same
 `seq`, so filters and one-shots act once per snapshot however often the loop ticks.
+
+Plan section 13.6 (R55) adds nine vehicle fields, each None when not known: `g_limit` (the G
+gauge's `max`, finite and >= 0), `boost_critical`, `warn_hit` and `warn_misl` (enum words),
+`power_engines` and `power_weapons`, `weapons_ready` (true when an item of
+`other["weapons"]["weapons"]` has `ready_to_fire` true, false when that list is there and none has,
+None with no list), and `master` and `jump`, the dashboard's two rules (`master_of`, `jump_of`:
+`dashboard/scdash/readouts.py`'s `_master` and `_jump` written again here, because the service
+imports nothing of the dashboard's but its sources, R20; a test runs every combination of their
+inputs through both). The rules' other inputs (`warn_qdrv`, `esp`, `speed_limiter`, the two shield
+flags, `power_powerplants`, 5.0's `master_mode`) are read here and not kept.
 """
 import hashlib
 import math
@@ -31,7 +41,10 @@ from collections import namedtuple
 FIELDS = ("seq", "t", "locomotion", "crew_role", "in_vehicle", "vehicle_type", "vehicle_class",
           "entity_changed", "landed", "gear", "vtol", "boost_engaged", "speed_mps",
           "vertical_speed_mps", "radar_altitude_m", "g_force", "decoys", "noise",
-          "atmospheric_density", "ffb_frame")
+          "atmospheric_density", "ffb_frame",
+          # plan section 13.6 (R55); an Inputs made without them (an old trace) has them None
+          "g_limit", "boost_critical", "warn_hit", "warn_misl", "power_engines", "power_weapons",
+          "weapons_ready", "master", "jump")
 
 # A small immutable record; every field but seq and t is None when not known.
 Inputs = namedtuple("Inputs", FIELDS, defaults=(None,) * len(FIELDS))
@@ -39,7 +52,50 @@ Inputs = namedtuple("Inputs", FIELDS, defaults=(None,) * len(FIELDS))
 ENUM_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 INSTRUMENTS = ("vehicle", "state", "flight", "instruments")
+WEAPONS = ("weapons", "weapons")
 FLOAT_SENTINEL = 1e38          # the game's "no value" (FLT_MAX), as the reader's own rule
+
+# The dashboard's words for the two rules (readouts.QDRV_LIT and MASTER_MODES, H9): the quantum
+# drive's light lit, and 5.0's own master field, which decides alone when a snapshot carries it.
+QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
+MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
+
+
+def master_of(r):
+    """The master mode from one snapshot's readings: "SCM", "NAV" or None. The dashboard's
+    `readouts._master`, word for word in effect (plan 13.4, H9): SCM is the quantum light `OFF`
+    with shields or engines powered; NAV is the light lit, both shield flags not on, and the
+    engines or the power plant on. Pure."""
+    if "master_mode" in r:
+        value = r.get("master_mode")
+        return MASTER_MODES[value] if isinstance(value, str) and value in MASTER_MODES else None
+    qdrv = r.get("warn_qdrv")
+    shields = r.get("power_shield_generators") is True or r.get("power_shield_emitters") is True
+    engines = r.get("power_engines") is True
+    if qdrv == "OFF":
+        return "SCM" if shields or engines else None
+    powered = engines or r.get("power_powerplants") is True
+    if isinstance(qdrv, str) and qdrv in QDRV_LIT and not shields and powered:
+        return "NAV"
+    return None
+
+
+def jump_of(r):
+    """Whether one snapshot's readings say the ship is in a quantum jump: True, False or None (not
+    known). The dashboard's `readouts._jump` (plan 13.4, H9): `speed_limiter` on and `esp` off,
+    the quantum light lit, the engines on and both shield flags off. False when the pair does not
+    hold or one of the four shows no jump; None when the pair holds and one of the four is not
+    sent. Pure."""
+    if r.get("speed_limiter") is not True or r.get("esp") is not False:
+        return False
+    qdrv, engines = r.get("warn_qdrv"), r.get("power_engines")
+    shields = (r.get("power_shield_generators"), r.get("power_shield_emitters"))
+    if ((isinstance(qdrv, str) and qdrv not in QDRV_LIT) or engines is False
+            or any(s is True for s in shields)):
+        return False
+    if not isinstance(qdrv, str) or engines is not True or any(s is not False for s in shields):
+        return None
+    return True
 
 
 def _enum(value):
@@ -81,6 +137,15 @@ def _density(readings, other):
     if "speed_mps" in readings:        # the instruments message is there: absent means zero (F1)
         return 0.0
     return None
+
+
+def _weapons_ready(other):
+    """True when an item of other["weapons"]["weapons"] has `ready_to_fire` true; False when that
+    list is there and none has (an empty list included); None with no list (plan 13.4)."""
+    items = _path(other, WEAPONS)
+    if not isinstance(items, list):
+        return None
+    return any(isinstance(item, dict) and item.get("ready_to_fire") is True for item in items)
 
 
 class Model:
@@ -132,6 +197,7 @@ class Model:
             changed = self._entity is not None and digest != self._entity
             self._entity = digest
         cls = readings.get("vehicle_class")
+        g_limit = _num(readings.get("g_limit"))
         return {"vehicle_type": _enum(readings.get("vehicle_type")),
                 "vehicle_class": cls if isinstance(cls, str) and CLASS_RE.fullmatch(cls) else None,
                 "entity_changed": changed,
@@ -145,4 +211,13 @@ class Model:
                 "g_force": _num(readings.get("g_force")),
                 "decoys": _count(readings, "decoys"),
                 "noise": _count(readings, "noise"),
-                "atmospheric_density": _density(readings, other)}
+                "atmospheric_density": _density(readings, other),
+                "g_limit": g_limit if g_limit is not None and g_limit >= 0 else None,
+                "boost_critical": _bool(readings.get("boost_critical")),
+                "warn_hit": _enum(readings.get("warn_hit")),
+                "warn_misl": _enum(readings.get("warn_misl")),
+                "power_engines": _bool(readings.get("power_engines")),
+                "power_weapons": _bool(readings.get("power_weapons")),
+                "weapons_ready": _weapons_ready(other),
+                "master": master_of(readings),
+                "jump": jump_of(readings)}

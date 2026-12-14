@@ -24,14 +24,16 @@ if str(FFB) not in sys.path:
 
 from scffb import base, effects, governor, limits, model, settings  # noqa: E402
 
-# The plan's values (section 5.4), written out here so that a changed constant fails a test
-# rather than moving the tests' expectations with it.
-PLAN_LIMITS = {"HARD_CAP_PCT": 25, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
+# The plan's values (section 5.4, and 13.4 for SLOTS), written out here so that a changed constant
+# fails a test rather than moving the tests' expectations with it. The user's values of Dec 13: the
+# cap 75 (about 6:28 PM), the spring's saturation 25 (about 6:21 PM), no rig mute (about 6:26 PM).
+PLAN_LIMITS = {"HARD_CAP_PCT": 75, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
                "TICK_S": 0.05, "IDLE_S": 10, "RETRY_S": 10, "MAX_CMDS_PER_S": 60,
-               "SPRING_CAP_PCT": 10,
-               "SLOTS": (1, 2, 3, 4, 5, 6, 7, 8), "PERIOD_MS": (10, 200),
+               "SPRING_CAP_PCT": 25,
+               "SLOTS": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17),
+               "PERIOD_MS": (10, 200),
                "STIFF_SLEW_PCT_PER_S": 40, "SETTLE_S": 0.5, "FAULT_LATCH": 10,
-               "KNOB_DETENTS": (17, 18, 19, 20, 21), "MUTED_DETENTS": (19, 20, 21),
+               "KNOB_DETENTS": (17, 18, 19, 20, 21), "MUTED_DETENTS": (),
                "SWITCH": None}
 
 ON = governor.Flags(switch=None, knob=17, front=True, waiting="")   # every flag that allows play
@@ -99,7 +101,7 @@ def effect_calls(fake, effect, method=None, outcome="ok"):
     """The FakeBase's calls of one effect (by its slot): periodic or spring, and stop."""
     out = []
     for c in fake.calls:
-        if c.outcome != outcome or c.method in ("open", "info", "stop_all", "close"):
+        if c.outcome != outcome or c.method in ("open", "info", "torque", "stop_all", "close"):
             continue
         if SLOT_EFFECT.get(c.args[0]) == effect and (method is None or c.method == method):
             out.append(c)

@@ -56,18 +56,20 @@ class RigRead(unittest.TestCase):
     def test_R9_not_readable_and_looked_up_again_every_retry_s(self):
         riginput = sources._riginput()
         rig, backend, clock = self.rig({"mtq": riginput.NOT_YET})
-        self.assertEqual(rig.read(), sources.RigState(None, None, False))
-        self.assertEqual(len(backend.found), 1)                   # held: NOT_YET keeps the key
+        self.assertEqual(rig.read(), sources.RigState(None, None, False,
+                                                      sources.RigNow(*(None,) * 7)))
+        self.assertEqual(len(backend.found), 2)    # the MTQ held (NOT_YET keeps it), the AB6 not
+        backend.found = [f for f in backend.found if f == ("mtq",)]
         backend.masks["mtq"] = None                                # lost: released, looked up later
         self.assertIsNone(rig.read().knob)
         self.assertEqual(backend.released, ["key-mtq"])
         backend.masks["mtq"] = bit(18)
         clock.step(limits.RETRY_S - 0.1)
         self.assertIsNone(rig.read().knob)
-        self.assertEqual(len(backend.found), 1)
+        self.assertEqual(backend.found.count(("mtq",)), 1)
         clock.step(0.2)
         self.assertEqual(rig.read().knob, frozenset({18}))
-        self.assertEqual(len(backend.found), 2)
+        self.assertEqual(backend.found.count(("mtq",)), 2)
 
     def test_a_factory_that_raises_is_tried_again_after_retry_s(self):
         clock = tl.Clock(0.0)
@@ -83,7 +85,7 @@ class RigRead(unittest.TestCase):
     def test_R8_switch_read_only_when_one_is_set(self):
         rig, backend, _c = self.rig({"mtq": bit(17), "ab6": bit(57)})
         self.assertIsNone(rig.read().switch)
-        self.assertEqual(backend.found, [("mtq",)])
+        self.assertEqual(backend.found, [("mtq",), ("ab6",)])     # the AB6 always (plan 13.6)
         with mock.patch.object(limits, "SWITCH", ("AB6", 57)):
             rig, backend, _c = self.rig({"mtq": bit(17), "ab6": bit(57)})
             self.assertIs(rig.read().switch, True)
@@ -106,6 +108,100 @@ class RigRead(unittest.TestCase):
         backend.foreground = mock.Mock(side_effect=OSError("x"))
         clock.step(1.0)
         self.assertIsNone(rig.foreground())
+
+
+class RigNowRead(unittest.TestCase):
+    """Plan section 13.6's RigNow (R56), with a stand-in backend."""
+
+    def rig(self, masks, axes=None):
+        clock = tl.Clock(0.0)
+        backend = Backend(masks, axes=axes)
+        return sources.Rig(lambda: backend, clock=clock), backend, clock
+
+    def test_R56_held_from_the_newest_mask_and_no_press_at_the_first_read(self):
+        rig, _b, _c = self.rig({"ab6": bit(1, 6), "mtq": (bit(18), bit(17, 22))})
+        now = rig.read().now
+        self.assertEqual((now.ab6_held, now.ab6_pressed), (frozenset({1, 6}), ()))
+        self.assertEqual((now.mtq_held, now.mtq_pressed), (frozenset({17, 22}), ()))
+
+    def test_R56_a_press_and_release_inside_one_read_is_one_press(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        rig.read()
+        backend.masks["ab6"] = (bit(2), 0)
+        now = rig.read().now
+        self.assertEqual((now.ab6_held, now.ab6_pressed), (frozenset(), (2,)))
+        backend.masks["ab6"] = 0
+        now = rig.read().now                                   # handed out as 0 again: no press
+        self.assertEqual(now.ab6_pressed, ())
+
+    def test_R56_a_tuple_of_three_masks_in_order(self):
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)})
+        rig.read()
+        backend.masks["ab6"] = (bit(1), 0, bit(1, 6))
+        backend.masks["mtq"] = (bit(18), bit(19), bit(17))
+        now = rig.read().now
+        self.assertEqual((now.ab6_held, now.ab6_pressed), (frozenset({1, 6}), (1, 1, 6)))
+        self.assertEqual((now.mtq_held, now.mtq_pressed), (frozenset({17}), (18, 19, 17)))
+
+    def test_R56_the_same_mask_again_is_no_press_and_the_last_mask_counts_as_before(self):
+        rig, backend, _c = self.rig({"ab6": (0, bit(2)), "mtq": bit(17)})
+        self.assertEqual(rig.read().now.ab6_pressed, ())       # the first read: nothing counts
+        for again in (bit(2), (bit(2),), (bit(2), bit(2))):
+            backend.masks["ab6"] = again
+            self.assertEqual(rig.read().now.ab6_pressed, (), again)
+        backend.masks["ab6"] = (bit(1, 2), bit(1, 2, 3))        # 2 held from the read before
+        self.assertEqual(rig.read().now.ab6_pressed, (1, 3))
+        backend.masks["ab6"] = bit(1, 4, 9)                    # two rise in one mask: lowest first
+        self.assertEqual(rig.read().now.ab6_pressed, (4, 9))
+
+    def test_R56_a_device_not_readable_gives_none_and_found_later_counts_no_press(self):
+        riginput = sources._riginput()
+        for gone in (riginput.NOT_YET, None, RuntimeError, (), (bit(1), "x"), -1, True):
+            rig, backend, clock = self.rig({"ab6": bit(1), "mtq": bit(17)},
+                                           axes={("ab6", "X"): 0.5, ("ab6", "Y"): 0.5})
+            rig.read()
+            backend.masks["ab6"] = gone
+            state = rig.read()
+            now = state.now
+            self.assertEqual((now.ab6_held, now.ab6_pressed, now.stick), (None, None, None), gone)
+            self.assertTrue(state.ready, gone)                 # the AB6 is never `waiting: rig`
+            self.assertEqual(now.mtq_held, frozenset({17}))
+            backend.masks["ab6"] = bit(1, 2)                   # back, or found again later
+            clock.step(limits.RETRY_S + 0.1)
+            self.assertEqual(rig.read().now.ab6_pressed, (), gone)
+            backend.masks["ab6"] = bit(1, 2, 3)
+            self.assertEqual(rig.read().now.ab6_pressed, (3,), gone)
+
+    def test_R56_the_ab6_missing_is_never_waiting_and_the_mtq_missing_is(self):
+        rig, backend, clock = self.rig({"mtq": bit(17)})
+        state = rig.read()
+        self.assertTrue(state.ready)
+        self.assertEqual(state.now, sources.RigNow(None, None, frozenset({17}), (), None, None,
+                                                   None))
+        rig, backend, clock = self.rig({"ab6": bit(1)})
+        state = rig.read()
+        self.assertFalse(state.ready)
+        self.assertEqual((state.now.ab6_held, state.now.mtq_held), (frozenset({1}), None))
+
+    def test_R56_the_stick_and_the_levers_through_axis_value(self):
+        axes = {("ab6", "X"): 0.5012, ("ab6", "Y"): 0.4987, ("mtq", "SL0"): 0.21,
+                ("mtq", "SL1"): 0}
+        rig, backend, _c = self.rig({"ab6": 0, "mtq": bit(17)}, axes=axes)
+        now = rig.read().now
+        self.assertEqual((now.stick, now.flaps, now.speedbrake), ((0.5012, 0.4987), 0.21, 0.0))
+        self.assertEqual((backend.recording, backend.found_before_recording), (1, 0))
+        for bad in (1.5, -0.1, float("nan"), True, "0.5", None, RuntimeError):
+            axes[("ab6", "Y")] = bad
+            self.assertEqual(rig.read().now.stick, (0.5012, None), bad)
+        del Backend.axis_value                                 # a backend without it
+        try:
+            now = rig.read().now
+        finally:
+            Backend.axis_value = _axis_value
+        self.assertEqual((now.stick, now.flaps, now.speedbrake), ((None, None), None, None))
+
+
+_axis_value = Backend.axis_value
 
 
 class StreamPassThrough(unittest.TestCase):

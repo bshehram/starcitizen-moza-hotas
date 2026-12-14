@@ -13,9 +13,7 @@ that patches one sees every user follow it.
 # estimate. It moves only together with moza.RAW_CEILING (a test pins the two) and SPRING_CAP_PCT,
 # a code change on the user's word, after the bench (plan A4, 4.7 W3, W7).
 # Raised to 75.0 on the user's word after their first flight (Dec 13, about 6:12 PM: "it does not
-# feel strong at all, we should go full max"; then 75 % of torque, about 21 N at the grip). SPRING_CAP_PCT
-# stays 10.0 until the spring's saturation unit is measured (plan 4.7 W4): 30.0 would pass moza's
-# SATURATION_CEILING of raw 2,500.
+# feel strong at all, we should go full max"; then 75 % of torque, about 21 N at the grip).
 # Then 80.0, and minutes later 75.0 again (both about 6:28 PM): "lets set the ceiling to be the full hard
 # raw 24,576 75% and set the cap to be 70%" (moza.RAW_CEILING 24,576; every effect at 70 %, raw 22,937).
 HARD_CAP_PCT = 75.0
@@ -43,16 +41,19 @@ MAX_CMDS_PER_S = 60
 # governor counts a live spring by its saturation as sent, whole, whatever its coefficient (it may
 # ask for all of it at a deflection the governor does not read), and no other effect changes that
 # saturation, so the periodic effects of the axis share what is left. A saturation counts as its raw
-# value / 100 percent of full torque (the worst case of its unmeasured unit, plan 4.7 W4). It is 40 %
-# of the cap, the user's "10 of the 25" (Dec 13, about 2:08 PM) kept as a share: 10.0 at a cap of
-# 25 (raw saturation 1,000); a test pins SPRING_CAP_PCT == round(0.4 * HARD_CAP_PCT, 1). B2b may
-# argue for another split from the bench; the change is an Architect's.
-# 25.0 since Dec 13 ~6:21 PM (the user: every effect as close to the 75 % cap as possible): the most
-# moza's SATURATION_CEILING (raw 2,500) allows, counted at its worst-case unit (raw / 100 = 25 %).
+# value / 100 percent of full torque (the worst case of its unmeasured unit, plan 4.7 W4). It was 40 %
+# of the cap, the user's "10 of the 25" (Dec 13, about 2:08 PM): 10.0 at a cap of 25 (raw saturation
+# 1,000). 25.0 since Dec 13 ~6:21 PM (the user: every effect as close to the 75 % cap as possible):
+# the most moza's SATURATION_CEILING (raw 2,500) allows, counted at its worst-case unit (raw / 100 =
+# 25 %). Tests pin it at most the cap, its raw saturation at most SATURATION_CEILING, and 0.1 more
+# refused (no longer a share of the cap). Its true torque waits on the bench's `spring` step (plan
+# section 13.7).
 SPRING_CAP_PCT = 25.0
 
-# The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working.
-SLOTS = (1, 2, 3, 4, 5, 6, 7, 8)
+# The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working: 1 to 8
+# until plan section 13.4 added thrust (9), hit (10), missile_warning (11), gunfire (12),
+# missile_launch (13), quantum (15), engines (16) and boost's kick (17); 14 is not used (F8).
+SLOTS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17)
 
 # A periodic effect's period in ms, smallest and largest: 100 to 5 Hz.
 PERIOD_MS = (10, 200)

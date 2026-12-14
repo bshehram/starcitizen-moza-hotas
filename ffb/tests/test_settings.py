@@ -27,8 +27,9 @@ class Settings(unittest.TestCase):
         self.assertEqual((got, status), (S.DEFAULTS, "default"))
         self.assertTrue(got.enabled)
         self.assertEqual(got.master, 100)
-        self.assertFalse(got.effect("buffet").on)
-        self.assertTrue(all(got.effect(n).on for n in tl.effects.EFFECTS if n != "buffet"))
+        # Every effect on at 100, `buffet` included since plan section 13.6 (it was off, R26).
+        self.assertEqual(tuple(n for n, _ in got.effects), S.NAMES)
+        self.assertTrue(all(got.effect(n) == S.EffectSetting(True, 100.0) for n in S.NAMES))
 
     def test_R31_out_of_range_is_clamped_other_types_are_the_default(self):
         self.write({"schema": 1, "enabled": 1, "master": 250, "stream_port": 70000,
@@ -104,7 +105,9 @@ class Settings(unittest.TestCase):
             self.assertIs(S.load(self.path)[0].effect("gear").on, want, on)
         self.write({"effects": {"gear": {"strength": 50}, "buffet": {}}})
         got = S.load(self.path)[0]
-        self.assertEqual((got.effect("gear").on, got.effect("buffet").on), (True, False))
+        self.assertEqual((got.effect("gear").on, got.effect("buffet").on), (True, True))
+        self.write({"effects": {"buffet": {"on": False}}})
+        self.assertIs(S.load(self.path)[0].effect("buffet").on, False)
 
     def test_R8_G7_through_the_governor_an_invalid_file_stops_play(self):
         from scffb import base as B, governor as G
@@ -139,6 +142,33 @@ class Settings(unittest.TestCase):
         self.assertEqual(len(fake.made("stop_all")), 1)
         self.assertEqual([r.state for r in states[6:]], ["active"] * 2)
         self.assertTrue(states[6].sent)
+
+    def test_R60_the_fourteen_effects_and_the_seven_new_keys(self):
+        new = ("thrust", "gunfire", "hit", "missile_launch", "missile_warning", "quantum",
+               "engines")
+        self.assertEqual(len(S.NAMES), 14)
+        self.assertEqual(len(set(S.NAMES)), 14)
+        self.assertTrue(set(new) <= set(S.NAMES))
+        # effects.py names the same effects: every one of its names is a settings key
+        self.assertEqual(set(tl.effects.EFFECTS) - set(S.NAMES), set())
+        self.assertEqual(S.DEFAULT_OFF, ())
+        # a file of the seven of before reads as it did, the new keys at their defaults
+        self.write({"schema": 1, "effects": {"boost": {"on": False, "strength": 40},
+                                             "gear": {"on": True, "strength": 60}}})
+        got, word = S.load(self.path)
+        self.assertEqual((word, got.unknown), ("ok", 0))
+        self.assertEqual(got.effect("boost"), S.EffectSetting(False, 40.0))
+        for name in new:
+            self.assertEqual(got.effect(name), S.EffectSetting(True, 100.0), name)
+        # each new key is read, clamped and saved like the old ones
+        self.write({"effects": {"thrust": {"on": False, "strength": 250}, "hit": {"on": 1},
+                                "engines": {"strength": -3}, "wind": {}}})
+        got = S.load(self.path)[0]
+        self.assertEqual((got.effect("thrust"), got.effect("hit").on, got.effect("engines")),
+                         (S.EffectSetting(False, 100.0), False, S.EffectSetting(True, 0.0)))
+        self.assertEqual(got.unknown, 1)
+        self.assertEqual(sorted(S.to_obj(got)["effects"]), sorted(S.NAMES))
+        self.assertEqual(S.to_obj(S.DEFAULTS)["schema"], 1)
 
     def test_R31_save_round_trips_through_a_temporary_file(self):
         mine = S.from_obj({"enabled": False, "master": 55.5, "stream_port": 2943,
