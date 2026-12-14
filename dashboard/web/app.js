@@ -57,7 +57,7 @@
   const KEYS_MAX = Object.freeze({ list: 16, parts: 3, actions: 3, inputs: 6, words: 4, was: 4 });
   // An action's inputs looked at, at most, before they are put in device order and cut to KEYS_MAX.inputs
   // (review T803 F4: cut first, a controller press past the sixth input was the one lost); a bound, so a
-  // hostile payload stays cheap. A list's "+N more" says at most KEYS_MORE_MAX (an absurd `total`, 1e300,
+  // hostile payload stays cheap. A list's and the hands block's "+N more" say at most KEYS_MORE_MAX (an absurd `total`, 1e300,
   // would print "+1e+300 more").
   const KEYS_SCAN = 64;
   const KEYS_MORE_MAX = 9999;
@@ -1713,9 +1713,10 @@
         groups.push({ title: g.title, items: items });
       }
     }
-    // N of "+N more" counts the list's items not drawn: `total` less the rows drawn (a total that is
-    // not a count adds nothing), plus the rows the fit drops (writeMoreOne)
-    const total = typeof H.total === "number" && isFinite(H.total) && H.total >= 0 ? Math.floor(H.total) : 0;
+    // N of "+N more" counts the list's items not drawn: `total`, at most KEYS_MORE_MAX as keysList's (an
+    // absurd total prints a plain figure), less the rows drawn (a total that is not a count adds nothing),
+    // plus the rows the fit drops (writeMoreOne)
+    const total = typeof H.total === "number" && isFinite(H.total) && H.total >= 0 ? Math.min(Math.floor(H.total), KEYS_MORE_MAX) : 0;
     return { context: H.context, title: title, name: name, head: name ? head : null, keys: keys, total: total, groups: groups };
   }
   /* `lv`: {block, rows, later, shrink, band}: the block's level, the first group's rows past CTL_KEEP,

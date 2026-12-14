@@ -2899,7 +2899,7 @@ four shapes at the design's regions, hostile shapes, `keys` none and absent agai
 **The hands block (plan T781 stage P2, Dec 14; DECISIONS VW-58).** With "Rig controls" on and the
 message's top-level `hands` (stage K4, `STATE.md`) of `context` "ground", "tool" or "foot", one block
 (`handsBlock`, `div.ctl.hands.frame`, key `hands`) shows the controller's and the keyboard's controls in
-hand: the head (`#i-pad`, `title`, "+N more in the rig reference" counting `total` less the rows drawn plus
+hand: the head (`#i-pad`, `title`, "+N more in the rig reference" counting `total` (at most `KEYS_MORE_MAX`, 9,999, as the keyboard-only list's) less the rows drawn plus
 the rows the fit drops, `keys may be out of date` for "old"), the name line (`.hands__name`, the
 multi-tool's head after it in `.hands__head`), then each group (`.hands__g`: `h3.ctl__sub`, a
 `dl.ctl__list` of rows made as the keyboard-only list's, with `keyLine`), or "?" (`.hands__q`) with `keys`

@@ -328,8 +328,12 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(set(p), {"schema", "view", "model", "strip", "alerts", "timers", "plan",
                                   "unmapped_contracts", "next_change_ms", "readouts", "problems",
                                   "picks", "alerts_dismissed",   # plan DX, stage DX-S
-                                  "last"})                       # plan T539 §5.8: the closing state (None: no hint)                       # PLAN T277 stage P1
+                                  "last",                        # plan T539 §5.8: the closing state (None: no hint)                       # PLAN T277 stage P1
+                                  "hands"})                      # stage K4 (plan T781 §4.7): the service lifts it to the message's top level
         self.assertIsNone(p["readouts"])                 # no stream model given (stage 6b)
+        # no keys list given (stage K4): the hands block has every key of §4.7, `context` "none" and the rest null
+        self.assertEqual(p["hands"], {"context": "none", "since_s": None, "title": None, "name": None, "head": None,
+                                      "keys": None, "groups": None, "total": None})
         self.assertEqual(p["problems"], [])
         text = json.dumps(p, allow_nan=False)
         for name in ("Pilot_Example", "OtherPilot_2", "OtherPilot_3", "900000000003"):

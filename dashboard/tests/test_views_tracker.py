@@ -117,7 +117,9 @@ class SamplesKeepTheirModels(unittest.TestCase):
         # ...and, since stage CB1 (ruling U91, the lead's word of Dec 8), Combat's seven new keys, written out;
         # since stage CG1a (ruling U98), Cargo's three and Travel's one; since stage CG1b (U98, DK1), Cargo's
         # five, Travel's one and Selling's one; since T544 stage M, each Mining card's `modules`; since
-        # stage AC2b (ruling U125), Now's `health` and Idle's `fleet`; since stage AC2a (U125), Now's `crafts`.
+        # stage AC2b (ruling U125), Now's `health` and Idle's `fleet`; since stage AC2a (U125), Now's `crafts`; since
+        # stage K4 (plan T781 §4.7, KY-M10), the five activity views' keys beside each strip row and keyboard-only
+        # list (their `controls`' `where`, `what` and `status` stay hashed).
         want = {v: ["contract." + k for k in NEW_KEYS + TR2_KEYS]
                 + (["brief", "after", "after_more", "after_est_from", "tally.recent", "ship.fit",
                     "law.crime"] if v == "combat" else [])
@@ -128,6 +130,8 @@ class SamplesKeepTheirModels(unittest.TestCase):
         want["travel"] = ["stops_there", "goods_there"]
         want["selling"] = ["goods"]
         want["idle"] = ["last_known", "fleet"]          # plan T539 stage K2's closing state's block; AC2b's fleet
+        for v in ("travel", "mining", "salvage", "combat", "cargo"):
+            want[v] += ["controls.keys", "controls.extra", "controls.items.*.parts"]   # stage K4
         self.assertEqual(views_baseline.STRIP_TABLE, want)
         # The eleven views of fb13df4's plan.VIEWS (less "reference"), written out, so that a view a later
         # stage adds (TR2, AC3) changes nothing here (review T429 F3).

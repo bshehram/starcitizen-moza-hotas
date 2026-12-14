@@ -30,7 +30,9 @@ invented ones (`dashboard/data/design/keys/data.js`, T788: every name and key in
 - hostile shapes and a name with markup: no block, or the bad part left out, the view drawn, nothing as
   markup (KY-V28);
 - an item's inputs put in device order before they are cut to six: a controller press tenth in the payload
-  is drawn, a 70th (past the 64 looked at) is not (KY-V18; review T803 F4).
+  is drawn, a 70th (past the 64 looked at) is not (KY-V18; review T803 F4);
+- "+N more" counts `total` at most KEYS_MORE_MAX (9,999), as the keyboard-only list's: a `total` of 1e300
+  says a plain "+9983 more" under sixteen rows, never "+1e+300 more" (T821).
 
 A last test runs a real service (stage K4) on the band's log with the game's stream and an invented actions
 list in its data folder (test_page_keys.service_scene): its payload read over HTTP (`/api/state`,
@@ -719,6 +721,21 @@ class HandsInTheBrowser(unittest.TestCase):
         self.no_errors()
         self.assertEqual(self.page.js(PRESSES), [[["#i-pad", ["RB"]]] + [["#i-kb", ["K%d" % i]] for i in range(5)],
                                                 [["#i-kb", ["F%d" % i]] for i in range(6)]])
+
+    # --- KY-V18: "+N more" capped as the keyboard-only list's (KEYS_MORE_MAX, 9,999; T821): an absurd `total`
+    # prints a plain figure, never "+1e+300 more"
+    def test_an_absurd_total_says_a_plain_capped_more(self):
+        shape(self.page, "P-off", 3000)
+        for H, cap in ((dict(FOOT, total=1e300), 9999), (dict(FOOT, total=10000), 9999), (dict(FOOT, total=9999), 9999),
+                       (dict(FOOT, total=60), 60), (dict(FOOT, keys="none", total=1e300), 9999)):
+            with self.subTest(total=H["total"], keys=H["keys"]):
+                self.show("now", self.model("now"), H)
+                self.no_errors()
+                r = self.read()
+                self.assertFalse(r["cut"])
+                drawn = sum(len(g["rows"]) for g in r["groups"])
+                self.assertEqual(drawn, 16 if H["keys"] != "none" else 0)
+                self.assertEqual(r["more"], "+%d more in the rig reference" % (cap - drawn))
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
