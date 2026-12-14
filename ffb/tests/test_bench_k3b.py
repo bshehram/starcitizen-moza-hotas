@@ -101,8 +101,8 @@ class Capture(Tmp):
         self.assertEqual(code, bench.EXIT_OK, self.said)
         for step in ("periodic", "bursts", "response"):
             rows = r["steps"][step]["rows"]
-            # the plays of 13.4 and 13.10.4 (R71), and response's 22
-            self.assertEqual(len(rows), {"periodic": 11, "bursts": 15, "response": 22}[step])
+            # the plays of 13.4, 13.10.4 (R71) and 13.16.4 (RW8: 2 and 18), and response's 22
+            self.assertEqual(len(rows), {"periodic": 13, "bursts": 33, "response": 22}[step])
             for row in rows:
                 self.assertTrue(all(k in row for k in V3_KEYS), (step, sorted(row)))
                 length = row.get("duration_ms", bench.RESPONSE_MS)
@@ -371,7 +371,7 @@ class CarryOn(Tmp):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(p.stdout.strip().splitlines()[-4], "judge: ok")
         self.assertEqual(p.stdout.strip().splitlines()[-1], 'spring: found 10000, why ""')
-        self.assertEqual(len(p.stdout.strip().splitlines()), 11 + 15 + 1 + 3)
+        self.assertEqual(len(p.stdout.strip().splitlines()), 13 + 33 + 1 + 3)   # RW8: 2 + 18
         for s in ("periodic", "bursts"):                      # as K3's file: figures, no reads
             for row in r["steps"][s]["rows"]:
                 row.pop("trace")
@@ -410,7 +410,7 @@ class CarryOn(Tmp):
             return out
         with mock.patch.object(bench, "_play_proof", stricter):
             code, lines = self.judged(self.out)
-        self.assertEqual((code, lines[-4]), (bench.EXIT_FAIL, "judge: FAILED, 26 plays"))
+        self.assertEqual((code, lines[-4]), (bench.EXIT_FAIL, "judge: FAILED, 46 plays"))
 
     def test_R76_a_stick_not_back_still_ends_the_run_at_that_step(self):
         for steps, where in ((("periodic", "bursts"), "periodic"), (("response", "push"), "response")):

@@ -358,7 +358,8 @@ def service_periodics():
     (13.7, R62, R71): {name: (wave, axis, size %, period ms, length ms)}, each for its refresh's life
     (MAX_LIFE_MS); the axes and waves are 13.4's and 13.10.4's. Gunfire's two stages, boost's
     critical wave, the laser hum at the lever's rest and at FULL and the salvage beam's scraping and
-    structural rates are plays of their own."""
+    structural rates are plays of their own. Then 13.16.4's two (E7c, RW8): the tunnel's bed (x
+    sine, on thrust's slot in flight) and the ground rush (y square, on gunfire's)."""
     from . import effects as e
     life = limits.MAX_LIFE_MS
     return {"thrust": ("sine", "x", e.THRUST_PCT, e.THRUST_PERIOD_MS, life),
@@ -371,7 +372,9 @@ def service_periodics():
             "laser rest": ("sine", "x", e.LASER_PCT, e.LASER_PERIOD_MS[0], life),
             "laser full": ("sine", "x", e.LASER_PCT, e.LASER_PERIOD_MS[1], life),
             "beam scrape": ("sine", "x", e.BEAM_PCT, e.BEAM_PERIOD_MS["scrape"], life),
-            "beam field": ("sine", "x", e.BEAM_PCT, e.BEAM_PERIOD_MS["field"], life)}
+            "beam field": ("sine", "x", e.BEAM_PCT, e.BEAM_PERIOD_MS["field"], life),
+            "tunnel": ("sine", "x", e.TUNNEL_PCT, e.TUNNEL_PERIOD_MS, life),
+            "ground rush": ("square", "y", e.RUSH_PCT, e.RUSH_PERIOD_MS, life)}
 
 
 def service_periods():
@@ -382,8 +385,43 @@ def service_periods():
 def service_bursts():
     """The one-shots of plan 13.4 and 13.10.4 as effects.py defines them, read at the call (13.7,
     R62, R71): {name: (wave, axis, size %, period ms, length ms)}; the touchdown at its largest. The
-    axes and waves are 13.4's and 13.10.4's (`effects` checks the governor's own against them)."""
+    axes and waves are 13.4's and 13.10.4's (`effects` checks the governor's own against them).
+    Then every cue of 13.16.4 (E7c, RW8), from `effects.CUES` by its `why` and the touchdown's two
+    new shapes from `effects.TD_SHAPES` (`service_cues`)."""
     from . import effects as e
+    return dict(_service_bursts_13_4(e), **service_cues())
+
+
+def service_cues():
+    """Section 13.16.4's cues as effects.py defines them, read at the call, in its table's order:
+    {name: (wave, axis, size %, period ms, length ms)}; the tunnel's entry and exit, `proximity`
+    minor and major, `autopilot`, `shields` up and down, `master_mode` both ways, `power`, `air_edge`,
+    `liftoff`, `boost_ready`, `ping`, `switch` and `fuel`, and `touchdown` firm and hard (X6). An
+    effect whose two `why`s share one shape (`switch`: lights and night vision; `fuel`: a quarter
+    and a tenth) is one play under the effect's name; should they differ, each is a play of its own
+    under its `why`."""
+    from . import effects as e
+
+    def cue(why):
+        _effect, _priority, axis, wave, period, length = e.CUES[why]
+        return (wave, axis, e.CUE_PCT, period, length)
+    out = {why: cue(why) for why in ("tunnel entry", "tunnel exit", "proximity", "proximity major",
+                                     "autopilot", "shields up", "shields down", "to nav", "to scm",
+                                     "power on", "air edge", "liftoff", "boost ready", "ping")}
+    for name, pair in (("switch", ("lights", "night vision")),
+                       ("fuel", ("fuel quarter", "fuel tenth"))):
+        if cue(pair[0]) == cue(pair[1]):
+            out[name] = cue(pair[0])
+        else:
+            out.update({why: cue(why) for why in pair})
+    for why in ("touchdown firm", "touchdown hard"):
+        _from, period, length, _why = next(s for s in e.TD_SHAPES if s[3] == why)
+        out[why] = ("square", "y", e.TD_PCT[1], period, length)
+    return out
+
+
+def _service_bursts_13_4(e):
+    """The one-shots of 13.4 and 13.10.4 (`service_bursts`' first part)."""
     return {"boost kick": ("square", "y", e.KICK_PCT, e.KICK_PERIOD_MS, e.KICK_MS),
             "hit": ("square", "x", e.HIT_PCT, e.HIT_PERIOD_MS, e.HIT_MS),
             "countermeasure": ("square", "y", e.CM_PCT, e.CM_PERIOD_MS, e.CM_MS),
@@ -2627,7 +2665,12 @@ EFFECTS_FLYING = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True,
                       radar_altitude_m=500.0, g_force=1.0, g_limit=9.0, decoys=24, noise=12,
                       atmospheric_density=0.0, warn_hit="NOMINAL", warn_misl="NOMINAL",
                       power_engines=True, power_weapons=True, weapons_ready=True, master="SCM",
-                      jump=False)
+                      jump=False,
+                      # plan 13.16.6's fields: ESP and G-safe on, every system powered, the lights
+                      # and night vision off, the boost full, the hydrogen at 0.9
+                      esp=True, g_safe=True, warn_prox="NOMINAL", warn_shld="NOMINAL",
+                      power_powerplants=True, power_shields=True, power_sensors=True,
+                      lights_on=False, lamp=False, boost_reserves=1.0, fuel_hydrogen=0.9)
 # What plan 13.4 and 13.10.4 ask of each play, by its `why` word: (effect, slot, axis, wave, period
 # ms, length ms or None for a continuous effect refreshed for MAX_LIFE_MS, size rule). Size rules:
 # "fixed" EFFECTS_SIZE; "follows" at most EFFECTS_SIZE and reaching it within EFFECTS_FOLLOW_TOL
@@ -2666,13 +2709,49 @@ EFFECT_SPEC = {
     "beam scrape": ("beam", 19, "x", "sine", 35, None, "fixed"),
     "beam field": ("beam", 19, "x", "sine", 90, None, "fixed"),
     "tractor throw": ("tractor", 23, "x", "square", 80, 160, "fixed"),
+    # plan 13.16.4 (stage E7c, RW8): the cues on the one cue slot 24, the tunnel's bed on thrust's
+    # slot 9 (its size follows the tunnel's own filtered G), the ground rush on gunfire's slot 12,
+    # and the touchdown's firm and hard shapes (X6). The ping is the lead's sine 200 ms x 400 ms
+    # (Dec 13, about 7:10 PM, kept in effects.py); 13.16.4's row #31 still says 120 ms x 120 ms.
+    "tunnel entry": ("tunnel", 24, "y", "square", 120, 240, "fixed"),
+    "tunnel": ("tunnel", 9, "x", "sine", 65, None, "follows"),
+    "tunnel exit": ("tunnel", 24, "y", "square", 150, 150, "fixed"),
+    "proximity": ("proximity", 24, "x", "sine", 30, 30, "fixed"),
+    "proximity major": ("proximity", 24, "x", "square", 25, 50, "fixed"),
+    "ground rush": ("ground_rush", 12, "y", "square", 35, None, "fixed"),
+    "autopilot": ("autopilot", 24, "y", "sine", 80, 240, "fixed"),
+    "shields up": ("shields", 24, "x", "sine", 25, 100, "fixed"),
+    "shields down": ("shields", 24, "x", "square", 80, 240, "fixed"),
+    "to nav": ("master_mode", 24, "y", "sine", 60, 180, "fixed"),
+    "to scm": ("master_mode", 24, "y", "square", 25, 100, "fixed"),
+    "power on": ("power", 24, "y", "sine", 150, 450, "fixed"),
+    "air edge": ("air_edge", 24, "x", "sine", 45, 90, "fixed"),
+    "liftoff": ("liftoff", 24, "y", "sine", 80, 80, "fixed"),
+    "boost ready": ("boost_ready", 24, "y", "sine", 20, 40, "fixed"),
+    "ping": ("ping", 24, "x", "sine", 200, 400, "fixed"),
+    "lights": ("switch", 24, "y", "sine", 20, 20, "fixed"),
+    "night vision": ("switch", 24, "y", "sine", 20, 20, "fixed"),
+    "fuel quarter": ("fuel", 24, "y", "square", 200, 400, "fixed"),
+    "fuel tenth": ("fuel", 24, "y", "square", 200, 400, "fixed"),
+    "touchdown firm": ("touchdown", 4, "y", "square", 80, 160, "fixed"),
+    "touchdown hard": ("touchdown", 4, "y", "square", 100, 300, "fixed"),
 }
+CUE_SLOT = 24           # the one cue slot (13.16.5): never two of its sends live at once
 # One scene: `on` the settings' effects switched on; `length` s; `values(t)` the Inputs that differ
 # from EFFECTS_FLYING at scene time t; `presses` ((device, button, down s, up s), ...); `knob` the
 # held detent (17 guns ... 21 salvage); `flaps` the FLAPS lever (0 to 1); `expect` the `why` words
 # that must play (an alone scene plays nothing else); `rule` a stack's own check (EFFECTS_RULES).
 EffectsScene = namedtuple("EffectsScene", "name on length values presses knob flaps expect rule",
                           defaults=((), 17, 0.0, (), None))
+# The made flights of 13.16's scenes (scene times, s). Their thresholds are effects.py's, read by
+# name at the call (`_made`), so a tuned threshold moves the scene with it.
+TUNNEL_SPEED = 166.2            # the speed frozen in a made tunnel, m/s
+TUNNEL_OPEN_G = 203.94          # the opening reading (13.16.2's), or just over TUNNEL_G if that is more
+TUNNEL_G_RUN = (0.0, 25.0, 60.0, 25.0, 0.0)    # the alone tunnel's G over TUNNEL_G_S (the brief's)
+TUNNEL_G_S = 10.0
+TUNNEL_STACK_S = 2.0            # the stack's tunnel: open this long at G 20, then the speed moves
+RUSH_DIVE_SHARE = 0.6           # the made descent: this share of its height's time, then level
+CUE_STACK_AT = 1.2              # the stack's master_mode cue (to SCM) over boost and the spring
 
 
 def effects_spring():
@@ -2745,6 +2824,51 @@ def effects_scenes():
         EffectsScene("tractor", ("tractor",), 1.2, rest, presses=(("ab6", 2, 0.7, 0.8),), knob=21,
                      expect=("tractor throw",)),
     ]
+    from . import effects as e
+    fuel0 = e.FUEL_MARKS[0][0] + 0.01                # just over a quarter, falling to a tenth ...
+    fuel_rate = e.FUEL_MARKS[0][0] - e.FUEL_MARKS[1][0]     # ... a second later (0.0075 a tick)
+    firm, hard = (next(s[0] for s in e.TD_SHAPES if s[3] == w)
+                  for w in ("touchdown firm", "touchdown hard"))
+    cues = [           # plan 13.16.4's thirteen alone (E7c, RW8), and the touchdown's two shapes
+        EffectsScene("tunnel", ("tunnel",), _tunnel_times(False)[1] + 0.5, _tunnel_alone,
+                     expect=("tunnel entry", "tunnel", "tunnel exit")),
+        EffectsScene("proximity", ("proximity",), 1.8,
+                     lambda t: {"warn_prox": "MINOR_ON" if s0 <= t < 1.2 else "MAJOR_ON"
+                                if 1.2 <= t < 1.5 else "NOMINAL"},
+                     expect=("proximity", "proximity major")),
+        EffectsScene("ground_rush", ("ground_rush",), _rush_times()[3] + 0.4, _descent,
+                     expect=("ground rush",)),
+        EffectsScene("autopilot", ("autopilot",), 1.4,
+                     lambda t: {"esp": t < 0.8, "g_safe": t < 0.8}, expect=("autopilot",)),
+        EffectsScene("shields", ("shields",), 1.9,
+                     lambda t: {"warn_shld": "NOMINAL" if s0 <= t < 1.2 else "MAJOR_ON"},
+                     expect=("shields up", "shields down")),
+        EffectsScene("master_mode", ("master_mode",), 2.2,
+                     lambda t: {"master": "NAV" if s0 <= t < 1.7 else "SCM"},
+                     expect=("to nav", "to scm")),
+        EffectsScene("power", ("power",), 1.4, lambda t: {"power_powerplants": t >= s0 - 1e-9},
+                     expect=("power on",)),
+        EffectsScene("air_edge", ("air_edge",), 1.2,
+                     lambda t: {"atmospheric_density": _after(t, 2.5 * e.AIR_STEP, 0.0)},
+                     expect=("air edge",)),
+        EffectsScene("liftoff", ("liftoff",), 1.2, lambda t: {"landed": t < s0 - 1e-9},
+                     expect=("liftoff",)),
+        EffectsScene("boost_ready", ("boost_ready",), 1.2,
+                     lambda t: {"boost_reserves": _after(t, 1.0, e.BOOST_ARM_BELOW / 2.0)},
+                     expect=("boost ready",)),
+        EffectsScene("ping", ("ping",), 1.6, lambda t: {}, presses=(("ab6", e.PING, 0.7, 0.8),),
+                     expect=("ping",)),
+        EffectsScene("switch", ("switch",), 1.2,
+                     lambda t: {"lights_on": t >= s0 - 1e-9, "lamp": t >= 0.9},
+                     expect=("lights", "night vision")),
+        EffectsScene("fuel", ("fuel",), 2.4,
+                     lambda t: {"fuel_hydrogen": max(0.0, fuel0 - fuel_rate * max(0.0, t - s0))},
+                     expect=("fuel quarter", "fuel tenth")),
+        EffectsScene("touchdown firm", ("touchdown",), 2.0, _touchdown((firm + hard) / 2.0),
+                     expect=("touchdown firm",)),
+        EffectsScene("touchdown hard", ("touchdown",), 2.0, _touchdown(hard + 1.0),
+                     expect=("touchdown hard",)),
+    ]
     stacks = [
         EffectsScene("stack boost gunfire", ("boost", "gunfire"), 1.8,
                      lambda t: {"boost_engaged": True}, presses=(("ab6", 1, s0, 1.3),),
@@ -2763,17 +2887,117 @@ def effects_scenes():
                      lambda t: {"g_force": 14.0, "speed_mps": 0.0},
                      presses=(("ab6", 1, s0, 0.7), ("ab6", 12, 2.0, 2.1)), knob=20, flaps=1.0,
                      rule="zap over hums"),
+        # plan 13.16's three (E7c): 13.16.5's example at bench size (the cue to SCM over boost's
+        # bed and the y spring); the ground rush taking slot 12 from a live gunfire and giving it
+        # back; a tunnel opening over a live thrust and closing (silently: under 20 s)
+        EffectsScene("stack cue boost spring", ("stiffness", "boost", "master_mode"), 1.8,
+                     lambda t: {"boost_engaged": True, "g_force": 14.0,
+                                "master": "NAV" if t < CUE_STACK_AT - 1e-9 else "SCM"},
+                     rule="cue over spring and bed"),
+        EffectsScene("stack rush gunfire", ("gunfire", "ground_rush"), _rush_times()[3] + 0.5,
+                     _descent, presses=(("ab6", 1, s0, 60.0),), rule="rush over cadence"),
+        EffectsScene("stack tunnel thrust", ("thrust", "tunnel"), _tunnel_times(True)[1] + 0.5,
+                     _tunnel_stack, rule="tunnel over thrust"),
     ]
-    return alone + stacks
+    return alone + cues + stacks
+
+
+def _touchdown(sink):
+    """Gear down, 3 m up (armed, over the rest height + 1 m), down at `sink` m/s from
+    EFFECTS_START_S to the rest height, landed 0.2 s after arriving (13.4 #10, 13.16.4's three
+    shapes by the sink rate, X6)."""
+    def values(t):
+        alt = max(EFFECTS_REST_M, 3.0 - sink * max(0.0, t - EFFECTS_START_S))
+        arrive = EFFECTS_START_S + (3.0 - EFFECTS_REST_M) / sink
+        return {"gear": "DEPLOYED", "radar_altitude_m": alt, "landed": t >= arrive + 0.2,
+                "vertical_speed_mps": -sink if EFFECTS_START_S <= t < arrive else 0.0}
+    return values
 
 
 def _touchdown_values(t):
-    """Gear down, 3 m up (armed, over the rest height + 1 m), down at 1.5 m/s from EFFECTS_START_S to
-    the rest height, landed 0.2 s after arriving: a soft touchdown (13.4 #10, 13.16.4)."""
-    alt = max(EFFECTS_REST_M, 3.0 - 1.5 * max(0.0, t - EFFECTS_START_S))
-    arrive = EFFECTS_START_S + (3.0 - EFFECTS_REST_M) / 1.5
-    return {"gear": "DEPLOYED", "radar_altitude_m": alt, "landed": t >= arrive + 0.2,
-            "vertical_speed_mps": -1.5 if EFFECTS_START_S <= t < arrive else 0.0}
+    """A soft touchdown at 1.5 m/s (13.4 #10; 13.16.4's shape under 2 m/s)."""
+    return _touchdown(1.5)(t)
+
+
+def _tunnel_times(stack):
+    """(the time the made tunnel's speed moves, the time it closes: the TUNNEL_MOVED_N-th moved
+    snapshot), s. The alone tunnel stays open past TUNNEL_EXIT_AFTER_S (so it closes with the exit
+    thump: a tunnel of TUNNEL_G_S closes silently, 13.16.4 #21); the stack's after TUNNEL_STACK_S."""
+    from . import effects as e
+    move = EFFECTS_START_S + (TUNNEL_STACK_S if stack else e.TUNNEL_EXIT_AFTER_S + 0.2)
+    return move, move + (e.TUNNEL_MOVED_N - 1) * limits.TICK_S
+
+
+def _tunnel_opening_g():
+    from . import effects as e
+    return max(TUNNEL_OPEN_G, e.TUNNEL_G + 1.0)
+
+
+def _tunnel_g_run(age):
+    """The alone tunnel's G `age` s after its opening: TUNNEL_G_RUN in straight lines over
+    TUNNEL_G_S (its peak raised to a third over TUNNEL_G_FULL should that be more, so that the bed
+    reaches its full size), then 0."""
+    from . import effects as e
+    top = max(TUNNEL_G_RUN)
+    run = [g * max(top, e.TUNNEL_G_FULL * 4.0 / 3.0) / top for g in TUNNEL_G_RUN]
+    if age >= TUNNEL_G_S:
+        return 0.0
+    step = TUNNEL_G_S / (len(run) - 1)
+    i = min(int(age // step), len(run) - 2)
+    return run[i] + (run[i + 1] - run[i]) * (age - i * step) / step
+
+
+def _tunnel_made(t, stack):
+    """A made tunnel in NAV at TUNNEL_SPEED: G 1 (the stack: 9, thrust at its full load) before
+    EFFECTS_START_S, the opening reading on that snapshot, then the alone tunnel's G run (the stack:
+    G 20); from its move the speed is 10 x TUNNEL_MOVED_MPS faster (the stack: G 30, as RW10's)."""
+    from . import effects as e
+    s0, (move, _close) = EFFECTS_START_S, _tunnel_times(stack)
+    v = {"master": "NAV", "speed_mps": TUNNEL_SPEED}
+    if t < s0 - 1e-9:
+        v["g_force"] = 9.0 if stack else 1.0
+    elif t < s0 + limits.TICK_S / 2.0:
+        v["g_force"] = _tunnel_opening_g()
+    elif t < move - 1e-9:
+        v["g_force"] = 20.0 if stack else _tunnel_g_run(t - s0)
+    else:
+        v.update(speed_mps=TUNNEL_SPEED + 10.0 * e.TUNNEL_MOVED_MPS,
+                 g_force=30.0 if stack else 0.0)
+    return v
+
+
+def _tunnel_alone(t):
+    return _tunnel_made(t, False)
+
+
+def _tunnel_stack(t):
+    return _tunnel_made(t, True)
+
+
+def _rush_times():
+    """The made descent (13.16.4 #23): (its sink, m/s: twice RUSH_SINK_ON; its height at the start,
+    m: 1.25 x RUSH_TIME_ON_S of that sink; the time the alarm comes on, s: the height then is
+    RUSH_TIME_ON_S of the sink; the time it clears: the level-off, RUSH_DIVE_SHARE of the height's
+    time after EFFECTS_START_S, + RUSH_CLEAR_S)."""
+    from . import effects as e
+    sink = 2.0 * e.RUSH_SINK_ON
+    alt0 = 1.25 * e.RUSH_TIME_ON_S * sink
+    s0 = EFFECTS_START_S
+    return sink, alt0, s0 + alt0 / sink - e.RUSH_TIME_ON_S, \
+        s0 + RUSH_DIVE_SHARE * alt0 / sink + e.RUSH_CLEAR_S
+
+
+def _descent(t):
+    """The made descent's radar altitude and vertical speed at `t` (`_rush_times`): level before
+    EFFECTS_START_S, sinking until the level-off, level again after (the sink 0, under RUSH_SINK_OFF)."""
+    from . import effects as e
+    sink, alt0, _on, clear = _rush_times()
+    s0, level = EFFECTS_START_S, clear - e.RUSH_CLEAR_S
+    if t < s0 - 1e-9:
+        return {"radar_altitude_m": alt0, "vertical_speed_mps": 0.0}
+    if t < level - 1e-9:
+        return {"radar_altitude_m": alt0 - sink * (t - s0), "vertical_speed_mps": -sink}
+    return {"radar_altitude_m": alt0 - sink * (level - s0), "vertical_speed_mps": 0.0}
 
 
 def _effects_rig(scene, t):
@@ -2825,7 +3049,10 @@ class EffectsBase:
         self.bench.close()
 
     def clock(self):
-        return self.now
+        """The governor's clock: the scene's time on the bench's clock (s from its start), the frame
+        of the Inputs' own `t`. effects.py meets the two in the cue chooser's `cue_busy` and the
+        ping's gap (13.16.5 rule 6), so they must share one frame (E7c)."""
+        return self.now - self.t0
 
     def _ms(self, t):
         return round((t - self.t0) * 1000.0, 1)
@@ -3040,22 +3267,113 @@ def _rule_spring_bed(log, name):
     return []
 
 
+def _rule_cue(log, name):
+    """13.16.5's example at bench size: the y spring and boost's bed live, then the cue to SCM: the
+    spring lowered (or stopped) and boost stopped before it in its tick, both sent again within
+    EFFECTS_BACK_MS of its end."""
+    out = _effects_order(log, "to scm", (STIFF["y"], 1), (STIFF["y"], 1), name)
+    at = [r[0] for r in log if r[1] == "periodic" and r[9] == "to scm"]
+    before = [r for r in log if r[0] < at[0] - TICK_MS_SLACK] if at else log   # before its tick
+    for why, slot in (("g_force", STIFF["y"]), ("boost", 1)):
+        if not _sends(before, why, slot):
+            out.append("%s: %s was not live on slot %s before the cue" % (name, why, slot))
+    return out
+
+
+def _rule_rush(log, name):
+    """13.16.4 #23 with X2: gunfire live on slot 12, the ground rush on slot 12 within
+    EFFECTS_BACK_MS of the made descent's alarm, no gunfire on it until the alarm clears, then
+    gunfire back on it within EFFECTS_BACK_MS of the clear and no ground rush after."""
+    _sink, _alt0, on, clear = _rush_times()
+    on, clear = on * 1000.0, clear * 1000.0
+    gun = [r for r in _sends(log, slot=12) if r[9] in ("gunfire", "gunfire 2")]
+    rush = _sends(log, "ground rush", 12)
+    out = []
+    if not [r for r in gun if r[0] < on - TICK_MS_SLACK]:
+        out.append("%s: gunfire was not live on slot 12 before the alarm" % name)
+    if not rush or not on - TICK_MS_SLACK <= rush[0][0] <= on + EFFECTS_BACK_MS:
+        out.append("%s: the ground rush did not take slot 12 within %d ms of the alarm at %s ms (%s)"
+                   % (name, EFFECTS_BACK_MS, _r(on, 1),
+                      "at %s ms" % rush[0][0] if rush else "never"))
+    held = [r for r in gun if rush and rush[0][0] - TICK_MS_SLACK <= r[0] < clear - TICK_MS_SLACK]
+    if held:
+        out.append("%s: gunfire sent on slot 12 while the alarm held it (at %s ms)" % (name,
+                                                                                    held[0][0]))
+    late = [r for r in rush if r[0] > clear + TICK_MS_SLACK]
+    if late:
+        out.append("%s: the ground rush sent after the alarm cleared (at %s ms)" % (name, late[0][0]))
+    back = [r for r in gun if r[0] >= clear - TICK_MS_SLACK]
+    if not back or back[0][0] > clear + EFFECTS_BACK_MS:
+        out.append("%s: gunfire not back on slot 12 within %d ms of the alarm's clear at %s ms (%s)"
+                   % (name, EFFECTS_BACK_MS, _r(clear, 1),
+                      "at %s ms" % back[0][0] if back else "never"))
+    return out
+
+
+def _rule_tunnel(log, name):
+    """RW3 and RW10 on the bench: thrust live on slot 9; at the opening the entry cue and slot 9
+    stopped; no thrust inside; the bed on slot 9 from TUNNEL_ARM_S after the opening; at the close
+    (silent, under TUNNEL_EXIT_AFTER_S) no bed after it and thrust back within EFFECTS_BACK_MS."""
+    from . import effects as e
+    s0, close = EFFECTS_START_S * 1000.0, _tunnel_times(True)[1] * 1000.0
+    win = EFFECTS_BACK_MS
+    thrust, bed, entry = _sends(log, "thrust", 9), _sends(log, "tunnel", 9), _sends(log,
+                                                                                    "tunnel entry")
+    out = []
+    if not [r for r in thrust if r[0] < s0 - TICK_MS_SLACK]:
+        out.append("%s: thrust was not live on slot 9 before the tunnel" % name)
+    if not entry or not s0 - TICK_MS_SLACK <= entry[0][0] <= s0 + win:
+        out.append("%s: the tunnel entry did not play within %d ms of the opening" % (name, win))
+    if not [r for r in log if r[1] == "stop" and r[2] == 9 and s0 - TICK_MS_SLACK <= r[0] <= s0 + win]:
+        out.append("%s: slot 9 was not stopped at the opening" % name)
+    inside = [r for r in thrust if s0 - TICK_MS_SLACK <= r[0] < close - TICK_MS_SLACK]
+    if inside:
+        out.append("%s: thrust sent inside the tunnel (at %s ms)" % (name, inside[0][0]))
+    arm = s0 + e.TUNNEL_ARM_S * 1000.0
+    if not bed or not arm - TICK_MS_SLACK <= bed[0][0] <= arm + win:
+        out.append("%s: the bed did not start within %d ms of %s ms (%s)" % (
+            name, win, _r(arm, 1), "at %s ms" % bed[0][0] if bed else "never"))
+    if [r for r in bed if r[0] > close + TICK_MS_SLACK]:
+        out.append("%s: the bed sent after the close" % name)
+    if _sends(log, "tunnel exit"):
+        out.append("%s: a tunnel exit after %s s open" % (name, TUNNEL_STACK_S))
+    back = [r for r in thrust if r[0] >= close - TICK_MS_SLACK]
+    if not back or back[0][0] > close + win:
+        out.append("%s: thrust not back on slot 9 within %d ms of the close at %s ms (%s)" % (
+            name, win, _r(close, 1), "at %s ms" % back[0][0] if back else "never"))
+    return out
+
+
 EFFECTS_RULES = {"cadence over bed": _rule_cadence_over_bed,
                  "kick over spring and cadence": _rule_kick,
                  "hit over beds": _beds_and_event("hit", (9, 6)),
                  "zap over hums": _beds_and_event("module", (18, 9)),
-                 "bed under spring": _rule_spring_bed}
+                 "bed under spring": _rule_spring_bed,
+                 "cue over spring and bed": _rule_cue,
+                 "rush over cadence": _rule_rush,
+                 "tunnel over thrust": _rule_tunnel}
+
+
+def _cue_overlaps(log):
+    """13.16.5: slot 24 never live twice at once: a send on CUE_SLOT that starts before the one
+    before it has run its length."""
+    cues = [r for r in log if r[1] == "periodic" and r[2] == CUE_SLOT]
+    return ["%s at %s ms started inside %s (%s ms for %s ms) on slot %d" % (b[9], b[0], a[9], a[0],
+                                                                          a[6], CUE_SLOT)
+            for a, b in zip(cues, cues[1:]) if b[0] < a[0] + a[6] - 1e-6]
 
 
 def effects_check(scene, log):
     """The failure words of one scene's command log (plan 13.7): every send as EFFECT_SPEC (in a
-    stack, no size over EFFECTS_SIZE), and the alone scene's plays or the stack's rule."""
+    stack, no size over EFFECTS_SIZE), the alone scene's plays or the stack's rule, and (13.16.5)
+    no two cues live at once on slot 24."""
     if scene.rule is None:
-        return list(dict.fromkeys(_effects_alone(scene, log)))      # each word once
+        return list(dict.fromkeys(_effects_alone(scene, log) + _cue_overlaps(log)))   # each once
     out = []
     for row in _sends(log):
         out += _send_words(row, False)
-    return list(dict.fromkeys(out + EFFECTS_RULES[scene.rule](log, scene.name)))
+    return list(dict.fromkeys(out + EFFECTS_RULES[scene.rule](log, scene.name)
+                              + _cue_overlaps(log)))
 
 
 # -- the children --------------------------------------------------------------------------------

@@ -32,8 +32,9 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   7:56 PM (ten steps `ok`, `second` failed: a second program could open the base, which led to the
   hold below); K5 at 8:20 PM, exit 0: the real governor at a bench cap of 7.5 % and master 10
   played the 14 flight effects and the 6 mining and salvage effects alone and five stacks, every
-  scene ok. **Not benched:** the ping and the twelve other effects of §13.16 (not in K5's scenes;
-  stage E7c adds them), and nothing at 70 %: the bench stays at 7.5 % hands off.
+  scene ok. **Not benched on the base yet:** the ping and the twelve other effects of §13.16 (not in
+  K5's scenes; since Dec 13, 9:29 PM the bench's lists and `effects` script hold them, T754, and the
+  rig run is left), and nothing at 70 %: the bench stays at 7.5 % hands off.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33.** Benched is not flown, and
@@ -160,9 +161,8 @@ personal is written in any of them.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82, the user's
    question).
 3. **The hold:** reviewed (T748), passed and fixed; HOLD-B and K3c to come; whether a reader's close beside a playing sender cuts its effects (T748's F4) is not shown.
-4. **E7c:** `flight.py` judges the thirteen of §13.16 (built Dec 13, T751: 18 cue kinds, the tunnel
-   bed and ground rush, dropped cues counted apart). Left: the bench's `periodic`, `bursts` and
-   `effects` lists for them, after HOLD-B; then the lead runs K5 and K6 again.
+4. **E7c:** `flight.py` judges the thirteen of §13.16 (T751), and the bench's `periodic`, `bursts`
+   and `effects` lists hold them (T754). Left: K5 and K6 on the rig, after tuning round 0 (T755).
 5. **`install` reads nothing back after `/Create`** and has no fallback when the scheduler refuses
    (T1's note). Since Dec 13, 9:10 PM, `status` with no service running also prints whether the
    logon task is installed (`service.task_word`: installed, not installed, or not known when the

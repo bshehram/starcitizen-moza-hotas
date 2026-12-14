@@ -40,11 +40,12 @@ class Step(Tmp):
         self.assertEqual(list(rows), [s.name for s in bench.effects_scenes()])
         for s in ALONE:
             self.assertEqual(set(rows[s.name]["plays"]), set(s.expect), s.name)
-        self.assertEqual(len(STACKS), 5)            # 13.7's four and 13.10.7's fifth (K6)
+        self.assertEqual(len(STACKS), 8)            # 13.7's four, 13.10.7's fifth (K6), 13.16's three
         self.assertEqual(STACKS[0].on, ("boost", "gunfire"))
         for row in step["rows"]:
             self.assertTrue(row["back"]["back"])
             self.assertLessEqual(max(row["stick_pct"].values()), 3.0)
+            self.assertEqual(bench._cue_overlaps(row["log"]), [], row["name"])
 
     def test_R63_effects_follows_response_and_carries_on(self):
         self.assertEqual(bench.STEPS[bench.STEPS.index("response") + 1], "effects")
@@ -66,7 +67,8 @@ class Step(Tmp):
             self.assertLessEqual(max(c.sums.values()), 7.5 + 1e-9, c)
         r = self.result()["steps"]["effects"]["rows"]
         for row in r:
-            if row["name"] in [s.name for s in ALONE] and row["name"] not in ("thrust", "buffet"):
+            if row["name"] in [s.name for s in ALONE] and row["name"] not in ("thrust", "buffet",
+                                                                               "tunnel"):
                 sizes = {x[4] for x in row["log"] if x[1] == "periodic"}
                 self.assertTrue(sizes <= {7.0}, (row["name"], sizes))
 
@@ -262,11 +264,16 @@ class MiningAndSalvage(Tmp):
                 "module": ("square", "x", 70.0, 30, 90), "tool mode": ("square", "y", 70.0, 40, 40),
                 "jettison": ("square", "y", 70.0, 100, 200),
                 "tractor throw": ("square", "x", 70.0, 80, 160)}
+        # at test_10's gap two of 13.16.4's cues do not show on the fake (test_10 says why)
+        short = {0.022: ["the air edge burst does not show in the torque reading",
+                         "the switch burst does not show in the torque reading"]}
         for read_s in (0.0, 0.0177, 0.022):       # every read, the base's gap, test_10's gap
             self.record("bench-g.json", PASSED)
             b = self.bench(read_s=read_s)
-            self.assertEqual(b.run(("periodic", "bursts")), bench.EXIT_OK, (read_s, self.said))
+            b.run(("periodic", "bursts"))
             r = self.result()["steps"]
+            self.assertEqual(r["periodic"]["failed"] + r["bursts"]["failed"],
+                             short.get(read_s, []), (read_s, self.said))
             rows = {x["name"]: x for s in ("periodic", "bursts") for x in r[s]["rows"]}
             self.assertEqual({k: (rows[k]["wave"], rows[k]["axis"], rows[k]["size"],
                                   rows[k]["period_ms"], rows[k]["duration_ms"]) for k in want}, want)
@@ -307,6 +314,249 @@ class MiningAndSalvage(Tmp):
         self.assertTrue(all(c.args[3] <= 7.5 + 1e-9 for c in sent), sent)
         self.assertTrue(any(w.startswith("effects, laser:") for w in self.failed(r)),
                         self.failed(r))
+
+
+CUE_SCENES = ("tunnel", "proximity", "ground_rush", "autopilot", "shields", "master_mode", "power",
+              "air_edge", "liftoff", "boost_ready", "ping", "switch", "fuel", "touchdown firm",
+              "touchdown hard")
+NEW_STACKS = ("stack cue boost spring", "stack rush gunfire", "stack tunnel thrust")
+
+
+def cue_shape(why):
+    """A cue's (wave, axis, size, period, length) as effects.py defines it, read by name."""
+    _effect, _priority, axis, wave, period, length = effects.CUES[why]
+    return (wave, axis, effects.CUE_PCT, period, length)
+
+
+class WiderSet(Tmp):
+    """RW8 (plan 13.16.7), the bench's part (stage E7c): `periodic` and `bursts` play each of
+    13.16.4 at its bench size, and `effects` fires each of the thirteen alone and in 13.16's three
+    stacks through the real governor at a cap of 7.5 and master 10, failing when one's slot, axis or
+    period is changed in effects.py, when the ground rush leaves slot 12 and when two cues overlap on
+    slot 24. Every shape here is read from effects.py by name."""
+    run_effects, failed = Step.run_effects, Step.failed
+
+    def test_RW8_the_thirteen_alone_and_three_stacks_pass(self):
+        names = [s.name for s in bench.effects_scenes()]
+        self.assertEqual(names[20:35], list(CUE_SCENES))      # after 13.4's 14 and 13.10.4's 6
+        self.assertEqual(tuple(s.name for s in STACKS[5:]), NEW_STACKS)
+        code, r = self.run_effects()
+        self.assertEqual(code, bench.EXIT_OK, self.failed(r))
+        rows = {row["name"]: row for row in r["steps"]["effects"]["rows"]}
+        for name in CUE_SCENES:
+            self.assertEqual(set(rows[name]["plays"]), set(scene(name).expect), name)
+        for why, n in (("tunnel entry", 1), ("tunnel exit", 1)):
+            self.assertEqual(rows["tunnel"]["plays"][why], n)
+        bed = [x for x in rows["tunnel"]["log"] if x[1] == "periodic" and x[9] == "tunnel"]
+        self.assertEqual({(x[2], x[3], x[5], x[7]) for x in bed},
+                         {(effects.SLOT["thrust"], "x", effects.TUNNEL_PERIOD_MS, "sine")})
+        self.assertEqual(max(x[4] for x in bed), 7.0)     # the made G passes TUNNEL_G_FULL
+        exit_ = [x for x in rows["tunnel"]["log"] if x[1] == "periodic" and x[9] == "tunnel exit"]
+        self.assertGreaterEqual(exit_[0][0], (bench.EFFECTS_START_S
+                                              + effects.TUNNEL_EXIT_AFTER_S) * 1000.0)
+        rush = [x for x in rows["ground_rush"]["log"] if x[1] == "periodic"]
+        self.assertEqual({(x[2], x[3], x[4], x[5], x[7]) for x in rush},
+                         {(effects.SLOT["gunfire"], "y", 7.0, effects.RUSH_PERIOD_MS, "square")})
+        for name in CUE_SCENES[3:13]:                 # every cue at 7.0 on slot 24, its own shape
+            for x in [x for x in rows[name]["log"] if x[1] == "periodic"]:
+                self.assertEqual((x[2], x[4]), (effects.CUE_SLOT, 7.0), (name, x))
+                self.assertEqual((x[7], x[3], x[5], x[6]),
+                                 tuple(cue_shape(x[9])[i] for i in (0, 1, 3, 4)), (name, x))
+        for name in NEW_STACKS:
+            self.assertEqual(rows[name]["failed"], [], name)
+        self.assertEqual(rows["stack rush gunfire"]["plays"].keys(), {"gunfire", "ground rush"})
+        sent = [c for c in self.calls() if c.method == "periodic" and c.outcome == "ok"]
+        self.assertTrue(all(c.args[3] <= 7.5 for c in sent))
+
+    def test_RW8_periodic_and_bursts_play_the_thirteen_at_their_bench_size(self):
+        e = effects
+        firm, hard = ({s[3]: s for s in e.TD_SHAPES}[w] for w in ("touchdown firm",
+                                                                  "touchdown hard"))
+        want = {"tunnel": ("sine", "x", e.TUNNEL_PCT, e.TUNNEL_PERIOD_MS, 500),
+                "ground rush": ("square", "y", e.RUSH_PCT, e.RUSH_PERIOD_MS, 500),
+                "switch": cue_shape("lights"), "fuel": cue_shape("fuel quarter"),
+                "touchdown firm": ("square", "y", e.TD_PCT[1], firm[1], firm[2]),
+                "touchdown hard": ("square", "y", e.TD_PCT[1], hard[1], hard[2])}
+        want.update({w: cue_shape(w) for w in (
+            "tunnel entry", "tunnel exit", "proximity", "proximity major", "autopilot", "shields up",
+            "shields down", "to nav", "to scm", "power on", "air edge", "liftoff", "boost ready",
+            "ping")})
+        self.assertEqual(len(want), 20)
+        self.assertEqual(list(bench.service_cues()), [              # 13.16.4's table's order
+            "tunnel entry", "tunnel exit", "proximity", "proximity major", "autopilot",
+            "shields up", "shields down", "to nav", "to scm", "power on", "air edge", "liftoff",
+            "boost ready", "ping", "switch", "fuel", "touchdown firm", "touchdown hard"])
+        for read_s in (0.0, 0.0177):              # every read, and the real base's gap
+            self.record("bench-g.json", PASSED)
+            b = self.bench(read_s=read_s)
+            self.assertEqual(b.run(("periodic", "bursts")), bench.EXIT_OK, (read_s, self.said))
+            r = self.result()["steps"]
+            rows = {x["name"]: x for s in ("periodic", "bursts") for x in r[s]["rows"]}
+            self.assertEqual({k: (rows[k]["wave"], rows[k]["axis"], rows[k]["size"],
+                                  rows[k]["period_ms"], rows[k]["duration_ms"]) for k in want}, want)
+            self.assertEqual({rows[k]["bench_size"] for k in want}, {7.5})
+            self.assertEqual({rows[k]["size"] for k in want}, {70.0})
+            self.assertTrue(all(rows[k]["failed"] == [] and rows[k]["return"]["back"]
+                                for k in want), read_s)
+        # read at the call: a shape changed in effects.py is the one played
+        moved = effects.CUES["power on"][:4] + (effects.CUES["power on"][4] + 20,
+                                                effects.CUES["power on"][5])
+        with mock.patch.dict(effects.CUES, {"power on": moved}):
+            self.assertEqual(bench.service_bursts()["power on"][3], moved[4])
+        # two `why`s of one effect that differ in shape each get a play of their own
+        tenth = effects.CUES["fuel tenth"][:4] + (effects.CUES["fuel tenth"][4] - 50,
+                                                  effects.CUES["fuel tenth"][5])
+        with mock.patch.dict(effects.CUES, {"fuel tenth": tenth}):
+            got = bench.service_cues()
+        self.assertNotIn("fuel", got)
+        self.assertEqual((got["fuel quarter"], got["fuel tenth"][3]),
+                         (cue_shape("fuel quarter"), tenth[4]))
+
+    def test_RW8_fails_with_a_cues_slot_axis_or_period_changed(self):
+        with mock.patch.object(effects, "CUE_SLOT", 23):
+            _code, r = self.run_effects()
+        words = self.failed(r)
+        self.assertTrue(any(w.startswith("effects, power: power on: slot") for w in words), words)
+        c = effects.CUES["shields up"]
+        on_y = c[:2] + ("y" if c[2] == "x" else "x",) + c[3:]
+        with mock.patch.dict(effects.CUES, {"shields up": on_y}):
+            _code, r = self.run_effects()
+        self.assertTrue(any(w.startswith("effects, shields: shields up: slot")
+                            for w in self.failed(r)), self.failed(r))
+        with mock.patch.object(effects, "TUNNEL_PERIOD_MS", effects.TUNNEL_PERIOD_MS + 5):
+            code, r = self.run_effects()
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertTrue(any(w.startswith("effects, tunnel: tunnel: slot") for w in self.failed(r)),
+                        self.failed(r))
+
+    def test_RW8_fails_when_the_ground_rush_leaves_slot_12(self):
+        real = effects.ground_rush
+
+        def elsewhere(*a, **kw):
+            cmd = real(*a, **kw)
+            return None if cmd is None else cmd._replace(slot=effects.SLOT["missile_warning"])
+        with mock.patch.object(effects, "ground_rush", elsewhere):
+            _code, r = self.run_effects()
+        words = self.failed(r)
+        self.assertTrue(any(w.startswith("effects, ground_rush: ground rush: slot") for w in words),
+                        words)
+        self.assertTrue(any(w.startswith("effects, stack rush gunfire: stack rush gunfire: the "
+                                         "ground rush did not take slot 12") for w in words), words)
+
+    def test_RW8_fails_when_two_cues_overlap_on_slot_24(self):
+        on = bench.EFFECTS_START_S
+        # power on (y, 450 ms), then shields up (x) one tick later: on the other axis the
+        # governor has room for it, so only the chooser's `cue_busy` keeps slot 24 to one cue
+        close = bench.EffectsScene("two cues", ("power", "shields"), 1.4,
+                                   lambda t: {"power_powerplants": t >= on - 1e-9,
+                                              "warn_shld": "MAJOR_ON" if t < on + 0.05 - 1e-9
+                                              else "NOMINAL"},
+                                   expect=("power on", "shields up"))
+        self.record("bench-scale.json", PASSED)
+
+        def step_of(scenes):
+            b = self.bench()
+            b.open()
+            b.rest()
+            return b.step_effects(scenes)
+        step = step_of([close])                        # the real chooser: shields up is dropped
+        self.assertEqual(step["failed"], ["effects, two cues: shields up did not play"])
+        real = effects.choose
+
+        def never_busy(state, *a, **kw):
+            state.cue_busy = 0.0
+            return real(state, *a, **kw)
+        with mock.patch.object(effects, "choose", never_busy):
+            step = step_of([close])
+        self.assertEqual(len(step["failed"]), 1, step["failed"])
+        self.assertRegex(step["failed"][0], r"^effects, two cues: shields up at \d+\.\d ms started "
+                                            r"inside power on \(\d+\.\d ms for 450 ms\) on slot 24$")
+        with mock.patch.object(effects, "choose", never_busy):
+            _code, r = self.run_effects()          # the script itself: its cues are spaced out
+        self.assertFalse([w for w in self.failed(r) if "started inside" in w], self.failed(r))
+
+
+def log_tunnel(thrust_inside=False, bed_at=1100.0, back_ms=50.0, stop=True):
+    """A made log of 13.16's tunnel stack around an opening at 600 ms and a close at 2700 ms."""
+    log = [[0.0, "periodic", 9, "x", 7.0, 28, 500, "sine", None, "thrust"],
+           [500.0, "periodic", 9, "x", 7.0, 28, 500, "sine", None, "thrust"]]
+    log += [[600.0, "stop", 9]] if stop else []
+    log += [[600.0, "periodic", 24, "y", 7.0, 120, 240, "square", None, "tunnel entry"],
+            [bed_at, "periodic", 9, "x", 2.0, 65, 500, "sine", None, "tunnel"]]
+    log += [[1800.0, "periodic", 9, "x", 7.0, 28, 500, "sine", None, "thrust"]] \
+        if thrust_inside else []
+    log += [[2700.0 + back_ms, "periodic", 9, "x", 1.0, 28, 500, "sine", None, "thrust"]]
+    return log
+
+
+def log_rush(gun_inside=False, back_ms=0.0, rush_slot=12):
+    """A made log of the rush stack: gunfire from 600 ms, the alarm at 1150, its clear at 2400."""
+    gun = lambda t: [t, "periodic", 12, "y", 7.0, 100, 500, "square", None, "gunfire"]  # noqa
+    rush = lambda t: [t, "periodic", rush_slot, "y", 7.0, 35, 500, "square", None,  # noqa
+                      "ground rush"]
+    return [gun(600.0), rush(1150.0)] + ([gun(1500.0)] if gun_inside else []) + \
+        [rush(1650.0), gun(2400.0 + back_ms)]
+
+
+class WiderSetRules(unittest.TestCase):
+    """13.16's stack rules and the slot-24 rule read the command log alone, so each can fail
+    without a run. The made logs' times are the scenes' own (`_rush_times`, `_tunnel_times`) at
+    effects.py's thresholds of this commit; each test first checks that they still are."""
+
+    def setUp(self):
+        _s, _a, on, clear = bench._rush_times()
+        if (round(on * 1000.0), round(clear * 1000.0), round(bench._tunnel_times(True)[1] * 1000.0),
+                effects.TUNNEL_ARM_S) != (1100, 2400, 2700, 0.5):
+            self.skipTest("effects.py's thresholds moved: the made logs' times are stale")
+
+    def test_the_tunnel_rule(self):
+        check = lambda log: bench.effects_check(scene("stack tunnel thrust"), log)  # noqa: E731
+        self.assertEqual(check(log_tunnel()), [])
+        self.assertEqual(check(log_tunnel(thrust_inside=True)),
+                         ["stack tunnel thrust: thrust sent inside the tunnel (at 1800.0 ms)"])
+        self.assertIn("the bed did not start within 100 ms of 1100.0 ms",
+                      check(log_tunnel(bed_at=1300.0))[0])
+        self.assertIn("thrust not back on slot 9 within 100 ms of the close",
+                      check(log_tunnel(back_ms=101.0))[0])
+        self.assertEqual(check(log_tunnel(stop=False)),
+                         ["stack tunnel thrust: slot 9 was not stopped at the opening"])
+
+    def test_the_rush_rule(self):
+        check = lambda log: bench.effects_check(scene("stack rush gunfire"), log)  # noqa: E731
+        self.assertEqual(check(log_rush()), [])
+        self.assertEqual(check(log_rush(gun_inside=True)),
+                         ["stack rush gunfire: gunfire sent on slot 12 while the alarm held it "
+                          "(at 1500.0 ms)"])
+        self.assertIn("gunfire not back on slot 12 within 100 ms", check(log_rush(back_ms=101.0))[0])
+        self.assertIn("the ground rush did not take slot 12", " ".join(check(log_rush(rush_slot=11))))
+
+    def test_the_cue_rule(self):
+        check = lambda log: bench.effects_check(scene("stack cue boost spring"), log)  # noqa
+        before = [[0.0, "spring", 8, "y", 2.5, None, 500, None, 10.0, "g_force"],
+                  [0.0, "periodic", 1, "y", 5.0, 50, 500, "sine", None, "boost"]]
+        cue = [[1200.0, "periodic", 24, "y", 7.0, 25, 100, "square", None, "to scm"]]
+        after = [[1350.0, "spring", 8, "y", 2.5, None, 500, None, 10.0, "g_force"],
+                 [1350.0, "periodic", 1, "y", 5.0, 50, 500, "sine", None, "boost"]]
+        stops = [[1200.0, "stop", 1], [1200.0, "spring", 8, "y", 0.5, None, 500, None, 10.0,
+                                       "g_force"]]
+        self.assertEqual(check(before + stops + cue + after), [])
+        self.assertEqual(check(before + stops[1:] + cue + after),
+                         ["stack cue boost spring: slot 1 was not stopped or lowered before the "
+                          "to scm"])
+        self.assertEqual(check(stops + cue + after),
+                         ["stack cue boost spring: g_force was not live on slot 8 before the cue",
+                          "stack cue boost spring: boost was not live on slot 1 before the cue"])
+
+    def test_two_cues_overlapping_on_slot_24_fail_in_any_scene(self):
+        log = [[600.0, "periodic", 24, "y", 7.0, 150, 450, "sine", None, "power on"],
+               [1000.0, "periodic", 24, "y", 7.0, 20, 20, "sine", None, "lights"]]
+        words = bench.effects_check(scene("power"), log)
+        self.assertIn("lights at 1000.0 ms started inside power on (600.0 ms for 450 ms) on slot "
+                      "24", words)
+        self.assertEqual(bench._cue_overlaps([log[0], [1050.0] + log[1][1:]]), [])   # just after
+        self.assertTrue(bench._cue_overlaps(
+            [[0.0, "periodic", 24, "x", 7.0, 25, 100, "square", None, "x"],
+             [50.0, "periodic", 24, "y", 7.0, 25, 100, "square", None, "y"]]))   # either axis
 
 
 if __name__ == "__main__":

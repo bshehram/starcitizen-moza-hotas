@@ -1277,28 +1277,43 @@ class LaterSteps(Tmp):
     def test_10_bursts_every_one_shot_at_its_bench_size(self):
         # R62 (plan 13.7): each one-shot of 13.4 with its wave, axis, period and length, at 7.5
         self.record("bench-g.json", PASSED)
+        # the 11 of 13.4, the 4 of 13.10.4 (R71) and the 18 cues of 13.16.4 (RW8); at a read every
+        # 22 ms two cues of the fake do not show: the switch's 20 ms is shorter than the gap, and
+        # every read of air edge's 45 ms sine falls near a zero (about two gaps a period). At the
+        # real base's gap of 17.7 ms they do (test_R71's loop, RW8's in test_bench_effects).
+        short = ["the air edge burst does not show in the torque reading",
+                 "the switch burst does not show in the torque reading"]
         b = self.bench(read_s=0.022)
-        self.assertEqual(b.run(("bursts",)), bench.EXIT_OK, self.said)
+        self.assertEqual(b.run(("bursts",)), bench.EXIT_FAIL, self.said)
+        self.assertEqual(self.result()["steps"]["bursts"]["failed"], short)
         rows = {r["name"]: r for r in self.result()["steps"]["bursts"]["rows"]}
         table = bench.service_bursts()
-        self.assertEqual(len(table), 15)          # the 11 of 13.4 and the 4 of 13.10.4 (R71)
+        self.assertEqual(len(table), 33)
         self.assertEqual({k: (r["wave"], r["axis"], r["size"], r["period_ms"], r["duration_ms"])
                           for k, r in rows.items()}, table)
         self.assertEqual({k: r["bench_size"] for k, r in rows.items()},
                          {k: min(v[2], bench.HANDS_OFF_PCT) for k, v in table.items()})
-        self.assertTrue(all(r["end_ms"] is not None and r["return"]["back"]
-                            for r in rows.values()), rows)
+        self.assertTrue(all(r["return"]["back"] for r in rows.values()), rows)
+        self.assertTrue(all(r["end_ms"] is not None for k, r in rows.items()
+                            if k not in ("air edge", "switch")), rows)
         self.assertGreaterEqual(rows["countermeasure"]["reads"], 1)
         b = self.bench(attrs={"min_play_ms": 80})
         self.assertEqual(b.run(("bursts",)), bench.EXIT_FAIL)
         self.assertEqual(self.result()["steps"]["bursts"]["failed"],
                          ["the countermeasure burst does not show in the torque reading",
                           "the missile warning burst does not show in the torque reading",
-                          "the tool mode burst does not show in the torque reading"])   # 40 ms
+                          "the tool mode burst does not show in the torque reading",   # 40 ms
+                          "the proximity burst does not show in the torque reading",   # 30 ms
+                          "the proximity major burst's period was not read (0 flips)",   # 50 ms
+                          "the proximity major burst does not show in the torque reading",
+                          "the boost ready burst's period was not read (0 flips)",      # 40 ms
+                          "the boost ready burst does not show in the torque reading",
+                          "the switch burst does not show in the torque reading"])     # 20 ms
         b = self.bench(attrs={"gain": lambda e: 1.0 if e.duration_ms != 80 else 0.2})
         self.assertEqual(b.run(("bursts",)), bench.EXIT_FAIL)          # the hit reads too small
         self.assertEqual(self.result()["steps"]["bursts"]["failed"],
-                         ["the hit burst does not show in the torque reading"])
+                         ["the hit burst does not show in the torque reading",
+                          "the liftoff burst does not show in the torque reading"])     # 80 ms too
         from scffb import effects
         with mock.patch.object(effects, "HIT_MS", 160):   # effects.py's length is the one asked
             b = self.bench()
