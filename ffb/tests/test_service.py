@@ -448,7 +448,7 @@ class StatusFile(Base):
         self.assertIs(st["sources"]["ab6"], True)
         self.assertEqual(set(st["gate"]), {"seated", "pilot", "spaceship", "front", "fresh"})
         self.assertEqual(set(st["counts"]), {"commands", "refused", "faults", "lapsed", "errors"})
-        self.assertEqual(tuple(st["effects"]), settings.NAMES)               # the fourteen
+        self.assertEqual(tuple(st["effects"]), settings.NAMES)               # the twenty-one
         self.assertEqual((st["state"], st["cap"], st["knob"], st["settings"]),
                          ("active", limits.HARD_CAP_PCT, 1, "default"))
         self.assertTrue(st["effects"]["boost"]["playing"])
@@ -586,7 +586,7 @@ class Trace(Base):
         self.assertEqual(len(snaps), 2)                             # one per new snapshot
         for line in snaps:
             self.assertEqual(set(line), {"t", "inputs", "state", "why", "flags", "rig",
-                                         "fire_mode", "load", "q"})
+                                         "fire_mode", "load", "q", "knob", "tools"})
             self.assertEqual(set(line["inputs"]), set(model.FIELDS))
         self.assertEqual(snaps[0]["flags"]["knob"], [17])
         # one stick line per active tick (plan 13.6), and nothing else
@@ -821,6 +821,207 @@ class NewTrace(Base):
         rig = service.rig_from_trace([x for x in trace_lines(h.tmp) if "inputs" in x][-1])
         self.assertEqual(rig, sources.RigNow(frozenset({1}), (), frozenset({17}), (), None, 0.21,
                                              0.0))
+
+
+TOOL_EFFECTS = ("laser", "module", "tool_mode", "jettison", "beam", "tractor")
+# Plan section 13.10.6's seven new words of the effect log, and the radar ping's, by effect.
+NEW_WHYS = (("laser", "laser"), ("module", "module"), ("tool_mode", "tool mode"),
+            ("jettison", "jettison"), ("beam", "beam scrape"), ("beam", "beam field"),
+            ("tractor", "tractor throw"), ("ping", "ping"))
+
+
+def _part_a():
+    """True once stage E5's part A is on disk: effects.State keeps the six firing beliefs."""
+    return isinstance(getattr(service.effects.State(), "tools", None), dict)
+
+
+class ToolsInService(Base):
+    """Plan section 13.10.6 in the service and the settings (R69, part B of stage E5): the six
+    mining and salvage effects and the radar ping in settings, status, `set` and the effect log;
+    the trace's `knob` and `tools`; an old trace still reads and replays."""
+
+    harness = NewTrace.harness                  # its harness, without running its tests again
+
+    def test_R69_status_lists_the_twenty_one_and_tractor_is_off_by_default(self):
+        h = self.harness()
+        steps(h, 1.0)
+        st = status(h)
+        self.assertEqual(tuple(st["effects"]), settings.NAMES)
+        self.assertEqual(len(st["effects"]), 21)
+        self.assertTrue(set(TOOL_EFFECTS + ("ping",)) <= set(st["effects"]))
+        self.assertEqual(st["effects"]["tractor"],
+                         {"on": False, "strength": 100, "playing": False, "last": None})
+        for name in ("laser", "module", "tool_mode", "jettison", "beam", "ping"):
+            self.assertEqual((st["effects"][name]["on"], st["effects"][name]["strength"]),
+                             (True, 100), name)
+        write_settings(h, {"schema": 1, "effects": {"tractor": {"on": True, "strength": 40},
+                                                    "laser": {"on": False}}})
+        steps(h, 2.1)
+        st = status(h)
+        self.assertEqual(st["settings"], "ok")
+        self.assertEqual((st["effects"]["tractor"]["on"], st["effects"]["tractor"]["strength"]),
+                         (True, 40))
+        self.assertEqual((st["effects"]["laser"]["on"], st["effects"]["laser"]["strength"]),
+                         (False, 100))
+        self.assertEqual(st["effects"]["beam"]["on"], True)
+        h.svc.shutdown()
+
+    def test_R69_set_takes_the_six_and_the_ping(self):
+        self.assertEqual(service._set_value("tractor.on", "true"), (["tractor", "on"], True))
+        self.assertEqual(service._set_value("tool_mode.strength", "40"),
+                         (["tool_mode", "strength"], 40))
+        self.assertEqual(service._set_value("ping.on", "False"), (["ping", "on"], False))
+        self.assertEqual(service._set_value("beam.strength", "70.5"), (["beam", "strength"], 70.5))
+        for key in ("tractors.on", "tool mode.on", "laser.size", "jettison"):
+            self.assertIsNone(service._set_value(key, "true"), key)
+        args = type("A", (), {"key": "tractor.on", "value": "true", "data": self.tmp})()
+        with mock.patch("builtins.print"):
+            self.assertEqual(service.cmd_set(args), service.EXIT_OK)
+        got, word = settings.load(os.path.join(self.tmp, "settings.json"))
+        self.assertEqual((word, got.effect("tractor").on, got.effect("laser").on), ("ok", True, True))
+
+    def test_R69_the_effect_log_writes_the_new_why_words(self):
+        h = self.harness()
+        steps(h, 0.5)
+        sent = tuple(governor.Sent(0.0, name, 18, "periodic", "sine", "x", 70.0, 40, None, None,
+                                   False, why) for name, why in NEW_WHYS)
+        h.svc._log_effects(h.svc.result._replace(sent=sent, playing=frozenset()), h.clock())
+        lines = [json.loads(x) for x in log_text(h.tmp, "effects").splitlines()]
+        got = [(x["effect"], x["why"]) for x in lines if x["effect"] in TOOL_EFFECTS + ("ping",)]
+        self.assertEqual(got, list(NEW_WHYS))
+        h.svc.shutdown()
+
+    def test_R69_the_trace_knob_is_the_resolved_knob(self):
+        inputs = model.Model().read(fx.snapshot(), 1.0)
+        flags = service.make_flags(knob=frozenset({20}), front=True)
+        for knob, want in ((1, 1), (4, 4), (5, 5), (0, None), (6, None), (True, None),
+                           ("4", None), (4.0, None), (None, None)):
+            line = json.loads(service.trace_line(inputs, "active", "", flags, knob=knob))
+            self.assertEqual(line["knob"], want, knob)
+            self.assertEqual(line["flags"]["knob"], [20])
+        self.assertIsNone(json.loads(service.trace_line(inputs, "active", "", flags))["knob"])
+        # live: the governor's resolved knob, which keeps the last detent between two
+        h = self.harness(masks={"mtq": bit(20), "ab6": 0})
+        steps(h, 0.5)
+        for mask in (bit(21), 0):
+            h.backend.masks["mtq"] = mask
+            steps(h, 0.2)
+            h.reader.snap = fx.snapshot(boost_engaged=True)
+            steps(h, 0.2)
+        h.svc.shutdown()
+        snaps = [x for x in trace_lines(h.tmp) if "inputs" in x]
+        self.assertEqual([(x["knob"], x["flags"]["knob"]) for x in snaps],
+                         [(4, [20]), (5, [21]), (5, [])])
+
+    def test_R69_the_trace_tools_as_written(self):
+        from types import SimpleNamespace as NS
+        inputs = model.Model().read(fx.snapshot(), 1.0)
+        flags = service.make_flags(knob=17, front=True)
+        off = dict.fromkeys(service.TOOL_BELIEFS, False)
+
+        def tools(beliefs=None, why=None, power=None, newest=None, **extra):
+            t = {"beliefs": dict(off, **(beliefs or {})),
+                 "why": dict(dict.fromkeys(service.TOOL_BELIEFS), **(why or {})),
+                 "power": power, "newest": newest}
+            t.update(extra)
+            return NS(tools=t)
+        # salvage beliefs listed in section 13.10.5's order, whatever the dict's own order
+        salvage = NS(tools={"beliefs": {"fracture": True, "laser": False, "right": False,
+                                        "focused": True, "left": False, "disintegrate": False},
+                            "why": {"fracture": "press", "focused": "press"}, "power": None,
+                            "newest": "fracture"})
+        cases = (
+            (None, None), (NS(), None), (NS(tools="tools"), None), (NS(tools={}), None),
+            (NS(tools={"beliefs": ["laser"]}), None),
+            (tools(), {"laser": False, "beams": [], "power": None, "why": None}),
+            # 13.10.6's invented example: firing at 60 % power
+            (tools({"laser": True}, {"laser": "press"}, 0.6, "laser"),
+             {"laser": True, "beams": [], "power": 0.6, "why": "press"}),
+            (salvage, {"laser": False, "beams": ["focused", "fracture"], "power": None,
+                       "why": "press"}),
+            # the newest change's word, not another belief's
+            (tools({"left": True}, {"laser": "type", "left": "press"}, None, "laser"),
+             {"laser": False, "beams": ["left"], "power": None, "why": "type"}),
+            # only True is on; only the seven words; only a belief's name as the newest
+            (tools({"laser": 1, "right": "true"}, {"laser": "D:/Temp/not-a-word"}, 0.123456,
+                   "laser"),
+             {"laser": False, "beams": [], "power": 0.1235, "why": None}),
+            (tools({}, {"laser": "speed"}, float("nan"), "wind"),
+             {"laser": False, "beams": [], "power": None, "why": None}),
+            (tools({}, {"laser": "speed"}, 1.5, "laser"),
+             {"laser": False, "beams": [], "power": None, "why": "speed"}),
+            (tools({}, {"laser": "lost"}, True, "laser", why_extra="x"),
+             {"laser": False, "beams": [], "power": None, "why": "lost"}),
+            (NS(tools={"beliefs": {}, "why": "press", "newest": "laser"}),
+             {"laser": False, "beams": [], "power": None, "why": None}),
+        )
+        for state, want in cases:
+            line = json.loads(service.trace_line(inputs, "active", "", flags, None, state))
+            self.assertEqual(line["tools"], want, state)
+        for word in service.BELIEF_WHYS:
+            line = json.loads(service.trace_line(inputs, "active", "", flags, None,
+                                                 tools({}, {"right": word}, 0.0, "right")))
+            self.assertEqual((line["tools"]["why"], line["tools"]["power"]), (word, 0.0))
+        self.assertEqual(service.BELIEF_WHYS,
+                         ("press", "release", "type", "mode", "seat", "lost", "speed"))
+        if hasattr(service.effects, "BELIEFS"):                 # part A's own list
+            self.assertEqual(tuple(service.effects.BELIEFS), service.TOOL_BELIEFS)
+
+    def test_R69_a_fresh_effects_state_traces_every_belief_off(self):
+        if not _part_a():
+            self.skipTest("effects.State keeps the beliefs with part A of stage E5")
+        inputs = model.Model().read(fx.snapshot(), 1.0)
+        line = json.loads(service.trace_line(inputs, "active", "", service.make_flags(knob=17),
+                                             None, service.effects.State()))
+        self.assertEqual(line["tools"], {"laser": False, "beams": [], "power": None, "why": None})
+
+    def test_R69_a_mining_tap_and_the_type_switch_reach_the_trace(self):
+        if not _part_a():
+            self.skipTest("effects.State keeps the beliefs with part A of stage E5")
+        h = self.harness(masks={"mtq": bit(20), "ab6": 0})            # the knob on 4: Mining
+        steps(h, 0.5)
+        self.assertEqual(h.svc.state, "active")
+        for button in (1, 24):                     # the trigger tapped, then the laser's type
+            h.backend.masks["ab6"] = bit(button)
+            steps(h, limits.TICK_S)
+            h.backend.masks["ab6"] = 0
+            steps(h, 0.2)
+            h.reader.snap = fx.snapshot(boost_engaged=True)
+            steps(h, limits.TICK_S)
+        h.svc.shutdown()
+        snaps = [x for x in trace_lines(h.tmp) if "inputs" in x]
+        self.assertEqual([x["knob"] for x in snaps], [4, 4, 4])
+        self.assertEqual([x["rig"]["ab6_pressed"] for x in snaps], [[], [1], [24]])
+        self.assertEqual([(x["tools"]["laser"], x["tools"]["why"]) for x in snaps],
+                         [(False, None), (True, "press"), (False, "type")])
+        self.assertEqual([x["tools"]["beams"] for x in snaps], [[], [], []])
+        if getattr(service.effects, "FLAPS_FULL_AT_ONE", None) is True:
+            self.assertEqual(snaps[1]["tools"]["power"], 0.21)    # SL0, the harness's lever
+
+    def test_R69_a_trace_with_knob_and_tools_replays_as_one_without_them(self):
+        reader = model.Model()
+        flags = service.make_flags(knob=17, front=True)
+        rig = sources.RigNow(frozenset({1}), (1,), frozenset({20}), (), None, 0.6, 0.0)
+        from types import SimpleNamespace as NS
+        state = NS(tools={"beliefs": {"laser": True}, "why": {"laser": "press"}, "power": 0.6,
+                          "newest": "laser"})
+        new, old = (os.path.join(self.tmp, n + ".jsonl") for n in ("new", "old"))
+        with open(new, "w", encoding="utf-8") as fn, open(old, "w", encoding="utf-8") as fo:
+            for k, (t, snap) in enumerate(fx.boost()):
+                text = service.trace_line(reader.read(snap, t), "active", "", flags,
+                                          rig if k == 3 else rig._replace(ab6_pressed=()),
+                                          state, knob=4)
+                fn.write(text)
+                obj = json.loads(text)
+                del obj["knob"], obj["tools"]
+                fo.write(json.dumps(obj) + "\n")
+        first = json.loads(read(new).splitlines()[0])
+        self.assertEqual((first["knob"], first["tools"]["laser"]), (4, True))
+        self.assertEqual(service.inputs_from_trace(first),
+                         service.inputs_from_trace(json.loads(read(old).splitlines()[0])))
+        self.assertEqual(service.rig_from_trace(first).flaps, 0.6)
+        self.assertTrue(service.replay(new))
+        self.assertEqual(service.replay(new), service.replay(old))
 
 
 class Console(Base):

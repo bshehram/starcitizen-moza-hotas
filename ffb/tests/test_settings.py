@@ -10,6 +10,14 @@ import scffb_testlib as tl
 import fixtures as fx
 from scffb import settings as S
 
+# Plan section 13.4's fourteen, section 13.10.4's six (mining and salvage) and the radar ping, each
+# in its table's order (R69; the ping is the user's yes of Dec 13, about 6:52 PM).
+FOURTEEN = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
+            "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
+            "engines")
+TOOLS = ("laser", "module", "tool_mode", "jettison", "beam", "tractor")
+PING = "ping"
+
 
 class Settings(unittest.TestCase):
     def setUp(self):
@@ -27,9 +35,11 @@ class Settings(unittest.TestCase):
         self.assertEqual((got, status), (S.DEFAULTS, "default"))
         self.assertTrue(got.enabled)
         self.assertEqual(got.master, 100)
-        # Every effect on at 100, `buffet` included since plan section 13.6 (it was off, R26).
+        # Every effect on at 100, `buffet` included since plan section 13.6 (it was off, R26), but
+        # `tractor`, off at 100 since section 13.10 (N5).
         self.assertEqual(tuple(n for n, _ in got.effects), S.NAMES)
-        self.assertTrue(all(got.effect(n) == S.EffectSetting(True, 100.0) for n in S.NAMES))
+        self.assertTrue(all(got.effect(n) == S.EffectSetting(n != "tractor", 100.0)
+                            for n in S.NAMES))
 
     def test_R31_out_of_range_is_clamped_other_types_are_the_default(self):
         self.write({"schema": 1, "enabled": 1, "master": 250, "stream_port": 70000,
@@ -146,12 +156,11 @@ class Settings(unittest.TestCase):
     def test_R60_the_fourteen_effects_and_the_seven_new_keys(self):
         new = ("thrust", "gunfire", "hit", "missile_launch", "missile_warning", "quantum",
                "engines")
-        self.assertEqual(len(S.NAMES), 14)
-        self.assertEqual(len(set(S.NAMES)), 14)
+        self.assertEqual(S.NAMES[:14], FOURTEEN)                 # section 13.4's, first, in order
         self.assertTrue(set(new) <= set(S.NAMES))
         # effects.py names the same effects: every one of its names is a settings key
         self.assertEqual(set(tl.effects.EFFECTS) - set(S.NAMES), set())
-        self.assertEqual(S.DEFAULT_OFF, ())
+        self.assertNotIn("buffet", S.DEFAULT_OFF)
         # a file of the seven of before reads as it did, the new keys at their defaults
         self.write({"schema": 1, "effects": {"boost": {"on": False, "strength": 40},
                                              "gear": {"on": True, "strength": 60}}})
@@ -169,6 +178,71 @@ class Settings(unittest.TestCase):
         self.assertEqual(got.unknown, 1)
         self.assertEqual(sorted(S.to_obj(got)["effects"]), sorted(S.NAMES))
         self.assertEqual(S.to_obj(S.DEFAULTS)["schema"], 1)
+
+    def test_R69_the_six_and_the_ping_with_their_defaults(self):
+        self.assertEqual(S.NAMES, FOURTEEN + TOOLS + (PING,))
+        self.assertEqual(len(set(S.NAMES)), 21)
+        self.assertEqual(S.DEFAULT_OFF, ("tractor",))
+        self.assertEqual(S.SCHEMA, 1)
+        for name in TOOLS + (PING,):
+            want = S.EffectSetting(name != "tractor", 100.0)
+            self.assertEqual(S.DEFAULTS.effect(name), want, name)
+        obj = S.to_obj(S.DEFAULTS)
+        self.assertEqual(obj["schema"], 1)
+        self.assertEqual(obj["effects"]["tractor"], {"on": False, "strength": 100})
+        self.assertEqual(obj["effects"]["laser"], {"on": True, "strength": 100})
+        self.assertEqual(list(obj["effects"]), list(S.NAMES))          # the file's order
+        # the written defaults read back as they were, `tractor` still off
+        S.save(self.path, S.DEFAULTS)
+        self.assertEqual(S.load(self.path), (S.DEFAULTS, "ok"))
+
+    def test_R69_effects_py_names_the_same_effects_in_the_same_order(self):
+        if not set(TOOLS) <= set(tl.effects.EFFECTS):
+            self.skipTest("effects.EFFECTS gains the six with part A of stage E5")
+        self.assertEqual(tuple(tl.effects.EFFECTS), S.NAMES)
+
+    def test_R69_a_file_without_the_new_keys_reads_with_their_defaults(self):
+        # A file written with section 13.4's fourteen (as E1 and E2 wrote it), each changed from
+        # its default so a read that dropped them would show.
+        self.write({"schema": 1, "enabled": True, "master": 80,
+                    "effects": {n: {"on": False, "strength": 40} for n in FOURTEEN}})
+        got, word = S.load(self.path)
+        self.assertEqual((word, got.unknown, got.master), ("ok", 0, 80.0))
+        for name in FOURTEEN:
+            self.assertEqual(got.effect(name), S.EffectSetting(False, 40.0), name)
+        for name in TOOLS + (PING,):
+            self.assertEqual(got.effect(name), S.DEFAULTS.effect(name), name)
+        self.assertEqual(got.effect("tractor"), S.EffectSetting(False, 100.0))
+        self.assertEqual(got.effect("laser"), S.EffectSetting(True, 100.0))
+        # a `tractor` entry with no `on` keeps the default: off
+        self.write({"effects": {"tractor": {"strength": 50}, "ping": {"strength": 30}}})
+        got = S.load(self.path)[0]
+        self.assertEqual((got.effect("tractor"), got.effect("ping")),
+                         (S.EffectSetting(False, 50.0), S.EffectSetting(True, 30.0)))
+
+    def test_R69_each_new_key_is_read_clamped_and_saved_like_the_old_ones(self):
+        self.write({"effects": {"tractor": {"on": True, "strength": 250},
+                                "laser": {"on": 1}, "tool_mode": {"strength": -3},
+                                "beam": {"on": "true", "strength": "70"},
+                                "jettison": {"on": False, "strength": 12.5},
+                                "module": {"strength": 55, "x": 1},
+                                "ping": {"on": None}, "tractors": {}}})
+        got, word = S.load(self.path)
+        self.assertEqual(word, "ok")
+        self.assertEqual(got.effect("tractor"), S.EffectSetting(True, 100.0))   # on, clamped
+        self.assertEqual(got.effect("laser"), S.EffectSetting(False, 100.0))    # 1 is not true
+        self.assertEqual(got.effect("tool_mode"), S.EffectSetting(True, 0.0))
+        self.assertEqual(got.effect("beam"), S.EffectSetting(False, 100.0))     # other types
+        self.assertEqual(got.effect("jettison"), S.EffectSetting(False, 12.5))
+        self.assertEqual(got.effect("module"), S.EffectSetting(True, 55.0))
+        self.assertEqual(got.effect("ping"), S.EffectSetting(False, 100.0))     # null is off
+        self.assertEqual(got.unknown, 2)                                         # "x", "tractors"
+        S.save(self.path, got)
+        again, word = S.load(self.path)
+        self.assertEqual((again, word), (got._replace(unknown=0), "ok"))
+        saved = json.loads(self.path.read_text(encoding="utf-8"))["effects"]
+        self.assertEqual(saved["tractor"], {"on": True, "strength": 100})
+        self.assertEqual(saved["jettison"], {"on": False, "strength": 12.5})
 
     def test_R31_save_round_trips_through_a_temporary_file(self):
         mine = S.from_obj({"enabled": False, "master": 55.5, "stream_port": 2943,

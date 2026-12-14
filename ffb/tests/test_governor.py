@@ -99,7 +99,7 @@ class Refusals(unittest.TestCase):
     def test_R2_slot_axis_wave_period_coefficient(self):
         f = self.fake()
         for args in ((0, "sine", "y", 5, 25, 100), (14, "sine", "y", 5, 25, 100),
-                     (18, "sine", "y", 5, 25, 100),
+                     (25, "sine", "y", 5, 25, 100),          # past 24, the last (M14)
                      (True, "sine", "y", 5, 25, 100), (1, "saw", "y", 5, 25, 100),
                      (1, "sine", "z", 5, 25, 100), (1, "sine", "y", 5, 9, 100),
                      (1, "sine", "y", 5, 201, 100), (1, "sine", "y", 5, None, 100)):

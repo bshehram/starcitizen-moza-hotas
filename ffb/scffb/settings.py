@@ -20,10 +20,14 @@
   `enabled` false, so a broken file means off (G7).
 - No setting can raise a magnitude: an effect's magnitude is its own maximum x strength x master,
   and the governor caps the result at HARD_CAP_PCT whatever this file says.
-- The effects are `NAMES`, plan section 13.4's fourteen in its table's order, every one on at 100
-  by default (`buffet` too, since section 13.6; the boost kick follows `boost`). A file written
-  with the seven of before reads as it did, the new keys at their defaults (`schema` stays 1).
-  `effects.EFFECTS` names the same effects (a test checks every one of its names is here).
+- The effects are `NAMES`: plan section 13.4's fourteen in its table's order, then section
+  13.10.4's six mining and salvage effects in its table's order (`laser`, `module`, `tool_mode`,
+  `jettison`, `beam`, `tractor`), then the radar ping (`ping`, the user's yes of Dec 13, about
+  6:52 PM). Every one is on at 100 by default but `tractor` (`DEFAULT_OFF`: its binding is an
+  untried trial, decision N5), which is off at 100 (`buffet` is on since section 13.6; the boost
+  kick follows `boost`). A file written with the seven of before, or the fourteen of section
+  13.4, reads as it did, the new keys at their defaults (`schema` stays 1). `effects.EFFECTS`
+  names the same effects (a test checks every one of its names is here).
 
 `save` writes the whole file through a temporary file in the same folder, then replaces it.
 """
@@ -37,11 +41,16 @@ from pathlib import Path
 
 SCHEMA = 1
 MAX_BYTES = 64 * 1024
-# Plan section 13.4's fourteen effects, in its table's order (the file's keys, and status.json's).
+# The file's keys, and status.json's, in this order: plan section 13.4's fourteen effects in its
+# table's order, section 13.10.4's six (mining and salvage, R69) in its table's order, and the
+# radar ping.
 NAMES = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch", "missile_warning",
-         "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness", "engines")
-# Effects off by default: none since section 13.6 (`buffet` was, until M3 gave its numbers, R26).
-DEFAULT_OFF = ()
+         "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness", "engines",
+         "laser", "module", "tool_mode", "jettison", "beam", "tractor",
+         "ping")
+# Effects off by default: `tractor` (section 13.10.3, N5: off until the user reports that the
+# throw on js1 2 works in the Golem OX). `buffet` was too until section 13.6 (M3 gave its numbers).
+DEFAULT_OFF = ("tractor",)
 TOP_KEYS = ("schema", "enabled", "master", "stream_port", "effects")
 EFFECT_KEYS = ("on", "strength")
 

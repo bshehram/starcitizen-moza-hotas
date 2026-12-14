@@ -32,8 +32,12 @@ def one(out, why):
 
 class Shapes(unittest.TestCase):
     def test_R57_fourteen_effects_every_size_70(self):
-        self.assertEqual(len(effects.EFFECTS), 14)
-        self.assertEqual(len(set(effects.EFFECTS)), 14)
+        # The fourteen of 13.4 first; 13.10's six and the ping follow (test_effects_tools.py).
+        self.assertEqual(effects.EFFECTS[:14], (
+            "thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
+            "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
+            "engines"))
+        self.assertEqual(len(set(effects.EFFECTS)), 21)
         for name in ("THRUST_PCT", "BOOST_PCT", "KICK_PCT", "GUN_PCT", "HIT_PCT", "CM_PCT",
                      "LAUNCH_PCT", "WARN_PCT", "THUNK_PCT", "BUFFET_PCT", "QUANTUM_PCT",
                      "EXIT_PCT", "ENGINES_PCT"):
@@ -41,7 +45,8 @@ class Shapes(unittest.TestCase):
         self.assertEqual(effects.TD_PCT, (70.0, 70.0))
         slots = list(effects.SLOT.values()) + list(effects.STIFF_SLOTS.values()) + \
             [effects.BOOST_KICK_SLOT]
-        self.assertEqual(sorted(slots), sorted(limits.SLOTS))       # 1-13, 15-17: F8's 14 unused
+        self.assertEqual(sorted(slots), sorted(limits.SLOTS))       # 1-13, 15-24: F8's 14 unused
+        self.assertNotIn(14, limits.SLOTS)
 
     def test_R57_the_table_row_by_row(self):
         """(slot, axis, wave, period, length or None for a bed, rank) of each, as 13.4."""
@@ -52,7 +57,7 @@ class Shapes(unittest.TestCase):
                 "missile warning": (11, "x", "square", 60, 60, 1),
                 "quantum spool": (15, "x", "sine", 40, None, 2),
                 "quantum exit": (15, "x", "square", 60, 120, 0),
-                "engines on": (16, "y", "sine", 33, 400, 0),
+                "engines on": (16, "y", "sine", 40, 400, 0),       # ten whole periods (A3)
                 "engines off": (16, "y", "square", 50, 100, 0),
                 "gunfire": (12, "y", "square", 100, None, 1),
                 "gunfire 2": (12, "y", "square", 60, None, 1),
@@ -311,7 +316,8 @@ class FireMode(unittest.TestCase):
         for k in (3, 4, 5):
             self.tick(s, k, pressed=(4,))
             self.assertEqual(s.fire_mode, None, k)
-            self.assertEqual(self.tick(s, k, held={1}, pressed=(2,)), [], k)
+            got = self.tick(s, k, held={1}, pressed=(2,))          # (13.10: tractor on 5)
+            self.assertEqual([c for c in got if c.effect in ("gunfire", "missile_launch")], [], k)
         self.tick(s, None)
         self.assertEqual(s.fire_mode, None)                         # not seen changes nothing
 

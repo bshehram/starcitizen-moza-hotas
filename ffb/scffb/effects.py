@@ -5,7 +5,9 @@ R58).
 One function per effect. `wanted` runs them all once per new snapshot (a new `Inputs.seq`); read
 again for the same snapshot it hands back the continuous commands only, so a one-shot is asked for
 once. `rig_wanted` runs on every tick that has Inputs, after `wanted`: the two stand-ins driven by
-the AB6's presses (gunfire, the missile launch) and the fire mode they need (P4). Magnitudes here
+the AB6's presses (gunfire, the missile launch) and the fire mode they need (P4), then section
+13.10's mining and salvage stand-ins with the six firing beliefs they keep (R65 to R67) and the
+radar ping; the governor hands it its tick clock and whether it is live. Magnitudes here
 are each effect's own maximum: the governor scales them by strength and master, stacks them by
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
@@ -32,10 +34,12 @@ from collections import deque, namedtuple
 
 from . import limits
 
-# The fourteen, in section 13.4's order (ranked by what each adds in the user's play).
+# The fourteen, in section 13.4's order (ranked by what each adds in the user's play); then
+# section 13.10.4's six (mining and salvage) in its table's order, and the radar ping (the user's
+# yes of Dec 13, about 6:52 PM, to 13.10.11's question): twenty-one.
 EFFECTS = ("thrust", "boost", "gunfire", "hit", "countermeasure", "missile_launch",
            "missile_warning", "gear", "vtol", "touchdown", "buffet", "quantum", "stiffness",
-           "engines")
+           "engines", "laser", "module", "tool_mode", "jettison", "beam", "tractor", "ping")
 
 EVENT, CADENCE, BED = 0, 1, 2
 
@@ -50,7 +54,9 @@ Command = namedtuple("Command", "effect slot kind wave axis magnitude period_ms 
 
 SLOT = {"boost": 1, "gear": 2, "vtol": 3, "touchdown": 4, "countermeasure": 5, "buffet": 6,
         "thrust": 9, "hit": 10, "missile_warning": 11, "gunfire": 12, "missile_launch": 13,
-        "quantum": 15, "engines": 16}
+        "quantum": 15, "engines": 16,
+        "laser": 18, "beam": 19, "module": 20, "tool_mode": 21, "jettison": 22, "tractor": 23,
+        "ping": 24}            # 18 to 23 by 13.10.4; 24, the last slot free (M14), the ping's
 STIFF_SLOTS = {"x": 7, "y": 8}
 BOOST_KICK_SLOT = 17           # the boost kick: a slot and a name of its own, boost's settings
 
@@ -135,7 +141,8 @@ EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS = 70.0, 60, 120
 
 # --- engines (13.4 #14): on and off ----------------------------------------------------------
 ENGINES_PCT = 70.0
-ENGINES_ON_PERIOD_MS, ENGINES_ON_MS = 33, 400     # sine: the shudder (13.4's numbers)
+ENGINES_ON_PERIOD_MS, ENGINES_ON_MS = 40, 400     # sine: the shudder, ten whole periods (A3;
+                                                  # the lead, Dec 13: was 33 ms, 12.1 periods)
 ENGINES_OFF_PERIOD_MS, ENGINES_OFF_MS = 50, 100   # square: the thunk
 ENGINES_GAP_MS = 1000
 
@@ -144,6 +151,44 @@ ENGINES_GAP_MS = 1000
 # strength setting spans the whole of it; the governor scales it by strength x master and caps it at
 # SPRING_CAP_PCT (G3). A test may patch this to a number; None means "the cap".
 STIFF_SATURATION_PCT = None
+
+# --- mining and salvage (13.10): six stand-ins from the rig, two of them kept by beliefs -------
+# Nothing the game writes says a laser or a beam fires (M1 to M3), so the two hums follow a belief
+# of each fire toggle, kept from the presses by the game's own toggle rule (13.10.5, N1).
+TOOL_KNOB = {"mining": 4, "salvage": 5}           # the resolved knob of each tool mode
+SMART_HOLD_S = 0.30            # a hold this long that turned a belief on ends it at the release
+                               # (M4: the game's 0.25, plus a tick of 0.05 to spare, rule 6)
+TOOL_SPEED_MAX = 30.0          # m/s: over this for TOOL_SPEED_S without a break ends a belief
+TOOL_SPEED_S = 2.0             # (rule 7, M8)
+JETTISON_HOLD_S = 0.25         # the binding's delayed_press: the thump on the tick a hold reaches it
+HOLD_EPS_S = 1e-6              # times are compared with this margin: six ticks of 0.05 s are 0.30 s
+LASER_PERIOD_MS = (60, 25)     # the hum's period at the lever's rest and at FULL (N3) ...
+LASER_PERIOD_STEP_MS = 5       # ... in steps of this
+LASER_PERIOD_UNKNOWN_MS = 40   # the lever not readable
+BEAM_PERIOD_MS = {"scrape": 35, "field": 90}      # only scraper heads believed on; a structural tool
+# The power lever's place with FULL as 1 (M9: the recorder's SL0 stood at 1.0 before an extraction).
+# RigNow.flaps is the rig reader's axis_value for SL0 passed on unchanged (sources.Rig._axis), the
+# same function and scale as the dashboard recorder's `pos` (riginput.py): so True. False turns the
+# scale over.
+FLAPS_FULL_AT_ONE = True
+LASER_PCT = BEAM_PCT = 70.0
+MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS = 70.0, 30, 90, 300
+TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS, TOOL_MODE_GAP_MS = 70.0, 40, 40, 150
+JETTISON_PCT, JETTISON_PERIOD_MS, JETTISON_MS, JETTISON_GAP_MS = 70.0, 100, 200, 1000
+TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS, TRACTOR_GAP_MS = 70.0, 80, 160, 400
+# The radar ping (js1 20, "Activate Ping (Hold & Release)"): a slow swell on x at its release, in
+# every knob place. Its shape is the lead's (Dec 13, about 6:55 PM): sine at the slowest period
+# limits.PERIOD_MS allows, two whole periods; tuned later with the rest (13.9).
+PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS = 70.0, 200, 400, 1000
+# The buttons, js1 unless named: the laser's type switch (the rocker center), the three module
+# slots, the salvage heads' modifier, the MTQ's A1 (jettison), the tractor's throw, the ping.
+LASER_TYPE, MODULES, SALVAGE_MODIFIER, JETTISON, TRACTOR_THROW, PING = 24, (12, 13, 14), 11, 1, 2, 20
+# Each belief's own fire toggle as (device, button); `laser` is Mining's, the five Salvage's.
+SALVAGE_TOGGLES = {"focused": ("ab6", 1), "left": ("mtq", 2), "right": ("mtq", 3),
+                   "disintegrate": ("ab6", 10), "fracture": ("ab6", 8)}
+BELIEF_BUTTONS = dict(laser=("ab6", TRIGGER), **SALVAGE_TOGGLES)
+BELIEFS = tuple(BELIEF_BUTTONS)
+FIELD_BELIEFS = ("disintegrate", "fracture")      # the structural tools: `beam` at its field rate
 
 
 def _periodic(effect, wave, axis, magnitude, period_ms, duration_ms, continuous, gap, why, rank,
@@ -166,7 +211,10 @@ class State:
     """The effects' own small state. `rest_alt` ({class: m}) is what touchdown learned; the caller
     may load it (`State(rest_alt=...)`) and save it (`learned()`). Everything else is memory.
     `fire_mode` ("guns", "missiles" or None) and `load` (0 to 1, or None when G is not known) are
-    read by the service for its trace."""
+    read by the service for its trace, and so is `tools` (13.10.6): {"beliefs": {each of BELIEFS:
+    bool}, "why": {each: the word of its last change of value, None until it has one}, "power":
+    the lever's place with FULL as 1 (0 to 1) or None, "newest": the belief whose value changed
+    last, None until one has}."""
 
     def __init__(self, rest_alt=None):
         self.rest_alt = {}
@@ -193,6 +241,14 @@ class State:
         self.fire_mode = None
         self.fm_knob = None            # the last resolved knob the fire mode saw
         self.fm_settle = 0             # the settle_count it last set itself from
+        self.tools = {"beliefs": dict.fromkeys(BELIEFS, False), "why": dict.fromkeys(BELIEFS),
+                      "power": None, "newest": None}
+        self.tool_hold = {}            # belief -> the tick time of the press that turned it on
+        self.tool_fast = {}            # belief -> since when the speed is over while it is on
+        self.tool_settle = 0           # the settle_count the beliefs last saw (rule 2)
+        self.jettison_since = None     # the tick time of the press of the hold under way
+        self.jettison_done = False     # its thump is played (or recorded) for this hold
+        self.ping_armed = False        # js1 20 pressed while live and not yet released
 
     def learn(self, cls, height):
         """Keep a rest height: a class name of [A-Za-z0-9_]{1,64} and a finite height from 0 to
@@ -497,16 +553,200 @@ def _fire_mode(rig, knob, state):
     return state.fire_mode
 
 
-def rig_wanted(rig, knob, inputs, state, settings=None):
-    """Called on every tick that has Inputs, after `wanted`, with the rig's state (a RigNow, or
-    None) and the resolved knob (1 to 5 or None). Keeps the fire mode; returns the gunfire cadence
-    while its five conditions hold (button 1 held, fire mode guns, `master` SCM, `power_weapons`
-    true, `weapons_ready` true) and a missile_launch event on a tick whose presses hold button 2
-    while the fire mode is missiles, `master` SCM and `power_weapons` true (not in the settle
-    window). Off in settings, it still tracks the fire mode."""
-    mode = _fire_mode(rig, knob, state)
-    if inputs is None or rig is None:
+# --- mining and salvage (13.10): the beliefs and the six stand-ins, and the ping --------------
+def _device(rig, device, part):
+    """A RigNow's `<device>_<part>` (held or pressed), None when the rig or the device is not
+    readable."""
+    return None if rig is None else getattr(rig, device + "_" + part)
+
+
+def _set(state, name, on, why):
+    """Set a belief. `why` and `newest` move only when its value changes; a belief turned off
+    forgets its hold and its speed spell."""
+    tools = state.tools
+    if tools["beliefs"][name] != on:
+        tools["beliefs"][name], tools["why"][name], tools["newest"] = on, why, name
+    if not on:
+        state.tool_hold.pop(name, None)
+        state.tool_fast.pop(name, None)
+
+
+def _release(state, name, now):
+    """Rule 6 at a release of the button whose press turned `name` on: off, why `release`, when
+    the hold lasted SMART_HOLD_S or more by the tick clock; else latched (the hold forgotten)."""
+    start = state.tool_hold.pop(name)
+    if now is not None and now - start >= SMART_HOLD_S - HOLD_EPS_S:
+        _set(state, name, False, "release")
+
+
+def _belief_mode(name):
+    return TOOL_KNOB["mining" if name == "laser" else "salvage"]
+
+
+def laser_period_ms(power):
+    """The laser hum's period from the lever's place (FULL as 1): LASER_PERIOD_MS from rest to
+    FULL, rounded half up to a step of LASER_PERIOD_STEP_MS; LASER_PERIOD_UNKNOWN_MS when None."""
+    if power is None:
+        return LASER_PERIOD_UNKNOWN_MS
+    rest, full = LASER_PERIOD_MS
+    step = LASER_PERIOD_STEP_MS
+    return int(step * math.floor((rest + (full - rest) * power) / step + 0.5))
+
+
+def beliefs(rig, knob, inputs, state, now=None, live=True):
+    """Keep the six beliefs by section 13.10.5's seven rules, in their order, and `tools["power"]`.
+    Returns the presses counted on this call as [(device, button)] in the order the rig gives them
+    (the AB6's, then the MTQ's); none while not `live` (rule 4). `now` None (an old caller): no
+    hold is measured, so every press is a tap, and the speed spell runs on `inputs.t`. Rule 6
+    reads a release from the device's ordered changes where the rig hands them on (T730), so a
+    release and a new press inside one read after a hold count in their order; else from the
+    newest mask (where that one case reads as the press alone, 13.10.5). While not
+    `live` the beliefs are kept as they are (rules 1 to 3 still end them), and a running hold and a
+    running speed spell are forgotten."""
+    tools = state.tools
+    flaps = None if rig is None else rig.flaps
+    tools["power"] = None if flaps is None else (flaps if FLAPS_FULL_AT_ONE else 1.0 - flaps)
+    seat = state.tool_settle != state.settle_count
+    state.tool_settle = state.settle_count
+    for name, (device, _button) in BELIEF_BUTTONS.items():
+        if inputs is None or knob != _belief_mode(name):                       # rule 1
+            _set(state, name, False, "mode")
+        elif seat:                                                             # rule 2
+            _set(state, name, False, "seat")
+        elif _device(rig, device, "held") is None:                             # rule 3
+            _set(state, name, False, "lost")
+    if inputs is None or not live:                                             # rule 4
+        state.tool_hold.clear()
+        state.tool_fast.clear()
         return []
+    # The rig's changes in order (presses and releases, T730's `<device>_changes`) where the device
+    # hands them on, else its presses alone; the AB6's first, then the MTQ's.
+    events = []
+    for device in ("ab6", "mtq"):
+        changes = None if rig is None else getattr(rig, device + "_changes", None)
+        if changes is not None:
+            events += [(device, b, bool(down)) for b, down in changes]
+        else:
+            events += [(device, b, True) for b in (_device(rig, device, "pressed") or ())]
+    presses = [(device, b) for device, b, down in events if down]
+    on = tools["beliefs"]
+    for device, button, down in events:
+        if not down:                                       # rule 6, at the release in its order
+            for name, own in BELIEF_BUTTONS.items():
+                if own == (device, button) and name in state.tool_hold:
+                    _release(state, name, now)
+            continue
+        if (device, button) == ("ab6", LASER_TYPE) and knob == TOOL_KNOB["mining"]:  # rule 5
+            _set(state, "laser", False, "type")
+        for name, own in BELIEF_BUTTONS.items():
+            if own != (device, button) or knob != _belief_mode(name):
+                continue
+            _set(state, name, not on[name], "press")
+            if on[name] and now is not None:
+                state.tool_hold[name] = now
+    for name in list(state.tool_hold):                     # rule 6, by the newest mask
+        device, button = BELIEF_BUTTONS[name]
+        held = _device(rig, device, "held")
+        if held is None or button not in held:
+            _release(state, name, now)
+    clock = now if now is not None else inputs.t
+    speed = inputs.speed_mps
+    for name in BELIEFS:                                                       # rule 7
+        if not on[name] or speed is None or speed <= TOOL_SPEED_MAX:
+            state.tool_fast.pop(name, None)
+            continue
+        since = state.tool_fast.setdefault(name, clock)
+        if clock - since >= TOOL_SPEED_S - HOLD_EPS_S:
+            _set(state, name, False, "speed")
+    return presses
+
+
+def _ping(rig, state, presses):
+    """True on the tick js1 20's release is seen after a press counted while live: held before and
+    not now, or pressed again (a release between), or a press and its release inside one read."""
+    held = _device(rig, "ab6", "held")
+    if held is None:
+        state.ping_armed = False
+        return False
+    count = presses.count(("ab6", PING))
+    fired = state.ping_armed and (count > 0 or PING not in held)
+    if count and PING not in held:
+        fired = True
+    state.ping_armed = PING in held and (count > 0 or state.ping_armed)
+    return fired
+
+
+def _jettison(rig, knob, state, presses, now):
+    """True once per hold of the MTQ's button 1 in Mining, on the tick the hold, counted from its
+    press, reaches JETTISON_HOLD_S. Needs `now`."""
+    held = _device(rig, "mtq", "held")
+    if now is None or knob != TOOL_KNOB["mining"] or held is None or JETTISON not in held:
+        state.jettison_since, state.jettison_done = None, False
+        return False
+    if ("mtq", JETTISON) in presses:
+        state.jettison_since, state.jettison_done = now, False
+    if state.jettison_since is None or state.jettison_done \
+            or now - state.jettison_since < JETTISON_HOLD_S - HOLD_EPS_S:
+        return False
+    state.jettison_done = True
+    return True
+
+
+def tools_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
+    """The beliefs kept (always), then section 13.10.4's six and the ping: nothing while not
+    `live`, in the settle window, or off in settings (a one-shot then only records what it saw)."""
+    presses = beliefs(rig, knob, inputs, state, now, live)
+    if inputs is None or not live:
+        state.ping_armed, state.jettison_since, state.jettison_done = False, None, False
+        return []
+    ping = _ping(rig, state, presses)
+    jettison = _jettison(rig, knob, state, presses, now)
+    if state.settle_until is not None and inputs.t < state.settle_until:
+        return []
+    mining, salvage = knob == TOOL_KNOB["mining"], knob == TOOL_KNOB["salvage"]
+    ab6 = {b for d, b in presses if d == "ab6"}
+    on = state.tools["beliefs"]
+    out = []
+
+    def add(cmd):
+        if _on(settings, cmd.effect):
+            out.append(cmd)
+    if mining and on["laser"]:
+        add(_bed("laser", "sine", "x", LASER_PCT, laser_period_ms(state.tools["power"]), "laser"))
+    if salvage and any(on[n] for n in SALVAGE_TOGGLES):
+        field = any(on[n] for n in FIELD_BELIEFS)
+        add(_bed("beam", "sine", "x", BEAM_PCT, BEAM_PERIOD_MS["field" if field else "scrape"],
+                 "beam field" if field else "beam scrape"))
+    if mining and ab6 & set(MODULES):
+        add(_event("module", "square", "x", MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS,
+                   "module"))
+    if (mining and LASER_TYPE in ab6) or (salvage and ab6 & {LASER_TYPE, SALVAGE_MODIFIER}):
+        add(_event("tool_mode", "square", "y", TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS,
+                   TOOL_MODE_GAP_MS, "tool mode"))
+    if jettison:
+        add(_event("jettison", "square", "y", JETTISON_PCT, JETTISON_PERIOD_MS, JETTISON_MS,
+                   JETTISON_GAP_MS, "jettison"))
+    if salvage and TRACTOR_THROW in ab6:
+        add(_event("tractor", "square", "x", TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS,
+                   TRACTOR_GAP_MS, "tractor throw"))
+    if ping:
+        add(_event("ping", "sine", "x", PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS, "ping"))
+    return out
+
+
+def rig_wanted(rig, knob, inputs, state, settings=None, now=None, live=True):
+    """Called on every tick, after `wanted`, with the rig's state (a RigNow, or None), the resolved
+    knob (1 to 5 or None), and from the governor its tick clock `now` and `live` (false when the
+    gate is closed or the service is not `active`, section 13.10.6). Keeps the fire mode; returns
+    the gunfire cadence while its five conditions hold (button 1 held, fire mode guns, `master` SCM,
+    `power_weapons` true, `weapons_ready` true) and a missile_launch event on a tick whose presses
+    hold button 2 while the fire mode is missiles, `master` SCM and `power_weapons` true (not in the
+    settle window). Off in settings, it still tracks the fire mode. Then keeps the six beliefs and
+    adds what `tools_wanted` returns (section 13.10)."""
+    mode = _fire_mode(rig, knob, state)
+    tools = tools_wanted(rig, knob, inputs, state, settings, now, live)
+    if inputs is None or rig is None:
+        return tools
     held, pressed = rig.ab6_held, rig.ab6_pressed
     armed = inputs.master == "SCM" and inputs.power_weapons is True
     out = []
@@ -521,4 +761,4 @@ def rig_wanted(rig, knob, inputs, state, settings=None):
             and _on(settings, "missile_launch"):
         out.append(_event("missile_launch", "square", "x", LAUNCH_PCT, LAUNCH_PERIOD_MS,
                           LAUNCH_MS, LAUNCH_GAP_MS, "missile launch"))
-    return out
+    return out + tools

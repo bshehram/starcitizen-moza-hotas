@@ -317,10 +317,36 @@ def seated(seq, t, **values):
     return Inputs(seq=seq, t=t, **dict(FLYING, **values))
 
 
-def rig(held=(), pressed=(), mtq_held=(), ab6=True):
-    """A RigNow: the AB6's buttons held and pressed (None for both when `ab6` is false)."""
+def rig(held=(), pressed=(), mtq_held=(), ab6=True, mtq_pressed=(), mtq=True, flaps=0.0,
+        ab6_changes=None, mtq_changes=None):
+    """A RigNow: the AB6's buttons held and pressed (None for both when `ab6` is false), the MTQ's
+    (None for both, and for its levers, when `mtq` is false), the FLAPS lever (0 to 1, None) and
+    each device's ordered changes ((button, 1 pressed or 0 released), ...), None by default (the
+    masks alone, as in a replay)."""
     return RigNow(frozenset(held) if ab6 else None, tuple(pressed) if ab6 else None,
-                  frozenset(mtq_held), (), (0.5, 0.5) if ab6 else None, 0.0, 0.0)
+                  frozenset(mtq_held) if mtq else None, tuple(mtq_pressed) if mtq else None,
+                  (0.5, 0.5) if ab6 else None, flaps if mtq else None, 0.0 if mtq else None,
+                  ab6_changes if ab6 else None, mtq_changes if mtq else None)
+
+
+def presses(events, at=None):
+    """A rig over time from a list of presses, for `drive`'s `rig_at` (section 13.10): `events` is
+    [(device, button, down, up)] with times in s ("ab6" or "mtq"); a button is held from `down`
+    until before `up`, and its press is handed to the first read at or after `down` (one read a
+    tick, TICK_S), so a press and release inside one read is pressed and not held. `at(now)` gives
+    other keywords of `rig` (flaps, ab6=False, ...)."""
+    def rig_at(now):
+        held = {"ab6": set(), "mtq": set()}
+        down = {"ab6": [], "mtq": []}
+        for device, button, t_down, t_up in events:
+            if t_down <= now + 1e-9 < t_up:
+                held[device].add(button)
+            if now - limits.TICK_S < t_down <= now + 1e-9:
+                down[device].append(button)
+        extra = at(now) if at is not None else {}
+        return rig(held=held["ab6"], pressed=down["ab6"], mtq_held=held["mtq"],
+                   mtq_pressed=down["mtq"], **extra)
+    return rig_at
 
 
 def inputs(seconds, at, start=0.0):

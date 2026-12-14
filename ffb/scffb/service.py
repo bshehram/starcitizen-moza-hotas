@@ -45,12 +45,23 @@ Inputs, the state, the flags, the rig's buttons and levers (`rig`, from `sources
 its presses are every press since the last line, so none seen on a tick without a new snapshot is
 lost), the effects' fire mode and load (`effects.State.fire_mode`, `.load`) and `q`, the instant
 density x speed^2 of the line's own Inputs (the value `buffet` compares with Q_MIN and Q_MAX; it
-filters its size, not q);
+filters its size, not q); since section 13.10.6 `knob`, the governor's resolved knob (1 to 5, or
+null when not seen; `flags.knob` is the held detent buttons), and `tools`, the mining and salvage
+firing beliefs (`effects.State.tools`, section 13.10.5) as `{"laser": bool, "beams": [the salvage
+beliefs that are on], "power": the power lever with FULL as 1 or null, "why": the word of the
+newest change among the six or null}`, or null when the effects keep none;
 and, on every tick while the state is `active`, a line `{"t", "stick", "torque"}`: the AB6's X and
 Y (0 to 1, null for one not readable) and the newest motor torque reading per axis, which the
 service asks of the base (`Governor.torque()`) only with `--trace`, at most every TORQUE_S, while
 `active` (null until one is read). Nothing personal is in either. An old trace line, without these
-fields, still reads (`inputs_from_trace`).
+fields, still reads (`inputs_from_trace`) and replays. A replay runs with the knob on its first
+detent whatever the trace's `knob` says (as before section 13.10).
+
+**status.json's `effects`** list every name of `settings.NAMES` (the twenty-one: section 13.4's
+fourteen, section 13.10.4's six and the radar ping), each with its `on`, `strength`, `playing`
+and `last`. The effect log's `why` is the Command's own word, written when it is one of WHY_RE's
+(the mining and salvage effects': `laser`, `module`, `tool mode`, `jettison`, `beam scrape`,
+`beam field`, `tractor throw`; the ping's `ping`).
 Every word written is a fixed word or a schema enum name: never an exception's text, a path, a
 process id or a field of a snapshot outside `model.Inputs`. The process's own CPU seconds are in
 the log at each state change and at the end (R34 is measured from them).
@@ -98,6 +109,10 @@ LOCK, STOP, STATUS, SETTINGS, LEARNED = "lock", "stop", "status.json", "settings
 WHY_RE = re.compile(r"[A-Za-z0-9_ ]{0,64}")
 INVALID_LINE = ("scffb: the settings file is not valid; nothing was changed "
                 "(deleting it gives the defaults)")
+# The trace's `tools` (plan section 13.10.6): the six firing beliefs of section 13.10.5, the mining
+# laser's first and the salvage five in that section's order, and the words of their changes.
+TOOL_BELIEFS = ("laser", "focused", "left", "right", "disintegrate", "fracture")
+BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")
 
 # The FakeBase of a dry run reads as a base whose settings take SDK effects (moza.py's keys).
 DRY_INFO = dict(DEFAULT_INFO, mode_value=2, work_mode_value=0, ffb_on=True)
@@ -397,22 +412,45 @@ def dynamic_pressure(inputs):
     return round(q, 1) if math.isfinite(q) else None
 
 
-def trace_line(inputs, state, why, flags, rig=None, effects_state=None):
+def trace_tools(effects_state):
+    """The trace's `tools` part (plan section 13.10.6) from `effects.State.tools`, or None when
+    the state has none that reads: {"laser": the mining laser's belief, "beams": the salvage
+    beliefs that are on (in TOOL_BELIEFS' order), "power": the power lever's place with FULL as 1
+    (0 to 1, or None), "why": the word of the newest change among the six beliefs (one of
+    BELIEF_WHYS, or None before any change)}. Only fixed words and numbers are written."""
+    tools = getattr(effects_state, "tools", None)
+    beliefs = tools.get("beliefs") if isinstance(tools, dict) else None
+    if not isinstance(beliefs, dict):
+        return None
+    whys = tools.get("why")
+    newest = tools.get("newest")
+    word = whys.get(newest) if isinstance(whys, dict) and newest in TOOL_BELIEFS else None
+    return {"laser": beliefs.get("laser") is True,
+            "beams": [n for n in TOOL_BELIEFS[1:] if beliefs.get(n) is True],
+            "power": _unit(tools.get("power")),
+            "why": word if word in BELIEF_WHYS else None}
+
+
+def trace_line(inputs, state, why, flags, rig=None, effects_state=None, knob=None):
     """One trace line: the model's Inputs (its fields only), the state, the flags, and since plan
-    section 13.6 the rig's part (`trace_rig`), the effects' fire mode and load, and `q`."""
-    knob = flags.knob
+    section 13.6 the rig's part (`trace_rig`), the effects' fire mode and load, and `q`; since
+    section 13.10.6 `knob`, the governor's resolved knob (1 to 5, or None when not seen), and the
+    tools' beliefs (`trace_tools`)."""
+    held = flags.knob
     fire = getattr(effects_state, "fire_mode", None)
     load = getattr(effects_state, "load", None)
     obj = {"t": inputs.t, "inputs": {f: getattr(inputs, f) for f in model.FIELDS},
            "state": state, "why": why,
            "flags": {"switch": flags.switch,
-                     "knob": sorted(knob) if isinstance(knob, (set, frozenset)) else knob,
+                     "knob": sorted(held) if isinstance(held, (set, frozenset)) else held,
                      "front": flags.front, "waiting": flags.waiting,
                      "error": bool(getattr(flags, "error", False))},
            "rig": trace_rig(rig),
            "fire_mode": fire if fire in ("guns", "missiles") else None,
            "load": round(float(load), 3) if _number(load) else None,
-           "q": dynamic_pressure(inputs)}
+           "q": dynamic_pressure(inputs),
+           "knob": knob if _is_int(knob) and 1 <= knob <= len(limits.KNOB_DETENTS) else None,
+           "tools": trace_tools(effects_state)}
     return json.dumps(obj, separators=(",", ":")) + "\n"
 
 
@@ -778,7 +816,7 @@ class Service:
         if self.trace and inputs is not None and inputs.seq != self._last_seq:
             self._last_seq = inputs.seq
             self._trace_fh.write(trace_line(inputs, result.state, result.why, flags, rig,
-                                            self.effects_state))
+                                            self.effects_state, knob=result.knob))
             self._trace_presses = {"ab6": [], "mtq": []}
         if self.trace and result.state == "active":
             self._read_torque(now)

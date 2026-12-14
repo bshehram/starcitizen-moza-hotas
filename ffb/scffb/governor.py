@@ -4,7 +4,9 @@
 `Governor.tick(inputs, age, flags, settings)` is the one function every send passes. In order:
 
 1. the effects run on every tick that has Inputs, whatever the state, so they keep recording:
-   `effects.wanted`, then `effects.rig_wanted` with `flags.rig` and the resolved knob (R58);
+   `effects.wanted`, then `effects.rig_wanted` with `flags.rig`, the resolved knob (R58), the
+   tick's clock `now` and `live` (R69: whether the tick is `active` by everything known before the
+   stand-ins run, so a press made outside the gate is not counted, section 13.10.5);
 2. the state: `fault` (latched) > `waiting` (a source not ready, `flags.waiting`) > `off` (the rig
    switch when `limits.SWITCH` is set, R8, then `enabled` in settings) > `muted` (the knob, R9,
    only while `limits.MUTED_DETENTS` is not empty: shipped empty since Dec 13, so the knob mutes
@@ -238,17 +240,22 @@ class Governor:
         if self._latched and not switch_on:
             self._latched, self._fault_run = False, 0
         self._resolve_knob(flags.knob)
+        gate, gate_why = self._gate(inputs, age, flags)
+        muted_why = self._muted_why()
+        # Section 13.10.6: `live` is whether this tick is `active` by what is known before the
+        # stand-ins run; a press made while it is false is not counted (13.10.5, rule 4).
+        live = not (self._latched or flags.waiting or not switch_on or muted_why
+                    or self._log["internal"] or gate_why)
         if inputs is not None:
             try:                                     # the rig's stand-ins and the fire mode (R58)
                 cmds += list(self._rig_wanted(getattr(flags, "rig", None),
                                               None if self._knob is None else self._knob - 16,
-                                              inputs, self.effects_state, settings))
+                                              inputs, self.effects_state, settings, now=now,
+                                              live=live))
             except Exception as exc:                 # as an effect raising: nothing is sent
                 self._log["error"] = type(exc).__name__
                 self._log["internal"] = True
                 cmds = []
-        gate, gate_why = self._gate(inputs, age, flags)
-        muted_why = self._muted_why()
         if self._latched:
             state, why = "fault", "base faults"
         elif flags.waiting:
