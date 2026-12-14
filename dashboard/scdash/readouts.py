@@ -81,6 +81,11 @@ MAX_CLASS = 64
 SEATS = ("pilot", "seat", "foot")
 SHIP_SEATS = ("pilot", "seat")
 LOCOMOTION = ("ON_FOOT", "EVA", "SEATED")
+# The stream's `vehicle_type` words but UNSPECIFIED (which the readings table makes None) [game: the
+# 4.10.201 schema, recorder.TEL_ENUMS]. The model's `ship.type` (T787, plan T781 §4.6, stage K3): stage
+# K4 tells a ground vehicle by it. Only SPACESHIP was ever read on this PC [seen 2026-12-14: 456 changes
+# in 65 recordings]; GROUND, GRAVLEV and BOAT are from the schema alone [verify at the first drive].
+VEHICLE_TYPES = ("SPACESHIP", "GROUND", "GRAVLEV", "BOAT")
 GEAR = {"RETRACTED": "up", "DEPLOYED": "down", "RETRACTING": "moving", "DEPLOYING": "moving"}
 VTOL = {"RETRACTED": "in", "DEPLOYED": "out", "RETRACTING": "moving", "DEPLOYING": "moving"}
 # The power lamps: the master power rocker and the AB6 right wing's three toggles (root CLAUDE.md
@@ -184,7 +189,7 @@ SEAT_EVENT = "ACTOR_ENTER_SEAT"
 # it is hidden, the jump rule outside a jump) cannot keep the ring up. This list stays as the record
 # of what the model reads; the tests pin which of it the user has not compared with the cockpit.
 # `warn_shld` is not used: the shield power flags say the same, and the rule reads them.
-USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "speed_mps",
+USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "vehicle_type", "speed_mps",
         "speed_limiter", "esp", "g_safe", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
@@ -219,8 +224,9 @@ MASTER_FIELD = ("master_mode",)
 # (relayed by the lead). One ship; a quantum jump and a ground vehicle were not reported.
 MASTER_RULE_CHECKED = True
 # ... and never these, which choose whether the band is drawn and which ship the strip names but
-# show no value of their own (a wrong class shows as a wrong name, which the user sees).
-NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class")
+# show no value of their own (a wrong class shows as a wrong name, which the user sees). Since T787
+# `vehicle_type` too: the model's `ship.type`, which no cell of the band draws.
+NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class", "vehicle_type")
 
 
 # --------------------------------------------------------------------------- the model
@@ -229,9 +235,9 @@ def clean(snapshot, vtol_ok=False):
     """The model of one snapshot as the reader's `latest()` gives it, or None when it has no
     `locomotion`, no balance and no vehicle part. Pure; never raises.
 
-        {"seat": "pilot" | "seat" | "foot" | None, "balance": int or None,
-         "stale": False, "seat_entries": int,
-         "ship": None or {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled",
+        {"seat": "pilot" | "seat" | "foot" | None, "eva": True | False | None,
+         "balance": int or None, "stale": False, "seat_entries": int,
+         "ship": None or {"class", "type", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled",
                           "lights", "lamp", "master", "master_field",
                           "power": {"main", "weapons", "thrusters", "shields"},
                           "decoys", "noise"}}
@@ -242,8 +248,10 @@ def clean(snapshot, vtol_ok=False):
     ring's shown set, `shown()`). Whether the readings are checked is not in the model: it depends
     on what the band draws, which the view decides (`shown()`, `verified()`). `jump` here is the rule
     of the one snapshot (JUMP_RULE): one snapshot carries no history, and `Readouts` applies the drive's
-    mark (JUMP_MARK) over the snapshots in order. dashboard/STATE.md, "`readouts`", has each value's
-    range and words."""
+    mark (JUMP_MARK) over the snapshots in order. `eva` (T787): True while `locomotion` is EVA, False
+    for ON_FOOT and SEATED, None with no such reading; `seat` is "foot" for both ON_FOOT and EVA, as
+    before. `ship.type` (T787): the stream's `vehicle_type`, one of VEHICLE_TYPES or None.
+    dashboard/STATE.md, "`readouts`", has each value's range and words."""
     try:
         return _clean(snapshot, vtol_ok is True, False)
     except Exception:                      # noqa: BLE001 - hostile data never reaches the caller
@@ -317,6 +325,7 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True):
             jump = False                   # the rule without the drive's mark (JUMP_MARK above, T761)
         vtol = w.get("vtol") if "vtol" in w else r.get("vtol")
         ship = {"class": _class(r.get("vehicle_class")),
+                "type": _word(r.get("vehicle_type"), VEHICLE_TYPES),
                 "speed": None if jump is not False else _speed(r.get("speed_mps")),
                 "jump": jump,
                 "fuel": _fraction(r.get("fuel_hydrogen_frac")),
@@ -331,7 +340,8 @@ def _clean(snapshot, vtol_ok, hide_ship, mark=True):
                 "power": {k: all(r.get(n) is True for n in names) for k, names in POWER},
                 "decoys": _int(r.get("decoys"), MAX_COUNT),
                 "noise": _int(r.get("noise"), MAX_COUNT)}
-    return {"seat": seat, "balance": balance, "stale": False, "seat_entries": 0, "ship": ship}
+    eva = None if loco is None else loco == "EVA"
+    return {"seat": seat, "eva": eva, "balance": balance, "stale": False, "seat_entries": 0, "ship": ship}
 
 
 # --------------------------------------------------------------------------- the key ring

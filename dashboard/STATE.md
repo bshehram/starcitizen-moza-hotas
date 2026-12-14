@@ -241,6 +241,13 @@ does not make the service save `state.json`.
   carries `seat_entries`: how many of the stream's `ACTOR_ENTER_SEAT` events the reader has taken
   since the service started (`readouts.Readouts.sample`), so a seat entry shows as the number
   moving. A count only: no event is kept, and the number is in no message, file or log.
+- **The vehicle's type and EVA** (T787, plan T781 §4.6, stage K3, for stage K4). The model the
+  service samples, not this block, carries `eva` (true while the stream's `locomotion` is EVA, false for
+  ON_FOOT and SEATED, null with no such reading; `seat` stays "foot" for both ON_FOOT and EVA) and
+  `ship.type` (the stream's `vehicle_type`: "SPACESHIP", "GROUND", "GRAVLEV" or "BOAT"; null for
+  UNSPECIFIED, a missing reading or any other value). Neither is in this block or changes the band:
+  `vehicle_type` is in `readouts.NEVER_SHOWN`. Only SPACESHIP has been read on this PC [seen 2026-12-14:
+  456 changes in 65 recordings]; the other three are the schema's words [game], unverified.
 - **The seat.** A model changes the view rules in two cases only: in a seat (`pilot` or
   another seat) of the vehicle that is the log's own ship (by class, or by its name fitting the
   class), which puts the user back in it after the log recorded leaving the seat; and on foot,
@@ -1734,6 +1741,35 @@ location code then, or null). The summary gains, per contract, `objectives` (`{"
 "failed"}` by state; a withdrawn one in none), `pushes` and `worked`; at the top `unknown_states`,
 `pushes_unheld` and `bought` (its `at` as `{"code", "name", "place"}`); per ship row `own` and `last`
 (`{"event", "t", "place"}`). `schema` stays 1; an older summary without them reads as before.
+
+**T787 (plan T781 §4.6, stage K3): the item in the user's hand.** Three new events from the
+`<AttachmentReceived>` lines that are not the body's [seen 2026-12-14: the user's 101 logs]: `item_drawn`
+(`player`, `item_class`, `item_id`) for `Port[weapon_attach_hand_right]`, `item_head` (`player`,
+`item_class`) for `Port[module_attach]`, and `item_stowed` (`player`, `item_id`) for any other port. The
+parser passes a head's line or another port's line on only while that player has an item drawn, and
+another port's only for that item's id: its memory of each player's drawn item (`EventParser._hand`, at
+most 8 players) ends with the stow, the player's body line and a new session. So the magazine, optics,
+canister and pocket lines of a session (about 125 attachment lines in all) make no event. A line whose
+class or port is not `[A-Za-z0-9_]{1,120}`, whose id is not `\d{1,20}`, of another shape, or longer than
+1,000 characters (`events.MAX_ATTACH`; the longest real one is 313) makes no event and counts as nothing;
+the body's line makes `body_received` as before. New top-level key `held`: `{"class", "t", "head"}` or
+null, the item in the user's right hand. A draw sets it (`head` null); a head's line at most 50 ms after
+the draw of the item held (`state.HEAD_MS`, in whole milliseconds) sets `head` to the head's class
+(`grin_multitool_01_salvage_repair`, `grin_multitool_01_tractorbeam`); the held item's id on any other
+port clears it (the stow: `wep_stocked_2` / `_3`, `utility_attach_1` / `_2`, `wep_sidearm`, a pocket,
+the left hand); another draw replaces it; the user's new body, a quit and the session's start clear it.
+A line naming another player than the user (`State._mine`) changes nothing. **The item's id stays inside
+the state:** it is in no `to_dict()` (either form), message, `state.json`, summary, feed line or
+recording. Any item counts (a drink, a magazine dragged to the hand, a rifle): which classes are tools is
+stage K4's. The message's `state` carries `held`; the page draws nothing from it yet. Known limits: an
+item dropped, sold or stored from the hand writes no stow line [verify], so it reads as held until the
+next draw, body or quit; a head changed while the tool stays in the hand is not seen (its line comes
+later than 50 ms after the draw). Seen in the logs beyond the plan [seen 2026-12-14]: the multi-tool is
+drawn under two classes, `grin_multitool_01` (18 draws) and `grin_multitool_01_default_salvage_repair`
+(17), each followed by its head's line; and 10 hand lines carry the class `Default` with
+`Status[local]`, each followed within 3 s by a real item's draw (an item taken from the inventory screen).
+The tests are `tests/test_state_held.py`, over `tests/samples/held/held_tools.log` (a folder of its own,
+so that the tests replaying every sample do not take it up).
 
 ## The message and the endpoints
 

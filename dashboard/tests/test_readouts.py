@@ -32,8 +32,8 @@ from scdash import telemetry_readings as tr
 from scdash.words import ship_class
 
 NAMES = timeline.load_names()
-MODEL_KEYS = {"seat", "balance", "stale", "seat_entries", "ship"}
-SHIP_KEYS = {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled", "lights", "lamp",
+MODEL_KEYS = {"seat", "eva", "balance", "stale", "seat_entries", "ship"}       # `eva` since T787
+SHIP_KEYS = {"class", "type", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled", "lights", "lamp",
              "master", "master_field", "power", "decoys", "noise"}
 POWER_KEYS = {"main", "weapons", "thrusters", "shields"}
 BALANCE = 4321987                            # invented
@@ -51,9 +51,9 @@ CHECKED = frozenset({"decoys", "noise",
 # What readouts.USED holds that the user has not compared: QT fuel, the main power lamp, the seat
 # and the vehicle's class, the jump rule's two flags, since stage M1 the master mode's
 # quantum-drive light and 5.0's master mode field (`warn_shld` is not used: T166 F5), and since
-# T761 the drive mark's G-safe (readouts.JUMP_MARK).
+# T761 the drive mark's G-safe (readouts.JUMP_MARK), and since T787 the vehicle's type (`ship.type`).
 NOT_CHECKED = {"fuel_quantum_frac", "power_powerplants", "locomotion", "in_vehicle", "crew_role",
-               "vehicle_class", "speed_limiter", "esp", "warn_qdrv", "master_mode", "g_safe"}
+               "vehicle_class", "vehicle_type", "speed_limiter", "esp", "warn_qdrv", "master_mode", "g_safe"}
 
 
 # --------------------------------------------------------------------------- synthetic stream
@@ -215,13 +215,13 @@ def held(reader=None, clock=None, on=True):
 
 def model(seat="pilot", cls="DRAK_Golem", stale=False, balance=BALANCE, **ship):
     """A model as clean() makes it (the board's input)."""
-    sh = {"class": cls, "speed": 187, "jump": False, "fuel": 0.9964, "qt_fuel": None, "gear": "up",
+    sh = {"class": cls, "type": "SPACESHIP", "speed": 187, "jump": False, "fuel": 0.9964, "qt_fuel": None, "gear": "up",
           "vtol": None, "coupled": True, "lights": True, "lamp": False, "master": "SCM", "master_field": False,
           "power": {"main": True, "weapons": True, "thrusters": True, "shields": False},
           "decoys": 48, "noise": 5}
     sh.update(ship)
-    return {"seat": seat, "balance": balance, "stale": stale, "seat_entries": 0,
-            "ship": sh if seat in ("pilot", "seat") else None}
+    return {"seat": seat, "eva": None if seat is None else False, "balance": balance, "stale": stale,
+            "seat_entries": 0, "ship": sh if seat in ("pilot", "seat") else None}
 
 
 # --------------------------------------------------------------------------- 1. clean()
@@ -265,7 +265,7 @@ class CleanTest(unittest.TestCase):
         m = ro.clean(snap(seated(speed=186.6, fuel=0.9964, gear="RETRACTED", vtol="RETRACTED",
                                  power=("powerplants", "engines", "weapons", "shield_generators"))),
                      vtol_ok=True)
-        self.assertEqual(m["ship"], {"class": "DRAK_Golem", "speed": 187, "jump": False, "fuel": 0.9964,
+        self.assertEqual(m["ship"], {"class": "DRAK_Golem", "type": "SPACESHIP", "speed": 187, "jump": False, "fuel": 0.9964,
                                      "qt_fuel": None, "gear": "up", "vtol": "in", "coupled": True,
                                      "lights": False, "lamp": False,       # not sent: proto3's false
                                      "master": None,                       # no warning lights sent
@@ -425,6 +425,74 @@ class CleanTest(unittest.TestCase):
         self.assertNotIn("crew_role", READINGS.missing)
 
 
+class TypeAndEvaTest(unittest.TestCase):
+    """T787 (plan T781 \u00a74.6, stage K3; KY-S5, KY-S7): the model's `ship.type`, from the stream's
+    `vehicle_type`, and its `eva`, from `locomotion`. Neither changes the band: `vehicle_type` is
+    in NEVER_SHOWN, and `seat` is "foot" on foot and in EVA as before."""
+
+    def with_type(self, value):
+        obj = seated()
+        if value is None:
+            del obj["vehicle"]["state"]["type"]
+        else:
+            obj["vehicle"]["state"]["type"] = value
+        return snap(obj)
+
+    def test_each_type_and_a_missing_one(self):
+        for word in ("SPACESHIP", "GROUND", "GRAVLEV", "BOAT"):
+            s = self.with_type(word)
+            self.assertEqual(s["readings"]["vehicle_type"], word)
+            m = ro.clean(s)
+            self.assertEqual(m["ship"]["type"], word)
+            self.assertEqual(m["seat"], "pilot")
+        for value in (None, "UNSPECIFIED"):
+            m = ro.clean(self.with_type(value))
+            self.assertIsNone(m["ship"]["type"], value)
+            self.assertEqual(m["seat"], "pilot")
+        # a value the table does not know, or not a word, as it could reach clean() from a reader
+        for bad in ("SUBMARINE", "ground", 3, True, None, ["GROUND"]):
+            s = self.with_type("GROUND")
+            s["readings"]["vehicle_type"] = bad
+            self.assertIsNone(ro.clean(s)["ship"]["type"], bad)
+        self.assertEqual(ro.VEHICLE_TYPES, ("SPACESHIP", "GROUND", "GRAVLEV", "BOAT"))
+
+    def test_the_type_is_never_shown(self):
+        self.assertIn("vehicle_type", ro.USED)
+        self.assertIn("vehicle_type", ro.NEVER_SHOWN)
+        m = ro.clean(self.with_type("GROUND"))
+        for args in ({}, {"balance": True, "qt": True, "vtol": True, "master": True}):
+            self.assertNotIn("vehicle_type", ro.shown(m, **args))
+
+    def test_eva_for_each_locomotion_word_and_none(self):
+        for word, eva, seat in (("EVA", True, "foot"), ("ON_FOOT", False, "foot")):
+            m = ro.clean(snap({"actor": actor(word)}))
+            self.assertIs(m["eva"], eva, word)
+            self.assertEqual(m["seat"], seat, word)
+        m = ro.clean(snap(seated()))
+        self.assertIs(m["eva"], False, "SEATED")
+        self.assertEqual(m["seat"], "pilot")
+        m = ro.clean(snap({"actor": actor("SEATED")}))         # seated with no vehicle part (a chair)
+        self.assertIs(m["eva"], False)
+        self.assertIsNone(m["seat"])
+        # no locomotion reading: the balance alone, or a vehicle part alone
+        s = snap({"actor": actor("ON_FOOT")})
+        del s["readings"]["locomotion"]
+        m = ro.clean(s)
+        self.assertIsNone(m["eva"])
+        self.assertIsNone(m["seat"])
+        s = snap(seated())
+        del s["readings"]["locomotion"]
+        self.assertIsNone(ro.clean(s)["eva"])
+        for bad in ("UNSPECIFIED", "eva", 1, True, ["EVA"]):
+            s = snap({"actor": actor("EVA")})
+            s["readings"]["locomotion"] = bad
+            m = ro.clean(s)
+            self.assertIsNone(m["eva"], bad)
+            self.check_shape(m)
+
+    check_shape = CleanTest.check_shape
+
+
 # --------------------------------------------------------------------------- 2. a scripted stream
 
 class ScriptedStreamTest(unittest.TestCase):
@@ -440,12 +508,12 @@ class ScriptedStreamTest(unittest.TestCase):
             ("seat taken, no vehicle part", {"actor": actor("SEATED")}, False,
              {"seat": None, "ship": None}),
             ("first vehicle message, partial", seated(esp=False, cm=(0, 0)), False,
-             {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": None,
+             {"seat": "pilot", "ship": {"class": "DRAK_Golem", "type": "SPACESHIP", "speed": 0, "jump": False, "fuel": None,
                                         "qt_fuel": None, "gear": "down", "vtol": None, "coupled": True,
                                         "lights": False, "lamp": False, "master": None, "master_field": False,
                                         "power": dict.fromkeys(POWER_KEYS, False), "decoys": 0, "noise": 0}}),
             ("power on", seated(fuel=1.0, vtol="RETRACTED", power=POWER_ALL), True,
-             {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": 1.0,
+             {"seat": "pilot", "ship": {"class": "DRAK_Golem", "type": "SPACESHIP", "speed": 0, "jump": False, "fuel": 1.0,
                                         "qt_fuel": None, "gear": "down", "vtol": "in", "coupled": True,
                                         "lights": False, "lamp": False, "master": None, "master_field": False,   # no lights sent
                                         "power": dict.fromkeys(POWER_KEYS, True), "decoys": 48, "noise": 5}}),

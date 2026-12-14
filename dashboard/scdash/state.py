@@ -94,6 +94,10 @@ ACTIVE_KINDS = {"quantum_target", "seat_left", "channel_joined", "ship_retrieved
 # (the one answer seen came 0.46 s after its request; a shop's answer is looked for as far back), and
 # so many requests are remembered for it.
 REFINERY_ANSWER_SECONDS = 120.0
+
+# T787 (plan T781 §4.6, stage K3): a head's line belongs to the item drawn when it comes at most this
+# many milliseconds after the draw's line (0 to 1 ms in 35 of 35 multi-tool draws [seen 2026-12-14]).
+HEAD_MS = 50
 REFINERY_ASKS = 10
 
 # Stage FW4. The push lines' state words [seen: 4.10.3 logs, 2026-12-05].
@@ -467,6 +471,12 @@ class State:
         self.ship_left = None
         self._burst = None                                    # the item-recovery burst being read
         self._body_id = None                                  # the id of the user's body item (T194)
+        # T787 (plan T781 §4.6, stage K3): the item in the user's right hand, {"class", "id", "t",
+        # "head"}, or None. Set by a draw (events.ItemDrawn), its `head` by a head's line within
+        # HEAD_MS of it, ended by its stow (the same id on another port), replaced by another draw,
+        # and cleared by the user's new body, a quit and the session's start. The id stays here:
+        # `to_dict()` gives {"class", "t", "head"}.
+        self.held = None
         self._last_inv = None                                 # the last inventory location code
         # Stage 3 fills these from the plan data; kept here so the shape does not change.
         self.plan = None
@@ -1097,6 +1107,7 @@ class State:
         self._close_stint(ev.t)
         self._close_queue(ev.t, "quit")
         self._close_incident(ev.t)
+        self.held = None                              # T787: the session's end holds nothing
         self.session["game"] = "ended"
         self.session["ended"] = {"t": ev.t, "how": "quit", "cause": ev.cause, "reason": ev.reason}
         return MAJOR, "Quit the game"
@@ -1647,6 +1658,27 @@ class State:
         # of 3 that were deaths]. Only the user's name counts; any other is kept private.
         if self._mine(ev.player):
             self._body_id = ev.item_id
+            self.held = None                          # a new body holds nothing (T787)
+        return None
+
+    def _on_item_drawn(self, ev):
+        # T787: an item went into the user's right hand (events.ItemDrawn); it replaces any other.
+        if self._mine(ev.player):
+            self.held = {"class": ev.item_class, "id": ev.item_id, "t": ev.t, "head": None}
+        return None
+
+    def _on_item_head(self, ev):
+        # T787: a multi-tool's head, written in the draw's instant: only within HEAD_MS after the
+        # draw of the item still held (whole milliseconds, as the events' times are).
+        h = self.held
+        if h is not None and self._mine(ev.player) and 0 <= round((ev.t - h["t"]) * 1000) <= HEAD_MS:
+            h["head"] = ev.item_class
+        return None
+
+    def _on_item_stowed(self, ev):
+        # T787: the held item's id on another port is its stow; any other id changes nothing.
+        if self.held is not None and ev.item_id == self.held["id"] and self._mine(ev.player):
+            self.held = None
         return None
 
     def _users_body(self, ev):
@@ -2500,6 +2532,9 @@ class State:
             "stay": {"place": self.stay["place"], "t": iso(self.stay["t"]),
                      "docked_t": iso(self.stay["docked_t"])} if self.stay else None,
             "mined_t": iso(self.mined_t),
+            # T787: the item in the user's right hand, without its id (dashboard/STATE.md, "Additions").
+            "held": {"class": self.held["class"], "t": iso(self.held["t"]), "head": self.held["head"]}
+            if self.held else None,
             "body": dict(place(self.body["name"]), t=iso(self.body["t"])) if self.body else None,
             "zone": _times(self.zone),
             "ship": dict(_times(self.ship), info=self.ship_info()) if self.ship else None,

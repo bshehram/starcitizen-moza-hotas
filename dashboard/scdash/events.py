@@ -247,8 +247,35 @@ class BodyReceived(Event):          # `<AttachmentReceived> Player[<name>] Attac
     # which carries the same id at every spawn and respawn and in every log [seen 2026-12-02: 96
     # body lines in 39 logs, all for the login handle; the 52 in the menu 3 ids, 38 first visits,
     # 13 second, 1 third; the 44 in the world all one id; 44 of 44 world spawns had one within
-    # 120 s]. Only the body's line makes an event; the player's other attachments are not read.
+    # 120 s]. Of the player's other attachments only the hand's are read (ItemDrawn below).
     player: str                     # the user's handle: checked by the state, never shown
+    item_id: str
+
+
+# The item in the player's right hand (T787, plan T781 §4.6, stage K3): what the state's `held` is
+# made from. Drawing an item writes it on the hand's port, and stowing it writes the same id on
+# another port (`wep_stocked_2` / `_3` for the MaxLift, `utility_attach_1` / `_2` for the multi-tool,
+# `wep_sidearm`, a pocket) [seen 2026-12-14, all 101 logs: 164 tool draws, 160 ended by a stow line of
+# the same id, 3 by another item's draw, 1 open at the log's end]; a multi-tool's head follows the
+# tool on `module_attach` in the same instant (0 to 1 ms later in 35 of 35 draws) [seen]. The id
+# pairs a stow with its draw and never leaves the state: no `to_dict()`, file, message or log line
+# carries it. Magazine, optics and canister lines that come with a draw are not read.
+@_event("item_drawn")
+class ItemDrawn(Event):             # `<AttachmentReceived> Player[<name>] Attachment[<item>, <class>, <id>] ... Port[weapon_attach_hand_right]`
+    player: str                     # checked by the state (another player's line changes nothing), never shown
+    item_class: str
+    item_id: str                    # only to pair the stow: never shown, saved or sent
+
+
+@_event("item_head")
+class ItemHead(Event):              # the same line with `Port[module_attach]`: a multi-tool's head (its class)
+    player: str
+    item_class: str
+
+
+@_event("item_stowed")
+class ItemStowed(Event):            # the same line on any other port, for the item last drawn: used only to clear
+    player: str
     item_id: str
 
 
@@ -577,7 +604,8 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     StreamAnnounced, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
     QuantumArrived,
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, ShipRetrieved, SeatLeft,
-    VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, MissionEnded,
+    VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, ItemDrawn, ItemHead,
+    ItemStowed, MissionEnded,
     ObjectiveUpserted, MissionEndedPush, CargoDeck, HostileTerritory, MissionMarker,
     ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, RefineryResult, Rental, ShopOffer,
     FabricatorOpened, StorageCount, GadgetPlaced, Screenshot, Notice, ContractAccepted,
@@ -688,6 +716,16 @@ ITEM_LOST_RE = re.compile(r"Item '[^']{0,300}? - Class\(([^)]{0,200})\).{0,300}?
 # quote in it [seen: all 130 item lines of 2026-11-27 to 2026-12-02], so the run stops at the first.
 ITEM_ID_RE = re.compile(r"Item '[^' ]{0,300}?_(\d{1,20}) - Class\(")
 BODY_RE = re.compile(r"Player\[([^\]]{1,200})\] Attachment\[[^\]]{0,300}?, (\d{1,20})\] Status\[[^\]]{0,50}\] Port\[Body_ItemPort\]")
+# Every other attachment line (T787): the player, the item's class and id, the port. Bounded like
+# BODY_RE; a class or a port of other characters, or a line of another shape, makes no event.
+ATTACH_RE = re.compile(r"Player\[([^\]]{1,200})\] Attachment\[[^\]\[,]{1,300}, ([A-Za-z0-9_]{1,120}), (\d{1,20})\] "
+                       r"Status\[[^\]]{0,50}\] Port\[([A-Za-z0-9_]{1,120})\]")
+HAND_PORT = "weapon_attach_hand_right"
+HEAD_PORT = "module_attach"
+HAND_KINDS = ("item_drawn", "item_head", "item_stowed")
+MAX_HAND_PLAYERS = 8      # players whose last drawn item the parser remembers (one player in every log [seen])
+MAX_ATTACH = 1000         # a longer attachment line (not the body's) is refused whole: the longest real one
+                          # is 313 characters [seen 2026-12-14: 12,615 attachment lines in 101 logs]
 # From CSR sc_livelog.py line 35 (MISSION_RE). Changed: the reason captured too, and bounded.
 END_MISSION_RE = re.compile(r"MissionId\[([^\]]{1,100})\].{0,300}?CompletionType\[([^\]]{1,50})\](?: Reason\[([^\]]{0,200})\])?")
 MARKER_RE = re.compile(r"missionId \[([^\]]{1,100})\], generator name \[([^\]]*)\], contract \[([^\]]*)\]")
@@ -957,6 +995,26 @@ def _h_body_received(rec, base):
     m = BODY_RE.search(rec.text)
     if m:
         return BodyReceived(*base, m.group(1), m.group(2))
+
+
+def _h_attachment(rec, base):
+    """An `<AttachmentReceived>` line: the body's as before (`_h_body_received`, unchanged), else the
+    hand's (ItemDrawn), a head's (ItemHead) or another port's (ItemStowed). The parser passes an
+    ItemHead or an ItemStowed on only while that player has an item drawn (`EventParser._hand`), so
+    the 125 or so attachment lines of a session make few events."""
+    if "Port[Body_ItemPort]" in rec.text:
+        return _h_body_received(rec, base)
+    if len(rec.text) > MAX_ATTACH:
+        return None
+    m = ATTACH_RE.search(rec.text)
+    if not m:
+        return None
+    player, cls, item_id, port = m.groups()
+    if port == HAND_PORT:
+        return ItemDrawn(*base, player, cls, item_id)
+    if port == HEAD_PORT:
+        return ItemHead(*base, player, cls)
+    return ItemStowed(*base, player, item_id)
 
 
 def _h_end_mission(rec, base):
@@ -1601,7 +1659,7 @@ TAG_HANDLERS = {
     "LandingArea_UnregisterFromExternalSystems_StowingVehicle": _h_stow,
     "[ActorState] Dead": _h_thrown,
     "Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]": _h_item_lost,
-    "AttachmentReceived": _h_body_received,
+    "AttachmentReceived": _h_attachment,
     "[ActorState] Place": _h_gadget,
     "EndMission": _h_end_mission,
     "ObjectiveUpserted": _h_objective_push,         # stage FW4
@@ -1659,11 +1717,13 @@ class EventParser:
         self.reader = new_record_reader()
         self.session = ""
         self._last_t = 0.0
+        self._drawn = {}          # player -> the id of the item last drawn and not yet stowed (T787)
 
     def reset(self):
         self.reader.reset()
         self.session = ""
         self._last_t = 0.0
+        self._drawn = {}
 
     def begin(self, first_line):
         """Name the session from the log's first line before reading it (the follower knows it)."""
@@ -1701,8 +1761,35 @@ class EventParser:
         except Exception as exc:                        # noqa: BLE001 - no line may stop us
             return Unreadable(self.session, rec.offset, self._last_t,
                               "%s in %s" % (type(exc).__name__, rec.key))
+        if ev is not None and (ev.kind in HAND_KINDS or ev.kind == "body_received"):
+            ev = self._hand(ev)
         if ev is not None:
             self._last_t = ev.t
             if isinstance(ev, SessionStart):
                 self.session = ev.name
+                self._drawn = {}
+        return ev
+
+    def _hand(self, ev):
+        """The parser's own memory of the hand (T787), so that an attachment line that cannot matter
+        makes no event: a head's line or another port's line is passed on only while its player has an
+        item drawn, another port's only for that item's id (the stow, which ends the memory). A draw
+        is remembered for its player (the newest MAX_HAND_PLAYERS players), and the player's body line
+        ends it, as it ends the state's `held`. The state decides what each event means."""
+        d = self._drawn
+        if ev.kind == "item_drawn":
+            d.pop(ev.player, None)
+            d[ev.player] = ev.item_id
+            while len(d) > MAX_HAND_PLAYERS:
+                del d[next(iter(d))]
+            return ev
+        if ev.kind == "body_received":
+            d.pop(ev.player, None)
+            return ev
+        if ev.player not in d:
+            return None
+        if ev.kind == "item_stowed":
+            if d[ev.player] != ev.item_id:
+                return None
+            del d[ev.player]
         return ev
