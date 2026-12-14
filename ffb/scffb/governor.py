@@ -242,6 +242,8 @@ class Governor:
         self._held = held
 
     def _muted_why(self):
+        if not limits.MUTED_DETENTS:         # no rig mute (the user, Dec 13): the dashboard alone
+            return None
         if self._knob is None:
             return "knob not seen"
         if self._knob in limits.MUTED_DETENTS:

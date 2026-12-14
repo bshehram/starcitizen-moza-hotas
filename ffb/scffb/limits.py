@@ -66,11 +66,13 @@ SETTLE_S = 0.5
 # Base faults in a row before the governor latches `fault` (R12).
 FAULT_LATCH = 10
 
-# The MTQ mode knob's five detents (js2 buttons 17 to 21, positions 1 to 5), and the one that mutes
-# the service: Scan. Mining and Salvage were muted too (plan A2, R9; the user's answer to Q2, Dec 13)
-# until the user's word of Dec 13, about 6:25 PM: "i am also fine with effects for salvage and mining".
+# The MTQ mode knob's five detents (js2 buttons 17 to 21, positions 1 to 5), and those that mute the
+# service: none. Scan, Mining and Salvage muted (plan A2, R9; the user's answer to Q2, Dec 13) until the
+# user's word of Dec 13: about 6:25 PM "i am also fine with effects for salvage and mining", then about
+# 6:27 PM "the effects switch should be in SC Dashboard only and not in the rig" (AskUserQuestion: no
+# rig mute at all). With none, the knob mutes nothing, "not seen" included (governor._muted_why).
 KNOB_DETENTS = (17, 18, 19, 20, 21)
-MUTED_DETENTS = (19,)
+MUTED_DETENTS = ()
 
 # The rig control that means "on", as (device, button), or None for no rig switch. None since the
 # user's answer to Q1 (Dec 13, about 12:50 PM): "Dashboard only". On and off is then the settings'
