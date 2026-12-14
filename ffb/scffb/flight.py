@@ -84,6 +84,8 @@ from collections import deque, namedtuple
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import settings
+
 FFB = Path(__file__).resolve().parent.parent
 DATA = FFB / "data"
 EXIT_OK, EXIT_FAULT, EXIT_UNREADABLE = 0, 1, 2
@@ -148,7 +150,6 @@ HUM_MIN_S = 0.3                                 # a belief on longer than this w
 LEVER_MOVE = 0.02                               # a lever move: `flaps` changes this much between lines
 ROCKER = (22, 23)                               # js1: the rocker's power presses
 BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")   # 13.10.5's words
-DEFAULT_OFF = ("tractor",)                      # off by default (N5): judged only when switched on
 # Section 13.16.4's thirteen (stage E7c, RW8), as effects.py names them.
 EPS = 1e-6                                      # effects.HOLD_EPS_S
 TUNNEL_G, TUNNEL_ARM_S, TUNNEL_MOVED_MPS, TUNNEL_MOVED_N = 150.0, 0.5, 0.5, 3
@@ -157,6 +158,7 @@ TUNNEL_PCT, TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 70.0, 
 TUNNEL_BEFORE_S = 5.0                           # the stick in the 5 s before a tunnel
 RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
 AP_WINDOW_S, MASTER_SEEN_S = 0.3, 1.0
+AP_CONFIRM_S = 0.2                              # effects.AP_CONFIRM_S (13.21.3 AP1)
 PROX_LIFTOFF_S = 5.0                            # effects.PROX_LIFTOFF_S (13.19 T4)
 AIR_STEP, AIR_THIN, AIR_SPEED_MPS, AIR_LOOKBACK = 0.4, 0.02, 3.0, 4
 BOOST_ARM_BELOW, BOOST_FULL = 0.5, 0.995
@@ -689,44 +691,55 @@ def _bed_pct(g):
 
 
 def _tunnel_step(tun, s, i, settling, tunnels):
-    """13.16.4 #21 on one line: (the cue's word or None, the open tunnel or None). A new tunnel's
-    record is appended to `tunnels`; a closed one gets its `end` and `how`."""
+    """13.16.4 #21, read with 13.21.3 TN1, on one line, as effects.tunnel: (the cue's word or None,
+    the kept tunnel or None). A new tunnel's record is appended to `tunnels`; an ended one gets its
+    `end` and `how`. `quiet` is the line's quiet (the settle window, g_force not known over
+    TUNNEL_G_LOST_S, the speed not known), and `quiet_lines` lists the quiet lines' indexes: no bed
+    is expected there, and the bed's filter starts again from 0 after them."""
     t, g, v = s.t, _num(s.get("g_force")), _num(s.get("speed_mps"))
     if tun is None:
         if settling or g is None or g < TUNNEL_G or s.get("master") != "NAV" \
                 or s.get("landed") is not False or v is None:
             return None, None
         tun = {"i0": i, "t0": t, "g0": g, "v0": v, "moved": 0, "g": 0.0, "g_t": t, "lost": None,
-               "end": None, "how": None, "lines": []}
+               "quiet": False, "quiet_lines": [], "end": None, "how": None, "lines": []}
         tunnels.append(tun)
         return "tunnel entry", tun
-    age, close, word, how = t - tun["t0"], False, None, None
-    if settling:
-        close, how = True, "silently, in the settle window"
-    elif age >= TUNNEL_MAX_S - EPS:
-        close, how = True, "silently, at %d s" % TUNNEL_MAX_S
-    elif g is None:
-        tun["lost"] = t if tun["lost"] is None else tun["lost"]
-        if t - tun["lost"] > TUNNEL_G_LOST_S + EPS:
-            close, how = True, "silently, g_force not known over %d s" % TUNNEL_G_LOST_S
+    age, end, word, how, quiet = t - tun["t0"], False, None, None, False
+    if age >= TUNNEL_MAX_S - EPS:
+        end, how = True, "silently, at %d s" % TUNNEL_MAX_S
     else:
-        tun["lost"] = None
-    if not close:
+        if g is None:
+            tun["lost"] = t if tun["lost"] is None else tun["lost"]
+        else:
+            tun["lost"] = None
+        g_lost = tun["lost"] is not None and t - tun["lost"] > TUNNEL_G_LOST_S + EPS
+        quiet = settling or g_lost or v is None
+        tun["quiet"] = quiet
         if age < TUNNEL_ARM_S - EPS and v is not None:
             tun["v0"] = v                          # follows the newest reading for 0.5 s
-        moved = v is None or abs(v - tun["v0"]) > TUNNEL_MOVED_MPS
-        tun["moved"] = tun["moved"] + 1 if moved else 0
+        if v is not None:                          # not known: the run holds where it is
+            tun["moved"] = tun["moved"] + 1 if abs(v - tun["v0"]) > TUNNEL_MOVED_MPS else 0
         if tun["moved"] >= TUNNEL_MOVED_N:
-            close = True
-            word, how = ("tunnel exit", "by the exit") \
-                if age >= TUNNEL_EXIT_AFTER_S - EPS else (None, "silently, under %d s"
-                                                          % TUNNEL_EXIT_AFTER_S)
-    if close:
+            end = True
+            if age < TUNNEL_EXIT_AFTER_S - EPS:
+                how = "silently, by the speed under %d s" % TUNNEL_EXIT_AFTER_S
+            elif quiet:
+                how = "silently, by the speed"
+            else:
+                word, how = "tunnel exit", "by the speed"
+            if quiet:
+                how += " (quiet)"
+    if end:
         tun["end"], tun["how"] = t, how
         return word, None
+    if quiet:
+        tun["g"], tun["g_t"] = 0.0, None
+        tun["quiet_lines"].append(i)
+        return None, tun
     if g is not None:
         gt = min(max(g, 0.0), TUNNEL_G_MAX)
-        if t > tun["g_t"]:
+        if tun["g_t"] is not None and t > tun["g_t"]:
             tun["g"] += (gt - tun["g"]) * (1.0 - math.exp(-(t - tun["g_t"]) / TUNNEL_G_TAU_S))
         tun["g_t"] = t
     return None, tun
@@ -773,17 +786,27 @@ def _cue_rules(s, prev, m, cue_t):
                         "warn_prox %s -> %s" % (before, now)))
         elif now in MINOR and before == "NOMINAL" and _gap_ok(cue_t, "proximity", t):
             out.append(("proximity", ("proximity",), "warn_prox %s -> %s" % (before, now)))
-    # autopilot (#24)
+    # autopilot (#24, read with 13.21.3 AP1): the fall is kept, the candidate AP_CONFIRM_S after
+    # it with nothing changed; `wider` drops a kept fall in the settle window
     esp, safe = s.get("esp"), s.get("g_safe")
+    if m["ap_pending"] is not None:
+        if esp is not False or safe is not False or s.get("power_engines") is not True \
+                or s.get("power_powerplants") is not True or s.get("landed") is not False \
+                or (s.get("jump") is True and s.get("gear") != "DEPLOYED"):
+            m["ap_pending"] = None
+        elif t - m["ap_pending"] >= AP_CONFIRM_S - EPS:
+            out.append(("autopilot", (), "esp and g_safe fell %.2f s before"
+                        % (t - m["ap_pending"])))
+            m["ap_pending"] = None
     if esp is True and safe is True:
         m["ifcs_on_t"], m["ap_armed"] = t, True
     elif esp is False and safe is False and m["ap_armed"]:
-        m["ap_armed"] = False                          # once per falling, played or not
+        m["ap_armed"] = False                          # once per falling, kept or not
         if m["ifcs_on_t"] is not None and t - m["ifcs_on_t"] <= AP_WINDOW_S + EPS \
                 and s.get("power_engines") is True and was("power_engines") is True \
                 and s.get("power_powerplants") is True and s.get("landed") is False \
                 and not (s.get("jump") is True and s.get("gear") != "DEPLOYED"):
-            out.append(("autopilot", (), "esp and g_safe fell"))
+            m["ap_pending"] = t
     # shields (#25)
     now, before = s.get("warn_shld"), was("warn_shld")
     if before in MAJOR and now == "NOMINAL" and s.get("power_shields") is True \
@@ -820,9 +843,11 @@ def _cue_rules(s, prev, m, cue_t):
         out.append(("liftoff", ("liftoff",), "landed true -> false"))
     # boost_ready (#30)
     r = _num(s.get("boost_reserves"))
-    if r is not None and r < BOOST_ARM_BELOW:
+    if r is None:                                  # 13.21.3 BO1: not known ends the arming
+        m["boost_armed"] = False
+    elif r < BOOST_ARM_BELOW:
         m["boost_armed"] = True
-    elif m["boost_armed"] and r is not None and r >= BOOST_FULL - 1e-9 \
+    elif m["boost_armed"] and r >= BOOST_FULL - 1e-9 \
             and s.get("boost_engaged") is False:
         m["boost_armed"] = False
         out.append(("boost ready", (), "boost_reserves full again"))
@@ -863,12 +888,14 @@ def wider(snaps, keys, share=None):
     """Section 13.16.4's thirteen found again from the trace (a Wider). The tunnel and its bed
     need the trace's `tunnel` key, the alarm its `rush` key (13.16.6); the cues need their fields
     (KINDS' `needs` decide what is judged). Every rule runs on every line, as `effects.wanted` runs
-    on every snapshot; a candidate outside the settle window marks its rule's gap; it is a signal
-    only while the state is `active`."""
+    on every snapshot; a candidate marks its rule's gap, in the settle window too (13.21.3 ST1);
+    it is a signal only outside the window and while the state is `active`. A quiet line of a
+    tunnel (TN1) expects no bed."""
     scale = (share or {}).get("tunnel", 1.0)           # the bed's share of R95 (1: as sent)
     out = Wider({k.name: [] for k in KINDS if k.effect in WIDER and k.shape == "event"},
                 set(), set(), set(), [], [])
-    m = {"ifcs_on_t": None, "ap_armed": False, "master": None, "boost_armed": False,
+    m = {"ifcs_on_t": None, "ap_armed": False, "ap_pending": None, "master": None,
+         "boost_armed": False,
          "prox_lift_t": None,
          "ping_armed": False, "density": deque(maxlen=AIR_LOOKBACK)}
     cue_t, prev, settle_until, tun = {}, None, None, None
@@ -891,7 +918,7 @@ def wider(snaps, keys, share=None):
                               % (s.t - was_open["t0"])))
             if tun is not None:
                 out.tunnel.add(id(s))
-                if s.t - tun["t0"] >= TUNNEL_ARM_S - EPS:
+                if not tun["quiet"] and s.t - tun["t0"] >= TUNNEL_ARM_S - EPS:
                     tun["lines"].append((i, tun["g"]))
                     if _bed_pct(tun["g"]) * scale >= FLOOR_PCT:      # R95
                         out.bed.add(id(s))
@@ -905,12 +932,13 @@ def wider(snaps, keys, share=None):
             else:
                 spell = None
         cands += _cue_rules(s, prev, m, cue_t)
-        if not settling:
-            for why, gaps, detail in cands:
-                for key in gaps:
-                    cue_t[key] = s.t
-                if active:
-                    out.events[why].append((s.t, detail))
+        if settling:
+            m["ap_pending"] = None                     # 13.21.3 AP1: a kept fall ends there
+        for why, gaps, detail in cands:                # ST1: marked in the window too
+            for key in gaps:
+                cue_t[key] = s.t
+            if active and not settling:
+                out.events[why].append((s.t, detail))
         if _ping_step(s, m, active) and not settling and s.get("power_sensors") is True \
                 and s.get("power_powerplants") is True and _gap_ok(cue_t, "ping", s.t):
             cue_t["ping"] = s.t
@@ -1322,8 +1350,9 @@ def tunnel_figures(snaps, sticks, tun):
     """One tunnel's figures (13.16.7's F7): `t0`, `g0` (the opening reading), `length_s` (None when
     the trace ends with it open), `how`, `still` (snapshots from the opening reading to the speed
     standing still, and the time, or None), `g` and `bed` (median, nine in ten, largest, readings)
-    of `tunnel_g` and the bed's size, and `stick` (peak to peak on x and y inside from TUNNEL_ARM_S,
-    and in the TUNNEL_BEFORE_S before the opening)."""
+    of `tunnel_g` and the bed's size over its lines that are not quiet, `quiet` (the quiet lines and
+    the stretches they make, 13.21.3 TN1: no bed expected there), and `stick` (peak to peak on x
+    and y inside from TUNNEL_ARM_S, and in the TUNNEL_BEFORE_S before the opening)."""
     end = tun["end"] if tun["end"] is not None else snaps[-1].t
     last = next((i for i in range(tun["i0"], len(snaps)) if snaps[i].t >= end), len(snaps) - 1)
     i = _still(snaps, tun, last)
@@ -1341,6 +1370,9 @@ def tunnel_figures(snaps, sticks, tun):
             "length_s": None if tun["end"] is None else tun["end"] - tun["t0"],
             "still": None if i is None else (i - tun["i0"], snaps[i].t - tun["t0"]),
             "g": spread(gs), "bed": spread(beds),
+            "quiet": (len(tun["quiet_lines"]), sum(
+                1 for k, j in enumerate(tun["quiet_lines"])
+                if k == 0 or tun["quiet_lines"][k - 1] != j - 1)),
             "stick": {axis: (peak_to_peak(sticks, a, end, axis, closed=False),
                              peak_to_peak(sticks, tun["t0"] - TUNNEL_BEFORE_S, tun["t0"], axis,
                                           closed=False)) for axis in ("x", "y")}}
@@ -1368,7 +1400,9 @@ def _print_wider(out, wide, snaps, sticks, t_first):
             f["t0"] - t_first, "-" if f["length_s"] is None else "%.2f s" % f["length_s"],
             f["how"], f["g0"], "the speed never stood still" if f["still"] is None else
             "%d snapshots (%.3f s) from it to the speed standing still" % f["still"]))
-        out("  tunnel_g: %s; the bed's size: %s" % (three(f["g"]), three(f["bed"], " %")))
+        out("  tunnel_g: %s; the bed's size: %s%s" % (
+            three(f["g"]), three(f["bed"], " %"), "" if not f["quiet"][0] else
+            "; quiet on %d snapshots in %d stretches, no bed expected there" % f["quiet"]))
         st = f["stick"]
         out("  stick p-p inside: x %s, y %s; in the %d s before: x %s, y %s" % (
             _fmt(st["x"][0]), _fmt(st["y"][0]), TUNNEL_BEFORE_S, _fmt(st["x"][1]),
@@ -1381,47 +1415,22 @@ def _print_wider(out, wide, snaps, sticks, t_first):
 
 
 # --- the command --------------------------------------------------------------------------------
-def _settings_off(data_dir):
-    """The effects switched off (or at strength 0) in DIR/settings.json now, and those off by
-    default (DEFAULT_OFF: `tractor`, N5) unless the file switches them on."""
-    try:
-        with open(Path(data_dir) / "settings.json", "r", encoding="utf-8") as fh:
-            obj = json.loads(fh.read(64 * 1024))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return set(DEFAULT_OFF)
-    table = obj.get("effects") if isinstance(obj, dict) else None
-    off = set(DEFAULT_OFF)
-    for name, entry in (table.items() if isinstance(table, dict) else ()):
-        if isinstance(entry, dict) and (entry.get("on") is False or entry.get("strength") == 0):
-            off.add(name)
-        elif name in DEFAULT_OFF and isinstance(entry, dict) and entry.get("on") is True:
-            off.discard(name)
-    return off
-
-
 FLOOR_EFFECTS = ("thrust", "buffet", "tunnel")              # the beds R95 judges at the scale
 FLOOR_KINDS = ("thrust", "buffet", "tunnel bed")
 
 
-def _settings_scales(data_dir):
-    """{"master", and each of FLOOR_EFFECTS: percent} from DIR/settings.json now; 100 where the
-    file, the key or a usable number (0 to 100) is missing (R95)."""
-    scales = dict.fromkeys(("master",) + FLOOR_EFFECTS, 100.0)
-    try:
-        with open(Path(data_dir) / "settings.json", "r", encoding="utf-8") as fh:
-            obj = json.loads(fh.read(64 * 1024))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return scales
-    if not isinstance(obj, dict):
-        return scales
-    table = obj.get("effects") if isinstance(obj.get("effects"), dict) else {}
-    for key, value in [("master", obj.get("master"))] + [
-            (n, (table.get(n) or {}).get("strength") if isinstance(table.get(n), dict) else None)
-            for n in FLOOR_EFFECTS]:
-        if isinstance(value, (int, float)) and not isinstance(value, bool) \
-                and math.isfinite(value) and 0 <= value <= 100:
-            scales[key] = float(value)
-    return scales
+def _settings_now(data_dir):
+    """(off, scales) from DIR/settings.json now, read as the service reads it (13.21.3 SE1):
+    `settings.load`, so a number is clamped to 0 to 100, one that is not a number (or too large)
+    is its default, and a file the service refuses gives the defaults. `off`: every effect not on
+    or at strength 0 (`tractor` by default, N5); `scales`: {"master", and each of FLOOR_EFFECTS:
+    percent} (R95). Nothing here can raise."""
+    s, _status = settings.load(Path(data_dir) / "settings.json")
+    off = {name for name, e in s.effects if not e.on or e.strength <= 0}
+    scales = {"master": s.master}
+    for name in FLOOR_EFFECTS:
+        scales[name] = s.effect(name).strength
+    return off, scales
 
 
 def _learned(data_dir):
@@ -1457,8 +1466,7 @@ def read_flight(trace, data_dir, logs=None, out=print):
         return EXIT_UNREADABLE
     plays, unknown = plays_of(lines, t_last)
     drops = [Drop(kind_of(effect, why), t) for t, effect, why in dropped]
-    off = _settings_off(data_dir)
-    scales = _settings_scales(data_dir)
+    off, scales = _settings_now(data_dir)
     share = {name: scales["master"] / 100.0 * scales[name] / 100.0 for name in FLOOR_EFFECTS}
     wide = wider(snaps, keys, share)
     events, spells = signals(snaps, _learned(data_dir), wide, off, share)

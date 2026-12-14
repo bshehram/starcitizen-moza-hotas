@@ -258,10 +258,13 @@ CUE_GAP_S = {"proximity": 3.0, "proximity major": 1.5, "shields up": 2.0, "shiel
              "ping": PING_GAP_MS / 1000.0, "switch": 0.3}
 MINOR, MAJOR = ("MINOR_ON", "MINOR_FLASHING"), ("MAJOR_ON", "MAJOR_FLASHING")
 # tunnel (#21): opens at g_force >= TUNNEL_G in NAV, airborne, the speed known; v0 follows the
-# speed for TUNNEL_ARM_S, then is fixed; closes after TUNNEL_MOVED_N snapshots running with the
-# speed more than TUNNEL_MOVED_MPS from v0 (or not known): with the exit cue when open
-# TUNNEL_EXIT_AFTER_S or more, else silently; silently at TUNNEL_MAX_S, at the settle window, or
-# with g_force not known for over TUNNEL_G_LOST_S.
+# speed for TUNNEL_ARM_S, then is fixed; ends after TUNNEL_MOVED_N snapshots running with the
+# speed known and more than TUNNEL_MOVED_MPS from v0 (a snapshot with the speed not known neither
+# counts nor resets the run): with the exit cue when open TUNNEL_EXIT_AFTER_S or more at a
+# snapshot that is not quiet, else silently; silently at TUNNEL_MAX_S. It is quiet (no bed, its
+# filter at 0 and its clock cleared, so the bed swells back) in the settle window, with g_force not
+# known for over TUNNEL_G_LOST_S, or with the speed not known (13.21.3 TN1); thrust and stiffness
+# stay off while it is kept, quiet or not.
 TUNNEL_G, TUNNEL_ARM_S, TUNNEL_MOVED_MPS, TUNNEL_MOVED_N = 150.0, 0.5, 0.5, 3
 TUNNEL_EXIT_AFTER_S, TUNNEL_MAX_S, TUNNEL_G_LOST_S = 20.0, 150.0, 1.0
 # The bed: slot 9 (thrust's, X2), x, sine, a bed from TUNNEL_ARM_S after the opening; size
@@ -277,6 +280,7 @@ TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 80.0, 0.3, 5.0, 45
 RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
 RUSH_PCT, RUSH_PERIOD_MS = 70.0, 35
 AP_WINDOW_S = 0.3              # autopilot (#24): both were true at most this long ago
+AP_CONFIRM_S = 0.2             # ... and the fall kept this long, nothing changed (13.21.3 AP1)
 PROX_LIFTOFF_S = 5.0           # proximity (#22, 13.19 T4): no candidate this long after a lift-off
 MASTER_SEEN_S = 1.0            # master_mode (#26): the last known word seen at most this long ago
 AIR_STEP, AIR_THIN, AIR_SPEED_MPS, AIR_LOOKBACK = 0.4, 0.02, 3.0, 4      # air_edge (#28)
@@ -348,7 +352,7 @@ class State:
         self.jettison_since = None     # the tick time of the press of the hold under way
         self.jettison_done = False     # its thump is played (or recorded) for this hold
         self.ping_armed = False        # js1 20 pressed while live and not yet released
-        # Section 13.16.6. `tunnel` None or {"since", "v0", "moved"}; `tunnel_g` the bed's own
+        # Section 13.16.6. `tunnel` None or {"since", "v0", "moved", "quiet"}; `tunnel_g` the bed's own
         # filtered G; `rush_on` the ground-rush alarm; `cue_busy` the time the cue slot is free
         # again; `cue_t` {gap key: the time its rule last gave a candidate}; `dropped` the cues the
         # chooser dropped on this tick, [{"effect", "why"}], cleared by each call of `wanted` (the
@@ -366,6 +370,7 @@ class State:
         self.dropped = []
         self.ifcs_on_t = None          # the last snapshot with ESP and G-safe both true
         self.ap_armed = False
+        self.ap_pending = None         # the time of a fall kept for AP_CONFIRM_S (13.21.3 AP1)
         self.prox_lift_t = None        # the time of the last lift-off (`landed` True to False, T4)
         self.master_known = None       # (the last "SCM" or "NAV", when it was last seen)
         self.density = deque(maxlen=AIR_LOOKBACK)
@@ -673,39 +678,49 @@ def _gap_ok(state, key, t):
 
 
 def tunnel(inputs, state, settling):
-    """Keeps the tunnel (13.16.4 #21) and its bed's filtered G; returns "tunnel entry",
-    "tunnel exit" or None. Never opens in the settle window, and an open one closes there
-    silently. At every close the shared filtered G of section 13.4 is set to 0 (so thrust and
-    stiffness come back from the ship's own G, not the tunnel's)."""
+    """Keeps the tunnel (13.16.4 #21, read with 13.21.3 TN1) and its bed's filtered G; returns
+    "tunnel entry", "tunnel exit" or None. Never opens in the settle window. A kept tunnel ends
+    only by the speed (known, moved, TUNNEL_MOVED_N snapshots running) or at TUNNEL_MAX_S; in the
+    settle window, with g_force not known for over TUNNEL_G_LOST_S or with the speed not known it
+    is quiet (`tun["quiet"]`): no bed, its filter at 0 with its clock cleared, and an end there
+    gives no exit thump. At every end the shared filtered G of section 13.4 is set to 0 (so thrust
+    and stiffness come back from the ship's own G, not the tunnel's)."""
     t, g, v = inputs.t, inputs.g_force, inputs.speed_mps
     tun = state.tunnel
     if tun is None:
         if settling or g is None or g < TUNNEL_G or inputs.master != "NAV" \
                 or inputs.landed is not False or v is None:
             return None
-        state.tunnel = {"since": t, "v0": v, "moved": 0}
+        state.tunnel = {"since": t, "v0": v, "moved": 0, "quiet": False}
         state.tunnel_g, state.tunnel_g_t, state.tunnel_g_lost = 0.0, t, None
         return "tunnel entry"
-    age, close, word = t - tun["since"], False, None
-    if settling or age >= TUNNEL_MAX_S - HOLD_EPS_S:
-        close = True
-    elif g is None:
-        state.tunnel_g_lost = t if state.tunnel_g_lost is None else state.tunnel_g_lost
-        close = t - state.tunnel_g_lost > TUNNEL_G_LOST_S + HOLD_EPS_S
+    age, end, word, quiet = t - tun["since"], False, None, False
+    if age >= TUNNEL_MAX_S - HOLD_EPS_S:
+        end = True
     else:
-        state.tunnel_g_lost = None
-    if not close:
+        if g is None:
+            state.tunnel_g_lost = t if state.tunnel_g_lost is None else state.tunnel_g_lost
+        else:
+            state.tunnel_g_lost = None
+        g_lost = state.tunnel_g_lost is not None \
+            and t - state.tunnel_g_lost > TUNNEL_G_LOST_S + HOLD_EPS_S
+        quiet = settling or g_lost or v is None
+        tun["quiet"] = quiet
         if age < TUNNEL_ARM_S - HOLD_EPS_S and v is not None:
             tun["v0"] = v                          # follows the newest reading for 0.5 s
-        moved = v is None or abs(v - tun["v0"]) > TUNNEL_MOVED_MPS
-        tun["moved"] = tun["moved"] + 1 if moved else 0
+        if v is not None:                          # not known: the run holds where it is
+            tun["moved"] = tun["moved"] + 1 if abs(v - tun["v0"]) > TUNNEL_MOVED_MPS else 0
         if tun["moved"] >= TUNNEL_MOVED_N:
-            close = True
-            word = "tunnel exit" if age >= TUNNEL_EXIT_AFTER_S - HOLD_EPS_S else None
-    if close:
+            end = True
+            if age >= TUNNEL_EXIT_AFTER_S - HOLD_EPS_S and not quiet:
+                word = "tunnel exit"
+    if end:
         state.tunnel, state.tunnel_g, state.tunnel_g_t, state.tunnel_g_lost = None, 0.0, None, None
         state.g_filtered = 0.0
         return word
+    if quiet:
+        state.tunnel_g, state.tunnel_g_t = 0.0, None
+        return None
     if g is not None:
         gt = min(max(g, 0.0), TUNNEL_G_MAX)
         if state.tunnel_g_t is not None and t > state.tunnel_g_t:
@@ -716,9 +731,10 @@ def tunnel(inputs, state, settling):
 
 
 def tunnel_bed(inputs, state):
-    """The tunnel's bed on thrust's slot from TUNNEL_ARM_S after the opening (X2)."""
+    """The tunnel's bed on thrust's slot from TUNNEL_ARM_S after the opening (X2); none while the
+    tunnel is quiet (TN1)."""
     tun = state.tunnel
-    if tun is None or inputs.t - tun["since"] < TUNNEL_ARM_S - HOLD_EPS_S:
+    if tun is None or tun.get("quiet") or inputs.t - tun["since"] < TUNNEL_ARM_S - HOLD_EPS_S:
         return None
     share = (state.tunnel_g - TUNNEL_G_FLOOR) / (TUNNEL_G_FULL - TUNNEL_G_FLOOR)
     size = TUNNEL_PCT * min(1.0, max(0.0, share))
@@ -758,7 +774,8 @@ def ground_rush(inputs, state, settling):
 
 # Each cue rule: (inputs, previous, state) -> (why, the gap keys it marks) or None. A rule keeps
 # its own memory (arming, the last known word) whether or not its cue plays; the gap keys are
-# marked by `wanted` for every candidate outside the settle window, played or dropped (rule 4).
+# marked by `wanted` for every candidate, played or dropped (rule 4), and in the settle window too,
+# where nothing is chosen (13.21.3 ST1).
 def _proximity(inputs, previous, state):
     """13.19 T4: for PROX_LIFTOFF_S after a lift-off (`landed` True to False, not from not known)
     no candidate at all, so nothing is marked in `cue_t` and nothing is dropped; a snapshot exactly
@@ -779,7 +796,20 @@ def _proximity(inputs, previous, state):
 
 
 def _autopilot(inputs, previous, state):
+    """13.16.4 #24, read with 13.21.3 AP1: at the fall nothing plays; the fall is kept
+    (`ap_pending`) and gives the candidate at the first snapshot AP_CONFIRM_S or more after it,
+    unless ESP or G-safe is not false, the engines or the power plant not powered, `landed` not
+    false or a jump with the gear up first (then it is dropped, silently). `wanted` drops it in
+    the settle window. The arming is spent at the fall, kept or not."""
     esp, safe, t = _get(inputs, "esp"), _get(inputs, "g_safe"), inputs.t
+    if state.ap_pending is not None:
+        if esp is not False or safe is not False or inputs.power_engines is not True \
+                or _get(inputs, "power_powerplants") is not True or inputs.landed is not False \
+                or (inputs.jump is True and inputs.gear != "DEPLOYED"):
+            state.ap_pending = None
+        elif t - state.ap_pending >= AP_CONFIRM_S - HOLD_EPS_S:
+            state.ap_pending = None
+            return "autopilot", ()
     if esp is True and safe is True:
         state.ifcs_on_t, state.ap_armed = t, True
         return None
@@ -793,7 +823,8 @@ def _autopilot(inputs, previous, state):
         return None
     if inputs.jump is True and inputs.gear != "DEPLOYED":
         return None
-    return "autopilot", ()
+    state.ap_pending = t                           # kept: the candidate AP_CONFIRM_S later
+    return None
 
 
 def _shields(inputs, previous, state):
@@ -846,10 +877,13 @@ def _liftoff(inputs, previous, state):
 
 def _boost_ready(inputs, previous, state):
     r = _get(inputs, "boost_reserves")
-    if r is not None and r < BOOST_ARM_BELOW:
+    if r is None:                                  # 13.21.3 BO1: not known ends the arming
+        state.boost_armed = False
+        return None
+    if r < BOOST_ARM_BELOW:
         state.boost_armed = True
         return None
-    if state.boost_armed and r is not None and r >= BOOST_FULL - 1e-9 \
+    if state.boost_armed and r >= BOOST_FULL - 1e-9 \
             and inputs.boost_engaged is False:
         state.boost_armed = False
         return "boost ready", ()
@@ -940,7 +974,12 @@ def wanted(inputs, previous, state, settings=None):
         got = rule(inputs, previous, state)
         if got is not None:
             candidates.append(got)
-    if candidates and not settling:
+    if settling:
+        state.ap_pending = None                    # 13.21.3 AP1: a kept fall ends in the window
+        for _why, keys in candidates:              # ST1: the gap runs from the window; nothing
+            for key in keys:                       # is chosen, sent or logged
+                state.cue_t[key] = inputs.t
+    elif candidates:
         cue = choose(state, candidates, inputs.t, settings)
         if cue is not None:
             out.append(cue)

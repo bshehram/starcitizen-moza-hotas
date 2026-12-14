@@ -514,6 +514,55 @@ class FlightTests(unittest.TestCase):
         # thrust and buffet (the tunnel bed is not judged here for the trace's want of `tunnel`)
         self.assertEqual(text.count("master 0 in settings.json now"), 2, text)
 
+    # --- R105 (13.21.3 SE1): settings.json read only through settings.load -------------------
+    def write_settings(self, text):
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "settings.json").write_text(text)
+
+    def wide_read(self):
+        return self.read(wide(Flight(seconds=12.0)).at(2.0, 8.0, load=0.9, q=200000.0))
+
+    def test_R105_master_minus_5_is_master_0_for_the_three_floor_kinds(self):
+        self.write_settings(json.dumps({"master": -5}))
+        _code, text = self.wide_read()
+        self.assertEqual(text.count("master 0 in settings.json now"), 3, text)
+        self.assertIn("master 0,", text)
+
+    def test_R105_a_strength_of_minus_1_is_off_and_the_others_are_judged(self):
+        self.write_settings(json.dumps({"effects": {"thrust": {"strength": -1}}}))
+        _code, text = self.wide_read()
+        rows = {ln.split()[0]: ln for ln in text.splitlines() if ln.split()}
+        self.assertIn("not judged: off in settings.json now", rows["thrust"])
+        self.assertNotIn("not judged", rows["buffet"])
+        self.assertNotIn("master 0 in settings.json now", text)
+        self.assertIn("Off in settings.json now (today's settings, not the flight's): thrust, "
+                      "tractor.", text)
+
+    def test_R105_a_master_of_401_digits_is_judged_at_100(self):
+        self.write_settings('{"master": 1%s}' % ("0" * 400))
+        _code, text = self.wide_read()             # no exception
+        (self.data / "settings.json").unlink()
+        _c, plain = self.wide_read()
+        self.assertNotIn("The 1 % live floor judged", text)
+        self.assertEqual(text, plain)
+
+    def test_R105_a_file_the_service_refuses_is_judged_as_no_file(self):
+        self.write_settings(json.dumps({"schema": 2, "master": 0,
+                                        "effects": {"thrust": {"on": False}}}))
+        _code, text = self.wide_read()
+        (self.data / "settings.json").unlink()
+        _c, plain = self.wide_read()
+        self.assertEqual(text, plain)
+        self.assertIn("Off in settings.json now (today's settings, not the flight's): tractor.",
+                      plain)
+
+    def test_R105_settings_now_reads_through_settings_load(self):
+        import inspect
+        src = inspect.getsource(flight._settings_now)
+        self.assertNotIn("json.loads", src)
+        self.assertIn("settings.load(", src)
+        self.assertFalse(hasattr(flight, "_settings_off") or hasattr(flight, "_settings_scales"))
+
     def test_nothing_personal_or_of_the_ship_is_printed(self):
         code, text = self.read(clean_flight())
         self.assertNotIn("TEST_ship", text)
@@ -740,7 +789,8 @@ def wider_flight():
     f.at(16.5, 17.0, fuel_hydrogen=0.26).at(17.0, 17.5, fuel_hydrogen=0.24)
     f.at(17.5, 18.0, fuel_hydrogen=0.12).at(18.0, 50.0, fuel_hydrogen=0.09)
     f.play(17.03, "fuel", "fuel quarter", 400).play(18.03, "fuel", "fuel tenth", 400)
-    f.at(19.0, 19.5, esp=False, g_safe=False).play(19.03, "autopilot", "autopilot", 240)
+    # 13.21.3 AP1: the swell AP_CONFIRM_S after the fall (the line 0.25 s after it), not at it
+    f.at(19.0, 19.5, esp=False, g_safe=False).play(19.28, "autopilot", "autopilot", 240)
     # the tunnel: NAV from 20.0; 203.94 G at 20.5; the speed settles 2 snapshots later and stands
     # until 44.0; G 30 inside (the bed from 21.0); the trace's own tunnel_g 10, then 20 from 30.0
     f.at(20.0, 50.0, master="NAV").play(20.03, "master_mode", "to nav", 180)
@@ -809,7 +859,7 @@ class WiderSet(unittest.TestCase):
         # tunnel_g: the trace's own, 144 lines at 10 (21.0 to 30.0) and 226 at 20; the bed's size
         # 70 x (g - 5) / 40: 8.75 and 26.25
         self.assertEqual(part.split("\n\n")[0].splitlines(), [
-            "Tunnel at +20.500 s: 23.62 s, closed by the exit; the opening reading 203.9 G; 2 "
+            "Tunnel at +20.500 s: 23.62 s, closed by the speed; the opening reading 203.9 G; 2 "
             "snapshots (0.125 s) from it to the speed standing still",
             "  tunnel_g: median 20.0, nine in ten 20.0, largest 20.0 (370); the bed's size: "
             "median 26.2 %, nine in ten 26.2 %, largest 26.2 % (370)",
@@ -844,7 +894,7 @@ class WiderSet(unittest.TestCase):
         f.play(1.03, "master_mode", "to nav", 180).play(2.03, "tunnel", "tunnel entry", 240)
         code, text = self.read(f)
         self.assertEqual(code, 0, text)
-        self.assertIn("closed silently, under 20 s", text)
+        self.assertIn("closed silently, by the speed under 20 s", text)
         f.play(6.155, "tunnel", "tunnel exit", 150)
         code, text = self.read(f)
         self.assertEqual([x[2:5] for x in self.findings(text)], [["false", "tunnel", "exit"]])
@@ -941,7 +991,7 @@ class WiderSet(unittest.TestCase):
         # first (nothing); power_engines false at the snapshot before (nothing); jump and gear up
         self.assertEqual(self._run({(2.0, 2.5): {"esp": False, "g_safe": False},
                                     (4.0, 4.5): {"g_safe": False}, (4.125, 4.5): {"esp": False}}),
-                         {"autopilot": [2.0, 4.125]})
+                         {"autopilot": [2.25, 4.375]})     # AP1: 0.2 s and more after
         self.assertEqual(self._run({(1.0, 7.0): {"g_safe": False}, (6.0, 7.0): {"esp": False},
                                     (8.0, 8.5): {"esp": False, "g_safe": False, "jump": True},
                                     (9.9375, 10.0): {"power_engines": False},
@@ -1028,6 +1078,144 @@ class WiderAgreesWithEffects(unittest.TestCase):
                 seen["exit"] += "tunnel exit" in cues
                 seen["bed"] += bed
                 seen["rush"] += rush
+        self.assertTrue(all(seen.values()), seen)          # each part was reached
+
+
+class TunnelAndCuesAgreeWithEffects(unittest.TestCase):
+    """R112 (13.21.3 TN1, AP1, BO1, ST1): random made flights with tunnels, seat changes, g_force
+    and speed_mps not known for 0.2 to 3 s, power-offs, ESP and G-safe falls, density steps and
+    boost refills, through `effects.wanted` and through `flight.wider`: the same tunnel spans, the
+    same quiet lines and the same cue candidates (the settle window's included), line for line.
+    The lines are 33 to 70 ms apart, so a time rule one step off (AP_CONFIRM_S) shows."""
+
+    def test_random_flights_give_the_same_tunnels_quiet_lines_and_candidates(self):
+        import random
+        from unittest import mock
+        from scffb import effects, model
+
+        def make(seed):
+            rnd = random.Random(seed)
+            v = {"master": "NAV", "speed_mps": 166.2, "g_force": 1.0, "landed": False,
+                 "esp": True, "g_safe": True, "power_engines": True, "power_powerplants": True,
+                 "jump": False, "gear": "RETRACTED", "atmospheric_density": 0.0,
+                 "boost_reserves": 1.0, "boost_engaged": False, "warn_prox": "NOMINAL",
+                 "in_vehicle": True, "entity_changed": False}
+            lines, t = [], T0
+            tunnel_until = g_none_until = v_none_until = power_until = 0.0
+            for i in range(2500):
+                t = round(t + (rnd.choice([STEP, 0.05, 0.07, 0.033]) if i else 0.0), 6)
+                v["entity_changed"] = rnd.random() < 0.004
+                if tunnel_until <= t and rnd.random() < 0.004:
+                    tunnel_until = t + rnd.choice([3.0, 8.0, 21.0, 30.0])
+                    v.update(g_force=203.94, master="NAV", landed=False)
+                elif tunnel_until > t:
+                    v["g_force"] = rnd.uniform(2.0, 60.0)
+                else:
+                    v["g_force"] = rnd.choice([1.0, 4.0, 9.0])
+                    v["speed_mps"] = round(166.2 + rnd.uniform(-3.0, 3.0), 3)
+                if rnd.random() < 0.006:
+                    g_none_until = t + rnd.uniform(0.2, 3.0)
+                if rnd.random() < 0.004:
+                    v_none_until = t + rnd.uniform(0.2, 3.0)
+                if power_until <= t and rnd.random() < 0.004:
+                    power_until = t + rnd.uniform(0.5, 4.0)
+                if rnd.random() < 0.02:                  # ESP and G-safe fall, often together
+                    v["esp"] = rnd.choice([False, False, True, None])
+                    v["g_safe"] = v["esp"] if rnd.random() < 0.7 else rnd.choice([True, False])
+                elif rnd.random() < 0.03:
+                    v.update(esp=True, g_safe=True)
+                for name, rate, choices in (
+                        ("atmospheric_density", 0.02, [0.0, 0.01, 1.2, 0.5, None]),
+                        ("boost_reserves", 0.03, [0.3, 0.6, 0.996, 1.0, None]),
+                        ("boost_engaged", 0.02, [True, False, False]),
+                        ("warn_prox", 0.01, ["NOMINAL", "MINOR_ON", "MAJOR_ON", None]),
+                        ("landed", 0.004, [False, False, True, None]),
+                        ("jump", 0.01, [False, False, True]),
+                        ("gear", 0.01, ["RETRACTED", "DEPLOYED"]),
+                        ("master", 0.004, ["NAV", "NAV", "SCM", None])):
+                    if rnd.random() < rate:
+                        v[name] = rnd.choice(choices)
+                if power_until > t:
+                    v.update(power_engines=False, power_powerplants=rnd.random() < 0.5)
+                else:
+                    v.update(power_engines=True, power_powerplants=True)
+                line = dict(v, t=t)
+                if g_none_until > t:
+                    line["g_force"] = None
+                if v_none_until > t:
+                    line["speed_mps"] = None
+                lines.append(line)
+            return lines
+
+        seen = {"tunnels": 0, "exits": 0, "quiet": 0, "autopilot": 0, "boost ready": 0,
+                "air edge": 0, "in window": 0}
+        for seed in range(40):
+            lines = make(seed)
+            # effects: the candidates of each snapshot, the tunnel kept and its quiet
+            mine_c, mine_k, mine_q, spans, opened = [], [], [], [], None
+            got = []
+            rules = tuple((lambda r: lambda i, p, s: got.append(r(i, p, s)) or got[-1])(r)
+                          for r in effects.CUE_RULES)
+            real_tunnel = effects.tunnel
+
+            def tunnel(i, s, settling):
+                word = real_tunnel(i, s, settling)
+                got.append(None if word is None else (word, ()))
+                return word
+            state, prev = effects.State(), None
+            with mock.patch.object(effects, "CUE_RULES", rules), \
+                    mock.patch.object(effects, "tunnel", tunnel):
+                for k, o in enumerate(lines):
+                    inputs = model.Inputs(seq=k + 1, **o)
+                    del got[:]
+                    before = state.tunnel
+                    effects.wanted(inputs, prev, state)
+                    mine_c.append(sorted((w, tuple(g)) for w, g in (x for x in got if x)))
+                    mine_k.append(state.tunnel is not None)
+                    mine_q.append(state.tunnel is not None and state.tunnel["quiet"])
+                    if before is None and state.tunnel is not None:
+                        opened = o["t"]
+                    elif before is not None and state.tunnel is None:
+                        spans.append((round(opened, 6), round(o["t"], 6)))
+                        opened = None
+                    prev = inputs
+            # flight: the same through wider, the candidates caught at _cue_rules and the tunnel
+            theirs = []
+            real_rules, real_step = flight._cue_rules, flight._tunnel_step
+
+            def cue_rules(s, p, m, cue_t):
+                out = real_rules(s, p, m, cue_t)
+                theirs[-1] += [(w, tuple(g)) for w, g, _d in out]
+                return out
+
+            def step(tun, s, i, settling, tunnels):
+                theirs.append([])
+                word, kept = real_step(tun, s, i, settling, tunnels)
+                if word is not None:
+                    theirs[-1].append((word, ()))
+                return word, kept
+            snaps = [flight.Snap(o["t"], "active", o.get) for o in lines]
+            with mock.patch.object(flight, "_cue_rules", cue_rules), \
+                    mock.patch.object(flight, "_tunnel_step", step):
+                wide_ = flight.wider(snaps, set(lines[0]) | {"tunnel", "rush"})
+            quiet = {j for tun in wide_.tunnels for j in tun["quiet_lines"]}
+            their_spans = [(round(tun["t0"], 6), round(tun["end"], 6))
+                           for tun in wide_.tunnels if tun["end"] is not None]
+            self.assertEqual(their_spans, spans, seed)
+            for k, s in enumerate(snaps):
+                where = (seed, round(s.t - T0, 4))
+                self.assertEqual(sorted(theirs[k]), mine_c[k], where)
+                self.assertEqual(id(s) in wide_.tunnel, mine_k[k], where)
+                self.assertEqual(k in quiet, mine_q[k], where)
+            seen["tunnels"] += len(spans)
+            seen["exits"] += sum(1 for c in mine_c for w, _g in c if w == "tunnel exit")
+            seen["quiet"] += sum(mine_q)
+            for k, c in enumerate(mine_c):
+                for w, _g in c:
+                    if w in seen:
+                        seen[w] += 1
+                settle = any(lines[j]["entity_changed"] for j in range(max(0, k - 7), k + 1))
+                seen["in window"] += bool(c) and settle
         self.assertTrue(all(seen.values()), seen)          # each part was reached
 
 

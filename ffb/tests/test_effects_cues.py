@@ -328,6 +328,8 @@ class EachCue(unittest.TestCase):
         for why in EDGES:
             table, edge = edge_table(why)
             out = run(table)[0]
+            if why == "autopilot":                 # 13.21.3 AP1: AP_CONFIRM_S after the fall
+                edge = min(t for t, _v in table if t >= edge + 0.2 - 1e-9)
             self.assertEqual(cues(out), [(edge, why)], why)
             c = [c for _t, c in out if c.why == why][0]
             effect, _p, axis, wave, period, length = PLAN[why]
@@ -492,15 +494,146 @@ class Autopilot(unittest.TestCase):
         self.assertEqual(self.whys(table), ["autopilot"])
 
     def test_RW5_both_together_and_two_snapshots_apart(self):
-        t0 = rows(4.0, lambda t: None)[30][0]
+        # 13.21.3 AP1: the cue at the first snapshot AP_CONFIRM_S or more after the fall (3 rows
+        # of 0.067 s), not at the fall.
+        t = [r[0] for r in rows(4.0, lambda t: None)]
+        t0 = t[30]
         got = cues(run(self.table(t0, t0))[0])
-        self.assertEqual(got, [(t0, "autopilot")])
-        t2 = rows(4.0, lambda t: None)[32][0]
-        self.assertEqual(cues(run(self.table(t0, t2))[0]), [(t2, "autopilot")])
+        self.assertEqual(got, [(t[33], "autopilot")])
+        t2 = t[32]
+        self.assertEqual(cues(run(self.table(t0, t2))[0]), [(t[35], "autopilot")])
         t5 = rows(4.0, lambda t: None)[35][0]                   # 5 snapshots, 0.335 s apart
         self.assertEqual(cues(run(self.table(t0, t5))[0]), [])
         # The Liberator's docking: gear up in SCM, no jump.
         self.assertEqual(self.whys(self.table(t0, t0, {"gear": "RETRACTED"})), ["autopilot"])
+
+    def test_R107_the_kept_fall_plays_once_0_2_s_late_or_not_at_all(self):
+        t = [r[0] for r in rows(4.0, lambda t: None)]
+        t0, t1 = t[30], t[32]                      # the fall, and a snapshot 0.134 s after it
+        self.assertEqual(effects.AP_CONFIRM_S, 0.2)
+        # Steady: once, at the first snapshot 0.2 s or more after the fall (t[33], +0.201 s).
+        self.assertEqual(cues(run(self.table(t0, t0))[0]), [(t[33], "autopilot")])
+        # The engines off one, two and three snapshots after the fall: dropped.
+        for k in (1, 2, 3):
+            off = t[30 + k]
+            self.assertEqual(self.whys(self.table(t0, t0, lambda tt, off=off: {
+                "power_engines": tt < off - 1e-9})), [], k)
+        # The power plant off two after; `landed` not known two after.
+        self.assertEqual(self.whys(self.table(t0, t0, lambda tt: {
+            "power_powerplants": tt < t1 - 1e-9})), [])
+        self.assertEqual(self.whys(self.table(t0, t0, lambda tt: {
+            "landed": False if tt < t1 - 1e-9 else None})), [])
+        # A jump read two snapshots after, the gear up: dropped.
+        self.assertEqual(self.whys(self.table(t0, t0, lambda tt: {
+            "gear": "RETRACTED", "jump": tt >= t1 - 1e-9})), [])
+        # ESP true again at +0.134 s: dropped; it arms again, and a second fall plays its own.
+        second = t[45]
+        table = self.table(t0, t0, lambda tt: {
+            "esp": not (t0 - 1e-9 <= tt < t1 - 1e-9 or tt >= second - 1e-9),
+            "g_safe": not (t0 - 1e-9 <= tt < t1 + 0.07 or tt >= second - 1e-9)})
+        self.assertEqual(cues(run(table)[0]), [(t[48], "autopilot")])
+        # ESP not known at +0.134 s: dropped.
+        self.assertEqual(self.whys(self.table(t0, t0, lambda tt: {
+            "esp": None} if abs(tt - t1) < 1e-6 else {})), [])
+        # A settle window opening at +0.134 s: dropped, and nothing after the window.
+        self.assertEqual(self.whys(self.table(t0, t0, lambda tt: {
+            "entity_changed": abs(tt - t1) < 1e-6})), [])
+
+
+class NothingFromNotKnownOrTheWindow(unittest.TestCase):
+    """R108 (13.21.3 BO1) and R109 (ST1)."""
+
+    @staticmethod
+    def boost(values):
+        return [(round(1.0 + k * STEP, 6), {"boost_reserves": r}) for k, r in enumerate(
+            [1.0] * 10 + values)]          # past the first snapshot's settle window
+
+    def test_R108_a_reading_not_known_ends_boost_readys_arming(self):
+        self.assertEqual(cues(run(self.boost([0.3] + [None] * 30 + [1.0, 1.0]))[0]), [])
+        self.assertEqual([w for _t, w in cues(run(self.boost([0.3, None, 0.4, 1.0]))[0])],
+                         ["boost ready"])
+        self.assertEqual([w for _t, w in cues(run(self.boost([0.3, 1.0]))[0])], ["boost ready"])
+
+    def test_R109_x1_a_density_step_0_185_s_before_the_windows_end(self):
+        change = 1.008
+        step = round(change + limits.SETTLE_S - 0.185, 6)
+        new_step = round(step + 3.1, 6)
+
+        def at(t):
+            d = 1.2 if t < step - 1e-9 else 0.0
+            if t >= new_step - 1e-9:
+                d = 1.2
+            return {"atmospheric_density": d, "entity_changed": abs(t - change) < 1e-6}
+        table = steps(6.0, at, extra_times=(change, step, new_step))
+        out, state, drops, _c = run(table)
+        self.assertEqual(cues(out), [(new_step, "air edge")])
+        self.assertEqual(drops, [])
+
+    def test_R109_proximity_lit_in_the_window_and_again_1_s_after_it(self):
+        change = 1.008
+        lit1, lit2 = round(change + 0.2, 6), round(change + limits.SETTLE_S + 1.0, 6)
+
+        def at(t):
+            lit = lit1 - 1e-9 <= t < lit1 + 0.1 or lit2 - 1e-9 <= t < lit2 + 0.1
+            return {"warn_prox": "MINOR_ON" if lit else "NOMINAL",
+                    "entity_changed": abs(t - change) < 1e-6}
+        table = steps(4.0, at, extra_times=(change, lit1, lit2))
+        out, state, drops, _c = run(table)
+        self.assertEqual(cues(out), [])
+        self.assertEqual(drops, [])
+        self.assertEqual(state.cue_t.get("proximity"), lit1)    # marked in the window
+
+    def test_R109_nothing_dropped_or_chosen_in_the_window(self):
+        for why in EDGES:
+            table, edge = edge_table(why, entity_changed=True)
+            out, state, drops, _c = run(table)
+            self.assertEqual(cues(out), [], why)
+            self.assertEqual(drops, [], why)
+
+
+class Margin(unittest.TestCase):
+    """R110 (13.21.3 CM1): slot 24 is free for the next cue only when the governor's record of the
+    last is gone, so CUE_MARGIN_S is at least one tick."""
+
+    def test_R110_the_margin_is_at_least_a_tick(self):
+        self.assertGreaterEqual(effects.CUE_MARGIN_S, limits.TICK_S)
+
+    def test_R110_no_slot_24_send_over_a_live_record(self):
+        import scffb_testlib as tl
+        from scffb import base, governor
+        hits, sends = [], []
+        orig = governor.Governor._play
+
+        def play(gov, now, cmd, magnitude):
+            if cmd.slot == CUE:
+                sends.append((round(now, 3), cmd.why))
+                rec = gov._live.get(CUE)
+                if rec is not None:
+                    hits.append((round(now, 3), rec.why if hasattr(rec, "why") else rec.effect,
+                                 round(rec.end, 3), cmd.why))
+            return orig(gov, now, cmd, magnitude)
+        governor.Governor._play = play
+        try:
+            clock = tl.Clock(0.0)
+            fake = base.FakeBase(clock)
+            fake.open()
+            gov = governor.Governor(fake, clock)
+            fall = 1.0                         # the fuel mark crossed at 1.0 s, on a tick
+            k, now = 0, 0.0
+            while now < 3.0:
+                clock.set(round(now, 9))
+                k += 1
+                values = {"fuel_hydrogen": 0.26 if now < fall - 1e-9 else 0.24,
+                          # a switch flips at every snapshot after it: a candidate each time
+                          "lights_on": bool(k % 2) if now > fall + 1e-9 else False}
+                i = fx.seated(k, round(now, 6), **values)
+                gov.tick(i, 0.0, tl.ON._replace(rig=fx.rig()), None)
+                now = round(now + limits.TICK_S, 9)
+        finally:
+            governor.Governor._play = orig
+        self.assertIn((1.0, "fuel quarter"), sends)
+        self.assertTrue([s for s in sends if s[1] == "lights"], sends)
+        self.assertEqual(hits, [])
 
 
 class Chooser(unittest.TestCase):
@@ -686,18 +819,32 @@ class Tunnel(unittest.TestCase):
                 if t >= self.START + 150.0 + 1e-9 and c.effect == "tunnel"]
         self.assertEqual(late, [])
 
-    def test_RW3_g_not_known_for_1_2_s_closes_it_silently(self):
+    def test_R106_g_not_known_for_1_2_s_quiets_it_and_it_goes_on(self):
+        # Was RW3 "closes it silently"; 13.21.3 TN1: quiet from 1 s of G not known, the bed back
+        # after it, the exit thump at the speed's move.
         table = self.made(40.0, g_at=lambda t: None if 30.0 <= t < 31.2 else 20.0)
         out, state, _d, calls = run(table)
-        self.assertEqual([w for _t, w in cues(out)], ["tunnel entry"])
+        self.assertEqual([w for _t, w in cues(out)], ["tunnel entry", "tunnel exit"])
+        beds = [t for (t, _v), got in zip(table, calls) for c in got
+                if c.effect == "tunnel" and c.continuous]
+        self.assertEqual([t for t in beds if 31.0 + 1e-6 < t < 31.2 - 1e-9], [])
+        self.assertTrue([t for t in beds if 31.2 - 1e-9 <= t < 31.7], beds[-3:])
         table = self.made(40.0, g_at=lambda t: None if 30.0 <= t < 30.9 else 20.0)
         self.assertEqual([w for _t, w in cues(run(table)[0])], ["tunnel entry", "tunnel exit"])
 
-    def test_RW3_a_seat_change_inside_closes_it_silently(self):
-        table = [(t, dict(v, entity_changed=abs(t - rows(40, lambda t: None)[400][0]) < 1e-6))
-                 for t, v in self.made(40.0)]
-        out, state, _d, _c = run(table)
-        self.assertEqual([w for _t, w in cues(out)], ["tunnel entry"])
+    def test_R106_a_seat_change_inside_quiets_it_and_it_goes_on(self):
+        # Was RW3 "closes it silently" (only "tunnel entry"); now the window is a quiet stretch.
+        change = rows(40, lambda t: None)[400][0]
+        table = [(t, dict(v, entity_changed=abs(t - change) < 1e-6))
+                 for t, v in self.made(40.0, g_at=lambda t: 20.0)]
+        out, state, _d, calls = run(table)
+        self.assertEqual([w for _t, w in cues(out)], ["tunnel entry", "tunnel exit"])
+        beds = [t for (t, _v), got in zip(table, calls) for c in got
+                if c.effect == "tunnel" and c.continuous]
+        self.assertTrue([t for t in beds if t < change])
+        self.assertEqual([t for t in beds if change - 1e-9 <= t < change + 0.5 - 1e-9], [])
+        self.assertTrue([t for t in beds if change + 0.5 - 1e-9 <= t < change + 1.0], beds[-3:])
+        self.assertIsNone(state.tunnel)
 
     def test_RW3_v0_follows_for_half_a_second_then_is_fixed(self):
         def values(t):
@@ -707,6 +854,107 @@ class Tunnel(unittest.TestCase):
         out, state, _d, _c = run(rows(2.5, values))
         self.assertEqual([w for _t, w in cues(out)], ["tunnel entry"])
         self.assertIsNone(state.tunnel)                          # the step at 1.6 s closed it
+
+
+class TunnelGoesOn(unittest.TestCase):
+    """R106 (13.21.3 TN1): a tunnel is kept until the speed is seen to move or 150 s; quiet (no
+    bed, no thump) in the settle window, with G lost over 1 s and with the speed not known;
+    `thrust` and `stiffness` off from its opening to its end, quiet or not."""
+
+    OPEN = Tunnel.START                    # 1.005 s: 203.94 G
+
+    @classmethod
+    def stream(cls, frozen=60.0, change=None, g_none=None, v_none=None, after_g=9.0):
+        """NAV at 166.2 m/s, G 9 (thrust at its full load) before; the jump point at OPEN; G 20 and
+        the speed frozen until `frozen`, then the speed moving and G `after_g`. `change`: a seat
+        change at that snapshot; `g_none` / `v_none`: (a, b) with g_force / speed_mps not known."""
+        def at(t):
+            v = {"master": "NAV", "speed_mps": 166.2, "g_force": 9.0}
+            if abs(t - cls.OPEN) < 1e-6:
+                v["g_force"] = 203.94
+            elif cls.OPEN < t < frozen - 1e-9:
+                v["g_force"] = 20.0
+            elif t >= frozen - 1e-9:
+                v.update(speed_mps=170.0, g_force=after_g)
+            if change is not None and abs(t - change) < 1e-6:
+                v["entity_changed"] = True
+            if g_none and g_none[0] - 1e-9 <= t < g_none[1] - 1e-9:
+                v["g_force"] = None
+            if v_none and v_none[0] - 1e-9 <= t < v_none[1] - 1e-9:
+                v["speed_mps"] = None
+            return v
+        return rows(frozen + 2.0, at)
+
+    def check(self, table, quiet_end, words=("tunnel entry", "tunnel exit"), end=60.0):
+        out, state, _d, calls = run(table)
+        got = cues(out)
+        self.assertEqual([w for _t, w in got], list(words))
+        for (t, _v), cmds in zip(table, calls):
+            if self.OPEN - 1e-9 <= t < end - 1e-9:
+                self.assertEqual([c.effect for c in cmds if c.effect in ("thrust", "stiffness")],
+                                 [], t)
+        beds = [t for (t, _v), cmds in zip(table, calls) for c in cmds
+                if c.effect == "tunnel" and c.continuous]
+        if quiet_end is not None:
+            back = [t for t in beds if quiet_end - 1e-9 <= t]
+            self.assertTrue(back and back[0] < quiet_end + 0.5, (quiet_end, back[:2]))
+        self.assertIsNone(state.tunnel)
+        return got, beds, calls
+
+    def test_R106_a_seat_change_at_10_05_s(self):
+        change = min(t for t, _v in rows(12.0, lambda t: None) if t >= 10.05 - 1e-9)
+        table = self.stream(change=change)
+        _got, beds, _c = self.check(table, change + limits.SETTLE_S)
+        self.assertEqual([t for t in beds if change - 1e-9 <= t < change + limits.SETTLE_S - 1e-9],
+                         [])
+
+    def test_R106_g_not_known_from_10_0_to_11_2_s(self):
+        table = self.stream(g_none=(10.0, 11.2))
+        _got, beds, _c = self.check(table, 11.2)
+        self.assertEqual([t for t in beds if 11.0 + 1e-6 < t < 11.2 - 1e-9], [])
+
+    def test_R106_the_speed_not_known_from_30_to_40_s_then_back_at_v0(self):
+        table = self.stream(v_none=(30.0, 40.0))
+        got, beds, _c = self.check(table, 40.0)
+        self.assertEqual([w for t, w in got if 29.9 < t < 40.5], [])
+        self.assertEqual([t for t in beds if 30.0 - 1e-9 <= t < 40.0 - 1e-9], [])
+        self.assertGreater(got[-1][0], 60.0 - 1e-9)             # the thump at the speed's move
+
+    def test_R106_an_end_inside_a_settle_window_has_no_thump(self):
+        change = min(t for t, _v in rows(62.0, lambda t: None) if t >= 59.9 - 1e-9)
+        table = self.stream(change=change)
+        self.check(table, None, words=("tunnel entry",))
+
+    def test_R106_frozen_for_151_s_ends_silently_at_150_s_and_thrust_comes_back(self):
+        table = self.stream(frozen=152.5)
+        got, beds, calls = self.check(table, None, words=("tunnel entry",),
+                                      end=self.OPEN + 150.0)
+        after = [t for (t, _v), cmds in zip(table, calls) for c in cmds
+                 if c.effect == "thrust" and t >= self.OPEN + 150.0 - 1e-9]
+        self.assertTrue(after and after[0] < self.OPEN + 150.0 + 0.1, after[:2])
+        self.assertEqual([t for t in beds if t >= self.OPEN + 150.0 - 1e-9], [])
+
+    def test_R106_a_slam_whose_speed_moves_at_once_ends_in_3_snapshots_silently(self):
+        def at(t):
+            v = {"master": "NAV", "speed_mps": 166.2, "g_force": 9.0}
+            if abs(t - self.OPEN) < 1e-6:
+                v["g_force"] = 203.94
+            elif t > self.OPEN:
+                v.update(speed_mps=166.2 - 10.0 * (t - self.OPEN), g_force=9.0)
+            return v
+        table = rows(3.0, at)
+        state, prev, ends = effects.State(), None, []
+        for k, (t, values) in enumerate(table):
+            i = fx.seated(k + 1, t, **values)
+            was = state.tunnel
+            effects.wanted(i, prev, state)
+            if was is not None and state.tunnel is None:
+                ends.append(t)
+            prev = i
+        # v0 follows the newest reading for 0.5 s (to 7 rows), so the move counts from the 8th:
+        # the third moved snapshot is the 10th row after the opening.
+        self.assertEqual(ends, [round(self.OPEN + 10 * DT, 6)])
+        self.assertEqual([w for _t, w in cues(run(table)[0])], ["tunnel entry"])
 
 
 class GroundRush(unittest.TestCase):
@@ -884,16 +1132,19 @@ class LiftoffAndRanks(unittest.TestCase):
 
     def test_R87_autopilot_beats_proximity_major_in_one_snapshot(self):
         """Autoland's start (Z8): ESP and G-safe fall with the gear down, and the light goes major
-        in the same snapshot: `autopilot` plays, `proximity major` is dropped and listed."""
+        the light goes major at the snapshot the kept fall gives its candidate (AP_CONFIRM_S
+        after it, 13.21.3 AP1): `autopilot` plays, `proximity major` is dropped and listed."""
         fall = 2.016
+        given = fall + 4 * STEP                    # the first snapshot 0.2 s or more after it
 
         def at(t):
             on = t < fall - 1e-9
             return {"gear": "DEPLOYED", "esp": on, "g_safe": on,
-                    "warn_prox": "NOMINAL" if on else "MAJOR_ON"}
+                    "warn_prox": "MAJOR_ON" if t >= given - 1e-9 else "NOMINAL"}
         out, state, drops, _c = run(steps(4.0, at))
-        self.assertEqual(cues(out), [(fall, "autopilot")])
-        self.assertEqual(drops, [(fall, {"effect": "proximity", "why": "proximity major"})])
+        self.assertEqual(cues(out), [(round(given, 6), "autopilot")])
+        self.assertEqual(drops, [(round(given, 6),
+                                  {"effect": "proximity", "why": "proximity major"})])
         self.assertEqual((effects.CUES["autopilot"][1], effects.CUES["proximity major"][1]),
                          (3, 5))
 
