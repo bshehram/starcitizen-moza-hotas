@@ -45,7 +45,8 @@ units (`UNITS_CONFIRMED`).
   open the base [seen 2026-12-13, K3b's `second` step], so `MozaBase` keeps the rule itself. A
   sending base takes the machine's hold (`hold.py`) in `open()` before the load and gives it back
   in `close()` after the SDK's end; `_send` refuses every command while no hold is held; a
-  `MozaBase(reader=True)` (the probe, `tools/cockpit_preset.py`) takes none and sends nothing.
+  `MozaBase(reader=True)` (the probe, `tools/cockpit_preset.py`) takes none and sends nothing: its
+  `sdk`, which those readers use directly, refuses `command()` as well.
 - **MOZA's C API** (`moza.h` of SDK 1.0.0.6 [seen 2026-12-13]): the structures from `MOZA_VALUE`
   to `MOZA_COMMAND_INFO` are packed to 1 byte; `MOZA_ERRNO` is an int, 0 = no error.
 
@@ -453,9 +454,13 @@ def load(manifest=None, sdk_dir=None, loader=None):
 # -- the calls -----------------------------------------------------------------------------------
 
 class Sdk:
-    """The DLL's functions in FUNCTIONS, signed, each called inside `quiet()`."""
+    """The DLL's functions in FUNCTIONS, signed, each called inside `quiet()`. A reader's (`reader`
+    True, made by `MozaBase(reader=True)`) refuses `command()` before any DLL call: a reader's
+    `sdk` is handed around (the probe, `tools/cockpit_preset.py`), so its own sending path is shut
+    too, not only `MozaBase._send` (plan 13.18 L3, L4; review T748 F1)."""
 
-    def __init__(self, lib):
+    def __init__(self, lib, reader=False):
+        self.reader = bool(reader)
         self._fn = {}
         for name in FUNCTIONS:
             fn = getattr(lib, name)
@@ -533,7 +538,10 @@ class Sdk:
     def command(self, handle, command_id, values, wait=False):
         """One of COMMANDS with its fields in MOZA's order, as a list of integers (the C API's
         argument list, guide section 7); with `wait`, sent synchronously and its reply returned.
-        Any other command id raises base.Refused before any DLL call."""
+        Any other command id, and any command on a reader's Sdk, raises base.Refused before any DLL
+        call."""
+        if self.reader:
+            raise base.Refused("no hold: a reader sends nothing")
         if command_id not in COMMANDS:
             raise base.Refused("command")
         args = Value()
@@ -635,7 +643,8 @@ class MozaBase(base.Base):
     gives the hold back last, after the SDK's end, in `close()` (which every failure of `open()`
     after the take runs or mirrors). `_send`, the one path of every command, refuses
     (`base.Refused`, no DLL call) while no hold is held. `MozaBase(reader=True)` takes no hold: it
-    opens and reads beside a holder (the probe, `tools/cockpit_preset.py`) and sends nothing."""
+    opens and reads beside a holder (the probe, `tools/cockpit_preset.py`) and sends nothing; its
+    `sdk` is a reader's `Sdk`, whose `command()` is refused too."""
 
     READ = READ_PARAMETERS              # the parameters open() looks up and info() reads
     HOLD_WHAT = "service"               # the word in the hold's note
@@ -679,7 +688,7 @@ class MozaBase(base.Base):
         try:
             self._session = ExitStack()
             self._session.enter_context(quiet())
-            sdk = Sdk(load(self._manifest, self._sdk_dir, self._loader))
+            sdk = Sdk(load(self._manifest, self._sdk_dir, self._loader), reader=self.reader)
             sdk.start()
         except BaseException as e:
             try:

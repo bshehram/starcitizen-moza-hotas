@@ -42,7 +42,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 - **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
   hold (`hold.py`) before MOZA's DLL loads and gives it back after the SDK's end. The probe and
   `python tools/cockpit_preset.py check --base` are readers, take no hold, and work beside the
-  service (plan §13.18). **Under review (T748).** HOLD-B (the bench's `second` step proving the
+  service (plan §13.18). **Reviewed (T748, Dec 13, 8:51 PM): passed;** its fix round is on `main` (a reader's `sdk` refuses `command()` too). A reader beside a sender that is PLAYING force is not yet shown to leave its effects alone (plan §13.18, the lead's ruling on T748's F4): no probe or `check --base` during a flight with force until it is. HOLD-B (the bench's `second` step proving the
   hold) and the lead's K3c are still to come.
 - **The logon task `scffb`** was installed at 6:01 PM on Dec 13 by the lead, on the user's OK
   `[told]`. Read at 8:43 PM `[seen]`: `python ffb/scffb.py status` printed "scffb: no service is
@@ -86,7 +86,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 | Nothing of the device's settings changes. | `moza.py`'s command table: effect commands and reads only (R1). | `test_moza_*.py`; `cockpit_preset.py check --base` before and after a bench. |
 | The loaded file is the pinned file. | `sdkfile.held` (the hash read through the handle that stays open while the DLL loads, R14 to R16). | `test_sdkfile.py`. |
 | A fault anywhere ends in silence. | The tick's top-level catch; `stop_all` on leaving `active`; `FAULT_LATCH` (10) base faults in a row latch `fault` (R12). | `test_governor*.py`, `test_service.py`. |
-| One sender on the machine. | `hold.take` inside `MozaBase.open()` (R77 to R80). Under review (T748). | `test_hold.py`; HOLD-B's `second` step, to come. |
+| One sender on the machine. | `hold.take` inside `MozaBase.open()` (R77 to R80); a reader's `Sdk` refuses `command()`. Reviewed (T748), passed. | `test_hold.py`; HOLD-B's `second` step, to come. |
 | Tests cannot move the stick. | The fence (R19, below). | `test_fence.py`; any test run. |
 
 ## The constants, and who may change one
@@ -159,7 +159,7 @@ personal is written in any of them.
    `python ffb/scffb.py flight`, then the tuning rounds of §13.9 for every effect.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82, the user's
    question).
-3. **The hold under review (T748);** HOLD-B and K3c to come.
+3. **The hold:** reviewed (T748), passed and fixed; HOLD-B and K3c to come; whether a reader's close beside a playing sender cuts its effects (T748's F4) is not shown.
 4. **E7c:** the bench's `periodic`, `bursts` and `effects` lists and `flight.py` for the thirteen of
    §13.16; then the lead runs K5 and K6 again.
 5. **`status` does not say whether the logon task is installed:** `task.installed()` exists, but

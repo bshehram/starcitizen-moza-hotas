@@ -14,9 +14,11 @@ locked without blocking, as R10's lock is (`msvcrt.locking` with `LK_NBLCK` on W
   writes a note beside the lock file, best effort: `hold.json` for `hold.lock`,
   `{"pid": 4242, "what": "bench", "since": "2026-12-13 20:40:07"}` (local time). The note is for a
   refusal's words only and is never trusted: with the lock free, a note left by a killed holder
-  means nothing. `release()` removes it before it unlocks.
+  means nothing. `release()` removes it before it unlocks (so an old holder never removes a new
+  holder's note), and a take first removes any `hold.json.<pid>.tmp` a killed holder left.
 - `held()` answers whether a take would be refused now (taken and given back at once, touching no
-  note); a hold file that cannot be used counts as held (it fails closed). `note()` reads the note.
+  note); a hold file that cannot be used counts as held (it fails closed). `note()` reads the note,
+  at most NOTE_MAX bytes of it.
 - **Tests never meet the machine's file** (L7): with `SCFFB_TEST` "1" and no `SCFFB_HOLD`, `path()`
   raises, and `ffb/tests/scffb_testlib.py` names a file in a temporary folder of its own process.
 
@@ -32,6 +34,7 @@ ENV_FILE = "SCFFB_HOLD"         # the hold file, when set and not empty (a test'
 ENV_TEST = "SCFFB_TEST"         # "1": the tests' fence (R19); then ENV_FILE must be set
 FOLDER = "scffb"
 NAME = "hold.lock"
+NOTE_MAX = 4096                 # bytes of the note read at most; a longer note reads as None
 
 
 class Held(Exception):
@@ -156,6 +159,26 @@ def _write_note(p, what):
             pass
 
 
+def _sweep_notes(p):
+    """Remove the note's temporary files (`hold.json.<pid>.tmp`) a killed holder left. Run only
+    while the lock is held, when no other process can be writing one; failures are ignored."""
+    n = _note_path(p)
+    if n is None:
+        return
+    prefix = n.name + "."
+    try:
+        names = os.listdir(str(n.parent))
+    except OSError:
+        return
+    for name in names:
+        middle = name[len(prefix):-len(".tmp")] if name.endswith(".tmp") else ""
+        if name.startswith(prefix) and middle.isdigit():
+            try:
+                os.unlink(str(n.parent / name))
+            except OSError:
+                pass
+
+
 def _remove_note(p):
     n = _note_path(p)
     if n is None:
@@ -198,6 +221,7 @@ def take(what, path=None, tries=3, wait=0.05):
     Unusable (and path()'s RuntimeError under the tests' fence with no file named)."""
     p = _file(path)
     fh = _open_locked(p, tries, wait)
+    _sweep_notes(p)
     _write_note(p, what)
     return Hold(fh, p, what)
 
@@ -215,12 +239,20 @@ def held(path=None):
 
 
 def note(path=None):
-    """The note's dict, or None when it is missing, unreadable or not a JSON object."""
+    """The note's dict, or None when it is missing, unreadable, longer than NOTE_MAX bytes (only
+    that much is read) or not a JSON object."""
     n = _note_path(_file(path))
     if n is None:
         return None
     try:
-        data = json.loads(Path(n).read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+        with open(str(n), "rb") as fh:
+            raw = fh.read(NOTE_MAX + 1)
+    except OSError:
+        return None
+    if len(raw) > NOTE_MAX:
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
         return None
     return data if isinstance(data, dict) else None

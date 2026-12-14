@@ -155,6 +155,30 @@ class TakeAndRelease(Dir):
         with hold.take("service", self.file):
             self.assertEqual(hold.note(self.file)["what"], "service")
 
+    def test_M13_take_tries_again_after_a_refusal(self):
+        """take()'s retry (review T748 M13): without it the service meets BaseHeld at once and
+        waits RETRY_S. The defaults are 3 tries, 0.05 s apart."""
+        real, calls, slept = hold._lock, [], []
+
+        def refuse_twice(fh):
+            calls.append(1)
+            if len(calls) <= 2:
+                raise OSError("stand-in: held for a moment")
+            real(fh)
+        with mock.patch.object(hold, "_lock", refuse_twice), \
+                mock.patch.object(hold.time, "sleep", slept.append):
+            h = hold.take("service", self.file)
+        h.release()
+        self.assertEqual((len(calls), slept), (3, [0.05, 0.05]))
+        calls.clear()
+        del slept[:]
+        with mock.patch.object(hold, "_lock", refuse_twice), \
+                mock.patch.object(hold.time, "sleep", slept.append):
+            with self.assertRaises(hold.Held):
+                hold.take("service", self.file, tries=2, wait=0.01)
+        self.assertEqual((len(calls), slept), (2, [0.01]))
+        self.assertFalse(hold.held(self.file))
+
 
 class Note(Dir):
     def test_written_read_and_removed(self):
@@ -197,6 +221,55 @@ class Note(Dir):
             self.assertTrue(hold.held(f))
         self.assertTrue(f.exists())
         self.assertEqual(f.read_bytes(), b"")                 # no note was written over it
+
+    def test_M21_release_removes_the_note_before_it_unlocks(self):
+        """Unlocking first would let a new holder take the hold and write its note, and the old
+        holder then remove it (review T748 M21)."""
+        note_file = self.file.with_suffix(".json")
+        real, seen = hold._unlock, []
+
+        def spy(fh):
+            seen.append(note_file.exists())
+            real(fh)
+        h = hold.take("bench", self.file)
+        self.assertTrue(note_file.exists())
+        with mock.patch.object(hold, "_unlock", spy):
+            h.release()
+        self.assertEqual(seen, [False])
+        self.assertFalse(hold.held(self.file))
+
+    def test_F2_a_note_longer_than_note_max_is_not_read(self):
+        self.assertEqual(hold.NOTE_MAX, 4096)
+        self.file.parent.mkdir(parents=True)
+        n = self.file.with_suffix(".json")
+        body = '{"pid": 1, "what": "x"}'
+        n.write_text(body + " " * (hold.NOTE_MAX - len(body)), encoding="utf-8")   # exactly the max
+        self.assertEqual(hold.note(self.file)["what"], "x")
+        n.write_text(body + " " * (hold.NOTE_MAX - len(body) + 1), encoding="utf-8")
+        self.assertIsNone(hold.note(self.file))
+        n.write_text('{"pid": 1, "what": "x", "pad": "%s"}' % ("a" * 200000), encoding="utf-8")
+        self.assertIsNone(hold.note(self.file))
+
+    def test_F2_a_take_sweeps_a_killed_holders_temporary_notes(self):
+        self.file.parent.mkdir(parents=True)
+        folder = self.file.parent
+        stale = [folder / "hold.json.99999.tmp", folder / "hold.json.1.tmp"]
+        keep = [folder / "hold.json.x.tmp", folder / "other.json.5.tmp", folder / "hold.json.5",
+                folder / "notes.txt"]
+        for f in stale + keep:
+            f.write_bytes(b"{")
+        self.assertFalse(hold.held(self.file))                 # held() sweeps nothing
+        self.assertEqual([f.exists() for f in stale], [True, True])
+        first = hold.take("service", self.file)
+        try:
+            self.assertEqual([f.exists() for f in stale], [False, False])
+            self.assertEqual([f.exists() for f in keep], [True] * 4)
+            stale[0].write_bytes(b"{")
+            with self.assertRaises(hold.Held):                 # a refused take sweeps nothing
+                hold.take("bench", self.file, tries=1)
+            self.assertTrue(stale[0].exists())
+        finally:
+            first.release()
 
 
 class Unusable(Dir):
@@ -425,6 +498,44 @@ class Sending(Base):
             b.close()
         self.assertFalse(hold.held(self.file))
 
+    def test_M13_open_rides_over_a_moment_of_refusal(self):
+        real, calls = hold._lock, []
+
+        def refuse_once(fh):
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("stand-in: held for a moment")
+            real(fh)
+        with mock.patch.object(hold, "_lock", refuse_once), \
+                mock.patch.object(hold.time, "sleep", lambda s: None):
+            self.assertEqual(self.mb().open()["model"], "AB6")
+        self.assertEqual(len(calls), 2)
+
+    def test_M20_an_interrupt_during_the_open_frees_the_hold(self):
+        """A KeyboardInterrupt or SystemExit in the load or later must not keep the hold in a
+        process that goes on living (review T748 M20: `except Exception` would)."""
+        def interrupted_loader(path, flags):
+            raise KeyboardInterrupt
+
+        def exiting_list(infos, count):
+            raise SystemExit(9)
+        for where in ("load", "start", "device list"):
+            with self.subTest(where):
+                self.lib = CommandLib()
+                self.loader = Temp.loader.__get__(self)
+                if where == "load":
+                    self.loader = interrupted_loader
+                elif where == "start":
+                    self.lib.h_Moza_Initialize = lambda: (_ for _ in ()).throw(KeyboardInterrupt)
+                else:
+                    self.lib.h_Moza_DeviceGetList = exiting_list
+                b = self.mb()
+                with self.assertRaises((KeyboardInterrupt, SystemExit)):
+                    b.open()
+                self.assertFalse(hold.held(self.file))
+                self.assertIsNone(b._session)                  # the console is given back too
+                self.assertEqual(child_try(self.file), ("taken", 0))
+
 
 # The public methods that only read or open and close: every other public method of MozaBase and
 # BenchBase must be refused on a reader (property 1). Arguments by parameter name: a method with a
@@ -500,6 +611,56 @@ class Reader(Base):
             self.call(b, "vibrate")
         with self.assertRaises(AssertionError):
             self.call(b, "wobble")                             # an argument the test lacks
+
+    def test_F1_a_readers_sdk_sends_nothing_by_any_public_method(self):
+        """Review T748 F1: a reader's `sdk` is handed around (the probe, the preset tool), so its
+        own `command()` must refuse too. Every public method of Sdk, found by listing the class, is
+        called on a sender's sdk and on a reader's: the ones that reach one of the DLL's senders
+        on the sender's are refused on the reader's, and no call on the reader's reaches one."""
+        args = {"handle": 0x1234, "command_id": moza.CMD_CONTROL,
+                "values": [moza.CONTROL_STOP_ALL], "device_id": 1,
+                "name": "Main_Steer_SpringCoefficient", "parameter_id": 87}
+        names = public_methods(moza.Sdk)
+        self.assertIn("command", names)
+
+        def call(sdk, name):
+            params = [p for p in inspect.signature(getattr(moza.Sdk, name)).parameters.values()
+                      if p.name != "self" and p.default is inspect.Parameter.empty]
+            self.assertEqual([p.name for p in params if p.name not in args], [], name)
+            return getattr(sdk, name)(*[args[p.name] for p in params])
+        sender = self.mb()
+        sender.open()
+        reader = self.mb(reader=True)
+        reader.open()
+        self.assertTrue(reader.sdk.reader)
+        self.assertFalse(sender.sdk.reader)
+        sends = set()
+        for name in names:                                     # what can send, as the DLL sees it
+            mark = len(self.lib.calls)
+            try:
+                call(sender.sdk, name)
+            except moza.SdkCallError:
+                pass
+            if any(c in SENDERS for c in self.lib.calls[mark:]):
+                sends.add(name)
+        self.assertEqual(sends, {"command"})
+        for name in names:
+            mark = len(self.lib.calls)
+            with self.subTest(method=name):
+                try:
+                    call(reader.sdk, name)
+                    refused = False
+                except base.Refused as e:
+                    self.assertEqual(str(e), "no hold: a reader sends nothing")
+                    refused = True
+                except moza.SdkCallError:
+                    refused = False
+                self.assertEqual([c for c in self.lib.calls[mark:] if c in SENDERS], [])
+                self.assertEqual(refused, name in sends)
+        sent = list(self.lib.sent)
+        with self.assertRaises(base.Refused):                  # the review's probe9, as it was
+            reader.sdk.command(reader.handle, moza.CMD_CONTROL, [moza.CONTROL_STOP_ALL], wait=True)
+        self.assertEqual(self.lib.sent, sent)
 
 
 # -- the readers, and the service meeting a held base ---------------------------------------------
