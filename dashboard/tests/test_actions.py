@@ -1767,6 +1767,370 @@ class CodeHashCoversInputs(unittest.TestCase):
             self.assertEqual(len(set(hashes)), len(hashes), hashes)
 
 
+# --------------------------------------------------------------------------- lists (plan T781, stage K1b)
+HAND_T = {
+    "_doc": "invented",
+    "activities": {
+        "travel": {"maps": ["spaceship_movement"], "first": ["spaceship_movement/v_toggle_landing_system"]},
+        "combat": {"maps": ["spaceship_weapons", "spaceship_movement"]},
+    },
+    "contexts": {
+        "tool.tractor": {"title": "Tractor beam", "maps": ["tractor_beam"], "also": ["player/attack1"], "complete": True,
+                         "first": ["player/attack1"]},
+        "foot": {"title": "On foot", "maps": ["player"], "also": [], "first": ["player/prone_rollleft"]},
+    },
+    "tools": [{"class": "grin_tractor_01", "family": "tractor"},
+              {"class": "grin_multitool_01", "family": "other", "heads": [
+                  {"class": "grin_multitool_01_tractorbeam", "family": "tractor"},
+                  {"class": "grin_multitool_01_salvage_repair", "family": "salvage_repair",
+                   "name_key": "item_Namegrin_multitool_01_salvage"}]}],
+    "skip": {"spaceship_movement/v_pitch_mouse": "the stick", "tractor_beam/tractor_beam_rotate_x": "said by rotate"},
+    "words": {"tractor_beam/tractor_beam_rotate": "Rotate the held object", "tractor_beam/tractor_beam_detach": "Let go"},
+}
+HAND_FILE = ROOT / "dashboard" / "reference" / "keys.hand.json"
+
+
+def lists_sample():
+    """The sample with what the lists read: a stock default on an input no rig row carries (v_stock_norow),
+    a tractor_beam map of unnamed actions, on-foot actions named and not, and the tools' names (one key
+    in another letter case)."""
+    s = load_sample()
+    s["labels"].update({"ui_norow": "Stock, no row", "ui_attack": "Firearm - Attack", "ui_g_tb": "Tractor",
+                        "ui_tbi": "Tractor Beam - Increase Distance",
+                        "item_Namegrin_tractor_01": "MaxLift Tractor Beam", "item_Namegrin_multitool_01": "Pyro RYT Multi-Tool",
+                        "item_NameGRIN_multitool_01_tractorbeam": "TruHold Tractor Beam Attachment",
+                        "item_Namegrin_multitool_01_salvage": "Cambio-Lite SRT Attachment"})
+    for am in s["actionmaps"]:
+        if am["name"] == "spaceship_weapons":
+            am["actions"].append({"name": "v_stock_norow", "activationMode": "press", "keyboard": "k", "joystick": "button40",
+                                  "UILabel": "@ui_norow"})
+        if am["name"] == "player":
+            am["actions"] += [{"name": "attack1", "activationMode": "all", "keyboard": "mouse1", "gamepad": "triggerr_btn",
+                               "UILabel": "@ui_attack"},
+                              {"name": "pl_unnamed", "activationMode": "press", "keyboard": "j"}]
+    s["actionmaps"].append({"name": "tractor_beam", "UILabel": "@ui_g_tb", "actions": [
+        {"name": "tractor_beam_increase_distance", "activationMode": "press", "mouse": "mwheel_up", "UILabel": "@ui_tbi",
+         "children": [{"tag": "gamepad", "input": "shoulderr"}]},
+        {"name": "tractor_beam_rotate", "activationMode": "hold", "keyboard": "r"},
+        {"name": "tractor_beam_rotate_x", "keyboard": "maxis_x"},
+        {"name": "tractor_beam_detach", "activationMode": "press", "keyboard": "b"},
+        {"name": "tractor_beam_unused", "activationMode": "press"}]})
+    return s
+
+
+def hand_of(table=None):
+    return {"read": True, "why": None, "table": gamedata.hand_table(copy.deepcopy(HAND_T if table is None else table))}
+
+
+def lbuild(table=None, sample=None, profile=None, saved=None, previous=None, hand=None):
+    return gamedata.build_actions(sample_game(sample or lists_sample()), profile_of() if profile is None else profile,
+                                  built_rig(), previous, today=TODAY, code="c0de", saved=saved,
+                                  hand=hand_of(table) if hand is None else hand)
+
+
+def lkeys(doc, part, name):
+    return ["%s/%s" % (i["map"], i["id"]) for i in doc["lists"][part][name]["items"]]
+
+
+def litem(doc, part, name, key):
+    return next((i for i in doc["lists"][part][name]["items"] if "%s/%s" % (i["map"], i["id"]) == key), None)
+
+
+def lproblems(doc):
+    return [p for p in doc["_meta"]["problems"] if p["kind"] in gamedata.LIST_KINDS]
+
+
+class Lists(unittest.TestCase):
+    """KY-L1, KY-L2, KY-L10 and the order: the two rules on the invented game part."""
+
+    def test_l1_an_activity_holds_what_rule_1_gives_in_its_order(self):
+        doc = lbuild()
+        # v_toggle_landing_system: cleared (first); v_ifcs_vector_decoupling_toggle: a cleared empty slot
+        # (unbound); v_pitch_mouse: skipped; v_strafe_forward, v_autoland, v_strafe_up: bound; v_strafe_longitudinal:
+        # a gamepad input only; v_ifcs_toggle_esp: no key (MOZA.xml's kb1_e is not the game's); v_hidden_bound: no name.
+        self.assertEqual(lkeys(doc, "activities", "travel"),
+                         ["spaceship_movement/v_toggle_landing_system", "spaceship_movement/v_ifcs_vector_decoupling_toggle"])
+        # combat: the maps in the table's order; the stock default on a rig row (v_weapon_preset_attack on js1-1)
+        # is the rig's, the one on an input no row carries is not; an action is in two activities' lists.
+        self.assertEqual(lkeys(doc, "activities", "combat"),
+                         ["spaceship_weapons/v_stock_norow", "spaceship_movement/v_ifcs_vector_decoupling_toggle",
+                          "spaceship_movement/v_toggle_landing_system"])
+        self.assertEqual(entry(doc, "spaceship_weapons", "v_weapon_preset_attack")["state"], "stock")
+        self.assertEqual(entry(doc, "spaceship_weapons", "v_stock_norow")["state"], "stock")
+        listed = [i for b in doc["lists"]["activities"].values() for i in b["items"]]
+        self.assertFalse([i for i in listed if entry(doc, i["map"], i["id"])["state"] == "bound"])
+        first = litem(doc, "activities", "travel", "spaceship_movement/v_toggle_landing_system")
+        self.assertEqual(first, {"map": "spaceship_movement", "id": "v_toggle_landing_system", "label": "Landing System (Toggle)",
+                                 "act": "tap", "first": True, "inputs": entry(doc, "spaceship_movement", "v_toggle_landing_system")["inputs"]})
+        self.assertNotIn("first", litem(doc, "activities", "combat", "spaceship_movement/v_toggle_landing_system"))
+        for part in ("activities", "contexts"):
+            for b in doc["lists"][part].values():
+                self.assertEqual(b["total"], len(b["items"]))
+
+    def test_l1_a_new_action_enters_its_list_with_no_table_change(self):
+        s = lists_sample()
+        s["labels"]["ui_brand_new"] = "Brand new"
+        mv = next(am for am in s["actionmaps"] if am["name"] == "spaceship_movement")
+        mv["actions"].insert(0, {"name": "v_brand_new", "activationMode": "press", "keyboard": "lalt+o", "UILabel": "@ui_brand_new"})
+        self.assertEqual(lkeys(lbuild(sample=s), "activities", "travel"),
+                         ["spaceship_movement/v_toggle_landing_system", "spaceship_movement/v_brand_new",
+                          "spaceship_movement/v_ifcs_vector_decoupling_toggle"])
+
+    def test_l2_a_context_holds_what_rule_2_gives_also_picks_included(self):
+        doc = lbuild()
+        self.assertEqual(lkeys(doc, "contexts", "tool.tractor"),
+                         ["player/attack1", "tractor_beam/tractor_beam_increase_distance", "tractor_beam/tractor_beam_rotate",
+                          "tractor_beam/tractor_beam_detach"])
+        block = doc["lists"]["contexts"]["tool.tractor"]
+        self.assertEqual((block["title"], block["total"]), ("Tractor beam", 4))
+        rot = litem(doc, "contexts", "tool.tractor", "tractor_beam/tractor_beam_rotate")
+        self.assertEqual(rot, {"map": "tractor_beam", "id": "tractor_beam_rotate", "label": "Rotate the held object", "worded": True,
+                               "act": "hold", "inputs": [{"dev": "kb", "raw": "r", "parts": ["R"], "src": "stock"}]})
+        dist = litem(doc, "contexts", "tool.tractor", "tractor_beam/tractor_beam_increase_distance")
+        self.assertEqual([b["dev"] for b in dist["inputs"]], ["mouse", "pad"])          # every device in force
+        self.assertNotIn("worded", dist)
+        # On foot: the first, then the game's order; the unnamed pl_unnamed is left out (foot is not complete).
+        self.assertEqual(lkeys(doc, "contexts", "foot"),
+                         ["player/prone_rollleft", "player/moveforward", "player/pl_hud_open_scoreboard", "player/attack1"])
+        self.assertEqual(lproblems(doc), [])
+
+    def test_l2_a_context_takes_a_gamepad_only_action_an_activity_does_not(self):
+        table = copy.deepcopy(HAND_T)
+        table["contexts"]["ctx"] = {"title": "Ctx", "maps": ["spaceship_movement"], "also": []}
+        doc = lbuild(table)
+        self.assertIn("spaceship_movement/v_strafe_longitudinal", lkeys(doc, "contexts", "ctx"))
+        self.assertIn("spaceship_movement/v_autoland", lkeys(doc, "contexts", "ctx"))          # no test of the rig
+        self.assertNotIn("spaceship_movement/v_strafe_longitudinal", lkeys(doc, "activities", "travel"))
+
+    def test_l10_an_action_bound_in_the_profile_leaves_its_list(self):
+        self.assertIn("spaceship_movement/v_ifcs_vector_decoupling_toggle", lkeys(lbuild(), "activities", "travel"))
+        text = PROFILE.replace('<action name="v_ifcs_vector_decoupling_toggle"><rebind input="js1_ "/></action>',
+                               '<action name="v_ifcs_vector_decoupling_toggle"><rebind input="js1_button21"/></action>')
+        self.assertNotEqual(text, PROFILE)
+        doc = lbuild(profile=profile_of(text))
+        self.assertNotIn("spaceship_movement/v_ifcs_vector_decoupling_toggle", lkeys(doc, "activities", "travel"))
+        self.assertEqual(entry(doc, "spaceship_movement", "v_ifcs_vector_decoupling_toggle")["state"], "bound")
+
+    def test_inputs_are_those_in_force(self):
+        saved = saved_of([("spaceship_movement", "v_toggle_landing_system", [("kb1_ ", None)]),
+                          ("player", "moveforward", [("kb1_ralt+w", None)]),
+                          ("player", "prone_rollleft", [("kb1_ ", None)])])
+        doc = lbuild(saved=saved)
+        # the keyboard slot cleared: no keyboard or mouse binding left, so it leaves the activity's list
+        self.assertNotIn("spaceship_movement/v_toggle_landing_system", lkeys(doc, "activities", "travel"))
+        fwd = litem(doc, "contexts", "foot", "player/moveforward")
+        self.assertEqual(fwd["inputs"], [{"dev": "kb", "raw": "ralt+w", "parts": ["Right Alt", "W"], "src": "user",
+                                          "was": [{"raw": "w", "parts": ["W"]}]}])
+        roll = litem(doc, "contexts", "foot", "player/prone_rollleft")
+        self.assertEqual([b["dev"] for b in roll["inputs"]], ["pad"])                  # the cleared slot is not shown
+        self.assertTrue(any(b.get("cleared") for b in entry(doc, "player", "prone_rollleft")["inputs"]))
+
+    def test_new_marks_an_action_new_in_this_build(self):
+        listed = reparse(lbuild())
+        listed["_meta"]["build"]["version"] = "4.9.0"
+        for g in listed["groups"]:
+            g["actions"] = [a for a in g["actions"] if a["id"] != "v_toggle_landing_system"]
+        doc = lbuild(previous=listed)
+        self.assertIs(litem(doc, "activities", "travel", "spaceship_movement/v_toggle_landing_system").get("new"), True)
+        self.assertNotIn("new", litem(doc, "activities", "travel", "spaceship_movement/v_ifcs_vector_decoupling_toggle"))
+
+
+class ListProblems(unittest.TestCase):
+    """KY-L6, KY-L7, KY-L8, KY-L9."""
+
+    def test_l6_entries_the_build_lacks_are_dropped_and_listed(self):
+        table = copy.deepcopy(HAND_T)
+        table["activities"]["travel"]["first"].insert(0, "spaceship_movement/v_gone")
+        table["activities"]["travel"]["maps"].append("no_such_map")
+        table["contexts"]["tool.tractor"]["also"].append("player/gone_too")
+        table["contexts"]["foot"]["first"].append("not-a-key")
+        table["skip"]["tractor_beam/gone_skip"] = "x"
+        table["words"]["spaceship_salvage/gone_words"] = "y"
+        table["words"]["player/moveforward"] = "Not the game's label"      # a named action keeps its own label
+        doc = lbuild(table)
+        self.assertEqual(lproblems(doc), [
+            {"kind": "list-unknown", "map": "no_such_map", "action": "", "where": "activities.travel.maps"},
+            {"kind": "list-unknown", "map": "spaceship_movement", "action": "v_gone", "where": "activities.travel.first"},
+            {"kind": "list-unknown", "map": "player", "action": "gone_too", "where": "contexts.tool.tractor.also"},
+            {"kind": "list-unknown", "map": "not-a-key", "action": "", "where": "contexts.foot.first"},
+            {"kind": "list-unknown", "map": "tractor_beam", "action": "gone_skip", "where": "skip"},
+            {"kind": "list-unknown", "map": "spaceship_salvage", "action": "gone_words", "where": "words"}])
+        self.assertEqual(lkeys(doc, "activities", "travel"), lkeys(lbuild(), "activities", "travel"))
+        self.assertEqual(litem(doc, "contexts", "foot", "player/moveforward")["label"], "Move Forward")
+
+    def test_l7_an_unworded_action_of_a_complete_context_is_a_problem(self):
+        table = copy.deepcopy(HAND_T)
+        del table["words"]["tractor_beam/tractor_beam_detach"]
+        doc = lbuild(table)
+        self.assertNotIn("tractor_beam/tractor_beam_detach", lkeys(doc, "contexts", "tool.tractor"))
+        self.assertEqual(lproblems(doc), [{"kind": "list-unworded", "map": "tractor_beam", "action": "tractor_beam_detach",
+                                           "where": "contexts.tool.tractor"}])
+        table["contexts"]["tool.tractor"]["complete"] = False                 # not complete: left out, no problem
+        doc = lbuild(table)
+        self.assertNotIn("tractor_beam/tractor_beam_detach", lkeys(doc, "contexts", "tool.tractor"))
+        self.assertEqual(lproblems(doc), [])
+        # an unnamed action with no input (tractor_beam_unused), or a skipped one, is never a problem
+        self.assertEqual(lproblems(lbuild()), [])
+
+    def test_l8_a_missing_or_damaged_table(self):
+        tmp = tempfile.mkdtemp(prefix="scdash-hand-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        good = Path(tmp) / "good.json"
+        good.write_text(json.dumps(HAND_T), encoding="utf-8")
+        self.assertEqual(gamedata.read_hand(good)["read"], True)
+        cases = {"missing": Path(tmp) / "none.json", "damaged": Path(tmp) / "bad.json", "shape": Path(tmp) / "shape.json",
+                 "big": Path(tmp) / "big.json"}
+        cases["damaged"].write_text('{"activities": ', encoding="utf-8")
+        cases["shape"].write_text(json.dumps(dict(HAND_T, skip=["x"])), encoding="utf-8")
+        cases["big"].write_bytes(b" " * (gamedata.HAND_MAX + 1) + b"{}")
+        whys = {k: gamedata.read_hand(p)["why"] for k, p in cases.items()}
+        self.assertEqual(whys, {"missing": "missing", "damaged": "damaged", "shape": "damaged", "big": "unreadable"})
+        self.assertEqual(gamedata.read_hand(Path(tmp))["why"], "unreadable")              # a folder
+        with_table = lbuild()
+        for k, p in cases.items():
+            doc = lbuild(hand=gamedata.read_hand(p))
+            self.assertIsNone(doc["lists"], k)
+            self.assertEqual(lproblems(doc), [{"kind": "lists-unread", "why": whys[k]}], k)
+            self.assertIsNone(doc["_meta"]["hash"]["lists"])
+            self.assertEqual(doc["groups"], with_table["groups"], k)               # every action's inputs as with it
+
+    def test_l8_the_command_with_a_missing_or_damaged_table(self):
+        with tempfile.TemporaryDirectory(prefix="scdash-hand-run-") as d:
+            p4k = write_game(Path(d) / "game", lists_sample())
+            mapping, rig = write_inputs(d)
+            (Path(d) / "hand.json").write_text(json.dumps(HAND_T), encoding="utf-8")
+            (Path(d) / "bad.json").write_text("not json", encoding="utf-8")
+            docs = {}
+            for name in ("hand.json", "bad.json", "none.json"):
+                out = Path(d) / name.replace(".json", "") / "actions.json"
+                r = run_actions(p4k, mapping, rig, out, "--lists", str(Path(d) / name))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                docs[name] = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(lkeys(docs["hand.json"], "activities", "travel"), lkeys(lbuild(), "activities", "travel"))
+            self.assertEqual(lproblems(docs["hand.json"]), [])
+            for name, why in (("bad.json", "damaged"), ("none.json", "missing")):
+                self.assertIsNone(docs[name]["lists"])
+                self.assertEqual(lproblems(docs[name]), [{"kind": "lists-unread", "why": why}])
+                self.assertEqual(docs[name]["groups"], docs["hand.json"]["groups"])
+            r = run_actions(p4k, mapping, rig, Path(d) / "hand" / "actions.json", "--check", "--lists", str(Path(d) / "hand.json"))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            (Path(d) / "hand.json").write_text(json.dumps(dict(HAND_T, skip={})), encoding="utf-8")     # a changed table
+            r = run_actions(p4k, mapping, rig, Path(d) / "hand" / "actions.json", "--check", "--lists", str(Path(d) / "hand.json"))
+            self.assertEqual(r.returncode, 10, r.stdout + r.stderr)
+
+    def test_l9_the_tools_with_the_games_names(self):
+        doc = lbuild()
+        self.assertEqual(doc["lists"]["tools"], [
+            {"class": "grin_tractor_01", "family": "tractor", "name": "MaxLift Tractor Beam"},
+            {"class": "grin_multitool_01", "family": "other", "name": "Pyro RYT Multi-Tool", "heads": [
+                {"class": "grin_multitool_01_tractorbeam", "family": "tractor", "name": "TruHold Tractor Beam Attachment"},
+                {"class": "grin_multitool_01_salvage_repair", "family": "salvage_repair", "name": "Cambio-Lite SRT Attachment"}]}])
+        table = copy.deepcopy(HAND_T)
+        table["tools"].insert(0, {"class": "grin_nameless_01", "family": "other"})
+        table["tools"][2]["heads"].append({"class": "grin_multitool_01_x", "family": "other", "name_key": "item_Name_none"})
+        doc = lbuild(table)
+        self.assertEqual([t["class"] for t in doc["lists"]["tools"]], ["grin_tractor_01", "grin_multitool_01"])
+        self.assertEqual(len(doc["lists"]["tools"][1]["heads"]), 2)
+        self.assertEqual(lproblems(doc), [
+            {"kind": "list-unknown", "map": "", "action": "", "where": "tools", "tool": "grin_nameless_01",
+             "key": "item_Namegrin_nameless_01"},
+            {"kind": "list-unknown", "map": "", "action": "", "where": "tools", "tool": "grin_multitool_01_x", "key": "item_Name_none"}])
+
+    def test_the_shape_of_a_table(self):
+        self.assertIsNotNone(gamedata.hand_table(HAND_T))
+        bad = []
+        for path, value in ((("activities", "travel", "maps"), "spaceship_movement"), (("contexts", "foot", "title"), None),
+                            (("contexts", "foot", "complete"), "yes"), (("tools",), {}), (("words",), {"a/b": 5}),
+                            (("activities", "travel", "first"), [5])):
+            t = copy.deepcopy(HAND_T)
+            node = t
+            for k in path[:-1]:
+                node = node[k]
+            node[path[-1]] = value
+            bad.append(gamedata.hand_table(t))
+        t = copy.deepcopy(HAND_T)
+        t["tools"][1]["heads"][0]["heads"] = []                                  # a head has no heads
+        bad.append(gamedata.hand_table(t))
+        t = copy.deepcopy(HAND_T)
+        t["tools"][0]["family"] = ""
+        bad.append(gamedata.hand_table(t))
+        self.assertEqual(bad, [None] * len(bad))
+
+
+class ListsKeptAndHashed(unittest.TestCase):
+    """The kept-list path, the hash, the file's form, and the code hash."""
+
+    def test_the_kept_path_keeps_the_lists_their_hash_and_problems(self):
+        table = copy.deepcopy(HAND_T)
+        table["skip"]["tractor_beam/gone"] = "x"
+        listed = reparse(lbuild(table))
+        doc = gamedata.build_actions(None, profile_of(), built_rig(), listed, today=TODAY, code="c0de",
+                                     hand=hand_of({"activities": {}, "contexts": {}, "tools": [], "skip": {}, "words": {}}))
+        self.assertEqual(doc["lists"], listed["lists"])
+        self.assertEqual(doc["_meta"]["hash"]["lists"], listed["_meta"]["hash"]["lists"])
+        self.assertEqual(lproblems(doc), lproblems(listed))
+        self.assertTrue(lproblems(doc))
+        for bad in ("x", {"activities": {}, "contexts": {}, "tools": {}},
+                    {"activities": {"t": {"total": "1", "items": []}}, "contexts": {}, "tools": []}):
+            damaged = copy.deepcopy(listed)
+            damaged["lists"] = bad
+            self.assertFalse(gamedata.usable_list(damaged), bad)
+        old = copy.deepcopy(listed)
+        old.pop("lists")
+        old["_meta"]["hash"].pop("lists")
+        self.assertTrue(gamedata.usable_list(old))                                # a list from before the lists
+
+    def test_the_hash_follows_the_table_and_the_file_reparses(self):
+        a, b = lbuild(), lbuild(dict(HAND_T, skip={}))
+        self.assertNotEqual(a["_meta"]["hash"]["lists"], b["_meta"]["hash"]["lists"])
+        self.assertEqual(a["_meta"]["hash"]["lists"], lbuild()["_meta"]["hash"]["lists"])
+        self.assertIsNone(build()["_meta"]["hash"]["lists"])                       # no table given
+        self.assertIsNone(build()["lists"])
+        self.assertEqual(problems(build()), problems(build()))
+        for doc in (a, build()):
+            self.assertEqual(reparse(doc), json.loads(json.dumps(doc)))
+        text = gamedata.dump(a)
+        n = sum(len(x["items"]) for p in ("activities", "contexts") for x in a["lists"][p].values())
+        self.assertEqual(sum(1 for ln in text.split("\n") if ln.startswith('    {"map": ')), n)  # one item per line
+
+    def test_the_lists_code_moves_the_code_hash(self):
+        text = GAMEDATA.read_text(encoding="utf-8")
+        code = "import runpy, sys; g = runpy.run_path(sys.argv[1]); print(g['builder_code_hash']())"
+        with tempfile.TemporaryDirectory(prefix="scdash-codehash-") as d:
+            hashes = []
+            for old, new in ((None, None), ("b['dev'] in ('kb', 'mouse')", "b['dev'] in ('kb',)"),
+                             ("unworded.append(k)", "pass")):
+                f = Path(d) / "gamedata.py"
+                src = text if old is None else text.replace(old, new, 1)
+                self.assertTrue(old is None or src != text, old)
+                f.write_text(src, encoding="utf-8")
+                r = subprocess.run([sys.executable, "-c", code, str(f)], capture_output=True, encoding="utf-8", timeout=60)
+                hashes.append(r.stdout.strip())
+            self.assertNotIn("unknown", hashes)
+            self.assertEqual(len(set(hashes)), len(hashes), hashes)
+
+
+class TheHandTable(unittest.TestCase):
+    """The tracked table: readable, its contexts as the plan sets them, and every class the user's logs
+    draw a tool under (stage K3's notes, 2026-12-14) has a class of the table it starts with."""
+
+    def test_the_tracked_table(self):
+        hand = gamedata.read_hand(HAND_FILE)
+        self.assertEqual((hand["read"], hand["why"]), (True, None))
+        t = hand["table"]
+        self.assertEqual(list(t["activities"]), ["travel", "mining", "salvage", "combat", "cargo"])
+        self.assertEqual({k for k, c in t["contexts"].items() if c["complete"]}, {"ground", "tool.tractor", "tool.mining"})
+        foot = t["contexts"]["foot"]
+        self.assertEqual((foot["title"], foot["maps"], foot["also"], len(foot["first"]), foot["first"][0]),
+                         ("On foot", ["player", "player_choice"], [], 19, "player/gp_movey"))
+        classes = [x["class"] for tool in t["tools"] for x in [tool] + tool.get("heads", [])]
+        for seen in ("grin_tractor_01", "grin_multitool_01", "grin_multitool_01_default_salvage_repair",
+                     "grin_multitool_01_default_tractorbeam", "grin_tractor_01_iasi"):
+            self.assertTrue(any(seen.startswith(c) for c in classes), seen)
+        for text in list(t["words"].values()):
+            self.assertNotRegex(text.lower(), r"mouse|key|button|wheel|stick|\bpad\b")   # the job, never a device
+
+
 # --------------------------------------------------------------------------- with the game
 P4K = installed_p4k()
 
@@ -1856,6 +2220,47 @@ class WithTheGame(unittest.TestCase):
                     if not gamedata.is_hmd(raw):
                         gamedata.key_parts(gamedata.dev_of(slot, raw), raw, missing)
         self.assertEqual(missing, [])                       # every token of all the build's actions
+
+    def test_16_the_lists(self):
+        """KY-L3 to KY-L7, KY-L9, KY-L11 on the installed build with the tracked hand table."""
+        self.assertEqual(self.built.returncode, 0, self.built.stderr)
+        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(lproblems(doc), [])
+        L, act = doc["lists"], doc["_meta"]["activation"]
+
+        def parts(item, dev):
+            return [b["parts"] for b in item["inputs"] if b["dev"] == dev]
+
+        t0 = L["activities"]["travel"]["items"][0]
+        self.assertEqual(("%s/%s" % (t0["map"], t0["id"]), parts(t0, "kb")),
+                         ("spaceship_movement/v_ifcs_vector_decoupling_toggle", [["C"]]))
+        every = [i for p in ("activities", "contexts") for b in L[p].values() for i in b["items"]]
+        self.assertFalse([i for i in every if i["id"] == "v_pitch_up"])
+        for b in L["activities"].values():
+            for i in b["items"]:
+                e = entry(doc, i["map"], i["id"])        # absent: no menu name and it does not touch the stick
+                self.assertTrue(e is None or not (e["state"] == "bound" or (e["state"] == "stock" and "row" in e["stock"])), i)
+        brake = litem(doc, "contexts", "ground", "vehicle_driver/v_brake")
+        self.assertEqual(parts(brake, "pad"), [["LB", "Right stick press"]])
+        tags = []
+        for aid in ("mobiglas", "v_starmap"):
+            i = litem(doc, "contexts", "ground", "vehicle_general/" + aid)
+            pad = [b for b in i["inputs"] if b["dev"] == "pad"]
+            self.assertEqual([b["parts"] for b in pad], [["LB", "View"]], aid)
+            tags.append(act[pad[0].get("mode") or i["act"]]["tag"])
+        self.assertNotEqual(tags[0], tags[1])
+        rot = litem(doc, "contexts", "tool.tractor", "tractor_beam/tractor_beam_rotate")
+        self.assertEqual((rot.get("worded"), parts(rot, "kb")), (True, [["R"]]))
+        names = {x["class"]: x["name"] for t in L["tools"] for x in [t] + t.get("heads", [])}
+        self.assertEqual((names["grin_tractor_01"], names["grin_salvage_repair_01"]), ("MaxLift Tractor Beam", "Cambio SRT"))
+        hand = gamedata.read_hand(HAND_FILE)["table"]
+        self.assertEqual(sorted(names), sorted(x["class"] for t in hand["tools"] for x in [t] + t.get("heads", [])))
+        foot = L["contexts"]["foot"]["items"]
+        self.assertEqual("%s/%s" % (foot[0]["map"], foot[0]["id"]), "player/gp_movey")
+        for key, want in (("player/gp_jump", [["A"]]), ("player_choice/pc_interaction_mode", [["RB"]]),
+                          ("player/toggle_flashlight", [["LB", "D-pad down"]])):
+            self.assertEqual(parts(litem(doc, "contexts", "foot", key), "pad"), want, key)
+        self.assertFalse([i for i in foot if i.get("worded")])
 
     def test_13_check_prints_what_it_printed_before(self):
         tree, labels = gamedata.load_game_data(P4K)

@@ -1,0 +1,77 @@
+{
+ "_doc": "The hand table of the dashboard's keyboard-only, ground-vehicle, tool and on-foot lists (plan T781 4.4), typed by hand, read by tools/gamedata.py actions alone (--lists), which writes the lists into dashboard/data/rig/actions.json. It only orders, leaves out and words: every list is worked out from the game's files at each build. activities: the actionmaps each activity's list of keyboard-and-mouse actions the rig does not carry draws from (rule 1), and what comes first. contexts: the actionmaps (and the single 'also' picks from other maps) each context's list draws from, with no test of the rig (rule 2); a context marked complete must word or skip every action of its maps with a binding. tools: the hand-held tools by the class the game's log names; a tool's family is the longest class here that the item's class starts with (so grin_multitool_01_default_salvage_repair and grin_multitool_01_default_tractorbeam, the classes the user's logs draw the multi-tool under, are multi-tools), and a multi-tool's family is its head's. name_key where the class and the game's name key differ. skip: actions left out of every list, with the reason. words: the words for an action the game gives no menu name; each names the job, never a device (the inputs show the keys and buttons). Every id was read from the build 4.10.201.48085 (2026-12-14). The two roll words are read from the actions' names [verify].",
+ "activities": {
+  "travel": {"maps": ["spaceship_movement", "spaceship_general", "seat_general", "spaceship_hud", "spaceship_docking", "spaceship_view"],
+             "first": ["spaceship_movement/v_ifcs_vector_decoupling_toggle", "spaceship_general/v_self_destruct", "spaceship_hud/mobiglas",
+                       "spaceship_movement/v_ifcs_throttle_swap_mode", "seat_general/v_eject", "seat_general/v_emergency_exit",
+                       "spaceship_hud/visor_wipe", "spaceship_view/v_view_freelook_mode", "spaceship_movement/v_master_mode_cycle_long"]},
+  "mining": {"maps": ["spaceship_mining"], "first": ["spaceship_mining/v_mining_use_permanent_modifier"]},
+  "salvage": {"maps": ["spaceship_salvage"], "first": ["spaceship_salvage/v_salvage_focus_fracture", "spaceship_salvage/v_salvage_beam_spacing_rel"]},
+  "combat": {"maps": ["spaceship_targeting", "spaceship_targeting_advanced", "spaceship_missiles", "spaceship_defensive", "spaceship_power", "spaceship_target_hailing"],
+             "first": ["spaceship_targeting/v_target_unlock", "spaceship_targeting/v_auto_targeting_toggle_long", "spaceship_power/v_power_toggle",
+                       "spaceship_defensive/v_weapon_countermeasure_decoy_burst_increase", "spaceship_defensive/v_weapon_countermeasure_decoy_burst_decrease",
+                       "spaceship_missiles/v_weapon_increase_max_missiles", "spaceship_target_hailing/v_target_hail"]},
+  "cargo": {"maps": ["spaceship_docking", "spaceship_general", "tractor_beam"],
+            "first": ["spaceship_general/v_toggle_all_portlocks", "spaceship_docking/v_dock_toggle_view", "tractor_beam/tractor_beam_rotate",
+                      "tractor_beam/tractor_beam_detach", "tractor_beam/tractor_beam_throw", "tractor_beam/tractor_beam_reset_rotation"]}
+ },
+ "contexts": {
+  "ground": {"title": "Ground vehicle", "maps": ["vehicle_driver", "vehicle_general"], "also": [], "complete": true,
+             "first": ["vehicle_driver/v_move", "vehicle_driver/v_yaw", "vehicle_driver/v_brake", "vehicle_driver/v_boost", "vehicle_general/v_horn",
+                       "vehicle_general/v_view_yaw", "vehicle_general/v_view_pitch", "vehicle_general/v_view_cycle_fwd", "vehicle_general/mobiglas",
+                       "vehicle_general/v_starmap", "vehicle_general/v_flightready"]},
+  "tool.tractor": {"title": "Tractor beam", "maps": ["tractor_beam"], "also": ["player/attack1"], "complete": true,
+                   "first": ["player/attack1", "tractor_beam/tractor_beam_increase_distance", "tractor_beam/tractor_beam_decrease_distance",
+                             "tractor_beam/tractor_beam_rotate"]},
+  "tool.mining": {"title": "Mining attachment", "maps": ["mining"], "also": ["player/attack1"], "complete": true, "first": []},
+  "tool.salvage_repair": {"title": "Salvage and repair", "maps": [], "also": ["player/attack1", "player/weapon_change_firemode"], "first": []},
+  "tool.other": {"title": "Multi-tool", "maps": [], "also": ["player/attack1"], "first": []},
+  "foot": {"title": "On foot", "maps": ["player", "player_choice"], "also": [],
+           "first": ["player/gp_movey", "player/gp_movex", "player/gp_rotateyaw", "player/gp_rotatepitch", "player/gp_jump", "player/gp_crouch",
+                     "player/sprint", "player_choice/pc_interaction_mode", "player_choice/pc_personal_thought", "player/mobiglas", "player/attack1",
+                     "player/zoom", "player/reload", "player/holster", "player/select_secondary_pit", "player/select_sidearm_pit",
+                     "player/select_gadget_pit", "player/toggle_flashlight", "player/weapon_melee"]}
+ },
+ "tools": [
+  {"class": "grin_tractor_01", "family": "tractor"},
+  {"class": "grin_salvage_repair_01", "family": "salvage_repair", "name_key": "item_Namegrin_salvage_01"},
+  {"class": "grin_multitool_01", "family": "other", "heads": [
+   {"class": "grin_multitool_01_tractorbeam", "family": "tractor"},
+   {"class": "grin_multitool_01_salvage_repair", "family": "salvage_repair", "name_key": "item_Namegrin_multitool_01_salvage"},
+   {"class": "grin_multitool_01_mining", "family": "mining"},
+   {"class": "grin_multitool_01_healing", "family": "other"},
+   {"class": "grin_multitool_01_cutter", "family": "other"}]}
+ ],
+ "skip": {
+  "spaceship_movement/v_pitch_up": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_pitch_down": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_pitch_mouse": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_yaw_left": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_yaw_right": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_yaw_mouse": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_roll_left": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_roll_right": "the stick carries pitch, yaw and roll",
+  "spaceship_movement/v_toggle_landing_system": "the gear lever",
+  "spaceship_movement/v_vtol_toggle": "the VTOL switch",
+  "spaceship_view/v_view_yaw_mouse": "the throttle's mini-stick looks",
+  "spaceship_view/v_view_pitch_mouse": "the throttle's mini-stick looks",
+  "spaceship_movement/v_atc_loading_area_request": "off the rig on purpose (reference/ISSUES.md item 35); it stays findable in the reference section",
+  "spaceship_docking/v_toggle_docking_request": "off the rig on purpose (reference/ISSUES.md item 35); it stays findable in the reference section",
+  "tractor_beam/tractor_beam_rotate_x": "said by the rotate line",
+  "tractor_beam/tractor_beam_rotate_y": "said by the rotate line",
+  "vehicle_general/v_view_option": "no menu name and no binding: not a driving control",
+  "vehicle_general/v_toggle_cursor_input": "no menu name: by its name it frees the mouse cursor, not a driving control [verify]",
+  "vehicle_general/v_view_yaw_absolute": "head tracking only",
+  "vehicle_general/v_view_pitch_absolute": "head tracking only",
+  "vehicle_general/v_view_roll_absolute": "head tracking only"
+ },
+ "words": {
+  "tractor_beam/tractor_beam_rotate": "Rotate the held object",
+  "tractor_beam/tractor_beam_rotate_z_up": "Roll the held object one way",
+  "tractor_beam/tractor_beam_rotate_z_down": "Roll the held object the other way",
+  "tractor_beam/tractor_beam_detach": "Let go of the object",
+  "tractor_beam/tractor_beam_throw": "Throw the held object",
+  "tractor_beam/tractor_beam_reset_rotation": "Reset the object's rotation",
+  "mining/weapon_change_mining_throttle": "Laser power"
+ }
+}

@@ -284,11 +284,12 @@ more. Its decisions and their reasons are in [`DECISIONS.md`](DECISIONS.md), sec
 AC-7); this is the file as built.
 
 - **Written by** `python tools/gamedata.py actions` (`--check` builds in memory, writes nothing, and
-  exits 10 when the file would change; `--p4k`, `--mapping`, `--rig`, `--out`, `--saved`, `--time-limit`).
+  exits 10 when the file would change; `--p4k`, `--mapping`, `--rig`, `--out`, `--saved`, `--lists`, `--time-limit`).
   From the game's `Data.p4k` (its `defaultProfile.xml` and English `global.ini`, read with full sharing and
   in bounded pieces), `build_manifest.id`, `MOZA.xml`, `web/rig/rig.json` and the game's saved profile
   (`--saved`, default `Profiles\default\actionmaps.xml` beside the controls folder the repo is in; none
-  when the repo is elsewhere, as in a worktree or a clone). Read-only toward the game.
+  when the repo is elsewhere, as in a worktree or a clone), and the hand table of the lists (`--lists`, default
+  `reference/keys.hand.json`). Read-only toward the game.
 - **The saved profile** gives the keyboard, mouse and gamepad bindings the user changed in the game
   (stage K1a of plan T781). Only its `<actionmap>/<action>/<rebind>` elements are read, with full sharing,
   at most 4 MiB (`SAVED_MAX`), parsed by the standard library. Nothing of its path, and nothing of it but
@@ -331,7 +332,8 @@ AC-7); this is the file as built.
   17 its own `--time-limit` was reached (it ends itself). The last line on stdout is its cost:
   `done in 0.54 s, peak 82 MB`.
 
-**Top level:** `_meta`, `scopes`, `groups`.
+**Top level:** `_meta`, `scopes`, `groups`, `lists` (the keyboard-only, ground, tool and on-foot lists, stage
+K1b of plan T781; null when the hand table was not read: see *`lists`* below).
 
 | `_meta` field | Meaning |
 | --- | --- |
@@ -345,10 +347,56 @@ AC-7); this is the file as built.
 | `removed` | `[{group, id, label, state}]`: listed actions of that earlier build that this build no longer has. |
 | `sources`, `states` | In words: how each kind of fact is known, and what each state means. |
 | `activation` | The game's activation modes: `{name: {press, hold, release, taps, press_after, release_within, words, tag}}`; `words` is empty for the modes nobody here has checked (`smart_toggle`, `hold_toggle`, `all`, `press_quicker`). `tag` is the short word a row can carry: `double tap` (more than one tap), `hold` (a name starting `hold` but `hold_toggle`, or `delayed_hold`, or a press after up to 0.25 s with no release), `hold 0.5 s` / `hold 1.5 s` (the same with a longer wait), `tap` (a release within a time, no press), and `""` for the rest (`press`, and the four unchecked modes). In 4.10: `tap`, `tap_quicker` tap; `double_tap`, `double_tap_nonblocking` double tap; `delayed_press`, `delayed_press_quicker`, `hold`, `hold_no_retrigger`, `delayed_hold`, `delayed_hold_no_retrigger` hold; `delayed_press_medium` hold 0.5 s; `delayed_press_long`, `delayed_hold_long` hold 1.5 s. |
-| `hash` | 12 hex digits each: `game` (the build, the activation table, every actionmap and action as parsed, with their resolved names), `profile`, `rig` (the mode ids, the maps' live / dead / unknown, and each row's id, inputs, buttons, unbound flag and modes), `tables` (`SCOPE`, `SCOPES`, `STATES`, `SOURCES`), `code` (the builder's model and actions sections, parsed as `regen_cards.py` parses its own, the key words and the saved-profile reader included), `saved` (whether the saved profile was read, and its keyboard, mouse and gamepad rebinds with their modes as parsed; a joystick rebind does not move it; kept from the earlier list when the game's files were not read). |
+| `hash` | 12 hex digits each: `game` (the build, the activation table, every actionmap and action as parsed, with their resolved names), `profile`, `rig` (the mode ids, the maps' live / dead / unknown, and each row's id, inputs, buttons, unbound flag and modes), `tables` (`SCOPE`, `SCOPES`, `STATES`, `SOURCES`), `code` (the builder's model and actions sections, parsed as `regen_cards.py` parses its own, the key words and the saved-profile reader included), `saved` (whether the saved profile was read, and its keyboard, mouse and gamepad rebinds with their modes as parsed; a joystick rebind does not move it; kept from the earlier list when the game's files were not read), `lists` (the hand table as read, with the tools' names it resolved; null when no table was read; kept from the earlier list when the game's files were not read). |
 | `counts` | `groups`, `total` and `scopes.<id>`, each `{groups, actions, named, listed, bound, unbound, stock, cleared, hidden, new}`. `unbound` counts listed actions only; `hidden` counts actions with no menu name that are not listed. Per group and per scope: `listed = bound + unbound + stock + cleared`, and `named + hidden + (listed actions without a name) = actions`. |
 | `unsorted` | Actionmaps of the game in no part of `SCOPE` (shown as `new`). Empty normally. |
-| `problems` | `[{kind, map, action, inputs, defined_in?}]`: `unknown`, `wrong-map` (with `defined_in`), `multi-bind`, `no-row` (a bound input no row of `rig.json` carries), `other-device` (a rebind to a keyboard, mouse or gamepad input), `extra-default` (the game gives the action more than one joystick default, or one with a modifier), `unchecked` (the game's files were not read and the kept list does not hold the action), `saved-unread` and `saved-unknown` (a rebind of the saved profile with a prefix not known, or for an action this build lacks in that actionmap: `{kind, map, action, inputs}`), `unworded-key` (`{kind, token, dev}`: a key token of any of the build's actions, or of a saved rebind, with no word in the builder's tables, once per device and token; it is shown upper-cased, letters, digits and `_` only). Empty normally. |
+| `problems` | `[{kind, map, action, inputs, defined_in?}]`: `unknown`, `wrong-map` (with `defined_in`), `multi-bind`, `no-row` (a bound input no row of `rig.json` carries), `other-device` (a rebind to a keyboard, mouse or gamepad input), `extra-default` (the game gives the action more than one joystick default, or one with a modifier), `unchecked` (the game's files were not read and the kept list does not hold the action), `saved-unread` and `saved-unknown` (a rebind of the saved profile with a prefix not known, or for an action this build lacks in that actionmap: `{kind, map, action, inputs}`), `unworded-key` (`{kind, token, dev}`: a key token of any of the build's actions, or of a saved rebind, with no word in the builder's tables, once per device and token; it is shown upper-cased, letters, digits and `_` only), and the lists' three: `list-unknown` (`{kind, map, action, where}`: an entry of the hand table naming an actionmap, or an action in an actionmap, this build lacks, or one not of the form `map/action`, `map` then the whole text, `action` `""`; `where` is `activities.<name>.maps` / `.first`, `contexts.<name>.maps` / `.first` / `.also`, `skip` or `words`; or `{kind, map: "", action: "", where: "tools", tool, key}`: a tool or head whose name key global.ini lacks; the entry is dropped and the run goes on), `list-unworded` (`{kind, map, action, where: "contexts.<name>"}`: an action of a context marked complete with a binding in force and neither a menu name, `words` nor `skip`; it is left out), `lists-unread` (`{kind, why}`, `why` `missing`, `unreadable` or `damaged`: the hand table was not read, and `lists` is null). Empty normally. |
+
+**`lists`** (stage K1b of plan T781): `{activities: {<name>: {total, items}}, contexts: {<name>: {title, total,
+items}}, tools: [...]}`, activities and contexts in the hand table's order. The lists are worked out from the
+game's files, `MOZA.xml` and the saved profile at each build, from **every** action of the build (an unnamed one
+included, which `groups` may not list); the hand table only orders, leaves out and words. `total` is always
+`len(items)`: the builder cuts nothing (the service does). An item:
+
+| Field | Meaning |
+| --- | --- |
+| `map`, `id` | The actionmap and the action. |
+| `label` | The game's menu name, untouched; for an action with no menu name, the hand table's `words`. |
+| `worded` | `true` when `label` is the hand table's words, not the game's. Absent otherwise. |
+| `act` | The action's activation mode, as on a listed action. |
+| `first` | `true` when the hand table's `first` put it at the head of the list. |
+| `new` | `true` when the action is new since the earlier build's list (as on a listed action). |
+| `inputs` | Its `inputs` (above) less the slots the user cleared: the bindings in force, every device. |
+
+- **Rule 1, an activity's list** (`travel`, `mining`, `salvage`, `combat`, `cargo`: keyboard and mouse actions
+  the rig does not carry): every action of the activity's `maps` that has a menu name or `words`, holds a
+  keyboard or mouse binding in force, is not the rig's, and is not in `skip`. *Not the rig's*: its joystick
+  state is not `bound`, and not a `stock` default whose live input a row of `rig.json` carries (`unbound`,
+  `cleared`, and a stock default on an input no control of the rig sends, are listed; none of the last kind
+  in 4.10). So a binding added to `MOZA.xml` takes its action out at the next build. `activity_list()`.
+- **Rule 2, a context's list** (`ground`, `tool.<family>`, `foot`: the rig is not in hand, so no test of it):
+  every action of the context's `maps`, then its `also` picks from other maps, that has a menu name or
+  `words`, holds a keyboard, mouse or gamepad binding in force, and is not in `skip`. A context the table
+  marks `complete` must word or skip every action of its maps (and picks) with a binding: one it does not is
+  left out with a `list-unworded` problem; in the others it is left out with no problem. `context_list()`.
+- **The order:** the `first` entries the rule gives, in `first`'s order, then the rest in the game's order,
+  the maps in the table's order (a context's `also` picks after its maps). An action can be in two lists.
+- **`tools`**: `[{class, family, name, heads?: [{class, family, name}]}]`, each tool and head of the hand
+  table with the game's own name: `item_Name<class>` in global.ini, or the table's `name_key`, matched without
+  regard to letter case (`grin_salvage_repair_01` is "Cambio SRT" by `item_Namegrin_salvage_01`). A tool's
+  family is the longest `class` here that the item's class starts with (the service decides it; so
+  `grin_multitool_01_default_salvage_repair` is a multi-tool), and a multi-tool's is its head's.
+- **The hand table**, `reference/keys.hand.json` (tracked, typed by hand, the one place to change a list):
+  `activities` `{<name>: {maps, first}}`, `contexts` `{<name>: {title, maps, also, first, complete?}}`,
+  `tools`, `skip` and `words` (`{"map/action": text}`: the reason it is left out of every list; the words for
+  an action with no menu name, which name the job, never a device, since the inputs show the keys; `words` for
+  a named action are not used). `first` and `also` may be left out, and `complete` (false). It is read with a
+  size bound (`HAND_MAX`, 1 MiB); a missing one, one that is not UTF-8 JSON, or one of another shape is not
+  read (`read_hand()`, `hand_table()`): `lists` is null with one `lists-unread` problem, and everything else
+  is as with it. An entry the build cannot place is dropped (`hand_entries()`) with a `list-unknown` problem.
+- **Without the game's files** the earlier list's `lists`, `hash.lists` and its list problems are kept as they
+  were. A list written before `lists` existed is still usable; one whose `lists` is of another shape is a
+  damaged list.
 
 **`scopes[]`**: `{id, name}` for `ship` ("In a ship"), `seat` ("Other seats and cameras"), `new`, `off`
 ("On foot, ground, menus"), in that order. `SCOPE` in `gamedata.py` sorts the actionmaps.
@@ -410,4 +458,9 @@ it builds, the saved-profile cases on invented files in a temporary folder (name
 installed game when `Data.p4k` is there (with its saved profile, read-only: no `unworded-key`,
 `saved-unread` or `saved-unknown`, the 4.10 tags, `v_ads_toggle`'s modes). Counted on 2026-12-14 (build
 4.10.201.48085, the saved profile of 5:36 AM): 411 listed actions have `inputs`, no problem, and
-`_meta.saved` read with no keyboard, mouse or gamepad rebind.
+`_meta.saved` read with no keyboard, mouse or gamepad rebind. With the hand table of that day (stage K1b):
+travel 25, mining 1, salvage 2, combat 36, cargo 8; ground 25, tractor beam 9, mining attachment 2, salvage and
+repair 2, multi-tool 1, on foot 94; no list problem. `tests/test_actions.py` tests the two rules, the order,
+`also`, an unknown entry, an unworded action, a missing and a damaged table and the tools' names on the invented
+game part with an invented table (`HAND_T`, `lists_sample()`), the tracked table's shape, and, with the game,
+the lists of the installed build (test 16).

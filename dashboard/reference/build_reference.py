@@ -5344,7 +5344,9 @@ def inputs_hash(extra_files=(), card_file=CARD_FILE):
     this script it decides whether a difference in an output can only be a hand edit (see `guard`);
     test_reference.py fails when a committed table's `_meta.inputs` is not this hash any more."""
     h = hashlib.sha256()
-    parts = [(p, text_bytes) for p in sorted(HERE.glob('*.hand.json'))] + [(Path(card_file), card_bytes)] \
+    # keys.hand.json is tools/gamedata.py's input (plan T781 stage K1b), not this generator's.
+    parts = [(p, text_bytes) for p in sorted(HERE.glob('*.hand.json'))
+             if p.name != 'keys.hand.json'] + [(Path(card_file), card_bytes)] \
         + [(Path(f), text_bytes) for f in extra_files]
     for p, read in parts:
         try:

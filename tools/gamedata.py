@@ -853,10 +853,17 @@ SOURCES = {
     'saved': "The game's saved profile (Profiles\\default\\actionmaps.xml beside the controls folder), read-only: only "
              'its keyboard (kb1_), mouse (mo1_) and gamepad (gp1_) rebinds, the bindings the user changed in the '
              "game's Keybindings menu. Its joystick rebinds are not read here: the stick's side is MOZA.xml's.",
+    'lists': 'dashboard/reference/keys.hand.json (typed by hand): which actionmaps each activity and context draws its '
+             'list from, what comes first, what is left out and why, the words for an action the game gives no menu '
+             "name, and the hand-held tools' classes. Everything else in `lists` is worked out from the game's files, "
+             'MOZA.xml and the saved profile at each build.',
 }
 COUNT_KEYS = ('actions', 'named', 'listed', 'bound', 'unbound', 'stock', 'cleared', 'hidden', 'new')
 PROBLEM_KINDS = ('unknown', 'wrong-map', 'multi-bind', 'no-row', 'other-device', 'extra-default', 'unchecked',
-                 'saved-unread', 'saved-unknown', 'unworded-key')
+                 'saved-unread', 'saved-unknown', 'unworded-key', 'list-unknown', 'list-unworded', 'lists-unread')
+LIST_KINDS = ('list-unknown', 'list-unworded', 'lists-unread')     # the lists' problems (plan T781 4.9)
+HAND = ROOT / 'dashboard' / 'reference' / 'keys.hand.json'
+HAND_MAX = 1024 * 1024             # a hand table larger than this is not read (4.10's is about 8 KB)
 MOUSE_INPUT = re.compile(r'(mouse\d+|maxis_\w+|mwheel_\w+)')
 SLOT_DEV = {'keyboard': 'kb', 'mouse': 'mouse', 'gamepad': 'pad', 'joystick': 'js'}
 DEV_ORDER = ('kb', 'mouse', 'pad')
@@ -1079,7 +1086,21 @@ def game_part(profile, labels, manifest):
     build = {k: (str(manifest[src]) if manifest.get(src) is not None else None)
              for k, src in (('version', 'Version'), ('branch', 'Branch'), ('change', 'RequestedP4ChangeNum'),
                             ('date', 'BuildDateStamp'))}
-    return {'build': build, 'activation': activation_table(profile), 'groups': groups}
+    names = {k: _text(v) for k, v in labels.items() if k.startswith('item_name')}
+    return {'build': build, 'activation': activation_table(profile), 'groups': groups, 'names': names}
+
+
+def usable_lists(lists):
+    """True for a `lists` block as this builder writes it, in the types a kept list is carried with."""
+    if not (isinstance(lists, dict) and isinstance(lists.get('activities'), dict)
+            and isinstance(lists.get('contexts'), dict) and isinstance(lists.get('tools'), list)):
+        return False
+    for block in list(lists['activities'].values()) + list(lists['contexts'].values()):
+        if not (isinstance(block, dict) and isinstance(block.get('total'), int) and isinstance(block.get('items'), list)
+                and all(isinstance(i, dict) and isinstance(i.get('id'), str) and usable_inputs(i.get('inputs', []))
+                        for i in block['items'])):
+            return False
+    return all(isinstance(t, dict) and isinstance(t.get('class'), str) for t in lists['tools'])
 
 
 def usable_list(doc):
@@ -1094,9 +1115,13 @@ def usable_list(doc):
     texts = lambda d, keys: all(isinstance(d.get(k, ''), str) for k in keys)       # noqa: E731
     if not (isinstance(meta.get('build'), dict) and all(text_or_none(v) for v in meta['build'].values())
             and isinstance(meta.get('activation'), dict) and isinstance(meta.get('hash'), dict)
-            and text_or_none(meta['hash'].get('game')) and text_or_none(meta['hash'].get('saved')) and isinstance(meta.get('generated', ''), str)
+            and text_or_none(meta['hash'].get('game')) and text_or_none(meta['hash'].get('saved'))
+            and text_or_none(meta['hash'].get('lists')) and isinstance(meta.get('generated', ''), str)
             and (meta.get('previous') is None or isinstance(meta['previous'], dict))
-            and isinstance(meta.get('removed', []), list) and all(isinstance(x, dict) for x in meta.get('removed', []))):
+            and isinstance(meta.get('removed', []), list) and all(isinstance(x, dict) for x in meta.get('removed', []))
+            and isinstance(meta.get('problems', []), list)):
+        return False
+    if doc.get('lists') is not None and not usable_lists(doc['lists']):
         return False
     for g in doc['groups']:
         if not (isinstance(g, dict) and isinstance(g.get('id'), str) and texts(g, ('name',))
@@ -1132,6 +1157,8 @@ def game_from_list(doc):
     meta = doc['_meta']
     return {'build': meta.get('build') or {}, 'activation': meta.get('activation') or {}, 'groups': groups,
             'hash': (meta.get('hash') or {}).get('game'), 'saved_hash': (meta.get('hash') or {}).get('saved'),
+            'lists': doc.get('lists'), 'lists_hash': (meta.get('hash') or {}).get('lists'),
+            'list_problems': [p for p in meta.get('problems') or [] if isinstance(p, dict) and p.get('kind') in LIST_KINDS],
             'complete': False}
 
 
@@ -1264,6 +1291,258 @@ def game_inputs(game, saved_bindings):
     return inputs_of, problems, counts
 
 
+# The lists (plan T781 4.4, stage K1b): the hand table says which actionmaps an activity or a context
+# draws from, what comes first, what is left out and the words for an unnamed action; the rules below
+# work out everything else from the game's files at each build.
+def hand_table(doc):
+    """The hand table (keys.hand.json, parsed) in the form the rules read, or None for one of another
+    shape. `activities` {name: {maps, first}}, `contexts` {name: {title, maps, also, first, complete}},
+    `tools` [{class, family, name_key?, heads?: [{class, family, name_key?}]}], `skip` and `words`
+    {"map/action": text}. `first` and `also` may be left out ([]), and so may `complete` (false); any
+    other key, `_doc` included, is not read."""
+    def strs(v):
+        return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+    def texts(v):
+        return isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items())
+
+    def tool(t, head):
+        if not (isinstance(t, dict) and isinstance(t.get('class'), str) and t['class'].strip()
+                and isinstance(t.get('family'), str) and t['family'].strip() and isinstance(t.get('name_key', ''), str)):
+            return None
+        e = {'class': t['class'], 'family': t['family']}
+        if t.get('name_key'):
+            e['name_key'] = t['name_key']
+        if 'heads' in t:
+            if head or not isinstance(t['heads'], list):
+                return None
+            e['heads'] = [tool(h, True) for h in t['heads']]
+            if None in e['heads']:
+                return None
+        return e
+
+    if not (isinstance(doc, dict) and isinstance(doc.get('activities'), dict) and isinstance(doc.get('contexts'), dict)
+            and isinstance(doc.get('tools'), list) and texts(doc.get('skip')) and texts(doc.get('words'))):
+        return None
+    out = {'activities': {}, 'contexts': {}, 'tools': [], 'skip': dict(doc['skip']), 'words': dict(doc['words'])}
+    for name, spec in doc['activities'].items():
+        if not (isinstance(spec, dict) and strs(spec.get('maps')) and strs(spec.get('first', []))):
+            return None
+        out['activities'][name] = {'maps': list(spec['maps']), 'first': list(spec.get('first', []))}
+    for name, spec in doc['contexts'].items():
+        if not (isinstance(spec, dict) and isinstance(spec.get('title'), str) and strs(spec.get('maps'))
+                and strs(spec.get('also', [])) and strs(spec.get('first', []))
+                and isinstance(spec.get('complete', False), bool)):
+            return None
+        out['contexts'][name] = {'title': spec['title'], 'maps': list(spec['maps']), 'also': list(spec.get('also', [])),
+                                 'first': list(spec.get('first', [])), 'complete': spec.get('complete', False)}
+    for t in doc['tools']:
+        e = tool(t, False)
+        if e is None:
+            return None
+        out['tools'].append(e)
+    return out
+
+
+def read_hand(path):
+    """The hand table: {'read': True, 'why': None, 'table': hand_table()'s} or {'read': False, 'why':
+    'missing' | 'unreadable' | 'damaged', 'table': None}. Never raises: a missing file, one that cannot be
+    opened or is over HAND_MAX bytes, one that is not UTF-8 JSON, or one of another shape is not read."""
+    def unread(why):
+        return {'read': False, 'why': why, 'table': None}
+
+    if path is None:
+        return unread('missing')
+    try:
+        with open(path, 'rb') as f:
+            raw = f.read(HAND_MAX + 1)
+    except FileNotFoundError:
+        return unread('missing')
+    except (OSError, ValueError):
+        return unread('unreadable')
+    if len(raw) > HAND_MAX:
+        return unread('unreadable')
+    try:
+        table = hand_table(json.loads(raw.decode('utf-8-sig')))
+    except (ValueError, UnicodeError, RecursionError):
+        return unread('damaged')
+    return {'read': True, 'why': None, 'table': table} if table is not None else unread('damaged')
+
+
+def hand_key(text):
+    """(map, action) of a hand-table entry "map/action", or None for text of another form."""
+    m, sep, aid = text.partition('/')
+    return (m, aid) if sep and m and aid and '/' not in aid else None
+
+
+def hand_entries(table, index, maps):
+    """(clean, problems): the hand table with every entry the build cannot place dropped, each a
+    `list-unknown` problem {kind, map, action, where}: an actionmap the build lacks (`action` ''), an
+    action it lacks in that actionmap, or an entry not of the form "map/action" (`map` the whole text).
+    index: the build's {(map, action)}; maps: its actionmap ids. A stale entry never fails the run.
+    Pure; the table given is not changed."""
+    problems = []
+
+    def gone(where, text, m=None):
+        problems.append({'kind': 'list-unknown', 'map': text if m is None else m,
+                         'action': '' if m is None or m == text else text.partition('/')[2], 'where': where})
+
+    def keys(where, entries):
+        out = []
+        for text in entries:
+            k = hand_key(text)
+            if k is None:
+                gone(where, text)
+            elif k not in index:
+                gone(where, text, k[0])
+            else:
+                out.append(k)
+        return out
+
+    def map_ids(where, entries):
+        out = []
+        for m in entries:
+            if m in maps:
+                out.append(m)
+            else:
+                problems.append({'kind': 'list-unknown', 'map': m, 'action': '', 'where': where})
+        return out
+
+    clean = {'activities': {}, 'contexts': {}, 'tools': table['tools']}
+    for name, spec in table['activities'].items():
+        where = 'activities.%s' % name
+        clean['activities'][name] = {'maps': map_ids(where + '.maps', spec['maps']),
+                                     'first': keys(where + '.first', spec['first'])}
+    for name, spec in table['contexts'].items():
+        where = 'contexts.%s' % name
+        clean['contexts'][name] = {'title': spec['title'], 'maps': map_ids(where + '.maps', spec['maps']),
+                                   'also': keys(where + '.also', spec['also']),
+                                   'first': keys(where + '.first', spec['first']), 'complete': spec['complete']}
+    for part in ('skip', 'words'):
+        kept = set(keys(part, list(table[part])))
+        clean[part] = {'%s/%s' % k: table[part]['%s/%s' % k] for k in kept}
+    return clean, problems
+
+
+def in_force(inputs):
+    """An action's `inputs` less the slots the user cleared: the bindings that fire it."""
+    return [b for b in inputs or [] if not b.get('cleared')]
+
+
+def _list_items(game, maps, also, first, passes, hand, inputs_of, new_keys):
+    """The items of one list: the actions of `maps` (the game's order, the maps in the order given), then
+    the `also` picks, that `passes` takes; the `first` ones that are among them first, in `first`'s order."""
+    acts = {(g['id'], a['id']): a for g in game['groups'] for a in g['actions']}
+    pool = [(m, a['id']) for m in maps for g in game['groups'] if g['id'] == m for a in g['actions']]
+    pool = [k for k in dict.fromkeys(pool + list(also)) if k in acts and passes(k, acts[k])]
+    lead = [k for k in dict.fromkeys(first) if k in set(pool)]
+    items = []
+    for k in lead + [k for k in pool if k not in set(lead)]:
+        a = acts[k]
+        e = {'map': k[0], 'id': k[1], 'label': a['label'] or hand['words']['%s/%s' % k]}
+        if not a['label']:
+            e['worded'] = True
+        e['act'] = a['act']
+        if k in lead:
+            e['first'] = True
+        if k in new_keys:
+            e['new'] = True
+        e['inputs'] = in_force(inputs_of.get(k))
+        items.append(e)
+    return items
+
+
+def activity_list(spec, game, states, row_of, inputs_of, hand, new_keys=frozenset()):
+    """KY-L rule 1 (plan T781 4.4), an activity's list of keyboard-and-mouse actions the rig does not
+    carry. Pure. Every action of the activity's maps (all of the build's, named or not) that (a) has a menu
+    name or `words`, (b) holds a keyboard or mouse binding in force, (c) is not the rig's: its joystick
+    state (slot_state()) is not `bound`, and not a `stock` default whose live input a rig row carries
+    (`unbound`, `cleared`, and a stock default no control of the rig sends, are listed), and (d) is not
+    in `skip`. spec: the hand table's {maps, first} with `first` as (map, action) keys (hand_entries());
+    states: {(map, action): slot_state()}; row_of: {input: rig row id}; inputs_of: game_inputs()'s; hand:
+    {skip, words}; new_keys: the (map, action) new in this build. Returns the items {map, id, label,
+    worded?, act, first?, new?, inputs}, `inputs` those in force, every device."""
+    def passes(k, a):
+        name = '%s/%s' % k
+        if name in hand['skip'] or not (a['label'] or name in hand['words']):
+            return False
+        if not any(b['dev'] in ('kb', 'mouse') for b in in_force(inputs_of.get(k))):
+            return False
+        s = states[k]
+        return not (s['state'] == 'bound' or (s['state'] == 'stock' and s['live'] in row_of))
+
+    return _list_items(game, spec['maps'], (), spec['first'], passes, hand, inputs_of, new_keys)
+
+
+def context_list(spec, game, inputs_of, hand, new_keys=frozenset()):
+    """KY-L rule 2 (plan T781 4.4), a context's list (a ground vehicle, a hand-held tool, on foot: the rig
+    is not in hand, so there is no test of it). Pure. Every action of the context's maps, then its `also`
+    picks, that has a menu name or `words` and a keyboard, mouse or gamepad binding in force, and is not
+    in `skip`. spec: the hand table's {maps, also, first} with (map, action) keys. Returns (items, unworded):
+    unworded, the (map, action) of the maps' actions and `also` picks with a binding in force and neither a
+    menu name, `words` nor `skip`, left out (a `list-unworded` problem where the context is complete)."""
+    unworded = []
+
+    def passes(k, a):
+        name = '%s/%s' % k
+        if name in hand['skip'] or not in_force(inputs_of.get(k)):
+            return False
+        if not (a['label'] or name in hand['words']):
+            unworded.append(k)
+            return False
+        return True
+
+    items = _list_items(game, spec['maps'], spec['also'], spec['first'], passes, hand, inputs_of, new_keys)
+    return items, unworded
+
+
+def tool_names(tools, names):
+    """(tools, problems): each tool and head of the hand table with the game's own name, `item_Name<class>`
+    in global.ini, or its `name_key`, matched without regard to letter case (names: game_part()'s
+    {key in lower case: text}). One with no name in the build is left out with a `list-unknown` problem
+    {kind, map: '', action: '', where: 'tools', tool, key} (a class left out takes its heads with it)."""
+    problems = []
+
+    def one(t):
+        key = t.get('name_key') or 'item_Name' + t['class']
+        name = names.get(key.lower())
+        if not name:
+            problems.append({'kind': 'list-unknown', 'map': '', 'action': '', 'where': 'tools', 'tool': t['class'],
+                             'key': key})
+            return None
+        return {'class': t['class'], 'family': t['family'], 'name': name}
+
+    out = []
+    for t in tools:
+        e = one(t)
+        if e is None:
+            continue
+        if 'heads' in t:
+            e['heads'] = [h for h in (one(h) for h in t['heads']) if h is not None]
+        out.append(e)
+    return out, problems
+
+
+def build_lists(game, states, row_of, inputs_of, table, new_keys=frozenset()):
+    """(lists, problems): the `lists` block from the full game part and the hand table (hand_table()'s),
+    and its problems (`list-unknown`, then `list-unworded` for a context the table marks complete). Pure."""
+    index = {(g['id'], a['id']) for g in game['groups'] for a in g['actions']}
+    clean, problems = hand_entries(table, index, {g['id'] for g in game['groups']})
+    out = {'activities': {}, 'contexts': {}, 'tools': []}
+    for name, spec in clean['activities'].items():
+        items = activity_list(spec, game, states, row_of, inputs_of, clean, new_keys)
+        out['activities'][name] = {'total': len(items), 'items': items}
+    unworded = []
+    for name, spec in clean['contexts'].items():
+        items, left = context_list(spec, game, inputs_of, clean, new_keys)
+        out['contexts'][name] = {'title': spec['title'], 'total': len(items), 'items': items}
+        if spec['complete']:
+            unworded += [{'kind': 'list-unworded', 'map': m, 'action': aid, 'where': 'contexts.%s' % name}
+                         for m, aid in left]
+    out['tools'], tool_problems = tool_names(clean['tools'], game.get('names') or {})
+    return out, problems + tool_problems + unworded
+
+
 def rig_parts(rig):
     """What the builder uses of rig.json: the mode ids, the maps' live / dead / unknown, the rows."""
     modes = [m['id'] for m in rig['modes']]
@@ -1320,7 +1599,7 @@ def _counts():
     return {k: 0 for k in COUNT_KEYS}
 
 
-def build_actions(game, profile, rig, previous, today=None, code=None, saved=None):
+def build_actions(game, profile, rig, previous, today=None, code=None, saved=None, hand=None):
     """The actions list as a document. Pure: it opens no file.
 
     game: game_part()'s result, or None when the game's files could not be read (then the game part
@@ -1328,7 +1607,9 @@ def build_actions(game, profile, rig, previous, today=None, code=None, saved=Non
     dict. previous: the existing list as a dict, or None. today: a datetime.date (the default is
     today). code: the builder's code hash (the default is builder_code_hash()). saved: read_saved()'s
     result for the game's saved profile, or None (not given: every keyboard, mouse and gamepad
-    binding is the game's stock one)."""
+    binding is the game's stock one). hand: read_hand()'s result for the hand table, or None (not given:
+    `lists` is null with no problem; a table not read is null with a `lists-unread` problem). Without the
+    game's files the `lists` block of `previous`, its hash and its list problems are kept as they were."""
     today = today or datetime.date.today()
     prev = previous if usable_list(previous) else None
     game_read = game is not None
@@ -1488,6 +1769,20 @@ def build_actions(game, profile, rig, previous, today=None, code=None, saved=Non
             problems.append({'kind': 'no-row', 'map': m, 'action': aid, 'inputs': [s['input']]})
     problems += problems_late + saved_problems
 
+    # The lists (stage K1b): from the full game part, so a context's unnamed actions are seen too.
+    if not complete:
+        lists, lists_hash = game.get('lists'), game.get('lists_hash')
+        problems += list(game.get('list_problems') or [])
+    elif hand is None:
+        lists, lists_hash = None, None
+    elif not hand['read']:
+        lists, lists_hash = None, None
+        problems.append({'kind': 'lists-unread', 'why': hand['why']})
+    else:
+        lists, list_problems = build_lists(game, states, row_of, inputs_of, hand['table'], new_keys)
+        problems += list_problems
+        lists_hash = digest({'table': hand['table'], 'tools': lists['tools']})
+
     by_scope = {s['id']: dict(_counts(), groups=0) for s in SCOPES}
     total = dict(_counts(), groups=0)
     for grp in groups:
@@ -1507,6 +1802,7 @@ def build_actions(game, profile, rig, previous, today=None, code=None, saved=Non
         'tables': digest([SCOPE, SCOPES, STATES, SOURCES]),
         'code': code if code is not None else builder_code_hash(),
         'saved': saved_hash,
+        'lists': lists_hash,
     }
     generated = today.isoformat()
     if prev and prev['_meta'].get('hash') == hashes and isinstance(prev['_meta'].get('generated'), str):
@@ -1529,7 +1825,7 @@ def build_actions(game, profile, rig, previous, today=None, code=None, saved=Non
         'unsorted': unsorted,
         'problems': problems,
     }
-    return {'_meta': meta, 'scopes': SCOPES, 'groups': groups}
+    return {'_meta': meta, 'scopes': SCOPES, 'groups': groups, 'lists': lists}
 
 
 def dump(doc):
@@ -1547,7 +1843,23 @@ def dump(doc):
         out.append('   "actions": [')
         out += ['    %s%s' % (d(a), ',' if i < len(grp['actions']) - 1 else '') for i, a in enumerate(grp['actions'])]
         out.append('   ]}%s' % (',' if gi < len(doc['groups']) - 1 else ''))
-    out += [' ]', '}']
+    lists = doc.get('lists')
+    if lists is None:
+        out += [' ],', ' "lists": null', '}']
+        return '\n'.join(out) + '\n'
+    out += [' ],', ' "lists": {']
+    for part in ('activities', 'contexts'):
+        out.append('  %s: {' % d(part))
+        blocks = list(lists[part].items())
+        for bi, (name, block) in enumerate(blocks):
+            head = {k: v for k, v in block.items() if k != 'items'}
+            out.append('   %s: {%s, "items": [' % (d(name), d(head)[1:-1]))
+            out += ['    %s%s' % (d(i), ',' if n < len(block['items']) - 1 else '') for n, i in enumerate(block['items'])]
+            out.append('   ]}%s' % (',' if bi < len(blocks) - 1 else ''))
+        out.append('  },')
+    out.append('  "tools": [')
+    out += ['   %s%s' % (d(t), ',' if n < len(lists['tools']) - 1 else '') for n, t in enumerate(lists['tools'])]
+    out += ['  ]', ' }', '}']
     return '\n'.join(out) + '\n'
 
 
@@ -1850,7 +2162,10 @@ def cmd_actions(args):
         if saved['why'] == 'unreadable':
             print("The game's saved profile could not be read: every keyboard, mouse and gamepad binding is "
                   "listed as the game's stock one.")
-        doc = build_actions(game, profile, rig, previous, saved=saved)
+        hand = read_hand(args.lists)
+        if not hand['read'] and game is not None:
+            print('The hand table could not be read (%s): no lists are written, and the problem is listed.' % hand['why'])
+        doc = build_actions(game, profile, rig, previous, saved=saved, hand=hand)
     except GameDataError as e:
         _cost(t0)
         print(e.message, file=sys.stderr)
@@ -1910,6 +2225,9 @@ def main(argv=None):
     ap.add_argument('--saved', type=Path, default=SAVED,
                     help="actions: the game's saved profile, for the keyboard, mouse and gamepad bindings the user "
                          'changed (default: Profiles/default/actionmaps.xml beside the controls folder)')
+    ap.add_argument('--lists', type=Path, default=HAND,
+                    help='actions: the hand table of the keyboard-only, ground and tool lists (default: '
+                         'dashboard/reference/keys.hand.json)')
     ap.add_argument('--check', action='store_true', help='actions: build in memory, write nothing; exit 10 if it would change')
     ap.add_argument('--time-limit', type=seconds, default=None, metavar='SECONDS',
                     help='actions: end with exit 17 when this much time has passed (0: no limit)')
