@@ -487,9 +487,18 @@ OFFSET_PLAY_MS = 300
 OFFSET_READ_S = 0.3
 OFFSET_RESOLVED_PCT = 0.2       # about 16 counts of the reading
 OFFSET_LATE_GROW = (0.2, 0.25)  # LG3 c: T_late at most T_on + max(0.2, 0.25 x T_on)
-OFFSET_QUIET_PCT = 0.5          # LG4: before a send, each read within this of rest (FULL_TORQUE)
-OFFSET_QUIET_SPREAD_PCT = 0.1   # LG4: ... and within this of each other, beyond the rest's noise
-OFFSET_QUIET_READS = 3
+# LG8 (plan 13.23.16, R155): before a send the reading is steady (the newest run of reads within
+# the spread of each other, at least OFFSET_QUIET_READS of them over OFFSET_QUIET_SPAN_S, the stick
+# sampled for OFFSET_QUIET_GAP_S between reads, within OFFSET_QUIET_WAIT_S), every read of the run
+# within OFFSET_REST_BAND_PCT of zero, and the stick at rest; the play's foot is the run's median
+OFFSET_QUIET_SPREAD_PCT = 0.1   # the spread: this plus twice the rest's noise, capped ...
+OFFSET_QUIET_NOISE_MAX_PCT = 0.1    # ... at this (a rest measured while the reading settles)
+OFFSET_QUIET_READS = 3          # the least number of reads in the run
+OFFSET_QUIET_SPAN_S = 2 * OFFSET_ONSET_S    # 0.24: a drift that passes moves an onset by 0.1 at most
+OFFSET_QUIET_GAP_S = 0.02
+OFFSET_QUIET_WAIT_S = RETURN_WAIT_S         # 3.0, a return's own patience
+OFFSET_REST_BAND_PCT = 3.0      # the base's own rest has never read past 1.80 % (plan 13.23.16 Q3)
+OFFSET_QUIET_WHY = ("moving", "level", "stick")
 OFFSET_COEF_RAWS = (250, 500, 1000, 1500, 2000, 3000, 4000, 5500, 7000, 10000, 14000, 20000,
                     26000, 32767)   # plan 13.23.15 (R147): from 250, a level the base is expected to show
 OFFSET_A_SAT_RAW = 200          # every level of phase A kind 1: at most 10 % at unit 2,000
@@ -838,7 +847,20 @@ class FakeBenchBase(base.FakeBase):
     Bench step J6 (T762), off by default: `reader_cut` = "open" or "close" with `readers`, the file a
     `--fake` reader child appends its calls to (`run_reader`): at each such call's start every
     periodic then playing stops being read, as a reader that stopped the base's effects would leave
-    it; a send after it plays again (as the real base's update-then-start would, `resend`)."""
+    it; a send after it plays again (as the real base's update-then-start would, `resend`).
+
+    Plan 13.23.16 (R158), two knobs for `offset`, off by default (`{}`), that move only the torque
+    reading (not the stick, not OffsetSpring.log, not any account of pull). A force effect is a
+    constant or a raw spring; it sounds as `sounding` says (from its lagged onset to its lagged end,
+    or to the stop, close or new send in its slot that ended it; one canceled before its onset never
+    sounded). `rest_walk` = {axis: {"levels": (pct, ...), "ms": 200}}: when the k-th force effect on
+    the axis that sounded stops sounding (k counted in the order they stop), the axis's resting
+    reading starts for levels[(k - 1) % len(levels)] percent of full torque above `rest_level`, in a
+    straight line from where it then is, over `ms` (0: at once). `rest_give` = {axis: (pct,
+    start_ms, ms)}: while a force effect sounds on the axis, the resting reading moves against that
+    effect's own reading (the other sign: a constant's magnitude, a raw spring's OffsetSpring pull)
+    by `pct` percent of full torque, in a straight line over `ms` from `start_ms` after its onset,
+    holds there while it sounds, and moves back over `ms` once it stops; it adds to the walk."""
 
     def __init__(self, clock, trace=None):
         super().__init__(clock)
@@ -863,6 +885,10 @@ class FakeBenchBase(base.FakeBase):
         # has not started yet to play its whole life when its time comes (`_pending`); True, the
         # default, cancels it. Both off by default: every other step's reading is as before.
         self.lag_s, self.stop_cancels, self._pending = 0.0, True, []
+        # plan 13.23.16 (R158): the two knobs, and every force effect started as [Live, the time it
+        # starts sounding, the time it stops] (the end settled at each stop: `_settle`)
+        self.rest_walk, self.rest_give, self._forces = {}, {}, []
+        self._forces_seen, self._walk_open, self._give_open, self._walk_at = 0, {}, {}, {}
 
     def lag_of(self, e):
         """How late effect `e` starts and ends (plan 13.23.14): `lag_s`, and a raw spring also its
@@ -901,6 +927,65 @@ class FakeBenchBase(base.FakeBase):
         prev = self._live.get(live.slot)
         super()._start(t, method, args, live)
         self._replaced(prev, t)
+        self._settle(t)
+
+    def _settle(self, t):
+        """Plan 13.23.16 (R158), after a stop, a close or a new effect in a slot at `t`: a force
+        effect that is no longer live or pending stops sounding at `t`, or, when its onset had not
+        come, never sounded (its end set to its onset), exactly as `sounding` then reads it."""
+        here = {id(e) for e in list(self._live.values()) + self._pending}
+        for f in self._forces:
+            if f[2] > t and id(f[0]) not in here:
+                f[2] = t if f[1] <= t else f[1]
+
+    def _force_sign(self, e):
+        """The sign of a force effect's own reading: a constant's magnitude, a raw spring's
+        OffsetSpring pull (0 with none)."""
+        if e.kind == "constant":
+            v = e.magnitude
+        else:
+            v = self.offset.pull_of(e) if self.offset is not None else 0.0
+        return (v > 0) - (v < 0)
+
+    def _rest_moves(self, t, out):
+        """Plan 13.23.16 (R158): `rest_walk`'s level and `rest_give`'s give at `t`, added to `out`
+        (reading units). Each force effect is taken once into each axis's open lists; the walk's
+        ends are final once at or before `t` (a later stop comes at a later clock)."""
+        from .moza import FULL_TORQUE
+        for f in self._forces[self._forces_seen:]:
+            self._walk_open.setdefault(f[0].axis, []).append(f)
+            self._give_open.setdefault(f[0].axis, []).append(f)
+        self._forces_seen = len(self._forces)
+
+        def ramp(x, a, m):              # 0 before a, 1 from a + m, a straight line between
+            return 0.0 if x < a else 1.0 if m <= 0 or x >= a + m else (x - a) / m
+        for axis, walk in self.rest_walk.items():
+            n, (t0, a, b) = self._walk_at.get(axis, (0, (0.0, 0.0, 0.0)))
+            m = walk.get("ms", 200) / 1000.0
+            opened = [f for f in self._walk_open.get(axis, []) if f[2] > f[1]]   # sounded or will
+            for f in sorted((f for f in opened if f[2] <= t), key=lambda f: f[2]):
+                n += 1
+                cur = a + (b - a) * ramp(f[2], t0, m)
+                level = walk["levels"][(n - 1) % len(walk["levels"])] / 100.0 * FULL_TORQUE
+                t0, a, b = f[2], cur, level
+            self._walk_open[axis] = [f for f in opened if f[2] > t]
+            self._walk_at[axis] = (n, (t0, a, b))
+            out[axis] += a + (b - a) * ramp(t, t0, m)
+        for axis, (pct, start_ms, ms) in self.rest_give.items():
+            m, keep = ms / 1000.0, []
+            for f in self._give_open.get(axis, []):
+                if f[2] <= f[1]:
+                    continue                        # canceled before its onset: never sounded
+                keep.append(f)
+                if t < f[1]:
+                    continue                        # not sounding yet
+                a = f[1] + start_ms / 1000.0
+                g = ramp(t, a, m) if t < f[2] else \
+                    ramp(f[2], a, m) * (1.0 - ramp(t, f[2], m))
+                if t >= f[2] + max(m, 0.0):
+                    keep.pop()                      # back at its level for good
+                out[axis] -= self._force_sign(f[0]) * pct / 100.0 * FULL_TORQUE * g
+            self._give_open[axis] = keep
 
     def _replaced(self, prev, t):
         """A played periodic `prev` whose slot now holds another effect stops being read at `t`."""
@@ -954,16 +1039,19 @@ class FakeBenchBase(base.FakeBase):
         self._cut((slot,), self.clock())
         self._pend((slot,), self.clock())
         super().stop(slot)
+        self._settle(self.clock())
 
     def stop_all(self):
         self._cut(tuple(self._live), self.clock())
         self._pend(tuple(self._live) + tuple(e.slot for e in self._pending), self.clock())
         super().stop_all()
+        self._settle(self.clock())
 
     def close(self):
         self._cut(tuple(self._live), self.clock())
         self._pending = []
         super().close()
+        self._settle(self.clock())
 
     def _extra(self, kind, args, slot, axis, magnitude, duration_ms, coefficient, check):
         t = self._enter(kind, args)
@@ -975,9 +1063,12 @@ class FakeBenchBase(base.FakeBase):
             raise
         if not self._kept(slot, t):
             prev = self._live.get(slot)
-            self._live[slot] = base.Live(slot, kind, None, axis, magnitude, None, duration_ms,
-                                         coefficient, t, t + duration_ms / 1000.0)
+            e = self._live[slot] = base.Live(slot, kind, None, axis, magnitude, None, duration_ms,
+                                             coefficient, t, t + duration_ms / 1000.0)
             self._replaced(prev, t)
+            self._settle(t)
+            if kind in ("constant", "spring_raw"):      # plan 13.23.16 (R158): a force effect
+                self._forces.append([e, e.start + self.lag_of(e), e.end + self.lag_of(e)])
         self.calls.append(base.Call(t, kind, args, "ok", self._sums(t)))
 
     def constant(self, slot, axis, magnitude, duration_ms):
@@ -1022,6 +1113,8 @@ class FakeBenchBase(base.FakeBase):
         out = dict(self.rest_level)
         for axis, amount in self.rest_drift.items():                     # V8: the rest moves
             out[axis] += amount * sum(1 for e, stop in self._played if stop <= t)
+        if self.rest_walk or self.rest_give:    # plan 13.23.16 (R158): off by default
+            self._rest_moves(t, out)
         for e in self.sounding(t):          # live(t)'s, unless a test lags them (plan 13.23.14)
             if e.kind == "constant" and e.duration_ms >= self.min_play_ms:
                 out[e.axis] += e.magnitude / 100.0 * FULL_TORQUE * self.torque_factor * self.gain(e)
@@ -1372,19 +1465,28 @@ class OffsetSpring:
             if e.axis != axis or e.kind != "spring_raw" or not center or \
                     not e.start <= tt < e.end + self.keep_ms / 1000.0:
                 continue
-            cp = 0.0 if self.ignore else \
-                self.sign * (abs(center) if self.unsigned else center) / 32767.0 * 50.0 * self.factor
-            k = self.k[axis] * e.coefficient / 10000.0
-            s = e.magnitude * 100.0 / self.unit
-            p = max(-s, min(s, k * cp / (1.0 + self.travel_pct * k)))     # where the stick settles
+            p = self.pull_of(e)
             if self.rise is not None and tt - e.start >= self.rise[0]:
                 p *= self.rise[1]
-            away = self.away_after is not None and \
-                self.levels.index((axis, e.coefficient, e.magnitude, center)) >= self.away_after
-            total += -p if away else p
+            total += p
         if log and total:
             self.log.append((t, axis, total))
         return total
+
+    def pull_of(self, e):
+        """One raw spring's pull while it lives (before `rise`), percent of torque, signed: 0 for an
+        effect sent with no center. `pull` sums it; FakeBenchBase's `rest_give` reads its sign."""
+        center = self.centers.get((e.slot, e.start))
+        if e.kind != "spring_raw" or not center:
+            return 0.0
+        cp = 0.0 if self.ignore else \
+            self.sign * (abs(center) if self.unsigned else center) / 32767.0 * 50.0 * self.factor
+        k = self.k[e.axis] * e.coefficient / 10000.0
+        s = e.magnitude * 100.0 / self.unit
+        p = max(-s, min(s, k * cp / (1.0 + self.travel_pct * k)))     # where the stick settles
+        away = self.away_after is not None and \
+            self.levels.index((e.axis, e.coefficient, e.magnitude, center)) >= self.away_after
+        return -p if away else p
 
 
 def fake_grip(bench_obj, stick, script=None, **held):
@@ -1781,7 +1883,11 @@ class Bench:
         samples, reads = self.measure(duration_ms / 1000.0, torque=torque, line=line)
         return self._push_summary(t0, samples, reads, axis)
 
-    def _push_summary(self, t0, samples, reads, axis):
+    def _push_summary(self, t0, samples, reads, axis, rest=None):
+        """`rest` (plan 13.23.16, LG8 d; `offset`'s plays alone pass it): it stands in for the
+        axis's `torque_rest` in `on` and `torque`."""
+        if rest is None:
+            rest = self.torque_rest[axis]
         other = "x" if axis == "y" else "y"
         d, e = self.disp(samples, axis), self.disp(samples, other)
         tail = [i for i, s in enumerate(samples) if s[0] >= samples[-1][0] - END_SPAN_S] \
@@ -1791,13 +1897,13 @@ class Bench:
         first = next((r[k] for r in reads if r[0] >= t0 + FIRST_TORQUE_S), None)
         # `offset` (plan 13.23.5): the reading less rest with the largest size in the first
         # OFFSET_ONSET_S, signed; one reader for a constant push and a spring play alike
-        onset = [r[k] - self.torque_rest[axis] for r in reads if r[0] <= t0 + OFFSET_ONSET_S]
+        onset = [r[k] - rest for r in reads if r[0] <= t0 + OFFSET_ONSET_S]
         return {"end": _r(sum(d[i] for i in tail) / len(tail)) if tail else None,
                 "on": _r(max(onset, key=abs), 6) if onset else None,
                 "other": _r(sum(e[i] for i in tail) / len(tail)) if tail else None,
                 # the largest distance from rest on either axis, as a square's (plan 4.9 Y6)
                 "peak": _r(max(max(abs(a), abs(b)) for a, b in zip(d, e))) if d else None,
-                "torque": _r(_median([abs(r[k] - self.torque_rest[axis]) for r in late])),
+                "torque": _r(_median([abs(r[k] - rest) for r in late])),
                 "torque_other": _r(_median([abs(r[ko] - self.torque_rest[other]) for r in late])),
                 "first_torque": _r(first),
                 "max_torque": _r(max((max(abs(r[1]), abs(r[2])) for r in reads), default=0.0)),
@@ -2648,36 +2754,57 @@ class Bench:
         return "late"
 
     def _offset_quiet(self, axis):
-        """LG4 (plan 13.23.14, R142): before a send, OFFSET_QUIET_READS torque reads each within
-        OFFSET_QUIET_PCT of full torque of the axis's rest reading and within
-        OFFSET_QUIET_SPREAD_PCT of each other beyond twice the rest's own noise (by FULL_TORQUE: a
-        quiet check, not a pull), and the stick's last sample within SPRING_NEAR of the center on
-        both axes. Returns (quiet, the figures)."""
+        """LG8 (plan 13.23.16, R155; it replaces LG4's check against the step's rest): before a
+        send, read the torque, sample the stick for OFFSET_QUIET_GAP_S through `hold` (R138's line
+        and the travel stop watched all the while), and again, keeping the newest run of reads that
+        lie within the spread of each other (OFFSET_QUIET_SPREAD_PCT plus twice the axis's rest
+        noise, that noise capped at OFFSET_QUIET_NOISE_MAX_PCT; by FULL_TORQUE, absolute). The
+        reading is steady when the run has OFFSET_QUIET_READS reads or more over
+        OFFSET_QUIET_SPAN_S; it gets OFFSET_QUIET_WAIT_S to become so. Then, the first that applies:
+        not steady, "moving"; a read of the run further than OFFSET_REST_BAND_PCT from zero,
+        "level"; the stick's last sample further than SPRING_NEAR from the center on either axis
+        (or none), "stick"; else quiet. Returns (quiet, the figures): `pre` (the play's foot, the
+        run's median in the reading's own units, unrounded), `quiet_pct` (the run's newest reads, at
+        most 8, absolute), `quiet_far_pct`, `quiet_ms` (the check's time), `quiet_why` (None when
+        quiet)."""
         from .moza import FULL_TORQUE
         k = 0 if axis == "x" else 1
-        pct = []
-        for _ in range(OFFSET_QUIET_READS):
-            begun = self.clock()
-            pct.append((self.base.torque_xy()[k] - self.torque_rest[axis]) / FULL_TORQUE * 100.0)
-            if self.clock() - begun < POLL_S:
-                self.sleep(POLL_S)
-        got = self.hold(0.02)
-        far = max(abs(got[-1][1] - self.center[0]), abs(got[-1][2] - self.center[1])) \
-            if got else None
-        spread = OFFSET_QUIET_SPREAD_PCT + 2.0 * self._quiet_noise.get(axis, 0.0)
-        quiet = all(abs(p) <= OFFSET_QUIET_PCT for p in pct) and max(pct) - min(pct) <= spread \
-            and far is not None and far * 100.0 <= SPRING_NEAR
-        return quiet, {"quiet_pct": [_r(p, 3) for p in pct],
-                       "quiet_far_pct": None if far is None else _pct(far)}
+        spread = OFFSET_QUIET_SPREAD_PCT + min(2.0 * self._quiet_noise.get(axis, 0.0),
+                                               OFFSET_QUIET_NOISE_MAX_PCT)
+        begun, run, far, steady = self.clock(), [], None, False
+        while True:
+            run.append((self.clock(), self.base.torque_xy()[k] / FULL_TORQUE * 100.0))
+            while max(v for _, v in run) - min(v for _, v in run) > spread:
+                run.pop(0)                  # the newest run inside the spread
+            got = self.hold(OFFSET_QUIET_GAP_S)     # the stick, still under R138's line
+            if got:
+                far = max(abs(got[-1][1] - self.center[0]), abs(got[-1][2] - self.center[1]))
+            if len(run) >= OFFSET_QUIET_READS and run[-1][0] - run[0][0] >= OFFSET_QUIET_SPAN_S:
+                steady = True
+                break
+            if self.clock() - begun > OFFSET_QUIET_WAIT_S:
+                break
+        values = [v for _, v in run]
+        why = "moving" if not steady else \
+            "level" if any(abs(v) > OFFSET_REST_BAND_PCT for v in values) else \
+            "stick" if far is None or far * 100.0 > SPRING_NEAR else None
+        return why is None, {"pre": _median(values) * FULL_TORQUE / 100.0,
+                             "quiet_pct": [_r(v, 3) for v in values[-8:]],
+                             "quiet_far_pct": None if far is None else _pct(far),
+                             "quiet_ms": round((self.clock() - begun) * 1000), "quiet_why": why}
 
     def _offset_play(self, axis, send, what, side=None, read_s=OFFSET_READ_S, echo=False):
         """One play of `offset` (plan 13.23.5, OF4; 13.23.14 LG4): the stick still and the quiet
         check (`_offset_quiet`; not quiet, "late" with `where` "before" and nothing sent), `send()`
         once (None: a null play, nothing sent), the stick and the reading for `read_s`, stop_all,
         then its return. Read by `_push_summary`, one path for a constant push, a spring play and a
-        null play (13.23.9 item 5): `on` (signed, the reading less rest, its first OFFSET_ONSET_S),
-        `on_late` (signed, the reading less rest with the largest size after OFFSET_ONSET_S),
-        `onset_ms` (from the send to the first read at half the window's largest size or more),
+        null play (13.23.9 item 5), every reading less the play's own foot `pre` (LG8 d, plan
+        13.23.16: the quiet run's median, never the step's rest): `on` (signed, its first
+        OFFSET_ONSET_S), `on_late` (signed, the largest size after OFFSET_ONSET_S), `on_with` (LG9:
+        signed, the largest size after OFFSET_ONSET_S on `on`'s side of the foot; 0.0 with none,
+        None when `on` is None), `pre_pct` (the foot, absolute, percent of full torque),
+        `quiet_ms`, `onset_ms` (from the send to the first read at half the window's largest size
+        or more),
         `end_pct` (signed, percent of travel), `peak_pct`, `first_torque`, `torque`, `return`; with
         `echo`, `cp_echo`, the base's spring center read once after the send when the base can read
         it (parameter 246, a record, no rule; None else). R138: from the end of the window to the
@@ -2686,8 +2813,10 @@ class Bench:
         a spring play is of) are for `_offset_late`'s record. Returns (the record, the samples, the
         send's time)."""
         self.wait_still()               # still under the last play's late line (R138)
+        from .moza import FULL_TORQUE
         quiet, figures = self._offset_quiet(axis)
-        if not quiet:                   # LG4: a force with no play, or one still standing
+        pre = figures.pop("pre")        # LG8 d: the play's own foot, the quiet run's median
+        if not quiet:                   # LG8: not steady, outside the band, or the stick off rest
             self._offset_watch = {"play": dict(what, axis=axis), "side": side, "where": "before"}
             raise OffsetLate(self.clock(), None, "before", **figures)
         self.late_at = None             # this play's own window is read for its peak, not held
@@ -2699,10 +2828,11 @@ class Bench:
             read = getattr(self.base, "spring_center", None)
             cp = read() if callable(read) else None
         samples, reads = self.measure(read_s, torque=True)
-        p = self._push_summary(t0, samples, reads, axis)
+        p = self._push_summary(t0, samples, reads, axis, rest=pre)
         k = 1 if axis == "x" else 2
-        size = [(r[0], r[k] - self.torque_rest[axis]) for r in reads]
+        size = [(r[0], r[k] - pre) for r in reads]       # one path: `on`, on_late, on_with
         after = [v for t, v in size if t > t0 + OFFSET_ONSET_S]
+        with_on = [v for v in after if p["on"] is not None and v * p["on"] > 0]   # LG9
         top = max((abs(v) for _, v in size), default=0.0)
         onset = next((t for t, v in size if top and abs(v) >= top / 2.0), None)
         peak = p["peak"] or 0.0
@@ -2712,6 +2842,9 @@ class Bench:
         self.late_at = peak + MOVED     # R138: held from here until the next send
         self.stop_all()                 # LG4: nothing of this play is left pending past its window
         rec = {"on": p["on"], "on_late": _r(max(after, key=abs), 6) if after else None,
+               "on_with": None if p["on"] is None else
+               _r(max(with_on, key=abs), 6) if with_on else 0.0,
+               "pre_pct": _r(pre / FULL_TORQUE * 100.0, 3), "quiet_ms": figures["quiet_ms"],
                "onset_ms": None if onset is None else round((onset - t0) * 1000),
                "end_pct": _pct(p["end"] or 0.0), "peak_pct": _pct(peak),
                "first_torque": p["first_torque"], "torque": p["torque"],
@@ -2746,9 +2879,9 @@ class Bench:
                         {"kind": "baseline", "dir": dirn, "push": push})[0]
                     plays.append(rec)
                     if push >= OFFSET_ONSET_CHECK_PCT:          # LG5 a: the run's own timing
-                        on = abs(rec["on"] or 0.0)
+                        on = abs(rec["on"] or 0.0)      # the quarter by on_with (LG9, R156)
                         if on / FULL_TORQUE * 100.0 < push / 2.0 or \
-                                abs(rec["on_late"] or 0.0) > 1.25 * on:
+                                abs(rec["on_with"] or 0.0) > 1.25 * on:
                             self._offset_raise("baseline", on_pct=_r(on / FULL_TORQUE * 100.0, 3),
                                                onset_ms=rec["onset_ms"])
                     if not rec["return"]["back"]:
@@ -4312,18 +4445,24 @@ def _offset_pull(baselines, axis, play, foot=0.0):
     the one whose place (a SPRING_NEAR or more out) is the same (`_spring_curve`,
     `_equivalent_push`), all through that axis's and direction's baselines, played in the same run.
     A play with no direction reads T_on 0.0 and T_late through the direction its `on_late` acted
-    in; T_on None when the baselines' reading does not rise."""
+    in; T_on None when the baselines' reading does not rise. LG9 (plan 13.23.16, R156): a play with
+    a direction, a T_on resolved (OFFSET_RESOLVED_PCT or more) and an `on_with` reads its T_late
+    from `on_with` (the later reading on its onset's side) through the same line; a record without
+    `on_with` reads as before."""
     dirn = _offset_dir(baselines, axis, play)
     late = play.get("on_late")
+    line = None if dirn is None else _offset_line(baselines, axis, dirn, "on", foot)
+    t_on = None if line is None else round(_offset_through(line, abs(play.get("on") or 0.0)), 3)
     t_late = None
-    if late is not None:
+    if dirn is not None and t_on is not None and t_on >= OFFSET_RESOLVED_PCT and \
+            play.get("on_with") is not None:
+        t_late = round(_offset_through(line, abs(play["on_with"])), 3)
+    elif late is not None:
         d = dirn if dirn is not None else _offset_dir(baselines, axis, {"on": late})
         ln = None if d is None else _offset_line(baselines, axis, d, "on", foot)
         t_late = 0.0 if d is None else None if ln is None else round(_offset_through(ln, abs(late)), 3)
     if dirn is None:
         return None, 0.0, None, t_late
-    line = _offset_line(baselines, axis, dirn, "on", foot)
-    t_on = None if line is None else round(_offset_through(line, abs(play.get("on") or 0.0)), 3)
     t_d, end = None, play.get("end_pct")
     if end is not None and abs(end) >= SPRING_NEAR:
         curve = _spring_curve({b["push"]: abs(b["end_pct"]) for b in baselines
@@ -6259,11 +6398,15 @@ def _offset_late_line(late):
              "before": "the reading or the stick not quiet before its send, nothing sent",
              "echo": "a force in a null play after phase A",
              "missing": "a play that had to show was not cleanly sighted"}
+    before = {"moving": "the reading did not come to rest before its send, nothing sent",   # LG8
+              "level": "the reading rests outside the base's own band before its send, nothing sent",
+              "stick": "the stick not at rest before its send, nothing sent"}
     if late.get("where") in words:      # plan 13.23.14's cases (LG3 to LG5)
         figures = ", ".join("%s %s" % (k, late[k]) for k in (
-            "T_on", "T_late", "on_pct", "onset_ms", "peak_pct", "quiet_pct", "quiet_far_pct")
-            if late.get(k) is not None)
-        return "offset: late, %s: %s%s" % (what, words[late["where"]],
+            "T_on", "T_late", "on_pct", "onset_ms", "peak_pct", "quiet_pct", "quiet_far_pct",
+            "quiet_ms") if late.get(k) is not None)
+        said = before.get(late.get("quiet_why")) if late["where"] == "before" else None
+        return "offset: late, %s: %s%s" % (what, said or words[late["where"]],
                                            "; %s" % figures if figures else "")
     return ("offset: late, %s: the stick %s %% of travel out %s ms after its send, %s; its peak in "
             "the window %s %%, the line %s %%" % (
@@ -6386,6 +6529,10 @@ def cmd_bench(args):
 
         def fit_offset(b):
             b.offset = OffsetSpring(unit=unit)
+            # plan 13.23.16 (the lead's ruling on T801): a read costs the base's own time, as in
+            # grip; at no cost the quiet run is ~13 reads whose median (LG8 d) errs by up to the
+            # fake's +-0.06 % noise, and a null play then reads "noisy"
+            b.read_s = GRIP_FAKE_READ_S
             return b
         holder["fit"] = fit_offset
     try:

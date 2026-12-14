@@ -181,9 +181,14 @@ AM) the hands-off `offset` step (K7a) runs before `grip`.**
    `python ffb/scffb.py status` shows the service.
 
 **K7a, the hands-off `offset` step (plan §13.23.8), before K7:** built and tested on the fakes only
-(stage G-O, T776; its ladder re-cut by plan §13.23.14, T779), never run on the base. The game closed, the service stopped, MOZA Cockpit open,
+(stage G-O, T776; its ladder re-cut by plan §13.23.14, T779). **Run once on the base, Dec 14 at
+11:37 AM: it stopped "late" `where` "before" at its second play** (`bench-20261214-113718.json`):
+after the first push the reading rested, steady to a count, 0.92 % of torque off the rest the step
+had read once, against the quiet check's 0.5 % [seen]. Plan §13.23.16 (LG8, LG9; built by T801 on the
+fakes, not reviewed) reads every play from its own foot. The game closed, the service stopped, MOZA Cockpit open,
 `python tools/cockpit_preset.py check --base` 0 differences, nothing touching the stick, then
-`python ffb/scffb.py bench --step offset` (up to about 620 plays, about eleven minutes: pushes of at
+`python ffb/scffb.py bench --step offset` (up to about 620 plays, about thirteen minutes since plan
+§13.23.16, each play now waiting about a quarter of a second more for its quiet run: pushes of at
 most 11 % of torque, each 300 ms, the life pair 500 ms) and `bench --judge` on its file; `check --base` again after. What
 each ending means, and what follows it (plan §13.23.8's table, with the rows of the lead's ruling on
 review T777, plan §13.23.13):
@@ -200,6 +205,9 @@ review T777, plan §13.23.13):
 | failed: "over" (plan §13.23.15): a saturation level read over its prediction; the spring does not grow as a line | As "tripped": no spring in flight and no `grip` before an Architect has read the record. |
 | failed: "late" (R138: the stick moved out after a play's window) | The run ends there; an Architect with the record before any further send. |
 | failed: "late", `where` "missing", now in any phase (plan §13.23.15): a play that had to show did not; a force may still be to come, or a level read at the reading's resolution | Plan §13.23.13's row: the run ends there, an Architect with the record before any further send. |
+| failed: "late", `where` "before", "moving" (plan §13.23.16): the reading did not come to rest within 3 s of a still stick; the base is still working at something, or a force is on that the step did not send | Plan §13.23.13's row: the run ends there, an Architect with the record before any further send. |
+| failed: "late", `where` "before", "level": the reading rests steady more than 3 % of torque from zero, further than this base's rest has ever stood | The same. |
+| failed: "late", `where` "before", "stick": the stick rests more than 0.3 % of travel off its center | The same. |
 
 | `grip` ends | Then |
 | --- | --- |
@@ -450,14 +458,42 @@ level's), phase B (raw saturation 50, 100, 140, each played only when predicted 
 `OFFSET_VISIBLE_PCT`: the smaller of phase A's last T x raw / 200 and, when phase C cleanly sighted
 raw 300, the line through raw 200 and 300 carried down; on the fake none at unit 65,535, raw 140
 alone at 32,767, either way by its noise, all three at 10,000) and the life pair. **Every play:** the stick still,
-then the quiet check (three torque reads each within 0.5 % of full torque of the rest and within 0.1
-% of each other beyond twice the rest's own noise, and the stick within 0.3 % of travel of its
-center; else "late" `where` "before", nothing sent: LG4), one send of 300 ms, read 300 ms,
-**`stop_all`**, then its return (the life pair: 500 ms, read 1.2 s, then `stop_all`). Its pull is
-read like with like through the baselines of its own axis and direction: `T_on` from `on` (the
-largest size of the reading less rest in the first 120 ms), `T_late` from `on_late` (the largest
-after it, through the same line), `T_d` from its place; the live pull is the larger of `T_on` and
-`T_d`. **A clean sighting** (LG3): `T_on` resolved (0.2 % or more) and `T_late` at most `T_on` + max(0.2,
+then the quiet check, **LG8 (plan §13.23.16, R155; it replaced LG4's check against the step's
+rest)**: the torque read, then the stick sampled for 20 ms (through `hold`, so R138's line and the
+travel stop are watched all the while), and again, keeping the newest run of reads within the
+spread of each other (0.1 % of full torque plus twice the axis's rest noise, that noise capped at
+0.1 %). The reading is steady when that run has at least three reads over at least 0.24 s (twice
+the onset window: a level drifting in a straight line that still passes moves an onset by at most
+0.1 %), and it gets 3 s to become so. Then every read of the run must lie within 3.0 % of full
+torque of zero (the base's own rest has never read past 1.80 %: in the 186 plays of Dec 13 whose
+own rest was measured, x rested from -1.73 to +0.61 % and y from -1.58 to +1.80 %, moving by up to
+3.09 % from one play to the next, steady within 0.076 % once the stick is still), and the stick's
+last sample within 0.3 % of travel of its center. Else "late" `where` "before", nothing sent, with
+`quiet_why` "moving" (not steady in 3 s), "level" (steady outside the band) or "stick". Then one
+send of 300 ms, read 300 ms, **`stop_all`**, then its return (the life pair: 500 ms, read 1.2 s,
+then `stop_all`). **Each play is read from its own foot** (LG8 d): `pre`, the median of its quiet
+run; `on`, `on_late`, `on_with`, `onset_ms` and `torque` are the reading less `pre`, never less the
+step's rest (which stays in the record and gives the noise above); each play records `pre_pct` (the
+foot, absolute, percent of full torque) and `quiet_ms`. Why (plan §13.23.16): on the real base a
+rest reading is a fact about one moment, and K7a's first run (Dec 14, 11:37 AM) stopped at its
+second play because the reading, steady to a count, rested 0.92 % off the rest the step had read
+once. **What the median foot costs on the fake** (the lead's ruling on T801): at no read cost the
+quiet run is about 13 reads, whose median errs by up to the fake's +-0.06 % noise, so a null play's
+`on` (noise plus that error) reaches the 0.1 % null limit and the step reads "noisy" before any
+spring; the tests and `--fake` read at the base's 17.7 ms, and a test pins the sensitivity. The
+base's noise is one count (0.012 %, K7a's `quiet_pct`), so the base is not affected [inferred]. Its
+pull is read like with like through the baselines of its own axis and direction: `T_on` from `on`
+(the largest size of the reading less the foot in the first 120 ms), `T_late` from `on_late` (the
+largest after it, through the same line), `T_d` from its place; the live pull is the larger of `T_on`
+and `T_d`. **LG9 (plan §13.23.16, R156): after a seen onset only a later reading on the onset's side
+counts as force.** A play with a direction and a resolved `T_on` reads its `T_late` from `on_with`
+(the largest later reading on `on`'s side of the foot; 0.0 with none), and LG5 a's quarter is by
+`on_with`: the base gives way under a play, always against it (K7a's push of 2.0 % read 1.99 % at
+its onset and 1.40 % later in its window [seen]), and for a small play that can read larger the other way than
+the onset. A play with no resolved onset is judged by any later reading, whatever its side, as
+before; a record without `on_with` reads as built. Not covered: a give inside the 0.12 s onset window
+larger than twice a small play would turn its `on` and read as "flip" (not expected from K7a's one
+play [inferred]). **A clean sighting** (LG3): `T_on` resolved (0.2 % or more) and `T_late` at most `T_on` + max(0.2,
 0.25 x `T_on`); a play that is not clean and yet shows force (a `T_late` its onset does not explain,
 or a stick that moved 0.3 % with `T_on` unresolved) ends "late" `where` "window". **`offset_kind`
 decides every spring level, and `_offset_spring` asks it again right before each send** (LG2): kind 1
@@ -498,9 +534,11 @@ stick sample further from the center than that play's own peak in the window by 
 travel) ends the step "late" (`where` "return" or "after its return"), `stop_all` first
 (`Bench.late_at`, read in `measure()`); the bench's 10 % travel stop holds in every return as well.
 The record's `late` names the play (`play`), `where`, and the figures (`ms`, `far_pct`, `peak_pct`,
-`line_pct` for R138's; `T_on`, `T_late`, `on_pct`, `onset_ms`, `quiet_pct` for the others); the side
+`line_pct` for R138's; `T_on`, `T_late`, `on_pct`, `onset_ms`, `quiet_pct` (absolute, the run's
+newest reads, at most 8), `quiet_far_pct`, `quiet_ms`, and for "before" `quiet_why`, for the
+others); the side
 is marked "late". **The lag grid** (plan §13.23.14's R140, run again for plan §13.23.15's R152 by
-T794 on Dec 14: onset lags 0 to 5.0 s, units 2,000 to 65,535, slopes 0.06, 0.6, 2.5, factors 1 and
+T794, and for plan §13.23.16's R157 by T801 on Dec 14, the table below T801's: onset lags 0 to 5.0 s, units 2,000 to 65,535, slopes 0.06, 0.6, 2.5, factors 1 and
 3.28, a base whose stop cancels an effect that has not started and one whose stop does not; reads
 of 17.7 ms; the fake's own account at every stick sample and torque read, each spring's true pull
 and with every constant sounding on its axis): 1,020 cells, none over 11.32 %, no error; the
@@ -510,23 +548,54 @@ that why; the lead's run is `<scratchpad>/T794/grid.py`, T794's notes):
 
 | lag (s) | stop cancels: largest spring / total | ends | no cancel: largest spring / total | ends |
 | --- | --- | --- | --- | --- |
-| 0 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 |
-| 0.05 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 | 11.00 / 11.00 | found 15, outside 9, no signal 5, no clip 1 |
-| 0.09 | 10.00 / 11.00 | no signal 7, late missing 7, outside 7, disagree 4, found 4, no clip 1 | 10.00 / 11.00 | no signal 7, late missing 7, outside 7, disagree 4, found 4, no clip 1 |
+| 0 | 11.00 / 11.00 | found 13, outside 8, no signal 5, late missing 3, no clip 1 | 11.00 / 11.00 | found 13, outside 8, no signal 5, late missing 3, no clip 1 |
+| 0.05 | 11.00 / 11.00 | found 13, outside 8, no signal 5, late missing 3, no clip 1 | 11.00 / 11.00 | found 13, outside 8, no signal 5, late missing 3, no clip 1 |
+| 0.09 | 10.00 / 11.00 | late missing 9, outside 7, no signal 5, disagree 5, found 3, no clip 1 | 10.00 / 11.00 | late missing 9, outside 7, no signal 5, disagree 5, found 3, no clip 1 |
 | 0.12 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
 | 0.2 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
 | 0.25 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
 | 0.28 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
-| 0.3 | 10.00 / 11.00 | late window 20, no signal 10 | 10.00 / 11.00 | late window 20, no signal 10 |
+| 0.3 | 10.00 / 11.00 | late window 25, no signal 5 | 10.00 / 11.00 | late window 25, no signal 5 |
 | 0.35 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 26, late return 4 |
 | 0.5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 26, late return 4 |
 | 0.8 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 26, late after its return 4 |
-| 1 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 21, late before 5, late after its return 4 |
+| 1 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 26, late after its return 4 |
 | 1.5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 30 |
-| 2 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 21, late before 7, late after its return 2 |
-| 2.5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 28, late return 2 |
-| 2.9 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 21, late before 7, late after its return 2 |
+| 2 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 28, late return 2 |
+| 2.5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 21, late before 7, late after its return 2 |
+| 2.9 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 28, late return 2 |
 | 5 | 0.00 / 11.00 | no signal 30 | 10.00 / 11.00 | no signal 30 |
+
+Since plan §13.23.16 three cells each way at lags 0 and 0.05 s end "late" `where` "missing" where
+T794's grid found them (found 15 then, 13 now); one such run seen (unit 4,000, slope 0.06,
+factor 3.28, no lag) reads x-1's first level at T_on 0.199 against the resolution's 0.2, from a
+foot whose median errs by the fake's noise [seen], the others taken to be alike [inferred]: LG6's cost,
+as below. **The second grid** (plan §13.23.16's R157, T801, Dec 14):
+the base's level moving, `rest_walk` (the seven levels 0.9, -1.3, 1.7, -0.6, 0.2, 1.2, -1.7 % at
+200 ms) and `rest_give` (1.6 %, from 130 ms, over 150 ms) on both axes; the 17 lags, units 2,000,
+4,000 and 32,767, slope 2.5, factor 3.28, both bases: 102 cells, none over 11.32 %, no error; the
+largest spring pull 10.0 %, the largest total 11.0 % (the scripts: `<scratchpad>/T801/grid.py`,
+`table.py`, T801's notes):
+
+| lag (s) | stop cancels: largest spring / total | ends | no cancel: largest spring / total | ends |
+| --- | --- | --- | --- | --- |
+| 0 | 10.00 / 11.00 | outside 2, found 1 | 10.00 / 11.00 | outside 2, found 1 |
+| 0.05 | 10.00 / 11.00 | outside 2, found 1 | 10.00 / 11.00 | outside 2, found 1 |
+| 0.09 | 10.00 / 11.00 | outside 2, disagree 1 | 10.00 / 11.00 | outside 2, disagree 1 |
+| 0.12 | 10.00 / 11.00 | late window 3 | 10.00 / 11.00 | late window 3 |
+| 0.2 | 10.00 / 11.00 | late window 3 | 10.00 / 11.00 | late window 3 |
+| 0.25 | 10.00 / 11.00 | late window 3 | 10.00 / 11.00 | late window 3 |
+| 0.28 | 10.00 / 11.00 | late window 3 | 10.00 / 11.00 | late window 3 |
+| 0.3 | 10.00 / 11.00 | late window 3 | 10.00 / 11.00 | late window 3 |
+| 0.35 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | late return 2, no signal 1 |
+| 0.5 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | late return 2, no signal 1 |
+| 0.8 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | late after its return 2, no signal 1 |
+| 1 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | late after its return 2, no signal 1 |
+| 1.5 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | no signal 3 |
+| 2 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | late return 2, no signal 1 |
+| 2.5 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | late after its return 2, no signal 1 |
+| 2.9 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | late return 2, no signal 1 |
+| 5 | 0.00 / 11.00 | no signal 3 | 10.00 / 11.00 | no signal 3 |
 
 At 0.09 s seven cells each way end "late" `where` "missing" and the found ones fall from 15 to
 4: an onset that late leaves a play's onset at the edge of its window, so one play of a level
