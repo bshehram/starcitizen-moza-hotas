@@ -1,5 +1,6 @@
 """How the effects stack on an axis (plan section 13.5, R59): events before cadences before beds,
 an event taking the spring's room, the half-size rule, the 1 % stop, and the governor's own cap."""
+import math
 import random
 import unittest
 from unittest import mock
@@ -39,6 +40,11 @@ class Driver:
         r = self.gov.tick(Inputs(seq=self.seq, t=self.clock(), **SEATED), 0.05, tl.ON, cfg)
         self.clock.step(TICK)
         return r
+
+
+def first_tick_after(t, length):
+    """The first tick of the Driver's clock (a multiple of TICK) at or after t + length."""
+    return TICK * math.ceil((t + length) / TICK - 1e-9)
 
 
 def at(calls, t, slot=None, method="periodic"):
@@ -83,8 +89,13 @@ class Example(unittest.TestCase):
                          [("spring", 8), ("stop", 12)])                      # lowered first
         self.assertEqual((tick[2].method, tick[2].args[0]), ("periodic", 5))
         self.assertAlmostEqual(at(calls, t, 8, "spring")[0].args[3], 5.0, 9)
-        back = t + TICK * 2                    # the first tick at or after the kick's 60 ms end
-        self.assertEqual([round(c.args[3], 9) for c in at(calls, t + TICK, None, "spring")], [])
+        # The first tick at or after the kick's 60 ms end plus one tick (S-1: its room is freed
+        # TICK_S after its dated end): 3 ticks on, not 2.
+        back = first_tick_after(t, 0.06 + TICK)
+        self.assertAlmostEqual(back, t + 3 * TICK, 9)
+        for held in (t + TICK, t + 2 * TICK):          # the room still held: nothing comes back
+            self.assertEqual([round(c.args[3], 9) for c in at(calls, held, None, "spring")], [])
+            self.assertEqual(at(calls, held, 12), [])
         self.assertEqual([c.args[3] for c in at(calls, back, 8, "spring")], [25.0])
         self.assertEqual([round(c.args[3], 9) for c in at(calls, back, 12)], [50.0])
         self.assertEqual([c for c in calls if c.method == "periodic" and c.args[0] == 1
@@ -109,7 +120,9 @@ class Example(unittest.TestCase):
         self.assertEqual([c.args[0] for c in tick][-1], 10)                   # the hit last
         self.assertEqual(sorted(round(c.args[3], 6) for c in tick if c.args[0] != 10),
                          [2.5, 2.5])
-        back = t + 2 * TICK                    # the first tick at or after the hit's 80 ms end
+        back = first_tick_after(t, 0.08 + TICK)    # the hit's 80 ms end plus one tick (S-1)
+        self.assertAlmostEqual(back, t + 3 * TICK, 9)
+        self.assertEqual(at(calls, t + 2 * TICK), [])
         self.assertEqual(sorted(round(c.args[3], 6) for c in at(calls, back)), [37.5, 37.5])
         self.assertTrue(all(c.sums["x"] <= 75.0 + 1e-9 for c in calls if c.sums))
 
@@ -145,9 +158,35 @@ class Rules(unittest.TestCase):
         self.assertEqual(stop[0].t, 2 * TICK)
         again = [c for c in gun if c.method == "periodic" and c.t > stop[0].t]
         self.assertTrue(again)
-        self.assertGreaterEqual(again[0].t, 2 * TICK + 0.12 - 1e-9)
-        self.assertLess(again[0].t, 2 * TICK + 0.12 + TICK)
+        free = 2 * TICK + 0.12 + TICK          # the touchdown's end plus one tick (S-1)
+        self.assertGreaterEqual(again[0].t, free - 1e-9)
+        self.assertLess(again[0].t, free + TICK)
         self.assertEqual(again[0].args[3], 70.0)
+
+    def test_F_D_a_bed_or_a_cadence_left_under_1_is_not_sent_and_a_live_one_stopped(self):
+        """Rule 4 (R59, MIN_LIVE_PCT): an event of 74.5 on y leaves 0.5, and the boost bed playing
+        at 70 is stopped, not lowered to 0.5; an event of 74.1 leaves 0.9, which a cadence of 1.5
+        would take by the half-size rule, and gunfire playing at 1.5 is stopped, not sent at 0.9."""
+        self.assertEqual(G.MIN_LIVE_PCT, 1.0)
+        for effect, slot, rank, size, event in (("boost", 1, 2, 70.0, 74.5),
+                                                 ("gunfire", 12, 1, 1.5, 74.1)):
+            def wanted(seq, effect=effect, slot=slot, rank=rank, size=size, event=event):
+                out = [cmd(effect, slot, "y", size, rank, continuous=True)]
+                if seq == 3:
+                    out.append(cmd("gear", 2, "y", event, 0, duration=400, gap=1000))
+                return out
+            d = Driver(wanted)
+            for _ in range(6):
+                d.tick()
+            made = [c for c in d.base.made("periodic") if c.args[0] == slot]
+            self.assertEqual([round(c.args[3], 6) for c in made if c.t < 2 * TICK + 1e-9],
+                             [size], effect)
+            self.assertEqual([c for c in made if 2 * TICK - 1e-9 < c.t], [], effect)
+            self.assertEqual([round(c.t, 6) for c in d.base.calls
+                              if c.method == "stop" and c.args[0] == slot],
+                             [round(2 * TICK, 6)], effect)
+            self.assertEqual([c.args[3] for c in d.base.made("periodic") if c.args[0] == 2],
+                             [event], effect)
 
     def test_two_events_overlap_the_spring_follows_what_they_leave(self):
         """A gear thunk of 50 (300 ms) leaves the spring its 25; an engines event of 50 a tick

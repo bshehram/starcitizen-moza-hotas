@@ -245,9 +245,12 @@ class AxisSum(unittest.TestCase):
         self.assertAlmostEqual(on_y[0].args[3], CAP - 70.0, delta=1e-6)
         self.assertGreater(on_y[0].args[2], 0)
         self.assertLessEqual(on_y[0].args[2], limits.STIFF_SLEW_PCT_PER_S * TICK + 1e-6)
-        after = [c for c in on_y if c.t >= end - 1e-9]
+        free = end + limits.TICK_S             # S-1: the room is freed one tick after the end
+        self.assertEqual([c.args[3] for c in on_y if c.t < free - 1e-9],
+                         [on_y[0].args[3]])        # held until then: no spring back at 25
+        after = [c for c in on_y if c.t >= free - 1e-9]
         self.assertTrue(after)
-        self.assertLess(after[0].t, end + TICK)
+        self.assertLess(after[0].t, free + TICK)
         self.assertEqual({c.args[3] for c in after}, {limits.SPRING_CAP_PCT})
         for c in d.base.calls:
             if c.sums:
@@ -618,6 +621,72 @@ class Faults(unittest.TestCase):
         for word in G.WAITING_WHYS:
             self.assertEqual(d.tick(flags=tl.ON._replace(waiting=word)).why, word)
         self.assertEqual(d.tick().state, "active")
+
+
+class RecordsAtTheEdges(unittest.TestCase):
+    """F-0 and S-1, the lead's rulings on review EV (Dec 13, about 7:45 PM)."""
+
+    @staticmethod
+    def engines_then_boost(i):
+        if i.seq == 1:
+            return [tl.command("engines", 16, "y", 70.0, gap=1000, duration=400)]
+        return [tl.command("boost", 1, "y", 70.0, continuous=True)] if i.seq <= 6 else []
+
+    def test_F_0_a_stop_all_that_faults_keeps_the_records_so_the_next_tick_plans_with_them(self):
+        """A send faults and the stop_all after it faults too, on the tick after a 400 ms event of
+        70 on y started (T735's probe_fault): the base may still play the event, so the next good
+        tick gives the boost bed only the 5 left, and the sum on y never passes the cap."""
+        d = Driver(self.engines_then_boost)
+        d.tick()
+        d.base.fail_on("periodic", exc=B.BaseFault, after=0, times=1)
+        d.base.fail_on("stop_all", exc=B.BaseFault, after=0, times=1)
+        r = d.tick()
+        self.assertTrue(r.fault and r.stop_all)
+        self.assertEqual(r.playing, frozenset({"engines"}))     # kept as live
+        d.tick()
+        boost = slot_calls(d.base, 1, "periodic")
+        self.assertTrue(boost)
+        self.assertAlmostEqual(boost[0].args[3], CAP - 70.0, delta=1e-6)
+        for c in d.base.calls:
+            if c.sums:
+                self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
+        self.assertLessEqual(max(d.base.live_sum("y", t) for t in
+                                 (c.t for c in d.base.calls)), CAP + 1e-9)
+
+    def test_F_0_a_stop_all_that_works_drops_the_records(self):
+        d = Driver(self.engines_then_boost)
+        d.tick()
+        d.base.fail_on("periodic", exc=B.BaseFault, after=0, times=1)
+        r = d.tick()
+        self.assertTrue(r.fault and r.stop_all)
+        self.assertEqual(r.playing, frozenset())
+        d.tick()
+        self.assertEqual([c.args[3] for c in slot_calls(d.base, 1, "periodic")][-1:], [70.0])
+
+    def test_S_1_a_one_shot_holds_its_room_until_one_tick_after_its_end(self):
+        """An event of 70 for exactly two ticks (100 ms) on y beside the boost bed: on the tick
+        that lands on its dated end the bed still has only the 5 left; one tick later it is back
+        at 70."""
+        def wanted(i):
+            out = [tl.command("boost", 1, "y", 70.0, continuous=True)]
+            if i.seq == 3:
+                out.append(tl.command("gear", 2, "y", 70.0, gap=1000,
+                                      duration=int(round(2 * TICK * 1000))))
+            return out
+        d = Driver(wanted)
+        for _ in range(8):
+            d.tick()
+        start = slot_calls(d.base, 2, "periodic")[0].t
+        end = start + 2 * TICK                                  # a tick lands on it
+        boost = [(round(c.t, 6), round(c.args[3], 6)) for c in slot_calls(d.base, 1, "periodic")]
+        self.assertIn((round(start, 6), 5.0), boost)
+        self.assertEqual([b for b in boost if abs(b[0] - end) < 1e-6], [])     # still held
+        self.assertNotIn(round(end, 6), [round(c.t, 6) for c in d.base.made("periodic")])
+        back = [b for b in boost if b[0] > start + 1e-6]
+        self.assertEqual(back[0], (round(end + TICK, 6), 70.0))
+        for c in d.base.calls:
+            if c.sums:
+                self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
 
 
 class Budget(unittest.TestCase):

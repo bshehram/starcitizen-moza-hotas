@@ -213,6 +213,73 @@ class OneShotGaps(unittest.TestCase):
                             c)
 
 
+    # The effects of effects.EFFECTS that only ever play continuously (beds, cadences refreshed,
+    # springs): every other name of the table must be seen playing a one-shot below.
+    CONTINUOUS_ONLY = {"thrust", "boost", "gunfire", "buffet", "stiffness", "laser", "beam",
+                       "ground_rush"}
+
+    def test_R13_G2_every_one_shot_of_the_effects_table_has_its_gap(self):
+        """R13 and G2 over every name of effects.EFFECTS (13.4's fourteen, 13.10's seven, 13.16's
+        twelve) and the boost kick, iterated, not listed: each name not in CONTINUOUS_ONLY is
+        brought to a one-shot by the stories of the three table tests. A one-shot off the cue slot
+        has an int `min_gap_ms` no shorter than its duration; a cue (slot 24) carries None (13.16.5
+        rule 5) and the chooser holds the slot for at least its length. The quantum exit (F-C)
+        is one of them."""
+        import test_effects_cues as tc
+        import test_effects_set as ts
+        import test_effects_tools as tt
+        shots = []                                  # (Command, its time, cue_busy after it)
+        state, prev = effects.State(), None
+        for t, i in fx.inputs(30.0, ts.story):      # 13.4's table story
+            got = effects.wanted(i, prev, state)
+            got += effects.rig_wanted(fx.rig(held=ts.held(t), pressed=ts.pressed(t)),
+                                      ts.knob(t), i, state, now=t)
+            shots += [(c, t, state.cue_busy) for c in got if not c.continuous]
+            prev = i
+        on = tl.cfg(tractor=(True, 100))
+        for knob, presses in ((tt.MINE, ((1, "ab6"), (12, "ab6"), (24, "ab6"), (20, "ab6"))),
+                              (tt.SALV, ((2, "ab6"),))):
+            tool = tt.Tool(knob)
+            for button, device in presses:
+                at = tool.t
+                got = tool.tap(button, device, settings=on)
+                shots += [(c, at, tool.state.cue_busy) for c in got if not c.continuous]
+            got = tool.hold(8, 1, "mtq")
+            shots += [(c, tool.t, tool.state.cue_busy) for c in got if not c.continuous]
+        for why in tc.EDGES:                        # 13.16's cues, each at its edge
+            table, edge = tc.edge_table(why)
+            out, st, _d, _c = tc.run(table)
+            shots += [(c, edge, st.cue_busy) for _t, c in out if not c.continuous]
+        learned = effects.State(rest_alt={fx.CLASS_A: fx.REST})
+        seen = []
+
+        def recording(inputs, previous, st, settings=None):
+            out = effects.wanted(inputs, previous, st, settings)
+            seen.extend(c for c in out if not c.continuous)
+            return out
+        for stream, st in ((fx.gear_cycle(), effects.State()),
+                           (fx.vtol_cycle(), effects.State()), (fx.two_landings(), learned),
+                           (fx.countermeasure_one(), effects.State())):
+            tl.run(stream, state=st, wanted=recording)
+        shots += [(c, None, None) for c in seen]
+        names = {c.effect for c, _t, _b in shots}
+        for name in effects.EFFECTS + ("boost_kick",):
+            if name in self.CONTINUOUS_ONLY:
+                self.assertNotIn(name, names, name)
+            else:
+                self.assertIn(name, names, name)
+        self.assertEqual({c.why for c, _t, _b in shots if c.slot == effects.CUE_SLOT},
+                         set(effects.CUES) - {"tunnel exit"})
+        self.assertIn("quantum exit", {c.why for c, _t, _b in shots})
+        for c, t, busy in shots:
+            if c.slot == effects.CUE_SLOT:
+                self.assertIsNone(c.min_gap_ms, c)
+                self.assertGreaterEqual(busy, t + c.duration_ms / 1000.0 - 1e-9, c)
+            else:
+                self.assertTrue(isinstance(c.min_gap_ms, int) and not isinstance(
+                    c.min_gap_ms, bool) and c.min_gap_ms >= c.duration_ms > 0, c)
+
+
 class Buffet(unittest.TestCase):
     ON = tl.cfg(buffet=(True, 100))
 

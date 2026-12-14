@@ -1,5 +1,6 @@
 """The effects of section 13.4 (R57) and the rig's stand-ins with the fire mode (R58), on Inputs and
 a RigNow made by hand (fixtures.seated, fixtures.rig). "Never" cases first in each class."""
+import math
 import unittest
 from unittest import mock
 
@@ -63,7 +64,7 @@ class Shapes(unittest.TestCase):
                 "gunfire 2": (12, "y", "square", 60, None, 1),
                 "missile launch": (13, "x", "square", 60, 120, 0)}
         gaps = {"boost kick": 500, "hit": 300, "missile warning": 400, "engines on": 1000,
-                "engines off": 1000, "missile launch": 400}
+                "engines off": 1000, "missile launch": 400, "quantum exit": 1000}   # F-C
         seen = {}
 
         def note(cmds):
@@ -131,6 +132,18 @@ class Thrust(unittest.TestCase):
             want = 70.0 * (load - 0.25) / 0.75
             self.assertAlmostEqual(got[-1].magnitude, want, 2, (g, limit))
             self.assertTrue(all(c.magnitude <= 70.0 for c in got))
+
+    def test_F_I_a_step_of_up_to_15_g_is_taken_a_larger_one_ignored(self):
+        """13.4 row 13: a step of more than 15 G (was 6) between two snapshots is ignored for that
+        snapshot; 15 or less goes into the filter."""
+        self.assertEqual(effects.G_STEP_MAX, 15.0)
+        for step, moves in ((14.9, True), (15.0, True), (15.5, False), (20.0, False)):
+            state = effects.State()
+            for seq in range(1, 31):                         # 2 s at 1 G: the filter settles
+                effects.load(fx.seated(seq, seq * fx.DT, g_force=1.0, g_limit=30.0), state)
+            before = state.g_filtered
+            effects.load(fx.seated(31, 31 * fx.DT, g_force=1.0 + step, g_limit=30.0), state)
+            self.assertEqual(state.g_filtered > before + 1.0, moves, step)
 
     def test_R57_one_filtered_g_for_thrust_and_stiffness(self):
         out, state = wants(lambda t: {"g_force": 6.0, "g_limit": 12.0})
@@ -217,16 +230,93 @@ class Quantum(unittest.TestCase):
         self.assertTrue(whys(out, "quantum spool"))
         self.assertEqual(whys(out, "quantum exit"), [])
 
-    def test_R57_jump_not_known_for_one_snapshot_does_not_end_it(self):
-        gap = round(round(6.0 / fx.DT) * fx.DT, 6)
-        out = self.spell(12.0, jump=lambda t: None if abs(t - gap) < 1e-6 else 1.0 <= t < 13.0)
-        self.assertEqual(len(whys(out, "quantum exit")), 1)
-        self.assertGreater(whys(out, "quantum exit")[0], 12.9)
+    def assert_one_spell(self, out, exit_at=13.0):
+        """One spool, in the spell's first 3 s only (no second spool), and one exit at `exit_at`
+        (None: no exit at all)."""
+        spool = whys(out, "quantum spool")
+        self.assertTrue(spool)
+        self.assertGreater(spool[0], 1.0 - 1e-9)
+        self.assertLess(spool[-1], 1.0 + effects.QUANTUM_SPOOL_S)       # F-A: never a restart
+        exits = whys(out, "quantum exit")
+        if exit_at is None:
+            self.assertEqual(exits, [])
+        else:
+            self.assertEqual(len(exits), 1)
+            self.assertTrue(exit_at <= exits[0] < exit_at + fx.DT + 1e-9, exits)
 
-    def test_13_4_jump_not_known_longer_ends_it_with_no_thump(self):
-        out = self.spell(12.0, jump=lambda t: None if 6.0 <= t < 7.0 else 1.0 <= t < 6.0)
-        self.assertTrue(whys(out, "quantum spool"))
-        self.assertEqual(whys(out, "quantum exit"), [])
+    def flicker(self, *names, value=None, start=6.0, length=None):
+        """A 12 s spell with `names` read as `value` from `start` for `length` s (one snapshot
+        when None)."""
+        first = round(round(start / fx.DT) * fx.DT, 6)
+
+        def inside(t):
+            if length is None:
+                return abs(t - first) < 1e-6
+            return start <= t < start + length
+        extra = {n: (lambda t, n=n: value if inside(t) else
+                     ((1.0 <= t < 13.0) if n == "jump" else
+                      {"gear": "RETRACTED", "landed": False}[n])) for n in names}
+        return self.spell(12.0, **extra)
+
+    def test_R57_jump_not_known_for_one_snapshot_does_not_end_it(self):
+        self.assert_one_spell(self.flicker("jump"))
+
+    def test_F_B_gear_or_landed_not_known_for_a_snapshot_never_ends_it(self):
+        """The lead's ruling on review EV (Dec 13, about 7:45 PM): no exit thump at the flicker,
+        no second spool."""
+        for names in (("gear",), ("landed",), ("gear", "jump"), ("gear", "landed", "jump")):
+            with self.subTest(names=names):
+                self.assert_one_spell(self.flicker(*names))
+
+    def test_F_B_gear_or_landed_known_otherwise_while_jump_is_true_keeps_it(self):
+        for names, value in ((("gear",), "DEPLOYED"), (("gear",), "DEPLOYING"),
+                             (("landed",), True)):
+            with self.subTest(names=names, value=value):
+                self.assert_one_spell(self.flicker(*names, value=value, length=1.0))
+
+    def test_F_B_jump_not_known_for_1_9_s_keeps_it(self):
+        self.assert_one_spell(self.flicker("jump", start=6.0, length=1.9))
+
+    def test_F_B_jump_not_known_for_2_1_s_ends_it_silently_and_true_after_restarts_nothing(self):
+        """Not known past QUANTUM_UNKNOWN_S (2.0) ends the spell with no thump, and the true that
+        follows starts no second spool: a new spell needs `jump` known false first."""
+        self.assertEqual(effects.QUANTUM_UNKNOWN_S, 2.0)
+        self.assert_one_spell(self.flicker("jump", start=6.0, length=2.1), exit_at=None)
+
+    def test_F_B_jump_false_after_a_long_gap_no_thump(self):
+        out = self.spell(12.0, jump=lambda t: None if 6.0 <= t < 9.0 else 1.0 <= t < 6.0)
+        self.assert_one_spell(out, exit_at=None)
+
+    def test_F_B_a_hole_in_the_snapshots_counts_as_not_known(self):
+        """One not-known snapshot, then no snapshot for 3 s: a false or a true read after the hole
+        ends the spell silently; after the true, nothing restarts until a false comes first."""
+        for after, exit_at in ((False, None), (True, None)):
+            def at(t, after=after):
+                if 6.0 <= t < 6.0 + fx.DT:
+                    return {"jump": None}
+                if 6.0 + fx.DT <= t < 9.0:
+                    return None                                   # a hole: no snapshot
+                return {"jump": after if 9.0 <= t < 13.0 else (1.0 <= t < 6.0)}
+            with self.subTest(after=after):
+                self.assert_one_spell(wants(at, seconds=15.0)[0], exit_at=exit_at)
+
+    def test_F_B_after_a_silent_end_a_fresh_false_to_true_starts_a_new_spell(self):
+        def at(t):
+            if 3.0 <= t < 5.5:
+                return {"jump": None}                     # 2.5 s: a silent end
+            if 5.5 <= t < 6.0:
+                return {"jump": True}                     # no new spell: no false came first
+            if 6.0 <= t < 7.0:
+                return {"jump": False}
+            return {"jump": 1.0 <= t < 3.0 or 7.0 <= t < 14.0}
+        out = wants(at, seconds=16.0)[0]
+        spool = whys(out, "quantum spool")
+        self.assertEqual([t for t in spool if t < 7.0 - 1e-9 and t >= 4.0], [])
+        self.assertTrue(any(7.0 - 1e-9 <= t < 7.0 + fx.DT for t in spool))
+        self.assertLess(spool[-1], 7.0 + effects.QUANTUM_SPOOL_S)
+        exits = whys(out, "quantum exit")
+        self.assertEqual(len(exits), 1)
+        self.assertTrue(14.0 <= exits[0] < 14.0 + fx.DT + 1e-9, exits)
 
 
 class Engines(unittest.TestCase):
@@ -336,6 +426,23 @@ class FireMode(unittest.TestCase):
         self.assertEqual(s.fire_mode, "missiles")
         self.assertEqual(self.tick(s, 1, pressed=(2,), cfg=off), [])
         self.assertEqual([c.why for c in self.tick(s, 1, pressed=(2,))], ["missile launch"])
+
+    def test_F_E_missile_launch_never_in_the_settle_window(self):
+        """13.4 #6: a press of button 2 in missiles mode inside the settle window (from the first
+        snapshot, and from a change of ship) thumps nothing; the same press after it does."""
+        change = fx.DT * math.ceil(3.0 / fx.DT - 1e-9)
+        presses = (0.2, 3.2, limits.SETTLE_S + 0.3, change + limits.SETTLE_S + 0.3)
+        state, prev, launches = effects.State(), None, []
+        for t, i in fx.inputs(5.0, lambda t: {"entity_changed": abs(t - change) < 1e-6}):
+            effects.wanted(i, prev, state)
+            pressed = (2,) if any(p <= t < p + fx.DT - 1e-9 for p in presses) else ()
+            got = effects.rig_wanted(fx.rig(pressed=pressed), 2, i, state, now=t)
+            launches += [t for c in got if c.why == "missile launch"]
+            prev = i
+        self.assertEqual(state.fire_mode, "missiles")
+        self.assertEqual(len(launches), 2, launches)
+        self.assertTrue(all(t >= limits.SETTLE_S for t in launches))
+        self.assertFalse(any(change <= t < change + limits.SETTLE_S for t in launches))
 
     def test_R58_missile_launch_in_missiles_mode_only(self):
         s = self.fresh(knob=2)

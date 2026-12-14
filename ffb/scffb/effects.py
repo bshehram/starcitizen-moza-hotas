@@ -146,8 +146,12 @@ BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 70.0, 70, 0.5
 QUANTUM_PCT, QUANTUM_PERIOD_MS = 70.0, 40         # the spool: x, sine, a bed
 QUANTUM_SPOOL_S = 3.0          # the spool plays for the first this-many s of a spell
 QUANTUM_EXIT_AFTER_S = 5.0     # a spell at least this long ends with the exit thump
-QUANTUM_UNKNOWN_S = 0.5        # `jump` not known for up to this long inside a spell keeps it
+QUANTUM_UNKNOWN_S = 2.0        # `jump` not known for up to this long inside a spell keeps it;
+                               # longer ends it silently (the lead, Dec 13 about 7:50 PM: was 0.5)
 EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS = 70.0, 60, 120
+EXIT_GAP_MS = 1000             # the exit thump's least gap (G2, R13): as the other once-a-change
+                               # thumps of 13.4 (engines, touchdown); a real exit needs a spell of
+                               # QUANTUM_EXIT_AFTER_S, so it never holds one back
 
 # --- engines (13.4 #14): on and off ----------------------------------------------------------
 ENGINES_PCT = 70.0
@@ -312,6 +316,7 @@ class State:
         self.load = None
         self.q_start = None            # when the live quantum spell began, else None
         self.q_unknown_since = None    # when `jump` went not known inside it
+        self.q_wait_false = False      # after a silent end: no spell until `jump` is known false
         self.fire_mode = None
         self.fm_knob = None            # the last resolved knob the fire mode saw
         self.fm_settle = 0             # the settle_count it last set itself from
@@ -514,32 +519,48 @@ def engines(inputs, previous, state):
     return None
 
 
+def _quantum_silent_end(state, jump):
+    """The spell ends with no thump; a new one needs `jump` known false first (a fresh edge)."""
+    state.q_start = state.q_unknown_since = None
+    state.q_wait_false = jump is not False
+
+
 def quantum_exit(inputs, previous, state):
-    """Keeps the quantum spell and returns the exit thump. A spell is live while `jump` is true,
-    the gear RETRACTED and `landed` false. `jump` not known (the gear and `landed` still as live)
-    for up to QUANTUM_UNKNOWN_S inside a spell does not end it; longer, the spell ends with no
-    thump (not known never fires). A spell that stops being live after at least
-    QUANTUM_EXIT_AFTER_S gives the thump, once."""
+    """Keeps the quantum spell and returns the exit thump (13.4 #12, with the lead's rulings on
+    review EV, Dec 13 about 7:45 and 7:50 PM).
+
+    A spell starts when `jump` is true, the gear RETRACTED and `landed` false. Once started it ends
+    only when `jump` is known false: after at least QUANTUM_EXIT_AFTER_S with the thump, once. The
+    gear and `landed`, not known or known otherwise, never end it (no thump, no second spool), and
+    neither does `jump` not known for up to QUANTUM_UNKNOWN_S. Not known for longer ends it
+    silently (not known never fires): the stretch counts from its first not-known snapshot to the
+    snapshot read, so a hole in the snapshots counts too, and a `jump` false read after a longer
+    stretch gives no thump. After a silent end a new spell needs `jump` known false first, so a
+    true read right after the stretch starts no second spool."""
     jump, t = inputs.jump, inputs.t
-    seated_up = inputs.gear == "RETRACTED" and inputs.landed is False
     if state.q_start is None:
-        if jump is True and seated_up:
+        if jump is False:
+            state.q_wait_false = False
+        elif jump is True and not state.q_wait_false and inputs.gear == "RETRACTED" \
+                and inputs.landed is False:
             state.q_start, state.q_unknown_since = t, None
         return None
-    if jump is True and seated_up:
-        state.q_unknown_since = None
-        return None
-    if jump is None and seated_up:
+    if jump is None:
         if state.q_unknown_since is None:
             state.q_unknown_since = t
-        if t - state.q_unknown_since <= QUANTUM_UNKNOWN_S:
-            return None
-        state.q_start = state.q_unknown_since = None
+        if t - state.q_unknown_since > QUANTUM_UNKNOWN_S:
+            _quantum_silent_end(state, jump)
         return None
-    start, state.q_start, state.q_unknown_since = state.q_start, None, None
+    if state.q_unknown_since is not None and t - state.q_unknown_since > QUANTUM_UNKNOWN_S:
+        _quantum_silent_end(state, jump)       # a longer stretch read only now (a hole)
+        return None
+    state.q_unknown_since = None
+    if jump is True:
+        return None
+    start, state.q_start = state.q_start, None
     if t - start < QUANTUM_EXIT_AFTER_S:
         return None
-    return _event("quantum", "square", "x", EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS, None,
+    return _event("quantum", "square", "x", EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS, EXIT_GAP_MS,
                   "quantum exit")
 
 

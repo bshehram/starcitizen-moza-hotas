@@ -18,13 +18,14 @@
    (R18), the cap and the per-axis stacking (R2, R5, section 13.5), the refresh of continuous
    effects every REFRESH_S with MAX_LIFE_MS, and the budget of MAX_CMDS_PER_S calls in any second
    (R13);
-5. a base call that raises ends the tick's sends, `stop_all` is tried once, and the tick counts one
-   fault and answers `waiting`, why `base` (G6); FAULT_LATCH ticks in a row with a fault latch
-   `fault`, left by a new Governor (a restart) or by the switch seen off (R12). Nothing raises out
-   of `tick`. One exception: a `Refused` whose exception carries `not_a_fault = True`
-   (`moza.SpringUnconfirmed` until the spring's bench step has passed, plan 13.7) is a skipped
-   command, not a fault: nothing latches, nothing is stopped, and that slot and kind are not sent
-   again by this Governor (`_not_a_fault`);
+5. a base call that raises ends the tick's sends, `stop_all` is tried once (when it raises too,
+   the records are kept as live, F-0, so the next good tick plans with them), and the tick
+   counts one fault and answers `waiting`, why `base` (G6); FAULT_LATCH ticks in a row with a
+   fault latch `fault`, left by a new Governor (a restart) or by the switch seen off (R12).
+   Nothing raises out of `tick`. One exception: a `Refused` whose exception carries
+   `not_a_fault = True` (`moza.SpringUnconfirmed` until the spring's bench step has passed, plan
+   13.7) is a skipped command, not a fault: nothing latches, nothing is stopped, and that slot
+   and kind are not sent again by this Governor (`_not_a_fault`);
 6. an internal error (G1): an effect raised, `flags.error` is set (the service's own code raised
    before the governor was called, the model say), or the governor itself raised (the last catch,
    whose `gate` then has its five keys, each None). That tick is `ready`, why `internal error`,
@@ -57,9 +58,10 @@ or the lower cap a Governor was made with) is shared in this order, each tick:
 4. Beds (rank 2) share what is then left by one factor.
 5. A cadence or a bed that gets less than MIN_LIVE_PCT is not sent, and stopped when live. Stops
    and sends that lower a live size go first, so the sum live on an axis never passes the cap
-   between two sends either. On the tick a one-shot's record ends, every continuous effect and the
-   spring of its axis are due at once. Over the call budget only the one-shots are sent, fitted
-   beside everything live.
+   between two sends either. A one-shot's record ends one tick (TICK_S) after its dated end,
+   since the base starts each effect a little after the tick's clock read (S-1); on the tick it
+   ends, every continuous effect and the spring of its axis are due at once. Over the call
+   budget only the one-shots are sent, fitted beside everything live.
 
 A slot may carry another effect than before (section 13.16, RW10): the tunnel's bed on thrust's
 slot 9, the ground-rush alarm on gunfire's slot 12, the cues on slot 24 on either axis. The record
@@ -121,6 +123,16 @@ def _rank(cmd):
     if isinstance(rank, int) and not isinstance(rank, bool) and rank in (0, 1, 2):
         return rank
     return 2 if cmd.continuous else 0
+
+
+def _gone(rec, now):
+    """Whether a record no longer holds its room: a continuous one at its end; a one-shot one tick
+    (limits.TICK_S) after its dated end, not at it (S-1, the lead's ruling on review EV, Dec 13
+    about 7:45 PM). The end is dated from the tick's clock read before the call, and the base
+    starts each effect a little later, so it may still play the one-shot for a few ms past it."""
+    if rec.continuous:
+        return rec.end <= now
+    return rec.end + limits.TICK_S <= now + EPS
 
 
 def _fit(size, room):
@@ -378,8 +390,8 @@ class Governor:
         # Records that ended go first, and a spring with no live record starts again from
         # coefficient 0 (R18): never sent, stopped, or lapsed after its refreshes were skipped.
         # An axis where a one-shot's record ended has everything due at once (13.5 rule 4).
-        ended = {r.axis for r in self._live.values() if r.end <= now and not r.continuous}
-        for slot in [s for s, r in self._live.items() if r.end <= now]:
+        ended = {r.axis for r in self._live.values() if _gone(r, now) and not r.continuous}
+        for slot in [s for s, r in self._live.items() if _gone(r, now)]:
             del self._live[slot]
         for slot in [s for s in self._coef if s not in self._live]:
             del self._coef[slot]
@@ -575,19 +587,22 @@ class Governor:
         return True
 
     def _stop_all(self, now):
-        """Once on every way out of `active`; whether or not it works, every record is dropped,
-        so nothing is refreshed and the base ends each effect by its duration."""
+        """Once on every way out of `active`. When it works every record is dropped. When it
+        raises (F-0, the lead's ruling on review EV, Dec 13 about 7:45 PM) the records are kept as
+        live, since the base may still play what they name: the next good tick plans with them
+        until each ends, and nothing is refreshed while the state is not `active`, so the base
+        still ends each effect by its duration."""
         self._log["stop_all"] = True
         self._was_active = False
-        self._live.clear()
-        self._coef.clear()
-        self._spring.clear()
         self._calls.append(now)
         try:
             self.base.stop_all()
         except Exception as exc:
             self._fault(exc)
             return False
+        self._live.clear()
+        self._coef.clear()
+        self._spring.clear()
         self._log["ok"] += 1
         return True
 

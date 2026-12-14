@@ -686,7 +686,8 @@ class NewTrace(Base):
         steps(h, 2.0)
         calls = [c.t for c in h.fake.made("torque")]
         self.assertGreater(len(calls), 5)
-        self.assertTrue(all(b - a >= service.TORQUE_S - 1e-9 for a, b in zip(calls, calls[1:])))
+        # F-H: the plan's 0.2 s (R60), not service.TORQUE_S itself, which a change could lower.
+        self.assertTrue(all(b - a >= 0.2 - 1e-9 for a, b in zip(calls, calls[1:])))
         write_settings(h, {"schema": 1, "enabled": False})       # off: no read, no stick line
         steps(h, 2.1)
         self.assertEqual(h.svc.state, "off")
