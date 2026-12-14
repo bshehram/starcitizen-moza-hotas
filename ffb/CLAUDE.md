@@ -43,8 +43,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 - **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
   hold (`hold.py`) before MOZA's DLL loads and gives it back after the SDK's end. The probe and
   `python tools/cockpit_preset.py check --base` are readers, take no hold, and work beside the
-  service (plan §13.18). **Reviewed (T748, Dec 13, 8:51 PM): passed;** its fix round is on `main` (a reader's `sdk` refuses `command()` too). A reader beside a sender that is PLAYING force is not yet shown to leave its effects alone (plan §13.18, the lead's ruling on T748's F4): no probe or `check --base` during a flight with force until it is. HOLD-B (the bench's `second` step proving the
-  hold) and the lead's K3c are still to come.
+  service (plan §13.18). **Reviewed (T748, Dec 13, 8:51 PM): passed;** its fix round is on `main` (a reader's `sdk` refuses `command()` too). A reader beside a sender that is PLAYING force leaves its effects alone: the bench step `reader` (J6, T762) on the base, Dec 13, 10:43 PM, three opens and closes beside a 50 ms sine, longest gap 62.1 ms (100 allowed), amplitude 0.92 to 1.15 of the lead-in [seen, one run]; so the probe and `check --base` may run during a flight with force. HOLD-B (14c5fcd) and K3c (9:04 PM) are done.
 - **The logon task `scffb`** was installed at 6:01 PM on Dec 13 by the lead, on the user's OK
   `[told]`. Read at 8:43 PM `[seen]`: `python ffb/scffb.py status` printed "scffb: no service is
   running" (exit 0, expected: the service was stopped); `schtasks /query /tn scffb` listed `scffb`,
@@ -160,7 +159,7 @@ personal is written in any of them.
    `python ffb/scffb.py flight`, then the tuning rounds of §13.9 for every effect.
 2. **`stiffness` skipped** until the spring's unit is known (`SPRING_CONFIRMED`, R82, the user's
    question).
-3. **The hold:** reviewed (T748), passed and fixed; HOLD-B and K3c to come; whether a reader's close beside a playing sender cuts its effects (T748's F4) is not shown.
+3. **The hold:** reviewed (T748), passed and fixed; HOLD-B and K3c done; a reader beside a playing sender shown harmless by `reader` (J6) on the base, one run (10:43 PM).
 4. **E7c:** `flight.py` judges the thirteen of §13.16 (T751), and the bench's `periodic`, `bursts`
    and `effects` lists hold them (T754). Left: K5 and K6 on the rig, after tuning round 0 (T755).
 5. **`install` reads nothing back after `/Create`** and has no fallback when the scheduler refuses
