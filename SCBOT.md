@@ -168,6 +168,11 @@ at `LIVE\user\client\0\controls\mappings`.
   build our own.
 - **Subagents: four roles, each on one model, all at xhigh** (my split of 2026-12-04; *Which
   model* above, the roles in *Running a crew*). Choose per task, by what the task needs.
+- **Look deeper by default** (my word of 2026-12-14). When I raise an idea, or one comes up, that
+  could do a job better or spare me a step, don't settle it from a quick read or talk it down to
+  save tokens: an Architect looks into it properly, and you bring me what it found. The lean
+  routine's thrift is about review rounds and small changes, not about this. (Seen: a session
+  answered my question about the AB6's boot self-test from one look at a parameter list.)
 - **The repo is public; memory is not.** Account details, the game plan link, and PC details
   beyond what the bindings need (the rig and its USB wiring are already in `CLAUDE.md`) stay in
   memory. Keep my name, email and machine details out of web requests as well.
