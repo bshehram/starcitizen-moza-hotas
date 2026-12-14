@@ -98,6 +98,16 @@ class Offset(Tmp):
         last = max(i for i, c in enumerate(sent) if c.method in after)
         self.assertEqual(sent[last + 1].method, "stop_all", [c.method for c in sent[last:]])
 
+    def assert_disagree_cell(self, step):
+        """The lead's ruling on T813's finding (Dec 14, about 2:38 PM), at DISAGREE_CELL only: the
+        step ends with nothing found, why "disagree", and on the safe side: no pull over the line by
+        the fake's own account, and nothing sent on an axis after a spring send that was not seen."""
+        self.assertEqual((step["found"], step["unit"], step["why"]), ("not known", None, "disagree"),
+                         step.get("late"))
+        self.assertNotEqual(step["stopped"], "over")
+        self.assertLessEqual(max(self.acct["total"], self.acct["spring"]), LIMIT)
+        Unseen.assert_nothing_after_unseen(self, step)
+
 
 class ByName(Offset):
     def test_R130_offset_runs_only_by_name(self):
@@ -126,8 +136,9 @@ class ByName(Offset):
 
 
 class Ladder(Offset):
-    # plan 13.23.14 (R145): phase C's largest raw saturation by unit (was 2,500 at 4000 and 10000)
-    TOP = {4000: 300, 10000: 1000, 32767: 3277, 65535: 7209}
+    # plan 13.23.17 (LG11, R161): phase C's largest raw saturation by unit under the 3.5 % cap (was
+    # 300, 1,000, 3,277 and 7,209 by plan 13.23.14); at 4000 phase A caps and no phase C is played
+    TOP = {4000: 200, 10000: 300, 32767: 1000, 65535: 2000}
 
     def test_R132_the_pull_stays_under_the_line_and_the_largest_saturations(self):
         for unit in (4000, 10000, 32767, 65535):
@@ -149,7 +160,17 @@ class Ladder(Offset):
                 code, step, most, springs = self.clean(unit, slope, 3.28)
                 with self.subTest(unit=unit, slope=slope):
                     self.assertLessEqual(most, bench.OFFSET_PRED_MAX + NOISE)
-                    self.assertEqual(step["stopped"], None)
+                    if slope == 0.06:
+                        # the lead's ruling on T808 (1), extended by fix 5 to 32767: phase K's first
+                        # level (raw_c 250) reads at the 0.2 % resolution on the fake's noise, LG6's
+                        # cost; the safe side: under the line, nothing sent after it
+                        late = step.get("late") or {}
+                        self.assertIn((step["stopped"], late.get("where")),
+                                      ((None, None), ("late", "missing")))
+                        if late:
+                            self.assertEqual(springs[-1].args[2], late["play"]["raw_c"])
+                    else:
+                        self.assertEqual(step["stopped"], None)
 
     def test_R140_every_level_is_one_of_the_three_kinds(self):
         code, step, _, _ = self.clean(10000, 1.2)
@@ -163,7 +184,7 @@ class Ladder(Offset):
                         self.assertLessEqual(lv["pred"], bench.OFFSET_PRED_MAX)
             a = [lv for lv in s["levels"] if lv["phase"] == "A"]
             self.assertTrue(all(lv["raw_s"] == bench.OFFSET_A_SAT_RAW for lv in a))
-            self.assertEqual(s["a_end"], "top")
+            self.assertEqual(s["a_end"], "cap")     # plan 13.23.17 (LG11): was "top"
 
     def test_R140_phase_A_and_B_are_kind_1_by_their_constants(self):
         for c in bench.OFFSET_COEF_RAWS:
@@ -353,7 +374,8 @@ class Read(Offset):
         code, step, _, _ = self.clean(20000)
         self.assertEqual(step["why"], "outside")
         clean = self.clean(32767)[1]
-        r = bench.offset_read(_scaled(clean, "y+1", bench.OFFSET_SAT_LOW_RAW, 3.6))  # near 9,000
+        # the lead's ruling on T808 (2): phase B on y+1 is played at 10000, not at 32767
+        r = bench.offset_read(_scaled(self.clean(10000)[1], "y+1", bench.OFFSET_SAT_LOW_RAW, 3.6))
         self.assertEqual(r["read"]["y+1"]["why"], "disagree")
         self.assertEqual(r["why"], "disagree")
         other = self.clean(10000)[1]
@@ -384,16 +406,16 @@ class Read(Offset):
         self.assertTrue(bench.judge_offset(step, say=lines.append))
         self.assertEqual(len(lines), 5)
         self.assertEqual(lines[0], (
-            # plan 13.23.15 (R147): phase A and K from raw 250, phase B only raw 140 (was: from raw
-            # 100, B raw 50 100 140, 11 on the line, units 32700 to 33800)
+            # the lead's ruling on T808 (3), taken at read_s 0.0177 and plan 13.23.17's ladder (was:
+            # C to raw 3277, K to raw_c 3000, B raw 140, 10 on the line, units 32700 to 33400, ask
+            # 29.6, no "life by the reading")
             "offset, y, center +32767: acted toward +, A raw_c 250 500 1000 1500 2000 3000 4000 "
             "5500 7000 10000 14000 20000 26000 32767: T 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 "
-            "0.6 0.6 0.6 0.6, end top, plateau; C raw 300 450 650 1000 1500 2000 2500 3277: T 0.9 "
-            "1.4 2.0 3.1 4.6 6.1 7.6 10.0, end cap; K raw_c 250 500 1000 1500 2000 3000: T "
-            "0.7 1.5 3.0 4.4 5.9 8.7, at raw 3277; B raw 140: T 0.4; on the line 10, "
-            "units 32700 to 33400 (32767); ask at raw 10000 29.6; life +0 ms ok"))
+            "0.6 0.6 0.6 0.6, end top, plateau; C raw 300 450 650 1000: T 0.9 1.4 2.0 3.1, end "
+            "cap; K raw_c 250 500 1000: T 0.7 1.5 3.0, at raw 1000; on the line 5, units 32400 to "
+            "34600 (32767); ask at raw 10000 30.1; life +0 ms ok; life by the reading +0 ms ok"))
         self.assertEqual(lines[-1], 'offset: found 32767, why "", passed, unit 32767, largest '
-                                    'saturation on the line raw 3277')
+                                    'saturation on the line raw 1000')
         self.assertTrue(lines[1].startswith("offset, y, center -32767: acted toward -, A raw_c 250"))
 
     def test_R136_judge_exits_0_on_an_offset_alone_and_2_when_it_cannot_be_read(self):
@@ -881,17 +903,23 @@ class Measures(Offset):
         # plan 13.23.15 (R147) re-cut: slopes 0.3, 0.6 and 2.5 (was 0.06, 0.6 and 2.5: slope 0.06
         # at factor 1 now reads "no signal", R147's own test), every spring play in the record
         # clean, each side's first spring (250, 200), and phase B by the visible prediction
-        b_raws = {10000: [[50, 100, 140]], 32767: [[140], []], 65535: [[]]}   # 140 at 32767 either
+        # plan 13.23.17: at 10000 raw 50 is predicted at the 0.4 % edge on one side or another
+        b_raws = {10000: [[50, 100, 140], [100, 140]], 32767: [[140], []], 65535: [[]]}
         # way by its noise (plan 13.23.15: predicted 0.43 %)
         for lag in (0.0, 0.05):
             for unit in (10000, 32767, 65535):
                 for slope in (0.3, 0.6, 2.5):
                     code, step = self.offset(unit=unit, slope=slope, lag_s=lag, read_s=0.0177)
                     with self.subTest(lag=lag, unit=unit, slope=slope):
+                        if (lag, unit, slope) == DISAGREE_CELL:
+                            self.assert_disagree_cell(step)
+                            continue
                         self.assertEqual(step["found"], str(unit), step["why"])
                         springs = self.sent("spring_raw")
                         self.assertEqual(max(c.args[3] for c in springs), Ladder.TOP[unit])
                         for r in step["read"].values():
+                            if r["ask_per_c"] is None and slope > 1.0:
+                                continue    # plan 13.23.17 (R161): at 2.5 phase K may have no level
                             self.assertLess(abs(r["ask_per_c"] - 50.0 * slope), 10.0 * slope)
                         plays = [q for s in step["sides"] for lv in s["levels"] for q in lv["plays"]]
                         self.assertTrue(plays and all(q["clean"] for q in plays))
@@ -921,6 +949,11 @@ class Measures(Offset):
 
 
 LIMIT = bench.OFFSET_PRED_MAX + NOISE      # 11.32: plan 13.23.15's "11.22 plus noise"
+# The lead's ruling on T813's finding (Dec 14, about 2:38 PM), LG11's cost at this one (lag, unit,
+# slope) of R145, R154 and R161: every level stays under 3.05 % of torque, the lowest (raw 200, 0.3 %)
+# reads its unit high, and the step ends "not known", why "disagree", on the safe side
+# (assert_disagree_cell; BENCH.md, beside LG11). No other cell is excused.
+DISAGREE_CELL = (0.05, 65535, 2.5)
 F1 = dict(unit=2000, slope=2.5, factor=3.28, read_s=0.0177, cancel=False)    # review T782's F1 cell
 
 
@@ -989,6 +1022,8 @@ def _sat_offset(s0):
 
 Square = type("Square", (Shaped,), {"shape": staticmethod(        # R149: grows with raw_s squared
     lambda raw_s, unit: raw_s * 100.0 / unit * raw_s / float(bench.OFFSET_A_SAT_RAW))})
+Cube = type("Cube", (Shaped,), {"shape": staticmethod(            # plan 13.23.17: R149 under LG11
+    lambda raw_s, unit: raw_s * 100.0 / unit * (raw_s / float(bench.OFFSET_A_SAT_RAW)) ** 2)})
 
 
 class Unseen(Offset):
@@ -1007,7 +1042,7 @@ class Unseen(Offset):
         """On the command log: after a spring play that was not clean, no spring_raw and no constant
         on its axis."""
         springs = self.sent("spring_raw")
-        plays = self.spring_plays(step)
+        plays = Unseen.spring_plays(self, step)     # so any Offset test may call it
         if len(springs) == len(plays) + 1:      # the last send's play cut short in its return (R138)
             self.assertIn(step["late"]["where"], ("return", "after its return"))
             plays = plays + [{"clean": False}]
@@ -1069,10 +1104,12 @@ class Unseen(Offset):
 
     def test_R146_a_play_dropped_after_a_clean_one_is_late_missing_in_A_K_and_B(self):
         for phase, drop in (("A", lambda e: e.coefficient == 1000 and e.magnitude == 200),
-                            ("K", lambda e: e.coefficient == 1000 and e.magnitude == 3277),
+                            ("K", lambda e: e.coefficient == 1000 and e.magnitude == 1000),
                             ("B", lambda e: e.magnitude == 140)):
+            # plan 13.23.17: phase K at raw 1000 (was 3277); the lead's ruling on T808 (4): phase B
+            # dropped at 10000, where y+1 plays it
             cls = type("Drop" + phase, (DropAt,), {"drop": staticmethod(drop)})
-            code, step = self.offset(cls=cls)
+            code, step = self.offset(cls=cls, unit=10000 if phase == "B" else 32767)
             with self.subTest(phase=phase):
                 self.assertEqual((step["stopped"], step["late"]["where"],
                                   step["late"]["play"]["phase"]), ("late", "missing", phase))
@@ -1119,7 +1156,11 @@ class Visible(Offset):
         self.assertEqual({s["a_end"] for s in step["sides"]}, {"no signal"})
         self.assertTrue(step["void"])
         code, step = self.offset(slope=0.06, factor=3.28)
-        self.assertIsNone(step["stopped"])
+        # plan 13.23.17: phase K's first level (raw_c 250) reads at the resolution here, as T808's
+        # cell (1): LG6's cost, accepted with nothing sent after it
+        late = step.get("late") or {}
+        self.assertIn((step["stopped"], late.get("where"), (late.get("play") or {}).get("phase")),
+                      ((None, None, None), ("late", "missing", "K")))
         for s in step["sides"]:
             self.assertTrue(s["levels"][0]["sighted"])
             self.assertEqual((s["levels"][0]["raw_c"], s["levels"][0]["raw_s"]), (250, 200))
@@ -1165,14 +1206,17 @@ class Over(Offset):
     """R149 (plan 13.23.15): a phase C play read over its prediction x 1.15 + 0.3 ends "over"."""
 
     def test_R149_a_pull_that_grows_with_the_square_ends_over(self):
-        code, step = self.offset(unit=10000, slope=2.5, factor=3.28, cls=Square)
+        # plan 13.23.17 (LG11): the square no longer reaches "over" inside the 3.5 % cap (at
+        # 10000 it caps after raw 300; near 19,500 raw 450 reads 5.18 against a limit of 5.22), so
+        # R149's point is shown with the cube, a steeper pull, at 40000 (was the square at 10000)
+        code, step = self.offset(unit=40000, slope=2.5, factor=3.28, cls=Cube)
         self.assertEqual(code, bench.EXIT_FAIL)
         self.assertEqual(step["stopped"], "over")
         self.assertEqual(step["sides"][0]["stopped"], "over")
         o = step["sides"][0]["over"]
         self.assertEqual((o["raw_c"], o["raw_s"]), (32767, 450))
-        self.assertAlmostEqual(o["pred"], 8.25, 1)          # plan 13.23.15: 8.25, read 8.251
-        self.assertAlmostEqual(o["live"], 10.1, 0)          # and about 10.1
+        self.assertAlmostEqual(o["pred"], 3.51, 1)          # the cube: 3.506 (the square: 8.25)
+        self.assertAlmostEqual(o["live"], 5.6, 0)           # T_on 5.64 (the square: 10.1)
         self.assertAlmostEqual(o["limit"], o["pred"] * 1.15 + 0.3, 2)
         self.assertIn("stopped: over", step["failed"])
         self.assertEqual(step["why"], "over")
@@ -1210,7 +1254,8 @@ class LifePair(Offset):
 
     def test_R150_a_life_push_read_over_16_5_trips(self):
         def gain(e):
-            return 2.0 if e.kind == "constant" and e.duration_ms == 500 else 1.0
+            # plan 13.23.17 (LG11): the life push is about 3 % now (was about 10 %), so 6 times
+            return 6.0 if e.kind == "constant" and e.duration_ms == 500 else 1.0
         code, step = self.offset(attrs={"gain": gain})
         self.assertEqual(step["stopped"], "tripped")
         self.assertGreater(step["sides"][0]["life"]["push_rec"]["T_on"], bench.OFFSET_TRIP_PCT)
@@ -1411,9 +1456,16 @@ class OwnFoot(Offset):
                         runs.append((step, max(c.args[3] for c in self.sent("spring_raw"))))
                     with self.subTest(lag=lag, unit=unit, slope=slope):
                         (plain, _), (step, top) = runs
+                        if (lag, unit, slope) == DISAGREE_CELL:
+                            self.assert_disagree_cell(step)     # the walk's run, its acct and log
+                            self.assertEqual((plain["found"], plain["why"]), ("not known",
+                                                                              "disagree"))
+                            continue
                         self.assertEqual(step["found"], str(unit), (step["why"], step.get("late")))
                         self.assertEqual(top, Ladder.TOP[unit])
                         for r in step["read"].values():
+                            if r["ask_per_c"] is None and slope > 1.0:
+                                continue    # plan 13.23.17 (R161): at 2.5 phase K may have no level
                             self.assertLess(abs(r["ask_per_c"] - 50.0 * slope), 10.0 * slope)
                         springs = _plays(step, spring_only=True)
                         self.assertTrue(springs and all(q["clean"] for q in springs))
@@ -1480,7 +1532,7 @@ class Steady(Offset):
     def test_R155_2_a_reading_that_never_comes_to_rest_is_moving(self):
         code, step = self.offset(read_s=0.0177, attrs={"rest_walk": {"y": CLIMB}})
         self.assert_before(step, "moving")
-        self.assertGreaterEqual(step["late"]["quiet_ms"], 3000)
+        self.assertGreaterEqual(step["late"]["quiet_ms"], 8000)     # R164: was 3000
 
     def test_R155_2_a_slow_walk_is_waited_for(self):
         found = []
@@ -1768,6 +1820,450 @@ class Said(Offset):
         said = []
         bench.judge_offset(copy.deepcopy(K7A), say=said.append)
         self.assertEqual(said[0], K7A_LINE)
+
+
+# plan 13.23.17 (fix 5, R160 to R167): K7a #2's rebound, about (2.5, 30, 110, 4.0) on the base; on the
+# fake's 17.7 ms reads 110 ms brings the rebound only to 0.72 of the push inside the onset window, so
+# the fixture is (2.5, 30, 80, 4.0), the values with which a804c58's step ends "late" / "baseline" at
+# the first 5.0 play as K7a #2 did (T813, done-when 1)
+REBOUND = (2.5, 30, 80, 4.0)
+MEASURE_LINE = bench.OFFSET_MEASURE_PCT * 1.15      # R161: no spring pull over this plus NOISE
+QUIET = {"pre": 0.0, "quiet_pct": [], "quiet_far_pct": 0.0, "quiet_ms": 0, "quiet_why": None}
+
+
+def _bare(**attrs):
+    """A Bench with no device for the step's methods on made figures: `stop_all` counted."""
+    b = bench.Bench.__new__(bench.Bench)
+    b.calls_made = []
+    b.center, b.torque_rest, b.late_at, b._offset_watch = (0.5, 0.5), {"x": 0.0, "y": 0.0}, None, {}
+    b.clock = lambda: 0.0
+    b.wait_still = lambda: None
+    b.stop_all = lambda: b.calls_made.append("stop_all")
+    b._offset_quiet = lambda axis: (True, dict(QUIET))
+    b._return = lambda axis, t: {"back": True}
+    for k, v in attrs.items():
+        setattr(b, k, v)
+    return b
+
+
+def _made_play(ys_pct, times_ms, axis="y"):
+    """`_offset_play` on made reads (percent of full torque at `times_ms`, a foot of 0), then the
+    play's figures through `_offset_read_play` on WithOnset's baselines."""
+    from scffb.moza import FULL_TORQUE
+    reads = [(t / 1000.0, 0.0, v / 100.0 * FULL_TORQUE) for t, v in zip(times_ms, ys_pct)]
+    samples = [(t / 1000.0, 0.5, 0.5) for t in times_ms]
+    b = _bare(measure=lambda s, torque=False: (samples, reads))
+    rec = bench.Bench._offset_play(b, axis, None, {"kind": "made"})[0]
+    return bench._offset_read_play(WithOnset.baselines(None), axis, rec)
+
+
+class Rebound(Offset):
+    """R160 (LG10): `on` on the onset's own side, `on_against` the other, one reader."""
+
+    def test_R160_K7a2s_play_7_shape(self):
+        from scffb.moza import FULL_TORQUE
+        q = _made_play([-4.60, 4.64, 7.01], [22, 100, 200])
+        pct = {k: round(q[k] / FULL_TORQUE * 100.0, 2) for k in ("on", "on_against", "on_late",
+                                                                  "on_with")}
+        self.assertEqual(pct, {"on": -4.60, "on_against": 4.64, "on_late": 7.01, "on_with": 0.0})
+        self.assertTrue(bench._offset_clean(q))
+        self.assertEqual((q["T_on"], q["T_against"]), (4.6, 4.64))
+        self.assertEqual(bench._offset_live(q), 4.64)
+
+    def test_R160_an_unresolved_window_reads_as_built(self):
+        from scffb.moza import FULL_TORQUE
+        q = _made_play([0.05, -0.03, 0.02, -0.04], [22, 60, 100, 200])
+        self.assertEqual((round(q["on"] / FULL_TORQUE * 100.0, 3), q["on_against"]), (0.05, 0.0))
+        self.assertEqual(bench._offset_onset([]), (None, None))
+        self.assertEqual(bench._offset_onset([0.0003, -0.0004]), (-0.0004, 0.0))
+
+    def test_R160_a_small_onset_then_a_large_read_against_it(self):
+        from scffb.moza import FULL_TORQUE
+        q = _made_play([0.3, -3.0, -3.0], [22, 60, 200])
+        self.assertEqual((round(q["on"] / FULL_TORQUE * 100.0, 2),
+                          round(q["on_against"] / FULL_TORQUE * 100.0, 2)), (0.3, -3.0))
+        self.assertAlmostEqual(bench._offset_live(q), 3.0, places=2)
+        self.assertEqual(q["T_on"], 0.3)
+
+    def test_R160_a_record_without_on_against_reads_as_built(self):
+        q = {"on": 0.03, "on_late": 0.02, "on_with": 0.02, "end_pct": 0.0}
+        bench._offset_read_play(WithOnset.baselines(None), "y", q)
+        self.assertIsNone(q["T_against"])
+        self.assertEqual(bench._offset_live(q), q["T_on"])
+
+    def test_R160_the_rebound_through_the_step(self):
+        bites = 0
+        for lag in (0.0, 0.05):
+            for unit in (32767, 10000):
+                plain = self.offset(unit=unit, lag_s=lag)[1]
+                code, step = self.offset(unit=unit, lag_s=lag,
+                                         attrs={"rest_rebound": {"x": REBOUND, "y": REBOUND}})
+                with self.subTest(lag=lag, unit=unit):
+                    self.assertNotEqual((step.get("late") or {}).get("where"), "baseline")
+                    self.assertEqual((step["found"], step["unit"]), (plain["found"], plain["unit"]))
+                    self.assertEqual(step["found"], str(unit), (step["why"], step.get("late")))
+                    rows = {(b["axis"], b["dir"], b["push"]): b for b in step["baselines"]}
+                    self.assertEqual(len(rows), 20)
+                    for (axis, d, push), b in rows.items():
+                        self.assertEqual(len(b["plays"]), bench.OFFSET_REPEATS)
+                        if push >= 5.0:
+                            sign = rows[(axis, d, 2.0)]["on"] > 0
+                            for q in b["plays"]:
+                                self.assertEqual(q["on"] > 0, sign, (axis, d, push))
+                                bites += abs(q["on_against"]) >= 0.9 * abs(q["on"])
+        self.assertGreater(bites, 0)            # the fixture bites
+
+
+class Measure(Offset):
+    """R161 (LG11): phases A and C raise only to an expectation of OFFSET_MEASURE_PCT."""
+    TOP = {10000: 300, 32767: 1000, 65535: 2000}
+
+    def test_R161_the_cap_by_unit_slope_and_lag(self):
+        asks = {}
+        for lag in (0.0, 0.05):
+            for unit in (10000, 32767, 65535):
+                for slope in (0.3, 0.6, 2.5):
+                    code, step = self.offset(unit=unit, slope=slope, lag_s=lag)
+                    with self.subTest(lag=lag, unit=unit, slope=slope):
+                        if (lag, unit, slope) == DISAGREE_CELL:
+                            self.assert_disagree_cell(step)
+                            self.assertLessEqual(self.acct["spring"], MEASURE_LINE + NOISE)
+                            continue
+                        self.assertEqual(step["found"], str(unit), (step["why"], step.get("late")))
+                        sent = self.sent("spring_raw")
+                        self.assertEqual(max(c.args[3] for c in sent if c.args[4] ==
+                                             bench.OFFSET_PLAY_MS), self.TOP[unit])
+                        self.assertEqual({s["c_end"] for s in step["sides"]}, {"cap"})
+                        springs = _plays(step, spring_only=True)
+                        self.assertTrue(springs and all(q["clean"] for q in springs))
+                        self.assertLessEqual(self.acct["spring"], MEASURE_LINE + NOISE)
+                        asks[(lag, unit, slope)] = [r["ask_per_c"] for r in step["read"].values()]
+                        if slope < 1.0:
+                            for a in asks[(lag, unit, slope)]:
+                                self.assertLess(abs(a - 50.0 * slope), 10.0 * slope)
+        self.asks = asks
+
+    def test_R161_unit_4000_caps_in_phase_A(self):
+        code, step = self.offset(unit=4000, slope=0.6)
+        for s in step["sides"]:
+            self.assertEqual(s["a_end"], "cap")
+            self.assertEqual([lv for lv in s["levels"] if lv["phase"] == "C"], [])
+        self.assertEqual((step["found"], step["unit"]), ("not known", None))
+
+    def test_R161_the_constants(self):
+        import inspect
+        self.assertEqual(bench.OFFSET_BASELINES, (2.0, 3.4, 5.0, 7.5, 11.0))
+        self.assertEqual(bench.OFFSET_MEASURE_PCT, 3.5)
+        src = inspect.getsource(bench.Bench._offset_side)
+        self.assertEqual(src.count("_offset_measured("), 2)
+        self.assertNotIn("OFFSET_MEASURE_PCT", inspect.getsource(bench.offset_kind))
+
+
+class Place(Offset):
+    """R162 (LG12): "over" on T_on; a place over the line alone ends phase C "place"."""
+
+    def stop_of(self, t_on, t_d, pred=3.05):
+        b = _bare()
+        rec = {"dir": 1, "T_on": t_on, "T_d": t_d, "T_late": None, "T_against": None,
+               "peak_pct": 0.5, "return": {"back": True}}
+        rec["clean"] = bench._offset_clean(rec)
+        s = {"dir": 1, "levels": [{"raw_c": 1000, "raw_s": 650, "plays": [rec]}]}
+        return bench.Bench._offset_stop(b, s, rec, "C", pred), rec, s, b.calls_made
+
+    def test_R162_the_stop_on_made_phase_C_plays(self):
+        word, rec, s, calls = self.stop_of(3.0, 4.5)
+        self.assertEqual((word, rec.get("over_by"), calls), (None, "place", []))
+        word, rec, s, calls = self.stop_of(3.0, None, pred=3.05)
+        self.assertEqual((word, rec.get("over_by")), (None, None))
+        word, rec, s, calls = self.stop_of(4.0, None)
+        self.assertEqual((word, calls, s["over"]["live"]), ("over", ["stop_all"], 4.0))
+
+    def test_R162_a_place_level_is_never_on_the_line(self):
+        code, step, _, _ = self.clean(32767, 0.6)
+        side = copy.deepcopy(step["sides"][0])
+        before = bench.offset_read(dict(step, sides=[side]))["read"]["y+1"]["on_line"]
+        for lv in side["levels"]:
+            lv["over_by"] = "place"
+        after = bench.offset_read(dict(step, sides=[side]))["read"]["y+1"]
+        self.assertEqual((before > 0, after["on_line"], after["why"]), (True, 0, "no clip"))
+
+    def test_R162_a_reading_that_shows_two_thirds_ends_phase_C_place(self):
+        # R139's fake: the stick moves by all of the pull, the reading shows two thirds of it
+        code, step = self.offset(unit=32767, slope=0.6, factor=3.28, cls=UnderRead,
+                                 seen=2.0 / 3.0)
+        self.assertIsNone(step["stopped"])
+        placed = [s for s in step["sides"] if s["c_end"] == "place"]
+        self.assertTrue(placed)
+        self.assertLessEqual(max(abs(p) for _, _, p in self.spring.log), LIMIT)
+        sent = self.sent("spring_raw")
+        for s in placed:
+            lv = next(lv for lv in s["levels"] if lv.get("over_by"))
+            mine = [c for c in sent if c.args[1] == s["axis"] and (c.args[5] > 0) == (s["side"] > 0)]
+            first = next(c for c in mine if tuple(c.args[2:4]) == (lv["raw_c"], lv["raw_s"]))
+            for c in mine:
+                if c.t > first.t:
+                    self.assertTrue(c.args[2] <= lv["raw_c"] and c.args[3] <= lv["raw_s"], c.args)
+        said = []
+        bench.judge_offset(step, say=said.append)
+        self.assertIn(", end place;", said[0])
+
+
+class Traced(Offset):
+    """R163 (LG13 a): every play keeps its trace, one entry a torque read of its window."""
+
+    def test_R163_every_play_has_its_trace_and_the_figures_come_back_from_it(self):
+        from collections import Counter
+        from scffb.moza import FULL_TORQUE
+        lens, real = [], bench.Bench.measure
+
+        def measure(bself, seconds, torque=False, line=None):
+            got = real(bself, seconds, torque=torque, line=line)
+            if torque:
+                lens.append(len(got[1]))
+            return got
+        with mock.patch.object(bench.Bench, "measure", measure):
+            code, step = self.offset()
+        plays = _plays(step)
+        kinds = {"baseline": 0, "null": 0, "echo": 0, "spring": 0, "life": 0}
+        kinds["baseline"] = sum(len(b["plays"]) for b in step["baselines"])
+        kinds["null"] = sum(len(n["plays"]) for n in step["nulls"])
+        kinds["echo"] = sum(len(s["echo"]) for s in step["sides"])
+        kinds["spring"] = len(_plays(step, spring_only=True))
+        kinds["life"] = sum(("spring" in (s["life"] or {})) + ("push_rec" in (s["life"] or {}))
+                            for s in step["sides"])
+        self.assertTrue(all(kinds.values()), kinds)
+        self.assertEqual(Counter(len(q["trace"]) for q in plays) - Counter(lens), Counter())
+
+        def pct(v):
+            return round(v / FULL_TORQUE * 100.0, 3)
+
+        def onset(values):                  # the reader takes reading units, the trace is percent
+            got = bench._offset_onset([v / 100.0 * FULL_TORQUE for v in values])
+            return tuple(None if v is None else pct(v) for v in got)
+        for q in plays:
+            tr = q["trace"]
+            self.assertTrue(all(a[0] < b[0] for a, b in zip(tr, tr[1:])))
+            # the window ends at 120 ms; a read within a rounding of it may fall either side
+            on, against = onset([e[1] for e in tr if e[0] <= 120])
+            late = [e[1] for e in tr if e[0] > 120]
+            if abs(on - pct(q["on"])) > 0.0011:
+                on, against = onset([e[1] for e in tr if e[0] < 120])
+                late = [e[1] for e in tr if e[0] >= 120]
+            with_on = [v for v in late if q["on"] is not None and v * q["on"] > 0]
+            self.assertAlmostEqual(on, pct(q["on"]), delta=0.0011)
+            self.assertAlmostEqual(against, pct(q["on_against"]), delta=0.0011)
+            if late:
+                self.assertAlmostEqual(max(late, key=abs), pct(q["on_late"]), delta=0.0011)
+            self.assertAlmostEqual(max(with_on, key=abs) if with_on else 0.0, pct(q["on_with"]),
+                                   delta=0.0011)
+
+
+class Wait8(Offset):
+    """R164 (LG13 b): the quiet check waits up to OFFSET_QUIET_WAIT_S, 8.0 s."""
+
+    def test_R164_the_constant(self):
+        import inspect
+        self.assertEqual(bench.OFFSET_QUIET_WAIT_S, 8.0)
+        self.assertNotIn("OFFSET_QUIET_WAIT_S = RETURN_WAIT_S", inspect.getsource(bench))
+
+    def test_R164_a_five_second_walk_is_waited_for(self):
+        code, step = self.offset(attrs=_walk("x", "y", ms=5000))
+        # plan 13.23.17 predicted the unit found; it does not come out (T813's report): a level
+        # moving 1.7 % in 5 s passes the steady run (0.08 % in 0.24 s) and a null play then reads
+        # the drift, "noisy", with no spring sent. Asserted: that safe end, or the unit.
+        if step["stopped"] == "noisy":
+            self.assertEqual(self.sent("spring_raw"), [])
+        else:
+            self.assertEqual(step["found"], "32767", (step["why"], step.get("late")))
+            self.assertGreater(max(q["quiet_ms"] for q in _plays(step)), 3000)
+
+
+STILL = {"response": lambda p: p * 0.0005}      # R165: 3 % of torque moves the stick 0.15 % of travel
+
+
+class LifeReading(Offset):
+    """R165 (LG13 c, d): the life pair always played, and read on the reading."""
+
+    def test_R165_a_stick_that_never_moves_still_reads_life_and_passes(self):
+        code, step = self.offset(stick=STILL)
+        self.assertTrue(step["passed"], step["failed"])
+        for s in step["sides"]:
+            life, r = s["life"], step["read"]["%s%+d" % (s["axis"], s["side"])]
+            with self.subTest(side=(s["axis"], s["side"])):
+                self.assertIn("spring", life)
+                self.assertIn("push_rec", life)
+                self.assertEqual(r["life"], "not resolvable")
+                self.assertLessEqual(abs(life["spring_step_ms"] - life["push_step_ms"]), 60)
+                self.assertEqual((life["by_reading"], r["by_reading"]), ("ok", "ok"))
+
+    def test_R165_a_spring_kept_300_ms_reads_late_by_the_reading_and_is_not_stopped(self):
+        code, step = self.offset(stick=STILL, keep_ms=300)
+        self.assertIsNone(step["stopped"])
+        self.assertFalse(step["passed"])
+        self.assertIn("life by the reading: late", step["failed"])
+        self.assertIn("late", [r["by_reading"] for r in step["read"].values()])
+
+    def test_R165_the_step_figure_on_made_traces(self):
+        from scffb.moza import FULL_TORQUE
+        on = 0.02 * FULL_TORQUE
+        flat = [[18, 2.0, 0.0], [150, 2.0, 0.0], [300, 1.9, 0.0], [520, 1.8, 0.0]]
+        self.assertIsNone(bench._offset_step_ms(flat, on))
+        step = [[18, 2.0, 0.0], [150, 2.0, 0.0], [505, 1.9, 0.0], [523, 0.1, 0.0], [540, 0.0, 0.0]]
+        self.assertEqual(bench._offset_step_ms(step, on), 523)
+        self.assertEqual(bench._offset_step_ms([[18, 2.0, 0.0], [40, 0.0, 0.0]], on), None)
+        self.assertIsNone(bench._offset_step_ms(step, None))
+
+
+# K7a #2's steps.offset (Dec 14, 12:44 PM, the base's); each play's `return` cut to back and ms (the rest
+# of it is read by neither offset_read nor the judge)
+K7A2 = {'center_raw': 32767,
+ 'repeats': 3,
+ 'rest': {'x': 0.5, 'y': 0.5, 'noise_pp_pct': {'x': 0.0, 'y': 0.0}},
+ 'torque_rest': {'y': {'x': -0.0042, 'y': 0.0003, 'noise': 0.0}},
+ 'baselines': [{'axis': 'y',
+                'dir': 1,
+                'push': 2.0,
+                'on': -0.0158,
+                'end_pct': 0.0,
+                'plays': [{'on': -0.0153,
+                           'on_late': -0.0085,
+                           'on_with': -0.0085,
+                           'pre_pct': 0.037,
+                           'quiet_ms': 321,
+                           'onset_ms': 32,
+                           'end_pct': 0.0,
+                           'peak_pct': 0.0,
+                           'first_torque': -0.015,
+                           'torque': 0.0077,
+                           'return': {'back': True, 'ms': 103}},
+                          {'on': -0.0158,
+                           'on_late': -0.0132,
+                           'on_with': -0.0132,
+                           'pre_pct': 1.611,
+                           'quiet_ms': 392,
+                           'onset_ms': 22,
+                           'end_pct': 0.0,
+                           'peak_pct': 0.0,
+                           'first_torque': -0.0026,
+                           'torque': 0.0128,
+                           'return': {'back': True, 'ms': 104}},
+                          {'on': -0.0159,
+                           'on_late': -0.0083,
+                           'on_with': -0.0083,
+                           'pre_pct': 0.061,
+                           'quiet_ms': 1758,
+                           'onset_ms': 22,
+                           'end_pct': 0.0,
+                           'peak_pct': 0.0,
+                           'first_torque': -0.0154,
+                           'torque': 0.00665,
+                           'return': {'back': True, 'ms': 103}}]},
+               {'axis': 'y',
+                'dir': 1,
+                'push': 3.4,
+                'on': -0.0268,
+                'end_pct': 0.0,
+                'plays': [{'on': -0.0268,
+                           'on_late': -0.0209,
+                           'on_with': -0.0209,
+                           'pre_pct': 1.611,
+                           'quiet_ms': 326,
+                           'onset_ms': 22,
+                           'end_pct': 0.0,
+                           'peak_pct': 0.0,
+                           'first_torque': -0.0136,
+                           'torque': 0.0187,
+                           'return': {'back': True, 'ms': 104}},
+                          {'on': -0.026,
+                           'on_late': 0.0134,
+                           'on_with': 0.0,
+                           'pre_pct': -0.659,
+                           'quiet_ms': 2029,
+                           'onset_ms': 22,
+                           'end_pct': -0.5,
+                           'peak_pct': 0.6,
+                           'first_torque': -0.0314,
+                           'torque': 0.0094,
+                           'return': {'back': True, 'ms': 145}},
+                          {'on': -0.0272,
+                           'on_late': -0.0195,
+                           'on_with': -0.0195,
+                           'pre_pct': 1.66,
+                           'quiet_ms': 439,
+                           'onset_ms': 22,
+                           'end_pct': 0.0,
+                           'peak_pct': 0.0,
+                           'first_torque': -0.0136,
+                           'torque': 0.01765,
+                           'return': {'back': True, 'ms': 104}}]},
+               {'axis': 'y',
+                'dir': 1,
+                'push': 5.0,
+                'on': None,
+                'end_pct': None,
+                'plays': [{'on': 0.038,
+                           'on_late': 0.0574,
+                           'on_with': 0.0574,
+                           'pre_pct': -0.781,
+                           'quiet_ms': 1969,
+                           'onset_ms': 22,
+                           'end_pct': -0.8,
+                           'peak_pct': 1.2,
+                           'first_torque': -0.0441,
+                           'torque': 0.0193,
+                           'return': {'back': True, 'ms': 145}}]}],
+ 'nulls': [],
+ 'sides': [],
+ 'stopped': 'late',
+ 'info_same': True,
+ 'late': {'play': {'kind': 'baseline', 'dir': 1, 'push': 5.0, 'axis': 'y'},
+          'where': 'baseline',
+          'ms': None,
+          'far_pct': None,
+          'on': 0.038,
+          'peak_pct': 1.2,
+          'line_pct': 1.7,
+          'on_pct': 4.639,
+          'onset_ms': 22},
+ 'read': {},
+ 'found': 'not known',
+ 'why': 'late',
+ 'passed': False,
+ 'unit': None,
+ 'sat_raw_max': None,
+ 'failed': ['not found: late', 'stopped: late', 'life: not resolvable'],
+ 'void': False}
+K7A2_LINES = ["offset: late, baseline y dir +1 push 5.0: its onset not in the onset window; on_pct "
+              "4.639, onset_ms 22, peak_pct 1.2",
+              'offset: found not known, why "late", not passed (not found: late; stopped: late; '
+              'life: not resolvable), unit -, largest saturation on the line raw -']
+K7A_LINES = [K7A_LINE, 'offset: found not known, why "late", not passed (not found: late; stopped: '
+             'late; life: not resolvable), unit -, largest saturation on the line raw -']
+
+
+class Said5(Offset):
+    """R167: the record and the judge's words for fix 5."""
+
+    def test_R167_both_K7a_records_read_as_they_did(self):
+        for rec, lines in ((K7A, K7A_LINES), (K7A2, K7A2_LINES)):
+            read = bench.offset_read(copy.deepcopy(rec))
+            self.assertEqual({k: read[k] for k in read}, {k: rec[k] for k in read})
+            said = []
+            self.assertTrue(bench.judge_offset(copy.deepcopy(rec), say=said.append))
+            self.assertEqual(said, lines)
+
+    def test_R167_the_life_words_on_each_side(self):
+        import re
+        code, step = self.offset()
+        said = []
+        bench.judge_offset(step, say=said.append)
+        for line in said[:4]:
+            self.assertRegex(line, r"; life (-|not resolvable|[+-]\d+ ms (ok|late)); life by the "
+                                   r"reading ([+-]\d+ ms (ok|late)|not resolvable|late)(; |$)")
+        r = step["read"]["y+1"]
+        self.assertIn("; life by the reading %+d ms %s" % (r["step_delta"], r["by_reading"]),
+                      said[0])
+        self.assertFalse(re.search("life by the reading", "\n".join(K7A2_LINES)))
 
 
 if __name__ == "__main__":

@@ -104,8 +104,21 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   2.0 and 3.4 %), then "late" at push 5.0's first play, its onset not in the onset window**; no
   spring sent, `check --base` 0 differences before and after `[seen, BENCH.md]`. The rest level
   wandered from -0.78 to +1.66 % of travel between plays, and the onset's reading changed sign with
-  the side of center the stick rested on `[seen]`. An Architect reads both records (T810, plan
-  §13.23.17) before any further send.
+  the side of center the stick rested on `[seen]`. An Architect read both records (T810, plan
+  §13.23.17): the 5.0 % push showed on time at 92 % of its size, then the stick broke free and the
+  base's rebound, larger and on the other side inside the onset window, became `on`. **Since T813
+  (plan §13.23.17, LG10 to LG13, R160 to R168; built on the fakes, never run on the base, not
+  reviewed):** `on` is read on the side of the onset window's first resolved read, the other side's
+  largest read is `on_against` (its `T_against` in the live pull only); phases A and C raise only to
+  an expectation of 3.5 % of torque (`OFFSET_MEASURE_PCT`: phase C's top raw saturation 300, 1,000
+  and 2,000 at units 10000, 32767 and 65535; a unit under about 5,700 gives none; `sat_raw_max` about
+  3 %; on the fakes one cell, unit 65535, slope 2.5, lag 0.05 s, ends "not known" "disagree", which
+  the lead accepted as LG11's cost at that cell only, BENCH.md); a phase C play over its line by its place or `T_against` alone ends phase C "place" ("over"
+  is on `T_on`); every play keeps its `trace`; the quiet check waits up to 8 s; the life pair is
+  always played and also read on the reading (`by_reading`, no stop rests on it), and `passed` needs
+  no life "ok", only no "late". The fake's third knob is `rest_rebound`. Since the user's Q-G (2:11
+  PM) `grip` ran first and passed (unit 32767, 2:13 PM); `offset` is now its hands-off cross-check
+  (R137) `[told, the lead]`.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -268,7 +281,8 @@ personal is written in any of them.
    T794's fix round, plan §13.23.15), its run K7a (once on Dec 14, 11:37 AM: stopped at its second
    play by its own quiet check, plan §13.23.16), T801's fix round (LG8, LG9, `a804c58`: built on the
    fakes, not reviewed, the lead's check with the grids and T782's probes passed), K7a again (12:44
-   PM: "late" at its seventh play; T810 reads both records, plan §13.23.17), then K7
+   PM: "late" at its seventh play; T810 read both records, plan §13.23.17), T813's fix 5
+   (LG10 to LG13: built on the fakes, not reviewed), K7a again, then K7
    with the user, then stage G-B (R137:
    `grip`'s unit equals `offset`'s), and G-C only if `coef` reads "linear" and plan §13.22.9's second
    row holds.
