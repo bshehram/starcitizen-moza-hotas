@@ -87,8 +87,11 @@ with the base's settings as `info()` reads them.
 - **Every push starts with the stick still:** within 1 % of travel of the rest center and moved
   less than 0.2 % in the last 100 ms, waited for up to 3 s (`RETURN_WAIT_S`, plan 4.8 X3).
 - **The per-axis sum** (plan 4.5 U6): the bench's own live commands on one axis never add up to more
-  than the cap, magnitudes and saturations together (a saturation counts as its raw value / 100, plan
-  4.7 W4); a send that would is a stop.
+  than the cap, magnitudes and saturations together (plan 4.7 W4). A spring or damper sent in
+  percents counts its saturation's percent, a true share of torque since stage G-B's measured unit
+  of 32767 (raw / 327.67); a raw damper (`damper_raw`) counts its raw saturation / 100, its percent
+  in the counted unit of 10000; a raw spring (`spring_raw`) counts limits.SPRING_CAP_PCT whatever
+  its raws (R123). A send that would go over is a stop.
 - **The bench's own stop:** the stick more than 30 % of travel from its resting center, or no new
   HID report for 200 ms: `stop_all`, close, write what it has, exit 1.
 - **`kill` and `second`** never load the SDK in the process that measures, and take no hold there:
@@ -1259,7 +1262,8 @@ class SimStick:
 
     def _spring_pct(self, spring):
         """(coefficient %, saturation %) of a live spring: a raw one's in the percents of
-        moza.FULL_SCALE (raw 10,000 is 100 %), its coefficient cut at `coef_top`."""
+        moza.FULL_SCALE, read at use (a coefficient's raw 10,000 is 100 %, and since stage G-B a
+        saturation's raw 32,767), its coefficient cut at `coef_top`."""
         from .moza import FULL_SCALE
         if spring.kind != "spring_raw":
             return spring.coefficient, spring.magnitude
@@ -2565,9 +2569,11 @@ class Bench:
 
     def spring_run(self, axis, pct, coefficient=None, saturation=None, raw=False):
         """One run: the stick still, the spring (500 ms), the push of `pct` 100 ms later for
-        300 ms, then the push's return (plan 4.10 Z3, Z7; the push and the saturation in percent of
-        full torque, 4.11 C8). With `raw` (the `coef` step, plan 13.22.8) the spring's coefficient
-        and saturation are raw values, sent through the bench's raw path."""
+        300 ms, then the push's return (plan 4.10 Z3, Z7; the push in percent of full torque, 4.11
+        C8). With `raw` the spring's coefficient and saturation are raw values, sent through the
+        bench's raw path (`spring_raw`): the `spring` step's fixed raws since stage G-B
+        (SPRING_COEFFICIENT_RAW, SPRING_SATURATION_RAWS) and the `coef` step's (plan 13.22.8).
+        Without it they are percents of full torque (`spring`), which no step sends since G-B."""
         push = push_size(pct)
         if coefficient is not None:
             self.wait_still()
@@ -5320,7 +5326,9 @@ CUE_STACK_AT = 1.2              # the stack's master_mode cue (to SCM) over boos
 
 def effects_spring():
     """The stiffness spring's saturation in the step (plan 13.4 #13): limits.SPRING_CAP_PCT (25.0),
-    read at use, x master EFFECTS_MASTER % (2.5: raw 250 at a unit of 10000)."""
+    read at use, x master EFFECTS_MASTER % (2.5 %: raw 819 at moza.FULL_SCALE["saturation"]'s
+    measured 32767 since stage G-B, raw 250 at the counted unit of 10000 before; left as it is on
+    the lead's ruling, BENCH.md K5)."""
     return limits.SPRING_CAP_PCT * EFFECTS_MASTER / 100.0
 
 

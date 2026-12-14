@@ -1,12 +1,15 @@
 """moza.py's effect commands (plan T693 stage M2: R1, R2 with its raw half, R3, R4, R16, R19, R42)
 against a stand-in DLL object. No test loads the real DLL or reaches a device.
 
-moza.py ships with the units of plan sections 4.5 and 4.7 (a magnitude's 100 % is raw 32767,
-measured; a coefficient's and a saturation's 1 % is 100 raw units; a period in ms), the raw ceilings
-of the user's cap (a magnitude 24,576 at the cap of 75 %, a saturation 2,500, a coefficient 10,000;
-tests that send 25 % or pin raw 8,192 are about the conversion, not the cap) and UNITS_CONFIRMED
-None. The tests of the field mapping set UNITS_CONFIRMED to a made-up record at the present full
-scale and ceiling (`Effects.units`) so that MozaBase sends; `Gate` tests the gate itself."""
+moza.py ships with the units of plan sections 4.5 and 4.7 and of stage G-B (a magnitude's 100 % is
+raw 32767, measured by `scale`; a saturation's 100 % is raw 32767, measured by `grip`, R122; a
+coefficient's 1 % is 100 raw units, the convention; a period in ms), the raw ceilings of the user's
+cap (a magnitude 24,576 at the cap of 75 %, a saturation 8,192 at SPRING_CAP_PCT's 25 %, a
+coefficient 10,000; a magnitude test that sends 25 % or pins raw 8,192 is about the conversion, not
+the cap), and the gates UNITS_CONFIRMED (the passed `scale` record of Dec 13, 7:00 PM) and
+SPRING_CONFIRMED (the passed `grip` record, GRIP_RECORD). The tests of the field mapping set
+UNITS_CONFIRMED to a made-up record at the present full scale and ceiling (`Effects.units`) so that
+MozaBase sends; `Gate` and `SpringGate` test the two gates themselves."""
 import ctypes
 import math
 import unittest
@@ -167,7 +170,7 @@ def trace_gated_calls(text, method):
 
 
 class Effects(Temp):
-    units = "valid"     # UNITS_CONFIRMED for the test: "valid" is record(); None as moza.py ships
+    units = "valid"     # UNITS_CONFIRMED for the test: "valid" is record(); None the gate shut
 
     def setUp(self):
         super().setUp()

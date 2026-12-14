@@ -21,8 +21,25 @@ from unittest import mock
 import scffb_testlib as tl
 from scffb import base, bench, hold, limits, moza
 
-EFFECTS = ("periodic", "constant", "spring", "damper")
-SIZE = {"periodic": 3, "constant": 2, "spring": 3, "damper": 3}      # the magnitude's place
+# The bench's raw paths (plan 13.22.4 G7; the lead's rulings on stage G-B): the hands-off `spring`
+# and `damper` steps send through them since G-B, so every check of what is sent sees them (review
+# T817, finding F4). Their sizes are raws, never percents: read them with HANDS_OFF_RAW or pct_of.
+RAW_EFFECTS = ("spring_raw", "damper_raw")
+EFFECTS = ("periodic", "constant", "spring", "damper") + RAW_EFFECTS
+SIZE = {"periodic": 3, "constant": 2, "spring": 3, "damper": 3,      # the magnitude's place
+        "spring_raw": 3, "damper_raw": 3}                            # the raw saturation's
+# The hands-off steps' raws (R52, R62; the lead's rulings on stage G-B), (coefficient, saturation)
+# at most: the `spring` step's SPRING_COEFFICIENT_RAW and SPRING_SATURATION_RAWS' top, and the
+# `damper` step's DAMPER_COEFFICIENT_RAW and DAMPER_SATURATION_RAW.
+HANDS_OFF_RAW = {"spring_raw": (10000, 2500), "damper_raw": (10000, 1000)}
+
+
+def pct_of(c):
+    """A sent command's size in percent of full torque: a magnitude or a percent saturation as
+    sent; a raw saturation (RAW_EFFECTS) in the counted unit of 10000, raw / 100, the smallest unit
+    of bench.UNIT_BANDS, so at least its share of torque at any unit the bench can find."""
+    size = abs(c.args[SIZE[c.method]])
+    return size / 100.0 if c.method in RAW_EFFECTS else size
 
 
 def ladder(axis, end=0.01, late=0.0, pp=0.0):
@@ -923,7 +940,7 @@ class Runs(Tmp):
                 live = {}
             if c.method not in EFFECTS:
                 continue
-            size = abs(c.args[SIZE[c.method]])
+            size = pct_of(c)
             self.assertLessEqual(size, limits.HARD_CAP_PCT, c)
             self.assertLessEqual(c.args[-1], limits.MAX_LIFE_MS, c)
             axis = c.args[2] if c.method == "periodic" else c.args[1]
@@ -1133,8 +1150,16 @@ class LaterSteps(Tmp):
 
     def assert_hands_off(self):
         """R52 and R62 (plan 13.7): no constant above 11 %, no periodic above 7.5 % of torque, no
-        saturation above raw 2,500 (a damper's at most 10 %), nothing of the cap's size."""
+        percent saturation above raw 2,500 (a damper's at most 10 %), nothing of the cap's size;
+        and the raw paths read as raws (HANDS_OFF_RAW, review T817 F4): a raw spring at most
+        coefficient 10,000 and saturation 2,500, a raw damper at most 10,000 and 1,000 (the damper
+        step's 100 % and 10 % in the counted unit of 10000, whatever the saturation scale)."""
         for c in self.sent():
+            if c.method in RAW_EFFECTS:
+                coefficient, saturation = HANDS_OFF_RAW[c.method]
+                self.assertLessEqual(c.args[2], coefficient, c)
+                self.assertLessEqual(c.args[3], saturation, c)
+                continue
             size = abs(c.args[SIZE[c.method]])
             self.assertNotAlmostEqual(size, bench.cap(), msg=c)
             if c.method == "spring":
@@ -1142,17 +1167,14 @@ class LaterSteps(Tmp):
                 continue
             limit = {"constant": 11.0, "periodic": 7.5}.get(c.method, 10.0)
             self.assertLessEqual(size, limit + 1e-9, c)
-        # The damper step's raw damper (the lead's ruling A2 on stage G-B): its 10 % in the counted
-        # unit of 10000, raw 1,000, whatever the saturation scale.
-        for c in self.calls():
-            if c.method == "damper_raw" and c.outcome == "ok":
-                self.assertLessEqual(c.args[3], 1000, c)
 
     def test_3_from_smoke_runs_the_eleven_under_the_gate(self):
         self.scale_record()
         b = self.bench(out="bench-l.json")
         steps = bench.STEPS[bench.STEPS.index("smoke"):]
         self.assertEqual(b.run(steps), bench.EXIT_OK, self.said)
+        # the spring and damper steps' raw sends are among what assert_hands_off reads (F4)
+        self.assertEqual({c.method for c in self.sent()} & set(RAW_EFFECTS), set(RAW_EFFECTS))
         r = self.result()
         self.assertEqual(list(r["steps"]), list(bench.STEPS[1:]))
         self.assertEqual(r["gate"], "bench-s.json")
@@ -1246,6 +1268,22 @@ class LaterSteps(Tmp):
         first = next(i for i, c in enumerate(calls) if c.method == "stop_all")
         self.assertEqual(calls[first - 1].method, "constant")
         self.assertEqual([c for c in calls[first:] if c.method in EFFECTS], [])
+
+    def test_F4_a_stop_in_the_spring_step_sends_nothing_after_it(self):
+        # Review T817 finding F4: the raw paths are in EFFECTS, so a check that nothing is sent
+        # after a stop sees the spring and damper steps' own sends. A spring play that throws the
+        # stick past 10 % of travel stops the bench there: no raw spring after the stop, and no
+        # damper step (its raw damper).
+        self.record("bench-g.json", PASSED)
+        b = self.bench()
+        self.stick._sprung = lambda push, settled, spring: 0.12
+        self.assertEqual(b.run(("spring", "damper")), bench.EXIT_FAIL)
+        self.assertIn("the stick passed 10 % of travel", self.result()["stopped"])
+        calls = self.calls()
+        first = next(i for i, c in enumerate(calls) if c.method == "spring_raw")
+        stop = next(i for i, c in enumerate(calls) if c.method == "stop_all" and i > first)
+        self.assertEqual([c.method for c in calls[first:stop]], ["spring_raw", "constant"])
+        self.assertEqual([c for c in calls[stop:] if c.method in EFFECTS], [])
 
     def test_9_periodic_plays_every_continuous_effect_at_its_bench_size(self):
         # R62 (plan 13.7): each continuous effect of 13.4 with its own wave, axis and period, for
@@ -1525,8 +1563,7 @@ class LaterSteps(Tmp):
                 b = self.bench()
                 self.assertEqual(b.run(("damper",)), bench.EXIT_FAIL)
                 self.assertIn("Refused", self.result()["stopped"])
-                self.assertEqual([c for c in self.calls()
-                                  if c.method in EFFECTS + ("damper_raw", "spring_raw")], [])
+                self.assertEqual([c for c in self.calls() if c.method in EFFECTS], [])
 
     def test_A2_the_raw_damper_counts_its_percent_in_the_unit_of_10000(self):
         """The bench's sender counts a raw damper as its raw saturation / 100 in the per-axis sum
@@ -1542,7 +1579,7 @@ class LaterSteps(Tmp):
             with self.subTest(bad=bad), self.assertRaises(base.Refused):
                 b.damper_raw(bench.SLOT_SPRING, "x", 10000, bad, 300)
         self.assertEqual([c.method for c in self.bases[0].calls
-                          if c.method in EFFECTS + ("damper_raw",) and c.outcome == "ok"],
+                          if c.method in EFFECTS and c.outcome == "ok"],
                          ["damper_raw", "constant"])
 
 
@@ -1609,6 +1646,11 @@ class FullSet(Tmp):
         self.assertLessEqual(max(c.args[3] for c in sent if c.method == "periodic"), 7.5)
         self.assertLessEqual(max(moza.raw("saturation", c.args[3]) for c in sent
                                  if c.method in ("spring", "damper")), 2500)
+        for method, (coefficient, saturation) in HANDS_OFF_RAW.items():   # read as raws (F4)
+            raws = [c for c in sent if c.method == method]
+            self.assertTrue(raws, method)
+            self.assertLessEqual(max(c.args[2] for c in raws), coefficient, method)
+            self.assertLessEqual(max(c.args[3] for c in raws), saturation, method)
         r = self.result()["steps"]
         from scffb import effects
         for step, table in (("periodic", bench.service_periodics()), ("bursts", bench.service_bursts())):
@@ -1831,7 +1873,7 @@ class Cap75(Tmp):
         b = self.bench(out="bench-l.json")
         self.assertEqual(b.run(("periodic", "bursts", "push", "damper")), bench.EXIT_OK, self.said)
         return [(c.method, c.args) for c in self.calls()
-                if c.method in EFFECTS + ("damper_raw",) and c.outcome == "ok"]
+                if c.method in EFFECTS and c.outcome == "ok"]
 
     def test_7_the_later_steps_do_not_move_with_the_cap(self):
         b = self.bench(out="bench-s.json")

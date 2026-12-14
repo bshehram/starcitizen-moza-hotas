@@ -997,8 +997,10 @@ class BenchBase(MozaBase):
         """The bench sends whatever UNITS_CONFIRMED holds (its `scale` step is its gate)."""
 
     def _spring_gate(self):
-        """The bench sends a spring whatever SPRING_CONFIRMED holds: its `spring` step measures the
-        unit (plan 13.7)."""
+        """The bench sends a spring whatever SPRING_CONFIRMED holds: the bench measures the unit,
+        by its hands-on `grip` step (plan 13.22; the record SPRING_CONFIRMED names is a passed
+        `grip` run, stage G-B), `offset`, its hands-off cross-check, was closed unpassed on the user's word (plan 13.23.18). The
+        hands-off `spring` step (plan 13.7) could not find it (plan 13.18.5)."""
 
     def constant(self, slot, axis, magnitude, duration_ms):
         """A constant push on one axis; the sign of `magnitude` is its direction."""

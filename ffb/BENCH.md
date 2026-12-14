@@ -142,7 +142,10 @@ of the ceiling, means `--step scale` again.
 Dec 13, about 6:28 PM); every later step's sizes are percents of full torque that do not move with the
 cap (plan 4.11 C8); no command above the cap (raw 24,575, the ceiling 24,576) or 500 ms, and the
 bench's live commands on one axis never add up to more than the cap, magnitudes and saturations
-together (a saturation counted as its raw value / 100). In real terms (plan §4.7, with one axis's full
+together (a spring or damper sent in percents counts its saturation's percent, a true share of torque
+since stage G-B's measured unit of 32767, raw / 327.67; a raw damper counts its raw saturation / 100,
+its percent in the counted unit of 10000; a raw spring counts `limits.SPRING_CAP_PCT` whatever its
+raws, R123). In real terms (plan §4.7, with one axis's full
 torque taken as 4.2 N·m and the hand 0.15 m above the pivot, both `[verify]`): raw 8,192 is about
 1.05 N·m, 7 N (1.6 lbf) at the grip on y; x may be up to 13 % stronger per raw unit.
 
