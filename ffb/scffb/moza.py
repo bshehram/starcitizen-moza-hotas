@@ -139,8 +139,9 @@ COEFFICIENT_CEILING = 10000
 # present FULL_SCALE["magnitude"] and RAW_CEILING (so a raised ceiling closes the service until the
 # bench has run at it); `BenchBase` is not held by it. Set by stage M2's Worker only after the lead's
 # passed real `scale` run with a period on both axes and `found` "32767" (ffb/BENCH.md quotes it); a
-# change of the ceiling sets it back to None in the same commit.
-UNITS_CONFIRMED = None
+# change of the ceiling sets it back to None in the same commit. Set Dec 13, 2026, from the passed
+# real run of 5:44 PM (`bench --step period`, carrying the 5:07 PM ladder; ffb/BENCH.md *Results*).
+UNITS_CONFIRMED = {"stamp": "20261213-174420", "full_scale": 32767, "raw_ceiling": 8192}
 # The raw fields' own ranges (the generated header's types).
 RAW_RANGE = {"magnitude": (-32768, 32767), "coefficient": (-32768, 32767),
              "saturation": (0, 65535), "period": (1, 0xFFFFFFFF), "duration": (1, 65535)}

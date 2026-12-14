@@ -5,10 +5,12 @@ What the hands-off bench measures on the AB6, and the units it sends in. Device 
 **State on 2026-12-13, 5:45 PM: the bench re-cut for the torque reading and written in shares of the
 cap (plan §4.6, §4.7); `scale` has run on the base twice at the 25 % cap (4:29 and 5:07 PM, under
 *Results*), and failed both times; the period is now proved on the torque reading, with a step
-`period` of its own (plan §4.9), built and tested on the stand-ins, not yet run on the base.** The cap is the user's answer to N2 (about 3:56 PM): 25 % of the base's full torque, raw
-8,192. `moza.UNITS_CONFIRMED` is `None`, so the service's `MozaBase` sends no effect (R42, R45). It
-is set only from a passed real `scale` of the re-cut bench at this ceiling, with a period on both
-axes and `found` "32767", quoted under *Results* below.
+`period` of its own (plan §4.9). At 5:44 PM `period` passed on the base, carrying the 5:07 PM
+ladder: the scale and the period unit are confirmed.** The cap is the user's answer to N2 (about 3:56 PM): 25 % of the base's full torque, raw
+8,192. `moza.UNITS_CONFIRMED` is the 5:44 PM run's record (`{"stamp": "20261213-174420",
+"full_scale": 32767, "raw_ceiling": 8192}`), so the service's `MozaBase` may send effects inside the
+cap (R42, R45); a change of the ceiling sets it back to `None` until the bench has run at the new one.
+The rest of the bench (smoke to after) has not run on the base since it was re-cut.
 
 ## The units: one measured, the rest a convention
 
@@ -316,14 +318,23 @@ on either axis; the file holds no sample of them, so why is not shown (plan §4.
 moved the stick under 3.4 % of torque on either axis: the period share of this ladder is 0.09 of the
 cap (2.25 %, raw 737) on both.
 
-**The next run** (plan §4.9): the game closed, MOZA Cockpit open with set A and Max torque 100,
-hands off; `python tools/cockpit_preset.py check --base` 0 differences; then
-`python ffb/scffb.py bench --step period` once, about ten seconds, carrying the 5:07 PM ladder. No
-other step of the bench after it. To be filled from the result file: per axis and square the period,
-flips, reads, the stick's peak to peak and its return. After a passed `period` run (`found` "32767",
-`period_ms` a number on both axes): `moza.UNITS_CONFIRMED` set to that file's `scale` record, the
-tests run again. The full bench waits for an Architect's reading of the 5:07 PM `return` records
-(plan §4.9 Y5).
+**The 5:44 PM run** `[seen, ffb/data/bench/bench-20261213-174420.json]`: the user's standing OK of
+5:42 PM (rig tests until 10:42 PM), the game closed, MOZA Cockpit open with set A and Max torque 100,
+hands off; `python tools/cockpit_preset.py check --base` 0 differences at 5:44 PM; then
+`python ffb/scffb.py bench --step period` (code 1dc0795), 5:44:20 to 5:44:29 PM, exit 0. The 5:07 PM
+ladder was carried ("made at 25.0 % of torque"); `scale` passed, `found` "32767", E y 30,824 x
+30,161. Each square at 0.09 of the cap (2.25 % of torque, raw 737, dead band 0.00369):
+
+| Axis | Asked | Period read | Flips | Reads | Stick peak to peak | Largest torque | Back |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| y | 100 ms | 99.6 ms | 9 | 27 | 0.00 % | 0.0304 | 125 ms |
+| y | 140 ms | 140.8 ms | 6 | 25 | 0.00 % | 0.0282 | 125 ms |
+| x | 100 ms | 101.6 ms | 9 | 27 | 0.00 % | 0.0322 | 125 ms |
+| x | 140 ms | 143.8 ms | 6 | 28 | 0.00 % | 0.0409 | 125 ms |
+
+All four within a tenth of asked, so the period's raw unit is the millisecond, and the stick did not
+move. `moza.UNITS_CONFIRMED` is set to this record. The full bench waits for the build of plan
+§4.10 (the later steps cut from the 5:07 PM `return` records).
 
 ## For the user's Spring decision
 
