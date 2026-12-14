@@ -185,7 +185,14 @@ AM) the hands-off `offset` step (K7a) runs before `grip`.**
 11:37 AM: it stopped "late" `where` "before" at its second play** (`bench-20261214-113718.json`):
 after the first push the reading rested, steady to a count, 0.92 % of torque off the rest the step
 had read once, against the quiet check's 0.5 % [seen]. Plan §13.23.16 (LG8, LG9; built by T801 on the
-fakes, not reviewed) reads every play from its own foot. The game closed, the service stopped, MOZA Cockpit open,
+fakes, not reviewed, a804c58) reads every play from its own foot. **Run again with it on Dec 14 at
+12:44:49 PM: through the baselines at pushes of 2.0 and 3.4 % (six plays), then "late" at push 5.0's
+first play, "its onset not in the onset window; on_pct 4.639, onset_ms 22, peak_pct 1.2"**
+(`bench-20261214-124449.json`) [seen]. No spring was sent; `check --base` 0 differences before and
+after [seen]. The rest level before each play wandered from -0.78 to +1.66 % of travel, and the
+onset's reading changed sign with the side of center the stick rested on [seen, the record's
+`pre_pct` and `on`]. Per the table's "late" row, an Architect reads both records before any further
+send (T810, plan §13.23.17). The game closed, the service stopped, MOZA Cockpit open,
 `python tools/cockpit_preset.py check --base` 0 differences, nothing touching the stick, then
 `python ffb/scffb.py bench --step offset` (up to about 620 plays, about thirteen minutes since plan
 §13.23.16, each play now waiting about a quarter of a second more for its quiet run: pushes of at

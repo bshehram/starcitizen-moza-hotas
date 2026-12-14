@@ -94,6 +94,13 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   a seen onset only a later reading on the onset's side counts as force (`on_with`). The fake has two
   knobs for it (`rest_walk`, `rest_give`), and `--fake`'s offset reads at the base's 17.7 ms (at no
   read cost the median foot errs by the fake's +-0.06 % noise and the null plays read "noisy").
+  On `main` as `a804c58` (four offset tests still fail on the fake's noise; their re-cut is T808).
+  **Ran on the base again with it (K7a #2, Dec 14, 12:44 PM): through six baseline plays (pushes of
+  2.0 and 3.4 %), then "late" at push 5.0's first play, its onset not in the onset window**; no
+  spring sent, `check --base` 0 differences before and after `[seen, BENCH.md]`. The rest level
+  wandered from -0.78 to +1.66 % of travel between plays, and the onset's reading changed sign with
+  the side of center the stick rested on `[seen]`. An Architect reads both records (T810, plan
+  §13.23.17) before any further send.
 - **Flown once:** Dec 13, 6:04 to 6:16 PM, Arena Commander, the M80, with the first seven effects
   at far smaller sizes than today's under the 25 % ceiling of then; the user found it "almost non
   existent" `[told]`. **Not flown since: not at 70 %, not with the 33, not after tuning.** Benched is not flown, and
@@ -243,8 +250,9 @@ personal is written in any of them.
    end of the travel; stage G-O, built by T776 on the fakes, reviewed by T777, its fix
    round T778, T779's re-cut of its ladder for any onset lag, plan §13.23.14, reviewed by T782, and
    T794's fix round, plan §13.23.15), its run K7a (once on Dec 14, 11:37 AM: stopped at its second
-   play by its own quiet check, plan §13.23.16), T801's fix round (LG8, LG9: built on the fakes, not
-   reviewed, the lead checking it with the grids and T782's probes), K7a again, then K7
+   play by its own quiet check, plan §13.23.16), T801's fix round (LG8, LG9, `a804c58`: built on the
+   fakes, not reviewed, the lead's check with the grids and T782's probes passed), K7a again (12:44
+   PM: "late" at its seventh play; T810 reads both records, plan §13.23.17), then K7
    with the user, then stage G-B (R137:
    `grip`'s unit equals `offset`'s), and G-C only if `coef` reads "linear" and plan §13.22.9's second
    row holds.
