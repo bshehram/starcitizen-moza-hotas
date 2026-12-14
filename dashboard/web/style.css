@@ -1292,6 +1292,22 @@ body.is-offline .band { display: none; }
 .ctl__item--x dt { max-width: 62%; color: var(--c-text-2); }
 .ctl__item--x dd { font-weight: 400; text-transform: none; letter-spacing: 0; font-stretch: var(--w-semi); }
 .ctl__item--x dd .kl { font-size: var(--t-s); }
+/* The hands block (plan T781 §4.11 surface 4, stage P2; DECISIONS VW-58): a .ctl frame with the controller's
+   icon and the context's title in the head, the name line (a multi-tool's head after it in the quieter ink),
+   then each group under its sub-head, rows as the keyboard-only list's, or "?". Its text steps with the
+   block (the .ctl[data-step] rules), never under 12 px. A group with no drawn row draws nothing, its
+   sub-head included (KY-V20): no level of its own, so the fit's second pass cannot leave a sub-head alone.
+   Two columns; three in a view region 1,500 px wide or more (KY-V22). */
+.hands .ctl__title { flex-wrap: wrap; row-gap: 0; }
+.hands .ctl__title > span { min-width: 0; overflow-wrap: anywhere; }
+.hands__name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); margin: calc(var(--s-1) * -1) 0 var(--s-2);
+               font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text); overflow-wrap: anywhere; }
+.hands__name > span { min-width: 0; }
+.hands__head { color: var(--c-text-2); }
+.hands__q { font: 500 var(--t-l)/1.2 var(--f-ui); color: var(--c-text-3); padding: var(--s-2) 0; }
+.ctl__title + .hands__g > .ctl__sub, .hands__name + .hands__g > .ctl__sub { border-top: 0; padding-top: 0; margin-top: var(--s-1); }
+.hands__g:not(:has(> .ctl__list > .ctl__item:not(.is-cut))) { display: none; }
+@container view (min-width: 1500px) { .hands .ctl__list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* mining hero */
 .ores { display: grid; gap: var(--s-4); }

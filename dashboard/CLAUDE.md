@@ -2896,6 +2896,31 @@ its line is drawn, and its job keeps the box it has without the line (KY-V7). Te
 four shapes at the design's regions, hostile shapes, `keys` none and absent against main's page; about
 6 min); captures of the built page in the git-ignored `data/design/keys/built/`.
 
+**The hands block (plan T781 stage P2, Dec 14; DECISIONS VW-58).** With "Rig controls" on and the
+message's top-level `hands` (stage K4, `STATE.md`) of `context` "ground", "tool" or "foot", one block
+(`handsBlock`, `div.ctl.hands.frame`, key `hands`) shows the controller's and the keyboard's controls in
+hand: the head (`#i-pad`, `title`, "+N more in the rig reference" counting `total` less the rows drawn plus
+the rows the fit drops, `keys may be out of date` for "old"), the name line (`.hands__name`, the
+multi-tool's head after it in `.hands__head`), then each group (`.hands__g`: `h3.ctl__sub`, a
+`dl.ctl__list` of rows made as the keyboard-only list's, with `keyLine`), or "?" (`.hands__q`) with `keys`
+"none" or unknown or no group. `handsData` reads the payload into a clean copy (a shape not §4.7's: no
+block; at most `HANDS_MAX` 2 groups and 16 rows; `since_s` left out, so a message that changes only it
+rebuilds nothing). **Where:** `handsHere(prio, rowAt)` at each of the five activity views' strip call
+sites (`m.controls ? controlsBlock(...) : handsHere(...)`, the strip's block level and row level; Combat
+not when downed), and `footHands` in `renderView`, which appends it once after the own blocks of
+`HANDS_FOOT_VIEWS` (Now, Mission, Contracts, Refinery, Crafting, Selling), never with an `otab`, a `.ctl`,
+or a view drawn as its frame only; never on Preflight, Idle or the reference. **How it gives way:** in the
+strip's place the type steps at `CTL_SHRINK`, a later group's rows at `HANDS_LATER_AT` 7.5, the first
+group's rows past `CTL_KEEP` at the view's `rowAt` or 7; on the six other views every unit is in
+`HANDS_BAND`, above every `data-cut` of the views' own: steps 9.8 (the block's `data-shrink`), later rows
+9.5, first-group rows past the sixth 9.3, the head timer chip 9.2 while the block is in the view (6,
+`CHIP_AT`, otherwise), the block 9.1. The first group's first six rows have no level. A group with no drawn
+row is hidden by the stylesheet. **The held height:** `fit()` calls `handsBeforeFit()` first (every chip's
+level, both ways; the block's `min-height` from `handsHold` only while the view, the region's border box,
+`ctlWord` and every other block's JSON are as at the last fit, else cleared and forgotten) and
+`handsAfterFit()` last (keeps the block's height, or forgets it when no block is drawn or the fit dropped
+it). Tests: `tests/test_page_hands.py`.
+
 ### Measured (the page, 2026-11-28) [seen]
 
 By the page's builder: headless Edge (`--headless=new`, a profile of its own) showing the page of

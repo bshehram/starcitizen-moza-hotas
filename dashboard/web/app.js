@@ -56,6 +56,26 @@
   // of a part, inputs of an action, words of a press, entries of `was`
   const KEYS_MAX = Object.freeze({ list: 16, parts: 3, actions: 3, inputs: 6, words: 4, was: 4 });
   const KEY_DEVS = ["pad", "kb", "mouse"];   // the drawn order, everywhere: controller, keyboard, mouse (D3)
+  // The hands block (plan T781 §4.11 surface 4, stage P2; DECISIONS VW-58): the controller's and the
+  // keyboard's controls while the hands are off the rig (`hands.context` one of HANDS_CONTEXTS). On the
+  // five activity views it stands in the strip's place, at the strip's block level and row level
+  // (HANDS_STRIP_VIEWS: the view's own `controlsBlock` call site); on HANDS_FOOT_VIEWS it is the view's
+  // last block, at its foot, with every unit of it in HANDS_BAND, above every `data-cut` of the view's
+  // own, so the fit drops the whole block before it touches anything of the view's (KY-V19). Its kept
+  // part, the head, the name and the first group's first CTL_KEEP rows, carries the block's level.
+  const HANDS_CONTEXTS = ["ground", "tool", "foot"];
+  const HANDS_STRIP_VIEWS = new Set(["travel", "mining", "salvage", "combat", "cargo"]);
+  const HANDS_FOOT_VIEWS = new Set(["now", "mission", "contracts", "refinery", "crafting", "selling"]);
+  const HANDS_LATER_AT = 7.5;          // in the strip's place: a row of a group after the first (after the type steps)
+  const HANDS_BAND = Object.freeze({   // on HANDS_FOOT_VIEWS, highest first (KY-V20)
+    steps: 9.8,                        // its type steps (the block's own data-shrink)
+    later: 9.5,                        // a row of a group after the first
+    rows: 9.3,                         // a row of the first group past the CTL_KEEP-th
+    chip: 9.2,                         // a head timer chip (timerChip), while such a block is in the view
+    block: 9.1,                        // the block: its head, its name and the first CTL_KEEP rows
+  });
+  const CHIP_AT = 6;                   // a head timer chip otherwise (as before stage P2)
+  const HANDS_MAX = Object.freeze({ groups: 2, rows: 16 });   // drawn at most, over both groups (KEYS_MAX inside a row)
   const HIDE_ALERT_THE_VIEW_SHOWS = true;   // the Preflight view's failure is not repeated as an alert above it
   const ALERTS_SHOWN = 3;              // alerts drawn at most (the most severe first); the rest are a "+N more" line
   const REQUEST_SECONDS = 8;           // a change with no answer by then is given up and said so
@@ -998,7 +1018,7 @@
       rig.shown = false;               // the rig reference opens afresh the next time it is drawn
     }
     try {
-      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : RENDERERS[name](m, b));
+      drawBlocks(m.unavailable && name !== "reference" ? frameOnly(name) : footHands(name, RENDERERS[name](m, b)));
     } catch (err) {
       // A view that cannot be drawn says so, plainly, and the next message tries it afresh.
       guarded("view " + name, () => { throw err; });
@@ -1018,6 +1038,15 @@
     const now = nowMs();
     for (const blk of host.blocks.values()) for (const f of blk.live) guarded("tick", () => f(now));
     fit();
+  }
+
+  /* Stage P2 (KY-V16, KY-V17): on HANDS_FOOT_VIEWS the hands block is appended once, after the view's
+     own blocks, never over a table in the view's place (`otab`) and never beside a `.ctl` of the view's. */
+  function footHands(name, list) {
+    if (!HANDS_FOOT_VIEWS.has(name) || !Array.isArray(list)) return list;
+    if (list.some((d) => d && (d.key === "otab" || d.key === "ctl" || d.key === "hands"))) return list;
+    const blk = handsHere();
+    return blk ? list.concat([blk]) : list;
   }
 
   function drawBlocks(list) {
@@ -1063,6 +1092,7 @@
      never gives for nothing (T524). */
   const SNUG_PX = 8;                   // the most the view's bottom padding gives (24 px to 16; the lead, Dec 9)
   function fit() {
+    const handsAt = handsBeforeFit();                                  // the hands block's held height, the chips' level
     const cuts = Array.from(ui.host.querySelectorAll("[data-cut]"));   // in the page's order
     for (const n of cuts) n.classList.remove("is-cut");
     for (const b of ui.host.querySelectorAll(":scope > .is-hollow")) b.classList.remove("is-hollow");
@@ -1209,6 +1239,7 @@
       capBelow();                      // a lead grown back may stand as large as the objective again
       ui.view.classList.toggle("is-over", overflows());
     }
+    handsAfterFit(handsAt);
   }
   /* A row of large figures (the Mining view's scan readings) shares one size: the stylesheet's,
      or less when one of them is wider than its column, never under 18 px. A row is every card that
@@ -1397,7 +1428,8 @@
     } else {
       fig.textContent = "Ready";
     }
-    return cut(chip, 6);
+    chip.dataset.chip = "";            // its level is set at each fit, by handsBeforeFit (CHIP_AT, or HANDS_BAND.chip)
+    return cut(chip, CHIP_AT);
   }
 
   /* A timer's figure: a countdown while running, its words after. */
@@ -1638,6 +1670,145 @@
       n.dataset.steps = CTL_STEPS;
       return cut(n, prio || 3);
     });
+  }
+
+  /* The hands block (plan T781 §4.11 surface 4, stage P2, KY-V16 to KY-V22): the message's top-level
+     `hands`, read into a clean copy by handsData (a shape not §4.7's draws no block: null), then drawn
+     by handsBlock. `since_s` is left out of the copy, so a message that changes only it rebuilds
+     nothing (drawBlocks compares the copy's JSON). */
+  function handsText(x) { return typeof x === "string" && x ? x : null; }
+  function handsData(H) {
+    if (!H || typeof H !== "object" || Array.isArray(H) || HANDS_CONTEXTS.indexOf(H.context) < 0) return null;
+    const title = handsText(H.title);
+    if (!title) return null;
+    const name = H.name == null ? null : handsText(H.name);
+    const head = H.head == null ? null : handsText(H.head);
+    if ((H.name != null && !name) || (H.head != null && !head)) return null;
+    const keys = H.keys === "ok" || H.keys === "old" ? H.keys : "none";   // an unknown word: "?", never a guess
+    const groups = [];
+    let rows = 0;
+    if (keys !== "none" && Array.isArray(H.groups)) {
+      for (const g of H.groups) {
+        if (groups.length >= HANDS_MAX.groups || rows >= HANDS_MAX.rows) break;
+        if (!g || typeof g !== "object" || !handsText(g.title) || !Array.isArray(g.items)) continue;
+        const items = [];
+        for (const x of g.items) {
+          if (rows + items.length >= HANDS_MAX.rows) break;
+          if (!x || typeof x !== "object" || !handsText(x.what) || !Array.isArray(x.inputs)) continue;
+          items.push({ what: x.what, inputs: x.inputs.slice(0, KEYS_MAX.inputs) });
+        }
+        if (!items.length) continue;
+        rows += items.length;
+        groups.push({ title: g.title, items: items });
+      }
+    }
+    // N of "+N more" counts the list's items not drawn: `total` less the rows drawn (a total that is
+    // not a count adds nothing), plus the rows the fit drops (writeMoreOne)
+    const total = typeof H.total === "number" && isFinite(H.total) && H.total >= 0 ? Math.floor(H.total) : 0;
+    return { context: H.context, title: title, name: name, head: name ? head : null, keys: keys, total: total, groups: groups };
+  }
+  /* `lv`: {block, rows, later, shrink, band}: the block's level, the first group's rows past CTL_KEEP,
+     the rows of a later group, the type steps' level, and whether it is in HANDS_BAND (the view's foot). */
+  function handsBlock(d, lv) {
+    return B("hands", "ctl hands frame", { d: d, lv: lv }, (x) => {
+      const { d, lv } = x;
+      const groups = [];
+      let k = 0, drawn = 0;
+      d.groups.forEach((g, gi) => {
+        const rows = [];
+        for (const it of g.items) {
+          const row = guarded("hands row", () => {
+            const kl = keyLine(it.inputs);
+            return kl ? h("div", "ctl__item ctl__item--x", h("dt", "", it.what), h("dd", "", kl)) : null;
+          });
+          if (!row) continue;
+          // the first group's first CTL_KEEP rows go with the block; the others are counted rows
+          if (gi > 0) countRow(row, lv.later);
+          else if (k >= CTL_KEEP) countRow(row, lv.rows);
+          if (lv.band && row.dataset.cut !== undefined) row.dataset.at = row.dataset.cut;   // handsBeforeFit lifts it
+          if (gi === 0) k += 1;
+          rows.push(row);
+        }
+        drawn += rows.length;
+        if (rows.length) groups.push(h("div", "hands__g", h("h3", "ctl__sub cap", h("span", "", g.title)), h("dl", "ctl__list", rows)));
+      });
+      const more = moreLine("span", "ctl__more", "below", Math.max(0, d.total - drawn));
+      more.dataset.word = "in the rig reference";
+      writeMoreOne(more);
+      const n = h("div", "",
+                  h("h2", "ctl__title cap", icon("pad"), h("span", "", d.title), more,
+                    d.keys === "old" ? h("span", "ctl__old", "keys may be out of date") : null),
+                  d.name ? h("p", "hands__name", h("span", "", d.name), d.head ? h("span", "hands__head", d.head) : null) : null,
+                  groups.length ? groups : h("p", "hands__q", "?"));
+      n.dataset.moreScope = "";
+      n.dataset.shrink = String(lv.shrink);
+      n.dataset.steps = CTL_STEPS;
+      if (lv.band) { n.dataset.band = ""; n.dataset.at = String(lv.block); n.dataset.atShrink = String(lv.shrink); }
+      return cut(n, lv.block);
+    });
+  }
+  /* The block for a view, or null (KY-V16): only with page.controls "show", a context of the three and
+     a sound shape (the message's top-level `hands`, from `payload`); `prio` and `rowAt` are the strip's levels where the view calls it in the strip's
+     place, none for the view's foot (HANDS_BAND). */
+  function handsHere(prio, rowAt) {
+    if (ctlWord !== "show" || !payload || typeof payload !== "object") return null;
+    const d = guarded("hands", () => handsData(payload.hands));   // the message's top level, beside `board`
+    if (!d) return null;
+    const lv = prio === undefined
+      ? { block: HANDS_BAND.block, rows: HANDS_BAND.rows, later: HANDS_BAND.later, shrink: HANDS_BAND.steps, band: true }
+      : { block: prio, rows: rowAt || CTL_ROWS_AT, later: HANDS_LATER_AT, shrink: CTL_SHRINK, band: false };
+    return handsBlock(d, lv);
+  }
+  /* The held height (KY-V21; plan §4.11 "The held height"): after every fit that leaves a hands block
+     drawn, its height is kept with the view's name, the view region's size, page.controls and the other
+     blocks' data (drawBlocks' JSON of each); before every fit, while all of those are the same, the
+     block gets that height as a plain min-height, so the fit meets the heights it met before and drawing
+     or stowing a tool moves nothing. Anything else clears it and forgets the hold. The head's timer
+     chips get their level here too, at every fit, both ways (KY-V20). */
+  let handsHold = null;                // {sig, px}
+  function handsNode() {
+    const blk = host.blocks.get("hands");
+    return blk && blk.node.parentNode === ui.host ? blk.node : null;
+  }
+  function handsSig() {
+    const parts = [host.name, ui.view.offsetWidth, ui.view.offsetHeight, ctlWord];
+    for (const [k, blk] of host.blocks) if (k !== "hands") parts.push(k + "\u0001" + blk.json);
+    return parts.join("\u0002");
+  }
+  function handsBeforeFit() {
+    const node = handsNode();
+    const band = !!node && node.dataset.band !== undefined;
+    // HANDS_BAND sits above every level a view has, but a few lists level their rows by their place
+    // (Selling's sell rows at 3 + i): while one of the view's own units stands at or above the band, the
+    // whole band, the chip included, is lifted over it by the same step, its order kept
+    let lift = 0;
+    if (band) {
+      let top = -Infinity;
+      for (const n of ui.host.querySelectorAll("[data-cut]")) {
+        if (n.dataset.chip === undefined && !node.contains(n)) top = Math.max(top, +n.dataset.cut || 0);
+      }
+      if (top >= HANDS_BAND.block) lift = (Math.floor(Math.round((top - HANDS_BAND.block) * 100) / 10) + 1) / 10;   // the next tenth above it
+      const at = (x) => String(Math.round((x + lift) * 100) / 100);
+      for (const n of [node].concat(Array.from(node.querySelectorAll("[data-at]")))) n.dataset.cut = at(+n.dataset.at);
+      node.dataset.shrink = at(+node.dataset.atShrink);
+    }
+    for (const c of ui.host.querySelectorAll("[data-chip]")) {
+      c.dataset.cut = String(band ? Math.round((HANDS_BAND.chip + lift) * 100) / 100 : CHIP_AT);
+    }
+    if (!node) { handsHold = null; return null; }
+    const sig = handsSig();
+    if (handsHold && handsHold.sig === sig) node.style.minHeight = handsHold.px + "px";
+    else { node.style.minHeight = ""; handsHold = null; }
+    return sig;
+  }
+  function handsAfterFit(sig) {
+    const node = handsNode();
+    if (!node || sig === null || node.classList.contains("is-cut")) {
+      if (node) node.style.minHeight = "";
+      handsHold = null;
+      return;
+    }
+    handsHold = { sig: sig, px: parseFloat(getComputedStyle(node).height) || node.offsetHeight };   // as min-height reads it (border-box), unscaled
   }
 
   /* The law pane is drawn when `law` has a jurisdiction, a mark or (Combat, stage CB2 part A) a crime:
@@ -1993,7 +2164,7 @@
         t("span", "", (tm.kind === "refinery" ? "Refinery: " : "") + tm.label + (tm.where_short ? " at " + tm.where_short : "") + " · " + tm.text),
         timerFig(tm, "timer-line__fig", live)), 4)));
     }
-    if (m.controls) out.push(controlsBlock(m.controls, 5));
+    out.push(m.controls ? controlsBlock(m.controls, 5) : handsHere(5));   // stage P2: the hands block in the strip's place
     return out;
   }
 
@@ -2076,7 +2247,7 @@
         return cut(row, 2.2);
       }));
     }
-    if (m.controls) out.push(controlsBlock(m.controls, 2.15, 2.45)); // PG-13: after the row, before the list;
+    out.push(m.controls ? controlsBlock(m.controls, 2.15, 2.45) : handsHere(2.15, 2.45)); // PG-13: after the row, before the list;
                                                                      // a control past the sixth after the cards' lines
     return out;
   }
@@ -2427,7 +2598,7 @@
     if (!m.goal && !m.hold && !m.contract && !m.sell) {
       out.push(emptyBlock("No salvage goal in the plan", "The log cannot see what is scraped: the goal, the hold and where to sell come from the plan and the ship."));
     }
-    if (m.controls) out.push(controlsBlock(m.controls, 3));
+    out.push(m.controls ? controlsBlock(m.controls, 3) : handsHere(3));
     return out;
   }
 
@@ -2703,7 +2874,7 @@
       if (contractLeads) out.splice(mainAt, 0, main);
       else out.push(main);
     }
-    if (m.controls && !m.downed) out.push(controlsBlock(m.controls, 3));
+    if (!m.downed) out.push(m.controls ? controlsBlock(m.controls, 3) : handsHere(3));
     return out;
   }
 
@@ -3057,7 +3228,7 @@
     if (m.controls) {
       const keys = new Set((m.keys || []).map((k) => k.where + "|" + k.what));
       out.push(controlsBlock(Object.assign({}, m.controls, { items: m.controls.items.filter((x) => !keys.has(x.where + "|" + x.what)) }), 3));
-    }
+    } else out.push(handsHere(3));
     // `m.unverified` (a shape no log has shown yet) is not drawn: the page shows what things do (T221)
     return out;
   }

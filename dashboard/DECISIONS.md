@@ -1009,6 +1009,26 @@ following VW-4; leaving the battery out is the user's word relayed by the lead (
 chosen over showing it as the controller's own estimate. *Source:* [`STATE.md`][state],
 "`preflight`"; `scdash/gamepad.py`.
 
+**VW-58. Off the rig, the view that is up shows the controls in hand, and that block gives way
+first (Dec 14).** With "Rig controls" on, while the user walks, holds a tool or drives a ground
+vehicle, one block shows the Xbox controller's and the keyboard's controls for it: on Travel,
+Mining, Salvage, Combat and Cargo in the rig strip's place (the service sends no strip then), on
+Now, Mission, Contracts, Refinery, Crafting and Selling as a new block at the view's foot; never
+on Preflight, Idle or the rig reference. On those six views it gives way before everything of the
+view's own except a timer chip in the head: its text steps down, its keyboard rows go, its
+controller rows past the sixth go, then the chip, then the block whole, and the view is laid out
+as if the block were not there. *Who:* the user, Dec 14: on whatever view is up (about 10:13 AM,
+plan T781 Q1), on foot shown by itself (Q4, against the recommendation), and at 10:40 AM the
+Designer's recommendation for what gives way. *Its cost, accepted:* Now in landscape shows no
+block; as built, with the band scene's own models of the six views (test_page_hands.py, Dec 14), the sixteen on-foot rows stand whole at 18 px on Mission, Contracts, Refinery, Crafting and Selling in portrait (Selling at 16 px with the terminal on), Now keeps them at 12 px in portrait with the terminal on and gives the block up whole in landscape [seen, headless]. *The
+levels* are the Architect's (T791): a band above every level a view has (9.8, 9.5, 9.3, the chip
+at 9.2 while the block is there, the block 9.1), because the Designer's 5.5 sat under the
+Contracts tracker's rows and Refinery's. *The held height:* drawing and stowing a tool moves
+nothing: the block keeps its height as a `min-height` while the view, its shape and its other
+blocks' data are the same, and the next change of any of them fits the view afresh. *As built:* a view's own unit that stands at or above the band (Selling's sell rows are levelled 3 + i, the eighth at 10) lifts the whole band, the chip included, to the next tenth above it at that fit (`handsBeforeFit`), so the view still never pays. *Turned
+down:* a block that takes room from a view; a block only on the five activity views. Plan T781
+§4.6, §4.7, §4.11, KY-V16 to KY-V22.
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
