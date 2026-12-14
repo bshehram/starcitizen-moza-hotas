@@ -68,7 +68,7 @@ FAULT_LATCH = 10
 
 # The MTQ mode knob's five detents (js2 buttons 17 to 21, positions 1 to 5), and the one that mutes
 # the service: Scan. Mining and Salvage were muted too (plan A2, R9; the user's answer to Q2, Dec 13)
-# until the user's word of Dec 13, about 6:29 PM: "i am also fine with effects for salvage and mining".
+# until the user's word of Dec 13, about 6:25 PM: "i am also fine with effects for salvage and mining".
 KNOB_DETENTS = (17, 18, 19, 20, 21)
 MUTED_DETENTS = (19,)
 
