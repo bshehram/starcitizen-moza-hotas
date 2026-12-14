@@ -62,7 +62,8 @@ Three things hold whatever the true scales are:
 | `duration` (604, 606, 607) | ms, 1 to 500 | Guide §5.1: "`duration` \| `uint16` \| Duration in ms" (stated for 604; the same field name in 606 and 607) |
 | `enableAxis`, `directionX`, `directionY` (606, 607) | `enableAxis` 7 (X 1 + Y 2 + direction 4) with both directions 0 for "y" (pitch) and both 9000 for "x" (roll) | Plan §4.5 U7 `[ref: SC FFB, measured 2026-12-02: "every effect acts on ONE axis, picked by its direction"; pinadesignjp: "pitch force = magnitude x cos(directionY / 100 deg)", "roll force = magnitude x sin(directionX / 100 deg)"]`. Seen to hold on this base (§4.6: the torque follows the asked axis only). |
 | `enableAxis` and directions (604) | X, Y, DirectionEnable = 0, 1, 1 with 0 and 0 for "y"; 1, 1, 1 with 9000 and 9000 for "x" | The same; the guide's own example is the "y" form |
-| `offset`, `phase`, `centerPointOffset`, `deadBand`, `parameterBlockOffset` | 0 | Zero-mean effects around the base's own center (plan A3) |
+| `offset`, `phase`, `deadBand`, `parameterBlockOffset` | 0 | Zero-mean effects around the base's own center (plan A3) |
+| `centerPointOffset` | 0, except in the bench's `offset` step: +-32,767 raw there (`BenchBase.spring_raw`'s `center`, refused past `moza.BENCH_CENTER_MAX`; the service's `_condition` sends 0) | Plan A3; the `offset` step, plan §13.23 (R131) |
 | A push's direction | the sign of `magnitude` (int16) | A positive push moved the HID value down on both axes `[seen, §4.6]`; `scale` records it (`push_positive_moves`) |
 | Effect types (603) | 1 constant, 3 square, 4 sine, 8 spring, 9 damper | Guide §3 |
 | Session | 610(2) then 610(1) at the first effect; 609(1) after every update; 610(3) for `stop_all` | Guide §4, §6; an update does not extend a running effect [ref: plan F8] |
@@ -184,11 +185,18 @@ AM) the hands-off `offset` step (K7a) runs before `grip`.**
 `python tools/cockpit_preset.py check --base` 0 differences, nothing touching the stick, then
 `python ffb/scffb.py bench --step offset` (about seven minutes: pushes of at most 11 % of torque,
 each 300 ms, the life pair 500 ms) and `bench --judge` on its file; `check --base` again after. What
-each ending means, and what follows it, is plan §13.23.8's table: passed with a unit, `grip` must
-then find the same unit (R137); "no signal" on every side (`void`): the base takes no center from
-the SDK, `grip` as planned; "one way", "no clip", "disagree", "outside", "sides disagree": `grip` as
-planned and an Architect reads both records; failed ("tripped", "flip", "life", "not back"): no
-`grip` and no spring in flight before an Architect has read the record.
+each ending means, and what follows it (plan §13.23.8's table, with the rows of the lead's ruling on
+review T777, plan §13.23.13):
+
+| `offset` ends | Then |
+| --- | --- |
+| passed, unit N | `grip` as planned; its unit must be N (R137). |
+| "no signal" on every side (`void`): the base takes no center from the SDK, or the reading does not show it | `grip` as planned. |
+| "no signal" on one axis only (found "not known", why "no signal", not `void`) | Not known: an Architect with the record, before `grip`. |
+| "one way" | An Architect with the record, before `grip`. |
+| "no clip", "disagree", "outside", "sides disagree" | `grip` as planned; an Architect reads both records. |
+| failed: "tripped", "flip", "life", "not back" | No `grip` and no spring in flight before an Architect has read the record. |
+| failed: "late" (R138: the stick moved out after a play's window) | The run ends there; an Architect with the record before any further send. |
 
 | `grip` ends | Then |
 | --- | --- |
@@ -434,18 +442,44 @@ plays), `T_d` from its place; the live pull is the larger. `offset_rule` decides
 of A and C: none predicted over 11.22 % (`HANDS_OFF_PUSH_PCT` x 1.02), after an unresolved level
 none above raw coefficient 1,000 ("no signal"); a play over 16.5 % ends the step "tripped", one
 acting against the side's first resolved play "flip", a return not back "not back", a life pair
-whose spring outlasts the push by over 100 ms "life", each with `stop_all` first. `offset_read`
-reads the record alone (on the line as `grip`, `found` the band all four sides found, `ask_per_c`,
-"one way" when both sides of an axis act alike, `void` when every side read "no signal"); exit 0
-passed, 1 otherwise. One choice of the build, not in the plan's text: `T_on`'s line starts at what a
-push of 0 reads (the null plays' median `on`, `_offset_foot`), not at (0, 0), or the reading's own
-noise reads as pull at the smallest levels. Which way a positive center pulls is not assumed (the
+whose spring outlasts the push by over 100 ms "life", each with `stop_all` first. **"late" (R138,
+plan §13.23.13, T778):** from the end of each play's window to the next send (its return, the wait
+for stillness before the next play, the torque's rest between the axes), a stick sample further from
+the center than that play's own peak in the window by `MOVED` (0.5 % of travel) ends the step at
+once, `stop_all` first (`Bench.late_at`, read in `measure()`; `OffsetLate`, caught in
+`step_offset`). A stop only: it raises no pull, delays none and adds no send. The record's `late`
+names the play (`play`: what was sent), `where` ("return": in its return, so it is not among the
+plays; "after its return": it is the last play recorded), `ms` from its send, `far_pct`, and its
+window's `on`, `peak_pct` and `line_pct`; the side is marked "late". The bench's 10 % travel stop
+holds in every return as well (`_return` waits through `hold()`, which reads through `measure()`).
+On the fake (factor 3.28, slope 2.5, reads of 17.7 ms) a spring that starts 0.30 s after its send
+ends "late" with at most 4.9 % of torque played, where review T777 saw 25 % (unit 10,000) and 39 %
+(unit 4,000) with no stop; lags up to 0.25 s change nothing (`test_bench_offset.Late`). In the
+returns of 256 plays of the real base's records (Dec 13 and 14) the stick never went past its
+window's peak on the commanded axis `[seen, ffb/data/bench]`, so the line should not fire on a base
+that starts its effects on time `[verify]`. **Not covered** (found by T778, an Architect's, plan
+§13.23.14 to come): on the fake an onset about 0.28 s after the send (in the window's last 20 ms:
+the peak sees it, `on` and the place under-read it) reaches 20 % of torque with no stop, and onsets
+of 1 s or more (each play then reads the one before it) reach 25 to 39 % before "late", or with no
+stop from 2 s. `offset_read` reads the record alone (on the line as `grip`, `found` the band all
+four sides found, `ask_per_c`, "one way" when both sides of an axis act alike, `void` when every
+side read "no signal"); a record the live step never writes says so in `why` ("doubled side y+1";
+with no stop to explain it, "missing side x-1", "missing sides x+1 x-1", "no sides": review T777,
+F5); exit 0 passed, 1 otherwise. `T_on`'s line starts at what a push of 0 reads (the null plays'
+median `on`, `_offset_foot`), not at (0, 0) as plan §13.23.5 wrote, or the reading's own noise reads
+as pull at the smallest levels: a choice of the build, accepted in the lead's rulings after it (plan
+§13.23.12, ruling 1). Which way a positive center pulls is not assumed (the
 direction is read). `cp_echo` (parameter 246, the base's spring center) is recorded as None: no
 read of it in `moza.py` yet. `bench --judge FILE` prints a line a side and one for the step, for
 example (the fake at unit 32767):
 
     offset, y, center +32767: acted toward +, A raw_c 100 250 500 1000 1500 2000 3000 4000 5500 7000 10000 14000 20000 26000 32767: T 0.3 0.7 1.5 3.0 4.4 5.9 7.6 7.6 7.6 7.6 7.6 7.6 7.6 7.6 7.6, end top, plateau; C raw 3277: T 10.0, end cap; B raw 125 250 500 1000 1500 2000: T 0.4 0.8 1.5 3.1 4.6 6.1; on the line 8, units 32800 to 33800 (32767); ask at raw 10000 29.5; life +0 ms ok
     offset: found 32767, why "", passed, unit 32767, largest saturation on the line raw 3277
+
+A record that ended "late" has one more line before the step's, for example (the fake at unit 10,000,
+slope 2.5, factor 3.28, its spring starting 0.30 s late; the figures are the fake's):
+
+    offset: late, spring y+1 phase A raw_c 100 raw_s 2500: the stick 0.81 % of travel out 301 ms after its send, in its return; its peak in the window 0.02 %, the line 0.52 %
 
 `--fake` (tests, and `bench --step offset --fake --fake-unit N`): `OffsetSpring` on the fake base
 gives each raw spring with a center a pull of clip(k x c / 10,000 x (center place - stick place),

@@ -492,7 +492,7 @@ OFFSET_LIFE_READ_S = 1.2
 OFFSET_LIFE_SETTLED_S = (0.2, 0.45)             # the settled place: the median from 200 to 450 ms
 OFFSET_LIFE_MS = 100            # the spring's gone_ms over the push's by more: "life" (late)
 OFFSET_SPLIT = (1.0, 0.25)      # split: T_d off T by more than max(1.0, 0.25 x T)
-OFFSET_STOPS = ("tripped", "flip", "not back", "life", "noisy", "baselines")
+OFFSET_STOPS = ("tripped", "flip", "not back", "life", "noisy", "baselines", "late")
 OFFSET_SIDES = (("y", 1), ("y", -1), ("x", 1), ("x", -1))
 OFFSET_FAKE_K = {"y": 0.6, "x": 0.6}    # --fake: OffsetSpring's slopes at raw coefficient 10,000
 
@@ -662,6 +662,17 @@ class GateRefused(BenchStop):
 
 class ScaleLine(Exception):
     """A stop rule of the scale step fired while a value played; the text names it."""
+
+
+class OffsetLate(Exception):
+    """R138 (plan 13.23.13): a stick sample, read after a play's window of `offset`, further from the
+    center than that play's late line (`Bench.late_at`: its own peak in the window and MOVED). `t` is
+    the sample's clock, `far` its distance (a fraction of travel, the larger of the two axes). Not a
+    BenchStop: the step's own stop, caught in step_offset, which sends stop_all before anything else."""
+
+    def __init__(self, t, far):
+        super().__init__("the stick %.2f %% of travel out after a play's window" % (far * 100.0))
+        self.t, self.far = t, far
 
 
 class GripStop(Exception):
@@ -1460,6 +1471,7 @@ class Bench:
         self.scale, self.gate_file, self.torque_rest = None, None, {"x": 0.0, "y": 0.0}
         self.sent_any, self._live = False, []
         self.stop_travel = None         # the later steps' stop (plan 4.10 Z3), set by run()
+        self.late_at = None             # `offset`'s late line (R138), set only inside step_offset
         self.result = {"stamp": out.stem.replace("bench-", ""), "fake": fake, "steps": {},
                        "stopped": None}
         self.console = None             # `grip`: the user's GripConsole (grip_console())
@@ -1564,6 +1576,8 @@ class Bench:
                     if self.stop_travel is not None and far > self.stop_travel:     # plan 4.10 Z3
                         raise BenchStop("the stick passed %d %% of travel from the center"
                                         % round(self.stop_travel * 100))
+                    if self.late_at is not None and far > self.late_at:     # R138, `offset` only
+                        raise OffsetLate(s[0], far)
                     if line is not None and far > line[0]:
                         raise ScaleLine("the stick passed %d %% of travel from its rest"
                                         % round(line[0] * 100))
@@ -2498,8 +2512,12 @@ class Bench:
         send: every push size (push_size) and every raw spring the step can send (moza's
         refusals). Then MOZA's session start and the rest, and on y, then x, `_offset_axis`. Every
         stop calls stop_all before anything is said: the step's own ("tripped", "flip", "not back",
-        "life", "noisy", "baselines") end it with its record; the bench's (the travel stop, HID
-        silence) are raised to `run`. The reading is `offset_read`, a function of the record alone."""
+        "life", "noisy", "baselines", "late") end it with its record; the bench's (the travel stop,
+        HID silence) are raised to `run`. "late" (R138, plan 13.23.13): from the end of each play's
+        window to the next send (its return, the next wait for stillness, the torque's rest),
+        every stick sample is held under that play's late line (`late_at`), and one past it ends the
+        step here, stop_all at once, with `_offset_late`'s record. The reading is `offset_read`, a
+        function of the record alone."""
         from .moza import BenchBase
         for pct in OFFSET_BASELINES:
             push_size(pct)                                # before anything is sent
@@ -2515,18 +2533,24 @@ class Bench:
                "rest": {"x": _r(rest["x"]), "y": _r(rest["y"]), "noise_pp_pct": rest["noise_pp_pct"]},
                "torque_rest": {}, "baselines": [], "nulls": [], "sides": [], "stopped": None,
                "info_same": None}
+        self.late_at, self._offset_watch = None, None
         try:
             for axis in ("y", "x"):
                 word = self._offset_axis(out, axis)
                 if word is not None:            # the step's own stop: stop_all came first
                     out["stopped"] = word
                     break
+        except OffsetLate as e:                 # R138: stop_all at once, before anything else
+            self.stop_all()
+            out["stopped"] = self._offset_late(out, e)
         except (BenchStop, base.BaseError):     # the bench's stops: stop_all before the words
             try:
                 self.stop_all()
             except base.BaseError:
                 pass
             raise
+        finally:
+            self.late_at = None                 # no other step is ever held under the line
         try:
             out["info_same"] = self.base.info() == (self.scale or {}).get("info")
         except base.BaseError:
@@ -2539,15 +2563,42 @@ class Bench:
         self.stop_all()
         return word
 
-    def _offset_play(self, axis, send, read_s=OFFSET_READ_S, echo=False):
+    def _offset_late(self, out, e):
+        """R138's record, written after its stop_all: `late` in the step, from the play whose window
+        the sample followed (`_offset_watch`): `play` (what was sent), `where` ("return": in that
+        play's return, so it is not among the plays; "after its return": while the bench waited for
+        the next send, so it is the last play recorded), `ms` (from that play's send to the
+        sample), `far_pct`, and its window's `on`, `peak_pct` and `line_pct`. A side's play also
+        marks its side "late", and the level it cut short is read from the plays it has (none, when
+        it was the level's first). Returns the word "late"."""
+        w = self._offset_watch or {}
+        out["late"] = {"play": w.get("play"), "where": w.get("where"),
+                       "ms": round((e.t - w["t0"]) * 1000) if "t0" in w else None,
+                       "far_pct": _pct(e.far), "on": w.get("on"), "peak_pct": w.get("peak_pct"),
+                       "line_pct": w.get("line_pct")}
+        s = w.get("side")
+        if s is not None:
+            s["stopped"] = "late"
+            lv = s["levels"][-1] if s["levels"] else None
+            if lv is not None and "live" not in lv:     # cut short before _offset_level read it
+                lv.update(_offset_level_read(out["baselines"], s["axis"], lv["plays"],
+                                             _offset_foot(out["nulls"], s["axis"])))
+                lv["cp_echo"] = lv["plays"][0].get("cp_echo") if lv["plays"] else None
+        return "late"
+
+    def _offset_play(self, axis, send, what, side=None, read_s=OFFSET_READ_S, echo=False):
         """One play of `offset` (plan 13.23.5, OF4): the stick still, `send()` once (None: a null
         play, nothing sent), the stick and the reading for `read_s`, then its return. Read by
         `_push_summary`, one path for a constant push, a spring play and a null play (13.23.9 item
         5): `on` (signed, the reading less rest), `end_pct` (signed, percent of travel), `peak_pct`,
         `first_torque`, `torque`, `return`; with `echo`, `cp_echo`, the base's spring center read
         once after the send when the base can read it (parameter 246, a record, no rule; None else).
+        R138: from the end of the window to the next play's send, the stick is held under the late
+        line, the window's peak and MOVED (`late_at`; `measure` raises OffsetLate past it); `what`
+        (what is sent) and `side` (the side a spring play is of) are for `_offset_late`'s record.
         Returns (the record, the samples, the send's time)."""
-        self.wait_still()
+        self.wait_still()               # still under the last play's late line (R138)
+        self.late_at = None             # this play's own window is read for its peak, not held
         t0 = self.clock()
         if send is not None:
             send()
@@ -2557,9 +2608,15 @@ class Bench:
             cp = read() if callable(read) else None
         samples, reads = self.measure(read_s, torque=True)
         p = self._push_summary(t0, samples, reads, axis)
-        rec = {"on": p["on"], "end_pct": _pct(p["end"] or 0.0), "peak_pct": _pct(p["peak"] or 0.0),
+        peak = p["peak"] or 0.0
+        self._offset_watch = {"play": dict(what, axis=axis), "side": side, "t0": t0,
+                              "where": "return", "on": p["on"], "peak_pct": _pct(peak),
+                              "line_pct": _pct(peak + MOVED)}
+        self.late_at = peak + MOVED     # R138: held from here until the next send
+        rec = {"on": p["on"], "end_pct": _pct(p["end"] or 0.0), "peak_pct": _pct(peak),
                "first_torque": p["first_torque"], "torque": p["torque"],
                "return": self._return(axis, self.clock())}
+        self._offset_watch["where"] = "after its return"
         if echo:
             rec["cp_echo"] = cp
         return rec, samples, t0
@@ -2576,7 +2633,8 @@ class Bench:
                 out["baselines"].append(row)
                 for _ in range(OFFSET_REPEATS):
                     rec = self._offset_play(axis, lambda: self.constant(
-                        SLOT_A, axis, dirn * push_size(push), OFFSET_PLAY_MS))[0]
+                        SLOT_A, axis, dirn * push_size(push), OFFSET_PLAY_MS),
+                        {"kind": "baseline", "dir": dirn, "push": push})[0]
                     plays.append(rec)
                     if not rec["return"]["back"]:
                         return self._offset_halt("not back")
@@ -2587,7 +2645,7 @@ class Bench:
         nulls = []
         out["nulls"].append({"axis": axis, "plays": nulls})
         for _ in range(OFFSET_NULLS):
-            rec = self._offset_play(axis, None)[0]
+            rec = self._offset_play(axis, None, {"kind": "null"})[0]
             rec["dir"], rec["T_on"], rec["T_d"] = _offset_pull(out["baselines"], axis, rec)
             nulls.append(rec)
             if not rec["return"]["back"]:
@@ -2654,7 +2712,9 @@ class Bench:
         word = None
         for _ in range(OFFSET_REPEATS):
             rec = self._offset_play(axis, lambda: self.spring_raw(
-                SLOT_SPRING, axis, raw_c, raw_s, OFFSET_PLAY_MS, center=center), echo=True)[0]
+                SLOT_SPRING, axis, raw_c, raw_s, OFFSET_PLAY_MS, center=center),
+                {"kind": "spring", "side": s["side"], "phase": phase, "raw_c": raw_c, "raw_s": raw_s},
+                s, echo=True)[0]
             rec["dir"], rec["T_on"], rec["T_d"] = _offset_pull(out["baselines"], axis, rec, foot)
             plays.append(rec)
             word = self._offset_stop(s, rec)
@@ -2695,7 +2755,8 @@ class Bench:
         life = s["life"] = {"raw_c": last["raw_c"], "raw_s": last["raw_s"]}
         rec, samples, t0 = self._offset_play(axis, lambda: self.spring_raw(
             SLOT_SPRING, axis, last["raw_c"], last["raw_s"], limits.MAX_LIFE_MS, center=center),
-            OFFSET_LIFE_READ_S)
+            {"kind": "life spring", "side": s["side"], "raw_c": last["raw_c"],
+             "raw_s": last["raw_s"]}, s, OFFSET_LIFE_READ_S)
         rec["dir"], rec["T_on"], rec["T_d"] = _offset_pull(out["baselines"], axis, rec,
                                                            _offset_foot(out["nulls"], axis))
         life["spring"] = rec
@@ -2704,7 +2765,8 @@ class Bench:
             return word
         size = round(min(last["T"], HANDS_OFF_PUSH_PCT), 3)
         prec, psamples, pt0 = self._offset_play(axis, lambda: self.constant(
-            SLOT_A, axis, s["dir"] * push_size(size), limits.MAX_LIFE_MS), OFFSET_LIFE_READ_S)
+            SLOT_A, axis, s["dir"] * push_size(size), limits.MAX_LIFE_MS),
+            {"kind": "life push", "side": s["side"], "push": size}, s, OFFSET_LIFE_READ_S)
         life["push_rec"] = prec
         life["push"] = size
         if not prec["return"]["back"]:
@@ -4069,10 +4131,13 @@ def offset_read(step):
     `ask_per_c`, `life`. "one way" when both sides of an axis acted the same way. For the step:
     `found` the band all four sides found, else "not known" with the first side's `why`, or "sides
     disagree"; `unit`, `sat_raw_max` (the smallest over the sides of the largest raw saturation on
-    the line), `passed`, `failed`, `void` ("no signal" on every side)."""
+    the line), `passed`, `failed`, `void` ("no signal" on every side). A record the live step never
+    writes says so in `why` (review T777, F5): a side twice ("doubled side y+1"), and, with no stop
+    to explain it, no side ("no sides") or a side missing ("missing side x-1")."""
     baselines = step.get("baselines") or []
     sides = step.get("sides") or []
     nulls = step.get("nulls") or []
+    keys = ["%s%+d" % (s["axis"], s["side"]) for s in sides]
     read = {"%s%+d" % (s["axis"], s["side"]): _offset_read_side(
         s, baselines, _offset_foot(nulls, s["axis"])) for s in sides}
     for axis in ("y", "x"):
@@ -4084,7 +4149,16 @@ def offset_read(step):
     order = [read["%s%+d" % (a, d)] for a, d in OFFSET_SIDES if "%s%+d" % (a, d) in read]
     finds = [r["found"] for r in order]
     stopped = step.get("stopped")
-    if len(order) == len(OFFSET_SIDES) and finds[0] is not None and len(set(finds)) == 1:
+    named = ["%s%+d" % sd for sd in OFFSET_SIDES]
+    cause = ["doubled side %s" % k for k in named if keys.count(k) > 1]
+    if not stopped:
+        missing = [k for k in named if k not in keys]
+        cause += ["no sides"] if not keys else \
+            ["missing side%s %s" % ("s" if len(missing) > 1 else "", " ".join(missing))] \
+            if missing else []
+    if cause:                           # a record the live step never writes (F5)
+        found, why = "not known", ", ".join(cause)
+    elif len(order) == len(OFFSET_SIDES) and finds[0] is not None and len(set(finds)) == 1:
         found, why = finds[0], ""
     else:
         found = "not known"
@@ -5857,15 +5931,33 @@ def _offset_judge_line(s, r, center_raw):
         s["axis"], s["side"] * center_raw, {1: "+", -1: "-"}.get(r["dir"], "?"), "; ".join(parts))
 
 
+def _offset_late_line(late):
+    """R138's line: the play whose window the stick left behind, and where and how far it went."""
+    p = late.get("play") or {}
+    what = " ".join(str(v) for v in (
+        p.get("kind"), "%s%s" % (p.get("axis", "?"), "%+d" % p["side"] if "side" in p else ""),
+        "dir %+d" % p["dir"] if "dir" in p else None, "phase %s" % p["phase"] if "phase" in p else None,
+        "raw_c %d" % p["raw_c"] if "raw_c" in p else None,
+        "raw_s %d" % p["raw_s"] if "raw_s" in p else None,
+        "push %s" % p["push"] if "push" in p else None) if v is not None)
+    return ("offset: late, %s: the stick %s %% of travel out %s ms after its send, %s; its peak in "
+            "the window %s %%, the line %s %%" % (
+                what, _f(late.get("far_pct"), "%.2f"), _f(late.get("ms"), "%d"),
+                {"return": "in its return"}.get(late.get("where"), "after its return"),
+                _f(late.get("peak_pct"), "%.2f"), _f(late.get("line_pct"), "%.2f")))
+
+
 def judge_offset(step, say=print):
     """Plan 13.23.6 (R136): a stored `offset` step read again by `offset_read` and printed: a line a
-    side, then the step's line. Prints only; True when read, False (and one line) when the record
-    cannot be read."""
+    side, R138's line when the step ended "late" (`_offset_late_line`), then the step's line.
+    Prints only; True when read, False (and one line) when the record cannot be read."""
     try:
         r = offset_read(step)
         center_raw = step.get("center_raw", OFFSET_CENTER_RAW)
         lines = [_offset_judge_line(s, r["read"]["%s%+d" % (s["axis"], s["side"])], center_raw)
                  for s in step.get("sides") or []]
+        if step.get("late"):
+            lines.append(_offset_late_line(step["late"]))
         lines.append('offset: found %s, why "%s", %s, unit %s, largest saturation on the line raw %s'
                      % (r["found"], r["why"], "passed" if r["passed"] else
                         "not passed (%s)%s" % ("; ".join(r["failed"]), ", void" if r["void"] else ""),
