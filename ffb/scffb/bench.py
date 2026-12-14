@@ -195,11 +195,17 @@ SMOKE_SINE = (5.0, 25, 200)     # (percent, period ms, duration ms) between the 
 # the capture's last REST_AFTER_MS. Since plan 13.20 (BR1, R97) every time of V4 and the figures'
 # window count from the play's onset, not from its send. A burst shorter than SHORT_BURST_MS that
 # does not show is played again, up to SHORT_TRIES plays (13.20 BR3, R99): the base's reads come
-# 7 to 20 ms apart and can miss a 20 to 50 ms play.
+# 7 to 20 ms apart and can miss a 20 to 50 ms play. Since plan 13.21 (BR4, R101, R102) V4's "not
+# long" also fails a capture with more LATE_DEAD flips than the play's own (`_own_flips`) and
+# HOLD_FLIPS for the spring's hold (3a, the count: reads cannot add a flip, so no clock is needed),
+# and, on a still `stick` (no place more than STILL_PCT % of travel from its first) where the reads
+# do not resolve the half periods, a reading over the floor later than LENGTH_LATE_MS past its
+# length (3d, the end).
 PERIODIC_FLIPS, BURST_FLIPS, READS_PER_PERIOD = 5, 3, 3.5
 LENGTH_EARLY_MS, LENGTH_LATE_MS = 60, 50
 PLAY_TAIL_S = 0.6
 QUIET_MS, LATE_DEAD, REST_SHIFT, REST_AFTER_MS = 300, 0.5, 0.5, 100
+HOLD_FLIPS, STILL_PCT = 1, 0.1
 SHORT_BURST_MS, SHORT_TRIES = 60, 3
 # The latest the play's clock may start (13.20 BR1, bounded by T757 on the lead's ruling of about
 # 9:58 PM, Dec 13): the onsets seen on the base run 12 to 52 ms after the send (plan 13.20 Y4; in
@@ -2584,6 +2590,20 @@ def period_error_ms(gap_ms, flips):
     return 2.0 * gap_ms / (flips - 1) if flips >= 2 else float("inf")
 
 
+def _own_flips(period, length):
+    """Plan 13.21 BR4 (R101): the sign flips a play of `length` ms with `period` makes by itself,
+    the half-period boundaries strictly inside it: ceil(2 L / p) - 1, at least 0 (a 50 ms play of
+    70 ms makes 2, at 25 and 50 ms)."""
+    return max(0, int(math.ceil(2.0 * length / period - 1e-9)) - 1)
+
+
+def _still(stick):
+    """Plan 13.21 BR4 3d (R102): the row's `stick` list ([t ms, % of travel], V3) is a non-empty
+    list none of whose places is more than STILL_PCT from its first. False with no list."""
+    return isinstance(stick, list) and len(stick) > 0 and \
+        max(abs(s[1] - stick[0][1]) for s in stick) <= STILL_PCT + 1e-9
+
+
 def _stick_after(stick, t_ms):
     """Plan 13.20 BR2 (R98): rule 3's tail, "; the stick up to P % of travel out after it", P the
     largest distance from the `stick` list's first entry ([t ms, % of travel], V3) among its entries
@@ -2609,8 +2629,8 @@ def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="
     """Plan 13.7 (R62) and 13.17.4 V3 to V5 (R75): what the torque reading shows of one play of `m` %
     for `length` ms with `period`, from the row alone: `trace` ([t ms from the send, x, y], as read)
     and `rest` ({"x", "y"}, the play's own, read just before it); `stick`, the row's own V3 list
-    ([t ms, % of travel]), optional, only for rule 3's words. The one judge of a play: the live
-    step and `bench --judge` both call it, and nothing else decides a verdict.
+    ([t ms, % of travel]), optional, for rule 3's words and its part 3d. The one judge of a play:
+    the live step and `bench --judge` both call it, and nothing else decides a verdict.
 
     The play's clock (plan 13.20 BR1, R97): every time rule and every window below counts from the
     play's onset `t_on` (`onset_ms`, at most ONSET_MAX_MS; 0 when the play does not show), not from
@@ -2632,7 +2652,13 @@ def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="
     `failed`: the period's words, then the first of V4's rules that fails (it shows; not short:
     end_ms - t_on and last_flip_ms - t_on; not long, its words with the onset and, given `stick`,
     how far out the stick went after t_on + length (BR2, R98); quiet at last: quiet_ms - t_on),
-    else the axis rule; then R4's mean (`mean_pct`, the stick's, when given)."""
+    else the axis rule; then R4's mean (`mean_pct`, the stick's, when given). "Not long" (V4 3)
+    has three parts, the first that fails giving the words (plan 13.21 BR4, R101, R102): 3b, a
+    LATE_DEAD flip later than t_on + length + LENGTH_LATE_MS (`late_flips`); 3a, the count, more
+    LATE_DEAD flips in the whole capture than the play's own (`_own_flips`) and HOLD_FLIPS for the
+    spring's hold; 3d, the end, only with a `stick` list none of whose places is more than STILL_PCT
+    from its first and where the window's median gap is None or over period / READS_PER_PERIOD:
+    end_ms - t_on later than length + LENGTH_LATE_MS."""
     from .moza import FULL_TORQUE
     k, ko = (1, 2) if axis == "x" else (2, 1)
     other = "y" if axis == "x" else "x"
@@ -2652,8 +2678,8 @@ def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="
     quiet = [r[0] for r in pts if abs(r[k] - after[axis]) > floor] if after else []
     in_time = [f for f in _torque_flips(dev, PERIOD_DEAD * own)
                if f <= t_on + length + LENGTH_LATE_MS]
-    late = [round(f, 1) for f in _torque_flips(dev, LATE_DEAD * own)
-            if f > t_on + length + LENGTH_LATE_MS]
+    every = _torque_flips(dev, LATE_DEAD * own)    # 13.21 BR4: 3a counts these, 3b cuts `late`
+    late = [round(f, 1) for f in every if f > t_on + length + LENGTH_LATE_MS]
     out = {"torque": _r(_median([abs(r[k] - rest[axis]) for r in win])),
            "torque_other": _r(_median([abs(r[ko] - rest[other]) for r in win])),
            "max_dev": _r(max((abs(r[k] - rest[axis]) for r in win), default=None)),
@@ -2693,15 +2719,26 @@ def _play_proof(trace, rest, axis, m, period, length, min_flips, name="", noun="
     flip_short = resolvable and expected >= 2 and \
         (last is None or last - t_on < length - period / 2.0 - LENGTH_EARLY_MS)
     shift = out["rest_shift"]
+    mine = _own_flips(period, length)                                             # 13.21 BR4 3a
+    unresolved = interval is None or interval > period / float(READS_PER_PERIOD)  # 13.21 BR4 3d
     if out["onset_ms"] is None:                                                   # V4 1
         why.append("%s does not show in the torque reading" % what)
     elif end - t_on < length - LENGTH_EARLY_MS or flip_short:                     # V4 2
         why.append("%s ended early (%s ms, %d expected)" % (
             what, end if end - t_on < length - LENGTH_EARLY_MS else
             ("no flip" if last is None else last), length))
-    elif late:                                                                    # V4 3
+    elif late:                                                                    # V4 3b
         why.append("%s went on past its length (a flip at %s ms, onset %s ms, %d expected%s)" % (
             what, late[0], out["onset_ms"], length, _stick_after(stick, t_on + length)))
+    elif len(every) > mine + HOLD_FLIPS:                                          # V4 3a
+        why.append("%s went on past its length (%d flips, %d its own and one for the spring; "
+                   "flip %d at %s ms, onset %s ms, %d expected%s)" % (
+                       what, len(every), mine, mine + HOLD_FLIPS + 1,
+                       round(every[mine + HOLD_FLIPS], 1), out["onset_ms"], length,
+                       _stick_after(stick, t_on + length)))
+    elif unresolved and end - t_on > length + LENGTH_LATE_MS and _still(stick):  # V4 3d
+        why.append("%s went on past its length (over the floor to %s ms, onset %s ms, %d expected; "
+                   "the stick still)" % (what, end, out["onset_ms"], length))
     elif out["quiet_ms"] is not None and out["quiet_ms"] - t_on > length + QUIET_MS:  # V4 4
         why.append("the motor was not quiet after %s (%s ms)" % (what, out["quiet_ms"]))
     elif shift is not None and abs(shift) > REST_SHIFT * own:

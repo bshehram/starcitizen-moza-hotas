@@ -551,7 +551,8 @@ class OnsetClock(unittest.TestCase):
         self.assertEqual(bench.SHORT_BURST_MS, 60)
         self.assertEqual(bench.SHORT_TRIES, 3)
         for name, v in (("LENGTH_EARLY_MS", 60), ("LENGTH_LATE_MS", 50), ("QUIET_MS", 300),
-                        ("LATE_DEAD", 0.5), ("REST_SHIFT", 0.5), ("AXIS_RATIO", 3)):
+                        ("LATE_DEAD", 0.5), ("REST_SHIFT", 0.5), ("AXIS_RATIO", 3),
+                        ("HOLD_FLIPS", 1), ("STILL_PCT", 0.1)):     # 13.21 BR4's two
             self.assertEqual(getattr(bench, name), v, name)     # BR1 widens no rule
 
 
@@ -575,6 +576,178 @@ class RuleThreeWords(unittest.TestCase):
         # only the places later than the clock's onset + length count: a swing inside the play
         p = burst(made(KICK_D), 100, 100, stick=[[0.4, 0.0], [120.0, 3.0], [1000.0, 0.0]])
         self.assertTrue(p["failed"][0].endswith("the stick up to 0.0 % of travel out after it)"))
+
+
+# --- plan 13.21 (stage FX-B, review T759's F1 and F4): rule 3 counts the flips and reads the end --
+
+STILL = [[0.4, 0.0], [999.0, 0.0]]                       # a `stick` list that never moved
+MOVED = [[0.4, 0.0], [60.0, 0.2], [999.0, 0.0]]          # 0.2 % out once: over STILL_PCT
+
+
+def tunnel_exit(d):
+    """Review T759's repro (plan 13.21 R101): a 120 ms square of 120 ms from 30 ms, read every 20 ms
+    from 6.6 ms, its drive going on `d` ms past its length."""
+    return burst(made(square(30.0, 120, 150.0 + d), every=20.0, start=6.6, until=1000.0), 120, 120,
+                 name="tunnel exit")
+
+
+class OverPlayCount(unittest.TestCase):
+    """R101 (plan 13.21 BR4 3a): a capture with more LATE_DEAD flips than the play's own and
+    HOLD_FLIPS fails, after 3b and before rule 4. R97's (a) to (f) and R98's tests above pass with
+    no edit (the count tried before 3b changes R98's words). Break: 3a removed, or HOLD_FLIPS 2
+    (test a); `int(2 * length / period) - 1` for the own flips (test b)."""
+
+    def test_R101_a_the_drive_going_on_100_or_136_ms_at_a_read_every_20_ms(self):
+        self.assertEqual(tunnel_exit(0)["failed"], [])
+        for d in (100, 136):
+            p = tunnel_exit(d)
+            self.assertEqual(p["late_flips"], [], d)        # 3b, as built, sees nothing (T759 F1)
+            self.assertEqual(len(p["failed"]), 1, (d, p["failed"]))
+            self.assertTrue(p["failed"][0].startswith(
+                "the tunnel exit burst went on past its length (3 flips, 1 its own and one for the "
+                "spring; flip 3 at 216.6 ms, onset 46.6 ms, 120 expected"), (d, p["failed"]))
+            self.assertTrue(p["failed"][0].endswith(", 120 expected)"), p["failed"])  # no stick
+
+    def test_R101_a_the_words_carry_the_stick_after_the_length(self):
+        stick = [[0.4, 0.0], [100.0, 0.5], [250.0, -1.2], [1000.0, 0.0]]
+        p = burst(made(square(30.0, 120, 250.0), every=20.0, start=6.6, until=1000.0), 120, 120,
+                  name="tunnel exit", stick=stick)
+        self.assertEqual(p["failed"], [
+            "the tunnel exit burst went on past its length (3 flips, 1 its own and one for the "
+            "spring; flip 3 at 216.6 ms, onset 46.6 ms, 120 expected; the stick up to 1.2 % of "
+            "travel out after it)"])
+
+    def test_R101_b_a_plays_own_flips(self):
+        for (period, length), n in (((100, 100), 1), ((120, 360), 5), ((50, 70), 2), ((28, 500), 35),
+                                    ((20, 20), 1), ((100, 40), 0), ((35, 500), 28)):
+            self.assertEqual(bench._own_flips(period, length), n, (period, length))
+
+    def test_R101_b_a_50_ms_play_of_70_ms_with_the_springs_hold_has_three_flips_and_passes(self):
+        """Its own flips at 25 and 50 ms, the spring's hold on the other side of its cut last half
+        at 70 ms: 3 flips, its own 2 and one. With the own flips at int(2 L / p) - 1 = 1 it would
+        fail the count."""
+        tr = made(with_hold(square(0.0, 50, 70.0), 70.0, -1), every=1.0, start=0.0)
+        self.assertEqual(len(bench._torque_flips(
+            [(r[0], r[2]) for r in tr], bench.LATE_DEAD * OWN)), 3)
+        self.assertEqual(burst(tr, 50, 70, name="engines on")["failed"], [])
+
+    def test_R101_c_a_late_flip_keeps_3bs_words(self):
+        """KICK_D fails both 3b and the count: 3b is tried first and gives the words (R98)."""
+        p = burst(made(KICK_D), 100, 100)
+        self.assertGreater(len(bench._torque_flips(
+            [(r[0], r[2]) for r in made(KICK_D)], bench.LATE_DEAD * OWN)), 2)
+        self.assertEqual(len(p["failed"]), 1)
+        self.assertTrue(p["failed"][0].startswith("the kick burst went on past its length (a flip "
+                                                  "at "), p["failed"])
+
+
+def fast(d, stick):
+    """Plan 13.21 R102: a 20 ms square of 20 ms from 0 ms, read every 17.7 ms from 4.4 ms, its
+    drive going on `d` ms past its length."""
+    return burst(made(square(0.0, 20, 20.0 + d), every=17.7, start=4.4), 20, 20, name="fast",
+                 stick=stick)
+
+
+class EndOnAStillStick(unittest.TestCase):
+    """R102 (plan 13.21 BR4 3d): on a still `stick`, where the reads do not resolve the half
+    periods, a reading over the floor later than onset + length + LENGTH_LATE_MS fails; never
+    without a `stick` list, with a stick over STILL_PCT out, or on a resolved period. Break: the
+    still test dropped (test b), or 3d on every period (test c)."""
+
+    def test_R102_a_a_fast_square_going_on_100_ms_on_a_still_stick(self):
+        self.assertEqual(fast(0, STILL)["failed"], [])
+        p = fast(100, STILL)
+        self.assertEqual(p["late_flips"], [])                # 3b and the count see nothing
+        self.assertEqual(p["failed"], ["the fast burst went on past its length (over the floor to "
+                                       "110.6 ms, onset 4.4 ms, 20 expected; the stick still)"])
+
+    def test_R102_b_not_without_a_stick_list_nor_on_a_stick_that_moved(self):
+        self.assertEqual(fast(100, None)["failed"], [])
+        self.assertEqual(fast(100, [])["failed"], [])
+        self.assertEqual(fast(100, MOVED)["failed"], [])
+        self.assertEqual(fast(100, [[0.4, 0.5], [999.0, 0.6]])["failed"], [
+            "the fast burst went on past its length (over the floor to 110.6 ms, onset 4.4 ms, 20 "
+            "expected; the stick still)"])           # still is measured from its first place
+
+    def test_R102_c_a_resolved_period_with_the_springs_hold_and_a_still_stick_passes(self):
+        """R97 (a): its end over the floor is 165.4 ms after the onset (52), past 100 + 50, but a
+        read every 17.7 ms resolves a 100 ms period (17.7 < 100 / 3.5)."""
+        p = burst(made(KICK_A), 100, 100, stick=STILL)
+        self.assertEqual((p["failed"], p["end_ms"]), ([], 217.4))
+
+
+def grid(waves, periods, stick, overs=(100, 120, 140)):
+    """Plan 13.21 R103: each wave, period, 1, 2 and 5 periods, starts 0, 12, 30 and 52 ms, a read
+    every 12.2, 17.7, 20 and 22 ms from 0, 0.25, 0.5 and 0.75 of a gap. Returns (plays judged,
+    [(case, words)] of clean plays that failed, [(case, over, words)] of over-plays not failed "went
+    on past its length"); a case whose clean play fails is listed there and its over-plays are not
+    judged. Each trace is made once."""
+    judged, clean_failed, missed = 0, [], []
+    for wave in waves:              # 1,152 cases a wave over six periods: about a second each
+        for period in periods:
+            for n in (1, 2, 5):
+                for start in (0.0, 12.0, 30.0, 52.0):
+                    for gap in (12.2, 17.7, 20.0, 22.0):
+                        for phase in (0.0, 0.25, 0.5, 0.75):
+                            length = n * period
+                            case = (wave.__name__, period, n, start, gap, phase)
+
+                            def play(over):
+                                tr = made(wave(start, period, start + length + over), every=gap,
+                                          start=phase * gap, until=start + length + 900.0)
+                                return burst(tr, period, length, name="b", stick=stick)["failed"]
+                            judged += 1
+                            f = play(0)
+                            if f:
+                                clean_failed.append((case, f))
+                                continue
+                            for over in overs:
+                                f = play(over)
+                                if not any("went on past its length" in w for w in f):
+                                    missed.append((case, over, f))
+    return judged, clean_failed, missed
+
+
+class BaseGaps(unittest.TestCase):
+    """R103 (plan 13.21 BR4's promise, Z4 and Z7): on made plays read at the base's gaps, a drive
+    going on 100, 120 or 140 ms past its length fails at every period from 70 to 120 ms, and for
+    squares of 20 to 65 ms on a still stick; no clean play fails. Break: 3a removed (398 square
+    plays pass at 100 ms in test a), 3d removed (174 pass at 100 ms in test b)."""
+
+    def test_R103_a_squares_and_sines_of_70_to_120_ms(self):
+        judged, clean_failed, missed = grid((square, sine), (70, 80, 90, 100, 110, 120), None)
+        self.assertEqual(judged, 2 * 6 * 3 * 4 * 4 * 4)      # 1,152 a wave
+        self.assertEqual(clean_failed, [])
+        self.assertEqual(missed[:3], [], "%d over-plays passed" % len(missed))
+
+    def test_R103_b_squares_of_20_to_65_ms_on_a_still_stick(self):
+        judged, clean_failed, missed = grid((square,), (20, 25, 30, 40, 45, 50, 60, 65), STILL)
+        self.assertEqual(judged, 8 * 3 * 4 * 4 * 4)          # 1,536
+        # Z7: 1,534 clean plays pass; the two a 22 ms gap misses fail by V4 1 and the axis rule
+        self.assertEqual(clean_failed, [
+            (("square", 20, 1, 0.0, 22.0, 0.0), ["the b burst shows on the other axis"]),
+            (("square", 20, 1, 12.0, 22.0, 0.5), ["the b burst does not show in the torque reading"])])
+        self.assertEqual(missed[:3], [], "%d over-plays passed" % len(missed))
+
+
+class QuietFromTheOnset(unittest.TestCase):
+    """R104 (plan 13.21 BR5): rule 4 counts from the onset. A 100 ms square of 100 ms from 47 ms
+    (onset read at 58.1, the clock at ONSET_MAX_MS, 52), then 0.4 of a command on the side of its
+    last half period, read every 17.7 ms from 5 ms. Break: rule 4 counted from the send (test a
+    fails "not quiet", 429.8 - 0 > 100 + 300)."""
+
+    def held(self, until):
+        drive = square(47.0, 100, 147.0)
+        return burst(made(lambda t: drive(t) if t < 147.0 else (-0.4 if t < until else 0.0)),
+                     100, 100)
+
+    def test_R104_a_held_until_440_ms_is_quiet_in_time(self):
+        p = self.held(440.0)
+        self.assertEqual((p["failed"], p["quiet_ms"], p["onset_ms"]), ([], 429.8, 58.1))
+
+    def test_R104_b_held_until_470_ms_is_not_quiet(self):
+        p = self.held(470.0)
+        self.assertEqual(p["failed"], ["the motor was not quiet after the kick burst (465.2 ms)"])
 
 
 class ShortBursts(Tmp):
@@ -698,6 +871,20 @@ class StoredRuns(unittest.TestCase):
     def test_R97_k3b_passes(self):
         code, lines = self.judged("bench-20261213-195614.json")
         self.assertEqual(code, bench.EXIT_OK, lines)
+
+    def test_R103_k6_periodic_passes(self):
+        """Plan 13.21 R103 (Z5): K6's `periodic` file, 13 plays, keeps its verdict under BR4."""
+        code, lines = self.judged("bench-20261213-213012.json")
+        self.assertEqual(code, bench.EXIT_OK, lines)
+        self.assertEqual(len([ln for ln in lines if ln.startswith("periodic, ")]), 13, lines)
+
+    def test_R103_k6c_passes(self):
+        """Plan 13.21 R103 (Z5): K6c's `bursts` file, 33 plays, passes under BR4: no new run on the
+        base is needed (13.21.1)."""
+        code, lines = self.judged("bench-20261213-221223.json")
+        self.assertEqual(code, bench.EXIT_OK, lines)
+        self.assertEqual(len([ln for ln in lines if ln.startswith(("periodic, ", "bursts, "))]),
+                         33, lines)
 
 
 if __name__ == "__main__":
