@@ -14,7 +14,7 @@ with the base's settings as `info()` reads them.
   with the cap (plan 4.11 C3, C8). Coefficients are percents. A magnitude's percent is of the base's
   full torque (raw 32767, plan 4.7 W1).
 - **Steps** (`STEPS`, in order; no `--step` runs them all): scale, smoke, rest, periodic, bursts,
-  push, spring, damper, life, kill, response, effects, second, after. A step that fails stops the
+  push, spring, damper, life, kill, response, effects, second, reader, after. A step that fails stops the
   bench there
   (exit 1), but for a failed proof of `periodic`, `bursts`, `response` or `effects` (`CARRY_ON`, plan
   13.17.4 V6): it is recorded, the run goes on, and at the end the bench says "bench: finished, failed:
@@ -96,6 +96,13 @@ with the base's settings as `info()` reads them.
   runs them in a fresh process of its own. (Plan F8's "a second SDK client sees no devices" did not
   hold on this PC: K3b's second process opened the base, plan 13.18 J4. So the machine's one hold,
   `hold.py`, is what keeps a second sender off, and `second` proves it with real processes, L8.)
+- **`reader`** (bench step J6; plan 13.18, the lead's ruling on review T748, finding F4; T762): this
+  process holds the base and plays one sine (`READER_PLAY`) while a `--child reader`, a
+  `moza.MozaBase(reader=True)` as the probe and `tools/cockpit_preset.py` make it, opens, reads what
+  the probe reads and closes, READER_CALLS times, each call on this process's word given right after
+  a send; the torque reading must keep its play through every call (`_reader_proof`). Its child runs
+  in real time, so under `--fake` on the simulated clock it runs in a fresh process of its own
+  (`REAL_TIME_STEPS`), as `kill` and `second` do.
 - **The machine's hold** (plan 13.18 L6): a real run refuses with exit 3 and one line while another
   scffb program holds it, before anything is loaded; each sending open takes it (`BenchBase`).
 - **`--fake`:** every step on `FakeBenchBase` (`base.FakeBase` with the push, the damper and a
@@ -113,8 +120,10 @@ import json
 import math
 import os
 import statistics
+import queue
 import subprocess
 import sys
+import threading
 import time
 from collections import namedtuple
 from pathlib import Path
@@ -122,8 +131,9 @@ from pathlib import Path
 from . import base, hold, limits
 
 STEPS = ("scale", "smoke", "rest", "periodic", "bursts", "push", "spring", "damper", "life", "kill",
-         "response", "effects", "second", "after")
+         "response", "effects", "second", "reader", "after")
 NO_SDK_STEPS = ("kill", "second")          # the measuring process holds only the HID reader
+REAL_TIME_STEPS = NO_SDK_STEPS + ("reader",)    # children beside it: never on the simulated clock
 DATA = Path(__file__).resolve().parent.parent / "data" / "bench"
 ENTRY = Path(__file__).resolve().parent.parent / "scffb.py"
 EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_SCALE, EXIT_GATE = 0, 1, 2, 6, 7
@@ -224,6 +234,35 @@ KILL_HOLD_S, KILL_PP_S = 1.0, 0.5
 KILL_LIMIT_MS = limits.MAX_LIFE_MS + 200     # the force's life, and the stick's way back to rest
 KILL_WATCH_S = 1.5
 KILL_CURVE_MS = (0, 100, 200, 300, 400, 500, 600, 700, 1000, 1500)
+# reader (bench step J6; plan 13.18, the lead's ruling on review T748, finding F4; T762): does a reader
+# beside a PLAYING sender leave its effect alone? This process, the holder, plays one sine of
+# READER_PLAY at HANDS_OFF_PCT, each send MAX_LIFE_MS long, re-sent every REFRESH_S as the service
+# re-sends, and reads the torque; a `--child reader` opens, reads and closes READER_CALLS times. Each
+# call starts on this process's word, given right after a send, and the next re-send then waits
+# READER_HOLD_OFF_S (under MAX_LIFE_MS, so the play goes on): a cut the reader's call makes in its
+# first READER_HOLD_OFF_S lasts at least until that re-send and cannot hide under the next one.
+# The period: the stick does not answer a 7.5 % play at 50 ms on y (`response` in K3b: peak to peak
+# 0.0 % of travel at every period up to 70 ms on both axes, plan 13.18 J3), so it stays still.
+# The limits, from the stored `periodic` records of the 50 ms sine on y (`boost`, 7.5 % for 500 ms,
+# reads 12 to 22 ms apart; bench-20261213-213012.json, and K3b's 195614): the longest stretch with no
+# read over a third of the command (`_play_proof`'s floor) is 56.1 ms (63.4 in K3b), so
+# READER_GAP_PERIODS (two periods, 100 ms) clears the play's own gaps by 1.6 times, and a cut held to
+# the next re-send (400 ms) is four times the limit. The amplitude is the largest |reading - rest| in a
+# READER_WINDOW_S window: every 200 ms window of those plays read 1.04 to 1.06 of the command's own
+# reading (0.89 to 1.20 in K3b), so each window of a call must read within READER_AMP of the lead-in's
+# (the median of its windows), a cut of half the play or more failing.
+READER_PLAY = ("sine", "y", 50)         # wave, axis, period ms
+READER_CALLS = 3                # the reader opens, reads and closes this many times
+READER_LEAD_S = 0.6             # the play alone before the first call: its own "before"
+READER_SETTLE_S = 0.4           # the play alone after each answer, before the next word
+READER_AFTER_S = 0.6            # the play after the last answer, before it is left to end
+READER_HOLD_OFF_S = 0.4         # after a word, the next re-send waits this long (under MAX_LIFE_MS)
+READER_START_S = 20.0           # the child's "ready" (nothing loaded yet) within this long
+READER_WAIT_S = 20.0            # a call (the SDK's load, the device's open) answered within this long
+READER_TAIL_S = 0.3             # each call's window: from its word to this long past its answer
+READER_GAP_PERIODS = 2
+READER_WINDOW_S = 0.2
+READER_AMP = (0.6, 1.5)
 
 # Every push starts with the stick still (brief M2, "Rules that are easy to break"), and the same
 # test says when a released stick is back (plan 4.8 X1, X3; R47): `wait_back`.
@@ -588,7 +627,11 @@ class FakeBenchBase(base.FakeBase):
     straight line to 0 over `ms`; `rest_drift` = {axis: amount}, that axis's resting reading moves
     by the amount after each periodic's reading ends. Only the torque reading moves with them, not
     the stick. Plan 13.20 BR3 (R99), off by default: `miss_short` = n, the first n periodics
-    shorter than SHORT_BURST_MS give no reading on either axis (the reads missed them)."""
+    shorter than SHORT_BURST_MS give no reading on either axis (the reads missed them).
+    Bench step J6 (T762), off by default: `reader_cut` = "open" or "close" with `readers`, the file a
+    `--fake` reader child appends its calls to (`run_reader`): at each such call's start every
+    periodic then playing stops being read, as a reader that stopped the base's effects would leave
+    it; a send after it plays again (as the real base's update-then-start would, `resend`)."""
 
     def __init__(self, clock, trace=None):
         super().__init__(clock)
@@ -604,6 +647,8 @@ class FakeBenchBase(base.FakeBase):
         self.miss_short = 0                                             # plan 13.20 BR3 (R99)
         self._missed = 0            # short periodics given no reading so far (miss_short)
         self._played = []           # every periodic started: [Live, the time its reading stops]
+        self.reader_cut, self.readers = None, None                      # bench step J6 (T762)
+        self._readers_seen = 0      # the lines of `readers` already applied
 
     def _kept(self, slot, t):
         """True when a send to `slot` at `t` must leave the slot's effect as it is (`resend`)."""
@@ -627,6 +672,24 @@ class FakeBenchBase(base.FakeBase):
         for p in self._played:
             if p[0] is prev and p[1] > t:
                 p[1] = t
+
+    def _reader_cuts(self):
+        """Bench step J6's knob (T762): each new whole line "<call> <start> <end>" of `readers` whose
+        call is `reader_cut` stops, at its start, every played periodic live then."""
+        if self.reader_cut is None or self.readers is None:
+            return
+        try:
+            lines = Path(self.readers).read_text(encoding="utf-8").split("\n")[:-1]   # whole lines
+        except OSError:
+            return
+        for line in lines[self._readers_seen:]:
+            words = line.split()
+            if len(words) == 3 and words[0] == self.reader_cut:
+                t = float(words[1])
+                for p in self._played:
+                    if p[0].start <= t < p[1]:
+                        p[1] = t
+        self._readers_seen = len(lines)
 
     def _traced(self, slot):
         if self._trace is not None and slot in self._live:
@@ -700,6 +763,7 @@ class FakeBenchBase(base.FakeBase):
         from .moza import FULL_TORQUE
         if not self.opened:
             raise base.BaseUnavailable("closed")
+        self._reader_cuts()                 # bench step J6's knob, off by default
         if self.read_s:                     # the read takes its time (the real one about 17 ms)
             self.clock.sleep(self.read_s)
         t = self.clock()
@@ -2002,6 +2066,143 @@ class Bench:
             out["failed"].append("the hold was not freed by the holder's end")
         return out
 
+    def step_reader(self):
+        """Bench step J6 (plan 13.18, review T748's F4; T762): this process holds the base and plays
+        one sine of READER_PLAY at HANDS_OFF_PCT, sent with MAX_LIFE_MS and re-sent every REFRESH_S,
+        reading the torque, while a `--child reader` (`reader_child`) opens a reader base, reads
+        what the probe reads and closes it, READER_CALLS times. Each call starts on this process's
+        word ("open", "close"), written right after a send, and the next re-send waits
+        READER_HOLD_OFF_S; the child answers each with its own times (REAL_CLOCK, which crosses
+        processes) and its error's words, if any. The play: READER_LEAD_S alone first (its "before"),
+        READER_SETTLE_S after each answer, READER_AFTER_S after the last; then it is left to end and
+        the stick's return is recorded. Judged by `_reader_proof` on the record's `trace` and
+        `rest`: no gap over READER_GAP_PERIODS periods without a read over a third of the command,
+        and each window of a call within READER_AMP of the lead-in's amplitude. A call answered
+        with an error fails the step with its words (a reader that cannot open); a call not answered
+        within READER_WAIT_S, or a child that does not start or ends early, fails it too, and no
+        more words are given. Real time only (REAL_TIME_STEPS)."""
+        wave, axis, period = READER_PLAY
+        m = bench_size(HANDS_OFF_PCT)
+        out = {"wave": wave, "axis": axis, "period_ms": period, "bench_size": m,
+               "duration_ms": limits.MAX_LIFE_MS, "hold_off_ms": round(READER_HOLD_OFF_S * 1000),
+               "calls": [], "failed": []}
+        self.open()
+        child = self.reader_child()
+        lines = _Lines(child.stdout)
+        try:
+            first = lines.get(READER_START_S)
+            if first is None or first[1] != "ready":
+                out["failed"].append("the reader did not start (%s)" % (
+                    "no answer" if first is None or first[1] is None else first[1]))
+                return out
+            self.wait_still()
+            rest = self.measure_torque_rest()
+            samples, reads, sends = [], [], []
+            due = [None]                        # the next re-send's time
+
+            def send():
+                self.periodic(SLOT_B, wave, axis, m, period, limits.MAX_LIFE_MS)
+                now = self.clock()
+                sends.append(now)
+                due[0] = now + limits.REFRESH_S
+                return now
+
+            def play(seconds, answer=False):
+                """Play on for `seconds`, re-sending when due; with `answer`, until the child's next
+                line, which is returned ((time seen, line); None when the time runs out)."""
+                end = self.clock() + seconds
+                while True:
+                    if answer:
+                        got = lines.get()
+                        if got is not None:
+                            return got
+                    now = self.clock()
+                    if now >= end:
+                        return None
+                    if now >= due[0]:
+                        send()
+                        continue
+                    s, r = self.measure(min(due[0], end) - now, torque=True)
+                    samples.extend(s)
+                    reads.extend(r)
+
+            t0 = send()
+            play(READER_LEAD_S)
+            lead_end = self.clock()
+            ended = None                        # why no more words are given
+            for n in range(1, READER_CALLS + 1):
+                for call in ("open", "close"):
+                    word = send()
+                    due[0] = word + READER_HOLD_OFF_S
+                    try:
+                        child.stdin.write(call + "\n")
+                        child.stdin.flush()
+                    except (OSError, ValueError):
+                        ended = "the reader ended before its %d%s %s" % (n, _nth(n), call)
+                        break
+                    got = play(READER_WAIT_S, answer=True)
+                    rec = _reader_call(n, call, got, word, t0)
+                    out["calls"].append(rec)
+                    if got is None or got[1] is None or rec.get("answer") is not None:
+                        ended = rec["error"]
+                        break
+                    play(READER_SETTLE_S)
+                if ended is not None:
+                    break
+            try:
+                child.stdin.write("end\n")
+                child.stdin.flush()
+            except (OSError, ValueError):
+                pass
+            play(READER_AFTER_S)
+            t_stop = self.clock()
+            s, r = self.measure(limits.MAX_LIFE_MS / 1000.0 + PLAY_TAIL_S, torque=True)
+            samples.extend(s)
+            reads.extend(r)
+            ret = self._return(axis, self.clock())
+        finally:
+            try:
+                child.stdin.close()
+            except OSError:
+                pass
+            _end(child)
+            lines.close()
+        out.update(rest={"x": _r(rest["x"]), "y": _r(rest["y"])},
+                   sends_ms=[round((t - t0) * 1000.0, 1) for t in sends],
+                   lead_ms=round((lead_end - t0) * 1000.0, 1),
+                   stop_ms=round((t_stop - t0) * 1000.0, 1),
+                   trace=[[round((q[0] - t0) * 1000.0, 1), round(q[1], 4), round(q[2], 4)]
+                          for q in reads],
+                   stick=_stick_list(samples, t0, self.disp(samples, axis)))
+        proof = _reader_proof(out["trace"], out["rest"], axis, m, period, out["calls"],
+                              out["lead_ms"], out["stop_ms"])
+        k = 1 if axis == "x" else 2
+        for rec, fig in zip(out["calls"], proof.pop("calls")):
+            rec.update(fig)
+            rec["around"] = [[q[0], _r(q[k] - out["rest"][axis])] for q in out["trace"]
+                             if fig["window_ms"][0] <= q[0] <= fig["window_ms"][1]]
+        out.update(proof)
+        out["failed"] = [c["error"] for c in out["calls"] if c.get("error")] + proof["failed"]
+        if ended is not None and ended not in out["failed"]:
+            out["failed"].insert(0, ended)
+        out["return"] = ret
+        if not ret["back"]:
+            out["failed"].append(_not_back(ret, "reader, the play"))
+        return out
+
+    def reader_child(self):
+        """Bench step J6's reader (`--child reader`, `run_reader`), its stdin ours to give words on;
+        under --fake it appends its calls to `reader_log()` (a FakeBenchBase's `readers`)."""
+        cmd = [sys.executable, str(ENTRY), "bench", "--child", "reader"]
+        if self.fake:
+            cmd += ["--fake", "--trace", str(self.reader_log())]
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True, bufsize=1)
+
+    def reader_log(self):
+        """The file a --fake reader child appends its calls to, beside the results."""
+        return self.out.with_suffix(".readers")
+
     def step_after(self):
         info = self.open().info()
         first = self.result["steps"].get("smoke", {}).get("info")
@@ -2059,15 +2260,20 @@ class Bench:
                 self.stop_travel = None if name in ("scale", "period") else LATER_STOP_TRAVEL
                 if name not in ("scale", "period") and self.scale is None:   # period: its own
                     self.gate(name)
-                if name in NO_SDK_STEPS:
+                # children run in real time (REAL_TIME_STEPS), and a NO_SDK step never where the
+                # SDK was loaded: either in a fresh process of its own
+                fresh = (name in REAL_TIME_STEPS and not self.realtime) or \
+                    (name in NO_SDK_STEPS and self.sdk_loaded)
+                if name in NO_SDK_STEPS or fresh:
                     self.close()
-                    if self.sdk_loaded or not self.realtime:   # children run in real time
-                        self.result["steps"][name] = self.in_fresh_process(name)
-                        self.write()
-                        self.report(name)
-                        if self.result["steps"][name].get("failed"):
-                            raise BenchStop("%s failed" % name)
-                        continue
+                if fresh:
+                    self.result["steps"][name] = self.in_fresh_process(name)
+                    self.write()
+                    self.report(name)
+                    if self.result["steps"][name].get("failed"):
+                        raise BenchStop("%s failed" % name)
+                    continue
+                if name in NO_SDK_STEPS:
                     if self.center is None:
                         self.rest()
                 elif self.center is None and name not in ("smoke", "scale", "period"):
@@ -2106,9 +2312,10 @@ class Bench:
                 pass
             self.close()
             self.write()
-            if self.fake:                       # the children's trace, their hold and its note
+            if self.fake:           # the children's trace, their hold and its note, the readers'
                 lock = self.hold_file()
-                for leftover in (self.out.with_suffix(".trace"), lock, lock.with_suffix(".json")):
+                for leftover in (self.out.with_suffix(".trace"), lock, lock.with_suffix(".json"),
+                                 self.reader_log()):
                     try:
                         leftover.unlink()
                     except OSError:
@@ -2140,6 +2347,13 @@ class Bench:
                             else ""))
             else:
                 self.say("scale: FAILED %s" % r.get("failed_rule"))
+            return
+        if name == "reader":            # bench step J6: its figures, not its reads
+            self.say("reader: %s %s" % ("FAILED" if r.get("failed") else "ok", json.dumps({
+                "calls": [[c.get("n"), c.get("call"), c.get("ms"), c.get("gap_ms"), c.get("amp")]
+                          for c in r.get("calls") or []],
+                "before": r.get("before"), "longest_gap_ms": r.get("longest_gap_ms"),
+                "failed": r.get("failed")}, default=str)))
             return
         brief = {k: _brief(v) for k, v in r.items() if k not in ("rows", "info", "info_after_start",
                                                                  "info_end", "rest", "before")}
@@ -3450,6 +3664,233 @@ def effects_check(scene, log):
 
 # -- the children --------------------------------------------------------------------------------
 
+class _Lines:
+    """A child's standard output read on a thread of its own: each line, stripped, with the time it
+    was seen (REAL_CLOCK); (time, None) at its end. `get(timeout)` returns the next one or None."""
+
+    def __init__(self, stream):
+        self._q, self._stream = queue.Queue(), stream
+        self._thread = threading.Thread(target=self._read, args=(stream,), daemon=True)
+        self._thread.start()
+
+    def close(self):
+        """After the child's end: the thread's end (it reads to the end of the stream), the stream."""
+        self._thread.join(5)
+        try:
+            self._stream.close()
+        except OSError:
+            pass
+
+    def _read(self, stream):
+        try:
+            for line in iter(stream.readline, ""):
+                self._q.put((REAL_CLOCK(), line.strip()))
+        except (OSError, ValueError):
+            pass
+        self._q.put((REAL_CLOCK(), None))
+
+    def get(self, timeout=None):
+        try:
+            return self._q.get(timeout=timeout) if timeout else self._q.get_nowait()
+        except queue.Empty:
+            return None
+
+
+def _nth(n):
+    return {1: "st", 2: "nd", 3: "rd"}.get(n if n < 20 else n % 10, "th")
+
+
+def _reader_call(n, call, got, word, t0):
+    """One call's record from the child's answer `got` ((time seen, line) or None) to the word
+    given at `word`: the word's and the answer's times, the child's own (`t0_ms`, `t_open_ms` for
+    an open, `t1_ms`, `ms`), its `read`, and `error`: the call's own words, or why there is no
+    answer (`answer` then holds what came, if anything). Times are ms from the play's `t0`."""
+    rec = {"n": n, "call": call, "word_ms": round((word - t0) * 1000.0, 1), "seen_ms": None,
+           "t0_ms": None, "t1_ms": None, "ms": None, "error": None}
+    who = "the reader's %d%s %s" % (n, _nth(n), call)
+    if got is None:
+        rec["error"] = "%s was not answered within %d s" % (who, READER_WAIT_S)
+        return rec
+    rec["seen_ms"] = round((got[0] - t0) * 1000.0, 1)
+    if got[1] is None:
+        rec["error"] = "the reader ended before answering its %d%s %s" % (n, _nth(n), call)
+        return rec
+    try:
+        a = json.loads(got[1])
+        if not (isinstance(a, dict) and a.get("call") == call):
+            raise ValueError
+        t_a, t_b = float(a["t0"]), float(a["t1"])
+    except (ValueError, KeyError, TypeError):
+        rec["answer"] = got[1][:200]
+        rec["error"] = "%s was answered with %r" % (who, got[1][:80])
+        return rec
+    rec.update(t0_ms=round((t_a - t0) * 1000.0, 1), t1_ms=round((t_b - t0) * 1000.0, 1),
+               ms=round((t_b - t_a) * 1000.0, 1))
+    if a.get("t_open") is not None:
+        rec["t_open_ms"] = round((float(a["t_open"]) - t0) * 1000.0, 1)
+    if a.get("read") is not None:
+        rec["read"] = a["read"]
+    if a.get("error"):
+        rec["error"] = "%s failed: %s" % (who, str(a["error"])[:200])
+    return rec
+
+
+def _reader_proof(trace, rest, axis, m, period, calls, lead_ms, stop_ms):
+    """Bench step J6 (T762): does the torque reading keep its play through each reader call? From
+    the record alone: `trace` ([t ms from the play's first send, x, y]), `rest` ({"x", "y"}, read
+    just before the play), the play's size `m` % and `period` ms, `calls` (each with `word_ms` and
+    `seen_ms`, the word given and the answer seen), `lead_ms` (the first word's time) and `stop_ms`
+    (the end of the judged play). The play's onset (its first read over the floor) must leave the
+    lead-in at least one window. The floor is a third of the command's own reading, as
+    `_play_proof`'s; a gap is the time between two reads over it (from the play's onset to
+    `stop_ms`). The amplitude is the largest |reading - rest| in a READER_WINDOW_S window, windows
+    a half window apart; `before` is the median of the lead-in's. Each call's window runs from its
+    word to READER_TAIL_S past its answer (to `stop_ms` when unanswered). Returns `onset_ms`,
+    `floor`, `before`, `gap_limit_ms`, `longest_gap_ms`, per call `window_ms`, `gap_ms` and `amp`
+    ([lowest, highest] window over `before`), and `failed`: the play not showing in the lead-in;
+    per call a gap over the limit, a window under or over READER_AMP; and a gap over the limit
+    outside every call's window."""
+    from .moza import FULL_TORQUE
+    k = 1 if axis == "x" else 2
+    own = m / 100.0 * FULL_TORQUE
+    floor = own / 3.0
+    limit = READER_GAP_PERIODS * period
+    w = READER_WINDOW_S * 1000.0
+    dev = [(q[0], abs(q[k] - rest[axis])) for q in trace if 0 <= q[0] <= stop_ms]
+    over = [t for t, v in dev if v > floor]
+    out = {"onset_ms": over[0] if over and over[0] <= lead_ms - w else None, "floor": _r(floor),
+           "before": None, "gap_limit_ms": limit, "longest_gap_ms": None, "calls": [],
+           "failed": []}
+
+    def windows(a, b):
+        starts, t = [], a
+        while t + w <= b:
+            starts.append(t)
+            t += w / 2.0
+        if not starts or starts[-1] + w < b:
+            starts.append(max(a, b - w))
+        return [max((v for t2, v in dev if s <= t2 <= s + w), default=0.0) for s in starts]
+
+    for c in calls:
+        end = stop_ms if c.get("seen_ms") is None else min(c["seen_ms"] + READER_TAIL_S * 1000.0,
+                                                          stop_ms)
+        out["calls"].append({"window_ms": [c["word_ms"], round(end, 1)]})
+    onset = out["onset_ms"]
+    if onset is None:
+        out["failed"].append("the play does not show in the torque reading before the first "
+                             "reader call")
+        return out
+    lead = windows(onset, lead_ms)
+    before = out["before"] = _r(_median(lead))
+    if not before or before <= floor:
+        out["failed"].append("the play does not show in the torque reading before the first "
+                             "reader call")
+        return out
+    pts = [onset] + [t for t in over if t > onset] + [stop_ms]
+    gaps = [(a, b) for a, b in zip(pts, pts[1:])]
+    out["longest_gap_ms"] = round(max(b - a for a, b in gaps), 1)
+    seen = set()
+    for c, fig in zip(calls, out["calls"]):
+        a, b = fig["window_ms"]
+        mine = [(p, q) for p, q in gaps if q > a and p < b]
+        seen.update(mine)
+        fig["gap_ms"] = round(max((q - p for p, q in mine), default=0.0), 1)
+        amps = [v / before for v in windows(a, b)]
+        fig["amp"] = [round(min(amps), 2), round(max(amps), 2)]
+        who = "reader %d's %s" % (c["n"], c["call"])
+        if fig["gap_ms"] > limit:
+            p, q = max(mine, key=lambda g: g[1] - g[0])
+            out["failed"].append("%s: the play cut out for %s ms (from %s ms), over %d" % (
+                who, fig["gap_ms"], round(p, 1), limit))
+        if fig["amp"][0] < READER_AMP[0]:
+            out["failed"].append("%s: the play fell to %s of its own before" % (who, fig["amp"][0]))
+        if fig["amp"][1] > READER_AMP[1]:
+            out["failed"].append("%s: the play rose to %s of its own before" % (who, fig["amp"][1]))
+    for p, q in gaps:
+        if (p, q) not in seen and q - p > limit:
+            out["failed"].append("the play cut out for %s ms (from %s ms) outside the reader "
+                                 "calls, over %d" % (round(q - p, 1), round(p, 1), limit))
+    return out
+
+
+def run_reader(fake, trace=None, inp=None, out=None):
+    """`--child reader`: bench step J6's reader beside the playing bench (T762). It answers "ready"
+    (nothing loaded yet), then takes words from `inp` (default: standard input), one a line: "open"
+    makes a reader base and opens it, then reads what the probe reads (`_reader_reads`); "close"
+    closes it; each is answered with one JSON line {"call", "t0", "t1" (REAL_CLOCK at the call's
+    start and end), "error" (the words of what it raised, else null)}, an open also with "t_open"
+    (the open's own end) and "read". "end", or the end of `inp`, ends it, the base closed first.
+    A real reader is `moza.MozaBase(reader=True)`, the probe's and `tools/cockpit_preset.py`'s: it
+    takes no hold and sends nothing. Under --fake a FakeBenchBase stands in, and each call is
+    appended to `trace` as "<call> <t0> <t1>" (what a parent FakeBenchBase's `reader_cut` reads).
+    Its answers go to `out` (default: this process's standard output, kept ours under quiet())."""
+    if inp is None:
+        inp = sys.stdin
+    if out is None:
+        out = os.fdopen(os.dup(1), "w", buffering=1)
+    out.write("ready\n")
+    out.flush()
+    b = None
+    try:
+        while True:
+            word = inp.readline()
+            if not word or word.strip() == "end":
+                break
+            call = word.strip()
+            if call not in ("open", "close"):
+                continue
+            answer = {"call": call, "error": None}
+            answer["t0"] = REAL_CLOCK()
+            try:
+                if call == "open":
+                    if b is not None:
+                        b.close()
+                    b = _reader_base(fake)
+                    b.open()
+                    answer["t_open"] = REAL_CLOCK()
+                    answer["read"] = _reader_reads(b)
+                else:
+                    b, was = None, b
+                    if was is not None:
+                        was.close()
+            except Exception as e:                  # the class and its words, as the probe's
+                answer["error"] = "%s: %s" % (type(e).__name__, e)
+            answer["t1"] = REAL_CLOCK()
+            if fake and trace is not None:
+                with open(str(trace), "a", encoding="utf-8") as f:
+                    f.write("%s %.6f %.6f\n" % (call, answer["t0"], answer["t1"]))
+            out.write(json.dumps(answer, default=str) + "\n")
+            out.flush()
+    finally:
+        if b is not None:
+            try:
+                b.close()
+            except Exception:
+                pass
+    return EXIT_OK
+
+
+def _reader_base(fake):
+    """The reader's base: under --fake a FakeBenchBase on REAL_CLOCK; else `moza.MozaBase(reader=
+    True)`, as `probe.py` and `tools/cockpit_preset.py` make it (no hold; it sends nothing)."""
+    if fake:
+        return FakeBenchBase(REAL_CLOCK)
+    from .moza import MozaBase
+    return MozaBase(reader=True)
+
+
+def _reader_reads(b):
+    """What the probe reads of an open base beyond `info()` (`probe._read_base`): the SDK's version,
+    its device list and the base's parameter list, here as their counts; every one a read. A stand-in
+    with no `sdk` gives `info()` alone."""
+    out = {"info": b.info()}
+    sdk = getattr(b, "sdk", None)
+    if sdk is not None:
+        out.update(sdk_version=sdk.version(), devices=len(sdk.devices()),
+                   parameters=len(sdk.parameters(b.handle)))
+    return out
+
+
 def run_child(what, fake, lock=None, trace=None, expect=None, out=None):
     """`--child push|hold|open`: hold the base for the parent (push: a constant push on y at the
     home share of the `expect` file's scale record, re-sent every REFRESH_S with MAX_LIFE_MS, as
@@ -3666,7 +4107,8 @@ def register(subparsers):
     p.add_argument("--judge", metavar="FILE", help="judge the plays of a result file again, from "
                    "its rows alone: no device, no gate, nothing written (plan 13.17.4 V7)")
     p.add_argument("--out", help="the results file (default ffb/data/bench/bench-<stamp>.json)")
-    p.add_argument("--child", choices=("push", "hold", "open"), help="(internal) hold the base")
+    p.add_argument("--child", choices=("push", "hold", "open", "reader"),
+                   help="(internal) hold the base, or read it beside the bench (reader)")
     p.add_argument("--expect", help="(internal) the result file whose scale step opens the gate")
     p.add_argument("--lock", help="(internal, --fake) the hold file the fake children take")
     p.add_argument("--trace", help="(internal, --fake) the child's effects' ends")
@@ -3679,6 +4121,8 @@ def cmd_bench(args):
             print("bench: --judge goes alone")
             return EXIT_USAGE
         return judge(args.judge)
+    if args.child == "reader":
+        return run_reader(args.fake, args.trace)
     if args.child:
         return run_child(args.child, args.fake, args.lock, args.trace,
                          getattr(args, "expect", None))
@@ -3706,7 +4150,7 @@ def cmd_bench(args):
         STEPS[STEPS.index(from_step):] if from_step else STEPS          # plan 4.10 Z12, R54
     say_out = os.fdopen(os.dup(1), "w", buffering=1)    # stdout stays ours under the SDK's quiet()
     if args.fake:
-        real_time = steps[0] in NO_SDK_STEPS and len(steps) == 1
+        real_time = steps[0] in REAL_TIME_STEPS and len(steps) == 1
         clock = SimClock()
         clock_fn, sleep = (REAL_CLOCK, time.sleep) if real_time else (clock, clock.sleep)
         trace = out.with_suffix(".trace")
