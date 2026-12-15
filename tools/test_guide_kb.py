@@ -105,6 +105,9 @@ class GameGuard(Base):
 class NoArchive(Base):
     """R-K1: nothing under tools/scguide/ opens Data.p4k; kb build on the fixture and status never do."""
     FORBIDDEN_IMPORTS = {'build_reference', 'gamedata', 'zipfile', 'zstandard', 'mmap'}
+    # the store writes and reads its own history zips (plan 4.5, stage J1): zipfile there is the store's,
+    # never the game's archive; every other rule of this test still holds for user.py
+    ALLOWED = {('scguide/user.py', 'zipfile')}
 
     def test_no_file_under_scguide_reaches_the_archive(self):
         files = sorted((HERE / 'scguide').rglob('*.py'))
@@ -116,10 +119,13 @@ class NoArchive(Base):
                     and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
             for n in ast.walk(tree):
                 where = '%s line %s' % (p.relative_to(HERE), getattr(n, 'lineno', '?'))
+                rel = p.relative_to(HERE).as_posix()
                 if isinstance(n, ast.Import):
                     for a in n.names:
-                        self.assertNotIn(a.name.split('.')[0], self.FORBIDDEN_IMPORTS, where)
-                if isinstance(n, ast.ImportFrom) and n.module:
+                        top = a.name.split('.')[0]
+                        if (rel, top) not in self.ALLOWED:
+                            self.assertNotIn(top, self.FORBIDDEN_IMPORTS, where)
+                if isinstance(n, ast.ImportFrom) and n.module and (rel, n.module.split('.')[0]) not in self.ALLOWED:
                     self.assertNotIn(n.module.split('.')[0], self.FORBIDDEN_IMPORTS, where)
                 if isinstance(n, ast.Attribute):
                     self.assertNotIn(n.attr, ('GameSource', 'default_p4k', 'open_source'), where)
