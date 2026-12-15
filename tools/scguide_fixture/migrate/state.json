@@ -152,7 +152,7 @@
   "standing": [
     {
       "id": "guild",
-      "who": "Guild Standing",
+      "who": "example guild",
       "value": "1,200",
       "target": "800, Member",
       "goal_at": "800",
@@ -163,6 +163,37 @@
         "when": "Jan 10"
       },
       "note": "About 1,200."
+    },
+    {
+      "id": "twin",
+      "who": "Twin Org",
+      "value": "50",
+      "target": "800, Member",
+      "goal_at": "800",
+      "known": {
+        "kind": "you",
+        "when": "Jan 9"
+      }
+    },
+    {
+      "id": "alias",
+      "who": "The Guild (its other name)",
+      "value": "10",
+      "known": {
+        "kind": "you",
+        "when": "Jan 9"
+      }
+    },
+    {
+      "id": "lone",
+      "who": "Lone Org",
+      "value": "5",
+      "target": "800, Member",
+      "goal_at": "800",
+      "known": {
+        "kind": "you",
+        "when": "Jan 9"
+      }
     }
   ],
   "ranks": {
@@ -213,6 +244,16 @@
       "name": "Twin Part",
       "record": "BP_CRAFT_EXMP_TWIN_B",
       "from": "Example Giver",
+      "known": {
+        "kind": "seen",
+        "what": "log",
+        "when": "Dec 30"
+      }
+    },
+    {
+      "name": "Twin Part",
+      "record": "BP_CRAFT_EXMP_TWIN_A",
+      "from": "Somebody, Job Two",
       "known": {
         "kind": "seen",
         "what": "log",

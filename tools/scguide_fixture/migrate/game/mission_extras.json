@@ -1,0 +1,36 @@
+{
+  "_meta": {
+    "table": "mission_extras",
+    "schema": 1,
+    "channel": "live",
+    "about": "Invented records for scguide.migrate's tests (T878): no real lot, place, ship, player or account. The shape is scguide/kb/mission_extras.py's: givers, events and the older mission system's contracts in records."
+  },
+  "records": {
+    "example_giver": {
+      "id": "example_giver",
+      "kind": "giver",
+      "name": "Example Giver"
+    },
+    "somebody": {
+      "id": "somebody",
+      "kind": "giver",
+      "name": "Somebody"
+    },
+    "example_event": {
+      "id": "example_event",
+      "kind": "event",
+      "name": "Example Event"
+    },
+    "broker_job_05": {
+      "id": "broker_job_05",
+      "kind": "contract",
+      "name": "Job Five",
+      "system": "broker",
+      "giver": "Somebody Else",
+      "giver_link": "giver:somebody"
+    }
+  },
+  "mission_types": {},
+  "progress": {},
+  "organizations": {}
+}

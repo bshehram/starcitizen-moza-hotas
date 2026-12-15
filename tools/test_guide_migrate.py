@@ -4,8 +4,8 @@
 
 On the invented fixture `scguide_fixture/migrate/` (no real lot, place, ship, player or account):
 a schema-1 state file, a page with a journal of two days in two years and a gallery, the reused
-tables a name may resolve to (ref/), a game table with a ladder and a giver (game/), a blueprint
-catalog and a move map. Every run writes into a temporary folder.
+tables a name may resolve to (ref/), the game tables K8 and K9 write (game/reputation.json, game/mission_extras.json, invented), a blueprint
+catalog, a move map and a name map (names.json). Every run writes into a temporary folder.
 """
 import datetime
 import json
@@ -106,8 +106,10 @@ class Run(unittest.TestCase):
         self.assertEqual(s["standing"][0]["ladder"], "ladder:guild_standing")
         self.assertEqual(s["rejected"][0]["giver"], "giver:example_giver")
         self.assertEqual(s["plan"]["refine_method"], "method:quicksort")
-        self.assertEqual([b["bp"] for b in s["blueprints"]], ["bp:bp_craft_exmp_rifle_01", "bp:bp_craft_exmp_twin_b"])
+        self.assertEqual([b["bp"] for b in s["blueprints"]], ["bp:bp_craft_exmp_rifle_01", "bp:bp_craft_exmp_twin_b",
+                                                              "bp:bp_craft_exmp_twin_a"])
         self.assertEqual(s["blueprints"][0]["from"], "contract:exmp_contract_01")
+        self.assertEqual(s["blueprints"][2]["from"], "contract:exmp_job_02")   # T878: "<giver>, <contract title>"
 
     def test_an_ambiguous_name_is_reported_and_left_out(self):
         u = self.unresolved("ships[1].ship")
@@ -225,7 +227,9 @@ class Run(unittest.TestCase):
         self.assertEqual(e["kind"], "plan")
         self.assertNotIn("start", e)
         self.assertEqual(self.rep["journal"]["anchors_without_successor"], [{"entry": "j-20270110-3", "href": "#nowhere"}])
-        self.assertEqual(self.rep["journal"]["times_in_words"], [{"entry": "j-20270110-3", "old": "j-0110-3", "words": "Morning, planning"}])
+        self.assertEqual(self.rep["journal"]["times_in_words"], [{"entry": "j-20270110-3", "old": "j-0110-3", "words": "Morning, planning",
+                                                                  "carried": True}])
+        self.assertEqual(e["time_note"], "Morning, planning")             # T878: the time in words is kept
 
     def test_empty_time_and_runon_headline(self):
         e = self.day("2026-12-30")["j-20261230-1"]
@@ -237,6 +241,126 @@ class Run(unittest.TestCase):
     def test_gallery(self):
         g = self.rep["gallery"]
         self.assertEqual([(x["file"], x["caption"]) for x in g], [("img/shot.png", "Front"), (None, "Gone")])
+
+
+    # T878: the time in words, the standing's organization and ladder, a blueprint's `from` -----------
+    def test_time_words_are_counted_by_rm1_on_both_sides(self):
+        page_text, root = M.read_page(FX / "page" / "index.html")
+        _days, old = M.migrate_journal(root, page_text, {}, FX / "page", None, {})
+        self.assertTrue(old["j-20270110-3"].startswith("Morning, planning "), old["j-20270110-3"])
+        self.assertEqual(M.entry_words({"time_note": "Before 9 AM", "title": ["Title"], "body": [{"p": ["Text."]}]}),
+                         "Before 9 AM Title Text.")
+        self.assertFalse(any("time_note" in e for d in ("2026-12-30", "2027-01-10") for e in self.day(d).values()
+                             if "start" in e))                           # a clock gives start and end, no words
+
+    def test_a_time_that_is_no_time_note_stays_reported(self):
+        self.assertIsNone(M.time_note_fault("Afternoon, planning"))
+        self.assertIsNone(M.time_note_fault("M" * 60))
+        self.assertIn("60 characters", M.time_note_fault("M" * 61))
+        self.assertIn("markup", M.time_note_fault("<b>noon</b>"))
+        self.assertIn("a brace", M.time_note_fault("noon {you}"))
+
+    def test_the_entry_kind_rule(self):
+        self.assertEqual(M.entry_kind("Decision: keep it", "Morning, planning", None), "decision")
+        self.assertEqual(M.entry_kind("A plan", "Morning, Planning", ("09:00", "10:00")), "plan")
+        self.assertEqual(M.entry_kind("A run", "9 - 10 AM", ("09:00", "10:00")), "session")
+        self.assertEqual(M.entry_kind("A thing", "9 AM", ("09:00", None)), "note")
+        self.assertEqual(M.entry_kind("A thing", "Morning", None), "note")
+
+    def test_a_standing_finds_its_org_and_the_ladder_with_its_rank(self):
+        st = self.state["standing"]
+        self.assertEqual(len(st), 1)
+        self.assertEqual((st[0]["ladder"], st[0]["org"]), ("ladder:guild_standing", "org:example_guild"))
+        self.assertEqual(list(st[0])[:2], ["ladder", "org"])
+        # the context's other ladder has the rank too, at another standing: the rank's figure decides
+        self.assertEqual(self.names.ladder_of("org:example_guild", "member", 400), ("ok", "ladder:other_ladder"))
+        self.assertEqual(self.names.ladder_of("org:example_guild", "Member", 300), ("norank", []))
+        twin = {u["kinds"][0]: u for u in self.unresolved("standing[1].who")}
+        self.assertEqual(twin["ladder"]["matches"], ["ladder:twin_ladder_a", "ladder:twin_ladder_b"])
+        self.assertIn("more than one of the organization's ladders", twin["ladder"]["why"])
+        self.assertNotIn("org", twin)                                    # its org was found
+        alias = {u["kinds"][0]: u["why"] for u in self.unresolved("standing[2].who")}
+        self.assertEqual(alias, {"org": "no record has the name",
+                                 "ladder": "no single organization has the name, and the name map gives no ladder"})
+        lone = {u["kinds"][0]: u["why"] for u in self.unresolved("standing[3].who")}
+        self.assertEqual(lone, {"ladder": "none of the organization's ladders has the target's rank at goal_at"})
+        rep = {r["path"] for r in self.rep["reported"]}
+        self.assertTrue({"standing[1].value", "standing[2].value", "standing[3].value"} <= rep)
+
+    def test_a_blueprints_from_by_giver_and_title(self):
+        n = self.names
+        self.assertEqual(n.awarded_by("Somebody, Job Two"), ("ok", "contract:exmp_job_02"))
+        self.assertEqual(n.awarded_by("somebody, job two"), ("ok", "contract:exmp_job_02"))
+        self.assertEqual(n.awarded_by("Somebody, Job Three"), ("many", ["contract:exmp_job_03", "contract:exmp_job_03b"]))
+        self.assertEqual(n.awarded_by("Somebody, Job Four"), ("none", []))          # another giver's contract
+        self.assertEqual(n.awarded_by("Somebody, Job Five"), ("ok", "contract:broker_job_05"))  # by its giver_link
+        self.assertEqual(n.awarded_by("Nobody, Job Two"), ("none", []))
+        self.assertEqual(n.awarded_by("Somebody,Job Two"), ("none", []))
+        self.assertEqual(n.awarded_by("Example Contract"), ("ok", "contract:exmp_contract_01"))
+        self.assertEqual(n.awarded_by("Example Event"), ("ok", "event:example_event"))
+        self.assertEqual(n.awarded_by(None), ("none", []))
+
+    def test_k_tables_as_their_builders_write_them(self):
+        n = self.names
+        self.assertEqual(n.org_ladders["org:example_guild"], ["ladder:other_ladder", "ladder:guild_standing"])
+        self.assertEqual(n.org_ladders["org:lone_org"], [])
+        self.assertEqual(n.ladder_ranks["ladder:twin_ladder_b"], [("member", 800)])      # a rank with no name is no match
+        self.assertEqual(n.resolve(["giver"], "Example Giver"), ("ok", "giver:example_giver"))
+        self.assertEqual(n.resolve(["org"], "TWIN ORG"), ("ok", "org:twin_org"))
+        self.assertEqual(self.state["rejected"][0]["giver"], "giver:example_giver")
+
+
+class WithNames(unittest.TestCase):
+    """T878: --names, the user's map from a name as written to a record, used before the exactly-one-match rule."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="t878-"))
+        cls.names = names()
+        cls.names.load_map(json.loads((FX / "names.json").read_text(encoding="utf-8")))
+        cls.lines = []
+        cls.code, cls.rep = M.migrate(FX / "state.json", FX / "page" / "index.html", cls.tmp / "out", cls.names,
+                                      json.loads((FX / "moves.json").read_text(encoding="utf-8")), None, cls.lines.append)
+        cls.state = json.loads((cls.tmp / "out" / "user" / "state.json").read_text(encoding="utf-8"))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_map_resolves_and_the_store_passes(self):
+        self.assertEqual(self.code, 0, self.lines)
+        self.assertEqual(self.rep["store_faults"], [])
+        self.assertEqual([x["ship"] for x in self.state["ships"]], ["ship:exmp_hauler", "ship:exmp_twin_a"])
+        alias = [x for x in self.state["standing"] if x["value"] == 10]
+        self.assertEqual([(x["ladder"], x.get("org")) for x in alias], [("ladder:other_ladder", "org:example_guild")])
+        self.assertEqual(sorted((u["kind"], u["name"]) for u in self.rep["names_map"]["used"]),
+                         [("ladder", "The Guild (its other name)"), ("org", "The Guild (its other name)"), ("ship", "Twin")])
+        self.assertEqual(self.rep["names_map"]["unused"], [{"kind": "place", "name": "Nowhere Bay", "addr": "place:far_station"}])
+
+    def test_every_address_is_checked(self):
+        n = names()
+        with self.assertRaisesRegex(M.MigrateError, "ship:nope: no record"):
+            n.load_map({"ship": {"Gone": "ship:nope"}})
+        with self.assertRaisesRegex(M.MigrateError, "place:far_station.*no ship"):
+            n.load_map({"ship": {"Gone": "place:far_station"}})
+        with self.assertRaisesRegex(M.MigrateError, "should be an object"):
+            n.load_map({"ship": ["ship:exmp_hauler"]})
+        bad = self.tmp / "bad-names.json"
+        bad.write_text(json.dumps({"giver": {"Gone": "giver:nobody_at_all"}}), encoding="utf-8")
+        out = []
+        code = M.main(["--state", str(FX / "state.json"), "--page", str(FX / "page" / "index.html"), "--out", str(self.tmp / "o2"),
+                       "--ref", str(FX / "ref"), "--game", str(FX / "game"), "--blueprints", str(FX / "blueprints.json"),
+                       "--names", str(bad)], out=out.append)
+        self.assertEqual(code, 2)
+        self.assertIn("giver:nobody_at_all", out[-1])
+        self.assertFalse((self.tmp / "o2").exists())
+
+    def test_without_the_map_the_rule_holds(self):
+        n = names()
+        self.assertEqual(n.resolve(["ship"], "Twin")[0], "many")
+        n.load_map({"ship": {"Twin": "ship:exmp_twin_b"}})
+        self.assertEqual(n.resolve(["ship"], "Twin"), ("ok", "ship:exmp_twin_b"))
+        self.assertEqual(n.resolve(["ship"], "twin")[0], "many")                   # the map takes the name as written
 
 
 class RM1(unittest.TestCase):

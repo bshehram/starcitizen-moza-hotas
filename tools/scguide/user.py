@@ -13,6 +13,18 @@ Any other file in it is a fault (Windows' own Thumbs.db and desktop.ini are pass
 that ends the drift: a fact about the user's game is typed in one field of state.json, and every view
 of it is derived (R-J1); history is the journal's. Texts follow scguide/text.py.
 
+A journal entry is {"id", "kind", "title", "body"}, with optional "start" and "end" (clocks, 08:34),
+"time_note" and "refs". `time_note` is the entry's time in words where no clock is given ("Morning",
+"Afternoon, planning", "Before 9 AM"): plain text (text.check_plain: no markup, link, mark or bold), at
+most 60 characters (MAX_TIME_NOTE_CHARS), shown beside the day; scguide/migrate.py carries the old
+page's <time> words there.
+
+A standing is one organization's standing on one ladder: `ladder` (kind ladder) and the optional `org`
+(kind org, the reputation table's organization). Several organizations share one ladder in the game
+(the faction ladder "Standing" [game, 4.10.3]), so the same ladder twice is a fault only with the same
+`org` (or both without one), and the overlay hangs a standing with an `org` on the organization, one
+without on the ladder.
+
 `check_store` finds every fault, each with its file and the entry's id (R-J2 to R-J4): a fact with
 no `known`, or a `known` of an unknown kind or with a `when` that is no ISO day or minute; an unknown
 key; an unknown block or mark kind; markup; a link to no record (checked against the ids index, the
@@ -71,6 +83,7 @@ MAX_STATE_BYTES = 1024 * 1024
 MAX_STORE_FILE_BYTES = 1024 * 1024
 MAX_APP_FILE_BYTES = 2_097_152            # R-C5
 MAX_NOTE_CHARS = 300                      # a state fact's `note`: a line, never prose
+MAX_TIME_NOTE_CHARS = 60                  # a journal entry's `time_note`: a few words beside the day
 KNOWN_KINDS = ("seen", "you", "game", "ref", "inf")
 OBJ_STATUSES = ("planned", "in_progress", "done", "blocked")     # the dashboard's (dashboard/scdash/plan.py)
 ORDER_STATES = ("running", "ready")
@@ -304,7 +317,8 @@ SHAPES = {
               "lots": (["order_lot"], True)},
     "order_lot": {"ore": (LINK("ore", "resource"), True), "q": ("quality_or_null", True),
                   "scu": ("amount_or_unread", True)},
-    "standing": {"ladder": (LINK("ladder"), True), "value": ("int", True), "goal_rank": ("plain", False),
+    "standing": {"ladder": (LINK("ladder"), True), "org": (LINK("org"), False), "value": ("int", True),
+                 "goal_rank": ("plain", False),
                  "known": ("known", True), "note": ("note", False)},
     "owned_bp": {"bp": (LINK("bp"), True), "received": ("when_or_time", False),
                  "from": (LINK("contract", "giver", "event"), False), "known": ("known", True), "note": ("note", False)},
@@ -569,8 +583,8 @@ def check_store(st, ids):
         for i, e in enumerate(d["entries"]):
             eid = e.get("id") if isinstance(e, dict) else None
             where = str(eid) if isinstance(eid, str) else f"entries[{i}]"
-            ok = _keys(e, ("id", "kind", "start", "end", "title", "body", "refs"), ("id", "kind", "title", "body"),
-                       rel, where, faults)
+            ok = _keys(e, ("id", "kind", "start", "end", "time_note", "title", "body", "refs"),
+                       ("id", "kind", "title", "body"), rel, where, faults)
             if not ok:
                 continue
             m = ENTRY_ID_RE.match(eid) if isinstance(eid, str) else None
@@ -589,6 +603,15 @@ def check_store(st, ids):
                     if not is_clock(e[k]):
                         faults.append(Fault(rel, f"{where}.{k}", f"a clock time (08:34), not {str(e[k])[:20]!r}"))
                     out[k] = e[k]
+            if "time_note" in e:
+                tn = e["time_note"]
+                try:
+                    T.check_plain(tn)
+                    if len(tn) > MAX_TIME_NOTE_CHARS:
+                        raise T.TextError(f"at most {MAX_TIME_NOTE_CHARS} characters, not {len(tn)}")
+                except T.TextError as err:
+                    faults.append(Fault(rel, f"{where}.time_note", f"the time in words is plain text: {err.msg}"))
+                out["time_note"] = tn
             out["title"] = _text(ctx, e["title"], f"{where}.title", rel, faults)
             out["body"] = _blocks(ctx, e["body"], f"{where}.body", rel, faults)
             out["refs"] = _refs(ctx, e.get("refs", []), f"{where}.refs", rel, faults)
@@ -773,9 +796,11 @@ def _state_rules(s, faults):
     for key, field in (("objectives", "id"), ("objectives", "n"), ("orders", "id")):
         for v in _dupes([x[field] for x in s.get(key) or []]):
             f(f"state.{key}", f"the {field} {v!r} twice")
-    for key, field in (("standing", "ladder"), ("blueprints", "bp"), ("rejected", "giver")):
+    for key, field in (("blueprints", "bp"), ("rejected", "giver")):
         for v in _dupes([x[field] for x in s.get(key) or []]):
             f(f"state.{key}", f"{v} is listed twice")
+    for v in _dupes([(x["ladder"], x.get("org")) for x in s.get("standing") or []]):   # one org's standing on one ladder
+        f("state.standing", f"{v[0]}{' for ' + v[1] if v[1] else ''} is listed twice")
     going = [o["id"] for o in s["objectives"] if o["status"] == "in_progress"]
     if len(going) > 1:
         f("state.objectives", f"{', '.join(going)} are all in progress; Now shows one, so one is")
@@ -843,7 +868,7 @@ def hangar(state, name_of):
     for x in state.get("blueprints") or []:
         out["blueprints"].append(entry(x, ("bp", "from"), ("received",)))
     for x in state.get("standing") or []:
-        out["standing"].append(entry(x, ("ladder",), ("value", "goal_rank")))
+        out["standing"].append(entry(x, ("ladder", "org"), ("value", "goal_rank")))
     for x in state.get("rejected") or []:
         out["rejected"].append(entry(x, ("giver",), ("what",)))
     return out
@@ -908,7 +933,11 @@ def overlay(comp):
     for x in s.get("standing") or []:
         d = {"value": x["value"]}
         _put(d, "goal_rank", x.get("goal_rank"))
-        ov.setdefault(x["ladder"], {})["standing"] = d
+        if x.get("org"):                       # an org's standing hangs on the org: several orgs share a ladder
+            d["ladder"] = _pair(x["ladder"], name_of)
+            ov.setdefault(x["org"], {})["standing"] = d
+        else:
+            ov.setdefault(x["ladder"], {})["standing"] = d
     for x in s.get("rejected") or []:
         ov.setdefault(x["giver"], {})["rejected"] = True
     for o in s["objectives"]:

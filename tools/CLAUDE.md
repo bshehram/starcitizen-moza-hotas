@@ -938,16 +938,23 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `[[kind:id|words]]`, backslash escapes, typed blocks; no HTML; the dashboard-bound fields are plain text.
   `ids` is a mapping `kind:id` -> name (C1's ids index, matched exactly). `dashplan` ports `gameplan.py`'s plan
   writer; R-D1 is `DashPlanEqualsGameplan` in `test_guide_user.py`, which imports `gameplan.py` and goes at the
-  cutover. Tests: `python -m unittest discover -s tools -p "test_guide_user.py"` (55, about 3 s) on the invented
-  `scguide_fixture/user/`, `user_ids.json`, `user_schema1/`; the fixture generator is in the T857 notes.
+  cutover. An entry may carry `time_note` (plain, at most 60 characters) and a standing an `org` link; two
+  standings may share a ladder with different orgs (T878). Tests: `python -m unittest discover -s tools -p
+  "test_guide_user.py"` (58, about 3 s) on the invented `scguide_fixture/user/`, `user_ids.json`,
+  `user_schema1/`; the fixture generator is in the T857 notes.
 - **`scguide/migrate.py`: moving the game plan into the store** (stage J2, T875; plan section 5.1). `python -m
   scguide.migrate --state S --page P --out EMPTY [--ref] [--game] [--blueprints] [--moves] [--img-root]`, run from
   `tools/` (`guide.py user migrate` once wired), moves the schema-1 `gameplan/data/state.json` and the page's
   journal into a schema-2 store in an empty folder (it refuses one that has files), with `migrate-report.json`
   beside it. A name is linked only when exactly one record matches; R-M3 stops the run when a value is neither
   carried nor reported; R-M1 exits 1 on any journal entry whose words differ before and after. Run it only on
-  copies until the cutover. Tests: `python -B -m unittest discover -s tools -p "test_guide_migrate.py"` (20) on
-  the invented `scguide_fixture/migrate/`.
+  copies until the cutover. `--names FILE` (`{kind: {name as written: kind:id}}`, every address checked: one
+  that is missing or of the wrong kind stops the run, exit 2) is used before the exactly-one-match rule;
+  `--game` reads K8 `reputation` and K9 `mission_extras`; a standing gets its `org` (exactly one org of that
+  name) and its ladder through the org's reputation context (the one ladder with a rank of the target's name);
+  a blueprint's `from` also resolves "<giver>, <title>" (one giver, one contract of that title and giver);
+  `<time>` words go to an entry's `time_note` (T878). Tests: `python -B -m unittest discover -s tools -p
+  "test_guide_migrate.py"` (29) on the invented `scguide_fixture/migrate/`.
 - **`scguide/diff.py`, `patch.py`, `ref.py`, `relink.py`: patch day** (stage C2, T874; plan 4.7 to 4.9). `guide.py kb
   diff [--from live|prev|ptu] [--to live|ptu] [--only t] [--report]` matches records by guid, then by key: added,
   removed, renamed (by guid only, never by name), changed per field at any depth (`stats.damage.physical`,

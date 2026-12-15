@@ -374,6 +374,20 @@ FAULTS = [
      lambda s: s["plan"]["runs"][0].update(kind="hauling"), ["plan.normalize() would leave out"]),
     ("a plan in the wrong file", "plans/rifle.json",
      lambda p: p.update(id="gun"), ["plans/rifle.json", "plans/<its id>.json"]),
+    # T878: an entry's time in words is plain text of at most 60 characters
+    ("a time_note with markup", "journal/2027/2027-01-10.json",
+     lambda d: d["entries"][0].update(time_note="<b>Morning</b>"), ["j-20270110-1.time_note", "markup"]),
+    ("a time_note with a mark", "journal/2027/2027-01-10.json",
+     lambda d: d["entries"][0].update(time_note="Morning {you}"), ["j-20270110-1.time_note", "a brace"]),
+    ("a time_note of 61 characters", "journal/2027/2027-01-10.json",
+     lambda d: d["entries"][0].update(time_note="M" * 61), ["j-20270110-1.time_note", "at most 60 characters"]),
+    ("a time_note that is no text", "journal/2027/2027-01-10.json",
+     lambda d: d["entries"][0].update(time_note=9), ["j-20270110-1.time_note", "should be a text"]),
+    # T878: a standing's org is a link to an org
+    ("a standing's org of another kind", "state.json",
+     lambda s: s["standing"][0].update(org="ladder:guild_standing"), ["state.standing[0].org", "takes a org"]),
+    ("a standing's org to no record", "state.json",
+     lambda s: s["standing"][0].update(org="org:nope"), ["state.standing[0].org", "no record: org:nope"]),
 ]
 
 
@@ -503,6 +517,46 @@ class StoreFaults(Sandbox):
                         fn(s)
         self.assertEqual(T.compile_text("\U0001F600 ok"), ["\U0001F600 ok"])          # a real character beyond the BMP is fine
         T.check_plain("\U0001F600 ok")
+
+
+class TimeNoteAndOrg(Sandbox):
+    """T878: an entry's `time_note` (the time in words) reaches the app data; a standing's `org` is a link,
+    two orgs may share one ladder, and an org's standing hangs on the org in the overlay."""
+    ORG_IDS = dict(IDS, **{"org:guild_org": "Guild Org", "org:other_org": "Other Org"})
+
+    def comp(self, ids):
+        faults, comp = user.check_store(user.read_store(self.paths.user), ids)
+        return [str(f) for f in faults], comp
+
+    def test_a_time_note_reaches_the_journal_file(self):
+        self.edit("journal/2027/2027-01-10.json", lambda d: d["entries"][0].update(time_note="Before 9 AM, planning"))
+        self.assertEqual(self.build(), 0, self.lines)
+        _name, month = js_value((self.paths.app / "journal.2027-01.js").read_bytes())
+        entry = next(e for d in month["days"] for e in d["entries"] if e["id"] == "j-20270110-1")
+        self.assertEqual(entry["time_note"], "Before 9 AM, planning")
+        self.assertEqual(self.check(), 0, self.lines)
+
+    def test_sixty_characters_pass(self):
+        self.edit("journal/2027/2027-01-10.json", lambda d: d["entries"][0].update(time_note="M" * 60))
+        self.assertEqual(self.comp(IDS)[0], [])
+
+    def test_an_orgs_standing(self):
+        def two(s):
+            s["standing"][0]["org"] = "org:guild_org"
+            s["standing"].append(dict(copy.deepcopy(s["standing"][0]), org="org:other_org", value=5))
+        self.edit("state.json", two)
+        faults, comp = self.comp(self.ORG_IDS)
+        self.assertEqual(faults, [])                                     # one ladder, two orgs: no fault
+        u = user.user_value(comp)
+        self.assertEqual(u["hangar"]["standing"][0]["org"], ["org:guild_org", "Guild Org"])
+        ov = u["overlay"]
+        self.assertEqual(ov["org:guild_org"]["standing"],
+                         {"value": 120, "goal_rank": "Contractor", "ladder": ["ladder:guild_standing", "Guild Standing"]})
+        self.assertEqual(ov["org:other_org"]["standing"]["value"], 5)
+        self.assertNotIn("standing", ov.get("ladder:guild_standing", {}))
+        self.edit("state.json", lambda s: s["standing"][1].update(org="org:guild_org"))
+        faults, _comp = self.comp(self.ORG_IDS)
+        self.assertTrue([f for f in faults if "ladder:guild_standing for org:guild_org is listed twice" in f], faults)
 
 
 class Values(unittest.TestCase):

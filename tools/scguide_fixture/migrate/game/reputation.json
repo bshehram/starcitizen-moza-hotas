@@ -1,15 +1,75 @@
 {
   "_meta": {
-    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+    "table": "reputation",
+    "schema": 1,
+    "channel": "live",
+    "about": "Invented records for scguide.migrate's tests (T875, T878): no real lot, place, ship, player or account. The shape is scguide/kb/reputation.py's: ladders and organizations in records, the ladders an organization's page shows in contexts."
   },
   "records": {
     "guild_standing": {
+      "id": "guild_standing",
       "kind": "ladder",
-      "name": "Guild Standing"
+      "name": "Guild Standing",
+      "ranks": [
+        {"key": "guild_rank0", "name": "Neutral", "min": 0},
+        {"key": "guild_rank1", "name": "Member", "min": 800}
+      ]
     },
-    "example_giver": {
-      "kind": "giver",
-      "name": "Example Giver"
+    "other_ladder": {
+      "id": "other_ladder",
+      "kind": "ladder",
+      "name": "Standing",
+      "ranks": [
+        {"key": "other_rank0", "name": "Neutral", "min": 0},
+        {"key": "other_rank1", "name": "Member", "min": 400}
+      ]
+    },
+    "twin_ladder_a": {
+      "id": "twin_ladder_a",
+      "kind": "ladder",
+      "name": "Standing",
+      "ranks": [
+        {"key": "twin_a_rank1", "name": "Member", "min": 800}
+      ]
+    },
+    "twin_ladder_b": {
+      "id": "twin_ladder_b",
+      "kind": "ladder",
+      "name": "Courier",
+      "ranks": [
+        {"key": "twin_b_rank1", "name": "Member", "min": 800},
+        {"key": "twin_b_rank2"}
+      ]
+    },
+    "example_guild": {
+      "id": "example_guild",
+      "kind": "org",
+      "name": "Example Guild",
+      "context": "ctx_guild"
+    },
+    "twin_org": {
+      "id": "twin_org",
+      "kind": "org",
+      "name": "Twin Org",
+      "context": "ctx_twin"
+    },
+    "lone_org": {
+      "id": "lone_org",
+      "kind": "org",
+      "name": "Lone Org"
     }
-  }
+  },
+  "loose_ranks": {},
+  "contexts": {
+    "ctx_guild": {
+      "id": "ctx_guild",
+      "primary": "ladder:other_ladder",
+      "ladders": ["ladder:other_ladder", "ladder:guild_standing"]
+    },
+    "ctx_twin": {
+      "id": "ctx_twin",
+      "ladders": ["ladder:twin_ladder_a", "ladder:twin_ladder_b"]
+    }
+  },
+  "reward_sizes": {}
 }

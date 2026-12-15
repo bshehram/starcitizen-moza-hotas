@@ -1,7 +1,7 @@
 """scguide.migrate - the schema-1 state file and the game plan page's journal moved into the schema-2
 store (SC Guide plan T854, section 5.1; stage J2).
 
-    python -m scguide.migrate --state gameplan/data/state.json --page gameplan/index.html --out <folder>
+    python -m scguide.migrate --state gameplan/data/state.json --page gameplan/index.html --out <folder> [--names FILE]
 
 (run from tools/, or through `guide.py user migrate` once the lead wires it). It writes `<out>/user/`,
 a store scguide/user.py reads, and `<out>/migrate-report.json`, and prints counts. It never writes
@@ -19,6 +19,26 @@ What it does, rule by rule:
     guessed:** a name that matches no record, or more than one, goes to the report and stays out of
     the store; a field the store requires leaves its whole entry out (every value of it reported),
     an optional one only itself.
+  - The name map (--names FILE, the user's, written by hand and kept out of the repo): {kind: {name as
+    the state or page writes it: "kind:id"}}, keys starting with _ comments. It is looked up first, by
+    the name exactly as written (outer spaces aside), and is the only way past the exactly-one-match
+    rule. Every address must be a record of the tables given and of its section's kind, else the run
+    stops naming it, writing nothing. The report lists the entries used and unused.
+  - The game tables are read as their builders write them (guide/data/game/live/<table>.json): K8's
+    `reputation` (ladders and organizations in `records`, the ladders each organization's page shows
+    in `contexts`) and K9's `mission_extras` (givers, events and the older mission system's contracts
+    in `records`).
+  - A standing (the lead's answer to T875's question 6, T878): `who` names the organization, `org`
+    when exactly one organization has the name (or the map's org section gives it); `ladder` is the
+    map's ladder section, else, of the ladders that organization's reputation context shows, the one
+    with a rank named as the target's ("800, Jr. Contractor") starting at goal_at. Ladders are named by
+    activity ("Standing", "Courier") and several organizations share one [game, 4.10.3], so a ladder
+    is never found by the `who` name. No ladder: the standing is left out and reported; no org with a
+    ladder: the standing keeps its ladder and the org is reported.
+  - A blueprint's `from`: the one contract, giver or event of that name (the map first); else, for
+    "<giver>, <contract title>" (split at the first ", "), the one contract with that title whose giver
+    is the one giver the first part names (the contract's giver_link, or its giver's name as that giver
+    record names it). Anything else is reported and the field left out.
   - A `when` such as "Dec 3 7:23 PM" becomes the ISO minute "2026-12-03 19:23", the year taken as
     gameplan.done_day takes it (the year of `updated`, or the year before for a later month and day);
     times are the user's local time and no zone is written. An objective's `done` becomes an ISO day
@@ -33,24 +53,28 @@ What it does, rule by rule:
   - The journal: each li#j-MMDD-n of a details.day#day-MMDD becomes an entry of the day file the
     day's <time datetime> names, with the id j-<yyyymmdd>-<n> (the old-to-new map is in the report).
     The b.hl text is the title; a <time> of one clock or a clock range is start and end, and any other
-    <time> words are reported; the rest is the body. <br> and <p> start a paragraph, <ul> is a list
+    <time> words go into `time_note` as they are (plain text of at most 60 characters, user.py; words
+    that are not are reported, listed in times_in_words with `carried` false); the rest is the body. <br> and <p> start a paragraph, <ul> is a list
     and <ol> steps, <table> a table, <img> a picture copied into user/img/; <b> becomes **bold**,
     span.k KIND a mark {KIND: words} without the kind's own word ("worked out" for inf), and
     <a href="#anchor"> a link when the anchor has a successor (another journal entry, or --moves) and
     plain words otherwise (reported). Italics and other inline forms keep their words and lose their
-    form (counted). The kind: "decision" for a title that starts "Decision:", "plan" for <time> words
-    with "planning", "session" for a clock range, "note" otherwise.
+    form (counted).
+  - The entry kind rule (the lead's answer to T875's question 2): "decision" for a title that starts
+    "Decision:"; else "plan" for <time> words holding "planning"; else "session" for a clock range; else
+    "note" (entry_kind).
   - R-M1: for every entry the words a reader sees are the same before and after: the old li's text
     without its <time>, against the written store's entry as user.check_store compiles it (title, then
-    every block's texts; a mark as the page words it, kind word and detail joined by " · "; pictures
+    every block's texts; the <time> words that went into `time_note` counted first on both sides; a mark as the page words it, kind word and detail joined by " · "; pictures
     left out on both sides), whitespace folded. Each entry that differs is printed and the run exits 1.
   - The pictures of the page's gallery (section#gallery) are copied into user/img/ and listed in the
-    report with their alt text and caption: the store has no field that hangs a picture on an item
-    (a question for the lead, T875).
+    report with their alt text and caption: the store has no field that hangs a picture on an item;
+    hanging them on items waits for stage J3c (the lead's answer to T875's question 4).
 
 The report (`migrate-report.json`): counts; every leaf reported with its reason and value; the
 unresolved names; the old-to-new entry ids; the times kept as words; the anchors with no successor;
-the forms dropped; the standing tokens filled; the pictures; and R-M1's differing entries. It holds
+the forms dropped; the standing tokens filled; the pictures; the name map's entries used and unused
+(`names_map`); and R-M1's differing entries. It holds
 the user's own words and stays beside the store, out of the repo.
 
 Tests: `python -B -m unittest discover -s tools -p "test_guide_migrate.py"` (fixture: scguide_fixture/migrate/).
@@ -153,20 +177,39 @@ class Names:
     """The records a name may become: `ids` the ids index ({"kind:id": name}), and per kind
     {folded name: {addresses}}."""
 
-    def __init__(self, ids, by_kind, bp_names=None, bp_records=None):
+    def __init__(self, ids, by_kind, bp_names=None, bp_records=None, org_ladders=None, ladder_ranks=None, contracts=None):
         self.ids, self.by_kind = ids, by_kind
         self.bp_names = bp_names or {}             # the catalog's names index: {name: {"records": [...]}}
         self.bp_records = bp_records or set()      # the catalog's player blueprints, by record
+        self.org_ladders = org_ladders or {}       # {org addr: [the ladders its reputation context shows]}
+        self.ladder_ranks = ladder_ranks or {}     # {ladder addr: [(rank name folded, its min)]}
+        self.contracts = contracts or {}           # {title folded: [(addr, giver name folded, giver_link)]}
+        self.names_map, self.map_used = {}, set()  # --names: {kind: {name as written: addr}}; (kind, name) used
 
     @classmethod
     def from_tables(cls, ref_dir, game_dir, bp_file):
+        """The tables as their builders write them: the reused ones of --ref, and each game table of --game
+        (guide/data/game/live/<table>.json); K8's reputation gives the organizations' ladders (`records`
+        and `contexts`), K9's mission_extras the givers, events and older contracts (`records`)."""
         tables, files, _missing = C.load_tables(game_dir, ref_dir)
         if "blueprints" not in tables and bp_file and Path(bp_file).is_file():
             tables["blueprints"] = json.loads(Path(bp_file).read_text(encoding="utf-8"))
         nodes = C.make_nodes(tables, files)
-        by_kind = {}
+        by_kind, org_ladders, ladder_ranks, contracts = {}, {}, {}, {}
+        contexts = (tables.get("reputation") or {}).get("contexts") or {}
         for n in nodes.values():
-            if n.kind == "ship" and (n.data or {}).get("variant"):
+            d = n.data if isinstance(n.data, dict) else {}
+            if n.kind == "org":
+                c = contexts.get(d.get("context")) if isinstance(d.get("context"), str) else None
+                org_ladders[n.addr] = [a for a in ((c or {}).get("ladders") or []) if isinstance(a, str)]
+            elif n.kind == "ladder":
+                ladder_ranks[n.addr] = [(r["name"].casefold(), r.get("min")) for r in d.get("ranks") or []
+                                        if isinstance(r, dict) and isinstance(r.get("name"), str)]
+            elif n.kind == "contract" and isinstance(n.name, str):
+                g = d.get("giver") if isinstance(d.get("giver"), str) else ""
+                gl = d.get("giver_link") if isinstance(d.get("giver_link"), str) else ""
+                contracts.setdefault(n.name.strip().casefold(), []).append((n.addr, g.strip().casefold(), gl))
+            if n.kind == "ship" and d.get("variant"):
                 continue                           # a ship by its name among the classes that are no variant
             by_kind.setdefault(n.kind, {}).setdefault(n.name.casefold(), set()).add(n.addr)
         for code, v in sorted(((files.get("locations") or {}).get("locations") or {}).items()):
@@ -175,13 +218,43 @@ class Names:
                 if addr in nodes:
                     by_kind.setdefault("place", {}).setdefault(v["name"].casefold(), set()).add(addr)
         cat = tables.get("blueprints") or {}
-        return cls(I.index(nodes.values()), by_kind, cat.get("names"), set(cat.get("blueprints") or {}))
+        return cls(I.index(nodes.values()), by_kind, cat.get("names"), set(cat.get("blueprints") or {}),
+                   org_ladders, ladder_ranks, contracts)
+
+    def load_map(self, doc, src="--names"):
+        """The name map ({kind: {name as written: "kind:id"}}, keys starting with _ are comments). Every
+        address must be a record of the tables given and of its section's kind; else MigrateError naming it."""
+        if not isinstance(doc, dict):
+            raise MigrateError("%s: should be an object of kinds" % src)
+        for kind, m in doc.items():
+            if kind.startswith("_"):
+                continue
+            if not isinstance(m, dict):
+                raise MigrateError("%s: %s should be an object of names" % (src, kind))
+            for name, addr in m.items():
+                if not isinstance(addr, str) or addr.split(":", 1)[0] != kind:
+                    raise MigrateError("%s: %s %r -> %r: the address is no %s" % (src, kind, name, addr, kind))
+                if addr not in self.ids:
+                    raise MigrateError("%s: %s %r -> %s: no record has that address in the tables given" % (src, kind, name, addr))
+            self.names_map[kind] = dict(m)
+
+    def mapped(self, kind, name):
+        """The address the name map gives the name as written, or None."""
+        a = self.names_map.get(kind, {}).get(name.strip()) if isinstance(name, str) else None
+        if a:
+            self.map_used.add((kind, name.strip()))
+        return a
 
     def resolve(self, kinds, name):
-        """("ok", addr) | ("none", []) | ("many", [addrs]) | ("nokind", []): the first kind (in order)
-        that has the name decides; within it one record is a match and two are none."""
+        """("ok", addr) | ("none", []) | ("many", [addrs]) | ("nokind", []): the name map first (the only
+        way past the rule), then the first kind (in order) that has the name decides; within it one record
+        is a match and two are none."""
         if not isinstance(name, str) or not name.strip():
             return "none", []
+        for k in kinds:
+            a = self.mapped(k, name)
+            if a:
+                return "ok", a
         if not any(self.by_kind.get(k) for k in kinds):
             return "nokind", []
         for k in kinds:
@@ -192,9 +265,43 @@ class Names:
                 return "many", hits
         return "none", []
 
+    def ladder_of(self, org, rank, at):
+        """The ladder of an organization's standing: of the ladders its reputation context shows, the one
+        that has a rank named `rank` (case folded) starting at `at`. ("ok", addr) | ("norank", []) |
+        ("manyrank", [addrs]) | ("nokind", [])."""
+        if not self.ladder_ranks:
+            return "nokind", []
+        want = (rank.strip().casefold(), at)
+        hits = sorted({a for a in self.org_ladders.get(org, []) if want in self.ladder_ranks.get(a, [])})
+        if len(hits) == 1:
+            return "ok", hits[0]
+        return ("manyrank", hits) if hits else ("norank", [])
+
+    def awarded_by(self, text):
+        """A blueprint's `from`: the one contract, giver or event of that name (the map first); else, for
+        "<giver>, <contract title>", the one contract with that title whose giver is the one giver the first
+        part names (its giver_link, or its giver's name as the giver record names it)."""
+        how, hits = self.resolve(["contract", "giver", "event"], text)
+        if how != "none" or not isinstance(text, str) or ", " not in text:
+            return how, hits
+        giver_words, title = text.split(", ", 1)
+        ghow, giver = self.resolve(["giver"], giver_words)
+        if ghow != "ok":
+            return "none", []
+        gname = (self.ids.get(giver) or "").strip().casefold()
+        hits = sorted({a for a, g, gl in self.contracts.get(title.strip().casefold(), [])
+                       if gl == giver or (g and g == gname)})
+        if len(hits) == 1:
+            return "ok", hits[0]
+        return ("many", hits) if hits else ("none", [])
+
     def blueprint(self, name, record=None):
-        """The catalog's rule (gameplan.owned_records): the entry's record when given (it must be one of
-        the records with that name, or the only one when none has it), else the one record the name has."""
+        """The catalog's rule (gameplan.owned_records): the name map's bp section first, then the entry's
+        record when given (it must be one of the records with that name, or the only one when none has it),
+        else the one record the name has."""
+        a = self.mapped("bp", name) if not record else None
+        if a:
+            return "ok", a
         if not self.bp_records:
             return "nokind", []
         recs = [r for r in ((self.bp_names.get(name) or {}).get("records") or []) if isinstance(r, str)]
@@ -500,8 +607,8 @@ def seen_words(tokens):
 
 
 def entry_words(e):
-    """A compiled entry's words: its title, then every block's texts (a picture left out)."""
-    parts = [seen_words(e["title"])]
+    """A compiled entry's words: its time in words, its title, then every block's texts (a picture left out)."""
+    parts = [e.get("time_note", ""), seen_words(e["title"])]
     for b in e["body"]:
         for k, v in b.items():
             if k in ("p", "h", "ask"):
@@ -529,7 +636,21 @@ def section(root, sid):
     return next((e for e in root.walk() if e.tag == "section" and e.attrs.get("id") == sid), None)
 
 
+def time_note_fault(words):
+    """None when the <time> words go into the entry's time_note as they are; else why not."""
+    try:
+        T.check_plain(words)
+    except T.TextError as e:
+        return "not plain text (%s)" % e.msg
+    if len(words) > U.MAX_TIME_NOTE_CHARS:
+        return "longer than a time_note's %d characters" % U.MAX_TIME_NOTE_CHARS
+    return None
+
+
 def entry_kind(title, time_words, span):
+    """The entry kind rule (the lead's answer to T875's question 2): "decision" for a title that starts
+    "Decision:", else "plan" for <time> words holding "planning", else "session" for a clock range, else
+    "note"."""
     if re.match(r"\s*Decision:", title):
         return "decision"
     if "planning" in time_words.lower():
@@ -598,11 +719,15 @@ def migrate_journal(root, page_text, moves, img_root, img_out, rep):
                 if span[1]:
                     e["end"] = span[1]
             elif time_words:
-                times.append({"entry": nid, "old": li.attrs["id"], "words": time_words})
+                why = time_note_fault(time_words)
+                if why is None:
+                    e["time_note"] = time_words
+                times.append({"entry": nid, "old": li.attrs["id"], "words": time_words,
+                              "carried": why is None, **({"why": why} if why else {})})
             e["title"] = title
             e["body"] = conv.blocks(rest)
             out.setdefault(day, []).append(e)
-            old[nid] = old_words(li_html.get(li.attrs["id"], ""))
+            old[nid] = fold(e.get("time_note", "") + " " + old_words(li_html.get(li.attrs["id"], "")))
     rep["journal"] = {"days": len(out), "entries": sum(len(v) for v in out.values()), "id_map": idmap,
                       "times_in_words": times, "headline_runs_on": runon, "anchors_without_successor": [{"entry": w, "href": h} for w, h in conv.anchors],
                       "forms_dropped": conv.dropped, "marks_with_other_words": [{"entry": w, "kind": k, "words": x}
@@ -647,11 +772,19 @@ class StateMover:
         if how == "ok":
             self.L.carry(path, name, dst)
             return hits
+        self.unresolved(path, kinds, name, how, hits)
+        return None
+
+    def unresolved(self, path, kinds, name, how, hits):
         self.rep["unresolved"].append({"path": path, "kinds": list(kinds), "name": name,
                                        "why": {"none": "no record has the name", "many": "more than one record has the name",
-                                               "nokind": "no table on this PC holds a %s" % " or ".join(kinds)}[how],
+                                               "nokind": "no table on this PC holds a %s" % " or ".join(kinds),
+                                               "noorg": "no single organization has the name, and the name map gives no ladder",
+                                               "nogoal": "no `target` and `goal_at` to choose the organization's ladder by",
+                                               "norank": "none of the organization's ladders has the target's rank at goal_at",
+                                               "manyrank": "more than one of the organization's ladders has the target's rank at goal_at",
+                                               }[how],
                                        "matches": hits})
-        return None
 
     def fill(self, path, v):
         """A text with each {standing:ID} replaced by the standing's value; None when an ID is unknown."""
@@ -884,12 +1017,40 @@ class StateMover:
             else:
                 self.L.report(p, v, "the goal's figure: the ladder's rank gives it")
             return DROP
+        found = {}
+
+        def who(p, v, d):
+            """`who` names the organization (one org of that name, or the map's); the ladder is the map's,
+            else the one of the organization's ladders with the target's rank at goal_at."""
+            ohow, org = self.names.resolve(["org"], v)
+            if ohow != "ok":
+                self.unresolved(p, ["org"], v, ohow, org)
+                org = None
+            lad = self.names.mapped("ladder", v)
+            if lad:
+                lhow, lad = "ok", lad
+            elif org is None:
+                lhow, lad = "noorg", []
+            else:
+                m = GOAL_RE.match(x.get("target")) if isinstance(x.get("target"), str) else None
+                at = str(x.get("goal_at", "")).replace(",", "").strip()
+                lhow, lad = (self.names.ladder_of(org, m.group(2), int(at)) if m and re.fullmatch(r"[0-9]+", at)
+                             else ("nogoal", []))
+            if lhow != "ok":
+                self.unresolved(p, ["ladder"], v, lhow, lad)
+                return None
+            self.L.carry(p, v, d[:-3] + "ladder")
+            if org:
+                found["org"] = org
+            return Rename("ladder", lad)
         out = self.fact(path, {k: x[k] for k in sorted(x, key=lambda k: k == "goal_at")}, dst, {
-            "who": lambda p, v, d: (lambda a: Rename("ladder", a) if a else None)(self.link(p, ["ladder"], v, d[:-3] + "ladder")),
+            "who": who,
             "id": lambda p, v, d: self.dropped(p, v, "the ladder link replaces it"),
             "value": value, "target": target, "goal_at": goal_at,
             "goal": lambda p, v, d: self.dropped(p, v, "the goal in words: the plan documents take it (J3)"),
             "known": self.known, "note": self.note_or_drop}, ("ladder", "value", "known"))
+        if out is not None and found.get("org"):
+            out = dict([("ladder", out.pop("ladder")), ("org", found["org"])] + list(out.items()))
         return out
 
     def owned_bp(self, path, x, dst):
@@ -913,7 +1074,7 @@ class StateMover:
         out = self.fact(path, x, dst, {
             "name": name, "record": lambda p, v, d: DROP,           # carried by `name`, or reported with the entry
             "received": received, "received_note": lambda p, v, d: self.dropped(p, v, "which part of `received` was worked out: schema 2 has no field for it"),
-            "from": lambda p, v, d: self.opt_link(p, ["contract", "giver", "event"], v, d),
+            "from": lambda p, v, d: self.opt_link(p, ["contract", "giver", "event"], v, d, self.names.awarded_by(v)),
             "what": lambda p, v, d: self.dropped(p, v, "the catalog gives the item's type"),
             "known": self.known, "note": self.note_or_drop}, ("bp", "known"))
         return out
@@ -1044,9 +1205,10 @@ class StateMover:
         self.L.report(p, v, "not a valid id")
         return None
 
-    def opt_link(self, p, kinds, v, d):
-        """An optional field's link: the address, or DROP with the name reported (the entry stays)."""
-        a = self.link(p, kinds, v, d)
+    def opt_link(self, p, kinds, v, d, res=None):
+        """An optional field's link: the address, or DROP with the name reported (the entry stays). `res`, a
+        (how, hits) worked out by another rule than resolve()'s."""
+        a = self._linked(p, kinds, v, d, *res) if res else self.link(p, kinds, v, d)
         if a:
             return a
         self.L.report(p, v, "a name that resolved to no single record: left out (see the unresolved names)")
@@ -1108,6 +1270,9 @@ def migrate(state_path, page_path, out_dir, names, moves=None, img_root=None, ou
     faults, comp = U.check_store(U.read_store(user_dir), names.ids)
     rep["store_faults"] = [str(f) for f in faults]
     rep["reported"] = [{"path": p, "why": w, "value": v} for p, (w, v) in sorted(ledger.reported.items())]
+    rep["names_map"] = {"used": [{"kind": k, "name": n, "addr": names.names_map[k][n]} for k, n in sorted(names.map_used)],
+                        "unused": [{"kind": k, "name": n, "addr": a} for k, m in sorted(names.names_map.items())
+                                   for n, a in sorted(m.items()) if (k, n) not in names.map_used]}
     rep["counts"] = {"state_values": len(ledger.carried) + len(ledger.reported), "carried": len(ledger.carried),
                      "reported": len(ledger.reported), "unresolved_names": len(rep["unresolved"]),
                      "journal_days": rep["journal"]["days"], "journal_entries": rep["journal"]["entries"],
@@ -1139,6 +1304,8 @@ def parse_args(argv):
     ap.add_argument("--blueprints", default=str(ROOT / "gameplan" / "data" / "ref" / "blueprints.json"),
                     help="the blueprint catalog, used when --game holds no blueprints table")
     ap.add_argument("--moves", help="a JSON map of old page anchors to new addresses (kind:id)")
+    ap.add_argument("--names", help='a JSON map {kind: {name as written: "kind:id"}}, used before the exactly-one-match '
+                                    "rule; every address must be a record of the tables given")
     ap.add_argument("--img-root", help="the folder the page's picture paths are relative to (default the page's)")
     return ap.parse_args(argv)
 
@@ -1147,6 +1314,8 @@ def main(argv=None, out=print):
     a = parse_args(argv)
     try:
         names = Names.from_tables(a.ref, a.game, a.blueprints)
+        if a.names:
+            names.load_map(json.loads(Path(a.names).read_text(encoding="utf-8")), "--names %s" % Path(a.names).name)
         moves = json.loads(Path(a.moves).read_text(encoding="utf-8")) if a.moves else {}
         code, _rep = migrate(a.state, a.page, a.out, names, moves, a.img_root, out)
         return code

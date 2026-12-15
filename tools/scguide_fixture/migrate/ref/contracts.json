@@ -1,10 +1,26 @@
 {
   "_meta": {
-    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+    "about": "Invented records for scguide.migrate's tests (T875, T878): no real lot, place, ship, player or account."
   },
   "contracts": {
     "EXMP_Contract_01": {
       "title": "Example Contract"
+    },
+    "EXMP_Job_02": {
+      "title": "Job Two",
+      "giver": "Somebody"
+    },
+    "EXMP_Job_03": {
+      "title": "Job Three",
+      "giver": "Somebody"
+    },
+    "EXMP_Job_03b": {
+      "title": "Job Three",
+      "giver": "Somebody"
+    },
+    "EXMP_Job_04": {
+      "title": "Job Four",
+      "giver": "Other Giver"
     }
   }
 }
