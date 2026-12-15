@@ -1,0 +1,1013 @@
+{
+ "_about": "Invented records for stage K3 (tools/scguide/kb/ship_items.py): ship components, ship weapons and their ammunition. No real item, maker or player; written by a script in the builder's scratchpad.",
+ "build": {
+  "version": "0.0.1.1",
+  "change": "1",
+  "branch": "fixture"
+ },
+ "labels": {
+  "item_Name_SamplePP": "Sample One",
+  "item_Desc_SamplePP": "Item Type: Power Plant\\nManufacturer: Example Works\\nSize: 1\\nGrade: B\\nClass: Civilian\\n\\nA plain <EM4>steady</EM4> power plant.",
+  "item_Name_Guard": "Guard Shield",
+  "item_Desc_Guard": "Item Type: Shield Generator\\nManufacturer: Example Works\\nSize: 1\\nGrade: A\\nClass: Military\\n\\nHolds the line.",
+  "item_Name_Mount": "Twin Mount",
+  "item_Name_Rack": "Quad Rack",
+  "item_Name_Flare": "Glow Launcher",
+  "item_Name_Chill": "Chill Test Cooler",
+  "item_Name_Zapper": "Zapper Cannon",
+  "item_Name_Dart": "Dart Missile",
+  "item_Name_Digger": "Digger Laser",
+  "item_Name_Boost": "Boost Module",
+  "item_Name_Steady": "Steady Module",
+  "item_Name_Scrape": "Scrape Module",
+  "item_Name_Pull": "Pull Beam",
+  "item_Name_Pistol": "Example Pistol",
+  "FireMode_Burst": "Burst Fire"
+ },
+ "records": [
+  {
+   "name": "EntityClassDefinition.POWR_EXMP_S01_SamplePP",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030001",
+   "file": "libs/foundry/records/entities/scitem/ships/powr_exmp_s01_samplepp.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "PowerPlant",
+       "SubType": "Power",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_SamplePP",
+        "Description": "@item_Desc_SamplePP"
+       }
+      }
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 650
+     },
+     {
+      "_type": "SDistortionParams",
+      "Maximum": 1000
+     },
+     {
+      "_type": "SDegradationParams",
+      "accumulators": [
+       {
+        "_type": "SWearAccumulatorParams",
+        "MaxLifetimeHours": 25
+       }
+      ]
+     },
+     {
+      "_type": "ItemResourceComponentParams",
+      "states": [
+       {
+        "name": "Standby",
+        "deltas": []
+       },
+       {
+        "name": "Online",
+        "deltas": [
+         {
+          "_type": "ItemResourceDeltaGeneration",
+          "generation": {
+           "resource": "Power",
+           "resourceAmountPerSecond": {
+            "units": 12
+           }
+          }
+         },
+         {
+          "_type": "ItemResourceDeltaConsumption",
+          "consumption": {
+           "resource": "Coolant",
+           "resourceAmountPerSecond": {
+            "units": 3
+           }
+          }
+         }
+        ],
+        "signatureParams": {
+         "EMSignature": {
+          "nominalSignature": 3100
+         },
+         "IRSignature": {
+          "nominalSignature": 900
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.POWR_EXMP_S01_Nameless",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030002",
+   "file": "libs/foundry/records/entities/scitem/ships/powr_exmp_s01_nameless.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "PowerPlant",
+       "SubType": "Power",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 10
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.MASTER_PowerPlant_Fix",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030003",
+   "file": "libs/foundry/records/entities/scitem/ships/master_powerplant_fix.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "PowerPlant",
+       "SubType": "Power",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_SamplePP",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.SHLD_EXMP_S01_Guard",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030004",
+   "file": "libs/foundry/records/entities/scitem/ships/shld_exmp_s01_guard.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Shield",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Guard",
+        "Description": "@item_Desc_Guard"
+       }
+      }
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 900
+     },
+     {
+      "_type": "SCItemShieldGeneratorParams",
+      "MaxShieldHealth": 1000.0,
+      "MaxShieldRegen": 100.000001,
+      "DownedRegenDelay": 8.0,
+      "ShieldResistance": [
+       {
+        "Max": 0.25,
+        "Min": 0.0
+       },
+       {
+        "Max": 0.0
+       },
+       {
+        "Max": 0.9,
+        "Min": 0.7
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.TURR_EXMP_S02_Mount",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030005",
+   "file": "libs/foundry/records/entities/scitem/ships/turr_exmp_s02_mount.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Turret",
+       "SubType": "GunTurret",
+       "Size": 2,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Mount",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SItemPortContainerComponentParams",
+      "Ports": [
+       {
+        "Name": "p0",
+        "MaxSize": 2,
+        "Types": [
+         {
+          "Type": "WeaponGun"
+         }
+        ]
+       },
+       {
+        "Name": "p1",
+        "MaxSize": 3,
+        "Types": [
+         {
+          "Type": "WeaponGun"
+         }
+        ]
+       },
+       {
+        "Name": "p2",
+        "MaxSize": 9,
+        "Types": [
+         {
+          "Type": "Seat"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "_type": "SCItemTurretParams",
+      "movementList": [
+       {
+        "yawAxis": {
+         "speed": 80.0,
+         "angleLimits": {
+          "LowestAngle": -15.0,
+          "HighestAngle": 15.0
+         }
+        }
+       },
+       {
+        "pitchAxis": {
+         "speed": 60.0,
+         "angleLimits": {
+          "LowestAngle": -10.0,
+          "HighestAngle": 20.0
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.MRCK_EXMP_S02_Rack",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030006",
+   "file": "libs/foundry/records/entities/scitem/ships/mrck_exmp_s02_rack.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "MissileLauncher",
+       "SubType": "MissileRack",
+       "Size": 2,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Rack",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SItemPortContainerComponentParams",
+      "Ports": [
+       {
+        "Name": "p0",
+        "MaxSize": 2,
+        "Types": [
+         {
+          "Type": "Missile"
+         }
+        ]
+       },
+       {
+        "Name": "p1",
+        "MaxSize": 2,
+        "Types": [
+         {
+          "Type": "Missile"
+         }
+        ]
+       },
+       {
+        "Name": "p2",
+        "MaxSize": 2,
+        "Types": [
+         {
+          "Type": "Missile"
+         }
+        ]
+       },
+       {
+        "Name": "p3",
+        "MaxSize": 2,
+        "Types": [
+         {
+          "Type": "Missile"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "_type": "SCItemMissileRackParams",
+      "launchDelay": 0.125
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.CML_EXMP_Flare",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030007",
+   "file": "libs/foundry/records/entities/scitem/ships/cml_exmp_flare.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponDefensive",
+       "SubType": "CountermeasureLauncher",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": null,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Flare",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SAmmoContainerComponentParams",
+      "maxAmmoCount": 20,
+      "ammoParamsRecord": "AmmoParams.EXMP_Flare"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.COOL_EXMP_S01_test_Chill",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030008",
+   "file": "libs/foundry/records/entities/scitem/ships/cool_exmp_s01_test_chill.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Cooler",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Chill",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 5
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.GUN_EXMP_S02_Zapper",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030009",
+   "file": "libs/foundry/records/entities/scitem/ships/gun_exmp_s02_zapper.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponGun",
+       "SubType": "Gun",
+       "Size": 2,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Zapper",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 1200
+     },
+     {
+      "_type": "ItemResourceComponentParams",
+      "states": [
+       {
+        "name": "Standby",
+        "deltas": []
+       },
+       {
+        "name": "Online",
+        "deltas": [
+         {
+          "_type": "ItemResourceDeltaConsumption",
+          "consumption": {
+           "resource": "Power",
+           "resourceAmountPerSecond": {
+            "units": 2
+           }
+          }
+         }
+        ],
+        "signatureParams": {
+         "EMSignature": {
+          "nominalSignature": 400
+         }
+        }
+       }
+      ]
+     },
+     {
+      "_type": "SCItemWeaponComponentParams",
+      "fireActions": [
+       {
+        "_type": "SWeaponActionSequenceParams",
+        "localisedName": "@LOC_PLACEHOLDER",
+        "sequenceEntries": [
+         {
+          "weaponAction": {
+           "_type": "SWeaponActionFireSingleParams",
+           "name": "Single",
+           "localisedName": "@FireMode_Single",
+           "fireRate": 600
+          }
+         }
+        ]
+       },
+       {
+        "_type": "SWeaponActionFireRapidParams",
+        "name": "Burst",
+        "localisedName": "@FireMode_Burst",
+        "fireRate": 900
+       }
+      ]
+     },
+     {
+      "_type": "SAmmoContainerComponentParams",
+      "maxAmmoCount": 0,
+      "ammoParamsRecord": "AmmoParams.EXMP_Zapper_Ammo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.GUN_EXMP_S01_Unnamed",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030010",
+   "file": "libs/foundry/records/entities/scitem/ships/gun_exmp_s01_unnamed.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponGun",
+       "SubType": "Gun",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SAmmoContainerComponentParams",
+      "maxAmmoCount": 50,
+      "ammoParamsRecord": "AmmoParams.EXMP_Orphan_Ammo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.MISL_EXMP_S02_Dart",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030011",
+   "file": "libs/foundry/records/entities/scitem/ships/misl_exmp_s02_dart.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Missile",
+       "SubType": "Missile",
+       "Size": 2,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Dart",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemMissileParams",
+      "maxLifetime": 30.0,
+      "armTime": 1.0,
+      "GCSParams": {
+       "linearSpeed": 500.0
+      },
+      "targetingParams": {
+       "trackingSignalType": "Infrared",
+       "lockTime": 2.5,
+       "lockRangeMax": 8000.0
+      },
+      "explosionParams": {
+       "maxRadius": 12.0,
+       "damage": {
+        "_type": "DamageInfo",
+        "DamagePhysical": 1000.0,
+        "DamageEnergy": 0.0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.LASR_EXMP_S01_Digger",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030012",
+   "file": "libs/foundry/records/entities/scitem/ships/lasr_exmp_s01_digger.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponMining",
+       "SubType": "Gun",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Digger",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SItemPortContainerComponentParams",
+      "Ports": [
+       {
+        "Name": "p0",
+        "MaxSize": 1,
+        "Types": [
+         {
+          "Type": "MiningModifier"
+         }
+        ]
+       },
+       {
+        "Name": "p1",
+        "MaxSize": 1,
+        "Types": [
+         {
+          "Type": "MiningModifier"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "_type": "SCItemWeaponComponentParams",
+      "fireActions": [
+       {
+        "_type": "SWeaponActionFireBeamParams",
+        "hitType": "Fracture",
+        "damagePerSecond": {
+         "DamageEnergy": 1800.0
+        }
+       },
+       {
+        "_type": "SWeaponActionFireBeamParams",
+        "hitType": "Extraction",
+        "damagePerSecond": {
+         "DamageEnergy": 900.0
+        }
+       }
+      ]
+     },
+     {
+      "_type": "SEntityComponentMiningLaserParams",
+      "throttleMinimum": 0.2,
+      "miningLaserModifiers": {
+       "resistanceModifier": {
+        "value": 25.0
+       },
+       "laserInstability": {
+        "value": -10.0
+       },
+       "optimalChargeWindowSizeModifier": null
+      },
+      "filterParams": {
+       "filterModifier": {
+        "value": 5.0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.MMOD_EXMP_Active_Boost",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030013",
+   "file": "libs/foundry/records/entities/scitem/ships/mmod_exmp_active_boost.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "MiningModifier",
+       "SubType": "Gun",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Boost",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "EntityComponentAttachableModifierParams",
+      "activationMethod": "ActivateOnDemand",
+      "charges": 3,
+      "modifiers": [
+       {
+        "_type": "ItemWeaponModifiersParams",
+        "fireActionIndex": 0,
+        "weaponModifier": {
+         "weaponStats": {
+          "damageMultiplier": 1.2
+         }
+        }
+       },
+       {
+        "_type": "ItemMiningModifierParams",
+        "MiningLaserModifier": {
+         "resistanceModifier": {
+          "value": -15.5
+         },
+         "shatterdamageModifier": {
+          "value": -30.0
+         }
+        }
+       },
+       {
+        "_type": "ItemLifetimeModifierParams",
+        "modifierLifetime": {
+         "lifetime": 60.0
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.MMOD_EXMP_Passive_Steady",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030014",
+   "file": "libs/foundry/records/entities/scitem/ships/mmod_exmp_passive_steady.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "MiningModifier",
+       "SubType": "Gun",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Steady",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "EntityComponentAttachableModifierParams",
+      "activationMethod": "ActivateOnAttach",
+      "modifiers": [
+       {
+        "_type": "ItemMiningModifierParams",
+        "MiningLaserModifier": {
+         "laserInstability": {
+          "value": -20.0
+         }
+        },
+        "filterParams": {
+         "filterModifier": {
+          "value": 10.0
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.SALV_EXMP_Mod_Scrape",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030015",
+   "file": "libs/foundry/records/entities/scitem/ships/salv_exmp_mod_scrape.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "SalvageModifier",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Scrape",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "EntityComponentAttachableModifierParams",
+      "activationMethod": "ActivateOnDemand",
+      "modifiers": [
+       {
+        "weaponModifier": {
+         "weaponStats": {
+          "salvageModifier": {
+           "salvageSpeedMultiplier": 0.05,
+           "radiusMultiplier": 6.0,
+           "extractionEfficiency": 0.6
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.TRAC_EXMP_S1_Pull",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030016",
+   "file": "libs/foundry/records/entities/scitem/ships/trac_exmp_s1_pull.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "TractorBeam",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Pull",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemWeaponComponentParams",
+      "fireActions": [
+       {
+        "_type": "SWeaponActionFireTractorBeamParams",
+        "maxForce": 600000.0,
+        "maxDistance": 130.0,
+        "fullStrengthDistance": 65.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.PWEP_EXMP_Pistol",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030017",
+   "file": "libs/foundry/records/entities/scitem/weapons/pwep_exmp_pistol.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Small",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Pistol",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SAmmoContainerComponentParams",
+      "maxAmmoCount": 12,
+      "ammoParamsRecord": "AmmoParams.EXMP_Pistol_Ammo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.CHAR_EXMP_Cap",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0000-000000030018",
+   "file": "libs/foundry/records/entities/scitem/human/char_exmp_cap.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing",
+       "SubType": "Hat",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_Name_Pistol",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "AmmoParams.EXMP_Zapper_Ammo",
+   "struct": "AmmoParams",
+   "guid": "00000000-0000-0000-0000-000000030019",
+   "file": "libs/foundry/records/ammoparams/vehicle/exmp_zapper_ammo.xml",
+   "data": {
+    "_type": "AmmoParams",
+    "size": 2,
+    "speed": 1000.0,
+    "lifetime": 2.0,
+    "projectileParams": {
+     "_type": "BulletProjectileParams",
+     "damage": {
+      "_type": "DamageInfo",
+      "DamageEnergy": 50.000002,
+      "DamagePhysical": 0.0
+     }
+    }
+   }
+  },
+  {
+   "name": "AmmoParams.EXMP_Flare",
+   "struct": "AmmoParams",
+   "guid": "00000000-0000-0000-0000-000000030020",
+   "file": "libs/foundry/records/ammoparams/vehicle/exmp_flare.xml",
+   "data": {
+    "_type": "AmmoParams",
+    "size": 1,
+    "speed": 0.0,
+    "lifetime": 1.0
+   }
+  },
+  {
+   "name": "AmmoParams.EXMP_Orphan_Ammo",
+   "struct": "AmmoParams",
+   "guid": "00000000-0000-0000-0000-000000030021",
+   "file": "libs/foundry/records/ammoparams/vehicle/exmp_orphan_ammo.xml",
+   "data": {
+    "_type": "AmmoParams",
+    "size": 1,
+    "speed": 800.0,
+    "lifetime": 1.5
+   }
+  },
+  {
+   "name": "AmmoParams.EXMP_Pistol_Ammo",
+   "struct": "AmmoParams",
+   "guid": "00000000-0000-0000-0000-000000030022",
+   "file": "libs/foundry/records/ammoparams/vehicle/exmp_pistol_ammo.xml",
+   "data": {
+    "_type": "AmmoParams",
+    "size": 1,
+    "speed": 600.0,
+    "lifetime": 1.0
+   }
+  },
+  {
+   "name": "AmmoParams.EXMP_Unused",
+   "struct": "AmmoParams",
+   "guid": "00000000-0000-0000-0000-000000030023",
+   "file": "libs/foundry/records/ammoparams/vehicle/exmp_unused.xml",
+   "data": {
+    "_type": "AmmoParams",
+    "size": 1,
+    "speed": 1.0,
+    "lifetime": 1.0
+   }
+  }
+ ]
+}
