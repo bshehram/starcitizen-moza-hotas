@@ -1,5 +1,5 @@
 {
-  "date": "1797304308",
+  "date": "1797308040",
   "device_params": {
     "Main_CtrlModeSet": [
       2
@@ -287,7 +287,7 @@
       75
     ],
     "Main_Steer_StartForceCoefficient_ALL": [
-      40
+      60
     ],
     "Main_Steer_StartForceEnable": [
       1
@@ -296,7 +296,7 @@
       1
     ],
     "Main_Steer_StartForceTransitionZone_ALL": [
-      20
+      30
     ],
     "Main_Steer_TempProtectMode": [
       2

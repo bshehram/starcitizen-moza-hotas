@@ -116,8 +116,8 @@ settings), so every result file records them and the bench's gate compares them.
 
 Before a run: the game is closed, MOZA Cockpit is open with the base as set A (strength 100, **Max
 torque 100**, game force feedback 100, Spring 75, Damper 40, Inertia 10, Friction 10, adaptive
-centering on at 40 with a zone of 20 since 7:12 PM on Dec 14, the user's choice; every record up to the
-6:32 PM `scale` that day was made at 20 / 10, mode 2 integrated), nothing touches the stick, and
+centering on at 60 with a zone of 30 since about 8:13 PM on Dec 14, the user's choice (40 / 20 from 7:12 PM; every
+record up to the 6:32 PM `scale` that day was made at 20 / 10), mode 2 integrated), nothing touches the stick, and
 `python -m unittest discover -s ffb/tests -p "test_*.py"` passes.
 
 **The scale step has to pass again at the 40 % ceiling** (task T828; at 50 % it passed on Dec 14,
