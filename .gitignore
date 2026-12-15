@@ -23,6 +23,10 @@ dashboard/data/
 # The user's private game plan page, opened locally in a browser (never public)
 gameplan/
 
+# SC Guide's data: the game tables, community snapshots, the user's store, compiled app data (never
+# public); its app frame under guide/app/ is tracked (plan T854, U3)
+guide/data/
+
 # The force-feedback service's own data: status, settings, logs, bench records (ffb/CLAUDE.md, plan T693)
 ffb/data/
 
