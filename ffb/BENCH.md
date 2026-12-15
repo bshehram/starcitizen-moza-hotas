@@ -176,7 +176,7 @@ its record (`{"stamp": <its stamp>, "full_scale": 32767, "raw_ceiling": 13107}`)
    | --- | --- | --- |
    | `scale: unit: E ...` | A real finding about the unit. | Stop the service (`python ffb/scffb.py stop`), tell the user, an Architect reads the record. Nothing is flown until then. |
    | `scale: the fast squares' E ... with the unit values at E ...`, or `scale: at N % on ... reads ... times its value` | The unit holds; a released stick gets more than the rule allows. After a centering raise: the centering (see *What the `scale` numbers mean*). At unchanged settings: not expected. | After a raise: tell the user, the centering back to the last setting that passed, run again. At unchanged settings: stop the service, an Architect. |
-   | `scale: not read on ...` | A part could not be read; nothing is known. | Run once more. A second time: an Architect, with both records. |
+   | `scale: not read on ...` | A part could not be read; nothing is known. | First read the record's `row_max`: a ratio over 1.4 is V's case (a value too strong, the top's torques no longer rising), so treat it as a V failure (review T848). Otherwise run once more. A second time: an Architect, with both records. |
 
    **`python ffb/scffb.py bench --step period`** (plan §4.9 Y3, R50) runs the period proof alone,
    about ten seconds: four half-second buzzes, two on each axis, at the period share of the newest
