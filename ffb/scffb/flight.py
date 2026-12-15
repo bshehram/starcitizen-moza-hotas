@@ -439,14 +439,18 @@ def plays_of(lines, t_end):
     """(plays, unknown effect names). A continuous effect's play runs from its first start line to
     its end line (or the trace's end); a one-shot's for its `duration_ms`. When an effect's end
     line closes a span whose only start was a one-shot of the same effect name (a kick logged
-    under `boost` hides the bed's own start: the service logs one start per effect a tick), the
+    under `boost` hid the bed's own start: until T837 the service logged one start per effect name
+    a tick, one-shots included), the
     bed is taken to have started with it, unless the end line comes no later than TOL_S after the
-    one-shot's own end: the service logs an end line for an effect name once any play of it was
-    continuous, and so after a one-shot of that name too (`service._log_effects` keeps its
-    continuous effects by name), so such an end line is the one-shot's own (T830: the quantum
-    exit's thump read as a spool of 0.25 s). A bed started with the one-shot that ended within that
-    time is then not seen (its signal reads missing). A line may carry a sixth item, its
-    magnitude (`read_log`); it is not read here."""
+    one-shot's own end: until T837 (Dec 14) the service logged an end line for an effect name once
+    any play of it was continuous, and so after a one-shot of that name too
+    (`service._log_effects` kept its continuous effects by name), so such an end line is the
+    one-shot's own (T830: the quantum exit's thump read as a spool of 0.25 s). Since T837 the
+    service ends a name by the governor's live continuous records (`governor.Result.continuous`):
+    a one-shot gets no end line and never hides a bed's start, but the logs written before it
+    (kept 14 days) keep such lines, and this rule stays for them. A bed started with the one-shot
+    that ended within that time is then not seen (its signal reads missing). A line may carry a
+    sixth item, its magnitude (`read_log`); it is not read here."""
     plays, unknown, open_at = [], set(), {}     # effect -> (start, own line, the one-shot's end)
     for t, effect, event, why, dur, *_rest in lines:
         if event == "end":

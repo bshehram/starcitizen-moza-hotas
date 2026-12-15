@@ -625,7 +625,6 @@ class Service:
         self._error_name = None
         self._called = False
         self._playing_cont = set()
-        self._continuous = set()
         self._last_start = {}
         self._last_seq = None
         self._trace_fh = None
@@ -985,14 +984,21 @@ class Service:
             self._torque = (float(got["x"]), float(got["y"]))
 
     def _log_effects(self, result, now):
+        """The effect log's lines of one tick: a `start` for every one-shot sent and for every
+        continuous play that begins, then the cues the chooser dropped, then an `end` for every
+        name that left the governor's live continuous records (`Result.continuous`) this tick.
+        Since T837 (T834 section 4) a continuous play is the governor's own record, not a name once
+        sent continuous: a one-shot that shares a bed's name (the quantum exit thump, the tunnel's
+        cues) gets no `end` line and holds no bed's back, and never hides a bed's `start`. A
+        continuous send gets no `start` while its name was live last tick, or when one of its
+        name got one this tick (`stiffness`'s two springs: one line)."""
         wall = self.wall()
-        started = set()
+        started = set()                 # names whose continuous send got a start line this tick
         for sent in result.sent:
             if sent.continuous:
-                self._continuous.add(sent.effect)
                 if sent.effect in self._playing_cont or sent.effect in started:
                     continue
-            started.add(sent.effect)
+                started.add(sent.effect)
             self._last_start[sent.effect] = wall
             self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
                               "effect": sent.effect, "event": "start", "axis": sent.axis,
@@ -1004,7 +1010,7 @@ class Service:
                               "effect": effect, "event": "start", "axis": None,
                               "magnitude": None, "duration_ms": None,
                               "why": _word(why + DROPPED), "dry": self.dry, "sent": False})
-        playing = {e for e in result.playing if e in self._continuous}
+        playing = set(result.continuous)
         for name in sorted(self._playing_cont - playing):
             self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
                               "effect": name, "event": "end", "axis": None, "magnitude": None,

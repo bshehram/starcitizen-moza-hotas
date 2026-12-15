@@ -178,14 +178,26 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   change shows no false and no missing play and the user's word on it is on record).
 - **The 46.67 % flight read (T830, Dec 14, about 6:50 PM; `trace-20261215-012018.jsonl`):** its 6
   false plays and 1 missing were all the reader's, none the service's `[seen, the trace and the
-  effect log]`. Two false quantum spools were the exit's thump plus the end line the service logs
-  for `quantum` after it (`_log_effects` keeps continuous effects by name); two false thrust plays
+  effect log]`. Two false quantum spools were the exit's thump plus the end line the service logged
+  for `quantum` after it (`_log_effects` kept continuous effects by name until T837, the next
+  bullet); two false thrust plays
   and the missing thrust came from judging at today's 30 % instead of the flight's 46.67 % (the
   missing one is "no room" at 46.67: a 46.67 % event and the spring filled the axis); two false
   `stiffness` plays were springs at loads of 0.253 to 0.256, which the governor plays (no
   coefficient floor) and the reader expected only from 0.2575. Fixed in `flight.py` (the flight's
   own size by `flight_size`, stiffness over LOAD_ZERO, a one-shot's end line); the flight now
   reads no false and no missing play.
+- **The effect log's `end` lines follow the governor's records since T837 (Dec 14, about 7:30 PM;
+  T834's ruling, section 4, L1 to L4).** `governor.Result` has a last field `continuous`: the names
+  with a live continuous record after the tick (default `frozenset()`); `service._log_effects`
+  writes an `end` line on the tick a name leaves it, and a `start` for every one-shot and for a
+  continuous send unless its name was live last tick or got one this tick. So the quantum exit's
+  thump and the tunnel's cues (one-shots sharing a bed's name) get no `end` line and hold no bed's
+  back, and a one-shot never hides a bed's `start`. No force, size, order or timing changed: log
+  lines only; `playing` (and `status.json`'s) still shows a one-shot while it plays. The flight
+  reader keeps T830's rule for the logs written before (kept 14 days). Tests: `test_service.py`
+  `EffectLogByRecord`, `test_governor.py` `ContinuousRecords`, `test_flight.py`
+  `test_T837_lines_as_the_fixed_service_writes_them`; on the fakes only, not flown.
 - **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
   hold (`hold.py`) before MOZA's DLL loads and gives it back after the SDK's end. The probe and
   `python tools/cockpit_preset.py check --base` are readers, take no hold, and work beside the

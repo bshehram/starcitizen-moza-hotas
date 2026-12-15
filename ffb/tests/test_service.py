@@ -17,7 +17,7 @@ import fixtures as fx
 if str(tl.FFB.parent / "dashboard") not in sys.path:
     sys.path.insert(0, str(tl.FFB.parent / "dashboard"))
 
-from scffb import base, governor, limits, model, service, settings, sources  # noqa: E402
+from scffb import base, effects, governor, limits, model, service, settings, sources  # noqa: E402
 
 GAME_TABLE = [(100, "StarCitizen.exe"), (200, "MOZADeviceService.exe"), (300, "explorer.exe")]
 B1F = "error" in governor.Flags._fields          # stage B1F's governor is on disk
@@ -535,6 +535,178 @@ class Logs(Base):
             service.Logs(folder, lambda: wall).trim()
         left = sorted(os.listdir(folder))
         self.assertEqual(left, ["scffb-%s.log" % day(3), "scffb-%s.log" % day(0)])
+
+
+# The commands of T837's scripts, made with the effects' own builders so they carry real slots and
+# ranks (T834's probe_log.py). The spool and the thump share slot 15; the tunnel's bed is on slot 9,
+# its exit cue on the cue slot 24.
+SPOOL = effects._bed("quantum", "sine", "x", effects.QUANTUM_PCT, effects.QUANTUM_PERIOD_MS,
+                     "quantum spool")
+THUMP = effects._event("quantum", "square", "x", effects.EXIT_PCT, effects.EXIT_PERIOD_MS,
+                       effects.EXIT_MS, effects.EXIT_GAP_MS, "quantum exit")
+TUNNEL_BED = effects._periodic("tunnel", "sine", "x", 20.0, effects.TUNNEL_PERIOD_MS,
+                               limits.MAX_LIFE_MS, True, None, "tunnel", effects.BED,
+                               slot=effects.SLOT["thrust"])
+TUNNEL_EXIT = effects._event("tunnel", "square", "y", effects.CUE_PCT, 120, 120, None,
+                             "tunnel exit", slot=effects.CUE_SLOT)
+THUMP_X = effects._event("quantum", "square", "x", effects.EXIT_PCT, effects.EXIT_PERIOD_MS,
+                         effects.EXIT_MS, effects.EXIT_GAP_MS, "quantum exit",
+                         slot=effects.CUE_SLOT)
+SPOOL_Y = effects._periodic("quantum", "sine", "y", 20.0, effects.QUANTUM_PERIOD_MS,
+                            limits.MAX_LIFE_MS, True, None, "quantum spool", effects.BED,
+                            slot=effects.SLOT["quantum"])
+
+
+def springs(coefficient=20.0):
+    """`stiffness`'s two springs, as effects.stiffness builds them."""
+    saturation = limits.SPRING_CAP_PCT if effects.STIFF_SATURATION_PCT is None \
+        else effects.STIFF_SATURATION_PCT
+    return [effects.Command("stiffness", effects.STIFF_SLOTS[axis], "spring", None, axis,
+                            saturation, None, limits.MAX_LIFE_MS, coefficient, True, None,
+                            "g_force", effects.BED) for axis in ("x", "y")]
+
+
+class EffectLogByRecord(Base):
+    """T837 (T834's ruling, section 4, L1 to L4): the effect log's `end` lines follow the
+    governor's live continuous records (`governor.Result.continuous`), not effect names. Through
+    the real Service and Governor of `harness`, with only the effects scripted: `_wanted` returns
+    what the script asks for on the present tick (the governor calls it once a tick with Inputs),
+    a continuous command on every tick of its span and a one-shot on the first only. The
+    harness's snapshot keeps the gate open; with `_wanted` replaced its boost no longer plays."""
+
+    KEYS = {"t", "mono_ns", "effect", "event", "axis", "magnitude", "duration_ms", "why", "dry"}
+
+    def run_script(self, script):
+        """script: [(commands, seconds)]. Steps the service until it is active with nothing asked,
+        then through the script, and on for 1 s with nothing asked. Returns (the effect log's
+        lines, [(the tick's time, its Result)] of every tick of the script and after)."""
+        h = harness(self.tmp)
+        self.h = h
+        box = {"cmds": []}
+
+        def wanted(inputs, previous, state, cfg=None):
+            out = box["cmds"]
+            box["cmds"] = [c for c in out if c.continuous]   # a second call repeats no one-shot
+            return list(out)
+        h.svc.governor._wanted = wanted
+        for _ in range(40):
+            if h.svc.state == "active":
+                break
+            steps(h, limits.TICK_S)
+        self.assertEqual(h.svc.state, "active")
+        ticks = []
+        real = h.svc.governor.tick
+
+        def tick(inputs, age, flags=None, cfg=None):
+            result = real(inputs, age, flags, cfg)
+            ticks.append((h.clock(), result))
+            return result
+        h.svc.governor.tick = tick
+        for cmds, seconds in list(script) + [([], 1.0)]:
+            for k in range(int(round(seconds / limits.TICK_S))):
+                box["cmds"] = [c for c in cmds if c.continuous or k == 0]
+                steps(h, limits.TICK_S)
+        lines = [json.loads(x) for x in log_text(self.tmp, "effects").splitlines()]
+        return lines, ticks
+
+    def of(self, lines, effect):
+        return [(x["event"], x["why"]) for x in lines if x["effect"] == effect]
+
+    def assertEndsFollowRecords(self, lines, ticks):
+        """L1: an `end` line for a name exactly on each tick where it leaves Result.continuous,
+        and on no other."""
+        want, before = [], frozenset()
+        for t, result in ticks:
+            want += [(int(t * 1e9), name) for name in sorted(before - result.continuous)]
+            before = result.continuous
+        got = [(x["mono_ns"], x["effect"]) for x in lines if x["event"] == "end"]
+        self.assertEqual(got, want)
+
+    def test_L1_an_end_line_on_the_tick_a_name_leaves_the_records(self):
+        """A spool that plays and stops, a tunnel's bed stopped on the tick its exit cue starts,
+        and the two springs: each `end` line is on the tick its name left Result.continuous."""
+        lines, ticks = self.run_script([([SPOOL], 1.0), ([], 0.5), ([TUNNEL_BED], 1.0),
+                                        ([TUNNEL_EXIT], 0.5), (springs(), 1.0), ([], 1.0)])
+        self.assertEqual(self.of(lines, "quantum"), [("start", "quantum spool"), ("end", "")])
+        self.assertEqual([e for e, _w in self.of(lines, "stiffness")], ["start", "end"])
+        ends = [x for x in lines if x["event"] == "end"]
+        self.assertEqual([x["effect"] for x in ends], ["quantum", "tunnel", "stiffness"])
+        self.assertEndsFollowRecords(lines, ticks)
+        stop = [t for t, r in ticks if r.stops][0]          # the spool's stop is the first
+        self.assertEqual(ends[0]["mono_ns"], int(stop * 1e9))
+
+    def test_L2_exit_thump_after_a_spool_gets_no_end(self):
+        """The quantum exit's thump (a one-shot named `quantum`) after a spool (a bed of that name)
+        gets its `start` and no `end` (main wrote one 0.25 s after its start: T830's false
+        spools)."""
+        lines, ticks = self.run_script([([SPOOL], 1.0), ([], 1.0), ([THUMP], 1.0)])
+        self.assertEqual(self.of(lines, "quantum"), [("start", "quantum spool"), ("end", ""),
+                                                     ("start", "quantum exit")])
+        self.assertEqual([x["effect"] for x in lines], ["quantum"] * 3)     # nothing else
+        self.assertEndsFollowRecords(lines, ticks)
+        thump = [t for t, r in ticks if r.sent and not r.sent[0].continuous]
+        self.assertEqual(len(thump), 1)
+        self.assertIn("quantum", dict(ticks)[thump[0]].playing)              # it did play
+
+    def test_L2_bed_ends_on_the_tick_its_cue_starts(self):
+        """The tunnel's bed (slot 9) stopped on the tick its exit cue (slot 24, the same name)
+        starts: the bed's `end` on that tick, after the cue's `start`, with one mono_ns (main held
+        it back 0.15 s, until the cue's record was gone)."""
+        lines, ticks = self.run_script([([TUNNEL_BED], 1.0), ([TUNNEL_EXIT], 1.0)])
+        tunnel = [x for x in lines if x["effect"] == "tunnel"]
+        self.assertEqual([(x["event"], x["why"]) for x in tunnel],
+                         [("start", "tunnel"), ("start", "tunnel exit"), ("end", "")])
+        self.assertEqual(tunnel[1]["mono_ns"], tunnel[2]["mono_ns"])
+        self.assertEqual(tunnel[1]["duration_ms"], 120)
+        self.assertEndsFollowRecords(lines, ticks)
+
+    def test_L3_one_shot_never_hides_a_continuous_start(self):
+        """A `quantum` one-shot on x and a `quantum` bed on y on one tick: the governor sends x
+        first, so the one-shot is first in Result.sent (main then gave the bed no `start`). Two
+        `start` lines on that tick, then one `end` when the bed stops."""
+        lines, ticks = self.run_script([([THUMP_X, SPOOL_Y], 0.5)])
+        first = [r for _t, r in ticks if r.sent][0]
+        self.assertEqual([(s.axis, s.continuous) for s in first.sent], [("x", False), ("y", True)])
+        quantum = [x for x in lines if x["effect"] == "quantum"]
+        self.assertEqual([(x["event"], x["why"]) for x in quantum],
+                         [("start", "quantum exit"), ("start", "quantum spool"), ("end", "")])
+        self.assertEqual(quantum[0]["mono_ns"], quantum[1]["mono_ns"])
+        self.assertEqual([x["axis"] for x in quantum[:2]], ["x", "y"])
+        self.assertEndsFollowRecords(lines, ticks)
+
+    def test_L3_two_springs_one_start(self):
+        """`stiffness` on x and y in one tick: one `start`, and one `end` when both are gone."""
+        lines, ticks = self.run_script([(springs(), 1.0)])
+        sent = [s for _t, r in ticks for s in r.sent if s.effect == "stiffness"]
+        self.assertEqual({s.axis for s in sent[:2]}, {"x", "y"})
+        self.assertEqual(self.of(lines, "stiffness"), [("start", "g_force"), ("end", "")])
+        self.assertEndsFollowRecords(lines, ticks)
+
+    def test_L4_status_shows_a_one_shot_playing(self):
+        """While a one-shot's record is live, status shows it playing (Result.playing, unchanged);
+        it gets no `end` line, its `start` line keeps its keys, and `_last_start` its wall time."""
+        h = harness(self.tmp)
+        box = {"cmds": []}
+
+        def wanted(inputs, previous, state, cfg=None):
+            out, box["cmds"] = box["cmds"], []
+            return out
+        h.svc.governor._wanted = wanted
+        steps(h, 0.5)
+        self.assertEqual(h.svc.state, "active")
+        box["cmds"] = [THUMP]
+        sent_at = h.clock()
+        steps(h, limits.TICK_S)
+        self.assertEqual(h.svc.result.continuous, frozenset())
+        self.assertIn("quantum", h.svc.result.playing)
+        self.assertIs(h.svc.status()["effects"]["quantum"]["playing"], True)
+        self.assertEqual(h.svc._last_start["quantum"], 1.8e9 + sent_at)
+        steps(h, 1.0)
+        self.assertIs(h.svc.status()["effects"]["quantum"]["playing"], False)
+        lines = [json.loads(x) for x in log_text(self.tmp, "effects").splitlines()]
+        self.assertEqual(self.of(lines, "quantum"), [("start", "quantum exit")])
+        self.assertEqual(set(lines[0]), self.KEYS | {"sent"})
+        self.assertEqual((lines[0]["sent"], lines[0]["duration_ms"]), (True, effects.EXIT_MS))
 
 
 class Settings(Base):

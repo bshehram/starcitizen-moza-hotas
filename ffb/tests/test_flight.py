@@ -634,6 +634,26 @@ class FlightTests(unittest.TestCase):
                (10.25, "quantum", "end", "", None, None)]               # a bed's own start: a bed
         self.assertEqual(flight.plays_of(own, 20.0)[0], [flight.Play("quantum spool", 10.0, 10.25)])
 
+    def test_T837_lines_as_the_fixed_service_writes_them(self):
+        """Since T837 the service ends a name by the governor's live continuous records: a spool's
+        start and end, a later exit thump with no end line; a tunnel bed's start, then the exit
+        cue's start and the bed's end with one time (the bed stopped on the tick the cue starts).
+        Read through the file's own log, the reader gives each play once and nothing else."""
+        f = Flight()
+        f.play(2.03, "quantum", "quantum spool", 500).end(5.03, "quantum")
+        f.play(12.03, "quantum", "quantum exit", 200)
+        f.play(14.0, "tunnel", "tunnel", 500)
+        f.play(16.0, "tunnel", "tunnel exit", 120).end(16.0, "tunnel")
+        f.write(self.data)
+        paths = sorted((self.data / "log").glob("effects-*.jsonl"))
+        lines, missing, cut, dropped = flight.read_log(paths, T0, T0 + 20.0)
+        self.assertEqual((missing, cut, dropped), ([], False, []))
+        plays, unknown = flight.plays_of(lines, T0 + 20.0)
+        self.assertEqual(unknown, set())
+        got = [(p.kind, round(p.t0 - T0, 6), round(p.t1 - T0, 6)) for p in plays]
+        self.assertEqual(got, [("quantum spool", 2.03, 5.03), ("quantum exit", 12.03, 12.23),
+                               ("tunnel bed", 14.0, 16.0), ("tunnel exit", 16.0, 16.12)])
+
     def test_T830_stiffness_is_live_at_any_load_over_0_25(self):
         """The governor plays a spring at any coefficient over 0 (no floor), so stiffness is live
         at any load over LOAD_ZERO (the trace of Dec 14 at +1505.156 s: a spring at loads 0.253 to

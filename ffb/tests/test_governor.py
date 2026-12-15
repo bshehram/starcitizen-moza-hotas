@@ -890,5 +890,68 @@ class RigWantedEveryTick(unittest.TestCase):
         self.assertEqual(d.gov.effects_state.fire_mode, "guns")
 
 
+class ContinuousRecords(unittest.TestCase):
+    """T837 (T834's ruling, section 4): `Result.continuous`, the names with a live continuous
+    record after the tick, which the service's effect log ends by. `playing` is unchanged."""
+
+    @staticmethod
+    def bed_then(after):
+        """A quantum bed on slot 15 for snapshots 1 to 3, then `after` (a list) from 4 on."""
+        def wanted(i):
+            if i.seq <= 3:
+                return [tl.command("quantum", 15, "x", 10.0, continuous=True)]
+            return list(after) if i.seq == 4 else []
+        return wanted
+
+    def test_T837_a_continuous_name_while_its_record_lives_and_not_after_its_stop(self):
+        d = Driver(self.bed_then([]))
+        rs = [d.tick() for _ in range(5)]
+        for r in rs[:3]:
+            self.assertEqual((r.continuous, r.playing), (frozenset({"quantum"}),) * 2)
+        self.assertEqual(rs[3].stops, (15,))
+        self.assertEqual((rs[3].continuous, rs[3].playing), (frozenset(), frozenset()))
+        self.assertIsInstance(rs[0].continuous, frozenset)
+
+    def test_T837_never_a_one_shots_name_while_playing_has_it(self):
+        d = Driver(lambda i: [tl.command("gear", 2, "y", 10.0, gap=1000, duration=400)]
+                   if i.seq == 1 else [])
+        seen = 0
+        for _ in range(12):
+            r = d.tick()
+            self.assertEqual(r.continuous, frozenset())
+            seen += "gear" in r.playing
+        self.assertGreaterEqual(seen, 7)                     # 400 ms of ticks of 50 ms
+
+    def test_T837_a_slot_from_a_continuous_send_to_a_one_shot_of_its_name_loses_it_that_tick(self):
+        thump = tl.command("quantum", 15, "x", 10.0, gap=1000, duration=200)
+        for after in ([thump], [tl.command("quantum", 15, "x", 10.0, continuous=True), thump]):
+            with self.subTest(still_asked=len(after) == 2):
+                d = Driver(self.bed_then(after))
+                rs = [d.tick() for _ in range(4)]
+                self.assertEqual(rs[2].continuous, frozenset({"quantum"}))
+                self.assertEqual([s.continuous for s in rs[3].sent], [False])
+                self.assertEqual(rs[3].playing, frozenset({"quantum"}))     # the thump's record
+                self.assertEqual(rs[3].continuous, frozenset())
+
+    def test_T837_empty_after_stop_all_kept_when_stop_all_faults(self):
+        d = Driver(lambda i: [tl.command("boost", 1, "y", 10.0, continuous=True)])
+        self.assertEqual(d.tick().continuous, frozenset({"boost"}))
+        r = d.tick(age=10.0)                                 # not fresh: leaving active
+        self.assertTrue(r.stop_all)
+        self.assertEqual((r.continuous, r.playing), (frozenset(), frozenset()))
+        d = Driver(lambda i: [tl.command("boost", 1, "y", 10.0, continuous=True)])
+        d.tick()
+        d.base.fail_on("stop_all", exc=B.BaseFault, after=0, times=1)
+        r = d.tick(age=10.0)
+        self.assertTrue(r.stop_all and r.fault)
+        self.assertEqual(r.continuous, frozenset({"boost"}))     # F-0: the records are kept
+
+    def test_T837_a_result_made_without_it_has_an_empty_frozenset(self):
+        r = G.Result(*(None,) * (len(G.Result._fields) - 1))
+        self.assertEqual(G.Result._fields[-2:], ("playing", "continuous"))
+        self.assertEqual(r.continuous, frozenset())
+        self.assertIsInstance(r.continuous, frozenset)
+
+
 if __name__ == "__main__":
     unittest.main()

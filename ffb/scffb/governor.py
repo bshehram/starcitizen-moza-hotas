@@ -111,9 +111,13 @@ Sent = namedtuple("Sent", "t effect slot kind wave axis magnitude period_ms dura
 # What one tick did. `knob` 1 to 5 or None; `gate` {seated, pilot, spaceship, front, fresh}, each
 # True, False or None; `stops` the slots stopped one by one; `skipped` the sends held back by the
 # budget; `error` the class name of what was caught, or None; `fault` whether a base call failed;
-# `playing` the effects live after the tick by the governor's own record.
+# `playing` the effects live after the tick by the governor's own record, one-shots included;
+# `continuous` the names of those whose live record is a continuous send (a bed, a cadence, a
+# spring): the effect log's `end` lines follow it (T834 section 4, T837), so a one-shot that shares
+# a bed's name (the quantum exit thump, the tunnel's cues) never gets one and never holds a bed's
+# back. A Result made without it has frozenset().
 Result = namedtuple("Result", "state why switch knob muted gate sent stops stop_all skipped error "
-                              "fault playing")
+                              "fault playing continuous", defaults=(frozenset(),))
 
 _Live = namedtuple("_Live", "effect axis magnitude continuous end last_send")
 
@@ -644,4 +648,6 @@ class Governor:
                       self._muted_why() is not None, gate, tuple(self._log["sent"]),
                       tuple(self._log["stops"]), self._log["stop_all"], self._log["skipped"],
                       self._log["error"], self._log["fault"],
-                      frozenset(r.effect for r in self._live.values() if r.end > now))
+                      frozenset(r.effect for r in self._live.values() if r.end > now),
+                      frozenset(r.effect for r in self._live.values()
+                                if r.continuous and r.end > now))
