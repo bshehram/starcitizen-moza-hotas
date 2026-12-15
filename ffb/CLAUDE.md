@@ -228,13 +228,23 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   (`log/scffb-20261214.log`) `[seen]`. After a bench, start it again, or tell the user before
   they fly.
 - **The bench's leftover safety items (ruling T831, task T833, Dec 14, about 7:10 PM): built on the
-  fakes, not reviewed, never run on the base.** The bench's raw saturation ceiling is 8,192 (16,384
+  fakes, reviewed (T838, Dec 15: pass, three low findings, F-a fixed by T845), never run on the
+  base.** The bench's raw saturation ceiling is 8,192 (16,384
   before) and `grip`'s phase C ends "ceiling" rather than ask for more; a raw spring counts its true
   share of torque in the bench's per-axis sum; `grip` refuses to start under a ceiling below its cap
   of 25 % (exit 7); `--judge` prints a stored failure of `coef` and `spring`; `spring` and `coef`
   stop at the first spring play over 1.25 times its baseline and 0.5 % of travel more (BENCH.md).
   It changes nothing a bench step sends at the measured unit (the five steps' fake send logs equal
   call for call before and after) and nothing of the service.
+- **`grip`'s refusal judges its largest send since task T845 (Dec 15; the lead's ruling on review
+  T838's F-a): built on the fakes, not reviewed, never run on the base.** `grip_refusal` refuses
+  (exit 7, before any line or command) when the largest raw saturation `grip` may send
+  (`grip_largest_raw`, 8,192 at the bench's ceiling) counts over `limits.HARD_CAP_PCT` by the
+  per-axis sum's own count and test (`raw_spring_share`, which `Bench.spring_raw` now sends by), or
+  when the saturation's unit is not set. So at the measured unit it refuses under any ceiling
+  below 25.0008 %, 25.0 included, where the bullet above's comparison with its cap of 25 % let it
+  start and stop in the middle of a hold. At today's 40 % `grip` starts and sends as before
+  (BENCH.md, the `grip` section).
 
 ## Module map
 

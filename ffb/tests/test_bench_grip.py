@@ -241,9 +241,20 @@ class Ladder(Grip):
 
     def test_BL3_the_sum_stops_a_raised_ceiling_at_the_measured_unit(self):
         """Rulings T831 BL2 with BL3: the ceiling patched up to 16,384 with the unit left at the
-        measured 32767, raw 16,384 counts 50.0 in the per-axis sum, over the ceiling of 40: the
-        bench stops before it is sent (exit 1). Break: BL3's count back at SPRING_CAP_PCT."""
+        measured 32767, raw 16,384 counts 50.0 in the per-axis sum, over the ceiling of 40. Since
+        task T845 grip_refusal sees it first: exit 7 before any line or command. With that refusal
+        taken out, the sum is still the second line: the bench stops before 16,384 is sent (exit 1).
+        Break: BL3's count back at SPRING_CAP_PCT (the second run then sends 16,384)."""
         with mock.patch.object(moza, "BENCH_SATURATION_CEILING", 16384):
+            code, step = self.grip(held={"unit": 65535, "noise": 0.0002})
+        self.assertEqual(code, bench.EXIT_GATE, self.said)
+        self.assertEqual(self.said, ["bench: refused: grip's largest spring, raw 16384, counts "
+                                     "50.0015 % of torque, over the ceiling of 40.0 %"])
+        self.assertEqual([c.method for c in self.fake.calls
+                          if c.method in EFFECT_CALLS + ("start_ffb",)], [])
+        self.said = []
+        with mock.patch.object(moza, "BENCH_SATURATION_CEILING", 16384), \
+                mock.patch.object(bench, "grip_refusal", lambda: None):
             code, step = self.grip(held={"unit": 65535, "noise": 0.0002})
         self.assertEqual(code, bench.EXIT_FAIL)
         self.assertIn("would sum to 50.0", self.result()["stopped"])
@@ -397,14 +408,79 @@ class Stops(Grip):
         with self.assertRaises(bench.BenchStop):
             b.constant(bench.SLOT_B, "y", 0.1, 300)
 
+    def test_M10c_a_unit_that_is_a_bool_is_not_set(self):
+        """Ruling T831 BL3, review T838's M10c: a saturation's unit of True (a bool is an int) is no
+        unit: the send stops on the count's own words, before the per-axis sum (where raw x 100 /
+        True would stop it with other words), with nothing live and nothing sent. The other units
+        that are not set say the same. Break: `isinstance(unit, bool)` taken out of
+        raw_spring_share."""
+        for unit in (True, False, None, 0, -32767, float("nan"), float("inf")):
+            with self.subTest(unit=unit), mock.patch.dict(moza.FULL_SCALE, {"saturation": unit}):
+                b = self.raw_bench()
+                with self.assertRaises(bench.BenchStop) as cm:
+                    b.spring_raw(bench.SLOT_SPRING, "y", 10000, 2500, 500)
+                self.assertEqual(str(cm.exception),
+                                 "the saturation's unit is not set: a raw spring cannot be counted")
+                self.assertEqual(b._live, [])
+                self.assertEqual([c for c in b.base.calls if c.method in EFFECT_CALLS], [])
+                with self.assertRaises(bench.BenchStop) as cm:
+                    bench.raw_spring_share(2500)
+                self.assertIn("unit is not set", str(cm.exception))
+
+    def test_T845_the_count_grip_refusal_uses_is_the_sums(self):
+        """Task T845: raw_spring_share is what Bench.spring_raw puts in the per-axis sum (raw x
+        100 / the unit: 2,500 counts 7.63, 8,192 counts 25.0008 at 32767)."""
+        self.assertAlmostEqual(bench.raw_spring_share(2500), 2500 * 100.0 / 32767, places=12)
+        self.assertAlmostEqual(bench.raw_spring_share(8192), 25.0007629627369, places=12)
+        with mock.patch.dict(moza.FULL_SCALE, {"saturation": 65535}):
+            self.assertAlmostEqual(bench.raw_spring_share(8192), 8192 * 100.0 / 65535, places=12)
+        b = self.raw_bench()
+        b.spring_raw(bench.SLOT_SPRING, "y", 10000, 8192, 500)
+        self.assertEqual([c[2] for c in b._live], [bench.raw_spring_share(8192)])
+
+    def test_T845_grip_largest_raw_follows_the_benchs_ceiling(self):
+        """Phase C's levels up to the first above moza.BENCH_SATURATION_CEILING, with phase A's
+        2,500 and phase B's levels: 8,192 at the shipped ceiling; 6,144 at a ceiling of 8,191 or
+        6,144; 2,500 (phase A's) at a ceiling under 4,096; 16,384 at 16,384."""
+        self.assertEqual(bench.grip_largest_raw(), 8192)
+        for ceiling, largest in ((8191, 6144), (6144, 6144), (4095, 2500), (16384, 16384),
+                                 (32767, 16384)):
+            with self.subTest(ceiling=ceiling), \
+                    mock.patch.object(moza, "BENCH_SATURATION_CEILING", ceiling):
+                self.assertEqual(bench.grip_largest_raw(), largest)
+
     def test_BL4_grip_refusal_follows_the_hard_ceiling(self):
-        with mock.patch.object(limits, "HARD_CAP_PCT", 24.9):
-            text = bench.grip_refusal()
-        self.assertIn("25.0", text)
-        self.assertIn("24.9", text)
-        for cap in (25.0, 40.0):
-            with mock.patch.object(limits, "HARD_CAP_PCT", cap):
+        """Ruling T831 BL4, as the lead ruled on review T838's F-a (task T845): grip_refusal judges
+        the share of the largest raw grip may send, counted as the per-axis sum counts it, by the
+        sum's own test (over the ceiling + 1e-9). At a ceiling of exactly 25.0 it refuses: 8,192
+        counts 25.0008 there. Break: the old comparison of GRIP_CAP_PCT (25.0 is then None)."""
+        share = 8192 * 100.0 / 32767
+        for cap in (24.9, 25.0, share - 1e-8):
+            with self.subTest(cap=cap), mock.patch.object(limits, "HARD_CAP_PCT", cap):
+                text = bench.grip_refusal()
+                self.assertEqual(text, "grip's largest spring, raw 8192, counts 25.0008 %% of "
+                                       "torque, over the ceiling of %s %%" % cap)
+        for cap in (share, share + 1e-12, 25.001, 40.0):    # equal is not over, as in the sum
+            with self.subTest(cap=cap), mock.patch.object(limits, "HARD_CAP_PCT", cap):
                 self.assertIsNone(bench.grip_refusal())
+
+    def test_T845_grip_refusal_follows_the_benchs_ceiling_and_the_unit(self):
+        """The share, not GRIP_CAP_PCT: under a ceiling of 25.0 a bench ceiling of 6,144 leaves the
+        largest send at 18.75 % (no refusal), and so does a unit of 65535 (8,192 counts 12.5); a
+        unit that is not set refuses, with the count's own words, since no raw spring could be
+        sent."""
+        with mock.patch.object(limits, "HARD_CAP_PCT", 25.0):
+            with mock.patch.object(moza, "BENCH_SATURATION_CEILING", 6144):
+                self.assertIsNone(bench.grip_refusal())
+            with mock.patch.dict(moza.FULL_SCALE, {"saturation": 65535}):
+                self.assertIsNone(bench.grip_refusal())
+            with mock.patch.dict(moza.FULL_SCALE, {"saturation": 16384}):
+                self.assertEqual(bench.grip_refusal(), "grip's largest spring, raw 8192, counts "
+                                 "50.0 % of torque, over the ceiling of 25.0 %")
+        for unit in (None, True, 0):
+            with self.subTest(unit=unit), mock.patch.dict(moza.FULL_SCALE, {"saturation": unit}):
+                self.assertEqual(bench.grip_refusal(), "grip's springs cannot be counted: the "
+                                 "saturation's unit is not set: a raw spring cannot be counted")
 
     def test_BL4_grip_under_a_ceiling_below_its_cap_is_refused_before_anything(self):
         """Ruling T831 BL4: exit 7, `bench: refused:` with the refusal's text, no GRIP_WORDS line,
@@ -413,13 +489,34 @@ class Stops(Grip):
             code, step = self.grip()
         self.assertEqual(code, bench.EXIT_GATE, self.said)
         self.assertIsNone(step)
-        self.assertTrue(self.result()["stopped"].startswith("refused: grip's cap"),
+        self.assertTrue(self.result()["stopped"].startswith("refused: grip's largest spring"),
                         self.result()["stopped"])
         self.assertEqual([c.method for c in self.fake.calls
                           if c.method in EFFECT_CALLS + ("start_ffb",)], [])
-        self.assertEqual(self.said, ["bench: refused: grip's cap of 25.0 % of torque is above the "
-                                     "ceiling of 24.9 %"])
+        self.assertEqual(self.said, ["bench: refused: grip's largest spring, raw 8192, counts "
+                                     "25.0008 % of torque, over the ceiling of 24.9 %"])
         self.assertEqual(set(self.said) & renderings(), set())
+
+    def test_T845_F_a_grip_at_a_ceiling_of_exactly_25_is_refused_before_anything(self):
+        """Review T838's F-a (its probe P1), ruled by the lead (task T845): at a hard ceiling of
+        exactly 25.0 % (the raw ceiling 8,192 and a `scale` record made at it) grip used to start,
+        ask for the hand, and stop in the middle of a hold when phase C's 8,192 counted 25.0008 in
+        the sum. Now: exit 7 before its first line and before any command. Break: grip_refusal
+        back on GRIP_CAP_PCT (the run then starts, says GRIP_WORDS lines and ends in a BenchStop,
+        exit 1)."""
+        with mock.patch.object(limits, "HARD_CAP_PCT", 25.0), \
+                mock.patch.object(moza, "RAW_CEILING", 8192):
+            self.record("bench-scale.json", dict(PASSED, raw_ceiling=8192))
+            code, step = self.grip(record=False)
+        self.assertEqual(code, bench.EXIT_GATE, self.said)
+        self.assertIsNone(step)
+        self.assertEqual(self.said, ["bench: refused: grip's largest spring, raw 8192, counts "
+                                     "25.0008 % of torque, over the ceiling of 25.0 %"])
+        self.assertEqual(set(self.said) & renderings(), set())
+        self.assertEqual([c.method for c in self.fake.calls
+                          if c.method in EFFECT_CALLS + ("start_ffb",)], [])
+        self.assertEqual(self.result()["stopped"],
+                         "refused: " + self.said[0][len("bench: refused: "):])
 
     def test_rest_and_end_of_travel_refusals_send_nothing(self):
         for word, kw in (("motor full", {"held": {"base_slope": 2.0, "base_top": 96.0}}),

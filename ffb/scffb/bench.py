@@ -1802,17 +1802,15 @@ class Bench:
         raw 8,192 counts 25.0008 at 32767). Its refusals (_check_spring_raw's) come first: a refused
         spring is neither counted nor sent. A saturation's unit that is not a positive number is a
         BenchStop with nothing sent: a raw spring that cannot be counted is not sent. Until T833 it
-        counted limits.SPRING_CAP_PCT whatever its raws. `center` (plan 13.23, OF2, R131), the raw
+        counted limits.SPRING_CAP_PCT whatever its raws. The count is `raw_spring_share`'s, the one
+        `grip_refusal` also uses (task T845). `center` (plan 13.23, OF2, R131), the raw
         centerPointOffset, only from the `offset` step: passed to the base only when it is not 0, so
         every other send is as it was."""
-        from .moza import BenchBase, FULL_SCALE
+        from .moza import BenchBase
         BenchBase._check_spring_raw(slot, axis, raw_coefficient, raw_saturation, duration_ms, center)
-        unit = FULL_SCALE.get("saturation")
-        if isinstance(unit, bool) or not isinstance(unit, (int, float)) or \
-                not math.isfinite(unit) or unit <= 0:
-            raise BenchStop("the saturation's unit is not set: a raw spring cannot be counted")
+        share = raw_spring_share(raw_saturation)
         more = {"center": center} if center else {}
-        self._send(slot, axis, raw_saturation * 100.0 / unit, duration_ms,
+        self._send(slot, axis, share, duration_ms,
                    lambda: self.base.spring_raw(slot, axis, raw_coefficient, raw_saturation,
                                                 duration_ms, **more))
 
@@ -3319,8 +3317,9 @@ class Bench:
         the way back (`_grip_direction`). A stop of the table (`GripStop`) sends stop_all first when
         in a hold; its words are report()'s, after it. The record is `grip_read`'s to read. Says
         only GRIP_WORDS (R124); reads no key (R125). First of all, before its first line to the user
-        and before any command, `grip_refusal` (ruling T831, BL4): GateRefused when its cap is above
-        the hard ceiling (run() says `bench: refused: ...`, exit 7)."""
+        and before any command, `grip_refusal` (ruling T831, BL4; task T845): GateRefused when the
+        largest raw spring it may send would count over the hard ceiling in the per-axis sum (run()
+        says `bench: refused: ...`, exit 7)."""
         refusal = grip_refusal()
         if refusal is not None:
             raise GateRefused(refusal)
@@ -4345,14 +4344,52 @@ def spring_read(rows):
             "base_slope": base_slope, "foot": foot}
 
 
+def raw_spring_share(raw_saturation):
+    """A raw spring's count in the bench's per-axis sum (ruling T831, BL3): its raw saturation's
+    share of full torque at the measured unit, raw x 100 / moza.FULL_SCALE["saturation"] read at
+    use (raw 2,500 counts 7.63, raw 8,192 counts 25.0008 at 32767). A BenchStop when that unit is
+    not a positive number (None, a bool, 0 or less, not finite): a raw spring that cannot be counted
+    is not sent. `Bench.spring_raw` sends by it and `grip_refusal` judges by it, so the two count
+    alike (task T845)."""
+    from .moza import FULL_SCALE
+    unit = FULL_SCALE.get("saturation")
+    if isinstance(unit, bool) or not isinstance(unit, (int, float)) or \
+            not math.isfinite(unit) or unit <= 0:
+        raise BenchStop("the saturation's unit is not set: a raw spring cannot be counted")
+    return raw_saturation * 100.0 / unit
+
+
+def grip_largest_raw():
+    """The largest raw saturation `grip` may send: phase A's GRIP_A_SAT_RAW, phase B's
+    GRIP_SAT_LOW_RAW, and phase C's GRIP_SAT_UP_RAW up to its first level above
+    moza.BENCH_SATURATION_CEILING (read at use), where `grip_rule` ends phase C "ceiling" (BL2) and
+    nothing after it is asked for. 8,192 at the ceiling of 8,192."""
+    from .moza import BENCH_SATURATION_CEILING
+    up = []
+    for raw in GRIP_SAT_UP_RAW:
+        if raw > BENCH_SATURATION_CEILING:
+            break
+        up.append(raw)
+    return max((GRIP_A_SAT_RAW,) + tuple(GRIP_SAT_LOW_RAW) + tuple(up))
+
+
 def grip_refusal():
-    """None, or why `grip` may not start: its cap is above the hard ceiling (ruling T831, BL4).
-    GRIP_CAP_PCT and limits.HARD_CAP_PCT are both read at the call. At the 40 % of Dec 14 it never
-    fires; under a ceiling below 25 % `grip` would otherwise learn it in the middle of a hold, from
-    the per-axis sum, now that a raw spring counts its true share (BL3)."""
-    if GRIP_CAP_PCT > limits.HARD_CAP_PCT + 1e-9:
-        return "grip's cap of %s %% of torque is above the ceiling of %s %%" % (
-            GRIP_CAP_PCT, limits.HARD_CAP_PCT)
+    """None, or why `grip` may not start (ruling T831, BL4, as the lead ruled on review T838's F-a,
+    task T845): the share of the largest raw it may send (`grip_largest_raw`), counted as the
+    per-axis sum counts it (`raw_spring_share`), is over limits.HARD_CAP_PCT by the sum's own test
+    (more than the ceiling + 1e-9), or cannot be counted. `grip` sends only its one spring slot on
+    the held axis, so that share is the most the sum ever holds there. Everything is read at the
+    call. At the 40 % of Dec 14 it never fires (8,192 counts 25.0008); at a ceiling of exactly 25.0
+    it does, where comparing GRIP_CAP_PCT (25.0) let `grip` start and stop in the middle of a hold
+    (T838 F-a). Under such a ceiling `grip` would otherwise learn it there, from the per-axis sum."""
+    raw = grip_largest_raw()
+    try:
+        share = raw_spring_share(raw)
+    except BenchStop as e:
+        return "grip's springs cannot be counted: %s" % e
+    if share > limits.HARD_CAP_PCT + 1e-9:
+        return ("grip's largest spring, raw %d, counts %s %% of torque, over the ceiling of %s %%"
+                % (raw, round(share, 4), limits.HARD_CAP_PCT))
     return None
 
 

@@ -483,9 +483,15 @@ x 100 / `moza.FULL_SCALE["saturation"]` (raw 8,192 counts 25.0008 at 32767; ruli
 T833; until T833 each counted `SPRING_CAP_PCT`, 25 % until task T823 and 16.67 % after). Its own
 limits, `GRIP_PRED_MAX` 25.5 and `GRIP_TRIP_PCT` 27.5, stay at `GRIP_CAP_PCT` 25.0, a quarter, as in
 the run that passed: kept by the lead's ruling on T823, Dec 14, about 4:55 PM. **Under a ceiling
-below that cap `grip` does not start** (ruling T831 BL4): when `GRIP_CAP_PCT` is above
-`limits.HARD_CAP_PCT` the step says `bench: refused: grip's cap of 25.0 % of torque is above the
-ceiling of N %`, exit 7, before its first line to the user and before any command. Its
+its largest spring would cross `grip` does not start** (ruling T831 BL4, as the lead ruled on review
+T838's F-a, task T845, Dec 15): when the largest raw saturation it may send (`grip_largest_raw`:
+phase C's levels up to the bench's ceiling, 8,192, with phases A and B) counts over
+`limits.HARD_CAP_PCT` in the per-axis sum (`raw_spring_share`, the sum's own count and test), the
+step says `bench: refused: grip's largest spring, raw 8192, counts 25.0008 % of torque, over the
+ceiling of N %`, exit 7, before its first line to the user and before any command. So at a ceiling
+of exactly 25.0 % it does not start either: 8,192 counts 25.0008 there, and until T845, which
+compared `GRIP_CAP_PCT` (25.0) instead, it started and stopped in the middle of a hold. At today's
+40 % it starts. Its
 sends go through `BenchBase.spring_raw` (raw ceilings of its own: coefficient 32,767, saturation
 8,192, a true quarter at the measured unit, 16,384 until T833 while the unit was not known; the
 service's `raw()` ceilings are unchanged).
