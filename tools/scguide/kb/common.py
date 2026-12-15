@@ -68,6 +68,7 @@ REASONS = {
     'not_released': 'flagged not for release or work in progress in the record itself',
     'ai_only': 'used only by the AI: an NPC, AI ship or AI faction class',
     'other_table': 'kept in another game table of the Guide (one record, one table: R-K4); the table is named beside the count',
+    'not_joined': 'a record of a type this table joins into its own records (such as AmmoParams into a weapon) that no kept record of the table refers to; another table may hold it',
 }
 
 # fields every record of a new table has (R-K4); finish() describes them in _meta.fields itself
