@@ -1,0 +1,20 @@
+{
+ "_about": "Stage K9's stand-in for dashboard/reference/locations.json: only each entry's `place` is read.",
+ "locations": {
+  "Fx_Station": {
+   "place": "fx-station"
+  },
+  "Fx_Planet": {
+   "place": "fx-planet"
+  },
+  "Fx_Unnamed": {
+   "place": "fx-hidden"
+  },
+  "Fx_Turret_Template": {
+   "place": null
+  },
+  "Fx_Other_Code": {
+   "place": "fx-other"
+  }
+ }
+}

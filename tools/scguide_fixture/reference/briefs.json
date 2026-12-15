@@ -1,0 +1,6 @@
+{
+ "_about": "Stage K9's stand-in for dashboard/reference/briefs.json: only the keys of `contracts` are read.",
+ "contracts": {
+  "Fx_Run_InBriefs": {}
+ }
+}

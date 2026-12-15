@@ -1,0 +1,497 @@
+{
+ "_about": "Stage K9's invented records for the `mission_extras` table (tools/test_guide_kb_mission_extras.py): givers, events, mission types, an event's point ladder, mission organisations and older-system broker entries. No real name: the repo is public. One file per stage: tools/guide.py merges every file of this folder.",
+ "enums": {
+  "EMissionResult": [
+   "Completed",
+   "InProgress",
+   "Failed",
+   "Abandoned",
+   "Withdrawn"
+  ]
+ },
+ "labels": {
+  "fx_giver_mira": "Mira Sample",
+  "fx_giver_mira_desc": "Hands out <EM4>test</EM4> runs.",
+  "fx_giver_mira_hq": "Test Dock",
+  "fx_giver_mira_job": "Dispatcher",
+  "fx_giver_mira_allies": "Sample Collective",
+  "fx_type_delivery": "Delivery Runs",
+  "fx_title_run": "Sample Parcel Run",
+  "fx_title_hunt": "Example Bounty",
+  "fx_from_mira": "Mira Sample"
+ },
+ "records": [
+  {
+   "name": "MissionGiver.FxGiver_Mira",
+   "struct": "MissionGiver",
+   "file": "libs/foundry/records/missiongiver/fxgiver_mira.xml",
+   "guid": "00000000-0000-0000-0000-000000009001",
+   "data": {
+    "displayName": "@fx_giver_mira",
+    "description": "@fx_giver_mira_desc",
+    "headquarters": "@fx_giver_mira_hq",
+    "reputation": "FactionReputation.FxRep_Testers",
+    "Allies": [
+     "@fx_giver_mira_allies"
+    ],
+    "Enemies": [],
+    "propertiesBB": [
+     {
+      "_type": "SReputationContextBBPropertyParams",
+      "name": "entityOccupation",
+      "dynamicProperty": {
+       "_type": "SBBDynamicPropertyLocString",
+       "value": "@fx_giver_mira_job"
+      }
+     }
+    ],
+    "_type": "MissionGiver"
+   }
+  },
+  {
+   "name": "MissionGiver.FxGiver_Blank",
+   "struct": "MissionGiver",
+   "file": "libs/foundry/records/missiongiver/fxgiver_blank.xml",
+   "guid": "00000000-0000-0000-0000-000000009002",
+   "data": {
+    "displayName": "@LOC_UNINITIALIZED",
+    "description": "@LOC_UNINITIALIZED",
+    "_type": "MissionGiver"
+   }
+  },
+  {
+   "name": "MissionGiver.FxGiver_Lost",
+   "struct": "MissionGiver",
+   "file": "libs/foundry/records/missiongiver/fxgiver_lost.xml",
+   "guid": "00000000-0000-0000-0000-000000009003",
+   "data": {
+    "displayName": "@fx_no_such_line",
+    "_type": "MissionGiver"
+   }
+  },
+  {
+   "name": "MissionScenario.FxScenario_Fair",
+   "struct": "MissionScenario",
+   "file": "libs/foundry/records/missionscenarios/fxscenario_fair.xml",
+   "guid": "00000000-0000-0000-0000-000000009004",
+   "data": {
+    "name": "Sample Fair Event",
+    "description": "Turns the fair runs on.",
+    "schedule": {
+     "_type": "MissionScenarioSchedule",
+     "enabled": false
+    },
+    "auto_create": true,
+    "track_progress": true,
+    "_type": "MissionScenario"
+   }
+  },
+  {
+   "name": "MissionScenario.FxScenario_Unnamed",
+   "struct": "MissionScenario",
+   "file": "libs/foundry/records/missionscenarios/fxscenario_unnamed.xml",
+   "guid": "00000000-0000-0000-0000-000000009005",
+   "data": {
+    "name": "",
+    "schedule": {
+     "_type": "MissionScenarioSchedule",
+     "enabled": true
+    },
+    "_type": "MissionScenario"
+   }
+  },
+  {
+   "name": "MissionType.FxDelivery",
+   "struct": "MissionType",
+   "file": "libs/foundry/records/missiontype/fxdelivery.xml",
+   "guid": "00000000-0000-0000-0000-000000009006",
+   "data": {
+    "LocalisedTypeName": "@fx_type_delivery",
+    "_type": "MissionType"
+   }
+  },
+  {
+   "name": "MissionType.FxBlank",
+   "struct": "MissionType",
+   "file": "libs/foundry/records/missiontype/fxblank.xml",
+   "guid": "00000000-0000-0000-0000-000000009007",
+   "data": {
+    "LocalisedTypeName": "@LOC_UNINITIALIZED",
+    "_type": "MissionType"
+   }
+  },
+  {
+   "name": "ScenarioProgress.FxProgress_Fair",
+   "struct": "ScenarioProgress",
+   "file": "libs/foundry/records/missionscenarios/fxprogress_fair.xml",
+   "guid": "00000000-0000-0000-0000-000000009008",
+   "data": {
+    "multiplierRewards": [
+     {
+      "_type": "SResourceRewardMultiplier",
+      "resource": "ResourceType.FxOre",
+      "UECPerSCU": 40
+     }
+    ],
+    "factionRewardTiers": [
+     {
+      "_type": "SScenarioProgressRewardsTiers",
+      "faction": "Faction.FxFaction_Testers",
+      "tierProgressions": [
+       {
+        "_type": "STierProgressions"
+       },
+       {
+        "_type": "STierProgressions"
+       }
+      ]
+     }
+    ],
+    "_type": "ScenarioProgress"
+   }
+  },
+  {
+   "name": "MissionOrganization.FxOrg_Testers",
+   "struct": "MissionOrganization",
+   "file": "libs/foundry/records/missiondata/pu_organizations/fxorg_testers.xml",
+   "guid": "00000000-0000-0000-0000-000000009009",
+   "data": {
+    "factionReputation": "FactionReputation.FxRep_Testers",
+    "weighting": 1.0,
+    "_type": "MissionOrganization"
+   }
+  },
+  {
+   "name": "MissionOrganization.FxOrg_Plain",
+   "struct": "MissionOrganization",
+   "file": "libs/foundry/records/missiondata/pu_organizations/fxorg_plain.xml",
+   "guid": "00000000-0000-0000-0000-00000000900a",
+   "data": {
+    "factionReputation": null,
+    "weighting": 0.5,
+    "_type": "MissionOrganization"
+   }
+  },
+  {
+   "name": "MissionBrokerEntry.Fx_Run_Full",
+   "struct": "MissionBrokerEntry",
+   "file": "libs/foundry/records/missionbroker/pu_missions/delivery/fx_run_full.xml",
+   "guid": "00000000-0000-0000-0000-00000000900b",
+   "data": {
+    "notForRelease": false,
+    "missionModule": "Libs/Subsumption/Missions/Fx/Fx_Run.xml",
+    "title": "@fx_title_run",
+    "missionGiver": "@fx_from_mira",
+    "type": "MissionType.FxDelivery",
+    "missionDifficulty": -1,
+    "missionBuyInAmount": 500,
+    "lawfulMission": true,
+    "onceOnly": true,
+    "missionReward": {
+     "_type": "MissionReward",
+     "reward": 12000,
+     "max": 18000,
+     "plusBonuses": true,
+     "currencyType": "UEC"
+    },
+    "missionResultReputationRewards": [
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": [
+       {
+        "factionReputation": "FactionReputation.FxRep_Testers",
+        "reputationScope": "SReputationScopeParams.FxScope_Testing",
+        "reward": "SReputationRewardAmount.FxRepSize_Small",
+        "_type": "SReputationAmountParams"
+       }
+      ]
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": [
+       {
+        "factionReputation": "FactionReputation.FxRep_Testers",
+        "reputationScope": "SReputationScopeParams.FxScope_Testing",
+        "reward": "SReputationRewardAmount.FxRepSize_Loss",
+        "_type": "SReputationAmountParams"
+       }
+      ]
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     }
+    ],
+    "reputationPrerequisites": {
+     "_type": "ReputationPrerequisites",
+     "wantedLevel": {
+      "_type": "ReputationPrerequisiteRange",
+      "minValue": 0.0,
+      "maxValue": 2.0
+     }
+    },
+    "missionGiverRecord": "MissionGiver.FxGiver_Mira",
+    "reputationRequirements": {
+     "_type": "SReputationMissionRequirementsParams",
+     "expression": [
+      {
+       "_type": "SReputationMissionRequirementExpression_LeftParenthesis"
+      },
+      {
+       "_type": "SReputationMissionGiverRequirementParams",
+       "factionReputation": "FactionReputation.FxRep_Testers",
+       "reputationScope": "SReputationScopeParams.FxScope_Testing",
+       "comparison": "GreaterThanOrEqualTo",
+       "standing": "SReputationStandingParams.FxStanding_Novice"
+      },
+      {
+       "_type": "SReputationMissionRequirementExpression_And"
+      },
+      {
+       "_type": "SReputationMissionGiverRequirementParams",
+       "factionReputation": "FactionReputation.FxRep_Testers",
+       "reputationScope": "SReputationScopeParams.FxScope_Testing",
+       "comparison": "LessThanOrEqualTo",
+       "standing": "SReputationStandingParams.FxStanding_Expert"
+      },
+      {
+       "_type": "SReputationMissionRequirementExpression_RightParenthesis"
+      }
+     ]
+    },
+    "requiredMissions": [
+     "MissionBrokerEntry.Fx_Run_Plain"
+    ],
+    "_type": "MissionBrokerEntry"
+   }
+  },
+  {
+   "name": "MissionBrokerEntry.Fx_Run_Plain",
+   "struct": "MissionBrokerEntry",
+   "file": "libs/foundry/records/missionbroker/pu_missions/cargo/fx_run_plain.xml",
+   "guid": "00000000-0000-0000-0000-00000000900c",
+   "data": {
+    "notForRelease": false,
+    "missionModule": "",
+    "title": "@fx_title_hunt",
+    "missionGiver": "@LOC_UNINITIALIZED",
+    "type": "MissionType.FxDelivery",
+    "missionDifficulty": -1,
+    "missionBuyInAmount": 0,
+    "lawfulMission": true,
+    "onceOnly": false,
+    "missionReward": {
+     "_type": "MissionReward",
+     "reward": 12000,
+     "max": 0,
+     "plusBonuses": false,
+     "currencyType": "UEC"
+    },
+    "missionResultReputationRewards": [
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     }
+    ],
+    "reputationPrerequisites": {
+     "_type": "ReputationPrerequisites",
+     "wantedLevel": {
+      "_type": "ReputationPrerequisiteRange",
+      "minValue": 0.0,
+      "maxValue": 2.0
+     }
+    },
+    "_type": "MissionBrokerEntry"
+   }
+  },
+  {
+   "name": "MissionBrokerEntry.Fx_Run_Hidden",
+   "struct": "MissionBrokerEntry",
+   "file": "libs/foundry/records/missionbroker/pu_missions/cargo/fx_run_hidden.xml",
+   "guid": "00000000-0000-0000-0000-00000000900d",
+   "data": {
+    "notForRelease": true,
+    "missionModule": "Libs/Subsumption/Missions/Fx/Fx_Run.xml",
+    "title": "@fx_title_run",
+    "missionGiver": "@fx_from_mira",
+    "type": "MissionType.FxDelivery",
+    "missionDifficulty": -1,
+    "missionBuyInAmount": 0,
+    "lawfulMission": true,
+    "onceOnly": false,
+    "missionReward": {
+     "_type": "MissionReward",
+     "reward": 12000,
+     "max": 0,
+     "plusBonuses": false,
+     "currencyType": "UEC"
+    },
+    "missionResultReputationRewards": [
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     }
+    ],
+    "reputationPrerequisites": {
+     "_type": "ReputationPrerequisites",
+     "wantedLevel": {
+      "_type": "ReputationPrerequisiteRange",
+      "minValue": 0.0,
+      "maxValue": 2.0
+     }
+    },
+    "_type": "MissionBrokerEntry"
+   }
+  },
+  {
+   "name": "MissionBrokerEntry.Fx_Run_InBriefs",
+   "struct": "MissionBrokerEntry",
+   "file": "libs/foundry/records/missionbroker/pu_missions/cargo/fx_run_inbriefs.xml",
+   "guid": "00000000-0000-0000-0000-00000000900e",
+   "data": {
+    "notForRelease": false,
+    "missionModule": "Libs/Subsumption/Missions/Fx/Fx_Run.xml",
+    "title": "@fx_title_run",
+    "missionGiver": "@fx_from_mira",
+    "type": "MissionType.FxDelivery",
+    "missionDifficulty": -1,
+    "missionBuyInAmount": 0,
+    "lawfulMission": true,
+    "onceOnly": false,
+    "missionReward": {
+     "_type": "MissionReward",
+     "reward": 12000,
+     "max": 0,
+     "plusBonuses": false,
+     "currencyType": "UEC"
+    },
+    "missionResultReputationRewards": [
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     }
+    ],
+    "reputationPrerequisites": {
+     "_type": "ReputationPrerequisites",
+     "wantedLevel": {
+      "_type": "ReputationPrerequisiteRange",
+      "minValue": 0.0,
+      "maxValue": 2.0
+     }
+    },
+    "_type": "MissionBrokerEntry"
+   }
+  },
+  {
+   "name": "MissionBrokerEntry.Fx_Run_Untitled",
+   "struct": "MissionBrokerEntry",
+   "file": "libs/foundry/records/missionbroker/pu_missions/cargo/fx_run_untitled.xml",
+   "guid": "00000000-0000-0000-0000-00000000900f",
+   "data": {
+    "notForRelease": false,
+    "missionModule": "Libs/Subsumption/Missions/Fx/Fx_Run.xml",
+    "title": "@LOC_UNINITIALIZED",
+    "missionGiver": "@fx_from_mira",
+    "type": "MissionType.FxDelivery",
+    "missionDifficulty": -1,
+    "missionBuyInAmount": 0,
+    "lawfulMission": true,
+    "onceOnly": false,
+    "missionReward": {
+     "_type": "MissionReward",
+     "reward": 12000,
+     "max": 0,
+     "plusBonuses": false,
+     "currencyType": "UEC"
+    },
+    "missionResultReputationRewards": [
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     },
+     {
+      "_type": "SReputationAmountListParams",
+      "reputationAmounts": []
+     }
+    ],
+    "reputationPrerequisites": {
+     "_type": "ReputationPrerequisites",
+     "wantedLevel": {
+      "_type": "ReputationPrerequisiteRange",
+      "minValue": 0.0,
+      "maxValue": 2.0
+     }
+    },
+    "_type": "MissionBrokerEntry"
+   }
+  }
+ ]
+}

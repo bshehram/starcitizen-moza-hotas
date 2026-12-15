@@ -1,0 +1,228 @@
+{
+ "_about": "Stage K9's invented records for the `places_extra` table (tools/test_guide_kb_places_extra.py): star-map objects, amenity types, shop franchises and makers. No real name: the repo is public.",
+ "labels": {
+  "fx_am_dock": "Docking",
+  "fx_am_ref": "Refinery",
+  "fx_am_hangar": "Hangar (XL)",
+  "fx_fran_shop": "Sample Supply",
+  "fx_maker": "Example Works",
+  "fx_maker_short": "ExWorks",
+  "fx_maker_desc": "Makes sample parts.",
+  "fx_station": "Sample Station",
+  "fx_station_desc": "A station for tests.",
+  "fx_planet": "Planet Sample",
+  "fx_turret": "Turret"
+ },
+ "records": [
+  {
+   "name": "StarMapAmenityTypeEntry.00000000-0000-0000-0000-00000000a000",
+   "struct": "StarMapAmenityTypeEntry",
+   "file": "libs/foundry/records/starmapamenitytypes/x.xml",
+   "guid": "00000000-0000-0000-0000-000000009041",
+   "data": {
+    "name": "Docking",
+    "displayName": "@fx_am_dock",
+    "icon": "x.svg",
+    "_type": "StarMapAmenityTypeEntry"
+   }
+  },
+  {
+   "name": "StarMapAmenityTypeEntry.00000000-0000-0000-0000-00000000a001",
+   "struct": "StarMapAmenityTypeEntry",
+   "file": "libs/foundry/records/starmapamenitytypes/x.xml",
+   "guid": "00000000-0000-0000-0000-000000009042",
+   "data": {
+    "name": "Refinery",
+    "displayName": "@fx_am_ref",
+    "icon": "x.svg",
+    "_type": "StarMapAmenityTypeEntry"
+   }
+  },
+  {
+   "name": "StarMapAmenityTypeEntry.00000000-0000-0000-0000-00000000a002",
+   "struct": "StarMapAmenityTypeEntry",
+   "file": "libs/foundry/records/starmapamenitytypes/x.xml",
+   "guid": "00000000-0000-0000-0000-000000009043",
+   "data": {
+    "name": "Hangar XL",
+    "displayName": "@fx_am_hangar",
+    "icon": "x.svg",
+    "_type": "StarMapAmenityTypeEntry"
+   }
+  },
+  {
+   "name": "ShopFranchise.FxSF_Supply",
+   "struct": "ShopFranchise",
+   "file": "libs/foundry/records/franchises/fxsf_supply.xml",
+   "guid": "00000000-0000-0000-0000-000000009044",
+   "data": {
+    "localizedName": "@fx_fran_shop",
+    "_type": "ShopFranchise"
+   }
+  },
+  {
+   "name": "ShopFranchise.fxfran",
+   "struct": "ShopFranchise",
+   "file": "libs/foundry/records/scitemmanufacturer/shop/franchises/fxfran.xml",
+   "guid": "00000000-0000-0000-0000-000000009045",
+   "data": {
+    "localizedName": "",
+    "_type": "ShopFranchise"
+   }
+  },
+  {
+   "name": "SCItemManufacturer.FXCO",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/scitemmanufacturer/fxco.xml",
+   "guid": "00000000-0000-0000-0000-000000009046",
+   "data": {
+    "Code": "FXCO",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@fx_maker",
+     "ShortName": "@fx_maker_short",
+     "Description": "@fx_maker_desc"
+    },
+    "_type": "SCItemManufacturer"
+   }
+  },
+  {
+   "name": "SCItemManufacturer.Paint_FxShip_Logo",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/scitemmanufacturer/paintcolorlogos/paint_fxship_logo.xml",
+   "guid": "00000000-0000-0000-0000-000000009047",
+   "data": {
+    "Code": "",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@fx_maker",
+     "ShortName": "@LOC_EMPTY",
+     "Description": "@fx_maker_desc"
+    },
+    "_type": "SCItemManufacturer"
+   }
+  },
+  {
+   "name": "SCItemManufacturer.FxKiosk",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/scitemmanufacturer/shop/shopkiosk/fxkiosk.xml",
+   "guid": "00000000-0000-0000-0000-000000009048",
+   "data": {
+    "Code": "",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@LOC_PLACEHOLDER"
+    },
+    "_type": "SCItemManufacturer"
+   }
+  },
+  {
+   "name": "StarMapObjectType.FxType_Station",
+   "struct": "StarMapObjectType",
+   "file": "libs/foundry/records/starmapobjecttypes/fxtype_station.xml",
+   "guid": "00000000-0000-0000-0000-000000009049",
+   "data": {
+    "name": "Manmade",
+    "_type": "StarMapObjectType"
+   }
+  },
+  {
+   "name": "StarMapObject.Fx_Planet",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/starmap/pu/system/fx/fx_planet.xml",
+   "guid": "00000000-0000-0000-0000-00000000904a",
+   "data": {
+    "name": "@fx_planet",
+    "description": "@LOC_EMPTY",
+    "amenities": [],
+    "jurisdiction": "Jurisdiction.FxLaw",
+    "hideInStarmap": false,
+    "blockTravel": false,
+    "isScannable": true,
+    "respawnLocationType": "None",
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "StarMapObject.Fx_Station",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/starmap/pu/system/fx/fx_station.xml",
+   "guid": "00000000-0000-0000-0000-00000000904b",
+   "data": {
+    "name": "@fx_station",
+    "description": "@fx_station_desc",
+    "type": "StarMapObjectType.FxType_Station",
+    "parent": "StarMapObject.Fx_Planet",
+    "jurisdiction": "Jurisdiction.FxLaw",
+    "amenities": [
+     "StarMapAmenityTypeEntry.00000000-0000-0000-0000-00000000a001",
+     "StarMapAmenityTypeEntry.00000000-0000-0000-0000-00000000a000"
+    ],
+    "respawnLocationType": "Hospital",
+    "hideInStarmap": false,
+    "blockTravel": false,
+    "isScannable": true,
+    "quantumTravelData": {
+     "_type": "StarMapQuantumTravelDataParams",
+     "arrivalRadius": 20000.0
+    },
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "StarMapObject.Fx_Unnamed",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/starmap/pu/system/fx/fx_unnamed.xml",
+   "guid": "00000000-0000-0000-0000-00000000904c",
+   "data": {
+    "name": "@fx_no_such_line",
+    "amenities": [
+     "StarMapAmenityTypeEntry.00000000-0000-0000-0000-00000000a002"
+    ],
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "StarMapObject.Fx_Turret_Template",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/starmap/pu/fx_turret_template.xml",
+   "guid": "00000000-0000-0000-0000-00000000904d",
+   "data": {
+    "name": "@fx_turret",
+    "amenities": [],
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "StarMapObject.PlaceholderStarMapRecord",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/starmap/pu/placeholderstarmaprecord.xml",
+   "guid": "00000000-0000-0000-0000-00000000904e",
+   "data": {
+    "name": "@fx_turret",
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "StarMapObject.Fx_Beacon",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/starmap/pu/mission_item/fx_beacon.xml",
+   "guid": "00000000-0000-0000-0000-00000000904f",
+   "data": {
+    "name": "@fx_turret",
+    "amenities": [],
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "StarMapObject.Fx_Blank",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/starmap/pu/system/fx/fx_blank.xml",
+   "guid": "00000000-0000-0000-0000-000000009050",
+   "data": {
+    "name": "@LOC_EMPTY",
+    "_type": "StarMapObject"
+   }
+  }
+ ]
+}
