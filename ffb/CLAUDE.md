@@ -17,7 +17,10 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
 - **The ceiling is 40 % and every effect 30 % since about 5:45 PM on Dec 14 (task T828); `scale`
   passed at 40 % at 6:32 PM (`ffb/data/bench/bench-20261214-183200.json`: `found` 32767, E y 33,071
-  x 28,299, periods 101.5 / 100.7 ms) `[seen]`, and its record is `moza.UNITS_CONFIRMED`.**
+  x 28,299, periods 101.5 / 100.7 ms) `[seen]`, and its record is `moza.UNITS_CONFIRMED`.** After
+  the user raised Adaptive Centering to 40 / 20 (about 7:12 PM), `scale` failed at 7:13 PM ("E 25226
+  on x, under 26000", `bench-20261214-191335.json`) `[seen]`: the bench is closed until a ruling
+  (T836) and a pass; the service still plays (its gate is `UNITS_CONFIRMED` alone) `[seen]`.
   The user's words `[told, through the lead]`: "lets change "hard" ceiling percent to be 40% and the
   "soft" ceiling percent to be 30% across the board": `limits.HARD_CAP_PCT` 40.0 with
   `moza.RAW_CEILING` 13,107 (40 % of 32767 is 13,106.8); `effects.SIZE_PCT` 30.0 (raw 9,830), one size

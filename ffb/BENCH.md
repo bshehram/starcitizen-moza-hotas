@@ -8,7 +8,14 @@ What the hands-off bench measures on the AB6, and the units it sends in. Device 
 across the board"). The spring's cap stays 16.67 % (raw 5,461), on their word that the spring should
 stay constant (the base's own Spring is MOZA Cockpit's, never written; `limits.py` has their words).
 `moza.UNITS_CONFIRMED` is the record of the `scale` run at 40 %, Dec 14, 6:32 PM
-(`bench-20261214-183200.json`: passed, found 32767, E y 33,071 x 28,299, periods 101.5 / 100.7 ms) [seen]. The bench's hands-off sizes stay (the lead's rulings A and
+(`bench-20261214-183200.json`: passed, found 32767, E y 33,071 x 28,299, periods 101.5 / 100.7 ms) [seen].
+**The bench is closed since 7:14 PM on Dec 14:** after the user raised Adaptive Centering to 40 / 20
+(Cockpit, about 7:12 PM; `cockpit/CLAUDE.md`), `scale` failed hands off at 7:13 PM
+(`bench-20261214-191335.json`: "E 25226 on x, under 26000"; E y 30,899 x 25,226, share at the cap
+0.440 / 0.449, the stick first moving at 8.0 / 12.0 % against 5.44 / 8.0 % at 20 / 10, returns ~20 ms
+quicker with less overshoot) [seen]. That the base's stronger breakout force enters the torque
+read is the likely reason [inferred]; Architect T836 rules on it. The service is not held: its gate
+reads only `UNITS_CONFIRMED` [seen, `moza._units_gate`]. The bench's hands-off sizes stay (the lead's rulings A and
 A2, about 5:50 PM): the 7.5 % cap, `scale`'s absolute limits, the raws, `grip`'s 25 %; the `effects`
 step keeps master 15, so it sends every size at 4.5 (7.0 before), and its own governor cap goes to
 5.0 (the K5 row of "The steps"). The 50 % state below is history.**
