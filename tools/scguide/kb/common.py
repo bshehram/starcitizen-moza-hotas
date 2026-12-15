@@ -112,15 +112,26 @@ def make_id(name):
 
 
 TAG_RE = re.compile(r'<[A-Za-z/][^<>]*>')     # the game's markup (<EM4>, </EM4>); "<= ... =>" is no tag
+TAG_RUN = re.compile(r'(?:%s)+' % TAG_RE.pattern)
+CLOSING = '.,;:!?)'                          # no space is added before these where a tag was taken out (T879)
+
+
+def _tag_gap(m):
+    """What a run of tags becomes: nothing before closing punctuation ('for <EM4>testing</EM4>.' gives
+    'for testing.'), else a space, so the words on either side stay apart; the spaces fold afterwards."""
+    after = m.string[m.end():m.end() + 1]
+    return '' if after and after in CLOSING else ' '
 
 
 def clean_text(s):
     """Text from global.ini as the page cleans names today (gameplan.game_text: the game's literal
     backslash-n made a space, the spaces folded), with the game's markup tags taken out too, as plan
-    4.3 asks. Anything but a string comes back as it is."""
+    4.3 asks: a run of tags becomes a space, or nothing right before closing punctuation (CLOSING), so
+    no space is added there; a space the game wrote itself stays. Anything but a string comes back as
+    it is."""
     if not isinstance(s, str):
         return s
-    s = TAG_RE.sub(' ', s.replace('\\n', ' '))
+    s = TAG_RUN.sub(_tag_gap, s.replace('\\n', ' '))
     return re.sub(r'\s+', ' ', s).strip()
 
 
@@ -129,6 +140,38 @@ def name_of(src, key):
     a placeholder): the caller leaves such a record out as `no_name`, never names it by its class."""
     text = clean_text(src.label(key)) if key else ''
     return text if valid_text(text) else None
+
+
+# The game's placeholders, one rule for every extractor (T879; armor, clothing and loot each carried a copy
+# of the name rule, and tools, mission_extras, places_extra and reputation of the key set):
+#   a display-name KEY that is the game's placeholder key, and
+#   a NAME that is the game's test text ("TEST STRING NAME") or its placeholder text ("<= PLACEHOLDER =>";
+#   name_of already refuses that one, as it does any "<=", so a record with it is `no_name` where the
+#   extractor asks name_of first, as all of them do).
+PLACEHOLDER_KEYS = frozenset({'@loc_placeholder', '@loc_uninitialized', '@loc_empty'})
+PLACEHOLDER_NAME = re.compile(r'\A\s*(?:TEST STRING\b|<=\s*PLACEHOLDER\s*=>)', re.I)
+
+
+def placeholder_key(key):
+    """True when a display-name key is the game's placeholder key (@LOC_PLACEHOLDER, any case)."""
+    return isinstance(key, str) and key.strip().lower() in PLACEHOLDER_KEYS
+
+
+def placeholder_name(text):
+    """True when an English name is the game's test or placeholder text."""
+    return isinstance(text, str) and PLACEHOLDER_NAME.match(text) is not None
+
+
+def name_and_reason(src, key):
+    """(the cleaned English name, None) to keep a record named by `key`, or (None, the left-out reason):
+    `placeholder` for the placeholder key, `no_name` when name_of gives no name, `placeholder` for a name
+    that is the game's test text."""
+    if placeholder_key(key):
+        return None, 'placeholder'
+    name = name_of(src, key)
+    if name is None:
+        return None, 'no_name'
+    return (None, 'placeholder') if placeholder_name(name) else (name, None)
 
 
 def generator_hash(files):
@@ -367,6 +410,7 @@ class Context:
         self.channel = channel
         self.ref_dir = Path(ref_dir)
         self._by_struct = None
+        self._items = None
 
     def reused_path(self, name):
         return self.ref_dir / ('%s.json' % name)
@@ -390,6 +434,74 @@ class Context:
 
     def count(self, struct):
         return len(self.by_struct(struct))
+
+    def items(self):
+        """The run's one item index (ItemIndex): every EntityClassDefinition read once at ITEM_DEPTH, built
+        at the first call and kept on this context, so every extractor of the run shares the one pass."""
+        if self._items is None:
+            self._items = ItemIndex(self)
+        return self._items
+
+
+# ------------------------------------------------------------------------------------- the item index
+ENTITY = 'EntityClassDefinition'
+ITEM_DEPTH = 4      # Components[].AttachDef.{Type, SubType, Size, Grade, Manufacturer, Localization.{Name,
+#                     Description}, inventoryOccupancyVolume.microSCU} and SAmmoContainerComponentParams.
+#                     ammoParamsRecord: the deepest of the scans the extractors made each on their own (T879)
+
+
+class Item:
+    """One EntityClassDefinition as the index holds it: `rec` (the source's record entry), `ad` (the first
+    SAttachableComponentParams component's AttachDef as read at ITEM_DEPTH, or None when the record has
+    none), `type` and `sub` (its Type and SubType as the record gives them, None when absent) and `ammo`
+    (the first SAmmoContainerComponentParams' ammoParamsRecord when it names a record, else None) and `tags`
+    (the record's own `tags` list as read, references as record names; [] when it has none).
+    The AttachDef is the index's own dict, shared by every extractor: read it, never change it."""
+    __slots__ = ('rec', 'ad', 'type', 'sub', 'ammo', 'tags')
+
+    def __init__(self, rec, ad, ammo, tags):
+        self.rec, self.ad, self.ammo, self.tags = rec, ad, ammo, tags
+        self.type = ad.get('Type') if ad else None
+        self.sub = ad.get('SubType') if ad else None
+
+
+def _first(data, ctype):
+    if not isinstance(data, dict):
+        return None
+    for c in data.get('Components') or []:
+        if isinstance(c, dict) and c.get('_type') == ctype:
+            return c
+    return None
+
+
+class ItemIndex:
+    """Every EntityClassDefinition of the source, read once (about 30,000 on 4.10.3), in the source's order:
+    `all` is [Item], one per record, AttachDef or not; `by_type(t)` the Items whose AttachDef Type is t;
+    `of_types(pred)` those whose Type passes pred; `by_name` {record name: Item} (a name given twice keeps
+    the last, as a dict built in that order does). Only the AttachDef and the ammunition reference are kept,
+    and the tags, not the rest of the record, so the index stays small; an extractor reads a kept record
+    in full itself."""
+
+    def __init__(self, ctx):
+        self.all = []
+        self._by_type = {}
+        for rec in ctx.by_struct(ENTITY):
+            data = ctx.src.record(rec, ITEM_DEPTH)
+            ad = (_first(data, 'SAttachableComponentParams') or {}).get('AttachDef')
+            ref = (_first(data, 'SAmmoContainerComponentParams') or {}).get('ammoParamsRecord')
+            tags = data.get('tags') if isinstance(data, dict) else None
+            it = Item(rec, ad if isinstance(ad, dict) else None, ref if isinstance(ref, str) and ref else None,
+                      tags if isinstance(tags, list) else [])
+            self.all.append(it)
+            self._by_type.setdefault(it.type, []).append(it)
+        self.by_name = {it.rec['name']: it for it in self.all}
+
+    def by_type(self, t):
+        return self._by_type.get(t, [])
+
+    def of_types(self, pred):
+        """The Items whose AttachDef Type passes pred(type), in the source's order."""
+        return [it for it in self.all if it.ad and pred(it.type)]
 
 
 # ------------------------------------------------------------------------------ the game-run guard

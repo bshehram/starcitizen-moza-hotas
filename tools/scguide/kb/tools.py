@@ -25,6 +25,7 @@ Who is left out, the first rule that matches deciding (every reason is one of co
                 underscores (`test_Gadget`, `grin_multitool_01_energy_placeholder`)
   ai_only       its own name ends in `_AI` (`grin_multitool_01_AI`, the NPC's copy of the multi-tool)
   no_name       global.ini gives it no name (common.name_of); never named from its class
+  placeholder   its English name is the game's test text ("TEST STRING NAME"; common.placeholder_name, T879)
 
 A record's figures, each only where the record holds it (a missing figure is absent, never 0, R-K5):
   every record   class, type, maker, size, grade, volume_uscu, card, desc (base_record), health
@@ -44,12 +45,10 @@ import re
 from . import common
 
 
-SCAN_DEPTH = 4                  # enough for Components[].AttachDef.Type / .Localization.Name
 FULL_DEPTH = 8                  # a kept record's stat components, read in full
 TEMPLATE_RE = re.compile(r'template', re.I)
 PLACEHOLDER_RE = re.compile(r'(^|_)(test|dummy|debug|placeholder)(_|$)', re.I)
 AI_RE = re.compile(r'_AI$')
-PLACEHOLDER_KEYS = {'@loc_placeholder', '@loc_uninitialized', '@loc_empty'}
 CARD_LINE = re.compile(r'^\s*([A-Z][A-Za-z0-9 ().,/&\-]{0,40}?)\s*:\s*(\S.*?)\s*$')    # 'Rate of Fire: N / A (Beam)'
 
 # the fields every item record of the three tables may carry (beside common.COMMON_FIELDS)
@@ -103,18 +102,9 @@ def ref_name(v, struct):
 
 
 def scan(ctx):
-    """[(rec, data, ad, type key)] of every EntityClassDefinition with an AttachDef, read once per
-    context at SCAN_DEPTH and kept on it (the three K7 tables share the pass)."""
-    got = getattr(ctx, '_k7_scan', None)
-    if got is None:
-        got = []
-        for rec in ctx.by_struct('EntityClassDefinition'):
-            data = ctx.src.record(rec, SCAN_DEPTH)
-            ad = attach_def(data) if isinstance(data, dict) else None
-            if ad:
-                got.append((rec, data, ad, type_key(ad)))
-        ctx._k7_scan = got
-    return got
+    """[(rec, ad, type key)] of every EntityClassDefinition with an AttachDef, from the run's one item
+    index (common.Context.items, read once per run and shared with every extractor; T879)."""
+    return [(it.rec, it.ad, type_key(it.ad)) for it in ctx.items().of_types(lambda t: True)]
 
 
 def name_and_reason(src, rec, ad):
@@ -124,19 +114,21 @@ def name_and_reason(src, rec, ad):
     key = loc.get('Name') if isinstance(loc.get('Name'), str) else None
     if TEMPLATE_RE.search(short):
         return None, 'template'
-    if (key or '').strip().lower() in PLACEHOLDER_KEYS or PLACEHOLDER_RE.search(short):
+    if common.placeholder_key(key) or PLACEHOLDER_RE.search(short):
         return None, 'placeholder'
     if AI_RE.search(short):
         return None, 'ai_only'
     name = common.name_of(src, key)
-    return (name, None) if name else (None, 'no_name')
+    if not name:
+        return None, 'no_name'
+    return (None, 'placeholder') if common.placeholder_name(name) else (name, None)
 
 
 def select(ctx, census, wanted):
     """Count every scanned record whose type key `wanted(key)` accepts, keep or leave it out by
     name_and_reason, and return [(rec, name)] of the kept ones in the source's order."""
     counts, chosen = {}, []
-    for rec, _data, ad, key in scan(ctx):
+    for rec, ad, key in scan(ctx):
         if not wanted(key):
             continue
         counts[key] = counts.get(key, 0) + 1

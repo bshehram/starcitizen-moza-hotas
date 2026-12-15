@@ -329,12 +329,102 @@ class Rules(unittest.TestCase):
         for s in ('Flight Suit Mirai\\n', '  Two  spaces\\nand a break ', 'Plain', '', None, 5):
             self.assertEqual(common.clean_text(s), gameplan.game_text(s), repr(s))
         self.assertEqual(common.clean_text('<EM4>Note:</EM4> keep <= this =>'), 'Note: keep <= this =>')
+        # a removed tag adds no space before closing punctuation (T879), and still keeps words apart
+        for s, want in (('for <EM4>testing</EM4>.', 'for testing.'),
+                        ('<EM4>Note</EM4>: text', 'Note: text'),
+                        ('a <EM4>b</EM4>, c; <EM4>d</EM4>; e', 'a b, c; d; e'),
+                        ('see <EM4>this</EM4></EM1>?', 'see this?'),
+                        ('<EM4>Go</EM4>! and <EM4>stop</EM4>)', 'Go! and stop)'),
+                        ('a\\n<EM4>b</EM4>.', 'a b.'),
+                        ('word<EM4>Bold</EM4>word', 'word Bold word'),
+                        ('odd <EM4>x</EM4> .', 'odd x .')):
+            self.assertEqual(common.clean_text(s), want, repr(s))
         src = types.SimpleNamespace(label=lambda k: {'@a': 'A <EM4>name</EM4>', '@b': '<= PLACEHOLDER =>',
                                                      '@c': ''}.get(k, ''))
         self.assertEqual(common.name_of(src, '@a'), 'A name')
         self.assertIsNone(common.name_of(src, '@b'))
         self.assertIsNone(common.name_of(src, '@c'))
         self.assertIsNone(common.name_of(src, None))
+
+
+    def test_one_placeholder_rule(self):
+        """T879: the game's test and placeholder texts are one rule in common.py, which every extractor uses:
+        no other module carries a copy, and the item rules that had none leave such a name out."""
+        for s in ('TEST STRING NAME', 'Test String Name', '<= PLACEHOLDER =>', '<=PLACEHOLDER=>'):
+            self.assertTrue(common.placeholder_name(s), s)
+        for s in ('Test Pilot Jacket', 'TEST STRINGS', 'A <= B', '', None):
+            self.assertFalse(common.placeholder_name(s), repr(s))
+        labels = {'@t': 'TEST STRING NAME', '@p': '<= PLACEHOLDER =>', '@n': 'Named'}
+        src = types.SimpleNamespace(label=lambda k: labels.get(k.lower(), '') if k else '')
+        self.assertEqual(common.name_and_reason(src, '@t'), (None, 'placeholder'))
+        self.assertEqual(common.name_and_reason(src, '@LOC_PLACEHOLDER'), (None, 'placeholder'))
+        self.assertEqual(common.name_and_reason(src, '@p'), (None, 'no_name'))
+        self.assertEqual(common.name_and_reason(src, '@n'), ('Named', None))
+        from scguide.kb import tools, fps_weapons, ship_items
+        rec = {'name': 'EntityClassDefinition.thing_01', 'file': 'x/thing.xml'}
+        ad = {'Type': 'WeaponPersonal', 'SubType': 'Medium', 'Localization': {'Name': '@t'}}
+        self.assertEqual(tools.name_and_reason(src, rec, ad), (None, 'placeholder'))
+        self.assertEqual(fps_weapons.reason_for(rec, ad, 'TEST STRING NAME'), 'placeholder')
+        self.assertEqual(ship_items.left_out_reason(src, rec, dict(ad, Type='Shield')), 'placeholder')
+        self.assertEqual(tools.name_and_reason(src, rec, dict(ad, Localization={'Name': '@n'})), ('Named', None))
+        # no copy of the rule outside common.py: no string constant (docstrings aside) holds either text
+        copies = []
+        for p in sorted((HERE / 'scguide' / 'kb').glob('*.py')):
+            if p.name == 'common.py':
+                continue
+            tree = ast.parse(p.read_text(encoding='utf-8'))
+            docs = {id(n.body[0].value) for n in ast.walk(tree)
+                    if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
+                    and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+            for n in ast.walk(tree):
+                if (isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs
+                        and ('TEST STRING' in n.value.upper() or '@loc_placeholder' in n.value.lower())):
+                    copies.append('%s:%d' % (p.name, n.lineno))
+        self.assertEqual(copies, [])
+
+
+class ItemIndexOnce(unittest.TestCase):
+    """T879: every extractor takes the EntityClassDefinition records' AttachDef from one index per run
+    (common.Context.items): on the whole fixture, every table built through one Context reads each entity
+    exactly once at the index's depth, and the index gives what the extractors' own scans gave."""
+
+    def test_every_table_one_pass(self):
+        src = guide.open_fixture(FIX)
+        calls = {}
+        real = src.record
+
+        def counting(rec, depth=12):
+            name = rec['name'] if isinstance(rec, dict) else rec
+            if src.by_name.get(name, {}).get('struct') == common.ENTITY and depth == common.ITEM_DEPTH:
+                calls[name] = calls.get(name, 0) + 1
+            return real(rec, depth)
+        src.record = counting
+        ctx = common.Context(src, 'live', FIX / 'reference')
+        built = []
+        for table, _mod, fn in guide.table_list(guide.discover()):
+            fn(ctx)
+            built.append(table)
+        self.assertIn('armor', built)
+        entities = [r['name'] for r in src.records if r['struct'] == common.ENTITY]
+        self.assertTrue(entities)
+        self.assertEqual({n: c for n, c in calls.items() if c != 1}, {})
+        self.assertEqual(sorted(calls), sorted(entities))
+
+    def test_index_fields(self):
+        src = guide.open_fixture(FIX)
+        idx = common.Context(src, 'live', FIX / 'reference').items()
+        self.assertEqual([it.rec['name'] for it in idx.all],
+                         [r['name'] for r in src.records if r['struct'] == common.ENTITY])
+        for it in idx.all:
+            data = src.record(it.rec, common.ITEM_DEPTH)
+            ads = [c.get('AttachDef') for c in data.get('Components') or []
+                   if isinstance(c, dict) and c.get('_type') == 'SAttachableComponentParams']
+            self.assertEqual(it.ad, ads[0] if ads and isinstance(ads[0], dict) else None, it.rec['name'])
+            self.assertEqual((it.type, it.sub), ((it.ad or {}).get('Type'), (it.ad or {}).get('SubType')))
+            self.assertEqual(it.tags, data.get('tags') or [])
+            self.assertIs(idx.by_name[it.rec['name']], it)
+        self.assertTrue(any(it.ammo for it in idx.all))
+        self.assertEqual(idx.of_types(lambda t: t == 'WeaponPersonal'), idx.by_type('WeaponPersonal'))
 
 
 class Lock(Base):

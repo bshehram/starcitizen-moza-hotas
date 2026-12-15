@@ -17,6 +17,7 @@ Who is left out, and why (the first rule that matches decides; every reason is o
   internal_part  a WeaponAttachment.FiringMechanism, .PowerArray or .Ventilation, or any WeaponAttachment in
                  a ship folder (`/scitem/ships/`): the parts inside a ship gun, never held by a player
   no_name        global.ini gives it no name (common.name_of); never named from its class
+  placeholder    its English name is the game's test text ("TEST STRING NAME"; common.placeholder_name, T879)
 The rest are kept, one record each, kind `gear` (plan 4.2), keyed by common.make_id.
 
 A record's figures (each read only where the record holds it: a missing figure is absent, never 0, R-K5):
@@ -51,7 +52,6 @@ INTERNAL_SUBTYPES = {'FiringMechanism', 'PowerArray', 'Ventilation'}
 SHIP_FOLDER = '/scitem/ships/'
 TEMPLATE_RE = re.compile(r'template', re.I)
 PLACEHOLDER_RE = re.compile(r'(^|_)(test|dummy|debug)(_|$)', re.I)
-SCAN_DEPTH = 4          # enough for Components[].AttachDef.Type / .Localization.Name
 READ_DEPTH = 9          # a kept record whole: modifier.weaponStats.recoilModifier.aimRecoilModifier.curveRecoil.x
 DAMAGE_KINDS = ('Physical', 'Energy', 'Distortion', 'Thermal', 'Biochemical', 'Stun')
 SUBTYPE_CLASS = {'Magazine': 'Magazine', 'IronSight': 'Optic', 'Barrel': 'Barrel attachment',
@@ -155,6 +155,8 @@ def reason_for(rec, ad, name):
         return 'internal_part'
     if name is None:
         return 'no_name'
+    if common.placeholder_name(name):
+        return 'placeholder'
     return None
 
 
@@ -431,11 +433,8 @@ def build(ctx):
     src = ctx.src
     census = common.Census()
     counts, chosen = {}, []
-    for rec in ctx.by_struct('EntityClassDefinition'):
-        data = src.record(rec, SCAN_DEPTH)
-        ad = attach_def(data) if isinstance(data, dict) else None
-        if not ad or ad.get('Type') not in TYPES:
-            continue
+    for it in ctx.items().of_types(lambda t: t in TYPES):
+        rec, ad = it.rec, it.ad
         key = type_key(ad)
         counts[key] = counts.get(key, 0) + 1
         loc = ad.get('Localization') if isinstance(ad.get('Localization'), dict) else {}

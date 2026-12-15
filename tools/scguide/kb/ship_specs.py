@@ -147,8 +147,8 @@ class Reader:
         for r in self.recs:
             self.by_short.setdefault(common.short(r['name']).lower(), r)
         self.att, self._data = {}, {}
-        for r in self.recs:
-            self.att[r['name']] = attach(self.src.record(r, 4))
+        for it in ctx.items().all:          # the run's one item index (T879): AttachDef read once per run
+            self.att[it.rec['name']] = it.ad or {}
 
     def kind(self, name):
         a = self.att.get(name) or {}
@@ -300,7 +300,7 @@ def build(ctx):
         r, d = rd.by_full[name], rd.data(name, LOADOUT_DEPTH)
         cls = common.short(name)
         vname = vehicle_name(rd.src, d)
-        why = 'template' if TEMPLATE_RE.search(cls) else (None if vname else 'no_name')
+        why = 'template' if TEMPLATE_RE.search(cls) else ('no_name' if not vname else 'placeholder' if common.placeholder_name(vname) else None)
         carried, links = [], set()
         tree = walk(rd, entries_of(d), carried, links, name)
         for part in carried:
@@ -331,7 +331,7 @@ def build(ctx):
         label = common.name_of(rd.src, (att.get('Localization') or {}).get('Name'))
         blade = t == FC and 'kept' not in carried_by.get(name, ()) and bool(BLADE_RE.search(cls) or BLADE_RE.search(label or ''))
         if t == PAINT or blade:
-            why = 'template' if TEMPLATE_RE.search(cls) else (None if label else 'no_name')
+            why = 'template' if TEMPLATE_RE.search(cls) else ('no_name' if not label else 'placeholder' if common.placeholder_name(label) else None)
             if why:
                 census.leave_out(rtype[name], why)
                 continue

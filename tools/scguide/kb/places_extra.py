@@ -34,7 +34,6 @@ DECL = {TABLE: {'section': 'places',
                 'kinds': {'maker': 'records'},
                 'reads': ['StarMapObject', 'StarMapAmenityTypeEntry', 'ShopFranchise', 'SCItemManufacturer']}}
 
-PLACEHOLDER_KEYS = {'@loc_placeholder', '@loc_uninitialized', '@loc_empty'}
 PAINT_LOGOS = '/scitemmanufacturer/paintcolorlogos/'
 
 FIELDS = {
@@ -59,11 +58,7 @@ OTHER_FIELDS = {
 }
 
 
-def name_and_reason(src, key):
-    if isinstance(key, str) and key.strip().lower() in PLACEHOLDER_KEYS:
-        return None, 'placeholder'
-    name = common.name_of(src, key)
-    return (name, None) if name else (None, 'no_name')
+name_and_reason = common.name_and_reason     # one placeholder rule for every extractor (T879)
 
 
 def src_of(rec):

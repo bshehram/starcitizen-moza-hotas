@@ -48,7 +48,6 @@ DECL = {TABLE: {'section': 'reputation',
                           'SPerkReputationListParams']}}
 
 SLOTS = 'SReputationScopeParams.standingMap.standings'
-PLACEHOLDER_KEYS = {'@loc_placeholder', '@loc_uninitialized', '@loc_empty'}
 LORE = {'entityDescription': 'description', 'entityHeadquarters': 'headquarters', 'entityFounded': 'founded',
         'entityLeadership': 'leadership', 'entityArea': 'area', 'entityFocus': 'focus'}
 GEAR_TYPES = ('Char_', 'WeaponPersonal', 'WeaponAttachment', 'FPS_Consumable', 'Gadget', 'Food', 'Drink',
@@ -121,12 +120,7 @@ OTHER_FIELDS = {
 
 
 # ------------------------------------------------------------------------------------------ helpers
-def name_and_reason(src, key):
-    """(the cleaned English name, None) or (None, the left-out reason) for a display-name key."""
-    if isinstance(key, str) and key.strip().lower() in PLACEHOLDER_KEYS:
-        return None, 'placeholder'
-    name = common.name_of(src, key)
-    return (name, None) if name else (None, 'no_name')
+name_and_reason = common.name_and_reason     # one placeholder rule for every extractor (T879)
 
 
 def src_of(rec):

@@ -307,45 +307,31 @@ def type_key(ad):
 
 def left_out_reason(src, rec, ad):
     """The common.REASONS word a record is left out under, or None when it is kept."""
-    if common.name_of(src, (ad.get('Localization') or {}).get('Name')) is None:
+    name = common.name_of(src, (ad.get('Localization') or {}).get('Name'))
+    if name is None:
         return 'no_name'
     short = common.short(rec['name'])
     if TEMPLATE_RE.search(short):
         return 'template'
     path = '/' + (rec.get('file') or '').replace('\\', '/').lower()
-    if PLACEHOLDER_RE.search(short) or any(p in path for p in PLACEHOLDER_DIRS):
+    if PLACEHOLDER_RE.search(short) or any(p in path for p in PLACEHOLDER_DIRS) or common.placeholder_name(name):
         return 'placeholder'
     return None
 
 
 # ------------------------------------------------------------------------------------- the scan
-_SCANS = {}
-
-
-def ammo_ref(d):
-    """The AmmoParams record an entity's ammunition container names, or None."""
-    ref = (comp(d, 'SAmmoContainerComponentParams') or {}).get('ammoParamsRecord')
-    return ref if isinstance(ref, str) and ref else None
-
-
 def scan(ctx):
-    """Once per source: ([(table, type key, record, AttachDef, ammo ref)] for every entity of the two groups,
-    in the source's order; the AmmoParams names that an entity of FPS_TYPES names)."""
-    key = id(ctx.src)
-    hit = _SCANS.get(key)
-    if hit is not None and hit[0] is ctx.src:
-        return hit[1]
+    """([(table, type key, record, AttachDef, ammo ref)] for every entity of the two groups, in the source's
+    order; the AmmoParams names that an entity of FPS_TYPES names), from the run's one item index
+    (common.Context.items, read once per run and shared with every extractor; T879)."""
     mine, fps = [], set()
-    for rec in ctx.by_struct(ENTITY):
-        d = ctx.src.record(rec, 3)
-        ad = attach_def(d)
+    for it in ctx.items().all:
+        ad = it.ad or {}
         table = TABLE_OF.get(ad.get('Type'))
         if table:
-            mine.append((table, type_key(ad), rec, ad, ammo_ref(d)))
-        elif ad.get('Type') in FPS_TYPES and ammo_ref(d):
-            fps.add(ammo_ref(d))
-    _SCANS.clear()
-    _SCANS[key] = (ctx.src, (mine, fps))
+            mine.append((table, type_key(ad), it.rec, ad, it.ammo))
+        elif ad.get('Type') in FPS_TYPES and it.ammo:
+            fps.add(it.ammo)
     return mine, fps
 
 

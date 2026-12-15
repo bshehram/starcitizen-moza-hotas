@@ -1,16 +1,18 @@
-"""scguide.kb.clothing - the `clothing` table: every piece of clothing (plan T854, stage K6, its second half).
+"""scguide.kb.clothing - the `clothing` table: every piece of clothing, eyewear and piercing (plan T854, stage
+K6, its second half; eyewear and piercings since T879, the lead's ruling: SC Guide holds everything a player can
+wear).
 
 Reads the source's EntityClassDefinition records whose item type (`SAttachableComponentParams.AttachDef.Type`)
-starts with `Char_Clothing` [game]. Its census counts them per `Type.SubType` pair, as T853's survey and the
-`armor` table do (`Char_Clothing_Hat.UNDEFINED`, ...): every such record is kept, or left out by a reason of
-common.REASONS:
+starts with `Char_Clothing`, or is `Char_Accessory_Eyes` (eyewear) or `Char_Head_Piercings` [game].
+Its census counts them per `Type.SubType` pair, as T853's survey and the `armor` table do
+(`Char_Clothing_Hat.UNDEFINED`, ...): every such record is kept, or left out by a reason of common.REASONS:
 
   template       its short name holds the word "template"
   internal_part  its subtype is `Medical`: the body models of the medical view (`med_body_*`, `med_skeleton_*`,
                  all named "Body", their files under `characters/human/body/` [game, 4.10.3]), not clothing
                  a player holds or wears [inferred from the names and the folder]
   no_name        the English text gives it no name (common.name_of; the game's "<= PLACEHOLDER =>" included)
-  placeholder    it has a name, and the name is the game's test text ("TEST STRING NAME")
+  placeholder    it has a name, and the name is the game's test text ("TEST STRING NAME", common.placeholder_name)
 
 One record per game item, its id by the id rule, of the kind `gear`, as `armor` (so a blueprint's link to the
 item it makes resolves, and `kind:id` stays unique over both tables: their records are different items). No
@@ -32,29 +34,34 @@ TABLE = 'clothing'
 GENERATOR_EXTRA = [gc.__file__, armor.__file__]   # split_description; the stats and helpers come from armor.py
 KIND = armor.KIND                                 # 'gear', as armor's records
 DECL = {TABLE: {'section': 'gear', 'kinds': {KIND: 'records'},
-                'reads': ['EntityClassDefinition with an AttachDef.Type of Char_Clothing_*, counted per Type.SubType']}}
+                'reads': ['EntityClassDefinition with an AttachDef.Type of Char_Clothing_*, Char_Accessory_Eyes or '
+                          'Char_Head_Piercings, counted per Type.SubType']}}
 
 TYPE_PREFIX = 'Char_Clothing'
+WORN_TYPES = ('Char_Accessory_Eyes', 'Char_Head_Piercings')      # read beside Char_Clothing_* (T879)
 INTERNAL_SUBTYPES = ('Medical',)
 # the class word by item type; Torso_0 holds shirts and Torso_1 jackets and outfits [inferred from the names, 4.10.3]
 CLASS_OF = {'Char_Clothing_Torso_0': 'Shirt', 'Char_Clothing_Torso_1': 'Jacket', 'Char_Clothing_Torso_2': 'Torso layer 2',
             'Char_Clothing_Legs': 'Legs', 'Char_Clothing_Feet': 'Feet', 'Char_Clothing_Hands': 'Hands',
-            'Char_Clothing_Hat': 'Hat', 'Char_Clothing_Backpack': 'Backpack'}
+            'Char_Clothing_Hat': 'Hat', 'Char_Clothing_Backpack': 'Backpack',
+            'Char_Accessory_Eyes': 'Eyewear', 'Char_Head_Piercings': 'Piercing'}
 SUB_OF = {'Shirt': 'Shirts', 'Jacket': 'Jackets and outfits', 'Torso layer 2': 'Other clothing', 'Legs': 'Pants',
-          'Feet': 'Footwear', 'Hands': 'Gloves', 'Hat': 'Hats', 'Backpack': 'Backpacks'}
+          'Feet': 'Footwear', 'Hands': 'Gloves', 'Hat': 'Hats', 'Backpack': 'Backpacks', 'Eyewear': 'Eyewear',
+          'Piercing': 'Piercings'}
 
 # armor's descriptions, less the fold's words and the two stats no clothing record carries on 4.10.3 (a helmet's
 # atmosphere and a suit's gas tank [game]); R-K6 still fails the run should one appear
 FIELDS = dict((k, v) for k, v in armor.FIELDS.items() if k not in ('piece', 'finish', 'stats.atmosphere', 'stats.gas.*'))
 FIELDS.update({
     'class': 'the piece by its item type: Shirt (Char_Clothing_Torso_0), Jacket (Torso_1), Torso layer 2, Legs, Feet, '
-             'Hands, Hat, Backpack',
+             'Hands, Hat, Backpack, Eyewear (Char_Accessory_Eyes), Piercing (Char_Head_Piercings)',
     'entry': 'the entry of `entries` that holds this record: the record alone (clothing is not folded)',
 })
 ENTRY_FIELDS = {
     'id': 'the entry id: the record id (each clothing record is an entry of its own)',
     'name': "the record's own name",
-    'sub': 'the subgroup by class: Shirts, Jackets and outfits, Pants, Footwear, Gloves, Hats, Backpacks, Other clothing',
+    'sub': 'the subgroup by class: Shirts, Jackets and outfits, Pants, Footwear, Gloves, Hats, Backpacks, Eyewear, '
+           'Piercings, Other clothing',
     'pieces': "[{piece, shown, records}]: one piece, the class's word in lower case and as shown, and the one record",
 }
 
@@ -63,11 +70,8 @@ def build(ctx):
     src = ctx.src
     census = common.Census()
     found = {}                      # census key -> [records]
-    for r in ctx.by_struct('EntityClassDefinition'):
-        ad = attach_def(src.record(r, 4))
-        t = ad.get('Type')
-        if isinstance(t, str) and t.startswith(TYPE_PREFIX):
-            found.setdefault('%s.%s' % (t, ad.get('SubType')), []).append(r)
+    for it in ctx.items().of_types(lambda t: isinstance(t, str) and (t.startswith(TYPE_PREFIX) or t in WORN_TYPES)):
+        found.setdefault('%s.%s' % (it.type, it.sub), []).append(it.rec)
     records, entries = {}, {}
     for key in sorted(found):
         census.db(key, len(found[key]))
@@ -87,7 +91,7 @@ def build(ctx):
             if name is None:
                 census.leave_out(key, 'no_name')
                 continue
-            if armor.PLACEHOLDER_NAME.match(name):
+            if common.placeholder_name(name):
                 census.leave_out(key, 'placeholder')
                 continue
             rid = common.make_id(short_name)

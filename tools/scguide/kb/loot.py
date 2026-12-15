@@ -55,8 +55,6 @@ TAG_T, ENTITY = 'Tag', 'EntityClassDefinition'
 TYPE_WORD = {TABLE_T: 'table', ARCH_T: 'archetype', SINGLE_T: 'choices', MULTI_T: 'choice_layers'}
 PREFIXES = ('V3LootTable_', 'V3LootArchetype_', 'V3SecondaryChoices_', 'V3')
 TEMPLATE_RE = re.compile(r'template', re.I)
-# the game's test text as a name, which the item tables leave out as `placeholder` (armor.PLACEHOLDER_NAME)
-PLACEHOLDER_NAME = re.compile(r'\ATEST STRING\b', re.I)
 
 # the item types a Guide table holds, by kind (plan 4.2 and 4.3): gear (K5 to K7), ship_item (K3, K4:
 # ship_specs.ITEM_TYPES, its blades and paints), ship (the vehicle classes ships.json keys)
@@ -176,15 +174,16 @@ class Join:
         self.parent = parent
         self.has = {}                       # tag -> the entities that have it or a tag below it
         self.entities = set()
-        for r in ctx.by_struct(ENTITY):
-            d = src.record(r, 1) or {}
-            tags = [t for t in d.get('tags') or [] if isinstance(t, str) and t]
+        for it in ctx.items().all:          # the run's one item index (T879): each entity read once per run
+            r = it.rec
+            tags = [t for t in it.tags if isinstance(t, str) and t]
             if not tags:
                 continue
             self.entities.add(r['name'])
             for t in self.closure(tags):
                 self.has.setdefault(t, set()).add(r['name'])
         self.by_name = {r['name']: r for r in ctx.by_struct(ENTITY)}
+        self.index = ctx.items()
         self._items = {}
 
     def closure(self, tags):
@@ -223,13 +222,9 @@ class Join:
         rec = self.by_name.get(name)
         if rec is None or TEMPLATE_RE.search(common.short(name)):
             return 'none', None
-        d = self.src.record(rec, 3) or {}
-        ad = {}
-        for c in d.get('Components') or []:
-            if isinstance(c, dict) and c.get('_type') == 'SAttachableComponentParams':
-                ad = c.get('AttachDef') or {}
+        ad = self.index.by_name[name].ad or {}   # the first AttachDef, read once per run (T879)
         nm = common.name_of(self.src, (ad.get('Localization') or {}).get('Name'))
-        if not nm or PLACEHOLDER_NAME.match(nm):
+        if not nm or common.placeholder_name(nm):
             return 'none', None
         t = ad.get('Type') or ''
         if t.startswith(GEAR_PREFIXES):

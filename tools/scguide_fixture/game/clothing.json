@@ -16,6 +16,7 @@
   "fxc_tpl": "Shirt Template",
   "fxc_body": "Body",
   "fxc_shades": "Quill Shades",
+  "fxc_stud": "Quill Ear Stud",
   "fxc_maker": "Quill Tailors"
  },
  "records": [
@@ -680,6 +681,60 @@
        "Localization": {
         "_type": "SCItemLocalization",
         "Name": "@fxc_shades",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_stud_ear_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/piercings/quil_stud_ear_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000101",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Head_Piercings",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_stud",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_ring_nose_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/piercings/quil_ring_nose_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000102",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Head_Piercings",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_ring_unnamed",
         "Description": "@LOC_EMPTY"
        },
        "Manufacturer": "SCItemManufacturer.QUIL"

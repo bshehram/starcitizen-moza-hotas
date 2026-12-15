@@ -839,14 +839,24 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   the game check and the lock, built on `gameplan_catalog`'s helpers (imported, not copied). The first
   table, `blueprints`, runs `gameplan_catalog.Builder`: on 4.10.201.48085 its maps equal the catalog's
   (1,635 blueprint records, 176 pools). `clean_text` also strips markup tags (`<EM4>`), which
-  `gameplan.game_text` does not. Tests: `python -m unittest discover -s tools -p "test_guide_kb.py"`
-  (28; fixture `tools/scguide_fixture/`, invented records). The docstrings of `guide.py` and `common.py`
+  `gameplan.game_text` does not, adding no space before closing punctuation where a tag sat (T879). Tests:
+  `python -m unittest discover -s tools -p "test_guide_kb.py"` (31; fixture `tools/scguide_fixture/`, invented records). The docstrings of `guide.py` and `common.py`
   are the reference.
 - **SC Guide's game tables, one extractor each in `scguide/kb/`** (plan T854 stages K3 to K10, 2026-12-15;
   each module's docstring is the reference; every run is `python tools/guide.py kb build [--only t]`, and each
   test file below runs with `python -m unittest discover -s tools -p "<file>"`; a test class that reads the
   installed table skips without it). Every table's census adds up per record type (kept + left out by a
   named reason of `common.REASONS`); the counts are for 4.10.201.48085.
+  - **What every extractor shares in `common.py`** (T879): one item index per run, `ctx.items()` (an
+    `ItemIndex`): every EntityClassDefinition read once at `ITEM_DEPTH` (4), keeping per record its first
+    AttachDef (`ad`), `type`, `sub`, the first ammunition container's `ammoParamsRecord` (`ammo`) and its
+    `tags`; `all`, `by_type(t)`, `of_types(pred)`, `by_name`. armor, clothing, tools (and so consumables and
+    misc_items), fps_weapons, ship_items, ship_specs and loot take their scan from it; the AttachDef dicts are
+    shared, never changed. On 4.10.201.48085 the tables are byte for byte what each module's own scan gave
+    (only `_meta.generator` moved), and a full `kb build` of the 14 tables went from 450 s to 108 s (the index
+    is built by the first table that asks, armor: about 50 s). One placeholder rule: `PLACEHOLDER_KEYS` /
+    `placeholder_key`, `PLACEHOLDER_NAME` / `placeholder_name` ("TEST STRING NAME", "<= PLACEHOLDER =>") and
+    `name_and_reason(src, key)`; no module carries a copy (`test_guide_kb.Rules.test_one_placeholder_rule`).
   - `ship_items.py` (K3, T862): `ship_components` and `ship_weapons`, kind `ship_item`; census per AttachDef
     Type.SubType; AmmoParams counted once in `ship_weapons` (joined = kept, FPS ammo = `other_table`, the rest
     `not_joined`). Mining figures by the dashboard's rule, ported (scguide may not import `build_reference`).
@@ -859,12 +869,13 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     with no vehicle record. Tests `test_guide_kb_ship_specs.py` (16).
   - `armor.py` (K6, T865): every Char_Armor_* item (2,534 = 2,495 kept + 37 `no_name` + 2 `placeholder`), one
     record per item plus the map `entries` (the fold of DESIGN-CATALOG section 5 rule 3, ported from
-    `gameplan.py`; 203 entries); about 72 s (it scans every EntityClassDefinition). Tests
+    `gameplan.py`; 203 entries); about 50 s (the first table to ask builds the run's item index). Tests
     `test_guide_kb_armor.py` (18).
-  - `clothing.py` (K6b, T869): every Char_Clothing_* item (1,978 = 1,898 kept + 70 `no_name` + 10
+  - `clothing.py` (K6b, T869): every Char_Clothing_* item (2,074 = 1,989 kept + 75 `no_name` + 10
     `internal_part`, the Medical subtype's body models [inferred]), one record per item and one entry per
-    record (no fold), armor.py's helpers imported; about 36 s. Not read by any table yet: Char_Accessory_Eyes
-    and Char_Head_Piercings. Tests `test_guide_kb_clothing.py` (19).
+    record (no fold), armor.py's helpers imported; about 4 s once the run's item index is built. Since T879 it also
+    reads Char_Accessory_Eyes (class Eyewear, 16 kept) and Char_Head_Piercings (class Piercing, 75 kept, 5
+    `no_name`; many share a name, "Ball" several times): SC Guide holds everything a player can wear. Tests `test_guide_kb_clothing.py` (19).
   - `reputation.py` (K8, T861): ladders (`ladder`), organizations (`org`) and AI factions (`faction`) in
     `records`, with `loose_ranks` (named rank records no kept ladder lists, kept), `contexts` and
     `reward_sizes`; 30 of 46 ladders, 208 of 377 rank slots, 37 of 39 organizations, 42 of 60 factions kept;
@@ -887,7 +898,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     77). The item helpers the three share (one scan of EntityClassDefinition, the left-out rule template >
     placeholder > ai_only > no_name, the record basics, the description's Key: value blocks) are the first
     part of `tools.py`, which the other two import and name in GENERATOR_EXTRA: an edit there moves all three
-    generators. About 75 s for the three. Tests `test_guide_kb_tools.py` (13), `test_guide_kb_consumables.py`
+    generators. About 1 s for the three once the index is built. Tests `test_guide_kb_tools.py` (13), `test_guide_kb_consumables.py`
     (12), `test_guide_kb_misc_items.py` (4), on `scguide_fixture/game/tools_consumables.json`.
   - `loot.py` (K10, T870): loot tables, loot archetypes and secondary choices (kind `loot`, under Gear), each
     named from its record's name with the prefix cut (`name_from: "record"`: the files hold no English name
@@ -896,11 +907,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     exactly and 1,939 through the tree); tags written as their path, since 70 of the 106 tag names the
     selectors use also name another tag. On 4.10.3: 54 tables, 34 archetypes, 24 secondary choices, 5,273
     item links; 31 of 373 selectors pick nothing (mission-item terms and two underbarrel sizes), counted by
-    kind in `_meta.selectors`; about 21 s. What uses each loot table (which container or place) is not in
+    kind in `_meta.selectors`; under 1 s. What uses each loot table (which container or place) is not in
     the records it reads. Tests `test_guide_kb_loot.py` (31).
   - `fps_weapons.py` (K5, T864): personal weapons, attachments and their ammo, kind `gear`; WeaponPersonal 518
     (its 44 Gadget records `other_table`: they are K7's) and WeaponAttachment 501 per Type.SubType, ammo joined
-    to its weapon (`_meta.ammo_joined`, 54), not counted in the census; 582 records, about 1.0 MB, 40 to 66 s.
+    to its weapon (`_meta.ammo_joined`, 54), not counted in the census; 582 records, about 1.0 MB, about 3 s.
     Tests `test_guide_kb_fps_weapons.py` (20).
   - **Each stage's tests read only that stage's own fixture file** (T871): `tools/guide_test_support.py` gives
     `stage_fixture(stage, folder, also=(), edit=None)`, `stage_doc`, `stage_source`, `source_of`, `REFERENCE`.
@@ -963,7 +974,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   diff [--from live|prev|ptu] [--to live|ptu] [--only t] [--report]` matches records by guid, then by key: added,
   removed, renamed (by guid only, never by name), changed per field at any depth (`stats.damage.physical`,
   `ports[optic].size`) with each number's change and percent; "buff" / "nerf" only where `diff.DIRECTIONS` declares
-  a field's direction (each with its source; fps_weapons, armor and K7 to K10 not declared yet), else up / down.
+  a field's direction (each with its source; T880 declared fps_weapons, armor, clothing, tools,
+  consumables, mission_extras and reputation reward sizes, each sign from the records or the game's own card and
+  description text; a field whose sign is not settled stays up / down), else up / down.
   A diff ending in live also diffs the dashboard's tracked tables (`git show HEAD` against the disk; needs a git
   checkout). It writes `summary.json` (with `renames` and "touches you", the store links a change reaches) and
   `report.md` under `guide/data/changes/<from>__<to>/`. `kb build` copies a live table of another build to
@@ -974,7 +987,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   UEX's `items_prices_all` (no token needed on 2026-12-15 [ref]; their API page allows use in any project; kept
   git-ignored) as `guide/data/ref/uex_items.<kind>.json` layers. `user relink` rewrites only the store links a
   live diff's rename map names, imports user.py and text.py, and refuses a diff that ends in ptu. Tests:
-  `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (22, with fakes for every child command) on
+  `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (31, with fakes for every child command) on
   `scguide_fixture/patch/`. `guide.py user migrate ...` hands its line to `scguide/migrate.py` (J2).
 
 ## Where the detail lives

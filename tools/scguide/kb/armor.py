@@ -6,7 +6,7 @@ starts with `Char_Armor` [game]. Its census counts them per `Type.SubType` pair,
 
   template      its short name holds the word "template"
   no_name       the English text gives it no name (common.name_of)
-  placeholder   it has a name, and the name is the game's test text ("TEST STRING NAME", PLACEHOLDER_NAME)
+  placeholder   it has a name, and the name is the game's test text ("TEST STRING NAME", common.placeholder_name)
 
 One record per game item (its id by the id rule, so a blueprint's link to the item it makes resolves). The
 fold of finishes is the table's (plan 4.3 and section 9, "Finishes fold in the table, not the view"): the
@@ -44,7 +44,6 @@ DECL = {TABLE: {'section': 'gear', 'kinds': {KIND: 'records'},
                 'reads': ['EntityClassDefinition with an AttachDef.Type of Char_Armor_*, counted per Type.SubType']}}
 
 TYPE_PREFIX = 'Char_Armor'
-PLACEHOLDER_NAME = re.compile(r'\ATEST STRING\b', re.I)
 
 # --- the page's fold (DESIGN-CATALOG section 5, rule 3), as tools/gameplan.py has it on 2026-12-15
 PIECE_RE = re.compile(r"(?P<set>.+?)_(?P<piece>helmet|core|arms|legs|backpack|undersuit|suit|flightsuit|jacket|pants)"
@@ -315,11 +314,8 @@ def build(ctx):
     src = ctx.src
     census = common.Census()
     found = {}                      # census key -> [records]
-    for r in ctx.by_struct('EntityClassDefinition'):
-        ad = attach_def(src.record(r, 4))
-        t = ad.get('Type')
-        if isinstance(t, str) and t.startswith(TYPE_PREFIX):
-            found.setdefault('%s.%s' % (t, ad.get('SubType')), []).append(r)
+    for it in ctx.items().of_types(lambda t: isinstance(t, str) and t.startswith(TYPE_PREFIX)):
+        found.setdefault('%s.%s' % (it.type, it.sub), []).append(it.rec)
     records, items = {}, {}
     for key in sorted(found):
         census.db(key, len(found[key]))
@@ -336,7 +332,7 @@ def build(ctx):
             if name is None:
                 census.leave_out(key, 'no_name')
                 continue
-            if PLACEHOLDER_NAME.match(name):
+            if common.placeholder_name(name):
                 census.leave_out(key, 'placeholder')
                 continue
             rid = common.make_id(short_name)

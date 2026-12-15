@@ -44,6 +44,7 @@ def table(mutate=None):
 class Census(unittest.TestCase):
     def test_every_clothing_record_is_kept_or_left_out_by_a_reason(self):
         self.assertEqual(table()['_meta']['census'], {
+            'Char_Accessory_Eyes.UNDEFINED': {'db': 1, 'kept': 1, 'left_out': {}},                 # eyewear (T879)
             'Char_Clothing_Backpack.UNDEFINED': {'db': 1, 'kept': 1, 'left_out': {}},
             'Char_Clothing_Feet.UNDEFINED': {'db': 1, 'kept': 1, 'left_out': {}},
             'Char_Clothing_Hands.Medical': {'db': 1, 'kept': 0, 'left_out': {'internal_part': 1}},
@@ -53,12 +54,15 @@ class Census(unittest.TestCase):
             'Char_Clothing_Torso_0.UNDEFINED': {'db': 3, 'kept': 1, 'left_out': {'placeholder': 1, 'template': 1}},
             'Char_Clothing_Torso_1.Heavy': {'db': 1, 'kept': 1, 'left_out': {}},
             'Char_Clothing_Torso_1.Male': {'db': 1, 'kept': 0, 'left_out': {'no_name': 1}},     # "<= PLACEHOLDER =>"
-            'Char_Clothing_Torso_1.UNDEFINED': {'db': 2, 'kept': 2, 'left_out': {}}})
+            'Char_Clothing_Torso_1.UNDEFINED': {'db': 2, 'kept': 2, 'left_out': {}},
+            'Char_Head_Piercings.UNDEFINED': {'db': 2, 'kept': 1, 'left_out': {'no_name': 1}}})  # piercings (T879)
 
     def test_kept_equals_the_records(self):
         doc = table()
-        self.assertEqual(sum(t['kept'] for t in doc['_meta']['census'].values()), len(doc['records']), 9)
-        self.assertNotIn('quil_shades_01_01_01', doc['records'])          # eyewear is no Char_Clothing item
+        self.assertEqual(sum(t['kept'] for t in doc['_meta']['census'].values()), len(doc['records']), 11)
+        self.assertIn('quil_shades_01_01_01', doc['records'])             # eyewear is worn: kept since T879
+        self.assertIn('quil_stud_ear_01', doc['records'])                 # and so are piercings
+        self.assertNotIn('quil_ring_nose_01', doc['records'])             # a piercing with no English name
         self.assertNotIn('med_fxc_body_arml', doc['records'])
 
     def test_a_record_dropped_without_a_reason_fails_the_census(self):
@@ -98,7 +102,8 @@ class Records(unittest.TestCase):
         self.assertEqual({rid: r['class'] for rid, r in recs.items()}, {
             'quil_armor_coat_01_01_01': 'Jacket', 'quil_backpack_01_01_01': 'Backpack', 'quil_gloves_01_01_01': 'Hands',
             'quil_hat_01_01_01': 'Hat', 'quil_jacket_01_01_01': 'Jacket', 'quil_jacket_01_01_02': 'Jacket',
-            'quil_pants_01_01_01': 'Legs', 'quil_shirt_01_01_01': 'Shirt', 'quil_shoes_01_01_01': 'Feet'})
+            'quil_pants_01_01_01': 'Legs', 'quil_shirt_01_01_01': 'Shirt', 'quil_shoes_01_01_01': 'Feet',
+            'quil_shades_01_01_01': 'Eyewear', 'quil_stud_ear_01': 'Piercing'})
 
     def test_armored_clothing_and_a_pack(self):
         recs = table()['records']
@@ -180,7 +185,8 @@ class Entries(unittest.TestCase):
             'id': 'quil_jacket_01_01_02', 'name': 'Quill Jacket Night', 'sub': 'Jackets and outfits',
             'pieces': [{'piece': 'jacket', 'shown': 'Jacket', 'records': ['quil_jacket_01_01_02']}]})
         self.assertEqual({e['sub'] for e in doc['entries'].values()},
-                         {'Jackets and outfits', 'Shirts', 'Pants', 'Footwear', 'Hats', 'Gloves', 'Backpacks'})
+                         {'Jackets and outfits', 'Shirts', 'Pants', 'Footwear', 'Hats', 'Gloves', 'Backpacks', 'Eyewear',
+                          'Piercings'})
         self.assertEqual(set(doc['_meta']['entry_fields']), {k for e in doc['entries'].values() for k in e})
 
     def test_a_broken_entry_map_is_refused(self):
@@ -213,7 +219,8 @@ class PageItems(unittest.TestCase):
         page = [e for _sub, es in cat['groups']['armor'] for e in es]
         self.assertEqual(len(page), len(doc['records']))
         subs = {sub for sub, es in cat['groups']['armor'] for e in es}
-        self.assertEqual(subs, {'Clothing', 'Heavy armor', 'Medium armor'})     # a weighted subtype goes by its weight
+        # a weighted subtype goes by its weight; eyewear and piercings (read since T879) the page files as Other armor
+        self.assertEqual(subs, {'Clothing', 'Heavy armor', 'Medium armor', 'Other armor'})
         for e in page:
             self.assertEqual(len(e['members']), 1, e['id'])
             rid = common.make_id(bps[e['members'][0]]['item']['entity'])
