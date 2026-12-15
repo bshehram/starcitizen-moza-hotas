@@ -166,11 +166,22 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   existent" `[told]`. Dec 14, before about 4:25 PM, at 70 % under the 75 % ceiling: the user's first
   flight with every effect and `stiffness`, "flew around a bit and shot the guns and missles and it
   felt great", but "super intense" `[told, through the lead]`, which led to the 50 % ceiling.
-  A flight at 46.67 % in the session the game started at 5:20 PM on Dec 14 is likely (the user asked
-  to lower the force again at about 5:45 PM) but was not read from its trace `[verify]`. **Not flown
+  A flight at 46.67 % in the session the game started at 5:20 PM on Dec 14 (the user asked to lower
+  the force again at about 5:45 PM): its effect log has every event at 46.67 `[seen, T830]`, read
+  below. **Not flown
   at 30 %, nor after tuning.** Benched is not flown, and
   no effect is tuned (plan §13.9: each is "at its starting shape" until a flight after its last
   change shows no false and no missing play and the user's word on it is on record).
+- **The 46.67 % flight read (T830, Dec 14, about 6:50 PM; `trace-20261215-012018.jsonl`):** its 6
+  false plays and 1 missing were all the reader's, none the service's `[seen, the trace and the
+  effect log]`. Two false quantum spools were the exit's thump plus the end line the service logs
+  for `quantum` after it (`_log_effects` keeps continuous effects by name); two false thrust plays
+  and the missing thrust came from judging at today's 30 % instead of the flight's 46.67 % (the
+  missing one is "no room" at 46.67: a 46.67 % event and the spring filled the axis); two false
+  `stiffness` plays were springs at loads of 0.253 to 0.256, which the governor plays (no
+  coefficient floor) and the reader expected only from 0.2575. Fixed in `flight.py` (the flight's
+  own size by `flight_size`, stiffness over LOAD_ZERO, a one-shot's end line); the flight now
+  reads no false and no missing play.
 - **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
   hold (`hold.py`) before MOZA's DLL loads and gives it back after the SDK's end. The probe and
   `python tools/cockpit_preset.py check --base` are readers, take no hold, and work beside the

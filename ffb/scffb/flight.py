@@ -73,6 +73,13 @@ for what it has, and every kind whose fields it lacks is listed as not judged; t
 `boost_critical`, which came with it. An effect switched off in DIR/settings.json is not judged
 either: those settings are today's, not the flight's, and the output says so.
 
+The sizes are the flight's own (T830): the beds' 1 % floor (R95) is judged at the size the
+flight's effect log shows (`flight_size`: its largest event over its share at today's settings),
+SIZE_PCT when the log has no event, and the output names a size that is not SIZE_PCT. A flight
+flown before a change of the sizes is so judged as it was flown: the flight of Dec 14 at 5:20 PM
+ran at 46.67 %, and judged at 30 % two thrust plays read false and one thrust signal missing.
+`stiffness` is live at any load over LOAD_ZERO, as the governor plays it.
+
 Exit 0 when no judged kind has a missing or a false play, 1 when one has, 2 when the trace or an
 effect log cannot be read. Nothing personal is printed: no ship class, no entity, no wall time.
 """
@@ -103,7 +110,10 @@ SIZE_PCT = 30.0                # every size (13.4): effects.SIZE_PCT, 30 since T
 FLOOR_PCT = 1.0                # a live bed or cadence under 1 % of torque is stopped (13.5 rule 4)
 LOAD_ZERO = 0.25               # thrust and stiffness are 0 at this load, full at 1.0
 THRUST_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / SIZE_PCT     # thrust at 1 %
-STIFF_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * 1.0 / 100.0                # coefficient 1 of 100
+# stiffness: live at any load over LOAD_ZERO (effects._over gives a coefficient over 0 there, and
+# the governor plays a spring at any coefficient over 0: no floor, 13.5 rule 4 is the beds'). Until
+# T830 the reader asked for coefficient 1 of 100 (a load of 0.2575), and a spring played at a load
+# of 0.253 to 0.256 read false.
 Q_MIN, Q_MAX = 50000.0, 120000.0          # effects.Q_MIN, Q_MAX (13.19 T1; were 2,000, 60,000)
 BUFFET_Q = Q_MIN + (Q_MAX - Q_MIN) * FLOOR_PCT / SIZE_PCT              # buffet at 1 %
 BUFFET_TAU_S = 0.5             # effects.BUFFET_TAU_S: the bed's size follows q's through this filter
@@ -112,6 +122,10 @@ WARN_GAP_S = 0.4               # effects.WARN_GAP_MS: the missile warning's beat
 # stops a bed under FLOOR_PCT of the result, so a bed is expected live only where its flight size
 # times `share` (master / 100 x strength / 100, from DIR/settings.json now) reaches FLOOR_PCT.
 # THRUST_LOAD and BUFFET_Q above are the share of 1; a share of 0 is never live (not judged).
+# The flight size is SIZE_PCT unless the flight's own effect log shows another (`flight_size`,
+# T830): a flight flown before a change of the sizes is judged at the sizes it was flown at, and
+# `read_flight` folds the ratio into each share.
+SETTING_OF = {"boost_kick": "boost"}      # effects.SETTING_OF: a log name -> its settings name
 
 
 def thrust_load(share=1.0):
@@ -359,8 +373,9 @@ def _wall(text):
 
 
 def read_log(paths, t_first, t_last, start=None):
-    """(the effect log's lines in the trace's span as (t, effect, event, why, duration_ms) on the
-    trace's clock, files not found, cut, dropped). A line is in the span by its mono_ns; with
+    """(the effect log's lines in the trace's span as (t, effect, event, why, duration_ms,
+    magnitude) on the trace's clock, files not found, cut, dropped). A line is in the span by its
+    mono_ns; with
     `start` its wall time must also lie within WALL_MARGIN_S of the trace's span (another boot). A
     `start` line with `"sent": false` is a cue the effects' chooser dropped (section 13.16.5): no
     play, so it is left out of the lines and listed apart (`dropped`, in the span, as (t, effect,
@@ -394,7 +409,8 @@ def read_log(paths, t_first, t_last, start=None):
                 dropped.append((t, obj["effect"],
                                 why[:-len(DROPPED)] if why.endswith(DROPPED) else why))
                 continue
-            lines.append((t, obj["effect"], obj["event"], why, _num(obj.get("duration_ms"))))
+            lines.append((t, obj["effect"], obj["event"], why, _num(obj.get("duration_ms")),
+                          _num(obj.get("magnitude"))))
     lines.sort(key=lambda x: x[0])
     return lines, missing, cut, dropped
 
@@ -424,29 +440,59 @@ def plays_of(lines, t_end):
     its end line (or the trace's end); a one-shot's for its `duration_ms`. When an effect's end
     line closes a span whose only start was a one-shot of the same effect name (a kick logged
     under `boost` hides the bed's own start: the service logs one start per effect a tick), the
-    bed is taken to have started with it."""
-    plays, unknown, open_at = [], set(), {}     # effect -> (start, started by its own line)
-    for t, effect, event, why, dur in lines:
+    bed is taken to have started with it, unless the end line comes no later than TOL_S after the
+    one-shot's own end: the service logs an end line for an effect name once any play of it was
+    continuous, and so after a one-shot of that name too (`service._log_effects` keeps its
+    continuous effects by name), so such an end line is the one-shot's own (T830: the quantum
+    exit's thump read as a spool of 0.25 s). A bed started with the one-shot that ended within that
+    time is then not seen (its signal reads missing). A line may carry a sixth item, its
+    magnitude (`read_log`); it is not read here."""
+    plays, unknown, open_at = [], set(), {}     # effect -> (start, own line, the one-shot's end)
+    for t, effect, event, why, dur, *_rest in lines:
         if event == "end":
             if effect in open_at:
-                plays.append(Play(CONTINUOUS[effect], open_at.pop(effect)[0], t))
+                t0, own, shot_end = open_at.pop(effect)
+                if own or t > shot_end + TOL_S + 1e-9:
+                    plays.append(Play(CONTINUOUS[effect], t0, t))
             continue
         kind = kind_of(effect, why)
         if kind is None:
             unknown.add(effect)
             continue
         if kind == CONTINUOUS.get(effect):
-            if not open_at.get(effect, (None, False))[1]:
-                open_at[effect] = (t, True)
+            if not open_at.get(effect, (None, False, None))[1]:
+                open_at[effect] = (t, True, None)
             continue
+        t1 = t + (dur or 0.0) / 1000.0
         if effect in CONTINUOUS and effect not in open_at:
-            open_at[effect] = (t, False)       # a bed only if an end line follows
-        plays.append(Play(kind, t, t + (dur or 0.0) / 1000.0))
-    for effect, (t, own) in open_at.items():
+            open_at[effect] = (t, False, t1)   # a bed only if an end line follows, later
+        plays.append(Play(kind, t, t1))
+    for effect, (t, own, _shot_end) in open_at.items():
         if own:
             plays.append(Play(CONTINUOUS[effect], t, max(t, t_end)))
     plays.sort(key=lambda p: (p.t0, p.kind))
     return plays, unknown
+
+
+def flight_size(lines, scales):
+    """The size the flight's effects were sent at before the master and their strengths, in % of
+    torque, as its effect log shows it (T830), or None when it shows none: the largest magnitude of
+    a start line of an event kind (every one-shot and cue is SIZE_PCT before the scaling, and the
+    governor sends one at its size or lowered, never raised) divided by its share at `scales`
+    (the master and its effect's strength in settings.json now, as R95 reads them), at most 100.
+    Lines of the old 5-item shape, with no magnitude, are not read."""
+    master = scales.get("master", 100) / 100.0
+    best = None
+    for line in lines:
+        if len(line) < 6 or line[2] != "start" or line[5] is None:
+            continue
+        kind = kind_of(line[1], line[3])
+        share = master * scales.get(SETTING_OF.get(line[1], line[1]), 100) / 100.0
+        if kind is None or KIND[kind].shape != "event" or share <= 0:
+            continue
+        size = min(100.0, line[5] / share)
+        best = size if best is None else max(best, size)
+    return None if best is None or best <= 0 else round(best, 2)
 
 
 # --- the signals (13.4) -----------------------------------------------------------------------
@@ -502,6 +548,13 @@ def _at_least(name, floor):
     return live
 
 
+def _over(name, floor):
+    def live(s):
+        value = _num(s.get(name))
+        return value is not None and value > floor + 1e-9
+    return live
+
+
 def _tools(s):
     tools = s.get("tools")
     return tools if isinstance(tools, dict) else {}
@@ -524,7 +577,7 @@ def _buttons(rig, name):
 
 SPELL_RULES = {
     "thrust": _at_least("load", THRUST_LOAD),
-    "stiffness": _at_least("load", STIFF_LOAD),
+    "stiffness": _over("load", LOAD_ZERO),
     "boost": lambda s: s.get("boost_engaged") is True,
     "gunfire": _gunfire,
     "missile warning": lambda s: _lit(s.get("warn_misl")),
@@ -1423,13 +1476,13 @@ def _settings_now(data_dir):
     """(off, scales) from DIR/settings.json now, read as the service reads it (13.21.3 SE1):
     `settings.load`, so a number is clamped to 0 to 100, one that is not a number (or too large)
     is its default, and a file the service refuses gives the defaults. `off`: every effect not on
-    or at strength 0 (`tractor` by default, N5); `scales`: {"master", and each of FLOOR_EFFECTS:
-    percent} (R95). Nothing here can raise."""
+    or at strength 0 (`tractor` by default, N5); `scales`: {"master", and each effect: percent}
+    (R95; every effect's since T830, for `flight_size`). Nothing here can raise."""
     s, _status = settings.load(Path(data_dir) / "settings.json")
     off = {name for name, e in s.effects if not e.on or e.strength <= 0}
     scales = {"master": s.master}
-    for name in FLOOR_EFFECTS:
-        scales[name] = s.effect(name).strength
+    for name in FLOOR_EFFECTS + tuple(n for n, _e in s.effects if n not in FLOOR_EFFECTS):
+        scales[name] = s.effect(name).strength       # every effect's: `flight_size` reads them
     return off, scales
 
 
@@ -1467,7 +1520,9 @@ def read_flight(trace, data_dir, logs=None, out=print):
     plays, unknown = plays_of(lines, t_last)
     drops = [Drop(kind_of(effect, why), t) for t, effect, why in dropped]
     off, scales = _settings_now(data_dir)
-    share = {name: scales["master"] / 100.0 * scales[name] / 100.0 for name in FLOOR_EFFECTS}
+    size = flight_size(lines, scales) or SIZE_PCT        # T830: the flight's, else the code's
+    share = {name: scales["master"] / 100.0 * scales[name] / 100.0 * size / SIZE_PCT
+             for name in FLOOR_EFFECTS}
     wide = wider(snaps, keys, share)
     events, spells = signals(snaps, _learned(data_dir), wide, off, share)
     active = sum(b - a for a, b in _active_spans(snaps))
@@ -1532,9 +1587,12 @@ def read_flight(trace, data_dir, logs=None, out=print):
     if off:
         out("Off in settings.json now (today's settings, not the flight's): %s."
             % ", ".join(sorted(off)))
-    if any(scales[k] < 100 for k in scales):
+    if any(scales[k] < 100 for k in ("master",) + FLOOR_EFFECTS):
         out("The 1 %% live floor judged at settings.json now (today's settings, not the flight's): "
             "%s." % ", ".join("%s %g" % (k, scales[k]) for k in ("master",) + FLOOR_EFFECTS))
+    if abs(size - SIZE_PCT) > 0.005:
+        out("The 1 %% live floor judged at the flight's own size, %g %% of torque (its effect "
+            "log's largest event, by today's settings), not today's %g %%." % (size, SIZE_PCT))
     excused = [f for name in results for f in results[name][3]]
     if excused:
         out("Excused (section 13.5's gap and room): %s."

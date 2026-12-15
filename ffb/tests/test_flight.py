@@ -85,11 +85,15 @@ class Flight:
         """A press on the line at `s` (one line: the presses since the line before)."""
         return self.rig_at(s, s + STEP / 2, **{device + "_pressed": [button]})
 
-    def play(self, s, effect, why, duration_ms=100, event="start", wall_s=None):
+    def play(self, s, effect, why, duration_ms=100, event="start", wall_s=None, magnitude=None):
+        """A log line; its magnitude is the reader's SIZE_PCT unless given (T830: the reader takes
+        the flight's size from its events' magnitudes; until then every line said 70.0)."""
         wall = STAMP + timedelta(seconds=(wall_s if wall_s is not None else s) + WALL_SKEW_S)
         self.log.append({"t": wall.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                          "mono_ns": int(round((T0 + s) * 1e9)), "effect": effect,
-                         "event": event, "axis": None, "magnitude": 70.0,
+                         "event": event, "axis": None,
+                         "magnitude": (flight.SIZE_PCT if magnitude is None else magnitude)
+                         if event == "start" else None,
                          "duration_ms": duration_ms if event == "start" else None,
                          "why": why if event == "start" else "", "dry": False})
         return self
@@ -432,6 +436,8 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(flight.EXIT_MIN_S, effects.QUANTUM_EXIT_AFTER_S)
         self.assertEqual(flight.WARN_GAP_S, effects.WARN_GAP_MS / 1000.0)
         self.assertEqual(flight.SIZE_PCT, effects.BUFFET_PCT)
+        self.assertEqual(flight.SETTING_OF, effects.SETTING_OF)          # T830
+        self.assertEqual(flight.LOAD_ZERO, effects.LOAD_MIN)              # T830: stiffness's floor
 
     def test_R111_the_copies_of_13_16_4s_numbers_equal_effects(self):
         """R111 (13.21.3 MU1) for flight's own copies: every number of 13.16.4 that flight
@@ -593,6 +599,91 @@ class FlightTests(unittest.TestCase):
         self.assertNotIn("json.loads", src)
         self.assertIn("settings.load(", src)
         self.assertFalse(hasattr(flight, "_settings_off") or hasattr(flight, "_settings_scales"))
+
+    # --- T830: the 50 % flight's false and missing plays (Dec 14, 5:20 PM) --------------------
+    def exit_flight(self, end_s):
+        """A jump from 2 to 12 s (the drive's mark at 2 s): its spool played 2.03 to 5.03 s, its
+        exit thump of 200 ms at 12.03 s, and an end line for `quantum` at `end_s`."""
+        f = self.jump_flight().at(2.0, 12.0, jump=True)
+        f.play(2.03, "quantum", "quantum spool", 500).end(5.03, "quantum")
+        return f.play(12.03, "quantum", "quantum exit", 200).end(end_s, "quantum")
+
+    def test_T830_an_end_line_just_after_the_quantum_exit_is_the_thumps_own(self):
+        """The service logs an end line for an effect name after a one-shot of that name once a
+        play of it was continuous (the trace of Dec 14 at +521.406 and +1467.453 s: the exit at
+        200 ms, its end line 250 ms after its start). Until T830 the reader made a spool of the
+        two and read it false. An end no later than TOL_S after the thump's own end is the
+        thump's; a later one still closes a bed whose start line the thump hid."""
+        for end_s, findings in ((12.28, []), (12.37, []), (12.42, [["false", "quantum"]]),
+                                (13.0, [["false", "quantum"]])):
+            with self.subTest(end_s=end_s):
+                code, text = self.read(self.exit_flight(end_s))
+                self.assertEqual([x[2:4] for x in self.findings(text)], findings, text)
+                self.assertEqual(code, 1 if findings else 0, text)
+
+    def test_T830_plays_of_reads_a_one_shots_end_line_by_its_time(self):
+        exit_ = (10.0, "quantum", "start", "quantum exit", 200.0, 30.0)
+        plays, _ = flight.plays_of([exit_, (10.25, "quantum", "end", "", None, None)], 20.0)
+        self.assertEqual(plays, [flight.Play("quantum exit", 10.0, 10.2)])
+        plays, _ = flight.plays_of([exit_, (10.5, "quantum", "end", "", None, None)], 20.0)
+        self.assertEqual(plays, [flight.Play("quantum exit", 10.0, 10.2),
+                                 flight.Play("quantum spool", 10.0, 10.5)])
+        old = [exit_[:5], (10.25, "quantum", "end", "", None)]       # the 5-item shape reads too
+        self.assertEqual(flight.plays_of(old, 20.0)[0], [flight.Play("quantum exit", 10.0, 10.2)])
+        own = [(10.0, "quantum", "start", "quantum spool", 500.0, 30.0),
+               (10.25, "quantum", "end", "", None, None)]               # a bed's own start: a bed
+        self.assertEqual(flight.plays_of(own, 20.0)[0], [flight.Play("quantum spool", 10.0, 10.25)])
+
+    def test_T830_stiffness_is_live_at_any_load_over_0_25(self):
+        """The governor plays a spring at any coefficient over 0 (no floor), so stiffness is live
+        at any load over LOAD_ZERO (the trace of Dec 14 at +1505.156 s: a spring at loads 0.253 to
+        0.256; the reader asked for 0.2575 until T830 and read it false)."""
+        played = Flight(seconds=12.0).at(2.0, 4.0, load=0.254)
+        played.play(2.03, "stiffness", "g_force", 500).end(4.03, "stiffness")
+        code, text = self.read(played)
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 4.0, load=0.254))
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "stiffness"]], text)
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 4.0, load=0.25))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+
+    def size_flight(self, event_pct):
+        """Thrust at 1.2 % of a size of 46.67 (under 1 % of 30) from 2 to 4 s, played; a hit at
+        10 s whose play's magnitude is `event_pct`; stiffness off."""
+        self.settings(100, stiffness=0)
+        load = flight.LOAD_ZERO + (1 - flight.LOAD_ZERO) * 1.2 / 46.67
+        f = Flight(seconds=12.0).at(2.0, 4.0, load=load).at(10.0, 11.0, warn_hit="MAJOR_ON")
+        f.play(2.03, "thrust", "thrust", 500).end(4.03, "thrust")
+        return f.play(10.03, "hit", "hit", 80, magnitude=event_pct)
+
+    def test_T830_the_floor_is_judged_at_the_flights_own_size(self):
+        """A flight flown at 46.67 % (every event in its log at 46.67: the trace of Dec 14 at
+        +1501.312 and +1630.875 s, thrust at loads under the floor at 30 % and over it at 46.67 %)
+        is judged at 46.67: its thrust play matches. Until T830 the reader judged at today's
+        SIZE_PCT and read it false, as it still does for a flight whose events say 30."""
+        code, text = self.read(self.size_flight(46.67))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("the flight's own size, 46.67 %", text)
+        code, text = self.read(self.size_flight(flight.SIZE_PCT))
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["false", "thrust"]], text)
+        self.assertNotIn("the flight's own size", text)
+
+    def test_T830_flight_size_is_the_largest_event_by_todays_share(self):
+        def line(effect, why, mag, event="start"):
+            return (1.0, effect, event, why, 100.0, mag)
+        sc = {"master": 100, "hit": 100, "boost": 50, "thrust": 100}
+        self.assertIsNone(flight.flight_size([], sc))
+        self.assertIsNone(flight.flight_size([line("thrust", "thrust", 40.0)], sc))   # a bed
+        self.assertIsNone(flight.flight_size([line("hit", "hit", 40.0)[:5]], sc))     # no magnitude
+        self.assertIsNone(flight.flight_size([line("hit", "hit", None)], sc))
+        self.assertEqual(flight.flight_size([line("hit", "hit", 40.0), line("hit", "hit", 46.67)],
+                                            sc), 46.67)
+        self.assertEqual(flight.flight_size([line("boost_kick", "boost kick", 23.33)], sc), 46.66)
+        self.assertEqual(flight.flight_size([line("hit", "hit", 46.67)], dict(sc, master=50)), 93.34)
+        self.assertEqual(flight.flight_size([line("hit", "hit", 60.0)], dict(sc, master=50)), 100.0)
+        self.assertIsNone(flight.flight_size([line("hit", "hit", 46.67)], dict(sc, hit=0)))
+        self.assertEqual(flight.flight_size([line("proximity", "proximity major", 46.67)], sc),
+                         46.67)                                         # a cue is an event too
 
     def test_nothing_personal_or_of_the_ship_is_printed(self):
         code, text = self.read(clean_flight())
