@@ -108,7 +108,7 @@ class Tables(Base):
         for d in (self.comp, self.weap):
             for r in d['records'].values():
                 self.assertEqual(r['kind'], 'ship_item')
-                self.assertTrue(r['guid'].startswith('00000000-0000-0000-0000-'), r['id'])
+                self.assertRegex(r['guid'], r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', r['id'])  # every fixture file's records are merged in a run: any well-formed GUID
 
     def test_a_power_plant(self):
         r = self.comp['records']['powr_exmp_s01_samplepp']

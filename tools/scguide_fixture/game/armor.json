@@ -1,0 +1,906 @@
+{
+ "_about": "Invented records for tools/test_guide_kb_armor.py (plan T854 stage K6). No real item, maker or player.",
+ "labels": {
+  "fx_desc_core": "Item Type: Armor\\nDamage Reduction: 20%\\nTemp. Rating: -20 / 40\\n\\nA light core for <EM4>testing</EM4>.",
+  "fx_zh1": "Zeta Helmet",
+  "fx_zh2": "Zeta Helmet Night",
+  "fx_zc1": "Zeta Core",
+  "fx_za1": "Zeta Arms Classic",
+  "fx_za3": "Zeta Arms",
+  "fx_zl1": "Zeta Legs",
+  "fx_hc3": "Brute Core Ember",
+  "fx_hc4": "Brute Core",
+  "fx_kf": "Kilo Flight Suit",
+  "fx_kh": "Kilo Flight Helmet",
+  "fx_rj": "Rho Armor Jacket",
+  "fx_rp": "Rho Armor Pants",
+  "fx_vu": "Vex Undersuit",
+  "fx_vh": "Vex Undersuit Helmet",
+  "fx_bp": "Zeta Backpack Worn",
+  "fx_tmpl": "Template Core",
+  "fx_test": "TEST STRING NAME",
+  "fx_hat": "Zeta Cap",
+  "fx_cool": "Zeta Cooler",
+  "fx_maker_zeta": "Zeta Works"
+ },
+ "records": [
+  {
+   "name": "EntityClassDefinition.zeta_armor_light_helmet_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_light_helmet_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000001",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Helmet",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_zh1",
+        "Description": "@LOC_EMPTY"
+       },
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 40000
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxLight",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -20.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     },
+     {
+      "_type": "SCItemSuitHelmetParams",
+      "atmosphereCapacity": 0.0015
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_armor_light_helmet_01_02_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_light_helmet_01_02_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000002",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Helmet",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_zh2",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxLight",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -20.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_armor_light_core_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_light_core_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000003",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_zc1",
+        "Description": "@fx_desc_core"
+       },
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 120000
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxLight",
+      "protectedBodyParts": [
+       "BodyPart.torso",
+       "BodyPart.leftArm"
+      ]
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -20.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     },
+     {
+      "_type": "SCItemInventoryContainerComponentParams",
+      "containerParams": "InventoryContainer.fx_pocket"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_armor_light_arms_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_light_arms_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000004",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Arms",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_za1",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxLight",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -20.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_armor_light_arms_01_03_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_light_arms_01_03_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000005",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Arms",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_za3",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxLight",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -20.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_armor_light_legs_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_light_legs_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000006",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_zl1",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxLight",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": 0.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 0.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_combat_heavy_core_02_03_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_combat_heavy_core_02_03_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000007",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "Heavy",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_hc3",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxHeavy",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_combat_heavy_core_02_04_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_combat_heavy_core_02_04_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000008",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "Heavy",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_hc4",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxHeavy",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.kilo_flightsuit_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/kilo_flightsuit_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000009",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Undersuit",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_kf",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -20.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 2.5
+      }
+     },
+     {
+      "_type": "SCItemGasTankParams",
+      "tankComposition": [
+       {
+        "_type": "SGasMass",
+        "Gas": "GasParams.Oxygen",
+        "Mass": 0.00625
+       }
+      ]
+     },
+     {
+      "_type": "SCItemSuitThrusterPackParams",
+      "DefaultThrustParams": {
+       "_type": "X",
+       "MaxLinearVelocityParams": {
+        "_type": "X",
+        "MaxLinearVelocity": 6.0,
+        "MaxLinearVelocityWithBoost": 9.5
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.kilo_flightsuit_helmet_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/kilo_flightsuit_helmet_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000010",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Helmet",
+       "SubType": "Helmet",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_kh",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.rho_jacket_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/rho_jacket_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000011",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "Medium",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_rj",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxHeavy",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.rho_pants_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/rho_pants_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000012",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "Heavy",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_rp",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxHeavy",
+      "protectedBodyParts": [
+       "BodyPart.head"
+      ]
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.vex_undersuit_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/vex_undersuit_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000013",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Undersuit",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_vu",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.vex_helmet_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/vex_helmet_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000014",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Helmet",
+       "SubType": "Helmet",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_vh",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_backpack_dmg_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_backpack_dmg_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000015",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Backpack",
+       "SubType": "Personal",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": null,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_bp",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_armor_light_arms_01_09_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_light_arms_01_09_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000016",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Arms",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_armor_template_core",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/zeta_armor_template_core.xml",
+   "guid": "00000000-0000-0000-0065-000000000017",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_tmpl",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.mannequin_displayZeta",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/armor/mannequin_displayzeta.xml",
+   "guid": "00000000-0000-0000-0065-000000000018",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "Light",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_test",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_hat_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/zeta_hat_01_01_01.xml",
+   "guid": "00000000-0000-0000-0065-000000000019",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Hat",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_hat",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -20.0,
+       "MaxResistance": 40.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 1000.0,
+       "RadiationDissipationRate": 5.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.zeta_cooler_fx",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/ships/zeta_cooler_fx.xml",
+   "guid": "00000000-0000-0000-0065-000000000020",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Cooler",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ZETA",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_cool",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "DamageResistanceMacro.FxLight",
+   "struct": "DamageResistanceMacro",
+   "file": "libs/foundry/records/fixture/fxlight.xml",
+   "guid": "00000000-0000-0000-0065-000000000021",
+   "data": {
+    "_type": "DamageResistanceMacro",
+    "damageResistance": {
+     "_type": "DamageResistance",
+     "PhysicalResistance": {
+      "Multiplier": 0.8
+     },
+     "EnergyResistance": {
+      "Multiplier": 0.8
+     },
+     "DistortionResistance": {
+      "Multiplier": 0.9
+     },
+     "ThermalResistance": {
+      "Multiplier": 0.8
+     },
+     "BiochemicalResistance": {
+      "Multiplier": 0.8
+     },
+     "StunResistance": {
+      "Multiplier": 0.7
+     }
+    },
+    "impactForceResistance": {
+     "_type": "ImpactForceResistance",
+     "impactForceResistance": 0.9
+    }
+   }
+  },
+  {
+   "name": "DamageResistanceMacro.FxHeavy",
+   "struct": "DamageResistanceMacro",
+   "file": "libs/foundry/records/fixture/fxheavy.xml",
+   "guid": "00000000-0000-0000-0065-000000000022",
+   "data": {
+    "_type": "DamageResistanceMacro",
+    "damageResistance": {
+     "_type": "DamageResistance",
+     "PhysicalResistance": {
+      "Multiplier": 0.6
+     },
+     "EnergyResistance": {
+      "Multiplier": 0.6
+     }
+    }
+   }
+  },
+  {
+   "name": "InventoryContainer.fx_pocket",
+   "struct": "InventoryContainer",
+   "file": "libs/foundry/records/fixture/fx_pocket.xml",
+   "guid": "00000000-0000-0000-0065-000000000023",
+   "data": {
+    "_type": "InventoryContainer",
+    "inventoryType": {
+     "_type": "InventoryClosedContainerType",
+     "capacity": {
+      "_type": "SMicroCargoUnit",
+      "microSCU": 3000
+     }
+    }
+   }
+  },
+  {
+   "name": "SCItemManufacturer.ZETA",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/fixture/zeta.xml",
+   "guid": "00000000-0000-0000-0065-000000000024",
+   "data": {
+    "_type": "SCItemManufacturer",
+    "Code": "ZETA",
+    "Localization": {
+     "_type": "X",
+     "Name": "@fx_maker_zeta"
+    }
+   }
+  }
+ ]
+}
