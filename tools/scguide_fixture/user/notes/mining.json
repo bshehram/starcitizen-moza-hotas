@@ -1,0 +1,32 @@
+{
+  "topic": "mining",
+  "title": "Mining",
+  "notes": [
+    {
+      "id": "n-mining-1",
+      "text": "Ferrite cracks gently in the window. {you: 2027-01-05}",
+      "about": [
+        "ore:ferrite"
+      ],
+      "as_of": "2027-01-05",
+      "status": "superseded"
+    },
+    {
+      "id": "n-mining-2",
+      "text": "Ferrite cracks gently at full power too. {seen: capture}",
+      "about": [
+        "ore:ferrite"
+      ],
+      "as_of": "2027-01-09",
+      "status": "current",
+      "replaces": "n-mining-1"
+    },
+    {
+      "id": "n-mining-3",
+      "text": "The [[maker:exmp]] laser is slow. {ref: wiki}",
+      "about": [],
+      "as_of": "2027-01-08 12:00",
+      "status": "current"
+    }
+  ]
+}

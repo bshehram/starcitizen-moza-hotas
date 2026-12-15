@@ -1,0 +1,20 @@
+{
+  "_about": "An invented ids index (kind:id -> name), the shape scguide/user.py takes from C1's ids index.",
+  "ore:ferrite": "Ferrite",
+  "ore:glimmer": "Glimmer",
+  "resource:dustweed": "Dustweed",
+  "place:home_port": "Home Port",
+  "place:far_station": "Far Station",
+  "place:field_one": "Field One",
+  "ship:exmp_hauler": "Example Hauler",
+  "ship:exmp_digger": "Example Digger",
+  "ship_item:powr_exmp_s01_spark": "Spark Power Plant",
+  "gear:exmp_rifle_01": "Example Rifle",
+  "ladder:guild_standing": "Guild Standing",
+  "bp:bp_craft_exmp_rifle_01": "Example Rifle",
+  "contract:guild_job_01": "Guild Job",
+  "giver:shady_giver": "Shady Giver",
+  "method:fast_careful": "Fast Careful Method",
+  "refinery:far_station_refinery": "Far Station Refinery",
+  "maker:exmp": "Example Works"
+}

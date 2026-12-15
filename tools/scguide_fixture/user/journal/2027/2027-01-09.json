@@ -1,0 +1,58 @@
+{
+  "day": "2027-01-09",
+  "entries": [
+    {
+      "id": "j-20270109-1",
+      "kind": "session",
+      "start": "08:34",
+      "end": "10:03",
+      "title": "Two runs in the [[ship:exmp_digger]], **+100,000**; the balance 123,456.",
+      "body": [
+        {
+          "p": "Stick 1, throttle 2. {seen: log} Ended by a quit at 10:03 AM. {seen: log}"
+        },
+        {
+          "p": "The low lots sold at [[place:far_station|the far station]]. {you: 2027-01-09}"
+        },
+        {
+          "list": [
+            "One [[ore:ferrite]] lot at q640.",
+            "A brace kept: \\{ and \\} and \\[\\[x\\]\\]."
+          ]
+        },
+        {
+          "table": {
+            "head": [
+              "Ore",
+              "SCU"
+            ],
+            "rows": [
+              [
+                "[[ore:glimmer]]",
+                "2.25"
+              ],
+              [
+                "[[resource:dustweed]]",
+                "?"
+              ]
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "ship:exmp_digger",
+        "place:field_one"
+      ]
+    },
+    {
+      "id": "j-20270109-2",
+      "kind": "decision",
+      "title": "Keep the Example Rifle plan; see [[plan:rifle]].",
+      "body": [
+        {
+          "ask": "Fit the [[ship_item:powr_exmp_s01_spark]] on the hauler too?"
+        }
+      ]
+    }
+  ]
+}

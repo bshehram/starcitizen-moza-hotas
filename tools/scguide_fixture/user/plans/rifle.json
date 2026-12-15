@@ -1,0 +1,41 @@
+{
+  "id": "rifle",
+  "title": "The Example Rifle",
+  "status": "planned",
+  "updated": "2027-01-09",
+  "summary": "Craft the [[gear:exmp_rifle_01]] from the [[bp:bp_craft_exmp_rifle_01]].",
+  "blocks": [
+    {
+      "h": "Steps"
+    },
+    {
+      "steps": [
+        "Mine [[ore:ferrite]] at 800.",
+        "Craft it at [[place:home_port]]."
+      ]
+    },
+    {
+      "live": "needs",
+      "objective": "haul"
+    },
+    {
+      "live": "needs",
+      "blueprints": [
+        "bp:bp_craft_exmp_rifle_01"
+      ]
+    },
+    {
+      "live": "standing",
+      "ladder": "ladder:guild_standing"
+    },
+    {
+      "live": "reach"
+    },
+    {
+      "ask": "Is the Glimmer floor 700 or 800?"
+    }
+  ],
+  "refs": [
+    "bp:bp_craft_exmp_rifle_01"
+  ]
+}

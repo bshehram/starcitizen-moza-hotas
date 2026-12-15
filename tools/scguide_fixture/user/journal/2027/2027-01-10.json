@@ -1,0 +1,19 @@
+{
+  "day": "2027-01-10",
+  "entries": [
+    {
+      "id": "j-20270110-1",
+      "kind": "note",
+      "title": "A quiet day.",
+      "body": [
+        {
+          "p": "Nothing flown. {you: 2027-01-10}"
+        },
+        {
+          "img": "img/sample.png",
+          "alt": "The sample picture."
+        }
+      ]
+    }
+  ]
+}
