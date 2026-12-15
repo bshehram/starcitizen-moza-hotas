@@ -80,8 +80,9 @@ class Blueprint(unittest.TestCase):
 
     def test_slots_table_links_amounts_and_effects(self):
         recipe = next(b for b in self.page() if b.get('cap') == 'Recipe')
-        self.assertEqual(recipe['head'], ['Slot', 'Takes', 'Amount', 'Lowest quality', 'Quality effects'])
-        r0, r1 = recipe['rows'][0], recipe['rows'][1]
+        self.assertEqual(recipe['head'], ['Slot', 'Uses', 'Takes', 'Amount', 'Lowest quality', 'Quality effects'])
+        r0, r1 = [r[:1] + r[2:] for r in recipe['rows'][:2]]
+        self.assertEqual(recipe['rows'][0][1], '1 of 1 option')          # the slot's `choose` (T899, F1)
         self.assertEqual(r0[1], [['l', 'ore:examplite', 'Examplite']])
         self.assertEqual(r0[2:4], ['0.04 SCU', '250'])
         self.assertEqual(r0[4], 'Integrity x0.8 to x1.2 over quality 0 to 1,000; Recoil: no effect')
@@ -163,13 +164,131 @@ class Pieces(unittest.TestCase):
         out = K.ore_rocks('ores', node('ores', 'ore', 'Examplite', data), ctx({}))
         rocks, scans = out
         self.assertEqual(rocks['rows'], [['Rock_B', 'ship', 'asteroid', 'Rare', '4,000', 'Examplite 20 to 40']])
-        self.assertEqual(scans['rows'], [['Rock_B', '1', '4,000', None, None], ['Rock_B', '2', '8,000', '0.5', 'Other 8,040 (+40)']])
+        self.assertEqual(scans['rows'], [['Rock_B', '1', '4,000', None, None], ['Rock_B', '2', '8,000', '0.5', 'Other, ? rocks, 8,040 (+40)']])
 
     def test_amenities_line_and_absence(self):
         n = node('locations', 'place', 'p', {'places_extra': {'amenities': ['Buy Food', 'Landing Pad (S)']}})
         self.assertEqual(K.amenities('locations', n, ctx({}))['paras'], ['Buy Food, Landing Pad (S)'])
         self.assertIsNone(K.amenities('locations', node('locations', 'place', 'q', {'places_extra': {'amenities': []}}),
                                       ctx({})))
+
+
+def census_of(table, kind, data, extra=None):
+    """The census faults of one invented record (and extra {addr: node})."""
+    nodes = {'%s:x' % kind: node(table, kind, 'x', data)}
+    nodes.update(extra or {})
+    return D.census({table: {}}, nodes)
+
+
+class FixRoundT899(unittest.TestCase):
+    """Review T897's findings, each with a test that fails on c191c8b's display code."""
+
+    def test_f1_no_custom_block_claims_a_whole_subtree(self):
+        for key in D.DECL:
+            self.assertEqual([f for f in D.label_faults(*key) if 'subtree' in f], [], key)
+        old = D.CUSTOM_PATHS['loadout']
+        try:
+            D.CUSTOM_PATHS['loadout'] = ('ship_specs.loadout.**',)
+            self.assertTrue(any('subtree ship_specs.loadout.**' in f for f in D.label_faults('ships', 'ship')))
+        finally:
+            D.CUSTOM_PATHS['loadout'] = old
+
+    def test_f1_a_new_key_under_a_custom_block_fails_by_name(self):
+        lo = {'ship_specs': {'loadout': [{'port': 'p', 'item': 'i', 'type': 'T', 'zz_new': 1,
+                                           'under': [{'port': 'q', 'zz_deep': 2}]}]}}
+        f = census_of('ships', 'ship', lo)
+        self.assertTrue(any('ship_specs.loadout[].zz_new' in x for x in f), f)
+        self.assertTrue(any('ship_specs.loadout[].under[].zz_deep' in x for x in f), f)
+        self.assertFalse(any('.type ' in x or '.port ' in x for x in f), f)
+        bp = {'tiers': [{'slots': [{'name': 'S', 'choose': 1, 'zz_slot': 1,
+                                    'options': [{'name': 'N', 'entity': 'E', 'zz_opt': 1}]}]}]}
+        f = census_of('blueprints', 'bp', bp)
+        self.assertTrue(any('tiers[].slots[].zz_slot' in x for x in f), f)
+        self.assertTrue(any('tiers[].slots[].options[].zz_opt' in x for x in f), f)
+        self.assertFalse(any('.choose ' in x or '.entity ' in x for x in f), f)
+        ore = {'rocks': {'R': {'clusters': [{'sizes': [{'rocks': 2, 'lookalikes': [
+            {'ore': 'O', 'rocks': 2, 'scan': 1, 'diff': 1, 'same_spots': ['a'], 'zz_look': 1}]}]}]}}}
+        f = census_of('ores', 'ore', ore)
+        self.assertTrue(any('lookalikes[].zz_look' in x for x in f), f)
+        self.assertFalse(any('same_spots' in x or 'lookalikes[].rocks ' in x for x in f), f)
+        f = census_of('fps_weapons', 'gear', {'card': {'Item Type': 'Rifle', 'Zz New Line': 'x'},
+                                              'mods': {'zzModifier': 1}})
+        self.assertTrue(any('card.Zz New Line' in x for x in f) and any('mods.zzModifier' in x for x in f), f)
+        self.assertFalse(any('card.Item Type' in x for x in f), f)
+
+    def test_f1_star_does_not_step_into_a_list(self):
+        self.assertTrue(D.covers('a.*', 'a.b'))
+        self.assertFalse(D.covers('yields.*.bonus', 'yields.*[].bonus'))
+        self.assertTrue(D.covers('yields.*[].bonus', 'yields.*[].bonus'))
+
+    def test_f1_unread_keys_shown(self):
+        s = {'name': 'Slot', 'choose': 2, 'options': [{'name': 'A', 'amount': 1}, {'name': 'B', 'amount': 2}]}
+        rows = K.slot_rows(ctx({}), [s])
+        self.assertEqual(rows[0][1], '2 of 2 options')
+        self.assertEqual(K.look_words({'ore': 'O', 'rocks': 3, 'scan': 11700, 'diff': 45, 'same_spots': ['s1', 's2']}),
+                         'O, 3 rocks, 11,700 (+45), also at s1, s2')
+
+    def test_f2_each_row_shows_its_own_mark(self):
+        ref = {'yields': {'Aluminum': [{'bonus': -5, 'date': '2026-10-24', 'src': 'ref', 'source': 'uex'},
+                                       {'bonus': 3, 'date': '2026-12-01', 'src': 'seen', 'source': 'terminal'}]},
+               'src': 'ref', 'system': 'S'}
+        self.assertEqual(census_of('refineries', 'refinery', ref), [])
+        p = D.page('refineries', node('refineries', 'refinery', 'r1', ref), ctx({}))
+        t = next(b for b in p if b.get('cap') == 'Yield bonus by ore')
+        self.assertEqual(t['rows'], [['Aluminum', '-5', 'uex', '2026-10-24', 'ref'],
+                                     ['Aluminum', '3', 'terminal', '2026-12-01', 'seen']])
+        hides = D.parse('ores', 'ore')[3]
+        self.assertNotIn('found[].src', hides)
+        found = {'found': [{'name': 'P', 'src': 'game'}, {'name': 'Q', 'src': 'ref'}], 'src': 'game'}
+        t = next(b for b in D.page('ores', node('ores', 'ore', 'o', found), ctx({})) if b.get('cap') == 'Where it spawns')
+        self.assertEqual([r[-1] for r in t['rows']], ['game', 'ref'])
+        self.assertEqual(t['head'][-1], 'Mark')
+
+    def test_f3_a_missing_figure_is_a_question_mark(self):
+        w = K.effect_words({'label': 'X', 'ranges': [{'kind': 'linear', 'm0': 0.9}]})
+        self.assertEqual(w, 'X x0.9 to x? over quality ? to ?')
+        w = K.effect_words({'label': 'Y', 'ranges': [{'kind': 'additive', 'a0': 1, 'q0': 0, 'q1': 10}]})
+        self.assertEqual(w, 'Y 1 to ? added over quality 0 to 10')
+
+    def test_f5_blank_head_column_and_repeated_labels_fail(self):
+        D.DECL[('zz_t', 'k')] = ['head a |', 'table b[] | Rows | c:, d:D', 'stats S', 'group G', 'e | Same |',
+                                 'f | Same |']
+        try:
+            f = census_of('zz_t', 'k', {'a': 1, 'b': [{'c': 1, 'd': 2}], 'e': 1, 'f': 2})
+        finally:
+            del D.DECL[('zz_t', 'k')]
+        self.assertTrue(any('head a has no label' in x for x in f), f)
+        self.assertTrue(any('the column c of b[] has no label' in x for x in f), f)
+        self.assertTrue(any("f repeats the label 'Same'" in x for x in f), f)
+        for key in D.DECL:
+            self.assertEqual(D.label_faults(*key), [], key)
+
+    def test_f6_source_names_its_record_and_mark(self):
+        ship = {'src': 'user', 'ship_specs': {'src': {'record': 'EntityClassDefinition.ZZ_Ship', 'file': 'f'}}}
+        self.assertEqual(D.source_block(ship, 'raw'), {'b': 'source', 'record': 'EntityClassDefinition.ZZ_Ship',
+                                                       'mark': 'user'})
+        self.assertEqual(D.source_block({'src': 'ref'}, 'arc-l1'), {'b': 'source', 'record': 'arc-l1', 'mark': 'ref'})
+        self.assertEqual(D.source_block({'src': {'record': 'R.x', 'file': 'f'}}, 'raw'),
+                         {'b': 'source', 'record': 'R.x', 'mark': 'game'})
+        self.assertEqual(D.source_block({}, 'raw'), {'b': 'source', 'record': 'raw'})
+
+    def test_f7_tree_size_from_the_linked_record_and_type_column(self):
+        D.index_sizes({'ship_item:gun': node('ship_weapons', 'ship_item', 'gun', {'size': 3})})
+        data = {'ship_specs': {'loadout': [{'port': 'Nose', 'item': 'GUN', 'link': 'ship_item:gun', 'type': 'Weapon.Gun',
+                                            'under': [{'port': 'Mount', 'item': 'X', 'type': 'Misc'}, {}]}]}}
+        t = D.tree_loadout('ships', node('ships', 'ship', 's', data), ctx({'ship_item:gun': 'Gun'}))
+        self.assertEqual(t['head'], ['Port', 'Item', 'Size', 'Type'])
+        self.assertEqual(t['nodes'], [[0, 'Nose', [['l', 'ship_item:gun', 'Gun']], '3', 'Weapon.Gun'],
+                                      [1, 'Mount', 'X', None, 'Misc']])
+
+    def test_f8_labels_inferred_and_tiny_numbers(self):
+        g = [x for x in D.parse('reputation', 'org')[0] if x['b'] == 'stats'][0]['groups'][0]['items']
+        labels = [l for _p, l, _u in g]
+        self.assertEqual(len(labels), len(set(labels)))
+        self.assertIn('inferred', dict((p, l) for p, l, _u in g)['hostile_at.min'])
+        for v in (1e-12, -3e-11, 4.2e-10):
+            self.assertNotEqual(D.num(v).strip('-0.,'), '', v)
+        self.assertEqual(D.num(0.0004), '0.0004')
 
 
 if __name__ == '__main__':

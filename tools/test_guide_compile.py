@@ -29,7 +29,7 @@ FIX = TOOLS / 'scguide_fixture'
 CFIX = FIX / 'compile'
 # a small chunk limit for the tests that need several chunks: since stage C3 every detail carries its
 # `page` beside its data, and the fixture's largest record alone (contract:old_job_1) is about 1,800 bytes
-SMALL_CHUNK = 2400
+SMALL_CHUNK = 2600
 PUT = re.compile(r'SCG\.put\(("[^"]*"), JSON\.parse\((".*")\)\);\n\Z', re.S)
 
 

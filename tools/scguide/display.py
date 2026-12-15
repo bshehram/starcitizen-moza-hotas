@@ -194,7 +194,9 @@ def num(v):
     if v == int(v) and abs(v) < 1e15:
         return '{:,}'.format(int(v))
     a = abs(v)
-    p = 2 if a >= 1 else min(10, 2 - int(math.floor(math.log10(a))))
+    p = 2 if a >= 1 else 2 - int(math.floor(math.log10(a)))
+    if p > 10:                  # under 1e-9: three significant figures, never "0" (T899, review T897 F8)
+        return '{:.3g}'.format(v)
     return '{:,.{}f}'.format(v, p).rstrip('0').rstrip('.')
 
 
@@ -242,7 +244,7 @@ def parse(table, kind):
         word, _, rest = line.partition(' ')
         parts = [p.strip() for p in rest.split('|')]
         if word == 'head':
-            head.append((parts[0], parts[1]))
+            head.append((parts[0], parts[1] if len(parts) > 1 else ''))
             shown.append(parts[0])
         elif word == 'stats':
             blocks.append({'b': 'stats', 'cap': rest.strip() or 'Stats', 'groups': []})
@@ -251,14 +253,14 @@ def parse(table, kind):
                 blocks.append({'b': 'stats', 'cap': 'Stats', 'groups': []})
             blocks[-1]['groups'].append({'label': rest.strip(), 'items': []})
         elif word == 'text':
-            blocks.append({'b': 'text', 'path': parts[0], 'cap': parts[1]})
+            blocks.append({'b': 'text', 'path': parts[0], 'cap': parts[1] if len(parts) > 1 else ''})
             shown.append(parts[0])
         elif word == 'table':
             cols = []
-            for c in parts[2].split(','):
+            for c in (parts[2] if len(parts) > 2 else '').split(','):
                 bits = [b.strip() for b in c.split(':')]
-                cols.append((bits[0], bits[1], bits[2] if len(bits) > 2 else ''))
-            blocks.append({'b': 'table', 'path': parts[0], 'cap': parts[1], 'cols': cols})
+                cols.append((bits[0], bits[1] if len(bits) > 1 else '', bits[2] if len(bits) > 2 else ''))
+            blocks.append({'b': 'table', 'path': parts[0], 'cap': parts[1] if len(parts) > 1 else '', 'cols': cols})
             base = parts[0]
             for sub, _l, _u in cols:
                 if sub != '@key':
@@ -301,19 +303,58 @@ def paths_of(data, maps=()):
 
 
 def covers(pattern, path):
+    """Whether a declared pattern covers a census path. `*` matches one key (a map's key or any name), never a
+    step into a list (`x[]`): a table over `x.*` does not read `x.*[].y` (T899: the refinery yields table read
+    its rows' figures as absent while the census counted them shown)."""
     if pattern.endswith('.**'):
         stem = pattern[:-3]
         return path == stem or path.startswith(stem + '.') or path.startswith(stem + '[]')
     a, b = pattern.split('.'), path.split('.')
-    return len(a) == len(b) and all(x == '*' or x == y for x, y in zip(a, b))
+    return len(a) == len(b) and all(x == y or (x == '*' and not y.endswith('[]')) for x, y in zip(a, b))
 
 
 ALWAYS = ('name', 'kind', 'id')     # shown by the head (the name, the kind line) and the address
 
 
+def label_faults(table, kind):
+    """A declaration's labels (T899, review T897 F5 and F8): every head fact, figure, table column and caption has
+    one; no two figures of one group share one; no custom block names a whole subtree (`.**`), so a key a block
+    does not read is never counted shown (F1); a custom block is one CUSTOM knows."""
+    out = []
+    blocks, _s, _c, _h, head = parse(table, kind)
+    for path, label in head:
+        if not label:
+            out.append('head %s has no label' % path)
+    for blk in blocks:
+        if blk['b'] in ('stats', 'text', 'table') and not blk.get('cap'):
+            out.append('a %s block has no caption' % blk['b'])
+        for g in blk.get('groups', ()):
+            if not g['label']:
+                out.append('a group of %s has no label' % blk['cap'])
+            seen = set()
+            for path, label, _u in g['items']:
+                if not label:
+                    out.append('%s has no label' % path)
+                elif label in seen:
+                    out.append('%s repeats the label %r in its group' % (path, label))
+                seen.add(label)
+        for sub, label, _u in blk.get('cols', ()):
+            if not label:
+                out.append('the column %s of %s has no label' % (sub, blk['path']))
+        if blk['b'] == 'custom':
+            if blk['name'] not in CUSTOM:
+                out.append('the custom block %s is not defined' % blk['name'])
+            for p in CUSTOM_PATHS.get(blk['name'], ()):
+                if p.endswith('**'):
+                    out.append('the custom block %s claims the whole subtree %s; name the paths it reads'
+                               % (blk['name'], p))
+    return out
+
+
 def census(tables, nodes):
     """R-C8: the faults, each 'table kind: path ...'. Labels and reasons are checked too."""
     faults, seen = [], {}
+    index_sizes(nodes)          # the loadout tree's size column reads it (the compile calls census first)
     for n in nodes.values():
         if n.table in PENDING or n.table not in tables:
             continue
@@ -328,11 +369,7 @@ def census(tables, nodes):
             for p, why in sorted(hidden.items()):
                 if len(why.split()) < 5:
                     faults.append('%s %s: %s is hidden without a reason of five words or more' % (key + (p,)))
-            for blk in _b:
-                for g in blk.get('groups', ()):
-                    for path, label, _u in g['items']:
-                        if not label:
-                            faults.append('%s %s: %s has no label' % (key + (path,)))
+            faults.extend('%s %s: %s' % (key + (f,)) for f in label_faults(*key))
         if seen[key] is None:
             continue
         seen[key][1].update(paths_of(n.data, MAPS.get(key, ())))
@@ -461,8 +498,24 @@ def page(table, node, ctx, src_record=None):
     out += [{'b': 'links'}, {'b': 'yours'}, {'b': 'ref'}]
     if node.kind in NOT_IN_FILES:
         out.append({'b': 'note', 'cap': 'Not in the files', 'lines': [NOT_IN_FILES[node.kind]]})
-    src = data.get('src') if isinstance(data.get('src'), dict) else {}
-    out.append({'b': 'source', 'record': src.get('record') or src_record or node.raw})
+    out.append(source_block(data, src_record or node.raw))
+    return out
+
+
+def source_block(data, fallback):
+    """The `source` block (T899, review T897 F6): `record`, the game record the values were read from (a K table's
+    `src.record`, a merged ship's `ship_specs.src.record`), else the reused table's own key; and `mark`, where the
+    values come from: a reused table's `src` word (game, ref, seen, user) as the record states it, `game` for a K
+    table's record (read from the game's files), else absent (nothing states it)."""
+    src = data.get('src')
+    specs = data.get('ship_specs') if isinstance(data.get('ship_specs'), dict) else {}
+    spec_src = specs.get('src') if isinstance(specs.get('src'), dict) else {}
+    record = (src.get('record') if isinstance(src, dict) else None) or spec_src.get('record') or fallback
+    out = {'b': 'source', 'record': record}
+    if isinstance(src, str) and src:
+        out['mark'] = src
+    elif isinstance(src, dict) and src.get('record'):
+        out['mark'] = 'game'
     return out
 
 
@@ -475,24 +528,44 @@ def mission_title(s):
 
 
 # ------------------------------------------------------------------------------------------- custom
+SIZES = {}      # {kind:id: size} of every record that states one; census() fills it (T899, the ruling on F7)
+
+
+def index_sizes(nodes):
+    SIZES.clear()
+    for a, n in nodes.items():
+        v = (n.data or {}).get('size') if isinstance(n.data, dict) else None
+        if isinstance(v, (int, float, str)) and not isinstance(v, bool) and v != '':
+            SIZES[a] = v
+
+
+LOADOUT_DEPTH = 4       # the tree's depths 0 to 3 (DATA.md section 6); a deeper key is not declared
+
+
 def tree_loadout(table, node, ctx):
+    """The stock loadout as a tree: [depth, port, item (a link when the node links a record), size, type]. The size
+    is the linked record's own `size` where it states one, else null (drawn "?"); a node with none of port, item, link and type
+    is not drawn. `head` names the four columns."""
     lo = value_at(node.data, 'ship_specs.loadout')
     nodes = []
 
     def walk(items, depth):
         for it in items if isinstance(items, list) else []:
-            if not isinstance(it, dict):
+            if not isinstance(it, dict) or all(it.get(k) is None for k in ('port', 'item', 'link', 'type')):
                 continue
             link = it.get('link')
             cell = link_cell(link, ctx.name) if link else fmt(it.get('item'))
-            nodes.append([min(depth, 3), fmt(it.get('port')), cell, None])
+            size = SIZES.get(link) if isinstance(link, str) and link in ctx.name else None
+            nodes.append([min(depth, 3), fmt(it.get('port')), cell, fmt(size), fmt(it.get('type'))])
             walk(it.get('under'), depth + 1)
     walk(lo, 0)
-    return {'b': 'tree', 'cap': 'Stock loadout', 'nodes': nodes} if nodes else None
+    return {'b': 'tree', 'cap': 'Stock loadout', 'head': ['Port', 'Item', 'Size', 'Type'],
+            'nodes': nodes} if nodes else None
 
 
 CUSTOM['loadout'] = tree_loadout
-CUSTOM_PATHS['loadout'] = ('ship_specs.loadout.**',)
+CUSTOM_PATHS['loadout'] = tuple('ship_specs.loadout[]%s.%s' % ('.under[]' * d, k) for d in range(LOADOUT_DEPTH)
+                                for k in ('port', 'item', 'link', 'type'))
 
 
 def scale_ranks(table, node, ctx):
@@ -638,14 +711,37 @@ def facet_labels(tables, nodes, name):
 # ===================================================================================== declarations
 # Units are the ones `_meta.fields` gives (a K table) or none (a reused dashboard table states none per key).
 K_COMMON = '''
-consume links.**
 consume src.record
 hide guid | the record's GUID, which only the patch diff matches by
 hide src.file | the record's file in the game's database, a build detail
 '''
+# A reused table's `src` is the record's mark (game, ref, seen, user): the source block shows it (`mark`).
 REUSED_COMMON = '''
-hide src | the reused table's mark of where its values come from, the same on every record
+consume src
 '''
+
+
+def refinery_yields(table, node, ctx):
+    """A refinery's yield bonus by ore: `yields` maps an ore to its rows, each a bonus with its source, day and the
+    row's own mark (ref or seen; T899, review T897 F2)."""
+    rows = []
+    m = value_at(node.data, 'yields')
+    for ore, rs in sorted(m.items()) if isinstance(m, dict) else []:
+        for r in rs if isinstance(rs, list) else []:
+            if isinstance(r, dict):
+                rows.append([fmt(ore), fmt(r.get('bonus')), fmt(r.get('source')), fmt(r.get('date')), fmt(r.get('src'))])
+    rows = [r for r in rows if any(c is not None for c in r[1:])]
+    if not rows:
+        return None
+    out = {'b': 'table', 'cap': 'Yield bonus by ore', 'head': ['Ore', 'Bonus (%)', 'Source', 'Day', 'Mark'],
+           'align': ['l', 'r', 'l', 'l', 'l'], 'rows': rows}
+    if len(rows) > FOLD:
+        out['fold'] = FOLD
+    return out
+
+
+CUSTOM['refinery_yields'] = refinery_yields
+CUSTOM_PATHS['refinery_yields'] = ('yields.*[].bonus', 'yields.*[].source', 'yields.*[].date', 'yields.*[].src')
 
 decl('resources', 'resource', REUSED_COMMON + '''
 head refined | Refines into
@@ -687,8 +783,7 @@ text detail | In the game's words
 
 decl('refineries', 'refinery', REUSED_COMMON + '''
 head system | System
-table yields.* | Yield bonus by ore | @key:Ore, bonus:Bonus:%, source:Source, date:Day
-hide yields.*[].src | the mark ref on every yield row, shown by the Source and Day columns
+custom refinery_yields
 hide place | the station's place, linked by the compile and shown in the links block
 ''', maps=('yields',))
 
@@ -739,10 +834,10 @@ decl('reputation', 'org', K_COMMON + '''
 text lore.description | About
 stats Standing
 group Thresholds
-hostile_at.name | Hostile at |
-hostile_at.min | Hostile at or below | reputation points
-allied_at.name | Allied from |
-allied_at.min | Allied from | reputation points
+hostile_at.name | Hostile rank |
+hostile_at.min | Hostile rank starts at (hostile at or below it: inferred) | reputation points
+allied_at.name | Allied rank |
+allied_at.min | Allied rank starts at | reputation points
 group In the game
 lawful | Lawful |
 npc | NPC organization |

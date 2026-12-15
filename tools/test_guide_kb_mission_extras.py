@@ -121,9 +121,21 @@ class Records(Base):
                     {'org': 'org:fxrep_testers', 'ladder': 'ladder:fxscope_testing', 'rank': 'fxstanding_expert', 'cmp': '<='},
                     {'token': ')'}],
             'wanted': {'min': 0.0, 'max': 2.0}, 'missions': ['contract:fx_run_plain']})
-        self.assertEqual((c['lawful'], c['once'], c['difficulty']), (True, True, -1))
+        self.assertEqual((c['lawful'], c['once']), (True, True))
+        self.assertNotIn('difficulty', c)     # -1 in the files: none set (T899, review T897 F4)
         self.assertEqual(c['module'], 'Libs/Subsumption/Missions/Fx/Fx_Run.xml')
         self.assertEqual(c['guid'], self.rec('Fx_Run_Full')['guid'])
+
+    def test_difficulty_minus_one_is_absent_and_a_set_one_kept(self):
+        """T899 (review T897 F4): -1 is the files' word for none set; it is left out, never written as -1."""
+        fix = json.loads(json.dumps(self.fix))
+        full = next(r for r in fix['records'] if r['name'].split('.', 1)[1] == 'Fx_Run_Full')
+        self.assertEqual(full['data']['missionDifficulty'] if 'data' in full else full['missionDifficulty'], -1)
+        recs = self.table(fix)['records']
+        self.assertNotIn('difficulty', recs['fx_run_full'])
+        self.assertFalse([k for k, v in recs.items() if v.get('difficulty') == -1])
+        (full['data'] if 'data' in full else full)['missionDifficulty'] = 3
+        self.assertEqual(self.table(fix)['records']['fx_run_full']['difficulty'], 3)
 
     def test_results_without_the_enum_are_numbered(self):
         fix = copy.deepcopy(self.fix)

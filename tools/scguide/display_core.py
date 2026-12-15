@@ -121,15 +121,24 @@ def effect_words(e):
     if not ranges:
         return '%s: no effect' % label
     parts = []
-    for r in ranges:
-        q = 'over quality %s to %s' % (num(r.get('q0', 0)), num(r.get('q1', 0)))
+    for r in ranges if isinstance(ranges, list) else []:
+        if not isinstance(r, dict):
+            continue
+        q = 'over quality %s to %s' % (fig(r.get('q0')), fig(r.get('q1')))
         if r.get('kind') == 'additive':
-            parts.append('%s %+d to %+d %s' % (label, r.get('a0') or 0, r.get('a1') or 0, q)
-                         if all(isinstance(r.get(k), int) for k in ('a0', 'a1')) else '%s %s to %s added %s'
-                         % (label, fmt(r.get('a0')), fmt(r.get('a1')), q))
+            parts.append('%s %+d to %+d %s' % (label, r['a0'], r['a1'], q)
+                         if all(isinstance(r.get(k), int) and not isinstance(r.get(k), bool) for k in ('a0', 'a1'))
+                         else '%s %s to %s added %s' % (label, fig(r.get('a0')), fig(r.get('a1')), q))
         else:
-            parts.append('%s x%s to x%s %s' % (label, fmt(r.get('m0')), fmt(r.get('m1')), q))
-    return '; '.join(parts)
+            parts.append('%s x%s to x%s %s' % (label, fig(r.get('m0')), fig(r.get('m1')), q))
+    return '; '.join(parts) or '%s: no effect' % label
+
+
+def fig(v):
+    """A figure inside words: the number as fmt gives it, '?' when the record does not state it (R-A12, R-K5;
+    T899, review T897 F3: a missing q0 printed 'quality 0', a missing m0 'xNone')."""
+    s = fmt(v)
+    return '?' if s is None else s
 
 
 def option_addr(ctx, o):
@@ -152,16 +161,24 @@ def slot_rows(ctx, slots):
                 amount += ' ' + ('pieces' if o['unit'] == 'count' else o['unit'])
             oeff = '; '.join(effect_words(e) for e in o.get('effects') or [] if isinstance(e, dict))
             mult = ('x%s amount' % fmt(o['multiplier'])) if o.get('multiplier') is not None else None
-            rows.append([fmt(s.get('name') or s.get('slot')) if i == 0 else None,
+            uses = None
+            if i == 0 and isinstance(s.get('choose'), int) and not isinstance(s.get('choose'), bool):
+                n = len([x for x in opts if x])
+                uses = '%s of %s option%s' % (num(s['choose']), num(n), '' if n == 1 else 's')
+            rows.append([fmt(s.get('name') or s.get('slot')) if i == 0 else None, uses,
                          cell(ctx, option_addr(ctx, o), o.get('name') or o.get('resource')) if o else None,
                          amount, fmt(o.get('min_quality')),
                          '; '.join(x for x in (effects if i == 0 else None, oeff or None, mult) if x) or None])
     return rows
 
 
-@custom('bp_recipe', ['tiers[].craft_s', 'tiers[].choose', 'tiers[].slots[].**',
-                      'tiers[].optional[].**', 'tiers[].optional', 'tiers[].results', 'tiers[].research.**',
-                      'tiers[].research', 'tiers'])
+# The keys of a recipe slot that slot_rows reads (T899, review T897 F1: no `.**`); `options[].entity` is hidden.
+SLOT_KEYS = ('name', 'slot', 'choose', 'effects', 'effects[].label', 'effects[].stat', 'effects[].ranges', 'effects[].ranges[].kind', 'effects[].ranges[].q0', 'effects[].ranges[].q1', 'effects[].ranges[].m0', 'effects[].ranges[].m1', 'effects[].ranges[].a0', 'effects[].ranges[].a1', 'options[].amount', 'options[].unit', 'options[].kind', 'options[].ore', 'options[].resource', 'options[].name', 'options[].min_quality', 'options[].multiplier', 'options[].effects', 'options[].effects[].label', 'options[].effects[].stat', 'options[].effects[].ranges', 'options[].effects[].ranges[].kind', 'options[].effects[].ranges[].q0', 'options[].effects[].ranges[].q1', 'options[].effects[].ranges[].m0', 'options[].effects[].ranges[].m1', 'options[].effects[].ranges[].a0', 'options[].effects[].ranges[].a1')
+
+
+@custom('bp_recipe', ['tiers[].craft_s', 'tiers[].choose', 'tiers[].optional', 'tiers[].results', 'tiers[].research',
+                      'tiers[].research.costs', 'tiers[].research.unlock', 'tiers']
+        + ['tiers[].%s[].%s' % (part, k) for part in ('slots', 'optional') for k in SLOT_KEYS])
 def bp_recipe(table, node, ctx):
     """Per tier: a stats block (craft time, slots filled; research and output where stored) and the slots as a table
     (slot, what it takes as a link, amount with its unit, lowest quality, quality effects)."""
@@ -182,9 +199,9 @@ def bp_recipe(table, node, ctx):
                                      ('Output stored', fmt(t.get('results')) if t.get('results') else None, '')])])
         if b:
             out.append(b)
-        head = ['Slot', 'Takes', 'Amount', 'Lowest quality', 'Quality effects']
+        head = ['Slot', 'Uses', 'Takes', 'Amount', 'Lowest quality', 'Quality effects']
         for cap, sl in (('Recipe' + tag, slots), ('Optional parts' + tag, t.get('optional'))):
-            tb = table_block(cap, head, slot_rows(ctx, sl), ['l', 'l', 'r', 'r', 'l'])
+            tb = table_block(cap, head, slot_rows(ctx, sl), ['l', 'l', 'l', 'r', 'r', 'l'])
             if tb:
                 out.append(tb)
     return out or None
@@ -235,6 +252,7 @@ consume item.entity
 consume category
 hide item.name_src | where the item's name came from, game on every named record
 hide tiers[].composition | the recipe's composition mode (Include, Exclude), its meaning not settled
+hide tiers[].slots[].options[].entity | the item record an item option names, a build detail; Takes shows its name
 hide item.manufacturer.code | the maker's code, whose name beside it is shown as Maker
 hide item.manufacturer | an empty maker on the items that name none, nothing to show
 ''', maps=('item.header',))
@@ -354,7 +372,7 @@ consume title
 consume kind
 hide generator | the mission generator's record name, a build detail
 hide template | the contract template's record name, a build detail
-hide src | the reused table's mark of where its values come from, the same on every record
+consume src
 ''')
 
 SET_GROUPS = [
@@ -415,15 +433,30 @@ hide places_extra.place | the place's key in the star map table, which the id re
 hide places_extra.starmap | the star map record ids of the place, a build detail
 hide places_extra.jurisdiction | the jurisdiction's address, a link the links block shows
 hide codes | the codes the game's log prints for this place, a log-reading detail
-hide src | the reused table's mark of where its values come from, the same on every record
+consume src
 ''')
 
 
 # ------------------------------------------------------------------------------------------------ ores
+def look_words(x):
+    """A look-alike reading: 'Torite, 3 rocks, 11,700 (+45), also at arc-l1-field' (the spots both ores spawn at,
+    when there are any; T899, review T897 F1)."""
+    diff = ('%+d' % x['diff']) if isinstance(x.get('diff'), int) and not isinstance(x.get('diff'), bool) else fig(x.get('diff'))
+    s = '%s, %s rock%s, %s (%s)' % (fig(x.get('ore')), fig(x.get('rocks')), '' if x.get('rocks') == 1 else 's',
+                                    fig(x.get('scan')), diff)
+    spots = fmt(x.get('same_spots'))
+    return s + (', also at ' + spots if spots else '')
+
+
+LOOK_KEYS = ('ore', 'rocks', 'scan', 'diff', 'same_spots')
+
+
 @custom('ore_rocks', ['rocks.*.mode', 'rocks.*.setting', 'rocks.*.tier', 'rocks.*.signature',
                       'rocks.*.composition[].ore', 'rocks.*.composition[].min', 'rocks.*.composition[].max',
-                      'rocks.*.composition[].chance', 'rocks.*.composition[].quality_scale',
-                      'rocks.*.clusters[].sizes[].**', 'rocks.*.clusters[].alone.**', 'rocks.*.clusters'])
+                      'rocks.*.composition[].chance', 'rocks.*.composition[].quality_scale', 'rocks.*.clusters']
+        + ['rocks.*.clusters[].sizes[].%s' % k for k in ('rocks', 'rocks_min', 'rocks_max', 'scan', 'chance', 'lookalikes')]
+        + ['rocks.*.clusters[].alone.%s' % k for k in ('scan', 'chance', 'lookalikes')]
+        + ['rocks.*.clusters[].%s.lookalikes[].%s' % (p, k) for p in ('sizes[]', 'alone') for k in LOOK_KEYS])
 def ore_rocks(table, node, ctx):
     """Its rocks (mode, setting, scan value of one rock, what a rock holds), then each cluster size with its
     scan reading and the look-alikes within 1 % (the ores table's rule)."""
@@ -449,13 +482,12 @@ def ore_rocks(table, node, ctx):
                 if not isinstance(s, dict):
                     continue
                 n = fmt(s.get('rocks')) if s.get('rocks') is not None else rng([s.get('rocks_min'), s.get('rocks_max')])
-                look = ', '.join('%s %s (%s)' % (x.get('ore'), num(x['scan']) if isinstance(x.get('scan'), (int, float)) else '?',
-                                                 ('%+d' % x['diff']) if isinstance(x.get('diff'), int) else fmt(x.get('diff')))
-                                 for x in s.get('lookalikes') or [] if isinstance(x, dict)) or None
+                look = '; '.join(look_words(x) for x in s.get('lookalikes') or [] if isinstance(x, dict)) or None
                 crows.append([fmt(key), n, fmt(s.get('scan')), fmt(s.get('chance')), look])
     out = [b for b in (table_block('Rocks', ['Rock', 'Mined by', 'Setting', 'Tier', 'Scan value of one rock', 'Holds'],
                                    rows, ['l', 'l', 'l', 'l', 'r', 'l']),
-                       table_block('Scan readings', ['Rock', 'Rocks', 'Scan reading', 'Chance', 'Look-alikes (scan, difference)'],
+                       table_block('Scan readings', ['Rock', 'Rocks', 'Scan reading', 'Chance',
+                                                    'Look-alikes (rocks, scan, difference, spots shared)'],
                                    crows, ['l', 'r', 'r', 'r', 'l'])) if b]
     return out or None
 
@@ -465,7 +497,7 @@ head tier | Tier
 head modes | Mined by
 head refined | Refines into
 head resource | Resource
-table found[] | Where it spawns | name:Place, mode:Mined by, setting:Setting, share:Share of the spawns, inside:Inside, slots:Slot configs, on_starmap:On the star map
+table found[] | Where it spawns | name:Place, mode:Mined by, setting:Setting, share:Share of the spawns, inside:Inside, slots:Slot configs, on_starmap:On the star map, src:Mark
 custom ore_rocks
 stats Quality
 group Distribution
@@ -490,7 +522,6 @@ consume found
 consume traces
 hide found[].spot | the spot's key in the ores table, whose places the compile links
 hide found[].rock | the rock record of the spawn, listed by name under Rocks
-hide found[].src | the mark game on every spawn row, where its values come from
 hide traces[].rock | the rock record holding the trace, a build detail
 hide quality.values | the figures a lot snaps to, the Snaps to column of the bands
 hide quality.distribution.record | the quality distribution's record name, a build detail
@@ -499,7 +530,7 @@ hide quality.resource | the resource record behind the ore's quality, a build de
 hide quality.src | the mark game on the quality figures, where they come from
 hide rocks.*.clusters[].clustering | the cluster preset's clustering figure, a spawn tuning detail
 hide rocks.*.clusters[].preset | the cluster preset's record name, a build detail
-hide src | the reused table's mark of where its values come from, the same on every record
+consume src
 ''', maps=('rocks',))
 
 
@@ -573,6 +604,9 @@ custom ship_cargo_grids
 custom loadout
 consume kind
 consume ship_specs.src.record
+''' + ''.join('hide ship_specs.loadout[]%s | an empty entry of the stock loadout, with no port and no item\n'
+              'hide ship_specs.loadout[]%s.left_out | why the item is no record of the guide, '
+              'its name shown unlinked\n' % (('.under[]' * d,) * 2) for d in range(2)) + '''
 hide maker_code | the maker's code, whose name is shown as Maker
 hide ship_specs.maker | the maker's code from the specs, whose name is shown as Maker
 hide ship_specs.name | the name from the specs, the same as the page's name
@@ -588,7 +622,7 @@ hide ship_specs.flight.scm | the speed keys' short spelling the compile test fix
 hide ship_specs.flight.max | the speed keys' short spelling the compile test fixture uses
 hide operator_modes | the pilot seat's operator mode record name, a build detail
 hide pilot_seat | the seat item the operator modes were read from, a build detail
-hide src | the reused table's mark of where its values come from, the same on every record
+consume src
 ''', maps=('cargo_grids', 'ship_specs.thrusters'))
 
 

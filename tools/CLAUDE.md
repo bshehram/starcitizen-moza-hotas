@@ -995,6 +995,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   display's `CUSTOM`; `display.PENDING` is empty, and the R-C8 census passes on the real 4.10.3 tables (82 MB of app
   data). A heading's noun is `display.noun_of` (a contracts contract is a Contract). Tests: `test_guide_display_core.py`
   (14), `test_guide_display_items.py` (13; `RealTables` reads `GUIDE_REAL_GAME` or `guide/data/game/live`, else skips).
+- **Since review T897's fix round (T899):** no custom block claims a subtree (`.**`): `display.label_faults` makes
+  one a census fault, as it does a blank label or caption and a label repeated in a group; `*` in a path never
+  matches a list step. The generic item blocks' keys are listed in `display_items.py` (`*_KEYS`), so a key a patch
+  adds fails the build until it is listed. A loadout tree node is `[depth, port, item, size, type]` with a head
+  (size from the linked record); the source block carries a `mark` (game, ref, seen or user). `test_guide_display_core.py`
+  24 (10 in `FixRoundT899`); `test_guide_compile.py`'s small chunk limit is 2,600.
 - **`scguide/changes_app.py`: the Changes files** (stage C3 part B, T889, 2026-12-15; R-C9). The compile calls
   `files(data_dir, channel, index) -> ({file: bytes}, manifest entry or None)`: the newest diff that ends in the
   channel (live: `diff.latest_live`; ptu: the newest live-to-ptu folder) made into `changes.js` (from, to,

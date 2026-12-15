@@ -7,7 +7,7 @@ tables. display.py imports this module at its end.
 Two custom blocks are made here, both tables of field and value:
   card <path>   the Key: value lines the game prints on an item's card (`card.*`, `header.*`, `chip.*`): the key
                 as the game spells it, the value as it gives it, in the record's order
-  mods          a personal weapon attachment's modifiers (`mods.**`, nested): each leaf named by its path in
+  mods          a personal weapon attachment's modifiers (`mods`, nested): each leaf named by its path in
                 words ("Recoil · aim recoil · decay multiplier"), the figure as the record gives it
 Units are the ones `_meta.fields` gives; a figure whose unit the record does not state has none.
 """
@@ -62,7 +62,7 @@ def card_block(name, path, cap):
             return None
         return field_table(cap, ('Field', 'Value'), [[str(k), D.fmt(v)] for k, v in leaves(m)])
     D.CUSTOM[name] = make
-    D.CUSTOM_PATHS[name] = (path + '.**',)
+    D.CUSTOM_PATHS[name] = KEYS_OF[path]
 
 
 def mods_block(table, node, ctx):
@@ -74,7 +74,8 @@ def mods_block(table, node, ctx):
 
 def modes_block(table, node, ctx):
     """A tool's fire actions (`modes[]`): one table per action, captioned by its name and kind (and the action it
-    runs inside), its raw figures (`figures.**`) each named by its path in words, as the record gives them."""
+    runs inside), its raw figures (`figures`, the keys of MODES_KEYS) each named by its path in words, as the record
+    gives them."""
     out = []
     for m in D.value_at(node.data, 'modes') if isinstance(D.value_at(node.data, 'modes'), list) else []:
         if not isinstance(m, dict):
@@ -93,7 +94,6 @@ def modes_block(table, node, ctx):
 
 
 D.CUSTOM['items_modes'] = modes_block
-D.CUSTOM_PATHS['items_modes'] = ('modes[].name', 'modes[].kind', 'modes[].part_of', 'modes[].figures.**')
 
 def port_block(name, path, cap):
     """Register the custom block `name`: the map port -> item id at `path` as a table of port and part, the part a
@@ -124,13 +124,380 @@ def set_block(table, node, ctx):
 D.CUSTOM['items_set'] = set_block
 D.CUSTOM_PATHS['items_set'] = ()
 
+# The leaf keys each generic block reads, one per line, as the 4.10.3 tables and the compile fixture hold them
+# (T899, review T897 F1: no `.**`, so a key a patch adds fails the build by name until it is listed here; these
+# blocks then show it, named by its key as the game spells it). A key holding a list of records is never one.
+def keys(base, text):
+    return tuple('%s.%s' % (base, k) for k in text.strip('\n').split('\n') if k)
+
+
+CARD_KEYS = keys('card', """
+Additional Burst Shots
+Aim Recoil
+Aim Time
+Ammo Consumption
+Attachment Point
+Attachments
+Audible Range
+Battery Size
+Canister Size
+Capacity
+Charge Time
+Class
+Cluster Modifier
+Damage
+Effect
+Effective Range
+Effects
+Fire Rate
+Full Range
+HEI
+Heat
+Horizontal Aim Recoil
+Instability
+Item Type
+Laser Instability
+Magazine Size
+Magnification
+Manufacturer
+Max. Effective
+NDR
+Optimal Charge Window Rate
+Optimal Charge Window Size
+Parallax
+Pellets
+Projectile Speed
+Rate Of Fire
+Rate of Fire
+Recoil Smoothness
+Recoil Stability
+Recoil Time
+Resistance
+Size
+Spread
+Spread Max
+Spread Min
+Spread Per Shot
+Type
+Vertical Aim Recoil
+Visual Recoil
+Warning
+Zoom
+""")
+
+HEADER_KEYS = keys('header', """
+Backpack Compatibility
+Backpacks
+Carrying Capacity
+Core Compatability
+Core Compatibility
+Damage Reduction
+Item Type
+Radiation Protection
+Radiation Scrub Rate
+Temp. Rating
+""")
+
+CHIP_KEYS = keys('chip', """
+Duration
+ErrorChance
+""")
+
+MODS_KEYS = keys('mods', """
+aimModifier.secondZoomScale
+aimModifier.zoomScale
+aimModifier.zoomTimeScale
+ammoCostMultiplier
+burstShots
+chargeTimeMultiplier
+clusterFactor
+damageMultiplier
+fireRateMultiplier
+heatGenerationMultiplier
+laserInstability
+optimalChargeWindowRate
+optimalChargeWindowSize
+pellets
+projectileSpeedMultiplier
+recoilModifier.aimRecoilModifier.curveRecoil.maxLimitsModifier.x
+recoilModifier.aimRecoilModifier.curveRecoil.maxLimitsModifier.y
+recoilModifier.aimRecoilModifier.curveRecoil.minLimitsModifier.x
+recoilModifier.aimRecoilModifier.curveRecoil.minLimitsModifier.y
+recoilModifier.aimRecoilModifier.curveRecoil.noiseCurvesModifier.pitchNoiseMaxValueModifier
+recoilModifier.aimRecoilModifier.curveRecoil.noiseCurvesModifier.rollNoiseMaxValueModifier
+recoilModifier.aimRecoilModifier.curveRecoil.noiseCurvesModifier.yawNoiseMaxValueModifier
+recoilModifier.aimRecoilModifier.curveRecoil.pitchMaxDegreesModifier
+recoilModifier.aimRecoilModifier.curveRecoil.rollMaxDegreesModifier
+recoilModifier.aimRecoilModifier.curveRecoil.yawMaxDegreesModifier
+recoilModifier.aimRecoilModifier.decayMultiplier
+recoilModifier.aimRecoilModifier.endDecayMultiplier
+recoilModifier.aimRecoilModifier.maxMultiplier.x
+recoilModifier.aimRecoilModifier.maxMultiplier.y
+recoilModifier.aimRecoilModifier.randomPitchMultiplier
+recoilModifier.aimRecoilModifier.randomYawMultiplier
+recoilModifier.aimRecoilModifier.shotKickFirstMultiplier.x
+recoilModifier.aimRecoilModifier.shotKickFirstMultiplier.y
+recoilModifier.aimRecoilModifier.shotKickMultiplier.x
+recoilModifier.aimRecoilModifier.shotKickMultiplier.y
+recoilModifier.angleRecoilStrengthMultiplier
+recoilModifier.animatedRecoilMultiplier
+recoilModifier.curveRecoil.positionModifiers.maxLimitsModifier.x
+recoilModifier.curveRecoil.positionModifiers.maxLimitsModifier.z
+recoilModifier.curveRecoil.positionModifiers.minLimitsModifier.x
+recoilModifier.curveRecoil.positionModifiers.minLimitsModifier.z
+recoilModifier.curveRecoil.positionModifiers.noiseModifier.xNoiseModifier
+recoilModifier.curveRecoil.positionModifiers.noiseModifier.yNoiseModifier
+recoilModifier.curveRecoil.positionModifiers.noiseModifier.zNoiseModifier
+recoilModifier.curveRecoil.positionModifiers.xMaxValueModifier
+recoilModifier.curveRecoil.positionModifiers.yMaxValueModifier
+recoilModifier.curveRecoil.positionModifiers.zMaxValueModifier
+recoilModifier.curveRecoil.recoilTimeModifier
+recoilModifier.curveRecoil.rotationModifiers.noiseModifier.xNoiseModifier
+recoilModifier.curveRecoil.rotationModifiers.noiseModifier.yNoiseModifier
+recoilModifier.curveRecoil.rotationModifiers.noiseModifier.zNoiseModifier
+recoilModifier.curveRecoil.rotationModifiers.xMaxValueModifier
+recoilModifier.curveRecoil.rotationModifiers.yMaxValueModifier
+recoilModifier.curveRecoil.rotationModifiers.zMaxValueModifier
+recoilModifier.curveRecoilHead.positionModifier.noiseModifier.x
+recoilModifier.curveRecoilHead.positionModifier.noiseModifier.y
+recoilModifier.curveRecoilHead.positionModifier.noiseModifier.z
+recoilModifier.curveRecoilHead.positionModifier.offsetModifier.x
+recoilModifier.curveRecoilHead.positionModifier.offsetModifier.y
+recoilModifier.curveRecoilHead.positionModifier.offsetModifier.z
+recoilModifier.curveRecoilHead.rotationModifier.noiseModifier.x
+recoilModifier.curveRecoilHead.rotationModifier.noiseModifier.y
+recoilModifier.curveRecoilHead.rotationModifier.noiseModifier.z
+recoilModifier.curveRecoilHead.rotationModifier.offsetModifier.x
+recoilModifier.curveRecoilHead.rotationModifier.offsetModifier.y
+recoilModifier.curveRecoilHead.rotationModifier.offsetModifier.z
+recoilModifier.decayMultiplier
+recoilModifier.endDecayMultiplier
+recoilModifier.fireRecoilStrengthFirstMultiplier
+recoilModifier.fireRecoilStrengthMultiplier
+recoilModifier.fireRecoilTimeMultiplier
+recoilModifier.frontalOscillationDecayMultiplier
+recoilModifier.frontalOscillationRandomnessMultiplier
+recoilModifier.frontalOscillationRotationMultiplier
+recoilModifier.frontalOscillationStrengthMultiplier
+recoilModifier.headRotationMultiplier.x
+recoilModifier.headRotationMultiplier.y
+recoilModifier.headRotationMultiplier.z
+recoilModifier.randomnessBackPushMultiplier
+recoilModifier.randomnessMultiplier
+resistance
+salvageModifier.extractionEfficiency
+soundRadiusMultiplier
+spreadModifier.additiveModifier
+spreadModifier.attackMultiplier
+spreadModifier.decayMultiplier
+spreadModifier.firstAttackMultiplier
+spreadModifier.maxMultiplier
+spreadModifier.minMultiplier
+""")
+
+MODES_KEYS = keys('modes[].figures', """
+additionalForceDuringZeroGHandholding
+aimFireDetectionRadius
+aimFireDetectionTemperature
+aimPointThicknessDamageThreshold
+ammoPerMSCU
+ammoPerSecond
+attachDetachParams.aimRigDistance
+attachDetachParams.attachHoloDefaultRange
+attachDetachParams.attachHoloRangeModifier
+attachDetachParams.boxBufferZoneMultiplier
+attachDetachParams.boxBufferZoneRayCastLength
+attachDetachParams.detachAccelerationPopAmount
+attachDetachParams.detachAimRange
+attachDetachParams.holoPreviewScrollValue
+attachDetachParams.itemPortDetachForceModifier
+attachDetachParams.maxThrowForce
+attachDetachParams.minThrowForce
+attachDetachParams.noTetherBreakingDistanceMultiplier
+attachDetachParams.releaseDistanceCargoAttachment
+attachDetachParams.releaseDistancePlacement
+attachDetachParams.throwChargeTime
+attachDetachParams.visionFieldMultiplier
+audioLoopTimeBetweenFirstShots
+autoDosageTargetBDLModifier
+batteryDrainPerSec
+beamStrengthValueParams.inactive
+beamStrengthValueParams.stable
+beamStrengthValues.beamEffectBlendCoeff
+beamStrengthValues.beamEffectBlendRange
+beamStrengthValues.breaking
+beamStrengthValues.impactControllingTarget
+beamStrengthValues.impactGrapple
+beamStrengthValues.impactInvalidTarget
+beamStrengthValues.impactSizeScale
+beamStrengthValues.noTarget
+beamStrengthValues.stable
+beamStrengthValues.unstable
+chargeDownTime
+chargeUpTime
+coneAngle
+damageMapValues.damageMapMultiplier
+damageMapValues.visualHitRadius
+damagePerSecond.DamageBiochemical
+damagePerSecond.DamageDistortion
+damagePerSecond.DamageEnergy
+damagePerSecond.DamagePhysical
+damagePerSecond.DamageStun
+damagePerSecond.DamageThermal
+damageThreshold
+endDamageScales.w
+endDamageScales.x
+endDamageScales.y
+endDamageScales.z
+extinguishStrength
+extinguishStrengthFalloffDistance
+extinguishingRange
+fireDetectionIntervalTime
+fireDetectionRange
+fireRate
+fullDamageRange
+fullStrengthDistance
+glowParams.idleGlow
+glowParams.inactiveGlow
+glowParams.stableGlow
+glowParams.unstableGlow
+grappleParams.coastSpeed
+grappleParams.lookOrientationInfluenceFactor
+grappleParams.maxSpeed
+grappleParams.negativeAccelerationLimit
+grappleParams.positiveAccelerationLimit
+healingBreakTime
+healthToAmmoRatio
+heatCostPerSecond
+heatPerSecond
+heatPerShot
+hitRadius
+impactEffect.distanceFromImpactPoint
+inputParams.distanceAccelerationFactor
+inputParams.distanceAccelerationTimePeriod
+inputParams.distanceChangePerAction
+launchParams.ammoCost
+launchParams.damageMultiplier
+launchParams.heatCost
+launchParams.pelletCount
+launchParams.soundRadius
+mSCUPerSec
+materialEfficiency
+materialGatheringGracePeriod
+maxAimRadius
+maxAngle
+maxDamageMapRepairRate
+maxDistance
+maxDoseForAutoAdjustment
+maxEnergyDraw
+maxForce
+maxHealthRepairRate
+maxPlayerLookRotationScale
+maxRadius
+maxRangeExtinguishStrength
+maxRepairRatio.w
+maxRepairRatio.x
+maxRepairRatio.y
+maxRepairRatio.z
+maxSensorDistance
+maxVehicleDamageRatio
+maxVolume
+minDistance
+minEnergyDraw
+minForce
+minRadius
+minRepairRatio.w
+minRepairRatio.x
+minRepairRatio.y
+minRepairRatio.z
+movementParams.accelerationFactor
+movementParams.enterPushPullThreshold
+movementParams.exitPushPullThreshold
+movementParams.maxAcceleration
+movementParams.maxSpeed
+movementParams.minAcceleration
+movementParams.minSpeed
+movementParams.rotationSingleAxisDeadzone
+multitractorParams.beamAlignmentSlopeCoefficient
+multitractorParams.enterLeadForceThresholdModifier
+multitractorParams.followBeamDeadzoneAlignment
+multitractorParams.followBeamDeadzoneBlendStart
+multitractorParams.followBeamDeadzoneEnd
+multitractorParams.followBeamDeadzoneMisalignment
+multitractorParams.leadBeamDeadzoneBlendStart
+multitractorParams.leadBeamDeadzoneEnd
+overloadDuration
+primeParams.additionalStorageTimePerVolt
+primeParams.baseStorageTime
+primeParams.hitRadius
+primeParams.lowerRandomLossLimitPercentage
+primeParams.maxChargeLossPercentage
+primeParams.maxPrimeAmount
+primeParams.minChargeLossPercentage
+primeParams.minPrimeAmount
+primeParams.minToMaxChargeTime
+primeParams.minigameRadius
+primeParams.recoilInterval
+primeParams.resourceRatePrimeScalar
+primeParams.secondsToFail
+primeParams.unstablePrimingModifier
+primeParams.upperRandomLossLimitPercentage
+primeUnstableAudioRetriggerTime
+rampDownTime
+rampUpTime
+rangeParams.aimPointIntegritySmoothTime
+rangeParams.aimPointSensorRadius
+rangeParams.maxBeamDistance
+rangeParams.maxSensorDistance
+rangeParams.maxVoltBoostDistance
+recoilInterval
+repairedMaterialRatio
+resourceRate
+rotationParams.degreesPerAction
+rotationParams.degreesPerActionScrollWheel
+rotationParams.forceFractionRotation
+rotationParams.maxAngularAcceleration
+rotationParams.maxAngularVelocity
+safeRangeValueFactor
+sensorRange
+soundEmittingInterval
+soundRadius
+spinDownTime
+spinUpTime
+startDamageScales.w
+startDamageScales.x
+startDamageScales.y
+startDamageScales.z
+temperatureReadOutParams.smoothingFactor
+temperatureReadOutParams.smoothingSamples
+temperatureReadOutParams.updateIntervalTime
+tetherBreakTime
+thrustParams.maxSpeed
+thrustParams.negativeAccelerationLimit
+thrustParams.positiveAccelerationLimit
+vehicleParams.impactRadius
+vehicleParams.maxShield
+vehicleParams.shieldToForceRatio
+vehicleParams.thrusterPassModifierAngular
+vehicleParams.thrusterPassModifierLinear
+vibrationParams.vibrationImpulse
+volumeForceCoefficient
+wearPerSec
+wearPerSecond
+wearPerShot
+zeroDamageRange
+""")
+
+KEYS_OF = {'card': CARD_KEYS, 'header': HEADER_KEYS, 'chip': CHIP_KEYS}
+D.CUSTOM_PATHS['items_modes'] = ('modes[].name', 'modes[].kind', 'modes[].part_of') + MODES_KEYS
+
 card_block('items_card', 'card', "On the game's card")
 card_block('items_header', 'header', "On the game's card")
 card_block('items_chip', 'chip', 'Hacking chip')
 port_block('items_attachments', 'attachments', 'Stock attachments')
 port_block('items_loadout', 'loadout', 'Stock parts')
 D.CUSTOM['items_mods'] = mods_block
-D.CUSTOM_PATHS['items_mods'] = ('mods.**',)
+D.CUSTOM_PATHS['items_mods'] = MODS_KEYS
 
 
 # ===================================================================================== declarations

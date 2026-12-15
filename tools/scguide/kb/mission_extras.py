@@ -90,7 +90,8 @@ FIELDS = {
     'requires.missions': 'missions to complete first (requiredMissions), `contract:<id>` each',
     'lawful': 'whether the mission is lawful (lawfulMission)',
     'once': 'whether the mission is offered only once (onceOnly)',
-    'difficulty': 'the difficulty the record gives (missionDifficulty); -1 in the files means none set',
+    'difficulty': 'the difficulty the record gives (missionDifficulty); absent where the files give -1, which '
+                  'means none set (R-K5: never a stand-in value)',
     'module': "the mission's logic file (missionModule, a Subsumption XML path in the game's archive)",
 }
 
@@ -130,6 +131,13 @@ def typed(d, field, kinds, rec, what):
 
 def number(d, field, rec):
     return typed(d, field, (int, float), rec, 'a number')
+
+
+def difficulty(d, rec):
+    """missionDifficulty, or None where the files give -1, their word for none set (T899, review T897 F4: shown as
+    -1 on 1,091 of 1,526 kept records; R-K5)."""
+    v = number(d, 'missionDifficulty', rec)
+    return None if v == -1 else v
 
 
 def flag(d, field, rec):
@@ -322,7 +330,7 @@ def broker_record(src, r, d, cid, name, types, kept_givers):
         'reward': reward, 'buy_in': number(d, 'missionBuyInAmount', r), 'rep': rep,
         'requires': drop_empty({'rep': expr, 'wanted': wanted, 'missions': missions}),
         'lawful': flag(d, 'lawfulMission', r), 'once': flag(d, 'onceOnly', r),
-        'difficulty': number(d, 'missionDifficulty', r),
+        'difficulty': difficulty(d, r),
         'module': d.get('missionModule') if isinstance(d.get('missionModule'), str) and d['missionModule'].strip() else None,
         'src': src_of(r)})
 
