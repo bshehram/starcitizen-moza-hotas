@@ -955,6 +955,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   "test_guide_compile.py"` (73; 14 in `FixRoundT873`, the ruling's 18 cases and 4 more in `RulingT876`) on
   `scguide_fixture/compile/` (made by `.claude/scbot/notes/T882/make_fixture.py`)
   and J1's fixture store.
+- **`scguide/changes_app.py`: the Changes files** (stage C3 part B, T889, 2026-12-15; R-C9). The compile calls
+  `files(data_dir, channel, index) -> ({file: bytes}, manifest entry or None)`: the newest diff that ends in the
+  channel (live: `diff.latest_live`; ptu: the newest live-to-ptu folder) made into `changes.js` (from, to,
+  `renames`, `touches` or null with no store and in ptu, `tables` with label, the four counts, `chunks` and
+  `side`) and `changes.dNN.js` (the four lists per table, a table too big for one chunk split under its own
+  name). Pure: reads the changes folder, writes nothing. A field is worded by the display label where
+  `declared_label()` finds one in `display.py`'s declarations (head facts and stats figures, `[...]` read as
+  `[]`), else by its path; directions are diff.py's alone. Every map of records is listed (armor's entries,
+  places_extra's places), so a table's counts can be larger than the manifest's. Tests: `python -B -m unittest
+  discover -s tools -p "test_guide_changes_app.py"` (24); 23 of 23 hand mutations caught.
 - **`scguide/user.py`, `text.py`, `dashplan.py`: SC Guide's store** (stage J1, T857, with the fix round T872 after
   review T866; plan `.claude/scbot/notes/T854/PLAN.md` 4.5 and 4.10). The store is `guide/data/user/`
   (git-ignored): `state.json` (schema 2; `SHAPES` in user.py is its whole shape), `journal/<yyyy>/<yyyy-mm-dd>.json`,
