@@ -1,0 +1,798 @@
+{
+ "_about": "Invented records for tools/test_guide_kb_clothing.py (plan T854 stage K6, clothing). No real item, maker or player.",
+ "labels": {
+  "fxc_qj1": "Quill Jacket",
+  "fxc_desc_jacket": "Item Type: Jacket\\nTemp. Rating: -10 / 30\\n\\nA jacket for <EM4>testing</EM4>.",
+  "fxc_qj2": "Quill Jacket Night",
+  "fxc_qs1": "Quill Shirt",
+  "fxc_qp1": "Quill Pants",
+  "fxc_qc1": "Quill Armored Coat",
+  "fxc_qf1": "Quill Shoes",
+  "fxc_qh1": "Quill Hat",
+  "fxc_qb1": "Quill Pack",
+  "fxc_qg1": "Quill Gloves",
+  "fxc_ph": "<= PLACEHOLDER =>",
+  "fxc_test": "TEST STRING NAME",
+  "fxc_tpl": "Shirt Template",
+  "fxc_body": "Body",
+  "fxc_shades": "Quill Shades",
+  "fxc_maker": "Quill Tailors"
+ },
+ "records": [
+  {
+   "name": "EntityClassDefinition.quil_jacket_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_jacket_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000001",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_1",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qj1",
+        "Description": "@fxc_desc_jacket"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL",
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 8000
+       }
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     },
+     {
+      "_type": "SCItemInventoryContainerComponentParams",
+      "containerParams": "InventoryContainer.fxc_pocket"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_jacket_01_01_02",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_jacket_01_01_02.xml",
+   "guid": "00000000-0000-0000-0066-000000000002",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_1",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qj2",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL",
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 8000
+       }
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     },
+     {
+      "_type": "SCItemInventoryContainerComponentParams",
+      "containerParams": "InventoryContainer.fxc_pocket"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_shirt_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_shirt_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000003",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qs1",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_pants_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_pants_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000004",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Legs",
+       "SubType": "Medium",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qp1",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxcTwo",
+      "protectedBodyParts": [
+       "BodyPart.leftLeg",
+       "BodyPart.rightLeg"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_armor_coat_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_armor_coat_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000005",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_1",
+       "SubType": "Heavy",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qc1",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 1.5
+      }
+     },
+     {
+      "_type": "SCItemSuitArmorParams",
+      "damageResistance": "DamageResistanceMacro.FxcFull",
+      "protectedBodyParts": [
+       "BodyPart.torso"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_shoes_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_shoes_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000006",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Feet",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qf1",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": 0.0,
+       "MaxResistance": 0.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 0.0,
+       "RadiationDissipationRate": 0.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_hat_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_hat_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000007",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Hat",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qh1",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_backpack_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_backpack_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000008",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Backpack",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qb1",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL",
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 60000
+       }
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     },
+     {
+      "_type": "SCItemInventoryContainerComponentParams",
+      "containerParams": "InventoryContainer.fxc_bag"
+     },
+     {
+      "_type": "SCItemSuitThrusterPackParams",
+      "DefaultThrustParams": {
+       "_type": "X",
+       "MaxLinearVelocityParams": {
+        "_type": "X",
+        "MaxLinearVelocity": 4.0,
+        "MaxLinearVelocityWithBoost": 7.5
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_gloves_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_gloves_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000009",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Hands",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_qg1",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_hat_01_01_02",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_hat_01_01_02.xml",
+   "guid": "00000000-0000-0000-0066-000000000010",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Hat",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_missing",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_outfit_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_outfit_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000011",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_1",
+       "SubType": "Male",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_ph",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_shirt_01_01_09",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_shirt_01_01_09.xml",
+   "guid": "00000000-0000-0000-0066-000000000012",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_test",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Clothing_Shirt_Template",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/clothing_shirt_template.xml",
+   "guid": "00000000-0000-0000-0066-000000000013",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_tpl",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.med_fxc_body_armL",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/body/med_fxc_body_arml.xml",
+   "guid": "00000000-0000-0000-0066-000000000014",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Hands",
+       "SubType": "Medical",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_body",
+        "Description": "@LOC_EMPTY"
+       }
+      }
+     },
+     {
+      "_type": "SCItemClothingParams",
+      "TemperatureResistance": {
+       "_type": "X",
+       "MinResistance": -10.0,
+       "MaxResistance": 30.0
+      },
+      "RadiationResistance": {
+       "_type": "X",
+       "MaximumRadiationCapacity": 500.0,
+       "RadiationDissipationRate": 2.0
+      },
+      "Flight": {
+       "_type": "X",
+       "gForceResistance": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.quil_shades_01_01_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/characters/fixture/clothing/quil_shades_01_01_01.xml",
+   "guid": "00000000-0000-0000-0066-000000000015",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Accessory_Eyes",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fxc_shades",
+        "Description": "@LOC_EMPTY"
+       },
+       "Manufacturer": "SCItemManufacturer.QUIL"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "SCItemManufacturer.QUIL",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/fixture/quil.xml",
+   "guid": "00000000-0000-0000-0066-000000000016",
+   "data": {
+    "Code": "QUIL",
+    "Localization": {
+     "_type": "X",
+     "Name": "@fxc_maker"
+    },
+    "_type": "SCItemManufacturer"
+   }
+  },
+  {
+   "name": "InventoryContainer.fxc_pocket",
+   "struct": "InventoryContainer",
+   "file": "libs/foundry/records/fixture/fxc_pocket.xml",
+   "guid": "00000000-0000-0000-0066-000000000017",
+   "data": {
+    "inventoryType": {
+     "_type": "X",
+     "capacity": {
+      "_type": "SMicroCargoUnit",
+      "microSCU": 2000
+     }
+    },
+    "_type": "InventoryContainer"
+   }
+  },
+  {
+   "name": "InventoryContainer.fxc_bag",
+   "struct": "InventoryContainer",
+   "file": "libs/foundry/records/fixture/fxc_bag.xml",
+   "guid": "00000000-0000-0000-0066-000000000018",
+   "data": {
+    "inventoryType": {
+     "_type": "X",
+     "capacity": {
+      "_type": "SMicroCargoUnit",
+      "microSCU": 40000
+     }
+    },
+    "_type": "InventoryContainer"
+   }
+  },
+  {
+   "name": "DamageResistanceMacro.FxcFull",
+   "struct": "DamageResistanceMacro",
+   "file": "libs/foundry/records/fixture/fxcfull.xml",
+   "guid": "00000000-0000-0000-0066-000000000019",
+   "data": {
+    "damageResistance": {
+     "_type": "X",
+     "PhysicalResistance": {
+      "_type": "X",
+      "Multiplier": 0.7
+     },
+     "EnergyResistance": {
+      "_type": "X",
+      "Multiplier": 0.75
+     },
+     "DistortionResistance": {
+      "_type": "X",
+      "Multiplier": 0.9
+     },
+     "ThermalResistance": {
+      "_type": "X",
+      "Multiplier": 0.8
+     },
+     "BiochemicalResistance": {
+      "_type": "X",
+      "Multiplier": 0.85
+     },
+     "StunResistance": {
+      "_type": "X",
+      "Multiplier": 0.6
+     }
+    },
+    "impactForceResistance": {
+     "_type": "X",
+     "impactForceResistance": 0.8
+    },
+    "_type": "DamageResistanceMacro"
+   }
+  },
+  {
+   "name": "DamageResistanceMacro.FxcTwo",
+   "struct": "DamageResistanceMacro",
+   "file": "libs/foundry/records/fixture/fxctwo.xml",
+   "guid": "00000000-0000-0000-0066-000000000020",
+   "data": {
+    "damageResistance": {
+     "_type": "X",
+     "PhysicalResistance": {
+      "_type": "X",
+      "Multiplier": 0.9
+     },
+     "EnergyResistance": {
+      "_type": "X",
+      "Multiplier": 0.95
+     }
+    },
+    "_type": "DamageResistanceMacro"
+   }
+  }
+ ]
+}
