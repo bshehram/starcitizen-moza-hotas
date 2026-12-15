@@ -419,12 +419,24 @@ NOT_IN_FILES = {
 }
 
 
+# A kind's words in KIND_WORDS are for the table that holds it beside others (an older-system `contract` in
+# mission_extras); in the table whose own noun it is (`contracts`), the table's noun names it.
+OWN_NOUN = {('contracts', 'contract')}
+
+
+def noun_of(table, kind):
+    """The noun a record's heading starts with."""
+    if (table, kind) in OWN_NOUN:
+        return NOUNS[table][0]
+    return KIND_WORDS.get(kind, (None, NOUNS.get(table, (kind,))[0]))[1]
+
+
 def page(table, node, ctx, src_record=None):
     """The record's `page`: head, its own blocks, links, yours, ref, note, source."""
     data, name = node.data or {}, ctx.name
     key = (table, node.kind)
     blocks, _s, _c, _h, head = parse(*key) if key in DECL and table not in PENDING else ([], [], [], {}, [])
-    noun = KIND_WORDS.get(node.kind, (None, NOUNS.get(table, (node.kind,))[0]))[1]
+    noun = noun_of(table, node.kind)
     one = ctx.label_of.get(cat_id(table, node), (None, None))[1]
     kind_line = noun[:1].upper() + noun[1:] if isinstance(noun, str) else str(node.kind)
     if one and one != noun and one.lower() != str(noun).lower():

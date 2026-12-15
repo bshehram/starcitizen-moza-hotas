@@ -20,7 +20,7 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
-from scguide import changes_app as A, compile as C, diff, relink, sections  # noqa: E402
+from scguide import changes_app as A, compile as C, diff, display, relink, sections  # noqa: E402
 
 FIX = TOOLS / 'scguide_fixture' / 'patch'
 COMPILE_REF = TOOLS / 'scguide_fixture' / 'compile' / 'reference'
@@ -82,7 +82,10 @@ class FixtureBuilds(unittest.TestCase):
         shutil.copytree(FIX / 'user', self.data / 'user')
         self.make_diff()
         tables, files, missing = C.load_tables(self.data / 'game' / 'live', COMPILE_REF)
-        self.index = C.compile_game(tables, files, missing, [], 'live')[3]
+        # The fixture's ship weapons hold invented keys no build has (stats.heat, stats.spread, ports[]), so the
+        # R-C8 census is left off for that table here; its field words still come from its declared labels (T892).
+        with mock.patch.object(display, 'PENDING', display.PENDING | {'ship_weapons'}):
+            self.index = C.compile_game(tables, files, missing, [], 'live')[3]
 
     def tearDown(self):
         self.td.cleanup()
@@ -102,15 +105,17 @@ class FixtureBuilds(unittest.TestCase):
         w = lists['ship_weapons']
         self.assertEqual(w['added'], [['ship_item:exmp_gun_twin2', 'Twin Gun'], ['ship_item:exmp_gun_delta', 'Delta Gun']])
         self.assertEqual(w['removed'], [[None, 'Gone Gun'], [None, 'Twin Gun']])
-        self.assertEqual(w['renamed'], [[OLD, NEW, 'New Gun', 'Old Gun', [['stats.ammo', '50', '60', '+20 %', 'buff']]]])
+        # worded by display_items.py's labels where it declares the field (T892), else by the path
+        self.assertEqual(w['renamed'], [[OLD, NEW, 'New Gun', 'Old Gun', [['Rounds or charges', '50', '60', '+20 %',
+                                                                           'buff']]]])
         self.assertEqual(w['changed'], [['ship_item:exmp_gun_alpha', 'Alpha Gun', [
             ['stats.spread', '0', '2', '+2', 'up'],
             ['ports[optic].size', '1', '2', '+100 %', 'up'],
-            ['stats.damage.physical', '100', '120', '+20 %', 'buff'],
+            ['Physical damage', '100', '120', '+20 %', 'buff'],
             ['stats.heat', '10', '12', '+20 %', 'up'],
-            ['stats.fire_rate', '600', '540', '-10 %', 'nerf'],
-            ['stats.damage.energy', '(absent)', '5', None, None],
-            ['stats.fire_modes', '["Auto"]', '["Auto", "Burst"]', None, None]]]])
+            ['Fire rate, first mode (shots a minute)', '600', '540', '-10 %', 'nerf'],
+            ['Energy damage', '(absent)', '5', None, None],
+            ['Fire modes', '["Auto"]', '["Auto", "Burst"]', None, None]]]])
         self.assertEqual(lists['ship_specs']['changed'], [['ship:exmp_skiff', 'Example Skiff', [
             ['health', '1000', '900', '-10 %', 'nerf'], ['flight.scm_speed', '200', '210', '+5 %', 'buff'],
             ['loadout[hp_nose].item', 'exmp_gun_old', 'exmp_gun_new', None, None]]]])
@@ -147,7 +152,8 @@ class FixtureBuilds(unittest.TestCase):
                     self.assertIn(chunk['chunk'], [t for t in head['tables'] if t['table'] == table][0]['chunks'])
 
     def test_touches_worded_as_the_report(self):
-        _out, _entry, head = self.run_files()
+        with mock.patch.object(A, 'declared_label', lambda *a: None):   # the report words fields by path (T892)
+            _out, _entry, head = self.run_files()
         report = (self.data / 'changes' / FOLDER / 'report.md').read_text(encoding='utf-8').splitlines()
         by = {t['what'] + ' ' + t['name']: t for t in head['touches']}
         self.assertEqual(set(by), {'changed Example Skiff', 'renamed New Gun', 'changed Alpha Gun', 'removed Gone Gun'})
@@ -164,7 +170,8 @@ class FixtureBuilds(unittest.TestCase):
         self.assertEqual(by['changed Alpha Gun']['address'], 'ship_item:exmp_gun_alpha')
 
     def test_no_buff_or_nerf_that_the_diff_did_not_call(self):
-        out, _entry, head = self.run_files()
+        with mock.patch.object(A, 'declared_label', lambda *a: None):   # cells keyed by the diff's paths (T892)
+            out, _entry, head = self.run_files()
         dirs = {}
         for t in ('ship_weapons', 'ship_specs'):
             d = json.loads((self.data / 'changes' / FOLDER / ('%s.json' % t)).read_text(encoding='utf-8'))
@@ -215,7 +222,7 @@ class FixtureBuilds(unittest.TestCase):
         alpha = [t for t in head['touches'] if t['name'] == 'Alpha Gun'][0]
         self.assertIn('Fire rate 600 -> 540 (-10 %, nerf)', alpha['lines'])
         self.assertIn('stats.heat 10 -> 12 (+20 %, up)', alpha['lines'])
-        self.assertEqual(A.field_label('ship_weapons', 'ship_item', 'stats.fire_rate'), 'stats.fire_rate')
+        self.assertEqual(A.field_label('ship_weapons', 'ship_item', 'stats.heat'), 'stats.heat')
 
     def test_null_with_no_diff(self):
         shutil.rmtree(self.data / 'changes')

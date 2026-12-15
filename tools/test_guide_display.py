@@ -270,5 +270,16 @@ class Units(unittest.TestCase):
         self.assertEqual(D.cat_id('ship_components', n), 'ship_components.other')
 
 
+
+class HeadingNoun(unittest.TestCase):
+    """A contracts contract is a "Contract"; an older-system contract in mission_extras an "Older mission"."""
+
+    def test_nouns(self):
+        from scguide import display as D
+        self.assertEqual(D.noun_of('contracts', 'contract'), 'contract')
+        self.assertEqual(D.noun_of('mission_extras', 'contract'), 'Older mission')
+        self.assertEqual(D.noun_of('contracts', 'set'), 'Mission set')
+        self.assertEqual(D.noun_of('blueprints', 'pool'), 'Blueprint pool')
+
 if __name__ == '__main__':
     unittest.main()

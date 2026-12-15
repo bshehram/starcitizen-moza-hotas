@@ -955,6 +955,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   "test_guide_compile.py"` (73; 14 in `FixRoundT873`, the ruling's 18 cases and 4 more in `RulingT876`) on
   `scguide_fixture/compile/` (made by `.claude/scbot/notes/T882/make_fixture.py`)
   and J1's fixture store.
+- **`scguide/display_core.py` and `display_items.py`: the pages of the other 12 tables** (C3 part A, second half, T891 and
+  T892, Dec 15): blueprints, ores, ships, contracts, locations (core) and ship_components, ship_weapons, fps_weapons,
+  armor, clothing, tools, consumables (items), each declared with `display.decl` and custom blocks registered in
+  display's `CUSTOM`; `display.PENDING` is empty, and the R-C8 census passes on the real 4.10.3 tables (82 MB of app
+  data). A heading's noun is `display.noun_of` (a contracts contract is a Contract). Tests: `test_guide_display_core.py`
+  (14), `test_guide_display_items.py` (13; `RealTables` reads `GUIDE_REAL_GAME` or `guide/data/game/live`, else skips).
 - **`scguide/changes_app.py`: the Changes files** (stage C3 part B, T889, 2026-12-15; R-C9). The compile calls
   `files(data_dir, channel, index) -> ({file: bytes}, manifest entry or None)`: the newest diff that ends in the
   channel (live: `diff.latest_live`; ptu: the newest live-to-ptu folder) made into `changes.js` (from, to,
