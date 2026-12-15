@@ -31,14 +31,22 @@ Stats, each from its own component and absent when the record lacks the componen
   SCItemGasTankParams        the mass of each gas in the tank
   SCItemSuitThrusterPackParams              the EVA pack's top speed, without and with boost
   SAttachableComponentParams the item's own volume, in micro SCU
+
+The maker (ruling T876 section 7, the one maker rule of K4b, applied here by T886): `maker` and `links.maker` are
+written only for a maker places_extra keeps, or, when the item names a record places_extra leaves out, for the one
+kept maker of that record's English name (ship_specs.Makers, which imports places_extra.maker_reason); a GUID, a
+reference to no record or a name no kept maker has (or two have) gives no maker. `maker_name` is the named
+record's English name, as before. `_meta.makers` counts each case. On 4.10.201.48085 this drops the 2 links to
+`fta` and `mis` (records with a placeholder name, ruling T876 section 3).
 """
 import re
 
-from . import common
+from . import common, places_extra, ship_specs
 import gameplan_catalog as gc            # noqa: E402  (common put tools/ on the path)
 
 TABLE = 'armor'
-GENERATOR_EXTRA = [gc.__file__]          # split_description decides the header and the prose
+# split_description decides the header and the prose; the maker rule (ship_specs.Makers) decides links.maker
+GENERATOR_EXTRA = [gc.__file__, ship_specs.__file__, places_extra.__file__]
 KIND = 'gear'
 DECL = {TABLE: {'section': 'gear', 'kinds': {KIND: 'records'},
                 'reads': ['EntityClassDefinition with an AttachDef.Type of Char_Armor_*, counted per Type.SubType']}}
@@ -62,7 +70,8 @@ FIELDS = {
     'class': 'the piece by its item type: Helmet, Core (Char_Armor_Torso), Arms, Legs, Backpack, Undersuit',
     'weight': 'Light, Medium or Heavy: the item subtype, when it is one of the three',
     'item_type': "the game's item type and subtype, as Type.SubType",
-    'maker': "the maker's code, lower case (its record SCItemManufacturer.<code>)",
+    'maker': "the maker's code, lower case (its record SCItemManufacturer.<code>); only a maker places_extra keeps, "
+             "or the one kept maker of the named record's English name (ship_specs.Makers)",
     'maker_name': "the maker's English name",
     'entry': 'the entry of `entries` this record folds into (its set and model, or the record alone)',
     'piece': 'the piece word of the fold (helmet, core, arms, legs, backpack, undersuit, suit, flightsuit, jacket, pants)',
@@ -298,21 +307,23 @@ def stats_of(src, rec_name, comps, ad):
     return s
 
 
-def maker_of(src, ad):
-    """(code lower case, English name or None) of the item's maker, or (None, None)."""
+def maker_of(src, ad, makers):
+    """(the maker's id to write and link, or None; the named record's English name, or None) of the item's maker.
+    The id follows the one maker rule (`makers`, a ship_specs.Makers of the run's source): a maker places_extra
+    keeps, else the one kept maker of the record's English name, else none (ruling T876 section 7; T886)."""
     m = ad.get('Manufacturer')
-    if not isinstance(m, str) or not m:
-        return None, None
-    d = src.record(m, 3) or {}
-    code = d.get('Code') or common.short(m)
-    if not isinstance(code, str) or not code.strip():
-        return None, None
-    return common.make_id(code), common.name_of(src, (d.get('Localization') or {}).get('Name'))
+    mk, mk_name = makers.of(m)
+    name = None
+    if isinstance(m, str) and m:
+        d = src.record(m, 3) or {}
+        name = common.name_of(src, (d.get('Localization') or {}).get('Name'))
+    return (common.make_id(mk) if mk else None), name or mk_name
 
 
 def build(ctx):
     src = ctx.src
     census = common.Census()
+    makers = ship_specs.Makers(ctx)
     found = {}                      # census key -> [records]
     for it in ctx.items().of_types(lambda t: isinstance(t, str) and t.startswith(TYPE_PREFIX)):
         found.setdefault('%s.%s' % (it.type, it.sub), []).append(it.rec)
@@ -346,7 +357,7 @@ def build(ctx):
             if ad.get('SubType') in WEIGHTS:
                 rec['weight'] = ad['SubType']
             rec['item_type'] = key
-            code, maker_name = maker_of(src, ad)
+            code, maker_name = maker_of(src, ad, makers)
             put(rec, 'maker', code)
             put(rec, 'maker_name', maker_name)
             header, body = gc.split_description(src.label(loc.get('Description')) or '')
@@ -381,6 +392,7 @@ def build(ctx):
                                           'finish', 'maker', 'maker_name', 'protects', 'stats', 'header', 'desc', 'links',
                                           'src') if k in r}
     meta = {'census': census.as_meta(), 'fields': dict(FIELDS), 'entry_fields': dict(ENTRY_FIELDS),
+            'makers': dict(sorted(makers.counts.items())),
             'generated_by': 'tools/guide.py kb build (do not edit by hand)'}
     check_entries(entries, ordered)
     return {'_meta': meta, 'records': ordered, 'entries': entries}

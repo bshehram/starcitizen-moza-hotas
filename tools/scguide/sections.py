@@ -159,6 +159,9 @@ _r('ship', 'items', 'ship_item', 'fitted_on', H)
 _r('ship', 'maker', 'maker', 'ships', S, 1)
 _r('ship_item', 'maker', 'maker', 'ship_items', S, 1)
 _r('gear', 'maker', 'maker', 'gear', S, 1)
+# K5 (fps_weapons `links.stock_parts`): a weapon's stock magazine and attachments; it writes a link only to a
+# record it keeps, so every link joins (422 of 422 on 4.10.201.48085 [seen, T882]). The lead's ruling (T886).
+_r('gear', 'stock_parts', 'gear', 'stock_part_of', H)
 _r('item', 'maker', 'maker', 'misc_items', S, 1)
 _r('org', 'ladder', 'ladder', 'orgs', H)
 _r('org', 'ally', 'org', 'ally_of', H)

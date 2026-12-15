@@ -1,5 +1,5 @@
 {
- "_about": "Stage K7's invented records (tools/test_guide_kb_tools.py, test_guide_kb_consumables.py, test_guide_kb_misc_items.py): gadgets, a thruster pack, food, drink, medical items, consumable subtypes, a med-bed tier config and odd carried items. No real name: the repo is public. One file per stage: tools/guide.py merges every file of this folder into one record source.",
+ "_about": "Stage K7's invented records (tools/test_guide_kb_tools.py, test_guide_kb_consumables.py, test_guide_kb_misc_items.py): gadgets, a thruster pack, food, drink, medical items, consumable subtypes, a med-bed tier config and odd carried items. No real name: the repo is public. One file per stage: tools/guide.py merges every file of this folder into one record source. T886: the maker records its items name (FXWK, FXFD, FXMD), each kept by places_extra.",
  "labels": {
   "fx_lifter": "Sample Lifter",
   "fx_lifter_desc": "Manufacturer: Fixture Works\\nItem Type: Tractor Beam\\n\\nRate of Fire: N / A (Beam)\\nMax. Effective: 50m\\n\\nA <EM4>sample</EM4> lifter for tests.",
@@ -24,7 +24,10 @@
   "fx_coin": "Sample Coin",
   "fx_filter": "Sample Filter",
   "fx_rifle": "Sample Rifle",
-  "loc_placeholder": "<= PLACEHOLDER =>"
+  "loc_placeholder": "<= PLACEHOLDER =>",
+  "manufacturer_NameFXWK": "Fixture Works",
+  "manufacturer_NameFXFD": "Fixture Foods",
+  "manufacturer_NameFXMD": "Fixture Medical"
  },
  "records": [
   {
@@ -974,6 +977,48 @@
       }
      }
     ]
+   }
+  },
+  {
+   "name": "SCItemManufacturer.FXWK",
+   "struct": "SCItemManufacturer",
+   "guid": "00000000-0000-0000-0007-000000000900",
+   "file": "libs/foundry/records/scitemmanufacturer/fxwk.xml",
+   "data": {
+    "_type": "SCItemManufacturer",
+    "Code": "FXWK",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@manufacturer_NameFXWK"
+    }
+   }
+  },
+  {
+   "name": "SCItemManufacturer.FXFD",
+   "struct": "SCItemManufacturer",
+   "guid": "00000000-0000-0000-0007-000000000901",
+   "file": "libs/foundry/records/scitemmanufacturer/fxfd.xml",
+   "data": {
+    "_type": "SCItemManufacturer",
+    "Code": "FXFD",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@manufacturer_NameFXFD"
+    }
+   }
+  },
+  {
+   "name": "SCItemManufacturer.FXMD",
+   "struct": "SCItemManufacturer",
+   "guid": "00000000-0000-0000-0007-000000000902",
+   "file": "libs/foundry/records/scitemmanufacturer/fxmd.xml",
+   "data": {
+    "_type": "SCItemManufacturer",
+    "Code": "FXMD",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@manufacturer_NameFXMD"
+    }
    }
   }
  ]

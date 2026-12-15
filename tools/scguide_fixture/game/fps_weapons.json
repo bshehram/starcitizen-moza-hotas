@@ -1,5 +1,5 @@
 {
- "_about": "Stage K5's invented records (tools/test_guide_kb_fps_weapons.py): personal weapons, attachments, magazines and their ammunition, with one record for each left-out reason. No real item, maker or player: keep it that way, the repo is public. One file per stage: tools/guide.py merges every file of this folder into one record source.",
+ "_about": "Stage K5's invented records (tools/test_guide_kb_fps_weapons.py): personal weapons, attachments, magazines and their ammunition, with one record for each left-out reason. No real item, maker or player: keep it that way, the repo is public. One file per stage: tools/guide.py merges every file of this folder into one record source. T886: the maker record SCItemManufacturer.TSTC (kept by places_extra) the items name.",
  "build": {
   "version": "0.0.1.1",
   "change": "1",
@@ -19,7 +19,8 @@
   "k5_knife": "Testco Blade",
   "k5_grenade": "Testco Frag Grenade",
   "k5_multitool": "Testco Multi-Tool",
-  "k5_crate": "Testco Crate"
+  "k5_crate": "Testco Crate",
+  "manufacturer_NameTSTC": "Testco"
  },
  "records": [
   {
@@ -701,6 +702,20 @@
     "_type": "AmmoParams",
     "speed": 1200.0,
     "lifetime": 2.0
+   }
+  },
+  {
+   "name": "SCItemManufacturer.TSTC",
+   "struct": "SCItemManufacturer",
+   "guid": "00000000-0000-0000-0005-000000000900",
+   "file": "libs/foundry/records/scitemmanufacturer/tstc.xml",
+   "data": {
+    "_type": "SCItemManufacturer",
+    "Code": "TSTC",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@manufacturer_NameTSTC"
+    }
    }
   }
  ]

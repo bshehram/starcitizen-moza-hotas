@@ -49,6 +49,8 @@ maker ship_item:exmp_hauler_blade maker:exmp
 maker ship_item:powr_exmp_s01_spark maker:exmp
 maker ship_item:cool_exmp_s01_chill maker:exmp
 maker gear:exmp_rifle_01 maker:exmp
+maker gear:exmp_rifle_01_mag maker:exmp
+stock_parts gear:exmp_rifle_01 gear:exmp_rifle_01_mag
 ladder org:test_guild ladder:guild_standing
 enemy org:test_guild org:other_guild
 ladder org:other_guild ladder:other_standing
@@ -909,8 +911,9 @@ class RulingT876(Base):
             self.assertIn('exmp_hauler', '\n'.join(lines))
 
     def test_c08_a_soft_link_to_no_record_is_kept_as_words_then_fails_past_the_ceiling(self):
-        # gear -maker-> maker has a ceiling of 1 %: 120 links (the ruling's 60 cannot hold one miss under 1 %)
-        self.gear(119)
+        # gear -maker-> maker has a ceiling of 1 %: 120 links (the ruling's 60 cannot hold one miss under 1 %):
+        # 118 here, and the fixture's rifle and its magazine (T886)
+        self.gear(118)
         self.edit(self.game_json('fps_weapons'), lambda d: d['records']['exmp_gear_000']['links'].update(
             maker=['maker:nobody_one']))
         rc, lines = self.run_cmd('build')
@@ -1082,9 +1085,31 @@ class RulingT876(Base):
         self.assertEqual(self.run_cmd('build')[0], 0)
         self.assertEqual(self.details()['contract:old_job_1']['links']['giver'], [['giver:shady_giver', 'Shady Giver']])
 
+    def test_a_weapons_stock_parts_read_back_as_stock_part_of(self):
+        """K5's `links.stock_parts` (T886, the lead's ruling): declared hard, gear to gear, read back on the part
+        as `stock_part_of`, with the words "Stock parts" / "Stock part of"; a link to no record fails by name."""
+        self.assertEqual(self.run_cmd('build')[0], 0)
+        det = self.details()
+        self.assertEqual(det['gear:exmp_rifle_01']['links']['stock_parts'],
+                         [['gear:exmp_rifle_01_mag', 'Example Rifle Magazine']])
+        self.assertEqual(det['gear:exmp_rifle_01_mag']['back']['stock_part_of'],
+                         [['gear:exmp_rifle_01', 'Example Rifle']])
+        spec = sections.RELATIONS[('gear', 'stock_parts', 'gear')]
+        self.assertEqual((spec['mode'], spec['ceiling'], spec['back'], spec['label'], spec['back_label']),
+                         ('hard', None, 'stock_part_of', 'Stock parts', 'Stock part of'))
+        rel = self.rel('gear stock_parts gear')
+        self.assertEqual((rel['links'], rel['unjoined'], rel['mode']), (1, 0, 'hard'), rel)
+        self.edit(self.game_json('fps_weapons'), lambda d: d['records']['exmp_rifle_01']['links'].update(
+            stock_parts=['gear:exmp_rifle_01_gone']))
+        rc, lines = self.run_cmd('build')
+        self.assertEqual(rc, 2, lines)
+        self.assertIn('gear:exmp_rifle_01_gone', '\n'.join(lines))
+        self.assertIn('exmp_rifle_01', '\n'.join(lines))
+
     def test_the_registry_holds_the_rulings_rows_and_is_sound(self):
         self.assertEqual(sections.problems(), [])
-        self.assertEqual(len({(s, r) for s, r, _d in sections.RELATIONS}), 38)   # 39 rows, contract giver twice
+        # 39 rows, contract giver twice, and T886's stock parts (the lead's ruling, after the ruling's 39)
+        self.assertEqual(len({(s, r) for s, r, _d in sections.RELATIONS}), 39)
         self.assertEqual(sections.RELATIONS[('ship_item', 'maker', 'maker')]['ceiling'], 1)
         self.assertEqual(sections.RELATIONS[('contract', 'giver', 'org')]['ceiling'], None)
         # a second relation onto `set` with the back name `contracts` but other words

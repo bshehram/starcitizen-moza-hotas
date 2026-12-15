@@ -22,11 +22,32 @@
    "links": {
     "maker": [
      "maker:exmp"
+    ],
+    "stock_parts": [
+     "gear:exmp_rifle_01_mag"
     ]
    },
    "src": {
     "record": "Fixture.exmp_rifle_01",
     "file": "fixture/exmp_rifle_01.xml"
+   }
+  },
+  "exmp_rifle_01_mag": {
+   "id": "exmp_rifle_01_mag",
+   "guid": "00000000-0000-0000-0000-003033463126",
+   "kind": "gear",
+   "name": "Example Rifle Magazine",
+   "class": "Magazine",
+   "maker": "EXMP",
+   "capacity": 30,
+   "links": {
+    "maker": [
+     "maker:exmp"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_rifle_01_mag",
+    "file": "fixture/exmp_rifle_01_mag.xml"
    }
   }
  }

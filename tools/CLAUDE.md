@@ -870,16 +870,18 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `ship_items.left_out_reason` (imported) gives no reason, else it carries `left_out`; a maker is written and
     linked only when `places_extra.maker_reason` (imported) keeps it: a GUID, a paint's logo or a left-out maker
     gives none, the one kept maker of the same English name is linked instead, else the name alone as
-    `maker_name`; `_meta.makers` counts each case. Tests `test_guide_kb_ship_specs.py` (24).
+    `maker_name`; `_meta.makers` counts each case. `ITEM_TYPES` is `ship_items.TABLE_OF`'s types, and every
+    other extractor that writes a maker (armor, clothing, tools, fps_weapons) applies this rule through
+    `ship_specs.Makers`, imported (T886). Tests `test_guide_kb_ship_specs.py` (26).
   - `armor.py` (K6, T865): every Char_Armor_* item (2,534 = 2,495 kept + 37 `no_name` + 2 `placeholder`), one
     record per item plus the map `entries` (the fold of DESIGN-CATALOG section 5 rule 3, ported from
     `gameplan.py`; 203 entries); about 50 s (the first table to ask builds the run's item index). Tests
-    `test_guide_kb_armor.py` (18).
+    `test_guide_kb_armor.py` (22).
   - `clothing.py` (K6b, T869): every Char_Clothing_* item (2,074 = 1,989 kept + 75 `no_name` + 10
     `internal_part`, the Medical subtype's body models [inferred]), one record per item and one entry per
     record (no fold), armor.py's helpers imported; about 4 s once the run's item index is built. Since T879 it also
     reads Char_Accessory_Eyes (class Eyewear, 16 kept) and Char_Head_Piercings (class Piercing, 75 kept, 5
-    `no_name`; many share a name, "Ball" several times): SC Guide holds everything a player can wear. Tests `test_guide_kb_clothing.py` (19).
+    `no_name`; many share a name, "Ball" several times): SC Guide holds everything a player can wear. Tests `test_guide_kb_clothing.py` (23).
   - `reputation.py` (K8, T861): ladders (`ladder`), organizations (`org`) and AI factions (`faction`) in
     `records`, with `loose_ranks` (named rank records no kept ladder lists, kept), `contexts` and
     `reward_sizes`; 30 of 46 ladders, 208 of 377 rank slots, 37 of 39 organizations, 42 of 60 factions kept;
@@ -903,7 +905,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     77). The item helpers the three share (one scan of EntityClassDefinition, the left-out rule template >
     placeholder > ai_only > no_name, the record basics, the description's Key: value blocks) are the first
     part of `tools.py`, which the other two import and name in GENERATOR_EXTRA: an edit there moves all three
-    generators. About 1 s for the three once the index is built. Tests `test_guide_kb_tools.py` (13), `test_guide_kb_consumables.py`
+    generators. About 1 s for the three once the index is built. Tests `test_guide_kb_tools.py` (19), `test_guide_kb_consumables.py`
     (12), `test_guide_kb_misc_items.py` (4), on `scguide_fixture/game/tools_consumables.json`.
   - `loot.py` (K10, T870): loot tables, loot archetypes and secondary choices (kind `loot`, under Gear), each
     named from its record's name with the prefix cut (`name_from: "record"`: the files hold no English name
@@ -917,7 +919,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - `fps_weapons.py` (K5, T864): personal weapons, attachments and their ammo, kind `gear`; WeaponPersonal 518
     (its 44 Gadget records `other_table`: they are K7's) and WeaponAttachment 501 per Type.SubType, ammo joined
     to its weapon (`_meta.ammo_joined`, 54), not counted in the census; 582 records, about 1.0 MB, about 3 s.
-    Tests `test_guide_kb_fps_weapons.py` (20).
+    Since T886 its stock parts (magazine,
+    attachments) are `links.stock_parts` (relation `gear -stock_parts-> gear`, hard). Tests
+    `test_guide_kb_fps_weapons.py` (26).
   - **Each stage's tests read only that stage's own fixture file** (T871): `tools/guide_test_support.py` gives
     `stage_fixture(stage, folder, also=(), edit=None)`, `stage_doc`, `stage_source`, `source_of`, `REFERENCE`.
     `guide.py kb build --fixture` merges every `scguide_fixture/game/*.json`, so a total asserted on the whole
@@ -946,8 +950,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   ceiling (counted from 50 links) fails the build; a soft miss stays on the record as `unlinked` words, counted in
   the manifest's `relations`. `EXTENDS` is a list (table, part, kind, base, what to do without one): a
   `ship_specs` ship merges into its `ships` record, 17 spec-only classes become ship records, and `_variant` takes
-  the spec's mark first. Search is `search.NN.js` parts of at most 1,000,000 bytes (T882). Tests: `python -m unittest discover -s tools -p
-  "test_guide_compile.py"` (72; 14 in `FixRoundT873`, the ruling's 18 cases and 4 more in `RulingT876`) on
+  the spec's mark first. Search is `search.NN.js` parts of at most 1,000,000 bytes (T882). **On the real 4.10.3 tables `build` and
+  `check` exit 0 with nothing patched** (T886, Dec 15: 77 files, 56.6 MB, 5.3 s; search in two parts). Tests: `python -m unittest discover -s tools -p
+  "test_guide_compile.py"` (73; 14 in `FixRoundT873`, the ruling's 18 cases and 4 more in `RulingT876`) on
   `scguide_fixture/compile/` (made by `.claude/scbot/notes/T882/make_fixture.py`)
   and J1's fixture store.
 - **`scguide/user.py`, `text.py`, `dashplan.py`: SC Guide's store** (stage J1, T857, with the fix round T872 after

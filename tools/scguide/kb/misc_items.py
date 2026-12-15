@@ -19,7 +19,7 @@ TYPES = ('Misc.Utility', 'Bottle.Default')
 DECL = {TABLE: {'section': 'gear',
                 'kinds': {'item': 'records'},
                 'reads': ['EntityClassDefinition (%s), counted per Type.SubType' % ', '.join(TYPES)]}}
-GENERATOR_EXTRA = (it.__file__,)
+GENERATOR_EXTRA = (it.__file__,) + tuple(it.GENERATOR_EXTRA)   # tools.py, and the maker rule base_record imports (T886)
 
 FIELDS = dict(it.BASE_FIELDS)
 FIELDS.update(it.RESOURCE_FIELDS)

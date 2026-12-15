@@ -36,14 +36,23 @@ records this stage did not survey [verify]; such a record carries its common fie
 
 AmmoParams (FPS ammunition) is no row of its own: its figures are joined into each magazine and weapon
 that names it, and `_meta.ammo_joined` counts the AmmoParams records joined (the lead's ruling: not a
-census row). Links (`links.gear`, `links.maker`) are written by the id rule; one to a magazine or an
-attachment this table left out is not written (the compile checks every link, plan C1).
+census row). Links (`links.stock_parts`, `links.maker`) are written by the id rule; one to a magazine or an
+attachment this table left out is not written (the compile checks every link, plan C1). `links.stock_parts` was
+`links.gear` until T886: the link's key is the relation's name, `gear -stock_parts-> gear` in sections.RELATIONS.
+
+The maker (ruling T876 section 7, the one maker rule of K4b, applied here by T886): a record's AttachDef
+Manufacturer is judged by ship_specs.Makers, which imports places_extra.maker_reason. The maker is written and
+linked only when places_extra keeps that record; else, when the record's English name is the name of exactly one
+kept maker, that maker; else its English name alone as `maker_name`; a GUID, a reference to no record or a maker
+with no name gives none. `_meta.makers` counts each case. On 4.10.201.48085, 100 records named VOLT (70) or LBCO
+(30), two records places_extra leaves out [seen, T882].
 """
 import re
 
-from . import common
+from . import common, places_extra, ship_specs
 
 TABLE = 'fps_weapons'
+GENERATOR_EXTRA = [ship_specs.__file__, places_extra.__file__]   # the maker rule (ship_specs.Makers) decides links.maker
 TYPES = ('WeaponPersonal', 'WeaponAttachment')
 DECL = {TABLE: {'section': 'gear', 'kinds': {'gear': 'records'},
                 'reads': ['EntityClassDefinition (%s)' % ', '.join(TYPES), 'AmmoParams (joined)']}}
@@ -63,7 +72,10 @@ FIELDS = {
     'class': "what the item is, in the game's words: the shop's display type (SCItemPurchasableParams.displayType), "
              "else the description's 'Item Type' line, else a word for its sub-type (Optic, Magazine, ...)",
     'type': "the game's item type and sub-type, AttachDef.Type.SubType (WeaponPersonal.Medium, WeaponAttachment.IronSight)",
-    'maker': "the maker's code, the SCItemManufacturer record's short name in lower case (links.maker names it)",
+    'maker': "the maker's code, the SCItemManufacturer record's short name in lower case (links.maker names it); "
+             "only a maker places_extra keeps, or the one kept maker of the same English name (ship_specs.Makers)",
+    'maker_name': "the maker's English name, written only when no kept maker carries it (the record places_extra "
+                  "leaves out, and no kept maker or more than one has that name)",
     'size': 'AttachDef.Size, as the record gives it',
     'grade': 'AttachDef.Grade, as the record gives it',
     'volume_uscu': 'the inventory volume, AttachDef.inventoryOccupancyVolume.microSCU, in micro-SCU (1,000,000 to the SCU)',
@@ -106,7 +118,7 @@ FIELDS = {
     'zeroing_max_m': "an optic's longest zeroing range, zeroingParams.maxRange, in m",
     'zeroing_step_m': "an optic's zeroing step, zeroingParams.rangeIncrement, in m",
     'links.maker': 'maker:<code>, the maker record',
-    'links.gear': 'gear:<id> of the stock magazine and the stock attachments this table keeps',
+    'links.stock_parts': 'gear:<id> of the stock magazine and the stock attachments this table keeps',
 }
 
 
@@ -317,7 +329,7 @@ def fire_mode(action, rec_name, src, i):
     return out
 
 
-def build_record(rd, rec, data, ad, name, kept_ids):
+def build_record(rd, rec, data, ad, name, kept_ids, makers):
     src = rd.src
     rid = common.make_id(rec['name'])
     r = {'id': rid, 'guid': rec.get('guid') or '', 'kind': 'gear', 'name': name}
@@ -342,11 +354,12 @@ def build_record(rd, rec, data, ad, name, kept_ids):
     cls = cls or card.get('Item Type') or SUBTYPE_CLASS.get(ad.get('SubType'))
     _put(r, 'class', cls)
     r['type'] = type_key(ad)
-    maker = ref_name(ad.get('Manufacturer'), 'SCItemManufacturer')
+    mk, mk_name = makers.of(ad.get('Manufacturer'))     # the one maker rule (ruling T876 section 7)
     links = {}
-    if maker:
-        r['maker'] = common.make_id(maker)
+    if mk:
+        r['maker'] = common.make_id(mk)
         links['maker'] = ['maker:' + r['maker']]
+    _put(r, 'maker_name', mk_name)
     _put(r, 'size', _num(ad.get('Size')))
     _put(r, 'grade', _num(ad.get('Grade')))
     vol = ad.get('inventoryOccupancyVolume')
@@ -423,7 +436,7 @@ def build_record(rd, rec, data, ad, name, kept_ids):
                 r[out] = n
 
     if gear:
-        links['gear'] = sorted(set(gear))
+        links['stock_parts'] = sorted(set(gear))
     _put(r, 'links', links)
     r['src'] = {'record': rec['name'], 'file': rec.get('file') or ''}
     return r
@@ -449,18 +462,20 @@ def build(ctx):
         census.db(key, n)
     kept_ids = {common.make_id(rec['name']) for rec, _ in chosen}
     rd = Reader(ctx)
+    makers = ship_specs.Makers(ctx)
     records = {}
     for rec, name in chosen:
         data = rd.data(rec['name'])
         ad = attach_def(data)
         if ad is None:
             raise common.ShapeError(rec['name'], 'SAttachableComponentParams.AttachDef', 'gone on the full read')
-        r = build_record(rd, rec, data, ad, name, kept_ids)
+        r = build_record(rd, rec, data, ad, name, kept_ids, makers)
         if r['id'] in records:
             raise common.TableError('%s: two records give the id %s' % (TABLE, r['id']))
         records[r['id']] = r
     other = {k: OTHER_TABLE[k] for k in sorted(counts) if k in OTHER_TABLE}
-    meta = {'census': census.as_meta(), 'fields': FIELDS, 'ammo_joined': len(rd.ammo_joined)}
+    meta = {'census': census.as_meta(), 'fields': FIELDS, 'ammo_joined': len(rd.ammo_joined),
+            'makers': dict(sorted(makers.counts.items()))}
     if other:
         meta['other_table'] = other
     return {'_meta': meta, 'records': dict(sorted(records.items()))}

@@ -56,12 +56,11 @@ VEHICLE_WORD = {'Vehicle_Spaceship': 'ship', 'Vehicle_GroundVehicle': 'ground ve
 FC, PAINT = 'FlightController', 'Paints'
 PART_TYPES = ('FlightController', 'MainThruster', 'ManneuverThruster', 'FuelTank', 'QuantumFuelTank',
               'ExternalFuelTank', 'FuelIntake', 'ShieldController')
-# the item types the K3 tables hold (plan 4.3: ship_components, ship_weapons): a loadout item of one of
-# these types, with an English name, gets a link ship_item:<id>; the compile checks the target exists
-ITEM_TYPES = {'PowerPlant', 'Cooler', 'Shield', 'QuantumDrive', 'JumpDrive', 'Radar', 'QuantumInterdictionGenerator',
-              'EMP', 'MissileLauncher', 'BombLauncher', 'WeaponDefensive', 'Turret', 'TurretBase',
-              'LifeSupportGenerator', 'WeaponGun', 'Missile', 'WeaponMining', 'MiningModifier', 'SalvageHead',
-              'SalvageModifier', 'TractorBeam', 'TowingBeam'}
+# the item types the K3 tables hold (plan 4.3: ship_components, ship_weapons), K3's own list imported: a loadout
+# item of one of these types that K3 keeps (ship_items.left_out_reason) gets a link ship_item:<id>; the compile
+# checks the target exists. Until T886 this was a copy of the list that lacked GroundVehicleMissileLauncher and
+# UtilityTurret (85 loadout nodes with no link on 4.10.201.48085, T884's finding).
+ITEM_TYPES = frozenset(ship_items.TABLE_OF)
 TEMPLATE_RE = re.compile(r'_Template($|_)', re.I)
 BLADE_RE = re.compile(r'blade', re.I)
 VARIANTS = ((re.compile(r'_AI_|_PU_AI', re.I), 'ai'), (re.compile(r'_Unmanned', re.I), 'unmanned'),

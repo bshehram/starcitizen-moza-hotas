@@ -177,6 +177,54 @@ class Records(unittest.TestCase):
         self.assertEqual(e.exception.field, 'id')
 
 
+ITEM, KEPT, CODE, NAME, MODULE = 'quil_jacket_01_01_01', 'SCItemManufacturer.QUIL', 'quil', 'Quill Tailors', clothing
+
+
+class Makers(unittest.TestCase):
+    """The one maker rule (ruling T876 section 7; T886): `maker` and `links.maker` only for a maker places_extra keeps,
+    else the one kept maker of the named record's English name; `maker_name` is the named record's name, as before."""
+
+    def maker_of(self, ref, *extra, item=ITEM):
+        """`item` names `ref` as its maker; `extra` SCItemManufacturer records (name, folder, label key or None for
+        the kept maker's own) are added. Returns ((maker, maker_name) present, links.maker, _meta.makers)."""
+        def mutate(doc):
+            kept = next(r for r in doc['records'] if r['name'] == KEPT)
+            for i, (name, folder, key) in enumerate(extra):
+                doc['records'].append({'name': name if '-' in name else 'SCItemManufacturer.' + name,
+                                       'struct': 'SCItemManufacturer', 'guid': '00000000-0000-0000-0000-0000000098%02d' % i,
+                                       'file': 'libs/foundry/records/scitemmanufacturer/%s%s.xml' % (folder, name.lower()),
+                                       'data': {'_type': 'SCItemManufacturer', 'Code': name.upper(),
+                                                'Localization': {'_type': 'SCItemLocalization',
+                                                                 'Name': key or kept['data']['Localization']['Name']}}})
+            rec = next(r for r in doc['records'] if r['name'] == 'EntityClassDefinition.' + item)
+            next(c for c in rec['data']['Components'] if c['_type'] == 'SAttachableComponentParams')['AttachDef']['Manufacturer'] = ref
+        doc = table(mutate)
+        r = doc['records'][item.lower()]
+        return ({f: r[f] for f in ('maker', 'maker_name') if f in r}, (r.get('links') or {}).get('maker'),
+                doc['_meta']['makers'])
+
+    def test_a_left_out_maker_named_as_one_kept_maker_links_that_maker(self):
+        fields, link, counts = self.maker_of('SCItemManufacturer.Dupe', ('Dupe', 'paintcolorlogos/', None))
+        self.assertEqual((fields, link), ({'maker': CODE, 'maker_name': NAME}, ['maker:' + CODE]))
+        self.assertEqual(counts.get('same_name_maker'), 1)
+
+    def test_a_maker_with_a_placeholder_name_is_none(self):
+        # the shape of 4.10.3's `fta` and `mis` on armor (ruling T876 section 3)
+        fields, link, counts = self.maker_of('SCItemManufacturer.Junk', ('Junk', '', '@LOC_PLACEHOLDER'))
+        self.assertEqual(link, None)
+        self.assertNotIn('maker', fields)
+        self.assertEqual(counts.get('no_name'), 1)
+
+    def test_a_guid_or_a_reference_to_no_record_is_none(self):
+        for ref, case in (('ab12cd34-0000-4000-8000-000000000001', 'guid'), ('SCItemManufacturer.Gone', 'no_record')):
+            fields, link, counts = self.maker_of(ref)
+            self.assertEqual((fields, link), ({}, None), ref)
+            self.assertEqual(counts.get(case), 1, ref)
+
+    def test_the_rule_it_imports_moves_its_generator(self):
+        self.assertTrue({'ship_specs.py', 'places_extra.py'} <= {Path(f).name for f in MODULE.GENERATOR_EXTRA})
+
+
 class Entries(unittest.TestCase):
     def test_each_record_is_an_entry_of_its_own(self):                   # no fold: a finish is an entry too
         doc = table()

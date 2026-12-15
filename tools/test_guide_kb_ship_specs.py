@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
 import gameplan_catalog as gc                  # noqa: E402
-from scguide.kb import common, ship_specs      # noqa: E402
+from scguide.kb import common, ship_items, ship_specs   # noqa: E402
 from guide_test_support import stage_fixture   # noqa: E402  (the stage's own records alone)
 
 REAL = common.DATA / 'game' / 'live' / 'ship_specs.json'
@@ -87,8 +87,17 @@ class Fixture(unittest.TestCase):
         self.assertEqual(lo['hardpoint_weapon']['under'], [{'port': 'hardpoint_class_2', 'item': 'WPN_EXMP_S1_Sample',
                                                             'type': 'WeaponGun.Gun', 'link': 'ship_item:wpn_exmp_s1_sample'}])
         self.assertEqual(self.r['exmp_sample']['links'], {'maker': ['maker:exmp'], 'items': [
-            'ship_item:powr_exmp_s01_sample', 'ship_item:wpn_exmp_s1_sample']})
+            'ship_item:powr_exmp_s01_sample', 'ship_item:utur_exmp_s1_sample', 'ship_item:wpn_exmp_s1_sample']})
         self.assertEqual(list(lo), [n['port'] for n in self.r['exmp_sample']['loadout']])
+
+    def test_every_type_k3_keeps_is_linked(self):
+        """T886 (T884's finding): ITEM_TYPES is K3's own list of types, so a fitted UtilityTurret or
+        GroundVehicleMissileLauncher links like any K3 item (85 loadout nodes had no link on 4.10.201.48085)."""
+        self.assertEqual(set(ship_specs.ITEM_TYPES), set(ship_items.TABLE_OF))
+        lo = {n['port']: n for n in self.r['exmp_sample']['loadout']}
+        self.assertEqual(lo['hardpoint_utility_turret'], {'port': 'hardpoint_utility_turret', 'item': 'UTUR_EXMP_S1_Sample',
+                                                          'type': 'UtilityTurret.UNDEFINED',
+                                                          'link': 'ship_item:utur_exmp_s1_sample'})
 
     def test_a_left_out_item_keeps_its_words_and_gets_no_link(self):
         """K4b (ruling T876 section 7 point 1): K3's own rule, ship_items.left_out_reason, decides the link."""
@@ -242,6 +251,17 @@ class InstalledBuild(unittest.TestCase):
     def test_golem_flight_figures(self):
         f = self.doc['records']['drak_golem']['flight']
         self.assertEqual((f['scm_speed'], f['boost_forward'], f['boost_backward'], f['max_speed']), (203, 280, 210, 1010))
+
+    def test_every_fitted_item_of_a_type_k3_keeps_links_or_says_why(self):
+        """T886: a loadout node of a type K3 keeps has a link or a left_out reason (on 4.10.201.48085, 85 nodes of
+        GroundVehicleMissileLauncher and UtilityTurret had neither while ITEM_TYPES lacked the two types)."""
+        def nodes(tree):
+            for n in tree or []:
+                yield n
+                yield from nodes(n.get('under'))
+        bare = [(k, n['item']) for k, r in self.doc['records'].items() for n in nodes(r.get('loadout'))
+                if (n.get('type') or '').split('.')[0] in ship_items.TABLE_OF and not {'link', 'left_out'} & set(n)]
+        self.assertEqual((len(bare), bare[:10]), (0, []))
 
     def test_every_ships_json_key_kept_or_left_out(self):
         ships = json.loads((common.ROOT / 'dashboard' / 'reference' / 'ships.json').read_text(encoding='utf-8'))['ships']

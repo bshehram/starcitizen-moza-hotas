@@ -39,11 +39,18 @@ A record's figures, each only where the record holds it (a missing figure is abs
                  mods: every figure of EntityComponentAttachableModifierParams.modifiers, by field; charges
   a thruster pack
                  eva_speed, eva_speed_boost, legacy_speed (SCItemSuitThrusterPackParams)
+
+The maker (ruling T876 section 7, the one maker rule of K4b, applied here by T886): base_record writes `maker` and
+`links.maker` only for a maker places_extra keeps, or, when the item names a record places_extra leaves out, for
+the one kept maker of that record's English name; else that name alone as `maker_name`; a GUID or a reference to
+no record gives none. The rule is ship_specs.Makers (it imports places_extra.maker_reason), made once per source
+read (`makers_of`) and shared by tools, consumables and misc_items, so no table counts its cases in `_meta`.
 """
 import re
 
-from . import common
+from . import common, places_extra, ship_specs
 
+GENERATOR_EXTRA = [ship_specs.__file__, places_extra.__file__]   # the maker rule (ship_specs.Makers) decides links.maker
 
 FULL_DEPTH = 8                  # a kept record's stat components, read in full
 TEMPLATE_RE = re.compile(r'template', re.I)
@@ -56,7 +63,10 @@ BASE_FIELDS = {
     'class': "what the item is, in the game's words: the shop's display type (SCItemPurchasableParams.displayType), "
              "else the description's 'Item Type' line",
     'type': "the game's item type and sub-type, AttachDef.Type.SubType (WeaponPersonal.Gadget, Food.Bar)",
-    'maker': "the maker's code, the SCItemManufacturer record's short name in lower case (links.maker names it)",
+    'maker': "the maker's code, the SCItemManufacturer record's short name in lower case (links.maker names it); "
+             "only a maker places_extra keeps, or the one kept maker of the same English name (ship_specs.Makers)",
+    'maker_name': "the maker's English name, written only when no kept maker carries it (the record places_extra "
+                  "leaves out, and no kept maker or more than one has that name)",
     'size': 'AttachDef.Size, as the record gives it',
     'grade': 'AttachDef.Grade, as the record gives it',
     'volume_uscu': 'the inventory volume, AttachDef.inventoryOccupancyVolume.microSCU, in micro-SCU (1,000,000 to the SCU)',
@@ -167,6 +177,17 @@ def description(src, ad):
     return card, common.clean_text('\n'.join(lines[i:]))
 
 
+_MAKERS = []    # [(source, ship_specs.Makers)]: the maker rule of the source being read
+
+
+def makers_of(src):
+    """The one maker rule (ruling T876 section 7; T886) for `src`: a ship_specs.Makers, made at the first call for a
+    source and kept while the run reads that source, so the three tables built on base_record share one."""
+    if not _MAKERS or _MAKERS[0][0] is not src:
+        _MAKERS[:] = [(src, ship_specs.Makers(common.Context(src, 'live', common.DATA)))]
+    return _MAKERS[0][1]
+
+
 def base_record(src, rec, data, name, kind):
     """The fields every item record has: id, guid, kind, name, class, type, maker, size, grade,
     volume_uscu, card, desc, links.maker, src (each only when the record holds it)."""
@@ -182,10 +203,11 @@ def base_record(src, rec, data, name, kind):
     put(r, 'class', cls or card.get('Item Type'))
     r['type'] = type_key(ad)
     links = {}
-    maker = ref_name(ad.get('Manufacturer'), 'SCItemManufacturer')
-    if maker:
-        r['maker'] = common.make_id(maker)
+    mk, mk_name = makers_of(src).of(ad.get('Manufacturer'))     # the one maker rule (ruling T876 section 7)
+    if mk:
+        r['maker'] = common.make_id(mk)
         links['maker'] = ['maker:' + r['maker']]
+    put(r, 'maker_name', mk_name)
     put(r, 'size', num(ad.get('Size')))
     put(r, 'grade', num(ad.get('Grade')))
     vol = ad.get('inventoryOccupancyVolume')

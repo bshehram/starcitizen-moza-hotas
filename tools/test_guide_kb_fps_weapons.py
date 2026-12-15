@@ -113,7 +113,7 @@ class Records(unittest.TestCase):
         self.assertEqual(r['attachments'], {'magazine_attach': 'tstc_rifle_ballistic_01_mag',
                                             'optics_attach': 'tstc_optics_x4_s2'})
         self.assertEqual(r['links'], {'maker': ['maker:tstc'],
-                                      'gear': ['gear:tstc_optics_x4_s2', 'gear:tstc_rifle_ballistic_01_mag']})
+                                      'stock_parts': ['gear:tstc_optics_x4_s2', 'gear:tstc_rifle_ballistic_01_mag']})
         self.assertEqual(r['ports'][1], {'port': 'optics_attach', 'takes': ['IronSight'], 'size_min': 1, 'size_max': 2})
         self.assertEqual([p['port'] for p in r['ports']],             # the grab point takes nothing: not listed
                          ['magazine_attach', 'optics_attach', 'barrel_attach', 'underbarrel_attach'])
@@ -200,14 +200,72 @@ class Links(unittest.TestCase):
         self.assertNotIn('tstc_rifle_ballistic_01_mag', recs)
         self.assertNotIn('magazine', r)
         self.assertNotIn('magazine_attach', r['attachments'])
-        self.assertEqual(r['links']['gear'], ['gear:tstc_optics_x4_s2'])
+        self.assertEqual(r['links']['stock_parts'], ['gear:tstc_optics_x4_s2'])
         self.assertEqual(r['ammo']['damage'], {'Physical': 20.0})
 
     def test_every_gear_link_is_a_kept_record(self):
         recs = build()['records']
+        n = 0
         for r in recs.values():
-            for link in (r.get('links') or {}).get('gear', []):
+            self.assertNotIn('gear', r.get('links') or {})              # T886: the relation is stock_parts
+            for link in (r.get('links') or {}).get('stock_parts', []):
                 self.assertIn(link.split(':', 1)[1], recs)
+                n += 1
+        self.assertGreater(n, 0)
+
+
+class Makers(unittest.TestCase):
+    """The one maker rule (ruling T876 section 7; T886): ship_specs.Makers, which imports places_extra.maker_reason.
+    The fixture's items name SCItemManufacturer.TSTC ("Testco"), a maker places_extra keeps."""
+
+    def maker_of(self, ref, *extra):
+        """The barrel names `ref` as its maker; `extra` SCItemManufacturer records (name, folder, label key) are
+        added. Returns (the barrel's record, _meta.makers)."""
+        doc = fixture_doc()
+        for name, folder, key in extra:
+            doc['records'].append({'name': name if '-' in name else 'SCItemManufacturer.' + name,
+                                   'struct': 'SCItemManufacturer', 'guid': '00000000-0000-0000-0005-0000000009%02d' % len(extra),
+                                   'file': 'libs/foundry/records/scitemmanufacturer/%s%s.xml' % (folder, name.lower()),
+                                   'data': {'_type': 'SCItemManufacturer', 'Code': '',
+                                            'Localization': {'_type': 'SCItemLocalization', 'Name': key}}})
+        comp(rec_data(doc, 'tstc_barrel_comp_s2'), 'SAttachableComponentParams')['AttachDef']['Manufacturer'] = ref
+        out = build(doc)
+        return out['records']['tstc_barrel_comp_s2'], out['_meta']['makers']
+
+    def fields(self, r):
+        return {f: r[f] for f in ('maker', 'maker_name') if f in r}, (r.get('links') or {}).get('maker')
+
+    def test_a_kept_maker_is_written_and_linked(self):
+        r, counts = self.maker_of('SCItemManufacturer.TSTC')
+        self.assertEqual(self.fields(r), ({'maker': 'tstc'}, ['maker:tstc']))
+        self.assertEqual(counts.get('kept_maker'), sum(counts.values()) - counts.get('none_named', 0))
+
+    def test_a_left_out_maker_named_as_one_kept_maker_links_that_maker(self):
+        # the shape of 4.10.3's VOLT and LBCO [seen, T882]: a maker record places_extra does not keep
+        r, counts = self.maker_of('SCItemManufacturer.TSTC_Logo', ('TSTC_Logo', 'paintcolorlogos/', '@manufacturer_NameTSTC'))
+        self.assertEqual(self.fields(r), ({'maker': 'tstc'}, ['maker:tstc']))
+        self.assertEqual(counts.get('same_name_maker'), 1)
+
+    def test_a_left_out_maker_with_a_name_no_kept_maker_has_is_words_only(self):
+        r, counts = self.maker_of('SCItemManufacturer.TSTC_Other', ('TSTC_Other', 'paintcolorlogos/', '@k5_rifle'))
+        self.assertEqual(self.fields(r), ({'maker_name': 'Testco R1 Rifle'}, None))
+        self.assertEqual(counts.get('name_only'), 1)
+
+    def test_a_reference_to_no_record_or_by_a_guid_is_none(self):
+        for ref, case in (('SCItemManufacturer.TSTC_Gone', 'no_record'),
+                          ('ab12cd34-0000-4000-8000-000000000001', 'guid')):
+            r, counts = self.maker_of(ref)
+            self.assertEqual(self.fields(r), ({}, None), ref)
+            self.assertEqual(counts.get(case), 1, ref)
+
+    def test_a_left_out_maker_with_no_name_is_none(self):
+        r, counts = self.maker_of('SCItemManufacturer.TSTC_Kiosk', ('TSTC_Kiosk', 'shop/', '@LOC_PLACEHOLDER'))
+        self.assertEqual(self.fields(r), ({}, None))
+        self.assertEqual(counts.get('no_name'), 1)
+
+    def test_the_rule_it_imports_moves_its_generator(self):
+        files = {Path(f).name for f in fw.GENERATOR_EXTRA}
+        self.assertEqual(files, {'ship_specs.py', 'places_extra.py'})
 
 
 class Shapes(unittest.TestCase):

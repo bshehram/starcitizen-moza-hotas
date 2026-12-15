@@ -31,7 +31,7 @@ DECL = {TABLE: {'section': 'gear',
                 'kinds': {'gear': 'records'},
                 'reads': ['EntityClassDefinition (%s, %s), counted per Type.SubType'
                           % (', '.join(t + '.*' for t in WHOLE_TYPES), ', '.join(ONE_TYPES))] + list(STRUCTS)}}
-GENERATOR_EXTRA = (it.__file__,)
+GENERATOR_EXTRA = (it.__file__,) + tuple(it.GENERATOR_EXTRA)   # tools.py, and the maker rule base_record imports (T886)
 
 EFFECT_FIELDS = {
     'kind': 'status (changes a body stat), buff (adds a buff), gas (adds a gas), health (changes health), '

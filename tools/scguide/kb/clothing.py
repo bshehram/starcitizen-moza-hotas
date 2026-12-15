@@ -26,12 +26,14 @@ radiation, g-force), often an InventoryContainer (pockets), sometimes SCItemSuit
 figure is absent when the record lacks its component (R-K5).
 """
 from . import common
-from . import armor
+from . import armor, places_extra, ship_specs
 from .armor import attach_def, components, maker_of, put, stats_of
 import gameplan_catalog as gc            # noqa: E402  (common put tools/ on the path)
 
 TABLE = 'clothing'
-GENERATOR_EXTRA = [gc.__file__, armor.__file__]   # split_description; the stats and helpers come from armor.py
+# split_description; the stats and helpers come from armor.py; the maker rule (ship_specs.Makers, as in armor.py:
+# T886) decides links.maker
+GENERATOR_EXTRA = [gc.__file__, armor.__file__, ship_specs.__file__, places_extra.__file__]
 KIND = armor.KIND                                 # 'gear', as armor's records
 DECL = {TABLE: {'section': 'gear', 'kinds': {KIND: 'records'},
                 'reads': ['EntityClassDefinition with an AttachDef.Type of Char_Clothing_*, Char_Accessory_Eyes or '
@@ -69,6 +71,7 @@ ENTRY_FIELDS = {
 def build(ctx):
     src = ctx.src
     census = common.Census()
+    makers = ship_specs.Makers(ctx)
     found = {}                      # census key -> [records]
     for it in ctx.items().of_types(lambda t: isinstance(t, str) and (t.startswith(TYPE_PREFIX) or t in WORN_TYPES)):
         found.setdefault('%s.%s' % (it.type, it.sub), []).append(it.rec)
@@ -107,7 +110,7 @@ def build(ctx):
                 rec['weight'] = ad['SubType']
             rec['item_type'] = key
             rec['entry'] = rid
-            code, maker_name = maker_of(src, ad)
+            code, maker_name = maker_of(src, ad, makers)
             put(rec, 'maker', code)
             put(rec, 'maker_name', maker_name)
             header, body = gc.split_description(src.label(loc.get('Description')) or '')
@@ -137,6 +140,7 @@ def build(ctx):
         ordered[rid] = {k: r[k] for k in ('id', 'guid', 'kind', 'name', 'class', 'weight', 'item_type', 'entry', 'maker',
                                           'maker_name', 'protects', 'stats', 'header', 'desc', 'links', 'src') if k in r}
     meta = {'census': census.as_meta(), 'fields': dict(FIELDS), 'entry_fields': dict(ENTRY_FIELDS),
+            'makers': dict(sorted(makers.counts.items())),
             'generated_by': 'tools/guide.py kb build (do not edit by hand)'}
     entries = dict(sorted(entries.items()))
     check_entries(entries, ordered)

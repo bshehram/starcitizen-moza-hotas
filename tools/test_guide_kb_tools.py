@@ -139,6 +139,59 @@ class Records(K7Base):
         self.assertEqual(sorted(r), ['guid', 'id', 'kind', 'name', 'src', 'type'])
 
 
+class Makers(K7Base):
+    """The one maker rule (ruling T876 section 7; T886) in base_record, which tools, consumables and misc_items share:
+    ship_specs.Makers, which imports places_extra.maker_reason. The fixture's makers FXWK, FXFD, FXMD are kept ones."""
+
+    def maker_of(self, ref, *extra, table='tools', item='fx_lifter_01'):
+        for name, folder, key in extra:
+            self.fix['records'].append({'name': name if '-' in name else 'SCItemManufacturer.' + name,
+                                        'struct': 'SCItemManufacturer', 'guid': '00000000-0000-0000-0007-0000000009%02d' % (10 + len(extra)),
+                                        'file': 'libs/foundry/records/scitemmanufacturer/%s%s.xml' % (folder, name.lower()),
+                                        'data': {'_type': 'SCItemManufacturer', 'Code': '',
+                                                 'Localization': {'_type': 'SCItemLocalization', 'Name': key}}})
+        if ref is not None:
+            self.comp(item, 'SAttachableComponentParams')['AttachDef']['Manufacturer'] = ref
+        r = self.table()['records'] if table == 'tools' else self.build(table=table)[2]['records']
+        r = r[item]
+        return {f: r[f] for f in ('maker', 'maker_name') if f in r}, (r.get('links') or {}).get('maker')
+
+    def test_a_kept_maker_is_written_and_linked(self):
+        self.assertEqual(self.maker_of(None), ({'maker': 'fxwk'}, ['maker:fxwk']))
+
+    def test_a_left_out_maker_named_as_one_kept_maker_links_that_maker(self):
+        self.assertEqual(self.maker_of('SCItemManufacturer.FXWK_Logo', ('FXWK_Logo', 'paintcolorlogos/', '@manufacturer_NameFXWK')),
+                         ({'maker': 'fxwk'}, ['maker:fxwk']))
+
+    def test_a_left_out_maker_with_a_name_no_kept_maker_has_is_words_only(self):
+        self.assertEqual(self.maker_of('SCItemManufacturer.FXWK_Other', ('FXWK_Other', 'paintcolorlogos/', '@fx_lifter')),
+                         ({'maker_name': 'Sample Lifter'}, None))
+
+    def test_a_reference_to_no_record_or_by_a_guid_is_none(self):
+        for ref in ('SCItemManufacturer.FXWK_Gone', 'ab12cd34-0000-4000-8000-000000000001'):
+            self.fix = stage_doc('tools_consumables')
+            self.assertEqual(self.maker_of(ref), ({}, None), ref)
+
+    def test_the_tables_on_base_record_follow_it_too(self):
+        found = {}
+        for table in ('consumables', 'misc_items'):
+            doc = self.build(table=table)[2]
+            found[table] = sorted({x for r in doc['records'].values() for x in (r.get('links') or {}).get('maker', [])})
+        self.assertEqual(found, {'consumables': ['maker:fxfd', 'maker:fxmd'], 'misc_items': ['maker:fxwk']})
+        self.fix = stage_doc('tools_consumables')
+        for r in self.fix['records']:
+            if r['name'].startswith('SCItemManufacturer.'):
+                r['file'] = r['file'].replace('scitemmanufacturer/', 'scitemmanufacturer/paintcolorlogos/')
+        doc = self.build(table='consumables')[2]           # no maker kept: none linked, none written
+        self.assertFalse([k for k, r in doc['records'].items() if 'maker' in r or 'maker' in (r.get('links') or {})])
+
+    def test_the_rule_it_imports_moves_its_generator(self):
+        from scguide.kb import consumables, misc_items
+        self.assertEqual({Path(f).name for f in tools.GENERATOR_EXTRA}, {'ship_specs.py', 'places_extra.py'})
+        for m in (consumables, misc_items):                  # they build on base_record, so the rule moves theirs too
+            self.assertEqual({Path(f).name for f in m.GENERATOR_EXTRA}, {'tools.py', 'ship_specs.py', 'places_extra.py'})
+
+
 class Shape(K7Base):
     def test_every_field_is_described(self):
         """R-K6: the build refuses a table with a field _meta.fields does not describe."""

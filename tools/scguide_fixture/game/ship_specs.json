@@ -1,5 +1,5 @@
 {
- "_about": "T863 (SC Guide K4, ship_specs): invented vehicle classes and parts, no real ship or maker. T884 (K4b): the maker EXMP, two paint logos (one named as the maker, one as its paint) and a _Dummy cannon in the Sample's loadout.",
+ "_about": "T863 (SC Guide K4, ship_specs): invented vehicle classes and parts, no real ship or maker. T884 (K4b): the maker EXMP, two paint logos (one named as the maker, one as its paint) and a _Dummy cannon in the Sample's loadout. T886: a UtilityTurret item fitted in the Sample (a K3 type ship_specs.ITEM_TYPES lacked).",
  "labels": {
   "vehicle_NameEXMP_Sample": "Example Sample",
   "vehicle_NameEXMP_Rover": "Example Rover",
@@ -16,7 +16,8 @@
   "item_NamePaint_Plain": "Plain Livery",
   "exmp_maker": "Example Makers",
   "exmp_logo_plain": "Plain Livery",
-  "item_NameWPN_EXMP_S7_Dummy": "Sample Dummy Cannon"
+  "item_NameWPN_EXMP_S7_Dummy": "Sample Dummy Cannon",
+  "item_NameUTUR_EXMP_S1_Sample": "Sample Utility Turret"
  },
  "records": [
   {
@@ -179,6 +180,13 @@
          "itemPortName": "hardpoint_dummy",
          "entityClassName": "WPN_EXMP_S7_Dummy",
          "entityClassReference": null,
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_utility_turret",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.UTUR_EXMP_S1_Sample",
          "loadout": null
         }
        ]
@@ -820,6 +828,34 @@
        "Localization": {
         "_type": "SCItemLocalization",
         "Name": "@item_NamePOWR_EXMP_S01_Sample"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.UTUR_EXMP_S1_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/utur_exmp_s1_sample.xml",
+   "guid": "00000000-0000-0000-0000-000000005590",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "UtilityTurret",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameUTUR_EXMP_S1_Sample"
        }
       }
      }
