@@ -10,6 +10,10 @@ import scffb_testlib as tl
 import fixtures as fx
 from scffb import effects, governor, limits
 
+# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
+# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
+SIZE = 70.0 * 2 / 3
+
 TICK = limits.TICK_S
 MINE, SALV = 4, 5
 KNOBS = (1, 2, 3, 4, 5, None)
@@ -112,7 +116,7 @@ class Shapes(unittest.TestCase):
                           "disintegrate": ("ab6", 10), "fracture": ("ab6", 8)})
         for name in ("LASER_PCT", "BEAM_PCT", "MODULE_PCT", "TOOL_MODE_PCT", "JETTISON_PCT",
                      "TRACTOR_PCT", "PING_PCT"):
-            self.assertEqual(getattr(effects, name), 70.0, name)
+            self.assertEqual(getattr(effects, name), SIZE, name)
 
     def test_13_10_10_a_hold_is_told_from_a_tap_with_a_tick_to_spare(self):
         self.assertGreaterEqual(effects.SMART_HOLD_S, 0.25 + limits.TICK_S - 1e-9)
@@ -173,7 +177,7 @@ class Shapes(unittest.TestCase):
             c = seen[why]
             self.assertEqual((c.slot, c.axis, c.wave, c.period_ms, c.rank, c.min_gap_ms),
                              (slot, axis, wave, period, rank, gap), why)
-            self.assertEqual(c.magnitude, 70.0, why)
+            self.assertEqual(c.magnitude, SIZE, why)
             self.assertEqual(c.continuous, length is None, why)
             self.assertEqual(c.duration_ms, limits.MAX_LIFE_MS if length is None else length, why)
             self.assertEqual(effects.SLOT[c.effect], c.slot, why)
@@ -498,7 +502,7 @@ class Hums(unittest.TestCase):
             power = (60 - period) / 35.0
             c, = [c for c in t.tick(flaps=power) if c.why == "laser"]
             self.assertEqual((c.axis, c.wave, c.magnitude, c.rank, c.continuous, c.period_ms),
-                             ("x", "sine", 70.0, effects.BED, True, period), power)
+                             ("x", "sine", SIZE, effects.BED, True, period), power)
             self.assertAlmostEqual(t.state.tools["power"], power)
         c, = t.tick(mtq=False)                                        # the lever not readable
         self.assertEqual(c.period_ms, 40)
@@ -521,7 +525,7 @@ class Hums(unittest.TestCase):
             s.tap(button, device)
             c, = s.tick()
             self.assertEqual((c.why, c.slot, c.axis, c.wave, c.period_ms, c.magnitude),
-                             ("beam scrape", 19, "x", "sine", 35, 70.0), button)
+                             ("beam scrape", 19, "x", "sine", 35, SIZE), button)
         for button in (8, 10):
             s = Tool(SALV)
             s.tap(1)
@@ -698,7 +702,7 @@ class ThroughTheGovernor(unittest.TestCase):
         hum = fx.slot_sends(run, 18)
         self.assertTrue(hum)
         self.assertTrue(all(c.t >= 1.0 - 1e-9 for c in hum))
-        self.assertEqual({c.args[1:5] for c in hum}, {("sine", "x", 70.0, 40)})
+        self.assertEqual({c.args[1:5] for c in hum}, {("sine", "x", SIZE, 40)})
 
     def test_R68_the_ab6_lost_with_laser_on_ends_the_hum_within_max_life(self):
         lost = 2.0
@@ -715,7 +719,7 @@ class ThroughTheGovernor(unittest.TestCase):
         run = fx.drive(self.stream(4.0, g_force=9.0), rig_at=rig_at, knob_at=lambda t: 20)
         zaps = fx.slot_sends(run, 20)
         self.assertEqual(len(zaps), 1)
-        self.assertEqual(zaps[0].args[1:], ("square", "x", 70.0, 30, 90))
+        self.assertEqual(zaps[0].args[1:], ("square", "x", SIZE, 30, 90))
         for now, _r, _i in run.results:
             self.assertLessEqual(run.base.live_sum("x", now), limits.HARD_CAP_PCT + 1e-9, now)
             self.assertLessEqual(run.base.live_sum("y", now), limits.HARD_CAP_PCT + 1e-9, now)

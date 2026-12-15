@@ -57,8 +57,8 @@ class Folder(unittest.TestCase):
 ROWS = [  # (state, why, dry, settings word) -> (known, word, kind, text): the brief's table, every row
     (("active", "", False, "ok"), (True, "Live", "live", "Effects play now.")),
     (("active", "", True, "ok"), (True, "Dry run", "dry", "Effects are worked out and none is sent to the base.")),
-    (("ready", "not seated", False, "ok"), (True, "Not seated", "rest", "Plays once you sit in the pilot's seat of a ship.")),
-    (("ready", "not pilot", False, "ok"), (True, "Not pilot", "rest", "Plays only from the pilot's seat.")),
+    (("ready", "not seated", False, "ok"), (True, "Not seated", "rest", "Plays once you sit in a ship's pilot or crew seat.")),
+    (("ready", "not pilot", False, "ok"), (True, "Not pilot", "rest", "Plays only from a pilot or crew seat.")),
     (("ready", "not a spaceship", False, "ok"), (True, "Not a ship", "rest", "Plays only in a spaceship.")),
     (("ready", "game not in front", False, "ok"), (True, "Not in front", "rest", "Plays while the game's window is in front.")),
     (("ready", "no fresh data", False, "ok"), (True, "Stale data", "rest", "The game's readings have stopped.")),
@@ -76,7 +76,7 @@ ROWS = [  # (state, why, dry, settings word) -> (known, word, kind, text): the b
     (("fault", "base faults", False, "ok"), (True, "Base faults", "fault", "Stopped after repeated faults of the base. Off, then On, starts it again.")),
     (("idle", "", False, "ok"), (True, "No game", "rest", "The game is not running.")),
     # dry true keeps any other state's row
-    (("ready", "not seated", True, "ok"), (True, "Not seated", "rest", "Plays once you sit in the pilot's seat of a ship.")),
+    (("ready", "not seated", True, "ok"), (True, "Not seated", "rest", "Plays once you sit in a ship's pilot or crew seat.")),
     (("waiting", "base", True, "ok"), (True, "No base", "rest", "Waiting for the AB6 base.")),
 ]
 UNKNOWN = (False, "?", "unknown", "The service's status is not known.")

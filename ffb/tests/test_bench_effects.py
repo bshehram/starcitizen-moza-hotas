@@ -10,6 +10,10 @@ from unittest import mock
 
 import scffb_testlib as tl  # noqa: F401  (the fence; puts ffb/ on sys.path)
 from scffb import base, bench, effects, governor
+
+# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
+# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
+SIZE = 70.0 * 2 / 3
 from test_bench import PASSED, Tmp
 
 ALONE = [s for s in bench.effects_scenes() if s.rule is None]
@@ -35,7 +39,8 @@ class Step(Tmp):
         self.assertEqual(code, bench.EXIT_OK, self.failed(r))
         step = r["steps"]["effects"]
         self.assertEqual(step["failed"], [])
-        self.assertEqual((step["cap"], step["master"], step["size"]), (7.5, 10.0, 7.0))
+        # master 15 since T823 (the sizes two thirds of 70): the same 7.0 as at master 10 before
+        self.assertEqual((step["cap"], step["master"], step["size"]), (7.5, 15.0, 7.0))
         rows = {row["name"]: row for row in step["rows"]}
         self.assertEqual(list(rows), [s.name for s in bench.effects_scenes()])
         for s in ALONE:
@@ -258,12 +263,12 @@ class MiningAndSalvage(Tmp):
         self.assertEqual({scene(n).knob for n in ("beam", "tractor")}, {21})     # 5: Salvage
 
     def test_R71_periodic_and_bursts_play_the_six_at_their_bench_size(self):
-        want = {"laser rest": ("sine", "x", 70.0, 60, 500), "laser full": ("sine", "x", 70.0, 25, 500),
-                "beam scrape": ("sine", "x", 70.0, 35, 500),
-                "beam field": ("sine", "x", 70.0, 90, 500),
-                "module": ("square", "x", 70.0, 30, 90), "tool mode": ("square", "y", 70.0, 40, 40),
-                "jettison": ("square", "y", 70.0, 100, 200),
-                "tractor throw": ("square", "x", 70.0, 80, 160)}
+        want = {"laser rest": ("sine", "x", SIZE, 60, 500), "laser full": ("sine", "x", SIZE, 25, 500),
+                "beam scrape": ("sine", "x", SIZE, 35, 500),
+                "beam field": ("sine", "x", SIZE, 90, 500),
+                "module": ("square", "x", SIZE, 30, 90), "tool mode": ("square", "y", SIZE, 40, 40),
+                "jettison": ("square", "y", SIZE, 100, 200),
+                "tractor throw": ("square", "x", SIZE, 80, 160)}
         # at test_10's gap two of 13.16.4's cues do not show on the fake (test_10 says why)
         # (the switch's 20 ms is under SHORT_BURST_MS: played three times since plan 13.20 BR3)
         short = {0.022: ["the air edge burst does not show in the torque reading",
@@ -396,7 +401,7 @@ class WiderSet(Tmp):
             self.assertEqual({k: (rows[k]["wave"], rows[k]["axis"], rows[k]["size"],
                                   rows[k]["period_ms"], rows[k]["duration_ms"]) for k in want}, want)
             self.assertEqual({rows[k]["bench_size"] for k in want}, {7.5})
-            self.assertEqual({rows[k]["size"] for k in want}, {70.0})
+            self.assertEqual({rows[k]["size"] for k in want}, {SIZE})
             self.assertTrue(all(rows[k]["failed"] == [] and rows[k]["return"]["back"]
                                 for k in want), read_s)
         # read at the call: a shape changed in effects.py is the one played

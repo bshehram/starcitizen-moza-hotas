@@ -19,8 +19,10 @@ are each effect's own maximum: the governor scales them by strength and master, 
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
 
-Every size is 70.0 % of the base's full torque (raw 22,937), the user's number of Dec 13 (about
-6:28 PM, "set the cap to be 70%") under the 75 % ceiling; where two things could no longer be told
+Every size is SIZE_PCT, two thirds of 70 % of the base's full torque (46.67 %, raw 15,291), under the
+50 % ceiling: the user's "Scale all by 2/3" of Dec 14 (about 4:25 PM, task T823), with the ceiling
+from 75 % to 50 %; 70 % from their "set the cap to be 70%" of Dec 13 (about 6:28 PM) until then. One
+size for all; where two things could no longer be told
 apart by size they differ by wave or rate (section 13.4). A magnitude's percent is of the base's
 full torque (raw 32767, plan section 4.7 W2).
 
@@ -98,35 +100,40 @@ G_LIMIT_MIN = 3.0              # a g_limit under this, or not known, is not a sc
 G_SCALE = 10.0                 # ... and this is used instead
 LOAD_MIN = 0.25                # thrust's size and stiffness's coefficient are 0 at this load
 
+# --- the size (13.4): every effect's own maximum, one size for all ---------------------------
+# Two thirds of 70 % of full torque (46.666... %, raw 15,291 at the measured 32767), the user's "Scale
+# all by 2/3" (Dec 14, about 4:25 PM, task T823) with limits.HARD_CAP_PCT at 50; 70.0 before.
+SIZE_PCT = 70.0 * 2 / 3
+
 # --- thrust (13.4 #1): x, sine, a bed refreshed while load is over LOAD_MIN -------------------
-THRUST_PCT, THRUST_PERIOD_MS = 70.0, 28          # 70 at load 1.0, linear from 0 at LOAD_MIN
+THRUST_PCT, THRUST_PERIOD_MS = SIZE_PCT, 28      # SIZE_PCT at load 1.0, linear from 0 at LOAD_MIN
 
 # --- boost (R21, 13.4 #2): the bed while boost_engaged, and its kick -------------------------
-BOOST_PCT, BOOST_PERIOD_MS = 70.0, 50         # raw 22,937; 20 Hz (the user: 'set the cap to be 70%', Dec 13 ~6:28 PM)
+BOOST_PCT, BOOST_PERIOD_MS = SIZE_PCT, 50     # 20 Hz
 BOOST_CRIT_PERIOD_MS = 100     # the bed's wave while boost_critical: square, 10 Hz
-KICK_PCT, KICK_PERIOD_MS, KICK_MS, KICK_GAP_MS = 70.0, 100, 100, 500
+KICK_PCT, KICK_PERIOD_MS, KICK_MS, KICK_GAP_MS = SIZE_PCT, 100, 100, 500
 
 # --- gunfire and the missile launch (13.4 #3, #6): stand-ins from the AB6's presses (P3) -----
 TRIGGER, TRIGGER_2, MISSILE_BUTTON, MODE_BUTTON = 1, 6, 2, 4      # js1 buttons
-GUN_PCT, GUN_PERIOD_MS, GUN_2_PERIOD_MS = 70.0, 100, 60
-LAUNCH_PCT, LAUNCH_PERIOD_MS, LAUNCH_MS, LAUNCH_GAP_MS = 70.0, 60, 120, 400
+GUN_PCT, GUN_PERIOD_MS, GUN_2_PERIOD_MS = SIZE_PCT, 100, 60
+LAUNCH_PCT, LAUNCH_PERIOD_MS, LAUNCH_MS, LAUNCH_GAP_MS = SIZE_PCT, 60, 120, 400
 KNOB_MODE = {1: "guns", 2: "missiles"}            # the resolved knob (1 to 5) -> the fire mode
 
 # --- hit (13.4 #4): warn_hit from NOMINAL to a lit word ---------------------------------------
-HIT_PCT, HIT_PERIOD_MS, HIT_MS, HIT_GAP_MS = 70.0, 40, 80, 300
+HIT_PCT, HIT_PERIOD_MS, HIT_MS, HIT_GAP_MS = SIZE_PCT, 40, 80, 300
 
 # --- the missile warning (13.4 #7): while warn_misl is lit, once per its gap ------------------
-WARN_PCT, WARN_PERIOD_MS, WARN_MS, WARN_GAP_MS = 70.0, 60, 60, 400
+WARN_PCT, WARN_PERIOD_MS, WARN_MS, WARN_GAP_MS = SIZE_PCT, 60, 60, 400
 
 # --- gear and vtol (R22, R23): once at each change into one of the four states ----------------
 GEAR_STATES = ("DEPLOYING", "RETRACTING", "DEPLOYED", "RETRACTED")
-THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = 70.0, 50, 100, 300    # raw 22,937 (70 %, under the 75 % ceiling)
+THUNK_PCT, THUNK_PERIOD_MS, THUNK_MS, THUNK_GAP_MS = SIZE_PCT, 50, 100, 300
 
 # --- touchdown (R24): learned rest height per ship class --------------------------------------
 TD_TOL = 0.15                  # m: "within" the rest height
 TD_SINK = 0.3                  # m/s: the least sink rate that bumps
 TD_SINK_FULL = 5.0             # m/s: the sink rate of the largest bump
-TD_PCT = (70.0, 70.0)          # the bump at TD_SINK and at TD_SINK_FULL, linear between: one size
+TD_PCT = (SIZE_PCT, SIZE_PCT)  # the bump at TD_SINK and at TD_SINK_FULL, linear between: one size
                                # since the lead set both ends to 70 (Dec 13)
 TD_ARM_M = 1.0                 # m above the rest height that arms it
 TD_LEARN_S = 1.0               # s of `landed` before the radar altitude is read as a rest height
@@ -139,7 +146,7 @@ REST_MAX_M = 20.0              # a height outside 0 to this is not kept (13.4 #1
 CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 # --- countermeasure (R25): a count lower by 1 to 8 -------------------------------------------
-CM_PCT, CM_PERIOD_MS, CM_MS = 70.0, 60, 60     # raw 22,937 (70 %, under the 75 % ceiling)
+CM_PCT, CM_PERIOD_MS, CM_MS = SIZE_PCT, 60, 60
 CM_GAP_MS = 150                # launches inside this count as one; also the one-shot's min gap
 CM_MAX_DROP = 8
 CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
@@ -148,24 +155,24 @@ CM_KINDS = (("decoys", "DECOY"), ("noise", "NOISE"))
 Q_MIN = 50000.0                # 13.19 T1 (Z1): 202 m/s, the Golems' SCM top speed, in air of 1.22,
 Q_MAX = 120000.0               # so ordinary cruise is silent; the top at 99.9 % of airborne q (was
                                # 2,000 and 60,000 by 13.4's H8)
-BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = 70.0, 70, 0.5
+BUFFET_PCT, BUFFET_PERIOD_MS, BUFFET_TAU_S = SIZE_PCT, 70, 0.5
 
 # --- quantum (13.4 #12): the spool while a jump is live, the exit thump after a long one ------
-QUANTUM_PCT, QUANTUM_PERIOD_MS = 70.0, 40         # the spool: x, sine, a bed
+QUANTUM_PCT, QUANTUM_PERIOD_MS = SIZE_PCT, 40     # the spool: x, sine, a bed
 QUANTUM_SPOOL_S = 3.0          # the spool plays for the first this-many s of a spell
 QUANTUM_EXIT_AFTER_S = 5.0     # a spell at least this long ends with the exit thump
 QUANTUM_UNKNOWN_S = 2.0        # `jump` not known for up to this long inside a spell keeps it;
                                # longer ends it silently (the lead, Dec 13 about 7:50 PM: was 0.5)
 QUANTUM_EDGE_S = 1.0           # 13.19 T2: a spell starts only with `esp` read true at most this
                                # long before (the drive's own mark: ESP falls with G-safe false)
-EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS = 70.0, 100, 200   # 13.19.11 V4 (R93): was 60 and 120,
-                                                     # the missile launch's shape
+EXIT_PCT, EXIT_PERIOD_MS, EXIT_MS = SIZE_PCT, 100, 200   # 13.19.11 V4 (R93): was 60 and 120,
+                                                         # the missile launch's shape
 EXIT_GAP_MS = 1000             # the exit thump's least gap (G2, R13): as the other once-a-change
                                # thumps of 13.4 (engines, touchdown); a real exit needs a spell of
                                # QUANTUM_EXIT_AFTER_S, so it never holds one back
 
 # --- engines (13.4 #14): on and off ----------------------------------------------------------
-ENGINES_PCT = 70.0
+ENGINES_PCT = SIZE_PCT
 ENGINES_ON_PERIOD_MS, ENGINES_ON_MS = 40, 400     # sine: the shudder, ten whole periods (A3;
                                                   # the lead, Dec 13: was 33 ms, 12.1 periods)
 ENGINES_OFF_PERIOD_MS, ENGINES_OFF_MS = 70, 70    # square: the thunk, one period (13.19.11 V4,
@@ -197,17 +204,17 @@ BEAM_PERIOD_MS = {"scrape": 35, "field": 90}      # only scraper heads believed 
 # same function and scale as the dashboard recorder's `pos` (riginput.py): so True. False turns the
 # scale over.
 FLAPS_FULL_AT_ONE = True
-LASER_PCT = BEAM_PCT = 70.0
-MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS = 70.0, 30, 90, 300
-TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS, TOOL_MODE_GAP_MS = 70.0, 40, 40, 150
-JETTISON_PCT, JETTISON_PERIOD_MS, JETTISON_MS, JETTISON_GAP_MS = 70.0, 100, 200, 1000
-TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS, TRACTOR_GAP_MS = 70.0, 80, 160, 400
+LASER_PCT = BEAM_PCT = SIZE_PCT
+MODULE_PCT, MODULE_PERIOD_MS, MODULE_MS, MODULE_GAP_MS = SIZE_PCT, 30, 90, 300
+TOOL_MODE_PCT, TOOL_MODE_PERIOD_MS, TOOL_MODE_MS, TOOL_MODE_GAP_MS = SIZE_PCT, 40, 40, 150
+JETTISON_PCT, JETTISON_PERIOD_MS, JETTISON_MS, JETTISON_GAP_MS = SIZE_PCT, 100, 200, 1000
+TRACTOR_PCT, TRACTOR_PERIOD_MS, TRACTOR_MS, TRACTOR_GAP_MS = SIZE_PCT, 80, 160, 400
 # The radar ping (js1 20, "Activate Ping (Hold & Release)"): one slow pulse on x at its release, in
 # every knob place. Its shape is tuning round 1's (plan 13.20 SH3): sine, one period of 100 ms, the
 # slowest period measured under x's own swing (0.2 % of travel at 100 ms, 3.5 % at 140: 13.20 Y1).
 # It was the lead's starting shape until then, sine 200 ms x 400 ms (Dec 13, about 6:55 PM), which
 # played on the free stick's own swing (13.20 Y2, Y7). The user's word was yes to a ping, not a shape.
-PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS = 70.0, 100, 100, 1000
+PING_PCT, PING_PERIOD_MS, PING_MS, PING_GAP_MS = SIZE_PCT, 100, 100, 1000
 # Since section 13.16 (stage E7b) the ping is a cue on the cue slot (below), its gap kept by its rule
 # (PING_GAP_MS), with the power plant and the sensors powered; its shape is round 1's (above).
 # The buttons, js1 unless named: the laser's type switch (the rocker center), the three module
@@ -226,7 +233,7 @@ FIELD_BELIEFS = ("disintegrate", "fracture")      # the structural tools: `beam`
 # snapshot's: a loser is dropped, never played late. Each rule keeps its own gap in
 # `State.cue_t`; a cue's Command carries `min_gap_ms` None (13.16.5 rule 5).
 CUE_SLOT = 24
-CUE_PCT = 70.0
+CUE_PCT = SIZE_PCT
 CUE_MARGIN_S = 0.05            # cue_busy = the start + the cue's length + this (rule 3)
 # why -> (effect, priority, axis, wave, period_ms, length_ms), as section 13.16.4's table.
 #
@@ -271,14 +278,14 @@ TUNNEL_EXIT_AFTER_S, TUNNEL_MAX_S, TUNNEL_G_LOST_S = 20.0, 150.0, 1.0
 # TUNNEL_PCT x clamp((Gt - TUNNEL_G_FLOOR) / (TUNNEL_G_FULL - TUNNEL_G_FLOOR), 0, 1), Gt the G
 # clamped to 0..TUNNEL_G_MAX and low-passed over TUNNEL_G_TAU_S, a filter of its own that starts
 # from 0 at the opening (13.16.4 does not say where it starts: from 0, the quiet choice).
-TUNNEL_PCT, TUNNEL_PERIOD_MS = 70.0, 65
+TUNNEL_PCT, TUNNEL_PERIOD_MS = SIZE_PCT, 65
 TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 80.0, 0.3, 5.0, 45.0
 # ground_rush (#23): on while airborne, the radar altitude over 0, the sink over RUSH_SINK_ON and
 # under RUSH_TIME_ON_S from the ground; off when for RUSH_CLEAR_S any of: the sink under
 # RUSH_SINK_OFF, over RUSH_TIME_OFF_S from the ground, a reading not known, landed. Slot 12
 # (gunfire's, X2), y, square, a cadence refreshed while on.
 RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
-RUSH_PCT, RUSH_PERIOD_MS = 70.0, 35
+RUSH_PCT, RUSH_PERIOD_MS = SIZE_PCT, 35
 AP_WINDOW_S = 0.3              # autopilot (#24): both were true at most this long ago
 AP_CONFIRM_S = 0.2             # ... and the fall kept this long, nothing changed (13.21.3 AP1)
 PROX_LIFTOFF_S = 5.0           # proximity (#22, 13.19 T4): no candidate this long after a lift-off

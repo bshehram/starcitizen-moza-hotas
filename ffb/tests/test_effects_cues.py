@@ -9,6 +9,10 @@ import unittest
 import fixtures as fx
 from scffb import effects, limits
 
+# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
+# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
+SIZE = 70.0 * 2 / 3
+
 DT = fx.DT
 CUE = effects.CUE_SLOT
 # Section 13.16.4's table, typed again here from the plan (not read from effects.CUES), with
@@ -230,12 +234,12 @@ class Shapes(unittest.TestCase):
             c = effects._cue(why)
             self.assertEqual((c.effect, c.slot, c.axis, c.wave, c.period_ms, c.duration_ms,
                               c.rank, c.magnitude, c.min_gap_ms, c.continuous, c.why),
-                             (effect, 24, axis, wave, period, length, 0, 70.0, None, False, why))
+                             (effect, 24, axis, wave, period, length, 0, SIZE, None, False, why))
             self.assertEqual(length % period, 0, why)
             self.assertTrue(lo <= period <= hi, why)
         for name in ("TUNNEL_PCT", "RUSH_PCT", "CUE_PCT"):
-            self.assertEqual(getattr(effects, name), 70.0, name)
-        self.assertEqual(effects.TD_PCT, (70.0, 70.0))
+            self.assertEqual(getattr(effects, name), SIZE, name)
+        self.assertEqual(effects.TD_PCT, (SIZE, SIZE))
 
     def test_RW2_no_play_of_13_16_shares_axis_wave_period_and_length(self):
         """The table built from the code: (effect, axis, wave, period, length or 'bed')."""
@@ -335,7 +339,7 @@ class EachCue(unittest.TestCase):
             effect, _p, axis, wave, period, length = PLAN[why]
             self.assertEqual((c.effect, c.slot, c.axis, c.wave, c.period_ms, c.duration_ms,
                               c.magnitude, c.rank, c.min_gap_ms),
-                             (effect, CUE, axis, wave, period, length, 70.0, 0, None), why)
+                             (effect, CUE, axis, wave, period, length, SIZE, 0, None), why)
 
     def test_RW2_off_in_settings_nothing_and_not_listed_dropped(self):
         import scffb_testlib as tl
@@ -781,7 +785,7 @@ class Tunnel(unittest.TestCase):
             gt += (g - gt) * (1.0 - math.exp(-(t - gt_t) / 0.3))
             gt_t = t
             bed = [c for c in got if c.effect == "tunnel"]
-            want = 70.0 * min(1.0, max(0.0, (gt - 5.0) / 40.0))
+            want = SIZE * min(1.0, max(0.0, (gt - 5.0) / 40.0))
             if t - start < 0.5 - 1e-9 or want <= 0:
                 self.assertEqual(bed, [], t)
                 continue
@@ -988,7 +992,7 @@ class GroundRush(unittest.TestCase):
         self.assertTrue(on)
         c = [c for _t, c in out if c.effect == "ground_rush"][0]
         self.assertEqual((c.slot, c.axis, c.wave, c.period_ms, c.rank, c.magnitude, c.continuous,
-                          c.why), (12, "y", "square", 35, 1, 70.0, True, "ground rush"))
+                          c.why), (12, "y", "square", 35, 1, SIZE, True, "ground rush"))
 
     def test_RW6_the_0_3_s_before_it_clears_and_a_flicker_keeps_it(self):
         def at(t):
@@ -1173,7 +1177,7 @@ class Touchdown(unittest.TestCase):
             self.assertEqual(len(got), 1, sink)
             self.assertEqual((got[0].period_ms, got[0].duration_ms, got[0].why), want, sink)
             self.assertEqual((got[0].slot, got[0].axis, got[0].wave, got[0].magnitude),
-                             (4, "y", "square", 70.0), sink)
+                             (4, "y", "square", SIZE), sink)
 
 
 class EveryNumberEachSide(unittest.TestCase):
@@ -1184,24 +1188,24 @@ class EveryNumberEachSide(unittest.TestCase):
     moved one step either way fails a case here even without the pin."""
 
     # The numbers of 13.16.4 (with 13.19's T4 and 13.21's AP1) and 13.16.5, as the plan writes them.
-    NUMBERS = {"CUE_SLOT": 24, "CUE_PCT": 70.0, "CUE_MARGIN_S": 0.05,
+    NUMBERS = {"CUE_SLOT": 24, "CUE_PCT": SIZE, "CUE_MARGIN_S": 0.05,
                "TUNNEL_G": 150.0, "TUNNEL_ARM_S": 0.5, "TUNNEL_MOVED_MPS": 0.5,
                "TUNNEL_MOVED_N": 3, "TUNNEL_EXIT_AFTER_S": 20.0, "TUNNEL_MAX_S": 150.0,
-               "TUNNEL_G_LOST_S": 1.0, "TUNNEL_PCT": 70.0, "TUNNEL_PERIOD_MS": 65,
+               "TUNNEL_G_LOST_S": 1.0, "TUNNEL_PCT": SIZE, "TUNNEL_PERIOD_MS": 65,
                "TUNNEL_G_MAX": 80.0, "TUNNEL_G_TAU_S": 0.3, "TUNNEL_G_FLOOR": 5.0,
                "TUNNEL_G_FULL": 45.0,
                "RUSH_SINK_ON": 10.0, "RUSH_TIME_ON_S": 2.0, "RUSH_SINK_OFF": 8.0,
-               "RUSH_TIME_OFF_S": 2.5, "RUSH_CLEAR_S": 0.3, "RUSH_PCT": 70.0, "RUSH_PERIOD_MS": 35,
+               "RUSH_TIME_OFF_S": 2.5, "RUSH_CLEAR_S": 0.3, "RUSH_PCT": SIZE, "RUSH_PERIOD_MS": 35,
                "AP_WINDOW_S": 0.3, "AP_CONFIRM_S": 0.2, "PROX_LIFTOFF_S": 5.0,
                "MASTER_SEEN_S": 1.0,
                "AIR_STEP": 0.4, "AIR_THIN": 0.02, "AIR_SPEED_MPS": 3.0, "AIR_LOOKBACK": 4,
                "BOOST_ARM_BELOW": 0.5, "BOOST_FULL": 0.995,
                "FUEL_MARKS": ((0.25, "fuel quarter"), (0.10, "fuel tenth")),
                "FUEL_MAX_FALL": 0.05,
-               "PING_PCT": 70.0, "PING_PERIOD_MS": 100, "PING_MS": 100, "PING_GAP_MS": 1000,
+               "PING_PCT": SIZE, "PING_PERIOD_MS": 100, "PING_MS": 100, "PING_GAP_MS": 1000,
                "TD_SHAPES": ((5.0, 100, 300, "touchdown hard"), (2.0, 80, 160, "touchdown firm"),
                              (0.0, 60, 120, "touchdown")),
-               "TD_PCT": (70.0, 70.0),
+               "TD_PCT": (SIZE, SIZE),
                "MINOR": ("MINOR_ON", "MINOR_FLASHING"), "MAJOR": ("MAJOR_ON", "MAJOR_FLASHING")}
     GAPS = {"proximity": 3.0, "proximity major": 1.5, "shields up": 2.0, "shields down": 2.0,
             "master_mode": 1.0, "power": 3.0, "air_edge": 3.0, "liftoff": 3.0, "ping": 1.0,

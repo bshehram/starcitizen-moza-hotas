@@ -353,7 +353,8 @@ class Governor:
             seated = pilot = spaceship = None
         else:
             seated = None if inputs.locomotion is None else inputs.locomotion == "SEATED"
-            pilot = None if inputs.crew_role is None else inputs.crew_role == "PILOT"
+            # The key keeps its name: a pilot's seat or a crew seat (limits.SEAT_ROLES, since Dec 14).
+            pilot = None if inputs.crew_role is None else inputs.crew_role in limits.SEAT_ROLES
             if inputs.in_vehicle is False:
                 spaceship = False
             elif inputs.in_vehicle is not True or inputs.vehicle_type is None:

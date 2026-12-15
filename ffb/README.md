@@ -63,11 +63,14 @@ Run every command from the repo root.
 | --- | --- |
 | `python ffb/scffb.py run` | Runs the service in this window. While the game is closed it only looks for the game every ten seconds; it opens nothing. A second copy exits at once (exit 3). |
 | `python ffb/scffb.py run --dry` | The same with a stand-in base: no SDK is loaded and nothing is sent to the stick. |
-| `python ffb/scffb.py status` | Prints the service's state: `idle` (no game), `waiting` (and for what: the stream, the rig, the SDK file, MOZA's device service, the base, or the base's mode), `off`, `ready` (and why nothing plays: no fresh data, not seated, not the pilot, not a spaceship, the game not in front), `active` (effects may play) or `fault`. |
+| `python ffb/scffb.py status` | Prints the service's state: `idle` (no game), `waiting` (and for what: the stream, the rig, the SDK file, MOZA's device service, the base, or the base's mode), `off`, `ready` (and why nothing plays: no fresh data, not seated, not the pilot (neither a pilot's seat nor a crew seat), not a spaceship, the game not in front), `active` (effects may play) or `fault`. |
 | `python ffb/scffb.py stop` | Asks the running service to stop. |
 
-Effects play only while all of these hold: the telemetry is fresh, you sit in a ship's pilot seat,
-and the game's window is in front. Anything else stops whatever is playing at once.
+Effects play only while all of these hold: the telemetry is fresh, you sit in a ship's pilot seat
+or a crew seat, and the game's window is in front. Anything else stops whatever is playing at once.
+The crew seat counts since Dec 14: in the Golem OX's tractor view the game reports you as crew, and
+the force cut out there until then. You asked to keep it on ("i dont want it disabled via the rig
+even if its automatic to help with the tractor beam id ratgher keep it on").
 
 ## Switching it on and off
 
@@ -93,12 +96,17 @@ python ffb/scffb.py set thrust.on false       # one effect off
 
 Every number is a percent of the base's full motor torque.
 
-- **The ceiling is 75 %.** No single command, and no sum of the effects playing at once on one
-  axis of the stick, can ask for more. It is checked before anything reaches MOZA's DLL, on the
-  percent and again on the raw number sent (24,576 of the SDK's 32,767), so no setting and no fault
-  in an effect can pass it.
-- **Each effect plays at up to 70 %,** with strength and master at 100. When several play at once on
-  one axis, short events come first at full size and the longer hums share what is left.
+- **The ceiling is 50 %** (since Dec 14; it was 75 %, which you found too intense: "it was making my
+  desk shake too much"). No single command, and no sum of the effects playing at once on one axis
+  of the stick, can ask for more. It is checked before anything reaches MOZA's DLL, on the percent
+  and again on the raw number sent (16,384 of the SDK's 32,767), so no setting and no fault in an
+  effect can pass it.
+- **Each effect plays at up to 46.7 %** (two thirds of the 70 % it was, your "Scale all by 2/3", so
+  the balance between the effects is the same), with strength and master at 100. When several play
+  at once on one axis, short events come first at full size and the longer hums share what is left.
+- **After a change of the ceiling the service sends nothing** until the bench's force check (its
+  `scale` step) has passed again at the new ceiling. On Dec 14 the 50 % ceiling had not been checked
+  yet, so until then the service stays silent.
 - **Every command ends by itself within half a second.** Continuous effects are sent again five
   times a second while they last, so if the service crashes or is killed, the stick is quiet again
   within 0.5 s. Measured on the base: with the sending program killed in the middle of a push, the
@@ -130,7 +138,7 @@ profile.
 | `touchdown` | A bump as the ship sets down, firmer for a harder landing. |
 | `buffet` | A shake in fast flight through thick air: it starts near a Golem's top speed at sea level and grows with speed and air density. |
 | `quantum` | A spool as a quantum jump starts, and a thump as a long one ends. |
-| `stiffness` | The stick stiffens under G. Its added spring's size was measured on the base with your hand on the stick (Dec 14), so it plays now, at most a quarter of full torque. **Not flown yet.** |
+| `stiffness` | The stick stiffens under G. Its added spring's size was measured on the base with your hand on the stick (Dec 14), so it plays now, at most 16.7 % of full torque (two thirds of the quarter it was until Dec 14). First flown on Dec 14 under the 75 % ceiling; **not flown yet at 50 %.** |
 | `engines` | A shudder as the engines come on, a thunk as they go off. |
 
 **Mining and salvage (6)**

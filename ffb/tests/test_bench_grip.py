@@ -494,7 +494,7 @@ class Judge(Tmp):
                                    'saturation sent raw 8192')
         self.assertEqual(lines[3], "grip, y: the base at 5 10 25 40 % of travel 7.5 15.0 37.5 60.0; "
                                    "the spring at full load 1.9 3.8 9.5 15.2 (25 25 25 25 % more); "
-                                   "at raw 32767 6.2 12.5 25.0 25.0 (83 83 67 42 % more)")
+                                   "at raw 32767 6.2 12.5 16.7 16.7 (83 83 44 28 % more)")
         self.assertEqual(len(lines), 5)
 
     def test_R119_a_grip_that_cannot_be_read_exits_2_and_plays_keep_their_code(self):

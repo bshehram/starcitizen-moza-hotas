@@ -10,6 +10,10 @@ import scffb_testlib as tl
 import fixtures as fx
 from scffb import base, effects, limits
 
+# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
+# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
+SIZE = 70.0 * 2 / 3
+
 DT, TICK = fx.DT, limits.TICK_S
 
 
@@ -120,8 +124,8 @@ class CueSlotMovesAxis(unittest.TestCase):
                and c.args[0] == 24]
         self.assertEqual([c.args[2] for c in cue], ["x", "y"])
         self.assertAlmostEqual(cue[1].t - cue[0].t, 0.2, delta=DT + TICK)
-        self.assertEqual(cue[0].sums, {"x": 70.0, "y": 0.0})
-        self.assertEqual(cue[1].sums, {"x": 0.0, "y": 70.0})
+        self.assertEqual(cue[0].sums, {"x": SIZE, "y": 0.0})
+        self.assertEqual(cue[1].sums, {"x": 0.0, "y": SIZE})
         whys = [s.why for _t, res, _i in r.results for s in res.sent if s.slot == 24]
         self.assertEqual(whys, ["proximity", "lights"])
 
@@ -154,10 +158,11 @@ class NotAFault(unittest.TestCase):
         last_active = max(t for t, res, _i in r.results if res.state == "active")
         self.assertEqual([c for c in r.base.calls if c.method == "stop_all"
                           and c.t <= last_active], [])       # only the tail's way out of active
-        # Thrust plays on, with the spring's room free: more than the 50 a reserved spring leaves.
+        # Thrust plays on, with the spring's room free: more than the 33.3 a reserved spring leaves
+        # (the cap less the spring's cap: 50 less 16.67 since T823; 75 less 25 before).
         thrust = periodic(r, 9)
         self.assertTrue(thrust)
-        self.assertGreater(thrust[-1][2], 50.0 + 1.0)
+        self.assertGreater(thrust[-1][2], limits.HARD_CAP_PCT - limits.SPRING_CAP_PCT + 1.0)
 
     def test_every_other_refused_stays_a_fault_and_latches(self):
         with mock.patch.object(base.FakeBase, "spring", side_effect=base.Refused("spring")):

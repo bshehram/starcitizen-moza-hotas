@@ -81,8 +81,8 @@ OFF = ("Off", "rest", "Off by this switch.")
 BAD_SETTINGS = ("Bad settings", "rest", "Off: the settings file could not be read.")
 # (state, why) -> (word, kind, text). `active` and `off` are worked out in `state_words`.
 ROWS = {
-    ("ready", "not seated"): ("Not seated", "rest", "Plays once you sit in the pilot's seat of a ship."),
-    ("ready", "not pilot"): ("Not pilot", "rest", "Plays only from the pilot's seat."),
+    ("ready", "not seated"): ("Not seated", "rest", "Plays once you sit in a ship's pilot or crew seat."),
+    ("ready", "not pilot"): ("Not pilot", "rest", "Plays only from a pilot or crew seat."),
     ("ready", "not a spaceship"): ("Not a ship", "rest", "Plays only in a spaceship."),
     ("ready", "game not in front"): ("Not in front", "rest", "Plays while the game's window is in front."),
     ("ready", "no fresh data"): ("Stale data", "rest", "The game's readings have stopped."),

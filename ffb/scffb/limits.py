@@ -16,7 +16,11 @@ that patches one sees every user follow it.
 # feel strong at all, we should go full max"; then 75 % of torque, about 21 N at the grip).
 # Then 80.0, and minutes later 75.0 again (both about 6:28 PM): "lets set the ceiling to be the full hard
 # raw 24,576 75% and set the cap to be 70%" (moza.RAW_CEILING 24,576; every effect at 70 %, raw 22,937).
-HARD_CAP_PCT = 75.0
+# Lowered to 50.0 on the user's word after their first flight with every effect and `stiffness` (Dec 14,
+# about 4:25 PM: "super intense ... the absolute top highest now is 50% instead ... it was making my desk
+# shake too much"), with everything scaled by 2/3, their pick "Scale all by 2/3": moza.RAW_CEILING
+# 16,384, every effect at 70 x 2/3 % (effects.SIZE_PCT, raw 15,291), SPRING_CAP_PCT 25 x 2/3 (task T823).
+HARD_CAP_PCT = 50.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
 # outlive the service by more than this (R3). SC FFB uses 600 [ref: SC FFB].
@@ -27,6 +31,13 @@ REFRESH_S = 0.2
 
 # A snapshot older than this (s) closes the gate: four missed snapshots at 67 ms (F1, R6).
 FRESH_S = 0.3
+
+# The stream's `crew_role` words that open the gate's `pilot` key (R6, R7): seated in a spaceship in a
+# pilot's seat or a crew seat; any other word, or none, keeps it closed. "PILOT" alone until the user's
+# word of Dec 14, about 4:30 PM, after the force cut out for the 47 s they were in the Golem OX's
+# tractor view, where the stream reads "CREW" [seen, the service's trace of that flight]: "i dont want
+# it disabled via the rig even if its automatic to help with the tractor beam id ratgher keep it on".
+SEAT_ROLES = ("PILOT", "CREW")
 
 # The loop while the game runs; the look while it does not; a missing source looked for again (s).
 TICK_S = 0.05
@@ -50,7 +61,12 @@ MAX_CMDS_PER_S = 60
 # since stage G-B a true quarter of full torque, raw 8,192 at the measured unit, which the `grip`
 # record sent on both axes (moza.SATURATION_CEILING 8,192). Tests pin it at most the cap, its raw
 # saturation at most SATURATION_CEILING, and 0.1 more refused (no longer a share of the cap).
-SPRING_CAP_PCT = 25.0
+# Two thirds of 25 since Dec 14, about 4:25 PM (task T823), with the cap and every effect: the user's
+# "Scale all by 2/3" (HARD_CAP_PCT above). 16.67 % of full torque, raw 5,461 at the measured unit
+# (16.666... % of 32767 is 5,461.17), moza.SATURATION_CEILING 5,461; the `grip` record's ceiling 8,192
+# is above it, so SPRING_CONFIRMED still holds. The spring keeps the same share of the cap as before
+# (a third), so the periodic effects of an axis with a live spring share the same share of it.
+SPRING_CAP_PCT = 25.0 * 2 / 3
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working: 1 to 8
 # until plan section 13.4 added thrust (9), hit (10), missile_warning (11), gunfire (12),

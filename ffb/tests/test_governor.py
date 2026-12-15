@@ -11,7 +11,9 @@ from scffb import base as B
 from scffb import effects, governor as G, limits
 from scffb.model import Inputs
 
-CAP = limits.HARD_CAP_PCT      # the user's ceiling (75 since Dec 13), pinned in test_fence
+CAP = limits.HARD_CAP_PCT      # the user's ceiling (50 since Dec 14, T823; 75 from Dec 13), pinned in test_fence
+# The plan's one size (13.4), restated: two thirds of 70 since T823 (the user's "Scale all by 2/3").
+SIZE = 70.0 * 2 / 3
 TICK = limits.TICK_S
 SEATED = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True, vehicle_type="SPACESHIP")
 
@@ -150,13 +152,13 @@ class Refusals(unittest.TestCase):
 
 class AxisSum(unittest.TestCase):
     def test_R5_two_beds_share_one_factor_an_event_comes_first_whole(self):
-        """Two beds of 70 on y share the cap by one factor (37.5 each under 75); an event of 70
+        """Two beds of SIZE on y share the cap by one factor (25 each under 50); an event of SIZE
         then plays whole and the two share what it leaves; at its end they are back."""
         def wanted(i):
-            out = [tl.command("boost", 1, "y", 70.0, continuous=True),
-                   tl.command("thrust", 9, "y", 70.0, continuous=True)]
+            out = [tl.command("boost", 1, "y", SIZE, continuous=True),
+                   tl.command("thrust", 9, "y", SIZE, continuous=True)]
             if i.seq == 5:
-                out.append(tl.command("gear", 2, "y", 70.0, duration=100))
+                out.append(tl.command("gear", 2, "y", SIZE, duration=100))
             return out
         d = Driver(wanted)
         for _ in range(12):
@@ -166,11 +168,11 @@ class AxisSum(unittest.TestCase):
                  if c.method == "periodic" and abs(c.t) < 1e-9]
         self.assertEqual(sorted(first), [round(half, 6)] * 2)
         gear = slot_calls(d.base, 2, "periodic")
-        self.assertEqual([round(c.args[3], 6) for c in gear], [70.0])
+        self.assertEqual([round(c.args[3], 6) for c in gear], [round(SIZE, 6)])
         t = gear[0].t
         at = [round(c.args[3], 6) for c in d.base.calls
               if c.method == "periodic" and c.args[0] in (1, 9) and abs(c.t - t) < 1e-9]
-        self.assertEqual(at, [round((CAP - 70.0) / 2, 6)] * 2)
+        self.assertEqual(at, [round((CAP - SIZE) / 2, 6)] * 2)
         back = [c for c in d.base.calls if c.method == "periodic" and c.args[0] in (1, 9)
                 and t + 0.1 - 1e-9 <= c.t < t + 0.1 + TICK]
         self.assertEqual(sorted(round(c.args[3], 6) for c in back), [round(half, 6)] * 2)
@@ -217,8 +219,8 @@ class AxisSum(unittest.TestCase):
         self.assertGreater(springs_sent, 100)
 
     def test_R5_R59_a_spring_first_wanted_while_an_event_plays_starts_at_what_it_leaves(self):
-        """An event of 70 plays on y when the spring is first wanted (70 + 25 > 75): the spring
-        starts at the 5 the event leaves, its coefficient at most one tick's step above 0, and is
+        """An event of SIZE plays on y when the spring is first wanted (46.67 + 16.67 > 50): the
+        spring starts at the 3.33 the event leaves, its coefficient at most one tick's step above 0, and is
         at its own saturation from the tick the event's record ends. On x it starts whole.
         (Until section 13.5 it waited unsent for the one-shot to end; its test "a one-shot leaves
         every send of the spring at one saturation" is replaced by 13.5's rule 1, in
@@ -226,7 +228,7 @@ class AxisSum(unittest.TestCase):
         def wanted(i):
             out = []
             if i.seq == 2:
-                out.append(tl.command("touchdown", 4, "y", 70.0, gap=1000, duration=120))
+                out.append(tl.command("touchdown", 4, "y", SIZE, gap=1000, duration=120))
             if i.seq >= 3:
                 out += [spring("y", limits.SPRING_CAP_PCT), spring("x", limits.SPRING_CAP_PCT)]
             return out
@@ -234,7 +236,7 @@ class AxisSum(unittest.TestCase):
         for _ in range(10):
             d.tick()
         td = slot_calls(d.base, 4, "periodic")
-        self.assertEqual([round(c.args[3], 6) for c in td], [70.0])
+        self.assertEqual([round(c.args[3], 6) for c in td], [round(SIZE, 6)])
         end = td[0].t + 0.12
         on_y = slot_calls(d.base, 8, "spring")
         on_x = slot_calls(d.base, 7, "spring")
@@ -242,7 +244,7 @@ class AxisSum(unittest.TestCase):
         self.assertLess(on_x[0].t, end)
         self.assertEqual(on_x[0].args[3], limits.SPRING_CAP_PCT)
         self.assertLess(on_y[0].t, end)
-        self.assertAlmostEqual(on_y[0].args[3], CAP - 70.0, delta=1e-6)
+        self.assertAlmostEqual(on_y[0].args[3], CAP - SIZE, delta=1e-6)
         self.assertGreater(on_y[0].args[2], 0)
         self.assertLessEqual(on_y[0].args[2], limits.STIFF_SLEW_PCT_PER_S * TICK + 1e-6)
         free = end + limits.TICK_S             # S-1: the room is freed one tick after the end
@@ -328,6 +330,26 @@ class Gate(unittest.TestCase):
             self.assertIn(r.why, G.READY_WHYS)
             self.assertEqual([c.method for c in d.since(t)], ["stop_all"], combo)
             self.assertEqual(d.base.live(), {}, combo)
+
+    def test_T823_a_crew_seat_opens_the_gate_as_the_pilots_does(self):
+        # The user's word of Dec 14, about 4:30 PM: the force cut out in the Golem OX's tractor
+        # view, where the stream reads "CREW"; "id ratgher keep it on". PILOT and CREW open the
+        # `pilot` key; any other word, a word in another case, and none keep the gate shut.
+        self.assertEqual(limits.SEAT_ROLES, ("PILOT", "CREW"))
+        for role in ("PILOT", "CREW"):
+            d = Driver()
+            self.assertEqual(d.tick().state, "active")
+            r = d.tick(crew_role=role)
+            self.assertEqual((r.state, r.gate["pilot"]), ("active", True), role)
+        for role in ("GUNNER", "PASSENGER", "crew", "Pilot", "", "CREW ", None):
+            d = Driver()
+            self.assertEqual(d.tick().state, "active")
+            t = d.clock()
+            r = d.tick(crew_role=role)
+            self.assertEqual((r.state, r.why, r.stop_all, r.sent), ("ready", "not pilot", True, ()),
+                             role)
+            self.assertEqual(r.gate["pilot"], None if role is None else False, role)
+            self.assertEqual([c.method for c in d.since(t)], ["stop_all"], role)
 
     def test_R7_leaving_the_seat_mid_boost_stops_at_once(self):
         r = tl.run(fx.leave_seat_mid_boost())
@@ -629,13 +651,13 @@ class RecordsAtTheEdges(unittest.TestCase):
     @staticmethod
     def engines_then_boost(i):
         if i.seq == 1:
-            return [tl.command("engines", 16, "y", 70.0, gap=1000, duration=400)]
-        return [tl.command("boost", 1, "y", 70.0, continuous=True)] if i.seq <= 6 else []
+            return [tl.command("engines", 16, "y", SIZE, gap=1000, duration=400)]
+        return [tl.command("boost", 1, "y", SIZE, continuous=True)] if i.seq <= 6 else []
 
     def test_F_0_a_stop_all_that_faults_keeps_the_records_so_the_next_tick_plans_with_them(self):
         """A send faults and the stop_all after it faults too, on the tick after a 400 ms event of
-        70 on y started (T735's probe_fault): the base may still play the event, so the next good
-        tick gives the boost bed only the 5 left, and the sum on y never passes the cap."""
+        SIZE on y started (T735's probe_fault): the base may still play the event, so the next good
+        tick gives the boost bed only the 3.33 left, and the sum on y never passes the cap."""
         d = Driver(self.engines_then_boost)
         d.tick()
         d.base.fail_on("periodic", exc=B.BaseFault, after=0, times=1)
@@ -646,7 +668,7 @@ class RecordsAtTheEdges(unittest.TestCase):
         d.tick()
         boost = slot_calls(d.base, 1, "periodic")
         self.assertTrue(boost)
-        self.assertAlmostEqual(boost[0].args[3], CAP - 70.0, delta=1e-6)
+        self.assertAlmostEqual(boost[0].args[3], CAP - SIZE, delta=1e-6)
         for c in d.base.calls:
             if c.sums:
                 self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)
@@ -661,16 +683,16 @@ class RecordsAtTheEdges(unittest.TestCase):
         self.assertTrue(r.fault and r.stop_all)
         self.assertEqual(r.playing, frozenset())
         d.tick()
-        self.assertEqual([c.args[3] for c in slot_calls(d.base, 1, "periodic")][-1:], [70.0])
+        self.assertEqual([c.args[3] for c in slot_calls(d.base, 1, "periodic")][-1:], [SIZE])
 
     def test_S_1_a_one_shot_holds_its_room_until_one_tick_after_its_end(self):
-        """An event of 70 for exactly two ticks (100 ms) on y beside the boost bed: on the tick
-        that lands on its dated end the bed still has only the 5 left; one tick later it is back
-        at 70."""
+        """An event of SIZE for exactly two ticks (100 ms) on y beside the boost bed: on the tick
+        that lands on its dated end the bed still has only the 3.33 left; one tick later it is
+        back at SIZE."""
         def wanted(i):
-            out = [tl.command("boost", 1, "y", 70.0, continuous=True)]
+            out = [tl.command("boost", 1, "y", SIZE, continuous=True)]
             if i.seq == 3:
-                out.append(tl.command("gear", 2, "y", 70.0, gap=1000,
+                out.append(tl.command("gear", 2, "y", SIZE, gap=1000,
                                       duration=int(round(2 * TICK * 1000))))
             return out
         d = Driver(wanted)
@@ -679,11 +701,11 @@ class RecordsAtTheEdges(unittest.TestCase):
         start = slot_calls(d.base, 2, "periodic")[0].t
         end = start + 2 * TICK                                  # a tick lands on it
         boost = [(round(c.t, 6), round(c.args[3], 6)) for c in slot_calls(d.base, 1, "periodic")]
-        self.assertIn((round(start, 6), 5.0), boost)
+        self.assertIn((round(start, 6), round(CAP - SIZE, 6)), boost)
         self.assertEqual([b for b in boost if abs(b[0] - end) < 1e-6], [])     # still held
         self.assertNotIn(round(end, 6), [round(c.t, 6) for c in d.base.made("periodic")])
         back = [b for b in boost if b[0] > start + 1e-6]
-        self.assertEqual(back[0], (round(end + TICK, 6), 70.0))
+        self.assertEqual(back[0], (round(end + TICK, 6), round(SIZE, 6)))
         for c in d.base.calls:
             if c.sums:
                 self.assertLessEqual(c.sums["y"], CAP + 1e-9, c)

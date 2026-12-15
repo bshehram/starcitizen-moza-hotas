@@ -9,6 +9,10 @@ import scffb_testlib as tl
 import fixtures as fx
 from scffb import effects, limits
 
+# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
+# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
+SIZE = 70.0 * 2 / 3
+
 TICK = limits.TICK_S
 
 
@@ -287,7 +291,7 @@ class Buffet(unittest.TestCase):
         """13.19 T1 (R83): Q_MIN 50,000 and Q_MAX 120,000 (were 2,000 and 60,000); the size, the
         period and the filter stay."""
         self.assertEqual((effects.Q_MIN, effects.Q_MAX), (50000.0, 120000.0))
-        self.assertEqual((effects.BUFFET_PCT, effects.BUFFET_PERIOD_MS), (70.0, 70))
+        self.assertEqual((effects.BUFFET_PCT, effects.BUFFET_PERIOD_MS), (SIZE, 70))
         self.assertEqual(effects.BUFFET_TAU_S, 0.5)
 
     @staticmethod
@@ -307,9 +311,9 @@ class Buffet(unittest.TestCase):
         self.assertEqual([c for c in got if c is not None], [])
 
     def test_R83_a_quarter_way_and_full(self):
-        """250 m/s at 1.2 (q 75,000) settles at 25.0; 350 m/s at 1.0 (q 122,500, over Q_MAX) at
-        70.0, each within 0.1 after 5 s."""
-        for density, speed, size in ((1.2, 250.0, 25.0), (1.0, 350.0, 70.0)):
+        """250 m/s at 1.2 (q 75,000) settles at 25 x 2/3 (25.0 at the old size of 70); 350 m/s at
+        1.0 (q 122,500, over Q_MAX) at SIZE, each within 0.1 after 5 s."""
+        for density, speed, size in ((1.2, 250.0, 25.0 * 2 / 3), (1.0, 350.0, SIZE)):
             with self.subTest(speed=speed):
                 got = self.fly(density, speed)
                 self.assertIsNotNone(got[-1])
@@ -333,11 +337,11 @@ class Buffet(unittest.TestCase):
             self.assertEqual((c.args[0], c.args[1], c.args[2], c.args[4], c.args[5]),
                              (6, "sine", "x", effects.BUFFET_PERIOD_MS, limits.MAX_LIFE_MS))
             self.assertTrue(0 < c.args[3] <= effects.BUFFET_PCT)
-        # The climb starts at q 75,000: 25 by R83's numbers, not full; the filter's peak is under
-        # it (about 17 as the target falls), its first step from 0 under half of it.
+        # The climb starts at q 75,000: 25 x 2/3 by R83's numbers (25 at the old size), not full;
+        # the filter's peak is under it, its first step from 0 under half of it.
         top = effects.BUFFET_PCT * (1.2 * fx.CLIMB_SPEED ** 2 - effects.Q_MIN) / (
             effects.Q_MAX - effects.Q_MIN)
-        self.assertAlmostEqual(top, 25.0, 9)
+        self.assertAlmostEqual(top, 25.0 * 2 / 3, 9)
         self.assertLess(got[0].args[3], 0.5 * top)                      # low-passed from 0
         self.assertGreater(max(c.args[3] for c in got), 0.6 * top)
         self.assertLess(max(c.args[3] for c in got), top)
@@ -427,7 +431,7 @@ class RawPin(unittest.TestCase):
     100 and master 100, as the integer moza.raw makes of it, pinned."""
 
     AFTER = dict.fromkeys(("boost", "gear", "vtol", "countermeasure", "touchdown least",
-                           "touchdown most", "buffet most"), 22937)     # 70.0 % (Dec 13)
+                           "touchdown most", "buffet most"), 15291)     # 46.67 % (T823; 22,937 at 70)
 
     def test_M_each_effect_keeps_its_raw_value(self):
         from scffb import moza
@@ -436,8 +440,9 @@ class RawPin(unittest.TestCase):
                 "touchdown most": effects.TD_PCT[1], "buffet most": effects.BUFFET_PCT}
         self.assertEqual({k: moza.raw("magnitude", v) for k, v in sent.items()}, self.AFTER)
         # 25.0 (W4): raw 2,500 at the convention's unit until stage G-B; since then a true quarter
-        # of full torque at the unit `grip` measured, raw 8,192 (plan 13.22 R122).
-        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 8192)
+        # of full torque at the unit `grip` measured, raw 8,192 (plan 13.22 R122); since T823 two
+        # thirds of it, raw 5,461.
+        self.assertEqual(moza.raw("saturation", limits.SPRING_CAP_PCT), 5461)
 
     def test_W4_the_springs_saturation_follows_the_spring_cap(self):
         with mock.patch.object(limits, "SPRING_CAP_PCT", 6.0):

@@ -99,7 +99,7 @@ WALL_MARGIN_S = 3600.0         # the effect log's lines an hour either side of t
 # Section 13.4's rules, written out again here so that a changed effect shows up as false or
 # missing plays instead of moving the judge with it. As effects.py and limits.py name them.
 SETTLE_S = 0.5                 # limits.SETTLE_S
-SIZE_PCT = 70.0                # every size (13.4)
+SIZE_PCT = 70.0 * 2 / 3        # every size (13.4): effects.SIZE_PCT, two thirds of 70 since T823 (Dec 14)
 FLOOR_PCT = 1.0                # a live bed or cadence under 1 % of torque is stopped (13.5 rule 4)
 LOAD_ZERO = 0.25               # thrust and stiffness are 0 at this load, full at 1.0
 THRUST_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / SIZE_PCT     # thrust at 1 %
@@ -154,7 +154,7 @@ BELIEF_WHYS = ("press", "release", "type", "mode", "seat", "lost", "speed")   # 
 EPS = 1e-6                                      # effects.HOLD_EPS_S
 TUNNEL_G, TUNNEL_ARM_S, TUNNEL_MOVED_MPS, TUNNEL_MOVED_N = 150.0, 0.5, 0.5, 3
 TUNNEL_EXIT_AFTER_S, TUNNEL_MAX_S, TUNNEL_G_LOST_S = 20.0, 150.0, 1.0
-TUNNEL_PCT, TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = 70.0, 80.0, 0.3, 5.0, 45.0
+TUNNEL_PCT, TUNNEL_G_MAX, TUNNEL_G_TAU_S, TUNNEL_G_FLOOR, TUNNEL_G_FULL = SIZE_PCT, 80.0, 0.3, 5.0, 45.0
 TUNNEL_BEFORE_S = 5.0                           # the stick in the 5 s before a tunnel
 RUSH_SINK_ON, RUSH_TIME_ON_S, RUSH_SINK_OFF, RUSH_TIME_OFF_S, RUSH_CLEAR_S = 10.0, 2.0, 8.0, 2.5, 0.3
 AP_WINDOW_S, MASTER_SEEN_S = 0.3, 1.0

@@ -888,12 +888,12 @@ class WiderSet(unittest.TestCase):
         code, text = self.read(wider_flight())
         part = text.split("Tunnels and ground rush (section 13.16; evidence, no pass mark):\n")[1]
         # tunnel_g: the trace's own, 144 lines at 10 (21.0 to 30.0) and 226 at 20; the bed's size
-        # 70 x (g - 5) / 40: 8.75 and 26.25
+        # SIZE x (g - 5) / 40, SIZE two thirds of 70 since T823: 5.83 and 17.5 (8.75 and 26.25 at 70)
         self.assertEqual(part.split("\n\n")[0].splitlines(), [
             "Tunnel at +20.500 s: 23.62 s, closed by the speed; the opening reading 203.9 G; 2 "
             "snapshots (0.125 s) from it to the speed standing still",
             "  tunnel_g: median 20.0, nine in ten 20.0, largest 20.0 (370); the bed's size: "
-            "median 26.2 %, nine in ten 26.2 %, largest 26.2 % (370)",
+            "median 17.5 %, nine in ten 17.5 %, largest 17.5 % (370)",
             "  stick p-p inside: x 0.4 %, y 0.0 %; in the 5 s before: x 0.1 %, y 0.0 %",
             "Ground rush at +46.000 s: 1.31 s; lowest radar altitude 18.0 m; largest sink "
             "22.0 m/s"])

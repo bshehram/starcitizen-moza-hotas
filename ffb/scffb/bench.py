@@ -284,7 +284,7 @@ END_SPAN_S = 0.05               # a push's end displacement: the mean of its las
 MOVED = 0.005                   # a push "moved" the stick: 0.5 % of travel
 
 # The scale step (plan 4.5 U4; 4.6 B; 4.7 O; brief M2 B, "What 4.6 adds" B, "What 4.7 adds" O).
-SCALE_SHARES = (0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0)   # at 75: raw 983 to 24,575
+SCALE_SHARES = (0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0)   # at 50: raw 655 to 16,384 (at 75: 983 to 24,575)
 # Plan 4.11 C1 to C4 (the gate at the 75 % ceiling): every value is read with the fast square and, up
 # to SLOW_SQUARE_PCT, with the 40 Hz square too; no push above SCALE_PUSH_PCT. Both limits are
 # PERCENTS OF FULL TORQUE, not shares (the stick answers the torque): the largest 40 Hz square and the
@@ -395,7 +395,12 @@ GRIP_SETTLE_S = 0.35            # a level's T: the median of its reads from this
 GRIP_RESOLVE_PCT = 0.3          # resolved: T >= max(this, GRIP_NOISE_TIMES x noise)
 GRIP_NOISE_TIMES = 3
 GRIP_BLIND_COEF = 10.0          # a level after an unresolved one is sent only up to this coefficient
-GRIP_PRED_MAX = limits.SPRING_CAP_PCT * 1.02         # 25.5: no level predicted over it is sent
+# The quarter of full torque `grip` was built for and passed at (K7, Dec 14, 2:13 PM): its own, not the
+# service's spring cap. It was limits.SPRING_CAP_PCT (25.0) until that cap went to two thirds of 25
+# with the 50 % ceiling (task T823, Dec 14): `grip` measures the spring's unit, and its two limits
+# below stay where the passed run had them.
+GRIP_CAP_PCT = 25.0
+GRIP_PRED_MAX = GRIP_CAP_PCT * 1.02         # 25.5: no level predicted over it is sent
 GRIP_PLATEAU = 1.15             # a level that did not grow: T at most this times the level before
 GRIP_LAPSE_S = 0.8              # the lapse: the last level of A or C not sent again
 GRIP_LIFE_FLOOR_PCT, GRIP_LIFE_NOISE = 1.0, 5      # life judged when T >= max(1.0, 5 x noise)
@@ -404,7 +409,7 @@ GRIP_STOP_GAP_S = 0.2           # after stop_all, before the second off
 GRIP_BACK_S = 20.0              # the way back: read until the stick is home, at most this long
 GRIP_LEFT = 0.01                # a sample this far from d_hold: "released"
 GRIP_STALL_S = 0.15             # a pass that began this long after the one before: "stalled"
-GRIP_TRIP_PCT = limits.SPRING_CAP_PCT * 1.1        # 27.5: three reads in a row over it: "tripped"
+GRIP_TRIP_PCT = GRIP_CAP_PCT * 1.1        # 27.5: three reads in a row over it: "tripped"
 GRIP_AWAY_FLOOR_PCT, GRIP_AWAY_NOISE = 1.0, 5      # three reads under -max(1.0, 5 x noise): "away"
 GRIP_IN_A_ROW = 3
 GRIP_HOLD_S = 22                # the count's start (the `hold` line says 22 seconds)
@@ -5202,8 +5207,9 @@ def _end(p):
 
 # -- the `effects` step (plan 13.7's last paragraph, R63, K5) -------------------------------------
 # The real governor (governor.Governor with the real effects) on the bench's base, its own cap at
-# EFFECTS_CAP and `master` EFFECTS_MASTER, so every size of 70 % plays at EFFECTS_SIZE and no send
-# passes HANDS_OFF_PCT; driven by a fixed script of invented Inputs and presses, one scene at a
+# EFFECTS_CAP and `master` EFFECTS_MASTER, so every size (two thirds of 70 %, effects.SIZE_PCT) plays
+# at EFFECTS_SIZE and no send passes HANDS_OFF_PCT; driven by a fixed script of invented Inputs and
+# presses, one scene at a
 # time (each effect alone, then the stacks), a fresh Governor and a fresh effects.State a scene,
 # settings with only the scene's effects on (strength 100). A scene's Inputs are new every TICK_S
 # (a fresh snapshot, age 0), the game in front, the knob on the scene's detent; its events start
@@ -5212,9 +5218,14 @@ def _end(p):
 # effects.py fails it), each expected play there, each stack's order (13.5), and the stick within
 # EFFECTS_TRAVEL of its center from a scene's start to its return.
 EFFECTS_CAP = HANDS_OFF_PCT     # Governor(cap=7.5)
-EFFECTS_MASTER = 10.0           # master 10: a size of 70 % plays at 7.0
-EFFECTS_SIZE = 7.0
-EFFECTS_COEF = 10.0             # its coefficient at full load: 100 x master 10 %
+# Master 15 since task T823 (Dec 14): the effects' sizes went from 70 % to two thirds of it and the
+# spring's cap from 25 to two thirds of it, so master 15 sends the sizes K5, K6c and K6d sent at master
+# 10 (7.0, the spring's saturation 2.5) and every stack meets the bench's cap as it did; the
+# coefficient at full load, which the 2/3 did not touch, goes from 10 to 15 % (raw 1,500 in the
+# convention, under the raw 10,000 to 32,767 `coef` sent hands off).
+EFFECTS_MASTER = 15.0           # master 15: a size of 46.67 % plays at 7.0
+EFFECTS_SIZE = 70.0 * 2 / 3 * EFFECTS_MASTER / 100.0    # 7.0: the bench's own copy of the size
+EFFECTS_COEF = 15.0             # its coefficient at full load: 100 x master 15 %
 EFFECTS_TRAVEL = 0.03           # the stick stays within 3 % of travel of its center
 EFFECTS_BACK_MS = 100           # in a stack, what an event stopped is back within this of its end
 EFFECTS_TOL = 0.005             # a size, in percent of torque
@@ -5325,10 +5336,10 @@ CUE_STACK_AT = 1.2              # the stack's master_mode cue (to SCM) over boos
 
 
 def effects_spring():
-    """The stiffness spring's saturation in the step (plan 13.4 #13): limits.SPRING_CAP_PCT (25.0),
-    read at use, x master EFFECTS_MASTER % (2.5 %: raw 819 at moza.FULL_SCALE["saturation"]'s
-    measured 32767 since stage G-B, raw 250 at the counted unit of 10000 before; left as it is on
-    the lead's ruling, BENCH.md K5)."""
+    """The stiffness spring's saturation in the step (plan 13.4 #13): limits.SPRING_CAP_PCT (16.67
+    since task T823, 25.0 before), read at use, x master EFFECTS_MASTER % (15 since T823, 10 before:
+    2.5 % either way, raw 819 at moza.FULL_SCALE["saturation"]'s measured 32767 since stage G-B, raw
+    250 at the counted unit of 10000 before; left as it is on the lead's ruling, BENCH.md K5)."""
     return limits.SPRING_CAP_PCT * EFFECTS_MASTER / 100.0
 
 

@@ -8,6 +8,10 @@ import scffb_testlib as tl
 import fixtures as fx
 from scffb import effects, limits
 
+# The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
+# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
+SIZE = 70.0 * 2 / 3
+
 LIT = ("MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
 CALM = 1.0                         # s of plain flight first: the settle window has passed
 
@@ -42,8 +46,8 @@ class Shapes(unittest.TestCase):
         for name in ("THRUST_PCT", "BOOST_PCT", "KICK_PCT", "GUN_PCT", "HIT_PCT", "CM_PCT",
                      "LAUNCH_PCT", "WARN_PCT", "THUNK_PCT", "BUFFET_PCT", "QUANTUM_PCT",
                      "EXIT_PCT", "ENGINES_PCT"):
-            self.assertEqual(getattr(effects, name), 70.0, name)
-        self.assertEqual(effects.TD_PCT, (70.0, 70.0))
+            self.assertEqual(getattr(effects, name), SIZE, name)
+        self.assertEqual(effects.TD_PCT, (SIZE, SIZE))
         slots = list(effects.SLOT.values()) + list(effects.STIFF_SLOTS.values()) + \
             [effects.BOOST_KICK_SLOT]
         self.assertEqual(sorted(slots), sorted(limits.SLOTS))       # 1-13, 15-24: F8's 14 unused
@@ -82,7 +86,7 @@ class Shapes(unittest.TestCase):
             self.assertEqual((c.slot, c.axis, c.wave, c.period_ms, c.rank), (slot, axis, wave,
                                                                              period, rank), why)
             if why != "thrust":                     # its size follows the load (class Thrust)
-                self.assertEqual(c.magnitude, 70.0, why)
+                self.assertEqual(c.magnitude, SIZE, why)
             self.assertEqual(c.continuous, length is None, why)
             self.assertEqual(c.duration_ms, limits.MAX_LIFE_MS if length is None else length, why)
             self.assertEqual(c.min_gap_ms, gaps.get(why), why)
@@ -129,9 +133,9 @@ class Thrust(unittest.TestCase):
             out, state = wants(lambda t: {"g_force": g, "g_limit": limit}, seconds=4.0)
             got = [c for _t, c in out if c.why == "thrust"]
             self.assertAlmostEqual(state.load, load, 3, (g, limit))
-            want = 70.0 * (load - 0.25) / 0.75
+            want = SIZE * (load - 0.25) / 0.75
             self.assertAlmostEqual(got[-1].magnitude, want, 2, (g, limit))
-            self.assertTrue(all(c.magnitude <= 70.0 for c in got))
+            self.assertTrue(all(c.magnitude <= SIZE for c in got))
 
     def test_F_I_a_step_of_up_to_15_g_is_taken_a_larger_one_ignored(self):
         """13.4 row 13: a step of more than 15 G (was 6) between two snapshots is ignored for that
@@ -151,7 +155,7 @@ class Thrust(unittest.TestCase):
         thrust = [c for c in last if c.effect == "thrust"][0]
         springs = [c for c in last if c.effect == "stiffness"]
         share = (state.load - 0.25) / 0.75
-        self.assertAlmostEqual(thrust.magnitude, 70.0 * share, 9)
+        self.assertAlmostEqual(thrust.magnitude, SIZE * share, 9)
         self.assertEqual([round(c.coefficient, 9) for c in springs], [round(100 * share, 9)] * 2)
 
 
@@ -626,7 +630,7 @@ class StandInsThroughTheGovernor(unittest.TestCase):
         gun = fx.slot_sends(run, 12)
         self.assertTrue(gun)
         self.assertEqual({c.args[1:] for c in gun},
-                         {("square", "y", 70.0, 100, limits.MAX_LIFE_MS)})
+                         {("square", "y", SIZE, 100, limits.MAX_LIFE_MS)})
 
 
 if __name__ == "__main__":

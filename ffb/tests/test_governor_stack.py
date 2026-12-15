@@ -10,6 +10,21 @@ from scffb import base as B
 from scffb import effects, governor as G, limits
 from scffb.model import Inputs
 
+# The plan's one size (13.4), restated: two thirds of 70 since task T823 (the user's "Scale all by
+# 2/3", Dec 14). The invented examples of section 13.5 (Example, Rules) keep their own numbers at
+# the plan's cap of 75 and spring cap of 25, patched in (PLAN_13_5): they test the stacking rules,
+# which do not change with the cap; OwnCap and RandomStacks run at the shipped cap and size.
+SIZE = 70.0 * 2 / 3
+PLAN_13_5 = (mock.patch.object(limits, "HARD_CAP_PCT", 75.0),
+             mock.patch.object(limits, "SPRING_CAP_PCT", 25.0))
+
+
+def plan_13_5(test):
+    """Section 13.5's cap and spring cap for the length of each of `test`'s tests."""
+    for patch in PLAN_13_5:
+        patch.start()
+        test.addCleanup(patch.stop)
+
 TICK = limits.TICK_S
 SEATED = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True, vehicle_type="SPACESHIP")
 
@@ -53,9 +68,11 @@ def at(calls, t, slot=None, method="periodic"):
 
 
 class Example(unittest.TestCase):
-    """Section 13.5's invented example, number for number, at the cap of 75."""
+    """Section 13.5's invented example, number for number, at the plan's cap of 75 (patched in
+    since T823: the shipped cap is 50, pinned in test_fence and test_moza_effects)."""
 
     def setUp(self):
+        plan_13_5(self)
         self.assertEqual(limits.HARD_CAP_PCT, 75.0)
         self.assertEqual(limits.SPRING_CAP_PCT, 25.0)
 
@@ -128,6 +145,11 @@ class Example(unittest.TestCase):
 
 
 class Rules(unittest.TestCase):
+    """Section 13.5's rules with its invented numbers, at the plan's cap of 75 (as Example)."""
+
+    def setUp(self):
+        plan_13_5(self)
+
     def test_an_event_with_less_than_half_its_size_is_dropped_never_played_late(self):
         def wanted(seq):
             if seq == 2:
@@ -221,21 +243,21 @@ class Rules(unittest.TestCase):
 
 class OwnCap(unittest.TestCase):
     def beds(self, cap):
-        d = Driver(lambda seq: [cmd("thrust", 9, "x", 70.0, 2, continuous=True)], cap=cap)
+        d = Driver(lambda seq: [cmd("thrust", 9, "x", SIZE, 2, continuous=True)], cap=cap)
         d.tick()
         return d.gov.cap(), d.base.made("periodic")[0].args[3]
 
     def test_cap_can_only_lower(self):
-        self.assertEqual(self.beds(80), (75.0, 70.0))
-        self.assertEqual(self.beds(None), (75.0, 70.0))
+        self.assertEqual(self.beds(80), (50.0, SIZE))         # the shipped cap, 50 since T823
+        self.assertEqual(self.beds(None), (50.0, SIZE))
         self.assertEqual(self.beds(7.5), (7.5, 7.5))
         for bad in (float("nan"), "7", True, float("inf")):
-            self.assertEqual(self.beds(bad)[0], 75.0, bad)
+            self.assertEqual(self.beds(bad)[0], 50.0, bad)
 
     def test_the_limit_is_read_at_use(self):
-        with mock.patch.object(limits, "HARD_CAP_PCT", 50.0):
-            self.assertEqual(self.beds(None), (50.0, 50.0))
-            self.assertEqual(self.beds(80), (50.0, 50.0))
+        with mock.patch.object(limits, "HARD_CAP_PCT", 30.0):
+            self.assertEqual(self.beds(None), (30.0, 30.0))
+            self.assertEqual(self.beds(80), (30.0, 30.0))
 
 
 class RandomStacks(unittest.TestCase):
@@ -252,7 +274,7 @@ class RandomStacks(unittest.TestCase):
         for seed in range(20):
             for cap in (None, 7.5):
                 rnd = random.Random(seed)
-                top = 75.0 if cap is None else cap
+                top = limits.HARD_CAP_PCT if cap is None else cap      # 50 since T823
                 asked = {}
 
                 def wanted(seq, rnd=rnd, asked=asked, top=top):
@@ -260,13 +282,13 @@ class RandomStacks(unittest.TestCase):
                     out = []
                     for effect, slot, axis, rank, cont in self.SPECS:
                         if rnd.random() < (0.6 if cont else 0.2):
-                            size = rnd.uniform(0, 1.2 * 70.0)
+                            size = rnd.uniform(0, 1.2 * SIZE)
                             asked[slot] = size
                             out.append(cmd(effect, slot, axis, size, rank, cont,
                                            duration=rnd.choice((60, 80, 100, 120, 400))))
                     for axis in ("x", "y"):
                         if rnd.random() < 0.5:
-                            out.append(spring(axis, rnd.uniform(0, 30.0)))
+                            out.append(spring(axis, rnd.uniform(0, 30.0 * 2 / 3)))
                     return out
                 d = Driver(wanted, cap=cap)
                 for _n in range(50):
