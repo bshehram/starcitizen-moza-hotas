@@ -828,6 +828,20 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     mutations of S5's rules caught (the script is `.claude/scbot/notes/T858/mutate.py`, git-ignored).
     Seen once (2026-12-15, T858): a headless Edge through `headless.py` given the page's address with
     `#/ores` hands the page that `location.hash`.
+- **`guide.py` and `scguide/`: SC Guide's pipeline** (plan `.claude/scbot/notes/T854/PLAN.md`, stage K1,
+  T856, 2026-12-15). `python tools/guide.py kb build [--channel live|ptu] [--only ...] [--check]` writes the
+  game tables into `guide/data/game/<channel>/` (git-ignored); `status` reads only `build_manifest.id`
+  and the tables' headers. Exit 0 done, 1 `--check` found a table that would change, 2 a table failed or
+  a usage error, 3 the game is running (checked before anything is opened), 4 another run holds the
+  lock. Extractors are the modules of `scguide/kb/` (each exposes `TABLES` and `DECL`; a new stage adds
+  a file and edits none); `scguide/kb/common.py` holds the table writer, the census (a table whose
+  record counts do not add up to kept + left out by a named reason is not written), ids, text cleaning,
+  the game check and the lock, built on `gameplan_catalog`'s helpers (imported, not copied). The first
+  table, `blueprints`, runs `gameplan_catalog.Builder`: on 4.10.201.48085 its maps equal the catalog's
+  (1,635 blueprint records, 176 pools). `clean_text` also strips markup tags (`<EM4>`), which
+  `gameplan.game_text` does not. Tests: `python -m unittest discover -s tools -p "test_guide_kb.py"`
+  (28; fixture `tools/scguide_fixture/`, invented records). The docstrings of `guide.py` and `common.py`
+  are the reference.
 
 ## Where the detail lives
 
