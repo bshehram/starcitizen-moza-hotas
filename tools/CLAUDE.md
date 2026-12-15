@@ -898,6 +898,17 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     item links; 31 of 373 selectors pick nothing (mission-item terms and two underbarrel sizes), counted by
     kind in `_meta.selectors`; about 21 s. What uses each loot table (which container or place) is not in
     the records it reads. Tests `test_guide_kb_loot.py` (31).
+  - `fps_weapons.py` (K5, T864): personal weapons, attachments and their ammo, kind `gear`; WeaponPersonal 518
+    (its 44 Gadget records `other_table`: they are K7's) and WeaponAttachment 501 per Type.SubType, ammo joined
+    to its weapon (`_meta.ammo_joined`, 54), not counted in the census; 582 records, about 1.0 MB, 40 to 66 s.
+    Tests `test_guide_kb_fps_weapons.py` (20).
+  - **Each stage's tests read only that stage's own fixture file** (T871): `tools/guide_test_support.py` gives
+    `stage_fixture(stage, folder, also=(), edit=None)`, `stage_doc`, `stage_source`, `source_of`, `REFERENCE`.
+    `guide.py kb build --fixture` merges every `scguide_fixture/game/*.json`, so a total asserted on the whole
+    folder moved each time a stage added its file (seen three times on 2026-12-15). Only K1's `test_guide_kb.py`
+    runs on the whole folder, and it asserts no stage's totals; `test_guide_kb_support.py` (7) fails when a
+    `test_guide_kb_*.py` names the fixture folder in code. A new stage's tests use the helper; the rule is in its
+    docstring.
 - **`scguide/compile.py`, `ids.py`, `sections.py`: `guide.py build` and `check`** (stage C1, T860,
   2026-12-15). `build` reads the game tables (`guide/data/game/<channel>/`), the reused tables
   (`dashboard/reference/`, `--ref`), the ref layers (`guide/data/ref/*.json`: `_meta.source`, `day`, `kind`,

@@ -1,8 +1,9 @@
 """Tests of SC Guide's `clothing` table (plan T854, stage K6, its second half): tools/scguide/kb/clothing.py on the
 invented records of tools/scguide_fixture/game/clothing.json. Run from the project root:
     python -m unittest discover -s tools -p "test_guide_kb_clothing.py"
-Nothing here reads Data.p4k or the real guide/data/: the runs use a temporary folder holding the fixture file alone,
-except Merged, which runs the whole fixture folder (every stage's file) and asserts only this table's own cases.
+Nothing here reads Data.p4k or the real guide/data/: the runs use the stage's fixture file alone, through
+tools/guide_test_support.py (its docstring has the rule), except test_merged_with_armor, which adds armor's file
+(`also`), so another stage's file cannot move a count here.
 PageItems imports tools/gameplan.py, the page's own catalog, to prove the clothing items the page files under its armor
 group are entries of this table; it goes at the cutover with gameplan.py.
 """
@@ -20,31 +21,21 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
-import gameplan_catalog as gc                  # noqa: E402
 from scguide.kb import common, clothing        # noqa: E402
+from guide_test_support import stage_fixture, stage_source, REFERENCE   # noqa: E402  (the stage's own records alone)
 
-FIX = HERE / 'scguide_fixture' / 'game' / 'clothing.json'
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 
 
 def source(mutate=None):
     """A FixtureSource of the clothing fixture alone; `mutate(doc)` may change the records first."""
-    doc = json.loads(FIX.read_text(encoding='utf-8'))
-    if mutate:
-        mutate(doc)
-    td = tempfile.mkdtemp(prefix='guide_clothing_')
-    try:
-        p = Path(td) / 'fx.json'
-        p.write_text(json.dumps(doc), encoding='utf-8')
-        return gc.FixtureSource(p)
-    finally:
-        shutil.rmtree(td, ignore_errors=True)
+    return stage_source('clothing', edit=mutate)
 
 
 def table(mutate=None):
     """The finished, checked doc, as guide.py would write it."""
     src = source(mutate)
-    doc = clothing.build(common.Context(src, 'live', HERE / 'scguide_fixture' / 'reference'))
+    doc = clothing.build(common.Context(src, 'live', REFERENCE))
     doc = common.finish(doc, 'clothing', 'live', common.build_of(src), 'sha256:test', today='2026-01-01')
     common.check_doc('clothing', doc)
     return doc
@@ -245,9 +236,7 @@ class Command(unittest.TestCase):
         return code, out.getvalue()
 
     def test_written_then_same_bytes_and_check(self):                    # R-K3
-        (self.tmp / 'fx' / 'game').mkdir(parents=True)
-        (self.tmp / 'fx' / 'reference').mkdir()
-        shutil.copy(FIX, self.tmp / 'fx' / 'game' / 'clothing.json')
+        stage_fixture('clothing', self.tmp / 'fx')
         self.assertEqual(self.kb(self.tmp / 'fx', 'clothing')[0], 0)
         p = self.tmp / 'data' / 'game' / 'live' / 'clothing.json'
         first = p.read_bytes()
@@ -260,9 +249,9 @@ class Command(unittest.TestCase):
         self.assertEqual(set(doc['entries']), set(doc['records']))
 
     def test_merged_with_armor(self):
-        """The whole fixture folder: armor and clothing side by side, no kind:id in both (R-K4), and armor's clothing
-        hat (a negative case for armor) is a clothing record. Only this table's own cases are asserted."""
-        code, text = self.kb(HERE / 'scguide_fixture', 'armor,clothing')
+        """Armor's fixture file and this stage's together: armor and clothing side by side, no kind:id in both (R-K4),
+        and armor's clothing hat (a negative case for armor) is a clothing record."""
+        code, text = self.kb(stage_fixture('clothing', self.tmp / 'both', also=('armor',)), 'armor,clothing')
         self.assertEqual(code, 0, text)
         live = self.tmp / 'data' / 'game' / 'live'
         arm = json.loads((live / 'armor.json').read_text(encoding='utf-8'))

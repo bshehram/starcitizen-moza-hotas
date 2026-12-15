@@ -3,6 +3,9 @@ tools/scguide/kb/common.py and the `blueprints` table, on the invented records o
 
 Run from the project root:  python -m unittest discover -s tools -p "test_guide_kb.py"
 Nothing here reads Data.p4k or the real guide/data/: every run writes into a temporary folder.
+The runs on the whole fixture folder (every stage's file merged) are the one check that all stages' files merge and
+build together, so they assert no total of any stage's records; `BlueprintsTable` counts K1's own file alone
+(tools/guide_test_support.py, whose docstring has the rule for every stage).
 """
 import ast
 import builtins
@@ -24,6 +27,7 @@ sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
 import gameplan_catalog as gc                  # noqa: E402
 from scguide.kb import common, blueprints      # noqa: E402
+from guide_test_support import stage_fixture, stage_source, REFERENCE   # noqa: E402  (K1's own records alone)
 
 FIX = HERE / 'scguide_fixture'
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
@@ -363,13 +367,20 @@ class Lock(Base):
 
 
 class BlueprintsTable(Base):
-    """The `blueprints` table is the catalog Builder makes on the same source, with no SCMDB extract."""
+    """The `blueprints` table is the catalog Builder makes on the same source, with no SCMDB extract. Its counts
+    are of K1's own fixture file alone (tools/guide_test_support.py), so another stage's file cannot move them."""
+
+    def stage_kb(self, *extra):
+        fix = self.tmp / 'stage'
+        if not fix.exists():
+            stage_fixture('blueprints', fix)
+        return run(['kb', 'build', '--fixture', str(fix), '--data', str(self.data), '--only', 'blueprints'] + list(extra))
 
     def test_equals_the_catalog_builder(self):
-        self.assertEqual(self.kb()[0], 0)
+        self.assertEqual(self.stage_kb()[0], 0)
         doc = json.loads(self.table().read_text(encoding='utf-8'))
-        src = guide.open_fixture(FIX)
-        ores = json.loads((FIX / 'reference' / 'ores.json').read_text(encoding='utf-8'))['ores']
+        src = stage_source('blueprints')
+        ores = json.loads((REFERENCE / 'ores.json').read_text(encoding='utf-8'))['ores']
         want = gc.Builder(src, ores, {}).build()
         for k in want:
             if k != '_meta':
@@ -388,7 +399,7 @@ class BlueprintsTable(Base):
             d['blueprints'].pop(sorted(d['blueprints'])[0])
             return d
         with mock.patch.object(gc.Builder, 'build', drop_one):
-            code, text = self.kb()
+            code, text = self.stage_kb()
         self.assertEqual(code, 2, text)
         self.assertIn('CraftingBlueprintRecord: 32 in the database, 31 accounted for', text)
         self.assertFalse(self.table().exists())

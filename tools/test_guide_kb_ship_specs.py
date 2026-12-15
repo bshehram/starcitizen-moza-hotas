@@ -1,6 +1,7 @@
 """Tests of SC Guide's `ship_specs` table (plan T854, stage K4): tools/scguide/kb/ship_specs.py on the invented
 records of tools/scguide_fixture/game/ship_specs.json and reference/ships.json.
 Run from the project root:  python -m unittest discover -s tools -p "test_guide_kb_ship_specs.py"
+Every fixture run holds the stage's own file alone, through tools/guide_test_support.py (its docstring has the rule).
 Nothing here reads Data.p4k. `InstalledBuild` reads the real table, guide/data/game/live/ship_specs.json, when
 `python tools/guide.py kb build --only ship_specs` has written it, and is skipped otherwise.
 """
@@ -18,17 +19,18 @@ sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
 import gameplan_catalog as gc                  # noqa: E402
 from scguide.kb import common, ship_specs      # noqa: E402
+from guide_test_support import stage_fixture   # noqa: E402  (the stage's own records alone)
 
-FIX = HERE / 'scguide_fixture'
 REAL = common.DATA / 'game' / 'live' / 'ship_specs.json'
 
 
-def table(fix=FIX):
-    """The finished, checked doc on a fixture folder (as kb build makes it, in memory)."""
+def table(fix=None):
+    """The finished, checked doc on a fixture folder (as kb build makes it, in memory); by default the stage's own."""
     with tempfile.TemporaryDirectory() as td:
+        fix = Path(fix) if fix else stage_fixture('ship_specs', Path(td) / 'fx')
         p = Path(td) / 'f.json'
         p.write_text(json.dumps(guide.merged_fixture(fix)), encoding='utf-8')
-        ctx = common.Context(gc.FixtureSource(p), 'live', Path(fix) / 'reference')
+        ctx = common.Context(gc.FixtureSource(p), 'live', fix / 'reference')
         doc = common.finish(ship_specs.build(ctx), 'ship_specs', 'live', {}, 'sha256:test', today='2026-01-01')
     common.check_doc('ship_specs', doc)
     return doc
@@ -113,8 +115,7 @@ class Fixture(unittest.TestCase):
 class Refusals(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        shutil.copytree(FIX, self.tmp / 'fix')
-        self.fix = self.tmp / 'fix'
+        self.fix = stage_fixture('ship_specs', self.tmp / 'fix')
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

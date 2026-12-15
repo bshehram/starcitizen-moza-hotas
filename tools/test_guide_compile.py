@@ -23,6 +23,7 @@ TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 from scguide import compile as C, ids, sections  # noqa: E402
+from guide_test_support import stage_fixture     # noqa: E402  (K1's own fixture records alone)
 
 FIX = TOOLS / 'scguide_fixture'
 CFIX = FIX / 'compile'
@@ -436,7 +437,8 @@ class NoPlanBeforeTheCutover(unittest.TestCase):
         self.assertIsNone(C.Run(C.parse_args(['build', '--plan-out', 'x.json', '--no-plan'])).plan_out)
 
 class OnK1Catalog(unittest.TestCase):
-    """The blueprint adapter on the table K1 really writes (kb build of K1's fixture records)."""
+    """The blueprint adapter on the table K1 really writes (kb build of K1's fixture file alone, so another stage's
+    file cannot change what it joins: tools/guide_test_support.py)."""
 
     def test_catalog_shape(self):
         with tempfile.TemporaryDirectory() as td:
@@ -444,7 +446,8 @@ class OnK1Catalog(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 import guide
-                self.assertEqual(guide.main(['kb', 'build', '--fixture', str(FIX), '--data', str(data), '--only', 'blueprints'], names=[]), 0)
+                fx = stage_fixture('blueprints', Path(td) / 'fx')
+                self.assertEqual(guide.main(['kb', 'build', '--fixture', str(fx), '--data', str(data), '--only', 'blueprints'], names=[]), 0)
             lines = []
             rc = C.main(['build', '--data', str(data), '--ref', str(CFIX / 'reference'), '--no-plan'],
                         store=None, out=lines.append)

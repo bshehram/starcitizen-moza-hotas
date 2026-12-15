@@ -1,0 +1,707 @@
+{
+ "_about": "Stage K5's invented records (tools/test_guide_kb_fps_weapons.py): personal weapons, attachments, magazines and their ammunition, with one record for each left-out reason. No real item, maker or player: keep it that way, the repo is public. One file per stage: tools/guide.py merges every file of this folder into one record source.",
+ "build": {
+  "version": "0.0.1.1",
+  "change": "1",
+  "branch": "fixture"
+ },
+ "labels": {
+  "k5_rifle": "Testco R1 Rifle",
+  "k5_rifle_desc": "Manufacturer: Testco Arms\\nItem Type: Rifle\\nClass: Ballistic\\n\\nMagazine Size: 30\\nRate Of Fire: 600 rpm\\n\\nA rifle that exists only in this <EM4>fixture</EM4>.",
+  "k5_type_rifle": "Assault Rifle",
+  "k5_mode_single": "Single Shot",
+  "k5_mag": "Testco R1 Magazine (30 cap)",
+  "k5_mag_desc": "Item Type: Magazine\\nCapacity: 30\\n\\nHolds thirty invented rounds.",
+  "k5_optic": "Testco 4x Scope",
+  "k5_barrel": "Testco Compensator",
+  "k5_pistol": "Testco P1 Pistol",
+  "k5_pistol_desc": "Manufacturer: Testco Arms\\nItem Type: Pistol\\n\\nA pistol of no world.",
+  "k5_knife": "Testco Blade",
+  "k5_grenade": "Testco Frag Grenade",
+  "k5_multitool": "Testco Multi-Tool",
+  "k5_crate": "Testco Crate"
+ },
+ "records": [
+  {
+   "name": "EntityClassDefinition.tstc_rifle_ballistic_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/fps_weapons/tstc_rifle_ballistic_01.xml",
+   "guid": "00000000-0000-0000-0005-000000000001",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Medium",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_rifle",
+        "Description": "@k5_rifle_desc"
+       },
+       "Size": 2,
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 9000
+       }
+      }
+     },
+     {
+      "_type": "SCItemPurchasableParams",
+      "displayName": "@k5_rifle",
+      "displayType": "@k5_type_rifle"
+     },
+     {
+      "_type": "SCItemWeaponComponentParams",
+      "ammoContainerRecord": "EntityClassDefinition.tstc_rifle_ballistic_01_mag",
+      "fireActions": [
+       {
+        "_type": "SWeaponActionFireSingleParams",
+        "name": "Single",
+        "localisedName": "@k5_mode_single",
+        "fireRate": 300,
+        "NLPCAudioTriggers": {
+         "_type": "SWeaponActionFireSingleNLPCAudioTriggers",
+         "name": "Audio"
+        },
+        "heatPerShot": 0.0,
+        "wearPerShot": 0.1,
+        "launchParams": {
+         "_type": "SProjectileLauncher",
+         "pelletCount": 1,
+         "ammoCost": 1
+        }
+       },
+       {
+        "_type": "SWeaponActionFireRapidParams",
+        "name": "Rapid",
+        "localisedName": "@LOC_EMPTY",
+        "fireRate": 600,
+        "launchParams": {
+         "_type": "SProjectileLauncher",
+         "pelletCount": 1,
+         "ammoCost": 1
+        }
+       },
+       {
+        "_type": "SWeaponActionFireChargedParams",
+        "name": "Charged",
+        "weaponAction": {
+         "_type": "SWeaponActionFireBurstParams",
+         "fireRate": 120,
+         "shotCount": 3,
+         "launchParams": {
+          "_type": "SProjectileLauncher",
+          "pelletCount": 2
+         }
+        }
+       },
+       null,
+       {
+        "_type": "SWeaponActionParallelParams",
+        "name": "",
+        "localisedName": "@LOC_EMPTY",
+        "weaponActions": [
+         {
+          "_type": "SWeaponActionFireSingleParams",
+          "name": "Single",
+          "fireRate": 60
+         },
+         {
+          "_type": "SWeaponActionFireSingleParams",
+          "name": "Single",
+          "fireRate": 60
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "_type": "SItemPortContainerComponentParams",
+      "Ports": [
+       {
+        "_type": "SItemPortDef",
+        "Name": "magazine_attach",
+        "MinSize": 1,
+        "MaxSize": 1,
+        "Types": [
+         {
+          "_type": "SItemPortDefTypes",
+          "Type": "WeaponAttachment",
+          "SubTypes": [
+           "Magazine"
+          ]
+         }
+        ]
+       },
+       {
+        "_type": "SItemPortDef",
+        "Name": "optics_attach",
+        "MinSize": 1,
+        "MaxSize": 2,
+        "Types": [
+         {
+          "_type": "SItemPortDefTypes",
+          "Type": "WeaponAttachment",
+          "SubTypes": [
+           "IronSight"
+          ]
+         }
+        ]
+       },
+       {
+        "_type": "SItemPortDef",
+        "Name": "barrel_attach",
+        "MinSize": 1,
+        "MaxSize": 2,
+        "Types": [
+         {
+          "_type": "SItemPortDefTypes",
+          "Type": "WeaponAttachment",
+          "SubTypes": [
+           "Barrel"
+          ]
+         }
+        ]
+       },
+       {
+        "_type": "SItemPortDef",
+        "Name": "underbarrel_attach",
+        "MinSize": 1,
+        "MaxSize": 2,
+        "Types": [
+         {
+          "_type": "SItemPortDefTypes",
+          "Type": "WeaponAttachment",
+          "SubTypes": [
+           "BottomAttachment"
+          ]
+         }
+        ]
+       },
+       {
+        "_type": "SItemPortDef",
+        "Name": "item_grab",
+        "MinSize": 0,
+        "MaxSize": 0,
+        "Types": []
+       }
+      ]
+     },
+     {
+      "_type": "SEntityComponentDefaultLoadoutParams",
+      "loadout": {
+       "_type": "SItemPortLoadoutManualParams",
+       "entries": [
+        {
+         "itemPortName": "magazine_attach",
+         "entityClassName": "tstc_rifle_ballistic_01_mag"
+        },
+        {
+         "itemPortName": "optics_attach",
+         "entityClassName": "tstc_optics_x4_s2"
+        },
+        {
+         "itemPortName": "barrel_attach",
+         "entityClassName": ""
+        },
+        {
+         "itemPortName": "underbarrel_attach",
+         "entityClassName": "Optics_TEMPLATE"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_rifle_ballistic_01_mag",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/magazines/tstc_rifle_ballistic_01_mag.xml",
+   "guid": "00000000-0000-0000-0005-000000000002",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponAttachment",
+       "SubType": "Magazine",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_mag",
+        "Description": "@k5_mag_desc"
+       },
+       "Size": 1
+      }
+     },
+     {
+      "_type": "SAmmoContainerComponentParams",
+      "initialAmmoCount": 30,
+      "maxAmmoCount": 30,
+      "ammoParamsRecord": "AmmoParams.tstc_rifle_ammo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_optics_x4_s2",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/weapon_modifier/tstc_optics_x4_s2.xml",
+   "guid": "00000000-0000-0000-0005-000000000003",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponAttachment",
+       "SubType": "IronSight",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_optic",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 2
+      }
+     },
+     {
+      "_type": "SWeaponModifierComponentParams",
+      "modifier": {
+       "_type": "SWeaponModifierParams",
+       "weaponStats": {
+        "_type": "SWeaponStats",
+        "fireRateMultiplier": 1.0,
+        "pellets": 0,
+        "aimModifier": {
+         "_type": "SWeaponAimModifier",
+         "zoomScale": 4.0
+        },
+        "recoilModifier": {
+         "_type": "SRecoilModifier",
+         "decayMultiplier": 0.9,
+         "headRotationMultiplier": {
+          "_type": "Vec3",
+          "x": 1.0,
+          "y": 0.95,
+          "z": 1.0
+         }
+        }
+       }
+      },
+      "zeroingParams": {
+       "_type": "SWeaponZeroingParams",
+       "maxRange": 500.0,
+       "rangeIncrement": 100.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_barrel_comp_s2",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/weapon_modifier/tstc_barrel_comp_s2.xml",
+   "guid": "00000000-0000-0000-0005-000000000004",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponAttachment",
+       "SubType": "Barrel",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_barrel",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 2
+      }
+     },
+     {
+      "_type": "SWeaponModifierComponentParams",
+      "modifier": {
+       "_type": "SWeaponModifierParams",
+       "weaponStats": {
+        "_type": "SWeaponStats",
+        "soundRadiusMultiplier": 1.2,
+        "pellets": -1,
+        "damageMultiplier": 1.0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_pistol_energy_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/fps_weapons/tstc_pistol_energy_01.xml",
+   "guid": "00000000-0000-0000-0005-000000000005",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Small",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_pistol",
+        "Description": "@k5_pistol_desc"
+       }
+      }
+     },
+     {
+      "_type": "SCItemWeaponComponentParams",
+      "ammoContainerRecord": null,
+      "fireActions": [
+       {
+        "_type": "SWeaponActionFireSingleParams",
+        "name": "Single",
+        "fireRate": 450,
+        "launchParams": {
+         "_type": "SProjectileLauncher",
+         "ammoCost": 1
+        }
+       }
+      ]
+     },
+     {
+      "_type": "SAmmoContainerComponentParams",
+      "maxAmmoCount": 20,
+      "ammoParamsRecord": "AmmoParams.tstc_pistol_ammo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_knife_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/melee/tstc_knife_01.xml",
+   "guid": "00000000-0000-0000-0005-000000000006",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Knife",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_knife",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     },
+     {
+      "_type": "SMeleeWeaponComponentParams",
+      "matFxTriggerName": "melee"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_grenade_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/grenades/tstc_grenade_01.xml",
+   "guid": "00000000-0000-0000-0005-000000000007",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Grenade",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_grenade",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_multitool_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/gadgets/tstc_multitool_01.xml",
+   "guid": "00000000-0000-0000-0005-000000000008",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Gadget",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_multitool",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Optics_TEMPLATE",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/weapon_modifier/optics_template.xml",
+   "guid": "00000000-0000-0000-0005-000000000009",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponAttachment",
+       "SubType": "IronSight",
+       "Grade": 1,
+       "Manufacturer": null,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_rifle_ballistic_01_test_inf_ammo",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/dev/tstc_rifle_ballistic_01_test_inf_ammo.xml",
+   "guid": "00000000-0000-0000-0005-000000000010",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Medium",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_rifle",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_rifle_ballistic_01_lr01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/weapons/fps_weapons/tstc_rifle_ballistic_01_lr01.xml",
+   "guid": "00000000-0000-0000-0005-000000000011",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Medium",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_no_such_line",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_gun_s1_firingmech",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/weapons/parts/tstc_gun_s1_firingmech.xml",
+   "guid": "00000000-0000-0000-0005-000000000012",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponAttachment",
+       "SubType": "FiringMechanism",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_ship_barrel_s1",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/weapons/parts/tstc_ship_barrel_s1.xml",
+   "guid": "00000000-0000-0000-0005-000000000013",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponAttachment",
+       "SubType": "Barrel",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_barrel",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.tstc_crate_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/cargo/tstc_crate_01.xml",
+   "guid": "00000000-0000-0000-0005-000000000014",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Cargo",
+       "SubType": "Cargo",
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.TSTC",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@k5_crate",
+        "Description": "@LOC_EMPTY"
+       },
+       "Size": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "AmmoParams.tstc_rifle_ammo",
+   "struct": "AmmoParams",
+   "file": "libs/foundry/records/ammoparams/fps/tstc_rifle_ammo.xml",
+   "guid": "00000000-0000-0000-0005-000000000015",
+   "data": {
+    "_type": "AmmoParams",
+    "speed": 800.0,
+    "lifetime": 1.5,
+    "projectileParams": {
+     "_type": "BulletProjectileParams",
+     "damage": {
+      "_type": "DamageInfo",
+      "DamagePhysical": 20.0,
+      "DamageEnergy": 0.0
+     },
+     "damageDropParams": {
+      "_type": "BulletDamageDropParams",
+      "damageDropMinDistance": {
+       "_type": "DamageInfo",
+       "DamagePhysical": 50.0
+      },
+      "damageDropPerMeter": {
+       "_type": "DamageInfo",
+       "DamagePhysical": 0.2
+      },
+      "damageDropMinDamage": {
+       "_type": "DamageInfo",
+       "DamagePhysical": 10.0
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "AmmoParams.tstc_pistol_ammo",
+   "struct": "AmmoParams",
+   "file": "libs/foundry/records/ammoparams/fps/tstc_pistol_ammo.xml",
+   "guid": "00000000-0000-0000-0005-000000000016",
+   "data": {
+    "_type": "AmmoParams",
+    "speed": 400.0,
+    "projectileParams": {
+     "_type": "BulletProjectileParams",
+     "damage": {
+      "_type": "DamageInfo",
+      "DamageEnergy": 12.0
+     }
+    }
+   }
+  },
+  {
+   "name": "AmmoParams.tstc_ship_ammo",
+   "struct": "AmmoParams",
+   "file": "libs/foundry/records/ammoparams/vehicle/tstc_ship_ammo.xml",
+   "guid": "00000000-0000-0000-0005-000000000017",
+   "data": {
+    "_type": "AmmoParams",
+    "speed": 1200.0,
+    "lifetime": 2.0
+   }
+  }
+ ]
+}

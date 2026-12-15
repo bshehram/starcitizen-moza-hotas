@@ -2,8 +2,9 @@
 
 Run from the project root:  python -m unittest discover -s tools -p "test_guide_kb_ship_items.py"
 
-On the invented fixture (tools/scguide_fixture/, the stage's file game/ship_items.json, written by a script in
-the builder's scratchpad; no real item or maker). One test reads the installed build's tables (R-K7): it runs
+On the invented records of the stage's own fixture file, game/ship_items.json (written by a script in the
+builder's scratchpad; no real item or maker), alone: every run goes through tools/guide_test_support.py, so another
+stage's fixture file cannot move a count here (its docstring has the rule). One test reads the installed build's tables (R-K7): it runs
 when guide/data/game/live/ship_weapons.json exists (or GUIDE_K3_TABLES names the folder that holds it), and
 skips otherwise.
 """
@@ -22,9 +23,7 @@ sys.path.insert(0, str(HERE.parent / 'dashboard' / 'reference'))
 from test_guide_kb import run, NO_GAME           # noqa: E402  (K1's helpers: guide.main in this process)
 from scguide.kb import common, ship_items as si  # noqa: E402
 import build_reference as br                     # noqa: E402  (the dashboard's mining rule the port must equal)
-
-FIX = HERE / 'scguide_fixture'
-STAGE_FIX = FIX / 'game' / 'ship_items.json'
+from guide_test_support import stage_fixture, stage_doc   # noqa: E402  (the stage's own records alone)
 
 
 class Base(unittest.TestCase):
@@ -33,7 +32,12 @@ class Base(unittest.TestCase):
         self.data = self.tmp / 'data'
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def build(self, fixture=FIX, *extra):
+    def build(self, fixture=None, *extra):
+        """kb build of the stage's two tables on `fixture`, by default a folder of the stage's own file alone."""
+        if fixture is None:
+            fixture = self.tmp / 'stage'
+            if not fixture.exists():
+                stage_fixture('ship_items', fixture)
         code, text = run(['kb', 'build', '--fixture', str(fixture), '--data', str(self.data),
                           '--only', 'ship_components,ship_weapons'] + list(extra), names=NO_GAME)
         return code, text
@@ -42,18 +46,12 @@ class Base(unittest.TestCase):
         return json.loads((self.data / 'game' / 'live' / ('%s.json' % name)).read_text(encoding='utf-8'))
 
     def edited_fixture(self, edit):
-        """A copy of the fixture folder with the stage's file changed by edit(doc)."""
-        folder = self.tmp / 'fix'
-        shutil.copytree(FIX, folder)
-        p = folder / 'game' / 'ship_items.json'
-        doc = json.loads(p.read_text(encoding='utf-8'))
-        edit(doc)
-        p.write_text(json.dumps(doc), encoding='utf-8')
-        return folder
+        """A stage fixture folder with the stage's file changed by edit(doc)."""
+        return stage_fixture('ship_items', self.tmp / 'fix', edit=edit)
 
 
 def stage_records():
-    return json.loads(STAGE_FIX.read_text(encoding='utf-8'))['records']
+    return stage_doc('ship_items')['records']
 
 
 class Tables(Base):
@@ -68,20 +66,15 @@ class Tables(Base):
         c, w = self.comp['_meta']['census'], self.weap['_meta']['census']
         self.assertEqual(c['PowerPlant.Power']['left_out'], {'no_name': 1, 'template': 1})
         self.assertEqual(c['Cooler.UNDEFINED']['left_out'].get('placeholder', 0) >= 1, True)
-        # other stages' fixture files add guns of their own to the merged run (K4's loadouts): check this stage's own cases
-        self.assertGreaterEqual(w['WeaponGun.Gun']['kept'], 1)
-        self.assertGreaterEqual(w['WeaponGun.Gun']['left_out'].get('no_name', 0), 1)
+        self.assertEqual(w['WeaponGun.Gun'], {'db': 2, 'kept': 1, 'left_out': {'no_name': 1}})
         for doc in (self.comp, self.weap):
             self.assertEqual(common.census_problems(doc['_meta']['census']), [])
 
     def test_census_counts_the_source(self):
         """The census's database count of each type is the number of the source's entities of that type."""
         from collections import Counter
-        merged = []
-        for f in sorted((FIX / 'game').glob('*.json')):
-            merged += json.loads(f.read_text(encoding='utf-8')).get('records') or []
         want = Counter()
-        for r in merged:
+        for r in stage_records():
             if r.get('struct') != 'EntityClassDefinition':
                 continue
             ad = si.attach_def(r.get('data') or {})
@@ -110,7 +103,7 @@ class Tables(Base):
         for d in (self.comp, self.weap):
             for r in d['records'].values():
                 self.assertEqual(r['kind'], 'ship_item')
-                self.assertRegex(r['guid'], r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', r['id'])  # every fixture file's records are merged in a run: any well-formed GUID
+                self.assertTrue(r['guid'].startswith('00000000-0000-0000-0000-'), r['id'])   # the stage's own records only
 
     def test_a_power_plant(self):
         r = self.comp['records']['powr_exmp_s01_samplepp']
@@ -252,7 +245,7 @@ class Failures(Base):
         self.assertEqual(self.build()[0], 0)
         for n, b in first.items():
             self.assertEqual((self.data / 'game' / 'live' / ('%s.json' % n)).read_bytes(), b, n)
-        self.assertEqual(self.build(FIX, '--check')[0], 0)
+        self.assertEqual(self.build(None, '--check')[0], 0)
 
 
 class InstalledBuild(unittest.TestCase):

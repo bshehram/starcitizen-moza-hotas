@@ -4,7 +4,8 @@
 
 Every test but the last class builds on a folder holding only this stage's invented records
 (tools/scguide_fixture/game/places_extra.json) and the fixture's stand-in locations.json, with
-`kb build --only places_extra`. `InstalledBuild` reads the table the real build wrote
+`kb build --only places_extra` (both read through tools/guide_test_support.py, whose docstring has the rule).
+`InstalledBuild` reads the table the real build wrote
 (guide/data/game/live/places_extra.json, after `python tools/guide.py kb build --only places_extra` with the
 game closed) and dashboard/reference/locations.json; it skips when that table is not there.
 """
@@ -22,9 +23,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                          # noqa: E402
 from scguide.kb import common                         # noqa: E402
+from guide_test_support import stage_doc, REFERENCE   # noqa: E402  (the stage's own records alone)
 
-FIX = HERE / 'scguide_fixture'
-FIX_FILE = FIX / 'game' / 'places_extra.json'
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 TABLE = 'places_extra'
 
@@ -33,8 +33,8 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='guide_px_'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.fix = json.loads(FIX_FILE.read_text(encoding='utf-8'))
-        self.locs = json.loads((FIX / 'reference' / 'locations.json').read_text(encoding='utf-8'))
+        self.fix = stage_doc('places_extra')
+        self.locs = json.loads((REFERENCE / 'locations.json').read_text(encoding='utf-8'))
 
     def data(self, short):
         return next(r for r in self.fix['records'] if r['name'].split('.', 1)[1] == short)['data']

@@ -5,7 +5,8 @@ three K7 tables share (their first part).
 
 Every test builds on a fixture folder holding only stage K7's invented records
 (tools/scguide_fixture/game/tools_consumables.json, shared with test_guide_kb_consumables.py and
-test_guide_kb_misc_items.py) with `kb build --only <table>`, so another stage's file cannot move a count.
+test_guide_kb_misc_items.py) with `kb build --only <table>`, so another stage's file cannot move a count (the
+records read through tools/guide_test_support.py, whose docstring has the rule).
 `InstalledBuild` reads the table the real build wrote (guide/data/game/live/tools.json, after
 `python tools/guide.py kb build --only tools,consumables,misc_items` with the game closed); it skips when
 that table is not there.
@@ -23,8 +24,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                         # noqa: E402
 from scguide.kb import tools                 # noqa: E402
+from guide_test_support import stage_file, stage_doc   # noqa: E402  (stage K7's own records alone)
 
-FIX_FILE = HERE / 'scguide_fixture' / 'game' / 'tools_consumables.json'
+FIX_FILE = stage_file('tools_consumables')
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 REAL = HERE.parent / 'guide' / 'data' / 'game' / 'live'
 
@@ -36,7 +38,7 @@ class K7Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='guide_k7_'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.fix = json.loads(FIX_FILE.read_text(encoding='utf-8'))
+        self.fix = stage_doc('tools_consumables')
 
     def rec(self, name):
         return next(r for r in self.fix['records'] if r['name'].split('.', 1)[1] == name)

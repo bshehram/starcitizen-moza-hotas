@@ -1,7 +1,8 @@
 """Tests of SC Guide's `armor` table (plan T854, stage K6): tools/scguide/kb/armor.py on the invented records of
 tools/scguide_fixture/game/armor.json. Run from the project root:
     python -m unittest discover -s tools -p "test_guide_kb_armor.py"
-Nothing here reads Data.p4k or the real guide/data/: the runs use a temporary folder holding the fixture file alone.
+Nothing here reads Data.p4k or the real guide/data/: the runs use the stage's fixture file alone, through
+tools/guide_test_support.py (its docstring has the rule).
 PageFold imports tools/gameplan.py, the page's own fold, to prove the table folds as the page does; it goes at the
 cutover with gameplan.py.
 """
@@ -19,31 +20,21 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
-import gameplan_catalog as gc                  # noqa: E402
 from scguide.kb import common, armor           # noqa: E402
+from guide_test_support import stage_fixture, stage_source, REFERENCE   # noqa: E402  (the stage's own records alone)
 
-FIX = HERE / 'scguide_fixture' / 'game' / 'armor.json'
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 
 
 def source(mutate=None):
     """A FixtureSource of the armor fixture alone; `mutate(doc)` may change the records first."""
-    doc = json.loads(FIX.read_text(encoding='utf-8'))
-    if mutate:
-        mutate(doc)
-    td = tempfile.mkdtemp(prefix='guide_armor_')
-    try:
-        p = Path(td) / 'fx.json'
-        p.write_text(json.dumps(doc), encoding='utf-8')
-        return gc.FixtureSource(p)
-    finally:
-        shutil.rmtree(td, ignore_errors=True)
+    return stage_source('armor', edit=mutate)
 
 
 def table(mutate=None):
     """The finished, checked doc, as guide.py would write it."""
     src = source(mutate)
-    doc = armor.build(common.Context(src, 'live', HERE / 'scguide_fixture' / 'reference'))
+    doc = armor.build(common.Context(src, 'live', REFERENCE))
     doc = common.finish(doc, 'armor', 'live', common.build_of(src), 'sha256:test', today='2026-01-01')
     common.check_doc('armor', doc)
     return doc
@@ -243,9 +234,7 @@ class PageFold(unittest.TestCase):
 class Command(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='guide_armor_'))
-        (self.tmp / 'fx' / 'game').mkdir(parents=True)
-        (self.tmp / 'fx' / 'reference').mkdir()
-        shutil.copy(FIX, self.tmp / 'fx' / 'game' / 'armor.json')
+        stage_fixture('armor', self.tmp / 'fx')
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

@@ -4,7 +4,7 @@
 
 Every test but the last class builds on a fixture folder holding only this stage's invented records
 (tools/scguide_fixture/game/reputation.json) with `kb build --only reputation`, so another stage's file
-cannot move a count here. `InstalledBuild` reads the table the real build wrote
+cannot move a count here (tools/guide_test_support.py, whose docstring has the rule). `InstalledBuild` reads the table the real build wrote
 (guide/data/game/live/reputation.json, after `python tools/guide.py kb build --only reputation` with the game
 closed) and dashboard/reference/briefs.json; it skips when that table is not there.
 """
@@ -22,8 +22,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                         # noqa: E402
 from scguide.kb import common, reputation            # noqa: E402
+from guide_test_support import stage_doc             # noqa: E402  (the stage's own records alone)
 
-FIX_FILE = HERE / 'scguide_fixture' / 'game' / 'reputation.json'
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 S, ST = 'SReputationScopeParams', 'SReputationStandingParams'
 
@@ -32,7 +32,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='guide_rep_'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.fix = json.loads(FIX_FILE.read_text(encoding='utf-8'))
+        self.fix = stage_doc('reputation')
 
     def rec(self, name):
         return next(r for r in self.fix['records'] if r['name'] == name)
