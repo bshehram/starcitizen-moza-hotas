@@ -85,8 +85,9 @@ TABLES = {
     'tools': _t(['gear'], [('class', 'Class'), ('maker', 'Maker')], facets=['class']),
     'consumables': _t(['gear'], [('class', 'Class')], facets=['class']),
     'misc_items': _t(['item'], [('class', 'Class')], facets=['class']),
+    # no facet `kind` (it named no column, seen in C1's build): the split by kind is the category (C3, display.py)
     'reputation': _t(['org', 'ladder', 'faction', 'rank'], [('_owner', 'Organization'), ('class', 'Class')],
-                     facets=['kind'],
+                     facets=[],
                      layout=['stats', 'rungs', 'links', 'yours', 'source']),
     'mission_extras': _t(['giver', 'event', 'contract'], [('class', 'Class')], facets=['class']),
     # its `records` are the makers; its `places` extend `locations` (EXTENDS)

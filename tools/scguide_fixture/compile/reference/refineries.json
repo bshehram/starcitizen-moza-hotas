@@ -21,6 +21,7 @@
    "name": "Fast Careful Method",
    "speed": "Fast",
    "yield": "high",
+   "detail": "Fast // Careful // Invented words",
    "src": "game"
   }
  }

@@ -81,7 +81,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import ids, sections
+from . import display, ids, sections
 from .kb import common
 
 SCHEMA = 1
@@ -92,7 +92,7 @@ SEARCH_PART = 1_000_000              # a search part's written bytes (ruling T87
 LINK_FLOOR = 50                      # a soft relation's ceiling applies from this many links (M3)
 REF_DIR = common.ROOT / 'dashboard' / 'reference'
 PLAN_OUT = common.ROOT / 'dashboard' / 'data' / 'plan.json'
-OWN_FILE = re.compile(r'(?:[a-z0-9_]+\.rows|[a-z0-9_]+\.d[0-9]{2,4}|search|search\.[0-9]{2,4}|manifest)\.js\Z')
+OWN_FILE = re.compile(r'(?:[a-z0-9_]+\.rows|[a-z0-9_]+\.d[0-9]{2,4}|search|search\.[0-9]{2,4}|manifest|changes)\.js\Z')
 
 
 class BuildError(Exception):
@@ -487,6 +487,10 @@ def compile_game(tables, files, missing, layers, channel):
         for nm, value in sorted(layer['values'].items()):
             for a in by_kind_name.get((layer['kind'], nm), []):
                 refs.setdefault(a, []).append({'source': layer['source'], 'day': layer['day'], 'value': value})
+    faults = display.census(tables, nodes)          # R-C8 (C3): every key shown, consumed or hidden
+    if faults:
+        raise BuildError('display: %d key(s) not declared (R-C8); first: %s' % (len(faults), '; '.join(faults[:5])))
+    cats, words = display.categories(tables, nodes)
     owner = {}
     for a in nodes:
         for r in sections.OWNER_RELS:
@@ -497,6 +501,8 @@ def compile_game(tables, files, missing, layers, channel):
     for table in tables:
         decl = sections.TABLES[table]
         mine = [a for a, n in nodes.items() if n.table == table]
+        ent_of, base_of = display.entries_index(tables[table])
+        dctx = display.Ctx(name, {r: e for r, e in ent_of.items()}, words)
         details = {}
         for a in mine:
             n = nodes[a]
@@ -510,6 +516,7 @@ def compile_game(tables, files, missing, layers, channel):
                 d['unlinked'] = unlinked[a]
             if a in refs:
                 d['ref'] = refs[a]
+            d['page'] = display.page(table, n, dctx)
             details[a] = d
         k = 1
         while True:
@@ -538,13 +545,16 @@ def compile_game(tables, files, missing, layers, channel):
             out[chunk_name(table, i)] = b
             chunk_files.append(chunk_name(table, i))
         cols = [c[0] for c in decl['columns']]
+        with_base = display.has_entries(tables[table])
+        columns = decl['columns'] + [['_cat', 'Category']] + ([['_base', 'Base record']] if with_base else [])
         rows = []
         for a in mine:
             n = nodes[a]
             data = dict(n.data, name=n.name, _owner=owner.get(a))
-            rows.append([n.kind, n.id, n.name, chunk_of(a, k)] + [value_at(data, c) for c in cols])
+            extra = [display.cat_id(table, n)] + ([base_of.get(n.id, True)] if with_base else [])
+            rows.append([n.kind, n.id, n.name, chunk_of(a, k)] + [value_at(data, c) for c in cols] + extra)
         rows_name = '%s.rows.js' % table
-        rows_doc = {'table': table, 'columns': decl['columns'], 'rows': rows}
+        rows_doc = {'table': table, 'columns': columns, 'rows': rows}
         entries = (tables[table] or {}).get('entries')
         if isinstance(entries, dict):                # a level above the records (K6's fold of finishes)
             kind_of = {n.id: n.kind for a, n in nodes.items() if n.table == table}
@@ -556,7 +566,7 @@ def compile_game(tables, files, missing, layers, channel):
         exts = sorted({e['table'] for e in sections.EXTENDS if e['base'] == table and e['table'] in tables})
         man_tables[table] = {
             'label': decl.get('label'), 'kinds': decl['kinds'], 'count': len(mine), 'rows': rows_name, 'chunks': k, 'files': [rows_name] + chunk_files,
-            'columns': decl['columns'], 'facets': decl['facets'], 'sort': decl['sort'], 'layout': decl['layout'],
+            'columns': columns, 'facets': decl['facets'], 'sort': decl['sort'], 'layout': decl['layout'],
             'build': table_build(tables[table]), 'generated': ((tables[table] or {}).get('_meta') or {}).get('generated'),
             'extended_by': exts}
         if table in extends:
@@ -578,7 +588,8 @@ def compile_game(tables, files, missing, layers, channel):
                 'kinds': sections.KINDS, 'tables': man_tables,
                 'relations': {sections.rel_key(t): dict(spec, links=relstats[t][0], unjoined=relstats[t][1])
                               for t, spec in sorted(sections.RELATIONS.items())},
-                'layers': [{'file': l['file'], 'source': l['source'], 'day': l['day'], 'kind': l['kind']} for l in layers]}
+                'layers': [{'file': l['file'], 'source': l['source'], 'day': l['day'], 'kind': l['kind']} for l in layers],
+                'display': display.manifest_part(tables, nodes, display.facet_labels(tables, nodes, name))}
     return out, manifest, search, ids.index(nodes.values()), relstats
 
 
@@ -588,6 +599,15 @@ def store_module():
     if importlib.util.find_spec('scguide.user') is None:
         return None
     return importlib.import_module('scguide.user')
+
+
+def changes_module():
+    """scguide.changes_app (stage C3 part B) when it exists, looked up as the store is: its
+    `files(data_dir, channel, index) -> ({file name: bytes}, manifest entry or None)` writes the Changes
+    files (DATA.md section 7). Absent, the manifest's `changes` is null."""
+    if importlib.util.find_spec('scguide.changes_app') is None:
+        return None
+    return importlib.import_module('scguide.changes_app')
 
 
 class Run:
@@ -630,6 +650,19 @@ class Run:
                         search[key].append(v)
                 manifest['user'] = {'updated': (getattr(comp, 'state', None) or {}).get('updated'),
                                     'files': sorted(sfiles)}
+        pending = sorted(t for t in display.PENDING if t in manifest['tables'] and not manifest['tables'][t].get('missing'))
+        if pending:
+            out('DISPLAY   %d table(s) with no declared page yet (scguide/display.py PENDING): %s'
+                % (len(pending), ', '.join(pending)))
+        manifest['changes'] = None
+        cm = changes_module()
+        if cm is not None:
+            cfiles, centry = cm.files(self.data, self.channel, index)
+            for k in sorted(cfiles or {}):
+                if not OWN_FILE.match(k) and not re.fullmatch(r'changes\.d[0-9]{2,4}\.js', k):
+                    raise BuildError('changes_app: %s is no name the app loads' % k)
+            app.update(cfiles or {})
+            manifest['changes'] = centry
         parts = search_parts(search)
         app.update(parts)
         manifest['search'] = {'files': sorted(parts), 'count': len(search['kind'])}

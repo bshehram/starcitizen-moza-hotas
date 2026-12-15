@@ -1009,6 +1009,19 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (31, with fakes for every child command) on
   `scguide_fixture/patch/`. `guide.py user migrate ...` hands its line to `scguide/migrate.py` (J2).
 
+- **`scguide/display.py`: what the app shows of each record** (plan T854 stage C3 part A, T888, 2026-12-15; shapes in
+  `.claude/scbot/notes/T885/briefs/DATA.md` section 6). `guide.py build` calls it from `compile.compile_game`: the
+  census (R-C8: every key path of a declared table's records is shown by a block, consumed, or hidden with a reason of
+  five words or more, else the build fails naming the table, the kind and the path), `_cat` (and `_base` where a table
+  has `entries`) appended to every rows file's columns, a `page` of blocks in every detail, and `display` in the
+  manifest (categories per section, nouns, `facet_labels` naming makers by their code: the choice of C3 step 2).
+  Declarations are `DECL` lines per (table, kind) in the module (its docstring has the small language); categories
+  `CATEGORY`, `WORDS`, `KIND_WORDS`. **`PENDING`** names the tables not yet declared against the installed build:
+  their census is skipped and their page is the generic one, and `build` prints a `DISPLAY` line naming them; the
+  stage is done when it is empty. `compile.changes_module()` is part B's hook (`scguide/changes_app.py`; absent,
+  `changes` is null). Tests: `python -m unittest discover -s tools -p "test_guide_display.py"` (18) on the compile
+  fixture; `test_guide_compile.py`'s small chunk limit is 2,400 since C3 (pages make details larger).
+
 ## Where the detail lives
 
 - Card generator internals and layout knobs: [`../CLAUDE.md` §8](../CLAUDE.md).

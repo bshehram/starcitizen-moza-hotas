@@ -27,6 +27,9 @@ from guide_test_support import stage_fixture     # noqa: E402  (K1's own fixture
 
 FIX = TOOLS / 'scguide_fixture'
 CFIX = FIX / 'compile'
+# a small chunk limit for the tests that need several chunks: since stage C3 every detail carries its
+# `page` beside its data, and the fixture's largest record alone (contract:old_job_1) is about 1,800 bytes
+SMALL_CHUNK = 2400
 PUT = re.compile(r'SCG\.put\(("[^"]*"), JSON\.parse\((".*")\)\);\n\Z', re.S)
 
 
@@ -248,7 +251,7 @@ class Build(Base):
 
     def test_rc5_chunks_stay_under_the_limit_and_check_flags_a_big_file(self):
         old = C.CHUNK_LIMIT
-        C.CHUNK_LIMIT = 1600
+        C.CHUNK_LIMIT = SMALL_CHUNK
         try:
             rc, lines = self.run_cmd('build')
             self.assertEqual(rc, 0, lines)
@@ -256,7 +259,7 @@ class Build(Base):
             self.assertGreater(max(t.get('chunks', 0) for t in man['tables'].values()), 1)
             for name, data in self.files().items():
                 if re.match(r'.*\.d\d+\.js\Z', name):
-                    self.assertLessEqual(len(data), 1600, name)
+                    self.assertLessEqual(len(data), SMALL_CHUNK, name)
         finally:
             C.CHUNK_LIMIT = old
         (self.app / 'extra.json').write_bytes(b' ' * (C.MAX_FILE + 1))
@@ -278,7 +281,7 @@ class Build(Base):
 
     def test_rc5_a_record_keeps_its_chunk_when_another_is_added(self):
         old = C.CHUNK_LIMIT
-        C.CHUNK_LIMIT = 1600
+        C.CHUNK_LIMIT = SMALL_CHUNK
         try:
             self.assertEqual(self.run_cmd('build')[0], 0)
             before = self.chunk_map()
@@ -424,7 +427,7 @@ class Build(Base):
     def test_rows_carry_the_declared_columns(self):
         self.assertEqual(self.run_cmd('build')[0], 0)
         rows = load_script((self.app / 'ships.rows.js').read_bytes())[1]
-        self.assertEqual(rows['columns'], sections.TABLES['ships']['columns'])
+        self.assertEqual(rows['columns'], sections.TABLES['ships']['columns'] + [['_cat', 'Category']])   # C3's _cat
         row = next(r for r in rows['rows'] if r[1] == 'exmp_hauler')
         self.assertEqual(row[:4], ['ship', 'exmp_hauler', 'Example Hauler', 0])
         self.assertEqual(row[4:6], ['Example Hauler', 'Example Works'])
@@ -647,7 +650,7 @@ class FixRoundT873(Base):
 
     def failing_build(self, store=None):
         old = C.CHUNK_LIMIT
-        C.CHUNK_LIMIT = 1600                              # more chunks: the build adds files of its own
+        C.CHUNK_LIMIT = SMALL_CHUNK                              # more chunks: the build adds files of its own
         try:
             return self.run_cmd('build', store=store)
         finally:
@@ -757,13 +760,15 @@ class FixRoundT873(Base):
 
     # finding 13
     def test_f13_game_markup_leaves_app_text(self):
-        self.add_record('marked_org', name='<EM4>Marked</EM4> Org', description='A <EM4>bold</EM4>  word; <= 5 => \n<EM4>next</EM4> line',
-                        note=' two  spaces, no markup ')
+        # keys the org's page declares (C3, R-C8: an undeclared key fails the build)
+        self.add_record('marked_org', name='<EM4>Marked</EM4> Org',
+                        lore={'description': 'A <EM4>bold</EM4>  word; <= 5 => \n<EM4>next</EM4> line',
+                              'focus': ' two  spaces, no markup '})
         self.assertEqual(self.run_cmd('build')[0], 0)
         det = self.details()['org:marked_org']
         self.assertEqual(det['name'], 'Marked Org')
-        self.assertEqual(det['data']['description'], 'A bold word; <= 5 =>\nnext line')   # line breaks kept
-        self.assertEqual(det['data']['note'], ' two  spaces, no markup ')       # no markup: as it is
+        self.assertEqual(det['data']['lore']['description'], 'A bold word; <= 5 =>\nnext line')   # line breaks kept
+        self.assertEqual(det['data']['lore']['focus'], ' two  spaces, no markup ')       # no markup: as it is
         s = self.search()
         self.assertIn('Marked Org', s['name'])
         rows = load_script((self.app / 'reputation.rows.js').read_bytes())[1]['rows']
@@ -773,15 +778,15 @@ class FixRoundT873(Base):
         self.assertEqual(det['name'], 'Guild Standing')
 
     def test_f13_a_record_too_big_for_any_chunk_is_named(self):
-        self.add_record('huge_org', description='x' * 5000)
+        self.add_record('huge_org', lore={'description': 'x' * 5000})
         old = C.CHUNK_LIMIT
-        C.CHUNK_LIMIT = 1600
+        C.CHUNK_LIMIT = SMALL_CHUNK
         try:
             rc, lines = self.run_cmd('build')
         finally:
             C.CHUNK_LIMIT = old
         self.assertEqual(rc, 2, lines)
-        self.assertTrue(any('record org:huge_org is' in l and 'over 1600' in l for l in lines), lines)
+        self.assertTrue(any('record org:huge_org is' in l and 'over %d' % SMALL_CHUNK in l for l in lines), lines)
 
     def test_f13_check_flags_a_stray_script(self):
         self.assertEqual(self.run_cmd('build')[0], 0)
@@ -829,7 +834,7 @@ class RulingT876(Base):
             d = det['ship_item:' + item]
             self.assertEqual((d['table'], d['section']), ('ship_specs', 'ship-items'))
         rows = load_script((self.app / 'ship_specs.rows.js').read_bytes())[1]
-        self.assertEqual({r[1]: r[5:] for r in rows['rows']},
+        self.assertEqual({r[1]: r[5:8] for r in rows['rows']},      # the declared columns; C3's _cat after them
                          {'exmp_hauler_paint_red': ['paint', 1, 'Example Works'],
                           'exmp_hauler_blade': ['flight blade', 1, 'Example Works']})
         man = self.manifest()['tables']
