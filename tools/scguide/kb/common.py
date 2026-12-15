@@ -71,6 +71,12 @@ REASONS = {
     'not_joined': 'a record of a type this table joins into its own records (such as AmmoParams into a weapon) that no kept record of the table refers to; another table may hold it',
 }
 
+# The folder of the paint logos among the SCItemManufacturer records (a record's `file`, lower case, / as the
+# separator): each is the logo of one paint, named after the paint or its real maker, and no maker of its own.
+# places_extra leaves them out as `internal_part`, and ship_specs writes no maker for a paint that names one
+# (ruling T876, sections 3 and 7).
+PAINT_LOGO_DIR = 'scitemmanufacturer/paintcolorlogos'
+
 # fields every record of a new table has (R-K4); finish() describes them in _meta.fields itself
 COMMON_FIELDS = {
     'id': "the record's short name in lower case, every character outside a-z0-9_ turned into _",

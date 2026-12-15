@@ -24,8 +24,9 @@ Left out, each by a reason of common.REASONS: a star-map object in a mission_ite
 or with "template" in its name, is a `template` (the rule dashboard/reference/build_reference.py uses);
 `PlaceholderStarMapRecord`, and any record whose name is the game's placeholder key (`@LOC_PLACEHOLDER`,
 `@LOC_UNINITIALIZED`, `@LOC_EMPTY`), is a `placeholder`; one with no name text is `no_name`. A maker record
-in the paint-logo folder (`scitemmanufacturer/paintcolorlogos`: the logo of one paint, named after the paint's
-real maker) is an `internal_part`.
+in the paint-logo folder (common.PAINT_LOGO_DIR, `scitemmanufacturer/paintcolorlogos`: the logo of one paint,
+named after the paint or its real maker) is an `internal_part`. That maker rule is `maker_reason`, which
+ship_specs imports so that it links a ship, paint or blade only to a maker this table keeps (ruling T876 section 7).
 """
 from . import common
 
@@ -34,7 +35,6 @@ DECL = {TABLE: {'section': 'places',
                 'kinds': {'maker': 'records'},
                 'reads': ['StarMapObject', 'StarMapAmenityTypeEntry', 'ShopFranchise', 'SCItemManufacturer']}}
 
-PAINT_LOGOS = '/scitemmanufacturer/paintcolorlogos/'
 
 FIELDS = {
     'code': "the maker's code (Code), as item names and records use it",
@@ -82,6 +82,35 @@ def is_template(rec):
     return '/mission_item/' in f or '/player_related/' in f or 'template' in code.lower()
 
 
+# ------------------------------------------------------------------------------- the maker rule
+# One rule for which SCItemManufacturer record is a maker: this table's records, and the makers ship_specs
+# links a ship, paint or blade to (ruling T876 section 7: import it, never restate it).
+def in_paint_logos(rec):
+    """True when the record's file is in common.PAINT_LOGO_DIR: a paint's logo, no maker."""
+    return ('/%s/' % common.PAINT_LOGO_DIR) in '/' + (rec.get('file') or '').replace('\\', '/').lower()
+
+
+def maker_data(src, rec):
+    """The record as this table reads a maker (depth 2: Code and Localization)."""
+    return src.record(rec, 2) or {}
+
+
+def maker_name(src, d):
+    """(the cleaned English name, None) of a maker record's data, or (None, the left-out reason):
+    common.name_and_reason of its Localization.Name."""
+    loc = d.get('Localization') if isinstance(d.get('Localization'), dict) else {}
+    return name_and_reason(src, loc.get('Name'))
+
+
+def maker_reason(src, rec, d=None):
+    """The common.REASONS word this table leaves an SCItemManufacturer record out under, or None when it keeps
+    it as a maker: `internal_part` for a paint logo (whatever its name), else the reason of its name.
+    `d` is the record's data as maker_data reads it (read here when not given)."""
+    if in_paint_logos(rec):
+        return 'internal_part'
+    return maker_name(src, maker_data(src, rec) if d is None else d)[1]
+
+
 def build(ctx):
     src = ctx.src
     census = common.Census()
@@ -117,15 +146,16 @@ def build(ctx):
 
     # makers
     for r in ctx.by_struct('SCItemManufacturer'):
-        if PAINT_LOGOS in '/' + (r.get('file') or '').replace('\\', '/').lower():
-            census.leave_out('SCItemManufacturer', 'internal_part')
+        if in_paint_logos(r):
+            census.leave_out('SCItemManufacturer', maker_reason(src, r))
             continue
-        d = src.record(r, 2) or {}
+        d = maker_data(src, r)
         loc = d.get('Localization') if isinstance(d.get('Localization'), dict) else {}
-        name, why = name_and_reason(src, loc.get('Name'))
+        why = maker_reason(src, r, d)
         if why:
             census.leave_out('SCItemManufacturer', why)
             continue
+        name = maker_name(src, d)[0]
         mid = common.make_id(r['name'])
         records[mid] = drop_empty({
             'id': mid, 'guid': r.get('guid') or None, 'kind': 'maker', 'name': name,

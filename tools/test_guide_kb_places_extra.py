@@ -22,8 +22,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                          # noqa: E402
-from scguide.kb import common                         # noqa: E402
-from guide_test_support import stage_doc, REFERENCE   # noqa: E402  (the stage's own records alone)
+from scguide.kb import common, places_extra          # noqa: E402
+from guide_test_support import stage_doc, source_of, REFERENCE   # noqa: E402  (the stage's own records alone)
 
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 TABLE = 'places_extra'
@@ -130,6 +130,30 @@ class Records(Base):
         self.assertEqual({k: v for k, v in m.items() if k not in ('src', 'guid')}, {
             'id': 'fxco', 'kind': 'maker', 'name': 'Example Works', 'code': 'FXCO', 'short': 'ExWorks',
             'desc': 'Makes sample parts.'})
+
+    def test_one_maker_rule(self):
+        """K4b (ruling T876 section 7): maker_reason, which ship_specs imports, keeps exactly the table's records and
+        gives the census's reasons; a paint logo is an internal part even with a maker's name (Paint_FxShip_Logo)."""
+        doc = self.table()
+        src = source_of(self.fix)
+        why = {r['name']: places_extra.maker_reason(src, r) for r in src.records if r['struct'] == 'SCItemManufacturer'}
+        self.assertEqual({common.make_id(n) for n, w in why.items() if w is None}, set(doc['records']))
+        self.assertEqual(why['SCItemManufacturer.Paint_FxShip_Logo'], 'internal_part')
+        self.assertEqual(places_extra.maker_name(src, places_extra.maker_data(src, src.by_name['SCItemManufacturer.Paint_FxShip_Logo'])),
+                         ('Example Works', None))
+        left = {}
+        for w in why.values():
+            if w:
+                left[w] = left.get(w, 0) + 1
+        self.assertEqual(doc['_meta']['census']['SCItemManufacturer']['left_out'], left)
+
+    def test_the_logo_folder_is_commons(self):
+        """The folder rule reads common.PAINT_LOGO_DIR (one constant for places_extra and ship_specs)."""
+        from unittest import mock
+        with mock.patch.object(common, 'PAINT_LOGO_DIR', 'scitemmanufacturer/no_such_folder'):
+            doc = self.table()
+        self.assertIn('paint_fxship_logo', doc['records'])
+        self.assertNotIn('internal_part', doc['_meta']['census']['SCItemManufacturer']['left_out'])
 
     def test_other_maps(self):
         doc = self.table()

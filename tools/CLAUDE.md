@@ -866,7 +866,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     armor signal multipliers, the stock loadout tree linking K3's items, stock paints; kind `ship_item` for
     flight blades and paints (`fits` from RequiredTags). A ship-bound part is kept when a kept vehicle carries
     it, else `internal_part` (or its vehicle's reason, or `placeholder`). The run fails on a `ships.json` key
-    with no vehicle record. Tests `test_guide_kb_ship_specs.py` (16).
+    with no vehicle record. Since K4b (T884, ruling T876 section 7) a loadout item links only when
+    `ship_items.left_out_reason` (imported) gives no reason, else it carries `left_out`; a maker is written and
+    linked only when `places_extra.maker_reason` (imported) keeps it: a GUID, a paint's logo or a left-out maker
+    gives none, the one kept maker of the same English name is linked instead, else the name alone as
+    `maker_name`; `_meta.makers` counts each case. Tests `test_guide_kb_ship_specs.py` (24).
   - `armor.py` (K6, T865): every Char_Armor_* item (2,534 = 2,495 kept + 37 `no_name` + 2 `placeholder`), one
     record per item plus the map `entries` (the fold of DESIGN-CATALOG section 5 rule 3, ported from
     `gameplan.py`; 203 entries); about 50 s (the first table to ask builds the run's item index). Tests
@@ -886,9 +890,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     designers' text), the older mission system's entries (kind `contract`, system `broker`; 2,584 = 1,526 kept
     + 606 `not_released` + 386 `other_table` (rows of `briefs.json`) + 66 `no_name`; nearly all of the kept
     ones name a mission module not in the installed archive, so most likely retired [inferred]); makers (kind
-    `maker`, the ids K3 links to; 1,024 paint-logo records `internal_part`), the star map's amenities per
+    `maker`, the ids K3 links to; 1,024 paint-logo records `internal_part`; the rule is
+    `maker_reason`, the folder `common.PAINT_LOGO_DIR`), the star map's amenities per
     `locations.json` place. Tests `test_guide_kb_mission_extras.py` (16), `test_guide_kb_places_extra.py`
-    (11); their fixture adds stand-ins `tools/scguide_fixture/reference/briefs.json` and `locations.json`.
+    (13); their fixture adds stand-ins `tools/scguide_fixture/reference/briefs.json` and `locations.json`.
   - `tools.py`, `consumables.py`, `misc_items.py` (K7, T867): `tools` (every WeaponPersonal.Gadget, Gadget.*,
     Misc.Gadget, MobiGlas.*, RemovableChip.*, FPS_Deployable.* and Suit.ThrusterPack record, kind `gear`; a
     gadget's fire actions as `modes`, not its 800-figure weapon component; 147 records), `consumables` (Food.*,

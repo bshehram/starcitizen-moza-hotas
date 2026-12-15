@@ -24,17 +24,31 @@ What is kept and what is left out, per record type (AttachDef Type.SubType; the 
     the game's placeholder component, else `internal_part` (a ship internal no player holds by itself).
     A flight blade is kept as a record of its own.
   - a paint: `template` / `no_name` as a vehicle, else kept.
+
+Links to other tables, by those tables' own rules (ruling T876 sections 4 and 7, stage K4b):
+  - a loadout item of a K3 type links `ship_item:<id>` only when ship_items.left_out_reason gives no reason for
+    it (the function imported: the K3 tables keep exactly those); else the node keeps `item` and `type` and
+    gains `left_out`, the reason.
+  - a record's maker (`maker`, `links.maker`) is written only when its AttachDef Manufacturer names a record
+    places_extra keeps as a maker (places_extra.maker_reason, imported). A reference that is a GUID (a record
+    not in the database), names no SCItemManufacturer record, or names one places_extra leaves out (a paint's
+    logo in common.PAINT_LOGO_DIR, a placeholder, no name) writes neither; then, when that record's English
+    name equals the name of exactly one kept maker, that maker is written and linked instead, and when it has
+    a name that equals none, the name alone is written as `maker_name`. Nothing is matched by likeness.
+    `_meta.makers` counts the records of each case.
 """
 import re
 from collections import Counter
 
-from . import common
+from . import common, places_extra, ship_items
 
 TABLE = 'ship_specs'
 DECL = {TABLE: {'section': 'ships', 'kinds': {'ship': 'records', 'ship_item': 'records'},
                 'reads': ['EntityClassDefinition (NOITEM_Vehicle, FlightController, MainThruster, '
                           'ManneuverThruster, FuelTank, QuantumFuelTank, ExternalFuelTank, FuelIntake, '
                           'ShieldController, Paints)']}}
+GENERATOR_EXTRA = [ship_items.__file__, places_extra.__file__]   # their keep rules decide this table's links
+GUID_RE = re.compile(r'\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z', re.I)
 
 VEHICLE = 'NOITEM_Vehicle'
 VEHICLE_WORD = {'Vehicle_Spaceship': 'ship', 'Vehicle_GroundVehicle': 'ground vehicle',
@@ -62,7 +76,11 @@ FIELDS = {
     'variant': 'a mark read from the class name or folder: ai (_AI_, _PU_AI), unmanned, tutorial, no interior, '
                'salvage debris (entities/salvagable/); absent on a player\'s class [the meaning: inferred]',
     'item': 'for kind ship_item: flight blade or paint',
-    'maker': 'the maker\'s code (SCItemManufacturer record)',
+    'maker': 'the maker\'s code (the short name of an SCItemManufacturer record places_extra keeps); for a record '
+             'whose Manufacturer is no kept maker (a paint\'s logo, a GUID), the one kept maker of the same English '
+             'name, else absent',
+    'maker_name': 'the English name of the record\'s Manufacturer when that is no kept maker and its name equals no '
+                  'kept maker\'s name (a paint\'s logo named after the paint); no link',
     'size': 'the record\'s AttachDef Size',
     'health': 'total health, SHealthComponentParams.Health (hull-part health is in the encrypted vehicle XML)',
     'flight.controller': 'the flight controller the figures are read from (for a ship: the one its stock loadout fits)',
@@ -90,13 +108,16 @@ FIELDS = {
     'loadout[].port': 'the item port\'s name (the stock loadout, port by port, in the record\'s order; absent when the record gives an empty one)',
     'loadout[].item': 'the class fitted there, as the record names it (absent: an empty port)',
     'loadout[].type': 'the fitted record\'s AttachDef Type.SubType (absent: the reference names no record)',
-    'loadout[].link': 'ship_item:<id> when the item is of a type the K3 tables hold and has an English name',
+    'loadout[].link': 'ship_item:<id> when the item is of a type the K3 tables hold and they keep it '
+                      '(ship_items.left_out_reason gives no reason)',
+    'loadout[].left_out': 'for an item of a type the K3 tables hold that they leave out: the reason (no_name, '
+                          'template, placeholder); no link',
     'loadout[].under': 'the loadout nested under this item, the same shape',
-    'loadout[].under[].*': 'a nested entry: port, item, type, link and under as above, at any depth',
+    'loadout[].under[].*': 'a nested entry: port, item, type, link, left_out and under as above, at any depth',
     'paints': 'the English names of the paints the stock loadout fits',
     'fits': 'for a paint: the tags its RequiredTags names, the ship family it fits [game]',
     'fits_note': 'for a paint whose RequiredTags is empty: ' + NO_FIT,
-    'links.maker': 'maker:<id> of the maker',
+    'links.maker': 'maker:<id> of the maker (written with `maker`, never with `maker_name`)',
     'links.items': 'every ship_item:<id> of the stock loadout, once each, sorted',
 }
 
@@ -180,7 +201,7 @@ def entries_of(d):
 
 
 def walk(rd, entries, carried, links, owner):
-    """The loadout tree as records (port, item, type, link, under); `carried` gets every record fitted."""
+    """The loadout tree as records (port, item, type, link or left_out, under); `carried` gets every record fitted."""
     out = []
     for e in entries or []:
         if not isinstance(e, dict):
@@ -197,9 +218,13 @@ def walk(rd, entries, carried, links, owner):
                 carried.append(name)
                 t, st = rd.kind(name)
                 put(node, 'type', '%s.%s' % (t, st) if t else None)
-                if t in ITEM_TYPES and common.name_of(rd.src, (rd.att[name].get('Localization') or {}).get('Name')):
-                    node['link'] = 'ship_item:%s' % common.make_id(name)
-                    links.add(node['link'])
+                if t in ITEM_TYPES:             # K3's own keep rule: a link only to a record its tables keep
+                    why = ship_items.left_out_reason(rd.src, rd.by_full[name], rd.att[name])
+                    if why:
+                        node['left_out'] = why
+                    else:
+                        node['link'] = 'ship_item:%s' % common.make_id(name)
+                        links.add(node['link'])
         put(node, 'under', walk(rd, ((e.get('loadout') or {}).get('entries')), carried, links, owner))
         out.append(node)
     return out
@@ -272,19 +297,65 @@ def variant_of(name, rec):
     return next((word for rx, word in VARIANTS if rx.search(name)), None)
 
 
-def base(r, kind, name, att):
+class Makers:
+    """The SCItemManufacturer records of the source, judged by places_extra's maker rule (maker_reason,
+    imported): which a record may link to, and the one kept maker of each English name."""
+
+    def __init__(self, ctx):
+        self.src = ctx.src
+        self.recs = {r['name']: r for r in ctx.by_struct('SCItemManufacturer')}
+        self.kept, self.name_of, self.counts = set(), {}, Counter()
+        names = {}
+        for rname, r in self.recs.items():
+            d = places_extra.maker_data(self.src, r)
+            name, _why = places_extra.maker_name(self.src, d)
+            self.name_of[rname] = name
+            if places_extra.maker_reason(self.src, r, d) is None:
+                self.kept.add(rname)
+                names.setdefault(name, []).append(rname)
+        self.by_name = {n: rs[0] for n, rs in names.items() if len(rs) == 1}
+
+    def of(self, ref):
+        """(the maker record to write and link, or None; the English name to write as maker_name, or None)
+        for a record's AttachDef Manufacturer, and counts the case."""
+        if not isinstance(ref, str) or not ref or ref.lower().endswith('.none'):
+            self.counts['none_named'] += 1
+            return None, None
+        if GUID_RE.match(common.short(ref)):
+            self.counts['guid'] += 1                  # the reader names a reference to no record by its GUID
+            return None, None
+        if ref in self.kept:
+            self.counts['kept_maker'] += 1
+            return ref, None
+        if ref not in self.recs:
+            self.counts['no_record'] += 1             # names no SCItemManufacturer record of the source
+            return None, None
+        name = self.name_of[ref]
+        if name is None:
+            self.counts['no_name'] += 1
+            return None, None
+        if name in self.by_name:
+            self.counts['same_name_maker'] += 1
+            return self.by_name[name], None
+        self.counts['name_only'] += 1
+        return None, name
+
+
+def base(r, kind, name, att, makers):
     out = {'id': common.make_id(r['name']), 'guid': r.get('guid'), 'kind': kind, 'name': name,
            'class': common.short(r['name'])}
-    mk = att.get('Manufacturer')
-    if isinstance(mk, str) and mk and not mk.lower().endswith('.none'):
+    mk, mk_name = makers.of(att.get('Manufacturer'))
+    if mk:
         out['maker'] = common.short(mk)
         out['links'] = {'maker': ['maker:%s' % common.make_id(mk)]}
+    put(out, 'maker_name', mk_name)
     put(out, 'size', num(att.get('Size')))
     return out
 
 
 def build(ctx):
     rd = Reader(ctx)
+    makers = Makers(ctx)
     census = common.Census()
     rtype = {n: '%s.%s' % rd.kind(n) for n in rd.att if rd.kind(n)[0] in (VEHICLE, PAINT) + PART_TYPES}
     for t, n in _counts(rtype).items():
@@ -309,7 +380,7 @@ def build(ctx):
             census.leave_out(rtype[name], why)
             reason_of[name] = why
             continue
-        rec = base(r, 'ship', vname, attach(d))
+        rec = base(r, 'ship', vname, attach(d), makers)
         rec['vehicle'] = VEHICLE_WORD.get(rd.kind(name)[1], rd.kind(name)[1])
         put(rec, 'variant', variant_of(cls, r))
         put(rec, 'health', num((comp(d, 'SHealthComponentParams') or {}).get('Health')))
@@ -335,7 +406,7 @@ def build(ctx):
             if why:
                 census.leave_out(rtype[name], why)
                 continue
-            rec = base(r, 'ship_item', label, att)
+            rec = base(r, 'ship_item', label, att, makers)
             if t == PAINT:
                 rec['item'] = 'paint'
                 tags = sorted(set(str(att.get('RequiredTags') or '').split()))
@@ -367,7 +438,7 @@ def build(ctx):
     lost = sorted(k for k in ships if k.lower() not in accounted)
     if lost:
         raise common.TableError('%d class key(s) of ships.json have no vehicle record: %s' % (len(lost), ', '.join(lost[:5])))
-    meta = {'census': census.as_meta(), 'fields': FIELDS,
+    meta = {'census': census.as_meta(), 'fields': FIELDS, 'makers': dict(sorted(makers.counts.items())),
             'inputs': common.inputs_hash([ctx.reused_path('ships')]),
             'ships_json': {'keys': len(ships),
                            'kept': sum(1 for k in ships if common.make_id(k) in records),

@@ -3,7 +3,9 @@ records of tools/scguide_fixture/game/ship_specs.json and reference/ships.json.
 Run from the project root:  python -m unittest discover -s tools -p "test_guide_kb_ship_specs.py"
 Every fixture run holds the stage's own file alone, through tools/guide_test_support.py (its docstring has the rule).
 Nothing here reads Data.p4k. `InstalledBuild` reads the real table, guide/data/game/live/ship_specs.json, when
-`python tools/guide.py kb build --only ship_specs` has written it, and is skipped otherwise.
+`python tools/guide.py kb build --only ship_specs` has written it, and is skipped otherwise; its K4b test (no link
+to a record in no table) also reads ship_components, ship_weapons and places_extra beside it, and skips without
+them (`kb build --only ship_components,ship_weapons,ship_specs,places_extra`; in a worktree add --p4k).
 """
 import contextlib
 import io
@@ -88,6 +90,24 @@ class Fixture(unittest.TestCase):
             'ship_item:powr_exmp_s01_sample', 'ship_item:wpn_exmp_s1_sample']})
         self.assertEqual(list(lo), [n['port'] for n in self.r['exmp_sample']['loadout']])
 
+    def test_a_left_out_item_keeps_its_words_and_gets_no_link(self):
+        """K4b (ruling T876 section 7 point 1): K3's own rule, ship_items.left_out_reason, decides the link."""
+        lo = {n['port']: n for n in self.r['exmp_sample']['loadout']}
+        self.assertEqual(lo['hardpoint_dummy'], {'port': 'hardpoint_dummy', 'item': 'WPN_EXMP_S7_Dummy',
+                                                 'type': 'WeaponGun.Gun', 'left_out': 'placeholder'})
+        self.assertEqual(lo['hardpoint_weapon']['left_out'], 'no_name')     # a mount with no name
+        self.assertNotIn('ship_item:wpn_exmp_s7_dummy', self.r['exmp_sample']['links']['items'])
+        self.assertNotIn('left_out', lo['hardpoint_fuel_tank'])             # a ship-bound part: no K3 type
+
+    def test_a_paints_logo_is_no_maker(self):
+        """K4b (section 7 point 2): a real maker is linked; a logo named as one kept maker gives that maker; a logo
+        named as nothing kept gives maker_name alone."""
+        pick = lambda k: {f: self.r[k][f] for f in ('maker', 'maker_name', 'links') if f in self.r[k]}  # noqa: E731
+        self.assertEqual(pick('paint_sample_blue'), {'maker': 'EXMP', 'links': {'maker': ['maker:exmp']}})
+        self.assertEqual(pick('paint_sample_red'), {'maker': 'EXMP', 'links': {'maker': ['maker:exmp']}})
+        self.assertEqual(pick('paint_plain'), {'maker_name': 'Plain Livery'})
+        self.assertEqual(self.doc['_meta']['makers'], {'kept_maker': 7, 'same_name_maker': 1, 'name_only': 1})
+
     def test_variants_and_vehicle_words(self):
         self.assertEqual(self.r['exmp_sample_pu_ai']['variant'], 'ai')
         self.assertEqual(self.r['salvageabledebris_exmp']['variant'], 'salvage debris')
@@ -110,6 +130,13 @@ class Fixture(unittest.TestCase):
 
     def test_every_field_described(self):
         self.assertEqual(common.record_problems('ship_specs', self.doc), [])
+
+    def test_the_rules_it_imports_move_its_generator(self):
+        """K4b: ship_items' and places_extra's keep rules decide this table's links, so their files are in its
+        generator hash."""
+        from scguide.kb import places_extra, ship_items
+        self.assertEqual({Path(p).resolve() for p in ship_specs.GENERATOR_EXTRA},
+                         {Path(ship_items.__file__).resolve(), Path(places_extra.__file__).resolve()})
 
 
 class Refusals(unittest.TestCase):
@@ -157,6 +184,44 @@ class Refusals(unittest.TestCase):
         lo = table(self.fix)['records']['exmp_rover']['loadout']
         self.assertEqual(lo, [{'item': 'Paint_Plain', 'type': 'Paints.UNDEFINED'}])
 
+    # ---- K4b: a maker only by places_extra's rule (ruling T876 section 7 point 2)
+    def maker_of(self, paint, ref, *extra):
+        """Paint `paint` names `ref` as its maker; `extra` SCItemManufacturer records (name, file, label key) are
+        added. Returns (the paint's record, _meta.makers)."""
+        def change(d):
+            for name, folder, key in extra:
+                d['records'].append({'name': 'SCItemManufacturer.' + name if '-' not in name else name,
+                                     'struct': 'SCItemManufacturer', 'guid': '00000000-0000-0000-0000-0000000056%02d' % len(d['records']),
+                                     'file': 'libs/foundry/records/scitemmanufacturer/%s%s.xml' % (folder, name.lower()),
+                                     'data': {'_type': 'SCItemManufacturer', 'Code': '',
+                                              'Localization': {'_type': 'SCItemLocalization', 'Name': key}}})
+            rec = next(x for x in d['records'] if x['name'] == 'EntityClassDefinition.' + paint)
+            next(c for c in rec['data']['Components'] if c['_type'] == 'SAttachableComponentParams')['AttachDef']['Manufacturer'] = ref
+        self.edit('game/ship_specs.json', change)
+        doc = table(self.fix)
+        return doc['records'][paint.lower()], doc['_meta']['makers']
+
+    def test_a_guid_writes_no_maker_even_when_a_kept_record_bears_it(self):
+        guid = 'ab12cd34-0000-4000-8000-000000000001'
+        rec, counts = self.maker_of('Paint_Sample_Blue', guid, (guid, '', '@exmp_maker'))
+        self.assertFalse({'maker', 'maker_name', 'links'} & set(rec), rec)
+        self.assertEqual(counts.get('guid'), 1)
+
+    def test_a_maker_places_extra_leaves_out_is_none(self):
+        rec, counts = self.maker_of('Paint_Sample_Blue', 'SCItemManufacturer.EXMP_Kiosk', ('EXMP_Kiosk', 'shop/', '@LOC_PLACEHOLDER'))
+        self.assertFalse({'maker', 'maker_name', 'links'} & set(rec), rec)
+        self.assertEqual(counts.get('no_name'), 1)
+
+    def test_a_reference_to_no_maker_record_is_none(self):
+        rec, counts = self.maker_of('Paint_Sample_Blue', 'SCItemManufacturer.EXMP_Gone')
+        self.assertFalse({'maker', 'maker_name', 'links'} & set(rec), rec)
+        self.assertEqual(counts.get('no_record'), 1)
+
+    def test_a_logo_name_two_kept_makers_share_is_words_only(self):
+        rec, counts = self.maker_of('Paint_Sample_Red', 'SCItemManufacturer.Paint_Sample_Red_Logo', ('EXMP_Twin', '', '@exmp_maker'))
+        self.assertEqual({f: rec[f] for f in ('maker', 'maker_name', 'links') if f in rec}, {'maker_name': 'Example Makers'})
+        self.assertNotIn('same_name_maker', counts)
+
     def test_kb_build_writes_it_and_check_is_clean(self):
         data = self.tmp / 'data'
         argv = ['kb', 'build', '--fixture', str(self.fix), '--data', str(data), '--only', 'ship_specs']
@@ -183,6 +248,38 @@ class InstalledBuild(unittest.TestCase):
         s = self.doc['_meta']['ships_json']
         self.assertEqual(s['keys'], len(ships))
         self.assertEqual(s['kept'] + sum(s['left_out'].values()), len(ships))
+
+    def test_no_link_to_a_record_in_no_table(self):
+        """K4b's done-when (ruling T876 section 7 point 3): every links.items and links.maker target of the table,
+        and every loadout link, is a record of ship_components, ship_weapons, ship_specs or places_extra."""
+        tables = {}
+        for t in ('ship_components', 'ship_weapons', 'places_extra'):
+            p = REAL.parent / ('%s.json' % t)
+            if not p.exists():
+                self.skipTest('the installed build\'s %s has not been written' % t)
+            tables[t] = json.loads(p.read_text(encoding='utf-8'))['records']
+        items = {'ship_item:%s' % k for t in ('ship_components', 'ship_weapons') for k in tables[t]}
+        items |= {'ship_item:%s' % k for k, r in self.doc['records'].items() if r['kind'] == 'ship_item'}
+        makers = {'maker:%s' % k for k in tables['places_extra']}
+        bad, both = [], []
+
+        def nodes(tree):
+            for n in tree or []:
+                yield n
+                yield from nodes(n.get('under'))
+        for k, r in self.doc['records'].items():
+            links = r.get('links') or {}
+            bad += [(k, x) for x in links.get('items', []) if x not in items]
+            bad += [(k, x) for x in links.get('maker', []) if x not in makers]
+            for n in nodes(r.get('loadout')):
+                if 'link' in n and n['link'] not in items:
+                    bad.append((k, n['link']))
+                if 'link' in n and 'left_out' in n:
+                    both.append((k, n['item']))
+            if 'maker_name' in r and 'maker' in r:
+                both.append((k, r['maker_name']))
+        self.assertEqual(bad[:10], [])
+        self.assertEqual(both[:10], [])
 
     def test_database_counts(self):
         c = self.doc['_meta']['census']

@@ -1,5 +1,5 @@
 {
- "_about": "T863 (SC Guide K4, ship_specs): invented vehicle classes and parts, no real ship or maker.",
+ "_about": "T863 (SC Guide K4, ship_specs): invented vehicle classes and parts, no real ship or maker. T884 (K4b): the maker EXMP, two paint logos (one named as the maker, one as its paint) and a _Dummy cannon in the Sample's loadout.",
  "labels": {
   "vehicle_NameEXMP_Sample": "Example Sample",
   "vehicle_NameEXMP_Rover": "Example Rover",
@@ -13,7 +13,10 @@
   "item_NameFC_EXMP_Spare": "Spare Flight Controller",
   "item_NamePaint_Sample_Blue": "Sample Blue Livery",
   "item_NamePaint_Sample_Red": "Sample Red Livery",
-  "item_NamePaint_Plain": "Plain Livery"
+  "item_NamePaint_Plain": "Plain Livery",
+  "exmp_maker": "Example Makers",
+  "exmp_logo_plain": "Plain Livery",
+  "item_NameWPN_EXMP_S7_Dummy": "Sample Dummy Cannon"
  },
  "records": [
   {
@@ -168,6 +171,13 @@
          "_type": "SItemPortLoadoutEntryParams",
          "itemPortName": "hardpoint_missing",
          "entityClassName": "EXMP_Nothing_Here",
+         "entityClassReference": null,
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_dummy",
+         "entityClassName": "WPN_EXMP_S7_Dummy",
          "entityClassReference": null,
          "loadout": null
         }
@@ -873,6 +883,34 @@
    }
   },
   {
+   "name": "EntityClassDefinition.WPN_EXMP_S7_Dummy",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/wpn_exmp_s7_dummy.xml",
+   "guid": "00000000-0000-0000-0000-000000005533",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponGun",
+       "SubType": "Gun",
+       "Size": 7,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameWPN_EXMP_S7_Dummy"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
    "name": "EntityClassDefinition.FC_EXMP_Sample_Blade_SPD",
    "struct": "EntityClassDefinition",
    "file": "libs/foundry/records/entities/scitem/ships/fc_exmp_sample_blade_spd.xml",
@@ -1072,7 +1110,7 @@
        "SubType": "UNDEFINED",
        "Size": 1,
        "Grade": 1,
-       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Manufacturer": "SCItemManufacturer.Paint_Sample_Red_Logo",
        "Tags": "",
        "RequiredTags": "paint_sample",
        "Localization": {
@@ -1100,7 +1138,7 @@
        "SubType": "UNDEFINED",
        "Size": 1,
        "Grade": 1,
-       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Manufacturer": "SCItemManufacturer.Paint_Plain_Logo",
        "Tags": "",
        "RequiredTags": "",
        "Localization": {
@@ -1166,6 +1204,48 @@
       }
      }
     ]
+   }
+  },
+  {
+   "name": "SCItemManufacturer.EXMP",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/scitemmanufacturer/exmp.xml",
+   "guid": "00000000-0000-0000-0000-000000005530",
+   "data": {
+    "Code": "EXMP",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@exmp_maker"
+    },
+    "_type": "SCItemManufacturer"
+   }
+  },
+  {
+   "name": "SCItemManufacturer.Paint_Sample_Red_Logo",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/scitemmanufacturer/paintcolorlogos/paint_sample_red_logo.xml",
+   "guid": "00000000-0000-0000-0000-000000005531",
+   "data": {
+    "Code": "",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@exmp_maker"
+    },
+    "_type": "SCItemManufacturer"
+   }
+  },
+  {
+   "name": "SCItemManufacturer.Paint_Plain_Logo",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/scitemmanufacturer/paintcolorlogos/paint_plain_logo.xml",
+   "guid": "00000000-0000-0000-0000-000000005532",
+   "data": {
+    "Code": "",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@exmp_logo_plain"
+    },
+    "_type": "SCItemManufacturer"
    }
   }
  ]
