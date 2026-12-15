@@ -67,6 +67,7 @@ REASONS = {
     'internal_part': 'a part inside another record that no player holds or sees by itself',
     'not_released': 'flagged not for release or work in progress in the record itself',
     'ai_only': 'used only by the AI: an NPC, AI ship or AI faction class',
+    'other_table': 'kept in another game table of the Guide (one record, one table: R-K4); the table is named beside the count',
 }
 
 # fields every record of a new table has (R-K4); finish() describes them in _meta.fields itself
