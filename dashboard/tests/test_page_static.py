@@ -1418,13 +1418,17 @@ class ActionsList(unittest.TestCase):
         self.assertIn("actLoad()", self.body("actWant"))
         self.assertIn("actLoad()", self.body("actHear"))
         self.assertIn("if (actStale()) actLoad();", self.body("actLoad"))
-        self.assertIn("actLoad(); draw(true);", self.body("drawActions"))   # Try again
+        self.assertIn("actLoad(); draw(true);", self.body("actPane"))   # Try again (the panes are actPane's since stage P3)
         self.assertIn("actOnDisk()", self.body("actWant"), "no fetch while the service says there is no list")
+        # wanted where Find is drawn, and (stage P3) where one of the four "Off the rig" pages is: draw()'s
+        # kx branch, which shows the list's items; nowhere else
         calls = [m.start() for m in re.finditer(r"(?<!function )\bactWant\(\)", self.rig)]
         find = self.body("drawFind")
-        self.assertEqual(len(calls), 1)
-        self.assertIn("actWant()", find, "the list is wanted only where Find is drawn")
-        for name in ("actLoad", "actWant", "drawActions", "actModel", "actRoom", "actBridge"):
+        kx = self.rig[self.rig.index("if (kxOn) {"):self.rig.index('} else if (st.page === "find") {')]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(find.count("actWant()"), 1, "the list is wanted where Find is drawn")
+        self.assertEqual(kx.count("actWant()"), 1, "the list is wanted where an Off the rig page is drawn")
+        for name in ("actLoad", "actWant", "drawActions", "actPane", "actModel", "actRoom", "actBridge"):
             self.assertNotIn(name, self.rest, "%s outside the rig section (the tick, render())" % name)
 
     def test_the_page_computes_no_room(self):
@@ -1443,14 +1447,14 @@ class ActionsList(unittest.TestCase):
         self.assertIn("not known", " ".join(lits))
 
     def test_the_rail_bar_is_the_one_style_set_and_it_is_a_custom_property(self):
-        code = "\n".join(self.body(n) for n in ("drawActions", "drawRail", "actRow", "actLines", "actRoom", "actChips", "actChip", "actBridge"))
+        code = "\n".join(self.body(n) for n in ("drawActions", "actPane", "drawRail", "actRow", "actLines", "actRoom", "actChips", "actChip", "actBridge"))
         self.assertEqual(re.findall(r"\.style\.\w+\(\s*([\"'][^\"']*[\"'])", code), ['"--fill"'])
         self.assertIsNone(re.search(r"\.style\.(?!setProperty)\w+\s*=", code), "a style set as a property")
 
     def test_no_null_appended(self):
         """Element.append() writes "null" for a null child (the first captures' "NULL ALL"): the
         Actions code appends through add() or h() when a child can be missing."""
-        code = "\n".join(self.body(n) for n in ("drawActions", "drawRail", "actRow", "actLines", "actRoom", "actChips", "actChip", "actBridge"))
+        code = "\n".join(self.body(n) for n in ("drawActions", "actPane", "drawRail", "actRow", "actLines", "actRoom", "actChips", "actChip", "actBridge"))
         for m in re.finditer(r"\.append\(([^;]*)\);", code):
             self.assertNotRegex(m.group(1), r":\s*null\b", "append() with a child that can be null: %s" % m.group(1)[:80])
 
@@ -1525,8 +1529,11 @@ class ActionsList(unittest.TestCase):
         self.assertEqual(got, self.REASONS)
         self.assertIn('const ACT_NEXT_START = "It is tried again when the dashboard\'s service next starts.";', self.rig)
         self.assertIn('ACT_REASON.get(word) || ACT_REASON.get("error")', self.body("actReason"), "a word the page does not know is the reader's failure")
-        draw = self.body("drawActions")
-        pane = draw[draw.index("if (noList) {"):draw.index("top = h(\"div\", \"act__top\");")]
+        # the list's place is drawn by actPane (stage P3: Find's Actions and the four "Off the rig" pages)
+        self.assertIn("wrap.appendChild(actPane(phase, b));", self.body("drawActions"))
+        whole = self.body("actPane")
+        pane = whole[whole.index('if (phase.startsWith("none")) {'):whole.index('return h("p", "rig__wait act__pane"')]
+        self.assertIn("ACT_NEXT_START", pane, "the slice is the pane of a service that could not make a list")
         self.assertNotIn("rigButton", pane, "the page cannot start the step: no button in the pane")
         self.assertNotIn("button", pane.replace("rigButton", ""))
         status = self.body("actStatus")

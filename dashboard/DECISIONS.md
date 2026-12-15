@@ -45,7 +45,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-28
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-13 (ST-14 to ST-18 open §7)
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-10
-8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
+8. [The rig reference](#8-the-rig-reference): RG-1 to RG-9
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-7
 10. [Telemetry](#10-telemetry): TM-1 to TM-27
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-14
@@ -1875,6 +1875,44 @@ Dec 7, from the before and after table and captures (`dashboard/data/design/rig/
 states, the lead. *Turned down:* shrinking the drawing below its floor so every row stays in sight;
 keeping the cut words. *Source:* the build T407 (`.claude/scbot/notes/T407/before_after.md`), its
 review (`.claude/scbot/notes/T407-review/`).
+
+**RG-9. The rig reference holds the complete lists off the rig, and Find shows the keys in force
+(Dec 14).** One "Off the rig" button, on the head's second row at its left (before the marks'
+key), opens a page with four pages of its own, as sub-tabs, picked by hand: Keyboard only (the
+actions only the keyboard or mouse carries, by
+activity), Ground vehicle, Hand tools (a group per tool family) and On foot. They are the complete
+lists the views cut to fit, and the way to them when
+the dashboard cannot tell what the user holds; the views' "+N more in the rig reference" and
+"keys in the rig reference" point here. Find's opened action has a "Keys" line with the keyboard,
+mouse and controller inputs in force, a key the user changed or removed marked as in the views;
+the stick's stock default keeps a line of its own. The words for a key are the list builder's;
+the page's own wording (`actKey`) is gone, and a list made before the keys were read shows "?".
+The pages do not follow the "Rig controls" setting (ST-11 governs the views' blocks). *Who:* the
+user, Dec 14, about 10:13 AM (plan T781 Q3: yes, with an on-foot page), and the Designer's
+element 4 (T788). One way in, not four tabs: the user, Dec 14, about 3:08 PM, picking the option
+"One 'Off the rig' tab (Recommended)", described as "A single tab beside Find opens a page with the
+four as sub-tabs. The diagram pages keep exactly today's room. Cost: the four pages are one click
+further away." (T815's question.) The other option was "Four tabs, as designed": the design drew
+the four as a tab group of their own in the head, and built that way the group wrapped onto a
+second row of tabs in portrait, took about 55 px from every diagram page, made the diagrams
+smaller and left Salvage's rows no longer all in sight. Built beside Find, the one tab did not fit
+either: with the All or Flight filter the row of tabs already fills the side monitor's head
+(1,006 of 1,008 px in portrait), and the tab pushed Find 18 to 20 px out of the section (T818's
+measurement). Where it sits: the user, Dec 14, about 3:51 PM, picking the option "Second row, left
+(Recommended)", described as "On the row below the tabs, at the left, where there's room. Diagram
+pages keep exactly today's room; the four pages stay one click away. Cost: it isn't beside Find,
+and it's drawn one line tall like the filter buttons, not as a full tab." One case has no room:
+at 1920x1080 with the terminal off the head is one row, and with the Flight filter (its label
+"Mode · knob 1-3" the longest) only 121 px are left beside the tabs, against the button's 147 px
+and its gap (111 px even squeezed). There the key, the filter and the button go to a row of their
+own, the head's existing rule for a full row, and the diagram pages lose 66 px, in that shape and
+filter only: the lead's call, Dec 14, about 3:56 PM (the user runs the dashboard in portrait on the
+side monitor, where the button fits with every filter; that shape only has to keep working). The
+user was told and may override it (the options not taken: the button as an icon with no words in
+that shape, or the shorter label "Off rig"). *Cost:* each of the four pages is one click further
+(the button opens the one shown last), the button is not beside Find, and the 66 px above. *Open
+to change:* the order of the tool families and the pane titles. Plan T781 §4.11,
+KY-V23 to KY-V26. *Built:* stage P3 (T815, finished by T818), `tests/test_page_rigkeys.py`.
 
 ## 9. The game's actions list
 

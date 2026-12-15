@@ -2797,7 +2797,9 @@ class ActionsInTheBrowser(unittest.TestCase):
             g.update(id=gid, name=name, modes={"live": ["constructor", "combat"], "dead": ["__proto__"], "unknown": ["toString"]})
             alt["groups"].insert(1, g)
         a = alt["groups"][1]["actions"][0]                       # in the group "valueOf", named "__proto__"
-        a.update(id="constructor", label="constructor", act="constructor", keys={"kb": ["constructor"], "mouse": ["__proto__"]})
+        a.update(id="constructor", label="constructor", act="constructor", keys={"kb": ["constructor"], "mouse": ["__proto__"]},
+                 inputs=[{"dev": "kb", "raw": "constructor", "parts": ["constructor"], "src": "stock"},     # stage P3: the keys in force
+                         {"dev": "mouse", "raw": "__proto__", "parts": ["__proto__"], "src": "stock"}])
         alt["groups"][1]["actions"].append(dict(copy.deepcopy(a), id="constructor_too", keys={}))   # the same label twice in a group
         alt["_meta"]["activation"]["__proto__"] = {"words": "valueOf"}
         with self.alt_page(alt) as page:
@@ -2808,13 +2810,13 @@ class ActionsInTheBrowser(unittest.TestCase):
             self.entry("g:valueOf", page)
             self.assertEqual(page.js("document.querySelector('.rig .act__list .ar__sec-m').textContent"), "Live in Combat")
             self.assertEqual(page.js("document.querySelector(%s).textContent" % json.dumps(act_sel("valueOf", "constructor") + " .rr__h")),
-                             "Keyboard Constructor")
+                             "Keyboard constructor")
             labels = page.js("Array.from(document.querySelectorAll('.rig .act__list .ar .rr__f')).map((n) => n.textContent)")
             self.assertEqual(sorted(labels), ["constructor · constructor", "constructor · constructor_too"])
             self.open("valueOf", "constructor", page)
             lines = self.lines("valueOf", "constructor", page)
             self.assertEqual(lines["Press"], "constructor")
-            self.assertEqual(lines["Game default"], "keyboard Constructor · mouse __proto__")
+            self.assertEqual(lines["Keys"], "constructor__proto__")       # stage P3: the builder's words, as presses
             text = page.js("document.querySelector('.rig .find').textContent")
             for bad in ("function", "native code", "[object", "could not be"):
                 self.assertNotIn(bad, text)
@@ -2852,21 +2854,22 @@ class ActionsInTheBrowser(unittest.TestCase):
         """F6: "mouse Mouse Y axis" said the device twice. And the Press line of an action the game
         gives no trigger but an analog value, and a game default line with two devices."""
         sel = act_sel("spaceship_movement", "v_pitch_mouse")
-        self.assertEqual(self.page.js("document.querySelector(%s).textContent" % json.dumps(sel + " .rr__h")), "Mouse Y axis")
+        self.assertEqual(self.page.js("document.querySelector(%s).textContent" % json.dumps(sel + " .rr__h")), "Mouse up / down")
         self.open("spaceship_movement", "v_pitch_mouse")
         lines = self.lines("spaceship_movement", "v_pitch_mouse")
-        self.assertEqual(lines["Game default"], "Mouse Y axis")
+        self.assertEqual(lines["Keys"], "Mouse up / down")            # stage P3: the builder's words (KY-V26)
         self.assertEqual(lines["Press"], "The game's file gives it no press, hold or release trigger. It takes an analog value (an axis).")
         self.close_open()
         self.open("spaceship_movement", "v_ifcs_vector_decoupling_toggle")
-        self.assertEqual(self.lines("spaceship_movement", "v_ifcs_vector_decoupling_toggle")["Game default"], "keyboard C · gamepad b")
+        self.assertEqual(self.lines("spaceship_movement", "v_ifcs_vector_decoupling_toggle")["Keys"], "BtapCtap")   # pad first (KY-V2)
         self.close_open()
         # the game's "mouse1_2" (Melee - Block on foot) names the mouse too: once
         self.assertEqual(act("player", "melee_block")["keys"], {"mouse": ["mouse1_2"]})
         self.entry("off")
-        self.assertEqual(self.page.js("document.querySelector(%s).textContent" % json.dumps(act_sel("player", "melee_block") + " .rr__h")), "Mouse1_2")
+        self.assertEqual(self.page.js("document.querySelector(%s).textContent" % json.dumps(act_sel("player", "melee_block") + " .rr__h")),
+                         "Left + right mouse buttons")
         self.open("player", "melee_block")
-        self.assertEqual(self.lines("player", "melee_block")["Game default"], "Mouse1_2")
+        self.assertEqual(self.lines("player", "melee_block")["Keys"], "Left + right mouse buttonshold")   # the cap, then its tag
         self.close_open()
         self.entry("ship")
 
@@ -3477,6 +3480,16 @@ def act_problems():
             {"kind": "other-device", "map": "spaceship_movement", "action": "v_o", "inputs": [""]},
             {"kind": "extra-default", "map": "spaceship_targeting", "action": "v_e", "inputs": ["button3", "lalt+button4"]},
             {"kind": "unchecked", "map": "spaceship_movement", "action": "v_u", "inputs": ["js2_button2"]},
+            # stage P3 (review T802, finding 6): every other kind the actions list can send, worded
+            {"kind": "multi-bind", "map": "spaceship_movement", "action": "v_g", "inputs": ["js1_button3", "gp1_a", "gp1_ "]},
+            {"kind": "saved-unread", "map": "spaceship_movement", "action": "v_s1", "inputs": ["zz1_c"]},
+            {"kind": "saved-unknown", "map": "spaceship_movement", "action": "v_s2", "inputs": ["kb1_x"]},
+            {"kind": "unworded-key", "token": "NP_ODD", "dev": "kb"},
+            {"kind": "more", "of": "saved-unread", "count": 37},
+            {"kind": "list-unknown", "map": "spaceship_hud", "action": "v_gone", "where": "activities.travel.first"},
+            {"kind": "list-unknown", "map": "", "action": "", "where": "tools", "tool": "grin_odd_01", "key": "item_Namegrin_odd_01"},
+            {"kind": "list-unworded", "map": "vehicle_general", "action": "v_x", "where": "contexts.ground"},
+            {"kind": "lists-unread", "why": "damaged"},
             {"kind": "<b>odd</b>", "map": "spaceship_movement", "action": "v_w", "inputs": ["js1_button1"]}]
 
 
@@ -3485,12 +3498,12 @@ ACT_PROBLEM_TEXT = [
     "MOZA.xml binds js1 button44 to spaceship_movement / v_y, which the rig reference has no control for: its data is older than the profile.",
     "MOZA.xml binds js1 button3 to spaceship_view / v_z, but this build of the game has that action in seat_general. The game drops a "
     "binding filed in another group: that binding is dead.",
-    "MOZA.xml gives spaceship_movement / v_m more than one input (js2 rotz, kb1 s, js1 button29). The game keeps one joystick input for an "
-    "action: the last, js1 button29.",
+    "MOZA.xml gives spaceship_movement / v_m more than one joystick input (js2 rotz, kb1 s, js1 button29). The game keeps one input of each "
+    "device type for an action: of the joystick ones, the last, js1 button29.",
     # review T133, F1: the pair the builder writes for one action bound to both kinds; F2: a clear kept last
     "MOZA.xml binds spaceship_movement / v_m to kb1 s as well, which is not a joystick input; the action's joystick slot holds js1 button29.",
-    "MOZA.xml gives spaceship_movement / v_autoland more than one input (js2 button10, a clear of js1). The game keeps one joystick input "
-    "for an action: the last, a clear, which empties the slot (and removes a game default it had).",
+    "MOZA.xml gives spaceship_movement / v_autoland more than one joystick input (js2 button10, a clear of js1). The game keeps one input "
+    "of each device type for an action: of the joystick ones, the last, a clear, which empties the slot (and removes a game default it had).",
     "MOZA.xml binds spaceship_movement / v_c to kb1 c as well, which is not a joystick input; the action's joystick slot holds a clear "
     "(the slot is emptied).",
     "MOZA.xml binds spaceship_movement / v_o to an empty input, which is not a joystick input: the action's joystick slot stays as the game has it.",
@@ -3498,6 +3511,19 @@ ACT_PROBLEM_TEXT = [
     "the first plain one as its default on joystick 1.",
     "MOZA.xml binds js2 button2 to spaceship_movement / v_u, which the list kept from the last build does not hold: the game's files could not "
     "be read, so it is not checked.",
+    "MOZA.xml gives spaceship_movement / v_g more than one gamepad input (js1 button3, gp1 a, a clear of gp1). The game keeps one input of "
+    "each device type for an action: of the gamepad ones, the last, a clear, which empties the slot.",
+    "The game's saved profile rebinds spaceship_movement / v_s1 to zz1 c, with a device prefix this page does not know or an input over 100 "
+    "characters. That rebind is not applied here, so the keys shown for this action may not be the game's.",
+    "The game's saved profile rebinds spaceship_movement / v_s2 (kb1 x), which this build of the game does not have in that group. That "
+    "rebind is not shown.",
+    "The keyboard key the game names NP_ODD has no words in the list's tables, so it is shown as the game writes it.",
+    "And 37 more rebinds of the game's saved profile with a device prefix this page does not know, or an input over 100 characters, not listed.",
+    "The hand table names spaceship_hud / v_gone in activities.travel.first, which this build of the game does not have. That entry is left out.",
+    "The hand table names the hand tool grin_odd_01, whose name this build of the game does not have. It is left out of the Hand tools page.",
+    "In the hand table's contexts.ground, vehicle_general / v_x has a key but neither a menu name nor words of its own. It is left out of "
+    "that list.",
+    "The hand table could not be read (damaged), so the list has none of the Keyboard only, Ground vehicle, Hand tools and On foot pages' lists.",
     "MOZA.xml: a problem with spaceship_movement / v_w (js1 button1) of a kind this page does not know: <b>odd</b>.",
 ]
 
@@ -3817,8 +3843,8 @@ class ActionStatesInTheBrowser(unittest.TestCase):
         alt = copy.deepcopy(LIST)
         alt["_meta"]["problems"] = copy.deepcopy(BUILDER_PROBLEMS)
         want = [
-            "MOZA.xml gives spaceship_movement / v_strafe_up more than one input (js1 button25, js1 button26). The game keeps one joystick "
-            "input for an action: the last, js1 button26.",
+            "MOZA.xml gives spaceship_movement / v_strafe_up more than one joystick input (js1 button25, js1 button26). The game keeps one "
+            "input of each device type for an action: of the joystick ones, the last, js1 button26.",
             "MOZA.xml binds js1 button30 to spaceship_movement / v_hidden_bound, which the rig reference has no control for: its data is "
             "older than the profile.",
             "MOZA.xml binds spaceship_movement / v_ifcs_toggle_esp to kb1 e, which is not a joystick input: the action's joystick slot "

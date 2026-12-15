@@ -62,6 +62,17 @@
   const KEYS_SCAN = 64;
   const KEYS_MORE_MAX = 9999;
   const KEY_DEVS = ["pad", "kb", "mouse"];   // the drawn order, everywhere: controller, keyboard, mouse (D3)
+  // The rig reference's "Off the rig" pages (plan T781 §4.11 surface 5, stage P3; DECISIONS RG-9): the
+  // complete lists of actions.json's `lists`, each page fetching the list as Find does. One button on the
+  // head's second row, at its left, opens them (the user's choice of Dec 14); the four are the page's own
+  // tabs. KX_ACTS: the
+  // Keyboard only page's panes, in order; KX_FAMS: the Hand tools page's groups (context "tool.<family>").
+  const KX_PAGES = [["kx:kb", "Keyboard only"], ["kx:ground", "Ground vehicle"], ["kx:tools", "Hand tools"], ["kx:foot", "On foot"]];
+  const KX_PAGE_IDS = new Set(KX_PAGES.map((p) => p[0]));
+  const KX_ACTS = [["travel", "Travel · keyboard and mouse only"], ["mining", "Mining"], ["salvage", "Salvage"], ["combat", "Combat"],
+                   ["cargo", "Cargo"]];
+  const KX_FAMS = ["tractor", "mining", "salvage_repair", "other"];
+  const KX_ITEMS = 200;                // the items of one list (and the tools) kept at most
   // The hands block (plan T781 §4.11 surface 4, stage P2; DECISIONS VW-58): the controller's and the
   // keyboard's controls while the hands are off the rig (`hands.context` one of HANDS_CONTEXTS). On the
   // five activity views it stands in the strip's place, at the strip's block level and row level
@@ -4259,7 +4270,7 @@
                     keys: { kb: list(k.kb).map(str).filter(Boolean), mouse: list(k.mouse).map(str).filter(Boolean),
                             pad: list(k.pad).map(str).filter(Boolean), js: list(k.js).map(str).filter(Boolean) },
                     state: a.state, input: "", mode: "", row: null, with: [], slot: a.slot_cleared === true,
-                    isNew: a.new === true, hidden: a.hidden === true, dup: false, hay: "" };
+                    isNew: a.new === true, hidden: a.hidden === true, dup: false, hay: "", inputs: kxInputs(a.inputs) };
         const ref = a.state === "bound" ? a : a.state === "stock" ? obj(a.stock) : a.state === "cleared" ? obj(a.cleared) : null;
         if (ref) {
           A.input = str(ref.input);
@@ -4289,18 +4300,84 @@
     const parts = { 1: [], 2: [], 3: [] };
     for (const G of groups) if (G.actions.length) parts[G.part].push(G);
     const b = obj(meta.build) || {}, src = obj(meta.sources) || {}, acts = obj(meta.activation) || {};
-    const activation = new Map();
-    for (const name of Object.keys(acts)) activation.set(name, str(obj(acts[name]) && acts[name].words));
+    const activation = new Map(), tags = new Map();
+    for (const name of Object.keys(acts)) {
+      activation.set(name, str(obj(acts[name]) && acts[name].words));
+      tags.set(name, str(obj(acts[name]) && acts[name].tag));
+    }
+    // stage P3: the saved profile's word (none in a list made before stage K1a: the keys are "?")
+    const sv = obj(meta.saved);
     // stage C2: what the list says of itself: kept, gone since, problems
     const nameOf = new Map(groups.map((G) => [G.id, G.name + (G.sub ? " · " + G.sub : "")]));
     const removed = list(meta.removed).filter(obj).map((x) => ({ label: str(x.label) || str(x.id), group: nameOf.get(str(x.group)) || str(x.group) }))
       .filter((x) => x.label);
     const problems = list(meta.problems).filter(obj).map((x) => ({ kind: str(x.kind), map: str(x.map), action: str(x.action),
-                                                                   inputs: list(x.inputs).map(str), where: list(x.defined_in).map(str).filter(Boolean) }));
-    return { groups: groups, parts: parts, all: all, total: actCount(all),
+                                                                   inputs: list(x.inputs).map(str), where: list(x.defined_in).map(str).filter(Boolean),
+                                                                   // stage P3: the other kinds' fields (tools/gamedata.py, RIG.md)
+                                                                   of: str(x.of), count: num(x.count) && x.count > 0 ? Math.floor(x.count) : 0,
+                                                                   token: str(x.token), dev: str(x.dev), why: str(x.why), at: str(x.where),
+                                                                   tool: str(x.tool) }));
+    return { groups: groups, parts: parts, all: all, total: actCount(all), lists: kxLists(json.lists),
              meta: { build: str(b.version), generated: str(meta.generated), source: str(src.game), activation: activation,
                      kept: meta.game_read === false, previous: str(obj(meta.previous) && meta.previous.version), removed: removed,
-                     problems: problems } };
+                     problems: problems, tags: tags, saved: sv ? { read: sv.read === true, why: str(sv.why) } : null } };
+  }
+  /* Stage P3 (plan T781 §4.2, §4.4): an action's or a list item's `inputs` as the page keeps them, read as
+     the rest of the list is: strings only, at most KEYS_MAX.inputs, each binding's words and its `was`
+     bounded as a press draws them (KEYS_MAX.words, KEYS_MAX.was); anything else left out, never thrown on.
+       input {dev, raw, parts, mode, user (src "user"), cleared, was [[word]], axis} */
+  function kxInputs(xs) {
+    if (!Array.isArray(xs)) return [];
+    const words = (p) => (Array.isArray(p) ? p.filter((w) => typeof w === "string" && w).slice(0, KEYS_MAX.words) : []);
+    const out = [];
+    for (const x of xs.slice(0, KEYS_MAX.inputs)) {
+      if (!x || typeof x !== "object" || KEY_DEVS.indexOf(x.dev) < 0) continue;
+      const was = (Array.isArray(x.was) ? x.was : []).slice(0, KEYS_MAX.was)
+        .map((w) => (w && typeof w === "object" ? words(w.parts) : [])).filter((w) => w.length);
+      // the input's `src` (RIG.md: "user" for the player's own binding) is only read, and read into a
+      // name of its own: the page's one image source is a rig diagram's, and the content-policy test
+      // reads any `.src` followed by "=" as an image source set (test_page_static, ContentPolicy)
+      const from = x.src;
+      const I = { dev: x.dev, raw: typeof x.raw === "string" ? x.raw : "", parts: words(x.parts), mode: typeof x.mode === "string" ? x.mode : "",
+                  user: from === "user", cleared: x.cleared === true, was: was, axis: x.axis === true };
+      if (I.cleared ? I.user : I.parts.length) out.push(I);
+    }
+    return out;
+  }
+  /* `lists` (stage K1b, RIG.md) as the four "Off the rig" pages read it, or null (absent, null, or not an
+     object): {activities: Map name -> list, contexts: Map name -> list, tools: [{family, name,
+     heads: [{family, name}]}]}, a list {title, total, items: [{key, label, act, inputs}]}, at most
+     KX_ITEMS items each; an item without a label is left out. */
+  function kxLists(L) {
+    const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
+    const str = (x) => (typeof x === "string" ? x : "");
+    if (!obj(L)) return null;
+    const one = (x) => {
+      if (!obj(x)) return null;
+      const items = [];
+      for (const it of (Array.isArray(x.items) ? x.items : []).slice(0, KX_ITEMS)) {
+        if (!obj(it) || !str(it.label)) continue;
+        items.push({ key: str(it.map) + "/" + str(it.id), label: it.label, act: str(it.act), inputs: kxInputs(it.inputs) });
+      }
+      return { title: str(x.title), total: num(x.total) && x.total >= 0 ? Math.floor(x.total) : items.length, items: items };
+    };
+    const named = (g) => {
+      const out = new Map();
+      if (obj(g)) for (const k of Object.keys(g)) { const l = one(g[k]); if (l) out.set(k, l); }
+      return out;
+    };
+    const tool = (t) => (obj(t) && str(t.name) ? { family: str(t.family), name: t.name,
+      heads: (Array.isArray(t.heads) ? t.heads : []).slice(0, KX_ITEMS).map(tool).filter(Boolean) } : null);
+    return { activities: named(L.activities), contexts: named(L.contexts),
+             tools: (Array.isArray(L.tools) ? L.tools : []).slice(0, KX_ITEMS).map(tool).filter(Boolean) };
+  }
+  /* One rule from a kept input to a press (KY-V25): the tag is the activation mode's (`_meta.activation`),
+     of the input's own mode, else the action's; `changed` is the user's binding; `was` the replaced
+     bindings' words; `cleared` as sent; `shared` given by the pane (two of its actions hold the same
+     `dev` and `raw`). */
+  function kxPress(I, act, tags, shared) {
+    if (I.cleared) return { dev: I.dev, cleared: true, was: I.was };
+    return { dev: I.dev, parts: I.parts, tag: tags.get(I.mode || act) || "", changed: I.user, was: I.was, shared: shared === true };
   }
   function actCount(actions) {
     const n = { listed: actions.length, bound: 0, unbound: 0, stock: 0, cleared: 0, new: 0 };
@@ -4341,33 +4418,19 @@
     return (every ? "Live in every operator mode" : "Live in " + G.modes.live.map((id) => M.modeName[id] || id).join(", ")) +
       (G.modes.unknown.length ? " · not known: " + G.modes.unknown.map((id) => M.modeName[id] || id).join(", ") : "");
   }
-  /* A key as a person reads it: "c" -> "C", "lalt+j" -> "LAlt+J", "mouse3" -> "Mouse 3". */
-  const ACT_KEY_WORDS = new Map([["lalt", "LAlt"], ["ralt", "RAlt"], ["lctrl", "LCtrl"], ["rctrl", "RCtrl"], ["lshift", "LShift"],
-                                 ["rshift", "RShift"], ["space", "Space"], ["enter", "Enter"], ["escape", "Esc"], ["tab", "Tab"],
-                                 ["backspace", "Backspace"]]);
-  function actKey(k) {
-    return k.split("+").map((p) => {
-      if (ACT_KEY_WORDS.has(p)) return ACT_KEY_WORDS.get(p);
-      let m = /^mouse(\d+)$/.exec(p);
-      if (m) return "Mouse " + m[1];
-      m = /^maxis_([a-z]+)$/.exec(p);
-      if (m) return "Mouse " + m[1].toUpperCase() + " axis";
-      m = /^mwheel_([a-z]+)$/.exec(p);
-      if (m) return "Mouse wheel " + m[1];
-      return p.length === 1 || /^f\d{1,2}$/.test(p) ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1);   // "c" -> "C", "f1" -> "F1", "up" -> "Up"
-    }).join("+");
-  }
-  function actKeyHint(A) {                  // the game's keyboard or mouse default, for a row's hint
-    if (A.keys.kb.length) return "Keyboard " + actKey(A.keys.kb[0]);
-    if (A.keys.mouse.length) return actMouse([A.keys.mouse[0]], "Mouse");
+  /* A collapsed row's hint (stage P3, KY-V26): the keyboard key in force, else the mouse one, in the
+     builder's words ("Keyboard Left Alt + N"; a mouse press names the mouse itself, "Right mouse button",
+     else "Mouse" goes first). Nothing for a cleared slot, and nothing at all for a list made before the
+     keys were read (no `_meta.saved`). The words are the builder's alone (the page's own key words went). */
+  function actKeyHint(A, saved) {
+    if (!saved) return "";
+    for (const d of ["kb", "mouse"]) {
+      const I = A.inputs.find((x) => x.dev === d && !x.cleared);
+      if (!I) continue;
+      const w = I.parts.join(" + ");
+      return d === "kb" ? "Keyboard " + w : /mouse/i.test(w) ? w : "Mouse " + w;
+    }
     return "";
-  }
-  /* Mouse inputs as a person reads them, the device named once: "Mouse 3", "Mouse Y axis" and the
-     game's "mouse1_2" ("Mouse1_2") name it already; anything else gets the word first ("mouse Mouse
-     Y axis" was said twice: review T064). */
-  function actMouse(xs, word) {
-    const ks = xs.map(actKey);
-    return (ks.every((k) => /mouse/i.test(k)) ? "" : word + " ") + ks.join(", ");
   }
   const actInput = (s) => s.replace("_", " ");      // "js2_button57" -> "js2 button57"
   function actNumber(n) {
@@ -4389,12 +4452,22 @@
      the parts of one sentence, the action's name in the terminal's type face. The design words
      `unknown` and `no-row`; the other kinds say what tools/gamedata.py found, and what root
      CLAUDE.md §2.5 and §10 record the game doing with it. */
+  const ACT_DEV_TYPES = { js: "joystick", gp: "gamepad", kb: "keyboard", mo: "mouse" };   // tools/gamedata.py device_of()
+  const ACT_KEY_DEVS = { kb: "keyboard", mouse: "mouse", pad: "controller" };              // an input's `dev` (RIG.md)
+  const ACT_MORE = {                   // what a `more` problem counts, by its `of`
+    "saved-unread": "rebinds of the game's saved profile with a device prefix this page does not know, or an input over 100 characters",
+    "saved-unknown": "rebinds of the game's saved profile for an action this build of the game does not have",
+    "unworded-key": "keys with no words in the list's tables",
+  };
   function actProblem(P) {
     const name = h("span", "ar__code", (P.map || "?") + " / " + (P.action || "?"));
+    const code = (x) => h("span", "ar__code", x || "?");
     // as tools/gamedata.py reads an input: a joystick one starts "js<n>_" (lower case); one with
-    // nothing after that prefix is a clear, which empties the action's joystick slot
+    // nothing after a device's prefix is a clear, which empties that device's slot of the action
     const raw = P.inputs.map((x) => x.trim());
-    const isJs = (x) => /^js\d+_/.test(x), isClear = (x) => /^js\d+_$/.test(x);
+    const isJs = (x) => /^js\d+_/.test(x), isClear = (x) => /^(js|gp|kb|mo)\d+_$/.test(x);
+    const typeOf = (x) => { const m = /^(js|gp|kb|mo)\d+_/.exec(x); return m ? m[1] : ""; };
+    const typeWord = (t) => ACT_DEV_TYPES[t] || "unprefixed";
     const word = (x) => (!x ? "an empty input" : isClear(x) ? "a clear of " + x.slice(0, -1) : actInput(x));
     const ins = raw.map(word);
     const one = ins.join(", ") || "an input";
@@ -4411,9 +4484,19 @@
       case "wrong-map":
         return say(binds, ", but this build of the game has that action in " + (P.where.join(", ") || "another group") +
                    ". The game drops a binding filed in another group: that binding is dead.");
-      case "multi-bind":
-        return say("MOZA.xml gives ", " more than one input (" + one + "). The game keeps one joystick input for an action" +
-                   (kept ? ": the last, " + kept : "") + ".");
+      case "multi-bind": {
+        // one slot per device type (root CLAUDE.md §2.5): the types given two or more inputs, each named
+        const types = [];
+        for (const x of raw) if (types.indexOf(typeOf(x)) < 0 && raw.filter((y) => typeOf(y) === typeOf(x)).length > 1) types.push(typeOf(x));
+        if (!types.length) return say("MOZA.xml gives ", " more than one input (" + one + ").");
+        const keeps = types.map((t) => {
+          const l = raw.filter((y) => typeOf(y) === t).pop();
+          return "of the " + typeWord(t) + " ones, the last, " +
+            (isClear(l) ? "a clear, which empties the slot" + (t === "js" ? " (and removes a game default it had)" : "") : actInput(l));
+        });
+        return say("MOZA.xml gives ", " more than one " + types.map((t) => typeWord(t) + " input").join(" and more than one ") +
+                   " (" + one + "). The game keeps one input of each device type for an action: " + keeps.join("; ") + ".");
+      }
       case "other-device": {
         // only the inputs that are not joystick ones are this problem's; the slot is the game's only
         // when no joystick rebind is among them (review T133, F1)
@@ -4427,6 +4510,37 @@
                    "): the list takes the first plain one as its default on joystick 1.");
       case "unchecked":
         return say(binds, ", which the list kept from the last build does not hold: the game's files could not be read, so it is not checked.");
+      // stage K1a's: the game's saved profile (the keys the user changed in the game's menu)
+      case "saved-unread":
+        return say("The game's saved profile rebinds ", " to " + one + ", with a device prefix this page does not know or an input over " +
+                   "100 characters. That rebind is not applied here, so the keys shown for this action may not be the game's.");
+      case "saved-unknown":
+        return say("The game's saved profile rebinds ", " (" + one + "), which this build of the game does not have in that group. " +
+                   "That rebind is not shown.");
+      // A sentence whose first part is joined from strings names that part first: an array that opens on
+      // `"..." +` is, to the content-policy test, a property key joined from strings.
+      case "unworded-key": {
+        const lead = "The " + (ACT_KEY_DEVS[P.dev] ? ACT_KEY_DEVS[P.dev] + " " : "") + "key the game names ";
+        return [lead, code(P.token), " has no words in the list's tables, so it is shown as the game writes it."];
+      }
+      case "more": {
+        const line = "And " + P.count + " more " + (ACT_MORE[P.of] || "problems of the kind " + (P.of || "none given")) + ", not listed.";
+        return [line];
+      }
+      // stage K1b's: the hand table, dashboard/reference/keys.hand.json
+      case "list-unknown":
+        return P.tool ? ["The hand table names the hand tool ", code(P.tool), ", whose name this build of the game does not have. " +
+                         "It is left out of the Hand tools page."]
+          : ["The hand table names ", code(P.action ? P.map + " / " + P.action : P.map), " in " + (P.at || "its lists") +
+             ", which this build of the game does not have. That entry is left out."];
+      case "list-unworded":
+        return say("In the hand table's " + (P.at || "list") + ", ", " has a key but neither a menu name nor words of its own. " +
+                   "It is left out of that list.");
+      case "lists-unread": {
+        const line = "The hand table could not be read (" + (P.why || "no reason given") + "), so the list has none of the Keyboard only, " +
+                     "Ground vehicle, Hand tools and On foot pages' lists.";
+        return [line];
+      }
       default:
         return say("MOZA.xml: a problem with ", " (" + one + ") of a kind this page does not know: " + (P.kind || "none given") + ".");
     }
@@ -4443,9 +4557,11 @@
     // Find's list (controls or actions); on Actions: the rail entry (ship, off, or "g:" + a group),
     // the state key, part 3 unfolded, the open action, and the entry clicked while text is typed
     // arr: how the page shown is laid out ("beside", "stacked", "scroll"; null on Find); gave: its
-    // diagram under the floor, at p.least, to keep its rows in sight (both fit()'s, in drawPage)
+    // diagram under the floor, at p.least, to keep its rows in sight (both fit()'s, in drawPage); kx: the
+    // "Off the rig" page the head's tab opens (the one shown last there)
     const st = { page: M.pages.length ? M.pages[0].id : "find", mode: mode, q: "", sel: null,
-                 list: "controls", grp: "ship", key: "all", fold: false, asel: null, qgrp: null, arr: null, gave: false };
+                 list: "controls", grp: "ship", key: "all", fold: false, asel: null, qgrp: null, arr: null, gave: false,
+                 kx: KX_PAGES[0][0] };
     // fit()'s choice for a page and view-region size, kept while the reference is mounted: a filter,
     // opening a row, pointing and the service's messages never change a page's layout
     const layouts = new Map();
@@ -4488,6 +4604,18 @@
         b.addEventListener("click", () => { if (st.page !== id) change({ page: id, sel: null }); });
         return b;
       };
+      // the "Off the rig" button (stage P3; DECISIONS RG-9, the user's choice of Dec 14): on the head's
+      // second row, at its left before the marks' key, one line tall in the filter buttons' look, so the
+      // row of tabs and every diagram page keep their room; pressed on any of its four pages, it opens the
+      // one shown last (st.kx)
+      const kxOpen = () => {
+        const b = rigButton("kx-open", "Off the rig");
+        b.dataset.page = "kx";
+        b.setAttribute("aria-pressed", String(KX_PAGE_IDS.has(st.page)));
+        b.title = KX_PAGES.map((p) => p[1]).join(", ");
+        b.addEventListener("click", () => { if (!KX_PAGE_IDS.has(st.page)) change({ page: st.kx, sel: null }); });
+        return b;
+      };
       const counted = st.mode === "mining" || st.mode === "salvage";
       let lead = 0, row = null, dev = null;
       for (const p of M.pages) {
@@ -4503,11 +4631,12 @@
       head.appendChild(tabs);
 
       // The key and the filter travel together (`rig__tools`): beside the tabs when the row has
-      // room for all three, on a row of their own when it does not (style.css), never on top.
+      // room for all three, on a row of their own when it does not (style.css), never on top. The
+      // "Off the rig" button rides at the key's left (`rig__left`).
       const legend = h("div", "legend");
       legend.setAttribute("aria-label", "Marks");
       for (const k of Object.keys(RIG_MARKS)) legend.appendChild(rigMark(k, null, true, false));
-      const tools = h("div", "rig__tools", legend);
+      const tools = h("div", "rig__tools", h("div", "rig__left", kxOpen(), legend));
       head.appendChild(tools);
 
       const detents = (M.live[st.mode] || []).map((id) => (M.modes.find((x) => x.id === id) || {}).detent).filter(num);
@@ -4990,7 +5119,7 @@
         .then(() => {
           acts.loading = null;
           if (actStale()) actLoad();
-          else if (st.page === "find" && root.isConnected) draw(true);
+          else if ((st.page === "find" || KX_PAGE_IDS.has(st.page)) && root.isConnected) draw(true);
         });
     }
     function actTake(X) {
@@ -5014,6 +5143,8 @@
       heard = now;
       if (actStale() || acts.wanted && !acts.model && !acts.error && !acts.loading && actOnDisk()) {
         actLoad();
+      } else if (actWord() !== was && KX_PAGE_IDS.has(st.page) && root.isConnected) {
+        draw(true);
       } else if (actWord() !== was && st.page === "find" && st.list === "actions" && root.isConnected) {
         const wrap = body.querySelector(".find");
         if (wrap && acts.model && wrap.dataset.phase === "ready") actStatus(wrap);
@@ -5042,6 +5173,147 @@
       list.appendChild(h("section", "ag ag--bridge", ol));
     }
 
+    /* The list's place while there is no list (Find's Actions and the four "Off the rig" pages): "Reading
+       the game's actions…" while it is fetched or the service is still reading the game's files for a
+       first list; a pane when the fetch failed (Try again), or when the service could not make one. */
+    function actPane(phase, b) {
+      if (phase === "fail") {
+        const again = rigButton("pbtn", "Try again");
+        again.addEventListener("click", () => { acts.error = null; actLoad(); draw(true); });
+        return h("div", "rig__fail frame act__pane", h("p", "rig__fail-t", "The game's actions could not be read"),
+                 h("p", "rig__fail-sub", "The list could not be loaded (" + acts.error + ")."), again);
+      }
+      if (phase.startsWith("none")) {
+        const why = actReason(b.reason);
+        return h("div", "rig__fail frame act__pane act__pane--none", h("p", "rig__fail-t", "The game's actions could not be read"),
+                 h("p", "rig__fail-sub", why.charAt(0).toUpperCase() + why.slice(1) + "."),
+                 h("p", "rig__fail-sub", ACT_NEXT_START));
+      }
+      return h("p", "rig__wait act__pane", "Reading the game's actions…");
+    }
+
+    /* ---- Off the rig (plan T781 §4.11 surface 5, stage P3; KY-V23 to KY-V25): the complete lists of
+       actions.json's `lists`. A page's own tab's second line (kxTabs): its count once the list is read; before that, and
+       for a list with no `lists` or made before the keys were read, an empty line (its box kept). */
+    function kxCount(id) {
+      const X = acts.model, L = X && X.meta.saved ? X.lists : null;
+      if (!L) return "\u00a0";
+      const n = (l) => (l ? l.items.length : 0);
+      if (id === "kx:kb") {
+        const k = KX_ACTS.filter(([a]) => n(L.activities.get(a))).length;
+        return k + (k === 1 ? " list" : " lists");
+      }
+      if (id === "kx:tools") {
+        const k = KX_FAMS.filter((f) => n(L.contexts.get("tool." + f))).length;
+        return k + (k === 1 ? " tool" : " tools");
+      }
+      const l = L.contexts.get(id === "kx:ground" ? "ground" : "foot");
+      return String(l ? l.total : 0);
+    }
+    /* One of the four pages: a bare page of panes at the section's own 18 px, never stepped, scrolling
+       inside the section when taller than its room (KY-V24). Each state in words: the list's place as
+       Find says it until there is a list; "?" for a list made before the keys were read; "No lists in
+       this actions list"; a pane with "None" for a list of no items. The page is drawn in a guard of
+       its own: a malformed list leaves the page in its words and the section standing (KY-V28). */
+    function drawKeys(id) {
+      const page = h("div", "rig__body rig__body--bare kx-page");
+      page.dataset.page = id;
+      const wrap = h("div", "kx-body");                // what scrolls; the page's own tabs stay above it
+      page.append(kxTabs(id), wrap);
+      const X = acts.model, b = heard.block;
+      if (!X) {
+        const noList = !acts.error && !acts.loading && !!b && b.state === "failed" && !actOnDisk();
+        wrap.appendChild(actPane(acts.error ? "fail" : noList ? "none " + b.reason : "wait", b));
+        return page;
+      }
+      const said = (big, small) => h("div", "kx-pane kx-pane--q frame", h("p", "hands__q", big, small ? h("small", "", small) : null));
+      if (!X.meta.saved) {
+        wrap.appendChild(said("?", "This list was made before the keys were read"));
+        return page;
+      }
+      if (!X.lists) {
+        wrap.appendChild(said("No lists in this actions list", null));
+        return page;
+      }
+      const panes = guarded("off the rig: " + id, () => kxPanes(id, X));
+      wrap.append(...(panes || [said("No lists in this actions list", null)]));
+      return page;
+    }
+    /* The page's own tabs, the four (the user's choice of Dec 14, DECISIONS RG-9), in the head's tabs'
+       look: each with its count line once the list is read (kxCount), before that its box kept. */
+    function kxTabs(id) {
+      const nav = h("nav", "kx-tabs");
+      nav.setAttribute("aria-label", "Off the rig");
+      const row = h("div", "tabs__row");
+      row.setAttribute("role", "tablist");
+      for (const [pid, name] of KX_PAGES) {
+        const b = rigButton("tab");
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", String(pid === id));
+        b.dataset.page = pid;
+        b.append(h("span", "tab__name", name), h("span", "tab__n num", kxCount(pid)));
+        b.addEventListener("click", () => { if (st.page !== pid) change({ page: pid, sel: null }); });
+        row.appendChild(b);
+      }
+      nav.appendChild(row);
+      return nav;
+    }
+    function kxPanes(id, X) {
+      const L = X.lists, tags = X.meta.tags;
+      if (id === "kx:kb") return KX_ACTS.map(([a, title]) => kxPane(title, [[null, L.activities.get(a)]], tags));
+      if (id === "kx:tools") {
+        const names = (f) => {
+          const out = [];
+          for (const t of L.tools) {
+            if (t.family === f) out.push(t.name);
+            for (const x of t.heads) if (x.family === f) out.push(x.name);
+          }
+          return out;
+        };
+        return [kxPane("Hand tools", KX_FAMS.map((f) => {
+          const l = L.contexts.get("tool." + f), ns = names(f);
+          return [(l && l.title || f) + (ns.length ? " · " + ns.join(", ") : ""), l];
+        }), tags)];
+      }
+      const name = id === "kx:ground" ? "Ground vehicle" : "On foot";
+      const l = L.contexts.get(id === "kx:ground" ? "ground" : "foot");
+      if (!l) return [kxPane(name, [[null, null]], tags)];
+      // the items with a controller input first, then the rest, each part in the list's order
+      const pad = (it) => it.inputs.some((I) => I.dev === "pad" && !I.cleared);
+      const items = l.items.filter(pad).concat(l.items.filter((it) => !pad(it)));
+      return [kxPane((l.title || name) + " · " + l.total + (l.total === 1 ? " action" : " actions"), [[null, { items: items }]], tags)];
+    }
+    /* A pane: a cap title, then each group (a sub-head when it has one) of rows, the job at the left and
+       the presses at the right, P1's list rows; a group of no items: a quiet "None". A key two actions
+       of the pane hold (the same `dev` and `raw`) is shared, its tag boxed on both rows (KY-V25). */
+    function kxPane(title, groups, tags) {
+      const holders = new Map();
+      for (const [, l] of groups) {
+        for (const it of (l ? l.items : [])) {
+          for (const I of it.inputs) {
+            if (I.cleared || !I.raw) continue;
+            const k = I.dev + " " + I.raw;
+            if (!holders.has(k)) holders.set(k, new Set());
+            holders.get(k).add(it.key);
+          }
+        }
+      }
+      const box = h("section", "kx-pane frame", h("h2", "ctl__title cap", h("span", "", title)));
+      for (const [sub, l] of groups) {
+        const items = l ? l.items : [];
+        const g = h("div", "kx-g", sub ? h("h3", "ctl__sub cap", h("span", "", sub)) : null);
+        if (!items.length) g.appendChild(h("p", "kx-none", "None"));
+        else {
+          g.appendChild(h("dl", "ctl__list", items.map((it) => {
+            const ps = it.inputs.map((I) => kxPress(I, it.act, tags, !I.cleared && !!I.raw && holders.get(I.dev + " " + I.raw).size > 1));
+            return h("div", "ctl__item ctl__item--x", h("dt", "", it.label), h("dd", "", guarded("off the rig row", () => keyLine(ps))));
+          })));
+        }
+        box.appendChild(g);
+      }
+      return box;
+    }
+
     /* The Actions list: the state keys and the source line, the notices, the rail, the rows. In
        the list's place, until there is one: "Reading the game's actions…" while it is
        fetched or the service is still reading the game's files for a first list; a pane when the
@@ -5056,22 +5328,8 @@
       if (wrap.dataset.phase !== phase || !(X ? top && notes && rail && listEl : wrap.querySelector(".act__pane"))) {
         for (const n of Array.from(wrap.children).slice(1)) n.remove();
         wrap.dataset.phase = phase;
-        if (phase === "wait") {
-          wrap.appendChild(h("p", "rig__wait act__pane", "Reading the game's actions…"));
-          return;
-        }
-        if (phase === "fail") {
-          const again = rigButton("pbtn", "Try again");
-          again.addEventListener("click", () => { acts.error = null; actLoad(); draw(true); });
-          wrap.appendChild(h("div", "rig__fail frame act__pane", h("p", "rig__fail-t", "The game's actions could not be read"),
-                             h("p", "rig__fail-sub", "The list could not be loaded (" + acts.error + ")."), again));
-          return;
-        }
-        if (noList) {
-          const why = actReason(b.reason);
-          wrap.appendChild(h("div", "rig__fail frame act__pane act__pane--none", h("p", "rig__fail-t", "The game's actions could not be read"),
-                             h("p", "rig__fail-sub", why.charAt(0).toUpperCase() + why.slice(1) + "."),
-                             h("p", "rig__fail-sub", ACT_NEXT_START)));
+        if (phase !== "ready") {
+          wrap.appendChild(actPane(phase, b));
           return;
         }
         top = h("div", "act__top");
@@ -5360,7 +5618,7 @@
         hint = "game default removed · " + (r ? dev(r) + " " + rigDashes(r.label) + " · " + rigWhere(r.where) : actInput(A.input));
       } else {
         badge = h("b", "rr__n ar__n--none", "–");
-        hint = actKeyHint(A);
+        hint = actKeyHint(A, !!(acts.model && acts.model.meta.saved));
       }
       li.appendChild(badge);
       const job = actJob(A);
@@ -5403,11 +5661,11 @@
       }
       if (A.mode) press += " · the profile sets " + A.mode;
       out.push(actLine("Press", actText(press)));
-      const k = A.keys, keys = [];
-      for (const [name, xs] of [["keyboard", k.kb], ["mouse", k.mouse], ["gamepad", k.pad], ["joystick", k.js]]) {
-        if (xs.length) keys.push(name === "mouse" ? actMouse(xs, name) : name + " " + xs.map((x) => (name === "keyboard" ? actKey(x) : x)).join(", "));
-      }
-      out.push(actLine("Game default", keys.length ? actText(keys.join(" · ")) : actText("none on any device", true)));
+      // stage P3 (KY-V26): the keyboard, mouse and controller presses in force, the user's changes marked
+      // (a list made before the keys were read: "?"); the stick's stock default on a line of its own
+      const keys = X.meta.saved ? guarded("keys line", () => keyLine(A.inputs.map((I) => kxPress(I, A.act, X.meta.tags, false)))) : null;
+      out.push(actLine("Keys", keys || (X.meta.saved ? actText("none on keyboard, mouse or controller", true) : actText("?", true))));
+      if (A.keys.js.length) out.push(actLine("Stick default", actText("joystick " + A.keys.js.join(", "))));
       out.push(actLine("Name", h("span", "rr__vt ar__code", A.g.id + " / " + A.id)));
       if (A.state === "bound") {
         out.push(actLine("On the rig", A.row ? h("span", "rr__chips", actChip(A.row, ""))
@@ -5523,9 +5781,22 @@
       pageFit = null;
       const same = st.page === drawnPage, rtop = root.scrollTop;
       drawHead();
-      root.dataset.page = st.page === "find" ? "find" : "part";
+      const kxOn = KX_PAGE_IDS.has(st.page);
+      root.dataset.page = st.page === "find" ? "find" : kxOn ? "keys" : "part";
       root.dataset.mode = st.mode;
-      if (st.page === "find") {
+      if (kxOn) {                                      // stage P3: no diagram, so nothing of fit() or `layouts`
+        root.classList.remove("rig--scroll");
+        st.arr = null;
+        st.gave = false;
+        actWant();                                     // asked for as Find asks: on the page's first showing
+        st.kx = st.page;                               // the page the head's "Off the rig" tab opens next
+        const sc = same ? body.querySelector(".kx-body") : null;
+        const top = sc ? sc.scrollTop : 0;
+        body.textContent = "";
+        body.appendChild(drawKeys(st.page));
+        body.querySelector(".kx-body").scrollTop = top;
+        if (!same) root.scrollTop = 0;
+      } else if (st.page === "find") {
         root.classList.remove("rig--scroll");            // a part's layout (fit() in drawPage)
         st.arr = null;
         st.gave = false;

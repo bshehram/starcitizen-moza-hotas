@@ -2659,6 +2659,42 @@ and nothing in the section runs on the tick.
 - Find opens on what the filter changes (under Flight the missile and scan jobs, nothing first
   under All), then everything else; a number matches button numbers, words
   are tried as a phrase first, then each word anywhere in a row's texts.
+- **Off the rig** (plan T781 §4.11 surface 5, stage P3, [`DECISIONS.md`](DECISIONS.md) RG-9): one
+  button, "Off the rig", on the head's second row at its left, before the marks' key (`kxOpen` in
+  `drawHead`, `.kx-open` inside `.rig__left` with the key, `data-page` "kx", `aria-pressed` on any of
+  the four pages), one line tall in the filter buttons' look, so the row of tabs keeps today's height
+  and the diagram pages their room (the user's choice of Dec 14; beside Find it did not fit with the
+  All or Flight filter). Where the head is one row (landscape, terminal off) it rides with the key and
+  the filter at the right. It opens the page shown there last (`st.kx`, at first Keyboard only), and each of
+  the four pages carries the four as its own tabs above its body (`kxTabs`; `.kx-page` is the tabs
+  and `.kx-body`, which scrolls). The four, picked by hand, are each the complete
+  list of `/rig/actions.json`'s `lists` ([`RIG.md`](RIG.md)): Keyboard only (five panes, Travel,
+  Mining, Salvage, Combat, Cargo), Ground vehicle and On foot (one pane each, the items with a
+  controller input first), Hand tools (one pane, a group per tool family, tractor, mining,
+  salvage_repair, other, under the context's title and the game's names of its tools and heads). A
+  page asks for the list as Find does (mounting the reference fetches nothing); a page's own tab's
+  second line is its count once the list is read ("4 lists", the ground list's `total`, "3 tools", the
+  on-foot `total`), an empty line (its box kept) before that. The pages are bare (`drawKeys`, `kxPanes`, `kxPane`; no
+  diagram, so nothing of `fit()` or the layout memory), P1's list rows at the section's 18 px, never
+  stepped, two columns and three in a region 1,500 px wide or more, scrolling inside the section.
+  One rule makes a list input a press (`kxPress`, KY-V25): the tag of `_meta.activation[<the input's
+  mode, else the action's act>]`, `changed` for `src` "user", `was` the replaced bindings' words,
+  `cleared` as sent, `shared` when two actions of one pane hold the same `dev` and `raw`. The states
+  in words: Find's own panes while the list is read, missing or damaged (`actPane`); "No lists in
+  this actions list" for `lists` null; "?" with "This list was made before the keys were read" for a
+  list with no `_meta.saved`; a quiet "None" for a list of no items. A test holds that the head is
+  no taller with the button than without it, in the four shapes and the four filters, but one: at
+  1920x1080 with the terminal off and the Flight filter the one-row head has no room for it, and the
+  key, the filter and the button go to a row of their own (66 px less for the diagram there; the
+  lead's call, RG-9), which the test pins.
+- **Find's Keys line** (stage P3, KY-V26): an opened action shows "Keys", its keyboard, mouse and
+  controller presses in force (P1's `keyPress`, the user's changes and removals marked), or the quiet
+  "none on keyboard, mouse or controller", then "Stick default" only when the game's stock layout
+  gives it a joystick input. A collapsed row's hint is the keyboard key in force, else the mouse one,
+  in the builder's words ("Keyboard Left Alt + N"). The page has no key words of its own any more;
+  a list with no `_meta.saved` shows "?" and no hint. `actProblem` words every problem kind the list
+  can send, the multi-bind one by device type. Tests: `tests/test_page_rigkeys.py` (its last class
+  builds the real list from the installed game, and skips with the reason without it).
 - **The layout** (built by T144 on 2026-12-01, with the lead's
   three decisions on it). The diagram's floor (`p.floor`) is the largest of `RIG_ART_MIN` and the
   smallest scale at which every two numbers the page draws keep apart, each mark at the size

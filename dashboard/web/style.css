@@ -1853,6 +1853,14 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 
 /* the marks' key and the mode filter */
 .legend { grid-area: legend; display: flex; align-items: center; gap: var(--s-4); height: 40px; }
+/* The "Off the rig" button (stage P3, DECISIONS RG-9: the user's choice of Dec 14): on the key's row, at
+   its left, one line tall in the filter buttons' look, so the row of tabs keeps today's height */
+.rig__left { grid-area: legend; display: flex; align-items: center; gap: var(--s-5); min-width: 0; }
+.kx-open { flex: none; height: 40px; padding: 0 16px; border: var(--hair-2); border-radius: 0; background: transparent;
+           color: var(--c-text-2); font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em;
+           text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.kx-open:hover { color: var(--c-text); background: var(--c-pane); }
+.kx-open[aria-pressed="true"] { color: var(--c-accent); background: var(--c-pane-2); box-shadow: inset 0 -3px 0 var(--c-accent); cursor: default; }
 .rmk { display: inline-flex; align-items: center; gap: 6px; color: var(--c-text-3); white-space: nowrap;
        font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .1em; text-transform: uppercase; }
 .rmk .i { font-size: 18px; stroke-width: 2.4; }
@@ -1872,6 +1880,24 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rig__body { flex: 1 1 auto; min-height: 0; display: grid; gap: var(--s-5);
              grid-template-columns: minmax(0, 1fr) var(--rows-w); grid-template-rows: minmax(0, 1fr); }
 .rig__body--bare { grid-template-columns: minmax(0, 1fr); }
+/* The "Off the rig" pages (plan T781 §4.11 surface 5, stage P3; KY-V22, KY-V24, KY-V27): a bare page,
+   its own four tabs (the head's look; DECISIONS RG-9) over a body of panes at the section's own 18 px
+   (the .rig tokens, no data-step: never stepped) that scrolls inside the section when taller than its
+   room, the tabs staying in place; P1's list rows, two columns, three in a view region 1,500 px wide
+   or more. Outranks the shapes' .rig__body rules: no diagram row here. */
+.rig .rig__body.rig__body--bare.kx-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: var(--s-4); }
+.kx-tabs { display: flex; min-width: 0; }
+.kx-body { min-width: 0; min-height: 0; display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--s-5);
+           overflow-x: hidden; overflow-y: auto; }
+.kx-pane { min-width: 0; padding: var(--s-3) var(--s-5) var(--s-4); --fill: var(--c-pane); }
+.kx-pane .ctl__list { gap: 4px var(--s-7); }
+.kx-pane .ctl__item dt, .kx-pane .ctl__item dd { overflow-wrap: anywhere; }
+.kx-pane .ctl__title + .kx-g > .ctl__sub { border-top: 0; padding-top: 0; margin-top: var(--s-1); }
+.kx-pane .ctl__sub > span { min-width: 0; overflow-wrap: anywhere; }
+.kx-none { color: var(--c-text-3); font-size: var(--t-s); }
+@container view (min-width: 1500px) { .kx-pane .ctl__list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* Find's opened action: the Keys line's presses start at the line's left, after its caption */
+.rr__v .kl, .rr__v .kg { justify-content: flex-start; }
 .dg { min-width: 0; min-height: 0; margin: 0; display: flex; flex-direction: column; gap: var(--s-2);
       padding: var(--s-3) var(--s-4) var(--s-4); --fill: var(--c-pane); }
 .dg__cap { flex: none; display: flex; align-items: baseline; gap: var(--s-3); }
