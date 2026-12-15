@@ -20,6 +20,7 @@ if str(tl.FFB.parent / "dashboard") not in sys.path:
 from scffb import base, effects, governor, limits, model, service, settings, sources  # noqa: E402
 
 GAME_TABLE = [(100, "StarCitizen.exe"), (200, "MOZADeviceService.exe"), (300, "explorer.exe")]
+SIZE_KEYS = {"cap", "spring_cap", "size"}     # every effect log start line since T852
 B1F = "error" in governor.Flags._fields          # stage B1F's governor is on disk
 B1F_SETTINGS = settings.from_obj({"enabled": 1}).enabled is False
 
@@ -506,6 +507,26 @@ class StatusFile(Base):
 
 
 class Logs(Base):
+    def test_T852_start_lines_carry_the_sizes_in_force(self):
+        """Every start line carries the cap, the spring's cap and the size the governor shared
+        each axis by, read at use (a patched limit is the one written), so the flight reader can
+        restate 13.5's shared bed factor; an end line carries none."""
+        with mock.patch.object(limits, "HARD_CAP_PCT", 37.5), \
+                mock.patch.object(limits, "SPRING_CAP_PCT", 12.25), \
+                mock.patch.object(effects, "SIZE_PCT", 29.0):
+            h = harness(self.tmp)
+            steps(h, 1.0)
+            h.reader.snap = fx.snapshot(boost_engaged=False)
+            steps(h, 1.0)
+        lines = [json.loads(x) for x in log_text(self.tmp, "effects").splitlines()]
+        starts = [x for x in lines if x["event"] == "start"]
+        self.assertTrue(starts)
+        for x in starts:
+            self.assertEqual((x["cap"], x["spring_cap"], x["size"]), (37.5, 12.25, 29), x)
+        ends = [x for x in lines if x["event"] == "end"]
+        self.assertTrue(ends)
+        self.assertFalse(any(SIZE_KEYS & set(x) for x in ends))
+
     def test_R30_effect_log_start_and_continuous_end(self):
         h = harness(self.tmp)
         steps(h, 1.0)
@@ -517,7 +538,7 @@ class Logs(Base):
         self.assertEqual(boost, [("start", True), ("end", True)])
         keys = {"t", "mono_ns", "effect", "event", "axis", "magnitude", "duration_ms", "why", "dry"}
         # a start of a sent command carries "sent": true since plan 13.16.5; an end carries none
-        self.assertEqual(set(lines[0]), keys | {"sent"})
+        self.assertEqual(set(lines[0]), keys | {"sent"} | SIZE_KEYS)       # sizes since T852
         self.assertIs(lines[0]["sent"], True)
         end = [x for x in lines if x["effect"] == "boost" and x["event"] == "end"][0]
         self.assertEqual(set(end), keys)
@@ -705,7 +726,7 @@ class EffectLogByRecord(Base):
         self.assertIs(h.svc.status()["effects"]["quantum"]["playing"], False)
         lines = [json.loads(x) for x in log_text(self.tmp, "effects").splitlines()]
         self.assertEqual(self.of(lines, "quantum"), [("start", "quantum exit")])
-        self.assertEqual(set(lines[0]), self.KEYS | {"sent"})
+        self.assertEqual(set(lines[0]), self.KEYS | {"sent"} | SIZE_KEYS)
         self.assertEqual((lines[0]["sent"], lines[0]["duration_ms"]), (True, effects.EXIT_MS))
 
 
@@ -838,7 +859,8 @@ class NewTrace(Base):
         inputs = model.Model().read(fx.snapshot(speed_mps=100.0, other=fx.density(1.53)), 1.0)
         flags = service.make_flags(knob=17, front=True)
         cases = ((None, (None, None)), (NS(), (None, None)),
-                 (NS(fire_mode="guns", load=0.62049), ("guns", 0.62)),
+                 (NS(fire_mode="guns", load=0.62049), ("guns", 0.62049)),
+                 (NS(fire_mode="guns", load=0.2749912), ("guns", 0.27499)),   # T852
                  (NS(fire_mode="missiles", load=1), ("missiles", 1.0)),
                  (NS(fire_mode="rockets", load=float("nan")), (None, None)),
                  (NS(fire_mode=None, load=True), (None, None)))

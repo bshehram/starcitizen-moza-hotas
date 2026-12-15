@@ -6,11 +6,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import scffb_testlib  # noqa: F401  (the tests' fence, and ffb/ on sys.path)
-from scffb import flight
+from scffb import flight, limits, service
 
 SCRIPT = str(scffb_testlib.FFB / "scffb.py")
 STAMP = datetime(2026, 12, 14, 2, 0, 0, tzinfo=timezone.utc)
@@ -794,6 +795,101 @@ class FlightTests(unittest.TestCase):
         code, text = self.read(f)
         self.assertEqual((code, self.findings(text)), (0, []), text)
         self.assertIn("boost no room at +5.000 s", text)
+
+    # --- T852: the load's rounding and 13.5 rule 3's shared factor -----------------------------
+
+    def excused(self, text):
+        line = [ln for ln in text.splitlines() if ln.startswith("Excused")]
+        return line[0] if line else ""
+
+    def test_T852_an_old_trace_line_at_the_floor_is_excused_and_a_play_there_is_not_false(self):
+        """A 3-place trace (every load a whole number of thousandths): one line at 0.275, thrust's
+        floor, with nothing played is "at the floor" (the trace of Dec 15 at +3035.266 s, where the
+        service's own load was 0.27461); a line at 0.276 clears the band and is missing unplayed;
+        a play over lines at 0.275 is not false; a stretch at 0.275 left unplayed after a play is
+        at the floor."""
+        self.settings(100, stiffness=0)
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 2.0625, load=0.275))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("thrust at the floor at +2.000 s", self.excused(text))
+        self.assertIn("written to 3 places: a line within 0.0005 of a floor is at it", text)
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 2.0625, load=0.276))
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
+        played = Flight(seconds=12.0).at(2.0, 4.0, load=0.275)
+        code, text = self.read(played.play(2.03, "thrust", "thrust", 500).end(4.03, "thrust"))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        # a spell whose last second reads 0.275, the play stopped at its start (the trace of
+        # Dec 15 at +3273.656 s: the service's own load 0.27499 falling): at the floor
+        ended = Flight(seconds=12.0).at(2.0, 3.0, load=0.28).at(3.0, 4.0, load=0.275)
+        code, text = self.read(ended.play(2.03, "thrust", "thrust", 500).end(3.03, "thrust"))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("thrust at the floor at +3.030 s", self.excused(text))
+
+    def test_T852_a_trace_at_5_places_is_judged_by_its_exact_load(self):
+        """A trace with a load that is not whole thousandths is read at LOAD_PLACES: a line at
+        0.2751 (thrust 1.004 %) unplayed is missing, where a 3-place reading would have it at the
+        floor; a line at 0.27500 is at the floor to half a unit of the fifth place."""
+        self.settings(100, stiffness=0)
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 2.0625, load=0.2751)
+                               .at(8.0, 9.0, load=0.10001))
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
+        self.assertIn("written to 5 places: a line within 5e-06 of a floor is at it", text)
+        code, text = self.read(Flight(seconds=12.0).at(2.0, 2.0625, load=0.275)
+                               .at(8.0, 9.0, load=0.10001))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("thrust at the floor at +2.000 s", self.excused(text))
+        self.assertEqual(flight.LOAD_PLACES, service.LOAD_PLACES)
+
+    def shared_flight(self, cap=None, spring_cap=16.67, size=30, event=None):
+        """Buffet at full (q at Q_MAX) the whole flight, played; thrust at 1.12 % (load 0.278)
+        from 2 to 4 s, not played; the spring played over it. Under a 40 % cap the spring's 16.67
+        leaves 23.33 for buffet 30 and thrust 1.12: a factor of 0.75 puts thrust at 0.84, under
+        1 % (the trace of Dec 15 at +691.672 s). `cap`: the log's start lines carry the sizes."""
+        f = Flight(seconds=12.0).at(0.0, 12.0, q=flight.Q_MAX).at(2.0, 4.0, load=0.278)
+        f.play(0.03, "buffet", "buffet", 500)
+        f.play(2.03, "stiffness", "g_force", 500).end(4.03, "stiffness")
+        if event is not None:
+            f.at(10.0, 11.0, warn_hit="MAJOR_ON").play(10.03, "hit", "hit", 80, magnitude=event)
+        if cap is not None:
+            for line in f.log:
+                if line["event"] == "start":
+                    line.update(cap=cap, spring_cap=spring_cap, size=size)
+        return f
+
+    def test_T852_a_bed_the_shared_factor_puts_under_1_pct_is_excused_when_the_cap_is_known(self):
+        code, text = self.read(self.shared_flight(cap=40))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("thrust shared at +2.000 s", self.excused(text))
+        self.assertIn("under the cap the effect log's, 40 %", text)
+        code, text = self.read(self.shared_flight(cap=75))       # room for both: missing
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
+        code, text = self.read(self.shared_flight(cap=40, spring_cap=5))      # 35 >= 31.12
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
+
+    def test_T852_a_log_with_no_cap_uses_todays_limits_only_at_todays_size(self):
+        """No `cap` on the log's lines: today's limits.HARD_CAP_PCT when the flight's size is
+        today's SIZE_PCT (T850's (b)); a flight at 46.67 % is not restated and reads as before."""
+        with mock.patch.object(limits, "HARD_CAP_PCT", 40.0), \
+                mock.patch.object(limits, "SPRING_CAP_PCT", 16.67):
+            code, text = self.read(self.shared_flight())
+            self.assertEqual((code, self.findings(text)), (0, []), text)
+            self.assertIn("thrust shared at +2.000 s", self.excused(text))
+            self.assertIn("today's, 40 % (the log records none)", text)
+            code, text = self.read(self.shared_flight(event=46.67))
+            self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
+            self.assertIn("not restated: the log records no cap", text)
+        with mock.patch.object(limits, "HARD_CAP_PCT", 75.0):
+            code, text = self.read(self.shared_flight())
+            self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
+
+    def test_T852_the_starver_runs_the_governors_own_plan(self):
+        """The reader restates no stacking of its own: a patched Governor._plan that gives every
+        bed its whole size leaves the case missing."""
+        def whole(_self, cap, fixed, shots, cont, springs):
+            return {}, {k: v for k, v in cont.items()}
+        with mock.patch.object(flight.governor.Governor, "_plan", whole):
+            code, text = self.read(self.shared_flight(cap=40))
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["missing", "thrust"]], text)
 
     def test_nothing_personal_or_of_the_ship_is_printed(self):
         code, text = self.read(clean_flight())

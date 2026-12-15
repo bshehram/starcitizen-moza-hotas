@@ -122,6 +122,12 @@ LOG_MAX_BYTES = 20 * 1024 * 1024
 TRACE_DAYS = 14                 # trace files of this many UTC days kept (by the date in the name)
 TRACE_MAX_BYTES = 500 * 1024 * 1024   # the trace files in all, the oldest removed first
 TRACE_RE = re.compile(r"trace-(\d{8})-(\d{6})\.jsonl")   # the trace's name; nothing else is trimmed
+# A trace line's `load` is rounded to this many places (3 until T852, Dec 15): at 3 a line at a
+# floor (thrust's 0.275) was 0.2745 to 0.2755, either side of it, and the flight reader read a
+# thrust the governor rightly left out as missing. At 5 a line is within 0.000005 of the load the
+# effects used, 0.0002 % of torque at a size of 30; the reader judges a line within half a unit of
+# the last place of a floor as at it (`flight.py`).
+LOAD_PLACES = 5
 LEARN_STEP_M = 0.05             # learned.json saved when a rest height moves more than this
 MAX_LEARNED_BYTES = 64 * 1024
 STOP_WAIT_S = 15.0              # `stop` waits this long for the lock (an open can take 5 s)
@@ -537,7 +543,7 @@ def trace_line(inputs, state, why, flags, rig=None, effects_state=None, knob=Non
                      "error": bool(getattr(flags, "error", False))},
            "rig": trace_rig(rig),
            "fire_mode": fire if fire in ("guns", "missiles") else None,
-           "load": round(float(load), 3) if _number(load) else None,
+           "load": round(float(load), LOAD_PLACES) if _number(load) else None,
            "q": dynamic_pressure(inputs),
            "tunnel": getattr(effects_state, "tunnel", None) is not None,
            "tunnel_g": round(float(tunnel_g), 3) if _number(tunnel_g) else None,
@@ -991,25 +997,36 @@ class Service:
         sent continuous: a one-shot that shares a bed's name (the quantum exit thump, the tunnel's
         cues) gets no `end` line and holds no bed's back, and never hides a bed's `start`. A
         continuous send gets no `start` while its name was live last tick, or when one of its
-        name got one this tick (`stiffness`'s two springs: one line)."""
+        name got one this tick (`stiffness`'s two springs: one line).
+
+        Since T852 (Dec 15) every `start` line (a dropped cue's too, one shape) also carries the sizes the governor shared each
+        axis by: `cap` (limits.HARD_CAP_PCT), `spring_cap` (limits.SPRING_CAP_PCT) and `size`
+        (effects.SIZE_PCT), so that the flight reader can restate section 13.5's shared bed factor
+        for the flight as it was flown. On each start line, not a line of their own: every reader
+        of the log keeps working, and the facts stand beside the plays they shaped. Log lines only:
+        nothing sent changes."""
         wall = self.wall()
         started = set()                 # names whose continuous send got a start line this tick
+        sizes = {"cap": _plain(float(limits.HARD_CAP_PCT)),
+                 "spring_cap": _plain(float(limits.SPRING_CAP_PCT)),
+                 "size": _plain(float(effects.SIZE_PCT))}
         for sent in result.sent:
             if sent.continuous:
                 if sent.effect in self._playing_cont or sent.effect in started:
                     continue
                 started.add(sent.effect)
             self._last_start[sent.effect] = wall
-            self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
-                              "effect": sent.effect, "event": "start", "axis": sent.axis,
-                              "magnitude": round(float(sent.magnitude), 2),
-                              "duration_ms": sent.duration_ms, "why": _word(sent.why),
-                              "dry": self.dry, "sent": True})
+            self.logs.effect(dict({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
+                                   "effect": sent.effect, "event": "start", "axis": sent.axis,
+                                   "magnitude": round(float(sent.magnitude), 2),
+                                   "duration_ms": sent.duration_ms, "why": _word(sent.why),
+                                   "dry": self.dry, "sent": True}, **sizes))
         for effect, why in self._take_dropped():
-            self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
-                              "effect": effect, "event": "start", "axis": None,
-                              "magnitude": None, "duration_ms": None,
-                              "why": _word(why + DROPPED), "dry": self.dry, "sent": False})
+            self.logs.effect(dict({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),
+                                   "effect": effect, "event": "start", "axis": None,
+                                   "magnitude": None, "duration_ms": None,
+                                   "why": _word(why + DROPPED), "dry": self.dry, "sent": False},
+                                  **sizes))
         playing = set(result.continuous)
         for name in sorted(self._playing_cont - playing):
             self.logs.effect({"t": _iso(wall, ms=True), "mono_ns": int(now * 1e9),

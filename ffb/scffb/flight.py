@@ -36,7 +36,10 @@ trigger pressed and not held on a line was held between two lines: gunfire may p
 Excused, not missing (each section 13.5's own rule, so a governor that keeps it is not faulted):
 an event inside its `min_gap` after a play of its own slot ("gap"); an event while another event
 plays on its axis, since two events of 70 do not fit one axis of 75 ("no room"); a bed or a
-cadence spell covered whole by plays of a higher rank on its axis ("no room").
+cadence spell covered whole by plays of a higher rank on its axis ("no room"); since T852 a bed
+stretch the axis's shared factor puts under 1 % (rule 3, restated through the governor's own
+`_plan` under the cap the effect log's start lines record: "shared"), and a thrust or stiffness
+stretch at its floor only to the trace's rounding of `load` ("at the floor").
 
 Mining and Salvage (section 13.10, stage E6, R70): the six of 13.10.4 are judged in their knob's
 mode, from the trace's own `knob` (the governor's resolved knob), `rig` presses and `tools` beliefs
@@ -95,7 +98,7 @@ from collections import deque, namedtuple
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import settings
+from . import governor, limits, settings
 
 FFB = Path(__file__).resolve().parent.parent
 DATA = FFB / "data"
@@ -131,6 +134,24 @@ WARN_GAP_S = 0.4               # effects.WARN_GAP_MS: the missile warning's beat
 # T830): a flight flown before a change of the sizes is judged at the sizes it was flown at, and
 # `read_flight` folds the ratio into each share.
 SETTING_OF = {"boost_kick": "boost"}      # effects.SETTING_OF: a log name -> its settings name
+# T852 (Dec 15). A trace line's `load` is rounded: to 3 places until T852, to LOAD_PLACES since
+# (service.LOAD_PLACES). A line within half a unit of its last place of a floor may have been
+# either side of it, so `thrust` and `stiffness` are expected only where the line clears the floor
+# by that band, and a play is not false where it reaches the floor within it (spells[kind + AT],
+# excused "at the floor" when nothing played). A trace is read at LOAD_PLACES when one of its
+# loads is not a whole number of thousandths (`load_band`). The trace of Dec 15 at +3035.266 and
+# +3273.656 s read 0.275, thrust's floor, where the service's own load was 0.27461 to 0.27499.
+LOAD_PLACES = 5
+AT = " at the floor"
+# 13.5 rule 3: on an axis the beds share what the events, the spring and the cadences leave of
+# the cap by one factor, and a bed the factor puts under FLOOR_PCT is stopped. The reader restates
+# the asked size of these beds (thrust from `load`, buffet from its filter, `_bed_ask`) and runs
+# the governor's own `_plan` on them (`_starver`); a bed gap where every line gives the bed 0 is
+# excused "shared". The cap and the spring's cap are the effect log's (`cap`, `spring_cap` on
+# every start line since T852); for a log with none, today's limits only when the flight's size is
+# today's SIZE_PCT, else not judged (read missing, as before).
+SHARED_BEDS = ("thrust", "buffet")
+_Ask = namedtuple("_Ask", "continuous rank")
 
 
 def thrust_load(share=1.0):
@@ -381,7 +402,8 @@ def _wall(text):
 
 def read_log(paths, t_first, t_last, start=None):
     """(the effect log's lines in the trace's span as (t, effect, event, why, duration_ms,
-    magnitude) on the trace's clock, files not found, cut, dropped). A line is in the span by its
+    magnitude, sizes) on the trace's clock, files not found, cut, dropped); `sizes` is a start
+    line's (cap, spring_cap, size) since T852, else None (`_log_sizes`). A line is in the span by its
     mono_ns; with
     `start` its wall time must also lie within WALL_MARGIN_S of the trace's span (another boot). A
     `start` line with `"sent": false` is a cue the effects' chooser dropped (section 13.16.5): no
@@ -417,9 +439,38 @@ def read_log(paths, t_first, t_last, start=None):
                                 why[:-len(DROPPED)] if why.endswith(DROPPED) else why))
                 continue
             lines.append((t, obj["effect"], obj["event"], why, _num(obj.get("duration_ms")),
-                          _num(obj.get("magnitude"))))
+                          _num(obj.get("magnitude")), _log_sizes(obj)))
     lines.sort(key=lambda x: x[0])
     return lines, missing, cut, dropped
+
+
+def _log_sizes(obj):
+    """(cap, spring_cap, size) of a start line (service._log_effects, since T852), or None."""
+    vals = tuple(_num(obj.get(k)) for k in ("cap", "spring_cap", "size"))
+    if obj.get("event") != "start" or any(v is None or v < 0 for v in vals) \
+            or not vals[0] > 0 or not vals[2] > 0:
+        return None
+    return vals
+
+
+def flight_caps(lines, size):
+    """caps(t) -> (cap, spring cap) the governor shared an axis by at `t`: the effect log's start
+    line at or before `t` that records them (the first after it before any), or for a log with
+    none, today's limits.HARD_CAP_PCT and SPRING_CAP_PCT when the flight's `size` is today's
+    SIZE_PCT (T850's (b)), else None (not known: 13.5 rule 3 is not restated). Also the word for
+    the output."""
+    known = [(line[0], line[6]) for line in lines if len(line) > 6 and line[6] is not None]
+    if known:
+        times = [t for t, _v in known]
+
+        def caps(t):
+            i = max(0, bisect_right(times, t) - 1)
+            return known[i][1][:2]
+        return caps, "the effect log's, %g %%" % known[-1][1][0]
+    if abs(size - SIZE_PCT) <= 0.005:
+        today = (float(limits.HARD_CAP_PCT), float(limits.SPRING_CAP_PCT))
+        return (lambda t: today), "today's, %g %% (the log records none)" % today[0]
+    return None, None
 
 
 def kind_of(effect, why):
@@ -691,6 +742,82 @@ def _buffet_sizes(snaps):
             last = s.t
         out[id(s)] = pct
     return out
+
+
+def load_band(snaps):
+    """Half a unit of the last place the trace's `load` was written to (T852): 0.000005 when one of
+    its loads is not a whole number of thousandths (written at LOAD_PLACES), else 0.0005."""
+    for s in snaps:
+        value = _num(s.get("load"))
+        if value is not None and abs(value - round(value, 3)) > 1e-9:
+            return 0.5 * 10.0 ** -LOAD_PLACES
+    return 0.0005
+
+
+def _bed_ask(name, s, share, buffet):
+    """The size a bed of SHARED_BEDS asks on line `s`, in % of torque after the master and its
+    strength, as the governor stacks it (13.5 rule 3): thrust SIZE_PCT x its share x its place
+    between LOAD_ZERO and a load of 1 (effects.thrust, effects._over), buffet its restated filter
+    (`buffet`, `_buffet_sizes`) x its share; 0 when not asked."""
+    if name == "thrust":
+        load = _num(s.get("load"))
+        if load is None or load <= LOAD_ZERO:
+            return 0.0
+        return SIZE_PCT * share.get("thrust", 1.0) * min(1.0, (load - LOAD_ZERO) / (1.0 - LOAD_ZERO))
+    return buffet[id(s)] * share.get("buffet", 1.0)
+
+
+def _starver(snaps, plays, caps, share, spring_share):
+    """starved(kind, x, y): True when 13.5 rule 3's shared factor gave the bed `kind` under
+    FLOOR_PCT on every active line of [x, y - TOL_S] (the last line at or before `x` when none
+    lies there: the service stops a bed on the tick after the line that starves it, and starts it
+    again within TOL_S of the line that frees it). Each line's axis is restated as the governor
+    saw it: the beds of SHARED_BEDS on the axis with their asks (`_bed_ask`), and the spring's
+    saturation as sent (the cap's `spring cap` x the spring's share, at most the spring cap) while
+    a `stiffness` play is live on the tick that read the line (within TOL_S after it); then `governor.Governor._plan`, the governor's own stacking, with
+    no event and no cadence (a gap the reader judges has no higher play on its axis). False for a
+    kind outside SHARED_BEDS, when `caps` is None or gives None, and when another bed plays on the
+    axis whose ask the reader does not restate."""
+    times = [s.t for s in snaps]
+    buffet = _buffet_sizes(snaps)
+
+    def _on(p, t):            # live on the tick that read the line: within TOL_S after it
+        return p.t0 <= t + TOL_S and p.t1 >= t
+
+    def starved(kind, x, y):
+        if caps is None or kind.name not in SHARED_BEDS:
+            return False
+        lines = [s for s in snaps[bisect_left(times, x - 1e-9):bisect_right(times, y - TOL_S)]
+                 if s.state == "active"]
+        if not lines:
+            i = bisect_right(times, x + 1e-9) - 1
+            lines = [snaps[i]] if i >= 0 else []
+        if not lines:
+            return False
+        for s in lines:
+            sizes = caps(s.t)
+            if sizes is None:
+                return False
+            cap, spring_cap = sizes
+            if any(KIND[p.kind].rank == 2 and p.kind not in SHARED_BEDS and _on(p, s.t)
+                   and _axes_meet(KIND[p.kind].axis, kind.axis) for p in plays):
+                return False
+            beds = {}
+            for name in SHARED_BEDS:
+                ask = _bed_ask(name, s, share, buffet) if _axes_meet(KIND[name].axis, kind.axis) \
+                    else 0.0
+                if ask > 0 or name == kind.name:
+                    beds[name] = (_Ask(True, 2), ask)
+            if beds[kind.name][1] < FLOOR_PCT:
+                return False          # not asked over its floor: not the factor's doing
+            springs = {}
+            if any(p.kind == "stiffness" and _on(p, s.t) for p in plays):
+                springs["spring"] = (None, spring_cap * min(1.0, max(0.0, spring_share)))
+            _play, keep = governor.Governor._plan(None, cap, 0.0, {}, beds, springs)
+            if keep[kind.name][1] >= FLOOR_PCT:
+                return False
+        return True
+    return starved
 
 
 def _onsets(snaps, spans, share):
@@ -1104,12 +1231,17 @@ def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
             events["touchdown"].append((s.t, "radar altitude at the rest height"))
     rules = dict(SPELL_RULES)
     share = share or {}
-    rules["thrust"] = _at_least("load", thrust_load(share.get("thrust", 1.0)))     # R95
+    band = load_band(snaps)                        # the load's rounding (T852)
+    floor = thrust_load(share.get("thrust", 1.0))  # R95
+    rules["thrust"] = _at_least("load", None if floor is None else floor + band - 1e-12)
+    rules["thrust" + AT] = _at_least("load", None if floor is None else floor - band)
+    rules["stiffness"] = _over("load", LOAD_ZERO + band)
+    rules["stiffness" + AT] = _over("load", LOAD_ZERO - band)
     rules["buffet"] = _at_least("q", buffet_q(share.get("buffet", 1.0)))
     if wide is not None:
         events.update(wide.events)
         tunnel, rush, bed = wide.tunnel, wide.rush, wide.bed
-        for name in ("thrust", "stiffness"):       # not wanted while a tunnel is open (X3)
+        for name in ("thrust", "stiffness", "thrust" + AT, "stiffness" + AT):   # X3: no tunnel
             rules[name] = (lambda rule: lambda s: rule(s) and id(s) not in tunnel)(rules[name])
         if "ground_rush" not in off:               # the alarm has gunfire's slot (X2)
             rules["gunfire"] = lambda s: _gunfire(s) and id(s) not in rush
@@ -1202,7 +1334,7 @@ def _unplayed(spans, a, b):
     return out
 
 
-def judge(kind, events, spells, plays, drops=()):
+def judge(kind, events, spells, plays, drops=(), starved=None):
     """(signals, missing, false, excused, dropped) of one kind; the last four are lists of Finding.
     A signal a play does not answer is answered by a `"sent": false` line of its own cue within
     TOL_S (`drops`, section 13.16.5): "dropped", not missing.
@@ -1219,14 +1351,18 @@ def judge(kind, events, spells, plays, drops=()):
     play while the governor's record of it is live. Not excused, so read as missing: a bed that
     13.5 rule 3's shared factor puts under 1 % beside other beds on its axis (only a bed near its
     own floor; flight does not restate the sizes of the beds beside it), and a bed lapsed by the
-    call budget (R13; the trace does not record it) [verify: neither seen]. A spell with no play
+    call budget (R13; the trace does not record it) [verify: not seen]. A spell with no play
     of its own near it is missing, or "no room" when higher plays cover it whole, as before T760
     (widened by TOL_S, as beside a play of its own, since T842: a bed between a kick and a cadence
     56 ms apart read missing, the trace of Dec 15 at +864.391 s); a hum of HUM_MIN_S or less may go
-    unplayed (E6). The shared factor's case above was seen once (T842, the trace of Dec 15 at
-    +1594.594 s: thrust at 1.28 % beside a buffet of 29.9 % and the spring's 16.67 % under the 40 %
-    cap got 0.96 % and was stopped, every start and end to one tick); it still reads missing, since
-    no log records the flight's cap.
+    unplayed (E6). Since T852 a bed's gap, or a bed spell with nothing played, that `starved` (from
+    `_starver`) finds 13.5 rule 3's shared factor put under 1 % is excused "shared": seen three
+    times (the trace of Dec 15 at +1594.594 s, T842: thrust at 1.28 % beside a buffet of 29.9 %
+    and the spring's 16.67 % under the 40 % cap got 0.96 % and was stopped; the trace of Dec 15,
+    8:34 AM, at +691.672 and +4954.094 s, T850). Until T852 it read missing, since no log recorded
+    the cap. Also since T852 a stretch of a thrust or stiffness spell at its floor only to the
+    trace's rounding (`spells[kind + AT]`) left unplayed is excused "at the floor", and a play
+    there is not false.
 
     Since T842 a stale event signal (`signals`: a press on a line after a stall) is matched after
     the live ones, by any play from TOL_S before the line before it to TOL_S after it, and with none
@@ -1274,6 +1410,13 @@ def judge(kind, events, spells, plays, drops=()):
                                  "no signal of its own within %d ms" % round(TOL_S * 1000)))
         return len(sigs), missing, false, excused, dropped
     sigs = [(sig[0], sig[1], sig[2] if len(sig) > 2 else sig[0]) for sig in spells[kind.name]]
+    sure = [(a, b) for a, b, _o in sigs]
+    at = kind.name + AT in spells     # thrust, stiffness: the load's rounding (T852)
+    if at:
+        sigs = [(a, b, a) for a, b in spells[kind.name + AT]]
+
+    def sure_part(x, y):
+        return sum(q - p for p, q in _clip(sure, x, y))
     higher = [(p.t0, p.t1) for p in plays if KIND[p.kind].rank < kind.rank < 3
               and _axes_meet(KIND[p.kind].axis, kind.axis)]
     beat = WARN_GAP_S if kind.name == "missile warning" else 0.0
@@ -1285,7 +1428,18 @@ def judge(kind, events, spells, plays, drops=()):
         if kind.name in ("laser", "beam") and b - a <= HUM_MIN_S:
             continue                  # a belief on for HUM_MIN_S or less may go unplayed (E6)
         if any(p.t0 <= b + TOL_S and p.t1 >= a - TOL_S for p in mine):
-            gaps = [(x, y) for x, y in _unplayed(room, onset, b) if y - x > TOL_S + 1e-9]
+            gaps = []
+            for x, y in [g for g in _unplayed(room, onset, b) if g[1] - g[0] > TOL_S + 1e-9]:
+                if starved is not None and starved(kind, x, y):        # 13.5 rule 3 (T852)
+                    excused.append(Finding(x, "shared", kind.name,
+                                           "%.2f s unplayed, the axis's shared factor under %g %%"
+                                           % (y - x, FLOOR_PCT)))
+                elif at and sure_part(x, y) <= TOL_S + 1e-9:                    # the rounding (T852)
+                    excused.append(Finding(x, "at the floor", kind.name,
+                                           "%.2f s unplayed, at its floor to the trace's rounding"
+                                           % (y - x)))
+                else:
+                    gaps.append((x, y))
             if gaps:
                 x, y = max(gaps, key=lambda g: g[1] - g[0])
                 missing.append(Finding(x, "missing", kind.name,
@@ -1297,8 +1451,14 @@ def judge(kind, events, spells, plays, drops=()):
         lo, hi = onset + TOL_S, b - TOL_S      # a play starts up to a tick after its signal
         if lo > hi:
             lo = hi = (onset + b) / 2.0
-        if higher and _covered([(x - TOL_S, y + TOL_S) for x, y in higher], lo, hi):
+        if at and sure_part(a, b) <= 0.0:
+            excused.append(Finding(a, "at the floor", kind.name,
+                                   detail + ", at its floor to the trace's rounding"))
+        elif higher and _covered([(x - TOL_S, y + TOL_S) for x, y in higher], lo, hi):
             excused.append(Finding(a, "no room", kind.name, detail))
+        elif starved is not None and starved(kind, onset, b):
+            excused.append(Finding(a, "shared", kind.name, detail + ", the axis's shared factor "
+                                   "under %g %%" % FLOOR_PCT))
         else:
             missing.append(Finding(a, "missing", kind.name, detail))
     taps = spells.get(kind.name + TAP, ())
@@ -1592,12 +1752,17 @@ def read_flight(trace, data_dir, logs=None, out=print):
     plays, unknown = plays_of(lines, t_last)
     drops = [Drop(kind_of(effect, why), t) for t, effect, why in dropped]
     off, scales = _settings_now(data_dir)
-    size = flight_size(lines, scales) or SIZE_PCT        # T830: the flight's, else the code's
+    logged = [line[6][2] for line in lines if len(line) > 6 and line[6] is not None]
+    size = logged[-1] if logged else (flight_size(lines, scales) or SIZE_PCT)    # T852, T830
     share = {name: scales["master"] / 100.0 * scales[name] / 100.0 * size / SIZE_PCT
              for name in FLOOR_EFFECTS}
     wide = wider(snaps, keys, share)
     events, spells = signals(snaps, _learned(data_dir), wide, off, share)
     active = sum(b - a for a, b in _active_spans(snaps))
+    caps, caps_word = flight_caps(lines, size)
+    spring_share = scales["master"] / 100.0 * scales.get("stiffness", 100) / 100.0 \
+        if "stiffness" not in off else 0.0
+    starved = None if caps is None else _starver(snaps, plays, caps, share, spring_share)
 
     not_judged, results = {}, {}
     for kind in KINDS:
@@ -1609,7 +1774,7 @@ def read_flight(trace, data_dir, logs=None, out=print):
         elif kind.name in FLOOR_KINDS and share[kind.effect] <= 0:
             not_judged[kind.name] = "master 0 in settings.json now"
         else:
-            results[kind.name] = judge(kind, events, spells, plays, drops)
+            results[kind.name] = judge(kind, events, spells, plays, drops, starved)
 
     out("flight: %s: %d snapshots over %.1f s, %.1f s active, %d stick lines"
         % (Path(trace).name, len(snaps), t_last - t_first, active, len(sticks)))
@@ -1665,9 +1830,16 @@ def read_flight(trace, data_dir, logs=None, out=print):
     if abs(size - SIZE_PCT) > 0.005:
         out("The 1 %% live floor judged at the flight's own size, %g %% of torque (its effect "
             "log's largest event, by today's settings), not today's %g %%." % (size, SIZE_PCT))
+    out("The shared bed factor (13.5 rule 3) restated under the cap %s." % caps_word
+        if caps is not None else
+        "The shared bed factor (13.5 rule 3) not restated: the log records no cap and the "
+        "flight's size is not today's.")
+    out("The trace's load written to %d places: a line within %g of a floor is at it."
+        % (LOAD_PLACES if load_band(snaps) < 0.0005 else 3, load_band(snaps)))
     excused = [f for name in results for f in results[name][3]]
     if excused:
-        out("Excused (section 13.5's gap and room; a press carried over a stall): %s."
+        out("Excused (section 13.5's gap, room and shared factor; a press carried over a stall; "
+            "a load at its floor to the trace's rounding): %s."
             % ", ".join("%s %s at +%.3f s" % (f.kind, f.what, f.t - t_first)
                         for f in sorted(excused)))
     answered = [f for name in results for f in results[name][4]]

@@ -217,6 +217,24 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   under the 40 % cap putting it under 1 % beside a full buffet and the spring, which the reader
   still reads missing (no log records the cap) `[seen, the trace and the effect log; the factor
   worked out from them]`; it now reads 1 missing and 0 false, and the 46.67 % flight stays clean.
+- **The trace's load at 5 places and the shared bed factor in the reader (T852, Dec 15, about 10:30
+  AM; built on the fakes and the recorded flights, not reviewed; T850's findings).** The service
+  writes a trace line's `load` to `service.LOAD_PLACES` (5) places, 3 before: a line of 0.275,
+  thrust's floor, was 0.2745 to 0.2755, and the reader read a thrust the governor rightly left out
+  as missing. Every effect log `start` line carries `cap`, `spring_cap` and `size`
+  (`limits.HARD_CAP_PCT`, `limits.SPRING_CAP_PCT`, `effects.SIZE_PCT`, read at use), log lines
+  only. `flight.py` expects `thrust` and `stiffness` only where a line clears the floor by half a
+  unit of the trace's last place (0.0005 for a 3-place trace, `load_band`), excuses a stretch at
+  the floor within it "at the floor" and plays there are not false; and it excuses a bed gap
+  "shared" where `governor.Governor._plan` itself, run on the restated thrust and buffet asks and
+  the spring, gives the bed under 1 % on every line (`_starver`), under the log's cap, or today's
+  limits for a log with none when the flight's size is today's. Read again `[seen]`: the flight of
+  Dec 15 at 8:34 AM (`trace-20261215-163434.jsonl`) 0 missing, 0 false (shared at +691.672 and
+  +4954.094 s, at the floor at +3035.266 and +3273.656 s); the 40 % / 30 % flight of Dec 14 0 and 0
+  (shared at +1594.250 and +1594.594 s); the 46.67 % flight still clean. A replay of both 40 %
+  traces through the service's code onto a fake base sends the same, call for call. Tests:
+  `test_flight.py` `test_T852_*`, `test_service.py` `test_T852_start_lines_carry_the_sizes_in_force`
+  and `test_R60_the_effects_state_and_q_as_written`.
 - **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
   hold (`hold.py`) before MOZA's DLL loads and gives it back after the SDK's end. The probe and
   `python tools/cockpit_preset.py check --base` are readers, take no hold, and work beside the
