@@ -1,0 +1,721 @@
+{
+ "_about": "K10 loot (T870): invented tags, items and loot records; names and text made up (the repo is public).",
+ "labels": {
+  "lfx_shirt_01": "Sample Shirt",
+  "lfx_shirt_02": "Rare Sample Shirt",
+  "lfx_pants_01": "Sample Pants",
+  "lfx_shirt_tpl": "Template Shirt",
+  "lfx_module": "Sample Module",
+  "lfx_vase": "Sample Vase",
+  "lfx_widget": "Sample Widget",
+  "lfx_shirt_test": "TEST STRING NAME"
+ },
+ "records": [
+  {
+   "name": "Tag.lootfx_item",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100001",
+   "data": {
+    "_type": "Tag",
+    "tagName": "LfxItem",
+    "children": [
+     "Tag.lootfx_gear",
+     "Tag.lootfx_mod",
+     "Tag.lootfx_antique"
+    ]
+   }
+  },
+  {
+   "name": "Tag.lootfx_gear",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100002",
+   "data": {
+    "_type": "Tag",
+    "tagName": "LfxGear",
+    "children": [
+     "Tag.lootfx_shirt",
+     "Tag.lootfx_pants"
+    ]
+   }
+  },
+  {
+   "name": "Tag.lootfx_shirt",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100003",
+   "data": {
+    "_type": "Tag",
+    "tagName": "Shirt",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_pants",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100004",
+   "data": {
+    "_type": "Tag",
+    "tagName": "Pants",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_mod",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100005",
+   "data": {
+    "_type": "Tag",
+    "tagName": "Module",
+    "children": [
+     "Tag.lootfx_active"
+    ]
+   }
+  },
+  {
+   "name": "Tag.lootfx_active",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100006",
+   "data": {
+    "_type": "Tag",
+    "tagName": "Active",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_ui",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100007",
+   "data": {
+    "_type": "Tag",
+    "tagName": "LfxUI",
+    "children": [
+     "Tag.lootfx_ui_active"
+    ]
+   }
+  },
+  {
+   "name": "Tag.lootfx_ui_active",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100008",
+   "data": {
+    "_type": "Tag",
+    "tagName": "Active",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_antique",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100009",
+   "data": {
+    "_type": "Tag",
+    "tagName": "Antique",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_rare",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a10000a",
+   "data": {
+    "_type": "Tag",
+    "tagName": "Rare",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_mission",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a10000b",
+   "data": {
+    "_type": "Tag",
+    "tagName": "LfxMissionItem",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_tmplonly",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a10000c",
+   "data": {
+    "_type": "Tag",
+    "tagName": "LfxTemplateOnly",
+    "children": []
+   }
+  },
+  {
+   "name": "Tag.lootfx_unused",
+   "struct": "Tag",
+   "file": "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml",
+   "guid": "00000000-0000-0000-0000-00000a10000d",
+   "data": {
+    "_type": "Tag",
+    "tagName": "LfxUnused",
+    "children": []
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_shirt_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_shirt_01.xml",
+   "guid": "00000000-0000-0000-0000-00000a10000e",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_shirt"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_shirt_01"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_shirt_teststring",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_shirt_teststring.xml",
+   "guid": "00000000-0000-0000-0000-00000a10001e",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_shirt"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_shirt_test"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_shirt_02_rare",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_shirt_02_rare.xml",
+   "guid": "00000000-0000-0000-0000-00000a10000f",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_shirt",
+     "Tag.lootfx_rare"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_shirt_02"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_pants_01",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_pants_01.xml",
+   "guid": "00000000-0000-0000-0000-00000a100010",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_pants"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Legs",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_pants_01"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_shirt_Template",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_shirt_template.xml",
+   "guid": "00000000-0000-0000-0000-00000a100011",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_shirt"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_shirt_tpl"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_shirt_noname",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_shirt_noname.xml",
+   "guid": "00000000-0000-0000-0000-00000a100012",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_shirt"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Clothing_Torso_0",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_shirt_none"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_module_active",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_module_active.xml",
+   "guid": "00000000-0000-0000-0000-00000a100013",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_active"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "MiningModifier",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_module"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_antique_vase",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_antique_vase.xml",
+   "guid": "00000000-0000-0000-0000-00000a100014",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_antique"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_vase"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.lfx_ui_widget",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/lootfx/lfx_ui_widget.xml",
+   "guid": "00000000-0000-0000-0000-00000a100015",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "tags": [
+     "Tag.lootfx_ui_active"
+    ],
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "UNDEFINED",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "Name": "@lfx_widget"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "LootArchetypeV3Record.V3LootArchetype_LfxClothing",
+   "struct": "LootArchetypeV3Record",
+   "file": "libs/foundry/records/lootgeneration/lootarchetypes/v3lootarchetype_lfxclothing.xml",
+   "guid": "00000000-0000-0000-0000-00000a100016",
+   "data": {
+    "_type": "LootArchetypeV3Record",
+    "lootArchetype": {
+     "_type": "LootArchetypeV3",
+     "entries": [
+      {
+       "_type": "LootArchetypeV3Entry",
+       "name": "All clothing",
+       "weight": 1.0,
+       "selector": {
+        "_type": "LootArchetypeV3Selector_Tags",
+        "tags": {
+         "_type": "TagsDNFTerm",
+         "positiveTags": [
+          "Tag.lootfx_gear"
+         ],
+         "negativeTags": [
+          "Tag.lootfx_rare"
+         ]
+        }
+       },
+       "optionalData": [
+        {
+         "_type": "ArchetypeOptionalDataV3_StackSize",
+         "stackSize": {
+          "_type": "QuantityRange_Linear",
+          "min": 1,
+          "max": 3
+         }
+        },
+        {
+         "_type": "ArchetypeOptionalDataV3_SpawnWith",
+         "name": "Matching pants",
+         "chanceToSpawnWith": 0.5,
+         "amountToSpawn": {
+          "_type": "QuantityRange_Linear",
+          "min": 1,
+          "max": 1
+         },
+         "mode": "MostSimilar",
+         "selector": {
+          "_type": "SpawnWithV3Selector_Tags",
+          "tags": {
+           "_type": "TagsDNFTerm",
+           "positiveTags": [
+            "Tag.lootfx_pants"
+           ],
+           "negativeTags": []
+          }
+         }
+        }
+       ]
+      },
+      {
+       "_type": "LootArchetypeV3Entry",
+       "name": "Rare shirts",
+       "weight": 0.1,
+       "selector": {
+        "_type": "LootArchetypeV3Selector_Tags",
+        "tags": {
+         "_type": "TagsDNFTerm",
+         "positiveTags": [
+          "Tag.lootfx_shirt",
+          "Tag.lootfx_rare"
+         ],
+         "negativeTags": []
+        }
+       },
+       "optionalData": []
+      },
+      {
+       "_type": "LootArchetypeV3Entry",
+       "name": "Mission items",
+       "weight": 0.05,
+       "selector": {
+        "_type": "LootArchetypeV3Selector_Tags",
+        "tags": {
+         "_type": "TagsDNFTerm",
+         "positiveTags": [
+          "Tag.lootfx_mission"
+         ],
+         "negativeTags": []
+        }
+       },
+       "optionalData": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "LootArchetypeV3Record.V3LootArchetype_LfxModules",
+   "struct": "LootArchetypeV3Record",
+   "file": "libs/foundry/records/lootgeneration/lootarchetypes/v3lootarchetype_lfxmodules.xml",
+   "guid": "00000000-0000-0000-0000-00000a100017",
+   "data": {
+    "_type": "LootArchetypeV3Record",
+    "lootArchetype": {
+     "_type": "LootArchetypeV3",
+     "entries": [
+      {
+       "_type": "LootArchetypeV3Entry",
+       "name": "Active modules",
+       "weight": 1.0,
+       "selector": {
+        "_type": "LootArchetypeV3Selector_Tags",
+        "tags": {
+         "_type": "TagsDNFTerm",
+         "positiveTags": [
+          "Tag.lootfx_active"
+         ],
+         "negativeTags": []
+        }
+       },
+       "optionalData": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "LootTableV3Record.V3LootTable_LfxCrate",
+   "struct": "LootTableV3Record",
+   "file": "libs/foundry/records/lootgeneration/loottables/v3loottable_lfxcrate.xml",
+   "guid": "00000000-0000-0000-0000-00000a100018",
+   "data": {
+    "_type": "LootTableV3Record",
+    "lootTable": {
+     "_type": "LootTableV3",
+     "lootArchetypes": [
+      {
+       "_type": "LootTableV3Entry",
+       "name": "Clothes",
+       "weight": 1.0,
+       "archetype": {
+        "_type": "LootArchetypeV3_RecordRef",
+        "lootArchetypeRecord": "LootArchetypeV3Record.V3LootArchetype_LfxClothing"
+       },
+       "optionalData": [
+        {
+         "_type": "LootTableOptionalDataV3_ChoiceLimit",
+         "choiceLimit": 2
+        },
+        {
+         "_type": "LootTableOptionalDataV3_DupeLimit",
+         "dupeLimit": 1
+        }
+       ]
+      },
+      {
+       "_type": "LootTableV3Entry",
+       "name": "Odds and ends",
+       "weight": 0.5,
+       "archetype": {
+        "_type": "LootArchetypeV3",
+        "entries": [
+         {
+          "_type": "LootArchetypeV3Entry",
+          "name": "Named things",
+          "weight": 1.0,
+          "selector": {
+           "_type": "LootArchetypeV3Selector_EntityClasses",
+           "entityClasses": {
+            "_type": "EntityClassList_Manual",
+            "entityClasses": [
+             "EntityClassDefinition.lfx_antique_vase",
+             "EntityClassDefinition.lfx_module_active",
+             "EntityClassDefinition.lfx_not_in_the_files"
+            ]
+           }
+          },
+          "optionalData": []
+         }
+        ]
+       },
+       "optionalData": [
+        {
+         "_type": "LootTableOptionalDataV3_PriorityChoice",
+         "priorityCount": 1
+        },
+        {
+         "_type": "LootTableOptionalDataV3_ChanceToExist",
+         "chanceToExist": 0.25
+        }
+       ]
+      },
+      {
+       "_type": "LootTableV3Entry",
+       "name": "Modules",
+       "weight": 0.25,
+       "archetype": {
+        "_type": "LootArchetypeV3_RecordRef",
+        "lootArchetypeRecord": "LootArchetypeV3Record.V3LootArchetype_LfxModules"
+       },
+       "optionalData": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "LootTableV3Record.V3LootTable_Lfx_TEMPLATE",
+   "struct": "LootTableV3Record",
+   "file": "libs/foundry/records/lootgeneration/loottables/v3loottable_lfx_template.xml",
+   "guid": "00000000-0000-0000-0000-00000a100019",
+   "data": {
+    "_type": "LootTableV3Record",
+    "lootTable": {
+     "_type": "LootTableV3",
+     "lootArchetypes": [
+      {
+       "_type": "LootTableV3Entry",
+       "name": "Template entry",
+       "weight": 1.0,
+       "archetype": {
+        "_type": "LootArchetypeV3",
+        "entries": [
+         {
+          "_type": "LootArchetypeV3Entry",
+          "name": "x",
+          "weight": 1.0,
+          "selector": {
+           "_type": "LootArchetypeV3Selector_Tags",
+           "tags": {
+            "_type": "TagsDNFTerm",
+            "positiveTags": [
+             "Tag.lootfx_tmplonly"
+            ],
+            "negativeTags": []
+           }
+          },
+          "optionalData": []
+         }
+        ]
+       },
+       "optionalData": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "LootV3SecondaryChoicesSingleLayerRecord.V3SecondaryChoices_LfxRarity",
+   "struct": "LootV3SecondaryChoicesSingleLayerRecord",
+   "file": "libs/foundry/records/lootgeneration/secondarychoices/v3secondarychoices_lfxrarity.xml",
+   "guid": "00000000-0000-0000-0000-00000a10001a",
+   "data": {
+    "_type": "LootV3SecondaryChoicesSingleLayerRecord",
+    "choices": [
+     {
+      "_type": "LootV3SecondaryChoiceEntry",
+      "name": "Rare",
+      "weight": 0.1,
+      "selector": {
+       "_type": "LootV3SecondaryChoiceEntrySelector_Tags",
+       "tags": {
+        "_type": "TagsDNFTerm",
+        "positiveTags": [
+         "Tag.lootfx_rare"
+        ],
+        "negativeTags": []
+       }
+      }
+     },
+     {
+      "_type": "LootV3SecondaryChoiceEntry",
+      "name": "Common",
+      "weight": 1.0,
+      "selector": {
+       "_type": "LootV3SecondaryChoiceEntrySelector_Tags",
+       "tags": {
+        "_type": "TagsDNFTerm",
+        "positiveTags": [],
+        "negativeTags": [
+         "Tag.lootfx_rare"
+        ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "LootV3SecondaryChoicesSingleLayerRecord.V3ManufacturerWeights_Lfx_TEMPLATE",
+   "struct": "LootV3SecondaryChoicesSingleLayerRecord",
+   "file": "libs/foundry/records/lootgeneration/secondarychoices/v3manufacturerweights_lfx_template.xml",
+   "guid": "00000000-0000-0000-0000-00000a10001b",
+   "data": {
+    "_type": "LootV3SecondaryChoicesSingleLayerRecord",
+    "choices": [
+     {
+      "_type": "LootV3SecondaryChoiceEntry",
+      "name": "Any",
+      "weight": 1.0,
+      "selector": {
+       "_type": "LootV3SecondaryChoiceEntrySelector_Tags",
+       "tags": {
+        "_type": "TagsDNFTerm",
+        "positiveTags": [
+         "Tag.lootfx_tmplonly"
+        ],
+        "negativeTags": []
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "LootV3SecondaryChoicesMultiLayerRecord.V3MultiChoice_Lfx_Common",
+   "struct": "LootV3SecondaryChoicesMultiLayerRecord",
+   "file": "libs/foundry/records/lootgeneration/secondarychoices/v3multichoice_lfx_common.xml",
+   "guid": "00000000-0000-0000-0000-00000a10001c",
+   "data": {
+    "_type": "LootV3SecondaryChoicesMultiLayerRecord",
+    "layers": [
+     "LootV3SecondaryChoicesSingleLayerRecord.V3SecondaryChoices_LfxRarity",
+     "LootV3SecondaryChoicesSingleLayerRecord.V3ManufacturerWeights_Lfx_TEMPLATE"
+    ]
+   }
+  }
+ ]
+}

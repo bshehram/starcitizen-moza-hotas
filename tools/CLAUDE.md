@@ -888,7 +888,17 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     placeholder > ai_only > no_name, the record basics, the description's Key: value blocks) are the first
     part of `tools.py`, which the other two import and name in GENERATOR_EXTRA: an edit there moves all three
     generators. About 75 s for the three. Tests `test_guide_kb_tools.py` (13), `test_guide_kb_consumables.py`
-    (12), `test_guide_kb_misc_items.py` (4), on `scguide_fixture/game/tools_consumables.json`.- **`scguide/compile.py`, `ids.py`, `sections.py`: `guide.py build` and `check`** (stage C1, T860,
+    (12), `test_guide_kb_misc_items.py` (4), on `scguide_fixture/game/tools_consumables.json`.
+  - `loot.py` (K10, T870): loot tables, loot archetypes and secondary choices (kind `loot`, under Gear), each
+    named from its record's name with the prefix cut (`name_from: "record"`: the files hold no English name
+    for them [inferred]); each selector's items joined through the tag tree (an item has a tag when its
+    `tags` hold that tag or one below it in `Tag.children` [inferred from the data]: "Clothing" picks 0 items
+    exactly and 1,939 through the tree); tags written as their path, since 70 of the 106 tag names the
+    selectors use also name another tag. On 4.10.3: 54 tables, 34 archetypes, 24 secondary choices, 5,273
+    item links; 31 of 373 selectors pick nothing (mission-item terms and two underbarrel sizes), counted by
+    kind in `_meta.selectors`; about 21 s. What uses each loot table (which container or place) is not in
+    the records it reads. Tests `test_guide_kb_loot.py` (31).
+- **`scguide/compile.py`, `ids.py`, `sections.py`: `guide.py build` and `check`** (stage C1, T860,
   2026-12-15). `build` reads the game tables (`guide/data/game/<channel>/`), the reused tables
   (`dashboard/reference/`, `--ref`), the ref layers (`guide/data/ref/*.json`: `_meta.source`, `day`, `kind`,
   `values` by exact name) and the store (`scguide/user.py`), and writes `guide/data/app/<channel>/`:
