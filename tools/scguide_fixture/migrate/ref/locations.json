@@ -1,0 +1,19 @@
+{
+  "_meta": {
+    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+  },
+  "locations": {
+    "Home Port": {
+      "name": "Home Port",
+      "place": "home-port"
+    },
+    "HP_Dock_01": {
+      "name": "Home Port Docks",
+      "place": "home-port"
+    },
+    "Far Station": {
+      "name": "Far Station",
+      "place": "far-station"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "_meta": {
+    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+  },
+  "blueprints": {
+    "BP_CRAFT_EXMP_RIFLE_01": {
+      "item": {
+        "name": "Example Rifle"
+      }
+    },
+    "BP_CRAFT_EXMP_TWIN_A": {
+      "item": {
+        "name": "Twin Part"
+      }
+    },
+    "BP_CRAFT_EXMP_TWIN_B": {
+      "item": {
+        "name": "Twin Part"
+      }
+    }
+  },
+  "pools": {},
+  "names": {
+    "Example Rifle": {
+      "records": [
+        "BP_CRAFT_EXMP_RIFLE_01"
+      ]
+    },
+    "Twin Part": {
+      "records": [
+        "BP_CRAFT_EXMP_TWIN_A",
+        "BP_CRAFT_EXMP_TWIN_B"
+      ]
+    }
+  }
+}

@@ -1,0 +1,263 @@
+{
+  "_about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account.",
+  "schema": 1,
+  "updated": "2027-01-10T10:20:00-08:00",
+  "patch": "Alpha 9.9",
+  "build": "9.9.100.10000",
+  "home": {
+    "name": "Home Port",
+    "place": "home-port"
+  },
+  "pinned_ids": [
+    "now",
+    "rifle-plan"
+  ],
+  "objectives": [
+    {
+      "id": "rifle",
+      "n": 2,
+      "status": "in_progress",
+      "chip": "Current",
+      "title": "Rifle at {standing:guild} standing",
+      "plan": "#rifle-plan",
+      "aim": "The <b>rifle</b>",
+      "slots_label": "Guild",
+      "slots": [
+        {
+          "k": "Standing",
+          "v": "{standing:guild}",
+          "have": false
+        }
+      ],
+      "steps_title": "In order",
+      "steps": [
+        {
+          "what": "Mine",
+          "detail": "<b>Ferrite</b>"
+        }
+      ],
+      "next": "Mine <b>now</b>",
+      "next_step": "Mine 0.2 SCU of Ferrite at 800 or better.",
+      "materials": [
+        {
+          "ore": "Ferrite",
+          "sets": "barrel",
+          "need_scu": "0.2",
+          "min_quality": 800
+        },
+        {
+          "ore": "Nonesuch",
+          "need_scu": "0.1"
+        }
+      ]
+    },
+    {
+      "id": "old-one",
+      "n": 1,
+      "status": "done",
+      "chip": "Done",
+      "title": "An old objective",
+      "done": "Dec 30",
+      "done_line": "<b>Done</b>"
+    }
+  ],
+  "lots": [
+    {
+      "ore": "Ferrite",
+      "q": 812,
+      "scu": "0.42",
+      "at": "Home Port",
+      "known": {
+        "kind": "seen",
+        "what": "refinery terminal",
+        "when": "Jan 9 7:23 PM"
+      },
+      "note": "Sold <b>half</b> {kept} <span class=\"k seen\">seen · log</span>"
+    },
+    {
+      "ore": "Dustweed",
+      "q": null,
+      "scu": "not read",
+      "at": "home port docks",
+      "known": {
+        "kind": "you",
+        "when": "Dec 30"
+      }
+    },
+    {
+      "ore": "Nonesuch",
+      "q": 500,
+      "scu": "1",
+      "at": "Home Port",
+      "known": {
+        "kind": "seen",
+        "what": "log"
+      }
+    },
+    {
+      "ore": "Glimmer",
+      "q": 700,
+      "scu": "0.10",
+      "at": "Far Station",
+      "known": {
+        "kind": "inf",
+        "what": "three words here",
+        "when": "sometime"
+      },
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  ],
+  "orders": [
+    {
+      "id": "o1",
+      "station": "Far Station",
+      "state": "running",
+      "ready_at": "2027-01-11T08:00:00-08:00",
+      "label": "Glimmer order",
+      "known": {
+        "kind": "seen",
+        "what": "log",
+        "when": "Jan 10 9:05 AM"
+      },
+      "lots": [
+        {
+          "ore": "Glimmer",
+          "q": 650,
+          "scu": "0.30"
+        }
+      ]
+    }
+  ],
+  "ships": [
+    {
+      "ship": "Example Hauler",
+      "at": "Far Station",
+      "as_of": "Landed there on Jan 9; flown on Jan 8 too.",
+      "known": {
+        "kind": "you",
+        "when": "Jan 9"
+      }
+    },
+    {
+      "ship": "Twin",
+      "at": "Home Port",
+      "as_of": "Parked.",
+      "known": {
+        "kind": "seen",
+        "what": "log",
+        "when": "Jan 9"
+      }
+    }
+  ],
+  "standing": [
+    {
+      "id": "guild",
+      "who": "Guild Standing",
+      "value": "1,200",
+      "target": "800, Member",
+      "goal_at": "800",
+      "goal": "the rifle",
+      "known": {
+        "kind": "inf",
+        "what": "count",
+        "when": "Jan 10"
+      },
+      "note": "About 1,200."
+    }
+  ],
+  "ranks": {
+    "guild": [
+      {
+        "name": "Neutral",
+        "at": 0
+      },
+      {
+        "name": "Member",
+        "at": 800
+      }
+    ]
+  },
+  "recipes": {
+    "rifle": {
+      "title": "The rifle",
+      "blueprints": [
+        "BP_CRAFT_EXMP_RIFLE_01"
+      ]
+    }
+  },
+  "blueprints": [
+    {
+      "name": "Example Rifle",
+      "received": "2027-01-09T19:41:33+00:00",
+      "from": "Example Contract",
+      "what": "Rifle",
+      "known": {
+        "kind": "seen",
+        "what": "log",
+        "when": "Jan 9"
+      },
+      "note": "Its sure reward."
+    },
+    {
+      "name": "Twin Part",
+      "received": "2026-12-30T10:00:00+00:00",
+      "received_note": "the year",
+      "from": "Somebody, a contract",
+      "known": {
+        "kind": "seen",
+        "what": "log",
+        "when": "Dec 30"
+      }
+    },
+    {
+      "name": "Twin Part",
+      "record": "BP_CRAFT_EXMP_TWIN_B",
+      "from": "Example Giver",
+      "known": {
+        "kind": "seen",
+        "what": "log",
+        "when": "Dec 30"
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "giver": "Example Giver",
+      "what": "its dossier",
+      "known": {
+        "kind": "you",
+        "when": "Dec 30"
+      }
+    }
+  ],
+  "plan": {
+    "preflight": [
+      "Check the stick",
+      "At {standing:guild} now"
+    ],
+    "notes": [],
+    "refine_method": "Quick Method",
+    "current_run": "r1",
+    "runs": [
+      {
+        "id": "r1",
+        "status": "planned",
+        "targets": [
+          {
+            "ore": "Ferrite",
+            "min_quality": 700
+          }
+        ],
+        "note": "A plain note",
+        "name": "Ferrite for the rifle",
+        "kind": "mining",
+        "ship": "Example Hauler"
+      },
+      {
+        "id": "r2",
+        "note": "Has {braces} in it"
+      }
+    ],
+    "sell": []
+  }
+}

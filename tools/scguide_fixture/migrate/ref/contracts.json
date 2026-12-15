@@ -1,0 +1,10 @@
+{
+  "_meta": {
+    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+  },
+  "contracts": {
+    "EXMP_Contract_01": {
+      "title": "Example Contract"
+    }
+  }
+}

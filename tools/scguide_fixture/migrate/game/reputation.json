@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+  },
+  "records": {
+    "guild_standing": {
+      "kind": "ladder",
+      "name": "Guild Standing"
+    },
+    "example_giver": {
+      "kind": "giver",
+      "name": "Example Giver"
+    }
+  }
+}

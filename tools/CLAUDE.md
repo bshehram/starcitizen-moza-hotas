@@ -929,6 +929,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   writer; R-D1 is `DashPlanEqualsGameplan` in `test_guide_user.py`, which imports `gameplan.py` and goes at the
   cutover. Tests: `python -m unittest discover -s tools -p "test_guide_user.py"` (55, about 3 s) on the invented
   `scguide_fixture/user/`, `user_ids.json`, `user_schema1/`; the fixture generator is in the T857 notes.
+- **`scguide/migrate.py`: moving the game plan into the store** (stage J2, T875; plan section 5.1). `python -m
+  scguide.migrate --state S --page P --out EMPTY [--ref] [--game] [--blueprints] [--moves] [--img-root]`, run from
+  `tools/` (`guide.py user migrate` once wired), moves the schema-1 `gameplan/data/state.json` and the page's
+  journal into a schema-2 store in an empty folder (it refuses one that has files), with `migrate-report.json`
+  beside it. A name is linked only when exactly one record matches; R-M3 stops the run when a value is neither
+  carried nor reported; R-M1 exits 1 on any journal entry whose words differ before and after. Run it only on
+  copies until the cutover. Tests: `python -B -m unittest discover -s tools -p "test_guide_migrate.py"` (20) on
+  the invented `scguide_fixture/migrate/`.
 
 ## Where the detail lives
 

@@ -1,0 +1,13 @@
+{
+  "_meta": {
+    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+  },
+  "ores": {
+    "Ferrite": {
+      "refined": "Ferrite"
+    },
+    "Glimmer": {
+      "refined": "Glimmer"
+    }
+  }
+}

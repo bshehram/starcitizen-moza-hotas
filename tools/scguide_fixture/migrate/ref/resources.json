@@ -1,0 +1,11 @@
+{
+  "_meta": {
+    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+  },
+  "resources": {
+    "0000-dustweed": {
+      "name": "Dustweed",
+      "record": "Dustweed"
+    }
+  }
+}

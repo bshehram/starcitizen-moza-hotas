@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "about": "Invented records for scguide.migrate's tests (T875): no real lot, place, ship, player or account."
+  },
+  "ships": {
+    "EXMP_Hauler": {
+      "name": "Example Hauler"
+    },
+    "EXMP_Hauler_NPC": {
+      "name": "Example Hauler",
+      "variant": "npc"
+    },
+    "EXMP_Twin_A": {
+      "name": "Twin"
+    },
+    "EXMP_Twin_B": {
+      "name": "Twin"
+    }
+  }
+}
