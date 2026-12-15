@@ -188,7 +188,9 @@ BENCH_CENTER_MAX = 32767
 # Set back to None on Dec 14 (task T823), in the commit that lowered the ceiling to 50 % (RAW_CEILING
 # 16,384): the service sends nothing until the lead's `bench --step scale` has passed at the new
 # ceiling and its record is set here. The 75 % record before it: stamp 20261213-190022, raw_ceiling 24576.
-UNITS_CONFIRMED = None
+# Set Dec 14, 2026, from the passed real run of 5:17 PM at the 50 % ceiling (`bench --step scale`,
+# bench-20261214-171719.json: found 32767, E y 30576 x 30762, periods 101.6 / 101.9 ms).
+UNITS_CONFIRMED = {"stamp": "20261214-171719", "full_scale": 32767, "raw_ceiling": 16384}
 # THE SPRING'S GATE (plan section 13.7, R61; 13.22.4 G8, 13.22.10 R122): None, or the record of the
 # bench's passed `grip` step on this base: {"stamp": "<the result file's stamp>", "unit": <its `found`
 # as a number: 10000, 32767 or 65535>, "ceiling": <its `sat_raw_max`, the largest raw saturation it

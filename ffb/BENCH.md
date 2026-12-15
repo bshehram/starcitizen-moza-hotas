@@ -6,9 +6,9 @@ What the hands-off bench measures on the AB6, and the units it sends in. Device 
 (raw 16,384), the user's word at about 4:25 PM after their first flight with every effect ("the
 absolute top highest now is 50% instead ... it was making my desk shake too much"), with everything
 scaled by 2/3, their pick: every effect at 46.67 % (`effects.SIZE_PCT`, raw 15,291), the spring's cap
-`limits.SPRING_CAP_PCT` 16.67 % (raw 5,461, `moza.SATURATION_CEILING`). `moza.UNITS_CONFIRMED` is
-`None`, so `MozaBase` sends nothing (`UnitsUnconfirmed`) until the lead's `bench --step scale` has
-passed at the 50 % ceiling and its record is set (see "Running it"). The 75 % state below is history.**
+`limits.SPRING_CAP_PCT` 16.67 % (raw 5,461, `moza.SATURATION_CEILING`). `moza.UNITS_CONFIRMED` is the
+record of the `scale` run at the 50 % ceiling, Dec 14, 5:17 PM (`bench-20261214-171719.json`: passed,
+found 32767, E y 30,576 x 30,762, periods 101.6 / 101.9 ms) [seen]. The 75 % state below is history.**
 
 **State on 2026-12-13, 7:01 PM: the ceiling is 75 % of the base's full torque (raw 24,576, the
 user's word at about 6:28 PM; 25 % before, then briefly 80 %), and every effect plays at 70 % (raw
@@ -101,7 +101,7 @@ torque 100**, game force feedback 100, Spring 75, Damper 40, Inertia 10, Frictio
 centering on at 20 with a zone of 10, mode 2 integrated), nothing touches the stick, and
 `python -m unittest discover -s ffb/tests -p "test_*.py"` passes.
 
-**The scale step must pass again at the 50 % ceiling** (Dec 14, task T823): `moza.UNITS_CONFIRMED` is
+**The scale step had to pass again at the 50 % ceiling, and did** (Dec 14, 5:17 PM, record above; task T823): `moza.UNITS_CONFIRMED` is
 `None` since the ceiling went from 75 % to 50 %, so the service sends nothing until step 1 below has
 passed at 50 % and the lead has set its record (`{"stamp": <its stamp>, "full_scale": 32767,
 "raw_ceiling": 16384}`). Until then a running service counts each refused effect and latches

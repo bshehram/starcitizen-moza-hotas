@@ -15,16 +15,16 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
 ## Where it stands (2026-12-14, about 12:20 AM, `main` at `77ee01e`; the ceiling of 4:25 PM, T823)
 
-- **The ceiling is 50 % since about 4:25 PM on Dec 14 (task T823), and the service is silent until
-  `scale` passes there.** After their first flight with every effect and `stiffness` the user found
+- **The ceiling is 50 % since about 4:25 PM on Dec 14 (task T823), and `scale` passed there at 5:17 PM
+  (`bench-20261214-171719.json`, found 32767): the service plays again since its restart.** After their first flight with every effect and `stiffness` the user found
   it "super intense ... it was making my desk shake too much" and chose a top of 50 %, every effect
   scaled by two thirds with the same balance (their pick, "Scale all by 2/3") `[told, through the
   lead]`: `limits.HARD_CAP_PCT` 50.0 with `moza.RAW_CEILING` 16,384; every effect at
   `effects.SIZE_PCT`, 70 x 2/3 = 46.67 % (raw 15,291); `limits.SPRING_CAP_PCT` 25 x 2/3 = 16.67 %
   with `moza.SATURATION_CEILING` 5,461 (`SPRING_CONFIRMED`'s ceiling, 8,192, still covers it).
-  `moza.UNITS_CONFIRMED` is `None`, so `MozaBase` refuses every send (`UnitsUnconfirmed`, before any
-  DLL call) until the lead's `bench --step scale` passes at 50 % and its record is set (BENCH.md,
-  "Running it"). The bench keeps its own sizes (the lead's rulings, Dec 14, about 4:55 PM): the
+  `moza.UNITS_CONFIRMED` was `None` from the change until the lead's `bench --step scale` passed at
+  50 % (5:17 PM, found 32767, E y 30,576 x 30,762, periods 101.6 / 101.9 ms) and its record was set
+  (`{"stamp": "20261214-171719", "full_scale": 32767, "raw_ceiling": 16384}`) [seen]. The bench keeps its own sizes (the lead's rulings, Dec 14, about 4:55 PM): the
   7.5 % hands-off cap, the `scale` step's absolute limits, the spring and damper raws, `grip`'s
   `GRIP_CAP_PCT` 25.0, and the `effects` step's sends (its master 10 -> 15 keeps them at 7.0 and a
   spring of 2.5); the ladder's shares of the cap now land on 2 to 50 % of torque. The governor's
@@ -285,8 +285,8 @@ personal is written in any of them.
 
 ## What is open (2026-12-14, about 12:20 AM; the ceiling's item, 5:00 PM)
 
-**First: the service sends nothing until the lead's `bench --step scale` passes at the 50 %
-ceiling** and its record is set as `moza.UNITS_CONFIRMED` (task T823; BENCH.md, "Running it").
+**Done: the lead's `bench --step scale` passed at the 50 % ceiling (Dec 14, 5:17 PM) and its record
+is `moza.UNITS_CONFIRMED`.** Not yet flown at 50 %.
 
 1. **Not flown at today's sizes (46.67 %, since Dec 14) or after tuning;** flown once at 70 % with
    every effect (Dec 14). Rounds 2 and 3 of plan §13.9 are
