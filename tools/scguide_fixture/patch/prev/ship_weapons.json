@@ -1,0 +1,95 @@
+{
+ "_meta": {
+  "_about": "Stage C2 (tools/test_guide_patch.py): two invented builds of invented tables, and an invented store. No real item, place, ship or player: keep it that way, the repo is public.",
+  "table": "ship_weapons",
+  "schema": 1,
+  "channel": "live",
+  "build": {
+   "version": "9.9.100.1",
+   "change": "1",
+   "branch": "sc-alpha-9.9.0"
+  },
+  "generated": "2026-12-01",
+  "generator": "sha256:fixture"
+ },
+ "records": {
+  "exmp_gun_alpha": {
+   "id": "exmp_gun_alpha",
+   "guid": "00000000-0000-0000-00c2-000000000001",
+   "kind": "ship_item",
+   "class": "Gun",
+   "name": "Alpha Gun",
+   "size": 3,
+   "maker": "exmp",
+   "stats": {
+    "damage": {
+     "physical": 100
+    },
+    "fire_rate": 600,
+    "heat": 10,
+    "spread": 0,
+    "fire_modes": [
+     "Auto"
+    ]
+   },
+   "ports": [
+    {
+     "id": "barrel",
+     "size": 1
+    },
+    {
+     "id": "optic",
+     "size": 1
+    }
+   ]
+  },
+  "exmp_gun_beta": {
+   "id": "exmp_gun_beta",
+   "guid": "00000000-0000-0000-00c2-000000000002",
+   "kind": "ship_item",
+   "class": "Gun",
+   "name": "Beta Gun",
+   "size": 3,
+   "maker": "exmp",
+   "stats": {
+    "ammo": 100
+   }
+  },
+  "exmp_gun_gone": {
+   "id": "exmp_gun_gone",
+   "guid": "00000000-0000-0000-00c2-000000000003",
+   "kind": "ship_item",
+   "class": "Gun",
+   "name": "Gone Gun",
+   "size": 3,
+   "maker": "exmp",
+   "stats": {
+    "ammo": 10
+   }
+  },
+  "exmp_gun_old": {
+   "id": "exmp_gun_old",
+   "guid": "00000000-0000-0000-00c2-000000000004",
+   "kind": "ship_item",
+   "class": "Gun",
+   "name": "Old Gun",
+   "size": 3,
+   "maker": "exmp",
+   "stats": {
+    "ammo": 50
+   }
+  },
+  "exmp_gun_twin": {
+   "id": "exmp_gun_twin",
+   "guid": "00000000-0000-0000-00c2-000000000006",
+   "kind": "ship_item",
+   "class": "Gun",
+   "name": "Twin Gun",
+   "size": 3,
+   "maker": "exmp",
+   "stats": {
+    "ammo": 30
+   }
+  }
+ }
+}

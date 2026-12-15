@@ -17,6 +17,22 @@ Usage (from the project root):
         or the check found a problem, 2 a link to no record or another fault of the tables, 4 the lock
     python tools/guide.py check [same options]
         change nothing: exit 0 when the app data is current against its inputs, 1 with a line per problem
+        (`build` and `check` with --channel ptu leave the store out: it is checked against live only, R-T2,
+        and a ptu build writes nothing but app/ptu/, R-T1)
+    python tools/guide.py kb diff [--from live|prev|ptu] [--to live|ptu] [--only t1,t2] [--report]
+        what changed, record by record and field by field, from one side's game tables to the other's (and,
+        when the diff ends in live, the dashboard's tracked tables, git's HEAD against the disk), written to
+        guide/data/changes/<from build>__<to build>/; --report prints the report (stage C2, scguide/diff.py)
+    python tools/guide.py patch [--from N] [--online]
+        the whole patch day: the existing commands in order, one line each, stopping at the first that fails
+        (scguide/patch.py); refuses while the game runs (exit 3)
+    python tools/guide.py ref fetch uex-items
+        a dated community snapshot into guide/data/ref/, online, only on command (scguide/ref.py)
+    python tools/guide.py user relink [--changes DIR] [--dry-run]
+        rewrite every store link the newest live diff's rename map names, and nothing else (scguide/relink.py)
+    python tools/guide.py user migrate --state S --page P --out EMPTY [--ref] [--game] [--blueprints] [--moves]
+        the schema-1 game plan state and the page's journal into a schema-2 store and a report, in an empty
+        folder (scguide/migrate.py, stage J2; on copies until the cutover)
 
 Options for the tests: --data DIR (instead of guide/data), --fixture DIR (invented records instead of the
 game: every DIR/game/*.json merged into one FixtureSource, one file per stage, and DIR/reference/ in place
@@ -31,10 +47,13 @@ that breaks the table rules) is not written: its old file stays, the others are 
 names the table (and the record and field, for a shape) and exits 2. Each file goes through a temporary
 file and a rename; a run that changes nothing keeps `generated`, so two runs on one build give the same
 bytes. Two writing runs at once: the second waits on guide/data/guide.lock for 30 s, then exits 4.
-A ptu run needs --p4k (plan 4.9; its other rules are stage C2's).
+A ptu run needs --p4k and writes only guide/data/game/ptu/ (plan 4.9, R-T1; the lock file guide.lock is
+made and removed in the data folder during any writing run). A live run first copies each live table of
+another build than the one read to guide/data/game/prev/ (plan 4.8 step 6), table by table, so `kb diff`
+has the build before: copied, not moved, so a table that fails keeps its old file in live.
 
 Exit codes: 0 done, 1 --check: a table would change, 2 a table failed or a usage error, 3 the game runs,
-4 another run holds the lock.
+4 another run holds the lock. `patch`, `kb diff`, `ref fetch` and `user relink` say theirs in their modules.
 """
 import argparse
 import contextlib
@@ -50,6 +69,9 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from scguide.kb import common  # noqa: E402
 from scguide import compile as gcompile  # noqa: E402
+from scguide import diff as gdiff  # noqa: E402
+from scguide import patch as gpatch  # noqa: E402
+from scguide import ref as gref  # noqa: E402
 import gameplan_catalog as gc   # noqa: E402
 
 KB_DIR = HERE / 'scguide' / 'kb'
@@ -211,6 +233,10 @@ def run_tables(args, src, ref, tables, out_dir):
             if dup:
                 raise common.TableError('%d record address(es) are also in table %s: %s'
                                         % (len(dup), seen[dup[0]], ', '.join(dup[:5])))
+            if args.channel == 'live' and not args.check:
+                kept = keep_prev(out_dir, table, build)
+                if kept:
+                    print('  %s: the table of build %s kept in %s' % (table, kept, out_dir.parent / 'prev'))
             status = common.write_table(out_dir / ('%s.json' % table), doc, check=args.check)
         except common.ShapeError as e:
             failed.append(table)
@@ -239,6 +265,18 @@ def run_tables(args, src, ref, tables, out_dir):
         print('kb build --check: %s' % ('would change: ' + ', '.join(changed) if changed else 'every table is current'))
         return 1 if changed else 0
     return 0
+
+
+def keep_prev(live_dir, table, build):
+    """Copy live/<table>.json to prev/ when it is of another build than `build`; the old version, or None."""
+    p = Path(live_dir) / ('%s.json' % table)
+    meta = common.read_meta(p) if p.exists() else None
+    old = (meta or {}).get('build')
+    old = old.get('version') if isinstance(old, dict) else old
+    if not old or not build.get('version') or str(old) == build['version']:
+        return None
+    common.write_atomic(Path(live_dir).parent / 'prev' / p.name, p.read_bytes().decode('utf-8'))
+    return str(old)
 
 
 # -------------------------------------------------------------------------------------------- status
@@ -310,16 +348,122 @@ def parse_args(argv=None):
     b.add_argument('--check', action='store_true', help='write nothing; exit 1 when a table would change')
     b.add_argument('--fixture', help='a folder of invented records instead of the game (the tests)')
     b.add_argument('--lock-wait', type=float, default=common.LOCK_WAIT, help=argparse.SUPPRESS)
+    d = kbs.add_parser('diff', help='what changed between two sides\' game tables (stage C2)')
+    d.add_argument('--from', dest='frm', choices=gdiff.SIDES_FROM, default='prev')
+    d.add_argument('--to', choices=gdiff.SIDES_TO, default='live')
+    d.add_argument('--only', help='a comma-separated list of tables')
+    d.add_argument('--report', action='store_true', help='print the report')
+    d.add_argument('--data', default=str(common.DATA), help=argparse.SUPPRESS)
+    d.add_argument('--root', default=str(common.ROOT), help=argparse.SUPPRESS)
     s = sub.add_parser('status', help='the installed build, the tables, the store, what is stale')
     common_opts(s)
     gcompile.add_parsers(sub, common_opts)          # build, check (stage C1)
+    pt = sub.add_parser('patch', help='the whole patch day, in order (stage C2)')
+    pt.add_argument('--from', dest='start', type=int, default=1, help='go on from step N after a fix')
+    pt.add_argument('--online', action='store_true', help='also the online steps, after the others')
+    pt.add_argument('--data', help=argparse.SUPPRESS)
+    rf = sub.add_parser('ref', help='community layers (stage C2)')
+    rfs = rf.add_subparsers(dest='refcmd', required=True)
+    fe = rfs.add_parser('fetch', help='save a dated community snapshot (online)')
+    fe.add_argument('layer', choices=gref.LAYERS)
+    fe.add_argument('--data', default=str(common.DATA), help=argparse.SUPPRESS)
+    us = sub.add_parser('user', help='the store (relink, stage C2; migrate, stage J2, dispatched before this parser)')
+    uss = us.add_subparsers(dest='usercmd', required=True)
+    rl = uss.add_parser('relink', help='rewrite the store links a live diff renamed')
+    rl.add_argument('--changes', help='a changes folder (default: the newest diff that ends in live)')
+    rl.add_argument('--dry-run', action='store_true', help='say what would change, write nothing')
+    rl.add_argument('--data', default=str(common.DATA), help=argparse.SUPPRESS)
+    rl.add_argument('--lock-wait', type=float, default=common.LOCK_WAIT, help=argparse.SUPPRESS)
     return ap.parse_args(argv)
 
 
-def main(argv=None, names=None, extractors=None):
+# ------------------------------------------------------------------------------------------- kb diff
+def cmd_kb_diff(args, out=print):
+    """Exit 0 written (changes or not), 2 the diff cannot be made."""
+    from scguide import relink as grelink
+    data = Path(args.data)
+    try:
+        links = grelink.store_links(data / 'user')
+    except grelink.RelinkError as e:
+        out('kb diff: the store cannot be read for its links: %s' % e)
+        return 2
+    try:
+        folder, files, summary, _diffs = gdiff.make(data, args.frm, args.to, args.only, root=Path(args.root),
+                                                    store_links=links)
+    except gdiff.DiffError as e:
+        out('kb diff: %s' % e)
+        return 2
+    where = gdiff.write(data, folder, files)
+    if args.report:
+        out(files['report.md'].rstrip('\n'))
+    else:
+        for t, c in summary['tables'].items():
+            if any(c.values()):
+                out('  %s: %d added, %d removed, %d renamed, %d changed' % (t, c['added'], c['removed'], c['renamed'], c['changed']))
+    out('kb diff: %s %s -> %s %s, %d table(s) compared; written to %s'
+        % (summary['from']['channel'], summary['from']['build'], summary['to']['channel'], summary['to']['build'],
+           len(summary['tables']), where))
+    return 0
+
+
+# --------------------------------------------------------------------------------------- user relink
+def cmd_relink(args, out=print):
+    """Exit 0 done (or nothing to do), 2 no rename map to apply, 4 the lock."""
+    from scguide import relink as grelink
+    data = Path(args.data)
+    folder = Path(args.changes) if args.changes else gdiff.latest_live(data)
+    if folder is None:
+        out('user relink: no diff that ends in live under %s (run `guide.py kb diff`)' % (data / gdiff.CHANGES))
+        return 2
+    try:
+        renames = grelink.renames_of(folder)
+    except grelink.RelinkError as e:
+        out('user relink: %s' % e)
+        return 2
+    if not (data / 'user').is_dir():
+        out('user relink: no store at %s; nothing to relink' % (data / 'user'))
+        return 0
+    lock = contextlib.nullcontext() if args.dry_run else common.Lock(data, wait=args.lock_wait)
+    try:
+        with lock:
+            changes = grelink.relink(data / 'user', renames, write=not args.dry_run)
+    except grelink.RelinkError as e:
+        out('user relink: %s; nothing written' % e)
+        return 2
+    except common.LockBusy as e:
+        out('user relink: %s' % e)
+        return 4
+    for rel, where, old, new in changes:
+        out('%s  %s: %s -> %s' % ('would' if args.dry_run else 'relinked', '%s: %s' % (rel, where), old, new))
+    out('user relink: %d link(s) %s, from %s (%d rename(s) in its map)%s'
+        % (len(changes), 'would change' if args.dry_run else 'rewritten', folder.name, len(renames),
+           '' if args.dry_run or not changes else '; run `guide.py build` next'))
+    return 0
+
+
+def main(argv=None, names=None, extractors=None, runner=None, state=None, get=None):
+    """`names`, `extractors`, `runner`, `state` and `get` are the tests' injections."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:2] == ['user', 'migrate']:
+        # stage J2: its own options (scguide/migrate.py); run only on copies until the cutover
+        from scguide import migrate as gmigrate
+        return gmigrate.main(argv[2:])
     args = parse_args(argv)
+    if args.cmd in ('build', 'check') and args.channel != 'live':
+        # R-T2: the store is checked against live only; a ptu build leaves the store out (and so writes
+        # no zip, no user file and no plan.json: R-T1)
+        return (gcompile.cmd_build if args.cmd == 'build' else gcompile.cmd_check)(args, store=None)
     if args.cmd in ('build', 'check'):
         return gcompile.run(args)
+    if args.cmd == 'patch':
+        args.data_given = args.data
+        return gpatch.run(args, runner=runner, names=names, state=state)
+    if args.cmd == 'ref':
+        return gref.cmd_fetch(args, get=get)
+    if args.cmd == 'user':
+        return cmd_relink(args)
+    if args.cmd == 'kb' and args.kbcmd == 'diff':
+        return cmd_kb_diff(args)
     if args.cmd == 'kb':
         args.injected = extractors is not None
         return cmd_kb_build(args, names=names, extractors=extractors)

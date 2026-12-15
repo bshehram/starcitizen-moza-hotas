@@ -948,6 +948,23 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   carried nor reported; R-M1 exits 1 on any journal entry whose words differ before and after. Run it only on
   copies until the cutover. Tests: `python -B -m unittest discover -s tools -p "test_guide_migrate.py"` (20) on
   the invented `scguide_fixture/migrate/`.
+- **`scguide/diff.py`, `patch.py`, `ref.py`, `relink.py`: patch day** (stage C2, T874; plan 4.7 to 4.9). `guide.py kb
+  diff [--from live|prev|ptu] [--to live|ptu] [--only t] [--report]` matches records by guid, then by key: added,
+  removed, renamed (by guid only, never by name), changed per field at any depth (`stats.damage.physical`,
+  `ports[optic].size`) with each number's change and percent; "buff" / "nerf" only where `diff.DIRECTIONS` declares
+  a field's direction (each with its source; fps_weapons, armor and K7 to K10 not declared yet), else up / down.
+  A diff ending in live also diffs the dashboard's tracked tables (`git show HEAD` against the disk; needs a git
+  checkout). It writes `summary.json` (with `renames` and "touches you", the store links a change reaches) and
+  `report.md` under `guide/data/changes/<from>__<to>/`. `kb build` copies a live table of another build to
+  `game/prev/` before writing it. `--channel ptu` writes only `game/ptu/` and `app/ptu/` and builds with no store
+  (R-T1, R-T2). `guide.py patch [--from N] [--online]` runs root `CLAUDE.md` section 7's commands as child processes
+  in order, one line each, stops at the first failure with its output (step 1, `gamedata.py check`, only
+  reported), exits 3 while the game runs, and lists the files git reports changed. `ref fetch uex-items` saves
+  UEX's `items_prices_all` (no token needed on 2026-12-15 [ref]; their API page allows use in any project; kept
+  git-ignored) as `guide/data/ref/uex_items.<kind>.json` layers. `user relink` rewrites only the store links a
+  live diff's rename map names, imports user.py and text.py, and refuses a diff that ends in ptu. Tests:
+  `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (22, with fakes for every child command) on
+  `scguide_fixture/patch/`. `guide.py user migrate ...` hands its line to `scguide/migrate.py` (J2).
 
 ## Where the detail lives
 

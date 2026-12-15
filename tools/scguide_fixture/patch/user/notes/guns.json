@@ -1,0 +1,14 @@
+{
+ "topic": "guns",
+ "title": "Guns",
+ "notes": [
+  {
+   "id": "n1",
+   "text": "Kept {you: 2026-12-01}",
+   "as_of": "2026-12-01",
+   "about": [
+    "ship_item:exmp_gun_old"
+   ]
+  }
+ ]
+}

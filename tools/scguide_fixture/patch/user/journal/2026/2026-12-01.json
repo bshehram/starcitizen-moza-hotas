@@ -1,0 +1,26 @@
+{
+ "day": "2026-12-01",
+ "entries": [
+  {
+   "id": "j-20261201-1",
+   "kind": "session",
+   "time": "10:00",
+   "title": "Tried [[ship_item:exmp_gun_old|the old gun]]",
+   "body": [
+    {
+     "p": "Shot with [[ship_item:exmp_gun_alpha]]."
+    },
+    {
+     "live": "needs",
+     "blueprints": [
+      "bp:exmp_bp"
+     ]
+    }
+   ],
+   "refs": [
+    "ship_item:exmp_gun_old",
+    "ship:exmp_skiff"
+   ]
+  }
+ ]
+}

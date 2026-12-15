@@ -1,0 +1,49 @@
+{
+ "schema": 2,
+ "updated": "2026-12-01 10:00",
+ "build": "9.9.100.1",
+ "ships": [
+  {
+   "ship": "ship:exmp_skiff",
+   "at": "place:exmp_port",
+   "fitted": [
+    {
+     "item": "ship_item:exmp_gun_old",
+     "known": {
+      "kind": "seen",
+      "when": "2026-12-01"
+     }
+    }
+   ],
+   "known": {
+    "kind": "seen",
+    "when": "2026-12-01"
+   },
+   "note": "Fitted [[ship_item:exmp_gun_old]] and [[ship_item:exmp_gun_gone|the spare]]; \\[[ship_item:exmp_gun_old]] is literal."
+  }
+ ],
+ "lots": [],
+ "orders": [],
+ "objectives": [
+  {
+   "id": "o1",
+   "n": 1,
+   "status": "planned",
+   "chip": "Guns",
+   "title": "ship_item:exmp_gun_old"
+  }
+ ],
+ "plan": {
+  "runs": [
+   {
+    "id": "r1",
+    "targets": [
+     {
+      "ore": "ship_item:exmp_gun_old"
+     }
+    ],
+    "note": "ship_item:exmp_gun_old"
+   }
+  ]
+ }
+}

@@ -1,0 +1,37 @@
+{
+ "_meta": {
+  "_about": "Stage C2 (tools/test_guide_patch.py): two invented builds of invented tables, and an invented store. No real item, place, ship or player: keep it that way, the repo is public.",
+  "table": "ship_specs",
+  "schema": 1,
+  "channel": "live",
+  "build": {
+   "version": "9.9.100.1",
+   "change": "1",
+   "branch": "sc-alpha-9.9.0"
+  },
+  "generated": "2026-12-01",
+  "generator": "sha256:fixture"
+ },
+ "records": {
+  "exmp_skiff": {
+   "id": "exmp_skiff",
+   "guid": "00000000-0000-0000-00c2-000000000020",
+   "kind": "ship",
+   "name": "Example Skiff",
+   "health": 1000,
+   "flight": {
+    "scm_speed": 200
+   },
+   "loadout": [
+    {
+     "port": "hp_nose",
+     "item": "exmp_gun_old"
+    },
+    {
+     "port": "hp_tail",
+     "item": "exmp_gun_beta"
+    }
+   ]
+  }
+ }
+}

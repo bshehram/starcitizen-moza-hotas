@@ -1,0 +1,15 @@
+{
+ "id": "guns",
+ "title": "Guns",
+ "status": "current",
+ "updated": "2026-12-01",
+ "summary": "Swap the [[ship_item:exmp_gun_old]].",
+ "blocks": [
+  {
+   "p": "ship_item:exmp_gun_old stays a word here."
+  }
+ ],
+ "refs": [
+  "ship_item:exmp_gun_old"
+ ]
+}
