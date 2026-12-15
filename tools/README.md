@@ -118,6 +118,10 @@ proof that the running game really kept each binding.
   `<rebind>` written without one does not remove a mode the game already holds. Seen once, on
   December 8, 2026: a clear went in with the old hold's `delayed_press` still on it. A clear has
   no input to press, so `validate_actionmaps.py` counts it as the clear and lists it apart.
+  A clear can also leave the slot empty (seen December 15, 2026: a controller clear, with the
+  action still listed for its joystick input): where the action has no stock input on that
+  device that is stock, so the validator counts it as the clear too and lists it apart; whether
+  the action has one, `gamedata.py check` knows.
 - **Cards are not auto-derived from [`../MOZA.xml`](../MOZA.xml).** The function text lives in
   hand-maintained tables inside `regen_cards.py`, so when I change a binding I edit the matching
   row there too. The XML is the source of truth; the card tables are a view of it.

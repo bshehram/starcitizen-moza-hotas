@@ -111,11 +111,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   whose prefix is none of `js`, `gp`, `kb`, `mo` (the guard for the game writing a gamepad rebind back
   in another form). Keyboard and mouse rebinds stay out of it. A clear the game holds counts as the clear whatever `activationMode` it keeps on
   it (since 2026-12-08, when a load kept the old mode on a clear: root `CLAUDE.md` §2.5), and such
-  clears are listed apart, as information. Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. Before that date it
+  clears are listed apart, as information. Since T851 (2026-12-15) a slot the profile only clears
+  and the export holds empty, the action listed for another slot, counts as the clear too, for the
+  joystick slot as for the gamepad's (`slot_result`, fact 5 of the docstring: the gamepad clear of
+  `tractor_beam_reset_rotation` left the action listed with its joystick input alone), listed apart
+  under *Clears held as an empty slot*; a binding held as an empty slot stays `INPUT-DIFF`, and an
+  emptied slot hides no difference on the other slot. Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. Before that date it
   compared actionmaps only and reported a clean result while two bindings were lost. Reads local
   files only. It can only be as fresh as the last time the profile was loaded in-game: the game
   writes the export when it quits, so load, quit, then run. Tests: `python tools/test_validate_actionmaps.py`
-  (21 tests, about 1.5 s; 14 since T493, the gamepad slot's 7 in `GamepadSlot` since T790 B1 and its fix round T806, a gamepad clear held with a mode among them: invented profiles and exports in a temporary folder, never
+  (28 tests, about 1.6 s; 14 since T493, the gamepad slot's 7 in `GamepadSlot` since T790 B1 and its fix round T806, a gamepad clear held with a mode among them, and the emptied slot's 7 in `ClearHeldAsAnEmptySlot` since T851, four of which fail on the script of `bd07f02` and 6 of 6 hand mutations of the rule caught: invented profiles and exports in a temporary folder, never
   `MOZA.xml` or the game's files; a clear held with a leftover mode or multiTap, a clear not taken, a
   binding's mode differing both ways, and the counts line as the dashboard's `parse_validator` reads
   it; `VALIDATE_TOOL` names another copy of the script, so the tests of the 2026-12-08 rule can be

@@ -109,15 +109,16 @@ Product GUIDs as written in the profile:
 - `js2` → `MOZA MTQ Throttle Panel  {1101346E-0000-0000-0000-504944564944}`
 
 > **⚑ Ships only, by design.** On foot and in ground vehicles I play on an Xbox controller, so
-> this profile binds only ship/seat contexts — there are no on-foot (`player` / `spectator`) or
-> ground-vehicle bindings. The few entries in those maps are *clears*: they remove stock joystick
+> this profile binds only ship/seat contexts on the rig — there are no on-foot (`player` /
+> `spectator`) or ground-vehicle bindings on the rig. The few entries in those maps are *clears*: they remove stock joystick
 > defaults that the game would otherwise leave live on the stick underneath this profile. One
 > exception, a trial since December 5: three of the game's on-foot tractor-beam actions are bound
 > for the Golem OX's vehicle tractor beam, on buttons that do nothing else in salvage mode.
 > The Xbox controller runs on the game's stock layout, with one exception, a trial since
 > December 14: a small block of controller bindings for the hand-held tractor beam (the MaxLift,
-> the multi-tool's tractor head), in the same tractor-beam map of `MOZA.xml`. It is the only
-> custom part of the controller.
+> the multi-tool's tractor head), in the same tractor-beam map of `MOZA.xml`, and since
+> December 15 Interaction Mode moved from RB to Y, so that RB carries the beam's push alone. It
+> is the only custom part of the controller.
 
 > **⚠ Device-instance fragility.** `js1`/`js2` are assigned by the order the game enumerates USB
 > devices. If Windows re-enumerates them (port change, hub, reconnect order) the two sticks can
@@ -404,10 +405,10 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
   144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
   defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
-  controller 7 bindings for the hand-held tractor beam (a trial since December 14; its second
-  layout loaded and accepted by the game, not yet used). The game keeps a single input per action for each kind of device, so no action
-  carries two joystick inputs; three of the tractor beam's actions carry one joystick and one
-  controller line.
+  controller 3 bindings and 5 clears for the hand-held tractor beam (a trial since December 14;
+  its fourth layout, written December 15, not yet loaded). The game keeps a single input per action for each kind of device, so no action
+  carries two joystick inputs; four actions carry one joystick and one controller line (the
+  tractor beam's push, pull and rotation reset, and Interaction Mode).
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
   **operator-mode reuse** — only one of those maps is live at a time, depending on whether the
   seat is in flight, mining, or salvage mode. The AB6 base wings are a power panel that works the
@@ -450,19 +451,19 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 
-  - The hand-held tractor beam on the Xbox controller, second layout (the evening of December 14,
-    loaded at 7:37 PM from the Options menu), a trial and the controller's only custom bindings:
-    on the stock layout the beam has no way to turn a box, and pushing and pulling on the two
-    bumpers lunges. Now holding Y pushes the box away and holding RB pulls it closer; a held button
-    sends a stream of small steps (10 cm each). A pacing setting on the two was a trial, and the
-    game did not keep it when it loaded the profile, so a hold may still lunge. Holding RB also
-    holds Interaction Mode, as the stock push did. Holding LB makes the right stick turn the box:
-    left and right turn it, up and down roll it one step a push, both ways; letting go of LB gives
-    the view back. LB + A resets its rotation. X is the game's own again, reload and putting the
-    tool away. Detach and throw stay on the keyboard and mouse. The first layout (December 14,
-    loaded and tried that evening) pushed and pulled one step a press on Y and X, and rolled one
-    way only; a press of X cancelled the beam instead of pulling. Tipping the box up and down was
-    planned too, but the game has no controller slot for it and did not take it, so it came out.
+  - The hand-held tractor beam on the Xbox controller, a trial and the controller's only custom
+    bindings: on the stock layout the beam has no way to turn a box, and pulling or pushing on RB
+    jerks. The third layout (loaded the morning of December 15) put the pull back on LB, held,
+    and took rotation off the controller again (the profile clears the lines the earlier layouts
+    added); the LB pull is smooth now, and so is the push on a held Y. The fourth layout, written
+    December 15 and **not yet loaded**: hold RB to push the box away and LB to pull it closer, each
+    a stream of small steps (10 cm each), and Interaction Mode moves from RB to Y, so that RB
+    carries the push alone: in the stock layout a held RB is also Interaction Mode, the likely
+    cause of the jerk. Turning the box is on the keyboard and mouse, as in stock. X is the game's
+    own, reload and putting the tool away; detach and throw stay on the keyboard and mouse. LB + Y
+    is the game's third-person toggle, so pressing Y while pulling switches the view. The earlier
+    layouts (December 14): steps on Y and X, then a held Y and RB with turning and rolling under
+    LB; a press of X cancelled the beam, and the RB pull jerked.
   - Leaving the OX's tractor view by turning the knob off 5 onto 4.
   - The AB6 wings' present arrangement: the power-assignment taps and the reset together on the
     left wing, the power toggles and shields-to-max on the right.

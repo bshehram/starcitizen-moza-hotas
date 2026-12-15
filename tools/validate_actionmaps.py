@@ -22,6 +22,15 @@ WHY THIS EXISTS
        (`<rebind input="js1_ " activationMode="delayed_press"/>`). A clear has no input to press,
        so a clear the game holds counts as the clear, whatever mode or multiTap it keeps; the
        ones held with a leftover mode are listed apart, as information.
+    5. A clear can also leave its slot EMPTY in the export (seen 2026-12-15, root CLAUDE.md §2.5,
+       reference/ISSUES.md item 39): the gamepad clear of tractor_beam_reset_rotation emptied the
+       gamepad slot the game held, and the export then listed the action with its joystick input
+       alone. An emptied slot equals stock when the action has no stock input on that device (the
+       export lists only what differs from stock), so a slot the profile clears and the export
+       holds empty, the action listed for another slot, counts as the clear, for the joystick slot
+       as for the gamepad's; those are listed apart, as information, since this tool does not read
+       the game's defaults (`python tools/gamedata.py check` does: a stock input left live on a
+       cleared slot would mean the clear did not take).
   So: load your profile in-game (Options > Keybindings, or `pp_rebindkeys MOZA.xml`), then run this.
     - MISMATCH      = the action is in the export under a DIFFERENT map -> MOZA.xml is wrong, fix it.
     - INPUT-DIFF    = right map, but the game holds a different input than MOZA.xml asks for in the
@@ -36,7 +45,7 @@ WHY THIS EXISTS
                       (benign: the export lists only what differs from stock) or it was DROPPED. An
                       action MOZA.xml gives a gamepad rebind has its devices named on the line.
     - OK            = same actionmap and same input as MOZA.xml (for a clear: the clear, whatever
-                      mode the game keeps on it, fact 4).
+                      mode the game keeps on it, fact 4, or an empty slot, fact 5).
 
 USAGE (from the project root; any OS with Python 3.8+, no extra packages):
     python tools/validate_actionmaps.py
@@ -106,6 +115,20 @@ def as_compared(rebinds):
     return [(inp.strip(), None, None) if is_clear(inp) else (inp, mode, taps) for inp, mode, taps in rebinds]
 
 
+def slot_result(held, want):
+    """How one device's slot compares: 'same'; 'moded', a clear the game holds with a leftover mode
+    or multiTap (fact 4); 'emptied', a slot the profile only clears and the export holds empty
+    (fact 5); or None, a difference."""
+    if as_compared(held) == as_compared(want):
+        return 'same' if held == want else 'moded'
+    if not held and want and all(is_clear(inp) for inp, _, _ in want):
+        return 'emptied'
+    return None
+
+
+DEVICE_WORDS = {'js': 'joystick', 'gp': 'gamepad'}
+
+
 def show(rebinds):
     parts = []
     for inp, mode, taps in rebinds:
@@ -143,16 +166,21 @@ def main():
     for amap, action in game:
         filed.setdefault(action, []).append(amap)
 
-    ok, mismatch, input_diff, not_in_export, moded_clears = 0, [], [], [], []
+    ok, mismatch, input_diff, not_in_export, moded_clears, emptied = 0, [], [], [], [], []
     for (amap, action), wanted in moza.items():
         if action not in filed:
             not_in_export.append((action, amap))
         elif amap in filed[action]:
             held, want = slots(game[(amap, action)]), slots(wanted)       # compared device by device
-            if all(as_compared(held[d]) == as_compared(want[d]) for d in DEVICES):
+            result = {d: slot_result(held[d], want[d]) for d in DEVICES}
+            if None not in result.values():
                 ok += 1
-                if held != want:
+                if 'moded' in result.values():
                     moded_clears.append((action, amap, show(held['js'] + held['gp'])))
+                if 'emptied' in result.values():
+                    gone = [DEVICE_WORDS[d] for d in DEVICES if result[d] == 'emptied']
+                    emptied.append((action, amap, ' and '.join(gone) + (' slots' if len(gone) > 1 else ' slot'),
+                                    show(want['js'] + want['gp']), show(held['js'] + held['gp'])))
             else:
                 input_diff.append((action, amap, show(want['js'] + want['gp']), show(held['js'] + held['gp'])))
         else:
@@ -192,6 +220,11 @@ def main():
         print('\n=== CLEARS HELD WITH A LEFTOVER MODE (counted OK: a clear has no input to press) ===')
         for action, amap, held in moded_clears:
             print('  %s / %s: GAME=[%s]' % (amap, action, held))
+    if emptied:
+        print('\n=== CLEARS HELD AS AN EMPTY SLOT (counted OK: an emptied slot equals stock where the action has '
+              'no stock input on that device; tools/gamedata.py check knows which actions have one) ===')
+        for action, amap, devices, wanted, held in emptied:
+            print('  %s / %s: %s empty  MOZA=[%s]  GAME=[%s]' % (amap, action, devices, wanted, held))
     if not_in_export:
         print('\n=== NOT-IN-EXPORT (game default OR dropped - verify the ones that matter) ===')
         for action, amap in not_in_export:

@@ -9,7 +9,10 @@ The rule of 2026-12-08 (root CLAUDE.md §2.5 and §10.3, reference/ISSUES.md ite
 classes hold: a clear the game holds counts as the clear whatever activationMode or multiTap it keeps
 (listed apart, as information), while a clear the game did not take, and a binding whose mode differs,
 stay INPUT-DIFF. The tests of the new rule (`ClearHeldWithALeftoverMode`, the mixed counts) fail on
-the validator of 72beb83, from before the rule. Set VALIDATE_TOOL to test another copy of the script:
+the validator of 72beb83, from before the rule. The rule of 2026-12-15 (T851, `ClearHeldAsAnEmptySlot`): a
+slot the profile only clears and the export holds empty, the action listed for another slot, counts as
+the clear and is listed apart; four of its seven tests fail on the validator of bd07f02, and the other
+three hold what it must not cover. Set VALIDATE_TOOL to test another copy of the script:
 
     git show 72beb83:tools/validate_actionmaps.py > <scratch>/old_validate.py
     VALIDATE_TOOL=<scratch>/old_validate.py python tools/test_validate_actionmaps.py
@@ -293,6 +296,75 @@ class GamepadSlot(Case):
         self.assertIn("Rebinds in the export with a prefix this tool does not read: 3 (GP1_: 1, xi1_: 2)", out)
         code, out, parsed = self.run_validator({NAV: [rb("js2_button5", "press")]}, {NAV: [rb("js2_button5", "press")]})
         self.assertNotIn("prefix this tool does not read", out)
+
+
+RESET = ("tractor_beam", "tractor_beam_reset_rotation")     # a joystick rebind and a gamepad clear (item 39, Dec 15)
+ROT = ("tractor_beam", "tractor_beam_rotate")                # a gamepad clear alone
+DEC = ("tractor_beam", "tractor_beam_decrease_distance")
+EMPTIED = "CLEARS HELD AS AN EMPTY SLOT"
+
+
+class ClearHeldAsAnEmptySlot(Case):
+    """T851 (fact 5 of the script): the load of 2026-12-15 put a gamepad clear on
+    tractor_beam_reset_rotation, and the game's saved profile then listed the action with its
+    joystick input alone, its gamepad slot empty. A slot the profile only clears and the export holds
+    empty, the action listed for another slot, counts as the clear (OK), for the joystick slot as for
+    the gamepad's, and is listed apart. Before T851 the validator called it INPUT-DIFF."""
+
+    def test_the_gamepad_slot_emptied_beside_the_joystick_input(self):
+        code, out, parsed = self.run_validator({RESET: [rb("js2_button57"), rb("gp1_ ")]}, {RESET: [rb("js2_button57")]})
+        self.assertEqual((code, parsed["exit"], parsed["counts"]), (0, 0, counts(OK=1)), out)
+        self.assertEqual(self.section(out, EMPTIED),
+                         ["tractor_beam / tractor_beam_reset_rotation: gamepad slot empty  "
+                          "MOZA=[js2_button57, clear (gp1_)]  GAME=[js2_button57]"], out)
+        self.assertIn("tools/gamedata.py check knows which actions have one", out)
+        self.assertEqual(self.section(out, "INPUT-DIFF"), [], out)
+        self.assertNotIn(LISTED, out)
+        self.assertIn("The game holds exactly what MOZA.xml declares.", out)
+
+    def test_the_joystick_slot_emptied_beside_the_gamepad_input(self):
+        code, out, parsed = self.run_validator({DEC: [rb(CLEAR), rb("gp1_shoulderl", "all")]},
+                                               {DEC: [rb("gp1_shoulderl", "all")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+        self.assertEqual(self.section(out, EMPTIED),
+                         ["tractor_beam / tractor_beam_decrease_distance: joystick slot empty  "
+                          "MOZA=[clear (js1_), gp1_shoulderl all]  GAME=[gp1_shoulderl all]"], out)
+
+    def test_both_slots_emptied_the_action_listed_for_its_keyboard_slot(self):
+        code, out, parsed = self.run_validator({ROT: [rb(CLEAR), rb("gp1_ ")]}, {ROT: [rb("kb1_r")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+        self.assertEqual(self.section(out, EMPTIED),
+                         ["tractor_beam / tractor_beam_rotate: joystick and gamepad slots empty  "
+                          "MOZA=[clear (js1_), clear (gp1_)]  GAME=[nothing]"], out)
+
+    def test_an_emptied_slot_beside_a_clear_held_with_a_mode_is_listed_in_both(self):
+        code, out, parsed = self.run_validator({TB: [rb(CLEAR), rb("gp1_ ")]}, {TB: [rb(CLEAR, "delayed_press")]})
+        self.assertEqual((code, parsed["counts"]), (0, counts(OK=1)), out)
+        self.assertEqual(self.section(out, LISTED),
+                         ["tractor_beam / tractor_beam_increase_distance: GAME=[clear (js1_) delayed_press]"], out)
+        self.assertEqual(self.section(out, EMPTIED),
+                         ["tractor_beam / tractor_beam_increase_distance: gamepad slot empty  "
+                          "MOZA=[clear (js1_), clear (gp1_)]  GAME=[clear (js1_) delayed_press]"], out)
+
+    def test_an_emptied_slot_does_not_hide_a_difference_on_the_other_slot(self):
+        code, out, parsed = self.run_validator({RESET: [rb("js2_button57"), rb("gp1_ ")]}, {RESET: [rb("js2_button58")]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
+        self.assertEqual(self.section(out, "INPUT-DIFF"),
+                         ["tractor_beam / tractor_beam_reset_rotation: MOZA=[js2_button57, clear (gp1_)]  GAME=[js2_button58]"], out)
+        self.assertNotIn(EMPTIED, out)
+
+    def test_a_binding_held_as_an_empty_slot_is_still_input_diff(self):
+        # The rule is for clears only: a gamepad rebind the export does not hold was not taken.
+        code, out, parsed = self.run_validator({RESET: [rb("js2_button57"), rb("gp1_shoulderl+a")]},
+                                               {RESET: [rb("js2_button57")]})
+        self.assertEqual((code, parsed["counts"]), (1, counts(INPUT_DIFF=1)), out)
+        self.assertNotIn(EMPTIED, out)
+
+    def test_a_cleared_action_the_export_does_not_list_stays_not_in_export(self):
+        code, out, parsed = self.run_validator({ROT: [rb("gp1_ ")]}, {})
+        self.assertEqual((code, parsed["counts"]), (0, counts(NIE=1)), out)
+        self.assertEqual(self.section(out, "NOT-IN-EXPORT"), ["tractor_beam_rotate: MOZA=[tractor_beam] gamepad"], out)
+        self.assertNotIn(EMPTIED, out)
 
 
 if __name__ == "__main__":
