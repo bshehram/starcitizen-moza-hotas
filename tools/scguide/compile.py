@@ -23,7 +23,8 @@ Output, guide/data/app/<channel>/, each file a classic script `SCG.put("<name>",
   manifest.js        written LAST: schema, channel, build, generated, sections, kinds, per table its
                      files, count, chunks, columns, facets, sort, layout, build and date; the store's
                      `updated`; and the sha256 of every file it names
-  ../build-status.js {"ok": true}, or the first fault: the only file a refused build writes
+  ../build-status.js {"ok": true}, or the first fault: the only file a refused build writes (a ptu
+                     build keeps its own in app/ptu/, R-T1)
 
 Rules this module keeps:
   - A link a table declares must reach a record (R-C2): else the build fails naming the record, the
@@ -318,7 +319,8 @@ class Run:
         self.data = Path(args.data)
         self.channel = args.channel
         self.app = self.data / 'app' / self.channel
-        self.status = self.data / 'app' / 'build-status.js'
+        # R-T1: a ptu build writes only under app/ptu/, its status file included; live keeps app/build-status.js.
+        self.status = self.data / 'app' / 'build-status.js' if self.channel == 'live' else self.app / 'build-status.js'
         self.game = self.data / 'game' / self.channel
         self.ref = Path(args.ref) if args.ref else REF_DIR
         self.layers = self.data / 'ref'

@@ -424,6 +424,13 @@ class NoPlanBeforeTheCutover(unittest.TestCase):
         self.assertIsNone(run.plan_out)
         self.assertIsNone(C.Run(C.parse_args(['check'])).plan_out)
 
+    def test_ptu_status_stays_in_its_channel(self):
+        """R-T1: a ptu build's build-status.js is under app/ptu/; live's stays at app/build-status.js."""
+        live = C.Run(C.parse_args(['build', '--data', 'd']))
+        ptu = C.Run(C.parse_args(['build', '--data', 'd', '--channel', 'ptu']))
+        self.assertEqual(live.status, Path('d') / 'app' / 'build-status.js')
+        self.assertEqual(ptu.status, Path('d') / 'app' / 'ptu' / 'build-status.js')
+
     def test_plan_out_names_one(self):
         self.assertEqual(C.Run(C.parse_args(['build', '--plan-out', 'x.json'])).plan_out, Path('x.json'))
         self.assertIsNone(C.Run(C.parse_args(['build', '--plan-out', 'x.json', '--no-plan'])).plan_out)
