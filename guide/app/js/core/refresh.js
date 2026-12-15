@@ -6,8 +6,10 @@
    manifest.user.updated changed; the search index when its parts changed; then the shown section's show()
    runs again with its kept state. A status.route whose `written` is newer than the last one handled is
    navigated to once (the window tool sends a route to an open window that way). ../data/app/ptu/manifest.js
-   is tried at the start and at each refresh; no file there is not a fault. SCG.refreshEvery(ms) is the
-   tests' seam for the timer. */
+   is tried at the start and at each refresh; no file there is not a fault. Each refresh that reads a good
+   manifest ends the whole window's fault and settles the per-file ones (scg.js's contract, "What cannot be
+   read"): a file cleared shows again, user.js and the search index read again when theirs was one.
+   SCG.refreshEvery(ms) is the tests' seam for the timer. */
 (function () {
   "use strict";
   var SCG = window.SCG;
@@ -28,6 +30,7 @@
     opts = opts || {};
     if (running) return running;
     var ch = SCG.channel, oldM = SCG.manifest, oldUser = oldM && oldM.user ? oldM.user.updated : null;
+    var dropped = [], changed = false;
     var gotStatus = quiet(SCG.loadFixed("status.js", ch));
     var gotBuild = quiet(SCG.loadFixed("build-status.js", ch));
     var gotPtu = ch === "ptu" ? Promise.resolve(true) : quiet(SCG.loadFixed("manifest.js", "ptu"));
@@ -38,33 +41,44 @@
       SCG.channels = ["live"].concat(v[2] ? ["ptu"] : []);
       var res = v[3];
       if (res.err) {
-        if (res.err.why === "unreadable") SCG.cannotRead("manifest.js");
+        if (res.err.why === "unreadable") SCG.cannotReadAll("manifest.js");
         else if (!oldM) {
-          if (SCG.status && SCG.status.manifest === "read" && ch === "live") SCG.cannotRead("manifest.js");
+          if (SCG.status && SCG.status.manifest === "read" && ch === "live") SCG.cannotReadAll("manifest.js");
           else SCG.frame.setPhase("firstrun");
         }
         SCG.frame.update();
         return false;
       }
       var m = res.m, bad = SCG.checkManifest(m);
-      if (bad) { SCG.manifest = m; SCG.cannotRead(bad); return false; }
-      var dropped = oldM ? SCG._drop(oldM, m, ch) : [];
-      var changed = !oldM || opts.channel || dropped.length > 0 || JSON.stringify(oldM) !== JSON.stringify(m);
+      if (bad) { SCG.manifest = m; SCG.cannotReadAll(bad); return false; }
+      /* A good manifest ends the whole window's fault (scg.js's contract, kind 1): nothing needs reloading. */
+      var wasFault = SCG.fault !== null;
+      SCG.fault = null;
+      dropped = oldM ? SCG._drop(oldM, m, ch) : [];
+      changed = wasFault || !oldM || opts.channel || dropped.length > 0 || JSON.stringify(oldM) !== JSON.stringify(m);
       SCG.manifest = m;
+      /* Every per-file fault is settled against this manifest first (kind 2): cleared ones show again. */
+      return SCG._retryFaults(m).then(function (cleared) { return after(m, cleared); });
+    }).then(function (r) { running = null; return r; }, function (e) { running = null; throw e; });
+    return running;
+
+    function after(m, cleared) {
+      if (cleared.length) changed = true;
       if (changed) SCG._manifestRead(m);      /* SCG.onManifest: before the router's first handle() */
       var newUser = m.user ? m.user.updated : null;
       var userP = Promise.resolve();
       if (ch === "ptu") SCG._setUser(null);
-      else if (!oldM || opts.channel || newUser !== oldUser || dropped.indexOf("user.js") >= 0) {
+      else if (!oldM || opts.channel || newUser !== oldUser || dropped.indexOf("user.js") >= 0 || cleared.indexOf("user.js") >= 0) {
         changed = true;
         if (m.user && m.files && Object.prototype.hasOwnProperty.call(m.files, "user.js")) {
-          userP = SCG.load("user.js").then(function (u) { SCG._setUser(u); }, function () { /* the loader set the fault */ });
+          userP = SCG.load("user.js", "You").then(function (u) { SCG._setUser(u); }, function () { /* the loader set the fault */ });
         } else if (!m.user && (!SCG.buildStatus || SCG.buildStatus.ok !== false)) {
           SCG._setUser(null);
         }
       }
       var searchP = Promise.resolve();
-      if (oldM && !opts.channel && searchChanged(oldM, m)) searchP = SCG.search.load();
+      var searchCleared = cleared.some(function (f) { return searchFiles(m).indexOf(f) >= 0; });
+      if ((oldM && !opts.channel && searchChanged(oldM, m)) || searchCleared) searchP = SCG.search.load();
       if (opts.channel && SCG.search.loaded()) searchP = SCG.search.load();
       return Promise.all([userP, searchP]).then(function () {
         SCG.frame.setPhase("ready");
@@ -81,8 +95,7 @@
         else if (!started && booted) begin();
         return changed;
       });
-    }).then(function (r) { running = null; return r; }, function (e) { running = null; throw e; });
-    return running;
+    }
   }
 
   function tick() { if (document.visibilityState === "visible") refresh(); }

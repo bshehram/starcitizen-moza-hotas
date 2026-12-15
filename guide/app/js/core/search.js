@@ -13,7 +13,7 @@
   var SCG = window.SCG;
   var STORE_KINDS = {entry: "Journal", plan: "Plan", objective: "Objective", note: "Note"};
   var MANY = 200, PER_GROUP = 50, SNIP = 60;
-  var idx = null, lname = null, lwords = null, addrs = null;
+  var idx = null, lname = null, lwords = null, addrs = null, failed = false;
   var waiters = [];
   var panel = null, panelBody = null, panelHead = null, hitEls = [], selHit = -1, lastQ = "";
   var section = null;
@@ -42,8 +42,9 @@
         if (!p) return;
         ["kind", "id", "name", "words"].forEach(function (k) { if (Array.isArray(p[k])) all[k] = all[k].concat(p[k]); });
       });
+      failed = false;
       setIndex(all);
-    }, function () { /* the loader set the fault */ });
+    }, function () { failed = true; /* the loader noted the fault: the Search section shows its box (F3) */ });
   }
 
   SCG.nameOf = function (address) {
@@ -206,7 +207,8 @@
     panelHead.appendChild(D.el("span", "cap", "Results for “" + q + "”"));
     panelHead.appendChild(D.el("span", "aside", idx ? (hits.length > MANY ? hits.length.toLocaleString("en-US") + " results · " : "") + counts(hits) : "the names are loading"));
     if (!hits.length) {
-      panelBody.appendChild(D.el("p", "empty1", idx ? "Nothing found. Names are matched from their start and inside; check the spelling, or try a shorter part." : "The names are still loading."));
+      panelBody.appendChild(D.el("p", "empty1", idx ? "Nothing found. Names are matched from their start and inside; check the spelling, or try a shorter part."
+                                                  : failed ? "The names cannot be read: the band says which file." : "The names are still loading."));
     }
     hitEls = drawGroups(panelBody, q, hits);
     if (hitEls.length) select(0);
@@ -322,7 +324,7 @@
   });
 
   SCG.search = {load: load, run: run, setIndex: setIndex, wire: wire, focus: focusBox, show: showPanel,
-                close: closePanel, loaded: function () { return !!idx; }};
+                close: closePanel, loaded: function () { return !!idx; }, failed: function () { return failed && !idx; }};
   /* For the not-here box: names holding a word, up to n. */
   SCG.searchNames = function (word, n) {
     if (!idx) return [];

@@ -13,6 +13,15 @@
   "use strict";
   var SCG = window.SCG;
   var MAX = 150, OVERSCAN = 10;
+  /* One window resize listener for every list (F4 of review T898: one per list, never removed, grew with each
+     reshow). A list joins when it draws while in the document and leaves when a resize finds it out of it. */
+  var live = [];
+  function onResize() {
+    live = live.filter(function (l) { return l.el.isConnected; });
+    live.slice().forEach(function (l) { l.redrawAll(); });
+  }
+  window.addEventListener("resize", onResize);
+  function join(l) { if (live.indexOf(l) < 0 && l.el.isConnected) live.push(l); }
 
   function cssPx(name) {
     var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
@@ -33,6 +42,7 @@
 
   SCG.list = function (o) {
     var D = SCG.dom;
+    live = live.filter(function (l) { return l.el.isConnected; });     // lists gone since the last one made
     o = o || {};
     var rows = o.rows || [], sel = -1, drawn = {};
     var inner = D.el("div", "rows__in");
@@ -49,6 +59,7 @@
     }
 
     function draw() {
+      join(me);
       var h = rh();
       inner.style.height = (rows.length * h) + "px";
       var view = rowsEl.clientHeight || window.innerHeight;
@@ -95,8 +106,8 @@
       draw();
     }
 
+    var me = {el: el, redrawAll: redrawAll};
     rowsEl.addEventListener("scroll", draw, {passive: true});
-    window.addEventListener("resize", redrawAll);
     rowsEl.addEventListener("keydown", function (ev) {
       if (!rows.length) return;
       if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
@@ -135,4 +146,5 @@
     return api;
   };
   SCG.list.MAX = MAX;
+  SCG.list._live = function () { return live.length; };
 })();

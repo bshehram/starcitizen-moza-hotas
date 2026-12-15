@@ -5,10 +5,27 @@
    - SCG.put(name, value): takes the value for the script that is running (document.currentScript); the file
      x.y.js must put the name x.y. A put with no load waiting, or under another name, is dropped and the file
      counts as unreadable.
-   - SCG.load(file) -> Promise<value>: file is one of the three fixed files ("status.js", "build-status.js",
+   - SCG.load(file, owner) -> Promise<value>: file is one of the three fixed files ("status.js", "build-status.js",
      "manifest.js") or a key of the current manifest's files that matches ^[a-z0-9_]+(\.[a-z0-9_-]+)*\.js$;
-     anything else rejects without a request. One request per file per manifest hash; a value is kept until its
-     hash changes. A load that fails for a file the manifest names puts the app in "cannot read the data files".
+     anything else rejects ({file, why: "refused"}) without a request. One request per file per manifest hash; a
+     value is kept until its hash changes. owner (optional) is the section route or group ("You") the file serves.
+   - WHAT CANNOT BE READ (the lead's ruling on review T898, F1 and F2). Two kinds of fault:
+     1. The whole window ("Cannot read the data files", SCG.fault): only when the manifest itself cannot be read
+        (it loads but puts nothing or another name, one of its file names is not a plain data file name, or it
+        is missing while status.js says the window tool read it). Cleared at the next refresh that reads a
+        good manifest; the app then starts or shows its route again. status.js and build-status.js are read
+        quietly: no file there is no fault.
+     2. One file the manifest names that does not load (missing or refused: a script's error event cannot tell
+        the two apart), or a name the manifest gives (a table's rows, a part of search.files) that the loader
+        refuses: SCG.faults[file] = {owners, why, hash}. Only its owners fault: the sections of the table whose
+        file it is (its rows, or a name "<table>.<part>.js"), Search for a part of search.files, Changes for
+        changes.js and manifest.changes.files, else the owner the load named, else the section shown. An owner's
+        section shows the "cannot read" box (data-state "cannotfile") in place of its view; the band says which
+        file; every other section works. SCG.faultOf(route, group) -> the file or null.
+     At each refresh that reads a manifest (R-A8), a fault whose file the manifest no longer names is cleared, a
+     refused name it still gives stays, and every other faulted file is requested again (a new hash or the same)
+     and cleared once it loads; the shown section is then shown again, so the user never reloads by hand. A
+     table the manifest does not list at all, or lists as missing, is plan 4.13's "table missing" band and box.
    - SCG.channels: the channels whose manifest loaded (../data/app/ptu/manifest.js is tried at the start and at
      each refresh; no file there is not a fault). In ptu the build line carries the chip "PTU" and <html> has
      data-channel="ptu"; the band's words and the switch itself are S4's.
@@ -20,7 +37,7 @@
    - SCG.go(route), SCG.href(address) -> "#/go/kind:id", SCG.route (parsed: section, record address, query).
    - SCG.nameOf(address) -> name or null from the search index (the store's refs and about are bare
      addresses), and SCG.whenNames(fn), called once the index is loaded, so a view can draw names it lacked.
-   - SCG.dom: el(tag, cls, ...children), text(s), tokens(cellOrText) -> DocumentFragment (strings, b, m, l,
+   - SCG.dom: el(tag, cls, ...children) (tag one of SCG.dom.TAGS, else it throws; since T900), text(s), tokens(cellOrText) -> DocumentFragment (strings, b, m, l,
      band, and null as "?"), mark(known or [kind, detail]), link(address, name), chip(word), unknown(),
      day(iso), num(n), img(name, alt).
    - SCG.pane({cap, aside, flush}) -> {el, body}: the only way a pane is made (it adds the PTU line in ptu).
@@ -33,7 +50,9 @@
      stays its own: the other fns still run.
 
    Also here: SCG.FOCUS_SEARCH_ON_RETURN (the user's answer of Dec 15, 2026: the search box takes the focus
-   when the window comes back to the front), SCG.fault (the file the app cannot read, or null). */
+   when the window comes back to the front), SCG.fault (the whole window's fault: the file, or null),
+   SCG.faults (the per-file faults), SCG.cannotRead(file, owner) (a per-file fault) and SCG.cannotReadAll(file)
+   (the whole window's). */
 (function () {
   "use strict";
   var SCG = window.SCG = {
@@ -44,8 +63,11 @@
     status: null,
     buildStatus: null,
     fault: null,
+    faults: {},
     route: null
   };
+  var faults = SCG.faults;     // file -> {owners: [route or group], why, hash}
+  function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   var DATA_FILE = /^[a-z0-9_]+(\.[a-z0-9_-]+)*\.js$/;
   var waiting = [];            // [{script, name, got, value, bad}]
   var cache = {};              // channel + "/" + file -> {hash, promise}
@@ -99,23 +121,55 @@
     return request(p, nameOfFile(file), file);
   };
 
-  SCG.load = function (file) {
+  /* The sections a file belongs to by the manifest: a table's (its rows name, or "<table>.<part>.js"), Search
+     (a part of search.files), Changes (changes.js, changes.files). Empty for any other file. */
+  function ownersOf(file, m) {
+    var out = [];
+    function add(s) { if (typeof s === "string" && s && out.indexOf(s) < 0) out.push(s); }
+    if (!m || typeof m !== "object") return out;
+    if (m.tables && typeof m.tables === "object") {
+      Object.keys(m.tables).forEach(function (t) {
+        var tb = m.tables[t];
+        if (!tb || (tb.rows !== file && file.indexOf(t + ".") !== 0)) return;
+        (Array.isArray(tb.kinds) ? tb.kinds : []).forEach(function (k) { if (m.kinds && hasOwn(m.kinds, k)) add(m.kinds[k]); });
+      });
+    }
+    if (m.search && Array.isArray(m.search.files) && m.search.files.indexOf(file) >= 0) add("search");
+    if (file === "changes.js" || (m.changes && Array.isArray(m.changes.files) && m.changes.files.indexOf(file) >= 0)) add("changes");
+    return out;
+  }
+  SCG._ownersOf = ownersOf;
+
+  SCG.load = function (file, owner) {
     if (file === "status.js" || file === "build-status.js" || file === "manifest.js") return SCG.loadFixed(file);
     var m = SCG.manifest;
     if (typeof file !== "string" || !DATA_FILE.test(file) || !m || !m.files ||
         !Object.prototype.hasOwnProperty.call(m.files, file)) {
+      /* F3 (review T898): a name the manifest gives that is refused faults its section; any other refused
+         name (a view's slip, the console) only rejects. */
+      if (owner || ownersOf(String(file), m).length) cannotRead(String(file), owner, "refused", undefined);
       return Promise.reject({file: String(file), why: "refused"});
     }
-    var key = SCG.channel + "/" + file, hash = m.files[file], c = cache[key];
+    return loadNamed(file, owner, false);
+  };
+
+  /* A file the manifest names. A faulted file is not asked for again under the same hash (only the refresh's
+     retry asks), so a section shown again does not re-request a file that failed; the new owner is noted. */
+  function loadNamed(file, owner, retry) {
+    var m = SCG.manifest, key = SCG.channel + "/" + file, hash = m.files[file], c = cache[key];
+    if (!retry && hasOwn(faults, file) && faults[file].hash === hash) {
+      cannotRead(file, owner, faults[file].why, hash);
+      return Promise.reject({file: file, why: faults[file].why});
+    }
     if (c && c.hash === hash) return c.promise;
     var pr = request("../data/app/" + SCG.channel + "/" + file, nameOfFile(file), file);
     cache[key] = {hash: hash, promise: pr};
     pr.catch(function (e) {
       if (cache[key] && cache[key].promise === pr) delete cache[key];
-      SCG.cannotRead(e && e.file ? e.file : file);
+      cannotRead(file, owner, e && e.why ? e.why : "not read", hash);
     });
     return pr;
-  };
+  }
 
   /* Drop every kept value whose hash differs in the new manifest (the refresh); returns the dropped names. */
   SCG._drop = function (oldM, newM, channel) {
@@ -127,7 +181,10 @@
     });
     return gone;
   };
-  SCG._dropAll = function () { cache = {}; };
+  SCG._dropAll = function () {                    // a channel switch: the other channel's files and faults
+    cache = {};
+    Object.keys(faults).forEach(function (f) { delete faults[f]; });
+  };
 
   /* Every key of manifest.files must be a plain data file name, or nothing is read. */
   SCG.checkManifest = function (m) {
@@ -136,9 +193,45 @@
     return bad.length ? bad[0] : null;
   };
 
-  SCG.cannotRead = function (file) {
+  /* A per-file fault (kind 2 of the contract). Owners: the manifest's, the load's, else the section shown. */
+  function cannotRead(file, owner, why, hash) {
+    var f = hasOwn(faults, file) ? faults[file] : (faults[file] = {owners: [], why: why || "not read", hash: hash});
+    f.why = why || f.why;
+    f.hash = hash;
+    var owners = ownersOf(file, SCG.manifest);
+    if (owner) owners.push(String(owner));
+    if (!owners.length && !f.owners.length && SCG.shownSection && SCG.shownSection()) owners.push(SCG.shownSection());
+    owners.forEach(function (o) { if (f.owners.indexOf(o) < 0) f.owners.push(o); });
+    if (SCG.frame) SCG.frame.update();
+  }
+  SCG.cannotRead = function (file, owner) {
+    var m = SCG.manifest, f = String(file);
+    cannotRead(f, owner, "not read", m && m.files && hasOwn(m.files, f) ? m.files[f] : undefined);
+  };
+  /* The whole window's fault (kind 1): the manifest cannot be read. */
+  SCG.cannotReadAll = function (file) {
     if (!SCG.fault) SCG.fault = String(file);
     if (SCG.frame) SCG.frame.update();
+  };
+  /* The file a section cannot read (its route or its group among a fault's owners), or null. */
+  SCG.faultOf = function (route, group) {
+    var files = Object.keys(faults);
+    for (var i = 0; i < files.length; i++) {
+      var o = faults[files[i]].owners;
+      if (o.indexOf(route) >= 0 || (group && o.indexOf(group) >= 0)) return files[i];
+    }
+    return null;
+  };
+
+  /* At a refresh that read the manifest m (R-A8): resolves with the files whose fault was cleared. */
+  SCG._retryFaults = function (m) {
+    return Promise.all(Object.keys(faults).map(function (file) {
+      var named = !!(m && m.files && hasOwn(m.files, file));
+      if (!named && !ownersOf(file, m).length) { delete faults[file]; return file; }
+      if (!named || !DATA_FILE.test(file)) return null;            // a refused name the manifest still gives
+      return loadNamed(file, null, true).then(function () { delete faults[file]; return file; },
+                                              function () { return null; });
+    })).then(function (l) { return l.filter(function (f) { return f !== null; }); });
   };
 
   SCG.user = function () { return SCG.channel === "ptu" ? null : userValue; };

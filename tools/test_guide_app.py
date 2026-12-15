@@ -23,8 +23,47 @@ SCRIPTS = ["js/core/scg.js", "js/core/dom.js", "js/core/store.js", "js/core/rout
            "js/app/ptu.js", "js/core/start.js"]
 FORBIDDEN = ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "DOMParser",
              "createContextualFragment", "srcdoc", "fetch(", "XMLHttpRequest", "WebSocket", "EventSource",
-             "sendBeacon", "import(", "Worker(", "@font-face", "@import"]
+             "sendBeacon", "import(", "Worker(", "@font-face", "@import", "setHTMLUnsafe", "parseHTMLUnsafe", "setHTML"]
 PAYLOADS = ["<img src=x onerror=window.__x=1>", "<script>window.__x=1</script>"]
+# What a page shows after a payload (R-A6): no code ran, no picture but the store's, no on... attribute, no script
+# but the 22, and whether a payload's text is on the page. Taken from review T898's probe p1.
+SAFE_JS = """(function(){var imgs=[].filter.call(document.images,function(i){var s=i.getAttribute('src')||'';
+  return !/^\\.\\.\\/data\\/user\\/img\\//.test(s);}).length;
+  return {x: window.__x===undefined?null:window.__x, badimgs: imgs,
+          onattrs: document.querySelectorAll('[onerror],[onload],[onclick]').length,
+          bodyscripts: document.querySelectorAll('body script').length,
+          shows: document.body.textContent.indexOf('<img src=x')>=0};})()"""
+
+
+def walk(v, fn):
+    if isinstance(v, dict):
+        return {k: walk(x, fn) for k, x in v.items()}
+    if isinstance(v, list):
+        return [walk(x, fn) for x in v]
+    return fn(v) if isinstance(v, str) else v
+
+
+def prose(s):
+    """A payload before every string that reads as words (a space, over 8 characters): never an id or a key."""
+    return (PAYLOADS[0] + " " + PAYLOADS[1] + " " + s) if (" " in s and len(s) > 8) else s
+
+
+def every_route(tree):
+    """Every route form of the fixture: each section, a record of every table, Search in each section, #/go/,
+    a rename, not here."""
+    m = G.read_file(G.data_dir(tree) / "manifest.js")
+    out = ["#/" + s["route"] for s in m["sections"]]
+    for name, tb in m["tables"].items():
+        if tb.get("missing") or not tb.get("rows"):
+            continue
+        rows = G.read_file(G.data_dir(tree) / tb["rows"])["rows"]
+        sec = m["kinds"].get(rows[0][0]) if rows else None
+        if sec:
+            out.append("#/%s/%s:%s" % (sec, rows[0][0], rows[0][1]))
+            out.append("#/go/%s:%s" % (rows[0][0], rows[0][1]))
+    out += ["#/search?q=a&in=" + s["route"] for s in m["sections"]]
+    out += ["#/search?q=e", "#/search?q=a&in=own", "#/go/ship:none", "#/zzz", "#/ships/ship:none"]
+    return out
 
 
 def app_files():
@@ -68,6 +107,14 @@ class Static(unittest.TestCase):
         bad = "x.innerHTML = name; fetch('https:" + "//h/x.js')"
         self.assertTrue(any(w in bad for w in FORBIDDEN))
         self.assertIsNotNone(re.search(r"https?:", bad))
+        for w in ("x.setHTMLUnsafe(s)", "Document.parseHTMLUnsafe(s)", "x.setHTML(s)"):     # review T898, M1
+            self.assertTrue(any(f in w for f in FORBIDDEN), w)
+
+    def test_core_sets_classes_only_through_dom_js(self):
+        """Review T898's suggestion: no `className =` in the frame's own files (dom.attr(node, "class", ...))."""
+        for p in sorted((APP / "js" / "core").glob("*.js")):
+            if p.name != "dom.js":
+                self.assertIsNone(re.search(r"\.className\s*=[^=]", strip_comments(p.read_text(encoding="utf-8"))), p)
 
 
 def browser_skip():
@@ -170,8 +217,14 @@ class Safety(Base):
             G.put_file(tmp, "search.00.js", v, name="manifest")
             b = G.Browser(page, self.size)
             try:
-                b.wait("SCG.fault !== null", 10)
-                self.assertEqual(b.eval("SCG.fault"), "search.00.js")
+                b.wait("SCG.faultOf('search') !== null", 10)
+                self.assertEqual(b.eval("SCG.faultOf('search')"), "search.00.js")
+                self.assertIsNone(b.eval("SCG.fault"))                       # only the Search section (T900)
+                self.assertEqual(b.eval("SCG.shownSection()"), "now")
+                self.assertIsNone(b.eval("(function(){var s=document.querySelector('main.state');return s.hidden?null:s.getAttribute('data-state');})()"))
+                b.eval("SCG.go('#/search?q=a')")
+                b.settle(0.3)
+                self.assertEqual(b.eval("document.querySelector('main.state').getAttribute('data-state')"), "cannotfile")
                 self.assertIn("search.00.js", b.eval("document.querySelector('main.state').textContent"))
             finally:
                 b.close()
@@ -192,15 +245,103 @@ class Safety(Base):
         self.assertEqual(b.eval("SCG.dom.img('img/ok.png','alt').tagName"), "IMG")
 
     def test_ra7_every_request_is_a_local_file_under_the_tree(self):
+        """Every route form (every_route) and up to 150 of the in-app links they show (review T898, F5)."""
         b = self.browser("#/now")
+        b.wait("SCG.search.loaded()")
         root = self.tmp.resolve().as_uri()
-        for r in ["#/now", "#/plans", "#/ships", "#/ship-items", "#/search?q=a", "#/search", "#/go/ship:none", "#/zzz",
-                  "#/about", "#/changes"]:
+        links = []
+        for r in every_route(self.tmp):
             self.go(r, 0.3)
+            links += b.eval("[].map.call(document.querySelectorAll('main:not([hidden]) a[href^=\"#/\"], .nav a'),"
+                            "function(a){return a.getAttribute('href');})")
+        for r in sorted(set(links))[:150]:
+            self.go(r, 0.1)
         b.settle(0.5)
         reqs = b.requests()
+        self.assertGreater(len(set(links)), 20)
         self.assertTrue(reqs)
         self.assertEqual([u for u in reqs if not u.startswith(root)], [])
+
+    def test_ra6_payloads_in_every_data_file_on_every_route(self):
+        """R-A6 over every data file the fixture writes (review T898, F5): a payload before every string that reads
+        as words in every file under guide/data/app/live, the labels of the manifest, status.js and build-status.js;
+        then every route, each with the search panel open."""
+        tmp = Path(tempfile.mkdtemp(prefix="scg-r6-"))
+        try:
+            page = G.fixture_tree(tmp, changes=True)
+            d = G.data_dir(tmp)
+            names = sorted(p.name for p in d.iterdir() if p.name != "manifest.js")
+            for f in names:
+                G.mutate(tmp, f, lambda v: walk(v, prose))
+
+            def man(m):
+                for s in m["sections"]:
+                    s["label"] = PAYLOADS[0] + s["label"]
+                for tn, tb in m["tables"].items():
+                    tb["label"] = PAYLOADS[1] + tb.get("label", tn)
+                m["tables"]["ores"]["build"]["version"] = "0.0.0.5" + PAYLOADS[0]
+                m["user"]["updated"] = PAYLOADS[0]
+                m["changes"]["to"]["build"] = PAYLOADS[0]
+            G.mutate(tmp, "manifest.js", man)
+            G.write_status(tmp, version="99.0.0.0" + PAYLOADS[0])
+            G.mutate(tmp, "build-status.js", lambda v: {"ok": False, "faults": 1, "fault": PAYLOADS[1]})
+            part = G.read_file(d / "search.00.js")
+            part["name"][0], part["name"][1] = PAYLOADS
+            G.put_file(tmp, "search.00.js", part)
+            b = G.Browser(page, G.SIZES["L"], "#/now")
+            try:
+                b.wait("SCG.search.loaded()")
+                seen, shown = {}, 0
+                for r in every_route(tmp) + ["#/search?q=img", "#/search?q=script", "#/zzz%3Cimg%20src=x%3E"]:
+                    b.eval("SCG.go(%s)" % json.dumps(r))
+                    b.settle(0.3)
+                    b.eval("SCG.search.show('img')")
+                    s = b.eval(SAFE_JS)
+                    b.eval("SCG.search.close()")
+                    shown += 1 if s.pop("shows") else 0
+                    seen[r] = s
+                self.assertEqual({r: s for r, s in seen.items()
+                                  if s != {"x": None, "badimgs": 0, "onattrs": 0, "bodyscripts": len(SCRIPTS)}}, {})
+                self.assertGreater(len(seen), 40)
+                self.assertEqual(shown, len(seen))                           # a payload's text shows on every route
+                self.assertEqual(len(names), len(list(d.iterdir())) - 1)
+            finally:
+                b.close()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_dom_refuses_attributes_tags_and_script_paths(self):
+        """dom.attr's allowed names (review T898, M1b), dom.el's allowed tags (its suggestion), dom.script's path
+        check (M2b) and SCG.load's own name check (M2a), each alone: no request goes out."""
+        b = self.browser("#/now")
+        b.clear_events()
+        out = b.eval("""(function(){
+          function throws(fn){ try { fn(); return false; } catch (e) { return true; } }
+          var D = SCG.dom, r = {attr: {}, tag: {}, script: {}};
+          ['onclick','onerror','style','srcdoc','formaction','xlink:href','src'].forEach(function(n){
+            r.attr[n] = throws(function(){ D.el('span', (function(){var o={}; o[n]='window.__x=1'; return o;})()); }) &&
+                        throws(function(){ D.attr(D.el('span'), n, 'x'); }); });
+          r.attr.href = throws(function(){ D.el('a', {href: 'javascript:window.__x=1'}); });
+          r.attr.ok = !throws(function(){ D.el('span', {title: 't', 'data-x': '1', 'aria-label': 'l'}); });
+          ['script','iframe','object','embed','link','style','meta','base','img','form','svg','template','frame']
+            .forEach(function(t){ r.tag[t] = throws(function(){ D.el(t); }); });
+          r.tag.ok = !throws(function(){ D.el('span'); D.el('table'); D.el('dl'); });
+          ['../../x.js','../data/app/live/../../x.js','http:'+'//h/x.js','../data/x.js','../data/app/live/X.js',
+           '../data/user/img/a.js','../data/app/other/a.js'].forEach(function(p){ r.script[p] = throws(function(){ D.script(p, 'x'); }); });
+          r.script.ok = D.script('../data/app/live/user.js', 'user').tagName;
+          window.__refused = null;
+          SCG.load('zz_not_named.js').then(function(){ window.__refused = 'loaded'; }, function(e){ window.__refused = e.why; });
+          return r; })()""")
+        b.settle(0.4)
+        self.assertEqual(out["attr"], dict({n: True for n in ["onclick", "onerror", "style", "srcdoc", "formaction",
+                                                               "xlink:href", "src", "href"]}, ok=True))
+        self.assertTrue(all(out["tag"].values()), out["tag"])
+        self.assertEqual(out["script"].pop("ok"), "SCRIPT")
+        self.assertTrue(all(out["script"].values()), out["script"])
+        self.assertEqual(b.eval("window.__refused"), "refused")
+        self.assertEqual([u for u in b.requests() if "zz_not_named" in u or "x.js" in u], [])
+        self.assertIsNone(b.eval("SCG.faultOf('now')"))              # a name the manifest does not give faults nothing
+        self.assertIsNone(b.eval("window.__x === undefined ? null : window.__x"))
 
 
 class Frame(Base):
@@ -548,15 +689,145 @@ class States(unittest.TestCase):
         self.assertIn("guide/data/app/live/manifest.js", b[1])
         self.assertIn("guide/data/app/live/manifest.js", self.text())
         self.measures("cannotread")
+        shutil.copy(G.data_dir(self.pristine) / "manifest.js", G.data_dir(t) / "manifest.js")   # R-A8: back
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.settle(0.4)
+        self.assertIsNone(self.b.eval("SCG.fault"))
+        self.works("now")
+        self.assertIsNone(self.band())
+
+    def faulted(self):
+        return self.b.eval("(function(){var o={};Object.keys(SCG.faults).forEach(function(f){o[f]=SCG.faults[f].owners;});return o;})()")
 
     def test_cannot_read_a_file_the_manifest_names(self):
+        """The lead's ruling on review T898 F1/F2: user.js missing faults the You sections only, its box shows there,
+        the Knowledge sections work, and the file read again at a refresh (the same hash) clears it."""
         t = self.tree()
+        keep = (G.data_dir(t) / "user.js").read_bytes()
         (G.data_dir(t) / "user.js").unlink()
         self.open(t)
-        self.assertEqual(self.b.eval("SCG.fault"), "user.js")
-        self.assertEqual(self.state(), "cannotread")
+        self.assertIsNone(self.b.eval("SCG.fault"))
+        self.assertEqual(self.faulted(), {"user.js": ["You"]})
+        self.assertEqual(self.state(), "cannotfile")
+        self.assertEqual(self.b.eval("document.querySelector('main.state').getAttribute('data-file')"), "user.js")
+        self.assertIn("guide/data/app/live/user.js", self.text())
         self.assertEqual(self.band()[0], "cannot")
         self.assertIn("guide/data/app/live/user.js", self.band()[1])
+        self.assertIn("Your record cannot be shown until it can; every other section works.", self.band()[1])
+        self.assertTrue(self.b.eval("!!document.querySelector('.nav__a.is-on[data-route=\"now\"]')"))
+        self.measures("cannotfile")
+        for r in ("#/ships", "#/search?q=a", "#/about"):
+            self.b.eval("SCG.go(%s)" % json.dumps(r))
+            self.b.settle(0.3)
+            self.works(r[2:].split("?")[0])
+        self.b.eval("SCG.go('#/plans')")
+        self.b.settle(0.3)
+        self.assertEqual(self.state(), "cannotfile")
+        (G.data_dir(t) / "user.js").write_bytes(keep)                    # back, the same hash
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.settle(0.4)
+        self.assertEqual(self.faulted(), {})
+        self.works("plans")
+        self.assertIsNotNone(self.b.eval("SCG.user()"))
+        self.assertIsNone(self.band())
+
+    def test_a_named_file_not_yet_written_faults_its_section_and_recovers(self):
+        """Review T898 probe p5 a/b: the manifest names a rows file not on disk yet; the record route shows Ships'
+        box (the rest works); once the file is written with its hash, the next refresh shows the record. Then a
+        manifest that no longer names a faulted file clears it."""
+        t = self.tree()
+        d = G.data_dir(t)
+        self.open(t)
+        self.b.eval("SCG.refreshEvery(600000)")
+
+        def man(m):
+            m["tables"]["ships"]["rows"] = "ships2.rows.js"
+            m["files"]["ships2.rows.js"] = "sha256:00"
+        G.mutate(t, "manifest.js", man)
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.eval("SCG.go('#/ships/ship:exmp_hauler')")
+        self.b.settle(0.6)
+        self.assertIsNone(self.b.eval("SCG.fault"))
+        self.assertEqual(self.faulted(), {"ships2.rows.js": ["ships"]})
+        self.assertEqual(self.b.eval("location.hash"), "#/ships/ship:exmp_hauler")
+        self.assertEqual(self.b.eval("SCG.shownSection()"), "ships")
+        self.assertEqual(self.state(), "cannotfile")
+        self.assertIn("guide/data/app/live/ships2.rows.js", self.text())
+        self.assertTrue(self.b.eval("!!document.querySelector('.nav__a.is-on[data-route=\"ships\"]')"))
+        self.assertEqual(self.b.eval("[].filter.call(document.querySelectorAll('main.main'),function(h){return !h.hidden;}).length"), 0)
+        self.b.eval("SCG.go('#/now')")
+        self.b.settle(0.3)
+        self.works("now")
+        self.b.eval("SCG.go('#/ships/ship:exmp_hauler')")
+        self.b.settle(0.3)
+        self.assertEqual(self.state(), "cannotfile")
+        self.b.clear_events()
+        v = G.read_file(d / "ships.rows.js")
+        G.put_file(t, "ships2.rows.js", v)                              # written, its hash in the manifest
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.settle(0.5)
+        self.assertEqual(self.faulted(), {})
+        self.works("ships")
+        self.assertEqual(self.b.eval("location.hash"), "#/ships/ship:exmp_hauler")
+        self.assertEqual(len([u for u in self.b.requests() if u.endswith("/ships2.rows.js")]), 1)
+        self.assertIsNone(self.band())
+        # a fault whose file the next manifest no longer names is cleared, with no request for it
+        G.mutate(t, "manifest.js", lambda m: (m["tables"]["ships"].update(rows="ships3.rows.js"),
+                                              m["files"].__setitem__("ships3.rows.js", "sha256:00")) and None)
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.eval("SCG.go('#/ships')")
+        self.b.settle(0.4)
+        self.assertEqual(self.faulted(), {"ships3.rows.js": ["ships"]})
+        self.assertEqual(self.state(), "cannotfile")
+        self.b.clear_events()
+        G.mutate(t, "manifest.js", lambda m: (m["tables"]["ships"].update(rows="ships.rows.js"),
+                                              m["files"].pop("ships3.rows.js")) and None)
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.settle(0.4)
+        self.assertEqual(self.faulted(), {})
+        self.works("ships")
+        self.assertEqual([u for u in self.b.requests() if "ships3" in u], [])
+
+    def test_a_refused_name_faults_its_section(self):
+        """Review T898 F3 (probe p8): a table's rows and a part of search.files that are no key of manifest.files are
+        refused with no request, and fault the Ships and Search sections (their boxes), not the window; the manifest
+        put right, the next refresh shows them."""
+        t = self.tree()
+        G.mutate(t, "manifest.js", lambda m: m["search"]["files"].append("nope.search.js"))
+        self.open(t)
+        self.b.eval("SCG.refreshEvery(600000)")
+        self.b.settle(0.3)
+        self.assertEqual(self.faulted(), {"nope.search.js": ["search"]})
+        self.works("now")
+        self.b.eval("SCG.go('#/search?q=a')")
+        self.b.settle(0.3)
+        self.assertEqual(self.state(), "cannotfile")
+        self.b.eval("SCG.search.show('a')")
+        self.assertIn("The names cannot be read", self.text(".sres"))
+        self.b.eval("SCG.search.close()")
+        G.mutate(t, "manifest.js", lambda m: m["tables"]["ships"].update(rows="../../x.js"))
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.eval("SCG.go('#/now')")
+        self.b.settle(0.3)
+        self.b.clear_events()
+        self.b.eval("SCG.go('#/ships/ship:exmp_hauler')")
+        self.b.settle(0.5)
+        self.assertEqual(self.b.eval("location.hash"), "#/ships/ship:exmp_hauler")
+        self.assertEqual(self.b.eval("SCG.shownSection()"), "ships")
+        self.assertEqual(self.state(), "cannotfile")
+        self.assertEqual(self.b.eval("document.querySelector('main.state').getAttribute('data-file')"), "../../x.js")
+        self.assertTrue(self.b.eval("!!document.querySelector('.nav__a.is-on[data-route=\"ships\"]')"))
+        self.assertIsNone(self.b.eval("SCG.fault"))
+        self.assertEqual([u for u in self.b.requests() if "x.js" in u], [])
+        shutil.copy(G.data_dir(self.pristine) / "manifest.js", G.data_dir(t) / "manifest.js")
+        self.b.eval("SCG.refresh().then(function(){return 1;})")
+        self.b.settle(0.5)
+        self.assertEqual(self.faulted(), {})
+        self.works("ships")
+        self.assertTrue(self.b.eval("SCG.search.loaded()"))
+        self.b.eval("SCG.go('#/search?q=a')")
+        self.b.settle(0.3)
+        self.works("search")
 
     def test_record_fault(self):
         t = self.tree()
@@ -655,6 +926,8 @@ class States(unittest.TestCase):
         b.eval("SCG.band.set('ptu', {grade: 3, kind: 'warn', key: 'PTU', nodes: ['x']}); SCG.cannotRead('zz.js')")
         order.append(self.band()[0])
         self.assertEqual(order, ["fault", "fault", "ptu", "newer", "missing", "other", None, "cannot"])
+        self.assertEqual(self.state(), "cannotfile")                   # a file's fault: the section shown (T900)
+        b.eval("SCG.cannotReadAll('manifest.js')")
         self.assertEqual(self.state(), "cannotread")
 
     def test_ptu_channel(self):
@@ -675,6 +948,33 @@ class States(unittest.TestCase):
 class Lists(Base):
     """R-A5 (a 5,000-row list holds at most 150 rows) and R-A11 (a keystroke under 50 ms by Event Timing, search
     over 40,000 synthetic names under 100 ms, the first usable view under 1.5 s)."""
+
+    def test_lists_add_no_resize_listener_per_list(self):
+        """Review T898 F4 (probe p6): 30 reshows of a windowed Search list add no window resize listener, the
+        lists gone are let go, and a resize still redraws the list shown."""
+        b = self.browser("")
+        ident = b.on_new_document("""(function(){var add=window.addEventListener; window.__resize=0;
+          window.addEventListener=function(t){ if(t==='resize') window.__resize++; return add.apply(this, arguments); };})();""")
+        try:
+            b.open("#/now")
+        finally:
+            b.forget(ident)
+        b.wait("SCG.search.loaded()")
+        b.eval("SCG.refreshEvery(600000); SCG.go('#/search?q=e&in=ships')")
+        b.settle(0.4)
+        n0 = b.eval("window.__resize")
+        for _ in range(30):
+            b.eval("SCG.reshow()")
+            b.settle(0.03)
+        b.settle(0.2)
+        self.assertEqual(b.eval("window.__resize"), n0)
+        self.assertGreater(b.eval("document.querySelectorAll('.searchsec .rows .hit').length"), 0)
+        b.set_size(*G.SIZES["P"])
+        b.settle(0.3)
+        self.assertLessEqual(b.eval("SCG.list._live()"), 2)
+        self.assertGreater(b.eval("document.querySelectorAll('.searchsec .rows .hit').length"), 0)
+        b.set_size(*self.size)
+        b.settle(0.2)
 
     def test_ra5_a_5000_row_list_holds_at_most_150_rows(self):
         b = self.browser("#/now")
@@ -779,7 +1079,7 @@ class Refresh(Base):
     whose hash changed read again; a status route taken once."""
 
     def test_ra8_a_change_shows_with_route_filters_and_scroll_kept(self):
-        b = self.browser("#/ships?cat=c1&q=haul")
+        b = self.browser("#/now")                     # S2's real Ships module mounts at #/ships: the stand-in first
         b.eval(LIST_SECTION_JS % (json.dumps("ships"), 3000, json.dumps("")))
         b.eval("""(function(){var mod=SCG._modules.ships, show=mod.show; window.__shows=[]; window.__rowsN=[];
           mod.show=function(st, route){show(st, route); __shows.push([st, route.hash, route.query]);

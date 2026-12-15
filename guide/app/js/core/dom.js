@@ -3,12 +3,20 @@
    The only code that makes elements, text nodes and attributes (R-A6, the app's safety property).
    Data never becomes markup: text reaches the page only as a text node; an attribute only by a name
    from ATTRS below; `href` only a route the router built (#/...); `src` only a path the loader or
-   dom.img built. No other file under guide/app/ may create an element or set an attribute. */
+   dom.img built; an element only of a tag from TAGS (no script, iframe, object, embed, link, style, meta, base,
+   form, img, svg...: a picture only by dom.img, the loader's script only by dom.script). No other file under
+   guide/app/ may create an element or set an attribute. */
 (function () {
   "use strict";
   var SCG = window.SCG;
   var ATTRS = ["class", "id", "title", "role", "type", "value", "placeholder", "alt", "colspan", "tabindex",
                "disabled", "hidden", "for", "href", "src"];
+  var TAGS = ["a", "abbr", "article", "aside", "b", "br", "button", "caption", "code", "col", "colgroup", "dd", "del",
+              "details", "dfn", "div", "dl", "dt", "em", "fieldset", "figcaption", "figure", "footer", "h1", "h2", "h3",
+              "h4", "h5", "h6", "header", "hr", "i", "input", "ins", "kbd", "label", "legend", "li", "main", "mark",
+              "meter", "nav", "ol", "optgroup", "option", "output", "p", "pre", "progress", "q", "s", "samp", "section",
+              "select", "small", "span", "strong", "sub", "summary", "sup", "table", "tbody", "td", "textarea", "tfoot",
+              "th", "thead", "time", "tr", "u", "ul", "var", "wbr"];
   var IMG = /^img\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|webp)$/;
   var SCRIPT = /^\.\.\/data\/(status\.js|app\/build-status\.js|app\/(live|ptu)\/[a-z0-9_]+(\.[a-z0-9_-]+)*\.js)$/;
   var ADDR = /^[a-z_]+:[^\s#?&/\\]+$/;
@@ -42,6 +50,7 @@
 
   /* el(tag, cls, ...children): cls a class string, or an object of attributes ({class, title, ...}). */
   function el(tag, cls) {
+    if (TAGS.indexOf(tag) < 0) throw new Error("element not allowed: " + tag);
     var node = document.createElement(tag);
     if (typeof cls === "string" && cls) node.setAttribute("class", cls);
     else if (cls && typeof cls === "object" && !(cls instanceof Node) && !Array.isArray(cls)) {
@@ -165,5 +174,5 @@
 
   SCG.dom = {el: el, text: text, tokens: tokens, mark: mark, link: link, chip: chip, unknown: unknown,
              day: day, dayWords: dayWords, num: num, img: img, attr: attr, clear: clear, icon: icon, script: script,
-             ADDR: ADDR};
+             ADDR: ADDR, TAGS: TAGS.slice()};
 })();

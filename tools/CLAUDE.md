@@ -859,7 +859,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `forget`, `screenshot`, `eval`, `wait`, `key`, `click`, `set_size`, `requests`, `errors`), `SIZES`, `measure`
     (a form control counts in the 18 px floor), `mutate`, `put_file`, `read_file`, `write_status`. A `wait` on an
     expression that gives a DOM node never succeeds (a node comes back as `{}`): wait on `!!...`.
-  - Tests: `python -B -m unittest discover -s tools -p "test_guide_app.py"` (33 tests, about 64 s, 2026-12-15);
+  - Tests: `python -B -m unittest discover -s tools -p "test_guide_app.py"` (39 tests, about 64 s, 2026-12-15);
     six hand mutations of the frame caught (the script is `.claude/scbot/notes/T890/mut.py`,
     git-ignored). Captures of every state: `.claude/scbot/notes/T890/capture.py`.
 - **`guide.py` and `scguide/`: SC Guide's pipeline** (plan `.claude/scbot/notes/T854/PLAN.md`, stage K1,

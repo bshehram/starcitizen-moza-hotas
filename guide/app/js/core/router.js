@@ -75,7 +75,8 @@
     return out;
   };
 
-  /* Find a record's row: the rows files of the tables that hold its kind, loaded together. */
+  /* Find a record's row: the rows files of the tables that hold its kind, loaded together. A rows file that
+     cannot be read faults the tables' sections (scg.js's contract) and rejects. */
   SCG.findRecord = function (address) {
     var i = address.indexOf(":"), kind = address.slice(0, i), id = address.slice(i + 1);
     var tables = SCG.tablesFor(kind), m = SCG.manifest;
@@ -132,7 +133,11 @@
         r.table = hit.table;
         r.row = hit.row;
         showSection(r, info);
-      }, function () { /* the loader already set the fault */ });
+      }, function () {
+        /* The rows could not be read (the loader noted the fault, its owner this section: F3 of review T898). */
+        if (my !== seq) return;
+        if (SCG.faultOf(info.route, info.group)) showSection(r, info); else showNotHere(r, r.rest);
+      });
       return;
     }
     showSection(r, info);
@@ -158,10 +163,18 @@
     var host = hostFor(route), mod = modules[route];
     if (SCG.fault) { SCG.frame.update(); return; }
     if (SCG.frame.blocked(info)) { host.hidden = true; shown = route; SCG.frame.setCurrent(route); return; }
-    host.hidden = false;
-    shown = route;
     kept[route] = kept[route] || {state: null};
     kept[route].hash = r.hash;
+    var bad = SCG.faultOf(route, info.group);
+    if (bad) {                               /* a file of this section cannot be read: its box, not its view */
+      host.hidden = true;
+      shown = route;
+      SCG.frame.setCurrent(route);
+      SCG.frame.fileFault(info, bad);
+      return;
+    }
+    host.hidden = false;
+    shown = route;
     SCG.frame.setCurrent(route);
     if (!mod) { SCG.frame.unbuilt(host, info); return; }
     if (!mounted[route]) { mounted[route] = true; mod.mount(host); }

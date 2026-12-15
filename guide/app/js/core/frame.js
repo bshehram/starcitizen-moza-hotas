@@ -3,8 +3,10 @@
 
    The states (DESIGN.md section 6) are decided here alone: first run (no live manifest), loading, a table
    missing, a table from another build, the game newer, the record's fault, not here, cannot read the data
-   files, and a section not built yet. One band at a time, gravest first (GRADES). A section with a missing or
-   old table carries a sign on the rail (shape and word in landscape, shape only in portrait). */
+   files (the whole window: the manifest), a file a section cannot read (that section's box, data-state
+   "cannotfile": scg.js's contract, "What cannot be read"), and a section not built yet. One band at a time,
+   gravest first (GRADES). A section with a missing or old table carries a sign on the rail (shape and word in
+   landscape, shape only in portrait). */
 (function () {
   "use strict";
   var SCG = window.SCG, D = null;
@@ -152,9 +154,24 @@
   /* The frame's own bands, recomputed at every update. */
   function frameBands() {
     var el = D.el, m = SCG.manifest, out = {};
+    var ff = Object.keys(SCG.faults);
     if (SCG.fault) {
       out.cannot = {grade: GRADES.cannot, kind: "bad", key: "Cannot read",
                     nodes: ["The browser refused ", cmd(filePath(SCG.fault)), ". Nothing more is read until it can be."]};
+    } else if (ff.length) {
+      var who = [];
+      ff.forEach(function (f) {
+        SCG.faults[f].owners.forEach(function (o) {
+          var w = o === "You" ? "Your record" : sectionLabel(o);
+          if (who.indexOf(w) < 0) who.push(w);
+        });
+      });
+      out.cannot = {grade: GRADES.cannot, kind: "bad", key: "Cannot read",
+                    nodes: ["The browser refused ", cmd(filePath(ff[0])),
+                            ff.length > 1 ? " and " + (ff.length - 1) + " more" : "", ". ",
+                            who.length ? who.join(", ") + " cannot be shown until it can; every other section works."
+                                       : "Every section works.",
+                            " It is read again at the next refresh."]};
     }
     var bs = SCG.buildStatus;
     if (bs && bs.ok === false && SCG.channel === "live") {
@@ -207,7 +224,7 @@
     D.clear(parts.band);
     if (!best) { parts.band.hidden = true; D.attr(parts.band, "data-band", false); return; }
     var b = all[best];
-    parts.band.className = "band band--" + (b.kind || "warn");
+    D.attr(parts.band, "class", "band band--" + (b.kind || "warn"));
     D.attr(parts.band, "data-band", best);
     parts.band.appendChild(D.el("span", "band__k cap", String(b.key || best)));
     parts.band.appendChild(D.el("span", "band__t", b.nodes || []));
@@ -235,7 +252,7 @@
     var el = D.el;
     if (SCG.fault) {
       stateBox("statebox--bad", "Cannot read the data files", ["The browser refused ", el("code", "cmd", filePath(SCG.fault)), "."],
-               el("p", null, "Nothing else can be shown. Check the file is there, then close this window and open SC Guide again."));
+               el("p", null, "Nothing else can be shown. Check the file is there: SC Guide reads it again every minute, and shows itself once it can; nothing needs reloading."));
       D.attr(parts.state, "data-state", "cannotread");
       return;
     }
@@ -252,7 +269,24 @@
       D.clear(parts.state).appendChild(el("div", "statebox panel", el("div", "loadline", "Loading SC Guide")));
       parts.state.hidden = false;
       D.attr(parts.state, "data-state", "loading");
+      return;
     }
+    /* A fault noted while its section shows: the section's box replaces its view (scg.js's contract). */
+    var sec = SCG.shownSection ? SCG.shownSection() : null, info = sec ? SCG.sectionInfo(sec) : null;
+    var bad = info ? SCG.faultOf(info.route, info.group) : null;
+    if (bad) fileFault(info, bad);
+  }
+
+  /* The box of a section one of whose files cannot be read; every other section works. */
+  function fileFault(info, file) {
+    var el = D.el;
+    stateBox("statebox--bad", info.label + " · cannot read", ["The browser refused ", el("code", "cmd", filePath(file)), "."], [
+      el("p", null, "Every other section works. SC Guide reads the file again at its next refresh, within a minute of it being there, and shows " +
+                    info.label + " then; nothing needs reloading."),
+      el("p", null, "If it stays, build the data again:"),
+      el("div", "cmdline", "python tools/guide.py build")]);
+    D.attr(parts.state, "data-state", "cannotfile");
+    D.attr(parts.state, "data-file", file);
   }
 
   /* A section whose every table is missing shows the box with the command instead of its view. */
@@ -306,7 +340,7 @@
         var to = ch && ch.renames && ch.renames[address];
         if (!to || !D.ADDR.test(String(to))) return;
         D.clear(renameHost);
-        renameHost.className = "rename";
+        D.attr(renameHost, "class", "rename");
         renameHost.appendChild(D.text("Renamed at game " + (m.changes.to && m.changes.to.build ? m.changes.to.build : "?") + ": "));
         renameHost.appendChild(el("b", null, address));
         renameHost.appendChild(D.text(" is now "));
@@ -330,7 +364,12 @@
     D.attr(parts.state, "data-state", "unbuilt");
   }
 
-  function clearState() { parts.state.hidden = true; D.clear(parts.state); D.attr(parts.state, "data-state", false); }
+  function clearState() {
+    parts.state.hidden = true;
+    D.clear(parts.state);
+    D.attr(parts.state, "data-state", false);
+    D.attr(parts.state, "data-file", false);
+  }
 
   function setCurrent(route) { current = route; drawNav(); }
 
@@ -358,6 +397,7 @@
 
   SCG.frame = {
     build: build, update: update, notHere: notHere, unbuilt: unbuilt, blocked: blocked, clearState: clearState,
+    fileFault: fileFault,
     setCurrent: setCurrent, mainArea: function () { return parts.app; },
     searchInput: function () { return parts.input; }, searchBox: function () { return parts.search; },
     setPhase: function (p) { phase = p; update(); }, phase: function () { return phase; },
