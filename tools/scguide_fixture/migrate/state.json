@@ -259,12 +259,35 @@
         "what": "log",
         "when": "Dec 30"
       }
+    },
+    {
+      "name": "Courier Part",
+      "from": "courier firm",
+      "known": {
+        "kind": "seen",
+        "what": "log",
+        "when": "Dec 30"
+      }
     }
   ],
   "rejected": [
     {
       "giver": "Example Giver",
       "what": "its dossier",
+      "known": {
+        "kind": "you",
+        "when": "Dec 30"
+      }
+    },
+    {
+      "giver": "Courier Firm",
+      "known": {
+        "kind": "you",
+        "when": "Dec 30"
+      }
+    },
+    {
+      "giver": "Twin Firm",
       "known": {
         "kind": "you",
         "when": "Dec 30"

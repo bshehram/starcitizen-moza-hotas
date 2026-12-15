@@ -57,6 +57,31 @@
       "id": "lone_org",
       "kind": "org",
       "name": "Lone Org"
+    },
+    "courier_firm": {
+      "id": "courier_firm",
+      "kind": "org",
+      "name": "Courier Firm"
+    },
+    "giver_named_org": {
+      "id": "giver_named_org",
+      "kind": "org",
+      "name": "Example Giver"
+    },
+    "comma_org": {
+      "id": "comma_org",
+      "kind": "org",
+      "name": "Somebody, Job Two"
+    },
+    "twin_firm_a": {
+      "id": "twin_firm_a",
+      "kind": "org",
+      "name": "Twin Firm"
+    },
+    "twin_firm_b": {
+      "id": "twin_firm_b",
+      "kind": "org",
+      "name": "Twin Firm"
     }
   },
   "loose_ranks": {},

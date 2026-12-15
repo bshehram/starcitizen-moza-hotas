@@ -25,6 +25,13 @@ A standing is one organization's standing on one ladder: `ladder` (kind ladder) 
 `org` (or both without one), and the overlay hangs a standing with an `org` on the organization, one
 without on the ladder.
 
+Who gave or is turned down may be an organization with no mission-giver record of its own (a courier
+firm, an agency): a blueprint's `from` links to a contract, a giver, an event or an org, and a
+rejected entry's `giver` to a giver or an org (T881). The one field `giver` takes both kinds rather
+than a second field `org` beside it: the address already names its kind, as `from`'s does, so the
+duplicate rule (the same address twice), the hangar row and the overlay (the entry hangs on whatever
+it links to) read one field, and no "exactly one of two" rule is needed.
+
 `check_store` finds every fault, each with its file and the entry's id (R-J2 to R-J4): a fact with
 no `known`, or a `known` of an unknown kind or with a `when` that is no ISO day or minute; an unknown
 key; an unknown block or mark kind; markup; a link to no record (checked against the ids index, the
@@ -321,8 +328,8 @@ SHAPES = {
                  "goal_rank": ("plain", False),
                  "known": ("known", True), "note": ("note", False)},
     "owned_bp": {"bp": (LINK("bp"), True), "received": ("when_or_time", False),
-                 "from": (LINK("contract", "giver", "event"), False), "known": ("known", True), "note": ("note", False)},
-    "rejected": {"giver": (LINK("giver"), True), "what": ("plain", False), "known": ("known", True),
+                 "from": (LINK("contract", "giver", "event", "org"), False), "known": ("known", True), "note": ("note", False)},
+    "rejected": {"giver": (LINK("giver", "org"), True), "what": ("plain", False), "known": ("known", True),
                  "note": ("note", False)},
     "objective": {"id": ("id", True), "n": ("n", True), "status": (("enum", OBJ_STATUSES), True),
                   "chip": ("plain", True), "title": ("plain", True), "plan": (LINK("plan"), False),

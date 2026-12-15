@@ -17,6 +17,11 @@
       "item": {
         "name": "Twin Part"
       }
+    },
+    "BP_CRAFT_EXMP_COURIER": {
+      "item": {
+        "name": "Courier Part"
+      }
     }
   },
   "pools": {},
@@ -30,6 +35,11 @@
       "records": [
         "BP_CRAFT_EXMP_TWIN_A",
         "BP_CRAFT_EXMP_TWIN_B"
+      ]
+    },
+    "Courier Part": {
+      "records": [
+        "BP_CRAFT_EXMP_COURIER"
       ]
     }
   }

@@ -107,7 +107,7 @@ class Run(unittest.TestCase):
         self.assertEqual(s["rejected"][0]["giver"], "giver:example_giver")
         self.assertEqual(s["plan"]["refine_method"], "method:quicksort")
         self.assertEqual([b["bp"] for b in s["blueprints"]], ["bp:bp_craft_exmp_rifle_01", "bp:bp_craft_exmp_twin_b",
-                                                              "bp:bp_craft_exmp_twin_a"])
+                                                              "bp:bp_craft_exmp_twin_a", "bp:bp_craft_exmp_courier"])
         self.assertEqual(s["blueprints"][0]["from"], "contract:exmp_contract_01")
         self.assertEqual(s["blueprints"][2]["from"], "contract:exmp_job_02")   # T878: "<giver>, <contract title>"
 
@@ -300,6 +300,33 @@ class Run(unittest.TestCase):
         self.assertEqual(n.awarded_by("Example Event"), ("ok", "event:example_event"))
         self.assertEqual(n.awarded_by(None), ("none", []))
 
+    def test_an_org_that_awarded_or_was_rejected(self):
+        """T881: a `from` or a rejected name that names exactly one organization (and no giver, contract or
+        event) links to it; two organizations of the name are reported and the entry left out."""
+        s = self.state
+        self.assertEqual((s["blueprints"][-1]["bp"], s["blueprints"][-1]["from"]), ("bp:bp_craft_exmp_courier", "org:courier_firm"))
+        self.assertEqual(self.unresolved("blueprints[4].from"), [])
+        self.assertEqual([x["giver"] for x in s["rejected"]], ["giver:example_giver", "org:courier_firm"])
+        self.assertEqual([(u["kinds"], u["why"], u["matches"]) for u in self.unresolved("rejected[2].giver")],
+                         [(["giver", "org"], "more than one record has the name", ["org:twin_firm_a", "org:twin_firm_b"])])
+
+    def test_the_org_rule_comes_after_the_others(self):
+        n = self.names
+        self.assertEqual(n.awarded_by("Courier Firm"), ("ok", "org:courier_firm"))
+        self.assertEqual(n.awarded_by("COURIER FIRM"), ("ok", "org:courier_firm"))           # case folded
+        self.assertEqual(n.awarded_by("Example Giver"), ("ok", "giver:example_giver"))       # a giver of the name first
+        self.assertEqual(n.awarded_by("Somebody, Job Two"), ("ok", "contract:exmp_job_02"))  # the title rule first
+        self.assertEqual(n.awarded_by("Twin Firm"), ("many", ["org:twin_firm_a", "org:twin_firm_b"]))
+        self.assertEqual(n.awarded_by("Nobody At All"), ("none", []))
+        kinds = list(M.REJECTED_KINDS)
+        self.assertEqual(n.resolve(kinds, "courier firm"), ("ok", "org:courier_firm"))
+        self.assertEqual(n.resolve(kinds, "Example Giver"), ("ok", "giver:example_giver"))
+        # with no organization table the other rules' answer stands; with no table at all, none holds the kinds
+        self.assertEqual(M.Names({}, {"giver": {"someone": {"giver:someone"}}}).awarded_by("Courier Firm"), ("none", []))
+        self.assertEqual(M.Names({}, {}).awarded_by("Courier Firm"), ("nokind", []))
+        self.assertEqual(M.Names({}, {"org": {"courier firm": {"org:courier_firm"}}}).awarded_by("Courier Firm"),
+                         ("ok", "org:courier_firm"))                                    # an org table alone
+
     def test_k_tables_as_their_builders_write_them(self):
         n = self.names
         self.assertEqual(n.org_ladders["org:example_guild"], ["ladder:other_ladder", "ladder:guild_standing"])
@@ -334,7 +361,10 @@ class WithNames(unittest.TestCase):
         alias = [x for x in self.state["standing"] if x["value"] == 10]
         self.assertEqual([(x["ladder"], x.get("org")) for x in alias], [("ladder:other_ladder", "org:example_guild")])
         self.assertEqual(sorted((u["kind"], u["name"]) for u in self.rep["names_map"]["used"]),
-                         [("ladder", "The Guild (its other name)"), ("org", "The Guild (its other name)"), ("ship", "Twin")])
+                         [("ladder", "The Guild (its other name)"), ("org", "The Guild (its other name)"),
+                          ("org", "Twin Firm"), ("ship", "Twin")])
+        self.assertEqual([x["giver"] for x in self.state["rejected"]],                 # T881: the map's org section
+                         ["giver:example_giver", "org:courier_firm", "org:twin_firm_b"])
         self.assertEqual(self.rep["names_map"]["unused"], [{"kind": "place", "name": "Nowhere Bay", "addr": "place:far_station"}])
 
     def test_every_address_is_checked(self):
@@ -354,6 +384,14 @@ class WithNames(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("giver:nobody_at_all", out[-1])
         self.assertFalse((self.tmp / "o2").exists())
+
+    def test_the_maps_org_section_comes_first(self):
+        """T881: the map's org section is read for a `from` and a rejected name before any other rule."""
+        n = names()
+        n.load_map({"org": {"Example Giver": "org:giver_named_org"}})
+        self.assertEqual(n.awarded_by("Example Giver"), ("ok", "org:giver_named_org"))
+        self.assertEqual(n.resolve(list(M.REJECTED_KINDS), "Example Giver"), ("ok", "org:giver_named_org"))
+        self.assertEqual(n.awarded_by("example giver"), ("ok", "giver:example_giver"))   # the map takes the name as written
 
     def test_without_the_map_the_rule_holds(self):
         n = names()

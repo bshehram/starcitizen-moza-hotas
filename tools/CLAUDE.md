@@ -954,8 +954,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `ids` is a mapping `kind:id` -> name (C1's ids index, matched exactly). `dashplan` ports `gameplan.py`'s plan
   writer; R-D1 is `DashPlanEqualsGameplan` in `test_guide_user.py`, which imports `gameplan.py` and goes at the
   cutover. An entry may carry `time_note` (plain, at most 60 characters) and a standing an `org` link; two
-  standings may share a ladder with different orgs (T878). Tests: `python -m unittest discover -s tools -p
-  "test_guide_user.py"` (58, about 3 s) on the invented `scguide_fixture/user/`, `user_ids.json`,
+  standings may share a ladder with different orgs (T878). A rejected entry's `giver` links to a giver or an org, and a
+  blueprint's `from` to a contract, giver, event or org (T881). Tests: `python -m unittest discover -s tools -p
+  "test_guide_user.py"` (59, about 3 s) on the invented `scguide_fixture/user/`, `user_ids.json`,
   `user_schema1/`; the fixture generator is in the T857 notes.
 - **`scguide/migrate.py`: moving the game plan into the store** (stage J2, T875; plan section 5.1). `python -m
   scguide.migrate --state S --page P --out EMPTY [--ref] [--game] [--blueprints] [--moves] [--img-root]`, run from
@@ -967,9 +968,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   that is missing or of the wrong kind stops the run, exit 2) is used before the exactly-one-match rule;
   `--game` reads K8 `reputation` and K9 `mission_extras`; a standing gets its `org` (exactly one org of that
   name) and its ladder through the org's reputation context (the one ladder with a rank of the target's name);
-  a blueprint's `from` also resolves "<giver>, <title>" (one giver, one contract of that title and giver);
+  a blueprint's `from` also resolves "<giver>, <title>" (one giver, one contract of that title and giver), else, and for a rejected name no giver has, the one org of that
+  name, the map's org section read first (T881);
   `<time>` words go to an entry's `time_note` (T878). Tests: `python -B -m unittest discover -s tools -p
-  "test_guide_migrate.py"` (29) on the invented `scguide_fixture/migrate/`.
+  "test_guide_migrate.py"` (32) on the invented `scguide_fixture/migrate/`.
 - **`scguide/diff.py`, `patch.py`, `ref.py`, `relink.py`: patch day** (stage C2, T874; plan 4.7 to 4.9). `guide.py kb
   diff [--from live|prev|ptu] [--to live|ptu] [--only t] [--report]` matches records by guid, then by key: added,
   removed, renamed (by guid only, never by name), changed per field at any depth (`stats.damage.physical`,

@@ -388,6 +388,14 @@ FAULTS = [
      lambda s: s["standing"][0].update(org="ladder:guild_standing"), ["state.standing[0].org", "takes a org"]),
     ("a standing's org to no record", "state.json",
      lambda s: s["standing"][0].update(org="org:nope"), ["state.standing[0].org", "no record: org:nope"]),
+    # T881: a rejected giver and a blueprint's from take an org too, and still no other kind
+    ("a rejected giver of another kind", "state.json",
+     lambda s: s["rejected"][0].update(giver="ladder:guild_standing"), ["state.rejected[0].giver", "takes a giver or org"]),
+    ("a rejected org to no record", "state.json",
+     lambda s: s["rejected"][0].update(giver="org:nope"), ["state.rejected[0].giver", "no record: org:nope"]),
+    ("a blueprint's from of another kind", "state.json",
+     lambda s: s["blueprints"][0].update({"from": "ladder:guild_standing"}),
+     ["state.blueprints[0].from", "takes a contract or giver or event or org"]),
 ]
 
 
@@ -557,6 +565,36 @@ class TimeNoteAndOrg(Sandbox):
         self.edit("state.json", lambda s: s["standing"][1].update(org="org:guild_org"))
         faults, _comp = self.comp(self.ORG_IDS)
         self.assertTrue([f for f in faults if "ladder:guild_standing for org:guild_org is listed twice" in f], faults)
+
+
+class OrgLinks(Sandbox):
+    """T881: a rejected entry's `giver` and a blueprint's `from` may link to an org (an organization with no
+    giver record); the hangar shows the org, the overlay hangs each on it, and the same org rejected twice is
+    a duplicate."""
+    ORG_IDS = dict(IDS, **{"org:courier_firm": "Courier Firm"})
+
+    def comp(self, ids):
+        faults, comp = user.check_store(user.read_store(self.paths.user), ids)
+        return [str(f) for f in faults], comp
+
+    def test_an_org_rejected_and_an_org_that_awarded(self):
+        def edit(s):
+            s["rejected"].append({"giver": "org:courier_firm", "what": "its runs",
+                                  "known": {"kind": "you", "when": "2027-01-03"}})
+            s["blueprints"][0]["from"] = "org:courier_firm"
+        self.edit("state.json", edit)
+        faults, comp = self.comp(self.ORG_IDS)
+        self.assertEqual(faults, [])
+        u = user.user_value(comp)
+        self.assertEqual(u["hangar"]["rejected"][1]["giver"], ["org:courier_firm", "Courier Firm"])
+        self.assertEqual(u["hangar"]["blueprints"][0]["from"], ["org:courier_firm", "Courier Firm"])
+        ov = u["overlay"]
+        self.assertTrue(ov["org:courier_firm"]["rejected"])
+        self.assertEqual(ov["org:courier_firm"]["awarded"], [["bp:bp_craft_exmp_rifle_01", "Example Rifle"]])
+        self.assertTrue(ov["giver:shady_giver"]["rejected"])                # the giver's entry is untouched
+        self.edit("state.json", lambda s: s["rejected"].append(copy.deepcopy(s["rejected"][1])))
+        faults, _comp = self.comp(self.ORG_IDS)
+        self.assertTrue([f for f in faults if "org:courier_firm is listed twice" in f], faults)
 
 
 class Values(unittest.TestCase):

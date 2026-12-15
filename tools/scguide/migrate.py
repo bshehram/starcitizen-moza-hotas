@@ -35,10 +35,15 @@ What it does, rule by rule:
     activity ("Standing", "Courier") and several organizations share one [game, 4.10.3], so a ladder
     is never found by the `who` name. No ladder: the standing is left out and reported; no org with a
     ladder: the standing keeps its ladder and the org is reported.
-  - A blueprint's `from`: the one contract, giver or event of that name (the map first); else, for
-    "<giver>, <contract title>" (split at the first ", "), the one contract with that title whose giver
-    is the one giver the first part names (the contract's giver_link, or its giver's name as that giver
-    record names it). Anything else is reported and the field left out.
+  - A blueprint's `from`: the name map first (its contract, giver, event and org sections); then the
+    one contract, giver or event of that name; else, for "<giver>, <contract title>" (split at the first
+    ", "), the one contract with that title whose giver is the one giver the first part names (the
+    contract's giver_link, or its giver's name as that giver record names it); else the one organization
+    of that name (T881: some awards name a firm with no giver record). Anything else is reported and the
+    field left out.
+  - A rejected entry's `giver` (T881): the name map's giver and org sections first; then the one giver
+    of that name; else, when no giver has the name, the one organization of it (user.py lets the field
+    link to either kind). Two givers of the name are reported, with no look at the organizations.
   - A `when` such as "Dec 3 7:23 PM" becomes the ISO minute "2026-12-03 19:23", the year taken as
     gameplan.done_day takes it (the year of `updated`, or the year before for a later month and day);
     times are the user's local time and no zone is written. An objective's `done` becomes an ISO day
@@ -111,6 +116,8 @@ CLOCK12 = r"([0-9]{1,2})(?::([0-9]{2}))?"
 ONE_TIME_RE = re.compile(CLOCK12 + r" ?(AM|PM)\Z")
 RANGE_RE = re.compile(CLOCK12 + r"(?: ?(AM|PM))? ?[–-] ?" + CLOCK12 + r" ?(AM|PM)\Z")
 GOAL_RE = re.compile(r"([0-9][0-9,]*), (.+)\Z")
+FROM_KINDS = ("contract", "giver", "event", "org")      # a blueprint's `from` (user.py's owned_bp), in the order tried
+REJECTED_KINDS = ("giver", "org")                       # a rejected entry's `giver` (user.py's rejected), in that order
 
 
 class MigrateError(Exception):
@@ -278,12 +285,28 @@ class Names:
         return ("manyrank", hits) if hits else ("norank", [])
 
     def awarded_by(self, text):
-        """A blueprint's `from`: the one contract, giver or event of that name (the map first); else, for
-        "<giver>, <contract title>", the one contract with that title whose giver is the one giver the first
-        part names (its giver_link, or its giver's name as the giver record names it)."""
+        """A blueprint's `from` (FROM_KINDS): the name map first, every kind of it; then the one contract,
+        giver or event of that name; else, for "<giver>, <contract title>", the one contract with that title
+        whose giver is the one giver the first part names (its giver_link, or its giver's name as the giver
+        record names it); else the one organization of that name (T881: some awards name a firm that has no
+        giver record)."""
+        for k in FROM_KINDS:                       # the map is the only way past the rule, so it comes first
+            a = self.mapped(k, text)
+            if a:
+                return "ok", a
         how, hits = self.resolve(["contract", "giver", "event"], text)
-        if how != "none" or not isinstance(text, str) or ", " not in text:
+        if how not in ("none", "nokind"):
             return how, hits
+        if isinstance(text, str) and ", " in text:
+            phow, phits = self.giver_and_title(text)
+            if phow != "none":
+                return phow, phits
+        ohow, ohits = self.resolve(["org"], text)
+        return (how, hits) if ohow == "nokind" else (ohow, ohits)
+
+    def giver_and_title(self, text):
+        """"<giver>, <contract title>": the one contract with that title whose giver is the one giver the
+        first part names. ("ok", addr) | ("many", [addrs]) | ("none", [])."""
         giver_words, title = text.split(", ", 1)
         ghow, giver = self.resolve(["giver"], giver_words)
         if ghow != "ok":
@@ -1074,14 +1097,14 @@ class StateMover:
         out = self.fact(path, x, dst, {
             "name": name, "record": lambda p, v, d: DROP,           # carried by `name`, or reported with the entry
             "received": received, "received_note": lambda p, v, d: self.dropped(p, v, "which part of `received` was worked out: schema 2 has no field for it"),
-            "from": lambda p, v, d: self.opt_link(p, ["contract", "giver", "event"], v, d, self.names.awarded_by(v)),
+            "from": lambda p, v, d: self.opt_link(p, list(FROM_KINDS), v, d, self.names.awarded_by(v)),
             "what": lambda p, v, d: self.dropped(p, v, "the catalog gives the item's type"),
             "known": self.known, "note": self.note_or_drop}, ("bp", "known"))
         return out
 
     def rejected(self, path, x, dst):
         return self.fact(path, x, dst, {
-            "giver": lambda p, v, d: self.link(p, ["giver"], v, d), "what": lambda p, v, d: self.plain(p, v, d) or DROP_REPORTED,
+            "giver": lambda p, v, d: self.link(p, list(REJECTED_KINDS), v, d), "what": lambda p, v, d: self.plain(p, v, d) or DROP_REPORTED,
             "known": self.known, "note": self.note_or_drop}, ("giver", "known"))
 
     def objective(self, path, x, dst):
