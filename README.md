@@ -3,7 +3,7 @@
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_6_pad-informational)](MOZA.xml)
+[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_7_pad-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
@@ -400,10 +400,10 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  143 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
+  144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
   defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
-  controller 6 bindings for the hand-held tractor beam (a trial since December 14, loaded and
-  accepted by the game, not yet used). The game keeps a single input per action for each kind of device, so no action
+  controller 7 bindings for the hand-held tractor beam (a trial since December 14; its second
+  layout written, not yet loaded). The game keeps a single input per action for each kind of device, so no action
   carries two joystick inputs; three of the tractor beam's actions carry one joystick and one
   controller line.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
@@ -446,18 +446,25 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     enters the view of the OX's rear tractor turret, the only place its beam answers, and I could
     grab and move things with the beam there. In the other ships the knob only sets the mode.
 
+  **Written, not yet loaded in the game:**
+
+  - The hand-held tractor beam on the Xbox controller, second layout (the evening of December 14),
+    a trial and the controller's only custom bindings: on the stock layout the beam has no way to
+    turn a box, and pushing and pulling on the two bumpers lunges. Now holding Y pushes the box
+    away and holding RB pulls it closer; a held button sends a stream of small steps (10 cm each),
+    and a pacing setting on the two is a trial the game may not read, so a hold may still lunge.
+    Holding RB also holds Interaction Mode, as the stock push did. Holding LB makes the right
+    stick turn the box: left and right turn it, up and down roll it one step a push, both ways;
+    letting go of LB gives the view back. LB + A resets its rotation. X is the game's own again,
+    reload and putting the tool away. Detach and throw stay on the keyboard and mouse. The first
+    layout (December 14, loaded and tried that evening) pushed and pulled one step a press on Y and
+    X, and rolled one way only; a press of X cancelled the beam instead of pulling. Tipping the box
+    up and down was planned too, but the game has no controller slot for it and did not take it, so
+    it came out.
+
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 
   - Leaving the OX's tractor view by turning the knob off 5 onto 4.
-  - The hand-held tractor beam on the Xbox controller (December 14), a trial and the controller's
-    only custom bindings, not yet used on foot: on the stock layout the beam has no way to turn a
-    box, and pushing and pulling on the two bumpers lunges. Now Y pushes and X pulls, one small
-    step (10 cm) a press; holding LB makes the right stick turn the box left and right, and
-    letting go gives the view back; LB + RB rolls the box one step, and LB + A resets its
-    rotation. LB no longer pulls, and RB is Interaction Mode alone. Detach and throw stay on the
-    keyboard and mouse. Tipping the box up and down was planned too, but the game has no
-    controller slot for it and did not take it, so it came out. X also stays reload, so whether a
-    pull does anything else with a tractor tool in hand is still to be seen.
   - The AB6 wings' present arrangement: the power-assignment taps and the reset together on the
     left wing, the power toggles and shields-to-max on the right.
   - Target acquisition on the MTQ's COM hat, and pinning a target with a quick tap of its press.
