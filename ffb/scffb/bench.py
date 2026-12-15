@@ -57,20 +57,24 @@ with the base's settings as `info()` reads them.
   square and the push (X4); after the first push that would not, the axis's values have no push.
   Above `SLOW_SQUARE_PCT` each value must read, by its fast square, at most `TOP_OVER` times the
   fast square's line over the values both squares played, whose ratio to the 40 Hz line must be
-  within `FAST_GAIN` (`_top_check`, R72); E is read from the 40 Hz squares alone. `reached` says
-  per axis how far the ladder got.
+  within `FAST_GAIN` (`_top_check`, R72). Two lines through zero are read per axis (ruling T836, Dec
+  14): `E` from the 40 Hz squares, recorded and only noted when under `E_BAND`, and `E_fast` from
+  the fast squares, which R44 and the classing judge (the base's own centering answers a free stick
+  inside the torque reading, least at 100 Hz). `reached` says per axis how far the ladder got.
   After each push the stick gets `RETURN_WAIT_S` to come back (`wait_back`), and how it came back
   is recorded (`return`); not back fails the step (X1, X2). After each axis's ladder the period
   proof (plan 4.9 Y1, R49): two squares of 500 ms, asked at 100 and 140 ms, at the highest share
-  whose push did not move the stick (`period_share`), each timed by the motor's torque reading (sign
-  flips of the reading less its rest, outside a dead band of a fifth of the command's reading,
-  `_torque_period`), each written with its trace and its return. Its stop rules (the stick 10 % of
-  travel from rest, a torque reading over twice the cap's own, or a next value that would pass
-  either by the last square's reading) end it at once with `stop_all`. Its checks (axis, sign,
-  mean, E under `E_BAND`; then both periods within a tenth of what was asked on both axes) fail it;
-  the axis and sign checks read the rows that have a push (X6), and a push's largest excursion
-  reads both axes (Y6). It finds E per axis against `moza.FULL_TORQUE` and classifies the scale
-  ("32767", "weaker", "not known"); it never changes a unit. Its result records `cap_pct`,
+  whose push did not move the stick (`period_share`), each timed by the motor's torque reading less
+  its rest (since ruling T836 S4 the best least-squares fit of a sine and a level, `_fit_period`,
+  with its `fit_r2`; the sign flips outside a dead band of a fifth of the command's reading,
+  `_torque_period`, are kept as `flips_ms` and judge nothing), each written with its trace and its
+  return. Its stop rules (the stick 10 % of travel from rest, a torque reading over twice the cap's
+  own, or a next value that would pass either by the last square's reading) end it at once with
+  `stop_all`. Its checks (axis, sign, mean, `E_fast` under `E_BAND`; then both periods within a
+  tenth of what was asked on both axes) fail it; the axis and sign checks read the rows that have a
+  push (X6), and a push's largest excursion reads both axes (Y6). It finds E and `E_fast` per axis
+  against `moza.FULL_TORQUE` and classifies the scale by `E_fast` ("32767", "weaker", "not
+  known"); it never changes a unit. Its result records `cap_pct`,
   `full_scale` and `raw_ceiling` (R46).
 - **`period`** (plan 4.9 Y3, R50; `EXTRA_STEPS`, run only as `--step period`): the period proof
   alone. It refuses (exit 7, nothing sent, no session start) unless the newest `scale` record has a
@@ -316,11 +320,19 @@ SLOW_MS = limits.MAX_LIFE_MS    # each period square's length
 PERIOD_TOL = 0.10               # a period passes within a tenth of what was asked
 PERIOD_DEAD = 0.2               # the dead band: a fifth of the command's own reading, each side
 PERIOD_MIN_FLIPS = 5
-PERIOD_STILL = 0.0005           # a push "did not move the stick": its peak under half an HID step
+# Ruling T836 S4 (R49): a period square's period is the best least-squares fit of one sine and a
+# level to its torque reads (`_fit_period`), searched every FIT_STEP_MS over FIT_RANGE_MS; it must
+# explain FIT_MIN_R2 of the reads' variance, from FIT_MIN_READS reads, and peak inside the range.
+FIT_RANGE_MS = (40.0, 400.0)
+FIT_STEP_MS = 0.5
+FIT_MIN_R2 = 0.4
+FIT_MIN_READS = 12
+PERIOD_STILL = 0.0005          # a push "did not move the stick": its peak under half an HID step
 EXTRA_STEPS = ("period", "grip", "coef", "offset")    # run only by name, never by a bench with no
 #                              # --step or --from (plan 4.9 Y3; 13.22.4 G1, R113; 13.23.4 OF1, R130)
 E_NOISE_TIMES, E_MIN_VALUES, E_MIN_READS, E_AXES_APART, E_TOP = 5, 4, 8, 0.25, 4
-E_BAND = (26000, 38000)         # "32767" inside it on both axes; under it fails the step (R44)
+E_BAND = (26000, 38000)         # "32767" inside it on both axes; the fast squares' E under it
+#                                 fails the step (R44; the 40 Hz squares' E is noted, ruling T836)
 STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
 
 # The spring step (plan 4.5 U6, 4.10 Z7, 4.11 C8: the spring the service may send, under a push that
@@ -2115,6 +2127,8 @@ class Bench:
         except NotStill as e:
             return fail("%s, before %s" % (e, where))
         why = _scale_checks(out, noise)
+        for line in _e_noted(out):                                    # ruling T836 S2: said only
+            self.say(line)
         for axis, top in sorted(out.get("top", {}).items()):
             if top.get("weaker"):                                     # plan 4.11 C2: said, not failed
                 self.say("scale: %s reads weaker than the line above %g %% (ratio %s at the cap)"
@@ -2155,7 +2169,9 @@ class Bench:
         the scale step's `line`, each followed by its return (R47). The axis's record goes into
         `into[axis]` before the first play, and each play into its `plays` as it ends. Returns the
         words that fail the step (a stop, a stick not still, a return not back) or None. A stop
-        sends stop_all at once."""
+        sends stop_all at once. Each play's `period_ms` is `_fit_period`'s, with its `fit_r2`
+        (ruling T836 S4); the sign flips' period is kept as `flips_ms`, with `flips`, judging
+        nothing."""
         from .moza import FULL_TORQUE, raw
         share = period_share(rows)
         pct = at(share)
@@ -2177,8 +2193,10 @@ class Bench:
                 return "%s, before %s" % (e, where)
             play = self._square_summary(t0, samples, reads, axis)
             trace = [[round((r[0] - t0) * 1000, 1), _r(r[k] - self.torque_rest[axis])] for r in reads]
-            period, flips = _torque_period([(ms / 1000.0, v) for ms, v in trace], dead)
-            play = {"asked_ms": asked, "period_ms": period, "flips": flips, "reads": len(reads),
+            flips_ms, flips = _torque_period([(ms / 1000.0, v) for ms, v in trace], dead)
+            period, fit_r2 = _fit_period(trace)
+            play = {"asked_ms": asked, "period_ms": period, "fit_r2": fit_r2, "flips_ms": flips_ms,
+                    "flips": flips, "reads": len(reads),
                     "pp": play["pp"], "mean": play["mean"], "pp_other": play["pp_other"],
                     "peak": play["peak"], "max_torque": play["max_torque"], "trace": trace,
                     "stick": [[round((s[0] - t0) * 1000, 1), _r(v)]
@@ -4036,8 +4054,11 @@ class Bench:
         if name == "scale":
             if r.get("passed"):
                 pm = r.get("period_ms") or {}
-                self.say("scale: passed, found %s, E y %s x %s, period y %s x %s ms%s"
-                         % (r.get("found"), r["E"]["y"], r["E"]["x"], pm.get("y"), pm.get("x"),
+                ef = r.get("E_fast") or {}      # ruling T836: a record from before it has none
+                self.say("scale: passed, found %s, E fast y %s x %s (40 Hz y %s x %s), period y %s "
+                         "x %s ms%s"
+                         % (r.get("found"), ef.get("y", "-"), ef.get("x", "-"), r["E"]["y"],
+                            r["E"]["x"], pm.get("y"), pm.get("x"),
                             ", the ladder from %s" % r["ladder_from"] if r.get("ladder_from")
                             else ""))
             else:
@@ -4132,11 +4153,64 @@ def _torque_period(points, dead, min_flips=PERIOD_MIN_FLIPS):
     return round(2000 * (flips[-1] - flips[0]) / (len(flips) - 1), 1), len(flips)
 
 
+def _fit_period(points):
+    """Ruling T836 S4 (R49): (period ms or None, R squared or None) of a period square's torque
+    reads, `points` = [(t ms, reading minus rest)]. For each candidate period P from FIT_RANGE_MS[0]
+    to FIT_RANGE_MS[1] by FIT_STEP_MS, the ordinary least squares of the values on cos(2 pi t / P),
+    sin(2 pi t / P) and a constant, and its R squared, 1 - SSE / SST; a candidate whose equations
+    cannot be solved (the cosine and sine columns, less their means, dependent) is skipped. The best
+    candidate has the largest R squared, the smallest P on a tie. (None, None) under FIT_MIN_READS
+    points, with every value equal, or with no candidate solved; (None, R squared) when the best is
+    under FIT_MIN_R2 (compared before rounding) or is the grid's first or last candidate (no peak
+    inside the range); else (P to 0.1, R squared to 0.001). A fit, not the flip count: the base's
+    own centering, rebounding after each flip, crosses the flip counter's dead band inside a half
+    period (Dec 14, 7:13 PM, x at 140 ms: flips 96.9 ms, the fit 136.5). Pure: no clock, no file."""
+    from itertools import repeat
+    from operator import mul
+    n = len(points)
+    if n < FIT_MIN_READS:
+        return None, None
+    ts = [float(t) for t, _ in points]
+    ys = [float(v) for _, v in points]
+    if max(ys) == min(ys):
+        return None, None
+    mean = sum(ys) / n
+    yc = [v - mean for v in ys]
+    sst = sum(map(mul, yc, yc))
+    if sst <= 0:
+        return None, None
+    last = int(round((FIT_RANGE_MS[1] - FIT_RANGE_MS[0]) / FIT_STEP_MS))
+    best = None                                     # (R squared, P, the candidate's index)
+    for i in range(last + 1):
+        p = FIT_RANGE_MS[0] + i * FIT_STEP_MS
+        a = list(map(mul, repeat(2 * math.pi / p, n), ts))
+        c, s = list(map(math.cos, a)), list(map(math.sin, a))
+        sc, ss = sum(c), sum(s)
+        # the centered sums: the constant's column is solved out, leaving two equations in a, b
+        cc = sum(map(mul, c, c)) - sc * sc / n
+        s2 = sum(map(mul, s, s)) - ss * ss / n
+        cs = sum(map(mul, c, s)) - sc * ss / n
+        cy, sy = sum(map(mul, c, yc)), sum(map(mul, s, yc))
+        det = cc * s2 - cs * cs
+        if cc <= 0 or s2 <= 0 or det <= 1e-12 * cc * s2:
+            continue                                # cannot be solved: skipped
+        r2 = (cy * (cy * s2 - sy * cs) + sy * (sy * cc - cy * cs)) / det / sst
+        if best is None or r2 > best[0]:
+            best = (r2, p, i)
+    if best is None:
+        return None, None
+    r2, p, i = best
+    if r2 < FIT_MIN_R2 or i in (0, last):
+        return None, round(r2, 3)
+    return round(p, 1), round(r2, 3)
+
+
 def _period_checks(out):
     """Plan 4.9 AB (R49): `out["period_ms"]` per axis (the first square's period, or "not
     measured"), and the first failing rule's words over the axes in SCALE_AXES order and each
     axis's plays in order, or None: no period, a period outside a tenth of what was asked, the
-    stick's mean beyond SCALE_MEAN. A play that is missing counts as one with no period."""
+    stick's mean beyond SCALE_MEAN. A play that is missing counts as one with no period. The
+    period is `_fit_period`'s since ruling T836 S4; the words for none name the play's `fit_r2`."""
     out["period_ms"], why = {}, None
     for axis in SCALE_AXES:
         plays = {p.get("asked_ms"): p for p in ((out.get("period") or {}).get(axis) or {})
@@ -4148,8 +4222,8 @@ def _period_checks(out):
             p = plays.get(asked) or {}
             period = p.get("period_ms")
             if period is None:
-                why = why or "period: none measured on %s, %d asked (%d flips)" % (
-                    axis, asked, p.get("flips") or 0)
+                why = why or "period: none measured on %s, %d asked (fit %s)" % (
+                    axis, asked, "none" if p.get("fit_r2") is None else p["fit_r2"])
             elif not asked * (1 - PERIOD_TOL) <= period <= asked * (1 + PERIOD_TOL):
                 why = why or "period: %s ms on %s, %d asked" % (period, axis, asked)
             elif abs(p.get("mean") or 0) > SCALE_MEAN:
@@ -5111,22 +5185,23 @@ def _spring_found(levels):
     return "not known"
 
 
-def _scale_e(rows, noise):
+def _scale_e(rows, noise, key="square"):
     """(E, None) for one axis's values, or (None, why not). E is the raw value whose torque reading
     would be FULL_TORQUE, a line through zero; the values must rise, the top E_TOP of them (two low
-    ones swapped places in the real runs, plan 4.7 O). Only the rows with a 40 Hz square count: E is
-    read where that square has been proven (plan 4.11 C2, R44)."""
+    ones swapped places in the real runs, plan 4.7 O). `key` names the square read: "square", the
+    40 Hz square, only on the rows that played one (`E`, plan 4.11 C2); "fast", the fast square,
+    which every row has (`E_fast`, the one R44 judges since ruling T836 S1)."""
     from .moza import FULL_TORQUE
-    q = [r for r in rows if r.get("square") is not None and r["square"]["torque"] is not None
-         and r["square"]["torque"] >= E_NOISE_TIMES * noise]
+    q = [r for r in rows if r.get(key) is not None and r[key]["torque"] is not None
+         and r[key]["torque"] >= E_NOISE_TIMES * noise]
     if len(q) < E_MIN_VALUES:
         return None, "fewer than %d values at 5 x the torque's rest noise" % E_MIN_VALUES
-    if any(r["square"]["reads"] < E_MIN_READS for r in q):
+    if any(r[key]["reads"] < E_MIN_READS for r in q):
         return None, "a value had fewer than %d torque reads in its window" % E_MIN_READS
-    ts = [r["square"]["torque"] for r in q][-E_TOP:]
+    ts = [r[key]["torque"] for r in q][-E_TOP:]
     if any(b <= a for a, b in zip(ts, ts[1:])):
         return None, "the square torques do not rise with the value"
-    sxy = sum(r["raw"] * r["square"]["torque"] / FULL_TORQUE for r in q)
+    sxy = sum(r["raw"] * r[key]["torque"] / FULL_TORQUE for r in q)
     sxx = sum(r["raw"] ** 2 for r in q)
     if sxy <= 0:
         return None, "no torque"
@@ -5176,15 +5251,21 @@ def _top_check(rows, noise, axis):
 
 def _scale_checks(out, noise):
     """The end checks of the scale step's ladder (the cap reached, axis, sign, the 40 Hz squares'
-    means, E under the band, then the top of the ladder, `_top_check`), and E, `found`,
-    `share_at_cap`, `top` and `strength_scales_sdk` written into `out`. The first failing check's
-    words, or None. The period is `_period_checks`' (plan 4.9 AB). A row above SLOW_SQUARE_PCT has
-    no 40 Hz square (`square` None): the cap's row is read by its fast square (plan 4.11 C1, C6)."""
+    means, the fast squares' E under the band, then the top of the ladder, `_top_check`), and E,
+    E_fast, `found`, `share_at_cap`, `top` and `strength_scales_sdk` written into `out`. The first
+    failing check's words, or None. The period is `_period_checks`' (plan 4.9 AB). A row above
+    SLOW_SQUARE_PCT has no 40 Hz square (`square` None): the cap's row is read by its fast square
+    (plan 4.11 C1, C6). Ruling T836 (S1, S2): R44, `found`, the axes' note and
+    `strength_scales_sdk` read `E_fast`, the fast squares' line (every row has one; no fallback);
+    `E`, the 40 Hz squares' line, is recorded as before and only noted in `E_note` when it is under
+    the band (`_e_noted` gives the step's line for it). The base's own centering answers a free
+    stick inside the torque reading, and least at 100 Hz."""
     from .moza import FULL_SCALE, FULL_TORQUE
     vals = out["values"]
     by = {a: [v for v in vals if v["axis"] == a] for a in SCALE_AXES}
     out["push_positive_moves"], out["first_moving_pct"] = {}, {}
     out["E"], out["E_note"], out["share_at_cap"], out["top"] = {}, {}, {}, {}
+    out["E_fast"], out["E_fast_note"] = {}, {}
     why, top_why = None, None
     for axis in SCALE_AXES:
         rows = by[axis]
@@ -5219,15 +5300,19 @@ def _scale_checks(out, noise):
         if bad:
             why = why or "mean: the square leaned on %s at %s %%" % (axis, bad[0])
         out["E"][axis], out["E_note"][axis] = _scale_e(rows, noise)
+        out["E_fast"][axis], out["E_fast_note"][axis] = _scale_e(rows, noise, key="fast")
+        if out["E"][axis] is not None and out["E"][axis] < E_BAND[0]:          # ruling T836 S2
+            out["E_note"][axis] = "the 40 Hz line is under %d; the fast squares' line is the " \
+                "judged one" % E_BAND[0]
         out["top"][axis], axis_why = _top_check(rows, noise, axis)
         top_why = top_why or axis_why
-    for axis in SCALE_AXES:
-        e_axis = out["E"][axis]
+    for axis in SCALE_AXES:                                            # R44 (ruling T836 S1)
+        e_axis = out["E_fast"][axis]
         if e_axis is not None and e_axis < E_BAND[0]:
-            why = why or "scale: E %d on %s, under %d: more torque per raw unit than the scale " \
-                "says" % (e_axis, axis, E_BAND[0])
+            why = why or "scale: the fast squares' E %d on %s, under %d: more torque per raw " \
+                "unit than the scale says" % (e_axis, axis, E_BAND[0])
     why = why or top_why                                               # after E (plan 4.11 C2)
-    ey, ex = out["E"]["y"], out["E"]["x"]
+    ey, ex = out["E_fast"]["y"], out["E_fast"]["x"]
     if ey is None or ex is None:
         out["found"] = "not known"
     elif all(E_BAND[0] <= v <= E_BAND[1] for v in (ey, ex)):
@@ -5237,7 +5322,8 @@ def _scale_checks(out, noise):
     else:
         out["found"] = "not known"                        # under the band: the step has failed
     if ey is not None and ex is not None and abs(ey - ex) > E_AXES_APART * min(ey, ex):
-        out["E_note"]["both"] = "E on the two axes differs by more than 25 % of the smaller"
+        out["E_note"]["both"] = "the fast squares' E on the two axes differs by more than 25 % of " \
+            "the smaller"
     strength = out["info"].get("strength") if isinstance(out.get("info"), dict) else None
     out["strength_scales_sdk"] = None
     if out["found"] != "not known" and isinstance(strength, (int, float)) and \
@@ -5248,6 +5334,20 @@ def _scale_checks(out, noise):
         elif all(abs(v - scale) <= STRENGTH_TOL * scale for v in (ey, ex)):
             out["strength_scales_sdk"] = False
     return why
+
+
+def _e_noted(out):
+    """Ruling T836 S2: the step's lines for each axis whose 40 Hz line (`E`) is under the band after
+    `_scale_checks`, in SCALE_AXES order: said, never failed (the fast squares' line judges)."""
+    lines = []
+    for axis in SCALE_AXES:
+        e = (out.get("E") or {}).get(axis)
+        if e is not None and e < E_BAND[0]:
+            fast = (out.get("E_fast") or {}).get(axis)
+            lines.append("scale: %s 40 Hz line E %d is under %d: noted, not judged (the fast "
+                         "squares' line is %s)" % (axis, e, E_BAND[0],
+                                                    "not known" if fast is None else fast))
+    return lines
 
 
 def _vibration_end(samples, center, t0, floor=0.002):

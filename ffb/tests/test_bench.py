@@ -336,7 +336,7 @@ class ScaleStops(Tmp):
         asked = bench.PERIOD_ASKED_MS
         for mapping, words in (({100: 10, 140: 14}, "period:"),
                                ({100: 1000, 140: 1400}, "period: none measured on y, 100 asked "
-                                                        "(0 flips)"),
+                                                        "(fit 0.1"),      # a poor fit (T836 S4)
                                ({140: 100}, "period: ")):
             b = self.bench(read_s=0.019, period_map=lambda p, m=mapping: m.get(p, p))
             self.assertEqual(b.run(("scale",)), bench.EXIT_FAIL, words)
@@ -355,13 +355,16 @@ class ScaleStops(Tmp):
                 self.assertTrue(0.9 * p["asked_ms"] <= p["period_ms"] <= 1.1 * p["asked_ms"], p)
 
     def test_P12_more_torque_per_raw_unit_than_the_scale_fails(self):
+        # ruling T836 S1: R44 is judged on the fast squares' line, E_fast
         self.assertEqual(self.run_scale(torque_factor=1.4), bench.EXIT_FAIL)
         s = self.result()["steps"]["scale"]
-        self.assertRegex(s["failed_rule"], r"^scale: E 23\d{3} on y, under 26000: more torque per "
-                                           r"raw unit than the scale says$")
+        self.assertRegex(s["failed_rule"], r"^scale: the fast squares' E 23\d{3} on y, under 26000: "
+                                           r"more torque per raw unit than the scale says$")
+        self.assertTrue(23000 <= s["E_fast"]["y"] < 24000, s["E_fast"])
         self.assertEqual(self.run_scale(torque_factor=0.6), bench.EXIT_OK)
         s = self.result()["steps"]["scale"]
         self.assertEqual(s["found"], "weaker")
+        self.assertTrue(all(54000 < v < 55200 for v in s["E_fast"].values()), s["E_fast"])
         self.assertTrue(all(54000 < v < 55200 for v in s["E"].values()), s["E"])
 
     def test_a_push_on_the_wrong_axis_fails_the_axis_check(self):
@@ -724,7 +727,9 @@ class PeriodProof(Tmp):
                 self.assertTrue(p["stick"] and all(len(row) == 2 for row in p["stick"]))
                 self.assertTrue(p["return"]["back"])
                 self.assertEqual(bench._torque_period([(ms / 1000.0, v) for ms, v in p["trace"]],
-                                                      per["dead"]), (p["period_ms"], p["flips"]))
+                                                      per["dead"]), (p["flips_ms"], p["flips"]))
+                self.assertEqual(bench._fit_period(p["trace"]), (p["period_ms"], p["fit_r2"]))
+                self.assertGreaterEqual(p["fit_r2"], bench.FIT_MIN_R2)      # ruling T836 S4
                 far = [v for _, v in p["trace"] if abs(v) > per["dead"]]
                 self.assertTrue(far and all(abs(abs(v) - size) < 0.002 for v in far), (axis, far))
             cap_i = next(i for i, c in enumerate(calls) if c.method == "periodic"   # the cap's
@@ -1812,11 +1817,32 @@ class Cap75(Tmp):
     def top_gain(g):
         return lambda e: g if e.period_ms == bench.FAST_PERIOD_MS and e.magnitude > 25.0 else 1.0
 
+    @staticmethod
+    def row_gain(g, pct):
+        """`g` on the fast square of the one ladder row at `pct` % of torque, 1.0 elsewhere."""
+        return lambda e: g if e.period_ms == bench.FAST_PERIOD_MS and \
+            abs(e.magnitude - pct) < 1e-6 else 1.0
+
     def test_2_more_torque_at_the_top_fails_and_less_is_weaker(self):
+        # Ruling T836 S1: R44 judges the fast squares' line over every row, the top two included,
+        # and its raw-squared weighting gives those two about 80 % of the line. So 1.5 on both top
+        # rows puts the line at 32767 / 1.4, about 23,400, under the band: R44 stops the step
+        # before `top` is judged (the lead's ruling (a), Dec 15).
         code, s = self.scale(gain=self.top_gain(1.5))
         self.assertEqual(code, bench.EXIT_FAIL)
-        self.assertTrue(s["failed_rule"].startswith("top: at 26.4"), s["failed_rule"])
-        self.assertIn("more torque per raw unit", s["failed_rule"])
+        self.assertRegex(s["failed_rule"], r"^scale: the fast squares' E 23\d{3} on y, under 26000: "
+                                           r"more torque per raw unit than the scale says$")
+        self.assertEqual(s["found"], "not known")
+        # `top` is still reached by an excess the line does not carry: 1.5 on the 26.4 % row alone
+        # (about 24 % of the line's weight) keeps the line near 29,200, inside the band, and the
+        # row reads 1.5 times the line of the rows under 25 %, over TOP_OVER
+        code, s = self.scale(gain=self.row_gain(1.5, bench.at(0.66)))
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertTrue(all(28500 <= v <= 30000 for v in s["E_fast"].values()), s["E_fast"])
+        self.assertRegex(s["failed_rule"], r"^top: at 26\.4 % on y the fast square reads 1\.5 times "
+                                           r"the line, over 1\.4: more torque per raw unit than "
+                                           r"the scale says$")
+        self.assertEqual(s["top"]["y"]["rows"][0]["ratio"], 1.5)
         code, s = self.scale(gain=self.top_gain(0.6))
         self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
         self.assertTrue(s["top"]["y"]["weaker"] and s["top"]["x"]["weaker"], s["top"])
@@ -1828,11 +1854,14 @@ class Cap75(Tmp):
         code, s = self.scale(gain=lambda e: 0.3 if e.period_ms == fast else 1.0)
         self.assertEqual(code, bench.EXIT_FAIL)
         self.assertTrue(s["failed_rule"].startswith("top: the fast square reads"), s["failed_rule"])
-        code, s = self.scale(gain=lambda e: 1.3 if e.period_ms == fast else 1.0)
+        # 1.2, not 1.3, since ruling T836 S1: the fast squares' line is R44's, and 1.3 puts it at
+        # 25,205, under the band (that failure is test_bench_fit.FastLine's)
+        code, s = self.scale(gain=lambda e: 1.2 if e.period_ms == fast else 1.0)
         self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
         self.assertTrue(all(abs(v - 32767) <= 50 for v in s["E"].values()), s["E"])   # 40 Hz only
+        self.assertTrue(all(abs(v - 32767 / 1.2) <= 100 for v in s["E_fast"].values()), s["E_fast"])
         for axis in bench.SCALE_AXES:
-            self.assertAlmostEqual(s["top"][axis]["g"], 1.3, delta=0.02)
+            self.assertAlmostEqual(s["top"][axis]["g"], 1.2, delta=0.02)
             self.assertTrue(all(0.95 <= r["ratio"] <= 1.05 for r in s["top"][axis]["rows"]))
 
     def test_4_the_fast_squares_own_stop(self):

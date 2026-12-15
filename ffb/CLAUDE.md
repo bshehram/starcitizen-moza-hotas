@@ -21,6 +21,10 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   the user raised Adaptive Centering to 40 / 20 (about 7:12 PM), `scale` failed at 7:13 PM ("E 25226
   on x, under 26000", `bench-20261214-191335.json`) `[seen]`: the bench is closed until a ruling
   (T836) and a pass; the service still plays (its gate is `UNITS_CONFIRMED` alone) `[seen]`.
+  Since ruling T836 (task T839, built on the fakes, not reviewed, not yet run on the base) `scale`
+  judges R44 and `found` by the fast squares' line `E_fast`, records the 40 Hz line `E` and only
+  notes it when under 26,000, and reads each period square's period by a least-squares fit
+  (`_fit_period`, `fit_r2`), keeping the flip count as `flips_ms` (BENCH.md, "The steps").
   The user's words `[told, through the lead]`: "lets change "hard" ceiling percent to be 40% and the
   "soft" ceiling percent to be 30% across the board": `limits.HARD_CAP_PCT` 40.0 with
   `moza.RAW_CEILING` 13,107 (40 % of 32767 is 13,106.8); `effects.SIZE_PCT` 30.0 (raw 9,830), one size
