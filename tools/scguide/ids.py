@@ -70,12 +70,26 @@ def split_addr(addr):
 
 
 # ------------------------------------------------------------------------------------------ adapters
+ID_RULE = re.compile(r'[a-z0-9_]+\Z')
+
+
+def rule_id(table, part, key):
+    """A new table's key as its id, or IdError: the K stages key their records by id already, so a key
+    outside the id rule (plan 4.3) would make an address no link can reach (review T873, finding 11)."""
+    if not isinstance(key, str) or not ID_RULE.match(key):
+        raise IdError('%s: %s %r is no id of the id rule (lower case a-z, 0-9 and _; plan 4.3); as an id it '
+                      'would be %r' % (table, part, key, ident(key)))
+    return key
+
+
 def new_table(table, doc, _tables):
     from . import sections                       # the side maps a table's declaration names
     for part, kind in sorted(sections.SIDE_KINDS.get(table, {}).items()):
         for key, r in sorted((doc.get(part) or {}).items()):
-            yield Node(kind, key, (r or {}).get('name'), table, dict(r or {}, kind=kind), id_=key)
+            yield Node(kind, key, (r or {}).get('name'), table, dict(r or {}, kind=kind),
+                       id_=rule_id(table, '%s key' % part, key))
     for key, r in (doc.get('records') or {}).items():
+        rule_id(table, 'record', key)
         data = {k: v for k, v in r.items() if k != 'links'}
         n = Node(r.get('kind'), key, r.get('name'), table, data, id_=key,
                  words=[r.get('class'), r.get('maker')])

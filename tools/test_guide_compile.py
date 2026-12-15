@@ -481,5 +481,229 @@ class CommandLine(Base):
         self.assertIn('search.js is out of date', r.stdout)
 
 
+class StubStore:
+    """J1's store module with its build or its check answered otherwise (review T873 findings 9, 12)."""
+
+    def __init__(self, real, build_rc=None, check_rc=None, fault=None):
+        self.real, self.build_rc, self.check_rc, self.fault = real, build_rc, check_rc, fault
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def build(self, paths, index, out=print):
+        rc = self.real.build(paths, index, out=out)        # every file of the store written, as in life
+        if self.fault:                                      # and then its status naming a fault, as user.build's
+            paths.status.write_bytes(self.real.status_bytes([self.real.Fault('build', '', self.fault)]))
+        return rc if self.build_rc is None else self.build_rc
+
+    def check(self, paths, index, out=print):
+        return self.real.check(paths, index, out=out) if self.check_rc is None else self.check_rc
+
+
+class FixRoundT873(Base):
+    """Review T873's findings 6 and 9 to 13 (the fix round T877): each test fails on 942268d's compile."""
+    store = True
+
+    def status(self):
+        return load_script((self.data / 'app' / 'build-status.js').read_bytes())[1]
+
+    def add_record(self, key, **fields):
+        def fn(doc):
+            doc['records'][key] = dict({'id': key, 'kind': 'org', 'name': 'Added Org'}, **fields)
+        self.edit(self.game_json('reputation'), fn)
+
+    # finding 6: an unreadable table is a fault, never an empty table
+    def test_f6_an_unreadable_game_table_fails_naming_it(self):
+        p = self.game_json('fps_weapons')
+        p.unlink()
+        p.mkdir()                                       # read_bytes() fails as on a locked or denied file
+        rc, lines = self.run_cmd('build')
+        self.assertEqual(rc, 2, lines)
+        self.assertTrue(any('fps_weapons.json could not be read' in l for l in lines), lines)
+        self.assertFalse(self.app.exists())
+        self.assertFalse(self.status()['ok'])
+        gone = self.root / 'gone.json'                  # a file gone since the folder was listed
+        with self.assertRaises(C.BuildError):
+            C.read_json(gone)
+        self.assertIsNone(C.read_json(gone, missing_ok=True))
+
+    def test_f6_a_table_that_is_no_object_and_an_unreadable_reused_one_fail(self):
+        self.game_json('fps_weapons').write_text('null', encoding='utf-8')
+        rc, lines = self.run_cmd('build')
+        self.assertEqual(rc, 2, lines)
+        self.assertTrue(any('fps_weapons.json is no JSON object' in l for l in lines), lines)
+        self.game_json('fps_weapons').unlink()
+        (self.ref / 'ships.json').unlink()
+        (self.ref / 'ships.json').mkdir()
+        rc, lines = self.run_cmd('build')
+        self.assertEqual(rc, 2, lines)
+        self.assertTrue(any('ships.json could not be read' in l for l in lines), lines)
+        (self.ref / 'ships.json').rmdir()               # a reused table that is not there is only missing
+        self.game_json('ship_specs').unlink()            # it extends ships
+        shutil.rmtree(self.data / 'user')               # the store links ships
+        rc, lines = self.run_cmd('build')
+        self.assertEqual(rc, 0, lines)
+        man = load_script((self.app / 'manifest.js').read_bytes())[1]
+        self.assertTrue(man['tables']['ships'].get('missing'))
+
+    # finding 9: a build is all or nothing, the store's part included
+    def snapshot_after_a_change(self):
+        self.assertEqual(self.run_cmd('build')[0], 0)
+        before = self.files()
+        self.assertEqual([n for n in before if re.match(r'.*\.d01\.js\Z', n)], [])
+        self.add_record('added_org')                     # the game files change
+        p = next((self.data / 'user' / 'notes').glob('*.json'))
+        doc = json.loads(p.read_text(encoding='utf-8'))
+        doc['title'] += ' changed'
+        p.write_text(json.dumps(doc), encoding='utf-8')  # and so may the store's
+        return before
+
+    def failing_build(self, store=None):
+        old = C.CHUNK_LIMIT
+        C.CHUNK_LIMIT = 1600                              # more chunks: the build adds files of its own
+        try:
+            return self.run_cmd('build', store=store)
+        finally:
+            C.CHUNK_LIMIT = old
+
+    def test_f9_a_store_build_that_fails_late_puts_every_file_back(self):
+        before = self.snapshot_after_a_change()
+        store = StubStore(C.store_module(), build_rc=1, fault='could not write user.js (held)')
+        rc, lines = self.failing_build(store=store)
+        self.assertEqual(rc, 1, lines)
+        self.assertEqual(self.files(), before)          # game files, the store's files, the files it added
+        self.assertFalse(self.status()['ok'])
+        self.assertIn("the store's build failed (exit 1)", self.status()['fault'])
+        self.assertIn('could not write user.js (held)', self.status()['fault'])
+        self.assertEqual(self.run_cmd('build')[0], 0)    # and the next build writes the change
+        self.assertNotEqual(self.files(), before)
+
+    def test_f9_a_manifest_that_cannot_be_written_puts_every_file_back(self):
+        before = self.snapshot_after_a_change()
+        real, calls = C.write_file, []
+
+        def write_file(path, data):
+            if Path(path).name == 'manifest.js' and not calls:
+                calls.append(path)
+                raise PermissionError(13, 'held by a reader', str(path))
+            return real(path, data)
+        C.write_file = write_file
+        try:
+            rc, lines = self.failing_build()
+        finally:
+            C.write_file = real
+        self.assertEqual(rc, 1, lines)
+        self.assertEqual(calls and Path(calls[0]).name, 'manifest.js')
+        self.assertEqual(self.files(), before)
+        self.assertFalse(self.status()['ok'])
+        self.assertIn('manifest.js', self.status()['fault'])
+
+    # finding 10: no NaN reaches app data
+    def test_f10_a_nan_in_an_input_fails_naming_the_table_and_record(self):
+        for bad in ('NaN', '-Infinity', '1e999'):
+            def fn(doc):
+                doc['ships']['EXMP_Hauler']['mass'] = '@@'
+            self.edit(self.ref / 'ships.json', fn)
+            p = self.ref / 'ships.json'
+            p.write_text(p.read_text(encoding='utf-8').replace('"@@"', bad), encoding='utf-8')
+            rc, lines = self.run_cmd('build')
+            self.assertEqual(rc, 2, (bad, lines))
+            self.assertTrue(any('ships.json: ships.EXMP_Hauler.mass is %s' % bad in l for l in lines), lines)
+            self.assertFalse(self.app.exists())
+            p.write_text(p.read_text(encoding='utf-8').replace(bad, '1', 1), encoding='utf-8')
+
+    def test_f10_the_writer_refuses_nan(self):
+        for v in (float('nan'), float('inf')):
+            with self.assertRaises(C.BuildError):
+                C.script('ships.d00', {'records': {'ship:x': {'mass': v}}})
+
+    # finding 11: a new table's ids follow the id rule
+    def test_f11_a_new_tables_id_outside_the_rule_fails(self):
+        self.add_record('Exmp-Bad')
+        rc, lines = self.run_cmd('build')
+        self.assertEqual(rc, 2, lines)
+        self.assertTrue(any("'Exmp-Bad' is no id of the id rule" in l and 'reputation' in l for l in lines), lines)
+        self.assertFalse(self.app.exists())
+
+    def test_f11_a_side_maps_id_outside_the_rule_fails(self):
+        def fn(doc):
+            doc['loose_ranks']['Bad Rank'] = {'name': 'Bad Rank'}
+        self.edit(self.game_json('reputation'), fn)
+        rc, lines = self.run_cmd('build')
+        self.assertEqual(rc, 2, lines)
+        self.assertTrue(any("loose_ranks key 'Bad Rank'" in l for l in lines), lines)
+
+    # finding 12: the three rules the review's mutations left uncaught
+    def test_f12_a_back_link_is_listed_once(self):
+        def fn(doc):
+            r = doc['records']['guild_standing']
+            r['links']['org'] = r['links']['org'] * 2      # the same link twice
+        self.edit(self.game_json('reputation'), fn)
+        self.assertEqual(self.run_cmd('build')[0], 0)
+        d = self.details()
+        backs = [v for det in d.values() for rel in det['back'].values() for v in [[t for t, _n in rel]]]
+        self.assertTrue(backs)
+        for b in backs:
+            self.assertEqual(len(b), len(set(b)), b)
+        self.assertEqual(d['ladder:guild_standing']['links']['org'], [['org:test_guild', d['org:test_guild']['name']]])
+
+    def test_f12_a_build_refuses_a_file_over_the_limit_and_writes_nothing(self):
+        old = C.MAX_FILE
+        C.MAX_FILE = 4000
+        try:
+            rc, lines = self.run_cmd('build')
+        finally:
+            C.MAX_FILE = old
+        self.assertEqual(rc, 2, lines)
+        self.assertTrue(any('over 4000 (R-C5)' in l for l in lines), lines)
+        self.assertFalse(self.app.exists())
+
+    def test_f12_check_holds_the_stores_files_to_the_manifests_hash(self):
+        store = StubStore(C.store_module(), check_rc=0)       # a store whose own check sees nothing
+        self.assertEqual(self.run_cmd('build', store=store)[0], 0)
+        user_js = self.app / 'user.js'
+        user_js.write_bytes(user_js.read_bytes() + b'\n')
+        rc, lines = self.run_cmd('check', store=store)
+        self.assertEqual(rc, 1, lines)
+        self.assertIn("APP    user.js differs from the manifest's hash (run build)", lines)
+
+    # finding 13
+    def test_f13_game_markup_leaves_app_text(self):
+        self.add_record('marked_org', name='<EM4>Marked</EM4> Org', description='A <EM4>bold</EM4>  word; <= 5 => \n<EM4>next</EM4> line',
+                        note=' two  spaces, no markup ')
+        self.assertEqual(self.run_cmd('build')[0], 0)
+        det = self.details()['org:marked_org']
+        self.assertEqual(det['name'], 'Marked Org')
+        self.assertEqual(det['data']['description'], 'A bold word; <= 5 =>\nnext line')   # line breaks kept
+        self.assertEqual(det['data']['note'], ' two  spaces, no markup ')       # no markup: as it is
+        s = load_script((self.app / 'search.js').read_bytes())[1]
+        self.assertIn('Marked Org', s['name'])
+        rows = load_script((self.app / 'reputation.rows.js').read_bytes())[1]['rows']
+        self.assertIn('Marked Org', [r[2] for r in rows])
+        self.assertNotIn('<EM4>', ''.join(f.decode('ascii') for f in self.files().values()))
+        det = self.details()['ladder:guild_standing']           # a string without markup stays as it is
+        self.assertEqual(det['name'], 'Guild Standing')
+
+    def test_f13_a_record_too_big_for_any_chunk_is_named(self):
+        self.add_record('huge_org', description='x' * 5000)
+        old = C.CHUNK_LIMIT
+        C.CHUNK_LIMIT = 1600
+        try:
+            rc, lines = self.run_cmd('build')
+        finally:
+            C.CHUNK_LIMIT = old
+        self.assertEqual(rc, 2, lines)
+        self.assertTrue(any('record org:huge_org is' in l and 'over 1600' in l for l in lines), lines)
+
+    def test_f13_check_flags_a_stray_script(self):
+        self.assertEqual(self.run_cmd('build')[0], 0)
+        (self.app / 'evil.js').write_text('alert(1)', encoding='ascii')
+        (self.app / 'notes.txt').write_text('a note', encoding='ascii')
+        rc, lines = self.run_cmd('check')
+        self.assertEqual(rc, 1, lines)
+        self.assertEqual([l for l in lines if l.startswith('APP')],
+                         ['APP    evil.js is a script no manifest names; no build wrote it (remove it)'])
+
+
 if __name__ == '__main__':
     unittest.main()

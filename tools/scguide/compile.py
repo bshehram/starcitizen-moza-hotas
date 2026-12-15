@@ -38,6 +38,19 @@ Rules this module keeps:
   - Nothing of the clock goes into app data: a second build of the same inputs writes the same bytes
     (R-C1). Every file goes through a temporary file and a rename; files no longer named are removed
     after the manifest is written.
+  - A build is all or nothing (4.13; fix round T877 after review T873): every file of the app folder, the
+    status file and the store's status and plan are read before the first write, and any fault after it
+    (a file held, the store's build failing, the manifest not written) puts them all back as they were,
+    removes the files the build added, and leaves build-status.js naming the fault (exit 1).
+  - An input is read whole or the build fails naming it (exit 2): a table that cannot be read, that is no
+    JSON object, or holds NaN or an infinity (named by its path in the table: `ships.json:
+    ships.<key>.mass is NaN`) is never compiled as an empty table; the writer refuses NaN too. A reused
+    table the folder does not hold is only `missing` in the manifest. A new table's keys must be ids of
+    the id rule already (ids.rule_id). Strings holding the game's markup (`<EM4>`) are cleaned as
+    common.clean_text cleans the K tables' text, line breaks kept (plain()); other strings are kept as
+    they are.
+  - A record too big for any chunk fails naming the record. `check` also names any other `.js` file in the
+    app folder that no manifest names (the page would never load it), except while the store has faults.
 """
 import argparse
 import contextlib
@@ -45,6 +58,8 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import math
+import os
 import re
 import sys
 import time
@@ -68,8 +83,12 @@ class BuildError(Exception):
 
 # ------------------------------------------------------------------------------------- the scripts
 def script(name, value):
-    """`SCG.put(name, JSON.parse("..."))`, ASCII only: the same form as scguide/user.py writes."""
-    inner = json.dumps(value, ensure_ascii=False, separators=(',', ':'), sort_keys=False)
+    """`SCG.put(name, JSON.parse("..."))`, ASCII only: the same form as scguide/user.py writes. A value
+    JSON.parse would refuse (NaN, an infinity) is a BuildError naming the file, never written (T877)."""
+    try:
+        inner = json.dumps(value, ensure_ascii=False, separators=(',', ':'), sort_keys=False, allow_nan=False)
+    except ValueError as e:
+        raise BuildError('%s: %s (JSON.parse refuses it)' % (name, e))
     return ('SCG.put(%s, JSON.parse(%s));\n' % (json.dumps(name), json.dumps(inner, ensure_ascii=True))).encode('ascii')
 
 
@@ -84,13 +103,61 @@ def sha(data):
 
 
 # ------------------------------------------------------------------------------------------ inputs
-def read_json(path):
+class _NotFinite:
+    """A number JSON.parse refuses (NaN, Infinity, or a float past the double's range), as read."""
+    __slots__ = ('text',)
+
+    def __init__(self, text):
+        self.text = text
+
+
+def _first_not_finite(v, path=()):
+    """(path, _NotFinite) of the first such number in a parsed document, or None."""
+    if isinstance(v, _NotFinite):
+        return path, v
+    items = v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()
+    for k, x in items:
+        hit = _first_not_finite(x, path + (str(k),))
+        if hit:
+            return hit
+    return None
+
+
+def read_json(path, missing_ok=False):
+    """A table or a layer as a dict. A file that is not there is None only with `missing_ok` (a reused
+    table the folder lacks); any other read fault, a document that is no JSON object, or a number
+    JSON.parse refuses is a BuildError naming the file (and the record): a table that cannot be read is
+    never compiled as an empty one (review T873, findings 6 and 10)."""
+    path = Path(path)
     try:
-        return json.loads(Path(path).read_text(encoding='utf-8'))
-    except OSError:
-        return None
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        if missing_ok:
+            return None
+        raise BuildError('%s could not be read: it does not exist' % path)
+    except OSError as e:
+        raise BuildError('%s could not be read (%s: %s)' % (path, type(e).__name__, e.strerror or e))
+    bad = []
+
+    def not_finite(text):
+        bad.append(text)
+        return _NotFinite(text)
+
+    def number(text):
+        f = float(text)
+        return f if math.isfinite(f) else not_finite(text)
+    try:
+        doc = json.loads(raw.decode('utf-8'), parse_constant=not_finite, parse_float=number)
     except ValueError as e:
         raise BuildError('%s is not valid JSON: %s' % (path, e))
+    if bad:
+        where, v = _first_not_finite(doc)
+        raise BuildError('%s: %s is %s, a number JSON.parse refuses (no table may hold NaN or an infinity)'
+                         % (path.name, '.'.join(where) or 'the document', v.text))
+    if not isinstance(doc, dict):
+        raise BuildError('%s is no JSON object (a %s); a table is never compiled as an empty one'
+                         % (path, type(doc).__name__))
+    return doc
 
 
 def load_tables(game_dir, ref_dir):
@@ -104,7 +171,7 @@ def load_tables(game_dir, ref_dir):
     for table, (_fn, names) in ids.REUSED.items():
         for name in names:
             if name not in files:
-                files[name] = read_json(Path(ref_dir) / ('%s.json' % name))
+                files[name] = read_json(Path(ref_dir) / ('%s.json' % name), missing_ok=True)
         if files[names[0]] is None:
             missing.append(table)
         elif table in tables:
@@ -136,6 +203,30 @@ def table_build(doc):
 
 
 # ------------------------------------------------------------------------------------------- nodes
+def plain(v):
+    """Text as plan 4.4 wants it, plain: in a string holding the game's markup (`<EM4>`, common.TAG_RE)
+    every tag becomes a space and the spaces are folded, as common.clean_text cleans the K tables' text,
+    but its line breaks are kept, as they are in every string without markup; every other value comes
+    back as it is (keys are never touched). The reused tables and K1's catalog keep the markup (review
+    T873, finding 13: 766 strings of the 4.10.3 blueprint table)."""
+    if isinstance(v, str):
+        if not common.TAG_RE.search(v):
+            return v
+        v = re.sub(r'[ \t]+', ' ', common.TAG_RE.sub(' ', v))
+        return re.sub(r' ?\n ?', '\n', v).strip(' ')
+    if isinstance(v, dict):
+        return {k: plain(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [plain(x) for x in v]
+    return v
+
+
+def plain_node(n):
+    n.name = plain(n.name) or n.name
+    n.data = plain(n.data)
+    n.words = [w for w in (plain(w) for w in n.words) if w]
+
+
 def make_nodes(tables, files):
     """{addr: Node} of every record, extensions merged into their base records."""
     nodes, owner = {}, {}
@@ -146,6 +237,7 @@ def make_nodes(tables, files):
         ctx = dict(files)
         ctx.update(tables)
         for n in ids.adapter_of(table)(table, doc or {}, ctx):
+            plain_node(n)
             if n.kind not in sections.KINDS or n.kind in sections.STORE_KINDS:
                 raise BuildError('%s: record %s has the kind %r, which is no game kind of sections.KINDS'
                                  % (table, n.raw, n.kind))
@@ -157,6 +249,7 @@ def make_nodes(tables, files):
         if table not in tables:
             continue
         for n in ids.adapter_of(table)(table, tables[table] or {}, {}):
+            plain_node(n)
             b = nodes.get(n.addr)
             if b is None or b.table != base:
                 raise BuildError('%s: record %s extends %s, which table %s does not hold'
@@ -254,10 +347,20 @@ def compile_game(tables, files, missing, layers, channel):
                 parts[chunk_of(a, k)][a] = details[a]
             blobs = [script(chunk_name(table, i)[:-3], {'table': table, 'chunk': i, 'records': p})
                      for i, p in enumerate(parts)]
-            if all(len(b) <= CHUNK_LIMIT for b in blobs):
+            over = [i for i, b in enumerate(blobs) if len(b) > CHUNK_LIMIT]
+            if not over:
                 break
-            if k >= MAX_CHUNKS:
-                raise BuildError('%s: a chunk is over %d bytes with %d chunks' % (table, CHUNK_LIMIT, k))
+            alone = [i for i in over if len(parts[i]) == 1]
+            if alone or k >= MAX_CHUNKS:
+                # name the record: alone in its chunk, or the biggest of the first chunk over (finding 13)
+                i = alone[0] if alone else over[0]
+                size = {a: len(script(chunk_name(table, i)[:-3], {'table': table, 'chunk': i, 'records': {a: parts[i][a]}}))
+                        for a in parts[i]}
+                a = max(sorted(size), key=size.get)
+                raise BuildError('%s: record %s is %d bytes in a chunk of its own, over %d (R-C5)'
+                                 % (table, a, size[a], CHUNK_LIMIT) if size[a] > CHUNK_LIMIT else
+                                 '%s: a chunk is over %d bytes with %d chunks; its biggest record is %s (%d bytes)'
+                                 % (table, CHUNK_LIMIT, k, a, size[a]))
             k *= 2
         chunk_files = []
         for i, b in enumerate(blobs):
@@ -274,7 +377,7 @@ def compile_game(tables, files, missing, layers, channel):
         entries = (tables[table] or {}).get('entries')
         if isinstance(entries, dict):                # a level above the records (K6's fold of finishes)
             kind_of = {n.id: n.kind for a, n in nodes.items() if n.table == table}
-            rows_doc['entries'] = [[eid, (e or {}).get('name') or eid,
+            rows_doc['entries'] = [[eid, plain((e or {}).get('name')) or eid,
                                     ['%s:%s' % (kind_of[r], r) for p in (e or {}).get('pieces') or []
                                      for r in p.get('records') or [] if r in kind_of]]
                                    for eid, e in sorted(entries.items())]
@@ -365,8 +468,76 @@ def write_file(path, data):
     if path.exists() and path.read_bytes() == data:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    common.write_atomic(path, data.decode('ascii'))
+    # bytes as they are, through a temporary file beside the target and a rename retried ~2 s while a
+    # reader holds the old file (common.write_atomic's way; it takes text, and a file put back may be any bytes)
+    tmp = path.with_name('.%s.%d.tmp' % (path.name, os.getpid()))
+    try:
+        tmp.write_bytes(data)
+        for attempt in range(21):
+            try:
+                os.replace(str(tmp), str(path))
+                break
+            except PermissionError:
+                if attempt == 20:
+                    raise
+                time.sleep(0.1)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
     return True
+
+
+class StoreFailed(Exception):
+    """The store's build returned an exit code other than 0, after the game files were written."""
+
+    def __init__(self, rc, fault):
+        super().__init__('the store\'s build failed (exit %d)%s' % (rc, ': %s' % fault if fault else ''))
+
+
+def store_fault(path):
+    """The fault text the store's build put in its status file, or None."""
+    if not path:
+        return None
+    try:
+        m = re.match(r'SCG\.put\("build-status", JSON\.parse\((".*")\)\);\n\Z', Path(path).read_text(encoding='ascii'), re.S)
+        doc = json.loads(json.loads(m.group(1))) if m else {}
+    except (OSError, ValueError):
+        return None
+    return None if doc.get('ok', True) else doc.get('fault')
+
+
+def snapshot(run, st):
+    """{path: bytes, or None when absent} of every file a build may change: each file of the app folder,
+    the status file, and the store's status and plan."""
+    paths = {run.status}
+    if run.app.is_dir():
+        paths.update(p for p in run.app.iterdir() if p.is_file())
+    for attr in ('status', 'plan_out') if st else ():          # J1's Paths; another store may lack them
+        if getattr(st[3], attr, None):
+            paths.add(Path(getattr(st[3], attr)))
+    return {p: (p.read_bytes() if p.is_file() else None) for p in paths}
+
+
+def restore(before, app_dir):
+    """Put every file of `before` back as it was, and remove the app folder's files it did not hold.
+    Returns ["path: why"] of those that could not be."""
+    undo = []
+    now = {p for p in Path(app_dir).iterdir() if p.is_file()} if Path(app_dir).is_dir() else set()
+    for p in sorted(now - set(before)):
+        try:
+            p.unlink()
+        except OSError as e:
+            undo.append('%s: %s: %s' % (p, type(e).__name__, e))
+    for p, data in sorted(before.items()):
+        try:
+            if data is None:
+                if p.exists():
+                    p.unlink()
+            else:
+                write_file(p, data)
+        except OSError as e:
+            undo.append('%s: %s: %s' % (p, type(e).__name__, e))
+    return undo
 
 
 def stale_files(app_dir, named):
@@ -392,20 +563,38 @@ def cmd_build(args, store=None, out=print):
                 write_file(run.status, status_bytes(st[0][0], len(st[0])))
                 out('build: the store has %d fault(s); nothing written but %s' % (len(st[0]), run.status.name))
                 return 1
-            written = 0
-            for name in sorted(app):
-                if name != 'manifest.js':
-                    written += write_file(run.app / name, app[name])
-            if st:
-                rc = run.store.build(st[3], index, out=out)
-                if rc:
-                    out('build: the store\'s build failed; the manifest was not written')
-                    return 1
-            written += write_file(run.app / 'manifest.js', app['manifest.js'])
-            for p in stale_files(run.app, app):
-                p.unlink()
-                out('gone   %s' % p.name)
-            write_file(run.status, status_bytes())
+            # all or none (review T873, finding 9): every file the build or the store may change is read
+            # first, and any fault after the first write puts them all back, as user.build does its own
+            before = snapshot(run, st)
+            written, gone = 0, []
+            try:
+                for name in sorted(app):
+                    if name != 'manifest.js':
+                        written += write_file(run.app / name, app[name])
+                if st:
+                    rc = run.store.build(st[3], index, out=out)
+                    if rc:
+                        raise StoreFailed(rc, store_fault(getattr(st[3], 'status', None)))
+                written += write_file(run.app / 'manifest.js', app['manifest.js'])
+                for p in stale_files(run.app, app):
+                    p.unlink()
+                    gone.append(p.name)
+                write_file(run.status, status_bytes())
+            except (OSError, StoreFailed) as e:
+                fault = e if isinstance(e, StoreFailed) else 'could not write %s (%s: %s)' % (
+                    getattr(e, 'filename', None) or 'a file', type(e).__name__, e.strerror or e)
+                undo = restore(before, run.app)
+                for u in undo:
+                    out('WRITE  could not put back %s' % u)
+                try:
+                    write_file(run.status, status_bytes(fault, 1))
+                except OSError as e2:
+                    out('WRITE  could not write %s either (%s: %s)' % (run.status, type(e2).__name__, e2))
+                out('build: FAILED, %s: %s' % ('every file put back as it was' if not undo else
+                                               '%d file(s) could not be put back' % len(undo), fault))
+                return 1
+            for name in gone:
+                out('gone   %s' % name)
             out('build: %d table(s), %d file(s) written of %d, %.1f s'
                 % (len(manifest['tables']), written, len(app), time.monotonic() - t0))
     except common.LockBusy as e:
@@ -436,6 +625,14 @@ def cmd_check(args, store=None, out=print):
             probs.append('APP    %s differs from the manifest\'s hash (run build)' % name)
     for p in stale_files(run.app, app):
         probs.append('APP    %s is named by no manifest (run build)' % p.name)
+    if run.app.is_dir() and not (st and st[0]):
+        # any other script in the app folder: the page loads only the manifest's files, so it is no part
+        # of the app data (review T873, finding 13); skipped while the store has faults, as the manifest
+        # then leaves out the store's own files
+        for p in sorted(run.app.iterdir()):
+            if (p.is_file() and p.suffix.lower() == '.js' and p.name not in manifest['files']
+                    and p.name not in app and p != run.status and not OWN_FILE.match(p.name)):
+                probs.append('APP    %s is a script no manifest names; no build wrote it (remove it)' % p.name)
     if run.app.is_dir():
         for p in sorted(run.app.iterdir()):
             if p.is_file() and p.stat().st_size > MAX_FILE:

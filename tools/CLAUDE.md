@@ -920,8 +920,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `unjoined`). Back-links are made from every link of every table. Chunks: 2^k per table by sha256 of
   `kind:id`, under 1,900,000 written bytes. JSON only, no archive (about 1 s on 4.10.3). **No
   `dashboard/data/plan.json` unless `--plan-out` names one** (1c22034): until the cutover `gameplan.py` is its
-  only writer. Exit 0, 1 (check problem or store fault), 2, 4. Tests: `python -m unittest discover -s tools -p
-  "test_guide_compile.py"` (35) on `scguide_fixture/compile/` (made by the T860 notes' `make_fixture.py`)
+  only writer. Exit 0, 1 (check problem or store fault), 2, 4. A build is all
+  or nothing: any fault after its first write puts every app file, the status and the store's files back (exit 1).
+  An unreadable or non-object table, NaN or an infinity in any input, or a new table's key outside the id rule fails
+  it (exit 2). Strings with game markup are made plain (line breaks kept). `check` names any `.js` no manifest
+  names (T877, after review T873). Tests: `python -m unittest discover -s tools -p
+  "test_guide_compile.py"` (50; 14 in `FixRoundT873`) on `scguide_fixture/compile/` (made by the T860 notes' `make_fixture.py`)
   and J1's fixture store.
 - **`scguide/user.py`, `text.py`, `dashplan.py`: SC Guide's store** (stage J1, T857, with the fix round T872 after
   review T866; plan `.claude/scbot/notes/T854/PLAN.md` 4.5 and 4.10). The store is `guide/data/user/`
