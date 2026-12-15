@@ -13,6 +13,7 @@ imported, so `run --dry` never imports `moza.py`. A command whose module does no
     python ffb/scffb.py run|status|stop|set|replay ...   the service (service.py)
     python ffb/scffb.py install|uninstall    the logon task (task.py)
     python ffb/scffb.py flight [TRACE]       read a flight's trace and effect log (flight.py)
+    python ffb/scffb.py centering [FILE ...] the AB6's return to center, read only (centering.py)
 
 Exit codes: 0 done, 2 usage (and "not built yet"), 3 another instance holds the lock, 4 the SDK
 file is missing or does not match the manifest.
@@ -41,6 +42,8 @@ COMMANDS = {
     "set": ("scffb.service", "change a setting"),
     "replay": ("scffb.service", "replay a recorded stream through the effects"),
     "flight": ("scffb.flight", "read a flight's trace and effect log: false and missing plays"),
+    "centering": ("scffb.centering", "how the AB6 returns to center: bench records and traces, "
+                                     "before and after (no device)"),
     "install": ("scffb.task", "install the logon task"),
     "uninstall": ("scffb.task", "remove the logon task"),
 }

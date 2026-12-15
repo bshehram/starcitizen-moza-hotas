@@ -223,6 +223,7 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 | `scffb/probe.py` | Reads the SDK's devices, the base's settings and the rig once; refuses while the game runs. | no |
 | `scffb/bench.py` | The bench (`bench --step NAME`, `--from`, `--judge`): hands off, but for `grip`, the one step with the user's hand on the stick (plan §13.22, run only by name, as its hands-off partners `coef` and `offset`, §13.23). | no |
 | `scffb/flight.py` | A flight's trace and effect log to each effect's plays, false and missing plays, the stick's movement. No device. | no |
+| `scffb/centering.py` | How the stick returns to center (`centering`): bench records' `scale` step and traces' stick lines to the pull by deflection, the returns' times and the hands-off center, before and after. No device (T835). | no |
 | `sdk/`, `sdk_manifest.json` | `MOZA_SDK.dll` 1.0.0.6, committed unchanged (nothing of MOZA's forbids it, `sdk/MOZA-TERMS.txt`), and its pin. | - |
 | `tests/` | The suite; `scffb_testlib.py` sets the fence. | - |
 
@@ -295,12 +296,23 @@ nothing of them is read from a file, and settings can only lower a strength.
   closed, MOZA Cockpit open with the base as BENCH.md's "Running it" sets it, nothing touching the
   stick, and `python tools/cockpit_preset.py check --base` with no difference; `probe` refuses while
   the game runs.
-- **No device, anyone:** `status`, `stop`, `set`, `replay`, `flight`, `run --dry`, `sdk verify`;
+- **No device, anyone:** `status`, `stop`, `set`, `replay`, `flight`, `centering`, `run --dry`, `sdk verify`;
   `sdk fetch` downloads MOZA's zip (about 100 MB) and touches no device. Heavy runs (the suite) wait
   while the game runs, as everywhere in this repo.
 - A service from another checkout or worktree: `install` uses `schtasks /F`, so it replaces a task
   named `scffb` wherever it points; check the action's folder (`schtasks /query /tn scffb /v`)
   before installing from anywhere but the main checkout.
+
+## Measuring the centering
+
+- `python ffb/scffb.py centering [FILE ...]`, or `--before FILE ... --after FILE ...`, with `--json`
+  for one JSON object: bench records (their `scale` step) and traces (their stick lines), told apart
+  by content; with no file, the newest `scale` record and the two newest traces. No device: anyone.
+- Units: deflection is (stick - 0.5) x 200 and the bench's fractions of the range x 200; torque is
+  the trace's reading / 0.8192, the same SDK reading the bench takes (`MozaBase.torque_xy`), not a
+  share; the pull is positive toward center. Every rule and limit is in `centering.py`'s docstring.
+- After a change of the base's centering, `scale` passes again first (the bench's gate), then a
+  flight with `--trace`; compare with `--before` (the old record, traces) `--after` (the new ones).
 
 ## The files under `ffb/data/` (git-ignored)
 

@@ -386,7 +386,7 @@ class Dispatcher(Temp):
     def test_command_table_is_complete(self):
         self.assertEqual(set(self.entry.COMMANDS),
                          {"sdk", "probe", "bench", "run", "status", "stop", "set", "replay",
-                          "install", "uninstall", "flight"})
+                          "install", "uninstall", "flight", "centering"})
 
     def test_sdk_verify_exit_codes(self):
         entry = self.put("MOZA_SDK.dll", b"main dll")
