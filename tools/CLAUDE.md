@@ -828,6 +828,40 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     mutations of S5's rules caught (the script is `.claude/scbot/notes/T858/mutate.py`, git-ignored).
     Seen once (2026-12-15, T858): a headless Edge through `headless.py` given the page's address with
     `#/ores` hands the page that `location.hash`.
+- **`guide/app/`, SC Guide's app, and its tests: `guide_app_support.py`, `test_guide_app.py`** (plan T854 stage S1,
+  T887 and T890, 2026-12-15; the brief is `.claude/scbot/queue/T887.brief.md`, the contract the other stages build on
+  is the head comment of `guide/app/js/core/scg.js`). The app is a static page on `file:`; its data are
+  `SCG.put(...)` scripts under `guide/data/` (git-ignored), and nothing else loads code. What the tests hold:
+  - **Static** (no browser): no markup or network word in any file under `guide/app/` (`innerHTML`, `fetch(`,
+    `eval(`, `@import` ...), no `http(s):`, no `//` address or `url(`; `setAttribute`, `createElement` and
+    `createTextNode` only in `js/core/dom.js`; `index.html` names exactly its 22 scripts in order. The 13 files of
+    `js/kb/`, `js/you/` and `js/app/` are S2's, S3's and S4's: only their place in `index.html` is checked.
+  - **In a browser**, headless Edge only through `headless.py` (`guide_app_support.Browser`); every browser class
+    skips, saying so, while `StarCitizen.exe` runs. `Safety`: R-A6 payloads show as text, the loader refuses names
+    outside the folder and a file putting another name, R-A7 every request a `file:` URL under the temp tree.
+    `Frame`: R-A1 and R-A10 measures at the three `SIZES` and rule 8's sizes, the floor notice, the theme and R-A9,
+    a `select.fl` at 18 px. `Routes`: R-A2 (ten switches by the rail, four Back steps by history and two by the Back
+    button, one Forward: each section's `show` gets its own kept state, mounted once), R-A3 and R-A4 (every route
+    form, a record in the second table holding its kind, `#/go/`, `#/search?in=`, not here with the nearest names,
+    a rename from `changes.js`, also with the search index held back 1.5 s). `States`: every whole-app state of
+    rule 7 by mutating a fresh copy of the fixture's tree, the band order (cannot > fault > ptu > newer > missing >
+    other), the rail's signs (word hidden in portrait), the PTU channel, and R-A1's measures on every state screen
+    at the three sizes. `Lists`: R-A5 (a 5,000-row list keeps at most 150 rows, also at a 2 px row height), R-A11
+    (figures printed). `Refresh`: R-A8 through the `SCG.refreshEvery(ms)` seam and a `focus` event (route, filters
+    and scroll kept; a file whose hash changed read once again; the search box takes the focus), a status route
+    taken once, and the first status written after a start with none taken (T890's fix in `refresh.js`);
+    `SCG.onManifest` (for S2, T896) runs before the router's first `handle()` and again at a manifest that differs.
+  - **A list's cells lie in one line only under a `--cols` template** (a `cols-*` class on the list or an
+    ancestor); without one they stack and are cut (T890, `list.js`'s head comment).
+  - **Figures** (2026-12-15, game closed, headless, without the window's creation): first usable view 39 to 52 ms;
+    search over 40,000 synthetic names at most 36.8 ms; a keystroke's Event Timing at most 32 ms (two runs).
+  - `guide_app_support` gives S2 to S4 `fixture_tree`, `Browser` (`open(route, page=)`, `on_new_document`,
+    `forget`, `screenshot`, `eval`, `wait`, `key`, `click`, `set_size`, `requests`, `errors`), `SIZES`, `measure`
+    (a form control counts in the 18 px floor), `mutate`, `put_file`, `read_file`, `write_status`. A `wait` on an
+    expression that gives a DOM node never succeeds (a node comes back as `{}`): wait on `!!...`.
+  - Tests: `python -B -m unittest discover -s tools -p "test_guide_app.py"` (33 tests, about 64 s, 2026-12-15);
+    six hand mutations of the frame caught (the script is `.claude/scbot/notes/T890/mut.py`,
+    git-ignored). Captures of every state: `.claude/scbot/notes/T890/capture.py`.
 - **`guide.py` and `scguide/`: SC Guide's pipeline** (plan `.claude/scbot/notes/T854/PLAN.md`, stage K1,
   T856, 2026-12-15). `python tools/guide.py kb build [--channel live|ptu] [--only ...] [--check]` writes the
   game tables into `guide/data/game/<channel>/` (git-ignored); `status` reads only `build_manifest.id`

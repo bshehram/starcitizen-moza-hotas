@@ -367,16 +367,32 @@ class Browser:
     def url(self, route=""):
         return self.page_path.resolve().as_uri() + (route or "")
 
-    def open(self, route="", ready=True):
-        """Navigate to the page (a new document) at a route; waits for the frame to be drawn."""
+    def open(self, route="", ready=True, page=None):
+        """Navigate to the page (a new document) at a route; waits for the frame to be drawn (or for the
+        state "cannot read", which leaves the phase at loading). `page` moves the browser to another tree."""
+        if page is not None:
+            self.page_path = Path(page)
         self.t.call("Page.navigate", {"url": "about:blank"})     # a new document each time, never a hash step
         self.t.wait("location.href === 'about:blank' && document.readyState === 'complete'")
         self.t.call("Page.navigate", {"url": self.url(route)})
         time.sleep(0.1)
         self.t.wait("document.readyState === 'complete'")
         if ready:
-            self.wait("window.SCG && SCG.frame && SCG.frame.phase() !== 'loading'", 20)
+            self.wait("window.SCG && SCG.frame && (SCG.frame.phase() !== 'loading' || SCG.fault !== null)", 20)
         return self
+
+    def on_new_document(self, source):
+        """Run `source` in every new document before the page's own scripts; returns an id for forget()."""
+        return self.t.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})["identifier"]
+
+    def forget(self, ident):
+        self.t.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": ident})
+
+    def screenshot(self, path):
+        """The page as a PNG at the window's size (Page.captureScreenshot), written to `path`."""
+        data = self.t.call("Page.captureScreenshot", {"format": "png"})["data"]
+        Path(path).write_bytes(base64.b64decode(data))
+        return Path(path)
 
     def eval(self, expr):
         return self.t.js(expr)
@@ -438,6 +454,11 @@ class Browser:
             self.browser.call("Browser.close", timeout=10)
         except Exception:  # noqa: BLE001
             pass
+        for tgt in (getattr(self, "t", None), getattr(self, "browser", None)):
+            try:
+                tgt.ws.s.close()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             self.proc.wait(20)
         except Exception:  # noqa: BLE001
@@ -465,7 +486,8 @@ MEASURE_JS = r"""(function(){
     if (r.width === 0 && r.height === 0) continue;
     var own = false;
     for (var c = e.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && c.nodeValue.trim()) { own = true; break; }
-    if (own) { var f = parseFloat(cs.fontSize); if (f < minF) { minF = f; minAt = e.className || e.tagName; } }
+    var ctl = /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.tagName);   /* a control draws its own text (a select's options) */
+    if (own || ctl) { var f = parseFloat(cs.fontSize); if (f < minF) { minF = f; minAt = e.className || e.tagName; } }
     if (r.right > W + 1 || r.bottom > H + 1 || r.left < -1 || r.top < -1) {
       var sc = e.parentElement, inside = false;
       while (sc && sc !== document.body) { var o = getComputedStyle(sc).overflow; if (o !== 'visible') { inside = true; break; } sc = sc.parentElement; }

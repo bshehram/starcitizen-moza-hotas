@@ -5,8 +5,10 @@
    --row-h2 (portrait, 66). Only the rows near the view are in the document, never more than MAX (150)
    whatever the row count. A row's text is cut with "..." and never wrapped (the stylesheet), and a row has
    exactly its list's columns: renderRow(row, i) builds it, or the default builds a.row with the first column
-   as .row__name and the rest in .row__vals. columns: [{label, cls}] for the head (.lh), or omitted. Keys on
-   the list: Up and Down move the selection, Enter opens it (onOpen(row, i)). */
+   as .row__name and the rest in .row__vals, then .row__mark. The cells lie in one line by the
+   column template --cols, which a cols-* class (o.cls, or an ancestor's) sets: without one they stack and are
+   cut. columns: [{label, cls}] for the head (.lh), or omitted. Keys on the list: Up and Down move the
+   selection, Enter opens it (onOpen(row, i)). */
 (function () {
   "use strict";
   var SCG = window.SCG;

@@ -51,6 +51,7 @@
       var dropped = oldM ? SCG._drop(oldM, m, ch) : [];
       var changed = !oldM || opts.channel || dropped.length > 0 || JSON.stringify(oldM) !== JSON.stringify(m);
       SCG.manifest = m;
+      if (changed) SCG._manifestRead(m);      /* SCG.onManifest: before the router's first handle() */
       var newUser = m.user ? m.user.updated : null;
       var userP = Promise.resolve();
       if (ch === "ptu") SCG._setUser(null);
@@ -67,13 +68,14 @@
       if (opts.channel && SCG.search.loaded()) searchP = SCG.search.load();
       return Promise.all([userP, searchP]).then(function () {
         SCG.frame.setPhase("ready");
-        var st = SCG.status;
-        if (st && st.route && typeof st.written === "string" && (lastWritten == null || st.written > lastWritten)) {
-          var first = lastWritten == null;
-          lastWritten = st.written;
-          if (!first && /^#\//.test(st.route)) { SCG.go(st.route); return true; }
-        } else if (st && typeof st.written === "string" && lastWritten == null) {
-          lastWritten = st.written;
+        /* The status read with the first manifest is the one the window was opened with (begin() takes its
+           route when the address has none); with no status then, "" marks nothing handled, so the first status
+           written later is taken (T890: until then a window opened with no status.js ignored the first). */
+        var st = SCG.status, w = st && typeof st.written === "string" ? st.written : null;
+        if (lastWritten === null) lastWritten = w || "";
+        else if (w && w > lastWritten) {
+          lastWritten = w;
+          if (typeof st.route === "string" && /^#\//.test(st.route)) { SCG.go(st.route); return true; }
         }
         if (started && changed) SCG.reshow();
         else if (!started && booted) begin();

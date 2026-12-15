@@ -28,6 +28,8 @@ this folder.
 | `test_gameplan_window.py` | The tests for `gameplan_window.py`. `python tools/test_gameplan_window.py` runs them, in temporary folders; they start no browser and write no real shortcut. |
 | `gameplan_catalog.py` | **Every crafting blueprint in the installed game, as one data table** for the game plan page: `gameplan/data/ref/blueprints.json` (git-ignored, like the rest of `gameplan/`). One entry per blueprint record in the game's own data, with the item it makes, each slot of its recipe (what it takes, how much and in which unit, what the input's quality changes), the reward pools that hold it and the contracts or event tiers that hand those pools out, plus an index per ore (what each ore is used for) and one per item name (what a "Received Blueprint" line of the game log points to). `build` writes the table, `build --check` says whether it is current without writing it, and `scmdb --from <folder>` compares the game's data with an SCMDB snapshot saved in that folder and prints the differences. `dashboard` writes the side-screen dashboard's crafting table, `dashboard/reference/crafting.json` (tracked: what each ore crafts, from the game's data alone), and `dashboard --check` says whether it is current without writing it; any edit to this script makes that check fail until the table is written again with the game closed. `blueprints` writes the dashboard's blueprint table, `dashboard/reference/blueprints.json` (tracked: one row per player blueprint, from the game's data alone), and `blueprints --check` says whether it is current; an edit to this script makes both checks fail until both tables are written again. Needs the game installed (it reads `Data.p4k`, read-only, about 20 seconds) and zstandard on Python older than 3.14. |
 | `test_gameplan_catalog.py` | The tests for `gameplan_catalog.py`, on the invented records in `gameplan_catalog_fixture/`. `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` runs them (about a second: 100 tests in 1.2 s on 2026-12-10). |
+| `guide_app_support.py` | The helper SC Guide's app tests share: a temporary copy of the app beside data built from the invented fixture, and a headless Edge started through `headless.py` and driven over DevTools. It starts no browser while Star Citizen runs. |
+| `test_guide_app.py` | The tests of SC Guide's app frame (`guide/app/`): the page's safety rules read from its files, then the frame in a headless browser at three window sizes: its routes, its states and bands, its lists, its search and its refresh. `python -B -m unittest discover -s tools -p "test_guide_app.py"` runs them (33 tests, about a minute); the browser tests skip while the game runs. |
 
 ## Running
 
@@ -55,6 +57,7 @@ python tools/gameplan_window.py open             # the game plan in its own wind
 python tools/gameplan_window.py shortcut --desktop   # SC Game Plan.lnk with the open window's taskbar id (exit 3: open it first)
 python tools/gameplan_window.py status           # the page, the profile, the next window's place, the Taskbar line
 python tools/gameplan_window.py icon-link --check    # exit 0 when the page holds its icon line, 1 when not
+python -B -m unittest discover -s tools -p "test_guide_app.py"   # SC Guide's app frame (headless Edge; skips while the game runs)
 ```
 
 (On a Mac, use `python3` if `python` isn't on your path.)

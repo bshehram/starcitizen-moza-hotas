@@ -27,6 +27,10 @@
    - SCG.list({rowHeight, columns, rows, renderRow, onOpen}) -> {el, setRows, scrollTo, state}.
    - SCG.band.set(id, {grade, kind, nodes}) / clear(id): the gravest shows; SCG.block(name, fn) /
      SCG.blockFor(name): a registry S2's record page and S3's yours meet in.
+   - SCG.onManifest(fn): fn(manifest) runs once SCG.manifest is set, before the router's first handle() (so a
+     stage can register its sections from manifest.sections), and again at each later manifest that differs
+     (a refresh, a channel switch); registered after a manifest was read, it runs at once. A fault inside fn
+     stays its own: the other fns still run.
 
    Also here: SCG.FOCUS_SEARCH_ON_RETURN (the user's answer of Dec 15, 2026: the search box takes the focus
    when the window comes back to the front), SCG.fault (the file the app cannot read, or null). */
@@ -47,6 +51,7 @@
   var cache = {};              // channel + "/" + file -> {hash, promise}
   var userValue = null;
   var blocks = {};
+  var onM = [];
 
   function nameOfFile(file) { return file.replace(/\.js$/, ""); }
 
@@ -142,6 +147,14 @@
     var u = SCG.user();
     if (!u || !u.overlay || typeof address !== "string") return null;
     return Object.prototype.hasOwnProperty.call(u.overlay, address) ? u.overlay[address] : null;
+  };
+
+  SCG.onManifest = function (fn) {
+    onM.push(fn);
+    if (SCG.manifest && !SCG.fault) { try { fn(SCG.manifest); } catch (e) { /* the stage's own fault */ } }
+  };
+  SCG._manifestRead = function (m) {
+    onM.forEach(function (fn) { try { fn(m); } catch (e) { /* the stage's own fault: the rest still run */ } });
   };
 
   SCG.block = function (name, fn) { blocks[name] = fn; };

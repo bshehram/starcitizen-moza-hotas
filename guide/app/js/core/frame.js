@@ -310,7 +310,13 @@
         renameHost.appendChild(D.text("Renamed at game " + (m.changes.to && m.changes.to.build ? m.changes.to.build : "?") + ": "));
         renameHost.appendChild(el("b", null, address));
         renameHost.appendChild(D.text(" is now "));
-        renameHost.appendChild(D.link(to, SCG.nameOf(to)));
+        /* The new name comes from the search index, which loads after the first paint: drawn again once it is
+           there (T890: opened straight at the old address, the link showed the bare address for good). */
+        var linkHost = el("span");
+        var drawLink = function () { D.clear(linkHost).appendChild(D.link(to, SCG.nameOf(to))); };
+        drawLink();
+        renameHost.appendChild(linkHost);
+        if (SCG.nameOf(to) == null) SCG.whenNames(drawLink);
         renameHost.appendChild(D.text("."));
         renameHost.hidden = false;
       }, function () { /* the loader sets the fault */ });
