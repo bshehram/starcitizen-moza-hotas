@@ -26,14 +26,14 @@ from guide_test_support import stage_fixture   # noqa: E402  (the stage's own re
 REAL = common.DATA / 'game' / 'live' / 'ship_specs.json'
 
 
-def table(fix=None):
+def table(fix=None, channel='live'):
     """The finished, checked doc on a fixture folder (as kb build makes it, in memory); by default the stage's own."""
     with tempfile.TemporaryDirectory() as td:
         fix = Path(fix) if fix else stage_fixture('ship_specs', Path(td) / 'fx')
         p = Path(td) / 'f.json'
         p.write_text(json.dumps(guide.merged_fixture(fix)), encoding='utf-8')
-        ctx = common.Context(gc.FixtureSource(p), 'live', fix / 'reference')
-        doc = common.finish(ship_specs.build(ctx), 'ship_specs', 'live', {}, 'sha256:test', today='2026-01-01')
+        ctx = common.Context(gc.FixtureSource(p), channel, fix / 'reference')
+        doc = common.finish(ship_specs.build(ctx), 'ship_specs', channel, {}, 'sha256:test', today='2026-01-01')
     common.check_doc('ship_specs', doc)
     return doc
 
@@ -166,6 +166,67 @@ class Refusals(unittest.TestCase):
         self.edit('reference/ships.json', lambda d: d['ships'].update({'EXMP_Ghost': {'name': 'Ghost'}}))
         with self.assertRaisesRegex(common.TableError, 'EXMP_Ghost'):
             table(self.fix)
+
+    SOURCE = '0.0.9.9'      # the build the edited fixture states it is (the stage's own file states none)
+
+    def ghost_of_build(self, build):
+        """ships.json with a key no vehicle record has, its _meta stating `build`; the records state SOURCE."""
+        def fn(d):
+            d['ships'].update({'EXMP_Ghost': {'name': 'Ghost'}})
+            d['_meta'] = dict(d.get('_meta') or {}, build=build)
+        self.edit('reference/ships.json', fn)
+        self.edit('game/ship_specs.json', lambda d: d.update({'build': {'version': self.SOURCE, 'change': '9',
+                                                                       'branch': 'fixture'}}))
+
+    def source_version(self):
+        return self.SOURCE
+
+    def test_a_ships_json_stating_no_build_is_no_stale_input(self):
+        """ships.json with no `_meta.build` cannot be compared: the keys alone, no stale word."""
+        self.edit('reference/ships.json', lambda d: d['ships'].update({'EXMP_Ghost': {'name': 'Ghost'}}))
+        self.edit('game/ship_specs.json', lambda d: d.update({'build': {'version': self.SOURCE}}))
+        with self.assertRaises(common.TableError) as e:
+            table(self.fix)
+        self.assertNotIn('stale', str(e.exception))
+
+    def test_a_ships_json_of_another_build_fails_as_a_stale_input(self):
+        """T909: ships.json from another build than the one read (5.0 PTU against LIVE's 4.10.3 table) still fails,
+        and says first that the input is stale and what to do: build the dashboard tables from the build read."""
+        self.ghost_of_build('0.0.0.1-older')
+        with self.assertRaises(common.TableError) as e:
+            table(self.fix)
+        text = str(e.exception)
+        self.assertTrue(text.startswith('ships.json is from build 0.0.0.1-older and the game read is build %s: a stale '
+                                        'input' % self.source_version()), text)
+        self.assertIn('Build the dashboard tables from build %s first' % self.source_version(), text)
+        self.assertIn('build_reference.py', text)
+        self.assertIn('EXMP_Ghost', text)
+
+    def test_on_the_ptu_channel_the_stale_input_waits_for_live(self):
+        """On the ptu channel the reused tables are LIVE's: the text says the table waits for LIVE, and does not tell
+        anyone to rebuild LIVE's tables from the PTU."""
+        self.ghost_of_build('0.0.0.1-older')
+        with self.assertRaises(common.TableError) as e:
+            table(self.fix, channel='ptu')
+        text = str(e.exception)
+        self.assertIn('a stale input', text)
+        self.assertIn('waits for the build to reach LIVE', text)
+        self.assertNotIn('build_reference.py', text)
+        self.assertIn('EXMP_Ghost', text)
+
+    def test_the_same_build_is_no_stale_input(self):
+        """With the build stamps agreeing, a key with no record is a gap of its own: the keys alone, no stale word."""
+        self.ghost_of_build(self.source_version())
+        with self.assertRaises(common.TableError) as e:
+            table(self.fix)
+        self.assertTrue(str(e.exception).startswith('1 class key(s) of ships.json have no vehicle record: EXMP_Ghost'),
+                        str(e.exception))
+        self.assertNotIn('stale', str(e.exception))
+
+    def test_a_ships_json_of_another_build_with_every_key_found_is_written(self):
+        """Another build's ships.json whose keys all have a record fails nothing: only the failure is worded."""
+        self.edit('reference/ships.json', lambda d: d.setdefault('_meta', {}).update({'build': '0.0.0.1-older'}))
+        self.assertTrue(table(self.fix)['records'])
 
     def test_two_classes_one_id_fails(self):
         def twin(d):

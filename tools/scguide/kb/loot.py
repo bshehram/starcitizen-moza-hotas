@@ -42,6 +42,10 @@ table's own picks and those of the archetypes it links, so an item's back-links 
 Left out, each by a reason of common.REASONS: a record whose short name holds TEMPLATE is a `template`; a
 Tag no kept record's selector names is `not_joined` (the join reads every item's tags; the table writes only
 the tags its selectors name).
+
+An empty optional-data entry (a null pointer, of a table entry or of a pick) is absent: it writes nothing and
+fails nothing. 5.0 PTU 13441759 has two, in V3LootTable_Repair_Medium and _Large [PTU build, provisional]; an
+entry of a type the table does not know still fails it (T909).
 """
 import re
 
@@ -292,6 +296,8 @@ class Builder:
                'matches': len(m), 'items': sorted(links), 'other_items': sorted(others), 'not_listed': none or None}
         spawn = []
         for i, o in enumerate(e.get('optionalData') or []):
+            if not o:
+                continue                    # an empty entry (a null pointer) is absent (5.0 PTU's shape; T909)
             w = '%s.optionalData[%d]' % (where, i)
             t = (o or {}).get('_type')
             if t == 'ArchetypeOptionalDataV3_StackSize':
@@ -339,6 +345,10 @@ class Builder:
             else:
                 out['picks'] = self.picks(a, rec, w + '.archetype')
             for j, o in enumerate(e.get('optionalData') or []):
+                if not o:
+                    continue                # an empty entry (a null pointer) is absent: 5.0 PTU 13441759's
+                    #                         V3LootTable_Repair_Medium and _Large, lootArchetypes[6].optionalData[1]
+                    #                         [PTU build, provisional] (T909)
                 spec = OPTIONS.get((o or {}).get('_type'))
                 if not spec:
                     raise common.ShapeError(rec, '%s.optionalData[%d]' % (w, j), 'optional data of type %r' % (o or {}).get('_type'))

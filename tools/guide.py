@@ -54,6 +54,11 @@ has the build before: copied, not moved, so a table that fails keeps its old fil
 
 Exit codes: 0 done, 1 --check: a table would change, 2 a table failed or a usage error, 3 the game runs,
 4 another run holds the lock. `patch`, `kb diff`, `ref fetch` and `user relink` say theirs in their modules.
+
+Everything is printed as UTF-8, errors replaced (`printable_stdout`): a redirected standard output on Windows
+writes the code page (cp1252), which cannot hold a record's name with U+0101 (a with a macron), and
+`kb diff --report` stopped there with a UnicodeEncodeError after writing its files (T895, on the 5.0 PTU;
+fixed in T909).
 """
 import argparse
 import contextlib
@@ -441,8 +446,22 @@ def cmd_relink(args, out=print):
     return 0
 
 
+def printable_stdout(stream=None):
+    """Make standard output (or `stream`) write any text: UTF-8, errors replaced. A stream that cannot be set
+    so (a StringIO, a stream already written to that refuses) is left as it is."""
+    s = sys.stdout if stream is None else stream
+    reconfigure = getattr(s, 'reconfigure', None)
+    if reconfigure is None:
+        return
+    try:
+        reconfigure(encoding='utf-8', errors='replace')
+    except (ValueError, OSError, AttributeError):
+        pass
+
+
 def main(argv=None, names=None, extractors=None, runner=None, state=None, get=None):
     """`names`, `extractors`, `runner`, `state` and `get` are the tests' injections."""
+    printable_stdout()
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:2] == ['user', 'migrate']:
         # stage J2: its own options (scguide/migrate.py); run only on copies until the cutover

@@ -24,6 +24,11 @@ What is kept and what is left out, per record type (AttachDef Type.SubType; the 
     the game's placeholder component, else `internal_part` (a ship internal no player holds by itself).
     A flight blade is kept as a record of its own.
   - a paint: `template` / `no_name` as a vehicle, else kept.
+A class key of `ships.json` with no vehicle record fails the table (never a skip). When `ships.json`'s
+`_meta.build` is another build than the one read, the failure says first that the input is stale: build the
+dashboard tables from that build before this table (`lost_keys_error`; on the ptu channel they stay LIVE's, so
+the table waits for LIVE). Seen on the 5.0 PTU (13441759): 17 of LIVE's keys have no record [PTU build,
+provisional] (T909).
 
 Links to other tables, by those tables' own rules (ruling T876 sections 4 and 7, stage K4b):
   - a loadout item of a K3 type links `ship_item:<id>` only when ship_items.left_out_reason gives no reason for
@@ -432,11 +437,12 @@ def build(ctx):
         else:
             census.leave_out(rtype[name], 'internal_part')
 
-    ships = (ctx.reused('ships') or {}).get('ships') or {}
+    reused = ctx.reused('ships') or {}
+    ships = reused.get('ships') or {}
     accounted = {common.short(n).lower() for n in rtype if rd.kind(n)[0] == VEHICLE}
     lost = sorted(k for k in ships if k.lower() not in accounted)
     if lost:
-        raise common.TableError('%d class key(s) of ships.json have no vehicle record: %s' % (len(lost), ', '.join(lost[:5])))
+        raise common.TableError(lost_keys_error(lost, reused, ctx))
     meta = {'census': census.as_meta(), 'fields': FIELDS, 'makers': dict(sorted(makers.counts.items())),
             'inputs': common.inputs_hash([ctx.reused_path('ships')]),
             'ships_json': {'keys': len(ships),
@@ -445,6 +451,28 @@ def build(ctx):
                                                            if n in reason_of).items()))},
             'generated_by': 'tools/guide.py kb build (do not edit by hand)'}
     return {'_meta': meta, 'records': dict(sorted(records.items()))}
+
+
+def lost_keys_error(lost, reused, ctx):
+    """The failure for class keys of ships.json with no vehicle record (still a failure, never a skip: T909).
+    When ships.json states a build and the source another, the input is stale and the text says so first, with
+    what to do: the dashboard's tables are built from the build read before this table (on the ptu channel they
+    are LIVE's, and are not rebuilt from the PTU). Otherwise, or when either build is not known, the keys alone."""
+    keys = '%d class key(s) of ships.json have no vehicle record: %s' % (
+        len(lost), ', '.join(lost[:5]) + (', ...' if len(lost) > 5 else ''))
+    theirs = str((reused.get('_meta') or {}).get('build') or '')
+    ours = common.build_of(ctx.src).get('version', '')
+    if not (theirs and ours) or theirs == ours:
+        return keys
+    head = ('ships.json is from build %s and the game read is build %s: a stale input, so this table is not written. '
+            % (theirs, ours))
+    if ctx.channel == 'ptu':
+        todo = ('On the ptu channel the reused tables are LIVE\'s (%s), not rebuilt from the PTU: this table waits for '
+                'the build to reach LIVE. ' % ctx.reused_path('ships').parent)
+    else:
+        todo = ('Build the dashboard tables from build %s first (python dashboard/reference/build_reference.py, '
+                'the game closed), then this table. ' % ours)
+    return head + todo + keys
 
 
 def _counts(rtype):

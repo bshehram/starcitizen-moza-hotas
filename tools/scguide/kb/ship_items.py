@@ -28,6 +28,12 @@ once, in ship_weapons' census (the lead's ruling, T862): joined into a kept gun 
 by a personal weapon or a magazine = `other_table` (fps_weapons, named beside the count under
 `tables`); the rest = `not_joined`. The census is per Type.SubType, so a patch that adds an item type of these groups shows as a
 new census line, never as silence.
+
+A kept gun or launcher whose ammoParamsRecord names no record of the source (5.0 PTU 13441759:
+BANU_EnergyRepeater_S2 names a GUID the database does not hold [PTU build, provisional]) is kept, with the
+figures its ammunition would give left out (R-K5); the reference is listed in ship_weapons'
+`_meta.census.AmmoParams.missing` as {reference: [the kept records that name it]}, written only when one
+exists (the lead's ruling, T909). It is no AmmoParams record of the database, so it moves no count.
 """
 import re
 
@@ -411,9 +417,10 @@ def gun_stats(stats, src, d):
         stats['ammo'] = num(ac.get('maxAmmoCount'))
     ref = ac.get('ammoParamsRecord')
     if isinstance(ref, str) and ref:
-        ammo = src.record(ref, 6) if ref in src.by_name else None
-        if ammo is None:
-            raise common.ShapeError(ref, 'ammoParamsRecord', 'names no record of the source')
+        # A reference to no record of the source (5.0 PTU 13441759: BANU_EnergyRepeater_S2 names a GUID the
+        # database does not hold [PTU build, provisional]) leaves the figures the ammunition gives out (R-K5);
+        # the gun is kept, and ammo_census lists the reference (T909, the lead's ruling).
+        ammo = (src.record(ref, 6) or {}) if ref in src.by_name else {}
         put(stats, 'ammo_size', ammo.get('size'))
         speed, life = num(ammo.get('speed')), num(ammo.get('lifetime'))
         put(stats, 'projectile_speed', speed)
@@ -532,6 +539,16 @@ def ammo_census(ctx, census, mine, fps):
         census.leave_out(AMMO, 'not_joined', len(names) - len(kept) - len(other))
 
 
+def missing_ammo(ctx, mine):
+    """{reference: [record name]}: the ammunition references of the kept guns and countermeasure launchers of
+    either table that name no record of the source, each with the kept records that name it (T909)."""
+    out = {}
+    for tbl, tkey, rec, ad, ref in mine:
+        if ref and ad.get('Type') in JOINS_AMMO and ref not in ctx.src.by_name and not left_out_reason(ctx.src, rec, ad):
+            out.setdefault(ref, set()).add(rec['name'])
+    return {ref: sorted(names) for ref, names in sorted(out.items())}
+
+
 def build_table(ctx, table, types):
     census = common.Census()
     records = {}
@@ -554,6 +571,10 @@ def build_table(ctx, table, types):
     meta = {'census': census.as_meta(), 'fields': fields_for(types)}
     if table == WEAPONS and meta['census'].get(AMMO, {}).get('left_out', {}).get('other_table'):
         meta['census'][AMMO]['tables'] = {'other_table': FPS_TABLE}
+    if table == WEAPONS:
+        missing = missing_ammo(ctx, mine)
+        if missing:                         # written only when one exists: a table without one keeps its bytes
+            meta['census'][AMMO]['missing'] = missing
     return {'_meta': meta, 'records': dict(sorted(records.items()))}
 
 

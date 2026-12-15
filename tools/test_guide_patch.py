@@ -111,6 +111,29 @@ class Diff(Tree):
         self.assertEqual(written, pinned)
         self.assertTrue(out.startswith(pinned.rstrip('\n')))
 
+    def test_the_report_prints_on_a_code_page_stdout(self):
+        """T909: a redirected standard output on Windows writes cp1252, and a name the code page cannot hold (U+0101,
+        seen on the 5.0 PTU) stopped `kb diff --report` with a UnicodeEncodeError after its files were written. The
+        report now prints, as UTF-8, and the written report keeps the name."""
+        p = self.data / 'game' / 'live' / 'ship_weapons.json'
+        p.write_text(p.read_text(encoding='utf-8').replace('"Alpha Gun"', '"Ālpha Gun"'), encoding='utf-8')
+        raw = io.BytesIO()
+        cp = io.TextIOWrapper(raw, encoding='cp1252', newline='\n')
+        with contextlib.redirect_stdout(cp):
+            code = guide.main(['kb', 'diff', '--data', str(self.data), '--root', str(self.root), '--report'])
+        cp.flush()
+        self.assertEqual(code, 0)
+        printed = raw.getvalue().decode('utf-8')
+        self.assertIn('Ālpha Gun: stats.damage.physical 100 -> 120', printed)
+        written = (self.data / 'changes' / '9.9.100.1__9.9.200.2' / 'report.md').read_text(encoding='utf-8')
+        self.assertTrue(printed.startswith(written.rstrip('\n')))
+
+    def test_printable_stdout_leaves_a_stream_it_cannot_set_alone(self):
+        buf = io.StringIO()
+        guide.printable_stdout(buf)         # no reconfigure: nothing happens, nothing raised
+        buf.write('Ā')
+        self.assertEqual(buf.getvalue(), 'Ā')
+
     def test_no_buff_or_nerf_without_a_declared_direction(self):
         self.diff()
         for name in ('ship_weapons', 'ship_specs'):

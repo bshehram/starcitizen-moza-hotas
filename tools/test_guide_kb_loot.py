@@ -234,6 +234,21 @@ class Shapes(Base):
         self.rec(TABLE, fix)['data']['lootTable']['lootArchetypes'][0]['optionalData'].append({'_type': 'LootTableOptionalDataV3_New'})
         self.refused(fix, TABLE, 'optionalData[2]')
 
+    def test_an_empty_optional_data_entry_is_absent(self):
+        """5.0's shape (T909): a null entry among a table entry's options (5.0 PTU 13441759:
+        V3LootTable_Repair_Medium, lootArchetypes[6].optionalData[1]) or a pick's is read as absent: the table is
+        written, and equal to the one without it."""
+        want = self.table()
+        fix = copy.deepcopy(self.fix)
+        self.rec(TABLE, fix)['data']['lootTable']['lootArchetypes'][0]['optionalData'].insert(1, None)
+        picks = [e for e in self.rec(ARCH, fix)['data']['lootArchetype']['entries'] if e.get('optionalData')]
+        self.assertTrue(picks)
+        for e in picks:
+            e['optionalData'].insert(1, None)
+        got = self.table(fix)
+        self.assertEqual(got['records'], want['records'])
+        self.assertEqual(got['_meta']['census'], want['_meta']['census'])
+
     def test_unknown_selector(self):
         fix = copy.deepcopy(self.fix)
         self.rec(ARCH, fix)['data']['lootArchetype']['entries'][0]['selector'] = {'_type': 'LootArchetypeV3Selector_New'}

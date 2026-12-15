@@ -206,18 +206,44 @@ class MiningRuleEqualsTheDashboards(unittest.TestCase):
 
 
 class Failures(Base):
-    def test_ammunition_naming_no_record_fails_the_table(self):
-        """A shape the extractor does not know fails its table, naming the record and the field (R-K9)."""
+    MISSING = 'aaaaaaaa-0000-4000-8000-000000000909'    # an invented GUID no record of the fixture has
+
+    def test_ammunition_naming_no_record_keeps_the_gun_and_lists_the_reference(self):
+        """5.0's shape (T909, the lead's ruling): a gun whose ammoParamsRecord names no record of the source (on the
+        5.0 PTU a GUID the database does not hold) is kept, never a failed table; the figures its ammunition would
+        give are absent (R-K5) and its own stay; the reference is listed under `_meta.census.AmmoParams.missing`,
+        and the census still adds up."""
         def edit(doc):
             for r in doc['records']:
                 if r['name'].endswith('GUN_EXMP_S02_Zapper'):
-                    si.comp(r['data'], 'SAmmoContainerComponentParams')['ammoParamsRecord'] = 'AmmoParams.EXMP_Missing'
+                    si.comp(r['data'], 'SAmmoContainerComponentParams')['ammoParamsRecord'] = self.MISSING
         code, text = self.build(self.edited_fixture(edit))
-        self.assertEqual(code, 2, text)
-        self.assertIn('ship_weapons', text)
-        self.assertIn('AmmoParams.EXMP_Missing', text)
-        self.assertIn('ammoParamsRecord', text)
-        self.assertTrue((self.data / 'game' / 'live' / 'ship_components.json').exists())   # the other table written
+        self.assertEqual(code, 0, text)
+        weap = self.table('ship_weapons')
+        gun = weap['records']['gun_exmp_s02_zapper']
+        for k in ('ammo_size', 'projectile_speed', 'projectile_lifetime', 'range', 'damage'):
+            self.assertNotIn(k, gun['stats'])
+        self.assertEqual(gun['stats']['fire_modes'], ['Single', 'Burst Fire'])      # the gun's own figures stay
+        self.assertEqual(gun['stats']['fire_rate'], 600)
+        a = weap['_meta']['census']['AmmoParams']
+        self.assertEqual(a['missing'], {self.MISSING: ['EntityClassDefinition.GUN_EXMP_S02_Zapper']})
+        self.assertEqual(common.census_problems(weap['_meta']['census']), [])
+        self.assertNotIn('missing', self.table('ship_components')['_meta']['census'].get('AmmoParams', {}))
+
+    def test_no_missing_reference_no_missing_key(self):
+        """`missing` is written only when one exists: the stage's own records name none."""
+        self.assertEqual(self.build()[0], 0)
+        self.assertNotIn('missing', self.table('ship_weapons')['_meta']['census']['AmmoParams'])
+
+    def test_a_left_out_gun_lists_no_missing_reference(self):
+        """Only a kept gun's reference is listed: the unnamed gun is left out (no_name), so its reference is not."""
+        def edit(doc):
+            for r in doc['records']:
+                if r['name'].endswith('GUN_EXMP_S01_Unnamed'):
+                    si.comp(r['data'], 'SAmmoContainerComponentParams')['ammoParamsRecord'] = self.MISSING
+        code, text = self.build(self.edited_fixture(edit))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn('missing', self.table('ship_weapons')['_meta']['census']['AmmoParams'])
 
     def test_no_personal_weapon_no_other_table(self):
         def edit(doc):
