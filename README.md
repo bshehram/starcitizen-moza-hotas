@@ -3,7 +3,7 @@
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_7_pad-informational)](MOZA.xml)
+[![Bindings](https://img.shields.io/badge/bindings-124_%2B_16_clears_%2B_6_pad-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
@@ -400,10 +400,10 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
+  143 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
   defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
-  controller 7 bindings for the hand-held tractor beam (a trial since December 14, not yet
-  loaded). The game keeps a single input per action for each kind of device, so no action
+  controller 6 bindings for the hand-held tractor beam (a trial since December 14, loaded and
+  accepted by the game, not yet used). The game keeps a single input per action for each kind of device, so no action
   carries two joystick inputs; three of the tractor beam's actions carry one joystick and one
   controller line.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
@@ -442,24 +442,22 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     out of it), FD requests an inter-system jump, ALT requests landing (at a station that also
     reserves a docking tube, which is how the Liberator docks), and AP starts Autoland.
   - Look behind, held on the stick's pinky button.
-
-  **Written, not yet loaded in the game:**
-
   - The Golem OX's tractor view on the MTQ mode knob (December 14): turning the knob to 5 also
-    enters the view of the OX's rear tractor turret, the only place its beam answers, and turning it
-    off 5 onto 4 leaves it. In the other ships the knob only sets the mode, as before.
-  - The hand-held tractor beam on the Xbox controller (December 14), a trial and the controller's
-    only custom bindings: on the stock layout the beam has no way to turn a box, and pushing and
-    pulling on the two bumpers lunges. Now Y pushes and X pulls, one small step (10 cm) a press;
-    holding LB makes the right stick the turn control (left and right turn the box, up and down
-    tip it), and letting go gives the view back; LB + RB rolls the box one step, and LB + A resets
-    its rotation. LB no longer pulls, and RB is Interaction Mode alone. Detach and throw stay on the
-    keyboard and mouse. The game may refuse the tip (up and down): its files give that action no
-    controller slot. X also stays reload, so whether a pull does anything else with a tractor tool in
-    hand is still to be seen.
+    enters the view of the OX's rear tractor turret, the only place its beam answers, and I could
+    grab and move things with the beam there. In the other ships the knob only sets the mode.
 
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 
+  - Leaving the OX's tractor view by turning the knob off 5 onto 4.
+  - The hand-held tractor beam on the Xbox controller (December 14), a trial and the controller's
+    only custom bindings, not yet used on foot: on the stock layout the beam has no way to turn a
+    box, and pushing and pulling on the two bumpers lunges. Now Y pushes and X pulls, one small
+    step (10 cm) a press; holding LB makes the right stick turn the box left and right, and
+    letting go gives the view back; LB + RB rolls the box one step, and LB + A resets its
+    rotation. LB no longer pulls, and RB is Interaction Mode alone. Detach and throw stay on the
+    keyboard and mouse. Tipping the box up and down was planned too, but the game has no
+    controller slot for it and did not take it, so it came out. X also stays reload, so whether a
+    pull does anything else with a tractor tool in hand is still to be seen.
   - The AB6 wings' present arrangement: the power-assignment taps and the reset together on the
     left wing, the power toggles and shields-to-max on the right.
   - Target acquisition on the MTQ's COM hat, and pinning a target with a quick tap of its press.
@@ -468,7 +466,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   - A trial for the Golem OX's tractor beam in salvage mode: the beam's distance on the stick's
     lower hat, and detach, throw and reset rotation on three buttons that do nothing else there.
     Whether these actions reach a ship's tractor beam at all is untried; the beam answers only
-    inside its turret's view, which the knob reaches since December 14.
+    inside its turret's view, which the knob reaches since December 14 (I used the beam there that
+    day, but pressed none of these buttons).
   - The game's stock joystick defaults this profile clears (twelve of them): accepted, not checked
     in flight one by one.
   - Flight / Systems Ready on the MTQ's rocker: seen powering a ship up, not yet seen spinning one

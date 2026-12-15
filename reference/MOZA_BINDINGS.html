@@ -224,10 +224,10 @@
         <tr><td class="btn"><span class="n">19</span> Pos 3</td><td class="fn"><span class="tag t-util">A</span> Scan mode</td></tr>
         <tr><td class="btn"><span class="n">20</span> Pos 4</td><td class="fn">
           <span class="row"><span class="tag t-util">A</span> Mining mode</span>
-          <span class="row"><span class="tag t-util">A</span> Leave the Golem OX's tractor view (the game's <em>Exit Remote Turret</em>; new December 14, not yet loaded in the game)</span></td></tr>
+          <span class="row"><span class="tag t-util">A</span> Leave the Golem OX's tractor view (the game's <em>Exit Remote Turret</em>; new December 14, loaded in the game, not yet reported from a flight)</span></td></tr>
         <tr><td class="btn"><span class="n">21</span> Pos 5 (CW)</td><td class="fn">
           <span class="row"><span class="tag t-util">A</span> Salvage mode</span>
-          <span class="row"><span class="tag t-util">A</span> Into the Golem OX's tractor view (the game's <em>Enter Remote Turret 1</em>; new December 14, not yet loaded in the game)</span></td></tr>
+          <span class="row"><span class="tag t-util">A</span> Into the Golem OX's tractor view (the game's <em>Enter Remote Turret 1</em>; new December 14, works in the Golem OX)</span></td></tr>
       </table></div>
 
       <div class="card"><h3>“WPN” hat — SHIELD FACES</h3><table>
@@ -289,7 +289,7 @@
       <div class="card"><h3>Hand-held tractor beam (trial)</h3><table>
         <tr><td class="btn">Y</td><td class="fn">Push the held object away, one 10 cm step a press (was RB, held)</td></tr>
         <tr><td class="btn">X</td><td class="fn">Pull it closer, one step a press (was LB, held); X is still reload</td></tr>
-        <tr><td class="btn">LB held + right stick</td><td class="fn">Turn the object (left / right) and tip it (up / down); let go of LB to look again. The game may refuse the tip</td></tr>
+        <tr><td class="btn">LB held + right stick</td><td class="fn">Turn the object left / right; let go of LB to look again. No tip (up / down): the game has no controller slot for it</td></tr>
         <tr><td class="btn">LB + RB</td><td class="fn">Roll the object one step, one way</td></tr>
         <tr><td class="btn">LB + A</td><td class="fn">Reset the object's rotation</td></tr>
       </table></div>
@@ -298,9 +298,9 @@
   </div>
 
   <div class="note">
-    <b>Notes.</b> Operator mode (Guns / Missile / Scan / Mining / Salvage) is set on the MTQ mode knob (17–21); it decides which action a multi-mode button fires. In the Golem OX the tractor beam answers only from its turret's own camera view: since December 14 the knob's position 5 also enters that view and position 4 leaves it (written, not yet loaded in the game). In the other ships' pilot seats position 5 should only set Salvage mode, since none of them has a remote turret camera.
+    <b>Notes.</b> Operator mode (Guns / Missile / Scan / Mining / Salvage) is set on the MTQ mode knob (17–21); it decides which action a multi-mode button fires. In the Golem OX the tractor beam answers only from its turret's own camera view: since December 14 the knob's position 5 also enters that view and position 4 leaves it (loaded in the game; position 5 took you into the view on December 14, and the beam worked there). In the other ships' pilot seats position 5 should only set Salvage mode, since none of them has a remote turret camera.
     <b>Power management</b> (the AB6 wing panel) works on every ship. Since November 28 the power-assignment taps sit on the left wing with the reset, and the power toggles on the right wing above shields to MAX; that swap is loaded in the game (November 28), not yet reported from a flight. The <b>WPN-hat shield faces</b> act only on Size 3 Quadrant shields: in the fleet of December 7, the Liberator's. The raises and the reset work in the Corsair (confirmed November 28, before it left the fleet on December 7); whether the pilot seat owns the faces on the crewed Liberator is not checked yet. Since December 8 the MTQ's <b>NAV</b> and <b>SPD</b> keys fire as they are pressed: the NAV key no longer needs a release within a quarter second, and a quick tap of SPD engages the quantum drive as a hold does. That change was loaded on December 8 and the game accepted it; it has not been confirmed in a ship yet.
-    On foot you use an Xbox controller, not this rig. It runs on the game's stock layout except for the hand-held tractor beam's block above (the MaxLift, the multi-tool's tractor head): a trial written into <code>MOZA.xml</code> on December 14, not yet loaded in the game. RB stays Interaction Mode; detach and throw stay on the keyboard and mouse.
+    On foot you use an Xbox controller, not this rig. It runs on the game's stock layout except for the hand-held tractor beam's block above (the MaxLift, the multi-tool's tractor head): a trial written into <code>MOZA.xml</code> on December 14 and loaded in the game the same day, not yet used. RB stays Interaction Mode; detach and throw stay on the keyboard and mouse.
     <b>Action-maps validated</b> against the game's own export: the power-assignment actions (<code>v_engineering_assignment_*</code>, now on the AB6 wings) sit in <code>spaceship_power</code> and Pin Target in <code>spaceship_targeting</code> — both accepted by the game on load (pin as its hold version, <code>v_target_pin_selected_hold</code>). Since November 28 pin is the tap version again (<code>v_target_pin_selected</code>) and the decoupled toggle is off the rig; that change is loaded in the game too, and the game accepted every entry. The game keeps one joystick input per action, so reverse sits on one control only: the stick's mini-stick press, held for full reverse. The throttle lever is calibrated on the device so that its power band lies between the two detents: zero at the idle detent, full at the forward detent, nothing outside them.
   </div>
 

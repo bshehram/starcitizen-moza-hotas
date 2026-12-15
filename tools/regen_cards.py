@@ -932,11 +932,14 @@ STATUS = [
         {'In': 'reference/ISSUES.md item 35',
          'Text': "The AP key is confirmed working in a ship by the user's report of 2026-12-09, the log and the telemetry agreeing."}]},
     {'Control': 'js2 20', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Mode switching', 'Text': ("The knob's way out of the OX's tractor view is written, not yet loaded or tried "
-                                            "in a ship (reference/ISSUES.md item 38).")}]},
-    {'Control': 'js2 21', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Mode switching', 'Text': ("The knob's way into the OX's tractor view is written, not yet loaded or tried "
-                                            "in a ship (reference/ISSUES.md item 38).")}]},
+        {'In': '§4 Mode switching', 'Text': ("The knob's way out of the OX's tractor view is loaded and accepted by the game "
+                                            "(2026-12-14), not yet reported working in a ship (reference/ISSUES.md item 38).")},
+        {'In': 'reference/ISSUES.md item 38', 'Text': "Detent 4's way out is not yet reported working."}]},
+    {'Control': 'js2 21', 'Part': None, 'Status': 'flown', 'When': '2026-12-14', 'Quote': [
+        {'In': '§4 Mode switching', 'Text': ("The knob's way into the OX's tractor view is confirmed in a ship by the user's "
+                                            "report of 2026-12-14 (reference/ISSUES.md item 38).")},
+        {'In': 'reference/ISSUES.md item 38',
+         'Text': "Detent 5's way into the view is confirmed in a ship by the user's report of 2026-12-14."}]},
     {'Control': 'js2 23', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
         {'In': 'reference/ISSUES.md item 36', 'Text': "Set Power Off is confirmed in a ship by the dashboard's recordings of 2026-12-09 and 2026-12-10."}]},
     {'Control': 'js2 27', 'Part': None, 'Status': 'flown', 'When': '2026-12-09', 'Quote': [
