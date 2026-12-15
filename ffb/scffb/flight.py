@@ -28,6 +28,10 @@ missing; and a play is false when no spell of its kind is within 150 ms of it. U
 play overlapping a spell answered all of it, so a short play hid a long silent stretch. Signals
 count only while the trace's state is `active` (the
 gate), and the stream's one-shots not inside the settle window (0.5 s after a seat or a ship).
+A line's state holds until the next line, or 0.3 s after it (FRESH_S, when the service's gate
+closes on old data) when the stream stalled (T842). A press on the line after such a stall may be
+from a tick with the gate closed: matched to a play from the line before, else excused "stale". A
+trigger pressed and not held on a line was held between two lines: gunfire may play there.
 
 Excused, not missing (each section 13.5's own rule, so a governor that keeps it is not faulted):
 an event inside its `min_gap` after a play of its own slot ("gap"); an event while another event
@@ -106,6 +110,7 @@ WALL_MARGIN_S = 3600.0         # the effect log's lines an hour either side of t
 # Section 13.4's rules, written out again here so that a changed effect shows up as false or
 # missing plays instead of moving the judge with it. As effects.py and limits.py name them.
 SETTLE_S = 0.5                 # limits.SETTLE_S
+FRESH_S = 0.3                  # limits.FRESH_S: the gate closes on a snapshot older than this (T842)
 SIZE_PCT = 30.0                # every size (13.4): effects.SIZE_PCT, 30 since T828 (Dec 14; 70 x 2/3 from T823)
 FLOOR_PCT = 1.0                # a live bed or cadence under 1 % of torque is stopped (13.5 rule 4)
 LOAD_ZERO = 0.25               # thrust and stiffness are 0 at this load, full at 1.0
@@ -178,6 +183,8 @@ AIR_STEP, AIR_THIN, AIR_SPEED_MPS, AIR_LOOKBACK = 0.4, 0.02, 3.0, 4
 BOOST_ARM_BELOW, BOOST_FULL = 0.5, 0.995
 FUEL_MARKS, FUEL_MAX_FALL = ((0.25, "fuel quarter"), (0.10, "fuel tenth")), 0.05
 PING = 20                                       # js1: "Activate Ping (Hold & Release)"
+TRIGGER = 1                                     # js1: the trigger (effects.TRIGGER)
+TAP = " tap"            # spells[kind + TAP]: where a play of kind may be, none expected (T842)
 CUE_GAP_S = {"proximity": 3.0, "proximity major": 1.5, "shields up": 2.0, "shields down": 2.0,
              "master_mode": 1.0, "power": 3.0, "air_edge": 3.0, "liftoff": 3.0, "ping": 1.0,
              "switch": 0.3}
@@ -500,13 +507,24 @@ def flight_size(lines, scales):
 
 
 # --- the signals (13.4) -----------------------------------------------------------------------
+def _until(snaps, i):
+    """Where line i's state ends: at the next line, or FRESH_S after it when the next comes later.
+    The service's gate closes on a snapshot older than FRESH_S (`fresh`, 13.10.5 rule 4), and the
+    trace writes a line only for a new snapshot, so a stall of the game's stream leaves no line of
+    the gate's closing (the trace of Dec 15 at +785.157 s: nothing for 1.25 s, thrust and stiffness
+    ended 0.33 s after the last line). Until T842 a line's state held until the next line."""
+    if i + 1 >= len(snaps):
+        return snaps[i].t
+    return min(snaps[i + 1].t, snaps[i].t + FRESH_S)
+
+
 def _active_spans(snaps):
-    """[(a, b)] where the state was `active`: a line's state holds until the next line."""
+    """[(a, b)] where the state was `active`: a line's state holds until `_until`."""
     spans = []
     for i, s in enumerate(snaps):
         if s.state != "active":
             continue
-        b = snaps[i + 1].t if i + 1 < len(snaps) else s.t
+        b = _until(snaps, i)
         if spans and abs(spans[-1][1] - s.t) < 1e-9:
             spans[-1] = (spans[-1][0], b)
         else:
@@ -515,12 +533,12 @@ def _active_spans(snaps):
 
 
 def _spells(snaps, live):
-    """[(a, b)] where `live(snap)` and the state was `active`."""
+    """[(a, b)] where `live(snap)` and the state was `active`, each line until `_until`."""
     out = []
     for i, s in enumerate(snaps):
         if s.state != "active" or not live(s):
             continue
-        b = snaps[i + 1].t if i + 1 < len(snaps) else s.t
+        b = _until(snaps, i)
         if out and abs(out[-1][1] - s.t) < 1e-9:
             out[-1] = (out[-1][0], b)
         else:
@@ -537,12 +555,25 @@ def _rig(s):
     return rig if isinstance(rig, dict) else None
 
 
+def _armed(s):
+    """Gunfire's conditions but the trigger: fire mode guns, `master` SCM, weapons on and ready."""
+    return (s.get("fire_mode") == "guns" and s.get("master") == "SCM"
+            and s.get("power_weapons") is True and s.get("weapons_ready") is True)
+
+
 def _gunfire(s):
     rig = _rig(s)
     held = rig.get("ab6_held") if rig else None
-    return (isinstance(held, list) and 1 in held and s.get("fire_mode") == "guns"
-            and s.get("master") == "SCM" and s.get("power_weapons") is True
-            and s.get("weapons_ready") is True)
+    return isinstance(held, list) and TRIGGER in held and _armed(s)
+
+
+def _gun_tap(s):
+    """The trigger pressed since the line before, with gunfire's other conditions (T842). A line's
+    rig is the rig of the tick that wrote it (the first tick that read its snapshot, `service.
+    _after`), so a trigger held on ticks between two lines shows only as a press: the trace at
+    +1168.110 s on Dec 15, where the service played gunfire for the one tick it saw js1 1 held."""
+    pressed = _buttons(_rig(s), "ab6_pressed")
+    return bool(pressed) and TRIGGER in pressed and _armed(s)
 
 
 def _at_least(name, floor):
@@ -1009,7 +1040,15 @@ def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
     as (a, b, onset), `_onsets`). Events of
     the stream are not counted inside the settle window. With `wide` (a Wider) the thirteen of
     section 13.16 join, `thrust` and `stiffness` are not expected while a tunnel is open, nor
-    `gunfire` while the alarm is on (unless `ground_rush` is in `off`)."""
+    `gunfire` while the alarm is on (unless `ground_rush` is in `off`).
+
+    Since T842: a signal of a press (`missile launch`, `_tool_presses`) on a line more than FRESH_S
+    after the line before is "stale", (t, detail, the line before's t): the service's trace keeps
+    every press since its last line, those of ticks while its gate was closed by the stall included
+    (`service._trace_rig`), so the press may have been sent before the gate closed or never
+    (`judge`). And `spells["gunfire" + TAP]` holds (the line before's t, t) of every line whose rig
+    shows the trigger pressed with gunfire's other conditions (`_gun_tap`): a play of gunfire may be
+    there, and none is expected."""
     events = {k.name: [] for k in KINDS if k.shape == "event"}
     prev, settle_until, cm_last, settled = None, None, None, set()
     hold = None                       # jettison: [the line that pressed MTQ 1, fired] while held
@@ -1020,12 +1059,13 @@ def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
             settle_until = s.t + SETTLE_S
         settling = settle_until is not None and s.t < settle_until
         active = s.state == "active"
+        stale = prev is not None and s.t - prev.t > FRESH_S + 1e-9     # after a stall (T842)
         if active and not settling:
             settled.add(id(s))
 
-        def fire(kind, detail, stream=True):
+        def fire(kind, detail, stream=True, press=False):
             if active and not (stream and settling):
-                events[kind].append((s.t, detail))
+                events[kind].append((s.t, detail, prev.t) if press and stale else (s.t, detail))
         if prev is not None:
             if prev.get("boost_engaged") is False and s.get("boost_engaged") is True:
                 fire("boost kick", "boost_engaged false -> true")
@@ -1055,8 +1095,8 @@ def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
         pressed = rig.get("ab6_pressed") if rig else None
         if isinstance(pressed, list) and 2 in pressed and s.get("fire_mode") == "missiles" \
                 and s.get("master") == "SCM" and s.get("power_weapons") is True:
-            fire("missile launch", "js1 button 2 pressed", stream=False)
-        _tool_presses(s, rig, fire)
+            fire("missile launch", "js1 button 2 pressed", stream=False, press=True)
+        _tool_presses(s, rig, lambda kind, detail: fire(kind, detail, press=True))
         hold = _jettison(s, rig, hold, active, fire)
         prev = s
     for s in _touchdowns(snaps, rest_seed or {}):
@@ -1078,6 +1118,10 @@ def signals(snaps, rest_seed=None, wide=None, off=(), share=None):
     else:
         rules["tunnel bed"] = rules["ground rush"] = lambda s: False
     spells = {name: _spells(snaps, rule) for name, rule in rules.items()}
+    tap = (lambda s: _gun_tap(s) and id(s) not in wide.rush) \
+        if wide is not None and "ground_rush" not in off else _gun_tap
+    spells["gunfire" + TAP] = [(snaps[i - 1].t if i else s.t, s.t)
+                               for i, s in enumerate(snaps) if tap(s)]
     spells["buffet"] = _onsets(snaps, spells["buffet"], share.get("buffet", 1.0))
     spells["quantum spool"] = []
     active = _active_spans(snaps)
@@ -1176,8 +1220,18 @@ def judge(kind, events, spells, plays, drops=()):
     13.5 rule 3's shared factor puts under 1 % beside other beds on its axis (only a bed near its
     own floor; flight does not restate the sizes of the beds beside it), and a bed lapsed by the
     call budget (R13; the trace does not record it) [verify: neither seen]. A spell with no play
-    of its own near it is missing, or "no room" when higher plays cover it whole, as before T760;
-    a hum of HUM_MIN_S or less may go unplayed (E6)."""
+    of its own near it is missing, or "no room" when higher plays cover it whole, as before T760
+    (widened by TOL_S, as beside a play of its own, since T842: a bed between a kick and a cadence
+    56 ms apart read missing, the trace of Dec 15 at +864.391 s); a hum of HUM_MIN_S or less may go
+    unplayed (E6). The shared factor's case above was seen once (T842, the trace of Dec 15 at
+    +1594.594 s: thrust at 1.28 % beside a buffet of 29.9 % and the spring's 16.67 % under the 40 %
+    cap got 0.96 % and was stopped, every start and end to one tick); it still reads missing, since
+    no log records the flight's cap.
+
+    Since T842 a stale event signal (`signals`: a press on a line after a stall) is matched after
+    the live ones, by any play from TOL_S before the line before it to TOL_S after it, and with none
+    is excused "stale", never missing; and a play of a spell's kind inside `spells[kind + TAP]`
+    (widened by TOL_S) is not false."""
     mine = [p for p in plays if p.kind == kind.name]
     missing, false, excused, dropped = [], [], [], []
     if kind.shape == "event":
@@ -1185,7 +1239,7 @@ def judge(kind, events, spells, plays, drops=()):
         group = [p for p in plays if KIND[p.kind].group == kind.group] if kind.group else mine
         unused = list(mine)                # one play answers one signal, the nearest first
         spare = [d for d in drops if d.kind == kind.name]          # and one drop one signal
-        for t, detail in sorted(sigs):
+        for t, detail in sorted(sig for sig in sigs if len(sig) < 3):
             near = [p for p in unused if abs(p.t0 - t) <= TOL_S]
             if near:
                 unused.remove(min(near, key=lambda p: abs(p.t0 - t)))
@@ -1203,6 +1257,18 @@ def judge(kind, events, spells, plays, drops=()):
                 excused.append(Finding(t, "no room", kind.name, detail))
             else:
                 missing.append(Finding(t, "missing", kind.name, detail))
+        for t, detail, since in sorted(sig for sig in sigs if len(sig) > 2):     # stale (T842)
+            near = [p for p in unused if since - TOL_S <= p.t0 <= t + TOL_S]
+            if near:
+                unused.remove(min(near, key=lambda p: abs(p.t0 - t)))
+                continue
+            near = [d for d in spare if since - TOL_S <= d.t <= t + TOL_S]
+            if near:
+                spare.remove(min(near, key=lambda d: abs(d.t - t)))
+                dropped.append(Finding(t, "dropped", kind.name, detail))
+                continue
+            excused.append(Finding(t, "stale", kind.name, "%s, %.2f s after the line before"
+                                   % (detail, t - since)))
         for p in unused:
             false.append(Finding(p.t0, "false", kind.name,
                                  "no signal of its own within %d ms" % round(TOL_S * 1000)))
@@ -1231,12 +1297,14 @@ def judge(kind, events, spells, plays, drops=()):
         lo, hi = onset + TOL_S, b - TOL_S      # a play starts up to a tick after its signal
         if lo > hi:
             lo = hi = (onset + b) / 2.0
-        if higher and _covered(higher, lo, hi):
+        if higher and _covered([(x - TOL_S, y + TOL_S) for x, y in higher], lo, hi):
             excused.append(Finding(a, "no room", kind.name, detail))
         else:
             missing.append(Finding(a, "missing", kind.name, detail))
+    taps = spells.get(kind.name + TAP, ())
     for p in mine:
-        if not any(a <= p.t1 + TOL_S and b >= p.t0 - TOL_S for a, b, _o in sigs):
+        if not any(a <= p.t1 + TOL_S and b >= p.t0 - TOL_S for a, b, _o in sigs) \
+                and not any(a <= p.t1 + TOL_S and b >= p.t0 - TOL_S for a, b in taps):
             false.append(Finding(p.t0, "false", kind.name,
                                  "played %.2f s, its signal not live" % (p.t1 - p.t0)))
     return len(sigs), missing, false, excused, dropped
@@ -1599,7 +1667,7 @@ def read_flight(trace, data_dir, logs=None, out=print):
             "log's largest event, by today's settings), not today's %g %%." % (size, SIZE_PCT))
     excused = [f for name in results for f in results[name][3]]
     if excused:
-        out("Excused (section 13.5's gap and room): %s."
+        out("Excused (section 13.5's gap and room; a press carried over a stall): %s."
             % ", ".join("%s %s at +%.3f s" % (f.kind, f.what, f.t - t_first)
                         for f in sorted(excused)))
     answered = [f for name in results for f in results[name][4]]

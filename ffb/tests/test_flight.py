@@ -101,6 +101,11 @@ class Flight:
     def end(self, s, effect):
         return self.play(s, effect, "", event="end")
 
+    def drop(self, a, b):
+        """No snapshot line in [a, b): the game's stream sent nothing (a stall, T842)."""
+        self.snaps = [line for line in self.snaps if not a <= line["t"] - T0 < b]
+        return self
+
     def stick(self, a, b, value, torque=None, step=0.05):
         """Stick lines every `step` in [a, b): value(t) -> (x, y)."""
         i = 0
@@ -704,6 +709,91 @@ class FlightTests(unittest.TestCase):
         self.assertIsNone(flight.flight_size([line("hit", "hit", 46.67)], dict(sc, hit=0)))
         self.assertEqual(flight.flight_size([line("proximity", "proximity major", 46.67)], sc),
                          46.67)                                         # a cue is an event too
+
+    # --- T842: the 40 % flight of Dec 14 (trace-20261215-033620) -------------------------------
+    def test_T842_a_stall_closes_the_gate_FRESH_S_after_the_last_line(self):
+        """The game's stream sent nothing for 1.25 s (the trace at +785.157 s): the service's gate
+        closed FRESH_S after the last snapshot and ended thrust and stiffness (their end lines
+        0.33 s after it), and they were back after the next. A line's state holds until the next
+        line or FRESH_S after it, whichever comes first; until T842 it held until the next line,
+        and both read missing."""
+        def stalled():
+            f = Flight(seconds=12.0).at(2.0, 10.0, load=0.8).drop(5.0625, 6.25)
+            for effect, why in (("thrust", "thrust"), ("stiffness", "g_force")):
+                f.play(2.03, effect, why, 500).end(5.33, effect)
+                f.play(6.28, effect, why, 500).end(10.03, effect)
+            return f
+        code, text = self.read(stalled())
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        snaps = flight.read_trace(stalled().write(self.data))[0]
+        self.assertEqual([(round(a - T0, 4), round(b - T0, 4))
+                          for a, b in flight._active_spans(snaps)], [(0.0, 5.3), (6.25, 11.9375)])
+        load = [(round(a - T0, 4), round(b - T0, 4))
+                for a, b in flight._spells(snaps, flight.SPELL_RULES["stiffness"])]
+        self.assertEqual(load, [(2.0, 5.3), (6.25, 10.0)])
+
+    def stalled_presses(self, *plays):
+        """Fire mode missiles; no snapshot from 5.0625 to 6.25 s (a stall), js1 2 pressed on the
+        line at 6.25 (carried over the stall) and pressed and held on the line at 6.375 (live);
+        a missile launch played at each of `plays`."""
+        f = Flight(seconds=12.0).at(0.0, 12.0, fire_mode="missiles").drop(5.0625, 6.25)
+        f.press(6.25, 2).rig_at(6.375, 6.4375, ab6_held=[2], ab6_pressed=[2])
+        for s in plays:
+            f.play(s, "missile_launch", "missile launch", 120)
+        return f
+
+    def test_T842_a_press_carried_over_a_stall_is_stale_and_takes_no_live_play(self):
+        """The service's trace keeps every press since its last snapshot line, those of ticks
+        while the gate was closed included (the trace at +786.407 and +787.657 s). Such a press,
+        on a line more than FRESH_S after the one before, is "stale": a play from the line before
+        to it answers it, none is not missing, and the live presses are answered first. Until
+        T842 the stale press took the live one's play (+787.766 s read missing)."""
+        code, text = self.read(self.stalled_presses(6.39))
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("missile launch stale at +6.250 s", text)
+        code, text = self.read(self.stalled_presses(5.1, 6.39))  # pressed before the gate closed
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertNotIn("stale at", text)
+        code, text = self.read(self.stalled_presses())
+        self.assertEqual([x[:5] for x in self.findings(text)],
+                         [["+6.375", "s", "missing", "missile", "launch"]], text)
+        self.assertIn("missile launch stale at +6.250 s", text)
+        f = Flight(seconds=12.0).at(0.0, 12.0, knob=4, fire_mode=None).drop(5.0625, 6.25)
+        code, text = self.read(f.press(6.25, 12))           # a mining module's press (13.10.4)
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("module stale at +6.250 s", text)
+
+    def test_T842_a_trigger_tap_between_two_lines_may_play_gunfire(self):
+        """The trigger held on one tick only (the trace at +1168.110 s): the line written after it
+        shows js1 1 pressed, not held (a line's rig is the rig of the tick that wrote it), and the
+        service played gunfire for that tick. A play from the line before to the line with the
+        press is not false, and none is not missing; until T842 it read false. Gunfire's other
+        conditions still count."""
+        def tapped(play=True, **inputs):
+            f = Flight(seconds=12.0).press(10.0, 1)
+            if inputs:
+                f.at(9.9375, 10.0625, **inputs)
+            if play:
+                f.play(10.0, "gunfire", "gunfire", 500).end(10.047, "gunfire")
+            return f
+        for f in (tapped(), tapped(play=False)):
+            code, text = self.read(f)
+            self.assertEqual((code, self.findings(text)), (0, []), text)
+        code, text = self.read(tapped(weapons_ready=None))
+        self.assertEqual([x[2:4] for x in self.findings(text)], [["false", "gunfire"]], text)
+
+    def test_T842_a_bed_covered_by_an_event_then_a_cadence_with_a_short_seam_has_no_room(self):
+        """Boost live 0.375 s with nothing of its own played: its kick (rank 0, y) then gunfire
+        (rank 1, y) 56 ms after the kick's end (the trace at +864.391 s). A higher play covers its
+        time widened by TOL_S here too, as it does beside a play of the bed's own; until T842 the
+        seam read missing."""
+        f = Flight(seconds=12.0).at(5.0, 5.375, boost_engaged=True)
+        f.rig_at(5.1875, 5.5, ab6_held=[1])
+        f.play(5.016, "boost", "boost kick", 100)
+        f.play(5.172, "gunfire", "gunfire", 500).end(5.422, "gunfire")
+        code, text = self.read(f)
+        self.assertEqual((code, self.findings(text)), (0, []), text)
+        self.assertIn("boost no room at +5.000 s", text)
 
     def test_nothing_personal_or_of_the_ship_is_printed(self):
         code, text = self.read(clean_flight())

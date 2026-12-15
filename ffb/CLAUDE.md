@@ -202,6 +202,14 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   reader keeps T830's rule for the logs written before (kept 14 days). Tests: `test_service.py`
   `EffectLogByRecord`, `test_governor.py` `ContinuousRecords`, `test_flight.py`
   `test_T837_lines_as_the_fixed_service_writes_them`; on the fakes only, not flown.
+- **The 40 % / 30 % flight read (T842, Dec 15, about 6:10 AM; `trace-20261215-033620.jsonl`):** of
+  its 6 missing and 1 false plays, 6 were the reader's (fixed in `flight.py`, each with a `test_T842`
+  test: a line's state ends FRESH_S after it in a stream stall, a press carried over a stall is
+  "stale", a trigger pressed between two lines may play gunfire, and a bed's "no room" widens the
+  higher plays by TOL_S) and the seventh, thrust at +1594.594 s, is the governor's shared bed factor
+  under the 40 % cap putting it under 1 % beside a full buffet and the spring, which the reader
+  still reads missing (no log records the cap) `[seen, the trace and the effect log; the factor
+  worked out from them]`; it now reads 1 missing and 0 false, and the 46.67 % flight stays clean.
 - **One sender at a time** (HOLD-A, commit `2bded44`): `moza.MozaBase.open()` takes a machine-wide
   hold (`hold.py`) before MOZA's DLL loads and gives it back after the SDK's end. The probe and
   `python tools/cockpit_preset.py check --base` are readers, take no hold, and work beside the
