@@ -1866,7 +1866,9 @@ def _comp(d, t):
     return next((c for c in _components(d) if c['_type'] == t), None)
 
 
-SHIP_NPC_RE = re.compile(r'_AI_|_PU_AI|_Template$|_Template_|_Unmanned|_Teach$|_Tutorial|_NoInterior', re.I)
+# The _Teach classes are not marked: they are sold to players at Teach's Ship Shop, Levski [ref], and the user flies one
+# (DRAK_Golem_Teach, bought in game Dec 7, 2026) (T883).
+SHIP_NPC_RE = re.compile(r'_AI_|_PU_AI|_Template$|_Template_|_Unmanned|_Tutorial|_NoInterior', re.I)
 CARGO_HOW = {
     'loadout': "the cargo grids in the ship's default loadout",
     'named grid': 'no grid in the default loadout; the one cargo-grid record named for the ship class '
