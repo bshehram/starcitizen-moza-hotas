@@ -416,6 +416,18 @@ class Declarations(unittest.TestCase):
         self.assertEqual(C.status_bytes(), user.status_bytes([]))
 
 
+class NoPlanBeforeTheCutover(unittest.TestCase):
+    """R-D2 over section 4.7 until X1: a build given no --plan-out writes no dashboard/data/plan.json."""
+
+    def test_default_is_no_plan(self):
+        run = C.Run(C.parse_args(['build']))
+        self.assertIsNone(run.plan_out)
+        self.assertIsNone(C.Run(C.parse_args(['check'])).plan_out)
+
+    def test_plan_out_names_one(self):
+        self.assertEqual(C.Run(C.parse_args(['build', '--plan-out', 'x.json'])).plan_out, Path('x.json'))
+        self.assertIsNone(C.Run(C.parse_args(['build', '--plan-out', 'x.json', '--no-plan'])).plan_out)
+
 class OnK1Catalog(unittest.TestCase):
     """The blueprint adapter on the table K1 really writes (kb build of K1's fixture records)."""
 

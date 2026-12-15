@@ -322,7 +322,9 @@ class Run:
         self.game = self.data / 'game' / self.channel
         self.ref = Path(args.ref) if args.ref else REF_DIR
         self.layers = self.data / 'ref'
-        self.plan_out = None if args.no_plan else Path(args.plan_out) if args.plan_out else PLAN_OUT
+        # No plan.json unless --plan-out names one: until the cutover (X1) gameplan.py is its only writer
+        # (R-D2 over section 4.7, the lead's note on J1 in PLAN.md). X1 makes PLAN_OUT the default.
+        self.plan_out = None if args.no_plan or not args.plan_out else Path(args.plan_out)
         self.store = store
 
     def make(self, out):
@@ -461,8 +463,8 @@ def add_parsers(sub, common_opts):
         p = sub.add_parser(cmd, help=helptext)
         common_opts(p)
         p.add_argument('--ref', help='the reused tables\' folder (default dashboard/reference)')
-        p.add_argument('--plan-out', help='where the dashboard\'s plan.json goes (default dashboard/data/plan.json)')
-        p.add_argument('--no-plan', action='store_true', help='write no plan.json')
+        p.add_argument('--plan-out', help='where the dashboard\'s plan.json goes (default: none until the cutover; X1 makes it %s)' % PLAN_OUT.relative_to(common.ROOT).as_posix())
+        p.add_argument('--no-plan', action='store_true', help='write no plan.json (the default until the cutover)')
         p.add_argument('--lock-wait', type=float, default=common.LOCK_WAIT, help=argparse.SUPPRESS)
 
 
