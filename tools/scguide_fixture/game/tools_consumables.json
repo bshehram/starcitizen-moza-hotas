@@ -1,0 +1,980 @@
+{
+ "_about": "Stage K7's invented records (tools/test_guide_kb_tools.py, test_guide_kb_consumables.py, test_guide_kb_misc_items.py): gadgets, a thruster pack, food, drink, medical items, consumable subtypes, a med-bed tier config and odd carried items. No real name: the repo is public. One file per stage: tools/guide.py merges every file of this folder into one record source.",
+ "labels": {
+  "fx_lifter": "Sample Lifter",
+  "fx_lifter_desc": "Manufacturer: Fixture Works\\nItem Type: Tractor Beam\\n\\nRate of Fire: N / A (Beam)\\nMax. Effective: 50m\\n\\nA <EM4>sample</EM4> lifter for tests.",
+  "fx_mode_lift": "Lift",
+  "fx_display_gadget": "Gadget",
+  "fx_tool_ai": "Sample Lifter",
+  "fx_tool_test": "Test Tool",
+  "fx_optigain": "Sample Gain",
+  "fx_glas": "Sample Glas",
+  "fx_pack": "Sample Pack",
+  "fx_pad": "Sample Pad",
+  "fx_bar": "Sample Bar",
+  "fx_bar_desc": "Effects: Hydrating\\n\\nA bar.",
+  "fx_can": "Sample Can",
+  "fx_pen": "Sample Pen",
+  "fx_hack": "Sample Key",
+  "fx_gel": "Sample Gel Canister",
+  "fx_skewer": "Sample Skewer",
+  "fx_food_tpl": "Sample Template Food",
+  "fx_coag": "Sample Coagulant",
+  "fx_bottle": "Bottle",
+  "fx_coin": "Sample Coin",
+  "fx_filter": "Sample Filter",
+  "fx_rifle": "Sample Rifle",
+  "loc_placeholder": "<= PLACEHOLDER =>"
+ },
+ "records": [
+  {
+   "name": "EntityClassDefinition.fx_lifter_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000001",
+   "file": "libs/foundry/records/entities/scitem/weapons/fx_lifter_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Gadget",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_lifter",
+        "Description": "@fx_lifter_desc"
+       },
+       "Manufacturer": "SCItemManufacturer.FXWK",
+       "Size": 2,
+       "Grade": 1,
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 16000
+       }
+      }
+     },
+     {
+      "_type": "SCItemPurchasableParams",
+      "displayType": "@fx_display_gadget"
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 50.0
+     },
+     {
+      "_type": "SCItemWeaponComponentParams",
+      "fireActions": [
+       {
+        "_type": "SWeaponActionFireTractorBeamParams",
+        "name": "Detach",
+        "localisedName": "@fx_mode_lift",
+        "maxForce": 200000.0,
+        "maxDistance": 100.0,
+        "minDistance": 0.0,
+        "toggleMode": "IsToggle",
+        "rangeParams": {
+         "_type": "Range",
+         "maxBeamDistance": 10.0,
+         "deep": {
+          "_type": "X",
+          "z": 1.0
+         }
+        }
+       },
+       {
+        "_type": "SWeaponActionParallelParams",
+        "name": "Both",
+        "localisedName": "@LOC_INVALID",
+        "actions": [
+         {
+          "_type": "SWeaponActionFireHealingBeamParams",
+          "name": "Heal",
+          "mSCUPerSec": 8.0
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "_type": "SEntityComponentDefaultLoadoutParams",
+      "loadout": {
+       "_type": "SItemPortLoadoutManualParams",
+       "entries": [
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "magazine_attach",
+         "entityClassName": "FX_Lifter_01_Mag"
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "module_attach",
+         "entityClassName": ""
+        },
+        null
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_lifter_01_AI",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000002",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_lifter_01_ai.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Gadget",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_tool_ai"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_tool_test_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000003",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_tool_test_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Gadget",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_tool_test"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_rifle_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000004",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_rifle_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "Small",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_rifle"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_mining_gadget_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000005",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_mining_gadget_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Gadget",
+       "SubType": "Gadget",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_optigain"
+       },
+       "Manufacturer": "SCItemManufacturer.FXWK"
+      }
+     },
+     {
+      "_type": "EntityComponentAttachableModifierParams",
+      "charges": -1,
+      "modifiers": [
+       {
+        "_type": "ItemModifier",
+        "MiningLaserModifier": {
+         "_type": "MiningLaserModifier",
+         "resistanceModifier": {
+          "_type": "FloatModifierMultiplicative",
+          "value": -20.0
+         },
+         "clusterFactorModifier": {
+          "_type": "FloatModifierMultiplicative",
+          "value": 40.0
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_piece_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000006",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_piece_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Gadget",
+       "SubType": "UNDEFINED",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_pad_TEMPLATE",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000007",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_pad_template.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "Gadget",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_pad"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_glas_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000008",
+   "file": "libs/foundry/records/entities/scitem/suit/fx_glas_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "MobiGlas",
+       "SubType": "Personal",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_glas"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_chip_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000009",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_chip_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "RemovableChip",
+       "SubType": "SystemAccess",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_no_such_line"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_mine_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-00000000000a",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_mine_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FPS_Deployable",
+       "SubType": "Small",
+       "Localization": {
+        "_type": "SCItemLocalization"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_pack_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-00000000000b",
+   "file": "libs/foundry/records/entities/scitem/suit/fx_pack_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Suit",
+       "SubType": "ThrusterPack",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_pack"
+       }
+      }
+     },
+     {
+      "_type": "SCItemSuitThrusterPackParams",
+      "DefaultThrustParams": {
+       "_type": "P",
+       "MaxLinearVelocityParams": {
+        "_type": "V",
+        "MaxLinearVelocity": 7.0,
+        "MaxLinearVelocityWithBoost": 12.0
+       }
+      },
+      "LegacyThrustParams": {
+       "_type": "L",
+       "MaxLinearVelocity": 6.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c1",
+   "struct": "ConsumableSubtype",
+   "guid": "00000000-0000-0000-0007-00000000000c",
+   "file": "libs/foundry/records/consumabletypesdatabase/fx_types.xml",
+   "data": {
+    "typeName": "Fx_Water",
+    "consumableName": "@LOC_EMPTY",
+    "effectsPerMicroSCU": [
+     {
+      "_type": "ConsumableEffectModifyActorStatus",
+      "effectDescription": "@LOC_EMPTY",
+      "statType": "Thirst",
+      "statPointChange": 0.1,
+      "statCooldownChange": 0.1
+     },
+     {
+      "_type": "ConsumableEffectAddBuffEffect",
+      "effectDescription": "@LOC_EMPTY",
+      "buffType": "Hydrating",
+      "buffDurationOverride": null,
+      "buffValueOverride": null
+     }
+    ],
+    "_type": "ConsumableSubtype"
+   }
+  },
+  {
+   "name": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c2",
+   "struct": "ConsumableSubtype",
+   "guid": "00000000-0000-0000-0007-00000000000d",
+   "file": "libs/foundry/records/consumabletypesdatabase/fx_types.xml",
+   "data": {
+    "typeName": "Fx_Coagulant",
+    "consumableName": "@fx_coag",
+    "effectsPerMicroSCU": [
+     {
+      "_type": "ConsumableEffectHealth",
+      "effectDescription": "@LOC_EMPTY",
+      "healthChange": 2.0
+     },
+     {
+      "_type": "ConsumableEffectAddBuffEffect",
+      "effectDescription": "@LOC_EMPTY",
+      "buffType": "Painkiller",
+      "buffDurationOverride": {
+       "_type": "BuffDurationOverride",
+       "durationOverride": 600.0
+      },
+      "buffValueOverride": {
+       "_type": "BuffValueOverride",
+       "valueOverride": 50.0
+      }
+     }
+    ],
+    "_type": "ConsumableSubtype"
+   }
+  },
+  {
+   "name": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c3",
+   "struct": "ConsumableSubtype",
+   "guid": "00000000-0000-0000-0007-00000000000e",
+   "file": "libs/foundry/records/consumabletypesdatabase/fx_types.xml",
+   "data": {
+    "typeName": "Fx_Air",
+    "consumableName": "@LOC_EMPTY",
+    "effectsPerMicroSCU": [
+     {
+      "_type": "ConsumableEffectGas",
+      "effectDescription": "@LOC_EMPTY",
+      "gasMass": {
+       "_type": "SGasMass",
+       "Gas": "GasParams.FxOxygen",
+       "Mass": 0.0002
+      }
+     },
+     {
+      "_type": "ConsumableEffectResource",
+      "effectDescription": "@LOC_EMPTY",
+      "consumableResourceType": "Oxygen",
+      "amount": 0.5
+     }
+    ],
+    "_type": "ConsumableSubtype"
+   }
+  },
+  {
+   "name": "ConsumableType.00000000-0000-0000-0007-0000000000d1",
+   "struct": "ConsumableType",
+   "guid": "00000000-0000-0000-0007-00000000000f",
+   "file": "libs/foundry/records/consumabletypesdatabase/fx_types.xml",
+   "data": {
+    "typeName": "Drink",
+    "subtypes": [
+     "ConsumableSubtype.00000000-0000-0000-0007-0000000000c1",
+     null
+    ],
+    "_type": "ConsumableType"
+   }
+  },
+  {
+   "name": "MedicalItemTierConfig.FxTierConfig",
+   "struct": "MedicalItemTierConfig",
+   "guid": "00000000-0000-0000-0007-000000000010",
+   "file": "libs/foundry/records/actorstatuscomponent/fx_tierconfig.xml",
+   "data": {
+    "_type": "MedicalItemTierConfig",
+    "medBedConfigs": [
+     {
+      "_type": "MedBedTierParams",
+      "medBedTier": "Hospital",
+      "defaultRespawnRange": 1000,
+      "drugEfficacyForConsumableTypes": [
+       {
+        "_type": "DrugEfficacyForConsumableType",
+        "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c2",
+        "drugEfficacyForConsumableType": {
+         "_type": "DrugEfficacy",
+         "maxDose": 60.0,
+         "BDLMultiplier": 1.0
+        }
+       }
+      ],
+      "statTypesToHeal": [
+       "Stun",
+       "Hunger"
+      ]
+     }
+    ],
+    "drugEfficacyConfig": [
+     {
+      "_type": "DrugEfficacyForItemType",
+      "itemType": "FPS_Consumable",
+      "drugEfficacyForItemSubType": [
+       {
+        "_type": "DrugEfficacyConfigForItemSubType",
+        "itemSubType": "MedPack",
+        "drugEfficacyForItemSubType": {
+         "_type": "DrugEfficacyForItemSubType",
+         "drugEfficacyForItemSubType": [
+          {
+           "_type": "DrugEfficacyForConsumableType",
+           "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c2",
+           "drugEfficacyForConsumableType": {
+            "_type": "DrugEfficacy",
+            "maxDose": 30.0
+           }
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "_type": "DrugEfficacyForItemType",
+      "itemType": "WeaponPersonal",
+      "drugEfficacyForItemSubType": [
+       {
+        "_type": "DrugEfficacyConfigForItemSubType",
+        "itemSubType": "Gadget",
+        "drugEfficacyForItemSubType": [
+         {
+          "_type": "DrugEfficacyForItemSubType",
+          "drugEfficacyForItemSubType": [
+           {
+            "_type": "DrugEfficacyForConsumableType",
+            "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c2",
+            "drugEfficacyForConsumableType": {
+             "_type": "DrugEfficacy",
+             "maxDose": 40.0
+            }
+           }
+          ]
+         },
+         {
+          "_type": "DrugEfficacyForItemSubType",
+          "drugEfficacyForItemSubType": [
+           {
+            "_type": "DrugEfficacyForConsumableType",
+            "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c2",
+            "drugEfficacyForConsumableType": {
+             "_type": "DrugEfficacy",
+             "maxDose": 50.0
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "availableDrugTypes": [
+     {
+      "_type": "DrugTypeToApply",
+      "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c2"
+     }
+    ],
+    "resourceConsumption": {
+     "_type": "MedBedResourceConsumptionParams",
+     "bedResource": "ResourceType.FxGel",
+     "resourceAmountForSurgeryT1": {
+      "_type": "SMicroCargoUnit",
+      "microSCU": 20
+     },
+     "resourceAmountForCloning": {
+      "_type": "SMicroCargoUnit",
+      "microSCU": 100
+     }
+    }
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_bar_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000011",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_bar_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Food",
+       "SubType": "Bar",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_bar",
+        "Description": "@fx_bar_desc"
+       },
+       "Manufacturer": "SCItemManufacturer.FXFD",
+       "inventoryOccupancyVolume": {
+        "_type": "SMicroCargoUnit",
+        "microSCU": 1000
+       }
+      }
+     },
+     {
+      "_type": "SCItemConsumableParams",
+      "consumableVolume": {
+       "_type": "SMicroCargoUnit",
+       "microSCU": 10
+      },
+      "defaultContents": [
+       {
+        "_type": "ConsumableContent",
+        "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c1",
+        "ratio": 0.5
+       },
+       {
+        "_type": "ConsumableContent",
+        "consumableSubtype": null,
+        "ratio": 1.0
+       }
+      ],
+      "oneShotConsume": false,
+      "canBeReclosed": true,
+      "containerTypeTag": "wrapper"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_can_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000012",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_can_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Drink",
+       "SubType": "Can",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_can"
+       }
+      }
+     },
+     {
+      "_type": "SCItemConsumableParams",
+      "consumableVolume": {
+       "_type": "SMicroCargoUnit",
+       "microSCU": 1
+      },
+      "defaultContents": [],
+      "containerTypeTag": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_pen_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000013",
+   "file": "libs/foundry/records/entities/scitem/consumables/fx_pen_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FPS_Consumable",
+       "SubType": "MedPack",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_pen"
+       },
+       "Manufacturer": "SCItemManufacturer.FXMD"
+      }
+     },
+     {
+      "_type": "SCItemConsumableParams",
+      "consumableVolume": {
+       "_type": "SMicroCargoUnit",
+       "microSCU": 30
+      },
+      "defaultContents": [
+       {
+        "_type": "ConsumableContent",
+        "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c2",
+        "ratio": 1.0
+       }
+      ],
+      "oneShotConsume": true,
+      "containerTypeTag": "injection"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_hack_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000014",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_hack_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FPS_Consumable",
+       "SubType": "Hacking",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_hack"
+       }
+      }
+     },
+     {
+      "_type": "HackingChipParams",
+      "maxCharges": 3
+     },
+     {
+      "_type": "RemovableChipParams",
+      "values": [
+       {
+        "_type": "RemovableChipValue",
+        "name": "Duration",
+        "value": 1.5
+       },
+       {
+        "_type": "RemovableChipValue",
+        "name": "ErrorChance",
+        "value": 0.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_gel_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000015",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_gel_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Container",
+       "SubType": "Medical",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_gel"
+       }
+      }
+     },
+     {
+      "_type": "ResourceContainer",
+      "capacity": {
+       "_type": "SMicroCargoUnit",
+       "microSCU": 500
+      },
+      "defaultComposition": [
+       {
+        "_type": "ResourceContainerDefaultCompositionEntry",
+        "entry": "ResourceType.FxGel",
+        "weight": 1.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_skewer_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000016",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_skewer_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "Consumable",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_skewer"
+       }
+      }
+     },
+     {
+      "_type": "SCItemConsumableParams",
+      "consumableVolume": {
+       "_type": "SMicroCargoUnit",
+       "microSCU": 5
+      },
+      "defaultContents": [
+       {
+        "_type": "ConsumableContent",
+        "consumableSubtype": "ConsumableSubtype.00000000-0000-0000-0007-0000000000c1",
+        "ratio": 1.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Fx_food_TEMPLATE",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000017",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_food_template.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Food",
+       "SubType": "Junk",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_food_tpl"
+       }
+      }
+     },
+     {
+      "_type": "SCItemConsumableParams",
+      "consumableVolume": {
+       "_type": "SMicroCargoUnit",
+       "microSCU": 5
+      },
+      "defaultContents": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_bottle_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000018",
+   "file": "libs/foundry/records/entities/scitem/flair/fx_bottle_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Bottle",
+       "SubType": "Default",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_bottle"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_coin_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-000000000019",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_coin_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "Utility",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_coin"
+       },
+       "Manufacturer": "SCItemManufacturer.FXWK"
+      }
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 5.0
+     },
+     {
+      "_type": "ResourceContainer",
+      "capacity": {
+       "_type": "SMicroCargoUnit",
+       "microSCU": 750
+      },
+      "defaultComposition": [
+       {
+        "_type": "ResourceContainerDefaultCompositionEntry",
+        "entry": "ResourceType.FxMetal",
+        "weight": 1.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_filter_template",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-00000000001a",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_filter_template.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "Utility",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@fx_filter"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.fx_poster_01",
+   "struct": "EntityClassDefinition",
+   "guid": "00000000-0000-0000-0007-00000000001b",
+   "file": "libs/foundry/records/entities/scitem/carryables/fx_poster_01.xml",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "Utility",
+       "Localization": {
+        "_type": "SCItemLocalization"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}
