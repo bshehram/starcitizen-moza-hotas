@@ -137,7 +137,9 @@ at `LIVE\user\client\0\controls\mappings`.
   in those actionmaps are clears of stock defaults, and they stay. **One exception, my word of
   2026-12-14:** `MOZA.xml` also carries a small trial block of Xbox controller bindings for the
   hand-held tractor beam (MaxLift, multi-tool), because the stock pad has no rotate and its push and
-  pull share overloaded bumpers. The rest of the controller stays stock.
+  pull share overloaded bumpers. Since 2026-12-15 it is push on RB, pull on LB, rotation off the pad,
+  and Interaction Mode moved from RB to Y so that RB carries the push alone. The rest of the
+  controller stays stock.
 - **The dashboard runs in portrait.** I use it on the 15.6" side monitor turned upright, a
   1080x1920 page, so every dashboard design, measurement and capture is made for portrait first,
   and landscape is kept working (`dashboard/DECISIONS.md` PG-9).
