@@ -798,6 +798,36 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     by hand: 18 of 18 caught (the script is `.claude/scbot/notes/T632/mutate.py`, git-ignored); the
     fix round of review T635 (T644) added the `test_f3_*`, `test_f4_*` and `test_f5_*` tests, which
     fail on 99dc71e's script (31 failures), and 10 of 10 hand mutations of F3 to F5 were caught.
+- **`guide_window.py` opens SC Guide (`guide/app/index.html`) in an Edge app window of its own**
+  (plan T854, stage S5, 2026-12-15; made from `gameplan_window.py`, which the cutover removes, and
+  importing nothing of it). What the `gameplan_window.py` entry says about what it rests on, `open`
+  (the opener lock, never a second window, the seed before every launch, `pythonw` and the message
+  box), the place, the profile's refusals and the taskbar id holds for it unchanged. The differences:
+  - **Two windows** (the user's answer U2): the main screen's from `%LOCALAPPDATA%\scdash\guide`,
+    shortcut `SC Guide.lnk`; with `--side` the side screen's from `%LOCALAPPDATA%\scdash\guide-side`,
+    shortcut `SC Guide (side screen).lnk`. Each keeps its own saved place and has its own taskbar id.
+    The side window's default place is the window the dashboard opens on the side display before
+    full screen (`window._pick_side`, `window.side_rect`), maximized; with one display, the main
+    default place, and the console says so.
+  - **`open --route "#/..."`**: the view to open, as the address's fragment. Refused (exit 1, nothing
+    started or written) unless it starts with `#/`, has no control character and is at most 1,000
+    characters; the rest is percent-encoded (`check_route`). The saved place is looked up by the
+    address without it. With the window already open the route goes into `status.js` only.
+  - **`status.js`**: at each open, after the page check and before the window is shown or started,
+    `guide/data/status.js` (the `data` folder beside the page's own) is written through a temporary
+    file and a rename: `SCG.put("status", JSON.parse("..."))` holding `schema`, `written`, `screen`,
+    `route`, `manifest` (`read`, `missing`, `unreadable`) and `build` (`version`, `change`, `branch`,
+    `date` from the game's `build_manifest.id`; `--manifest`, default the one in
+    `config.live_folder()`). ASCII only, `<` escaped. A write fault is said and never stops the open.
+  - **Shortcuts** go into `guide/data/` by default (git-ignored), not beside the tracked page; `status`
+    counts only the screen's own links (`screen_of`). The icon is `guide/app/icon/guide.ico`; until it
+    exists the shortcut is written without one.
+  - **Tests:** `python tools/test_guide_window.py` (79 tests, about 1.2 s; `Status.test_the_installed_build`
+    skips unless `build_manifest.id` is found, so in a worktree set `SCDASH_LIVE`). The 49 tests of
+    `test_gameplan_window.py` are carried over; `Route`, `Status` and `Side` are S5's. 30 of 30 hand
+    mutations of S5's rules caught (the script is `.claude/scbot/notes/T858/mutate.py`, git-ignored).
+    Seen once (2026-12-15, T858): a headless Edge through `headless.py` given the page's address with
+    `#/ores` hands the page that `location.hash`.
 
 ## Where the detail lives
 
