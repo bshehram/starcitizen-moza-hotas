@@ -81,7 +81,9 @@ git clone https://github.com/bshehram/starcitizen-moza-hotas.git
 
 **Then load it in-game**, either way:
 
-- **Options → Keybindings → Control Profiles → Load**, or
+- **Options → Keybindings → Control Profiles → Load**: in the dialog, set the GamePad row to the
+  controller, listed as `1: N/A`. It starts on None, which leaves the controller's tractor-beam
+  bindings out. Or
 - open the console (`` ` ``) and run `pp_rebindkeys MOZA.xml` (the file name, no path).
 
 > **Tip:** save your profile under a custom name before loading it, so a game patch that resets
@@ -403,7 +405,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
   defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
   controller 7 bindings for the hand-held tractor beam (a trial since December 14; its second
-  layout written, not yet loaded). The game keeps a single input per action for each kind of device, so no action
+  layout loaded and accepted by the game, not yet used). The game keeps a single input per action for each kind of device, so no action
   carries two joystick inputs; three of the tractor beam's actions carry one joystick and one
   controller line.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
@@ -446,24 +448,21 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     enters the view of the OX's rear tractor turret, the only place its beam answers, and I could
     grab and move things with the beam there. In the other ships the knob only sets the mode.
 
-  **Written, not yet loaded in the game:**
-
-  - The hand-held tractor beam on the Xbox controller, second layout (the evening of December 14),
-    a trial and the controller's only custom bindings: on the stock layout the beam has no way to
-    turn a box, and pushing and pulling on the two bumpers lunges. Now holding Y pushes the box
-    away and holding RB pulls it closer; a held button sends a stream of small steps (10 cm each),
-    and a pacing setting on the two is a trial the game may not read, so a hold may still lunge.
-    Holding RB also holds Interaction Mode, as the stock push did. Holding LB makes the right
-    stick turn the box: left and right turn it, up and down roll it one step a push, both ways;
-    letting go of LB gives the view back. LB + A resets its rotation. X is the game's own again,
-    reload and putting the tool away. Detach and throw stay on the keyboard and mouse. The first
-    layout (December 14, loaded and tried that evening) pushed and pulled one step a press on Y and
-    X, and rolled one way only; a press of X cancelled the beam instead of pulling. Tipping the box
-    up and down was planned too, but the game has no controller slot for it and did not take it, so
-    it came out.
-
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 
+  - The hand-held tractor beam on the Xbox controller, second layout (the evening of December 14,
+    loaded at 7:37 PM from the Options menu), a trial and the controller's only custom bindings:
+    on the stock layout the beam has no way to turn a box, and pushing and pulling on the two
+    bumpers lunges. Now holding Y pushes the box away and holding RB pulls it closer; a held button
+    sends a stream of small steps (10 cm each). A pacing setting on the two was a trial, and the
+    game did not keep it when it loaded the profile, so a hold may still lunge. Holding RB also
+    holds Interaction Mode, as the stock push did. Holding LB makes the right stick turn the box:
+    left and right turn it, up and down roll it one step a push, both ways; letting go of LB gives
+    the view back. LB + A resets its rotation. X is the game's own again, reload and putting the
+    tool away. Detach and throw stay on the keyboard and mouse. The first layout (December 14,
+    loaded and tried that evening) pushed and pulled one step a press on Y and X, and rolled one
+    way only; a press of X cancelled the beam instead of pulling. Tipping the box up and down was
+    planned too, but the game has no controller slot for it and did not take it, so it came out.
   - Leaving the OX's tractor view by turning the knob off 5 onto 4.
   - The AB6 wings' present arrangement: the power-assignment taps and the reset together on the
     left wing, the power toggles and shields-to-max on the right.
