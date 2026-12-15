@@ -1272,12 +1272,22 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > (`all` in the file, `press` in the game), the pull in its input and mode (`gp1_shoulderr` with
 > `all`, against `gp1_x` with `press`), and the roll up in its input (`gp1_shoulderl+thumbr_up`,
 > against `gp1_shoulderl+shoulderr`); the eighth `NOT-IN-EXPORT` is the new roll down, marked
-> `gamepad`. Step 1 reads `Data.p4k`, so it waits for the game to close; expected 144 OK,
-> 0 unknown, 0 wrong-map, 0 multi-bind, no `PAD-INPUT`, *Gamepad rebinds in this profile: 7*.
-> After the next load every action should be `OK` with the usual 7 `NOT-IN-EXPORT`, and the saved
-> profile should hold no `gp1_x` and no `gp1_shoulderl+shoulderr`; whether it writes the pacing
-> attributes back is read by hand, since no tool compares them. Item 39 says what each other
-> result means.
+> `gamepad`. Step 1, run after the game closed (6:16 PM): 144 OK, 0 unknown, 0 wrong-map,
+> 0 multi-bind, no `PAD-INPUT`, the same two ghost lists, and *Gamepad rebinds in this profile: 7*,
+> where `gp1_shoulderr` shares on foot with *Interaction Mode* and no line names `gp1_x` any more
+> **[seen]**. After the next load every action should be `OK` with the usual 7 `NOT-IN-EXPORT`,
+> and the saved profile should hold no `gp1_x` and no `gp1_shoulderl+shoulderr`; whether it writes
+> the pacing attributes back is read by hand, since no tool compares them. Item 39 says what each
+> other result means.
+>
+> **After the 6:15 PM quit on 2026-12-14:** the change is **not yet loaded**. The session that
+> started at 5:20 PM loaded `MOZA.xml` once, at 5:23 PM, before the change reached the profile at
+> 5:55 PM, and the game wrote its saved profile again at the 6:15 PM quit **[seen, the log and the
+> file's time]**. Step 2 against that saved profile gives what it gave before the load: 133 OK,
+> 0 mismatch, 3 input-diff (the same three), 0 leftover and 8 `NOT-IN-EXPORT` **[seen]**, and the
+> saved profile still holds `gp1_x` and `gp1_shoulderl+shoulderr` with no pacing attribute
+> **[seen]**. So nothing about the game taking the second layout is known yet: one load is still
+> needed.
 
 ---
 
