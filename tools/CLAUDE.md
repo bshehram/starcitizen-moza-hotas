@@ -900,20 +900,25 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `name_and_reason(src, key)`; no module carries a copy (`test_guide_kb.Rules.test_one_placeholder_rule`).
   - `ship_items.py` (K3, T862): `ship_components` and `ship_weapons`, kind `ship_item`; census per AttachDef
     Type.SubType; AmmoParams counted once in `ship_weapons` (joined = kept, FPS ammo = `other_table`, the rest
-    `not_joined`). Mining figures by the dashboard's rule, ported (scguide may not import `build_reference`).
-    Tests `test_guide_kb_ship_items.py` (17; `GUIDE_K3_TABLES` points R-K7 at a real table).
+    `not_joined`). A kept gun or launcher whose `ammoParamsRecord` names no record of the source is kept with
+    the figures its ammunition gives absent, and the reference is listed in `_meta.census.AmmoParams.missing`
+    ({reference: [record names]}, written only when one exists; T909, 5.0 PTU: BANU_EnergyRepeater_S2).
+    Mining figures by the dashboard's rule, ported (scguide may not import `build_reference`).
+    Tests `test_guide_kb_ship_items.py` (19; `GUIDE_K3_TABLES` points R-K7 at a real table).
   - `ship_specs.py` (K4, T863): kind `ship` per vehicle class (id from the class key `ships.json` uses; `class`
     keeps it): health, the stock flight controller's figures (IFCSParams), fuel, thrusters, shield controller,
     armor signal multipliers, the stock loadout tree linking K3's items, stock paints; kind `ship_item` for
     flight blades and paints (`fits` from RequiredTags). A ship-bound part is kept when a kept vehicle carries
     it, else `internal_part` (or its vehicle's reason, or `placeholder`). The run fails on a `ships.json` key
-    with no vehicle record. Since K4b (T884, ruling T876 section 7) a loadout item links only when
+    with no vehicle record; when `ships.json`'s `_meta.build` is another build than the one read, the
+    failure says first that the input is stale: build the dashboard tables from that build first (on the ptu
+    channel they are LIVE's, so the table waits for LIVE; T909). Since K4b (T884, ruling T876 section 7) a loadout item links only when
     `ship_items.left_out_reason` (imported) gives no reason, else it carries `left_out`; a maker is written and
     linked only when `places_extra.maker_reason` (imported) keeps it: a GUID, a paint's logo or a left-out maker
     gives none, the one kept maker of the same English name is linked instead, else the name alone as
     `maker_name`; `_meta.makers` counts each case. `ITEM_TYPES` is `ship_items.TABLE_OF`'s types, and every
     other extractor that writes a maker (armor, clothing, tools, fps_weapons) applies this rule through
-    `ship_specs.Makers`, imported (T886). Tests `test_guide_kb_ship_specs.py` (26).
+    `ship_specs.Makers`, imported (T886). Tests `test_guide_kb_ship_specs.py` (31).
   - `armor.py` (K6, T865): every Char_Armor_* item (2,534 = 2,495 kept + 37 `no_name` + 2 `placeholder`), one
     record per item plus the map `entries` (the fold of DESIGN-CATALOG section 5 rule 3, ported from
     `gameplan.py`; 203 entries); about 50 s (the first table to ask builds the run's item index). Tests
@@ -956,7 +961,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     selectors use also name another tag. On 4.10.3: 54 tables, 34 archetypes, 24 secondary choices, 5,273
     item links; 31 of 373 selectors pick nothing (mission-item terms and two underbarrel sizes), counted by
     kind in `_meta.selectors`; under 1 s. What uses each loot table (which container or place) is not in
-    the records it reads. Tests `test_guide_kb_loot.py` (31).
+    the records it reads. An empty (null) optional-data entry is read as absent (5.0 PTU; T909). Tests
+    `test_guide_kb_loot.py` (32).
   - `fps_weapons.py` (K5, T864): personal weapons, attachments and their ammo, kind `gear`; WeaponPersonal 518
     (its 44 Gadget records `other_table`: they are K7's) and WeaponAttachment 501 per Type.SubType, ammo joined
     to its weapon (`_meta.ammo_joined`, 54), not counted in the census; 582 records, about 1.0 MB, about 3 s.
@@ -1068,8 +1074,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   reported), exits 3 while the game runs, and lists the files git reports changed. `ref fetch uex-items` saves
   UEX's `items_prices_all` (no token needed on 2026-12-15 [ref]; their API page allows use in any project; kept
   git-ignored) as `guide/data/ref/uex_items.<kind>.json` layers. `user relink` rewrites only the store links a
-  live diff's rename map names, imports user.py and text.py, and refuses a diff that ends in ptu. Tests:
-  `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (31, with fakes for every child command) on
+  live diff's rename map names, imports user.py and text.py, and refuses a diff that ends in ptu. Everything `guide.py`
+  prints is UTF-8, errors replaced (`printable_stdout`, T909: a redirected stdout on Windows is cp1252). Tests:
+  `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (33, with fakes for every child command) on
   `scguide_fixture/patch/`. `guide.py user migrate ...` hands its line to `scguide/migrate.py` (J2).
 
 - **`scguide/display.py`: what the app shows of each record** (plan T854 stage C3 part A, T888, 2026-12-15; shapes in
