@@ -108,7 +108,7 @@
       if (m.what) rest.push(String(m.what));
       if (m.when) rest.push(dayWords(m.when) || String(m.when));
     }
-    if (!MARK[kind]) return unknown();
+    if (!Object.prototype.hasOwnProperty.call(MARK, kind)) return unknown();
     var cls = kind === "inf" ? "wo" : kind;
     return el("span", "mk mk--" + cls, el("b", null, MARK[kind]), el("span", null, rest.join(" · ")));
   }

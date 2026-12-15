@@ -2,8 +2,8 @@
 
     python -m unittest discover -s tools -p "test_guide_app_misc.py"
 
-Every test here starts headless Edge through tools/headless.py (by way of tools/guide_app_support.py) and
-skips, saying so, while StarCitizen.exe runs or when no browser is found.
+Every test here but `Static` (no `className =` in js/app/, T911) starts headless Edge through tools/headless.py
+(by way of tools/guide_app_support.py) and skips, saying so, while StarCitizen.exe runs or when no browser is found.
 
 The Changes data is real: changes_tree() builds the compile fixture (guide_app_support.fixture_tree), puts a
 "prev" side beside its game tables (copies of its ship components, with one record changed, one under another
@@ -16,6 +16,7 @@ With GUIDE_CAPTURES=<folder> set, Captures writes the stage's screenshots there 
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -109,6 +110,16 @@ class Saved:
         shutil.copytree(self.keep / "app", self.app)
         shutil.rmtree(self.keep, ignore_errors=True)
         return False
+
+
+class Static(unittest.TestCase):
+    def test_s4_sets_classes_only_through_dom_js(self):
+        """T911 (T900's rule for the frame, scg.js's contract): no `className =` in js/app/ (dom.attr(node, "class", ...))."""
+        files = sorted((G.REPO / "guide" / "app" / "js" / "app").glob("*.js"))
+        self.assertGreaterEqual(len(files), 3)
+        for p in files:
+            code = re.sub(r"/\*.*?\*/", "", re.sub(r"(?m)^\s*//.*$", "", p.read_text(encoding="utf-8")), flags=re.S)
+            self.assertIsNone(re.search(r"\.className\s*=[^=]", code), p.name)
 
 
 class Base(unittest.TestCase):

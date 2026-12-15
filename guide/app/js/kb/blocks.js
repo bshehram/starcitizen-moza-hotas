@@ -9,15 +9,19 @@
        with ", ", null stays null and is drawn "?": R-A12).
 
    stats: named groups, label over value and unit. text: paragraphs. table: .tbl; past `fold` rows "Show all N",
-   which opens it whole in place. tree: the loadout tree, depth 0 to 3: port, item, size. scale: the ladder's rungs,
+   which opens it whole in place. tree: the loadout tree, depth 0 to 3: a head row (li.tree__h) of the block's head
+   (Port, Item, Size, Type) when it has one, then a row per node [depth, port, item, size, type], one cell per head
+   label (span.port, the item, span.sz, span.ty; a null size or type is "?"); with no head, the node's own cells, at
+   least port, item and size (T911, after T899). scale: the ladder's rungs,
    the user's rung (the highest whose min is at most their standing) marked from SCG.overlay(ladder). note: the
    ring lines. links: one group per relation of the detail's links, then per name of its back, titled by the
    manifest's relation label (back_label for a back name) with the count; a link is SCG.dom.link, its qualifier
    after the name; unlinked words are plain text in their group; a group folds past 8 to "Show all N"; an empty
    group is left out, and with no group the block is. yours: SCG.blockFor("yours") (S3's); left out when there is
    no such function or it answers null. ref: "Community", one line per key of each entry's value (the key with _
-   as spaces, first letter capital), each followed by its mark ["ref", "<source> · <day>"]. source: the record and
-   "game <the table's build version>" (R-A13). A type this file does not know is drawn as its cap and "This part
+   as spaces, first letter capital), each followed by its mark ["ref", "<source> · <day>"]. source: the record, its
+   mark (the block's `mark`: game, ref, seen or user, drawn by SCG.dom.mark, user as the app's "you"; none or any
+   other word "?"), then "· game <the table's build version>" (R-A13). A type this file does not know is drawn as its cap and "This part
    needs a newer app.", never dropped (DATA.md section 6). A cell is drawn by SCG.dom.tokens: null is "?". */
 (function () {
   "use strict";
@@ -103,12 +107,23 @@
     return blk("table", b.cap, null, wrap);
   }
 
+  /* A tree row's cells, by column: port, item, size, type (DATA.md section 6's node after its depth). */
+  var TREE_COL = ["port", null, "sz", "ty"];
+
   function tree(b) {
-    return blk("tree", b.cap, null, el("ul", "tree", arr(b.nodes).map(function (nd) {
+    var head = arr(b.head), rows = [];
+    function cells(vals, w, draw) {
+      var out = [];
+      for (var i = 0; i < w; i++) out.push(el("span", TREE_COL[i] || null, draw(vals[i])));
+      return out;
+    }
+    if (head.length) rows.push(el("li", "d0 tree__h", cells(head, head.length, function (h) { return h == null ? "" : cell(h); })));
+    arr(b.nodes).forEach(function (nd) {
       nd = arr(nd);
       var d = Math.max(0, Math.min(3, Math.floor(Number(nd[0]) || 0)));
-      return el("li", "d" + d, el("span", "port", cell(nd[1])), el("span", null, cell(nd[2])), el("span", "sz", cell(nd[3])));
-    })));
+      rows.push(el("li", "d" + d, cells(nd.slice(1), head.length || Math.max(3, nd.length - 1), cell)));
+    });
+    return blk("tree", b.cap, null, el("ul", "tree", rows));
   }
 
   function scale(b) {
@@ -191,11 +206,16 @@
     return lines.length ? blk("ref", "Community", "comm", el("ul", null, lines)) : null;
   }
 
+  /* The source's mark words (DATA.md section 6: game, ref, seen or user) as the app's marks name them; any other
+     word, or none, is drawn "?" by dom.mark. */
+  var SRC_MARK = {game: "game", ref: "ref", seen: "seen", user: "you"};
+
   function source(b, ctx) {
     var t = SCG.manifest && SCG.manifest.tables && SCG.manifest.tables[ctx.table];
     var v = t && t.build && t.build.version;
+    var k = b && own(SRC_MARK, b.mark) ? SRC_MARK[b.mark] : null;
     return el("div", {"class": "src", "data-b": "source"}, b && b.record != null ? String(b.record) : D.unknown(),
-              " · game ", v == null ? D.unknown() : String(v));
+              " ", D.mark([k, ""]), " · game ", v == null ? D.unknown() : String(v));
   }
 
   var DRAW = {stats: stats, text: text, table: table, tree: tree, scale: scale, note: note, links: links, yours: yours,

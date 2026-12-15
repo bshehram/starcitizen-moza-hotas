@@ -145,13 +145,13 @@
     var right = [marksPart(), layersPart(), notHeldPart(), channelPart()];
     D().clear(sec.body);
     if (sec.orient) {
-      sec.body.className = "youbody about";
+      D().attr(sec.body, "class", "youbody about");
       var p = SCG.pane({cap: "About"});
       p.body.appendChild(el("div", null, right.slice(3), left, right.slice(0, 3)));
       sec.body.appendChild(p.el);
       sec.panes = [p];
     } else {
-      sec.body.className = "youbody about two two--wide";
+      D().attr(sec.body, "class", "youbody about two two--wide");
       var a = SCG.pane({cap: "The knowledge base"}), b = SCG.pane({cap: "How a fact is known"});
       a.body.appendChild(el("div", null, left));
       b.body.appendChild(el("div", null, right));

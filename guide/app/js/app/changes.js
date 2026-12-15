@@ -186,7 +186,7 @@
   function single(cap, nodes, state) {
     var p = SCG.pane({cap: cap});
     D().clear(sec.body);
-    sec.body.className = "youbody changes";
+    D().attr(sec.body, "class", "youbody changes");
     p.body.appendChild(D().el("p", {"class": "empty1", "data-state": state}, nodes));
     sec.body.appendChild(p.el);
   }
@@ -229,7 +229,7 @@
     var bp = SCG.pane({cap: open ? (t.label == null ? t.table : t.label) + " · " + kind : "List",
                        aside: open ? count(t, kind).toLocaleString("en-US") : null, flush: open});
     D().clear(sec.body);
-    sec.body.className = "youbody changes two two--wide" + (open ? "" : " show-a");
+    D().attr(sec.body, "class", "youbody changes two two--wide" + (open ? "" : " show-a"));
     sec.body.appendChild(a.el);
     sec.body.appendChild(bp.el);
     if (sec.scrollA) a.body.scrollTop = sec.scrollA;

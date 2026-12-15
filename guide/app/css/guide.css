@@ -369,8 +369,8 @@ a { color: inherit; text-decoration: none; }
 .src { font: 400 var(--t-cap)/1.4 var(--f-mono); color: var(--c-text-3); overflow-wrap: anywhere; border-top: var(--hair); padding-top: var(--s-3); }
 .rtext { font: 400 var(--t-m)/1.45 var(--f-read); max-width: var(--read-w); color: var(--c-text); }
 
-/* the loadout tree (a ship): port by port, nested up to four deep */
-.tree li { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr) auto; gap: var(--s-3); align-items: baseline;
+/* the loadout tree (a ship): a head row, then port by port, nested up to four deep: port, item, size, type */
+.tree li { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr) minmax(56px, auto) minmax(0, 220px); gap: var(--s-3); align-items: baseline;
            padding: 6px 0 6px calc(var(--d, 0) * 28px); border-bottom: var(--hair); }
 .tree .d1 { --d: 1; } .tree .d2 { --d: 2; } .tree .d3 { --d: 3; }
 .tree .port { color: var(--c-text-2); display: flex; gap: 8px; align-items: baseline; min-width: 0; }
@@ -379,6 +379,10 @@ a { color: inherit; text-decoration: none; }
 .tree .tw { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid var(--c-text-2); flex: none; }
 .tree .tw.is-shut { transform: rotate(-90deg); }
 .tree .sz { color: var(--c-text-3); white-space: nowrap; }
+.tree .ty { color: var(--c-text-3); min-width: 0; overflow-wrap: anywhere; }
+.tree .tree__h { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .1em; text-transform: uppercase;
+                 border-bottom: var(--hair-2); }
+.tree .tree__h > span { color: var(--c-text-3); }
 
 /* the ladder (rungs as a vertical scale) */
 .rungs td:first-child { width: 48px; }
@@ -600,7 +604,7 @@ kbd { font: 600 var(--t-cap)/1 var(--f-ui); border: var(--hair-2); padding: 3px 
   .hit--text { grid-template-columns: minmax(0, 1fr); height: auto; }
   .hit--text .snip { white-space: normal; }
   .statebox { padding: var(--s-5); }
-  .tree li { grid-template-columns: minmax(130px, 220px) minmax(0, 1fr) auto; }
+  .tree li { grid-template-columns: minmax(130px, 220px) minmax(0, 1fr) minmax(48px, auto) minmax(0, 160px); }
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 999px), (min-aspect-ratio: 1/1) and (max-height: 899px) {
   .toosmall { display: grid; position: fixed; inset: 0; z-index: 20; place-items: center; background: var(--c-bg); padding: var(--s-5);

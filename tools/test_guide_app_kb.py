@@ -16,7 +16,10 @@ StarCitizen.exe runs or when no browser is found. Each class builds its own fixt
   Blocks  a record whose page holds every block type of DATA.md section 6 and one unknown type: R-A10 (a name of
           87 characters cut in its row and whole in the record, a link group of 1,190, a tree of 150 nodes, a
           table of 60 rows folded), R-A12, R-A13 (the source line on every record of the fixture, a ref value with
-          its mark), R-A6 (a record name, a stat label, a table cell and a category label holding a payload).
+          its mark), R-A6 (a record name, a stat label, a table cell and a category label holding a payload);
+          since T911 the tree's head row and type column (a null size or type "?", four cells on one line) and the
+          source block's mark (T899's data: every fixture record's mark drawn as the app's marks, user as "you",
+          none or another word "?").
 The figures measured are printed (KB-MEASURE lines) so a report can quote them.
 """
 import json
@@ -530,13 +533,15 @@ class Blocks(Base):
             {"b": "text", "cap": "Description", "paras": ["Para one.", ["Bold ", ["b", "word"]]]},
             {"b": "table", "cap": "Sixty", "head": ["Slot", "Count"], "align": ["l", "r"],
              "rows": [["row %d" % i, i] for i in range(59)] + [[PAYLOAD, None]], "fold": 12},
-            {"b": "tree", "cap": "Loadout", "nodes": [[i % 4, "port %d" % i, "item %d" % i, "S%d" % (i % 4)] for i in range(150)]},
+            {"b": "tree", "cap": "Loadout", "head": ["Port", "Item", "Size", "Type"],
+             "nodes": [[i % 4, "port %d" % i, "item %d" % i, None if i == 1 else "%d" % (i % 4), None if i == 2 else "Type.T%d" % i]
+                       for i in range(150)]},
             {"b": "scale", "cap": "Ranks", "ladder": "ladder:zz_none", "rungs": [{"name": "First", "min": 0, "lines": ["One line"], "opens": 3},
                                                                                {"name": "Second", "min": 100, "lines": []}]},
             {"b": "note", "cap": "Not in the files", "lines": ["No price."]},
             {"b": "links"}, {"b": "yours"}, {"b": "ref"},
             {"b": "zzfuture", "cap": "A future part"},
-            {"b": "source", "record": "Fixture.Record.Name"},
+            {"b": "source", "record": "Fixture.Record.Name", "mark": "seen"},
         ]
 
         def ch(v):
@@ -581,7 +586,10 @@ class Blocks(Base):
         rung2 = self.host("Array.from(h.querySelectorAll('[data-b=scale] tbody tr')[1].children).map(function(e){return e.innerText})")
         self.assertEqual(rung2[4], "", "no 0 where the rung lacks the key")
         src = self.host("h.querySelector('.recpane .src').innerText")
-        self.assertEqual(src, "Fixture.Record.Name · game %s" % self.d.m["tables"][self.table]["build"]["version"])
+        self.assertTrue(src.startswith("Fixture.Record.Name "), src)
+        self.assertTrue(src.endswith(" · game %s" % self.d.m["tables"][self.table]["build"]["version"]), src)
+        self.assertEqual(self.host("Array.from(h.querySelector('.recpane .src').children).map(function(e){return e.className})"),
+                         ["mk mk--seen"], "the source's mark, drawn as the app's marks (T911)")
         ref = self.host("h.querySelector('[data-b=ref] li').innerText")
         self.assertIn("Sell price: 12,500", ref)
         self.assertEqual(self.host("h.querySelectorAll('[data-b=ref] li .mk--ref').length"), 1)
@@ -607,7 +615,7 @@ class Blocks(Base):
         self.host("(h.querySelector('[data-b=links] .lg:nth-child(3) button.more').click(), 0)")
         self.b.settle(0.3)
         self.assertEqual(self.host("h.querySelectorAll('[data-b=links] .lg:nth-child(3) a.lnk').length"), 1190)
-        self.assertEqual(self.host("h.querySelectorAll('[data-b=tree] li').length"), 150)
+        self.assertEqual(self.host("h.querySelectorAll('[data-b=tree] li:not(.tree__h)').length"), 150)
         self.assertEqual(self.host("h.querySelectorAll('[data-b=table] tbody tr').length"), 12)
         self.host("(h.querySelector('[data-b=table] button.more').click(), 0)")
         self.b.settle(0.2)
@@ -615,6 +623,45 @@ class Blocks(Base):
         m = G.measure(self.b)
         self.assertFalse(m["docScrolls"])
         self.assertEqual(m["clipped"], [])
+
+    def test_tree_head_and_type(self):
+        """T911 (after T899): the tree's head row, then port, item, size and type per node; a null size or type is "?"."""
+        self.b.open(self.rec_route())
+        self.b.settle(1.0)
+        rows = self.host("Array.from(h.querySelectorAll('[data-b=tree] li')).slice(0, 4).map(function(li){"
+                         "return [li.className, Array.from(li.children).map(function(e){return [e.className, e.innerText]})]})")
+        self.assertEqual(rows[0][0], "d0 tree__h")
+        self.assertEqual([c[1].upper() for c in rows[0][1]], ["PORT", "ITEM", "SIZE", "TYPE"])
+        self.assertEqual([c[0] for c in rows[0][1]], ["port", "", "sz", "ty"])
+        self.assertEqual(rows[1], ["d0", [["port", "port 0"], ["", "item 0"], ["sz", "0"], ["ty", "Type.T0"]]])
+        self.assertEqual(rows[2], ["d1", [["port", "port 1"], ["", "item 1"], ["sz", "?"], ["ty", "Type.T1"]]], "a null size is ?")
+        self.assertEqual(rows[3][1][2:], [["sz", "2"], ["ty", "?"]], "a null type is ?")
+        for size in ("L", "P", "L4K"):
+            self.b.set_size(*G.SIZES[size])
+            self.b.settle(0.5)
+            cols = self.host("(function(){var li=h.querySelectorAll('[data-b=tree] li');return Array.from(li).slice(0, 4).map(function(r){"
+                             "return Array.from(r.children).map(function(e){return Math.round(e.getBoundingClientRect().top - r.getBoundingClientRect().top)})})})()")
+            self.assertTrue(len(cols) == 4 and all(len(c) == 4 and len(set(c)) == 1 for c in cols), ("four cells on one line", size, cols))
+            m = G.measure(self.b)
+            self.assertEqual(m["clipped"], [], size)
+
+    def test_tree_and_source_drawn_alone(self):
+        """T911: a tree with no head keeps its node's own cells (at least three); the source's mark words, user as the
+        app's "you", any other word or none "?"."""
+        self.b.open(self.rec_route())
+        self.b.settle(1.0)
+        old = self.js("(function(){var n=SCG.kb.blocks.draw({b:'tree',cap:'x',nodes:[[0,'p','i','S1'],[1,'p2','i2']]},{});"
+                      "return [n.querySelectorAll('.tree__h').length, Array.from(n.querySelectorAll('li')).map(function(li){"
+                      "return Array.from(li.children).map(function(e){return e.innerText})})]})()")
+        self.assertEqual(old, [0, [["p", "i", "S1"], ["p2", "i2", "?"]]])
+        for word, want in (("game", "mk mk--game"), ("ref", "mk mk--ref"), ("seen", "mk mk--seen"), ("user", "mk mk--you"),
+                           (None, "unk"), ("bogus", "unk"), ("constructor", "unk"), ("toString", "unk")):
+            got = self.js("(function(){var b={b:'source',record:'R'};var w=%s;if(w!==null)b.mark=w;"
+                          "var n=SCG.kb.blocks.draw(b,{table:%s});return [Array.from(n.children).map(function(e){return e.className}),"
+                          "n.innerText]})()" % (json.dumps(word), json.dumps(self.table)))
+            self.assertEqual(got[0], [want], (word, got))
+            self.assertTrue(got[1].startswith("R ") and got[1].endswith(" · game %s" % self.d.m["tables"][self.table]["build"]["version"]), got)
+        self.no_errors()
 
     def test_wide_record_columns(self):
         self.b.set_size(*G.SIZES["L4K"])
@@ -631,7 +678,8 @@ class Blocks(Base):
     def test_source_on_every_record(self):
         """R-A13: the source line closes every record of the fixture's Knowledge tables."""
         self.b.open("#/" + self.route)
-        n = 0
+        n, chunks, marks = 0, {}, {}
+        want_of = {"game": "mk mk--game", "ref": "mk mk--ref", "seen": "mk mk--seen", "user": "mk mk--you"}
         for route in knowledge(self.d.m):
             for t in self.d.tables(route):
                 _, rows = self.d.table_rows(t)
@@ -640,8 +688,21 @@ class Blocks(Base):
                     self.nav(h)
                     src = self.host("h.querySelector('.recpane [data-b=source]').innerText")
                     self.assertTrue(src.endswith(" · game %s" % self.d.m["tables"][t]["build"]["version"]), (h, src))
+                    # T911: the source block's mark (T899), drawn as the app's marks; none is "?".
+                    f = "%s.d%02d.js" % (t, r[3])
+                    if f not in chunks:
+                        chunks[f] = G.read_file(self.live / f)["records"]
+                    page = (chunks[f].get("%s:%s" % (r[0], r[1])) or {}).get("page") or []
+                    mark = next((b.get("mark") for b in page if b.get("b") == "source"), None)
+                    want = want_of.get(mark, "unk")
+                    got = self.host("Array.from(h.querySelector('.recpane [data-b=source]').children).map(function(e){return e.className})")
+                    self.assertEqual([c for c in got if c.startswith("mk")], [] if want == "unk" else [want], (h, mark, got))
+                    if want == "unk":
+                        self.assertIn("unk", got, (h, got))
+                    marks[str(mark)] = marks.get(str(mark), 0) + 1
                     n += 1
-        print("KB-MEASURE source lines checked on %d records" % n)
+        print("KB-MEASURE source lines checked on %d records; their marks %s" % (n, json.dumps(marks, sort_keys=True)))
+        self.assertGreater(marks.get("game", 0), 20)
         self.assertGreater(n, 30)
         self.no_errors()
 
