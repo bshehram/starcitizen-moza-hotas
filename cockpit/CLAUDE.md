@@ -103,10 +103,10 @@ root `CLAUDE.md` §1.1. "Default" in the reasons is MOZA's AB6 idle preset.
 | Damper | `Main_Steer_DampCoefficient` | 40 | Settles a released stick without swinging past center; 75 until 2:42 PM on 2026-12-13. |
 | Inertia | `Main_Steer_InertiaCoefficient` | 10 | MOZA: start low, it makes the stick sluggish; 75 until 2:42 PM. |
 | Friction | `Main_Steer_FricCoefficient` | 10 | A constant drag swallows small corrections and vibrations; 75 until 2:42 PM. |
-| Adaptive Centering | `Main_Steer_StartForceEnable` | 1 (on) | Pulls the stick exactly to center against the base's own drag. |
-| Hands-off Detection | `Main_Steer_StartForceHandsOffEnable` | 1 (on) | The user's setting; by its name the compensation then acts on a released stick only **[verify]**. |
-| Adaptive Centering: Effect Strength | `Main_Steer_StartForceCoefficient_ALL` | 20 | MOZA's recommended value with low drag; 100, then 75, until 2:42 PM. |
-| Adaptive Centering: Effective Range | `Main_Steer_StartForceTransitionZone_ALL` | 10 | MOZA's recommended value; 75, then 50, until 2:42 PM. |
+| Adaptive Centering | `Main_Steer_StartForceEnable` | 1 (on) | A breakout force (MOZA's own name for it, in the command list inside `MOZA_SDK.dll` **[seen, T832]**) that pulls a released stick home against the base's own drag. Cockpit 2.0.0.132 shows it on the AB6's *Advanced Settings* tab, under *Centering*, as *Adaptive Centering Compensation* **[seen, the user's screenshot, 2026-12-14]**. |
+| Hands-off Detection | `Main_Steer_StartForceHandsOffEnable` | 1 (on) | The user's setting. Cockpit's tooltip: it detects whether the pilot has let go of the stick, to decide when adaptive centering steps in **[seen, translated from Cockpit's code, T832]**; the flight traces of 2026-12-14 agree (a hand-led stick got about 3 % of torque at 5 % deflection, a released one 11 to 20 %) **[seen, T832]**. So the breakout force acts on a released stick and stays out while flying **[inferred]**. |
+| Adaptive Centering: Effect Strength | `Main_Steer_StartForceCoefficient_ALL` | 40 | The user's choice at 7:12 PM on 2026-12-14, for a quicker, firmer return of a released stick (Spring, Damper, Inertia and Friction kept); about twice the pull of 20 **[inferred, T832]**. At 20 (MOZA's recommended value with low drag, from 2:42 PM on 2026-12-13) it measured about 18 % of full torque **[seen, T832, from `grip`]**; 100, then 75, until 2:42 PM on 2026-12-13. |
+| Adaptive Centering: Effective Range | `Main_Steer_StartForceTransitionZone_ALL` | 20 | Cockpit's *Compensation Effective Range*: the deflection over which the pull builds **[inferred, T832]**; 20 with Strength 40 keeps the center no steeper than 20 / 10 did. The user's choice at 7:12 PM on 2026-12-14; 10 (MOZA's recommended value) from 2:42 PM on 2026-12-13; 75, then 50, until then. |
 | Advanced mode | `Main_Steer_AdvancedSettingEnable` | 0 (off) | Per-axis factors, all 100: nothing to gain. |
 
 ## The tool, in short
