@@ -842,6 +842,56 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `gameplan.game_text` does not. Tests: `python -m unittest discover -s tools -p "test_guide_kb.py"`
   (28; fixture `tools/scguide_fixture/`, invented records). The docstrings of `guide.py` and `common.py`
   are the reference.
+- **SC Guide's game tables, one extractor each in `scguide/kb/`** (plan T854 stages K3 to K10, 2026-12-15;
+  each module's docstring is the reference; every run is `python tools/guide.py kb build [--only t]`, and each
+  test file below runs with `python -m unittest discover -s tools -p "<file>"`; a test class that reads the
+  installed table skips without it). Every table's census adds up per record type (kept + left out by a
+  named reason of `common.REASONS`); the counts are for 4.10.201.48085.
+  - `ship_items.py` (K3, T862): `ship_components` and `ship_weapons`, kind `ship_item`; census per AttachDef
+    Type.SubType; AmmoParams counted once in `ship_weapons` (joined = kept, FPS ammo = `other_table`, the rest
+    `not_joined`). Mining figures by the dashboard's rule, ported (scguide may not import `build_reference`).
+    Tests `test_guide_kb_ship_items.py` (17; `GUIDE_K3_TABLES` points R-K7 at a real table).
+  - `ship_specs.py` (K4, T863): kind `ship` per vehicle class (id from the class key `ships.json` uses; `class`
+    keeps it): health, the stock flight controller's figures (IFCSParams), fuel, thrusters, shield controller,
+    armor signal multipliers, the stock loadout tree linking K3's items, stock paints; kind `ship_item` for
+    flight blades and paints (`fits` from RequiredTags). A ship-bound part is kept when a kept vehicle carries
+    it, else `internal_part` (or its vehicle's reason, or `placeholder`). The run fails on a `ships.json` key
+    with no vehicle record. Tests `test_guide_kb_ship_specs.py` (16).
+  - `armor.py` (K6, T865): every Char_Armor_* item (2,534 = 2,495 kept + 37 `no_name` + 2 `placeholder`), one
+    record per item plus the map `entries` (the fold of DESIGN-CATALOG section 5 rule 3, ported from
+    `gameplan.py`; 203 entries); about 72 s (it scans every EntityClassDefinition). Tests
+    `test_guide_kb_armor.py` (18).
+  - `clothing.py` (K6b, T869): every Char_Clothing_* item (1,978 = 1,898 kept + 70 `no_name` + 10
+    `internal_part`, the Medical subtype's body models [inferred]), one record per item and one entry per
+    record (no fold), armor.py's helpers imported; about 36 s. Not read by any table yet: Char_Accessory_Eyes
+    and Char_Head_Piercings. Tests `test_guide_kb_clothing.py` (19).
+  - `reputation.py` (K8, T861): ladders (`ladder`), organizations (`org`) and AI factions (`faction`) in
+    `records`, with `loose_ranks` (named rank records no kept ladder lists, kept), `contexts` and
+    `reward_sizes`; 30 of 46 ladders, 208 of 377 rank slots, 37 of 39 organizations, 42 of 60 factions kept;
+    the six ladders of `dashboard/reference/briefs.json` agree (`briefs_problems`). Tests
+    `test_guide_kb_reputation.py` (25).
+  - `mission_extras.py` and `places_extra.py` (K9, T868): what `contracts.json` and `locations.json` lack.
+    Givers (kind `giver`), events (kind `event`, named by the scenario record's own `name` field, the
+    designers' text), the older mission system's entries (kind `contract`, system `broker`; 2,584 = 1,526 kept
+    + 606 `not_released` + 386 `other_table` (rows of `briefs.json`) + 66 `no_name`; nearly all of the kept
+    ones name a mission module not in the installed archive, so most likely retired [inferred]); makers (kind
+    `maker`, the ids K3 links to; 1,024 paint-logo records `internal_part`), the star map's amenities per
+    `locations.json` place. Tests `test_guide_kb_mission_extras.py` (16), `test_guide_kb_places_extra.py`
+    (11); their fixture adds stand-ins `tools/scguide_fixture/reference/briefs.json` and `locations.json`.
+- **`scguide/compile.py`, `ids.py`, `sections.py`: `guide.py build` and `check`** (stage C1, T860,
+  2026-12-15). `build` reads the game tables (`guide/data/game/<channel>/`), the reused tables
+  (`dashboard/reference/`, `--ref`), the ref layers (`guide/data/ref/*.json`: `_meta.source`, `day`, `kind`,
+  `values` by exact name) and the store (`scguide/user.py`), and writes `guide/data/app/<channel>/`:
+  `<table>.rows.js`, `<table>.dNN.js`, `search.js`, `manifest.js` (last, with every file's sha256), and
+  `build-status.js`; then runs `check`. Every table must be declared in `sections.TABLES`; `ids.py` maps each
+  table's own keys to the id rule (one adapter per table). A declared link to no record fails the build
+  (exit 2) naming the record; a join on a name that finds nothing is counted (`UNJOINED`, the manifest's
+  `unjoined`). Back-links are made from every link of every table. Chunks: 2^k per table by sha256 of
+  `kind:id`, under 1,900,000 written bytes. JSON only, no archive (about 1 s on 4.10.3). **No
+  `dashboard/data/plan.json` unless `--plan-out` names one** (1c22034): until the cutover `gameplan.py` is its
+  only writer. Exit 0, 1 (check problem or store fault), 2, 4. Tests: `python -m unittest discover -s tools -p
+  "test_guide_compile.py"` (35) on `scguide_fixture/compile/` (made by the T860 notes' `make_fixture.py`)
+  and J1's fixture store.
 
 ## Where the detail lives
 
