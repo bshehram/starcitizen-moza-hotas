@@ -16,7 +16,8 @@ literal characters is one plain string in the token list.
 A text fails (TextError, with where it failed) on: a mark of an unknown kind; a mark, a bold or a
 link that is not closed; a closing brace, or ]], with nothing open (write \\} or \\]\\] for one);
 a mark, a bold or a link inside another; a link whose address is no kind:id of a known kind, or
-names no record; and a < followed by a letter, a / or a ! (markup, R-J4), anywhere.
+names no record; a < followed by a letter, a / or a ! (markup, R-J4), anywhere; and a lone
+surrogate (a \\ud800 escape with no pair), which is no character (review T866, finding 5).
 
 Blocks (a list of dicts, each with exactly one type key): {"p": text}, {"h": text},
 {"list": [text]}, {"steps": [text]}, {"table": {"head": [text], "rows": [[text]]}},
@@ -44,6 +45,7 @@ LINK_KINDS = GAME_KINDS + STORE_KINDS
 
 LINK_RE = re.compile(r"([a-z_]+):([A-Za-z0-9_.-]{1,120})\Z")
 MARKUP_RE = re.compile(r"<[A-Za-z/!]")
+SURROGATE_RE = re.compile("[\ud800-\udfff]")      # a lone surrogate: no character, and no UTF-8 for it
 ESCAPABLE = frozenset("{}[]*\\")
 LIVE = ("needs", "standing", "reach")
 IMG_RE = re.compile(r"img/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})\Z")
@@ -108,6 +110,7 @@ def compile_text(s, exists=None):
     checks only the address's form. A link with no words is ["l", address] until fill_names()."""
     if not isinstance(s, str):
         raise TextError("should be a text")
+    _no_surrogate(s)
     m = MARKUP_RE.search(s)
     if m:
         raise TextError(f"markup at character {m.start() + 1} ({s[m.start():m.start() + 12]!r}); the store holds no "
@@ -171,11 +174,19 @@ def compile_text(s, exists=None):
     return out
 
 
+def _no_surrogate(s):
+    m = SURROGATE_RE.search(s)
+    if m:
+        raise TextError(f"a lone surrogate at character {m.start() + 1} ({ascii(m.group())}): it is no character "
+                        "and cannot be written as UTF-8; type the character itself")
+
+
 def check_plain(s):
-    """A plain text, shown as typed by the dashboard and the app: none of the store's inline forms
-    and no markup. Raises TextError."""
+    """A plain text, shown as typed by the dashboard and the app: none of the store's inline forms,
+    no markup and no lone surrogate. Raises TextError."""
     if not isinstance(s, str) or not s.strip():
         raise TextError("should be a text")
+    _no_surrogate(s)
     m = MARKUP_RE.search(s)
     if m:
         raise TextError(f"markup at character {m.start() + 1} ({s[m.start():m.start() + 12]!r})")

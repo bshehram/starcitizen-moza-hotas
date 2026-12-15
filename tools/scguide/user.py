@@ -34,7 +34,17 @@ What `build` writes (only after every check passed, R-J5 first):
     `SCG.put("<name>", JSON.parse("..."))` holding no markup and no time of the run (R-C1);
   - `dashboard/data/plan.json` (scguide/dashplan.py), when a path is given;
   - `build-status.js`, beside the channel folders: {"ok": true} or the fault.
+Each store file is read once: the zip holds the bytes that were checked, never a second read of the
+disk. Every change is worked out first and made all or none (`commit`): when a target is held past the
+retry (about two seconds) or cannot be written, the changes made before it are put back byte for byte,
+the build says so on a `WRITE` line, writes only build-status.js naming it, and exits 1, never with a
+traceback. Pruning comes after: a zip held then stays until the next build.
 `check` changes nothing and says whether all of that is current.
+
+Times (`updated`, an order's `ready_at`, a blueprint's `received`) are ISO's extended form with the
+offset and nothing else, 2026-12-20T10:20:00-08:00, which the dashboard's normalize() and a browser both
+read (is_time). A lone surrogate (a \\ud800 escape with no pair) anywhere in a file is a fault naming the
+file and the field: it is no character, and UTF-8 cannot hold it.
 
 The store's share of the search index is `search_rows()`; C1 merges it into `search.js`.
 Tests: `python -m unittest discover -s tools -p "test_guide_user.py"`.
@@ -42,6 +52,7 @@ Tests: `python -m unittest discover -s tools -p "test_guide_user.py"`.
 
 import datetime
 import hashlib
+import io
 import json
 import os
 import re
@@ -76,7 +87,9 @@ ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,60}\Z")
 AMOUNT_RE = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,4})?\Z")
 DAY_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})\Z")
 MINUTE_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})[ T]([0-9]{2}):([0-9]{2})\Z")
+TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}\Z")
 CLOCK_RE = re.compile(r"([0-9]{2}):([0-9]{2})\Z")
+SURROGATE_RE = re.compile("[\ud800-\udfff]")
 ENTRY_ID_RE = re.compile(r"j-([0-9]{8})-([1-9][0-9]{0,2})\Z")
 ZIP_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})-([0-9]{6})(?:-([0-9]{1,3}))?\.zip\Z")
 
@@ -137,19 +150,47 @@ class Store:
         self.plans = []       # (rel, obj)
         self.notes = []       # (rel, obj)
         self.imgs = set()     # file names under img/
+        self.raw = []         # (rel, bytes) of every file, as read once: what is checked is what build zips
         self.faults = []
+
+
+def _surrogate_at(obj, where):
+    """The path of the first text (a value or a key) holding a lone surrogate, which JSON's \\ud800
+    escapes can make and which is no character: it cannot be written as UTF-8. None when there is
+    none. Walked with a list, not by recursion."""
+    todo = [(obj, where)]
+    while todo:
+        v, w = todo.pop()
+        if isinstance(v, str):
+            if SURROGATE_RE.search(v):
+                return w
+        elif isinstance(v, list):
+            todo += [(x, f"{w}[{i}]") for i, x in reversed(list(enumerate(v)))]
+        elif isinstance(v, dict):
+            items = list(v.items())
+            for k, x in reversed(items):
+                name = k.encode("ascii", "backslashreplace").decode("ascii")
+                if SURROGATE_RE.search(k):
+                    todo.append((k, f"{w}.{name}" if w else name))
+                else:
+                    todo.append((x, f"{w}.{name}" if w else name))
+    return None
 
 
 def read_store(user_dir):
     """The store's files, parsed; a file that cannot be read, or one the store does not know, is a
-    fault."""
+    fault. Each file is read once, and its bytes kept in `raw` for the zip."""
     st = Store()
     user_dir = Path(user_dir)
     for rel, p in store_files(user_dir):
         parts = rel.split("/")
-        size = p.stat().st_size
         if parts[0] == "img" and len(parts) == 2:
             if T.IMG_RE.match(rel) and parts[1].lower().endswith(T.IMG_TYPES):
+                try:
+                    st.raw.append((rel, p.read_bytes()))
+                except OSError as e:
+                    st.faults.append(Fault(rel, "", f"cannot read it ({e})"))
+                    continue
                 st.imgs.add(parts[1])
             else:
                 st.faults.append(Fault(rel, "", "a picture is a png, jpg, jpeg or webp with a plain name"))
@@ -161,13 +202,26 @@ def read_store(user_dir):
                                             "plans/<id>.json, notes/<topic>.json, img/<file>)"))
             continue
         cap = MAX_STATE_BYTES if rel == "state.json" else MAX_STORE_FILE_BYTES
+        try:
+            with open(p, "rb") as f:
+                data = f.read(cap + 1)
+                size = len(data) if len(data) <= cap else os.fstat(f.fileno()).st_size
+        except OSError as e:
+            st.faults.append(Fault(rel, "", f"cannot read it ({e})"))
+            continue
         if size > cap:
             st.faults.append(Fault(rel, "", f"{size:,} bytes; the store's files are at most {cap:,}"))
             continue
+        st.raw.append((rel, data))
         try:
-            obj = _strict_json(p.read_bytes())
+            obj = _strict_json(data)
         except (OSError, ValueError) as e:
             st.faults.append(Fault(rel, "", f"cannot read it ({e})"))
+            continue
+        bad = _surrogate_at(obj, "state" if rel == "state.json" else "")
+        if bad is not None:
+            st.faults.append(Fault(rel, bad, "a lone surrogate (a \\ud800 to \\udfff escape with no pair): it is no "
+                                             "character and cannot be written as UTF-8; type the character itself"))
             continue
         if rel == "state.json":
             st.state = obj
@@ -204,14 +258,18 @@ def is_when(v):
 
 
 def is_time(v):
-    """A full time with its offset (2026-12-20T10:20:00-08:00)."""
-    if not isinstance(v, str):
+    """A full time with its offset, in ISO's extended form and nothing else: 2026-12-20T10:20:00-08:00
+    (a T, seconds, and the offset as +hh:mm or -hh:mm; UTC is +00:00). The dashboard's normalize()
+    (datetime.fromisoformat) and a browser's Date both read that form; the compact ISO form
+    (20261220T102000-0800), a Z, a space for the T or fractions of a second are refused (review T866,
+    finding 6)."""
+    if not isinstance(v, str) or not TIME_RE.match(v):
         return False
     try:
         t = datetime.datetime.fromisoformat(v)
     except ValueError:
         return False
-    return t.utcoffset() is not None and YEARS[0] <= t.year <= YEARS[1]
+    return YEARS[0] <= t.year <= YEARS[1]                 # TIME_RE holds the offset; this the date's own sense
 
 
 def is_clock(v):
@@ -369,7 +427,7 @@ class Checker:
         elif typ == "id":
             ok, why = bool(ID_RE.match(v)), f"not a valid id: {v[:40]!r}"
         elif typ == "time":
-            ok, why = is_time(v), f"a time with its offset (2026-12-20T10:20:00-08:00), not {str(v)[:40]!r}"
+            ok, why = is_time(v), f"a time with its offset, as 2026-12-20T10:20:00-08:00, not {str(v)[:40]!r}"
         elif typ == "when":
             ok, why = is_when(v), f"an ISO day or minute (2026-12-20, 2026-12-20 10:03), not {str(v)[:40]!r}"
         elif typ == "when_or_time":
@@ -425,6 +483,7 @@ class Compiled:
         self.asks = []          # {"in": address, "text": tokens}
         self.plan = None        # the dashboard's plan
         self.cuts = []
+        self.raw = []           # (rel, bytes) of the store's files as checked: the zip holds these
 
 
 def _addresses(st):
@@ -467,6 +526,7 @@ def check_store(st, ids):
     """(faults, Compiled or None). `ids` is the live ids index: a mapping of game `kind:id` to name."""
     faults = list(st.faults)
     comp = Compiled()
+    comp.raw = list(st.raw)
     own = _addresses(st)
 
     def exists(link):
@@ -617,10 +677,13 @@ def check_store(st, ids):
     for nid, (rel, n, ctx) in notes_all.items():
         r = n.get("replaces")
         if r is not None:
-            if not isinstance(r, str) or r not in notes_all:
+            if r == nid:
+                faults.append(Fault(rel, f"{nid}.replaces", "a note cannot replace itself: name the note it corrects"))
+            elif not isinstance(r, str) or r not in notes_all:
                 faults.append(Fault(rel, f"{nid}.replaces", f"no note {str(r)[:40]!r}"))
             elif notes_all[r][1]["status"] != "superseded":
-                faults.append(Fault(rel, f"{nid}.replaces", f"the note {r} it replaces is marked superseded"))
+                faults.append(Fault(rel, f"{nid}.replaces", f"the note {r} it replaces is marked "
+                                                            f"{notes_all[r][1]['status']}: a replaced note is marked superseded"))
         if n["status"] == "current":
             _record_uses(comp, ctx, f"note:{nid}", "noted")
 
@@ -976,9 +1039,13 @@ def status_bytes(faults):
 
 
 # ---------------------------------------------------------------------------------- writing
-def write_bytes(path, data, tries=21):
+WRITE_TRIES = 21                          # 0.1 s apart: about two seconds while a reader holds a file
+
+
+def write_bytes(path, data, tries=None):
     """Through a temporary file beside the target and a rename, retried while a reader holds the
     old file (Windows refuses the rename then)."""
+    tries = tries or WRITE_TRIES
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
@@ -998,12 +1065,68 @@ def write_bytes(path, data, tries=21):
             os.unlink(tmp)
 
 
-def store_hash(user_dir):
+def remove_file(path, tries=None):
+    """Remove a file, retried while a reader holds it."""
+    tries = tries or WRITE_TRIES
+    for i in range(tries):
+        try:
+            os.unlink(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.1)
+
+
+class CommitError(Exception):
+    """A change of the build could not be made (a file held past the retry, or any OSError): the
+    changes made before it were put back. `undo` lists the ones that could not be."""
+
+    def __init__(self, path, error, undo):
+        super().__init__(f"{path}: {error}")
+        self.path, self.error, self.undo = path, error, undo
+
+
+def commit(changes):
+    """Make every change of `changes`, a list of (path, bytes, or None to remove the file), in order,
+    or none of them: when one fails, those made before it are put back as they were (their bytes
+    read before each change) and CommitError is raised. Returns nothing."""
+    done = []
+    for path, data in changes:
+        path = Path(path)
+        try:
+            old = path.read_bytes() if path.exists() else None
+            if data is None:
+                remove_file(path)
+            else:
+                write_bytes(path, data)
+        except OSError as e:
+            undo = []
+            for p, before in reversed(done):
+                try:
+                    if before is None:
+                        remove_file(p)
+                    else:
+                        write_bytes(p, before)
+                except OSError as e2:
+                    undo.append(f"{p}: {type(e2).__name__}: {e2}")
+            raise CommitError(path, f"{type(e).__name__}: {e}", undo) from None
+        done.append((path, old))
+
+
+def raw_hash(raw):
+    """The store's content hash over (rel, bytes) pairs in path order; a zip's comment holds it."""
     h = hashlib.sha256()
-    for rel, p in store_files(user_dir):
-        data = p.read_bytes()
+    for rel, data in raw:
         h.update(rel.encode("utf-8") + b"\0" + str(len(data)).encode() + b"\0" + data)
     return h.hexdigest()
+
+
+def store_hash(user_dir):
+    """The content hash of the store as it is on disk now."""
+    return raw_hash([(rel, p.read_bytes()) for rel, p in store_files(user_dir)])
 
 
 def history_zips(history):
@@ -1032,39 +1155,38 @@ def zip_hash(path):
     return m.group(1) if m else None
 
 
-def zip_if_changed(user_dir, history, now):
-    """A zip of the store under `history` when it differs from the newest zip there; its path, or
-    None when nothing changed."""
-    digest = store_hash(user_dir)
+def zip_bytes(raw):
+    """A zip of the store's files from their bytes as read (`raw`, (rel, bytes) in path order), its
+    content hash in the comment. Made in memory: what build checked is what it zips."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for rel, data in raw:
+            info = zipfile.ZipInfo(rel, (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, data)
+        z.comment = f"scguide-user sha256={raw_hash(raw)}".encode("ascii")
+    return buf.getvalue()
+
+
+def new_zip(raw, history, now):
+    """(path, bytes) of the zip `build` adds under `history` when the store differs from the newest
+    zip there, or None when nothing changed. Writes nothing."""
     zips = history_zips(history)
-    if zips and zip_hash(zips[-1][0]) == digest:
+    if zips and zip_hash(zips[-1][0]) == raw_hash(raw):
         return None
     stamp = now.strftime("%Y-%m-%d-%H%M%S")
     name, k = f"{stamp}.zip", 1
     while (Path(history) / name).exists():
         k += 1
         name = f"{stamp}-{k}.zip"
-    buf_path = Path(history) / name
-    Path(history).mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=str(history))
-    os.close(fd)
-    try:
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            for rel, p in store_files(user_dir):
-                info = zipfile.ZipInfo(rel, (1980, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                z.writestr(info, p.read_bytes())
-            z.comment = f"scguide-user sha256={digest}".encode("ascii")
-        os.replace(tmp, buf_path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-    return buf_path
+    return Path(history) / name, zip_bytes(raw)
 
 
-def prune_history(history, now):
+def prune_history(history, now, held=None):
     """Every zip of the last KEEP_DAYS days is kept; before that, the newest of each ISO week; the
-    newest of all always. Returns the paths removed. Only this tool's zip names are touched."""
+    newest of all always. Returns the paths removed. Only this tool's zip names are touched. A zip
+    that cannot be removed (held past the retry) stays, and goes into `held` when a list is given:
+    the next build tries again."""
     zips = history_zips(history)
     if not zips:
         return []
@@ -1080,7 +1202,12 @@ def prune_history(history, now):
     removed = []
     for p, _t in zips:
         if p not in keep:
-            p.unlink()
+            try:
+                remove_file(p)
+            except OSError as e:
+                if held is not None:
+                    held.append((p, f"{type(e).__name__}: {e}"))
+                continue
             removed.append(p)
     return removed
 
@@ -1135,27 +1262,50 @@ def build(paths, ids, now=None, out=print):
         out(f"user: nothing written but {paths.status.name} ({len(faults)} fault{'s' if len(faults) != 1 else ''})")
         return 1
     now = now or datetime.datetime.now()
-    z = zip_if_changed(paths.user, paths.history, now)
-    if z:
-        out(f"kept   {z}")
-    for p in prune_history(paths.history, now):
+    # every change, worked out before any is made: the zip of the bytes checked (R-J5 first), the app
+    # files, the journal months gone, the plan, the status last; made all or none (commit)
+    try:
+        changes, lines = [], []
+        z = new_zip(comp.raw, paths.history, now)
+        if z:
+            changes.append(z)
+            lines.append(f"kept   {z[0]}")
+        for name, data in files.items():
+            target = paths.app / name
+            if not target.exists() or target.read_bytes() != data:
+                changes.append((target, data))
+                lines.append(f"wrote  {target}")
+        if paths.app.is_dir():
+            for p in sorted(paths.app.iterdir()):
+                if JOURNAL_FILE_RE.match(p.name) and p.name not in files:
+                    changes.append((p, None))
+                    lines.append(f"gone   {p}")
+        if paths.plan_out is not None and (not paths.plan_out.exists() or paths.plan_out.read_bytes() != plan):
+            changes.append((paths.plan_out, plan))
+            lines.append(f"wrote  {paths.plan_out}")
+        changes.append((paths.status, status_bytes([])))
+        commit(changes)
+    except (OSError, CommitError) as e:
+        held = e.path if isinstance(e, CommitError) else getattr(e, "filename", None) or "a file"
+        why = e.error if isinstance(e, CommitError) else f"{type(e).__name__}: {e}"
+        fault = Fault("build", "", f"could not write {held} ({why}); nothing written: close what holds it and build again")
+        out(f"WRITE  {fault}")
+        for u in getattr(e, "undo", []):
+            out(f"WRITE  could not put back {u}")
+        try:
+            write_bytes(paths.status, status_bytes([fault]))
+        except OSError as e2:
+            out(f"WRITE  could not write {paths.status} either ({type(e2).__name__}: {e2})")
+        return 1
+    for line in lines:
+        out(line)
+    held = []
+    for p in prune_history(paths.history, now, held):
         out(f"pruned {p}")
+    for p, why in held:
+        out(f"held   {p}: not pruned ({why}); the next build tries again")
     for c in comp.cuts:
         out(f"cut    plan.json, {c}")
-    for name, data in files.items():
-        target = paths.app / name
-        if not target.exists() or target.read_bytes() != data:
-            write_bytes(target, data)
-            out(f"wrote  {target}")
-    if paths.app.is_dir():
-        for p in paths.app.iterdir():
-            if JOURNAL_FILE_RE.match(p.name) and p.name not in files:
-                p.unlink()
-                out(f"gone   {p}")
-    if paths.plan_out is not None and (not paths.plan_out.exists() or paths.plan_out.read_bytes() != plan):
-        write_bytes(paths.plan_out, plan)
-        out(f"wrote  {paths.plan_out}")
-    write_bytes(paths.status, status_bytes([]))
     return 0
 
 
@@ -1194,7 +1344,7 @@ def check(paths, ids, out=print):
                 elif paths.plan_out.read_bytes() != plan:
                     probs.append(f"PLAN   {paths.plan_out} is out of date with the store (run build)")
         zips = history_zips(paths.history)
-        if not zips or zip_hash(zips[-1][0]) != store_hash(paths.user):
+        if not zips or zip_hash(zips[-1][0]) != raw_hash(comp.raw):
             probs.append(f"ZIP    the store as it is has no zip in {paths.history} (run build)")
     for p in probs:
         out(p)

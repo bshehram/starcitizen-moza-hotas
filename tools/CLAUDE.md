@@ -912,6 +912,23 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   only writer. Exit 0, 1 (check problem or store fault), 2, 4. Tests: `python -m unittest discover -s tools -p
   "test_guide_compile.py"` (35) on `scguide_fixture/compile/` (made by the T860 notes' `make_fixture.py`)
   and J1's fixture store.
+- **`scguide/user.py`, `text.py`, `dashplan.py`: SC Guide's store** (stage J1, T857, with the fix round T872 after
+  review T866; plan `.claude/scbot/notes/T854/PLAN.md` 4.5 and 4.10). The store is `guide/data/user/`
+  (git-ignored): `state.json` (schema 2; `SHAPES` in user.py is its whole shape), `journal/<yyyy>/<yyyy-mm-dd>.json`,
+  `plans/<id>.json`, `notes/<topic>.json`, `img/`. `user.build(Paths(...), ids)` reads each store file once and
+  checks it all first (a lone surrogate, NaN, a key twice, an unknown file, a link to no record: each a fault
+  named by file and field); on any fault it writes nothing but the status file. Else it works out every change
+  and makes them all or none, in order: the zip of exactly the bytes it read into `guide/data/user-history/`
+  (when the store changed; all of 30 days kept, then the newest of each week, pruned after the writes), the app
+  files (`user.js`, `journal.<yyyy-mm>.js`, `plans.js`, `notes.js` in `guide/data/app/live/`), the plan when
+  `plan_out` is given, and the status file last; a file held past about 2 s puts back what was written, byte
+  for byte, and exits 1 with a `WRITE` line. `user.check` changes nothing. A time is only
+  `2027-01-10T10:20:00-08:00` (an offset, no `Z`, no fraction). Texts: `**bold**`, `{kind: detail}`,
+  `[[kind:id|words]]`, backslash escapes, typed blocks; no HTML; the dashboard-bound fields are plain text.
+  `ids` is a mapping `kind:id` -> name (C1's ids index, matched exactly). `dashplan` ports `gameplan.py`'s plan
+  writer; R-D1 is `DashPlanEqualsGameplan` in `test_guide_user.py`, which imports `gameplan.py` and goes at the
+  cutover. Tests: `python -m unittest discover -s tools -p "test_guide_user.py"` (55, about 3 s) on the invented
+  `scguide_fixture/user/`, `user_ids.json`, `user_schema1/`; the fixture generator is in the T857 notes.
 
 ## Where the detail lives
 

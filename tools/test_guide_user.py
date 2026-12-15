@@ -11,12 +11,14 @@ gameplan.py (plan section 7.1).
 import copy
 import datetime
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
@@ -340,7 +342,34 @@ FAULTS = [
     ("too many open objectives", "state.json",
      lambda s: [o.update(status="planned") for o in s["objectives"][3:]], ["dashboard keeps at most 12"]),
     ("a note replacing a current note", "notes/mining.json",
-     lambda t: t["notes"][0].update(status="current"), ["n-mining-2.replaces", "superseded"]),
+     lambda t: t["notes"][0].update(status="current"),
+     ["n-mining-2.replaces", "the note n-mining-1 it replaces is marked current: a replaced note is marked superseded"]),
+    ("a current note replacing itself", "notes/mining.json",
+     lambda t: t["notes"][2].update(replaces="n-mining-3"), ["n-mining-3.replaces", "cannot replace itself"]),
+    ("a superseded note replacing itself", "notes/mining.json",
+     lambda t: t["notes"][0].update(replaces="n-mining-1"), ["n-mining-1.replaces", "cannot replace itself"]),
+    # the rules across the state's entries (review T866, finding 2)
+    ("two objectives in progress", "state.json",
+     lambda s: s["objectives"][1].update(status="in_progress"), ["state.objectives", "haul, craft are all in progress"]),
+    ("a run id twice", "state.json",
+     lambda s: s["plan"]["runs"].append(copy.deepcopy(s["plan"]["runs"][0])), ["state.plan.runs", "the id 'run-1' twice"]),
+    ("current_run naming no run", "state.json",
+     lambda s: s["plan"].update(current_run="run-9"), ["state.plan.current_run", "no run 'run-9'"]),
+    ("a standing listed twice", "state.json",
+     lambda s: s["standing"].append(copy.deepcopy(s["standing"][0])), ["state.standing", "ladder:guild_standing is listed twice"]),
+    ("a blueprint listed twice", "state.json",
+     lambda s: s["blueprints"].append(copy.deepcopy(s["blueprints"][0])),
+     ["state.blueprints", "bp:bp_craft_exmp_rifle_01 is listed twice"]),
+    ("a giver rejected twice", "state.json",
+     lambda s: s["rejected"].append(copy.deepcopy(s["rejected"][0])), ["state.rejected", "giver:shady_giver is listed twice"]),
+    ("a time with no offset", "state.json",
+     lambda s: s.update(updated="2027-01-10T09:00:00"), ["state.updated", "a time with its offset"]),
+    ("a time in ISO's compact form (finding 6)", "state.json",
+     lambda s: s["orders"][0].update(ready_at="20270110T143000-0800"), ["state.orders[0].ready_at", "a time with its offset"]),
+    ("an hour past 23", "state.json",
+     lambda s: s["standing"][0]["known"].update(when="2027-01-10 24:00"), ["state.standing[0].known.when", "ISO day or minute"]),
+    ("a minute past 59", "state.json",
+     lambda s: s["standing"][0]["known"].update(when="2027-01-10 07:60"), ["state.standing[0].known.when", "ISO day or minute"]),
     ("the dashboard would leave something out", "state.json",
      lambda s: s["plan"]["runs"][0].update(kind="hauling"), ["plan.normalize() would leave out"]),
     ("a plan in the wrong file", "plans/rifle.json",
@@ -359,18 +388,26 @@ class StoreFaults(Sandbox):
         for name, rel, fn, words in FAULTS:
             with self.subTest(name):
                 self.edit(rel, fn)
-                self.assertEqual(self.build(now=NOW + datetime.timedelta(minutes=5)), 1, self.lines)
-                st = self.status()
-                self.assertFalse(st["ok"])
-                text = "\n".join(self.lines)
-                for w in words:
-                    self.assertIn(w, text)
-                self.assertEqual(tree_bytes(self.paths.app), app0)
-                self.assertEqual(self.paths.plan_out.read_bytes(), plan0)
-                self.assertEqual(tree_bytes(self.paths.history), hist0)
-                self.assertEqual(self.check(), 1)
-                for r, data in good.items():                         # back to the good store
-                    (self.paths.user / r).write_bytes(data)
+                try:
+                    self.assertEqual(self.build(now=NOW + datetime.timedelta(minutes=5)), 1, self.lines)
+                    st = self.status()
+                    self.assertFalse(st["ok"])
+                    text = "\n".join(self.lines)
+                    for w in words:
+                        self.assertIn(w, text)
+                    self.assertEqual(tree_bytes(self.paths.app), app0)
+                    self.assertEqual(self.paths.plan_out.read_bytes(), plan0)
+                    self.assertEqual(tree_bytes(self.paths.history), hist0)
+                    self.assertEqual(self.check(), 1)
+                finally:                                                 # back to the good store, also after a failure
+                    for r, data in good.items():
+                        (self.paths.user / r).write_bytes(data)
+                    for folder, files in ((self.paths.history, hist0), (self.paths.app, app0)):   # one failure, one case
+                        shutil.rmtree(folder, True)
+                        for r, data in files.items():
+                            (folder / r).parent.mkdir(parents=True, exist_ok=True)
+                            (folder / r).write_bytes(data)
+                    self.paths.plan_out.write_bytes(plan0)
         self.assertEqual(self.build(), 0)
         self.assertTrue(self.status()["ok"])
 
@@ -393,6 +430,7 @@ class StoreFaults(Sandbox):
         self.assertIn("twice in one object", "\n".join(self.lines))
         p.write_text(raw.replace('"schema": 2,', '"schema": NaN,', 1), encoding="utf-8")
         self.assertEqual(self.build(), 1)
+        self.assertIn("state.json: cannot read it (NaN is not JSON)", "\n".join(self.lines))     # the reader's own refusal
 
     def test_odd_types_are_named_faults_never_errors(self):
         odd = [("state.json", lambda s: s.update(objectives=5)), ("state.json", lambda s: s.update(lots={"a": 1})),
@@ -420,6 +458,69 @@ class StoreFaults(Sandbox):
         self.assertEqual(self.build(), 1)
         self.assertIn("user.js", "\n".join(self.lines))
         self.assertFalse((self.paths.app / "user.js").exists())
+
+    def test_a_lone_surrogate_is_a_fault_naming_the_file_and_field(self):
+        # review T866, finding 5: JSON's \ud800 escape makes a text no UTF-8 can hold; it was "an error in the tool"
+        self.assertEqual(self.build(), 0)
+        app0, plan0, hist0 = tree_bytes(self.paths.app), self.paths.plan_out.read_bytes(), tree_bytes(self.paths.history)
+        good = tree_bytes(self.paths.user)
+        cases = [("state.json", lambda s: s["objectives"][1].update(title="Craft \ud800 the rifle"),
+                  "state.json: state.objectives[1].title: a lone surrogate"),
+                 ("state.json", lambda s: s["lots"][0].update(note="kept {seen: log} \udfff"),
+                  "state.json: state.lots[0].note: a lone surrogate"),
+                 ("state.json", lambda s: s["lots"][0].update({"col\ud800": "x"}),
+                  "state.json: state.lots[0].col\\ud800: a lone surrogate"),
+                 ("journal/2027/2027-01-09.json", lambda d: d["entries"][0].update(title="A day \udc00"),
+                  "journal/2027/2027-01-09.json: entries[0].title: a lone surrogate"),
+                 ("notes/mining.json", lambda t: t["notes"][2].update(text="Slow {seen: log} \ud83d"),
+                  "notes/mining.json: notes[2].text: a lone surrogate"),
+                 ("plans/rifle.json", lambda p: p.update(summary="\ud800"), "plans/rifle.json: summary: a lone surrogate")]
+        for rel, fn, words in cases:
+            with self.subTest(words):
+                p = self.paths.user / rel
+                obj = load(p)
+                fn(obj)
+                p.write_text(json.dumps(obj, indent=2) + "\n", encoding="ascii")       # \ud800 as JSON writes it
+                try:
+                    self.assertEqual(self.build(now=NOW + datetime.timedelta(minutes=5)), 1, self.lines)
+                    text = "\n".join(self.lines)
+                    self.assertIn(words, text)
+                    self.assertNotIn("an error in the tool", text)
+                    self.assertIn(words.split(": a lone")[0], self.status()["fault"])
+                    self.assertEqual(tree_bytes(self.paths.app), app0)
+                    self.assertEqual(self.paths.plan_out.read_bytes(), plan0)
+                    self.assertEqual(tree_bytes(self.paths.history), hist0)
+                finally:
+                    for r, data in good.items():
+                        (self.paths.user / r).write_bytes(data)
+        self.assertEqual(self.build(), 0)
+
+    def test_the_text_checks_refuse_a_lone_surrogate(self):
+        for s in ("a \ud800 b", "\udfff"):
+            for fn in (T.check_plain, T.compile_text):
+                with self.subTest(fn=fn.__name__, s=ascii(s)):
+                    with self.assertRaisesRegex(T.TextError, "lone surrogate"):
+                        fn(s)
+        self.assertEqual(T.compile_text("\U0001F600 ok"), ["\U0001F600 ok"])          # a real character beyond the BMP is fine
+        T.check_plain("\U0001F600 ok")
+
+
+class Values(unittest.TestCase):
+    """The time and day forms (review T866, findings 2 and 6)."""
+
+    def test_is_time_takes_the_extended_form_with_its_offset_only(self):
+        for v in ("2027-01-10T10:20:00-08:00", "2027-01-10T10:20:00+00:00", "2999-12-31T23:59:59+14:00"):
+            self.assertTrue(user.is_time(v), v)
+        for v in ("2027-01-10T10:20:00", "20270110T102000-0800", "2027-01-10T10:20:00Z", "2027-01-10 10:20:00-08:00",
+                  "2027-01-10T10:20:00.5-08:00", "2027-01-10T10:20-08:00", "2027-01-10T10:20:00-0800",
+                  "2027-02-30T10:20:00-08:00", "1999-12-31T10:20:00-08:00", "2027-01-10", 20270110, None):
+            self.assertFalse(user.is_time(v), v)
+
+    def test_is_when_takes_hours_to_23_and_minutes_to_59(self):
+        for v in ("2027-01-10", "2027-01-10 00:00", "2027-01-10 23:59", "2027-01-10T23:59"):
+            self.assertTrue(user.is_when(v), v)
+        for v in ("2027-01-10 24:00", "2027-01-10 23:60", "2027-01-10 99:99", "2027-01-10T10:20:00-08:00", "2027-1-10"):
+            self.assertFalse(user.is_when(v), v)
 
 
 # ====================================================================== build and check
@@ -516,6 +617,40 @@ class History(Sandbox):
         self.assertEqual(removed, ["2026-11-02-100000.zip", "2026-11-03-100000.zip"])
         self.assertTrue((h / "notes.txt").exists() and (h / "2026-11-03-100000.zip.bak").exists())
 
+    def test_the_window_is_thirty_days_to_the_second(self):
+        # review T866, finding 2: the zips above could not tell 7 days from 30. NOW - 30 days = 2026-12-11 12:00:00.
+        h = self.paths.history
+        h.mkdir(parents=True)
+        names = ["2026-12-08-100000.zip", "2026-12-11-115959.zip",     # before the edge, one ISO week: the newer stays
+                 "2026-12-11-120000.zip",                              # on the edge: inside, kept
+                 "2026-12-22-100000.zip", "2026-12-23-100000.zip",     # 18 and 19 days old, one ISO week: both kept
+                 "2027-01-09-100000.zip"]
+        for n in names:
+            (h / n).write_bytes(b"x")
+        self.assertEqual([p.name for p in user.prune_history(h, NOW)], ["2026-12-08-100000.zip"])
+        self.assertEqual(user.KEEP_DAYS, 30)
+
+    def test_a_held_zip_is_not_pruned_and_never_a_traceback(self):
+        h = self.paths.history
+        h.mkdir(parents=True)
+        for n in ("2026-01-05-100000.zip", "2026-01-06-100000.zip", "2026-02-02-100000.zip"):
+            (h / n).write_bytes(b"x")
+        real = os.unlink
+
+        def unlink(p, *a, **k):
+            if Path(p).name == "2026-01-05-100000.zip":
+                raise PermissionError(13, "held by another program", str(p))
+            return real(p, *a, **k)
+        old = user.WRITE_TRIES
+        user.WRITE_TRIES = 2
+        self.addCleanup(setattr, user, "WRITE_TRIES", old)
+        held = []
+        with mock.patch.object(user.os, "unlink", unlink):
+            removed = user.prune_history(h, NOW, held)
+        self.assertEqual(removed, [])
+        self.assertEqual([p.name for p, _why in held], ["2026-01-05-100000.zip"])
+        self.assertTrue((h / "2026-01-05-100000.zip").exists())
+
     def test_the_newest_zip_is_always_kept(self):
         h = self.paths.history
         h.mkdir(parents=True)
@@ -534,6 +669,105 @@ class History(Sandbox):
         with self.assertRaisesRegex(ValueError, "outside the store"):
             user.restore_zip(bad, self.tmp / "out")
         self.assertFalse((self.tmp / "evil.json").exists())
+
+
+# ====================================================================== review T866, finding 8: what build writes
+class WritesAllOrNone(Sandbox):
+    """build zips the bytes it checked, read once; and a target held past the retry is a WRITE fault with
+    every change put back, never a traceback."""
+
+    def setUp(self):
+        super().setUp()
+        old = user.WRITE_TRIES
+        user.WRITE_TRIES = 2
+        self.addCleanup(setattr, user, "WRITE_TRIES", old)
+
+    def test_the_zip_holds_the_bytes_that_were_checked(self):
+        p = self.paths.user / "state.json"
+        checked = p.read_bytes()
+        real = user.check_store
+
+        def then_edited(st, ids):                      # an edit lands on disk after the checks, before the zip
+            out = real(st, ids)
+            p.write_bytes(checked.replace(b'"schema": 2,', b'"schema": 3,', 1))
+            return out
+        with mock.patch.object(user, "check_store", then_edited):
+            self.assertEqual(self.build(), 0, self.lines)
+        z = user.history_zips(self.paths.history)[-1][0]
+        with zipfile.ZipFile(z) as zf:
+            self.assertEqual(zf.read("state.json"), checked)
+            raw = [(n, zf.read(n)) for n in zf.namelist()]
+        self.assertEqual(user.zip_hash(z), user.raw_hash(raw))
+        self.assertNotEqual(user.zip_hash(z), user.store_hash(self.paths.user))      # the disk moved on; the zip did not
+        self.assertEqual(self.check(), 1)                                            # and check sees the edit
+
+    def held_build(self, name):
+        """A build while the file called `name` cannot be replaced."""
+        real = os.replace
+
+        def replace(src, dst, *a, **k):
+            if Path(dst).name == name or (name == "*.zip" and str(dst).endswith(".zip")):
+                raise PermissionError(13, "held by another program", str(dst))
+            return real(src, dst, *a, **k)
+        with mock.patch.object(user.os, "replace", replace):
+            return self.build(now=NOW + datetime.timedelta(minutes=5))
+
+    def test_the_write_order(self):
+        # the zip first (R-J5: no app data without its zip), the status last (ok only once all is written)
+        self.assertEqual(self.build(), 0)
+        self.edit("state.json", lambda s: s["objectives"][0].update(title="Haul the ore home again"))
+        seen, real = [], user.commit
+
+        def record(changes):
+            seen.extend(Path(p).name for p, _d in changes)
+            return real(changes)
+        with mock.patch.object(user, "commit", record):
+            self.assertEqual(self.build(now=NOW + datetime.timedelta(minutes=5)), 0, self.lines)
+        self.assertTrue(seen[0].endswith(".zip"), seen)
+        self.assertEqual(seen[-1], "build-status.js")
+        self.assertLess(seen.index("user.js"), seen.index("plan.json"))
+
+    def test_a_held_target_puts_every_change_back(self):
+        self.assertEqual(self.build(), 0)
+        self.edit("state.json", lambda s: s["objectives"][0].update(title="Haul the ore home again"))   # zip, user.js, plan
+        for n in ("2026-01-05-100000.zip", "2026-01-06-100000.zip"):     # one ISO week, long past: a build prunes the first
+            (self.paths.history / n).write_bytes(b"x")
+        before = {"app": tree_bytes(self.paths.app), "plan": self.paths.plan_out.read_bytes(),
+                  "history": tree_bytes(self.paths.history)}
+        for name in ("*.zip", "user.js", "plan.json", "build-status.js"):
+            with self.subTest(held=name):
+                self.assertEqual(self.held_build(name), 1, self.lines)
+                text = "\n".join(self.lines)
+                self.assertIn("WRITE  build: could not write", text)
+                self.assertIn("nothing written", text)
+                self.assertNotIn("could not put back", text)
+                if name != "*.zip":
+                    self.assertIn(name, text)
+                self.assertFalse([l for l in self.lines if l.startswith(("wrote", "kept", "gone", "pruned"))], self.lines)
+                self.assertEqual(tree_bytes(self.paths.app), before["app"])
+                self.assertEqual(self.paths.plan_out.read_bytes(), before["plan"])
+                self.assertEqual(tree_bytes(self.paths.history), before["history"])
+                if name != "build-status.js":
+                    self.assertFalse(self.status()["ok"])
+                    self.assertIn("could not write", self.status()["fault"])
+                self.assertFalse([p for p in self.tmp.rglob("*.tmp")])              # no temporary file left behind
+        self.assertEqual(self.build(now=NOW + datetime.timedelta(minutes=9)), 0, self.lines)
+        self.assertTrue(self.status()["ok"])
+        self.assertFalse((self.paths.history / "2026-01-05-100000.zip").exists())     # pruned once the build went in
+        self.assertEqual(self.check(), 0, self.lines)
+
+    @unittest.skipUnless(os.name == "nt", "Windows refuses to replace a file another handle holds open")
+    def test_a_file_really_held_open(self):
+        self.assertEqual(self.build(), 0)
+        self.edit("state.json", lambda s: s["objectives"][0].update(title="Haul the ore home again"))
+        app0, hist0 = tree_bytes(self.paths.app), tree_bytes(self.paths.history)
+        with open(self.paths.plan_out, "rb") as held:
+            plan0 = held.read()
+            self.assertEqual(self.build(now=NOW + datetime.timedelta(minutes=5)), 1, self.lines)
+        self.assertIn("plan.json", "\n".join(self.lines))
+        self.assertEqual((tree_bytes(self.paths.app), self.paths.plan_out.read_bytes(), tree_bytes(self.paths.history)),
+                         (app0, plan0, hist0))
+        self.assertEqual(self.build(now=NOW + datetime.timedelta(minutes=9)), 0, self.lines)
 
 
 # ====================================================================== R-D1: the dashboard's plan
@@ -594,11 +828,33 @@ class DashPlanEqualsGameplan(unittest.TestCase):
             for floor in (0, 600):
                 self.assertEqual(dashplan.counted(lot, floor), self.gameplan.counted(lot, floor))
 
+    def test_cut_words_cuts_at_a_word_only_past_half(self):
+        # review T866, finding 3: a space at or before n // 2 is passed over (the cut keeps more of the text);
+        # these inputs tell `sp > n // 2` from `sp > 0` and from `sp >= n // 2`
+        cases = [("ab cdefghijklmnopqrstuvwxyz", 20, "ab cdefghijklmnopqr…"),      # space at 2: no word cut
+                 ("abcdefghij klmnopqrstuvwxyz", 20, "abcdefghij klmnopqr…"),      # space at 10 = n // 2: no word cut
+                 ("abcdefghijk lmnopqrstuvwxyz", 20, "abcdefghijk…"),              # space at 11: cut there
+                 ("abcdefghijklmnopqrstuvwxyz", 20, "abcdefghijklmnopqrs…")]       # no space at all
+        for s, n, want in cases:
+            with self.subTest(s=s):
+                self.assertEqual(dashplan.cut_words(s, n), want)
+                self.assertEqual(self.gameplan.cut_words(s, n), want)
+
     def test_dashplan_imports_nothing_of_gameplan(self):
         for f in ("dashplan.py", "user.py", "text.py"):
             src = (TOOLS / "scguide" / f).read_text(encoding="utf-8")
             self.assertNotIn("import gameplan", src, f)
             self.assertNotIn("from gameplan", src, f)
+
+
+class NoArchive(unittest.TestCase):
+    """test_guide_kb's archive ban allows `zipfile` in user.py for the history zips (5ad50c9); the store's
+    code must still never reach the game's archive (review T866, finding 1)."""
+
+    def test_user_py_never_names_the_archive(self):
+        src = (TOOLS / "scguide" / "user.py").read_text(encoding="utf-8").lower()
+        self.assertNotIn("p4k", src)
+        self.assertNotIn("data.p4k", src)
 
 
 class PlanEdges(unittest.TestCase):
