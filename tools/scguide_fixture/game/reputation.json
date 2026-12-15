@@ -1,0 +1,752 @@
+{
+ "_about": "Stage K8's invented records (tools/test_guide_kb_reputation.py): ladders, ranks, organisations, contexts, AI factions, reward sizes and a perk list. The two reward items use the struct RepFixtureItem, not EntityClassDefinition, so no other stage's census counts them. No real name: the repo is public. One file per stage: tools/guide.py merges every file of this folder into one record source.",
+ "labels": {
+  "rep_testing": "Testing Work",
+  "rep_testing_desc": "Work for <EM4>testers</EM4>\\nonly.",
+  "rep_sampling": "Sampling",
+  "rep_rank_expert": "Expert Tester",
+  "rep_perk_bonus": "+5% pay",
+  "rep_rank_novice": "Novice Tester",
+  "rep_rank_noteligible": "Not Eligible",
+  "rep_rank_sampler": "Sampler",
+  "rep_rank_quiet": "Quiet Novice",
+  "rep_rank_drifter": "Drifter",
+  "rep_rank_blank": "",
+  "rep_rank_hostile": "Hostile",
+  "org_exampleco": "Example Company",
+  "org_exampleco_desc": "An invented company.",
+  "org_exampleco_hq": "Nowhere, Test System",
+  "org_samplers": "Sample Collective",
+  "fac_exampleco": "Example Security",
+  "fac_samplers": "Sample Raiders",
+  "loc_placeholder": "<= PLACEHOLDER =>",
+  "loc_uninitialized": ""
+ },
+ "records": [
+  {
+   "name": "SReputationScopeParams.ReputationScope_Testing",
+   "struct": "SReputationScopeParams",
+   "file": "libs/foundry/records/reputation_test/scopes/reputationscope_testing.xml",
+   "guid": "00000000-0000-0000-0000-000000008001",
+   "data": {
+    "scopeName": "Testing",
+    "displayName": "@rep_testing",
+    "description": "@rep_testing_desc",
+    "icon": "",
+    "standingMap": {
+     "_type": "SReputationStandingMapParams",
+     "reputationCeiling": 5000,
+     "initialReputation": 0,
+     "standings": [
+      "SReputationStandingParams.RepStanding_Testing_Rank2",
+      "SReputationStandingParams.RepStanding_Testing_Rank1",
+      "SReputationStandingParams.RepStanding_Shared_NotEligible"
+     ]
+    },
+    "_type": "SReputationScopeParams"
+   }
+  },
+  {
+   "name": "SReputationScopeParams.ReputationScope_Sampling_ExampleGuild",
+   "struct": "SReputationScopeParams",
+   "file": "libs/foundry/records/reputation_test/scopes/reputationscope_sampling_exampleguild.xml",
+   "guid": "00000000-0000-0000-0000-000000008002",
+   "data": {
+    "scopeName": "Sampling_ExampleGuild",
+    "displayName": "@rep_sampling",
+    "description": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "standingMap": {
+     "_type": "SReputationStandingMapParams",
+     "reputationCeiling": 1000,
+     "initialReputation": 0,
+     "standings": [
+      "SReputationStandingParams.RepStanding_Shared_NotEligible",
+      "SReputationStandingParams.RepStanding_Sampling_Unnamed",
+      "SReputationStandingParams.RepStanding_Sampling_Rank1"
+     ]
+    },
+    "_type": "SReputationScopeParams"
+   }
+  },
+  {
+   "name": "SReputationScopeParams.ReputationScope_Band_0",
+   "struct": "SReputationScopeParams",
+   "file": "libs/foundry/records/reputation_test/scopes/reputationscope_band_0.xml",
+   "guid": "00000000-0000-0000-0000-000000008003",
+   "data": {
+    "scopeName": "Band_0",
+    "displayName": "@LOC_PLACEHOLDER",
+    "description": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "standingMap": {
+     "_type": "SReputationStandingMapParams",
+     "reputationCeiling": 1000,
+     "initialReputation": 0,
+     "standings": [
+      "SReputationStandingParams.RepStanding_Band_Step"
+     ]
+    },
+    "_type": "SReputationScopeParams"
+   }
+  },
+  {
+   "name": "SReputationScopeParams.ReputationScope_Quiet",
+   "struct": "SReputationScopeParams",
+   "file": "libs/foundry/records/reputation_test/scopes/reputationscope_quiet.xml",
+   "guid": "00000000-0000-0000-0000-000000008004",
+   "data": {
+    "scopeName": "Quiet",
+    "displayName": "@rep_quiet_name",
+    "description": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "standingMap": {
+     "_type": "SReputationStandingMapParams",
+     "reputationCeiling": 1000,
+     "initialReputation": 0,
+     "standings": [
+      "SReputationStandingParams.RepStanding_Quiet_Rank0",
+      "SReputationStandingParams.RepStanding_Shared_NotEligible"
+     ]
+    },
+    "_type": "SReputationScopeParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Testing_Rank2",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_testing_rank2.xml",
+   "guid": "00000000-0000-0000-0000-000000008005",
+   "data": {
+    "name": "RepStanding_Testing_Rank2",
+    "description": "desc",
+    "displayName": "@rep_rank_expert",
+    "perkDescription": "@rep_perk_bonus",
+    "icon": "",
+    "minReputation": 2500,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": true,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Testing_Rank1",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_testing_rank1.xml",
+   "guid": "00000000-0000-0000-0000-000000008006",
+   "data": {
+    "name": "RepStanding_Testing_Rank1",
+    "description": "desc",
+    "displayName": "@rep_rank_novice",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": 0,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Shared_NotEligible",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_shared_noteligible.xml",
+   "guid": "00000000-0000-0000-0000-000000008007",
+   "data": {
+    "name": "RepStanding_Shared_NotEligible",
+    "description": "desc",
+    "displayName": "@rep_rank_noteligible",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": -1000,
+    "driftReputation": 100,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Sampling_Unnamed",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_sampling_unnamed.xml",
+   "guid": "00000000-0000-0000-0000-000000008008",
+   "data": {
+    "name": "RepStanding_Sampling_Unnamed",
+    "description": "desc",
+    "displayName": "@LOC_PLACEHOLDER",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": 10,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Sampling_Rank1",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_sampling_rank1.xml",
+   "guid": "00000000-0000-0000-0000-000000008009",
+   "data": {
+    "name": "RepStanding_Sampling_Rank1",
+    "description": "desc",
+    "displayName": "@rep_rank_sampler",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": 400,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Band_Step",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_band_step.xml",
+   "guid": "00000000-0000-0000-0000-000000008010",
+   "data": {
+    "name": "RepStanding_Band_Step",
+    "description": "desc",
+    "displayName": "@LOC_PLACEHOLDER",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": 0,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Quiet_Rank0",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_quiet_rank0.xml",
+   "guid": "00000000-0000-0000-0000-000000008011",
+   "data": {
+    "name": "RepStanding_Quiet_Rank0",
+    "description": "desc",
+    "displayName": "@rep_rank_quiet",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": 0,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Orphan_Drifter",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_orphan_drifter.xml",
+   "guid": "00000000-0000-0000-0000-000000008012",
+   "data": {
+    "name": "RepStanding_Orphan_Drifter",
+    "description": "desc",
+    "displayName": "@rep_rank_drifter",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": 750,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Negative_01",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_negative_01.xml",
+   "guid": "00000000-0000-0000-0000-000000008013",
+   "data": {
+    "name": "RepStanding_Negative_01",
+    "description": "desc",
+    "displayName": "@LOC_PLACEHOLDER",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": -500,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Orphan_Blank",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_orphan_blank.xml",
+   "guid": "00000000-0000-0000-0000-000000008014",
+   "data": {
+    "name": "RepStanding_Orphan_Blank",
+    "description": "desc",
+    "displayName": "@rep_rank_blank",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": 5,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.RepStanding_Hostile",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/reputation_test/standings/repstanding_hostile.xml",
+   "guid": "00000000-0000-0000-0000-000000008015",
+   "data": {
+    "name": "RepStanding_Hostile",
+    "description": "desc",
+    "displayName": "@rep_rank_hostile",
+    "perkDescription": "@LOC_PLACEHOLDER",
+    "icon": "",
+    "minReputation": -1,
+    "driftReputation": 0,
+    "driftTimeHours": 24.0,
+    "gated": false,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationContextUI.RepContext_Example",
+   "struct": "SReputationContextUI",
+   "file": "libs/foundry/records/reputation_test/contexts/repcontext_example.xml",
+   "guid": "00000000-0000-0000-0000-000000008016",
+   "data": {
+    "sortOrderScope": "Alphabetical",
+    "primaryScopeContext": {
+     "_type": "SReputationScopeContextUI",
+     "scope": "SReputationScopeParams.ReputationScope_Testing",
+     "propertiesBB": []
+    },
+    "scopeContextList": [
+     {
+      "_type": "SReputationScopeContextUI",
+      "scope": "SReputationScopeParams.ReputationScope_Sampling_ExampleGuild",
+      "propertiesBB": []
+     },
+     {
+      "_type": "SReputationScopeContextUI",
+      "scope": "SReputationScopeParams.ReputationScope_Quiet",
+      "propertiesBB": []
+     }
+    ],
+    "_type": "SReputationContextUI"
+   }
+  },
+  {
+   "name": "SReputationContextUI.RepContext_Unused",
+   "struct": "SReputationContextUI",
+   "file": "libs/foundry/records/reputation_test/contexts/repcontext_unused.xml",
+   "guid": "00000000-0000-0000-0000-000000008017",
+   "data": {
+    "sortOrderScope": "Alphabetical",
+    "primaryScopeContext": {
+     "_type": "SReputationScopeContextUI",
+     "scope": "SReputationScopeParams.ReputationScope_Band_0",
+     "propertiesBB": []
+    },
+    "scopeContextList": [],
+    "_type": "SReputationContextUI"
+   }
+  },
+  {
+   "name": "FactionReputation.FactionReputation_Exampleco",
+   "struct": "FactionReputation",
+   "file": "libs/foundry/records/reputation_test/orgs/factionreputation_exampleco.xml",
+   "guid": "00000000-0000-0000-0000-000000008018",
+   "data": {
+    "name": "(Default)",
+    "displayName": "@org_exampleco",
+    "GEID": 1,
+    "logo": "",
+    "hideInDelpihApp": false,
+    "isNPC": false,
+    "reputationContextPropertiesUI": "SReputationContextUI.RepContext_Example",
+    "allies": [
+     "FactionReputation.FactionReputation_Samplers",
+     "FactionReputation.FactionReputation_Blank"
+    ],
+    "enemies": [],
+    "hostilityParams": {
+     "_type": "RelationStandingParams",
+     "scope": "SReputationScopeParams.ReputationScope_Testing",
+     "standing": "SReputationStandingParams.RepStanding_Hostile",
+     "markerParams": {
+      "_type": "RelationMarkerParams",
+      "description": "@LOC_PLACEHOLDER",
+      "icon": ""
+     }
+    },
+    "alliedParams": {
+     "_type": "RelationStandingParams",
+     "scope": "SReputationScopeParams.ReputationScope_Testing",
+     "standing": "SReputationStandingParams.RepStanding_Testing_Rank1",
+     "markerParams": {
+      "_type": "RelationMarkerParams",
+      "description": "@LOC_PLACEHOLDER",
+      "icon": ""
+     }
+    },
+    "propertiesBB": [
+     {
+      "_type": "SBBProperty",
+      "name": "entityDescription",
+      "dynamicProperty": {
+       "_type": "SBBDynamicPropertyLocString",
+       "value": "@org_exampleco_desc"
+      }
+     },
+     {
+      "_type": "SBBProperty",
+      "name": "entityLawful",
+      "dynamicProperty": {
+       "_type": "SBBDynamicPropertyBool",
+       "value": true
+      }
+     },
+     {
+      "_type": "SBBProperty",
+      "name": "entityHeadquarters",
+      "dynamicProperty": {
+       "_type": "SBBDynamicPropertyLocString",
+       "value": "@org_exampleco_hq"
+      }
+     },
+     {
+      "_type": "SBBProperty",
+      "name": "entityFounded",
+      "dynamicProperty": {
+       "_type": "SBBDynamicPropertyLocString",
+       "value": "@LOC_PLACEHOLDER"
+      }
+     }
+    ],
+    "perkReputationRewardList": [],
+    "sandboxTriggers": [],
+    "_type": "FactionReputation"
+   }
+  },
+  {
+   "name": "FactionReputation.FactionReputation_Samplers",
+   "struct": "FactionReputation",
+   "file": "libs/foundry/records/reputation_test/orgs/factionreputation_samplers.xml",
+   "guid": "00000000-0000-0000-0000-000000008019",
+   "data": {
+    "name": "(Default)",
+    "displayName": "@org_samplers",
+    "GEID": 1,
+    "logo": "",
+    "hideInDelpihApp": false,
+    "isNPC": true,
+    "reputationContextPropertiesUI": null,
+    "allies": [],
+    "enemies": [
+     "FactionReputation.FactionReputation_Exampleco"
+    ],
+    "hostilityParams": {
+     "_type": "RelationStandingParams",
+     "scope": null,
+     "standing": null,
+     "markerParams": {
+      "_type": "RelationMarkerParams",
+      "description": "@LOC_PLACEHOLDER",
+      "icon": ""
+     }
+    },
+    "alliedParams": {
+     "_type": "RelationStandingParams",
+     "scope": null,
+     "standing": null,
+     "markerParams": {
+      "_type": "RelationMarkerParams",
+      "description": "@LOC_PLACEHOLDER",
+      "icon": ""
+     }
+    },
+    "propertiesBB": [
+     {
+      "_type": "SBBProperty",
+      "name": "entityLawful",
+      "dynamicProperty": {
+       "_type": "SBBDynamicPropertyBool",
+       "value": "False"
+      }
+     }
+    ],
+    "perkReputationRewardList": [],
+    "sandboxTriggers": [],
+    "_type": "FactionReputation"
+   }
+  },
+  {
+   "name": "FactionReputation.FactionReputation_Blank",
+   "struct": "FactionReputation",
+   "file": "libs/foundry/records/reputation_test/orgs/factionreputation_blank.xml",
+   "guid": "00000000-0000-0000-0000-000000008020",
+   "data": {
+    "name": "(Default)",
+    "displayName": "@LOC_PLACEHOLDER",
+    "GEID": 1,
+    "logo": "",
+    "hideInDelpihApp": false,
+    "isNPC": false,
+    "reputationContextPropertiesUI": null,
+    "allies": [],
+    "enemies": [],
+    "hostilityParams": {
+     "_type": "RelationStandingParams",
+     "scope": null,
+     "standing": null,
+     "markerParams": {
+      "_type": "RelationMarkerParams",
+      "description": "@LOC_PLACEHOLDER",
+      "icon": ""
+     }
+    },
+    "alliedParams": {
+     "_type": "RelationStandingParams",
+     "scope": null,
+     "standing": null,
+     "markerParams": {
+      "_type": "RelationMarkerParams",
+      "description": "@LOC_PLACEHOLDER",
+      "icon": ""
+     }
+    },
+    "propertiesBB": [],
+    "perkReputationRewardList": [],
+    "sandboxTriggers": [],
+    "_type": "FactionReputation"
+   }
+  },
+  {
+   "name": "Faction.Faction_Exampleco",
+   "struct": "Faction",
+   "file": "libs/foundry/records/reputation_test/factions/faction_exampleco.xml",
+   "guid": "00000000-0000-0000-0000-000000008021",
+   "data": {
+    "name": "@fac_exampleco",
+    "description": "@LOC_UNINITIALIZED",
+    "defaultReaction": "Neutral",
+    "alliedFactions": [
+     "Faction.Faction_Samplers"
+    ],
+    "enemyFactions": [
+     "Faction.Faction_Ghost"
+    ],
+    "friendlyFireBehaviorOverrides": [],
+    "factionType": "Lawful",
+    "ableToArrest": true,
+    "policesLawfulTrespass": false,
+    "policesCriminality": true,
+    "noLegalRights": false,
+    "factionReputationRef": "FactionReputation.FactionReputation_Exampleco",
+    "_type": "Faction"
+   }
+  },
+  {
+   "name": "Faction.Faction_Samplers",
+   "struct": "Faction",
+   "file": "libs/foundry/records/reputation_test/factions/faction_samplers.xml",
+   "guid": "00000000-0000-0000-0000-000000008022",
+   "data": {
+    "name": "@fac_samplers",
+    "description": "@LOC_UNINITIALIZED",
+    "defaultReaction": "Neutral",
+    "alliedFactions": [],
+    "enemyFactions": [],
+    "friendlyFireBehaviorOverrides": [],
+    "factionType": "Unlawful",
+    "ableToArrest": false,
+    "policesLawfulTrespass": false,
+    "policesCriminality": false,
+    "noLegalRights": false,
+    "factionReputationRef": "00000000-0000-0000-0000-0000000089ff",
+    "_type": "Faction"
+   }
+  },
+  {
+   "name": "Faction.Faction_Guard_TEMPLATE",
+   "struct": "Faction",
+   "file": "libs/foundry/records/reputation_test/factions/faction_guard_template.xml",
+   "guid": "00000000-0000-0000-0000-000000008023",
+   "data": {
+    "name": "@fac_exampleco",
+    "description": "@LOC_UNINITIALIZED",
+    "defaultReaction": "Neutral",
+    "alliedFactions": [],
+    "enemyFactions": [],
+    "friendlyFireBehaviorOverrides": [],
+    "factionType": "Lawful",
+    "ableToArrest": true,
+    "policesLawfulTrespass": false,
+    "policesCriminality": true,
+    "noLegalRights": false,
+    "factionReputationRef": null,
+    "_type": "Faction"
+   }
+  },
+  {
+   "name": "Faction.Faction_Ghost",
+   "struct": "Faction",
+   "file": "libs/foundry/records/reputation_test/factions/faction_ghost.xml",
+   "guid": "00000000-0000-0000-0000-000000008024",
+   "data": {
+    "name": "@fac_ghost_no_line",
+    "description": "@LOC_UNINITIALIZED",
+    "defaultReaction": "Neutral",
+    "alliedFactions": [],
+    "enemyFactions": [],
+    "friendlyFireBehaviorOverrides": [],
+    "factionType": "Lawful",
+    "ableToArrest": true,
+    "policesLawfulTrespass": false,
+    "policesCriminality": true,
+    "noLegalRights": false,
+    "factionReputationRef": null,
+    "_type": "Faction"
+   }
+  },
+  {
+   "name": "Faction.Faction_Unset",
+   "struct": "Faction",
+   "file": "libs/foundry/records/reputation_test/factions/faction_unset.xml",
+   "guid": "00000000-0000-0000-0000-000000008025",
+   "data": {
+    "name": "@LOC_UNINITIALIZED",
+    "description": "@LOC_UNINITIALIZED",
+    "defaultReaction": "Neutral",
+    "alliedFactions": [],
+    "enemyFactions": [],
+    "friendlyFireBehaviorOverrides": [],
+    "factionType": "Lawful",
+    "ableToArrest": true,
+    "policesLawfulTrespass": false,
+    "policesCriminality": true,
+    "noLegalRights": false,
+    "factionReputationRef": null,
+    "_type": "Faction"
+   }
+  },
+  {
+   "name": "SReputationRewardAmount.RepRewardAmount_Small",
+   "struct": "SReputationRewardAmount",
+   "file": "libs/foundry/records/reputation_test/rewards/reprewardamount_small.xml",
+   "guid": "00000000-0000-0000-0000-000000008026",
+   "data": {
+    "editorName": "T_01",
+    "reputationAmount": 250,
+    "_type": "SReputationRewardAmount"
+   }
+  },
+  {
+   "name": "SReputationRewardAmount.RepRewardAmount_Negative",
+   "struct": "SReputationRewardAmount",
+   "file": "libs/foundry/records/reputation_test/rewards/reprewardamount_negative.xml",
+   "guid": "00000000-0000-0000-0000-000000008027",
+   "data": {
+    "editorName": "-T_01",
+    "reputationAmount": -250,
+    "_type": "SReputationRewardAmount"
+   }
+  },
+  {
+   "name": "SPerkReputationListParams.PerkReputationList_Testing",
+   "struct": "SPerkReputationListParams",
+   "file": "libs/foundry/records/reputation_test/perks/perkreputationlist_testing.xml",
+   "guid": "00000000-0000-0000-0000-000000008028",
+   "data": {
+    "perks": [
+     {
+      "_type": "SPerkReputationParams",
+      "scope": "SReputationScopeParams.ReputationScope_Testing",
+      "standing": "SReputationStandingParams.RepStanding_Testing_Rank2",
+      "perk": {
+       "_type": "SPerkParamsItem",
+       "name": "Helmet",
+       "description": "desc",
+       "displayName": "@LOC_PLACEHOLDER",
+       "displayDescription": "@LOC_PLACEHOLDER",
+       "icon": "",
+       "rewardItem": "EntityClassDefinition.rep_test_helmet_01"
+      }
+     },
+     {
+      "_type": "SPerkReputationParams",
+      "scope": "SReputationScopeParams.ReputationScope_Testing",
+      "standing": "SReputationStandingParams.RepStanding_Testing_Rank2",
+      "perk": {
+       "_type": "SPerkParamsItem",
+       "name": "Cooler",
+       "description": "desc",
+       "displayName": "@LOC_PLACEHOLDER",
+       "displayDescription": "@LOC_PLACEHOLDER",
+       "icon": "",
+       "rewardItem": "EntityClassDefinition.rep_test_cooler_01"
+      }
+     }
+    ],
+    "_type": "SPerkReputationListParams"
+   }
+  },
+  {
+   "name": "SPerkReputationListParams.PerkReputationList_TEMPLATE",
+   "struct": "SPerkReputationListParams",
+   "file": "libs/foundry/records/reputation_test/perks/perkreputationlist_template.xml",
+   "guid": "00000000-0000-0000-0000-000000008029",
+   "data": {
+    "perks": [
+     {
+      "_type": "SPerkReputationParams",
+      "scope": null,
+      "standing": null,
+      "perk": null
+     }
+    ],
+    "_type": "SPerkReputationListParams"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.rep_test_helmet_01",
+   "struct": "RepFixtureItem",
+   "file": "libs/foundry/records/reputation_test/items/rep_test_helmet_01.xml",
+   "guid": "00000000-0000-0000-0000-000000008030",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Helmet",
+       "SubType": "UNDEFINED"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.rep_test_cooler_01",
+   "struct": "RepFixtureItem",
+   "file": "libs/foundry/records/reputation_test/items/rep_test_cooler_01.xml",
+   "guid": "00000000-0000-0000-0000-000000008031",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Cooler",
+       "SubType": "UNDEFINED"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}
