@@ -1,0 +1,39 @@
+{
+ "_meta": {
+  "_about": "T880 (tools/test_guide_patch.py, class Directions): two invented builds of invented records, one change per field whose direction a test pins. No real item, place, ship or player: keep it that way, the repo is public.",
+  "table": "ship_components",
+  "schema": 1,
+  "channel": "live",
+  "build": {
+   "version": "9.9.200.2",
+   "change": "1",
+   "branch": "sc-alpha-9.9.0"
+  },
+  "generated": "2026-12-01",
+  "generator": "sha256:fixture"
+ },
+ "records": {
+  "exmp_qdrive": {
+   "id": "exmp_qdrive",
+   "guid": "00000000-0000-0000-0880-000000000014",
+   "kind": "ship_item",
+   "name": "Example Drive",
+   "stats": {
+    "qt_fuel": 0.007,
+    "qt_spool": 4.0
+   }
+  },
+  "exmp_shield": {
+   "id": "exmp_shield",
+   "guid": "00000000-0000-0000-0880-000000000015",
+   "kind": "ship_item",
+   "name": "Example Shield",
+   "stats": {
+    "downed_delay": 9,
+    "damaged_delay": 6,
+    "resist_physical": 0.3,
+    "em": 350
+   }
+  }
+ }
+}

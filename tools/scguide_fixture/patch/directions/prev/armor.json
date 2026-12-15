@@ -1,0 +1,37 @@
+{
+ "_meta": {
+  "_about": "T880 (tools/test_guide_patch.py, class Directions): two invented builds of invented records, one change per field whose direction a test pins. No real item, place, ship or player: keep it that way, the repo is public.",
+  "table": "armor",
+  "schema": 1,
+  "channel": "live",
+  "build": {
+   "version": "9.9.100.1",
+   "change": "1",
+   "branch": "sc-alpha-9.9.0"
+  },
+  "generated": "2026-12-01",
+  "generator": "sha256:fixture"
+ },
+ "records": {
+  "exmp_helmet": {
+   "id": "exmp_helmet",
+   "guid": "00000000-0000-0000-0880-000000000004",
+   "kind": "gear",
+   "name": "Example Helmet",
+   "stats": {
+    "resist": {
+     "physical": 0.9
+    },
+    "temp_min": -30,
+    "temp_max": 60,
+    "impact_force": 1.0,
+    "gforce_resist": -0.125,
+    "storage_uscu": 1000,
+    "gas": {
+     "Oxygen": 0.006
+    },
+    "atmosphere": 0.02
+   }
+  }
+ }
+}

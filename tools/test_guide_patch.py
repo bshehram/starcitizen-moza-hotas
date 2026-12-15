@@ -186,6 +186,102 @@ class Diff(Tree):
         self.assertGreater(checked, 10)
 
 
+DIR_FIX = FIX / 'directions'
+
+
+class Directions(unittest.TestCase):
+    """T880: the directions declared for the tables C2 left undeclared, and the missed ship fields. Each table's
+    fixture (scguide_fixture/patch/directions/) changes some declared fields and some left undeclared on purpose;
+    each test pins both, so it fails when a table's entries are taken out (its buffs and nerfs become up / down)
+    and when a field left undeclared gets a direction."""
+
+    def dirs(self, table):
+        old, new = (json.loads((DIR_FIX / side / ('%s.json' % table)).read_text(encoding='utf-8')) for side in ('prev', 'live'))
+        d = gdiff.diff_table(table, old, new)
+        self.assertEqual(d['counts']['added'] + d['counts']['removed'] + d['counts']['renamed'], 0)
+        return {(r['name'], c['field']): c['dir'] for r in d['changed'] for c in r['fields'] if 'dir' in c}
+
+    def test_fps_weapons(self):
+        self.assertEqual(self.dirs('fps_weapons'), {
+            ('Example Rifle', 'ammo.damage.Physical'): 'buff', ('Example Rifle', 'ammo.speed_mps'): 'buff',
+            ('Example Rifle', 'ammo.range_m'): 'buff', ('Example Rifle', 'ammo.drop_per_m.Physical'): 'nerf',
+            ('Example Rifle', 'fire_modes[Single].rate'): 'nerf', ('Example Rifle', 'fire_modes[Single].burst'): 'up',
+            ('Example Compensator', 'mods.spreadModifier.maxMultiplier'): 'nerf',
+            ('Example Compensator', 'mods.soundRadiusMultiplier'): 'buff',
+            ('Example Compensator', 'mods.recoilModifier.aimRecoilModifier.shotKickMultiplier.x'): 'buff',
+            ('Example Compensator', 'mods.recoilModifier.decayMultiplier'): 'up',
+            ('Example Compensator', 'mods.aimModifier.zoomScale'): 'up',
+            ('Example Magazine', 'capacity'): 'buff'})
+
+    def test_armor(self):
+        self.assertEqual(self.dirs('armor'), {
+            ('Example Helmet', 'stats.resist.physical'): 'buff', ('Example Helmet', 'stats.temp_min'): 'nerf',
+            ('Example Helmet', 'stats.temp_max'): 'buff', ('Example Helmet', 'stats.storage_uscu'): 'buff',
+            ('Example Helmet', 'stats.gas.Oxygen'): 'buff', ('Example Helmet', 'stats.impact_force'): 'down',
+            ('Example Helmet', 'stats.gforce_resist'): 'down', ('Example Helmet', 'stats.atmosphere'): 'up'})
+
+    def test_clothing(self):
+        self.assertEqual(self.dirs('clothing'), {
+            ('Example Jacket', 'stats.resist.energy'): 'nerf', ('Example Jacket', 'stats.radiation_scrub'): 'buff',
+            ('Example Jacket', 'stats.volume_uscu'): 'up'})
+
+    def test_tools(self):
+        self.assertEqual(self.dirs('tools'), {
+            ('Example Tractor Head', 'modes[Tractor].figures.maxForce'): 'buff',
+            ('Example Tractor Head', 'modes[Tractor].figures.maxDistance'): 'nerf',
+            ('Example Tractor Head', 'modes[Tractor].figures.minForce'): 'up',
+            ('Example Gadget', 'mods.resistance'): 'buff', ('Example Gadget', 'mods.optimalChargeWindowSize'): 'buff',
+            ('Example Gadget', 'charges'): 'up',                       # -1 is "no limit": no direction
+            ('Example Pack', 'eva_speed'): 'buff', ('Example Pack', 'legacy_speed'): 'up'})
+
+    def test_consumables(self):
+        self.assertEqual(self.dirs('consumables'), {
+            ('Example Medpen', 'effects[0].health'): 'buff', ('Example Medpen', 'effects[0].total'): 'up',
+            ('Example Medpen', 'effects[1].points'): 'down', ('Example Medpen', 'effects[1].total'): 'down',
+            ('Example Chip', 'charges'): 'nerf', ('Example Chip', 'chip.ErrorChance'): 'up'})
+
+    def test_mission_extras_and_reputation(self):
+        self.assertEqual(self.dirs('mission_extras'), {
+            ('Example Job', 'reward.amount'): 'buff', ('Example Job', 'buy_in'): 'nerf', ('Example Job', 'difficulty'): 'up'})
+        self.assertEqual(self.dirs('reputation'), {('Example Small', 'amount'): 'buff', ('Example Drop', 'amount'): 'buff'})
+
+    def test_the_missed_ship_fields(self):
+        self.assertEqual(self.dirs('ship_components'), {
+            ('Example Drive', 'stats.qt_fuel'): 'nerf', ('Example Drive', 'stats.qt_spool'): 'buff',
+            ('Example Shield', 'stats.downed_delay'): 'buff', ('Example Shield', 'stats.damaged_delay'): 'nerf',
+            ('Example Shield', 'stats.em'): 'buff', ('Example Shield', 'stats.resist_physical'): 'up'})
+        self.assertEqual(self.dirs('ship_weapons'), {
+            ('Example Laser', 'stats.mining.power'): 'buff', ('Example Laser', 'stats.mining.resistance'): 'buff',
+            ('Example Laser', 'stats.mining.filter'): 'up', ('Example Missile', 'stats.lock_time'): 'nerf',
+            ('Example Missile', 'stats.speed'): 'buff', ('Example Missile', 'stats.arm_time'): 'up'})
+        self.assertEqual(self.dirs('ship_specs'), {
+            ('Example Hauler', 'fuel.quantum_scu'): 'buff', ('Example Hauler', 'signature.em'): 'buff',
+            ('Example Hauler', 'thrusters.Main.thrust'): 'buff', ('Example Hauler', 'thrusters.Main.n'): 'up',
+            ('Example Hauler', 'shield.max_reallocation'): 'up'})
+
+    def test_every_entry_is_well_formed(self):
+        seen = set()
+        for entry in gdiff.DIRECTIONS:
+            self.assertEqual(len(entry), 5, entry)
+            table, part, glob, sign, why = entry
+            self.assertIn(sign, (1, -1), entry)
+            self.assertTrue(why.strip(), entry)
+            self.assertNotIn('[', glob, entry)          # fnmatch reads [..] as a class, never as a list index
+            self.assertNotIn((table, part, glob), seen, entry)
+            seen.add((table, part, glob))
+
+    def test_the_directions_report_is_pinned(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            git_init(root)
+            for side in ('prev', 'live'):
+                shutil.copytree(DIR_FIX / side, root / 'data' / 'game' / side)
+            code, out = run(['kb', 'diff', '--data', str(root / 'data'), '--root', str(root), '--report'])
+            self.assertEqual(code, 0)
+            written = (root / 'data' / 'changes' / '9.9.100.1__9.9.200.2' / 'report.md').read_text(encoding='utf-8')
+        self.assertEqual(written, (DIR_FIX / 'report.md').read_text(encoding='utf-8'))
+
+
 class Relink(Tree):
     def test_rewrites_the_named_links_and_nothing_else(self):
         self.diff()

@@ -1,0 +1,61 @@
+{
+ "_meta": {
+  "_about": "T880 (tools/test_guide_patch.py, class Directions): two invented builds of invented records, one change per field whose direction a test pins. No real item, place, ship or player: keep it that way, the repo is public.",
+  "table": "fps_weapons",
+  "schema": 1,
+  "channel": "live",
+  "build": {
+   "version": "9.9.100.1",
+   "change": "1",
+   "branch": "sc-alpha-9.9.0"
+  },
+  "generated": "2026-12-01",
+  "generator": "sha256:fixture"
+ },
+ "records": {
+  "exmp_rifle": {
+   "id": "exmp_rifle",
+   "guid": "00000000-0000-0000-0880-000000000001",
+   "kind": "gear",
+   "name": "Example Rifle",
+   "ammo": {
+    "damage": {
+     "Physical": 20
+    },
+    "speed_mps": 800,
+    "range_m": 1600,
+    "drop_per_m": {
+     "Physical": 0.01
+    }
+   },
+   "fire_modes": [
+    {
+     "name": "Single",
+     "kind": "Single",
+     "rate": 600,
+     "burst": 3
+    }
+   ]
+  },
+  "exmp_comp": {
+   "id": "exmp_comp",
+   "guid": "00000000-0000-0000-0880-000000000002",
+   "kind": "gear",
+   "name": "Example Compensator",
+   "mods": {
+    "spreadModifier.maxMultiplier": 0.8,
+    "soundRadiusMultiplier": 1.2,
+    "recoilModifier.decayMultiplier": 0.7,
+    "recoilModifier.aimRecoilModifier.shotKickMultiplier.x": 0.7,
+    "aimModifier.zoomScale": 4
+   }
+  },
+  "exmp_mag": {
+   "id": "exmp_mag",
+   "guid": "00000000-0000-0000-0880-000000000003",
+   "kind": "gear",
+   "name": "Example Magazine",
+   "capacity": 30
+  }
+ }
+}
