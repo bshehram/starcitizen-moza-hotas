@@ -18,7 +18,7 @@
    "class": "Power plant",
    "size": 1,
    "grade": "B",
-   "maker": "exmp",
+   "maker": "EXMP",
    "stats": {
     "power_out": 12,
     "health": 650
@@ -33,14 +33,23 @@
     "file": "fixture/powr_exmp_s01_spark.xml"
    }
   },
-  "exmp": {
-   "id": "exmp",
-   "guid": "00000000-0000-0000-0000-004144530707",
-   "kind": "maker",
-   "name": "Example Works",
+  "cool_exmp_s01_chill": {
+   "id": "cool_exmp_s01_chill",
+   "guid": "00000000-0000-0000-0000-001331665707",
+   "kind": "ship_item",
+   "name": "Chill Cooler",
+   "class": "Cooler",
+   "size": 1,
+   "grade": "C",
+   "maker": "EXMP",
+   "links": {
+    "maker": [
+     "maker:exmp"
+    ]
+   },
    "src": {
-    "record": "Fixture.exmp",
-    "file": "fixture/exmp.xml"
+    "record": "Fixture.cool_exmp_s01_chill",
+    "file": "fixture/cool_exmp_s01_chill.xml"
    }
   }
  }

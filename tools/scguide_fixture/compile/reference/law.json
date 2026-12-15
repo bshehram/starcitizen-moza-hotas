@@ -21,6 +21,9 @@
    "name": "Exsys Law",
    "record": "ExsysLaw",
    "parent": "UEE",
+   "enforces": [
+    "Loitering"
+   ],
    "src": "game"
   },
   "UEE": {

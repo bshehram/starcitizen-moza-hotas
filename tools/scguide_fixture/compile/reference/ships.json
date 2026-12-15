@@ -19,7 +19,7 @@
    "src": "game"
   },
   "EXMP_Digger": {
-   "name": "Example Digger",
+   "name": "Example Digger\n",
    "kind": "ship",
    "maker": "Example Works",
    "career": "Industrial",

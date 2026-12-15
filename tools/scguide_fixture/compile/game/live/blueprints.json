@@ -16,6 +16,7 @@
    "category": "FPSWeapons",
    "source": "contract",
    "item": {
+    "entity": "EXMP_Rifle_01",
     "name": "Example Rifle",
     "type": "WeaponPersonal",
     "manufacturer": {
@@ -44,6 +45,12 @@
         },
         {
          "kind": "resource",
+         "resource": "Ferrite (Ore)",
+         "ore": null,
+         "amount": 0.2
+        },
+        {
+         "kind": "resource",
          "resource": "Unknownium",
          "ore": null,
          "amount": 0.3
@@ -59,6 +66,20 @@
     }
    ],
    "src": "game"
+  },
+  "BP_CRAFT_EXMP_Plate_01": {
+   "id": "exmp_plate_01",
+   "class": "player",
+   "category": "Armour",
+   "source": "contract",
+   "item": {
+    "entity": "EXMP_Plate_Nowhere",
+    "name": "Example Plate",
+    "type": "Char_Armor_Torso"
+   },
+   "tiers": [],
+   "pools": [],
+   "src": "game"
   }
  },
  "pools": {
@@ -66,13 +87,30 @@
    "blueprints": [
     {
      "blueprint": "BP_CRAFT_EXMP_Rifle_01"
+    },
+    {
+     "blueprint": "BP_CRAFT_EXMP_Plate_01"
     }
    ],
    "awards": [
     {
      "kind": "contract",
      "contract": "Guild_Job_01",
-     "giver": "Shady Giver"
+     "giver": "Shady Giver",
+     "faction": {
+      "record": "FactionReputation_Test_Guild",
+      "name": "Shady Giver"
+     }
+    },
+    {
+     "kind": "contract",
+     "contract": "Guild_Job_01 (DISABLED)",
+     "giver": "Test Guild"
+    },
+    {
+     "kind": "contract",
+     "contract": "Ghost_Job_Easy",
+     "giver": "Nobody Known"
     }
    ],
    "src": "game"

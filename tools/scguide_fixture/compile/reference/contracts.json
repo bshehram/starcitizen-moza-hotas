@@ -18,13 +18,19 @@
   },
   "Test_Main": {
    "title": "Clear the pests",
-   "giver": "The Test Guild",
+   "giver": "Test Guild",
    "kind": "combat",
    "src": "game"
   },
   "Test_Broker": {
    "title": "Broker job",
-   "giver": "The Test Guild",
+   "giver": "Twin Guild",
+   "kind": "delivery",
+   "src": "game"
+  },
+  "Odd_Job": {
+   "title": "Odd job",
+   "giver": "Nobody Known",
    "kind": "delivery",
    "src": "game"
   }

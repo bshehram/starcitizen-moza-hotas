@@ -14,24 +14,40 @@ Output, guide/data/app/<channel>/, each file a classic script `SCG.put("<name>",
                      a table with an `entries` map (armor, clothing: the fold of finishes, stage K6)
                      "entries": [[entry id, name, [the addresses of its records, base first]]]
   <table>.dNN.js     {"table", "chunk", "records": {"kind:id": detail}}; a detail is {kind, id, name, table,
-                     section, data, links: {rel: [[addr, name]]}, back: {inverse rel: [[addr, name]]},
-                     ref (only when a layer has the record): [{source, day, value}]}
-  search.js          {"kind": [...], "id": [...], "name": [...], "words": [...]}, parallel arrays: every game
-                     record and the store's rows (user.search_rows); a record's words hold its owner's
-                     name (sections.OWNER_RELS: a ladder's organization, an item's maker), which rows
-                     carry too, as the column `_owner` where a table declares it
+                     section, data, links: {rel: [[addr, name]]}, back: {back name: [[addr, name]]},
+                     unlinked (only when a soft link joined nothing): {rel: [words]}, ref (only when a
+                     layer has the record): [{source, day, value}]; a link carrying a qualifier (a
+                     contract's rank band on its ladder, a rank's name on its reward) is [addr, name, q],
+                     in `links` and in the target's `back` alike
+  search.NN.js       {"kind": [...], "id": [...], "name": [...], "words": [...]}, parallel arrays: every game
+                     record in table order, then the store's rows (user.search_rows), cut into parts of
+                     at most SEARCH_PART written bytes (ruling T876, 5: the app loads every part and
+                     concatenates); a record's words hold its owner's name (sections.OWNER_RELS: an
+                     item's maker), which rows carry too, as the column `_owner` where a table declares it
   manifest.js        written LAST: schema, channel, build, generated, sections, kinds, per table its
-                     files, count, chunks, columns, facets, sort, layout, build and date; the store's
+                     label, files, count, chunks, columns, facets, sort, layout, build and date (and
+                     `extends` / `extended_by`, M7); `relations` (every entry of sections.RELATIONS with
+                     its links and how many joined nothing); `search` {files, count}; the store's
                      `updated`; and the sha256 of every file it names
   ../build-status.js {"ok": true}, or the first fault: the only file a refused build writes (a ptu
                      build keeps its own in app/ptu/, R-T1)
 
 Rules this module keeps:
-  - A link a table declares must reach a record (R-C2): else the build fails naming the record, the
-    relation and the target, and writes nothing but build-status.js. A soft link (a join on a name, ids.py)
-    that finds nothing is counted per table and relation, printed, and kept in the manifest's `unjoined`.
-  - Every link A -rel-> B puts A in B's `back` under sections.inverse(rel), whichever table declared it
-    (R-C3), and every link and back-link carries its target's name (R-C4).
+  - Every link's (source kind, relation, target kind) must be declared in sections.RELATIONS, else the
+    build fails naming the table, the record and the triple (ruling T876, M1). A link of a `hard`
+    relation must reach a record (R-C2): else the build fails naming the record, the relation and the
+    target, and writes nothing but build-status.js. A link of a `soft` relation that reaches nothing is
+    kept as its words on the record (`unlinked`), counted in the manifest's `relations`, and printed;
+    when the relation (its source kind and name, over all its target kinds) has 50 links or more and
+    more than its ceiling percent of them reach nothing, the build fails naming the relation and its
+    first five such links (M3, M4). A join on a name links only a unique match (M5, ids.py).
+  - Every link A -rel-> B puts A in B's `back` under the relation's `back` name, whichever table
+    declared it (R-C3), and every link and back-link carries its target's name (R-C4). One (relation,
+    target) stated twice, from either end (Node.link_from, M2), is one link.
+  - A table's parts that sections.EXTENDS names are merged into the base table's records of the same
+    address (M7): data[<table>] holds the entry; an entry with no base record fails the build, or makes
+    a record of the base table (`orphans: node`: the 17 ship classes ships.json lacks). Every ship
+    gets `data._variant`: its spec's `variant` when it has a spec, else ships.json's (ruling T876, 1).
   - Detail chunks are cut by a hash of the address, never by position: a table has 2^k chunks, the
     least k for which every chunk's written bytes stay under CHUNK_LIMIT, so adding one record moves no
     other record unless the count of chunks has to double (R-C5: no file over MAX_FILE).
@@ -72,9 +88,11 @@ SCHEMA = 1
 MAX_FILE = 2_097_152                 # R-C5
 CHUNK_LIMIT = 1_900_000              # a chunk's written bytes; the JSON.parse escaping adds ~9 % (P0, T855)
 MAX_CHUNKS = 4096
+SEARCH_PART = 1_000_000              # a search part's written bytes (ruling T876, 5)
+LINK_FLOOR = 50                      # a soft relation's ceiling applies from this many links (M3)
 REF_DIR = common.ROOT / 'dashboard' / 'reference'
 PLAN_OUT = common.ROOT / 'dashboard' / 'data' / 'plan.json'
-OWN_FILE = re.compile(r'(?:[a-z0-9_]+\.rows|[a-z0-9_]+\.d[0-9]{2,4}|search|manifest)\.js\Z')
+OWN_FILE = re.compile(r'(?:[a-z0-9_]+\.rows|[a-z0-9_]+\.d[0-9]{2,4}|search|search\.[0-9]{2,4}|manifest)\.js\Z')
 
 
 class BuildError(Exception):
@@ -227,61 +245,180 @@ def plain_node(n):
     n.words = [w for w in (plain(w) for w in n.words) if w]
 
 
+def orphan_data(ext, n, tables):
+    """The data of a base record made from an extension entry alone (`orphans: node`; ruling T876, 1.2
+    and 1.6): its name and vehicle kind, `no_base`, the entry under its table's name, and the name of
+    the maker record its entry links (looked up in places_extra's records), when it links one."""
+    data = {'name': n.name, 'kind': n.data.get('vehicle'), 'no_base': True, ext['table']: n.data}
+    makers = ((tables.get('places_extra') or {}).get('records') or {})
+    for rel, tries, _q, _w in n.links:
+        if rel == 'maker' and tries[0][0] == 'id' and (makers.get(tries[0][2]) or {}).get('name'):
+            data['maker'] = ids.norm_name(makers[tries[0][2]]['name'])
+            break
+    return {k: v for k, v in data.items() if v is not None}
+
+
 def make_nodes(tables, files):
-    """{addr: Node} of every record, extensions merged into their base records."""
-    nodes, owner = {}, {}
-    base_of = sections.EXTENDS
+    """{addr: Node} of every record, extensions merged into their base records (M7); scguide/migrate.py
+    reads it too."""
+    return make_nodes_ext(tables, files)[0]
+
+
+def make_nodes_ext(tables, files):
+    """({addr: Node} of every record, extensions merged into their base records (M7), {table: [the
+    manifest's `extends` entries]}). BuildError on a kind no section knows or an address held twice."""
+    nodes, owner, ext_nodes = {}, {}, []
+    ctx = dict(files)
+    ctx.update(tables)
+
+    def add(table, n):
+        if n.kind not in sections.KINDS or n.kind in sections.STORE_KINDS:
+            raise BuildError('%s: record %s has the kind %r, which is no game kind of sections.KINDS'
+                             % (table, n.raw, n.kind))
+        if n.addr in nodes:
+            raise BuildError('%s: record %s has the address %s, which %s already holds (record %s)'
+                             % (table, n.raw, n.addr, owner[n.addr], nodes[n.addr].raw))
+        nodes[n.addr], owner[n.addr] = n, table
+
     for table, doc in tables.items():
-        if table in base_of:
-            continue
-        ctx = dict(files)
-        ctx.update(tables)
+        exts = {e['kind']: e for e in sections.extensions_of(table)}
         for n in ids.adapter_of(table)(table, doc or {}, ctx):
             plain_node(n)
-            if n.kind not in sections.KINDS or n.kind in sections.STORE_KINDS:
-                raise BuildError('%s: record %s has the kind %r, which is no game kind of sections.KINDS'
-                                 % (table, n.raw, n.kind))
-            if n.addr in nodes:
-                raise BuildError('%s: record %s has the address %s, which %s already holds (record %s)'
-                                 % (table, n.raw, n.addr, owner[n.addr], nodes[n.addr].raw))
-            nodes[n.addr], owner[n.addr] = n, table
-    for table, base in base_of.items():
-        if table not in tables:
-            continue
-        for n in ids.adapter_of(table)(table, tables[table] or {}, {}):
-            plain_node(n)
-            b = nodes.get(n.addr)
-            if b is None or b.table != base:
-                raise BuildError('%s: record %s extends %s, which table %s does not hold'
-                                 % (table, n.raw, n.addr, base))
-            b.data = dict(b.data, **{table: n.data})
+            if n.kind in exts:
+                ext_nodes.append((exts[n.kind], n))
+            else:
+                add(table, n)
+    stats = {}
+    for e, n in ext_nodes:
+        if e['base'] not in tables:
+            raise BuildError('%s extends table %s, which is missing' % (e['table'], e['base']))
+        st = stats.setdefault((e['table'], e['kind']), {'table': e['base'], 'kind': e['kind'], 'merged': 0,
+                                                        'orphans': 0, 'bare': 0, 'done': set()})
+        b = nodes.get(n.addr)
+        if b is not None and b.table == e['base']:
+            if n.addr in st['done']:
+                raise BuildError('%s: two entries extend %s' % (e['table'], n.addr))
+            st['done'].add(n.addr)
+            b.data = dict(b.data, **{e['table']: n.data})
             b.links.extend(n.links)
+            b.froms.extend(n.froms)
             b.words.extend(w for w in n.words if w not in b.words)
-    return nodes
+            st['merged'] += 1
+        elif b is not None or e['orphans'] != 'node':
+            raise BuildError('%s: record %s extends %s, which table %s does not hold'
+                             % (e['table'], n.raw, n.addr, e['base']))
+        else:
+            o = ids.Node(e['kind'], n.raw, n.name, e['base'], orphan_data(e, n, tables), id_=n.id, words=n.words)
+            o.links, o.froms = n.links, n.froms
+            add(e['base'], o)
+            st['orphans'] += 1
+    for e in sections.EXTENDS:
+        if e['table'] in tables and e['base'] in tables:
+            st = stats.setdefault((e['table'], e['kind']), {'table': e['base'], 'kind': e['kind'], 'merged': 0,
+                                                            'orphans': 0, 'bare': 0, 'done': set()})
+            st['bare'] = sum(1 for a, n in nodes.items() if n.table == e['base'] and n.kind == e['kind']
+                             and a not in st['done'] and not n.data.get('no_base'))
+    for n in nodes.values():                     # ruling T876, 1.4: the spec's mark wins
+        if n.table == 'ships':
+            spec = n.data.get('ship_specs')
+            v = spec.get('variant') if isinstance(spec, dict) else n.data.get('variant')
+            n.data = dict(n.data)
+            n.data.pop('_variant', None)
+            if v not in (None, ''):
+                n.data['_variant'] = v
+    extends = {}
+    for (table, _k), st in sorted(stats.items()):
+        extends.setdefault(table, []).append({k: st[k] for k in ('table', 'kind', 'merged', 'orphans', 'bare')})
+    return nodes, extends
+
+
+def _kinds(t):
+    return list(t[1]) if t[0] == 'name' else [t[1]]
 
 
 def resolve(nodes):
-    """({addr: {'links': {rel: [addr]}, 'back': {rel: [addr]}}}, {"table relation kind": count}).
-    BuildError on the first hard link to no record (R-C2)."""
+    """({addr: {'links': {rel: [(addr, q)]}, 'back': {back: [(addr, q)]}}}, {addr: {rel: [words]}},
+    {triple: [links, unjoined]}). BuildError on an undeclared triple, a hard link to no record (R-C2),
+    or a soft relation over its ceiling (M3)."""
     out = {a: {'links': {}, 'back': {}} for a in nodes}
-    unjoined = {}
+    unlinked, stats, misses = {}, {t: [0, 0] for t in sections.RELATIONS}, {}
+    by_name = {}
+    for a, n in nodes.items():
+        by_name.setdefault((n.kind, ids.norm_name(n.name).casefold()), []).append(a)
+
+    def declared(n, rel, kind, src_kind=None, dst_kind=None):
+        triple = (src_kind or n.kind, rel, dst_kind or kind)
+        if triple not in sections.RELATIONS:
+            raise BuildError('%s: record %s (%s): the relation %s -%s-> %s is not declared in sections.RELATIONS'
+                             % (n.table, n.raw, n.addr, triple[0], rel, triple[2]))
+        return triple
+
+    def find(tries):
+        for t in tries:
+            if t[0] == 'id':
+                a = '%s:%s' % (t[1], t[2])
+                if a in nodes:
+                    return a
+            elif t[0] == 'name':
+                for k in t[1]:
+                    hits = by_name.get((k, ids.norm_name(t[2]).casefold()), [])
+                    if len(hits) == 1:
+                        return hits[0]
+        return None
+
+    def put(src, rel, dst, q):
+        triple = (nodes[src].kind, rel, nodes[dst].kind)
+        stats[triple][0] += 1
+        fw = out[src]['links'].setdefault(rel, [])
+        if all(t != dst for t, _q in fw):
+            fw.append((dst, q))
+            bk = out[dst]['back'].setdefault(sections.RELATIONS[triple]['back'], [])
+            if all(t != src for t, _q in bk):
+                bk.append((src, q))
+
+    def miss(n, triple, words, rel_on_record, target):
+        spec = sections.RELATIONS[triple]
+        if spec['mode'] == 'hard':
+            raise BuildError('%s: record %s (%s): the link %s goes to %s, which no table holds'
+                             % (n.table, n.raw, n.addr, triple[1], target))
+        stats[triple][0] += 1
+        stats[triple][1] += 1
+        unlinked.setdefault(n.addr, {}).setdefault(rel_on_record, set()).add(words)
+        misses.setdefault((triple[0], triple[1]), []).append('%s -> %s' % (n.addr, words))
+
     for addr, n in nodes.items():
-        for rel, kind, id_, soft in n.links:
-            target = '%s:%s' % (kind, id_)
-            if target not in nodes:
-                if soft:
-                    key = '%s %s %s' % (n.table, rel, kind)
-                    unjoined[key] = unjoined.get(key, 0) + 1
-                    continue
-                raise BuildError('%s: record %s (%s): the link %s goes to %s, which no table holds'
-                                 % (n.table, n.raw, addr, rel, target))
-            fw = out[addr]['links'].setdefault(rel, [])
-            if target not in fw:
-                fw.append(target)
-            bk = out[target]['back'].setdefault(sections.inverse(rel), [])
-            if addr not in bk:
-                bk.append(addr)
-    return out, dict(sorted(unjoined.items()))
+        for rel, tries, q, words in n.links:
+            for t in tries:
+                for k in _kinds(t):
+                    declared(n, rel, k)
+            target = find(tries)
+            if target is not None:
+                declared(n, rel, None, dst_kind=nodes[target].kind)
+                put(addr, rel, target, q)
+            else:
+                first = tries[0]
+                miss(n, (n.kind, rel, _kinds(first)[0]), words, rel,
+                     '%s:%s' % (first[1], first[2]) if first[0] == 'id' else repr(words))
+    for addr, n in nodes.items():
+        for rel, src_kind, src_id, words in n.froms:
+            triple = declared(n, rel, None, src_kind=src_kind, dst_kind=n.kind)
+            src = '%s:%s' % (src_kind, src_id)
+            if src in nodes:
+                put(src, rel, addr, None)
+            else:                                # the words stand on the stating record, under `back`
+                miss(n, triple, words, sections.RELATIONS[triple]['back'], src)
+    groups = {}
+    for triple, (links, unj) in stats.items():
+        g = groups.setdefault((triple[0], triple[1]), [0, 0, []])
+        g[0], g[1] = g[0] + links, g[1] + unj
+        g[2].append(triple[2])
+    for (src, rel), (links, unj, dsts) in sorted(groups.items()):
+        ceiling = sections.RELATIONS[(src, rel, dsts[0])]['ceiling']
+        if ceiling is not None and links >= LINK_FLOOR and unj * 100 > ceiling * links:
+            raise BuildError('relation %s -%s-> %s: %d of %d links join no record (%.1f %%, ceiling %g %%); first: %s'
+                             % (src, rel, '|'.join(sorted(set(dsts))), unj, links, unj * 100.0 / links, ceiling,
+                                '; '.join(misses[(src, rel)][:5])))
+    return out, {a: {r: sorted(w) for r, w in sorted(m.items())} for a, m in unlinked.items()}, stats
 
 
 def value_at(data, path):
@@ -304,11 +441,43 @@ def chunk_name(table, i):
 
 
 # ---------------------------------------------------------------------------------------- compile
+def entry(t, q, name):
+    return [t, name[t]] if q is None else [t, name[t], q]
+
+
+def search_parts(search, cap=None):
+    """{"search.NN.js": bytes} of the search arrays in parts, records in order, a part closed before the
+    record that would take its written bytes past `cap` (SEARCH_PART). The bytes a record adds are
+    counted exactly: the writer escapes character by character."""
+    cap = SEARCH_PART if cap is None else cap
+    keys = ('kind', 'id', 'name', 'words')
+
+    def esc(v):
+        return len(json.dumps(json.dumps(v, ensure_ascii=False), ensure_ascii=True)) - 2
+
+    count, parts, start = len(search['kind']), {}, 0
+    while True:
+        name = 'search.%02d' % len(parts)
+        size, end = len(script(name, {k: [] for k in keys})), start
+        while end < count:
+            add = sum(esc(search[k][end]) for k in keys) + (len(keys) if end > start else 0)
+            if end > start and size + add > cap:
+                break
+            size, end = size + add, end + 1
+        blob = script(name, {k: search[k][start:end] for k in keys})
+        if len(blob) != size:
+            raise BuildError('%s: %d bytes written where %d were counted' % (name, len(blob), size))
+        parts[name + '.js'] = blob
+        start = end
+        if start >= count:
+            return parts
+
+
 def compile_game(tables, files, missing, layers, channel):
-    """(files {name: bytes}, manifest dict without `files`, search arrays, {"kind:id": name}, unjoined).
-    Pure: reads nothing, writes nothing."""
-    nodes = make_nodes(tables, files)
-    rel, unjoined = resolve(nodes)
+    """(files {name: bytes}, manifest dict without `files`, search arrays, {"kind:id": name},
+    {triple: [links, unjoined]}). Pure: reads nothing, writes nothing."""
+    nodes, extends = make_nodes_ext(tables, files)
+    rel, unlinked, relstats = resolve(nodes)
     name = {a: n.name for a, n in nodes.items()}
     refs = {}
     by_kind_name = {}
@@ -322,12 +491,10 @@ def compile_game(tables, files, missing, layers, channel):
     for a in nodes:
         for r in sections.OWNER_RELS:
             if rel[a]['links'].get(r):
-                owner[a] = name[sorted(rel[a]['links'][r])[0]]
+                owner[a] = name[sorted(t for t, _q in rel[a]['links'][r])[0]]
                 break
     out, man_tables = {}, {}
     for table in tables:
-        if table in sections.EXTENDS:
-            continue
         decl = sections.TABLES[table]
         mine = [a for a, n in nodes.items() if n.table == table]
         details = {}
@@ -335,8 +502,12 @@ def compile_game(tables, files, missing, layers, channel):
             n = nodes[a]
             d = {'kind': n.kind, 'id': n.id, 'name': n.name, 'table': table, 'section': sections.section_of(n.kind),
                  'data': n.data,
-                 'links': {r: [[t, name[t]] for t in sorted(ts)] for r, ts in sorted(rel[a]['links'].items())},
-                 'back': {r: [[t, name[t]] for t in sorted(ts)] for r, ts in sorted(rel[a]['back'].items())}}
+                 'links': {r: [entry(t, q, name) for t, q in sorted(ts, key=lambda x: x[0])]
+                           for r, ts in sorted(rel[a]['links'].items())},
+                 'back': {r: [entry(t, q, name) for t, q in sorted(ts, key=lambda x: x[0])]
+                          for r, ts in sorted(rel[a]['back'].items())}}
+            if a in unlinked:
+                d['unlinked'] = unlinked[a]
             if a in refs:
                 d['ref'] = refs[a]
             details[a] = d
@@ -382,12 +553,14 @@ def compile_game(tables, files, missing, layers, channel):
                                      for r in p.get('records') or [] if r in kind_of]]
                                    for eid, e in sorted(entries.items())]
         out[rows_name] = script('%s.rows' % table, rows_doc)
-        exts = [t for t, base in sections.EXTENDS.items() if base == table and t in tables]
+        exts = sorted({e['table'] for e in sections.EXTENDS if e['base'] == table and e['table'] in tables})
         man_tables[table] = {
-            'kinds': decl['kinds'], 'count': len(mine), 'rows': rows_name, 'chunks': k, 'files': [rows_name] + chunk_files,
+            'label': decl.get('label'), 'kinds': decl['kinds'], 'count': len(mine), 'rows': rows_name, 'chunks': k, 'files': [rows_name] + chunk_files,
             'columns': decl['columns'], 'facets': decl['facets'], 'sort': decl['sort'], 'layout': decl['layout'],
             'build': table_build(tables[table]), 'generated': ((tables[table] or {}).get('_meta') or {}).get('generated'),
             'extended_by': exts}
+        if table in extends:
+            man_tables[table]['extends'] = extends[table]
     for t in missing:
         man_tables[t] = {'missing': True, 'kinds': sections.TABLES[t]['kinds']}
     search = {'kind': [], 'id': [], 'name': [], 'words': []}
@@ -402,9 +575,11 @@ def compile_game(tables, files, missing, layers, channel):
     gens = [m['generated'] for m in man_tables.values() if m.get('generated')]
     manifest = {'schema': SCHEMA, 'channel': channel, 'build': common_build, 'generated': max(gens) if gens else None,
                 'sections': [{'route': r, 'label': l, 'group': g} for r, l, g in sections.SECTIONS],
-                'kinds': sections.KINDS, 'tables': man_tables, 'unjoined': unjoined,
+                'kinds': sections.KINDS, 'tables': man_tables,
+                'relations': {sections.rel_key(t): dict(spec, links=relstats[t][0], unjoined=relstats[t][1])
+                              for t, spec in sorted(sections.RELATIONS.items())},
                 'layers': [{'file': l['file'], 'source': l['source'], 'day': l['day'], 'kind': l['kind']} for l in layers]}
-    return out, manifest, search, ids.index(nodes.values()), unjoined
+    return out, manifest, search, ids.index(nodes.values()), relstats
 
 
 # ------------------------------------------------------------------------------------------ the store
@@ -437,9 +612,13 @@ class Run:
         tables, files, missing = load_tables(self.game, self.ref)
         if not tables:
             raise BuildError('no tables: neither %s nor %s holds one (run `guide.py kb build`)' % (self.game, self.ref))
-        app, manifest, search, index, unjoined = compile_game(tables, files, missing, load_layers(self.layers), self.channel)
-        for key, n in unjoined.items():
-            out('UNJOINED  %s: %d link(s) by name found no record' % (key, n))
+        app, manifest, search, index, relstats = compile_game(tables, files, missing, load_layers(self.layers),
+                                                              self.channel)
+        for t, (links, unj) in sorted(relstats.items()):
+            if unj:
+                out('UNJOINED  %s: %d of %d link(s) join no record (kept as words; ceiling %s)'
+                    % (sections.rel_key(t), unj, links, '%g %%' % sections.RELATIONS[t]['ceiling']
+                       if sections.RELATIONS[t]['ceiling'] is not None else 'none'))
         st = None
         if self.store is not None and (self.data / 'user').is_dir():
             paths = self.store.Paths(self.data, self.plan_out, self.channel)
@@ -451,7 +630,9 @@ class Run:
                         search[key].append(v)
                 manifest['user'] = {'updated': (getattr(comp, 'state', None) or {}).get('updated'),
                                     'files': sorted(sfiles)}
-        app['search.js'] = script('search', search)
+        parts = search_parts(search)
+        app.update(parts)
+        manifest['search'] = {'files': sorted(parts), 'count': len(search['kind'])}
         named = dict(app)
         if st and not st[0]:
             named.update(st[2])
@@ -607,7 +788,7 @@ def cmd_check(args, store=None, out=print):
     run = Run(args, store)
     probs = []
     try:
-        app, manifest, index, st = run.make(lambda _s: None)
+        app, manifest, index, st = run.make(out)
     except (BuildError, ids.IdError) as e:
         out('check: FAILED: %s' % e)
         return 1

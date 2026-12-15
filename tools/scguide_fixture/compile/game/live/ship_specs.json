@@ -15,13 +15,25 @@
    "guid": "00000000-0000-0000-0000-002149785109",
    "kind": "ship",
    "name": "Example Hauler",
+   "class": "EXMP_Hauler",
+   "maker": "EXMP",
+   "vehicle": "ship",
    "flight": {
     "scm": 200,
     "max": 1000
    },
+   "loadout": [
+    {
+     "port": "power",
+     "item": "POWR_EXMP_S01_Spark",
+     "type": "PowerPlant.Power",
+     "link": "ship_item:powr_exmp_s01_spark"
+    }
+   ],
    "links": {
-    "loadout": [
-     "ship_item:powr_exmp_s01_spark"
+    "items": [
+     "ship_item:powr_exmp_s01_spark",
+     "ship_item:cool_exmp_s01_chill"
     ],
     "maker": [
      "maker:exmp"
@@ -30,6 +42,63 @@
    "src": {
     "record": "Fixture.exmp_hauler",
     "file": "fixture/exmp_hauler.xml"
+   }
+  },
+  "exmp_powersuit": {
+   "id": "exmp_powersuit",
+   "guid": "00000000-0000-0000-0000-004204373913",
+   "kind": "ship",
+   "name": "Example Power Suit",
+   "class": "EXMP_PowerSuit",
+   "maker": "EXMP",
+   "vehicle": "suit",
+   "links": {
+    "maker": [
+     "maker:exmp"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_powersuit",
+    "file": "fixture/exmp_powersuit.xml"
+   }
+  },
+  "exmp_hauler_paint_red": {
+   "id": "exmp_hauler_paint_red",
+   "guid": "00000000-0000-0000-0000-002882613809",
+   "kind": "ship_item",
+   "name": "Hauler Red Paint",
+   "class": "Paint_EXMP_Hauler_Red",
+   "maker": "EXMP",
+   "item": "paint",
+   "size": 1,
+   "fits": "Paint_EXMP_Hauler",
+   "links": {
+    "maker": [
+     "maker:exmp"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_hauler_paint_red",
+    "file": "fixture/exmp_hauler_paint_red.xml"
+   }
+  },
+  "exmp_hauler_blade": {
+   "id": "exmp_hauler_blade",
+   "guid": "00000000-0000-0000-0000-001950174447",
+   "kind": "ship_item",
+   "name": "Hauler Flight Blade",
+   "class": "Controller_Flight_EXMP_Hauler_Blade",
+   "maker": "EXMP",
+   "item": "flight blade",
+   "size": 1,
+   "links": {
+    "maker": [
+     "maker:exmp"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_hauler_blade",
+    "file": "fixture/exmp_hauler_blade.xml"
    }
   }
  }

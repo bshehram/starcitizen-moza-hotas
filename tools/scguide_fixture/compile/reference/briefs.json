@@ -10,17 +10,43 @@
  },
  "contracts": {
   "Guild_Job_01": {
-   "family": "shady-giver/haul/space/lawful"
+   "family": "shady-giver/haul/space/lawful",
+   "rank": [
+    2,
+    4
+   ],
+   "system": "Exsys",
+   "blueprints": [
+    {
+     "pool": "Pool_Guild"
+    }
+   ]
   },
   "Test_Main": {
-   "family": "no-such/family/-/-"
+   "family": "shady-giver/haul/space/lawful",
+   "rank": [
+    0,
+    1
+   ],
+   "system": null,
+   "blueprints": null
+  }
+ },
+ "ladders": {
+  "guildwork": {
+   "name": "Guild Work",
+   "ranks": [
+    "Applicant"
+   ],
+   "scope": "GuildScope"
   }
  },
  "families": {
   "shady-giver/haul/space/lawful": {
    "kind": "delivery",
    "giver": "Shady Giver",
-   "contracts": 1
+   "contracts": 2,
+   "ladder": "guildwork"
   }
  }
 }

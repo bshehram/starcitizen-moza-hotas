@@ -15,11 +15,23 @@
    "guid": "00000000-0000-0000-0000-000018529987",
    "kind": "ladder",
    "name": "Guild Standing",
-   "links": {
-    "org": [
-     "org:test_guild"
-    ]
-   },
+   "scope": "GuildScope",
+   "ceiling": 1000,
+   "ranks": [
+    {
+     "key": "guild_rank_0",
+     "name": "Applicant",
+     "min": 0
+    },
+    {
+     "key": "guild_rank_1",
+     "name": "Member",
+     "min": 500,
+     "rewards": [
+      "gear:exmp_rifle_01"
+     ]
+    }
+   ],
    "src": {
     "record": "Fixture.guild_standing",
     "file": "fixture/guild_standing.xml"
@@ -31,7 +43,10 @@
    "kind": "org",
    "name": "Test Guild",
    "links": {
-    "ally": [
+    "ladder": [
+     "ladder:guild_standing"
+    ],
+    "enemy": [
      "org:other_guild"
     ]
    },
@@ -46,8 +61,8 @@
    "kind": "org",
    "name": "Other Guild",
    "links": {
-    "ally": [
-     "org:test_guild"
+    "ladder": [
+     "ladder:other_standing"
     ]
    },
    "src": {
@@ -55,19 +70,78 @@
     "file": "fixture/other_guild.xml"
    }
   },
+  "twin_guild_a": {
+   "id": "twin_guild_a",
+   "guid": "00000000-0000-0000-0000-000112291653",
+   "kind": "org",
+   "name": "Twin Guild",
+   "src": {
+    "record": "Fixture.twin_guild_a",
+    "file": "fixture/twin_guild_a.xml"
+   }
+  },
+  "twin_guild_b": {
+   "id": "twin_guild_b",
+   "guid": "00000000-0000-0000-0000-002679652095",
+   "kind": "org",
+   "name": "Twin Guild",
+   "src": {
+    "record": "Fixture.twin_guild_b",
+    "file": "fixture/twin_guild_b.xml"
+   }
+  },
+  "factionreputation_test_guild": {
+   "id": "factionreputation_test_guild",
+   "guid": "00000000-0000-0000-0000-003775052023",
+   "kind": "org",
+   "name": "Test Guild Office",
+   "src": {
+    "record": "Fixture.factionreputation_test_guild",
+    "file": "fixture/factionreputation_test_guild.xml"
+   }
+  },
   "other_standing": {
    "id": "other_standing",
    "guid": "00000000-0000-0000-0000-000630061621",
    "kind": "ladder",
    "name": "Guild Standing",
+   "scope": "OtherScope",
+   "src": {
+    "record": "Fixture.other_standing",
+    "file": "fixture/other_standing.xml"
+   }
+  },
+  "exmp_pirates": {
+   "id": "exmp_pirates",
+   "guid": "00000000-0000-0000-0000-002518421798",
+   "kind": "faction",
+   "name": "Example Pirates",
+   "links": {
+    "org": [
+     "org:test_guild"
+    ],
+    "enemy_faction": [
+     "faction:exmp_police"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_pirates",
+    "file": "fixture/exmp_pirates.xml"
+   }
+  },
+  "exmp_police": {
+   "id": "exmp_police",
+   "guid": "00000000-0000-0000-0000-000784717885",
+   "kind": "faction",
+   "name": "Example Police",
    "links": {
     "org": [
      "org:other_guild"
     ]
    },
    "src": {
-    "record": "Fixture.other_standing",
-    "file": "fixture/other_standing.xml"
+    "record": "Fixture.exmp_police",
+    "file": "fixture/exmp_police.xml"
    }
   }
  },

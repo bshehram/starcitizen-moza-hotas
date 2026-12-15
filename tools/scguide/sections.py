@@ -7,13 +7,18 @@ with no entry here fails the build (a table nobody declared would show nowhere).
   SECTIONS   the sixteen sections in nav order: route, label, group (You, Knowledge, App)
   KINDS      every kind (plan 4.2) and the one section its records open in
   TABLES     per table: its kinds, the list's columns ([field path, label]), facets and sort keys,
-             and the blocks of its record page, in order
-  EXTENDS    a table whose records add to another table's records of the same kind:id (`ship_specs`
-             adds a ship's flight figures and stock loadout to the `ships` record of its class)
+             the blocks of its record page, in order, and `label`, the words over its list
+  EXTENDS    the parts of a table whose entries add to another table's records of the same kind:id
+             (ruling T876, M7): `ship_specs` adds a ship's spec to the `ships` record of its class and makes
+             a ship of `ships` for a class ships.json lacks; `places_extra`'s `places` add to `locations`
   SIDE_KINDS side maps of a table that hold records of a kind (K8's `loose_ranks`: kind `rank`)
   OWNER_RELS the relations whose first target's name stands beside a record's own (`_owner` in rows)
-  INVERSE    the name of each relation read backward (a back-link); a relation not listed reads
-             backward as '<relation>_of'
+  RELATIONS  every relation a link may have, keyed by (source kind, relation, target kind): the name of
+             the list it makes on the target (`back`), the words for each direction, and how a link
+             that joins nothing is treated (ruling T876, M1 and M3): `hard` fails the build; `soft`
+             keeps the link as its words on the record (`unlinked`) and fails only when the relation
+             has 50 links or more and over `ceiling` percent of them join nothing (`ceiling` None:
+             never). A link whose triple is not here fails the build.
 """
 
 SECTIONS = [
@@ -59,7 +64,7 @@ TABLES = {
     'refineries': _t(['refinery', 'method'], [('system', 'System'), ('speed', 'Speed'), ('yield', 'Yield')],
                      facets=['system']),
     'ships': _t(['ship'], [('maker', 'Maker'), ('career', 'Career'), ('crew', 'Crew'), ('cargo_scu', 'Cargo (SCU)'),
-                           ('variant', 'Variant')], facets=['maker', 'career', 'variant'],
+                           ('_variant', 'Variant')], facets=['maker', 'career', '_variant'],
                 layout=['stats', 'loadout', 'links', 'yours', 'ref', 'source']),
     'contracts': _t(['contract', 'set'], [('kind', 'Kind'), ('giver', 'Giver'), ('setting', 'Setting')],
                     facets=['kind', 'giver', 'setting'], layout=['brief', 'links', 'yours', 'ref', 'source']),
@@ -72,7 +77,8 @@ TABLES = {
                                                     ('maker', 'Maker')], facets=['class', 'size', 'grade', 'maker']),
     'ship_weapons': _t(['ship_item'], [('class', 'Class'), ('size', 'Size'), ('maker', 'Maker')],
                        facets=['class', 'size', 'maker']),
-    'ship_specs': _t(['ship'], []),
+    # its `ship` records extend `ships` (EXTENDS); its own records are the flight blades and paints
+    'ship_specs': _t(['ship_item'], [('item', 'Class'), ('size', 'Size'), ('_owner', 'Maker')], facets=['item']),
     'fps_weapons': _t(['gear'], [('class', 'Class'), ('size', 'Size'), ('maker', 'Maker')], facets=['class', 'maker']),
     'armor': _t(['gear'], [('class', 'Class'), ('maker', 'Maker')], facets=['class', 'maker']),
     'clothing': _t(['gear'], [('class', 'Class'), ('maker', 'Maker')], facets=['class', 'maker']),
@@ -82,10 +88,24 @@ TABLES = {
     'reputation': _t(['org', 'ladder', 'faction', 'rank'], [('_owner', 'Organization'), ('class', 'Class')],
                      facets=['kind'],
                      layout=['stats', 'rungs', 'links', 'yours', 'source']),
-    'mission_extras': _t(['giver', 'event', 'set'], [('class', 'Class')], facets=['class']),
-    'places_extra': _t(['place', 'maker'], [('class', 'Class')]),
+    'mission_extras': _t(['giver', 'event', 'contract'], [('class', 'Class')], facets=['class']),
+    # its `records` are the makers; its `places` extend `locations` (EXTENDS)
+    'places_extra': _t(['maker'], [('class', 'Class')]),
     'loot': _t(['loot'], [('class', 'Class')]),
 }
+
+# the words the app prints over each table's list (ruling T876, 2.4; a proposal the design renames)
+LABELS = {
+    'blueprints': 'Blueprints and pools', 'ores': 'Ores', 'resources': 'Resources',
+    'refineries': 'Refineries and methods', 'ships': 'Ships and vehicles', 'contracts': 'Contracts and mission sets',
+    'locations': 'Places', 'shops': 'Shops', 'law': 'Crimes and jurisdictions', 'ship_components': 'Ship components',
+    'ship_weapons': 'Ship weapons and tools', 'ship_specs': 'Flight blades and paints', 'fps_weapons': 'Personal weapons',
+    'armor': 'Armor', 'clothing': 'Clothing', 'tools': 'Tools and gadgets', 'consumables': 'Food, drink and medical',
+    'misc_items': 'Other carried items', 'reputation': 'Organizations, ladders and factions',
+    'mission_extras': 'Givers, events and older missions', 'places_extra': 'Makers', 'loot': 'Loot tables',
+}
+for _name, _decl in TABLES.items():
+    _decl['label'] = LABELS.get(_name)
 
 # side maps of a new table whose entries are records of a kind too (keyed by id, each with a name):
 # K8's loose ranks, which contracts name as prerequisites
@@ -94,19 +114,97 @@ SIDE_KINDS = {'reputation': {'loose_ranks': 'rank'}}
 # a record's owner, shown beside its name in rows and search (several ladders share one name: K8)
 OWNER_RELS = ('org', 'maker')
 
-EXTENDS = {'ship_specs': 'ships', 'places_extra': 'locations'}
+# (ruling T876, M7) the entries of `part` with `kind` (every entry of a side map) are no records of `table`:
+# each is merged into `base`'s node of the same address as data[table]; an entry with no base node fails
+# the build ('fail') or becomes a node of `base` made from the entry alone ('node', compile.orphan_data)
+EXTENDS = [
+    {'table': 'ship_specs', 'part': 'records', 'kind': 'ship', 'base': 'ships', 'orphans': 'node'},
+    {'table': 'places_extra', 'part': 'places', 'kind': 'place', 'base': 'locations', 'orphans': 'fail'},
+]
 
-INVERSE = {
-    'maker': 'makes', 'pool': 'blueprints', 'contract': 'pools', 'resource': 'blueprints', 'ore': 'blueprints',
-    'set': 'contracts', 'giver': 'contracts', 'ladder': 'contracts', 'event': 'contracts', 'org': 'ladders',
-    'place': 'here', 'parent': 'children', 'loadout': 'carried_by', 'jurisdiction': 'places',
-    'refinery': 'places_refined', 'makes': 'made_by', 'refs': 'written_about', 'about': 'noted',
-    'drops': 'dropped_by', 'sold_at': 'sells', 'enemy': 'enemy', 'ally': 'ally',
+
+def extensions_of(table):
+    return [e for e in EXTENDS if e['table'] == table]
+
+
+# ------------------------------------------------------------------------------------- relations
+# ruling T876, section 2: every relation the tables hold. A row with several target kinds is one entry
+# per kind, alike but for its key. The labels are a proposal, renamed freely with the design.
+LABEL_OF = {
+    'items': 'Stock loadout', 'fitted_on': 'Stock on', 'reward': 'Rank rewards', 'rank_reward_of': 'Reward at',
+    'archetype': 'Draws from', 'drawn_by': 'Drawn by', 'item': 'Can drop', 'dropped_by': 'Dropped by',
+    'requires': 'Requires first', 'rep_org': 'Moves reputation with', 'rep_ladder': 'Moves reputation with',
+    'rep_contracts': 'Missions that move it', 'makes': 'Makes', 'made_by': 'Blueprint', 'found': 'Found at',
+    'parent': 'Part of', 'children': 'Holds', 'system': 'System', 'in_system': 'In this system',
+    'set': 'Mission set', 'pool': 'Blueprint pools',
 }
 
 
-def inverse(rel):
-    return INVERSE.get(rel, '%s_of' % rel)
+def _label(name):
+    return LABEL_OF.get(name) or name.replace('_', ' ').capitalize()
+
+
+RELATIONS = {}
+
+
+def _r(src, rel, dsts, back, mode, ceiling=None):
+    for dst in dsts.split():
+        RELATIONS[(src, rel, dst)] = {'back': back, 'mode': mode, 'ceiling': ceiling,
+                                      'label': _label(rel), 'back_label': _label(back)}
+
+
+H, S = 'hard', 'soft'
+# 2.1 written by an extractor
+_r('ship', 'items', 'ship_item', 'fitted_on', H)
+_r('ship', 'maker', 'maker', 'ships', S, 1)
+_r('ship_item', 'maker', 'maker', 'ship_items', S, 1)
+_r('gear', 'maker', 'maker', 'gear', S, 1)
+_r('item', 'maker', 'maker', 'misc_items', S, 1)
+_r('org', 'ladder', 'ladder', 'orgs', H)
+_r('org', 'ally', 'org', 'ally_of', H)
+_r('org', 'enemy', 'org', 'enemy_of', H)
+_r('faction', 'org', 'org', 'factions', H)
+_r('faction', 'ally_faction', 'faction', 'ally_faction_of', H)
+_r('faction', 'enemy_faction', 'faction', 'enemy_faction_of', H)
+_r('ladder', 'reward', 'gear ship_item ship', 'rank_reward_of', S, 25)
+_r('loot', 'archetype', 'loot', 'drawn_by', H)
+_r('loot', 'layer', 'loot', 'layer_of', H)
+_r('loot', 'item', 'gear ship_item ship', 'dropped_by', S, 25)
+_r('giver', 'org', 'org', 'givers', H)
+_r('contract', 'giver', 'giver org', 'contracts', S, None)
+_r('contract', 'requires', 'contract', 'required_by', H)
+_r('contract', 'rep_org', 'org', 'rep_contracts', H)
+_r('contract', 'rep_ladder', 'ladder', 'rep_contracts', H)
+_r('place', 'jurisdiction', 'jurisdiction', 'places', H)
+# 2.2 made by an adapter from the reused tables and the catalog
+_r('bp', 'pool', 'pool', 'blueprints', H)
+_r('bp', 'ore', 'ore', 'blueprints', S, 5)
+_r('bp', 'resource', 'resource', 'blueprints', S, 5)
+_r('bp', 'makes', 'gear ship_item ship item', 'made_by', S, 20)
+_r('contract', 'pool', 'pool', 'contracts', S, 10)
+_r('pool', 'giver', 'giver org', 'pools', S, 10)
+_r('contract', 'set', 'set', 'contracts', H)
+_r('contract', 'ladder', 'ladder', 'contracts', S, 5)
+_r('contract', 'system', 'place', 'contracts', S, 5)
+_r('ore', 'resource', 'resource', 'ores', S, 5)
+_r('ore', 'found', 'place', 'ores', S, 5)
+_r('place', 'parent', 'place', 'children', S, 5)
+_r('place', 'system', 'place', 'in_system', S, 5)
+_r('shop', 'place', 'place', 'shops', S, 5)
+_r('refinery', 'place', 'place', 'refineries', S, 5)
+_r('jurisdiction', 'parent', 'jurisdiction', 'children', S, 5)
+_r('jurisdiction', 'enforces', 'crime', 'enforced_in', S, 5)
+del H, S
+
+
+def relation(src, rel, dst):
+    """The registry entry of a triple, or None (an undeclared relation, which fails the build)."""
+    return RELATIONS.get((src, rel, dst))
+
+
+def rel_key(triple):
+    """The manifest's and the messages' name of a triple: "gear maker maker"."""
+    return ' '.join(triple)
 
 
 def section_of(kind):
@@ -131,9 +229,26 @@ def problems():
         for _part, kind in sides.items():
             if t not in TABLES or kind not in TABLES[t]['kinds']:
                 out.append('side map of %s: kind %s must be among the table\'s kinds' % (t, kind))
-    for t, base in EXTENDS.items():
-        if t not in TABLES or base not in TABLES:
-            out.append('extension %s of %s: both must be declared' % (t, base))
+    for e in EXTENDS:
+        if e.get('table') not in TABLES or e.get('base') not in TABLES:
+            out.append('extension %s of %s: both must be declared' % (e.get('table'), e.get('base')))
+        elif e.get('kind') not in TABLES[e['base']]['kinds'] or e.get('orphans') not in ('fail', 'node'):
+            out.append('extension %s of %s: its kind must be the base\'s, orphans "fail" or "node"' % (e['table'], e['base']))
+    labels, groups = {}, {}
+    for (src, rel, dst), spec in sorted(RELATIONS.items()):
+        for k in (src, dst):
+            if k not in KINDS or k in STORE_KINDS:
+                out.append('relation %s: kind %s is no game kind' % (rel_key((src, rel, dst)), k))
+        if spec['mode'] not in ('hard', 'soft') or (spec['mode'] == 'hard' and spec['ceiling'] is not None):
+            out.append('relation %s: mode must be hard (no ceiling) or soft' % rel_key((src, rel, dst)))
+        if not (spec.get('back') and spec.get('label') and spec.get('back_label')):
+            out.append('relation %s: a back name and both labels are needed' % rel_key((src, rel, dst)))
+        seen = labels.setdefault((dst, spec['back']), spec['back_label'])
+        if seen != spec['back_label']:
+            out.append('kind %s: back-list %s has two labels, %r and %r' % (dst, spec['back'], seen, spec['back_label']))
+        mode = groups.setdefault((src, rel), (spec['mode'], spec['ceiling']))
+        if mode != (spec['mode'], spec['ceiling']):
+            out.append('relation %s -%s->: its target kinds differ in mode or ceiling' % (src, rel))
     if len(set(ROUTES)) != len(ROUTES) or len(ROUTES) != 16:
         out.append('there must be sixteen distinct sections')
     return out

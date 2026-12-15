@@ -1,0 +1,71 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "places_extra"
+ },
+ "records": {
+  "exmp": {
+   "id": "exmp",
+   "guid": "00000000-0000-0000-0000-004144530707",
+   "kind": "maker",
+   "name": "Example Works",
+   "code": "EXMP",
+   "src": {
+    "record": "Fixture.exmp",
+    "file": "fixture/exmp.xml"
+   }
+  }
+ },
+ "places": {
+  "home-port": {
+   "place": "home-port",
+   "amenities": [
+    "refinery"
+   ],
+   "starmap": [
+    "exmp_homeport"
+   ],
+   "jurisdiction": "jurisdiction:exsyslaw"
+  },
+  "far-station": {
+   "place": "far-station",
+   "amenities": [],
+   "starmap": [
+    "exmp_farstation"
+   ]
+  },
+  "exmo": {
+   "place": "exmo",
+   "amenities": [],
+   "starmap": [
+    "exmp_exmo"
+   ]
+  }
+ },
+ "starmap": {
+  "exmp_homeport": {
+   "id": "exmp_homeport",
+   "name": "Home Port",
+   "type": "Station",
+   "parent": "exmp_exmo"
+  },
+  "exmp_farstation": {
+   "id": "exmp_farstation",
+   "name": "Far Station",
+   "type": "Station",
+   "parent": "exmp_exsys"
+  },
+  "exmp_exmo": {
+   "id": "exmp_exmo",
+   "name": "Exmo",
+   "type": "Planet",
+   "parent": "exmp_exsys"
+  }
+ }
+}

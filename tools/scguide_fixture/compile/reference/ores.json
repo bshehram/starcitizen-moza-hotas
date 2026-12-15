@@ -16,7 +16,15 @@
    "modes": [
     "ship"
    ],
-   "src": "game"
+   "src": "game",
+   "found": [
+    {
+     "spot": "exmo-field",
+     "name": "Exmo Field",
+     "mode": "ship",
+     "share": 0.5
+    }
+   ]
   },
   "Glimmer": {
    "resource": "Glimmer",
@@ -34,6 +42,17 @@
   },
   "Gemstone": {
    "resource": "Gemstone",
+   "src": "game"
+  }
+ },
+ "spots": {
+  "exmo-field": {
+   "name": "Exmo Field",
+   "kind": "field",
+   "places": [
+    "field-one",
+    "far-station"
+   ],
    "src": "game"
   }
  }

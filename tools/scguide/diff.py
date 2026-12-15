@@ -282,7 +282,7 @@ ADDRESS_MAPS = {
     ('dashboard/locations', 'locations'): ('place', lambda k, r: r.get('place'), lambda k, r: r.get('name')),
     ('dashboard/shops', 'shops'): ('shop', lambda k, r: k, lambda k, r: r.get('name')),
     ('dashboard/law', 'infractions'): ('crime', lambda k, r: k, lambda k, r: r.get('name')),
-    ('dashboard/law', 'jurisdictions'): ('jurisdiction', lambda k, r: k, lambda k, r: r.get('name')),
+    ('dashboard/law', 'jurisdictions'): ('jurisdiction', lambda k, r: r.get('record') or k, lambda k, r: r.get('name')),
     ('dashboard/refineries', 'stations'): ('refinery', lambda k, r: k, lambda k, r: r.get('name')),
     ('dashboard/refineries', 'methods'): ('method', lambda k, r: k, lambda k, r: r.get('name')),
 }

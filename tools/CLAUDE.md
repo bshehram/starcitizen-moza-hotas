@@ -940,8 +940,15 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   or nothing: any fault after its first write puts every app file, the status and the store's files back (exit 1).
   An unreadable or non-object table, NaN or an infinity in any input, or a new table's key outside the id rule fails
   it (exit 2). Strings with game markup are made plain (line breaks kept). `check` names any `.js` no manifest
-  names (T877, after review T873). Tests: `python -m unittest discover -s tools -p
-  "test_guide_compile.py"` (50; 14 in `FixRoundT873`) on `scguide_fixture/compile/` (made by the T860 notes' `make_fixture.py`)
+  names (T877, after review T873). Relations are declared in `sections.RELATIONS` (ruling T876,
+  `.claude/scbot/notes/T876/RULING.md`, keyed by source kind, relation and target kind, each with its back name,
+  labels, and hard or soft with a ceiling): an undeclared one, a hard link to nothing, or a soft relation past its
+  ceiling (counted from 50 links) fails the build; a soft miss stays on the record as `unlinked` words, counted in
+  the manifest's `relations`. `EXTENDS` is a list (table, part, kind, base, what to do without one): a
+  `ship_specs` ship merges into its `ships` record, 17 spec-only classes become ship records, and `_variant` takes
+  the spec's mark first. Search is `search.NN.js` parts of at most 1,000,000 bytes (T882). Tests: `python -m unittest discover -s tools -p
+  "test_guide_compile.py"` (72; 14 in `FixRoundT873`, the ruling's 18 cases and 4 more in `RulingT876`) on
+  `scguide_fixture/compile/` (made by `.claude/scbot/notes/T882/make_fixture.py`)
   and J1's fixture store.
 - **`scguide/user.py`, `text.py`, `dashplan.py`: SC Guide's store** (stage J1, T857, with the fix round T872 after
   review T866; plan `.claude/scbot/notes/T854/PLAN.md` 4.5 and 4.10). The store is `guide/data/user/`

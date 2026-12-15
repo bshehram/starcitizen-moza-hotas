@@ -1,0 +1,48 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "loot"
+ },
+ "records": {
+  "exmp_crate": {
+   "id": "exmp_crate",
+   "guid": "00000000-0000-0000-0000-003848008788",
+   "kind": "loot",
+   "name": "Exmp Crate",
+   "links": {
+    "archetype": [
+     "loot:exmp_weapons"
+    ],
+    "item": [
+     "gear:exmp_rifle_01",
+     "ship_item:powr_exmp_s01_spark"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_crate",
+    "file": "fixture/exmp_crate.xml"
+   }
+  },
+  "exmp_weapons": {
+   "id": "exmp_weapons",
+   "guid": "00000000-0000-0000-0000-000404465441",
+   "kind": "loot",
+   "name": "Exmp Weapons",
+   "links": {
+    "item": [
+     "gear:exmp_rifle_01"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_weapons",
+    "file": "fixture/exmp_weapons.xml"
+   }
+  }
+ }
+}

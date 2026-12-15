@@ -15,14 +15,63 @@
    "guid": "00000000-0000-0000-0000-003458686242",
    "kind": "giver",
    "name": "Shady Giver",
-   "links": {
-    "rank": [
-     "rank:applicant_rank"
-    ]
-   },
+   "org": "org:test_guild",
    "src": {
     "record": "Fixture.shady_giver",
     "file": "fixture/shady_giver.xml"
+   }
+  },
+  "exmp_event_scenario": {
+   "id": "exmp_event_scenario",
+   "guid": "00000000-0000-0000-0000-002617892040",
+   "kind": "event",
+   "name": "Exmp_Event_Scenario",
+   "enabled": false,
+   "src": {
+    "record": "Fixture.exmp_event_scenario",
+    "file": "fixture/exmp_event_scenario.xml"
+   }
+  },
+  "old_job_1": {
+   "id": "old_job_1",
+   "guid": "00000000-0000-0000-0000-004158647213",
+   "kind": "contract",
+   "name": "Old Job One",
+   "system": "broker",
+   "giver_link": "giver:shady_giver",
+   "giver": "Shady Giver",
+   "requires": {
+    "missions": [
+     "contract:old_job_2"
+    ]
+   },
+   "rep": [
+    {
+     "result": "Completed",
+     "org": "org:test_guild",
+     "ladder": "ladder:guild_standing"
+    },
+    {
+     "result": "Failed",
+     "org": "org:test_guild",
+     "ladder": "ladder:guild_standing"
+    }
+   ],
+   "src": {
+    "record": "Fixture.old_job_1",
+    "file": "fixture/old_job_1.xml"
+   }
+  },
+  "old_job_2": {
+   "id": "old_job_2",
+   "guid": "00000000-0000-0000-0000-001859566103",
+   "kind": "contract",
+   "name": "Old Job Two",
+   "system": "broker",
+   "giver": "Test Guild",
+   "src": {
+    "record": "Fixture.old_job_2",
+    "file": "fixture/old_job_2.xml"
    }
   }
  }

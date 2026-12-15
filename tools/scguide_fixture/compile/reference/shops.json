@@ -13,6 +13,11 @@
    "name": "Example Rifles",
    "kind": "weapons",
    "place": "home-port",
+   "places": [
+    "home-port",
+    "far-station",
+    "field-one"
+   ],
    "src": "game"
   }
  }
