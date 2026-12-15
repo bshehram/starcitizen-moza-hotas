@@ -453,8 +453,8 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js1_button7` | MHG left hat ↑ | `v_weapon_countermeasure_decoy_launch` → *Decoy - Launch Burst (tap), Set and Launch Burst (hold)* | Flares - lure **seeker-guided** (IR/cross-section) missiles. Burst them as a missile closes. |
-| `js1_button9` | MHG left hat ↓ | `v_weapon_countermeasure_noise_launch` → *Noise - Deploy (Tap)* | Chaff - a sensor-interference cloud that breaks **radar/scan locks**. |
+| `js1_button7` | MHG left hat ↑ | `v_weapon_countermeasure_decoy_launch` → *Decoy - Launch Burst (tap), Set and Launch Burst (hold)* | Flares - lure **seeker-guided** (IR/cross-section) missiles. Burst them as a missile closes. **Confirmed in a ship by the dashboard's recordings of 2026-12-08, 12-13 and 12-14** (3 presses `agreed`, the decoy count down by one after each, none `differed`; `reference/ISSUES.md` item 36). |
+| `js1_button9` | MHG left hat ↓ | `v_weapon_countermeasure_noise_launch` → *Noise - Deploy (Tap)* | Chaff - a sensor-interference cloud that breaks **radar/scan locks**. **Confirmed in a ship by the dashboard's recordings of 2026-12-13 and 12-14** (3 presses `agreed`, the noise count down by one after each, none `differed`; `reference/ISSUES.md` item 36). |
 | `js2_button56` | MTQ "WPN" hat ↑ | `v_shield_raise_level_forward` → *Shield raise level front* | Raise the **front** shield face. **Works in the Corsair** (the user, 2026-11-28), see the note below. |
 | `js2_button55` | MTQ "WPN" hat ↓ | `v_shield_raise_level_back` → *Shield raise level back* | Raise the **rear** face. |
 | `js2_button54` | MTQ "WPN" hat ← | `v_shield_raise_level_left` → *Shield raise level left* | Raise the **left** face. |
@@ -696,7 +696,9 @@ Open or waiting on the user (the item has the detail):
   worked 7 of 7 since the change, but 16 of 28 under the old tap too (item 34).
 - **Item 36:** the dashboard's recordings of 2026-12-09 and 12-10 confirm Set Power Off, the gear
   lever, headlights on, LAMP both ways, the VTOL switch (off in the Argo MOLE; in a kept ship, the
-  Golem Teach's Special, by the recording of 2026-12-12), boost and the mini-stick strafes. Open: *Flight / Systems Ready* is seen powering ships up, never spinning one
+  Golem Teach's Special, by the recording of 2026-12-12), boost and the mini-stick strafes; and, read
+  on 2026-12-15, decoy and noise on the MHG left hat (recordings of 2026-12-08 to 12-14, the last in
+  the M80 on Gilly's Flight School Combat Gauntlet). Open: *Flight / Systems Ready* is seen powering ships up, never spinning one
   down (a toggle counts only both ways), and one press of *Headlights Off* (2026-12-09, 12:52 PM,
   the Golem OX) left the lights on, unexplained.
 - **Item 37:** the force feedback service (`ffb/`, 2026-12-13): built with 33 effects and benched hands

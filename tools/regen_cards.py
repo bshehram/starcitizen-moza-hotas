@@ -815,6 +815,12 @@ STATUS = [
                                           "is not known, and the game's control hints for Salvage mode name none of them.")},
         {'In': 'reference/ISSUES.md item 33', 'Text': ("Trial, untried in a ship: whether the three tractor_beam bindings act on the "
                                      "Golem OX's vehicle tractor beam is not known.")}]},
+    {'Control': 'js1 7', 'Part': None, 'Status': 'flown', 'When': '2026-12-08', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': ("Decoy on the left hat up is confirmed in a ship by the dashboard's recordings of "
+                                     "2026-12-08, 2026-12-13 and 2026-12-14.")}]},
+    {'Control': 'js1 9', 'Part': None, 'Status': 'flown', 'When': '2026-12-13', 'Quote': [
+        {'In': 'reference/ISSUES.md item 36', 'Text': ("Noise on the left hat down is confirmed in a ship by the dashboard's recordings of "
+                                     "2026-12-13 and 2026-12-14.")}]},
     {'Control': 'js1 12', 'Part': 'mining', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
         {'In': '§4 Mining', 'Text': ('Slots 1 and 2 are confirmed in flight: the user used them on all three ARC-L4 runs '
                                     'of 2026-11-27 in the Golem (their report, 2026-11-28).')},

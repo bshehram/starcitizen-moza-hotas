@@ -9,8 +9,8 @@
    "items": [
     {"where": "Trigger", "controls": ["js1 1"]},
     {"where": "Trigger stage 2", "controls": ["js1 6"], "note": "Group 2 fires only once the guns are split into two groups in the weapons screen (CLAUDE.md section 4, Weapons)."},
-    {"where": "Left hat up", "controls": ["js1 7"]},
-    {"where": "Left hat down", "controls": ["js1 9"]},
+    {"where": "Left hat up", "controls": ["js1 7"], "status": "flown", "note": "Confirmed in a ship by the dashboard's recordings of 2026-12-08, 2026-12-13 and 2026-12-14: the decoy count dropped by one after each judged press, none failed (reference/ISSUES.md item 36)."},
+    {"where": "Left hat down", "controls": ["js1 9"], "status": "flown", "note": "Confirmed in a ship by the dashboard's recordings of 2026-12-13 and 2026-12-14: the noise count dropped by one after each judged press, none failed (reference/ISSUES.md item 36)."},
     {"where": "Left hat right / left", "controls": ["js1 8", "js1 10"]},
     {"where": "Left hat press", "controls": ["js1 11"]},
     {"where": "COM hat right", "controls": ["js2 58"], "status": "unverified", "note": "On the COM hat since 2026-11-23; not yet reported from a flight (reference/ISSUES.md item 20)."},
