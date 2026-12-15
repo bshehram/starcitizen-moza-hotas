@@ -225,13 +225,13 @@ class Shipped(Effects):
         self.assertEqual((limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT), (40.0, 25.0 * 2 / 3))
         # T828 shut it at 40 % (the 50 % record of 5:17 PM on Dec 14 no longer matches): until the
         # lead's `scale` passes at 40 % and its record is set.
-        self.assertEqual(shipped_units(), None)
+        # T828 shut it at 40 %; the lead's `scale` at 40 % passed at 6:32 PM on Dec 14 and opened it.
+        self.assertEqual(shipped_units(), {"stamp": "20261214-183200", "full_scale": 32767, "raw_ceiling": 13107})
 
     def test_T823_the_shipped_gate_refuses_with_no_dll_call(self):
-        # The gate as moza.py ships it (read from its source: setUp patches the attribute): None
-        # since T828 (as T823 shipped it at 50 % until 5:17 PM on Dec 14), so MozaBase sends nothing
-        # until the lead's `scale` has passed at the 40 % ceiling.
-        with mock.patch.object(moza, "UNITS_CONFIRMED", shipped_units()), \
+        # The gate shut (None, as T823 and T828 shipped it until each `scale` passed): MozaBase
+        # sends nothing. Since 6:32 PM on Dec 14 the shipped record opens it (the test above).
+        with mock.patch.object(moza, "UNITS_CONFIRMED", None), \
                 mock.patch.object(moza, "SPRING_CONFIRMED", spring_record()):
             b = self.opened()
             self.assert_refused(lambda: b.periodic(1, "sine", "y", 5, 25, 200),

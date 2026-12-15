@@ -7,8 +7,8 @@ What the hands-off bench measures on the AB6, and the units it sends in. Device 
 "soft" ceiling ("lets change "hard" ceiling percent to be 40% and the "soft" ceiling percent to be 30%
 across the board"). The spring's cap stays 16.67 % (raw 5,461), on their word that the spring should
 stay constant (the base's own Spring is MOZA Cockpit's, never written; `limits.py` has their words).
-`moza.UNITS_CONFIRMED` is `None`: the service sends nothing until `scale` has passed at 40 % ("Running
-it" below) and the lead has set its record. The bench's hands-off sizes stay (the lead's rulings A and
+`moza.UNITS_CONFIRMED` is the record of the `scale` run at 40 %, Dec 14, 6:32 PM
+(`bench-20261214-183200.json`: passed, found 32767, E y 33,071 x 28,299, periods 101.5 / 100.7 ms) [seen]. The bench's hands-off sizes stay (the lead's rulings A and
 A2, about 5:50 PM): the 7.5 % cap, `scale`'s absolute limits, the raws, `grip`'s 25 %; the `effects`
 step keeps master 15, so it sends every size at 4.5 (7.0 before), and its own governor cap goes to
 5.0 (the K5 row of "The steps"). The 50 % state below is history.**

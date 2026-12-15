@@ -15,13 +15,14 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 
 ## Where it stands (2026-12-14, about 12:20 AM, `main` at `77ee01e`; the ceilings of 4:25 PM, T823, and 5:45 PM, T828)
 
-- **The ceiling is 40 % and every effect 30 % since about 5:45 PM on Dec 14 (task T828); `scale` has
-  not run at 40 % yet, so the service sends nothing until it passes and the lead sets its record.**
+- **The ceiling is 40 % and every effect 30 % since about 5:45 PM on Dec 14 (task T828); `scale`
+  passed at 40 % at 6:32 PM (`ffb/data/bench/bench-20261214-183200.json`: `found` 32767, E y 33,071
+  x 28,299, periods 101.5 / 100.7 ms) `[seen]`, and its record is `moza.UNITS_CONFIRMED`.**
   The user's words `[told, through the lead]`: "lets change "hard" ceiling percent to be 40% and the
   "soft" ceiling percent to be 30% across the board": `limits.HARD_CAP_PCT` 40.0 with
   `moza.RAW_CEILING` 13,107 (40 % of 32767 is 13,106.8); `effects.SIZE_PCT` 30.0 (raw 9,830), one size
-  for all, and the flight reader's copy (`flight.SIZE_PCT`); `moza.UNITS_CONFIRMED` `None` (the 50 %
-  record no longer matches). **The spring stays:** "i think the spring main setting should stay
+  for all, and the flight reader's copy (`flight.SIZE_PCT`); `moza.UNITS_CONFIRMED` the 40 % record
+  (the 50 % record of 5:17 PM no longer matched). **The spring stays:** "i think the spring main setting should stay
   constant i enjoy the auto centering feel when i let go of the stick and i also like the resistance
   and desire of the stick to want to spring back to center ... i dont mind that resistance and desire
   for stick to be centered to be strong". That centering is the base's own Spring (MOZA Cockpit's
@@ -306,9 +307,9 @@ personal is written in any of them.
 
 ## What is open (2026-12-14, about 12:20 AM; the ceiling's item, 5:45 PM)
 
-**Next: the lead's `bench --step scale` at the 40 % ceiling (T828), then its record as
-`moza.UNITS_CONFIRMED`.** Until then the service sends nothing. (It passed at 50 % at 5:17 PM on
-Dec 14.) Not flown at 40 %; a flight at 50 % is likely but not read (*Where it stands*).
+**Next: the user's first flight at 40 % / 30 %,** read with `python ffb/scffb.py flight`. `scale`
+passed at 40 % at 6:32 PM on Dec 14, and its record is `moza.UNITS_CONFIRMED` (it passed at 50 % at
+5:17 PM the same day). Not flown at 40 %; a flight at 50 % is likely but not read (*Where it stands*).
 
 1. **Not flown at today's sizes (30 %, since Dec 14, T828) or after tuning;** flown once at 70 % with
    every effect (Dec 14). Rounds 2 and 3 of plan §13.9 are
