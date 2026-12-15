@@ -9,7 +9,17 @@ across the board"). The spring's cap stays 16.67 % (raw 5,461), on their word th
 stay constant (the base's own Spring is MOZA Cockpit's, never written; `limits.py` has their words).
 `moza.UNITS_CONFIRMED` is the record of the `scale` run at 40 %, Dec 14, 6:32 PM
 (`bench-20261214-183200.json`: passed, found 32767, E y 33,071 x 28,299, periods 101.5 / 100.7 ms) [seen].
-**The bench is closed since 7:14 PM on Dec 14:** after the user raised Adaptive Centering to 40 / 20
+**`scale` at Adaptive Centering 60 / 30 (Dec 15, 7:26 AM, the lead, on the user's OK) passed under
+ruling T836 as built (41ab4fe):** `bench-20261215-072655.json`, found 32767, `E_fast` y 27,999 x
+27,552, 40 Hz `E` y 35,591 x 21,455 (x noted), periods 100.5 / 101.0 ms, the base equal to the tracked
+preset before the run (`cockpit_preset.py check --base`, 0 differences) [seen]. The fast line falls
+with each centering step (about 31,000 at 20 / 10, 29,500 at 40 / 20, 27,800 at 60 / 30), most at the
+top on x: x's cap square read torque 0.4209, about 1.19 times its 20 / 10 reading [seen]. Review T844
+of T839 found two holes in R44 as ruled (a base too strong under the cap whose cap reads right; an
+unreadable `E_fast` passing as "not known"), so this pass is held as provisional until Architect
+T846 rules [seen, the review's probes on fakes]. `UNITS_CONFIRMED` stays the 6:32 PM record and the
+service is not held meanwhile (its gate reads only full scale and raw ceiling) [seen].
+**From 7:14 PM on Dec 14 the bench was closed:** after the user raised Adaptive Centering to 40 / 20
 (Cockpit, about 7:12 PM; `cockpit/CLAUDE.md`), `scale` failed hands off at 7:13 PM
 (`bench-20261214-191335.json`: "E 25226 on x, under 26000"; E y 30,899 x 25,226, share at the cap
 0.440 / 0.449, the stick first moving at 8.0 / 12.0 % against 5.44 / 8.0 % at 20 / 10, returns ~20 ms
