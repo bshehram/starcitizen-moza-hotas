@@ -1,0 +1,1172 @@
+{
+ "_about": "T863 (SC Guide K4, ship_specs): invented vehicle classes and parts, no real ship or maker.",
+ "labels": {
+  "vehicle_NameEXMP_Sample": "Example Sample",
+  "vehicle_NameEXMP_Rover": "Example Rover",
+  "vehicle_NameEXMP_Walker": "Example Walker",
+  "item_NameFC_EXMP_Sample": "Sample Flight Controller",
+  "item_NameFC_EXMP_TemplateOnly": "Template Flight Controller",
+  "item_NameSCTL_EXMP": "Sample Shield Controller",
+  "item_NamePOWR_EXMP_S01_Sample": "Sample Power One",
+  "item_NameWPN_EXMP_S1_Sample": "Sample Repeater",
+  "item_NameFC_EXMP_Blade": "Sample Speed Blade",
+  "item_NameFC_EXMP_Spare": "Spare Flight Controller",
+  "item_NamePaint_Sample_Blue": "Sample Blue Livery",
+  "item_NamePaint_Sample_Red": "Sample Red Livery",
+  "item_NamePaint_Plain": "Plain Livery"
+ },
+ "records": [
+  {
+   "name": "EntityClassDefinition.EXMP_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/spaceships/exmp_sample.xml",
+   "guid": "00000000-0000-0000-0000-000000005501",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "NOITEM_Vehicle",
+       "SubType": "Vehicle_Spaceship",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "VehicleComponentParams",
+      "vehicleName": "@vehicle_NameEXMP_Sample",
+      "crewSize": 1
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 1234.0
+     },
+     {
+      "_type": "SEntityComponentDefaultLoadoutParams",
+      "loadout": {
+       "_type": "SItemPortLoadoutManualParams",
+       "entries": [
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_paint",
+         "entityClassName": "Paint_Sample_Blue",
+         "entityClassReference": null,
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_controller_flight",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.FC_EXMP_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_fuel_tank",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.HTNK_EXMP_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_quantum_tank",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.QTNK_EXMP_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_fuel_intake",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.INTK_EXMP_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_fuel_intake_2",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.INTK_EXMP_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_controller_shield",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.SCTL_EXMP_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_armor",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.ARMR_EXMP_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_main_left",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.THR_EXMP_Main",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_main_right",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.THR_EXMP_Main",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_retro",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.THR_EXMP_Retro",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_powerplant",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.POWR_EXMP_S01_Sample",
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_weapon",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.Mount_EXMP_S1",
+         "loadout": {
+          "_type": "SItemPortLoadoutManualParams",
+          "entries": [
+           {
+            "_type": "SItemPortLoadoutEntryParams",
+            "itemPortName": "hardpoint_class_2",
+            "entityClassName": "",
+            "entityClassReference": "EntityClassDefinition.WPN_EXMP_S1_Sample",
+            "loadout": null
+           }
+          ]
+         }
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_empty",
+         "entityClassName": "",
+         "entityClassReference": null,
+         "loadout": null
+        },
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_missing",
+         "entityClassName": "EXMP_Nothing_Here",
+         "entityClassReference": null,
+         "loadout": null
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EXMP_Sample_PU_AI",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/spaceships/exmp_sample_pu_ai.xml",
+   "guid": "00000000-0000-0000-0000-000000005502",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "NOITEM_Vehicle",
+       "SubType": "Vehicle_Spaceship",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "VehicleComponentParams",
+      "vehicleName": "@vehicle_NameEXMP_Sample",
+      "crewSize": 1
+     },
+     {
+      "_type": "SEntityComponentDefaultLoadoutParams",
+      "loadout": {
+       "_type": "SItemPortLoadoutManualParams",
+       "entries": [
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_controller_flight",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.FC_EXMP_Sample",
+         "loadout": null
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EXMP_Sample_Template",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/spaceships/exmp_sample_template.xml",
+   "guid": "00000000-0000-0000-0000-000000005503",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "NOITEM_Vehicle",
+       "SubType": "Vehicle_Spaceship",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "VehicleComponentParams",
+      "vehicleName": "@vehicle_NameEXMP_Sample",
+      "crewSize": 1
+     },
+     {
+      "_type": "SEntityComponentDefaultLoadoutParams",
+      "loadout": {
+       "_type": "SItemPortLoadoutManualParams",
+       "entries": [
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_controller_flight",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.FC_EXMP_TemplateOnly",
+         "loadout": null
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EXMP_Nameless",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/spaceships/exmp_nameless.xml",
+   "guid": "00000000-0000-0000-0000-000000005504",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "NOITEM_Vehicle",
+       "SubType": "Vehicle_Spaceship",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "VehicleComponentParams",
+      "vehicleName": "@vehicle_NameEXMP_Nameless",
+      "crewSize": 1
+     },
+     {
+      "_type": "SEntityComponentDefaultLoadoutParams",
+      "loadout": {
+       "_type": "SItemPortLoadoutManualParams",
+       "entries": [
+        {
+         "_type": "SItemPortLoadoutEntryParams",
+         "itemPortName": "hardpoint_main",
+         "entityClassName": "",
+         "entityClassReference": "EntityClassDefinition.THR_EXMP_NamelessOnly",
+         "loadout": null
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EXMP_Rover",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/groundvehicles/exmp_rover.xml",
+   "guid": "00000000-0000-0000-0000-000000005505",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "NOITEM_Vehicle",
+       "SubType": "Vehicle_GroundVehicle",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "VehicleComponentParams",
+      "vehicleName": "@vehicle_NameEXMP_Rover",
+      "crewSize": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EXMP_Walker",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/actor/exmp_walker.xml",
+   "guid": "00000000-0000-0000-0000-000000005506",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "NOITEM_Vehicle",
+       "SubType": "Vehicle_PowerSuit",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     }
+    ],
+    "StaticEntityClassData": [
+     {
+      "_type": "VehicleDisplayParams",
+      "displayParams": {
+       "name": "@vehicle_NameEXMP_Walker"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.SalvageableDebris_EXMP",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/salvagable/salvageabledebris_exmp.xml",
+   "guid": "00000000-0000-0000-0000-000000005507",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "NOITEM_Vehicle",
+       "SubType": "Vehicle_Spaceship",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "VehicleComponentParams",
+      "vehicleName": "@vehicle_NameEXMP_Sample",
+      "crewSize": 1
+     },
+     {
+      "_type": "SHealthComponentParams",
+      "Health": 500.0
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.FC_EXMP_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/fc_exmp_sample.xml",
+   "guid": "00000000-0000-0000-0000-000000005508",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FlightController",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameFC_EXMP_Sample"
+       }
+      }
+     },
+     {
+      "_type": "IFCSParams",
+      "scmSpeed": 150.0,
+      "boostSpeedForward": 210.0,
+      "boostSpeedBackward": 160.0,
+      "maxSpeed": 900.0,
+      "maxAngularVelocity": {
+       "_type": "Vec3",
+       "x": 40.0,
+       "y": 120.0,
+       "z": 40.5
+      },
+      "afterburner": {
+       "_type": "IFCSAfterburnerParams",
+       "capacitorMax": 20.0,
+       "capacitorRegenPerSec": 0.75
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.FC_EXMP_TemplateOnly",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/fc_exmp_templateonly.xml",
+   "guid": "00000000-0000-0000-0000-000000005509",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FlightController",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameFC_EXMP_TemplateOnly"
+       }
+      }
+     },
+     {
+      "_type": "IFCSParams",
+      "scmSpeed": 1.0,
+      "boostSpeedForward": 1.0,
+      "boostSpeedBackward": 1.0,
+      "maxSpeed": 1.0,
+      "maxAngularVelocity": {
+       "_type": "Vec3",
+       "x": 40.0,
+       "y": 120.0,
+       "z": 40.5
+      },
+      "afterburner": {
+       "_type": "IFCSAfterburnerParams",
+       "capacitorMax": 20.0,
+       "capacitorRegenPerSec": 0.75
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.HTNK_EXMP_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/htnk_exmp_sample.xml",
+   "guid": "00000000-0000-0000-0000-00000000550a",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FuelTank",
+       "SubType": "Fuel",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "ResourceContainer",
+      "capacity": {
+       "_type": "SStandardCargoUnit",
+       "standardCargoUnits": 4.3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.QTNK_EXMP_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/qtnk_exmp_sample.xml",
+   "guid": "00000000-0000-0000-0000-00000000550b",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "QuantumFuelTank",
+       "SubType": "QuantumFuel",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "ResourceContainer",
+      "capacity": {
+       "_type": "SStandardCargoUnit",
+       "standardCargoUnits": 1.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.INTK_EXMP_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/intk_exmp_sample.xml",
+   "guid": "00000000-0000-0000-0000-00000000550c",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FuelIntake",
+       "SubType": "Fuel",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "SCItemFuelIntakeParams",
+      "fuelPushRate": 7.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.SCTL_EXMP_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/sctl_exmp_sample.xml",
+   "guid": "00000000-0000-0000-0000-00000000550d",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "ShieldController",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameSCTL_EXMP"
+       }
+      }
+     },
+     {
+      "_type": "SCItemShieldEmitterParams",
+      "FaceType": "Bubble",
+      "MaxReallocation": 1.0,
+      "ReconfigurationCooldown": 2.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.ARMR_EXMP_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/armr_exmp_sample.xml",
+   "guid": "00000000-0000-0000-0000-00000000550e",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Armor",
+       "SubType": "Medium",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "SCItemVehicleArmorParams",
+      "signalInfrared": 1.1,
+      "signalElectromagnetic": 1.2,
+      "signalCrossSection": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.THR_EXMP_Main",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/thr_exmp_main.xml",
+   "guid": "00000000-0000-0000-0000-00000000550f",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "MainThruster",
+       "SubType": "FixedThruster",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "SCItemThrusterParams",
+      "thrusterType": "Main",
+      "thrustCapacity": 1000000.0
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.THR_EXMP_Retro",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/thr_exmp_retro.xml",
+   "guid": "00000000-0000-0000-0000-000000005510",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "ManneuverThruster",
+       "SubType": "Retro",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "SCItemThrusterParams",
+      "thrusterType": "Retro",
+      "thrustCapacity": 250000.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.THR_EXMP_NamelessOnly",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/thr_exmp_namelessonly.xml",
+   "guid": "00000000-0000-0000-0000-000000005511",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "MainThruster",
+       "SubType": "FixedThruster",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "SCItemThrusterParams",
+      "thrusterType": "Main",
+      "thrustCapacity": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.POWR_EXMP_S01_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/powr_exmp_s01_sample.xml",
+   "guid": "00000000-0000-0000-0000-000000005512",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "PowerPlant",
+       "SubType": "Power",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NamePOWR_EXMP_S01_Sample"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Mount_EXMP_S1",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/mount_exmp_s1.xml",
+   "guid": "00000000-0000-0000-0000-000000005513",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Turret",
+       "SubType": "GunTurret",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.WPN_EXMP_S1_Sample",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/wpn_exmp_s1_sample.xml",
+   "guid": "00000000-0000-0000-0000-000000005514",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponGun",
+       "SubType": "Gun",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameWPN_EXMP_S1_Sample"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.FC_EXMP_Sample_Blade_SPD",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/fc_exmp_sample_blade_spd.xml",
+   "guid": "00000000-0000-0000-0000-000000005515",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FlightController",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameFC_EXMP_Blade"
+       }
+      }
+     },
+     {
+      "_type": "IFCSParams",
+      "scmSpeed": 155.0,
+      "boostSpeedForward": 215.0,
+      "boostSpeedBackward": 165.0,
+      "maxSpeed": 905.0,
+      "maxAngularVelocity": {
+       "_type": "Vec3",
+       "x": 40.0,
+       "y": 120.0,
+       "z": 40.5
+      },
+      "afterburner": {
+       "_type": "IFCSAfterburnerParams",
+       "capacitorMax": 20.0,
+       "capacitorRegenPerSec": 0.75
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.FC_EXMP_Spare",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/fc_exmp_spare.xml",
+   "guid": "00000000-0000-0000-0000-000000005516",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FlightController",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NameFC_EXMP_Spare"
+       }
+      }
+     },
+     {
+      "_type": "IFCSParams",
+      "scmSpeed": 1.0,
+      "boostSpeedForward": 1.0,
+      "boostSpeedBackward": 1.0,
+      "maxSpeed": 1.0,
+      "maxAngularVelocity": {
+       "_type": "Vec3",
+       "x": 40.0,
+       "y": 120.0,
+       "z": 40.5
+      },
+      "afterburner": {
+       "_type": "IFCSAfterburnerParams",
+       "capacitorMax": 20.0,
+       "capacitorRegenPerSec": 0.75
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.THR_EXMP_Spare",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/thr_exmp_spare.xml",
+   "guid": "00000000-0000-0000-0000-000000005517",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "ManneuverThruster",
+       "SubType": "FixedThruster",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "SCItemThrusterParams",
+      "thrusterType": "Maneuver",
+      "thrustCapacity": 5.0
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.HTNK_EXMP_Location",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/locations/htnk_exmp_location.xml",
+   "guid": "00000000-0000-0000-0000-000000005518",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "FuelTank",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     },
+     {
+      "_type": "ItemResourceContainerPlaceholderParams"
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Paint_Sample_Blue",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/paint_sample_blue.xml",
+   "guid": "00000000-0000-0000-0000-000000005519",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Paints",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "paint_sample",
+       "RequiredTags": "paint_sample",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NamePaint_Sample_Blue"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Paint_Sample_Red",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/paint_sample_red.xml",
+   "guid": "00000000-0000-0000-0000-00000000551a",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Paints",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "paint_sample",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NamePaint_Sample_Red"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Paint_Plain",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/paint_plain.xml",
+   "guid": "00000000-0000-0000-0000-00000000551b",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Paints",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_NamePaint_Plain"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Paint_Sample_Template",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/paint_sample_template.xml",
+   "guid": "00000000-0000-0000-0000-00000000551c",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Paints",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Paint_Unnamed",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/entities/scitem/ships/paint_unnamed.xml",
+   "guid": "00000000-0000-0000-0000-00000000551d",
+   "data": {
+    "_type": "EntityClassDefinition",
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Paints",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.EXMP",
+       "Tags": "",
+       "RequiredTags": "paint_sample",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@LOC_PLACEHOLDER"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

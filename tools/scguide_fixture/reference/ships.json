@@ -1,0 +1,23 @@
+{
+ "_meta": {
+  "_about": "T863: invented rows in the shape of dashboard/reference/ships.json, keys only matter"
+ },
+ "ships": {
+  "EXMP_Sample": {
+   "name": "Example Sample",
+   "kind": "ship"
+  },
+  "EXMP_Sample_PU_AI": {
+   "name": "Example Sample",
+   "kind": "ship"
+  },
+  "EXMP_Sample_Template": {
+   "name": "Example Sample",
+   "kind": "ship"
+  },
+  "EXMP_Rover": {
+   "name": "Example Rover",
+   "kind": "ship"
+  }
+ }
+}
