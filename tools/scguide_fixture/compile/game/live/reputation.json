@@ -1,0 +1,86 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "reputation"
+ },
+ "records": {
+  "guild_standing": {
+   "id": "guild_standing",
+   "guid": "00000000-0000-0000-0000-000018529987",
+   "kind": "ladder",
+   "name": "Guild Standing",
+   "links": {
+    "org": [
+     "org:test_guild"
+    ]
+   },
+   "src": {
+    "record": "Fixture.guild_standing",
+    "file": "fixture/guild_standing.xml"
+   }
+  },
+  "test_guild": {
+   "id": "test_guild",
+   "guid": "00000000-0000-0000-0000-002124340128",
+   "kind": "org",
+   "name": "Test Guild",
+   "links": {
+    "ally": [
+     "org:other_guild"
+    ]
+   },
+   "src": {
+    "record": "Fixture.test_guild",
+    "file": "fixture/test_guild.xml"
+   }
+  },
+  "other_guild": {
+   "id": "other_guild",
+   "guid": "00000000-0000-0000-0000-000502565381",
+   "kind": "org",
+   "name": "Other Guild",
+   "links": {
+    "ally": [
+     "org:test_guild"
+    ]
+   },
+   "src": {
+    "record": "Fixture.other_guild",
+    "file": "fixture/other_guild.xml"
+   }
+  },
+  "other_standing": {
+   "id": "other_standing",
+   "guid": "00000000-0000-0000-0000-000630061621",
+   "kind": "ladder",
+   "name": "Guild Standing",
+   "links": {
+    "org": [
+     "org:other_guild"
+    ]
+   },
+   "src": {
+    "record": "Fixture.other_standing",
+    "file": "fixture/other_standing.xml"
+   }
+  }
+ },
+ "loose_ranks": {
+  "applicant_rank": {
+   "id": "applicant_rank",
+   "guid": "00000000-0000-0000-0000-00000000aaaa",
+   "name": "Applicant",
+   "min": 750,
+   "src": {
+    "record": "Fixture.applicant_rank",
+    "file": "fixture/applicant_rank.xml"
+   }
+  }
+ }
+}

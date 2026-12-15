@@ -1,0 +1,17 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "source": "UEX",
+  "day": "2026-12-01",
+  "kind": "ore",
+  "by": "name"
+ },
+ "values": {
+  "Glimmer": {
+   "sell": 1234
+  },
+  "Nothing Like It": {
+   "sell": 1
+  }
+ }
+}

@@ -1,0 +1,32 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15"
+ },
+ "contracts": {
+  "Guild_Job_01": {
+   "title": "Guild Job",
+   "giver": "Shady Giver",
+   "kind": "delivery",
+   "setting": "space",
+   "src": "game"
+  },
+  "Test_Main": {
+   "title": "Clear the pests",
+   "giver": "The Test Guild",
+   "kind": "combat",
+   "src": "game"
+  },
+  "Test_Broker": {
+   "title": "Broker job",
+   "giver": "The Test Guild",
+   "kind": "delivery",
+   "src": "game"
+  }
+ }
+}

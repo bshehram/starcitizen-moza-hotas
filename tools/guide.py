@@ -10,6 +10,13 @@ Usage (from the project root):
     python tools/guide.py status [--channel live|ptu] [--p4k PATH]
         the installed build, each table's build, date and whether its code moved since, the store's
         `updated`, and what is stale; reads build_manifest.id and the tables' heads, never the archive
+    python tools/guide.py build [--channel live|ptu] [--ref DIR] [--plan-out PATH | --no-plan]
+        compile the game tables, the reused tables, the ref layers and the store into the app data,
+        guide/data/app/<channel>/, then run `check` (stage C1; tools/scguide/compile.py has the rules).
+        Light: JSON only, no archive, may run while the game runs. Exit 0 done, 1 the store has a fault
+        or the check found a problem, 2 a link to no record or another fault of the tables, 4 the lock
+    python tools/guide.py check [same options]
+        change nothing: exit 0 when the app data is current against its inputs, 1 with a line per problem
 
 Options for the tests: --data DIR (instead of guide/data), --fixture DIR (invented records instead of the
 game: every DIR/game/*.json merged into one FixtureSource, one file per stage, and DIR/reference/ in place
@@ -42,6 +49,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from scguide.kb import common  # noqa: E402
+from scguide import compile as gcompile  # noqa: E402
 import gameplan_catalog as gc   # noqa: E402
 
 KB_DIR = HERE / 'scguide' / 'kb'
@@ -304,11 +312,14 @@ def parse_args(argv=None):
     b.add_argument('--lock-wait', type=float, default=common.LOCK_WAIT, help=argparse.SUPPRESS)
     s = sub.add_parser('status', help='the installed build, the tables, the store, what is stale')
     common_opts(s)
+    gcompile.add_parsers(sub, common_opts)          # build, check (stage C1)
     return ap.parse_args(argv)
 
 
 def main(argv=None, names=None, extractors=None):
     args = parse_args(argv)
+    if args.cmd in ('build', 'check'):
+        return gcompile.run(args)
     if args.cmd == 'kb':
         args.injected = extractors is not None
         return cmd_kb_build(args, names=names, extractors=extractors)

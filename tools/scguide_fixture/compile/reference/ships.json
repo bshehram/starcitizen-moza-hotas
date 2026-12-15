@@ -1,0 +1,30 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15"
+ },
+ "ships": {
+  "EXMP_Hauler": {
+   "name": "Example Hauler",
+   "kind": "ship",
+   "maker": "Example Works",
+   "career": "Transport",
+   "crew": 2,
+   "cargo_scu": 32,
+   "src": "game"
+  },
+  "EXMP_Digger": {
+   "name": "Example Digger",
+   "kind": "ship",
+   "maker": "Example Works",
+   "career": "Industrial",
+   "crew": 1,
+   "src": "game"
+  }
+ }
+}

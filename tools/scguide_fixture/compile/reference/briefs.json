@@ -1,0 +1,26 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15"
+ },
+ "contracts": {
+  "Guild_Job_01": {
+   "family": "shady-giver/haul/space/lawful"
+  },
+  "Test_Main": {
+   "family": "no-such/family/-/-"
+  }
+ },
+ "families": {
+  "shady-giver/haul/space/lawful": {
+   "kind": "delivery",
+   "giver": "Shady Giver",
+   "contracts": 1
+  }
+ }
+}

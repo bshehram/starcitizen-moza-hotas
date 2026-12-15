@@ -1,0 +1,47 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "ship_components"
+ },
+ "records": {
+  "powr_exmp_s01_spark": {
+   "id": "powr_exmp_s01_spark",
+   "guid": "00000000-0000-0000-0000-002043947880",
+   "kind": "ship_item",
+   "name": "Spark Power Plant",
+   "class": "Power plant",
+   "size": 1,
+   "grade": "B",
+   "maker": "exmp",
+   "stats": {
+    "power_out": 12,
+    "health": 650
+   },
+   "links": {
+    "maker": [
+     "maker:exmp"
+    ]
+   },
+   "src": {
+    "record": "Fixture.powr_exmp_s01_spark",
+    "file": "fixture/powr_exmp_s01_spark.xml"
+   }
+  },
+  "exmp": {
+   "id": "exmp",
+   "guid": "00000000-0000-0000-0000-004144530707",
+   "kind": "maker",
+   "name": "Example Works",
+   "src": {
+    "record": "Fixture.exmp",
+    "file": "fixture/exmp.xml"
+   }
+  }
+ }
+}

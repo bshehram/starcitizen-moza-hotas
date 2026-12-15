@@ -1,0 +1,29 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "mission_extras"
+ },
+ "records": {
+  "shady_giver": {
+   "id": "shady_giver",
+   "guid": "00000000-0000-0000-0000-003458686242",
+   "kind": "giver",
+   "name": "Shady Giver",
+   "links": {
+    "rank": [
+     "rank:applicant_rank"
+    ]
+   },
+   "src": {
+    "record": "Fixture.shady_giver",
+    "file": "fixture/shady_giver.xml"
+   }
+  }
+ }
+}

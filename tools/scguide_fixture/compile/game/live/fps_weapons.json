@@ -1,0 +1,36 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "fps_weapons"
+ },
+ "records": {
+  "exmp_rifle_01": {
+   "id": "exmp_rifle_01",
+   "guid": "00000000-0000-0000-0000-001773713760",
+   "kind": "gear",
+   "name": "Example Rifle",
+   "class": "Rifle",
+   "size": 2,
+   "maker": "exmp",
+   "desc": "<img src=x onerror=alert(1)> and <script>alert(2)</script>",
+   "links": {
+    "maker": [
+     "maker:exmp"
+    ],
+    "made_by": [
+     "bp:bp_craft_exmp_rifle_01"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_rifle_01",
+    "file": "fixture/exmp_rifle_01.xml"
+   }
+  }
+ }
+}

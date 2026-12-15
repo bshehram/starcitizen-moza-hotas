@@ -1,0 +1,43 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15"
+ },
+ "resources": {
+  "00000000-aaaa-0000-0000-000000000001": {
+   "name": "Ferrite (Ore)",
+   "record": "Ferrite_Ore",
+   "src": "game"
+  },
+  "00000000-aaaa-0000-0000-000000000002": {
+   "name": "Glimmer",
+   "record": "Glimmer",
+   "src": "game"
+  },
+  "00000000-aaaa-0000-0000-000000000003": {
+   "name": "Dustweed",
+   "record": "Dustweed",
+   "src": "game"
+  },
+  "00000000-aaaa-0000-0000-000000000004": {
+   "name": "Testium (Ore)",
+   "record": "Ore_Testium",
+   "src": "game"
+  },
+  "00000000-aaaa-0000-0000-000000000005": {
+   "name": "Gemstone",
+   "record": "Gemstone",
+   "src": "game"
+  },
+  "00000000-aaaa-0000-0000-000000000006": {
+   "name": "Plainium",
+   "record": "Plainium",
+   "src": "game"
+  }
+ }
+}

@@ -1,0 +1,36 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "ship_specs"
+ },
+ "records": {
+  "exmp_hauler": {
+   "id": "exmp_hauler",
+   "guid": "00000000-0000-0000-0000-002149785109",
+   "kind": "ship",
+   "name": "Example Hauler",
+   "flight": {
+    "scm": 200,
+    "max": 1000
+   },
+   "links": {
+    "loadout": [
+     "ship_item:powr_exmp_s01_spark"
+    ],
+    "maker": [
+     "maker:exmp"
+    ]
+   },
+   "src": {
+    "record": "Fixture.exmp_hauler",
+    "file": "fixture/exmp_hauler.xml"
+   }
+  }
+ }
+}

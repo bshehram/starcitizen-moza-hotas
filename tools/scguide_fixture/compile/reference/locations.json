@@ -1,0 +1,59 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15"
+ },
+ "locations": {
+  "Home Port": {
+   "name": "Home Port",
+   "short": "Home Port",
+   "kind": "station",
+   "body": "Exmo",
+   "system": "Exsys",
+   "place": "home-port",
+   "src": "game"
+  },
+  "HomePort_Code": {
+   "name": "Home Port",
+   "kind": "station",
+   "body": "Exmo",
+   "system": "Exsys",
+   "place": "home-port",
+   "src": "game"
+  },
+  "Far Station": {
+   "name": "Far Station",
+   "kind": "station",
+   "body": "Exmo",
+   "system": "Exsys",
+   "place": "far-station",
+   "src": "game"
+  },
+  "Field One": {
+   "name": "Field One",
+   "kind": "field",
+   "body": "Nowhere Moon",
+   "system": "Exsys",
+   "place": "field-one",
+   "src": "game"
+  },
+  "Exmo": {
+   "name": "Exmo",
+   "kind": "planet",
+   "system": "Exsys",
+   "place": "exmo",
+   "src": "game"
+  },
+  "Exsys": {
+   "name": "Exsys",
+   "kind": "system",
+   "place": "exsys",
+   "src": "game"
+  }
+ }
+}

@@ -1,0 +1,81 @@
+{
+ "_about": "Stage C1 (tools/test_guide_compile.py): invented tables in the shapes the compile reads. No real item, place, contract or player: keep it that way, the repo is public.",
+ "_meta": {
+  "build": {
+   "version": "0.0.1.1",
+   "change": "1",
+   "branch": "fixture"
+  },
+  "generated": "2026-12-15",
+  "table": "blueprints"
+ },
+ "blueprints": {
+  "BP_CRAFT_EXMP_Rifle_01": {
+   "id": "exmp_rifle_01",
+   "class": "player",
+   "category": "FPSWeapons",
+   "source": "contract",
+   "item": {
+    "name": "Example Rifle",
+    "type": "WeaponPersonal",
+    "manufacturer": {
+     "code": "EXMP",
+     "name": "Example Works"
+    }
+   },
+   "tiers": [
+    {
+     "craft_s": 60,
+     "slots": [
+      {
+       "slot": "FRAME",
+       "options": [
+        {
+         "kind": "resource",
+         "resource": "Glimmer",
+         "ore": "Glimmer",
+         "amount": 0.1
+        },
+        {
+         "kind": "resource",
+         "resource": "Dustweed",
+         "ore": null,
+         "amount": 0.2
+        },
+        {
+         "kind": "resource",
+         "resource": "Unknownium",
+         "ore": null,
+         "amount": 0.3
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "pools": [
+    {
+     "pool": "Pool_Guild"
+    }
+   ],
+   "src": "game"
+  }
+ },
+ "pools": {
+  "Pool_Guild": {
+   "blueprints": [
+    {
+     "blueprint": "BP_CRAFT_EXMP_Rifle_01"
+    }
+   ],
+   "awards": [
+    {
+     "kind": "contract",
+     "contract": "Guild_Job_01",
+     "giver": "Shady Giver"
+    }
+   ],
+   "src": "game"
+  }
+ }
+}
