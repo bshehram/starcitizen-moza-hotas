@@ -270,6 +270,8 @@ class FixRoundT899(unittest.TestCase):
         self.assertEqual(D.source_block({'src': 'ref'}, 'arc-l1'), {'b': 'source', 'record': 'arc-l1', 'mark': 'ref'})
         self.assertEqual(D.source_block({'src': {'record': 'R.x', 'file': 'f'}}, 'raw'),
                          {'b': 'source', 'record': 'R.x', 'mark': 'game'})
+        self.assertEqual(D.source_block({'ship_specs': {'src': {'record': 'EntityClassDefinition.ZZ_Suit'}}}, 'raw'),
+                         {'b': 'source', 'record': 'EntityClassDefinition.ZZ_Suit', 'mark': 'game'})
         self.assertEqual(D.source_block({}, 'raw'), {'b': 'source', 'record': 'raw'})
 
     def test_f7_tree_size_from_the_linked_record_and_type_column(self):
