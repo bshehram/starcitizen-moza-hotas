@@ -51,7 +51,8 @@ def ladder(axis, end=0.01, late=0.0, pp=0.0):
             for s in bench.SCALE_SHARES]
 
 
-PASSED = {"passed": True, "info": dict(base.DEFAULT_INFO), "full_scale": 32767,
+# "found" as a real passed step has it: since ruling T846 D6 `gate_word` opens on no other
+PASSED = {"passed": True, "found": "32767", "info": dict(base.DEFAULT_INFO), "full_scale": 32767,
           "raw_ceiling": moza.RAW_CEILING, "rest": {"torque_mean": {"x": 0.0, "y": 0.0}},
           "values": ladder("y") + ladder("x")}
 
@@ -227,6 +228,21 @@ class Gate(Tmp):
         self.assert_nothing_sent()
         self.assertIn("settings differ", self.result()["stopped"])
 
+    def test_T846_R6_a_passed_step_that_found_no_unit_is_refused(self):
+        # ruling T846 D6 (2.2 B.4): a passed record with `found` "not known", or none, opens nothing
+        for i, rec in enumerate((dict(PASSED, found="not known"),
+                                 {k: v for k, v in PASSED.items() if k != "found"})):
+            self.assertEqual(bench.gate_word(rec, None), "the newest scale step did not find the unit")
+            self.record("bench-n%d.json" % i, rec)
+            b = self.bench()
+            self.assertEqual(b.run(("push",)), bench.EXIT_GATE)
+            self.assert_nothing_sent()
+            self.assertIn("did not find the unit", self.result()["stopped"])
+        for found in ("32767", "weaker"):
+            self.assertIsNone(bench.gate_word(dict(PASSED, found=found), None))
+        self.assertEqual(bench.gate_word(dict(PASSED, passed=False, found="not known"), None),
+                         "the newest scale step did not pass")      # the passed check stays first
+
     def test_a_real_result_does_not_open_a_fake_run_and_the_newest_counts(self):
         self.record("bench-real.json", PASSED, fake=False)
         b = self.bench()
@@ -355,11 +371,13 @@ class ScaleStops(Tmp):
                 self.assertTrue(0.9 * p["asked_ms"] <= p["period_ms"] <= 1.1 * p["asked_ms"], p)
 
     def test_P12_more_torque_per_raw_unit_than_the_scale_fails(self):
-        # ruling T836 S1: R44 is judged on the fast squares' line, E_fast
+        # ruling T836 S1: R44 is judged on the fast squares' line, E_fast; since ruling T846 a base
+        # too strong on every value is named by the unit values first (R44-U)
         self.assertEqual(self.run_scale(torque_factor=1.4), bench.EXIT_FAIL)
         s = self.result()["steps"]["scale"]
-        self.assertRegex(s["failed_rule"], r"^scale: the fast squares' E 23\d{3} on y, under 26000: "
-                                           r"more torque per raw unit than the scale says$")
+        self.assertRegex(s["failed_rule"], r"^scale: unit: E 23\d{3} on y over the three lowest "
+                                           r"values, under 26000: more torque per raw unit than "
+                                           r"the scale says$")
         self.assertTrue(23000 <= s["E_fast"]["y"] < 24000, s["E_fast"])
         self.assertEqual(self.run_scale(torque_factor=0.6), bench.EXIT_OK)
         s = self.result()["steps"]["scale"]
@@ -1827,11 +1845,13 @@ class Cap75(Tmp):
         # Ruling T836 S1: R44 judges the fast squares' line over every row, the top two included,
         # and its raw-squared weighting gives those two about 80 % of the line. So 1.5 on both top
         # rows puts the line at 32767 / 1.4, about 23,400, under the band: R44 stops the step
-        # before `top` is judged (the lead's ruling (a), Dec 15).
+        # before `top` is judged (the lead's ruling (a), Dec 15). Ruling T846 D2: the unit values
+        # read as the scale says, so it is R44-T, and its words carry their E.
         code, s = self.scale(gain=self.top_gain(1.5))
         self.assertEqual(code, bench.EXIT_FAIL)
-        self.assertRegex(s["failed_rule"], r"^scale: the fast squares' E 23\d{3} on y, under 26000: "
-                                           r"more torque per raw unit than the scale says$")
+        self.assertRegex(s["failed_rule"], r"^scale: the fast squares' E 23\d{3} on y, under 26000, "
+                                           r"with the unit values at E 32735: more torque up the "
+                                           r"ladder than its values say$")
         self.assertEqual(s["found"], "not known")
         # `top` is still reached by an excess the line does not carry: 1.5 on the 26.4 % row alone
         # (about 24 % of the line's weight) keeps the line near 29,200, inside the band, and the
@@ -1843,11 +1863,20 @@ class Cap75(Tmp):
                                            r"the line, over 1\.4: more torque per raw unit than "
                                            r"the scale says$")
         self.assertEqual(s["top"]["y"]["rows"][0]["ratio"], 1.5)
-        code, s = self.scale(gain=self.top_gain(0.6))
+        # a weaker top is said, never failed (ruling T846 D7), where the line still reads: the
+        # cap's value alone at 0.68 (27.2 % of torque, over the 26.4 % value before it)
+        code, s = self.scale(gain=self.row_gain(0.68, bench.at(1.0)))
         self.assertEqual(code, bench.EXIT_OK, s.get("failed_rule"))
         self.assertTrue(s["top"]["y"]["weaker"] and s["top"]["x"]["weaker"], s["top"])
         self.assertTrue(any(w.startswith("scale: y reads weaker than the line above 25 %")
                             for w in self.said), self.said)
+        # until ruling T846, 0.6 on both top values passed here with `found` "not known": its top
+        # four do not rise (15.8 and 24 % after 17.6), so the line cannot be read, which now fails
+        # the step on R44-B (review T844 finding B; ruling T846 2.2 B.1)
+        code, s = self.scale(gain=self.top_gain(0.6))
+        self.assertEqual((code, s["failed_rule"], s["found"]),
+                         (bench.EXIT_FAIL, "scale: not read on y: the fast squares' line (the square "
+                          "torques do not rise with the value)", "not known"))
 
     def test_3_a_fast_square_that_cannot_carry_the_line(self):
         fast = bench.FAST_PERIOD_MS

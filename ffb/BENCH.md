@@ -16,9 +16,26 @@ preset before the run (`cockpit_preset.py check --base`, 0 differences) [seen]. 
 with each centering step (about 31,000 at 20 / 10, 29,500 at 40 / 20, 27,800 at 60 / 30), most at the
 top on x: x's cap square read torque 0.4209, about 1.19 times its 20 / 10 reading [seen]. Review T844
 of T839 found two holes in R44 as ruled (a base too strong under the cap whose cap reads right; an
-unreadable `E_fast` passing as "not known"), so this pass is held as provisional until Architect
-T846 rules [seen, the review's probes on fakes]. `UNITS_CONFIRMED` stays the 6:32 PM record and the
-service is not held meanwhile (its gate reads only full scale and raw ceiling) [seen].
+unreadable `E_fast` passing as "not known"); ruling T846 (Dec 15) closed them by judging R44 in four
+parts (*What the `scale` numbers mean*). **The pass stands:** judged again by the four parts as
+built (task T847, `_scale_checks` on the stored record), it gives no R44 failure, `found` 32767,
+`E_unit` y 32,106 x 33,020, `E_fast` y 27,999 x 27,552, the largest reading ratio y 1.266 at 12 % and
+x 1.285 at 40 % (under 1.4) [seen, T847's local check]; the 6:32 PM and 7:13 PM ladders pass the same
+way (`E_unit` 32,008 / 29,672 and 32,768 / 32,936). `UNITS_CONFIRMED` stays the 6:32 PM record and the
+service is not held (its gate reads only full scale and raw ceiling; ruling T846 section 4) [seen].
+**60 / 30 is about the top of what `scale` passes** (ruling T846 section 5, [inferred: three settings,
+one run at two of them]): one more centering step of the size of the last two puts the line at about
+26,600 (y) and 25,600 (x), x's cap value at about 1.44 times and x's `g` near 0.5, so the next raise
+most likely fails the step on T, V or `g`, with U still passing; then the centering goes back to the
+last setting that passed, unless the user says a released stick may get more.
+
+| Rule | 20 / 10 | 40 / 20 | 60 / 30 | Fails at |
+| --- | --- | --- | --- | --- |
+| T, the line, y / x | 31,708 / 30,832 (three runs' mean) | 29,461 / 29,617 | 27,999 / 27,552 | under 26,000 |
+| V, the largest value, y / x | 1.10 / 1.12 | 1.18 / 1.12 | 1.27 / 1.28 | over 1.4 |
+| R72's `g` on x | 0.88 to 1.06 | 0.814 | 0.652 | under 0.5 |
+| U, E_unit, y / x | 32,008 / 29,672 | 32,768 / 32,936 | 32,106 / 33,020 | under 26,000 |
+
 **From 7:14 PM on Dec 14 the bench was closed:** after the user raised Adaptive Centering to 40 / 20
 (Cockpit, about 7:12 PM; `cockpit/CLAUDE.md`), `scale` failed hands off at 7:13 PM
 (`bench-20261214-191335.json`: "E 25226 on x, under 26000"; E y 30,899 x 25,226, share at the cap
@@ -144,13 +161,23 @@ its record (`{"stamp": <its stamp>, "full_scale": 32767, "raw_ceiling": 13107}`)
    squares at 0.09 of the cap: 99.8 ms (100 asked), 139.3 ms (140 asked)` (`none` for a square with
    no period, each period read by the fit since ruling T836); a line `scale: x 40 Hz line E 25226
    is under 26000: noted, not judged (the fast squares' line is 29617)` for an axis whose 40 Hz line
-   is under the band (it fails nothing); at the end `scale: passed, found 32767, E fast y 29461 x
-   29617 (40 Hz y 30899 x 25226), period y 99.5 x 101.5 ms` (`-` for `E fast` in a record made
-   before ruling T836; until then the line was `E y ... x ...`, the 40 Hz line) (found
-   is `32767`, `weaker` or `not known`) or `scale: FAILED <the rule>`, then `bench: done` or
+   is under the band (it fails nothing); at the end `scale: passed, found 32767, E fast y 27999 x
+   27552, unit y 32106 x 33020 (40 Hz y 35591 x 21455), period y 100.5 x 101.0 ms` (since ruling
+   T846, Dec 15: the unit values' E beside the line; `-` for a number a record made before ruling
+   T836 or T846 lacks, `not read` for a 40 Hz line that could not be read; never `None`; until
+   T836 the line was `E y ... x ...`, the 40 Hz line) (a passed step's found is `32767` or
+   `weaker`, ruling T846) or `scale: FAILED <the rule>`, then `bench: done` or
    `bench: stopped: ...` with the result file's name. Exit 0 passed, 1 failed. After a passed
    `scale` at the 25 % cap no other step runs until an Architect has read its `return` records
    (plan §4.8 X8, §4.9 Y5): the later steps' waits were cut before the returns were seen.
+   R44's endings and what follows each (ruling T846, section 7):
+
+   | The run ends | It means | Then |
+   | --- | --- | --- |
+   | `scale: unit: E ...` | A real finding about the unit. | Stop the service (`python ffb/scffb.py stop`), tell the user, an Architect reads the record. Nothing is flown until then. |
+   | `scale: the fast squares' E ... with the unit values at E ...`, or `scale: at N % on ... reads ... times its value` | The unit holds; a released stick gets more than the rule allows. After a centering raise: the centering (see *What the `scale` numbers mean*). At unchanged settings: not expected. | After a raise: tell the user, the centering back to the last setting that passed, run again. At unchanged settings: stop the service, an Architect. |
+   | `scale: not read on ...` | A part could not be read; nothing is known. | Run once more. A second time: an Architect, with both records. |
+
    **`python ffb/scffb.py bench --step period`** (plan §4.9 Y3, R50) runs the period proof alone,
    about ten seconds: four half-second buzzes, two on each axis, at the period share of the newest
    `scale` record (0.09 of the cap at 5:07 PM: 2.25 % of torque, raw 737), which should not move the
@@ -332,7 +359,7 @@ does not read it, so the stick is sampled at the HID's full rate (about 600 a se
 
 | Step | Plays | Records | Fails when |
 | --- | --- | --- | --- |
-| scale | per axis (y, x) and value (shares 0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0, each at most 1.55 times the last; 1.6 to 40 % at the cap of 40, 2 to 50 % at the cap of 50, 3 to 75 % at the cap of 75): the fast square, 10 ms period (100 Hz), 400 ms, read by the torque, and its return; up to 25 % of torque (`SLOW_SQUARE_PCT`, kept by the lead's ruling on T823, Dec 14, about 4:55 PM, as is the push limit) also the 40 Hz square, 25 ms period, 400 ms, read by the torque; then, up to 16.5 % of torque (`SCALE_PUSH_PCT`), a push, 300 ms, and its return, while pushes are sent (below); a fast square is sent only while the last one's largest excursion, times the step and 1.7, stays within 10 % of travel (plan 4.11 C1 to C4); after each axis's ladder the period proof (below): two squares at the period share, 100 and 140 ms asked, 500 ms each, read by the torque, each with its return | `cap_pct`, `full_scale`, `raw_ceiling`, `stop_torque`; `info()` before and after the session start; the rest center and noise and the torque's rest; `fast_period_ms`, `slow_square_pct`, `push_limit_pct`, `reached` (per axis the last value whose fast square played, written as it climbs); per value its share, percent and raw, `fast` (as the square, with `period_ms` and its `return`), the 40 Hz square (`square`, null above 25 %): its peak to peak and mean (both axes), `peak` (its largest distance from rest, either axis), its torque (the median size of the reading less the rest, 50 to 350 ms) and `max_dev` (the largest such size), the push's end (the mean of its last 50 ms), peak (its largest distance from rest, either axis) and first torque, `back` and `return`; for a value with no push, `push`, `back` and `return` null and `push_skipped` (why); the period proof (`period`, below; each play's `period_ms` by the fit, with `fit_r2`, and the sign flips' period as `flips_ms` with `flips`); E (the 40 Hz squares' line) and `E_note`, `E_fast` (the fast squares' line) and `E_fast_note`, `found`, `share_at_cap`, `strength_scales_sdk`, `push_positive_moves`, `period_ms`, `first_moving_pct` | a stop rule, the stick not back within 1 % of travel in 3 s after a push or a period square (R47), and the end checks: *axis* (the push at the highest share that has one moved its axis at least 3 times the other; when it moved neither 0.5 %, or no value has a push, the cap's square torque did; neither: "no response"), *sign* (one sign of push per axis, over the values with a push), *mean* (every square within 0.5 % of rest), *E* (since ruling T836, Dec 14, judged on `E_fast`, the fast squares' line: under 26,000 on an axis, "scale: the fast squares' E ... on ..., under 26000: more torque per raw unit than the scale says", R44; `E`, the 40 Hz squares' line, is recorded and only noted and said when under 26,000, the base's own centering being in the reading of a free stick, least at 100 Hz; until then R44 read `E`); *top* (R72, recorded in `top`: `g`, the fast square's line over the 40 Hz square's where both read, from 0.5 to 2 or "it cannot carry the line"; each value above 25 % at most 1.4 times the fast square's line, or "more torque per raw unit than the scale says"; under 0.7 is `weaker`, said and not failed); then *period* (R49: on each axis both period squares give a period within a tenth of what was asked, 90 to 110 and 126 to 154 ms, and the stick's mean under each is within 0.5 % of rest; since ruling T836 S4 the period is the best least-squares fit of a sine and a level to the play's torque reads, searched every 0.5 ms from 40 to 400 ms, and none ("period: none measured on y, 100 asked (fit 0.21)") when it explains under 0.4 of the reads' variance, from fewer than 12 reads, or peaks at either end of the range; until then the sign flips' count, which the centering's rebound fooled on x at 40 / 20, 96.9 ms read for 140) |
+| scale | per axis (y, x) and value (shares 0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0, each at most 1.55 times the last; 1.6 to 40 % at the cap of 40, 2 to 50 % at the cap of 50, 3 to 75 % at the cap of 75): the fast square, 10 ms period (100 Hz), 400 ms, read by the torque, and its return; up to 25 % of torque (`SLOW_SQUARE_PCT`, kept by the lead's ruling on T823, Dec 14, about 4:55 PM, as is the push limit) also the 40 Hz square, 25 ms period, 400 ms, read by the torque; then, up to 16.5 % of torque (`SCALE_PUSH_PCT`), a push, 300 ms, and its return, while pushes are sent (below); a fast square is sent only while the last one's largest excursion, times the step and 1.7, stays within 10 % of travel (plan 4.11 C1 to C4); after each axis's ladder the period proof (below): two squares at the period share, 100 and 140 ms asked, 500 ms each, read by the torque, each with its return | `cap_pct`, `full_scale`, `raw_ceiling`, `stop_torque`; `info()` before and after the session start; the rest center and noise and the torque's rest; `fast_period_ms`, `slow_square_pct`, `push_limit_pct`, `reached` (per axis the last value whose fast square played, written as it climbs); per value its share, percent and raw, `fast` (as the square, with `period_ms` and its `return`), the 40 Hz square (`square`, null above 25 %): its peak to peak and mean (both axes), `peak` (its largest distance from rest, either axis), its torque (the median size of the reading less the rest, 50 to 350 ms) and `max_dev` (the largest such size), the push's end (the mean of its last 50 ms), peak (its largest distance from rest, either axis) and first torque, `back` and `return`; for a value with no push, `push`, `back` and `return` null and `push_skipped` (why); the period proof (`period`, below; each play's `period_ms` by the fit, with `fit_r2`, and the sign flips' period as `flips_ms` with `flips`); E (the 40 Hz squares' line) and `E_note`, `E_fast` (the fast squares' line) and `E_fast_note`, `E_unit` (the three lowest values' median E) and `E_unit_note`, `row_max` (per axis the largest reading ratio, `pct` and `ratio`, since ruling T846), `found`, `share_at_cap`, `strength_scales_sdk`, `push_positive_moves`, `period_ms`, `first_moving_pct` | a stop rule, the stick not back within 1 % of travel in 3 s after a push or a period square (R47), and the end checks: *axis* (the push at the highest share that has one moved its axis at least 3 times the other; when it moved neither 0.5 %, or no value has a push, the cap's square torque did; neither: "no response"), *sign* (one sign of push per axis, over the values with a push), *mean* (every square within 0.5 % of rest), *R44* in four parts since ruling T846 (Dec 15), y before x in each: the unit values, *B* when `E_unit` cannot be read ("scale: not read on x: the unit values (...)") and *U* when it is under 26,000 ("scale: unit: E ... on ... over the three lowest values, under 26000: more torque per raw unit than the scale says"); then the line, *B* when `E_fast` cannot be read ("scale: not read on x: the fast squares' line (...)") and *T* when it is under 26,000 ("scale: the fast squares' E ... on ..., under 26000, with the unit values at E ...: more torque up the ladder than its values say"); `E`, the 40 Hz squares' line, is recorded and only noted and said when under 26,000, the base's own centering being in the reading of a free stick, least at 100 Hz, and never stands in for a line that cannot be read (from ruling T836 to T846 R44 was *T* alone, with the words "... under 26000: more torque per raw unit than the scale says"; before T836 it read `E`); *top* (R72, recorded in `top`: `g`, the fast square's line over the 40 Hz square's where both read, from 0.5 to 2 or "it cannot carry the line"; each value above 25 % at most 1.4 times the fast square's line, or "more torque per raw unit than the scale says"; under 0.7 is `weaker`, said and not failed); then R44's *V* (ruling T846: a fast square, on any value, reading over 1.4 times its value against the scale itself, "scale: at 12.0 % on y the fast square reads 1.449 times its value, over 1.4"; y before x, lowest value first). Any R44 part's words, first or not, make `found` "not known"; then *period* (R49: on each axis both period squares give a period within a tenth of what was asked, 90 to 110 and 126 to 154 ms, and the stick's mean under each is within 0.5 % of rest; since ruling T836 S4 the period is the best least-squares fit of a sine and a level to the play's torque reads, searched every 0.5 ms from 40 to 400 ms, and none ("period: none measured on y, 100 asked (fit 0.21)") when it explains under 0.4 of the reads' variance, from fewer than 12 reads, or peaks at either end of the range; until then the sign flips' count, which the centering's rebound fooled on x at 40 / 20, 96.9 ms read for 140) |
 | smoke | `info()`, rest, session start, `info()`; a push on y at the home share (300 ms); a sine of 0.2 (25 ms, 200 ms); `stop_all`; the push; `close`, `open`; the push; `info()`; each push and the sine from a still stick and followed by its return | `share` (the home share), `push_size`; the three pushes' settled displacements (`push_pct`) and largest excursions (`peak_pct`), no torque reads; `returns` (the three pushes'), `sine_pp_pct`, `sine_return`; `return_pct` (the rest after the last push against the first) | no home share in the gate's `scale` record, before anything is sent ("no push of the scale step moved y 0.5 % of travel and was home within 100 ms: an Architect cuts this step"); a return not back; `info()` changed, the first push under 0.2 %, a later push farther from the first than the larger of 10 % of it and 0.2 % of travel, no return within 1 % |
 | rest | nothing, 2 s | center, noise, sample rate | (at least 200 samples a second expected) |
 | periodic | each continuous effect of plan §13.4 (`service_periodics`, read from `effects.py`: thrust x sine 28 ms, boost y sine 50, boost critical y square 100, gunfire y square 100, gunfire 2 y square 60, buffet x sine 70, quantum spool x sine 40; and §13.10.4's two hums, each at both ends of its rate: laser rest x sine 60, laser full x sine 25, beam scrape x sine 35, beam field x sine 90; and §13.16.4's two: the tunnel's bed x sine 65 and the ground rush y square 35), for its refresh's life (500 ms), at its **bench size** min(its size, 7.5 %), from a still stick, against **its own rest** (20 reads just before the send, plan §13.17.4 V2), read with the torque for its length and **600 ms more** (`PLAY_TAIL_S`, V3), then its return (plan §13.7, R62) | per play `name`, `wave`, `axis`, `size` (the service's, 70) and `bench_size` (sent), `period_ms`, `duration_ms`, the stick's peak to peak and mean over its length, the torque on its axis and the other (medians from 5 ms to the length, off the play's own rest), `max_dev`, `period_read_ms`, `flips`, `period_check`, `return`, and (V3) `send_ms` (the send call's own time), `rest` and `rest_after` (the median of the capture's last 100 ms), `rest_shift` (own axis, after less before), `trace` (every read, `[ms from the send, x, y]` as read), `stick` (`[ms, % of travel]` of the commanded axis at the first sample, at each change and at the last), `onset_ms` and `end_ms` (the first and last read over a third of the command off `rest`), `quiet_ms` (the last read over that floor off `rest_after`), `last_flip_ms` (the last of R49's flips, dead band 0.2 command, by the length + 50), `late_flips` (flips with a dead band of 0.5 command later than the length + 50). The step's `torque_rest` is the first play's | the stick not back (the run stops there, `halt`); the period by the torque's sign flips outside a tenth of what was asked (`off`) or not read, judged only where the play holds 5 flips, the reads' median gap g is at most a 3.5th of the period (`READS_PER_PERIOD`), and the error that gap allows in a period read from the play's n flips, 2 g / (n - 1) (`period_error_ms`: each flip is timed between two reads), is at most a tenth of the period (the lead's ruling on V5 of Dec 13, T746: with 3 flips the error is a whole gap, and a jettison square of 100 ms read every 22 ms read 88), else `not resolvable` (recorded, never failed: the period's unit is the gate's proof and each effect's own period the command log's, §13.17.4 V5); then the first of V4's rules that fails: no read over the floor ("does not show"); `end_ms` more than 60 ms before the length, or, where the period is judged, the last flip more than half a period and 60 ms before it ("ended early"); a late flip ("went on past its length": a drive flips the reading more than half a command each way, the spring's hold after a slow square falls on one side and cannot); since plan §13.21 (BR4, R101, R102) also more flips with that dead band in the whole capture than the play's own (`_own_flips`: ceil(2 L / p) - 1) and one for the spring's hold (`HOLD_FLIPS`: reads cannot add a flip, so no clock is needed), and, on a still stick (no place of `stick` more than `STILL_PCT`, 0.1 % of travel, from its first) where the reads do not resolve the half periods, a read over the floor later than the onset + the length + 50 ms; the late flip is tried first, then the count, then the end; `quiet_ms` more than 300 ms past the length or `rest_shift` over half a command ("the motor was not quiet"); else its axis's median reading under 3 times the other's; and its mean over 0.5 % of travel. No upper bound on `end_ms` any more: the spring taking the stick home reads in it (§13.17.3). A failed proof does not stop the run (V6) |
@@ -375,20 +402,57 @@ torque (0.8192), the least-squares slope through the origin of (square torque / 
 raw value, over the values whose square torque is at least 5 times the rest noise; not usable with
 fewer than 4 such values, one with fewer than 8 reads, or a top four that does not rise. It is read
 twice per axis (ruling T836, Dec 14): `E` over the 40 Hz squares, and `E_fast` over the fast (100
-Hz) squares, which every value plays. **`E_fast` is the judged one:** `found` is `32767` when
-`E_fast` is 26,000 to 38,000 on both axes, `weaker` when it is above 38,000 on an axis and under
-26,000 on none (as an overall strength under 100 might make it), `not known` when an axis has no
-`E_fast` (no fall back to `E`); `E_fast` under 26,000 fails the step (R44); the note that the two
-axes differ by more than 25 % (`E_note["both"]`) and `strength_scales_sdk` (with the strength under
-90 %, whether `E_fast` is near 32767 divided by the strength, true, or near 32767) read it too.
-`E_fast` is fitted over every value, and the two above 25 % carry about 80 % of its weight (each
-value counts by its raw value squared), so the line moves with them: the same excess on both, past
-about 1.32 times the line of the values under 25 %, fails R44 before *top* is judged. *Top* (1.4
-times) still stops the step on an excess the line does not carry: one value above 25 % alone, the
-0.66 share (26.4 % at the cap of 40) up to about 2.07 times (past that R44 again) and the cap's
-value from 1.4 to about 1.47 times (worked out from the shares; seen on `--fake` at the cap of 40
-for 1.5 on both and on 26.4 % alone,
-`test_bench.Cap75.test_2`, Dec 15). Until ruling T836, 1.5 on both was a *top* failure.
+Hz) squares, which every value plays. **R44 judges the fast squares in four parts** (ruling T846,
+Dec 15), on each axis:
+
+- **U, the unit:** `E_unit`, the median of raw x 0.8192 / the fast square's torque over the axis's
+  three lowest values (`UNIT_ROWS`; 1.6, 2.4 and 3.6 % of torque at the cap of 40), each of which
+  must read (a torque above zero, at least 5 times the rest noise, at least 8 reads). Under 26,000:
+  "scale: unit: E ... on ... over the three lowest values, under 26000: more torque per raw unit
+  than the scale says".
+- **T, the line:** `E_fast` under 26,000: "scale: the fast squares' E ... on ..., under 26000, with
+  the unit values at E ...: more torque up the ladder than its values say". With U judged first, a
+  T failure means the unit values read right, and the words say so.
+- **V, one value:** a fast square whose reading ratio, (torque / 0.8192) / (raw / 32,767), is over
+  1.4 (`ROW_OVER`) on any value: "scale: at 12.0 % on y the fast square reads 1.449 times its value,
+  over 1.4". Judged after *top*, so *top* reaches what it reached. `row_max` records each axis's
+  largest ratio and its percent.
+- **B, not read:** `E_unit` or `E_fast` that cannot be read fails the step with why: "scale: not
+  read on x: the unit values (the value at 2.4 % had fewer than 8 torque reads in its window)",
+  "scale: not read on x: the fast squares' line (the square torques do not rise with the value)".
+  No part falls back to the 40 Hz line.
+
+The order of the first failing words: cap, axis, sign, mean; the unit values (B or U, y before x);
+the line (B or T, y before x); *top*; V (y before x, lowest value first). **`found`** is `not
+known` whenever any R44 part raised its words, first or not; otherwise it is read from `E_fast`:
+`32767` when it is 26,000 to 38,000 on both axes, `weaker` when it is above 38,000 on an axis and
+under 26,000 on none (as an overall strength under 100 might make it). So a passed step has
+`32767` or `weaker`, and `gate_word` opens on no other ("the newest scale step did not find the
+unit"). The note that the two axes differ by more than 25 % (`E_note["both"]`) and
+`strength_scales_sdk` (with the strength under 90 %, whether `E_fast` is near 32767 divided by the
+strength, true, or near 32767) read `E_fast` too. **Why the unit values:** the base's own centering
+is in the reading of a released stick (it answers the shake of a stick nobody holds), and it does
+not reach the three lowest values: they read 0.99 to 1.10 times the scale in all five records and
+did not move with the centering (ruling T846 1.2) [seen]. At Adaptive Centering 20 / 10, 40 / 20
+and 60 / 30 the line `E_fast` read y 31,952 / 29,461 / 27,999 and x 31,078 / 29,617 / 27,552,
+`E_unit` y 32,008 / 32,768 / 32,106 and x 29,672 / 32,936 / 33,020, and the largest value's ratio y
+1.10 / 1.18 / 1.27 and x 1.12 / 1.12 / 1.28 (ruling T846 1.1) [seen]. A wrong unit lifts every
+value alike, so it cannot hide behind a cut or drooping top: U names it (every value 1.26 times or
+more fails, on `--fake` [seen, T847]). `E_fast` is fitted over every value, and the two above 25 %
+carry about 80 % of its weight (each value counts by its raw value squared), so the line moves
+with them: the same excess on both, past about 1.32 times the line of the values under 25 %, fails
+T before *top* is judged. *Top* (1.4 times) still stops the step on an excess the line does not
+carry, one value above 25 % alone, within limits seen on `--fake` at the cap of 40 on Dec 15
+(review T844's `reach.py`, steps of 0.01 and 0.005, after ruling T846's build) [seen]: the 0.66
+share's value (26.4 %) fails on *top* from 1.40 to 1.51 times; from 1.52 it reads over the cap's
+value, the line's top four no longer rise, and B ends the step first ("not read ... the square
+torques do not rise with the value"); from 1.97 the ladder's own stop ends it before the cap is
+sent ("next value: ..."). Before ruling T846 *top* reached 1.40 to 1.96 there. The cap's value
+fails on *top* from 1.40 to 1.465 times and on T from 1.47 (`E_fast` 25,955), as before. An
+earlier version of this paragraph said "up to about 2.07 times (past that R44 again)": wrong, the
+ladder's stop came first. A weak top (a value above 25 % under 0.7 times the line) is said, never
+failed, where the line reads; a top weak enough that the top four do not rise fails on B (0.6 on
+both top values, `test_bench.Cap75.test_2`). Until ruling T836, 1.5 on both was a *top* failure.
 **`E`, the 40 Hz line, is recorded and noted, not judged:** under 26,000 on an axis its `E_note`
 says "the 40 Hz line is under 26000; the fast squares' line is the judged one" and the step says one
 line; it still reaches the step through `top`'s `g` (0.5 to 2). Why (the ruling's records

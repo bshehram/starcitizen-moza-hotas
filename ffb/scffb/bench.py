@@ -60,7 +60,12 @@ with the base's settings as `info()` reads them.
   within `FAST_GAIN` (`_top_check`, R72). Two lines through zero are read per axis (ruling T836, Dec
   14): `E` from the 40 Hz squares, recorded and only noted when under `E_BAND`, and `E_fast` from
   the fast squares, which R44 and the classing judge (the base's own centering answers a free stick
-  inside the torque reading, least at 100 Hz). `reached` says per axis how far the ladder got.
+  inside the torque reading, least at 100 Hz). R44 has four parts (ruling T846, Dec 15): U, the
+  median E of the three lowest values' fast squares (`E_unit`, `UNIT_ROWS`), which the centering has
+  not reached, under `E_BAND[0]`; T, `E_fast` under it; V, one fast square over `ROW_OVER` times its
+  value (`row_max` records the largest), judged after the top; B, `E_unit` or `E_fast` not read. Any
+  of them fails the step with `found` "not known"; a passed step has "32767" or "weaker", and
+  `gate_word` opens on no other. `reached` says per axis how far the ladder got.
   After each push the stick gets `RETURN_WAIT_S` to come back (`wait_back`), and how it came back
   is recorded (`return`); not back fails the step (X1, X2). After each axis's ladder the period
   proof (plan 4.9 Y1, R49): two squares of 500 ms, asked at 100 and 140 ms, at the highest share
@@ -70,11 +75,11 @@ with the base's settings as `info()` reads them.
   `_torque_period`, are kept as `flips_ms` and judge nothing), each written with its trace and its
   return. Its stop rules (the stick 10 % of travel from rest, a torque reading over twice the cap's
   own, or a next value that would pass either by the last square's reading) end it at once with
-  `stop_all`. Its checks (axis, sign, mean, `E_fast` under `E_BAND`; then both periods within a
-  tenth of what was asked on both axes) fail it; the axis and sign checks read the rows that have a
+  `stop_all`. Its checks (axis, sign, mean, R44's four parts with the top between T and V; then both
+  periods within a tenth of what was asked on both axes) fail it; the axis and sign checks read the rows that have a
   push (X6), and a push's largest excursion reads both axes (Y6). It finds E and `E_fast` per axis
-  against `moza.FULL_TORQUE` and classifies the scale by `E_fast` ("32767", "weaker", "not
-  known"); it never changes a unit. Its result records `cap_pct`,
+  against `moza.FULL_TORQUE` and classifies the scale by `E_fast` ("32767", "weaker"; "not known"
+  whenever a part of R44 failed); it never changes a unit. Its result records `cap_pct`,
   `full_scale` and `raw_ceiling` (R46).
 - **`period`** (plan 4.9 Y3, R50; `EXTRA_STEPS`, run only as `--step period`): the period proof
   alone. It refuses (exit 7, nothing sent, no session start) unless the newest `scale` record has a
@@ -333,6 +338,14 @@ EXTRA_STEPS = ("period", "grip", "coef", "offset")    # run only by name, never 
 E_NOISE_TIMES, E_MIN_VALUES, E_MIN_READS, E_AXES_APART, E_TOP = 5, 4, 8, 0.25, 4
 E_BAND = (26000, 38000)         # "32767" inside it on both axes; the fast squares' E under it
 #                                 fails the step (R44; the 40 Hz squares' E is noted, ruling T836)
+# Ruling T846 (D1, D3; Dec 15): R44 in four parts. UNIT_ROWS is how many of an axis's lowest ladder
+# values are the unit values: the median of their fast squares' E (`E_unit`) under E_BAND[0] fails
+# the step (R44-U; the base's own centering has not reached them at any setting). The words say
+# "the three lowest values": change them with it.
+UNIT_ROWS = 3
+# Ruling T846 D3 (R44-V): no single fast square may read more than ROW_OVER times its value
+# against the scale itself, (torque / FULL_TORQUE) / (raw / full scale); judged after `top`.
+ROW_OVER = 1.4
 STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
 
 # The spring step (plan 4.5 U6, 4.10 Z7, 4.11 C8: the spring the service may send, under a push that
@@ -816,6 +829,8 @@ def gate_word(step, info):
     from .moza import FULL_SCALE, RAW_CEILING
     if not step.get("passed"):
         return "the newest scale step did not pass"
+    if step.get("found") not in ("32767", "weaker"):           # ruling T846 D6
+        return "the newest scale step did not find the unit"
     if step.get("full_scale") != FULL_SCALE.get("magnitude") or \
             step.get("raw_ceiling") != RAW_CEILING:
         return "scale has not passed at this ceiling"
@@ -4052,12 +4067,17 @@ class Bench:
             return
         if name == "scale":
             if r.get("passed"):
-                pm = r.get("period_ms") or {}
-                ef = r.get("E_fast") or {}      # ruling T836: a record from before it has none
-                self.say("scale: passed, found %s, E fast y %s x %s (40 Hz y %s x %s), period y %s "
-                         "x %s ms%s"
-                         % (r.get("found"), ef.get("y", "-"), ef.get("x", "-"), r["E"]["y"],
-                            r["E"]["x"], pm.get("y"), pm.get("x"),
+                def num(d, axis):               # finding D (review T844): never "None"
+                    d = d if isinstance(d, dict) else {}
+                    return "-" if axis not in d else ("not read" if d[axis] is None else d[axis])
+
+                # a record from before ruling T836 has no E_fast, one from before T846 no E_unit
+                pm, ef, eu, e40 = (r.get(k) for k in ("period_ms", "E_fast", "E_unit", "E"))
+                self.say("scale: passed, found %s, E fast y %s x %s, unit y %s x %s (40 Hz y %s x "
+                         "%s), period y %s x %s ms%s"
+                         % (r.get("found") or "-", num(ef, "y"), num(ef, "x"), num(eu, "y"),
+                            num(eu, "x"), num(e40, "y"), num(e40, "x"), num(pm, "y"),
+                            num(pm, "x"),
                             ", the ladder from %s" % r["ladder_from"] if r.get("ladder_from")
                             else ""))
             else:
@@ -5286,23 +5306,77 @@ def _top_check(rows, noise, axis):
     return rec, None
 
 
+def _fast_reads_well(s, noise):
+    """Ruling T846 2.1: a fast square reads well when its torque is a number above zero and at
+    least E_NOISE_TIMES the rest noise, with at least E_MIN_READS reads. `_top_check`'s own test,
+    with "above zero" added (a torque of 0 at a noise of 0 is no reading, and the ratio divides by
+    it); `_top_check` keeps its own so that its behavior does not change."""
+    t = s.get("torque") if isinstance(s, dict) else None
+    return (isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0
+            and t >= E_NOISE_TIMES * noise and (s.get("reads") or 0) >= E_MIN_READS)
+
+
+def _scale_unit(rows, noise):
+    """Ruling T846 D1 (R44-U): (E_unit, None) for one axis's ladder rows in ladder order, or (None,
+    why not). E_unit is the median of the raw value whose fast square would read FULL_TORQUE,
+    raw x FULL_TORQUE / torque, over the first UNIT_ROWS rows, the unit values (1.6, 2.4 and 3.6 %
+    of torque at the cap of 40): the readings the base's own centering has not reached at any
+    setting. Each must read well (`_fast_reads_well`); no other row stands in for one."""
+    from .moza import FULL_TORQUE
+    if len(rows) < UNIT_ROWS:
+        return None, "fewer than %d values on the ladder" % UNIT_ROWS
+    es = []
+    for r in rows[:UNIT_ROWS]:
+        s = r.get("fast")
+        where = "the value at %s %%" % _r(r["pct"], 4)
+        if not isinstance(s, dict):
+            return None, "%s had no fast square" % where
+        t = s.get("torque")
+        if not isinstance(t, (int, float)) or isinstance(t, bool) or t <= 0:
+            return None, "%s had no torque" % where
+        if t < E_NOISE_TIMES * noise:
+            return None, "%s read under %d x the torque's rest noise" % (where, E_NOISE_TIMES)
+        if (s.get("reads") or 0) < E_MIN_READS:
+            return None, "%s had fewer than %d torque reads in its window" % (where, E_MIN_READS)
+        es.append(r["raw"] * FULL_TORQUE / t)
+    return round(statistics.median(es)), None
+
+
+def _row_ratios(rows, noise):
+    """Ruling T846 D3 (R44-V): [(row, reading ratio)] in ladder order over the rows whose fast
+    square reads well; the ratio is (torque / FULL_TORQUE) / (raw / the full scale), 1.0 as the
+    scale says, unrounded."""
+    from .moza import FULL_SCALE, FULL_TORQUE
+    return [(r, (r["fast"]["torque"] / FULL_TORQUE) / (r["raw"] / FULL_SCALE["magnitude"]))
+            for r in rows if _fast_reads_well(r.get("fast"), noise) and r.get("raw")]
+
+
 def _scale_checks(out, noise):
-    """The end checks of the scale step's ladder (the cap reached, axis, sign, the 40 Hz squares'
-    means, the fast squares' E under the band, then the top of the ladder, `_top_check`), and E,
-    E_fast, `found`, `share_at_cap`, `top` and `strength_scales_sdk` written into `out`. The first
-    failing check's words, or None. The period is `_period_checks`' (plan 4.9 AB). A row above
-    SLOW_SQUARE_PCT has no 40 Hz square (`square` None): the cap's row is read by its fast square
-    (plan 4.11 C1, C6). Ruling T836 (S1, S2): R44, `found`, the axes' note and
-    `strength_scales_sdk` read `E_fast`, the fast squares' line (every row has one; no fallback);
-    `E`, the 40 Hz squares' line, is recorded as before and only noted in `E_note` when it is under
-    the band (`_e_noted` gives the step's line for it). The base's own centering answers a free
-    stick inside the torque reading, and least at 100 Hz."""
+    """The end checks of the scale step's ladder, and E, E_fast, E_unit, `row_max`, `found`,
+    `share_at_cap`, `top` and `strength_scales_sdk` written into `out`. The first failing check's
+    words, or None, in this order (ruling T846 D9): the cap reached, axis, sign, the 40 Hz squares'
+    means; then R44 in four parts (ruling T846): the unit values, y then x (B when `E_unit` cannot
+    be read, U when it is under E_BAND[0]); the fast squares' line, y then x (B when `E_fast`
+    cannot be read, T when it is under E_BAND[0], with the unit values' E in its words); the top of
+    the ladder (`_top_check`, R72); then V, y then x, lowest value first: a fast square reading over
+    ROW_OVER times its value. `found` is "not known" when any R44 part raised its words on any axis
+    (first or not), else read from `E_fast` ("32767" in the band on both axes, "weaker" above it):
+    a passed step has "32767" or "weaker". No part falls back to the 40 Hz line. The period is
+    `_period_checks`' (plan 4.9 AB). A row above SLOW_SQUARE_PCT has no 40 Hz square (`square`
+    None): the cap's row is read by its fast square (plan 4.11 C1, C6). Ruling T836 (S1, S2): the
+    axes' note and `strength_scales_sdk` read `E_fast`; `E`, the 40 Hz squares' line, is recorded
+    and only noted in `E_note` when it is under the band (`_e_noted` gives the step's line for it).
+    The base's own centering answers a free stick inside the torque reading, least at 100 Hz, and
+    has not reached the three lowest values at any setting (ruling T846 1.2), which is why U reads
+    them alone."""
     from .moza import FULL_SCALE, FULL_TORQUE
     vals = out["values"]
     by = {a: [v for v in vals if v["axis"] == a] for a in SCALE_AXES}
     out["push_positive_moves"], out["first_moving_pct"] = {}, {}
     out["E"], out["E_note"], out["share_at_cap"], out["top"] = {}, {}, {}, {}
     out["E_fast"], out["E_fast_note"] = {}, {}
+    out["E_unit"], out["E_unit_note"], out["row_max"] = {}, {}, {}      # ruling T846
+    ratios = {}
     why, top_why = None, None
     for axis in SCALE_AXES:
         rows = by[axis]
@@ -5338,19 +5412,49 @@ def _scale_checks(out, noise):
             why = why or "mean: the square leaned on %s at %s %%" % (axis, bad[0])
         out["E"][axis], out["E_note"][axis] = _scale_e(rows, noise)
         out["E_fast"][axis], out["E_fast_note"][axis] = _scale_e(rows, noise, key="fast")
+        out["E_unit"][axis], out["E_unit_note"][axis] = _scale_unit(rows, noise)   # ruling T846
+        ratios[axis] = _row_ratios(rows, noise)
+        if ratios[axis]:
+            r_max, q_max = max(ratios[axis], key=lambda rq: rq[1])
+            out["row_max"][axis] = {"pct": _r(r_max["pct"], 4), "ratio": round(q_max, 3)}
+        else:
+            out["row_max"][axis] = None
         if out["E"][axis] is not None and out["E"][axis] < E_BAND[0]:          # ruling T836 S2
             out["E_note"][axis] = "the 40 Hz line is under %d; the fast squares' line is the " \
                 "judged one" % E_BAND[0]
         out["top"][axis], axis_why = _top_check(rows, noise, axis)
         top_why = top_why or axis_why
-    for axis in SCALE_AXES:                                            # R44 (ruling T836 S1)
-        e_axis = out["E_fast"][axis]
-        if e_axis is not None and e_axis < E_BAND[0]:
-            why = why or "scale: the fast squares' E %d on %s, under %d: more torque per raw " \
-                "unit than the scale says" % (e_axis, axis, E_BAND[0])
+    r44 = []            # every R44 part's words, on any axis, first or not (ruling T846 D5)
+    for axis in SCALE_AXES:                         # R44-B and R44-U: the unit values (T846 D1)
+        e_unit = out["E_unit"][axis]
+        if e_unit is None:
+            r44.append("scale: not read on %s: the unit values (%s)" % (axis,
+                                                                        out["E_unit_note"][axis]))
+        elif e_unit < E_BAND[0]:
+            r44.append("scale: unit: E %d on %s over the three lowest values, under %d: more "
+                       "torque per raw unit than the scale says" % (e_unit, axis, E_BAND[0]))
+    for axis in SCALE_AXES:                         # R44-B and R44-T: the line (T836 S1, T846 D2)
+        e_fast, e_unit = out["E_fast"][axis], out["E_unit"][axis]
+        if e_fast is None:
+            r44.append("scale: not read on %s: the fast squares' line (%s)"
+                       % (axis, out["E_fast_note"][axis]))
+        elif e_fast < E_BAND[0]:
+            r44.append("scale: the fast squares' E %d on %s, under %d, with the unit values at E "
+                       "%s: more torque up the ladder than its values say"
+                       % (e_fast, axis, E_BAND[0], "not read" if e_unit is None else e_unit))
+    why = why or (r44[0] if r44 else None)
     why = why or top_why                                               # after E (plan 4.11 C2)
+    for axis in SCALE_AXES:                         # R44-V: no single value (T846 D3), after `top`
+        over = next(((r, q) for r, q in ratios[axis] if q > ROW_OVER), None)
+        if over is not None:
+            words = "scale: at %s %% on %s the fast square reads %s times its value, over %s" % (
+                _r(over[0]["pct"], 4), axis, round(over[1], 3), ROW_OVER)
+            r44.append(words)
+            why = why or words
     ey, ex = out["E_fast"]["y"], out["E_fast"]["x"]
     if ey is None or ex is None:
+        out["found"] = "not known"
+    elif r44:                                       # a part of R44 failed (ruling T846 D5)
         out["found"] = "not known"
     elif all(E_BAND[0] <= v <= E_BAND[1] for v in (ey, ex)):
         out["found"] = "32767"
