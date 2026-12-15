@@ -162,14 +162,20 @@ SATURATION_CEILING = 5461
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
 # THE BENCH'S OWN RAW CEILINGS FOR A SPRING (plan 13.22.4 G7, R120): `BenchBase.spring_raw` and
-# `damper_raw` alone are held to them, never `raw()` and never MozaBase. The `grip` step sends saturations above raw 2,500
-# (to a true quarter of torque at a saturation's unit of 32767 or 65535) before that unit is in the
-# constants, each only as the hold's own readings allow (plan 13.22.5), and `coef` coefficients above
-# raw 10,000. The service's ceilings above do not move with them (stage G-B moved SATURATION_CEILING
-# to 8,192 after the passed real `grip` of Dec 14, 2:13 PM; task T823 lowered it to 5,461 with the
-# 50 % ceiling, and these two stayed).
+# `damper_raw` alone are held to them, never `raw()` and never MozaBase. The `grip` step sends
+# saturations above raw 2,500, each only as the hold's own readings allow (plan 13.22.5), and `coef`
+# coefficients above raw 10,000. The service's ceilings above do not move with them (stage G-B moved
+# SATURATION_CEILING to 8,192 after the passed real `grip` of Dec 14, 2:13 PM; task T823 lowered it
+# to 5,461 with the 50 % ceiling, and these two stayed).
+# BENCH_SATURATION_CEILING is a true quarter of torque at the measured unit (8,192 of 32767, 25.0008
+# %): the raw of the bench's GRIP_CAP_PCT 25, and the largest raw saturation the passed `grip` run of
+# Dec 14 sent (`sat_raw_max` 8,192). It was 16,384 until task T833 (ruling T831, Dec 14), while the
+# unit was not known (plan G7: a quarter at a unit of 65535). `grip` asks for no level above it (its
+# end "ceiling"). Both ceilings move only on an Architect's word, with a reason, and the saturation's
+# never above the hard ceiling's share (limits.HARD_CAP_PCT); a test pins it to GRIP_CAP_PCT and to
+# that share.
 BENCH_COEFFICIENT_CEILING = 32767
-BENCH_SATURATION_CEILING = 16384
+BENCH_SATURATION_CEILING = 8192
 # The `offset` step (plan 13.23, OF2, R131): a raw spring's center, `centerPointOffset`, in the
 # unit of the stick's place (MOZA's parameter 246 reads -32,767 to 32,767, P9), the bench's alone:
 # `BenchBase.spring_raw` takes it, `_condition` (the service's) keeps its literal 0.

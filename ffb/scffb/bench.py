@@ -91,8 +91,9 @@ with the base's settings as `info()` reads them.
   than the cap, magnitudes and saturations together (plan 4.7 W4). A spring or damper sent in
   percents counts its saturation's percent, a true share of torque since stage G-B's measured unit
   of 32767 (raw / 327.67); a raw damper (`damper_raw`) counts its raw saturation / 100, its percent
-  in the counted unit of 10000; a raw spring (`spring_raw`) counts limits.SPRING_CAP_PCT whatever
-  its raws (R123). A send that would go over is a stop.
+  in the counted unit of 10000; a raw spring (`spring_raw`) counts its raw saturation's true share,
+  raw x 100 / moza.FULL_SCALE["saturation"] (ruling T831 BL3; limits.SPRING_CAP_PCT whatever its
+  raws until T833), and is not sent when that unit is not set. A send that would go over is a stop.
 - **The bench's own stop:** the stick more than 30 % of travel from its resting center, or no new
   HID report for 200 ms: `stop_all`, close, write what it has, exit 1.
 - **`kill` and `second`** never load the SDK in the process that measures, and take no hold there:
@@ -338,8 +339,11 @@ STRENGTH_UNDER, STRENGTH_TOL = 0.9, 0.12
 # least SPRING_CLIP more than its own), has a level (their mean), and its unit is raw x 100 / level;
 # `found` is the band of UNIT_BANDS that two saturations' units fall in, else "not known"
 # (`_spring_found`), with `why` (`spring_read`). The guard of plan 4.10 stays: a spring that leaves
-# the stick further out than its push alone (GUARD_TIMES and GUARD_FLOOR more) pushed away from the
-# center.
+# the stick further out than its push alone pushed away from the center (`_guard_away`), on two
+# lines (ruling T831, BL6): a single play over GUARD_PLAY_TIMES (1.25) x the baseline and
+# GUARD_PLAY_FLOOR (0.5 % of travel) more stops the step at that play, with nothing played after it;
+# a row's median over GUARD_TIMES (1.1) x the baseline and GUARD_FLOOR (0.2 % of travel) more stops
+# it after the row's last play. The same in `coef`.
 SPRING_BASELINES = (3.4, 5.0, 7.5, 11.0)
 SPRING_PUSHES = (7.5, 11.0)
 SPRING_COEFFICIENT = 100
@@ -357,6 +361,19 @@ SPRING_CLIP = 0.6               # percent of torque, two HID steps: a saturation
 UNIT_BANDS = (("10000", 8000, 12000), ("32767", 26000, 40000), ("65535", 52000, 80000))
 SPRING_LEAD_S = 0.1             # the push starts 100 ms after the spring
 GUARD_TIMES, GUARD_FLOOR = 1.1, 0.002   # the guard: over 1.1 x the baseline AND 0.2 % of travel more
+GUARD_PLAY_TIMES, GUARD_PLAY_FLOOR = 1.25, 0.005    # one play: over 1.25 x the baseline AND 0.5 % of travel more
+
+
+def _guard_away(d, base_d, times=None, floor=None):
+    """The spring guard: `d` (percent of travel) is further out than the push alone left the stick
+    (`base_d`, the baseline's median): over `times` x it and `floor` of travel (a fraction) more. The
+    median's line by default (GUARD_TIMES, GUARD_FLOOR, read at the call); GUARD_PLAY_TIMES and
+    GUARD_PLAY_FLOOR for one play (ruling T831, BL6)."""
+    times = GUARD_TIMES if times is None else times
+    floor = GUARD_FLOOR if floor is None else floor
+    return d > times * base_d and d - base_d > _pct(floor)
+
+
 # The damper step (Z8): a push of 11 % with and without a damper of coefficient 100 % and saturation
 # 10 % in the counted unit of 10000. The raws the step sends (the lead's ruling A2 on stage G-B, Dec
 # 14), through the bench's raw damper (`damper_raw`), as the spring step's SPRING_SATURATION_RAWS:
@@ -372,7 +389,8 @@ DAMPER_COEFFICIENT_RAW, DAMPER_SATURATION_RAW = 10000, 1000
 # place is a fraction of travel from the rest center in the code and a percent in the record; a pull
 # is a percent of full torque (reading / moza.FULL_TORQUE x 100); a coefficient a percent (100 is raw
 # 10,000); a saturation always raw. Every send has a life of limits.MAX_LIFE_MS, re-sent every
-# limits.REFRESH_S; in the per-axis sum each counts as limits.SPRING_CAP_PCT.
+# limits.REFRESH_S; in the per-axis sum each counts its true share, raw x 100 /
+# moza.FULL_SCALE["saturation"] (ruling T831 BL3; limits.SPRING_CAP_PCT until T833).
 GRIP_AT_STOP = 0.40             # held: at least this far out on the asked axis ...
 GRIP_STILL_PP = 0.003           # ... with a peak to peak under this ...
 GRIP_HELD_S = 1.0               # ... for this long; d_hold is the mean place over it
@@ -1766,13 +1784,25 @@ class Bench:
                                                 duration_ms))
 
     def spring_raw(self, slot, axis, raw_coefficient, raw_saturation, duration_ms, center=0):
-        """A raw spring (plan 13.22.4 G7), counted as limits.SPRING_CAP_PCT in the per-axis sum
-        whatever its raw values (R123): the hold's own rule keeps its pull at or under it. `center`
-        (plan 13.23, OF2, R131), the raw centerPointOffset, only from the `offset` step: passed to
-        the base only when it is not 0, so every other send is as it was."""
+        """A raw spring (plan 13.22.4 G7), counted in the per-axis sum as what it is (ruling T831,
+        BL3, in place of R123's first half): its raw saturation's share of full torque at the
+        measured unit, raw x 100 / moza.FULL_SCALE["saturation"] read at use (raw 2,500 counts 7.63,
+        raw 8,192 counts 25.0008 at 32767). Its refusals (_check_spring_raw's) come first: a refused
+        spring is neither counted nor sent. A saturation's unit that is not a positive number is a
+        BenchStop with nothing sent: a raw spring that cannot be counted is not sent. Until T833 it
+        counted limits.SPRING_CAP_PCT whatever its raws. `center` (plan 13.23, OF2, R131), the raw
+        centerPointOffset, only from the `offset` step: passed to the base only when it is not 0, so
+        every other send is as it was."""
+        from .moza import BenchBase, FULL_SCALE
+        BenchBase._check_spring_raw(slot, axis, raw_coefficient, raw_saturation, duration_ms, center)
+        unit = FULL_SCALE.get("saturation")
+        if isinstance(unit, bool) or not isinstance(unit, (int, float)) or \
+                not math.isfinite(unit) or unit <= 0:
+            raise BenchStop("the saturation's unit is not set: a raw spring cannot be counted")
         more = {"center": center} if center else {}
-        self._send(slot, axis, limits.SPRING_CAP_PCT, duration_ms, lambda: self.base.spring_raw(
-            slot, axis, raw_coefficient, raw_saturation, duration_ms, **more))
+        self._send(slot, axis, raw_saturation * 100.0 / unit, duration_ms,
+                   lambda: self.base.spring_raw(slot, axis, raw_coefficient, raw_saturation,
+                                                duration_ms, **more))
 
     def stop_all(self):
         self.base.stop_all()
@@ -2602,7 +2632,9 @@ class Bench:
         line from its foot, `clip` under the larger push, the levels (a lower saturation seen to
         clip, its two pushes' T within SPRING_LEVEL) and their `unit`, `found`, `why`, `slopes`,
         `base_slope` and `foot`. Fails on a return (R53) and on the guard (a spring that leaves the
-        stick further out than its push alone); `found` "not known" is a result, not a failure
+        stick further out than its push alone, `_guard_away`): at the first play over 1.25 x its
+        baseline and 0.5 % of travel more, with nothing played after it, or by the row's median over
+        1.1 x and 0.2 % more (ruling T831, BL6); `found` "not known" is a result, not a failure
         (13.7's table: back to an Architect with the rows). A step that fails keeps `found`, `why`,
         `slopes` and `base_slope` None; its finished rows still get their T."""
         from .moza import FULL_SCALE, BenchBase
@@ -2622,8 +2654,11 @@ class Bench:
                "saturations": [{"pct": s, "raw": raws[s]} for s in SPRING_SATURATIONS],
                "torque_rest": self._rest_record(rest)}
 
-        def median_run(axis, push, s):
-            """(median d or None when a return failed, the plays' compact records)."""
+        def median_run(axis, push, s, base=None):
+            """(median d or None when a return failed or a play was away, the plays' compact
+            records). `base`: None for a baseline row, the baseline's d for a spring row; a spring
+            play that ends over the play's line (`_guard_away` at GUARD_PLAY_TIMES and
+            GUARD_PLAY_FLOOR) fails the step there, after its return check (ruling T831, BL6)."""
             plays = []
             for _ in range(SPRING_REPEATS):
                 r = self.spring_run(axis, push, None if s is None else SPRING_COEFFICIENT_RAW,
@@ -2633,6 +2668,11 @@ class Bench:
                 if not r["return"]["back"]:
                     failed.append(_not_back(r["return"], "spring, %s, a push of %s %%%s" % (
                         axis, push, "" if s is None else " with a saturation of %s %%" % s)))
+                    return None, plays
+                if base is not None and _guard_away(r["end_pct"], base, GUARD_PLAY_TIMES,
+                                                    GUARD_PLAY_FLOOR):
+                    failed.append("the spring pushed away from the center on %s (one play: %s %% "
+                                  "of travel against %s alone)" % (axis, r["end_pct"], base))
                     return None, plays
             return _median([q["end_pct"] for q in plays]), plays
 
@@ -2651,13 +2691,13 @@ class Bench:
                 base_d[push] = d
             for s in SPRING_SATURATIONS:
                 for push in SPRING_PUSHES:
-                    d, plays = median_run(axis, push, s)
+                    d, plays = median_run(axis, push, s, base_d[push])
                     row = {"axis": axis, "run": "spring", "push": push, "saturation": s,
                            "raw": raws[s], "d": d, "plays": plays, "T": None, "T_at_least": None}
                     rows.append(row)
                     if d is None:
                         return stopped()
-                    if d > GUARD_TIMES * base_d[push] and d - base_d[push] > _pct(GUARD_FLOOR):
+                    if _guard_away(d, base_d[push]):
                         failed.append("the spring pushed away from the center on %s" % axis)
                         return stopped()
         out.update(spring_read(rows))
@@ -2673,7 +2713,9 @@ class Bench:
         not rest fails the step, which ends there and sends nothing larger), then SPRING_PUSHES
         with the spring at that raw coefficient and raw saturation COEF_SATURATION_RAW, as
         `spring_run` (`raw`). Fails on a return (R53) and on `spring`'s guard (a spring that leaves
-        the stick further out than its push alone). The reading is `coef_read`, a function of the
+        the stick further out than its push alone, `_guard_away`): at the first play over 1.25 x its
+        baseline and 0.5 % of travel more, with nothing played after it, or by the row's median over
+        1.1 x and 0.2 % more (ruling T831, BL6). The reading is `coef_read`, a function of the
         rows alone (`bench --judge` calls it too): its `word` is a result, not a failure. A step that
         fails keeps `word`, `slopes` and the ratios None; its finished rows still get their T."""
         from .moza import BenchBase
@@ -2689,8 +2731,11 @@ class Bench:
                "ratio_32": None, "raws": list(COEF_RAWS), "saturation_raw": COEF_SATURATION_RAW,
                "repeats": COEF_REPEATS, "torque_rest": self._rest_record(rest)}
 
-        def median_run(axis, push, c):
-            """(median d or None when a return failed, the plays' compact records)."""
+        def median_run(axis, push, c, base=None):
+            """(median d or None when a return failed or a play was away, the plays' compact
+            records). `base`: None for a baseline row, the baseline's d for a spring row; a spring
+            play that ends over the play's line (`_guard_away` at GUARD_PLAY_TIMES and
+            GUARD_PLAY_FLOOR) fails the step there, after its return check (ruling T831, BL6)."""
             plays = []
             for _ in range(COEF_REPEATS):
                 r = self.spring_run(axis, push, c, None if c is None else COEF_SATURATION_RAW,
@@ -2700,6 +2745,11 @@ class Bench:
                 if not r["return"]["back"]:
                     failed.append(_not_back(r["return"], "coef, %s, a push of %s %%%s" % (
                         axis, push, "" if c is None else " with a coefficient of raw %d" % c)))
+                    return None, plays
+                if base is not None and _guard_away(r["end_pct"], base, GUARD_PLAY_TIMES,
+                                                    GUARD_PLAY_FLOOR):
+                    failed.append("the spring pushed away from the center on %s (one play: %s %% "
+                                  "of travel against %s alone)" % (axis, r["end_pct"], base))
                     return None, plays
             return _median([q["end_pct"] for q in plays]), plays
 
@@ -2723,14 +2773,14 @@ class Bench:
                     failed.append("the stick did not rest under a coefficient of raw %d" % c)
                     return stopped()
                 for push in SPRING_PUSHES:
-                    d, plays = median_run(axis, push, c)
+                    d, plays = median_run(axis, push, c, base_d[push])
                     row = {"axis": axis, "run": "spring", "push": push, "coefficient": c,
                            "saturation": COEF_SATURATION_RAW, "d": d, "plays": plays, "T": None,
                            "T_at_least": None}
                     rows.append(row)
                     if d is None:
                         return stopped()
-                    if d > GUARD_TIMES * base_d[push] and d - base_d[push] > _pct(GUARD_FLOOR):
+                    if _guard_away(d, base_d[push]):
                         failed.append("the spring pushed away from the center on %s" % axis)
                         return stopped()
         out.update(coef_read(rows))
@@ -3250,7 +3300,12 @@ class Bench:
         off before, phases A, C (only with a plateau), the lapse, B, stop_all and the off after, and
         the way back (`_grip_direction`). A stop of the table (`GripStop`) sends stop_all first when
         in a hold; its words are report()'s, after it. The record is `grip_read`'s to read. Says
-        only GRIP_WORDS (R124); reads no key (R125)."""
+        only GRIP_WORDS (R124); reads no key (R125). First of all, before its first line to the user
+        and before any command, `grip_refusal` (ruling T831, BL4): GateRefused when its cap is above
+        the hard ceiling (run() says `bench: refused: ...`, exit 7)."""
+        refusal = grip_refusal()
+        if refusal is not None:
+            raise GateRefused(refusal)
         con = self.grip_console()
         out = {"axes": [], "stopped": None, "end": None, "rest": None, "torque_rest": None,
                "info_same": None}
@@ -4216,6 +4271,17 @@ def spring_read(rows):
             "base_slope": base_slope, "foot": foot}
 
 
+def grip_refusal():
+    """None, or why `grip` may not start: its cap is above the hard ceiling (ruling T831, BL4).
+    GRIP_CAP_PCT and limits.HARD_CAP_PCT are both read at the call. At the 40 % of Dec 14 it never
+    fires; under a ceiling below 25 % `grip` would otherwise learn it in the middle of a hold, from
+    the per-axis sum, now that a raw spring counts its true share (BL3)."""
+    if GRIP_CAP_PCT > limits.HARD_CAP_PCT + 1e-9:
+        return "grip's cap of %s %% of torque is above the ceiling of %s %%" % (
+            GRIP_CAP_PCT, limits.HARD_CAP_PCT)
+    return None
+
+
 def grip_rule(phase, value, before, noise_pct, base_pct):
     """Plan 13.22.5, steps 4 and 5, and 13.22.15: THE one rule for every raised level of `grip`, and
     every end word of phases A and C. `phase` "A" (value a coefficient in percent, at raw saturation
@@ -4233,7 +4299,12 @@ def grip_rule(phase, value, before, noise_pct, base_pct):
       resolved or this coefficient is at most GRIP_BLIND_COEF ("no signal" otherwise), and its
       prediction max(T before, 0.3, 3 x noise) x c / c before is at most GRIP_PRED_MAX ("cap").
       Phase C: only after a resolved level, its prediction T before x raw / raw before at most
-      GRIP_PRED_MAX ("cap" otherwise)."""
+      GRIP_PRED_MAX ("cap" otherwise).
+    - "ceiling" (phase C, ruling T831 BL2; the last check, after all the above): the level's raw
+      saturation is above moza.BENCH_SATURATION_CEILING (read at use), which BenchBase.spring_raw
+      would refuse in the middle of the hold. Nothing above the bench's ceiling is asked for: at the
+      measured unit 32767 the ceiling (8,192) is GRIP_CAP_PCT's raw, so GRIP_SAT_UP_RAW's two upper
+      levels are there only for a ceiling raised on an Architect's word."""
     if before is not None and base_pct + before["T"] >= GRIP_HEADROOM_PCT:
         return None, "full"
     if phase == "C" and before is not None and before.get("grew") is False:
@@ -4246,11 +4317,16 @@ def grip_rule(phase, value, before, noise_pct, base_pct):
         if not before["resolved"] and value > GRIP_BLIND_COEF:
             return None, "no signal"
         pred = max(before["T"], GRIP_RESOLVE_PCT, GRIP_NOISE_TIMES * noise_pct) * value / before["c"]
-    else:
-        if not before["resolved"]:
-            return None, "cap"
-        pred = before["T"] * value / before["raw_s"]
-    return pred, ("cap" if pred > GRIP_PRED_MAX else None)
+        return pred, ("cap" if pred > GRIP_PRED_MAX else None)
+    if not before["resolved"]:
+        return None, "cap"
+    pred = before["T"] * value / before["raw_s"]
+    if pred > GRIP_PRED_MAX:
+        return pred, "cap"
+    from .moza import BENCH_SATURATION_CEILING         # read at use (a test's patch reaches it)
+    if value > BENCH_SATURATION_CEILING:
+        return pred, "ceiling"
+    return pred, None
 
 
 def _grip_bins(reads):
@@ -6363,7 +6439,7 @@ def judge(path, say=print):
     spring = steps.get("spring")
     spring_rows = spring.get("rows") if isinstance(spring, dict) else None
     spring_judged = bool(spring_rows) and isinstance(spring_rows, list) and \
-        judge_spring(spring_rows, say)
+        judge_spring(spring_rows, say, failed=_stored_failure(spring))
     grip = steps.get("grip")            # plan 13.22.7 (R119): read again, never the plays' exit code
     grip_judged = judge_grip(grip, say) if "grip" in steps else None
     coef = steps.get("coef")            # plan 13.22.8 (R119): read again, the same way
@@ -6385,11 +6461,20 @@ def _judge_word(v):
     return "-" if v is None else str(v)
 
 
-def judge_spring(rows, say=print):
+def _stored_failure(step):
+    """A stored step's `failed` texts (ruling T831, BL5): a non-empty list, each as text, else []."""
+    f = step.get("failed") if isinstance(step, dict) else None
+    return [str(x) for x in f] if isinstance(f, list) and f else []
+
+
+def judge_spring(rows, say=print, failed=None):
     """Plan 13.18.5 (R82): a stored `spring` step read again from its rows' `d` values by
     `spring_read`, the live step's own function; a line an axis (its foot, T under each push by
     saturation, ">=" for an "at least", the clips, the levels, the slope and the baselines' slope),
-    then "spring: found <word>, why <word>" (why "" printed as ""). Prints only; True when read,
+    then "spring: found <word>, why <word>" (why "" printed as ""), or, for a step whose stored
+    `failed` (`failed`, judge's `_stored_failure`) is not empty, "spring: failed (<its texts joined
+    by "; ">)" in its place (ruling T831, BL5: a word read from a failed step's finished rows is one
+    the live step never gave). Prints only; True when read,
     False (and one line) when the rows cannot be read. It never decides judge's exit code but for
     a file with no play (judged for the spring alone)."""
     try:
@@ -6422,7 +6507,10 @@ def judge_spring(rows, say=print):
     except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as e:
         say("spring: cannot be judged (%s)" % type(e).__name__)
         return False
-    say("spring: found %s, why %s" % (r["found"], r["why"] or '""'))
+    if failed:
+        say("spring: failed (%s)" % "; ".join(failed))
+    else:
+        say("spring: found %s, why %s" % (r["found"], r["why"] or '""'))
     return True
 
 
@@ -6471,9 +6559,10 @@ def coef_read(rows):
 def judge_coef(step, say=print):
     """Plan 13.22.8 (R119): a stored `coef` step read again from its rows by `coef_read`, the live
     step's own function: a line an axis with a row (the three slopes, the two ratios, each rest
-    proof's larger peak to peak), then "coef: <word>". Prints only; True when read, False (and one
-    line) when the rows cannot be read. It never decides judge's exit code but for a file with no
-    play."""
+    proof's larger peak to peak), then "coef: <word>", or, for a step whose stored `failed` is not
+    empty, "coef: failed (<its texts joined by "; ">)" in its place (ruling T831, BL5). Prints only;
+    True when read, False (and one line) when the rows cannot be read. It never decides judge's exit
+    code but for a file with no play."""
     try:
         rows = [dict(r) for r in step["rows"]]
         r = coef_read(rows)
@@ -6491,7 +6580,8 @@ def judge_coef(step, say=print):
                 ", ".join("%s at raw %d%s" % (_judge_word(max(q["pp_pct"].values())),
                                               q["coefficient"], "" if q["rested"] else " (moved)")
                           for q in rests) or "none"))
-        lines.append("coef: %s" % r["word"])
+        failed = _stored_failure(step)
+        lines.append("coef: failed (%s)" % "; ".join(failed) if failed else "coef: %s" % r["word"])
     except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError, IndexError) as e:
         say("coef: cannot be judged (%s)" % type(e).__name__)
         return False

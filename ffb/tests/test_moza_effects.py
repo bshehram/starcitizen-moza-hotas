@@ -766,17 +766,26 @@ class RawSpring(Effects):
     before any DLL call; MozaBase has none, and raw()'s ceilings do not move."""
 
     def test_R120_each_ceiling_passes_and_one_more_is_refused(self):
+        """Ruling T831 BL1: the bench's saturation ceiling is 8,192 (16,384 until T833); the
+        literals sent at it and refused one above, with no DLL call."""
         b = self.opened(moza.BenchBase)
-        for c, s in ((moza.BENCH_COEFFICIENT_CEILING + 1, 2500),
-                     (100, moza.BENCH_SATURATION_CEILING + 1)):
+        for c, s in ((32768, 2500), (100, 8193)):
             self.assert_refused(lambda: b.spring_raw(7, "y", c, s, 500))
         self.assertEqual(self.lib.sent, [])
-        b.spring_raw(7, "x", moza.BENCH_COEFFICIENT_CEILING, moza.BENCH_SATURATION_CEILING, 500)
+        b.spring_raw(7, "x", 32767, 8192, 500)
         sent = [v for cid, v, _ in self.lib.sent if cid == moza.CMD_CONDITION]
-        self.assertEqual(sent, [[7, 0, 0, 32767, 32767, 16384, 16384, 0, 500,
+        self.assertEqual(sent, [[7, 0, 0, 32767, 32767, 8192, 8192, 0, 500,
                                  *moza.AXIS_FIELDS["x"]]])
         self.assertEqual((moza.BENCH_COEFFICIENT_CEILING, moza.BENCH_SATURATION_CEILING),
-                         (32767, 16384))
+                         (32767, 8192))
+
+    def test_BL1_the_benchs_saturation_ceiling_is_grips_cap_under_the_hard_ceiling(self):
+        """Ruling T831 BL1: the ceiling is GRIP_CAP_PCT's raw at the measured unit (a true quarter),
+        and its share of torque is at most the hard ceiling."""
+        from scffb import bench
+        unit = moza.FULL_SCALE["saturation"]
+        self.assertEqual(moza.BENCH_SATURATION_CEILING, round(bench.GRIP_CAP_PCT / 100 * unit))
+        self.assertLessEqual(moza.BENCH_SATURATION_CEILING * 100 / unit, limits.HARD_CAP_PCT)
 
     def test_R120_bools_floats_negatives_and_bad_fields_are_refused(self):
         b = self.opened(moza.BenchBase)
@@ -844,14 +853,17 @@ class RawDamper(Effects):
                 b = self.opened(moza.BenchBase)
                 n = len(self.lib.sent)
                 b.damper_raw(8, "y", 10000, 1000, 400)
-                b.damper_raw(8, "x", moza.BENCH_COEFFICIENT_CEILING, moza.BENCH_SATURATION_CEILING, 500)
+                b.damper_raw(8, "x", 32767, 8192, 500)      # the bench's ceilings (BL1, T831)
                 self.assertEqual(
                     [s for s in self.lib.sent[n:] if s[0] in (moza.CMD_NEW, moza.CMD_CONDITION)],
                     [(moza.CMD_NEW, [9, 8], True),                       # MOZA's Damper, type 9
                      (moza.CMD_CONDITION, [8, 0, 0, 10000, 10000, 1000, 1000, 0, 400,
                                            *moza.AXIS_FIELDS["y"]], False),
-                     (moza.CMD_CONDITION, [8, 0, 0, 32767, 32767, 16384, 16384, 0, 500,
+                     (moza.CMD_CONDITION, [8, 0, 0, 32767, 32767, 8192, 8192, 0, 500,
                                            *moza.AXIS_FIELDS["x"]], False)])
+                m = len(self.lib.sent)
+                self.assert_refused(lambda: b.damper_raw(8, "x", 32767, 8193, 500))
+                self.assertEqual(self.lib.sent[m:], [])                  # no DLL call one above
                 b.close()
 
     def test_A2_spring_raws_refusals_before_any_dll_call(self):

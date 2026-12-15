@@ -94,7 +94,8 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
 - **The hands-on spring step `grip` (plan §13.22, stage G-A, T769, Dec 14): ran on the base as K7
   on Dec 14 (2:12 PM void, "released"; 2:13 PM passed, unit 32767).** It finds the spring's unit with the user holding the stick at
   the end of its travel (BENCH.md, "The steps" and K7), through the bench's raw spring
-  (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 16,384); stage G-B
+  (`BenchBase.spring_raw`, ceilings of its own: coefficient 32,767, saturation 8,192 since T833,
+  16,384 before); stage G-B
   (T812) set the service's saturation scale, ceiling and `SPRING_CONFIRMED` from the passed run. The
   hands-off `spring` step (K3's) sends fixed raws since (250 to 2,500, `SPRING_SATURATION_RAWS`, the
   lead's ruling): the new scale moves nothing the hands-off bench sends there. Its hands-off partner **`coef` (G-A part 2, T770): ran on the base on Dec 14 at 7:40 AM,
@@ -202,6 +203,14 @@ relayed by the lead), `[ref]` a source named, `[verify]` reasoning or open.
   stopped for the night's benches at 6:17 PM and came back only at their 5:37 AM sign-in
   (`log/scffb-20261214.log`) `[seen]`. After a bench, start it again, or tell the user before
   they fly.
+- **The bench's leftover safety items (ruling T831, task T833, Dec 14, about 7:10 PM): built on the
+  fakes, not reviewed, never run on the base.** The bench's raw saturation ceiling is 8,192 (16,384
+  before) and `grip`'s phase C ends "ceiling" rather than ask for more; a raw spring counts its true
+  share of torque in the bench's per-axis sum; `grip` refuses to start under a ceiling below its cap
+  of 25 % (exit 7); `--judge` prints a stored failure of `coef` and `spring`; `spring` and `coef`
+  stop at the first spring play over 1.25 times its baseline and 0.5 % of travel more (BENCH.md).
+  It changes nothing a bench step sends at the measured unit (the five steps' fake send logs equal
+  call for call before and after) and nothing of the service.
 
 ## Module map
 
@@ -266,6 +275,12 @@ nothing of them is read from a file, and settings can only lower a strength.
   unit is the present scale and its `ceiling` at least the present `SATURATION_CEILING` (plan
   §13.22.4 G8), so either one changed alone closes the service's spring until the bench has run at
   it. The coefficient's scale (10000, the convention) moves only in stage G-C, on an Architect's word.
+- **The bench's raw ceilings** (`moza.BENCH_COEFFICIENT_CEILING` 32,767 and
+  `moza.BENCH_SATURATION_CEILING` 8,192, which hold only `BenchBase.spring_raw` and `damper_raw`):
+  move only on an Architect's word, with a reason, and the saturation's never above the hard
+  ceiling's share (`limits.HARD_CAP_PCT`). The saturation's is a true quarter of torque at the
+  measured unit, `grip`'s `GRIP_CAP_PCT` 25 and what its passed run sent; 16,384 until T833 (ruling
+  T831), while the unit was not known. A test pins it to both.
 - **No rig mute, no rig switch, no hands-off guard, no heat or duty limit of ours:** the user's
   words of Dec 13 (about 6:26 PM, 12:50 PM, 6:36 PM and 6:25 PM) `[told]`. Do not add one unasked.
 - **Off by default:** `tractor` (`settings.DEFAULT_OFF`), until the throw on js1 2 is reported

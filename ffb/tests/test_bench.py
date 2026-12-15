@@ -981,11 +981,13 @@ class Runs(Tmp):
         self.assertEqual(r["info"], base.DEFAULT_INFO)
 
     def test_P14_the_whole_bench_follows_the_cap(self):
-        # R46 (plan 4.11): a cap of 30 (raw 9830). The bench's per-axis sum counts each raw spring
-        # as limits.SPRING_CAP_PCT: with the spring cap of the runs at 75 (25, patched below) `spring`
-        # cannot run under 36 % (plan 13.7: a push of 11 % beside 25; its first, 7.5 % beside 25,
-        # already passes 30), so it stops there on the bench's own sum guard. (At the shipped spring
-        # cap, 25 x 2/3 since T823, the step's largest sum is 11 + 16.67 = 27.67, under 30.)
+        # R46 (plan 4.11): a cap of 30 (raw 9830). Since T833 (ruling T831 BL3) the bench's per-axis
+        # sum counts each raw spring as its saturation's true share of torque, raw x 100 / 32767:
+        # `spring`'s largest raw, 2,500, counts 7.63, so its largest sum is 11 + 7.63 = 18.63 and it
+        # runs under 30, whatever limits.SPRING_CAP_PCT says (patched to 25 below, the spring cap of
+        # the runs at 75). Until T833 a raw spring counted SPRING_CAP_PCT, and under that patch
+        # `spring` stopped on the bench's own sum ("would sum to 32.5, over 30.0"); the sum's stop on
+        # a raw spring is test_bench_grip's test_R123 and test_BL3_the_sum_stops_... now.
         with mock.patch.object(limits, "HARD_CAP_PCT", 30.0), \
                 mock.patch.object(limits, "SPRING_CAP_PCT", 12.0), \
                 mock.patch.object(moza, "RAW_CEILING", 9830):
@@ -1005,8 +1007,11 @@ class Runs(Tmp):
         with mock.patch.object(limits, "HARD_CAP_PCT", 30.0), \
                 mock.patch.object(limits, "SPRING_CAP_PCT", 25.0), \
                 mock.patch.object(moza, "RAW_CEILING", 9830):
-            self.assertEqual(self.bench(out="bench-s.json").run(("spring",)), bench.EXIT_FAIL)
-        self.assertIn("would sum to 32.5, over 30.0", self.result()["stopped"])
+            self.assertEqual(self.bench(out="bench-s.json").run(("spring",)), bench.EXIT_OK,
+                             self.said)
+        self.assertIsNone(self.result().get("stopped"))
+        self.assertEqual(sorted({c.args[3] for c in self.calls() if c.method == "spring_raw"
+                                 and c.outcome == "ok"}), [250, 500, 1000, 2500])
 
     def test_H6_every_torque_step_reads_against_its_own_rest(self):
         rest = {"x": 0.05, "y": -0.04}
@@ -1426,8 +1431,59 @@ class LaterSteps(Tmp):
         b = self.bench()
         self.stick.spring_unit, self.stick.spring_gain = None, -2.0   # pushes away from the center
         self.assertEqual(b.run(("spring",)), bench.EXIT_FAIL)
-        self.assertEqual(self.result()["steps"]["spring"]["failed"],
-                         ["the spring pushed away from the center on y"])
+        s = self.result()["steps"]["spring"]
+        self.assertEqual(s["failed"], ["the spring pushed away from the center on y"])
+        # the median's line, after all the row's plays, none over the single play's (T831 BL6)
+        last = s["rows"][-1]
+        base_d = next(r["d"] for r in s["rows"] if r["run"] == "baseline"
+                      and r["push"] == last["push"] and r["axis"] == last["axis"])
+        self.assertEqual(len(last["plays"]), bench.SPRING_REPEATS)
+        self.assertFalse(any(bench._guard_away(q["end_pct"], base_d, bench.GUARD_PLAY_TIMES,
+                                               bench.GUARD_PLAY_FLOOR) for q in last["plays"]))
+        self.assertTrue(bench._guard_away(last["d"], base_d))
+
+    def test_BL6_a_spring_that_pushes_away_hard_stops_at_its_first_play(self):
+        """Ruling T831 BL6: one play over 1.25 x its baseline and 0.5 % of travel more fails
+        `spring` at once: one raw spring at that saturation, then only the play's push and
+        stop_all. Break: the per-play check taken out (the row then plays SPRING_REPEATS times)."""
+        self.record("bench-g.json", PASSED)
+        b = self.bench()
+        self.stick.spring_unit, self.stick.spring_gain = None, -20.0
+        self.assertEqual(b.run(("spring",)), bench.EXIT_FAIL)
+        s = self.result()["steps"]["spring"]
+        self.assertEqual(len(s["failed"]), 1)
+        self.assertTrue(s["failed"][0].startswith(
+            "the spring pushed away from the center on y (one play:"), s["failed"])
+        last = s["rows"][-1]
+        self.assertEqual((last["run"], last["d"], len(last["plays"])), ("spring", None, 1))
+        sent = [c for c in self.calls() if c.method in EFFECTS + ("stop_all",) and c.outcome == "ok"]
+        springs = [c for c in sent if c.method == "spring_raw" and c.args[3] == last["raw"]]
+        self.assertEqual(len(springs), 1)
+        after = sent[sent.index(springs[0]) + 1:]
+        self.assertEqual([c.method for c in after], ["constant", "stop_all"])
+
+    def test_BL5_a_stored_spring_failure_is_printed_in_place_of_found(self):
+        """Ruling T831 BL5: `--judge` on a failed `spring` step says "spring: failed (...)" where an
+        unfailed one says "spring: found ..."; the axis lines and the exit code as before. Break:
+        the branch taken out of judge_spring."""
+        self.record("bench-g.json", PASSED)
+        self.assertEqual(self.bench().run(("spring",)), bench.EXIT_OK, self.said)
+        step = self.result()["steps"]["spring"]
+        path = self.tmp / "bench-j.json"
+
+        def judged(failed):
+            path.write_text(json.dumps({"steps": {"spring": dict(step, failed=failed)}}),
+                            encoding="utf-8")
+            lines = []
+            return bench.judge(str(path), say=lines.append), lines
+        code, unfailed = judged([])
+        self.assertEqual((code, unfailed[-1]), (bench.EXIT_OK, 'spring: found 10000, why ""'))
+        code, lines = judged(["the spring pushed away from the center on y", "two"])
+        self.assertEqual(code, bench.EXIT_OK)
+        self.assertEqual(lines, unfailed[:-1] + [
+            "spring: failed (the spring pushed away from the center on y; two)"])
+        for failed in (None, "text", {}):
+            self.assertEqual(judged(failed)[1], unfailed)
 
     def test_G_B_the_spring_steps_raws_do_not_follow_the_saturation_scale(self):
         """The lead's ruling on stage G-B (R52, R62): the hands-off `spring` step sends the same
@@ -1977,6 +2033,22 @@ class Helpers(unittest.TestCase):
         self.assertTrue(bench._smoke_agree([0.040, 0.037, 0.040]))         # the percent
         self.assertFalse(bench._smoke_agree([0.040, 0.034, 0.040]))
         self.assertFalse(bench._smoke_agree([0.009, 0.006, 0.009]))
+
+    def test_BL6_the_guards_two_lines(self):
+        """Ruling T831 BL6: `_guard_away(d, base)` at one play's line (1.25 x and 0.5 % of travel)
+        and at the median's (the defaults, 1.1 x and 0.2 %), (base, d) in percent of travel."""
+        play = (bench.GUARD_PLAY_TIMES, bench.GUARD_PLAY_FLOOR)
+        self.assertEqual(play, (1.25, 0.005))
+        self.assertEqual((bench.GUARD_TIMES, bench.GUARD_FLOOR), (1.1, 0.002))
+        for base_d, d, away in ((1.933, 2.0, False), (2.0, 2.45, False), (2.0, 2.51, True),
+                                (0.6, 1.05, False), (0.6, 1.11, True), (4.0, 4.9, False),
+                                (4.0, 5.01, True), (0.0, 0.4, False), (0.0, 0.51, True)):
+            with self.subTest(line="play", base=base_d, d=d):
+                self.assertIs(bench._guard_away(d, base_d, *play), away)
+        for base_d, d, away in ((2.0, 2.19, False), (2.0, 2.21, True), (0.6, 0.79, False),
+                                (0.6, 0.81, True)):
+            with self.subTest(line="median", base=base_d, d=d):
+                self.assertIs(bench._guard_away(d, base_d), away)
 
 
 if __name__ == "__main__":

@@ -203,8 +203,16 @@ class Ladder(Grip):
 
     def test_R115_the_pull_never_passes_25_5_and_the_saturation_follows_the_unit(self):
         # Break (R115): GRIP_PRED_MAX taken out (the prediction dropped): unit 4000 reads over 25.5.
+        # Unit 65535 runs with the bench's saturation ceiling patched up to 16,384, its value until
+        # T833 (ruling T831 BL2): at the shipped 8,192 that run ends "ceiling" (the next test). It
+        # also runs with moza.FULL_SCALE["saturation"] at that base's unit, 65535, as a ceiling raised
+        # for a new unit would be: since BL3 a raw spring counts raw x 100 / that unit in the bench's
+        # per-axis sum, and at 32767 raw 16,384 counts 50.0, over the ceiling of 40, a BenchStop.
         for unit, top in ((10000, 2500), (32767, 8192), (65535, 16384), (4000, 2500)):
-            with self.subTest(unit=unit):
+            with self.subTest(unit=unit), mock.patch.object(
+                    moza, "BENCH_SATURATION_CEILING",
+                    16384 if unit == 65535 else moza.BENCH_SATURATION_CEILING), \
+                    mock.patch.dict(moza.FULL_SCALE, {"saturation": 65535} if unit == 65535 else {}):
                 code, step = self.grip(held={"unit": unit, "noise": 0.0002})
                 self.assertLessEqual(self.true_max(), bench.GRIP_PRED_MAX + 0.0002 * 100 / FT * 3)
                 sends = self.calls("spring_raw")
@@ -214,6 +222,33 @@ class Ladder(Grip):
                     self.assertFalse(any(a["plateau"] for a in step["axes"]))
                 if unit == 4000:
                     self.assertEqual(step["axes"][1]["a_end"], "cap")       # x: 70 would be 27
+
+    def test_BL2_a_unit_of_65535_ends_phase_c_at_the_benchs_ceiling(self):
+        """Ruling T831 BL2: on a base whose unit is 65535 phase C would ask for raw 12,288 and
+        16,384 (under 25.5 % there); at the bench's ceiling of 8,192 it ends "ceiling" on both axes
+        instead, with no refusal in the middle of a hold. Break: the "ceiling" check taken out of
+        grip_rule (the run then ends in BenchBase's refusal)."""
+        code, step = self.grip(held={"unit": 65535, "noise": 0.0002})
+        self.assertEqual(code, bench.EXIT_OK, self.said)
+        self.assertEqual(max(c.args[3] for c in self.calls("spring_raw")), 8192)
+        self.assertEqual([a["c_end"] for a in step["axes"]], ["ceiling", "ceiling"])
+        self.assertIsNone(step["stopped"])
+        self.assertIsNone(self.result().get("stopped"))
+        self.assertEqual([c for c in self.fake.calls if c.outcome == "refused"], [])
+        for axis, _ in bench.GRIP_MOVES:
+            self.assertIn(bench.grip_words("done", axis), self.said)
+        self.assertEqual(self.calls(*EFFECT_CALLS)[-1].method, "stop_all")
+
+    def test_BL3_the_sum_stops_a_raised_ceiling_at_the_measured_unit(self):
+        """Rulings T831 BL2 with BL3: the ceiling patched up to 16,384 with the unit left at the
+        measured 32767, raw 16,384 counts 50.0 in the per-axis sum, over the ceiling of 40: the
+        bench stops before it is sent (exit 1). Break: BL3's count back at SPRING_CAP_PCT."""
+        with mock.patch.object(moza, "BENCH_SATURATION_CEILING", 16384):
+            code, step = self.grip(held={"unit": 65535, "noise": 0.0002})
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertIn("would sum to 50.0", self.result()["stopped"])
+        self.assertLess(max(c.args[3] for c in self.calls("spring_raw")), 16384)
+        self.assertEqual(self.calls(*EFFECT_CALLS)[-1].method, "stop_all")
 
     def test_R115_a_reading_that_never_shows_the_spring(self):
         code, step = self.grip(knobs={"dead": True})
@@ -239,6 +274,26 @@ class Ladder(Grip):
                          (None, "slope"))
         self.assertEqual(bench.grip_rule("C", 8192, dict(seen, T=7.6, raw_s=6144, grew=True), 0.0,
                                          72.0)[1], None)
+
+    def test_BL2_the_rule_ends_phase_c_over_the_benchs_ceiling_last(self):
+        """Ruling T831 BL2: a phase C level above moza.BENCH_SATURATION_CEILING ends "ceiling",
+        checked after "full", "slope", "top" and "cap"; with the ceiling patched up to 16,384 the
+        same level is sent. Break: the check taken out of grip_rule."""
+        at = {"c": 100.0, "raw_s": 8192, "T": 12.5, "resolved": True, "grew": True}
+        self.assertEqual(bench.grip_rule("C", 12288, at, 0.0, 50.0), (18.75, "ceiling"))
+        self.assertEqual(bench.grip_rule("C", 12288, dict(at, T=25.0), 0.0, 50.0), (37.5, "cap"))
+        self.assertEqual(bench.grip_rule("C", 12288, at, 0.0, 82.5), (None, "full"))     # 95
+        self.assertEqual(bench.grip_rule("C", 12288, dict(at, grew=False), 0.0, 50.0),
+                         (None, "slope"))
+        self.assertEqual(bench.grip_rule("C", 12288, dict(at, resolved=False), 0.0, 50.0),
+                         (None, "cap"))
+        self.assertEqual(bench.grip_rule("C", 8192, dict(at, raw_s=6144), 0.0, 50.0),
+                         (12.5 * 8192 / 6144, None))                     # at the ceiling: sent
+        with mock.patch.object(moza, "BENCH_SATURATION_CEILING", 16384):
+            self.assertEqual(bench.grip_rule("C", 12288, at, 0.0, 50.0), (18.75, None))
+        # phase A has no "ceiling": its values are coefficients at raw 2,500
+        self.assertEqual(bench.grip_rule("A", 70.0, {"c": 40.0, "raw_s": 2500, "T": 5.0,
+                                                     "resolved": True}, 0.0, 50.0), (8.75, None))
 
     def test_R127_the_rule_ends_a_phase_at_a_level_read_near_full(self):
         """HR1 in the rule alone: B0 + T of the level just read at or over 95 ends A or C "full",
@@ -294,15 +349,77 @@ class Stops(Grip):
             self.grip(setup=setup)
         self.assertEqual(self.calls(*EFFECT_CALLS)[-1].method, "stop_all")
 
-    def test_R123_a_second_command_over_the_cap_on_the_held_axis_stops(self):
+    def raw_bench(self):
         clock = bench.SimClock()
         b = bench.Bench(lambda: bench.FakeBenchBase(clock), bench.SimStick(clock), clock,
                         clock.sleep, self.tmp / "b.json", fake=True, say=self.said.append)
         b.open()
-        b.spring_raw(bench.SLOT_SPRING, "y", 10000, 16384, 500)         # counts as 25, not 163.84
-        b.constant(bench.SLOT_A, "y", limits.HARD_CAP_PCT - limits.SPRING_CAP_PCT, 300)
+        return b
+
+    def test_R123_a_second_command_over_the_cap_on_the_held_axis_stops(self):
+        """Ruling T831 BL3 (R123's first half replaced): a raw spring counts its saturation's true
+        share of torque at the measured unit, raw x 100 / 32767 (raw 2,500 counts 7.63, raw 8,192
+        25.0008), against the cap of 40. Until T833 it counted limits.SPRING_CAP_PCT whatever its
+        raws. Break: the count back at SPRING_CAP_PCT (16.67: 32.3 would then stop)."""
+        for raw, room, over in ((2500, 32.3, 0.1), (8192, 14.9, 0.2)):
+            with self.subTest(raw=raw):
+                b = self.raw_bench()
+                b.spring_raw(bench.SLOT_SPRING, "y", 10000, raw, 500)
+                b.constant(bench.SLOT_A, "y", room, 300)
+                with self.assertRaises(bench.BenchStop):
+                    b.constant(bench.SLOT_B, "y", over, 300)
+                self.assertEqual([c.method for c in b.base.calls if c.outcome == "ok"
+                                  and c.method in EFFECT_CALLS], ["spring_raw", "constant"])
+
+    def test_BL3_a_refused_raw_spring_is_neither_counted_nor_sent(self):
+        for raw in (8193, 2500.0, True):
+            with self.subTest(raw=raw):
+                b = self.raw_bench()
+                live = list(b._live)
+                with self.assertRaises(base.Refused):
+                    b.spring_raw(bench.SLOT_SPRING, "y", 10000, raw, 500)
+                self.assertEqual(b._live, live)
+                self.assertEqual([c for c in b.base.calls if c.method == "spring_raw"], [])
+
+    def test_BL3_no_unit_no_raw_spring(self):
+        for unit in (None, 0, -32767, True, float("nan")):
+            with self.subTest(unit=unit), mock.patch.dict(moza.FULL_SCALE, {"saturation": unit}):
+                b = self.raw_bench()
+                with self.assertRaises(bench.BenchStop):
+                    b.spring_raw(bench.SLOT_SPRING, "y", 10000, 2500, 500)
+                self.assertEqual(b._live, [])
+                self.assertEqual([c for c in b.base.calls if c.method in EFFECT_CALLS], [])
+
+    def test_BL3_the_raw_damper_keeps_its_count(self):
+        b = self.raw_bench()
+        b.damper_raw(bench.SLOT_SPRING, "y", 10000, 1000, 500)          # counts 10 (raw / 100)
+        b.constant(bench.SLOT_A, "y", limits.HARD_CAP_PCT - 10.0, 300)
         with self.assertRaises(bench.BenchStop):
             b.constant(bench.SLOT_B, "y", 0.1, 300)
+
+    def test_BL4_grip_refusal_follows_the_hard_ceiling(self):
+        with mock.patch.object(limits, "HARD_CAP_PCT", 24.9):
+            text = bench.grip_refusal()
+        self.assertIn("25.0", text)
+        self.assertIn("24.9", text)
+        for cap in (25.0, 40.0):
+            with mock.patch.object(limits, "HARD_CAP_PCT", cap):
+                self.assertIsNone(bench.grip_refusal())
+
+    def test_BL4_grip_under_a_ceiling_below_its_cap_is_refused_before_anything(self):
+        """Ruling T831 BL4: exit 7, `bench: refused:` with the refusal's text, no GRIP_WORDS line,
+        no command (no session start). Break: the call taken out of step_grip."""
+        with mock.patch.object(limits, "HARD_CAP_PCT", 24.9):
+            code, step = self.grip()
+        self.assertEqual(code, bench.EXIT_GATE, self.said)
+        self.assertIsNone(step)
+        self.assertTrue(self.result()["stopped"].startswith("refused: grip's cap"),
+                        self.result()["stopped"])
+        self.assertEqual([c.method for c in self.fake.calls
+                          if c.method in EFFECT_CALLS + ("start_ffb",)], [])
+        self.assertEqual(self.said, ["bench: refused: grip's cap of 25.0 % of torque is above the "
+                                     "ceiling of 24.9 %"])
+        self.assertEqual(set(self.said) & renderings(), set())
 
     def test_rest_and_end_of_travel_refusals_send_nothing(self):
         for word, kw in (("motor full", {"held": {"base_slope": 2.0, "base_top": 96.0}}),

@@ -248,9 +248,38 @@ class Run(Coef):
         self.assertNotIn(32767, [c.args[2] for c in self.raw_springs()])
 
     def test_the_spring_guard(self):
+        """The median's line (1.1 x and 0.2 % of travel): a spring that pushes away a little,
+        under the single play's line (ruling T831 BL6), fails after all its plays."""
         code, step = self.coef(spring_unit=None, spring_gain=-0.15)    # pushes away from the center
         self.assertEqual(code, bench.EXIT_FAIL)
         self.assertEqual(step["failed"], ["the spring pushed away from the center on y"])
+        last = step["rows"][-1]
+        self.assertEqual(len(last["plays"]), bench.COEF_REPEATS)
+        base = next(r["d"] for r in step["rows"] if r["run"] == "baseline"
+                    and r["push"] == last["push"] and r["axis"] == last["axis"])
+        self.assertFalse(any(bench._guard_away(q["end_pct"], base, bench.GUARD_PLAY_TIMES,
+                                               bench.GUARD_PLAY_FLOOR) for q in last["plays"]))
+        self.assertTrue(bench._guard_away(last["d"], base))
+
+    def test_BL6_a_spring_that_pushes_away_hard_stops_at_its_first_play(self):
+        """Ruling T831 BL6: one play over 1.25 x its baseline and 0.5 % of travel more fails the
+        step at once: two raw springs at that coefficient (the rest proof's and the one play's),
+        then nothing but the return and stop_all. Break: the per-play check taken out (the row then
+        plays COEF_REPEATS times)."""
+        code, step = self.coef(spring_unit=None, spring_gain=-1.0)
+        self.assertEqual(code, bench.EXIT_FAIL)
+        self.assertEqual(len(step["failed"]), 1)
+        self.assertTrue(step["failed"][0].startswith(
+            "the spring pushed away from the center on y (one play:"), step["failed"])
+        last = step["rows"][-1]
+        self.assertEqual((last["run"], last["d"], len(last["plays"])), ("spring", None, 1))
+        c = last["coefficient"]
+        springs = [x for x in self.raw_springs() if x.args[2] == c]
+        self.assertEqual(len(springs), 2)
+        sent = self.sent()
+        after = sent[sent.index(springs[-1]) + 1:]
+        self.assertEqual([x.method for x in after if x.method != "constant"], ["stop_all"])
+        self.assertEqual(len([x for x in after if x.method == "constant"]), 1)  # the play's push
 
     def test_a_refused_coefficient_sends_nothing(self):
         with mock.patch.object(bench, "COEF_RAWS", (10000, 20000, 32768)):
@@ -335,6 +364,34 @@ class Judge(Coef):
             "20000, 3.28 at raw 32767; rest 0.05 at raw 10000, 0.05 at raw 20000, 0.05 at raw "
             "32767",
             "coef: linear"])
+
+    def test_BL5_a_stored_failure_is_printed_in_place_of_the_word(self):
+        """Ruling T831 BL5: a stored `coef` step whose `failed` is not empty ends with
+        "coef: failed (...)", its texts joined by "; ", after the same axis lines; the exit code
+        does not move. Break: the branch taken out of judge_coef (the line reads "coef: linear")."""
+        rows = made_rows((0.5, 1.0, 1.64), d_round=6)
+        _, unfailed = self.judge({"rows": rows})
+        one = ["the stick did not rest under a coefficient of raw 20000"]
+        code, lines = self.judge({"rows": rows, "failed": one})
+        self.assertEqual(code, bench.EXIT_OK)
+        self.assertEqual(lines, unfailed[:-1] + [
+            "coef: failed (the stick did not rest under a coefficient of raw 20000)"])
+        lines = []
+        self.assertTrue(bench.judge_coef({"rows": rows, "failed": one + ["a second"]},
+                                         say=lines.append))
+        self.assertEqual(lines[-1], "coef: failed (the stick did not rest under a coefficient of "
+                                    "raw 20000; a second)")
+        for failed in ([], None, "a text", {"a": 1}):        # nothing stored: the word, as on main
+            with self.subTest(failed=failed):
+                self.assertEqual(self.judge({"rows": rows, "failed": failed})[1], unfailed)
+        self.assertEqual(unfailed[-1], "coef: linear")
+
+    def test_BL5_a_live_failed_coef_judged_again_says_failed(self):
+        code, step = self.coef(spring_unit=None, spring_gain=-0.15)
+        self.assertEqual(code, bench.EXIT_FAIL)
+        lines = []
+        self.assertTrue(bench.judge_coef(step, say=lines.append))
+        self.assertEqual(lines[-1], "coef: failed (the spring pushed away from the center on y)")
 
     def test_R119_a_coef_that_cannot_be_read_exits_2_and_plays_keep_their_code(self):
         rows = made_rows((0.5, 1.0, 1.64))
