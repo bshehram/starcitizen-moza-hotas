@@ -96,17 +96,23 @@ python ffb/scffb.py set thrust.on false       # one effect off
 
 Every number is a percent of the base's full motor torque.
 
-- **The ceiling is 50 %** (since Dec 14; it was 75 %, which you found too intense: "it was making my
-  desk shake too much"). No single command, and no sum of the effects playing at once on one axis
-  of the stick, can ask for more. It is checked before anything reaches MOZA's DLL, on the percent
-  and again on the raw number sent (16,384 of the SDK's 32,767), so no setting and no fault in an
+- **The ceiling is 40 %** (since the evening of Dec 14, your "hard" ceiling; it was 75 %, which you
+  found too intense, "it was making my desk shake too much", then 50 % for the rest of that
+  afternoon). No single command, and no sum of the effects playing at once on one axis of the
+  stick, can ask for more. It is checked before anything reaches MOZA's DLL, on the percent and
+  again on the raw number sent (13,107 of the SDK's 32,767), so no setting and no fault in an
   effect can pass it.
-- **Each effect plays at up to 46.7 %** (two thirds of the 70 % it was, your "Scale all by 2/3", so
-  the balance between the effects is the same), with strength and master at 100. When several play
-  at once on one axis, short events come first at full size and the longer hums share what is left.
+- **Each effect plays at up to 30 %** (your "soft" ceiling, "30% across the board": one size for
+  all, as before at 70 % and then 46.7 %), with strength and master at 100. When several play at
+  once on one axis, short events come first at full size and the longer hums share what is left.
+- **The base's own Spring is not touched.** The centering you feel when you let go of the stick,
+  and its pull back to center, is the base's own Spring in MOZA Cockpit (75 in your preset); this
+  service never changes it ("i think the spring main setting should stay constant"). The spring
+  this service adds under G (`stiffness`, below) also kept its size, 16.7 %, when the ceiling went
+  to 40 %. While it plays at full on an axis, the other effects on that axis share the 23.3 % left.
 - **After a change of the ceiling the service sends nothing** until the bench's force check (its
-  `scale` step) has passed again at the new ceiling. On Dec 14 the 50 % ceiling had not been checked
-  yet, so until then the service stays silent.
+  `scale` step) has passed again at the new ceiling. It passed at 50 % on Dec 14 at 5:17 PM; at
+  40 % it has not run yet, so until then the service stays silent.
 - **Every command ends by itself within half a second.** Continuous effects are sent again five
   times a second while they last, so if the service crashes or is killed, the stick is quiet again
   within 0.5 s. Measured on the base: with the sending program killed in the middle of a push, the
@@ -138,7 +144,7 @@ profile.
 | `touchdown` | A bump as the ship sets down, firmer for a harder landing. |
 | `buffet` | A shake in fast flight through thick air: it starts near a Golem's top speed at sea level and grows with speed and air density. |
 | `quantum` | A spool as a quantum jump starts, and a thump as a long one ends. |
-| `stiffness` | The stick stiffens under G. Its added spring's size was measured on the base with your hand on the stick (Dec 14), so it plays now, at most 16.7 % of full torque (two thirds of the quarter it was until Dec 14). First flown on Dec 14 under the 75 % ceiling; **not flown yet at 50 %.** |
+| `stiffness` | The stick stiffens under G. Its added spring's size was measured on the base with your hand on the stick (Dec 14), so it plays now, at most 16.7 % of full torque (two thirds of the quarter it was until Dec 14). First flown on Dec 14 under the 75 % ceiling; **not flown yet at 40 %.** |
 | `engines` | A shudder as the engines come on, a thunk as they go off. |
 
 **Mining and salvage (6)**

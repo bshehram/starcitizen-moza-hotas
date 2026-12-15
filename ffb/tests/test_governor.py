@@ -11,9 +11,10 @@ from scffb import base as B
 from scffb import effects, governor as G, limits
 from scffb.model import Inputs
 
-CAP = limits.HARD_CAP_PCT      # the user's ceiling (50 since Dec 14, T823; 75 from Dec 13), pinned in test_fence
-# The plan's one size (13.4), restated: two thirds of 70 since T823 (the user's "Scale all by 2/3").
-SIZE = 70.0 * 2 / 3
+CAP = limits.HARD_CAP_PCT      # the user's ceiling (40 since Dec 14, T828; 50 from T823, 75 from Dec 13), pinned in test_fence
+# The plan's one size (13.4), restated: 30 since T828 (the user's "soft" ceiling, "30% across the
+# board"); two thirds of 70 from T823 (their "Scale all by 2/3"), 70 before.
+SIZE = 30.0
 TICK = limits.TICK_S
 SEATED = dict(locomotion="SEATED", crew_role="PILOT", in_vehicle=True, vehicle_type="SPACESHIP")
 
@@ -219,8 +220,8 @@ class AxisSum(unittest.TestCase):
         self.assertGreater(springs_sent, 100)
 
     def test_R5_R59_a_spring_first_wanted_while_an_event_plays_starts_at_what_it_leaves(self):
-        """An event of SIZE plays on y when the spring is first wanted (46.67 + 16.67 > 50): the
-        spring starts at the 3.33 the event leaves, its coefficient at most one tick's step above 0, and is
+        """An event of SIZE plays on y when the spring is first wanted (30 + 16.67 > 40): the
+        spring starts at the 10 the event leaves (3.33 at 46.67 under 50), its coefficient at most one tick's step above 0, and is
         at its own saturation from the tick the event's record ends. On x it starts whole.
         (Until section 13.5 it waited unsent for the one-shot to end; its test "a one-shot leaves
         every send of the spring at one saturation" is replaced by 13.5's rule 1, in

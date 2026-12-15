@@ -19,10 +19,11 @@ are each effect's own maximum: the governor scales them by strength and master, 
 rank (section 13.5), caps them and sends them; this module sends nothing, keeps no clock and reads
 no file.
 
-Every size is SIZE_PCT, two thirds of 70 % of the base's full torque (46.67 %, raw 15,291), under the
-50 % ceiling: the user's "Scale all by 2/3" of Dec 14 (about 4:25 PM, task T823), with the ceiling
-from 75 % to 50 %; 70 % from their "set the cap to be 70%" of Dec 13 (about 6:28 PM) until then. One
-size for all; where two things could no longer be told
+Every size is SIZE_PCT, 30 % of the base's full torque (raw 9,830), under the 40 % ceiling: the user's
+"soft" ceiling, "30% across the board" (Dec 14, about 5:45 PM, task T828), with the
+ceiling from 50 % to 40 %; two thirds of 70 % (46.67 %) from their "Scale all by 2/3" of Dec 14 (about
+4:25 PM, task T823), and 70 % from their "set the cap to be 70%" of Dec 13 (about 6:28 PM) before that.
+One size for all; where two things could no longer be told
 apart by size they differ by wave or rate (section 13.4). A magnitude's percent is of the base's
 full torque (raw 32767, plan section 4.7 W2).
 
@@ -101,9 +102,10 @@ G_SCALE = 10.0                 # ... and this is used instead
 LOAD_MIN = 0.25                # thrust's size and stiffness's coefficient are 0 at this load
 
 # --- the size (13.4): every effect's own maximum, one size for all ---------------------------
-# Two thirds of 70 % of full torque (46.666... %, raw 15,291 at the measured 32767), the user's "Scale
-# all by 2/3" (Dec 14, about 4:25 PM, task T823) with limits.HARD_CAP_PCT at 50; 70.0 before.
-SIZE_PCT = 70.0 * 2 / 3
+# 30 % of full torque (raw 9,830 at the measured 32767), the user's "soft" ceiling, "30%
+# across the board" (Dec 14, about 5:45 PM, task T828) with limits.HARD_CAP_PCT at 40; two thirds of 70
+# (46.67 %) from their "Scale all by 2/3" (Dec 14, about 4:25 PM, task T823), 70.0 before that.
+SIZE_PCT = 30.0
 
 # --- thrust (13.4 #1): x, sine, a bed refreshed while load is over LOAD_MIN -------------------
 THRUST_PCT, THRUST_PERIOD_MS = SIZE_PCT, 28      # SIZE_PCT at load 1.0, linear from 0 at LOAD_MIN

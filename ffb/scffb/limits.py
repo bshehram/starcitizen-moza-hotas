@@ -20,7 +20,11 @@ that patches one sees every user follow it.
 # about 4:25 PM: "super intense ... the absolute top highest now is 50% instead ... it was making my desk
 # shake too much"), with everything scaled by 2/3, their pick "Scale all by 2/3": moza.RAW_CEILING
 # 16,384, every effect at 70 x 2/3 % (effects.SIZE_PCT, raw 15,291), SPRING_CAP_PCT 25 x 2/3 (task T823).
-HARD_CAP_PCT = 50.0
+# Lowered to 40.0 on the user's word the same evening (Dec 14, about 5:45 PM, task T828): "lets change
+# "hard" ceiling percent to be 40% and the "soft" ceiling percent to be 30% across the board":
+# moza.RAW_CEILING 13,107, every effect at 30 % (effects.SIZE_PCT, raw 9,830). SPRING_CAP_PCT did not
+# move with it this time (below): "i think the spring main setting should stay constant".
+HARD_CAP_PCT = 40.0
 
 # The dead-man: every effect command carries a duration of 1 to this many ms, so no force can
 # outlive the service by more than this (R3). SC FFB uses 600 [ref: SC FFB].
@@ -64,8 +68,17 @@ MAX_CMDS_PER_S = 60
 # Two thirds of 25 since Dec 14, about 4:25 PM (task T823), with the cap and every effect: the user's
 # "Scale all by 2/3" (HARD_CAP_PCT above). 16.67 % of full torque, raw 5,461 at the measured unit
 # (16.666... % of 32767 is 5,461.17), moza.SATURATION_CEILING 5,461; the `grip` record's ceiling 8,192
-# is above it, so SPRING_CONFIRMED still holds. The spring keeps the same share of the cap as before
-# (a third), so the periodic effects of an axis with a live spring share the same share of it.
+# is above it, so SPRING_CONFIRMED still holds. The spring kept the same share of the cap as before
+# (a third), so the periodic effects of an axis with a live spring shared the same share of it.
+# Kept at two thirds of 25 when the cap went to 40 (Dec 14, about 5:45 PM, task T828), the user's word
+# on the spring: "i think the spring main setting should stay constant i enjoy the auto centering feel
+# when i let go of the stick and i also like the resistance and desire of the stick to want to spring
+# back to center ... i dont mind that resistance and desire for stick to be centered to be strong".
+# That centering is the base's own Spring (MOZA Cockpit's preset, 75), which this service never
+# writes; this cap is our `stiffness` spring's, added on top in flight, and the lead kept it unscaled.
+# It is under the 40 % cap, but now takes 16.67 of the 40 (no longer a third): on an axis where it is
+# live at full, the periodic effects share the 23.33 % left, so a size of 30 % plays there at 23.33 %
+# (governor rule 3: the room left, when that is at least half its size).
 SPRING_CAP_PCT = 25.0 * 2 / 3
 
 # The effect slots, one per effect (plan section 5.5), all inside the range F8 reports working: 1 to 8

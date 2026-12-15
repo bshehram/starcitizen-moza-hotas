@@ -4,9 +4,9 @@ against a stand-in DLL object. No test loads the real DLL or reaches a device.
 moza.py ships with the units of plan sections 4.5 and 4.7 and of stage G-B (a magnitude's 100 % is
 raw 32767, measured by `scale`; a saturation's 100 % is raw 32767, measured by `grip`, R122; a
 coefficient's 1 % is 100 raw units, the convention; a period in ms), the raw ceilings of the user's
-cap (a magnitude 16,384 at the cap of 50 %, a saturation 5,461 at SPRING_CAP_PCT's 16.67 %, a
+cap (a magnitude 13,107 at the cap of 40 %, a saturation 5,461 at SPRING_CAP_PCT's 16.67 %, a
 coefficient 10,000; a magnitude test that sends 25 % or pins raw 8,192 is about the conversion, not
-the cap), and the gates UNITS_CONFIRMED (None since T823, until `scale` passes at the 50 % ceiling) and
+the cap), and the gates UNITS_CONFIRMED (None since T828, until `scale` passes at the 40 % ceiling) and
 SPRING_CONFIRMED (the passed `grip` record, GRIP_RECORD). The tests of the field mapping set
 UNITS_CONFIRMED to a made-up record at the present full scale and ceiling (`Effects.units`) so that
 MozaBase sends; `Gate` and `SpringGate` test the two gates themselves."""
@@ -217,19 +217,21 @@ class Shipped(Effects):
     def test_moza_ships_with_the_plans_units_ceiling_and_gate(self):
         self.assertEqual(moza.FULL_SCALE, PLAN_SCALE)
         self.assertEqual(moza.PERIOD_RAW_PER_MS, 1)
-        self.assertEqual(moza.RAW_CEILING, 16384)     # the user's 50 % (Dec 14, about 4:25 PM; T823)
-        self.assertEqual(moza.SATURATION_CEILING, 5461)   # 2/3 of a quarter at the unit `grip` found
+        self.assertEqual(moza.RAW_CEILING, 13107)     # the user's 40 % (Dec 14, about 5:45 PM; T828)
+        self.assertEqual(moza.SATURATION_CEILING, 5461)   # 2/3 of a quarter at the unit `grip` found (kept at 40 %)
         self.assertEqual(moza.SPRING_CONFIRMED, GRIP_RECORD)
         self.assertEqual(moza.COEFFICIENT_CEILING, 10000)
         self.assertEqual((moza.FULL_TORQUE, moza.TORQUE_RANGE), (0.8192, 1.694))
-        self.assertEqual((limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT), (50.0, 25.0 * 2 / 3))
-        # T823 shut it at 50 %; the lead's `scale` at 50 % passed at 5:17 PM on Dec 14 and opened it.
-        self.assertEqual(shipped_units(), {"stamp": "20261214-171719", "full_scale": 32767, "raw_ceiling": 16384})
+        self.assertEqual((limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT), (40.0, 25.0 * 2 / 3))
+        # T828 shut it at 40 % (the 50 % record of 5:17 PM on Dec 14 no longer matches): until the
+        # lead's `scale` passes at 40 % and its record is set.
+        self.assertEqual(shipped_units(), None)
 
     def test_T823_the_shipped_gate_refuses_with_no_dll_call(self):
-        # The gate shut (None, as T823 shipped it until `scale` passed at 50 %): MozaBase sends
-        # nothing. Since 5:17 PM on Dec 14 the shipped record opens it (the test above).
-        with mock.patch.object(moza, "UNITS_CONFIRMED", None), \
+        # The gate as moza.py ships it (read from its source: setUp patches the attribute): None
+        # since T828 (as T823 shipped it at 50 % until 5:17 PM on Dec 14), so MozaBase sends nothing
+        # until the lead's `scale` has passed at the 40 % ceiling.
+        with mock.patch.object(moza, "UNITS_CONFIRMED", shipped_units()), \
                 mock.patch.object(moza, "SPRING_CONFIRMED", spring_record()):
             b = self.opened()
             self.assert_refused(lambda: b.periodic(1, "sine", "y", 5, 25, 200),
@@ -241,7 +243,7 @@ class Shipped(Effects):
     def test_L_the_cap_the_spring_cap_and_the_raw_ceiling_agree(self):
         self.assertTrue(ceilings_agree())
         cap, spring = limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT
-        top = moza.raw("magnitude", cap)                       # 75 % is raw 24,575, the ceiling 24,576
+        top = moza.raw("magnitude", cap)                       # 40 % is raw 13,107, the ceiling 13,107
         self.assertTrue(0 <= moza.RAW_CEILING - top <= 10, (top, moza.RAW_CEILING))
         self.assertEqual(moza.raw("magnitude", -cap), -top)
         with self.assertRaises(base.Refused):
@@ -325,8 +327,9 @@ class RawCeiling(Effects):
     coefficient), whatever FULL_SCALE holds."""
 
     def test_the_cap_arrives_as_the_raw_ceiling(self):
-        # The cap arrives from 0 to 10 under the raw ceiling (50 % is raw 16,384, the ceiling 16,384;
-        # 75 % was raw 24,575 under 24,576), the spring cap as the saturation ceiling itself.
+        # The cap arrives from 0 to 10 under the raw ceiling (40 % is raw 13,107, the ceiling 13,107;
+        # 50 % was raw 16,384, 75 % raw 24,575 under 24,576), the spring cap as the saturation
+        # ceiling itself.
         cap, spring = limits.HARD_CAP_PCT, limits.SPRING_CAP_PCT
         top = int(round(cap / 100.0 * 32767))
         self.assertTrue(0 <= moza.RAW_CEILING - top <= 10)

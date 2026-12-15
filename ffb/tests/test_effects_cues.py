@@ -10,8 +10,9 @@ import fixtures as fx
 from scffb import effects, limits
 
 # The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
-# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
-SIZE = 70.0 * 2 / 3
+# 30 since task T828 (the user's "soft" ceiling, "30% across the board", Dec 14, about 5:45 PM);
+# two thirds of 70 from task T823 (their "Scale all by 2/3", about 4:25 PM), 70 before.
+SIZE = 30.0
 
 DT = fx.DT
 CUE = effects.CUE_SLOT

@@ -43,8 +43,10 @@ from scffb import base, effects, governor, limits, model, settings  # noqa: E402
 # cap 75 (about 6:28 PM), the spring's saturation 25 (about 6:21 PM), no rig mute (about 6:26 PM).
 # Since Dec 14 (about 4:25 PM, task T823) the user's "Scale all by 2/3": the cap 50, the spring's
 # saturation two thirds of 25. And since about 4:30 PM the same day, the gate's seat roles: a pilot's
-# seat or a crew seat ("i dont want it disabled via the rig ... id ratgher keep it on").
-PLAN_LIMITS = {"HARD_CAP_PCT": 50, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
+# seat or a crew seat ("i dont want it disabled via the rig ... id ratgher keep it on"). Since about
+# 5:45 PM (task T828) the cap 40, the user's "hard" ceiling, with the spring's saturation kept ("i think
+# the spring main setting should stay constant").
+PLAN_LIMITS = {"HARD_CAP_PCT": 40, "MAX_LIFE_MS": 500, "REFRESH_S": 0.2, "FRESH_S": 0.3,
                "TICK_S": 0.05, "IDLE_S": 10, "RETRY_S": 10, "MAX_CMDS_PER_S": 60,
                "SPRING_CAP_PCT": 25 * 2 / 3, "SEAT_ROLES": ("PILOT", "CREW"),
                "SLOTS": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20,

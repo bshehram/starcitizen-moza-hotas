@@ -39,11 +39,12 @@ with the base's settings as `info()` reads them.
   its reads kept in its row (`trace`, `stick`), and proved by the torque reading (`_play_proof`, plan
   13.17.4 V2 to V5); `spring` measures
   the spring's unit (`found`, plan 13.7, R61); `response` the stick's answer by period (13.9, R63);
-  `effects` (13.7's last paragraph, R63, K5) runs the real governor at `Governor(cap=7.5)` and
-  master 10 through a fixed script of invented Inputs and presses (`effects_scenes`: each effect
-  alone, then the stacks), judged on its command log against the bench's own table (`EFFECT_SPEC`,
-  `effects_check`) and on the stick (within `EFFECTS_TRAVEL`); a base call that fails on a tick ends
-  it (`stop_all`, the base closed, `halt`), and its sends pass a guard of their own (`EffectsBase`).
+  `effects` (13.7's last paragraph, R63, K5) runs the real governor at `Governor(cap=5.0)` and
+  master 15 (cap 7.5 until task T828, master 10 until T823) through a fixed script of invented
+  Inputs and presses (`effects_scenes`: each effect alone, then the stacks), judged on its command
+  log against the bench's own table (`EFFECT_SPEC`, `effects_check`) and on the stick (within
+  `EFFECTS_TRAVEL`); a base call that fails on a tick ends it (`stop_all`, the base closed, `halt`),
+  and its sends pass a guard of their own (`EffectsBase`).
   Every play starts from a still
   stick and is followed by a `return` record; a stick not back fails the step, and the stick 10 %
   of travel from its center (`LATER_STOP_TRAVEL`) stops the bench.
@@ -284,7 +285,7 @@ END_SPAN_S = 0.05               # a push's end displacement: the mean of its las
 MOVED = 0.005                   # a push "moved" the stick: 0.5 % of travel
 
 # The scale step (plan 4.5 U4; 4.6 B; 4.7 O; brief M2 B, "What 4.6 adds" B, "What 4.7 adds" O).
-SCALE_SHARES = (0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0)   # at 50: raw 655 to 16,384 (at 75: 983 to 24,575)
+SCALE_SHARES = (0.04, 0.06, 0.09, 0.136, 0.2, 0.3, 0.44, 0.66, 1.0)   # at 40: raw 524 to 13,107 (at 50: 655 to 16,384)
 # Plan 4.11 C1 to C4 (the gate at the 75 % ceiling): every value is read with the fast square and, up
 # to SLOW_SQUARE_PCT, with the 40 Hz square too; no push above SCALE_PUSH_PCT. Both limits are
 # PERCENTS OF FULL TORQUE, not shares (the stick answers the torque): the largest 40 Hz square and the
@@ -5207,7 +5208,7 @@ def _end(p):
 
 # -- the `effects` step (plan 13.7's last paragraph, R63, K5) -------------------------------------
 # The real governor (governor.Governor with the real effects) on the bench's base, its own cap at
-# EFFECTS_CAP and `master` EFFECTS_MASTER, so every size (two thirds of 70 %, effects.SIZE_PCT) plays
+# EFFECTS_CAP and `master` EFFECTS_MASTER, so every size (30 %, effects.SIZE_PCT) plays
 # at EFFECTS_SIZE and no send passes HANDS_OFF_PCT; driven by a fixed script of invented Inputs and
 # presses, one scene at a
 # time (each effect alone, then the stacks), a fresh Governor and a fresh effects.State a scene,
@@ -5217,14 +5218,28 @@ def _end(p):
 # send as EFFECT_SPEC, the bench's own copy of plan 13.4 and 13.10.4 (so that a change in
 # effects.py fails it), each expected play there, each stack's order (13.5), and the stick within
 # EFFECTS_TRAVEL of its center from a scene's start to its return.
-EFFECTS_CAP = HANDS_OFF_PCT     # Governor(cap=7.5)
+# The step's own governor cap: 5.0 since task T828 (Dec 14, the lead's ruling A2 of about 5:50 PM),
+# HANDS_OFF_PCT (7.5) before. With the sizes at 4.5 (below) a cap of 7.5 would leave 3.0 beside an
+# event or a cadence, so the bed, the spring or gunfire beside it would play on lowered instead of
+# being stopped, and the stack rules (_rule_cadence_over_bed, _rule_kick, _rule_cue, _beds_and_event)
+# check that they are stopped. At 5.0 an event or cadence of 4.5 leaves 0.5, under the governor's
+# MIN_LIVE_PCT (1.0), as 7.0 left 0.5 of 7.5 before: every stack stops what it stopped before and the
+# rules stand; the spring's stack leaves boost 2.5 (5.0 less the spring's 2.5; 5.0 at the cap of 7.5).
+# HANDS_OFF_PCT itself stays 7.5, the limit of any periodic the bench sends hands off.
+EFFECTS_CAP = 5.0               # Governor(cap=5.0)
 # Master 15 since task T823 (Dec 14): the effects' sizes went from 70 % to two thirds of it and the
 # spring's cap from 25 to two thirds of it, so master 15 sends the sizes K5, K6c and K6d sent at master
 # 10 (7.0, the spring's saturation 2.5) and every stack meets the bench's cap as it did; the
 # coefficient at full load, which the 2/3 did not touch, goes from 10 to 15 % (raw 1,500 in the
 # convention, under the raw 10,000 to 32,767 `coef` sent hands off).
-EFFECTS_MASTER = 15.0           # master 15: a size of 46.67 % plays at 7.0
-EFFECTS_SIZE = 70.0 * 2 / 3 * EFFECTS_MASTER / 100.0    # 7.0: the bench's own copy of the size
+# Master 15 kept when the sizes went to 30 % under the 40 % ceiling and the spring's cap stayed (task
+# T828, Dec 14, the lead's rulings A and A2, both about 5:50 PM): one master scales both, so the
+# sizes and the spring could no longer both stay as K5 to K6d sent them. Kept, the step sends every
+# size at 4.5 (raw 1,475), less than any effects run before, the spring's saturation still 2.5 and its
+# coefficient still 15, and no new raw; the step's cap went to 5.0 with it (EFFECTS_CAP above), so
+# every stack stops what it stopped before.
+EFFECTS_MASTER = 15.0           # master 15: a size of 30 % plays at 4.5
+EFFECTS_SIZE = 30.0 * EFFECTS_MASTER / 100.0    # 4.5: the bench's own copy of the size
 EFFECTS_COEF = 15.0             # its coefficient at full load: 100 x master 15 %
 EFFECTS_TRAVEL = 0.03           # the stick stays within 3 % of travel of its center
 EFFECTS_BACK_MS = 100           # in a stack, what an event stopped is back within this of its end
@@ -5843,7 +5858,8 @@ def _beds_and_event(event, beds):
 
 
 def _rule_spring_bed(log, name):
-    """The spring with boost: once the y spring is live, boost plays in what it leaves (5.0)."""
+    """The spring with boost: once the y spring is live, boost plays in what it leaves (EFFECTS_CAP
+    less effects_spring(): 2.5 since task T828, 5.0 before)."""
     spring = _sends(log, "g_force", STIFF["y"])
     if not spring:
         return ["%s: the spring did not play" % name]

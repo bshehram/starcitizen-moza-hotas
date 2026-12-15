@@ -11,8 +11,9 @@ import fixtures as fx
 from scffb import base, effects, limits
 
 # The plan's one size (13.4), restated here so that a changed effects.SIZE_PCT fails a test:
-# two thirds of 70 since task T823 (the user's "Scale all by 2/3", Dec 14, about 4:25 PM).
-SIZE = 70.0 * 2 / 3
+# 30 since task T828 (the user's "soft" ceiling, "30% across the board", Dec 14, about 5:45 PM);
+# two thirds of 70 from task T823 (their "Scale all by 2/3", about 4:25 PM), 70 before.
+SIZE = 30.0
 
 DT, TICK = fx.DT, limits.TICK_S
 
@@ -158,8 +159,9 @@ class NotAFault(unittest.TestCase):
         last_active = max(t for t, res, _i in r.results if res.state == "active")
         self.assertEqual([c for c in r.base.calls if c.method == "stop_all"
                           and c.t <= last_active], [])       # only the tail's way out of active
-        # Thrust plays on, with the spring's room free: more than the 33.3 a reserved spring leaves
-        # (the cap less the spring's cap: 50 less 16.67 since T823; 75 less 25 before).
+        # Thrust plays on, with the spring's room free: more than the 23.3 a reserved spring leaves
+        # (the cap less the spring's cap: 40 less 16.67 since T828; 50 less 16.67 from T823; 75
+        # less 25 before).
         thrust = periodic(r, 9)
         self.assertTrue(thrust)
         self.assertGreater(thrust[-1][2], limits.HARD_CAP_PCT - limits.SPRING_CAP_PCT + 1.0)

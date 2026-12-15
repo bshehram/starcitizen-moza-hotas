@@ -140,14 +140,14 @@ PERIOD_RAW_PER_MS = 1
 # largest raw value of that field ever handed to the DLL, in size, checked on the integer that would
 # be sent, after the conversion and before any DLL call; none follows FULL_SCALE.
 # RAW_CEILING is a `magnitude`'s alone: the raw value of limits.HARD_CAP_PCT, from 0 to 10 above what
-# the cap converts to (50 % of 32767 is 16,383.5, sent as 16,384), written as a literal. It is
+# the cap converts to (40 % of 32767 is 13,106.8, sent as 13,107), written as a literal. It is
 # changed only together with HARD_CAP_PCT, on the user's word (8192 at 25 % of full torque from the
-# user's answer to N2, Dec 13, about 3:56 PM; 24576 at 75 % from about 6:28 PM; 16384 at 50 % since
-# Dec 14, about 4:25 PM, task T823); a test pins the two together, so either one raised alone raises
-# nothing.
-RAW_CEILING = 16384     # 50 % of full torque, the user's "the absolute top highest now is 50%" (Dec 14,
-# about 4:25 PM; 24576 at 75 % from Dec 13 about 6:12 PM, 26214 at 80 % for minutes at 6:28 PM, 8192 at
-# 25 % before)
+# user's answer to N2, Dec 13, about 3:56 PM; 24576 at 75 % from about 6:28 PM; 16384 at 50 % from
+# Dec 14, about 4:25 PM, task T823; 13107 at 40 % since Dec 14, about 5:45 PM, task T828); a test pins
+# the two together, so either one raised alone raises nothing.
+RAW_CEILING = 13107     # 40 % of full torque, the user's "lets change "hard" ceiling percent to be 40%"
+# (Dec 14, about 5:45 PM; 16384 at 50 % from about 4:25 PM that day, 24576 at 75 % from Dec 13 about
+# 6:12 PM, 26214 at 80 % for minutes at 6:28 PM, 8192 at 25 % before)
 # A saturation's raw limit in size (plan 4.7 W3, 13.22.10 R122): the raw value of limits.SPRING_CAP_PCT
 # at the measured unit (two thirds of 25 %, 16.666... % of 32767, is 5,461.17, sent as 5,461), and no
 # more than the largest raw saturation the passed `grip` record sent on both axes (`sat_raw_max` 8,192,
@@ -156,7 +156,8 @@ RAW_CEILING = 16384     # 50 % of full torque, the user's "the absolute top high
 # together. It was 2500 until stage G-B (Dec 14), while the unit was not measured (at a unit of 10000
 # raw 2,500 is a quarter; at the measured 32767 it is 7.6 % of full torque); 8192, a true quarter of
 # full torque, from stage G-B to Dec 14, about 4:25 PM, when the spring's cap went to two thirds of 25
-# with the ceiling (task T823).
+# with the ceiling (task T823). It stayed at 5,461 when the ceiling went to 40 % (task T828): the
+# spring's cap did not move with it (limits.SPRING_CAP_PCT, the user's words there).
 SATURATION_CEILING = 5461
 # A coefficient's raw limit in size (U2): 100 % of ours, in the convention.
 COEFFICIENT_CEILING = 10000
@@ -190,7 +191,10 @@ BENCH_CENTER_MAX = 32767
 # ceiling and its record is set here. The 75 % record before it: stamp 20261213-190022, raw_ceiling 24576.
 # Set Dec 14, 2026, from the passed real run of 5:17 PM at the 50 % ceiling (`bench --step scale`,
 # bench-20261214-171719.json: found 32767, E y 30576 x 30762, periods 101.6 / 101.9 ms).
-UNITS_CONFIRMED = {"stamp": "20261214-171719", "full_scale": 32767, "raw_ceiling": 16384}
+# Set back to None on Dec 14 (task T828), in the change that lowered the ceiling to 40 % (RAW_CEILING
+# 13,107): the service sends nothing until the lead's `bench --step scale` has passed at the new
+# ceiling and its record is set here. The 50 % record before it: stamp 20261214-171719, raw_ceiling 16384.
+UNITS_CONFIRMED = None
 # THE SPRING'S GATE (plan section 13.7, R61; 13.22.4 G8, 13.22.10 R122): None, or the record of the
 # bench's passed `grip` step on this base: {"stamp": "<the result file's stamp>", "unit": <its `found`
 # as a number: 10000, 32767 or 65535>, "ceiling": <its `sat_raw_max`, the largest raw saturation it

@@ -10,11 +10,12 @@ from scffb import base as B
 from scffb import effects, governor as G, limits
 from scffb.model import Inputs
 
-# The plan's one size (13.4), restated: two thirds of 70 since task T823 (the user's "Scale all by
-# 2/3", Dec 14). The invented examples of section 13.5 (Example, Rules) keep their own numbers at
+# The plan's one size (13.4), restated: 30 since task T828 (the user's "soft" ceiling, "30% across
+# the board", Dec 14); two thirds of 70 from task T823 (their "Scale all by 2/3"), 70 before. The
+# invented examples of section 13.5 (Example, Rules) keep their own numbers at
 # the plan's cap of 75 and spring cap of 25, patched in (PLAN_13_5): they test the stacking rules,
 # which do not change with the cap; OwnCap and RandomStacks run at the shipped cap and size.
-SIZE = 70.0 * 2 / 3
+SIZE = 30.0
 PLAN_13_5 = (mock.patch.object(limits, "HARD_CAP_PCT", 75.0),
              mock.patch.object(limits, "SPRING_CAP_PCT", 25.0))
 
@@ -69,7 +70,7 @@ def at(calls, t, slot=None, method="periodic"):
 
 class Example(unittest.TestCase):
     """Section 13.5's invented example, number for number, at the plan's cap of 75 (patched in
-    since T823: the shipped cap is 50, pinned in test_fence and test_moza_effects)."""
+    since T823: the shipped cap is 40 since T828, pinned in test_fence and test_moza_effects)."""
 
     def setUp(self):
         plan_13_5(self)
@@ -248,11 +249,11 @@ class OwnCap(unittest.TestCase):
         return d.gov.cap(), d.base.made("periodic")[0].args[3]
 
     def test_cap_can_only_lower(self):
-        self.assertEqual(self.beds(80), (50.0, SIZE))         # the shipped cap, 50 since T823
-        self.assertEqual(self.beds(None), (50.0, SIZE))
+        self.assertEqual(self.beds(80), (40.0, SIZE))         # the shipped cap, 40 since T828 (50 from T823)
+        self.assertEqual(self.beds(None), (40.0, SIZE))
         self.assertEqual(self.beds(7.5), (7.5, 7.5))
         for bad in (float("nan"), "7", True, float("inf")):
-            self.assertEqual(self.beds(bad)[0], 50.0, bad)
+            self.assertEqual(self.beds(bad)[0], 40.0, bad)
 
     def test_the_limit_is_read_at_use(self):
         with mock.patch.object(limits, "HARD_CAP_PCT", 30.0):
@@ -274,7 +275,7 @@ class RandomStacks(unittest.TestCase):
         for seed in range(20):
             for cap in (None, 7.5):
                 rnd = random.Random(seed)
-                top = limits.HARD_CAP_PCT if cap is None else cap      # 50 since T823
+                top = limits.HARD_CAP_PCT if cap is None else cap      # 40 since T828 (50 from T823)
                 asked = {}
 
                 def wanted(seq, rnd=rnd, asked=asked, top=top):

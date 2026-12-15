@@ -99,7 +99,7 @@ WALL_MARGIN_S = 3600.0         # the effect log's lines an hour either side of t
 # Section 13.4's rules, written out again here so that a changed effect shows up as false or
 # missing plays instead of moving the judge with it. As effects.py and limits.py name them.
 SETTLE_S = 0.5                 # limits.SETTLE_S
-SIZE_PCT = 70.0 * 2 / 3        # every size (13.4): effects.SIZE_PCT, two thirds of 70 since T823 (Dec 14)
+SIZE_PCT = 30.0                # every size (13.4): effects.SIZE_PCT, 30 since T828 (Dec 14; 70 x 2/3 from T823)
 FLOOR_PCT = 1.0                # a live bed or cadence under 1 % of torque is stopped (13.5 rule 4)
 LOAD_ZERO = 0.25               # thrust and stiffness are 0 at this load, full at 1.0
 THRUST_LOAD = LOAD_ZERO + (1.0 - LOAD_ZERO) * FLOOR_PCT / SIZE_PCT     # thrust at 1 %
