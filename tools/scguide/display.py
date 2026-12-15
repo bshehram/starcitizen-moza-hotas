@@ -846,3 +846,7 @@ hide name_from | the word record on every loot record, since the game names none
 # Not declared yet against the installed build: their census is skipped and their page is the generic one.
 PENDING.update(['blueprints', 'ores', 'ships', 'contracts', 'locations', 'ship_components', 'ship_weapons',
                 'fps_weapons', 'armor', 'clothing', 'tools', 'consumables'])
+
+# The other tables' pages, declared per group in their own modules (C3 part A, second half); each takes its
+# tables out of PENDING as they are declared.
+from scguide import display_core, display_items  # noqa: E402,F401
