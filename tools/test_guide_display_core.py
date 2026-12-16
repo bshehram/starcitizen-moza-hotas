@@ -273,6 +273,9 @@ class FixRoundT899(unittest.TestCase):
         self.assertEqual(D.source_block({'ship_specs': {'src': {'record': 'EntityClassDefinition.ZZ_Suit'}}}, 'raw'),
                          {'b': 'source', 'record': 'EntityClassDefinition.ZZ_Suit', 'mark': 'game'})
         self.assertEqual(D.source_block({}, 'raw'), {'b': 'source', 'record': 'raw'})
+        self.assertEqual(D.source_block({}, 'raw', D.GAME_BUILT.get('set')), {'b': 'source', 'record': 'raw',
+                                                                         'mark': 'game'})
+        self.assertEqual(D.source_block({'src': 'ref'}, 'raw', 'game')['mark'], 'ref')   # a stated mark wins
 
     def test_f7_tree_size_from_the_linked_record_and_type_column(self):
         D.index_sizes({'ship_item:gun': node('ship_weapons', 'ship_item', 'gun', {'size': 3})})

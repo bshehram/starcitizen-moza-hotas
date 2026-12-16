@@ -498,16 +498,21 @@ def page(table, node, ctx, src_record=None):
     out += [{'b': 'links'}, {'b': 'yours'}, {'b': 'ref'}]
     if node.kind in NOT_IN_FILES:
         out.append({'b': 'note', 'cap': 'Not in the files', 'lines': [NOT_IN_FILES[node.kind]]})
-    out.append(source_block(data, src_record or node.raw))
+    out.append(source_block(data, src_record or node.raw, GAME_BUILT.get(node.kind)))
     return out
 
 
-def source_block(data, fallback):
+# A kind whose records state no mark but are made from the game's files: a mission set is a family
+# `dashboard/reference/build_reference.py` groups from the game's contract records (V1, T914: 170 sets drew "?").
+GAME_BUILT = {'set': 'game'}
+
+
+def source_block(data, fallback, default=None):
     """The `source` block (T899, review T897 F6): `record`, the game record the values were read from (a K table's
     `src.record`, a merged ship's `ship_specs.src.record`), else the reused table's own key; and `mark`, where the
     values come from: a reused table's `src` word (game, ref, seen, user) as the record states it, `game` for a K
-    table's record (read from the game's files) or a ship only the specs hold (K4's record), else absent (nothing
-    states it)."""
+    table's record (read from the game's files) or a ship only the specs hold (K4's record), else `default` (a kind
+    of `GAME_BUILT`), else absent (nothing states it)."""
     src = data.get('src')
     specs = data.get('ship_specs') if isinstance(data.get('ship_specs'), dict) else {}
     spec_src = specs.get('src') if isinstance(specs.get('src'), dict) else {}
@@ -517,6 +522,8 @@ def source_block(data, fallback):
         out['mark'] = src
     elif (isinstance(src, dict) and src.get('record')) or (src is None and spec_src.get('record')):
         out['mark'] = 'game'                 # a K table's record, or a ship only the specs (K4) hold
+    elif default:
+        out['mark'] = default
     return out
 
 

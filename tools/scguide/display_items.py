@@ -139,6 +139,7 @@ Ammo Consumption
 Attachment Point
 Attachments
 Audible Range
+Battery
 Battery Size
 Canister Size
 Capacity
@@ -157,6 +158,7 @@ Horizontal Aim Recoil
 Instability
 Item Type
 Laser Instability
+Magazine
 Magazine Size
 Magnification
 Manufacturer
@@ -167,6 +169,7 @@ Optimal Charge Window Size
 Parallax
 Pellets
 Projectile Speed
+RECALL NOTICE
 Rate Of Fire
 Rate of Fire
 Recoil Smoothness
@@ -188,6 +191,7 @@ Zoom
 HEADER_KEYS = keys('header', """
 Backpack Compatibility
 Backpacks
+Carry Capacity
 Carrying Capacity
 Core Compatability
 Core Compatibility
