@@ -2713,7 +2713,8 @@ class WithTheGame(unittest.TestCase):
         self.assertEqual(sorted(names), sorted({x["class"] for t in hand["tools"] for x in [t] + t.get("heads", [])}))  # a head shared by several tools is one class
         foot = L["contexts"]["foot"]["items"]
         self.assertEqual("%s/%s" % (foot[0]["map"], foot[0]["id"]), "player/gp_movey")
-        for key, want in (("player/gp_jump", [["A"]]), ("player_choice/pc_interaction_mode", [["RB"]]),
+        # Interaction Mode is on Y since the controller's tractor-beam layout 4 (MOZA.xml, 9b20bf9, Dec 15; stock RB)
+        for key, want in (("player/gp_jump", [["A"]]), ("player_choice/pc_interaction_mode", [["Y"]]),
                           ("player/toggle_flashlight", [["LB", "D-pad down"]])):
             self.assertEqual(parts(litem(doc, "contexts", "foot", key), "pad"), want, key)
         self.assertFalse([i for i in foot if i.get("worded")])
