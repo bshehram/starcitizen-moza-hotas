@@ -719,7 +719,7 @@ Open or waiting on the user (the item has the detail):
   released stick **[inferred, T846]**; `UNITS_CONFIRMED` unchanged, the service not held (`ffb/BENCH.md`).
   Flown at 60 / 30 on Dec 15 (8:34 to 10:03 AM, the Golem OX; T850): 592 plays, 4 missing, 0 false,
   none a fault of the service; a released stick not faster home than at 40 / 20, and on the bench it overshoots
-  center more **[seen]**; the user's word on 60 / 30 not yet on record.
+  center more **[seen]**; the user's word on 60 / 30 not yet on record. Back at 40 / 20 since about 10:35 AM on Dec 15 (the user's choice); flown so that evening (5:35 to 6:24 PM, the Golem OX; T925): 307 plays, 0 missing, 0 false; the held pull and the returns with no effect of ours the same as at 60 / 30 and at 40 / 20 on Dec 14 **[seen]**; the user's word not yet on record.
 - **Item 39:** the hand-held tractor beam on the Xbox controller (2026-12-14), the controller's one
   custom block (§4), a trial in four layouts, each the user's pick. Layout 1 (loaded 4:13 PM on
   2026-12-14, the tip refused and taken out) and layout 2 (a held Y pushes and a held RB pulls,
