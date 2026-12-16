@@ -67,7 +67,8 @@ def every_route(tree):
 
 
 def app_files():
-    return sorted(p for p in APP.rglob("*") if p.is_file())
+    """The app's text files: the window's icon (`icon/guide.ico`, the compass, X1-E) is binary and holds no code."""
+    return sorted(p for p in APP.rglob("*") if p.is_file() and p.suffix != ".ico")
 
 
 def strip_comments(js):
