@@ -24,7 +24,7 @@ the whole catalog `build` writes. Its fields are in its own _meta.lookup (BLUEPR
 
 Read-only sources: Data\\Game2.dcb and the English global.ini inside Data.p4k (through the DataCore
 reader of dashboard/reference/build_reference.py), dashboard/reference/ores.json (only to name ores
-the way the dashboard does), and optionally guide/data/ref/scmdb.json, an extract this script's
+the way the dashboard does), and optionally guide/data/scmdb.json, an extract this script's
 `scmdb` command makes from an SCMDB snapshot on disk. Nothing goes online.
 
 Usage (from the project root):
@@ -66,7 +66,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent                  # ...\mappings\tools
 ROOT = HERE.parent                                      # ...\mappings
-SCMDB_FILE = ROOT / 'guide' / 'data' / 'ref' / 'scmdb.json'    # git-ignored; the one private path left
+SCMDB_FILE = ROOT / 'guide' / 'data' / 'scmdb.json'    # git-ignored; not in guide/data/ref/, whose every .json is a layer
 ORES_FILE = ROOT / 'dashboard' / 'reference' / 'ores.json'
 TODAY = datetime.date.today().isoformat()
 
@@ -100,7 +100,7 @@ SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records and '
             'Data\\Localization\\english\\global.ini in Data.p4k.',
     'ref': 'A community source, named and dated on the entry (SCMDB, scmdb.net, through the extract in '
-           'guide/data/ref/scmdb.json).',
+           'guide/data/scmdb.json).',
 }
 NOTES = [
     'Amounts are as the game stores them (32-bit floats, rounded to 6 decimals by the reader). Only '

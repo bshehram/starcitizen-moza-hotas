@@ -864,7 +864,7 @@ class CraftingCli(unittest.TestCase):
     # change to `build` or to the fixture is meant to change what build writes. Re-pinned on 2026-12-15 at
     # the rename to guide_catalog.py: the only lines that moved are the two naming the tool (generated_by)
     # and the extract's path (sources.ref); every other byte as at 47aa7a1 (was bbd99663...ff00c6).
-    BUILD_PIN = '7e9e332ac478119b0dc61b003d6f8bb71c29d41b4e7f330eec6cdd5be2b4bf60'
+    BUILD_PIN = 'b98d0221c7f01e7346870f20215a60e127a27327c7bec03405d035b6a72b4db0'
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -925,7 +925,7 @@ class CraftingCli(unittest.TestCase):
     def test_the_scmdb_extract_is_never_read(self):
         """NP-R36: the same bytes with and without an SCMDB extract at the place `build` reads it from,
         while `build`'s own output does follow the extract; and the command takes no --scmdb."""
-        ext = self.tmp / 'guide' / 'data' / 'ref' / 'scmdb.json'
+        ext = self.tmp / 'guide' / 'data' / 'scmdb.json'
         build_args = [a for a in self.build_args]
         i = build_args.index('--scmdb')
         del build_args[i:i + 2]                                   # build reads its default extract
@@ -1202,7 +1202,7 @@ class BlueprintsCli(unittest.TestCase):
         self.assertEqual(self.out.read_text(encoding='utf-8'), text)
 
     def test_the_scmdb_extract_is_never_read_and_nothing_is_written_beside_it(self):
-        ext = self.tmp / 'guide' / 'data' / 'ref' / 'scmdb.json'
+        ext = self.tmp / 'guide' / 'data' / 'scmdb.json'
         ext.parent.mkdir(parents=True)
         ext.write_text(json.dumps({'source': 'S', 'awards': {'Pool_TabA': [{'kind': 'contract', 'contract': 'X'}]}}),
                        encoding='utf-8')
@@ -1233,7 +1233,7 @@ class BlueprintsCli(unittest.TestCase):
             gc.parse_args(['build'])                              # build has no default file (cutover, 2026-12-15)
         self.assertEqual(cm.exception.code, 2)
         self.assertIn('--out', err.getvalue())
-        extract = gc.ROOT / 'guide' / 'data' / 'ref' / 'scmdb.json'
+        extract = gc.ROOT / 'guide' / 'data' / 'scmdb.json'   # not in ref/: every .json there is a layer
         self.assertEqual((gc.SCMDB_FILE, Path(gc.parse_args(['build', '--out', 'x.json']).scmdb),
                           Path(gc.parse_args(['scmdb', '--from', 'd']).out_extract)), (extract, extract, extract))
         self.assertEqual(Path(gc.parse_args(['dashboard']).out), gc.ROOT / 'dashboard' / 'reference' / 'crafting.json')

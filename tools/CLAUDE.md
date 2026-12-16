@@ -446,11 +446,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `handover-busy-drops-partial`).
 
 - **`guide_catalog.py` writes the dashboard's crafting and blueprint tables, and holds the blueprint catalog's builder** (since 2026-11-30, T116; under this name since the cutover of 2026-12-15, plan T854 stage X1).
-  Four commands: `dashboard` and `blueprints` write the dashboard's two tracked tables; `scmdb --from DIR` makes the SCMDB extract, `guide/data/ref/scmdb.json` (git-ignored; `--out-extract` names another file); `build` writes the whole catalog, with the extract's awards, to the file its required `--out` names (a research command: no default file, and nothing reads its output). SC Guide's own blueprint table is not this tool's output: `python tools/guide.py kb build --only blueprints` writes `guide/data/game/live/blueprints.json` with the same `Builder` and no extract. The catalog's shape, field by field, is in `.claude/scbot/notes/T116/SCHEMA.md` (draft 4 since T121, with every requirement kind's fields); the script's docstring says what it reads.
+  Four commands: `dashboard` and `blueprints` write the dashboard's two tracked tables; `scmdb --from DIR` makes the SCMDB extract, `guide/data/scmdb.json` (git-ignored; not under `guide/data/ref/`, where `guide.py build` reads every `.json` as a layer; `--out-extract` names another file); `build` writes the whole catalog, with the extract's awards, to the file its required `--out` names (a research command: no default file, and nothing reads its output). SC Guide's own blueprint table is not this tool's output: `python tools/guide.py kb build --only blueprints` writes `guide/data/game/live/blueprints.json` with the same `Builder` and no extract. The catalog's shape, field by field, is in `.claude/scbot/notes/T116/SCHEMA.md` (draft 4 since T121, with every requirement kind's fields); the script's docstring says what it reads.
   - **Reads** `Data\Game2.dcb` and `global.ini` through the DataCore reader of
     `dashboard/reference/build_reference.py` (imported, never changed), `dashboard/reference/ores.json`
     (only to name each resource's ore the way the ore cards do), and, for `build`, the SCMDB extract when
-    it exists (`--scmdb`, default `guide/data/ref/scmdb.json`, the file `scmdb --from <folder>` makes from an
+    it exists (`--scmdb`, default `guide/data/scmdb.json`, the file `scmdb --from <folder>` makes from an
     SCMDB snapshot; its awards are used only for pools the game data names no award for, marked
     `src: "ref"` with the source and date). The two files' text is hashed into `_meta.inputs`, the script
     into `_meta.generator`.
