@@ -259,7 +259,7 @@ the code names them. A part of a stage keeps the stage's row ("CG2 part A1", "CB
 
 A bare letter names a stage of the plan its text is about: beside the terminal, "stage C" and "stage
 D" are 4b-C and 4b-D; in the base color's or the actions list's text, that plan's own (above); beside
-the retired Game Plan page tool and its tests (removed 2026-12-15), that tool's own stages (task T055); T350's
+the retired plan page tool and its tests (removed 2026-12-15), that tool's own stages (task T055); T350's
 stages E, S and P are the headless browser helper's (*Running*). "Check K5" is a check of the
 recorder's reader, not a stage.
 
