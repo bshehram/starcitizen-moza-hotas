@@ -409,7 +409,7 @@ class Place(Base):
 
 class IconLink(Base):
     def line(self):
-        return fake_icon_link(self.icon.read_bytes())
+        return '<link rel="icon" type="image/x-icon" href="icon/guide.ico">'
 
     def test_icon_link_prints_the_line(self):
         code, out = self.run_main("icon-link", "--page", self.page)
@@ -421,7 +421,7 @@ class IconLink(Base):
         cases = [(head + self.line() + "\n</head>\n", 0),
                  (head + "</head>\n", 1),
                  (head + '<link rel="icon" href="data:,">\n</head>\n', 1),
-                 (head + self.line().replace("base64,", "base64,AA") + "\n", 1),
+                 (head + self.line().replace("guide.ico", "other.ico") + "\n", 1),
                  (head + self.line() + "\n" + self.line() + "\n", 1),
                  (head + self.line() + "\n<link rel='shortcut icon' href='x.ico'>\n", 1)]
         for text, want in cases:
@@ -432,6 +432,16 @@ class IconLink(Base):
     def test_no_icon_file(self):
         self.icon.unlink()
         self.assertEqual(self.run_main("icon-link", "--check", "--page", self.page)[0], 1)
+
+    def test_the_real_page(self):
+        """The app's own page holds the line, and its Content-Security-Policy allows a `file:` image (a `data:`
+        line was refused there: X1-E, T922)."""
+        page = Path(gw.PAGE)
+        if not gw.icon_file(page).is_file():
+            self.skipTest("no guide/app/icon/guide.ico in this tree")
+        text = page.read_text(encoding="utf-8")
+        self.assertIn("img-src file:", text)
+        self.assertEqual(self.run_main("icon-link", "--check", "--page", page)[0], 0)
 
 
 class Seed(Base):
@@ -791,18 +801,14 @@ class WithB1(Base):
     """The commands with T627 stage B1's own `window.icon_link` and `window.taskbar_state`, not fakes."""
 
     def test_icon_link_round_trip(self):
-        self.icon.write_bytes(tiny_ico())
-        with mock.patch.object(window, "icon_link", REAL_ICON_LINK):
+        """The line links the file, whatever its frames, and never asks `window.icon_link` (a `data:` line)."""
+        self.icon.write_bytes(tiny_ico((16, 24)))
+        with mock.patch.object(window, "icon_link", mock.Mock(side_effect=AssertionError("data: line asked for"))):
             code, out = self.run_main("icon-link", "--page", self.page)
-            self.assertEqual(code, 0)
-            line = out.strip()
-            self.assertEqual(line, REAL_ICON_LINK(self.icon.read_bytes()))
-            self.assertTrue(line.startswith('<link rel="icon" type="image/x-icon" href="data:image/x-icon;base64,'))
+            self.assertEqual((code, out.strip()), (0, '<link rel="icon" type="image/x-icon" href="icon/guide.ico">'))
             self.assertEqual(self.run_main("icon-link", "--check", "--page", self.page)[0], 1)
-            self.page.write_text("<title>t</title>\n%s\n" % line, encoding="utf-8")
+            self.page.write_text("<title>t</title>\n%s\n" % out.strip(), encoding="utf-8")
             self.assertEqual(self.run_main("icon-link", "--check", "--page", self.page)[0], 0)
-            self.icon.write_bytes(tiny_ico((16, 24)))                               # no 32 frame: refused
-            self.assertEqual(self.run_main("icon-link", "--page", self.page)[0], 1)
 
     def test_status_with_the_real_taskbar_state(self):
         with mock.patch.object(window, "taskbar_state", REAL_TASKBAR_STATE), \

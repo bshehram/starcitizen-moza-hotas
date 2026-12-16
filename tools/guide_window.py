@@ -899,9 +899,17 @@ def cmd_status(args):
 
 # ---------------------------------------------------------------------------- icon-link
 
+ICON_LINE = '<link rel="icon" type="image/x-icon" href="%s">' % "/".join(ICON_PARTS)
+
+
 def icon_line(page):
-    """The page's icon line: `window.icon_link` of the icon file's bytes."""
-    return window.icon_link(icon_file(page).read_bytes())
+    """The page's icon line: a link to the icon file beside the page, `icon/guide.ico`. The page's
+    Content-Security-Policy allows images from `file:` only, so the `data:` line `window.icon_link` makes was
+    refused there (X1-E, T922, Dec 15); a relative address is a `file:` URL beside the page. OSError when the
+    icon is not there."""
+    if not icon_file(page).is_file():
+        raise OSError("no icon file")
+    return ICON_LINE
 
 
 def cmd_icon_link(args):

@@ -582,9 +582,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **Shortcuts** go into `guide/data/` by default (git-ignored), not beside the tracked page. The
     icon is `guide/app/icon/guide.ico`, the compass the retired page used (the user's answer, Dec 15;
     copied in by X1-E of the cutover); until it exists the shortcut is written without one.
-  - **`icon-link`** prints `window.icon_link` of `guide/app/icon/guide.ico`; `--check` exits 0 only
-    when the page holds exactly that icon line, and 1 when it does not. The line goes into the page by
-    hand, where `--check`'s own message says; after the icon is drawn again, paste it again.
+  - **`icon-link`** prints `<link rel="icon" type="image/x-icon" href="icon/guide.ico">`, a link to the icon file
+    beside the page (since Dec 15: the page's Content-Security-Policy allows `file:` images only, and refused the
+    `data:` line of `window.icon_link`, X1-E); `--check` exits 0 only when the page holds exactly that icon line,
+    and 1 when it does not. The line sits after the page's `<title>` (`IconLink.test_the_real_page` checks it).
   - **Tests:** `python tools/test_guide_window.py` (79 tests, about 1.2 s; `Status.test_the_installed_build`
     skips unless `build_manifest.id` is found, so in a worktree set `SCDASH_LIVE`). The 49 tests of the
     retired window tool were carried over (on that tool 18 of 18 hand mutations were caught, and 10 of
