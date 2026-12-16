@@ -113,7 +113,7 @@ WORDS = {
                        'MissionItem/Mission items/Mission item'),
     'ores': _w('Common/Common ores/Common ore; Uncommon/Uncommon ores/Uncommon ore; Rare/Rare ores/Rare ore;'
                'Epic/Epic ores/Epic ore; Legendary/Legendary ores/Legendary ore'),
-    'ships': _w('ship; ground vehicle'),
+    'ships': _w('ship; ground vehicle; power suit'),
     'contracts': _w(';'.join('%s/%s contracts/%s contract' % (v, v.capitalize(), v.capitalize()) for v in (
         'combat', 'hauling', 'delivery', 'mining', 'bounty', 'collection', 'salvage', 'refueling', 'event',
         'investigation', 'maintenance', 'job', 'service beacon'))),
@@ -170,7 +170,11 @@ def cat_words(table, src, v):
     if v is None:
         return 'Other', 'Other'
     words = KIND_WORDS if src == 'kind' else WORDS.get(table, {})
-    return words.get(v) or (str(v), str(v))
+    if v in words:
+        return words[v]
+    s = str(v)
+    s = s[:1].upper() + s[1:]           # a value no list words reads as a label all the same (T921: "power suit")
+    return s, s
 
 
 # ---------------------------------------------------------------------------------------- values
@@ -386,10 +390,22 @@ def census(tables, nodes):
 # --------------------------------------------------------------------------------------------- pages
 class Ctx:
     """What a page may read beyond its record: the names of every record (R-C4: a detail carries them),
-    the entries of its own table (a set's pieces), and the table's category words."""
+    the entries of its own table (a set's pieces), the table's category words, and the records of its own table by
+    id (`records_of`: a weapon's stock magazine holds its rounds, T921)."""
 
-    def __init__(self, name, entries=None, label_of=None, build=None):
+    def __init__(self, name, entries=None, label_of=None, build=None, records=None):
         self.name, self.entries, self.label_of, self.build = name, entries or {}, label_of or {}, build
+        self.records = records if isinstance(records, dict) else {}
+
+
+def records_of(doc):
+    """A game table's records by id ({} for a table of another shape): Ctx's `records`."""
+    r = doc.get('records') if isinstance(doc, dict) else None
+    return r if isinstance(r, dict) else {}
+
+
+# (table, kind) -> fn(blocks, node, ctx) -> blocks: a table's own last word on its page's blocks (display_items)
+ADJUST = {}
 
 
 def _rows_of(data, path):
@@ -495,6 +511,8 @@ def page(table, node, ctx, src_record=None):
             b = CUSTOM[blk['name']](table, node, ctx)
         if b:
             out.extend(b if isinstance(b, list) else [b])
+    if key in ADJUST:
+        out = [hb] + ADJUST[key](out[1:], node, ctx)
     out += [{'b': 'links'}, {'b': 'yours'}, {'b': 'ref'}]
     if node.kind in NOT_IN_FILES:
         out.append({'b': 'note', 'cap': 'Not in the files', 'lines': [NOT_IN_FILES[node.kind]]})
@@ -700,15 +718,38 @@ def manifest_part(tables, nodes, facet_labels):
                 lst.append({'id': cid, 'label': label, 'one': one, 'table': t, 'count': c})
         secs[route] = {'categories': lst}
     nouns = {t: list(NOUNS.get(t, (t, t))) for t in sections.TABLES if t in tables}
-    return {'schema': SCHEMA, 'sections': secs, 'nouns': nouns, 'facet_labels': facet_labels}
+    return {'schema': SCHEMA, 'sections': secs, 'nouns': nouns, 'kind_nouns': kind_nouns(tables),
+            'facet_labels': facet_labels}
+
+
+def kind_nouns(tables):
+    """{kind: noun} for every kind of the tables whose tables all name it alike (noun_of): the word a search result
+    shows for its kind (T921: "bp" read "Bp"). A kind two tables name apart (gear: a personal weapon, an armor
+    piece ...) is left out, and the app shows the kind itself."""
+    seen = {}
+    for t in sections.TABLES:
+        if t not in tables:
+            continue
+        for k in sections.TABLES[t]['kinds']:
+            seen.setdefault(k, set()).add(noun_of(t, k))
+    return {k: next(iter(v)) for k, v in sorted(seen.items()) if len(v) == 1 and isinstance(next(iter(v)), str)}
 
 
 def facet_labels(tables, nodes, name):
     """{table: {'maker': {code: the maker's name}}} for every table whose rows carry a maker code: the
-    choice of step 2 (the column paths of sections.TABLES stay as they are)."""
+    choice of step 2 (the column paths of sections.TABLES stay as they are); and {table: {path: {value: words}}} for
+    the column a table's categories come from, each value worded as its category's one (T921: the list's Category
+    column read VehicleComponentS3)."""
     out = {}
     for n in nodes.values():
-        if n.table not in tables or 'maker' not in sections.TABLES[n.table]['facets']:
+        if n.table not in tables:
+            continue
+        rule = CATEGORY.get(n.table, ('kind',))
+        if rule[0] == 'col' and n.kind not in KIND_APART.get(n.table, ()):
+            v = value_at(n.data, rule[1])
+            if isinstance(v, str) and v in WORDS.get(n.table, {}):
+                out.setdefault(n.table, {}).setdefault(rule[1], {})[v] = WORDS[n.table][v][1]
+        if 'maker' not in sections.TABLES[n.table]['facets']:
             continue
         code = n.data.get('maker') if isinstance(n.data, dict) else None
         if isinstance(code, str) and ('maker:' + ids.ident(code)) in name:

@@ -163,6 +163,39 @@ class Blocks(unittest.TestCase):
         self.assertEqual(by_cap(pg, 'Gases'), [])
 
 
+class MagazineRounds(unittest.TestCase):
+    """T921: "Rounds in a magazine ?" on the P6-LR and the Karna. The row comes from where the game holds the value:
+    the record's own capacity, else its stock magazine's record, else its card; and is left out where none does."""
+
+    AMMO = {'speed_mps': 725.0, 'lifetime_s': 2.0, 'range_m': 1450.0}
+
+    def rows(self, data, records=None):
+        pg = D.page('fps_weapons', node('fps_weapons', data), D.Ctx({}, None, records=records))
+        st = by_cap(pg, 'Stats')
+        return [it for b in st for g in b['groups'] for it in g['items'] if it[0].startswith('Rounds')]
+
+    def test_own_capacity(self):
+        self.assertEqual(self.rows({'ammo': self.AMMO, 'capacity': 30}), [['Rounds in a magazine', '30', None]])
+
+    def test_stock_magazine_first(self):
+        mags = {'behr_x_mag': {'id': 'behr_x_mag', 'capacity': 8}}
+        data = {'ammo': self.AMMO, 'magazine': 'behr_x_mag', 'card': {'Magazine Size': '9'}}
+        self.assertEqual(self.rows(data, mags), [['Rounds in the stock magazine', '8', None]])
+
+    def test_card_second(self):
+        data = {'ammo': self.AMMO, 'magazine': 'behr_x_mag', 'card': {'Battery Size': '35'}}
+        self.assertEqual(self.rows(data, {'behr_x_mag': {'id': 'behr_x_mag'}}),
+                         [["Rounds in a magazine (the game's card)", '35', None]])
+
+    def test_left_out_where_nothing_holds_it(self):
+        self.assertEqual(self.rows({'ammo': self.AMMO, 'magazine': 'gone'}), [])
+
+    def test_records_of(self):
+        self.assertEqual(D.records_of({'records': {'a': {}}}), {'a': {}})
+        self.assertEqual(D.records_of({'records': [1]}), {})
+        self.assertEqual(D.records_of(None), {})
+
+
 def real_game():
     env = os.environ.get('GUIDE_REAL_GAME')
     p = Path(env) if env else TOOLS.parent / 'guide' / 'data' / 'game' / 'live'

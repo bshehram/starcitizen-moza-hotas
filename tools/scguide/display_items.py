@@ -688,6 +688,45 @@ hide ammo.record | the AmmoParams record the ammunition figures are joined from,
 hide magazine | the stock magazine's id, which the stock attachments table and the links block show
 ''')
 
+
+MAG_ROW = 'Rounds in a magazine'
+CARD_ROUNDS = ('Magazine Size', 'Battery Size')
+
+
+def magazine_rounds(blocks, node, ctx):
+    """The stats row "Rounds in a magazine" from where the game holds it (T921: "?" on the P6-LR and the Karna, whose
+    own records hold no capacity): the record's own capacity; else its stock magazine's record ("Rounds in the stock
+    magazine"); else the game's card on the record ("Rounds in a magazine (the game's card)"); else no row."""
+    data = node.data if isinstance(node.data, dict) else {}
+    found = None
+    if D.fmt(data.get('capacity')) is None:
+        mag = ctx.records.get(data.get('magazine')) if isinstance(data.get('magazine'), str) else None
+        cap = D.fmt(mag.get('capacity')) if isinstance(mag, dict) else None
+        if cap is not None:
+            found = ['Rounds in the stock magazine', cap, None]
+        else:
+            card = data.get('card') if isinstance(data.get('card'), dict) else {}
+            for k in CARD_ROUNDS:
+                if isinstance(card.get(k), str) and card[k].strip():
+                    found = ['Rounds in a magazine (the game\'s card)', card[k].strip(), None]
+                    break
+    for b in blocks:
+        if b.get('b') != 'stats':
+            continue
+        for g in b['groups']:
+            for i, it in enumerate(g['items']):
+                if it[0] == MAG_ROW and it[1] is None:
+                    if found:
+                        g['items'][i] = found
+                    else:
+                        del g['items'][i]
+                    break
+        b['groups'] = [g for g in b['groups'] if g['items']]
+    return [b for b in blocks if b.get('b') != 'stats' or b['groups']]
+
+
+D.ADJUST[('fps_weapons', 'gear')] = magazine_rounds
+
 WEAR_STATS = '''
 stats Stats
 group Damage taken (1 = full damage)

@@ -502,7 +502,7 @@ def compile_game(tables, files, missing, layers, channel):
         decl = sections.TABLES[table]
         mine = [a for a, n in nodes.items() if n.table == table]
         ent_of, base_of = display.entries_index(tables[table])
-        dctx = display.Ctx(name, {r: e for r, e in ent_of.items()}, words)
+        dctx = display.Ctx(name, {r: e for r, e in ent_of.items()}, words, records=display.records_of(tables[table]))
         details = {}
         for a in mine:
             n = nodes[a]

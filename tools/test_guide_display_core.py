@@ -120,13 +120,28 @@ class Pool(unittest.TestCase):
         bps = next(b for b in page if b.get('cap') == 'Blueprints in the pool')
         self.assertEqual(bps['rows'], [[[['l', 'bp:exmp_rifle', 'Sample Rifle']], '1']])
         aw = next(b for b in page if b.get('cap') == 'Awards')
+        # six columns since T921 (twelve ran past the record pane): the board title equal to the contract's name is
+        # folded into the contract link, and the six rarely varying ones into Terms, the unknown ones left out
+        self.assertEqual(aw['head'], ['Contract', 'Giver', 'Standing', 'Systems', 'Chance', 'Terms'])
+        self.assertEqual(aw['align'], ['l', 'l', 'l', 'l', 'r', 'l'])
         row = aw['rows'][0]
-        self.assertEqual(row[0], 'Fetch [Item]')
-        self.assertEqual(row[1], [['l', 'contract:exmp_job_easy', 'Fetch [Item]']])
-        self.assertEqual(row[2], [['l', 'giver:sample_giver', 'Sample Giver']])
-        self.assertEqual(row[4], [['band', 'ladder:reputationscope_example', 0, 800]])
-        self.assertEqual(row[-1], 'Yes')
-        self.assertEqual(aw['rows'][1][-2], '1,000 event points (tier 2)')
+        self.assertEqual(row[0], [['l', 'contract:exmp_job_easy', 'Fetch [Item]']])
+        self.assertEqual(row[1], [['l', 'giver:sample_giver', 'Sample Giver']])
+        self.assertEqual(row[2], [['band', 'ladder:reputationscope_example', 0, 800]])
+        self.assertEqual(row[3], 'Alpha')
+        self.assertEqual(row[4], '1')
+        self.assertEqual(row[5], 'Kind contract · Pays on Completed · Illegal No · Offered once Yes · Released Yes')
+        self.assertEqual(aw['rows'][1][5], 'Kind event_tier · Needs 1,000 event points (tier 2)')
+        self.assertIsNone(aw['rows'][1][0])
+
+    def test_award_board_title_apart_from_the_contract(self):
+        link = [['l', 'contract:x', 'Fetch [Item]']]
+        self.assertEqual(K.award_contract(link, 'Fetch [Item]'), link)
+        self.assertEqual(K.award_contract(link, 'Bring it back'), link + [' (board title: Bring it back)'])
+        self.assertEqual(K.award_contract(None, 'Bring it back'), 'Bring it back')
+        self.assertEqual(K.award_contract('Raw_Contract', 'Raw_Contract'), 'Raw_Contract')
+        self.assertEqual(K.award_contract('Raw_Contract', 'Other'), ['Raw_Contract', ' (board title: Other)'])
+        self.assertIsNone(K.award_terms({}))
 
     def test_band_without_a_ladder_record_is_words(self):
         a = {'scope': 'NoSuchScope', 'standing': {'min': {'value': 5, 'name': 'Low'}, 'max': {'value': 9, 'name': 'High'}}}

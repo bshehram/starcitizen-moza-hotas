@@ -294,8 +294,10 @@ AWARD_SHOWN = ['awards[].%s' % k for k in (
 
 @custom('pool_awards', AWARD_SHOWN + ['awards'])
 def pool_awards(table, node, ctx):
-    """The pool's awards: board title, contract (a link), giver (a link), kind, standing band, systems, pays on, chance,
-    illegal, offered once, needs, released."""
+    """The pool's awards in six columns, so the table reads inside a record pane at 1920x1080 and in portrait (T921: twelve
+    ran past it): contract (a link, with the board title when it differs from the contract's name), giver (a link),
+    standing band, systems, chance, and Terms: kind, pays on, illegal, offered once, needs and released, each as
+    "label value", the unknown ones left out ("?" when none is known)."""
     rows = []
     for a in value_at(node.data, 'awards') or []:
         if not isinstance(a, dict):
@@ -304,12 +306,31 @@ def pool_awards(table, node, ctx):
         giver = a.get('giver') or fac.get('name')
         c = a.get('contract')
         caddr = by_key(ctx, 'contract', c[:-len(ids.DISABLED)] if isinstance(c, str) and c.endswith(ids.DISABLED) else c)
-        rows.append([fmt(D.mission_title(a.get('title'))), cell(ctx, caddr, c), cell(ctx, by_name(ctx, ['giver', 'org'], giver), giver), fmt(a.get('kind')),
-                     band_cell(ctx, a), fmt(a.get('systems')), fmt(a.get('on')), fmt(a.get('chance')),
-                     fmt(a.get('illegal')), fmt(a.get('once')), award_needs(a), award_released(a)])
-    return table_block('Awards', ['Title', 'Contract', 'Giver', 'Kind', 'Standing', 'Systems', 'Pays on', 'Chance', 'Illegal',
-                                  'Offered once', 'Needs', 'Released'], rows,
-                       ['l', 'l', 'l', 'l', 'l', 'l', 'l', 'r', 'l', 'l', 'l', 'l'])
+        rows.append([award_contract(cell(ctx, caddr, c), fmt(D.mission_title(a.get('title')))),
+                     cell(ctx, by_name(ctx, ['giver', 'org'], giver), giver), band_cell(ctx, a), fmt(a.get('systems')),
+                     fmt(a.get('chance')), award_terms(a)])
+    return table_block('Awards', ['Contract', 'Giver', 'Standing', 'Systems', 'Chance', 'Terms'], rows,
+                       ['l', 'l', 'l', 'l', 'r', 'l'])
+
+
+def award_contract(contract, title):
+    """The contract cell, the board title after it when the title says something the contract's name does not."""
+    if title is None:
+        return contract
+    if contract is None:
+        return title
+    shown = contract[0][2] if isinstance(contract, list) and contract and isinstance(contract[0], list) else contract
+    if title == shown:
+        return contract
+    return (contract if isinstance(contract, list) else [contract]) + [' (board title: %s)' % title]
+
+
+def award_terms(a):
+    """Kind, pays on, illegal, offered once, needs and released as one cell: "Kind contract · Pays on Completed · ..."."""
+    parts = [('Kind', fmt(a.get('kind'))), ('Pays on', fmt(a.get('on'))), ('Illegal', fmt(a.get('illegal'))),
+             ('Offered once', fmt(a.get('once'))), ('Needs', award_needs(a)), ('Released', award_released(a))]
+    words = ['%s %s' % (label, v) for label, v in parts if v is not None]
+    return ' · '.join(words) or None
 
 
 @custom('pool_blueprints', ['blueprints[].blueprint', 'blueprints[].weight', 'blueprints'])

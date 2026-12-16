@@ -12,9 +12,11 @@
    category's `one`, then the columns every table of the section shares). A column whose values are all numbers or
    null is right-aligned and 96 px, any other 184 px, "Yours" 112 px (Owned, else Noted, else Planned, from
    SCG.overlay; no column without a store), Name the rest; while Name would be under 320 px, columns are dropped from
-   the right, Yours last (landscape only: a portrait row shows every value, " · " between, on its second line). The
+   the right, Yours last (landscape only: a portrait row shows every value, " · " between, on its second line), and
+   chosen again whenever the list pane's width changed (a record opened or closed beside it). The
    template is the list pane's --cols (one function, setCols, from those four widths only). true / false read
-   "Yes" / "No", a list ", ", null "?" (R-A12). Filters: per facet a choice ("Maker: Any", or the values set with a
+   "Yes" / "No", a list ", ", null "?" (R-A12); a value display.facet_labels words (a maker, a category) reads as
+   those words. Filters: per facet a choice ("Maker: Any", or the values set with a
    ×; its inline menu lists each value with its count over the rows the other filters leave, numbers ascending,
    words A to Z, "Not known" last; several may be ticked; a value is worded by display.facet_labels), the boxes
    Owned, Noted and In a plan when there is a store, and "Narrow by name" (every word typed must occur in the name,
@@ -139,7 +141,7 @@
   /* ------------------------------------------------------------------ one section */
   function makeModule(route) {
     var host = null, md = null, sp = null, st = fromQuery({}), keyNow = null, rows = [], baseRows = [], token = 0;
-    var parts = {}, list = null, rec = null, view = {shown: [], yours: false}, pend = null, followT = null, typeT = null;
+    var parts = {}, list = null, rec = null, view = {shown: [], yours: false, w: -1}, pend = null, followT = null, typeT = null;
     var fin = false, menu = null, lastRoute = null, wasHidden = false, catsKey = null, typing = false;
 
     function info() { return SCG.sectionInfo(route) || {label: route}; }
@@ -183,7 +185,14 @@
       if (arr(ov.planned).length) return D.chip("Planned");
       return null;
     }
-    function cellOf(x, c) { var w = word(val(x, c.path)); return w == null ? D.unknown() : w; }
+    /* a cell worded as the facet menus word its value (display.facet_labels: a maker's name, a category's words),
+       else as it is (T921: the Category column showed VehicleComponentS3) */
+    function cellLabel(t, p, v) {
+      if (v == null || typeof v === "object") return null;
+      var fl = disp().facet_labels || {}, m = fl[t] && fl[t][p];
+      return m && own(m, key(v)) ? String(m[key(v)]) : null;
+    }
+    function cellOf(x, c) { var v = val(x, c.path), l = cellLabel(x.t, c.path, v), w = l != null ? l : word(v); return w == null ? D.unknown() : w; }
     function renderRow(x) {
       var vals = view.shown.map(function (c) { return el("span", c.num ? "r" : null, cellOf(x, c)); });
       return el("a", {"class": "row", tabindex: "-1", href: hashFor(st, x.a), "data-a": x.a},
@@ -208,7 +217,7 @@
         while (avail > 0 && nameW() < NAME_MIN && cols.length) cols.pop();
         if (avail > 0 && nameW() < NAME_MIN && yours) yours = false;
       }
-      view = {shown: cols, yours: yours};
+      view = {shown: cols, yours: yours, w: parts.lp.getBoundingClientRect().width};
       setCols(cols.map(function (c) { return c.num ? W.num : W.txt; }).concat(yours ? [W.yours] : []));
       D.clear(parts.lh);
       var hd = [{path: sp.cols[0] ? sp.cols[0].path : null, label: sp.cols[0] ? sp.cols[0].label : "", num: false}].concat(cols);
@@ -480,11 +489,19 @@
       for (var i = 0; i < rows.length; i++) if (rows[i].a === a) return i;
       return -1;
     }
+    /* the columns again when the list pane's width changed since they were chosen: a record opened or closed beside
+       the list (T921: chosen at full width, then narrowed by has-rec, the Name column shrank to nothing) */
+    function refit() {
+      if (!sp || parts.lp.getBoundingClientRect().width === view.w) return;
+      columns();
+      list.setRows(rows, true);
+    }
     function showRecord(r) {
       if (!r.record) {
         if (rec) { rec.el.parentNode && rec.el.parentNode.removeChild(rec.el); rec = null; }
-        list.select(-1);
         hostClass();
+        refit();
+        list.select(-1);
         return;
       }
       var i = position(r.record);
@@ -501,6 +518,7 @@
         if (i >= 0 && !pend) list.scrollTo(i);   // a record opened by its route is brought into the list's view once
       } else rec.setBar(barOf(i));
       hostClass();
+      refit();
       rec.layout();
       list.select(i);
     }

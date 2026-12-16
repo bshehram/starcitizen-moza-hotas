@@ -269,6 +269,35 @@ class Units(unittest.TestCase):
         n.data = {}
         self.assertEqual(D.cat_id('ship_components', n), 'ship_components.other')
 
+    def test_a_value_no_list_words_still_reads_as_a_label(self):
+        # T921: the Ships tab "power suit" was lower case
+        self.assertEqual(D.cat_words('ships', 'col', 'power suit'), ('Power suits', 'Power suit'))
+        self.assertEqual(D.cat_words('ships', 'col', 'hover bike'), ('Hover bike', 'Hover bike'))
+
+
+class T921Words(unittest.TestCase):
+    """T921: a search result's kind word, and the list's category cells worded as the category."""
+
+    def test_kind_nouns(self):
+        kn = D.kind_nouns(set(sections.TABLES))
+        self.assertEqual(kn['bp'], 'Blueprint')
+        self.assertEqual(kn['pool'], 'Blueprint pool')
+        self.assertEqual(kn['ore'], 'ore')
+        self.assertNotIn('gear', kn)           # five tables name it apart: the app shows the kind itself
+        self.assertNotIn('ship_item', kn)
+        self.assertNotIn('bp', D.kind_nouns({'ores'}))
+        man = D.manifest_part({}, {}, {})
+        self.assertIn('kind_nouns', man)
+
+    def test_category_column_worded(self):
+        nodes = {'bp:a': ids.Node('bp', 'a', 'A', 'blueprints', {'category': 'VehicleComponentS3'}),
+                 'bp:b': ids.Node('bp', 'b', 'B', 'blueprints', {'category': 'FPSWeapons'}),
+                 'bp:c': ids.Node('bp', 'c', 'C', 'blueprints', {'category': 'SomethingNew'}),
+                 'pool:p': ids.Node('pool', 'p', 'P', 'blueprints', {'category': 'FPSWeapons'})}
+        fl = D.facet_labels({'blueprints': {}}, nodes, {})
+        self.assertEqual(fl['blueprints']['category'], {'FPSWeapons': 'Personal weapon',
+                                                        'VehicleComponentS3': 'Ship component, size 3'})
+
 
 
 class HeadingNoun(unittest.TestCase):

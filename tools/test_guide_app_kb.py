@@ -511,6 +511,104 @@ class Big(Base):
         return self.d.table_rows(self.table)[1][0][2].split()[0]
 
 
+class T921(Base):
+    """V1's display defects (T914, fixed by T921), on the blueprints section of the fixture: words in a narrow table
+    column never broken letter by letter, a text's line breaks kept, a tab's count apart from its label, the Name
+    column kept when a record opened by its route narrows the list, the category cells worded as the category, and a
+    search result's kind word from the manifest."""
+
+    TAKES = ["Frame", "Conduit", "Stabilizer", "Beradom", "Riccite", "[AUTO]"]
+
+    @classmethod
+    def prepare(cls):
+        d = Data(cls.live)
+        cls.route = "blueprints"
+        idx, rows = d.table_rows("blueprints")
+        r = next(x for x in rows if x[0] == "bp")
+        cls.addr, cls.name = "%s:%s" % (r[0], r[1]), r[2]
+        wide = {"b": "table", "cap": "Recipe", "head": ["Slot", "Uses", "Takes", "Amount", "Lowest quality", "Quality effects"],
+                "align": ["l", "l", "l", "l", "r", "l"],
+                "rows": [[w, "1 of 1 option", [["l", cls.addr, w]], "0.04 SCU", "0",
+                          "Recoil Smoothness x1.4 to x0.6 over quality 0 to 1,000; Recoil Handling x1.4 to x0.6 over "
+                          "quality 0 to 1,000; Recoil Kick x1.4 to x0.6 over quality 0 to 1,000"] for w in cls.TAKES]}
+        text = {"b": "text", "cap": "Description", "paras": ["Battery Size: 35\nRate Of Fire: 500 rpm\n\nThe rifle itself."]}
+
+        def ch(v):
+            det = v["records"][cls.addr]
+            det["page"] = [det["page"][0], text, wide] + det["page"][1:]
+        G.mutate(cls.tmp, "blueprints.d%02d.js" % r[3], ch)
+
+    def lines(self, sel):
+        """[(text, number of line boxes)] of each element matching sel in the open record."""
+        return self.js("(function(){var out=[];document.querySelectorAll(%s).forEach(function(e){var g=document.createRange();"
+                       "g.selectNodeContents(e);var tops={};Array.prototype.forEach.call(g.getClientRects(),function(r){"
+                       "if(r.width>0)tops[Math.round(r.top)]=1});out.push([e.textContent,Object.keys(tops).length])});return out})()"
+                       % json.dumps(sel))
+
+    def test_words_whole_in_narrow_columns(self):
+        for size in ("L4K", "L", "P"):
+            with self.subTest(size=size):
+                self.b.set_size(*G.SIZES[size])
+                self.b.open("#/blueprints/%s" % self.addr)
+                self.b.wait("!!document.querySelector('.recpane [data-b=source]')", 20)
+                cells = self.lines(".recpane .tbl td:first-child, .recpane .tbl td:nth-child(3)")
+                mine = [c for c in cells if c[0] in self.TAKES]
+                self.assertEqual(len(mine), 2 * len(self.TAKES), cells)
+                self.assertEqual([c for c in mine if c[1] != 1], [], "a word broken over lines at %s" % size)
+                # a table wider than its block scrolls inside it, with a thin visible scrollbar
+                st = self.js("(function(){var w=document.querySelector('.recpane .tbl-wrap'),s=getComputedStyle(w);"
+                             "return [s.overflowX, s.scrollbarWidth]})()")
+                self.assertEqual(st, ["auto", "thin"])
+                # the text's line breaks are kept: the card lines on lines of their own
+                tx = self.js("(function(){var p=document.querySelector('.recpane [data-b=text] .rtext');var g=document.createRange();"
+                             "g.selectNodeContents(p);var tops={};Array.prototype.forEach.call(g.getClientRects(),function(r){"
+                             "if(r.width>0)tops[Math.round(r.top)]=1});return Object.keys(tops).length})()")
+                self.assertGreaterEqual(tx, 3)
+        self.no_errors()
+
+    def test_name_column_kept_beside_a_record_opened_by_its_route(self):
+        for size in ("L", "L4K"):
+            with self.subTest(size=size):
+                self.b.set_size(*G.SIZES[size])
+                self.b.open("#/blueprints/%s" % self.addr)
+                self.b.wait("!!document.querySelector('.recpane [data-b=source]')", 20)
+                self.b.settle(0.2)
+                got = self.host("[h.querySelector('.lh span').textContent, h.querySelector('.lh span').getBoundingClientRect().width,"
+                                "h.querySelector('.rows').scrollLeft, h.querySelector('.rows').scrollWidth - h.querySelector('.rows').clientWidth,"
+                                "h.querySelector('.row .row__name').getBoundingClientRect().width]")
+                self.assertEqual(got[0], "Name")
+                self.assertGreaterEqual(got[1], 300, got)
+                self.assertEqual(got[2], 0, got)
+                self.assertLessEqual(got[3], 0, got)
+                self.assertGreaterEqual(got[4], 300, got)
+                # closing the record gives the columns back
+                self.nav("#/blueprints?cat=all")
+                shown = self.probe("blueprints")["shown"]
+                self.assertIn("category", shown)
+
+    def test_tab_count_apart_and_category_cells_worded(self):
+        self.b.set_size(*G.SIZES["L"])
+        self.b.open("#/blueprints?cat=all")
+        self.nav("#/blueprints?cat=all")
+        gap = self.host("h.querySelector('.cattabs a.tab .n').getBoundingClientRect().left"
+                        " - h.querySelector('.cattabs a.tab').children[0].getBoundingClientRect().right")
+        self.assertGreaterEqual(gap, 6)
+        shown = self.probe("blueprints")["shown"]
+        i = shown.index("category")
+        cells = self.host("Array.prototype.map.call(h.querySelectorAll('a.row[data-a]'),function(r){"
+                          "var s=r.querySelectorAll('.row__vals > span')[%d];return s?s.textContent:null})" % i)
+        self.assertIn("Personal weapon", cells)
+        self.assertNotIn("FPSWeapons", cells)
+
+    def test_search_kind_word(self):
+        self.b.set_size(*G.SIZES["L"])
+        self.b.open("#/search?q=" + enc(self.name.split()[0]))
+        self.b.wait("!!document.querySelector('.hit .h-kind')", 20)
+        kinds = self.js("Array.prototype.map.call(document.querySelectorAll('.hit .h-kind'),function(e){return e.textContent})")
+        self.assertIn("Blueprint", kinds)
+        self.assertNotIn("Bp", kinds)
+
+
 class Blocks(Base):
     """One record's page holds every block type and one unknown; its name is 87 characters."""
 

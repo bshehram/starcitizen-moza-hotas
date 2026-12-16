@@ -61,8 +61,10 @@
     var m = SCG.manifest;
     return m && m.kinds && m.kinds[kind] ? String(m.kinds[kind]) : null;
   }
+  /* a kind's noun from the manifest (display.kind_nouns: "bp" is a Blueprint, T921), else the kind itself */
   function kindWord(kind) {
-    var s = String(kind).replace(/_/g, " ");
+    var m = SCG.manifest, kn = m && m.display && m.display.kind_nouns, k = String(kind);
+    var s = kn && Object.prototype.hasOwnProperty.call(kn, k) && typeof kn[k] === "string" ? kn[k] : k.replace(/_/g, " ");
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
 

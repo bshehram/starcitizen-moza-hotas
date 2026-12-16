@@ -246,14 +246,16 @@ a { color: inherit; text-decoration: none; }
 /* tables: a record's own, a document's, and the three filled ones */
 .tbl { width: 100%; border-collapse: collapse; font: 400 var(--t-s)/1.25 var(--f-ui); }
 .tbl th { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .1em; text-transform: uppercase; color: var(--c-text-3);
-          text-align: left; padding: var(--s-2) var(--s-3); border-bottom: var(--hair-2); white-space: nowrap; }
-.tbl td { padding: var(--s-2) var(--s-3); border-bottom: var(--hair); vertical-align: baseline; overflow-wrap: anywhere; }
+          text-align: left; padding: var(--s-2) var(--s-3); border-bottom: var(--hair-2); overflow-wrap: break-word; }
+/* a word breaks only when it cannot fit its column whole: break-word, not anywhere, keeps a column's least width
+   at its longest word (T921: "Fram e", "[AUT O]"); a table wider than its block scrolls sideways (.tbl-wrap) */
+.tbl td { padding: var(--s-2) var(--s-3); border-bottom: var(--hair); vertical-align: baseline; overflow-wrap: break-word; }
 .tbl .r { text-align: right; white-space: nowrap; }
 .tbl tr.is-you td { background: var(--c-sel); }
 .tbl tr.is-you td:first-child { box-shadow: inset 4px 0 0 var(--c-accent); }
 .tbl tr.is-goal td:first-child { box-shadow: inset 4px 0 0 var(--c-text-2); }
 .tbl caption { caption-side: top; text-align: left; padding-bottom: var(--s-2); }
-.tbl-wrap { overflow-x: auto; }
+.tbl-wrap { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--c-text-3) var(--c-pane-2); }
 .st-ok, .st-short, .st-none { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 600; }
 .st-ok { color: var(--c-ok); }
 .st-ok::before { content: ""; width: 10px; height: 5px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg) translateY(-2px); }
@@ -294,6 +296,8 @@ a { color: inherit; text-decoration: none; }
 .count { margin-left: auto; white-space: nowrap; color: var(--c-text-2); padding-left: var(--s-2); }
 .count b { color: var(--c-text); }
 .cattabs { display: none; }
+/* a tab's count apart from its label (T921: "All1,811") */
+.cattabs a .n { margin-left: var(--s-2); color: var(--c-text-3); font-weight: 400; }
 
 /* the list: a header of sortable columns, then rows of one fixed height */
 .lh, .row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: var(--s-4); padding: 0 var(--s-4); }
@@ -367,7 +371,7 @@ a { color: inherit; text-decoration: none; }
 .nofiles { color: var(--c-text-2); display: flex; gap: var(--s-2); align-items: baseline; }
 .nofiles::before { content: ""; flex: none; width: 12px; height: 12px; border: 2px solid var(--c-text-3); border-radius: 50%; transform: translateY(1px); }
 .src { font: 400 var(--t-cap)/1.4 var(--f-mono); color: var(--c-text-3); overflow-wrap: anywhere; border-top: var(--hair); padding-top: var(--s-3); }
-.rtext { font: 400 var(--t-m)/1.45 var(--f-read); max-width: var(--read-w); color: var(--c-text); }
+.rtext { font: 400 var(--t-m)/1.45 var(--f-read); max-width: var(--read-w); color: var(--c-text); white-space: pre-line; }
 
 /* the loadout tree (a ship): a head row, then port by port, nested up to four deep: port, item, size, type */
 .tree li { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr) minmax(56px, auto) minmax(0, 220px); gap: var(--s-3); align-items: baseline;
