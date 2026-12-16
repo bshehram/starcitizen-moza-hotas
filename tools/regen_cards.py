@@ -880,7 +880,8 @@ STATUS = [
     {'Control': 'js1 51', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 52', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
-        {'In': 'reference/ISSUES.md item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'}]},
+        {'In': 'reference/ISSUES.md item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'},
+        {'In': 'reference/ISSUES.md item 36', 'Text': "Reset Assignments on the left wing 4 is confirmed in a ship by the user's word of 2026-12-15."}]},
     {'Control': 'js1 53', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 54', 'Part': None, 'Status': 'unverified', 'Quote': [

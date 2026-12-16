@@ -406,7 +406,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   144 actions across 23 action maps — on the rig, 124 bindings plus 16 clears (12 of game
   defaults, and 4 that empty slots an earlier version of the profile filled), and on the Xbox
   controller 3 bindings and 5 clears for the hand-held tractor beam (a trial since December 14;
-  its fourth layout, written December 15, not yet loaded). The game keeps a single input per action for each kind of device, so no action
+  its fourth layout, loaded December 15 and working on foot). The game keeps a single input per action for each kind of device, so no action
   carries two joystick inputs; four actions carry one joystick and one controller line (the
   tractor beam's push, pull and rotation reset, and Interaction Mode).
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
@@ -455,8 +455,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     bindings: on the stock layout the beam has no way to turn a box, and pulling or pushing on RB
     jerks. The third layout (loaded the morning of December 15) put the pull back on LB, held,
     and took rotation off the controller again (the profile clears the lines the earlier layouts
-    added); the LB pull is smooth now, and so is the push on a held Y. The fourth layout, written
-    December 15 and **not yet loaded**: hold RB to push the box away and LB to pull it closer, each
+    added); the LB pull is smooth now, and so is the push on a held Y. The fourth layout, loaded
+    December 15 and working on foot by the user's word: hold RB to push the box away and LB to pull it closer, each
     a stream of small steps (10 cm each), and Interaction Mode moves from RB to Y, so that RB
     carries the push alone: in the stock layout a held RB is also Interaction Mode, the likely
     cause of the jerk. Turning the box is on the keyboard and mouse, as in stock. X is the game's
