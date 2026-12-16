@@ -1,6 +1,6 @@
 """The user's plan (`data/plan.json`) and what the user entered on the page.
 
-Claude writes `data/plan.json` whole, in the routine that updates the game plan page; the
+`tools/guide.py build` writes `data/plan.json` whole, from SC Guide's store; the
 dashboard only reads it. `PlanStore.refresh()` rereads it when its size or modified time
 changes. A missing or invalid file keeps the last good copy and sets a short `notice`.
 

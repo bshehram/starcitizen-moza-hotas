@@ -1,5 +1,5 @@
 {
- "_about": "Invented records for tools/test_gameplan_catalog.py: no real item, place, contract or player. Struct and field names follow the shapes of the game records; everything else is made up.",
+ "_about": "Invented records for tools/test_guide_catalog.py: no real item, place, contract or player. Struct and field names follow the shapes of the game records; everything else is made up.",
  "build": {
   "version": "0.0.1.1",
   "change": "1",

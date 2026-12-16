@@ -64,13 +64,14 @@ I play Star Citizen. This git repo is my MOZA HOTAS binding profile (`MOZA.xml`)
 reference cards and tools, and a side-screen dashboard in `dashboard/`. It is
 public on GitHub, and finished work goes straight to `main`. Sessions here also read the game's
 logs and my screenshots after I play, plan my mining, refining and crafting from the game's own
-data, and keep a private game plan page current (`gameplan/index.html`, git-ignored, edited in
-place). [`../SCBOT.md`](../SCBOT.md) is my standing
+data, and keep **SC Guide** current: a knowledge base built from the game's files with my own
+record (`guide/data/user/`, git-ignored), written through `python tools/guide.py build`.
+[`../SCBOT.md`](../SCBOT.md) is my standing
 brief for the whole project.
 
 | What | Where | Worth knowing |
 | --- | --- | --- |
-| How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating the game plan page are the lead's, unless your brief gives you memory or the page in words. |
+| How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating SC Guide's store are the lead's, unless your brief gives you memory or the store in words. |
 | My routines | `../SCBOT.md`, *Things I ask for often* | When your task is one of them (check the logs, change a binding, a new game patch), the routine and its "done" list are there. |
 | The project's reference | [`../CLAUDE.md`](../CLAUDE.md) | Long. As a sub-agent it is normally already in your context; if it is not, read its top, the folder layout and the docs convention, then the sections your task touches. Most folders also have their own `CLAUDE.md` with working notes: read the one for the folder you edit. |
 | The dashboard | `dashboard/CLAUDE.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md` and `dashboard/STATE.md` | The working notes for the code that exists (including how to run the suite and the generators), what was decided and why, and the data shapes. |
@@ -175,7 +176,7 @@ Go ahead with these:
 - running the repo's tools and tests;
 - installing an ordinary dev tool such as a pip package (say what you installed);
 - searching the web and reading public pages;
-- updating memory and editing the game plan page in place, when your brief gives them to you.
+- updating memory and editing SC Guide's store, when your brief gives them to you.
 
 Ask first, through your lead when you are a crew member:
 

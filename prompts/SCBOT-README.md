@@ -256,8 +256,8 @@ python tools/scbot.py status --session SCBOT
   and a state: open, claimed, blocked, done or dropped.
 - A claim of an open task is refused when any other session holds files that overlap, live or
   not. A claim of a task another session holds is a take-over, and has its own rule (below).
-- Memory files and the game plan page are claimed the same way, so that each has one writer at
-  a time: a memory file is named `memory/<file name>` and the page `game-plan-page`.
+- Memory files and SC Guide's store are claimed the same way, so that each has one writer at
+  a time: a memory file is named `memory/<file name>` and the store `guide/data/user/`.
 - When a session closes, its claimed tasks go back to open, marked "handed over", with a
   pointer to its closing note.
 - A session that ends without `close` (its conversation was shut, or it crashed) keeps its
@@ -285,8 +285,8 @@ python tools/scbot.py status --session SCBOT
 
 **What needs an entry, and a reviewer.** An edit a lead can make and commit in one go (a few
 lines, one file, checked by a command it runs) needs neither. Neither does a job that writes
-nothing, such as answering a question from the logs. A log check that updates memory or the
-page claims those two like any other writer. Anything built, or that touches code another agent
+nothing, such as answering a question from the logs. A log check that updates memory or SC
+Guide's store claims those two like any other writer. Anything built, or that touches code another agent
 will rely on, gets a queue entry and a review, whether one session is running or three.
 
 Claude Code has a shared task list and an experimental "agent teams" feature. Neither is used

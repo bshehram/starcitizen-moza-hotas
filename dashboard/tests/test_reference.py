@@ -4123,20 +4123,20 @@ class RigInTheHash(unittest.TestCase):
 
 CRAFTING_META = ['build', 'change', 'generated', 'generator', 'inputs', 'generated_by', 'lookup', 'counts',
                  'unmapped_kinds', 'not_ores']
-BLUEPRINTS = ROOT / 'gameplan' / 'data' / 'ref' / 'blueprints.json'     # git-ignored: on this PC only
+BLUEPRINTS = ROOT / 'guide' / 'data' / 'game' / 'live' / 'blueprints.json'     # git-ignored: on this PC only
 
 
 def import_catalog():
-    """tools/gameplan_catalog.py, the table's writer (standard library only; its game reader loads on use)."""
+    """tools/guide_catalog.py, the table's writer (standard library only; its game reader loads on use)."""
     tools = str(ROOT / 'tools')
     if tools not in sys.path:
         sys.path.insert(0, tools)
-    import gameplan_catalog
-    return gameplan_catalog
+    import guide_catalog
+    return guide_catalog
 
 
 class Crafting(unittest.TestCase):
-    """crafting.json, written by python tools/gameplan_catalog.py dashboard (Data.p4k, about 25 s): its
+    """crafting.json, written by python tools/guide_catalog.py dashboard (Data.p4k, about 25 s): its
     shape, and that it was built from today's ore names and the same build as the other tables, checked
     with no run of the writer."""
 
@@ -4151,7 +4151,7 @@ class Crafting(unittest.TestCase):
         self.assertEqual(list(self.doc), ['_meta', 'ores'])
         self.assertRegex(m['generated'], DATE_RE)
         self.assertRegex(m['generator'], r'^[0-9a-f]{12}$')
-        self.assertIn('tools/gameplan_catalog.py dashboard', m['generated_by'])
+        self.assertIn('tools/guide_catalog.py dashboard', m['generated_by'])
         self.assertEqual(m['counts']['ores'], len(self.doc['ores']))
         self.assertGreaterEqual(m['counts']['uses'], sum(e['blueprints'] for e in self.doc['ores'].values()))
 
@@ -4159,15 +4159,15 @@ class Crafting(unittest.TestCase):
         """After a patch, ores.json is rebuilt first; this fails until the crafting table follows it."""
         om, cm = self.ores['_meta'], self.doc['_meta']
         self.assertEqual((cm['build'], cm['change']), (om['build'], om['change']),
-                         'run python tools/gameplan_catalog.py dashboard (game closed) and commit crafting.json')
+                         'run python tools/guide_catalog.py dashboard (game closed) and commit crafting.json')
 
     def test_built_from_todays_ore_names(self):
         want = import_catalog().ore_names_hash(self.ores['ores'])
         self.assertEqual(self.doc['_meta']['inputs'], want,
-                         "ores.json's ore names or resources changed: run python tools/gameplan_catalog.py dashboard")
+                         "ores.json's ore names or resources changed: run python tools/guide_catalog.py dashboard")
 
     def test_every_category_has_a_word(self):
-        """A category record with no word in KIND_WORDS (tools/gameplan_catalog.py) shows its record name
+        """A category record with no word in KIND_WORDS (tools/guide_catalog.py) shows its record name
         on the page: add the word, then rebuild the table."""
         self.assertEqual(self.doc['_meta']['unmapped_kinds'], [])
 
@@ -4206,17 +4206,20 @@ class Crafting(unittest.TestCase):
         self.assertEqual(sorted(set(self.ores['ores']) - set(o)), ['Carinite (Pure)', 'Jaclium', 'Vlk Limpet'])
 
     def test_blueprints_match_the_catalog(self):
-        """Each ore's count agrees with its resources' player_blueprints in gameplan/data/ref/blueprints.json,
-        the game plan's catalog, when that git-ignored file is on this PC and of the same build (equal for
-        one resource; see catalog_disagreements for several)."""
+        """Each ore's count agrees with its resources' player_blueprints in SC Guide's blueprints table,
+        guide/data/game/live/blueprints.json (written by python tools/guide.py kb build, with the same
+        builder as this table), when that git-ignored file is on this PC and of the same build (equal
+        for one resource; see catalog_disagreements for several). Its `_meta.build` is a mapping:
+        {"version", "change", "branch"}; any other value counts as another build."""
         try:
             with open(BLUEPRINTS, encoding='utf-8') as f:
                 cat = json.load(f)
         except (OSError, ValueError):
-            self.skipTest('no readable gameplan/data/ref/blueprints.json (git-ignored)')
+            self.skipTest('no readable guide/data/game/live/blueprints.json (git-ignored)')
         cm = cat.get('_meta') or {}
-        if (cm.get('build'), cm.get('change')) != (self.doc['_meta']['build'], self.doc['_meta']['change']):
-            self.skipTest('blueprints.json is of another build')
+        b = cm.get('build') if isinstance(cm.get('build'), dict) else {}
+        if (b.get('version'), b.get('change')) != (self.doc['_meta']['build'], self.doc['_meta']['change']):
+            self.skipTest('guide/data/game/live/blueprints.json is of another build')
         self.assertEqual(catalog_disagreements(self.doc['ores'], cat), {})
 
     def test_the_catalog_comparison_counts_an_ore_with_two_resources_once(self):
@@ -4241,7 +4244,7 @@ BLUEPRINT_NEED = ['resource', 'ore', 'amount', 'unit', 'min_quality', 'slot', 'a
 
 
 class Blueprints(unittest.TestCase):
-    """blueprints.json, written by python tools/gameplan_catalog.py blueprints (Data.p4k, about 20 s; stage AC1):
+    """blueprints.json, written by python tools/guide_catalog.py blueprints (Data.p4k, about 20 s; stage AC1):
     its shape, and that it was built from today's ore names and the same build as the other tables, as
     crafting.json's check (Crafting) does, with no run of the writer."""
 
@@ -4257,7 +4260,7 @@ class Blueprints(unittest.TestCase):
         self.assertEqual(list(self.doc), ['_meta', 'rows'])
         self.assertRegex(m['generated'], DATE_RE)
         self.assertRegex(m['generator'], r'^[0-9a-f]{12}$')
-        self.assertIn('tools/gameplan_catalog.py blueprints', m['generated_by'])
+        self.assertIn('tools/guide_catalog.py blueprints', m['generated_by'])
         c = m['counts']
         self.assertEqual(list(c), ['blueprints', 'with_pools', 'pools', 'multi_tier', 'with_alternatives',
                                    'named_by_record'])
@@ -4271,11 +4274,11 @@ class Blueprints(unittest.TestCase):
     def test_same_build_as_the_ore_table(self):
         om, bm = self.ores['_meta'], self.doc['_meta']
         self.assertEqual((bm['build'], bm['change']), (om['build'], om['change']),
-                         'run python tools/gameplan_catalog.py blueprints and commit blueprints.json')
+                         'run python tools/guide_catalog.py blueprints and commit blueprints.json')
 
     def test_built_from_todays_ore_names(self):
         self.assertEqual(self.doc['_meta']['inputs'], import_catalog().ore_names_hash(self.ores['ores']),
-                         "ores.json's ore names or resources changed: run python tools/gameplan_catalog.py blueprints")
+                         "ores.json's ore names or resources changed: run python tools/guide_catalog.py blueprints")
 
     def test_same_build_and_tool_as_the_crafting_table(self):
         cm, bm = load('crafting.json')['_meta'], self.doc['_meta']
@@ -4317,9 +4320,9 @@ class Blueprints(unittest.TestCase):
                     self.assertLessEqual(len(r[f]), most)
 
     def test_game_data_alone(self):
-        """Nothing of SCMDB's and nothing of the game plan's private state: the table is the game's records."""
+        """Nothing of SCMDB's and nothing of the user's private data: the table is the game's records."""
         text = (REF / 'blueprints.json').read_text(encoding='utf-8')
-        self.assertNotRegex(text.lower(), r'scmdb|uex|gameplan/')
+        self.assertNotRegex(text.lower(), r'scmdb|uex|guide/data')
 
     def test_this_build(self):
         """Figures of build 4.10.201.48085, read on 2026-12-10 (stage AC1) [game, through the writer]."""
@@ -4330,7 +4333,7 @@ class Blueprints(unittest.TestCase):
 
 
 def catalog_disagreements(table_ores, catalog):
-    """The ores whose count in the crafting table disagrees with the game plan's catalog, as
+    """The ores whose count in the crafting table disagrees with SC Guide's blueprints table, as
     {ore: (the table's count, the catalog's per-resource player_blueprints)}: equal for an ore with one
     resource; between the largest and the sum for an ore with several (merged in the table)."""
     per_ore = {}

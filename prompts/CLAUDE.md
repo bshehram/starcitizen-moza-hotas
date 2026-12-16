@@ -277,8 +277,9 @@ role prompts.
   data. It may run while the user plays (*While the game runs* below). The routine
   (the user, 2026-11-30): for a small change, the test files it touches; the whole suite, `python
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
-  363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
-  knowledge base's own tests are `python tools/test_gameplan.py`.
+  363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). SC Guide's
+  tests are `python -m unittest discover -s tools -p "test_guide*.py"` (the app's browser tests
+  among them skip while the game runs).
 - **Browser tests and the guard** (T347, plan T350; the user, 2026-12-05: fix first, then
   re-enable, "it is important that we make sure it looks right on screen"). On 2026-12-05 the
   dashboard's headless test browsers locked the user's Windows account 13 times, because Chromium on

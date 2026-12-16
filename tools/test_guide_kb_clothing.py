@@ -4,8 +4,8 @@ invented records of tools/scguide_fixture/game/clothing.json. Run from the proje
 Nothing here reads Data.p4k or the real guide/data/: the runs use the stage's fixture file alone, through
 tools/guide_test_support.py (its docstring has the rule), except test_merged_with_armor, which adds armor's file
 (`also`), so another stage's file cannot move a count here.
-PageItems imports tools/gameplan.py, the page's own catalog, to prove the clothing items the page files under its armor
-group are entries of this table; it goes at the cutover with gameplan.py.
+PageItems proves the clothing items the retired page tool filed under its armor group are entries of this table,
+against that tool's filing frozen on 2026-12-15 at the cutover (guide_test_support.frozen('clothing_page_items')).
 """
 import contextlib
 import copy
@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
 from scguide.kb import common, clothing        # noqa: E402
-from guide_test_support import stage_fixture, stage_source, REFERENCE   # noqa: E402  (the stage's own records alone)
+from guide_test_support import stage_fixture, stage_source, REFERENCE, frozen   # noqa: E402  (the stage's own records alone)
 
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 
@@ -249,31 +249,19 @@ class Entries(unittest.TestCase):
 
 
 class PageItems(unittest.TestCase):
-    """The page's catalog (gameplan.make_catalog) files clothing items in its armor group, one entry each (subgroup
-    Clothing, or Medium / Heavy armor for a weighted subtype): every one is an entry of this table holding that item
-    alone, under the same name."""
+    """The retired page tool filed every clothing item in its armor group, one entry each (subgroup Clothing, or
+    Medium / Heavy armor for a weighted subtype), frozen at the cutover (frozen('clothing_page_items')): every one is
+    an entry of this table holding that item alone, under the same name."""
 
     def test_page_clothing_items_are_table_entries(self):
-        import gameplan
+        want = frozen('clothing_page_items')['items']
         doc = table()
-        bps = {}
-        for rid, r in doc['records'].items():
-            short = common.short(r['src']['record'])
-            t, s = r['item_type'].rsplit('.', 1)
-            bps['BP_CRAFT_' + short] = {'class': 'player', 'category': 'FPSArmours', 'tiers': [], 'source': 'default',
-                                        'item': {'entity': short, 'name': r['name'], 'type': t, 'subtype': s,
-                                                 'manufacturer': {'code': 'QUIL', 'name': 'Quill Tailors'}}}
-        cat = gameplan.make_catalog({'blueprints': bps})
-        page = [e for _sub, es in cat['groups']['armor'] for e in es]
-        self.assertEqual(len(page), len(doc['records']))
-        subs = {sub for sub, es in cat['groups']['armor'] for e in es}
-        # a weighted subtype goes by its weight; eyewear and piercings (read since T879) the page files as Other armor
-        self.assertEqual(subs, {'Clothing', 'Heavy armor', 'Medium armor', 'Other armor'})
-        for e in page:
-            self.assertEqual(len(e['members']), 1, e['id'])
-            rid = common.make_id(bps[e['members'][0]]['item']['entity'])
+        self.assertEqual(sorted(want), sorted(doc['records']))
+        # a weighted subtype goes by its weight; eyewear and piercings (read since T879) the page filed as Other armor
+        self.assertEqual({w['page_sub'] for w in want.values()}, {'Clothing', 'Heavy armor', 'Medium armor', 'Other armor'})
+        for rid, w in want.items():
             mine = doc['entries'][doc['records'][rid]['entry']]
-            self.assertEqual(([i for p in mine['pieces'] for i in p['records']], mine['name']), ([rid], e['name']))
+            self.assertEqual(([i for p in mine['pieces'] for i in p['records']], mine['name']), ([rid], w['name']))
 
 
 class Command(unittest.TestCase):

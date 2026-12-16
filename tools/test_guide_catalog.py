@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for tools/gameplan_catalog.py, on the invented records in tools/gameplan_catalog_fixture/
+"""Tests for tools/guide_catalog.py, on the invented records in tools/guide_catalog_fixture/
 (no real item, place, contract or player; keep it that way, the repo is public).
 
-Run from the project root:  python -m unittest discover -s tools -p "test_gameplan_catalog.py"
+Run from the project root:  python -m unittest discover -s tools -p "test_guide_catalog.py"
 """
 import ast
 import contextlib
@@ -23,9 +23,9 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import gameplan_catalog as gc  # noqa: E402
+import guide_catalog as gc  # noqa: E402
 
-FIX = HERE / 'gameplan_catalog_fixture'
+FIX = HERE / 'guide_catalog_fixture'
 RECORDS = FIX / 'records.json'
 ORES = FIX / 'ores.json'
 
@@ -827,7 +827,7 @@ class CraftingTable(unittest.TestCase):
         self.assertEqual((m['build'], m['change']), (self.cat['_meta']['build'], self.cat['_meta']['change']))
         self.assertEqual((m['generated'], m['generator']), (gc.TODAY, gc.GENERATOR_HASH))
         self.assertEqual(m['inputs'], gc.ore_names_hash(fixture_ores()))
-        self.assertIn('gameplan_catalog.py dashboard', m['generated_by'])
+        self.assertIn('guide_catalog.py dashboard', m['generated_by'])
         self.assertEqual(m['counts'], {'ores': 2, 'uses': 7})
         self.assertEqual(m['not_ores'], ['Plainium'])
         self.assertEqual(list(self.t), ['_meta', 'ores'])
@@ -861,8 +861,10 @@ class CraftingCli(unittest.TestCase):
 
     # sha256 of `build --fixture` on the fixture (no SCMDB extract), masked(), as the tool wrote it at
     # commit 47aa7a1, before the `dashboard` command existed (T284). Re-pin only on purpose, when a
-    # change to `build` or to the fixture is meant to change what build writes.
-    BUILD_PIN = 'bbd99663143ba50bc6e6cfbc432c618f7200b98c9aadb134626d093a63ff00c6'
+    # change to `build` or to the fixture is meant to change what build writes. Re-pinned on 2026-12-15 at
+    # the rename to guide_catalog.py: the only lines that moved are the two naming the tool (generated_by)
+    # and the extract's path (sources.ref); every other byte as at 47aa7a1 (was bbd99663...ff00c6).
+    BUILD_PIN = '7e9e332ac478119b0dc61b003d6f8bb71c29d41b4e7f330eec6cdd5be2b4bf60'
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -923,7 +925,7 @@ class CraftingCli(unittest.TestCase):
     def test_the_scmdb_extract_is_never_read(self):
         """NP-R36: the same bytes with and without an SCMDB extract at the place `build` reads it from,
         while `build`'s own output does follow the extract; and the command takes no --scmdb."""
-        ext = self.tmp / 'gameplan' / 'data' / 'ref' / 'scmdb.json'
+        ext = self.tmp / 'guide' / 'data' / 'ref' / 'scmdb.json'
         build_args = [a for a in self.build_args]
         i = build_args.index('--scmdb')
         del build_args[i:i + 2]                                   # build reads its default extract
@@ -1016,7 +1018,7 @@ def table_records_doc():
     return doc
 
 
-# Worked by hand from tools/gameplan_catalog_fixture/blueprints_records.json and the records it names in
+# Worked by hand from tools/guide_catalog_fixture/blueprints_records.json and the records it names in
 # records.json (ResourceType.Testium is ore Testium, Plainium is no ore of ores.json; Gemstone is a hand-mined
 # item of ore Gemstone; GPP_Test_Strength has a value range, GPP_Test_Weight only a null one).
 TABLE_ROWS = {
@@ -1098,7 +1100,7 @@ class BlueprintTable(unittest.TestCase):
                                    'counts', 'unmapped_kinds'])
         self.assertEqual((m['build'], m['change'], m['generator']), ('0.0.1.1', '1', gc.GENERATOR_HASH))
         self.assertEqual(m['inputs'], gc.ore_names_hash(fixture_ores()))
-        self.assertIn('tools/gameplan_catalog.py blueprints', m['generated_by'])
+        self.assertIn('tools/guide_catalog.py blueprints', m['generated_by'])
         c = m['counts']
         rows = self.t['rows']
         self.assertEqual(c['blueprints'], len(rows))
@@ -1199,8 +1201,8 @@ class BlueprintsCli(unittest.TestCase):
         run(self.args)
         self.assertEqual(self.out.read_text(encoding='utf-8'), text)
 
-    def test_the_scmdb_extract_is_never_read_and_gameplan_is_not_written(self):
-        ext = self.tmp / 'gameplan' / 'data' / 'ref' / 'scmdb.json'
+    def test_the_scmdb_extract_is_never_read_and_nothing_is_written_beside_it(self):
+        ext = self.tmp / 'guide' / 'data' / 'ref' / 'scmdb.json'
         ext.parent.mkdir(parents=True)
         ext.write_text(json.dumps({'source': 'S', 'awards': {'Pool_TabA': [{'kind': 'contract', 'contract': 'X'}]}}),
                        encoding='utf-8')
@@ -1226,7 +1228,14 @@ class BlueprintsCli(unittest.TestCase):
         args = gc.parse_args(['blueprints'])
         self.assertEqual(Path(args.out), gc.ROOT / 'dashboard' / 'reference' / 'blueprints.json')
         self.assertEqual(Path(args.ores), gc.ORES_FILE)
-        self.assertNotEqual(Path(gc.parse_args(['build']).out), Path(args.out), 'build keeps its own file')
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(err):
+            gc.parse_args(['build'])                              # build has no default file (cutover, 2026-12-15)
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('--out', err.getvalue())
+        extract = gc.ROOT / 'guide' / 'data' / 'ref' / 'scmdb.json'
+        self.assertEqual((gc.SCMDB_FILE, Path(gc.parse_args(['build', '--out', 'x.json']).scmdb),
+                          Path(gc.parse_args(['scmdb', '--from', 'd']).out_extract)), (extract, extract, extract))
         self.assertEqual(Path(gc.parse_args(['dashboard']).out), gc.ROOT / 'dashboard' / 'reference' / 'crafting.json')
 
 

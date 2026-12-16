@@ -143,7 +143,7 @@ class Paths:
         self.run = self.data / "run.json"
         self.stopped = self.data / "stopped.json"
         self.state = self.data / "state.json"
-        self.plan = self.data / config.PLAN_NAME             # written by Claude, only read here
+        self.plan = self.data / config.PLAN_NAME             # written by tools/guide.py build, only read here
         self.unmapped = self.data / "unmapped.json"
         self.sessions = self.data / "sessions"
         self.log = self.data / "service.log"

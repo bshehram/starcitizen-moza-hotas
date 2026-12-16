@@ -318,7 +318,7 @@ class Build(Base):
     def test_rc7_reads_no_archive_and_is_light(self):
         for f in ('compile.py', 'ids.py', 'sections.py'):
             text = (TOOLS / 'scguide' / f).read_text(encoding='utf-8')
-            for word in ('p4k', 'GameSource', 'Game2.dcb', 'gameplan_catalog'):
+            for word in ('p4k', 'GameSource', 'Game2.dcb', 'guide_catalog'):
                 self.assertNotIn(word, text.replace('--p4k', ''), (f, word))
         t0 = time.monotonic()
         self.assertEqual(self.run_cmd('build')[0], 0)
@@ -507,13 +507,53 @@ class Declarations(unittest.TestCase):
         self.assertEqual(C.status_bytes(), user.status_bytes([]))
 
 
-class NoPlanBeforeTheCutover(unittest.TestCase):
-    """R-D2 over section 4.7 until X1: a build given no --plan-out writes no dashboard/data/plan.json."""
+class PlanDefault(unittest.TestCase):
+    """X1-R3 (the cutover, 2026-12-15): `build` and `check` write and check dashboard/data/plan.json by default, but
+    only from the default data folder; another --data touches no plan.json unless --plan-out names one, and
+    --no-plan wins over both. Only Run is constructed here, which writes nothing: no test runs a real build
+    without --data."""
 
-    def test_default_is_no_plan(self):
-        run = C.Run(C.parse_args(['build']))
-        self.assertIsNone(run.plan_out)
-        self.assertIsNone(C.Run(C.parse_args(['check'])).plan_out)
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='guide_plan_default_'))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def plan_out(self, *argv):
+        return C.Run(C.parse_args(list(argv))).plan_out
+
+    def test_the_default_data_folder_gets_the_plan(self):
+        for cmd in ('build', 'check'):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.plan_out(cmd), C.PLAN_OUT)
+                self.assertEqual(self.plan_out(cmd, '--data', str(C.common.DATA)), C.PLAN_OUT)
+
+    def test_another_data_folder_gets_none(self):
+        for cmd in ('build', 'check'):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.plan_out(cmd, '--data', str(self.tmp)))
+                self.assertIsNone(self.plan_out(cmd, '--data', str(self.tmp), '--channel', 'ptu'))
+
+    def test_plan_out_names_one_with_either_data_folder(self):
+        for cmd in ('build', 'check'):
+            for data in ((), ('--data', str(self.tmp))):
+                with self.subTest(cmd=cmd, data=data):
+                    self.assertEqual(self.plan_out(cmd, '--plan-out', 'x.json', *data), Path('x.json'))
+
+    def test_no_plan_gives_none_also_beside_plan_out(self):
+        for cmd in ('build', 'check'):
+            for data in ((), ('--data', str(self.tmp))):
+                for extra in ((), ('--plan-out', 'x.json')):
+                    with self.subTest(cmd=cmd, data=data, extra=extra):
+                        self.assertIsNone(self.plan_out(cmd, '--no-plan', *extra, *data))
+
+    def test_constructing_a_run_writes_nothing(self):
+        before = C.PLAN_OUT.stat().st_mtime_ns if C.PLAN_OUT.exists() else None
+        for cmd in ('build', 'check'):
+            self.plan_out(cmd)
+            self.plan_out(cmd, '--data', str(self.tmp))
+        self.assertEqual(C.PLAN_OUT.stat().st_mtime_ns if C.PLAN_OUT.exists() else None, before)
+        self.assertEqual(list(self.tmp.iterdir()), [])
 
     def test_ptu_status_stays_in_its_channel(self):
         """R-T1: a ptu build's build-status.js is under app/ptu/; live's stays at app/build-status.js."""
@@ -522,9 +562,6 @@ class NoPlanBeforeTheCutover(unittest.TestCase):
         self.assertEqual(live.status, Path('d') / 'app' / 'build-status.js')
         self.assertEqual(ptu.status, Path('d') / 'app' / 'ptu' / 'build-status.js')
 
-    def test_plan_out_names_one(self):
-        self.assertEqual(C.Run(C.parse_args(['build', '--plan-out', 'x.json'])).plan_out, Path('x.json'))
-        self.assertIsNone(C.Run(C.parse_args(['build', '--plan-out', 'x.json', '--no-plan'])).plan_out)
 
 class OnK1Catalog(unittest.TestCase):
     """The blueprint adapter on the table K1 really writes (kb build of K1's fixture file alone, so another stage's

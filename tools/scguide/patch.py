@@ -7,8 +7,8 @@ unchanged (STEPS, in the order of root CLAUDE.md section 7 and plan 4.8):
    2 tools/gamedata.py catalog
    3 dashboard/reference/build_reference.py   stops by design when its hand-entered counts no longer
                                          match a new build: fix, then go on with --from 3
-   4 tools/gameplan_catalog.py dashboard
-   5 tools/gameplan_catalog.py blueprints
+   4 tools/guide_catalog.py dashboard
+   5 tools/guide_catalog.py blueprints
    6 dashboard/reference/site_places.py --check
    7 tools/guide.py kb build             copies each live table of an older build to game/prev first
    8 tools/guide.py kb diff
@@ -37,8 +37,8 @@ STEPS = [
     (['tools/gamedata.py', 'check'], False),
     (['tools/gamedata.py', 'catalog'], True),
     (['dashboard/reference/build_reference.py'], True),
-    (['tools/gameplan_catalog.py', 'dashboard'], True),
-    (['tools/gameplan_catalog.py', 'blueprints'], True),
+    (['tools/guide_catalog.py', 'dashboard'], True),
+    (['tools/guide_catalog.py', 'blueprints'], True),
     (['dashboard/reference/site_places.py', '--check'], True),
     (['tools/guide.py', 'kb', 'build'], True),
     (['tools/guide.py', 'kb', 'diff'], True),

@@ -1,5 +1,5 @@
 """Tests for tools/guide_window.py (plan T854, stage S5): SC Guide's window, its route, its status.js,
-its two screens and their shortcuts. The tests of `tools/test_gameplan_window.py` (plan T627, B2; the
+its two screens and their shortcuts. The tests of the retired window tool (plan T627, B2; the
 requirements G-R1 to G-R9 and review T635's F3 to F5) are carried over under the new names, and the
 classes `Route`, `Status` and `Side` are S5's own.
 
@@ -194,6 +194,31 @@ class Base(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(node), encoding="utf-8")
         return f
+
+
+class HelpRuns(unittest.TestCase):
+    """Each command's --help prints its usage and exits 0, run in process (T919 found every subcommand's --help
+    ending in a ValueError: the --profile help names %LOCALAPPDATA%, and argparse formats a help text again)."""
+
+    COMMANDS = ("open", "shortcut", "status", "icon-link")
+
+    def help_of(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit) as cm:
+            gw.main(argv)
+        return cm.exception.code, out.getvalue()
+
+    def test_each_help_exits_0(self):
+        code, top = self.help_of(["--help"])
+        self.assertEqual(code, 0)
+        for name in self.COMMANDS:
+            self.assertIn(name, top)
+            with self.subTest(command=name):
+                code, text = self.help_of([name, "--help"])
+                self.assertEqual(code, 0)
+                self.assertIn("usage: guide_window.py " + name, text)
+                self.assertIn(r"%LOCALAPPDATA%\scdash\guide", text)     # the folder shown once, as typed
 
 
 class CommandLine(Base):
@@ -436,10 +461,6 @@ class Seed(Base):
         text = Path(gw.__file__).read_text(encoding="utf-8")
         for name in ("headless.start", "headless.run", "headless.command", "--headless", "--user-data-dir"):
             self.assertNotIn(name, text)
-
-    def test_the_source_does_not_import_the_game_plans_window(self):
-        # gameplan_window.py is removed at the cutover (plan T854 7.1): nothing here may lean on it.
-        self.assertNotIn("gameplan", Path(gw.__file__).read_text(encoding="utf-8").split('"""', 2)[2])
 
 
 class Running(Base):

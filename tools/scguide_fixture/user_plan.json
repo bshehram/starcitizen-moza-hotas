@@ -1,0 +1,138 @@
+{
+  "_about": "The user's plan for the dashboard, written whole by tools/guide.py from guide/data/user/state.json. Edit the store and run the tool; never edit this file by hand. Never committed.",
+  "schema": 1,
+  "updated": "2027-01-10T09:00:00-08:00",
+  "preflight": [
+    "Plug in the stick."
+  ],
+  "notes": [
+    "A note for the dashboard.",
+    "A long note: the dashboard keeps three hundred characters. the dashboard keeps three hundred characters. the dashboard keeps three hundred characters. the dashboard keeps three hundred characters. the dashboard keeps three hundred characters. the dashboard keeps three hundred characters. the…"
+  ],
+  "refine_method": "Fast Careful Method",
+  "objectives": [
+    {
+      "id": "haul",
+      "title": "Haul the Ferrite home in the Example Digger, Haul the Ferrite home in the Example Digger, Haul the Ferrite home in the Example Digger, Haul the Ferrite home in the Example Digger, Haul the Ferrite home in the Example Digger, Haul the Ferrite home in the Example Digger, Haul the Ferrite home in the…",
+      "status": "in_progress",
+      "next_step": "Mine Ferrite at 600 or better, then Ferrite at 800 or better; Ferrite at 600 or better, then Ferrite at 800 or better; Ferrite at 600 or better, then Ferrite at 800 or better; Ferrite at 600 or better, then Ferrite at 800 or better; Ferrite at 600 or better, then Ferrite at 800 or better; Ferrite…",
+      "materials": [
+        {
+          "name": "Ferrite",
+          "need_scu": 1.0,
+          "held_scu": 0.8,
+          "min_quality": 600
+        },
+        {
+          "name": "Ferrite",
+          "need_scu": 0.5,
+          "held_scu": 0.0,
+          "min_quality": 800
+        },
+        {
+          "name": "Glimmer",
+          "need_scu": 2.0,
+          "held_scu": 2.58
+        }
+      ]
+    },
+    {
+      "id": "craft",
+      "title": "Craft the Example Rifle",
+      "status": "planned",
+      "next_step": "Get the blueprint."
+    },
+    {
+      "id": "wait",
+      "title": "Wait for the next patch",
+      "status": "blocked"
+    },
+    {
+      "id": "d1",
+      "title": "Done objective d1",
+      "status": "done"
+    },
+    {
+      "id": "d2",
+      "title": "Done objective d2",
+      "status": "done"
+    },
+    {
+      "id": "d3",
+      "title": "Done objective d3",
+      "status": "done"
+    },
+    {
+      "id": "d4",
+      "title": "Done objective d4",
+      "status": "done"
+    },
+    {
+      "id": "d5",
+      "title": "Done objective d5",
+      "status": "done"
+    },
+    {
+      "id": "d6",
+      "title": "Done objective d6",
+      "status": "done"
+    },
+    {
+      "id": "d7",
+      "title": "Done objective d7",
+      "status": "done"
+    },
+    {
+      "id": "d8",
+      "title": "Done objective d8",
+      "status": "done"
+    },
+    {
+      "id": "d9",
+      "title": "Done objective d9",
+      "status": "done"
+    }
+  ],
+  "current_run": "run-1",
+  "runs": [
+    {
+      "id": "run-1",
+      "name": "Field run",
+      "kind": "mining",
+      "status": "planned",
+      "ship": "Example Digger",
+      "note": "Fly out, mine, fly home.",
+      "targets": [
+        {
+          "ore": "Ferrite",
+          "min_quality": 600,
+          "skip_below": 450
+        }
+      ],
+      "legs": [
+        {
+          "to": "Field One",
+          "view": "mining",
+          "do": "Mine Ferrite"
+        }
+      ]
+    }
+  ],
+  "timers": [
+    {
+      "id": "order-o1",
+      "kind": "refinery",
+      "label": "Ferrite and Glimmer, the long order with a label well over eighty characters…",
+      "location": "Far Station",
+      "ready_at": "2027-01-10T14:30:00-08:00"
+    }
+  ],
+  "sell": [
+    {
+      "what": "Glimmer",
+      "scu": 1.5,
+      "where": "Far Station",
+      "note": "the low lots"
+    }
+  ]
+}

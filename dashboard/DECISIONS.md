@@ -233,8 +233,11 @@ of git and shown worded "est." (DP-11). *Source:* BUILD-HISTORY "Reference data"
 `data/plan.json`, keeping the last good copy. First Claude wrote it in the routine that updates the
 game plan page (Claude's design, Nov 27). **Replaced** (Nov 29): `tools/gameplan.py` writes it from
 `gameplan/data/state.json`, never by hand. *Who:* the change came with the game plan knowledge base's
-design; whether the user decided that part, the sources do not say. *Source:* BUILD-HISTORY §10,
-"Where the build stands".
+design; whether the user decided that part, the sources do not say. **Replaced again** (Dec 15,
+2026): `tools/guide.py build` writes it from SC Guide's store (`guide/data/user/state.json`) through
+`scguide/dashplan.py`, a port of the same writer proven equal value for value first (plan T854,
+R-D1); the Game Plan page and `tools/gameplan.py` were retired that day. *Who:* the user's go for
+the cutover, Dec 15. *Source:* BUILD-HISTORY §10, "Where the build stands".
 
 **DP-8. Times carry their offset; no `zoneinfo`.** *Why:* it has no time-zone data on Windows
 without an extra package. *Who:* Claude's design, from the review of Nov 27. *Source:* BUILD-HISTORY

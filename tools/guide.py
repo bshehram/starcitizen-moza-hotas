@@ -30,9 +30,6 @@ Usage (from the project root):
         a dated community snapshot into guide/data/ref/, online, only on command (scguide/ref.py)
     python tools/guide.py user relink [--changes DIR] [--dry-run]
         rewrite every store link the newest live diff's rename map names, and nothing else (scguide/relink.py)
-    python tools/guide.py user migrate --state S --page P --out EMPTY [--ref] [--game] [--blueprints] [--moves]
-        the schema-1 game plan state and the page's journal into a schema-2 store and a report, in an empty
-        folder (scguide/migrate.py, stage J2; on copies until the cutover)
 
 Options for the tests: --data DIR (instead of guide/data), --fixture DIR (invented records instead of the
 game: every DIR/game/*.json merged into one FixtureSource, one file per stage, and DIR/reference/ in place
@@ -41,7 +38,7 @@ of dashboard/reference/ for the tables the Guide reuses), --lock-wait SECONDS (i
 `kb build` is heavy: it refuses while StarCitizen.exe runs, before anything is opened (exit 3; also when
 the process list cannot be read on Windows), and lowers its own priority. Extractors are the modules of
 tools/scguide/kb/ (found by listing the folder; tools/scguide/kb/common.py says what one exposes); the run
-opens one record source (gameplan_catalog.GameSource, through build_reference.Game) and hands it to each.
+opens one record source (guide_catalog.GameSource, through build_reference.Game) and hands it to each.
 A table that fails (a record shape its extractor does not know, a census that does not add up, a record
 that breaks the table rules) is not written: its old file stays, the others are written, and the run
 names the table (and the record and field, for a shape) and exits 2. Each file goes through a temporary
@@ -77,7 +74,7 @@ from scguide import compile as gcompile  # noqa: E402
 from scguide import diff as gdiff  # noqa: E402
 from scguide import patch as gpatch  # noqa: E402
 from scguide import ref as gref  # noqa: E402
-import gameplan_catalog as gc   # noqa: E402
+import guide_catalog as gc   # noqa: E402
 
 KB_DIR = HERE / 'scguide' / 'kb'
 REF_DIR = common.ROOT / 'dashboard' / 'reference'
@@ -372,7 +369,7 @@ def parse_args(argv=None):
     fe = rfs.add_parser('fetch', help='save a dated community snapshot (online)')
     fe.add_argument('layer', choices=gref.LAYERS)
     fe.add_argument('--data', default=str(common.DATA), help=argparse.SUPPRESS)
-    us = sub.add_parser('user', help='the store (relink, stage C2; migrate, stage J2, dispatched before this parser)')
+    us = sub.add_parser('user', help='the store (relink, stage C2)')
     uss = us.add_subparsers(dest='usercmd', required=True)
     rl = uss.add_parser('relink', help='rewrite the store links a live diff renamed')
     rl.add_argument('--changes', help='a changes folder (default: the newest diff that ends in live)')
@@ -463,10 +460,6 @@ def main(argv=None, names=None, extractors=None, runner=None, state=None, get=No
     """`names`, `extractors`, `runner`, `state` and `get` are the tests' injections."""
     printable_stdout()
     argv = sys.argv[1:] if argv is None else list(argv)
-    if argv[:2] == ['user', 'migrate']:
-        # stage J2: its own options (scguide/migrate.py); run only on copies until the cutover
-        from scguide import migrate as gmigrate
-        return gmigrate.main(argv[2:])
     args = parse_args(argv)
     if args.cmd in ('build', 'check') and args.channel != 'live':
         # R-T2: the store is checked against live only; a ptu build leaves the store out (and so writes

@@ -1,11 +1,12 @@
 """Tests for SC Guide's store (stage J1): tools/scguide/text.py, user.py and dashplan.py, on the invented
-store in tools/scguide_fixture/user/, its ids index tools/scguide_fixture/user_ids.json and its schema-1
-twin tools/scguide_fixture/user_schema1/state.json (no real lot, place, ship or player: keep it so).
+store in tools/scguide_fixture/user/, its ids index tools/scguide_fixture/user_ids.json and the plan and cuts
+frozen from it, tools/scguide_fixture/user_plan.json and user_plan_cuts.json (no real lot, place, ship or
+player: keep it so).
 
 Run: python -m unittest discover -s tools -p "test_guide_user.py"   (light: no archive, no browser)
 
-The class DashPlanEqualsGameplan imports tools/gameplan.py to prove R-D1; it goes at the cutover, with
-gameplan.py (plan section 7.1).
+DashPlanGolden proves R-D1 against the plan and cuts frozen on 2026-12-15, at the cutover, from the retired
+page tool's output on the store's schema-1 twin (plan section 7.1).
 """
 
 import copy
@@ -27,7 +28,8 @@ from scguide import dashplan, text as T, user  # noqa: E402
 
 FIX = TOOLS / "scguide_fixture"
 STORE = FIX / "user"
-S1 = FIX / "user_schema1" / "state.json"
+PLAN = FIX / "user_plan.json"
+CUTS = FIX / "user_plan_cuts.json"
 IDS = {k: v for k, v in json.loads((FIX / "user_ids.json").read_text(encoding="utf-8")).items() if not k.startswith("_")}
 NOW = datetime.datetime(2027, 1, 10, 12, 0, 0)
 
@@ -643,7 +645,7 @@ class BuildAndCheck(Sandbox):
         self.assertIn("notes.js is out of date", "\n".join(self.lines))
         self.build()
         plan = load(self.paths.plan_out)
-        plan["_about"] = "The user's plan for the dashboard, written whole by tools/gameplan.py from gameplan/data/state.json."
+        plan["_about"] = "written by another tool"
         dump(self.paths.plan_out, plan)
         self.assertEqual(self.check(), 1)
         self.assertIn("was not written by this tool", "\n".join(self.lines))
@@ -863,29 +865,21 @@ class WritesAllOrNone(Sandbox):
 
 
 # ====================================================================== R-D1: the dashboard's plan
-class DashPlanEqualsGameplan(unittest.TestCase):
-    """R-D1: from the schema-2 store, dashplan writes the plan gameplan.py writes from its schema-1 twin,
-    value for value apart from _about. Removed at the cutover with gameplan.py (plan 7.1)."""
+class DashPlanGolden(unittest.TestCase):
+    """R-D1: from the fixture store, dashplan writes the plan frozen in user_plan.json, byte for byte, and reports the
+    cuts frozen in user_plan_cuts.json. Both were frozen on 2026-12-15, at the cutover, from the retired page tool's
+    plan of the store's schema-1 twin, which this writer's plan equalled value for value apart from _about (and the
+    cuts after three word swaps): they pin the port's behavior as that tool's output did."""
 
     @classmethod
     def setUpClass(cls):
-        import gameplan
-        cls.gameplan = gameplan
-        state, errs = gameplan.load_state(S1)
-        assert not errs, errs
-        cls.cuts1 = []
-        cls.plan1 = gameplan.plan_from_state(state, cls.cuts1)
         faults, cls.comp = user.check_store(user.read_store(STORE), IDS)
         assert not faults, faults
 
-    def test_r_d1_equal_apart_from_about(self):
-        a, b = dict(self.plan1), dict(self.comp.plan)
-        self.assertNotEqual(a.pop("_about"), b.pop("_about"))
-        self.assertEqual(a, b)
-        self.assertEqual(dashplan.plan_bytes(dict(self.comp.plan, _about=self.plan1["_about"])),
-                         self.gameplan.plan_bytes(self.plan1))
-        self.assertEqual([c.replace("2027-01-03", "Jan 3").replace("2026-12-30", "Dec 30")
-                          .replace("the Guide keeps it", "the page keeps it") for c in self.comp.cuts], self.cuts1)
+    def test_r_d1_the_plan_and_the_cuts_are_the_frozen_ones(self):
+        self.assertEqual(self.comp.plan["_about"], dashplan.ABOUT)
+        self.assertEqual(dashplan.plan_bytes(self.comp.plan), PLAN.read_bytes().replace(b"\r\n", b"\n"))
+        self.assertEqual(self.comp.cuts, load(CUTS)["cuts"])
 
     def test_the_pair_holds_what_the_review_attacks(self):
         p, s = self.comp.plan, self.comp.state
@@ -911,14 +905,15 @@ class DashPlanEqualsGameplan(unittest.TestCase):
         self.assertNotIn("d10", kept)                       # two on one day at the edge: the earlier in the store stays
 
     def test_the_ported_helpers_match(self):
-        for s, n in (("a b c d e f", 5), ("word " * 80, 300), ("x" * 90, 80), ("short", 80)):
-            self.assertEqual(dashplan.cut_words(s, n), self.gameplan.cut_words(s, n))
+        # each expected value is what the retired page tool's own helper returned on that input (frozen 2026-12-15)
+        for s, n, want in (("a b c d e f", 5, "a b…"), ("word " * 80, 300, ("word " * 59).rstrip() + "…"),
+                           ("x" * 90, 80, "x" * 79 + "…"), ("short", 80, "short")):
+            self.assertEqual(dashplan.cut_words(s, n), want)
         dp = dashplan.dashboard_plan_module()
-        self.assertEqual((dp.MAX_TEXT, dp.MAX_LABEL, dp.MAX_LIST),
-                         (self.gameplan.MAX_TEXT, self.gameplan.MAX_LABEL, self.gameplan.MAX_OBJECTIVES))
-        for lot in ({"scu": "not read", "q": 5}, {"scu": "1", "q": None}, {"scu": "1", "q": 700}, {"scu": "1", "q": 400}):
-            for floor in (0, 600):
-                self.assertEqual(dashplan.counted(lot, floor), self.gameplan.counted(lot, floor))
+        self.assertEqual((dp.MAX_TEXT, dp.MAX_LABEL, dp.MAX_LIST), (300, 80, 12))
+        for lot, want in (({"scu": "not read", "q": 5}, ("unread", "unread")), ({"scu": "1", "q": None}, ("counted", "unknown")),
+                          ({"scu": "1", "q": 700}, ("counted", "counted")), ({"scu": "1", "q": 400}, ("counted", "below"))):
+            self.assertEqual((dashplan.counted(lot, 0), dashplan.counted(lot, 600)), want, lot)
 
     def test_cut_words_cuts_at_a_word_only_past_half(self):
         # review T866, finding 3: a space at or before n // 2 is passed over (the cut keeps more of the text);
@@ -930,13 +925,6 @@ class DashPlanEqualsGameplan(unittest.TestCase):
         for s, n, want in cases:
             with self.subTest(s=s):
                 self.assertEqual(dashplan.cut_words(s, n), want)
-                self.assertEqual(self.gameplan.cut_words(s, n), want)
-
-    def test_dashplan_imports_nothing_of_gameplan(self):
-        for f in ("dashplan.py", "user.py", "text.py"):
-            src = (TOOLS / "scguide" / f).read_text(encoding="utf-8")
-            self.assertNotIn("import gameplan", src, f)
-            self.assertNotIn("from gameplan", src, f)
 
 
 class NoArchive(unittest.TestCase):

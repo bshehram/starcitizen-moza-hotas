@@ -85,8 +85,8 @@ REASON = ("a real-browser test, switched off: SCDASH_BROWSER_TESTS is set to a v
           "(unset, empty or 1 runs these tests, T350 R22); a run that switches them off says so in its report")
 
 # File names without ".exe", lower case. Window.find_browser() returns msedge.exe or chrome.exe from
-# App Paths and the install folders, or one of window.ON_PATH from PATH; regen_cards.py and
-# gameplan.py look for the same programs.
+# App Paths and the install folders, or one of window.ON_PATH from PATH; regen_cards.py looks for
+# the same programs.
 BROWSERS = frozenset({
     "msedge", "msedge_proxy", "msedgewebview2", "microsoft-edge", "microsoft-edge-stable",
     "microsoft-edge-beta", "microsoft-edge-dev", "chrome", "chrome_proxy", "google-chrome",

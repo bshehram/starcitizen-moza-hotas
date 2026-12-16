@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
-import gameplan_catalog as gc                  # noqa: E402
+import guide_catalog as gc                  # noqa: E402
 from scguide.kb import common, ship_items, ship_specs   # noqa: E402
 from guide_test_support import stage_fixture   # noqa: E402  (the stage's own records alone)
 

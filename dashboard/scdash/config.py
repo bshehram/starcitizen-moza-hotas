@@ -243,7 +243,7 @@ RUN_JSON_GIVE_UP_SECONDS = 20.0      # then the instance stops (exit 3): nothing
 SERVER_CHECK_SECONDS = 10.0          # the main loop looks at the server's thread at least this often
 
 # Stage 3 in the service: the plan, the board, what the user changes on the page.
-PLAN_NAME = "plan.json"              # data/plan.json, written by Claude, only read here
+PLAN_NAME = "plan.json"              # data/plan.json, written by tools/guide.py build, only read here
 PLAN_CHECK_SECONDS = 1.0             # plan.json is looked at on a loop turn at most this often (one stat)
 MAX_UNMAPPED_CONTRACTS = 500         # contracts kept in data/unmapped.json (each up to ~1 KB)
 CATCH_UP_PUBLISH_SECONDS = 2.0       # while catching up on a large log, a half-read state goes out at most this often

@@ -1,0 +1,12 @@
+{
+  "_about": "Frozen 2026-12-15 at the cutover: the cuts the Guide's plan writer reports on the fixture store (tools/scguide_fixture/user/), proven equal that day, after three word swaps, to the retired page tool's on the store's schema-1 twin. Invented data.",
+  "cuts": [
+    "objectives[3] (d11, done on no day given): left out, as the dashboard keeps 12 objectives (the open ones, then the newest done); the Guide keeps it",
+    "objectives[13] (d10, done 2027-01-03): left out, as the dashboard keeps 12 objectives (the open ones, then the newest done); the Guide keeps it",
+    "objectives[14] (d12, done 2026-12-30): left out, as the dashboard keeps 12 objectives (the open ones, then the newest done); the Guide keeps it",
+    "objectives[0].title: 404 characters, cut to at most 300 at a word",
+    "objectives[0].next_step: 347 characters, cut to at most 300 at a word",
+    "orders[0].label: 83 characters, cut to at most 80 at a word",
+    "plan.notes[1]: 381 characters, cut to at most 300 at a word"
+  ]
+}

@@ -1,7 +1,7 @@
 """SC Guide in a window of its own (plan T854, stage S5): the app, `guide/app/index.html`, opened as an
 Edge app window from a browser profile of its own, with the taskbar button of that window carried by
-its shortcut. Made from `tools/gameplan_window.py` (plan T627, stage B2), which stays until the
-cutover (plan T854 section 7.1) removes it; nothing here imports it.
+its shortcut. Made from the retired window tool (plan T627, stage B2), which the cutover (plan T854
+section 7.1) removed; nothing here imported it.
 
     python tools/guide_window.py open [--side] [--route "#/ores"]
         Write guide/data/status.js, then open the window, or bring it forward when it is already
@@ -938,8 +938,9 @@ def cmd_icon_link(args):
 def main(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--page", help="the page to show (default guide/app/index.html)")
+    # argparse formats a help text with % again, so the folders' own % signs are doubled (T919 found the crash)
     common.add_argument("--profile", help="the browser profile folder (default %s, or %s with --side)"
-                        % (SCREENS["main"]["shown"], SCREENS["side"]["shown"]))
+                        % (SCREENS["main"]["shown"].replace("%", "%%"), SCREENS["side"]["shown"].replace("%", "%%")))
     common.add_argument("--side", action="store_true", help="the side screen's window, profile and shortcut")
     manifest = argparse.ArgumentParser(add_help=False)
     manifest.add_argument("--manifest", help="the game's build_manifest.id (default the one in the LIVE folder)")

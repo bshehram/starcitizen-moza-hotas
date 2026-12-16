@@ -18,7 +18,7 @@ One record per game item, its id by the id rule, of the kind `gear`, as `armor` 
 item it makes resolves, and `kind:id` stays unique over both tables: their records are different items). No
 fold of finishes: DESIGN-CATALOG section 5 rule 3 gives none for clothing (the lead's ruling, T869), so every
 record is an entry of its own in the map `entries`, in the shape of `armor`'s lone records, and each record
-names it (`entry`). The four clothing items the game plan page files under its armor group (subgroup
+names it (`entry`). The four clothing items the retired page filed under its armor group (subgroup
 "Clothing") are four of these entries (test_guide_kb_clothing.PageItems).
 
 Stats are armor's (armor.stats_of, imported): a clothing record carries SCItemClothingParams (temperature,
@@ -28,7 +28,7 @@ figure is absent when the record lacks its component (R-K5).
 from . import common
 from . import armor, places_extra, ship_specs
 from .armor import attach_def, components, maker_of, put, stats_of
-import gameplan_catalog as gc            # noqa: E402  (common put tools/ on the path)
+import guide_catalog as gc            # noqa: E402  (common put tools/ on the path)
 
 TABLE = 'clothing'
 # split_description; the stats and helpers come from armor.py; the maker rule (ship_specs.Makers, as in armor.py:

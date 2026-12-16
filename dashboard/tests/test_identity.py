@@ -39,7 +39,7 @@ from scdash import service, window, winutil
 ICO = lib.DASHBOARD / "scdash.ico"
 PAGE = lib.DASHBOARD / "web" / "index.html"
 DASH_ID = "MSEdge.127.0.0.1_/.browser.Default"              # PLAN section 7 item 4, the two ids
-PLAN_ID = "MSEdge._/C:/Progrindex.html.gameplan.Default"
+GUIDE_ID = "MSEdge._/C:/Progrindex.html.guide.Default"
 PERCENT_ID = "MSEdge.127.0.0.1_/a%20b.t627-x.Default"         # "/", "_", "%" and dots together
 LINE_RE = re.compile(r'^<link rel="icon" type="image/x-icon" href="data:image/x-icon;base64,([A-Za-z0-9+/=]+)">$')
 
@@ -99,7 +99,7 @@ class ShortcutId(unittest.TestCase):
         return path
 
     def test_the_two_ids_and_one_with_percent_round_trip_exactly(self):
-        for i, app_id in enumerate((DASH_ID, PLAN_ID, PERCENT_ID, "x" * winutil.APP_ID_MAX)):
+        for i, app_id in enumerate((DASH_ID, GUIDE_ID, PERCENT_ID, "x" * winutil.APP_ID_MAX)):
             with self.subTest(app_id=app_id):
                 lnk = winutil.read_shortcut(self.write("id%d.lnk" % i, app_id))
                 self.assertEqual(lnk["app_id"], app_id)
@@ -112,8 +112,8 @@ class ShortcutId(unittest.TestCase):
         self.assertIsNone(winutil.read_shortcut(path)["app_id"])
         self.write("a.lnk", DASH_ID)
         self.assertEqual(winutil.read_shortcut(path)["app_id"], DASH_ID)
-        self.write("a.lnk", PLAN_ID)
-        self.assertEqual(winutil.read_shortcut(path)["app_id"], PLAN_ID, "a new id over an old one")
+        self.write("a.lnk", GUIDE_ID)
+        self.assertEqual(winutil.read_shortcut(path)["app_id"], GUIDE_ID, "a new id over an old one")
         self.write("a.lnk", None)
         self.assertIsNone(winutil.read_shortcut(path)["app_id"], "a link written again without an id has none")
 
@@ -280,7 +280,7 @@ class WindowIds(unittest.TestCase):
         return s
 
     def test_an_id_set_is_read_and_a_window_without_one_reads_none(self):
-        s = self.stand_in([{"id": DASH_ID}, {}, {"id": PLAN_ID, "show": False}])
+        s = self.stand_in([{"id": DASH_ID}, {}, {"id": GUIDE_ID, "show": False}])
         self.assertEqual(s.made["set"], [True, True], "the stand-in set its ids")
         pid, hwnds = s.made["pid"], s.made["hwnds"]
         got = winutil.window_app_ids((pid,))
@@ -338,7 +338,7 @@ class Identity(unittest.TestCase):
 
     def test_two_distinct_ids_give_none(self):
         got, _pb, _wa = self.ident((40,), [{"hwnd": 7, "pid": 40, "app_id": DASH_ID},
-                                           {"hwnd": 8, "pid": 40, "app_id": PLAN_ID}])
+                                           {"hwnd": 8, "pid": 40, "app_id": GUIDE_ID}])
         self.assertIsNone(got["app_id"])
         self.assertIsNone(got["hwnd"])
         self.assertEqual(got["windows"], 2)
@@ -382,10 +382,10 @@ class States(unittest.TestCase):
             (self.ONE, [desk, repo], "unpinned", "not pinned yet"),
             (self.ONE, [], "unpinned", "not pinned yet"),
             (self.ONE, [self.sc("Desktop", None), repo], "two", "two buttons"),
-            (self.ONE, [desk, self.sc("the repo", PLAN_ID)], "two", "two buttons"),
-            (self.ONE, [desk, repo, self.sc("pinned", PLAN_ID)], "two", "two buttons"),
+            (self.ONE, [desk, self.sc("the repo", GUIDE_ID)], "two", "two buttons"),
+            (self.ONE, [desk, repo, self.sc("pinned", GUIDE_ID)], "two", "two buttons"),
             (self.ONE, [desk, repo, self.sc("pinned", None)], "two", "two buttons"),
-            (self.ONE, [desk, self.sc("pinned", DASH_ID), self.sc("pinned", PLAN_ID, "Old.lnk")], "two", "two buttons"),
+            (self.ONE, [desk, self.sc("pinned", DASH_ID), self.sc("pinned", GUIDE_ID, "Old.lnk")], "two", "two buttons"),
             (self.CLOSED, [desk, self.sc("the repo", None)], "closed", "not open"),
             (self.CLOSED, [], "closed", "not open"),
             (self.TWO_IDS, [desk], "unknown", self.TWO_IDS["why"]),

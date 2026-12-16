@@ -13,6 +13,8 @@ THE RULE for the tests of every stage, K3 to K10 and C1 (tools/test_guide_kb_<st
      stage_source(stage)           a gc.FixtureSource of them
      source_of(doc)                a gc.FixtureSource of a doc a test changed
      REFERENCE                     the reference folder for a common.Context
+     frozen(name)                  an expected value frozen at the cutover (<name>.json at the fixture's top
+                                   level, not in game/, which `kb build --fixture` merges whole)
    Each holds the stage's own file, any file named in `also=` (another stage's file the stage really reads,
    such as K1's 'blueprints'; none does today) and reference/ (the fixture copies of the tables the Guide
    reuses). No other stage's file is in it, so a total asserted there is the stage's own and stays put when a
@@ -31,7 +33,7 @@ Usage (two lines):
     folder = stage_fixture('ship_items', self.tmp / 'fx', edit=None)          # then: kb build --fixture folder --only <its tables>
     doc, src = stage_doc('fps_weapons'), stage_source('armor', edit=mutate)   # in memory; REFERENCE for common.Context
 
-Light: standard library, guide.py and gameplan_catalog.py; no archive.
+Light: standard library, guide.py and guide_catalog.py; no archive.
 """
 import json
 import shutil
@@ -43,7 +45,7 @@ HERE = Path(__file__).resolve().parent                  # ...\tools
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import guide                                            # noqa: E402
-import gameplan_catalog as gc                           # noqa: E402
+import guide_catalog as gc                           # noqa: E402
 
 FIXTURE = HERE / 'scguide_fixture'
 GAME = FIXTURE / 'game'
@@ -95,3 +97,12 @@ def source_of(doc):
 def stage_source(stage, also=(), edit=None):
     """A gc.FixtureSource of the stage's records alone (see stage_doc)."""
     return source_of(stage_doc(stage, also, edit))
+
+
+def frozen(name):
+    """The expected value frozen in <name>.json at the fixture's top level (2026-12-15, from the retired page
+    tool's output: armor_page_fold, clothing_page_items); a name with no such file is an error naming it."""
+    p = FIXTURE / ('%s.json' % name)
+    if not p.is_file():
+        raise FileNotFoundError('no frozen value %r: %s' % (name, p))
+    return json.loads(p.read_text(encoding='utf-8'))

@@ -62,9 +62,10 @@ I play Star Citizen. This git repo is my MOZA HOTAS binding profile (`MOZA.xml`)
 reference cards and tools, and a side-screen dashboard in `dashboard/`. It is public on
 GitHub, and finished work goes straight to `main`, so your review is the last look before
 that. Sessions here also read the game's logs and my screenshots after I play, plan my mining,
-refining and crafting from the game's own data, and keep a private game plan page current
-(`gameplan/index.html`, git-ignored, edited in place). [`../SCBOT.md`](../SCBOT.md) is my
-standing brief for the whole project.
+refining and crafting from the game's own data, and keep **SC Guide** current: a knowledge base
+built from the game's files with my own record (`guide/data/user/`, git-ignored), written
+through `python tools/guide.py build`. [`../SCBOT.md`](../SCBOT.md) is my standing brief for
+the whole project.
 
 | What | Where | Worth knowing |
 | --- | --- | --- |

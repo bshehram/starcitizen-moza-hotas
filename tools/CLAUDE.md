@@ -263,8 +263,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   started process ends inside its hold is still watched to the hold's end, then refused with
   `CanaryEnded` (a `GuardUnavailable`; the count is 0, no latch, no proof). `python tools/headless.py status` prints the guard's
   state and starts and writes nothing; `prove` is run only by the stage that owns the proof (T350
-  stage P). Its users: `regen_cards.render_png`, `gameplan.py shots`, and the dashboard's
-  `test_page_browser.Edge`. Tests: `python tools/test_headless.py` (the helper, no real browser) and
+  stage P). Its users: `regen_cards.render_png`, the Guide's app tests (`tools/guide_app_support.py`),
+  and the dashboard's test browsers (`test_page_browser.Edge`). Tests: `python tools/test_headless.py` (the helper, no real browser) and
   `python tools/test_headless_scan.py` (no tracked `.py` file but the helper and `test_*.py` holds
   `--headless`, nor `--user-data-dir` outside those and `dashboard/scdash/window.py`; and
   `render_png` goes through `headless.run`). A test that drives the helper with a stand-in patches
@@ -445,243 +445,15 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   of the reviewer's 30, 28 caught and 2 equivalent (`prompt-files-entry-gone`,
   `handover-busy-drops-partial`).
 
-- **`gameplan.py` keeps the game plan page and the dashboard's plan in step** (the page is
-  `gameplan/index.html`, git-ignored; its design is `gameplan/design/DESIGN.md`, also ignored).
-  The page is prose written by hand, with blocks between `<!-- gp:begin NAME [ARG] -->` and
-  `<!-- gp:end NAME [ARG] -->` that the tool writes. **Never edit inside a block:** change
-  `gameplan/data/state.json` (or the reference table) and run `build`; `check` fails on a block
-  that differs from what the tool would write.
-  - **Commands** (from the project root): `build` rewrites every block, writes
-    `dashboard/data/plan.json` whole from the state file, keeps copies in `gameplan/history/`, then
-    checks; `check` changes nothing; `refresh` is the game plan's one command after a game patch (C5; the dashboard's tables come first, below): it reads the game's
-    `build_manifest.id` (`--manifest`) and first compares the dashboard's tables the page reads (`ores`,
-    `refineries`, `locations`, `contracts`, `mining`, the price snapshot) with it: one from another build, or stating none,
-    is a `STALE` line and it stops before step 1 with exit 1 (those tables have their own routine, the dashboard's
-    `build_reference.py`, which `refresh` never runs, and neither does it run `gameplan_catalog.py dashboard`
-    or `blueprints`: after a patch, with the game closed, run `python dashboard/reference/build_reference.py`
-    first, then `python tools/gameplan_catalog.py dashboard` and `python tools/gameplan_catalog.py blueprints`
-    (each has `--check`), then, online, `python dashboard/reference/build_reference.py --fetch-pay` (SCMDB's
-    pay estimates for the new build, into the git-ignored `dashboard/data/reference/pay.json`; it writes
-    nothing while SCMDB has no dataset for that build), then `refresh`). Then it runs `tools/gameplan_catalog.py build` (a child
-    process that lowers its own priority and reads `Data.p4k`: one run at a time), `build`, `check`, and last
-    compares the blueprint table's build. It stops at the first step that fails, naming it. `cards` writes what the ore catalog needs before `build` can fill
-    it: the index's shell (`#ore-index`), one group per way an ore is mined (`#ores-ship`, `#ores-vehicle`,
-    `#ores-hand`) and the shell of every card the page lacks, in alphabetical order within its group.
-    When every card already sits in its group in order, it only adds the new shells beside their
-    neighbors and the marker pairs a card lacks, and moves nothing; otherwise it moves cards whole, byte
-    for byte, and refuses (naming the text) when hand text sits between two cards or in a group besides
-    its heading. It also refuses for a card outside the Ores section or inside a block, two cards with
-    one id, or a card for no ore of `ores.json`; it keeps a copy of the page in `history/` first, and a
-    second run says "nothing to do". `shots` takes headless screenshots of every section (light and
-    dark, 1920 and 1000 px wide, the top of the page, the first section at 3840) into `shots/` beside
-    the page, each section at its own full height with the folds as the page opens them: a first
-    headless run per width reads every section's height from a copy of the page in a temporary folder
-    (`measure_page`, `<base>` on the page's folder), and each window is that height plus 40 px, up to
-    32,000 (every run goes through `headless.run` on one profile folder from `headless.new_profile`, which
-    the helper seeds again before each run; the helper's command line keeps the pages out of the Alt+Tab
-    list, as in the dashboard's tests since T114, and a stop by its guard is said and exits 1; 32,000 is the
-    tallest window headless Edge was seen to draw whole; a taller section is cut and its
-    line says so). A section whose height could not be read gets the old fixed window, and the run
-    says so. `--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`, `--dashboard`, `--prices`, `--blueprints`, `--manifest` (refresh) and
-    `--out` move any path; `shots --widths 3840,1080` replaces the two widths (the knowledge-base build used `--page gameplan/index.new.html`).
-  - **Blocks:** `stamp`, `toc`, `jump` (the side list and the Jump box, from the page's own sections
-    and headings), `steps` and `steps-script` (Back and Forward, T672: `STEPS_HTML`, the two buttons at the top of
-    the side list, hidden and off until the script shows them, their titles naming Alt+Left, Alt+Right and the mouse's
-    side buttons; `STEPS_SCRIPT`, the script, at the end of the page after the view script of T646, and after the buttons,
-    which `check` requires. Both are the same on every page. The script rests on the Navigation API, which Edge gives a
-    `file://` page [seen, T672]: every move inside the page (a link, the Jump box) stays the browser's own step; at each
-    move it keeps the place being left in that step (`updateCurrentEntry`: the element with an id at the top of `<main>`
-    and how far into it, and the scroll); a link to a fold opens it; a click on a link to the `#target` already in the
-    address is a step of its own unless the view stands at it (the browser would only replace the step); a step back or
-    forward is intercepted with `scroll: 'manual'` and put back at once: the folds around the kept place and the step's
-    `#target` opened, the place in view, else the target. The view script keeps the scroll restoration manual, so without
-    this the browser moved nothing on Back or Forward [seen, T672]. The buttons are off where `navigation.canGoBack` /
-    `canGoForward` say there is nowhere to go; Alt+Left, Alt+Right and the mouse's buttons are the browser's own and walk
-    the same steps. Without the API the buttons stay hidden and the page behaves as before. The proof, real headless
-    Edge through `headless.py` on the real page: `.claude/scbot/notes/T672/proof/prove.py <scratch folder> [--shots]`
-    (git-ignored; 19 checks), with the class `.backfwd`'s rules in the page's own stylesheet), `search` (the Jump box searches as it is typed in, T685:
-    `SEARCH_HTML`, the list's style in the page's own color and font variables and its empty `#jumpfind` listbox, and
-    `SEARCH_SCRIPT`, the same on every page, after `steps-script` at the end of the page; it waits for the page to be
-    read, so its place is not checked. As the box is typed in (80 ms debounce), a list under it, never over it and
-    inside the window (above the box when there is more room there), shows first up to 8 names of the jump list (read
-    from `#jumplist`'s options; any case, anywhere in the name, those starting with it first), then up to 12 blocks of
-    `<main>`'s text holding it (hidden parts, scripts, styles, buttons, the side column and the `#` anchors left out;
-    folds included), each with a snippet, the match marked, its section and h3; the page's text is read once, at the
-    first focus. Arrow keys move, Enter or a click goes there, Escape closes; the list closes when the box empties or
-    loses the focus. A move is one `location.hash` step, as the old Jump box made it, so Back and Forward walk it; a
-    text hit goes to the nearest id around it, opens the folds around it and centers it; no highlight, since the page
-    has no highlight idiom. The script takes the `list` attribute off `#jump` at load, so the browser's own dropdown
-    never shows; with scripts off the datalist works as before. The old hand-written `change` listener was removed from
-    the page (T685). `check` fails when the page has no `<input id="jump">` or no `<datalist id="jumplist">` holding
-    the jump block. The proof, real headless Edge through `headless.py` on a copy of the real page:
-    `.claude/scbot/notes/T685/proof/prove.py <scratch folder>` (git-ignored; 28 checks, captures in `<scratch>/shots/`)), `now-next`, `now-objectives`, `now-orders`, `now-where` (from the state file),
-    `now-calls`, `now-checks` (collected from the page), `now-latest`, `journal-day MMDD`,
-    `ore-facts ORE` (scan, quality, the rock; a single-part rock, as every hand and ground-vehicle rock is,
-    gets a plain "Quality" heading and no "big part"; every quality override is printed), `ore-refine ORE`
-    (up to five stations with a gain, best first, with system and mark, then one line for the rest;
-    marks `ref · UEX · <day>` or `seen · terminal · <day>`), `ore-held ORE`, `ore-places ORE` (every place
-    with a rock of the ore, ranked by share, then Stanton, Pyro, Nyx, then name; the setting from the spot's
-    `kind`, never the rock's class; a spot with two rock mixes for one way of mining, Yela and Terminus,
-    gives one row per mix, named by it, with that mix's setting and neighbors; places differing only by
-    the Lagrange number merge when they agree; a place whose own slots hold the rock (ores.json `found` with `slots`,
-    T655) reads "In a cave", "Inside the station" or "Inside", with " · public" or " · contract only" (a worked-out mark)
-    for a place listed for its slots, its share of the slots, and its neighbors from its own slots only; a place linked to its preset by name only is marked worked
-    out), `ore-prices ORE` (the five best sell and three cheapest buy points of the UEX snapshot, each
-    marked with its row's day; the refined ore, else the raw "(Ore)" row, labeled "as ore"),
-    `ore-uses ORE` (every item a player blueprint makes from the ore, from `gameplan/data/ref/blueprints.json`,
-    finishes folded), `ore-chips ORE` (the card header's chips: how it is mined, its tier, how many
-    player blueprints take it), `ore-loadout ORE` (Recommended loadout, plan T657 5.4, from
-    `dashboard/reference/mining.json`, a page table since T666: for a ship ore the user's ship and laser, the fitted
-    module set (on a `trip` ore the trip set, with the rule's default named beside it), the sets to change to when a
-    rock reads impossible with each ratio to one place, the gadget last as "Last resort" (never first), and the
-    user's report from `flown` with its day; for a ground-vehicle ore the suit's laser at full power and "none fits
-    this laser" (its `slots` 0); for a hand ore on open ground the two hand tools in the order of `tools.hand_first`
-    (the suit's reduced beam is the table's power times `low_power.factor`, worked out); for a hand ore found only
-    inside, or nowhere, the hand tool and a line that the suit mines hand rocks too; an ore of both classes gets
-    "Larger rocks" and "Hand rocks" rows, each note once. Where the table does not answer for a ship ore (no
-    entry, an entry it cannot read whole, a table of another build than `ores.json`, the ship tool unreadable), it
-    prints "?" and the reason, never the default set (S8). Every name comes from the table; the only names typed in
-    the tool are `CRAFTED` ("crafted" after a rung all of whose modules no shop sells), and a test reads the tool's
-    string tokens for the real ones), `ore-index` (one row per ore in the three groups; raw-ore prices labeled),
-    `bp-owned` (the blueprints owned, from the state file's `blueprints`, each linking to its entry; a name that
-    matches no record, or several and names none in `record`, stops the build), `bp-catalog` (each group with
-    its count, the pools, the records left out by class), `bp-group GROUP` (`armor`, `personal-weapons`,
-    `ship-components`, `ship-weapons`: a fold per subgroup, open; one closed entry per item with its finishes
-    under it; an armor set one entry with one table when its pieces share their slots; recipe, what each
-    material's quality changes, craft time, the owned line, and How to get it, from every record of the entry,
-    finishes included: a line per pool that holds the item or a finish (naming which), its awards grouped by
-    giver and board title, legal before illegal, easiest rank first (a giver in the state file's `rejected`
-    carries a "Rejected by you" chip), then the records no pool holds. A rank
-    prints as the table's band ("needs Neutral (0) to Jr. Contractor (800)"; a band reaches to the end of its
-    top rank: worked out); against the state file's standing it reads "Needs N more", "Reached", "Past this
-    band", or "Neutral: open to anyone" for an open band from Neutral; beside each award the setting from
-    `contracts.json`, else its kind, else nothing; awards not released are counted and left out; the entry's
-    chip is the best source of any of its records), `bp-pools` (every pool once, named by who awards it, with its
-    record, size and members; its awards inside), `bp-reach` (Within reach, C4: one row per pool with a released
-    award, 150 of 176 in 4.10.3; its award easiest for the player: open before waiting on a closed scenario, a
-    giver not rejected first, then reached, needs more (least first), past its band, not compared; legal before
-    illegal; the lowest rank. Rows by tier (reached, needs more, past), legal before illegal, then rank; then the
-    tail grouped by chip ("Standing not tracked", "No rank named", event points, waiting on a closed scenario),
-    legal before illegal, then giver; pools owned whole last ("Complete"). Each row: the giver with an Illegal
-    and a "Rejected by you" chip where they apply, the board title and systems, the easiest legal award too when
-    the easiest is illegal, the band, the setting or kind, the pool's blueprints not owned; marked worked out),
-    `bp-craftable` (Craft now, C4: every owned blueprint against the state file's lots: Covered, "Check in game"
-    when it rests on a lot or a quality not read or on pieces against lots read in SCU, or Short with how much;
-    a recipe filling N of M parts is judged on its best N; one material at two quality floors is checked floor by
-    floor; refinery orders are not counted). Anchors: `#bp-<record without BP_CRAFT_, lower case, - for _>`
-    on every player record, `#bp-set-<set>-<model>`, `#bp-<item>-e`, `#pool-<slug>`, `#bpg-<group>`. Finishes
-    fold by DESIGN-CATALOG §5 rule 3, and suits and flight suits are armor pieces, an armor jacket and pants are
-    one set, and a personal weapon record with no `_NN` is a finish of the one weapon with its stem and recipe.
-    `ore-uses` rows link to their entries, owned items first with an Owned chip, `recipe-held ID` (a recipe that names `blueprints` reads its needs from the blueprint table, the note under
-    the table naming the records; an objective it names must type the same needs or the block stops; a need
-    counted in pieces with a lot not read shows "Check in game"; without the table it falls back on what is
-    typed and says so), `held-other` (every lot of an ore
-    with no card on the page), `standing ID` (a contractor's ladder: the state file's `ranks`, the rung
-    the standing's `value` sits on, the `goal_at` rung), `methods`, `refineries` (a column per ore the plan names, from the objectives and the recipes, a recipe that
-    names `blueprints` giving the ores of its records, then every ore folded below),
-    `lookalikes` (from `dashboard/reference/ores.json`, `refineries.json`, `locations.json`),
-    `controls-open` (the rig rows, jobs and variants whose status is `unverified` or `trial`, from
-    `dashboard/web/rig/rig.json`). Blocks read only hand-written content: a heading a block wrote never
-    names a link or a label (`Ctx.by_hand`), so the page is parsed once per build and a second build
-    changes nothing; the jump list, which also lists the headings other blocks write, is made last.
-    **Required, each exactly once:** `stamp`, the seven `now-*`, `methods`, `refineries`, `lookalikes`,
-    `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-reach`, `bp-craftable`, `bp-catalog`, `bp-pools`, the four `bp-group`, `steps`, `steps-script` (after `steps`), `search`, `toc`, `jump`; besides them every ore of `ores.json` has
-    exactly one card (`article.ore#ore-<slug>`, in its mode group, in alphabetical order; `check_cards`), each
-    holding its own eight (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-loadout`, `ore-facts`, `ore-refine`,
-    `ore-prices`, `ore-uses`, `ore-held`; `cards` adds a missing `ore-loadout` pair on its own lines directly before
-    `ore-facts`, after `ore-places`, and a missing `ore-places` before `ore-loadout`; an ore whose name has a space or a parenthesis takes a slug-like argument,
-    `Carinite-Pure`); the Ores eyebrow's "N cards" must be the count; every journal day its `journal-day`, every
-    recipe of the state file has a `recipe-held`, and every standing with an `id` its `standing` block
-    (`REQUIRED`, `check_required`). A cut-out block is a problem.
-  - **Optional tables:** the UEX price snapshot (`dashboard/data/reference/prices.json`, git-ignored,
-    written by the dashboard) and the blueprint table (`gameplan/data/ref/blueprints.json`, git-ignored,
-    written by `tools/gameplan_catalog.py build`). A missing file prints one line in each block that reads
-    it and `check` passes with a `WARN` line; a file that is there but cannot be read stops the build.
-    `check` also warns (never fails) when a table is from another build than `ores.json`, or states none.
-    `cards` moves the Ores eyebrow's "N cards" to the new count when it was true of the page before the run,
-    and leaves an eyebrow that was already wrong alone (the build's check names it and says what to type); it
-    never refuses for the eyebrow (N1, fixed in T123).
-  - **The state file** (`SHAPES` in the script is the full shape): `schema`, `updated` (when the facts
-    last changed: the page's stamp, never the clock; every other time prints in its offset), `patch`,
-    `build`, `home`, `pinned_ids` (ids the check requires on the page; `check` also fails when an id of
-    the newest state copy in `history/` is gone from the list), `objectives` (with `steps`, `slots`,
-    `materials`, `next_step` for the dashboard; one at most `in_progress`, each `n` once), `lots`
-    (every lot as read: `scu` is **text** such as `"0.80"` (up to 6 digits, a point and 4), or
-    `"not read"`; each with `known`, whose `what` is at most two words: the rest goes in the lot's
-    `note`), `orders`, `ships`, `standing` (with an `id`, its `value` is typed once: `{standing:ID}` in
-    any text of the objectives or the plan prints it, and its `standing ID` block draws the ladder; the
-    value is a whole number of zero or more, as text, with or without commas between the thousands
-    (`"120"`, `"1,200"`); optional `goal_at`, a rank of its own ladder, and `goal`, its label), `ranks`
-    (one ladder per standing id, `"guild": [{"name", "at"}, ...]`, going up: every standing with an id
-    has one, and every ladder names a standing; contractors can share figures today and still differ
-    tomorrow),
-    `recipes` (each with `title` and its needs typed in `materials` or an objective's, or read from the table:
-    `blueprints`, one record per craft, beside which a material gives only `min_quality`; `note`, html printed
-    under the table), `blueprints` (the owned list, C3: `name` as the log's "Received Blueprint" line gives it,
-    `record` only when two records share the name, `received` as the log stamps it in UTC, printed in US
-    Pacific time by the tool's own rule of 2007 (daylight time from the second Sunday of March to the first
-    Sunday of November, 2:00 AM), since `zoneinfo` has no data on Windows without `tzdata`; `received_note`
-    for a part of it worked out; a log mark's `known.when` must be its Pacific day; `from`, `what`, `known`,
-    `note`), `rejected` (C4: the givers the user turned down, `{"giver": as the blueprint table names it,
-    "what", "known": kind `you` with the day, "note"}`; matched without regard to case, listed once, and a giver
-    of some award in the table, or `bp-reach` stops the build), and `plan` (the dashboard keys
-    `preflight`, `notes`, `refine_method`, `current_run`, `runs`, `sell`, passed through; a run's `id`,
-    `status` and `targets` are checked, the rest is `plan.normalize()`'s). A material's `floor_open`
-    says its quality floor is still the user's call: its meter lists the qualities held and says
-    neither short nor covered. Keys starting with `_` are comments. Any problem names its field
-    (`state.plan.runs[0].targets: should be a list`); times are within the years 2000 to 2999. A lot
-    counts for a material when it was read and, with a floor, its quality is at least the floor
-    (`counted()`, the one rule of the meters, the recipe tables and plan.json; a lot of unread
-    quality counts only where there is no floor). One lot prints as typed; a sum, to two decimals.
-  - **An `html` field** (an objective's `aim`, `next`, a step's `detail`, a lot's `note`...) takes
-    `b i em strong a span br small time`, each closed in order, `class href title datetime` only,
-    links into the page, marks of the five kinds, and no comment or declaration. The build also
-    checks the page it made, so what passes here and still breaks its place stops the build.
-  - **What the page keeps by hand:** marks are `<span class="k KIND">WORD · source · day</span>` with
-    KIND one of `game`, `seen`, `ref`, `you`, `inf` (word "worked out"; an old source tag, any element
-    with the class `src`, fails the check); a journal entry is
-    `<li id="j-MMDD-n">` (n counts down to 1 through the day, newest first) inside
-    `<details class="day" id="day-MMDD">`, with a `<time>` and a `<b class="hl">` headline; an open
-    decision is an element with an `id`, `data-call` and children `.q`, `.rec`, `.alt`, and a thing to
-    check in the game one with an `id`, `data-check`, `.q` and optionally `.how`. Sections are
-    `<section class="sec" id=... data-group=...>`; their `h2` names them in the side list.
-  - **The page's references:** nothing but `#id`, `data:` and a relative path to a file beside the
-    page (percent-escapes decoded), in every URL attribute, `srcset`, `ping`, a `style` or the
-    stylesheet's `url()` and `image-set()`; no scheme (`https:`, `http:x`, `file:`, `javascript:`),
-    `//host`, UNC or absolute path, no `@import`, `srcdoc`, meta refresh or `<base>`, and no script
-    that fetches. A journal entry outside a `<details class="day">` fails too.
-  - **Writing:** a build makes the page and the plan in memory and runs every check on them first;
-    if anything fails it writes nothing (`build: nothing written ...`) and exits 1. The page and the
-    plan go through a temporary file beside them and a rename (retried while a reader holds the old
-    one); the page keeps its own line ends. Before a build that changes the page or the plan, the old
-    ones and the state file are copied to `history/`; a build that changes nothing copies nothing.
-    `plan.json` is checked with the dashboard's own `plan.normalize()`, which must leave nothing out;
-    a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. The dashboard keeps at most 12 objectives (plan.py's `MAX_LIST`; the tool's `MAX_OBJECTIVES`, which a test holds equal), so plan.json gets every objective not done, then the newest done ones by the day their `done` names (the state file's order is not the order they were done in; a done objective naming no day counts as the oldest), kept in the state file's order, with a `cut` line for each one left out; the page keeps them all, and more than 12 not done writes nothing (T249). No
-    input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
-    of 1 MB, a page of 32 MB.
-  - **Tests:** `python tools/test_gameplan.py` (274 tests, about 70 s on 2026-12-13; T685 added `TestSearch`, 6 tests of the block, its script's brackets and what it rests on, and 16 of 16 hand mutations were caught; T666 added `TestOreLoadout`, 13 tests, and 16 of 16 hand mutations of its rules were caught; T672 added `TestSteps`, 8 tests of the two blocks, the script's brackets (`js_balance`, no JavaScript engine needed) and what it rests on, and 14 of 14 hand mutations were caught, `GAMEPLAN_TOOL` naming the changed copy), on the invented
-    `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
-    Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
-    after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29. C2, the ore catalog (T119, reviewed by T122):
-    the builder's 30 mutations of the fix round all caught; of the reviewer's 13, 6 caught, the 7 left
-    listed in `.claude/scbot/notes/T122/CONFIRM-FR1.md` and caught by tests in C3, 2026-11-30.
-    C3, the blueprint catalog (T123, reviewed by T126): the builder's 88 mutations caught; the fix round (T127)
-    ran the reviewer's 14 survivors and one or more per fix, 43 of 43 caught (`.claude/scbot/notes/T127/MUTATIONS.md`);
-    the reviewer's confirmation, 26 of 27 (the one left: a default blueprint's finish in no pool, none today).
-    C4 and C5 (T129, reviewed by T126's reviewer): `TestC4PlanningViews` and `TestC5Refresh` (`refresh` with a
-    fake catalog run and a fixture `build_manifest.id`); the builder's 64 mutations caught; the fix round's 9
-    (the review's M1, L1-L3), 8 caught; the one left: the plan's ores not kept in the table's recipe order
-    (it would swap two Places columns), 2026-11-30.
-    Python 3.8 or later: no f-string may hold a backslash or its own quote inside the braces (a test
-    reads the file's tokens for that on 3.12; only 3.12 was run here).
-- **`gameplan_catalog.py` writes the blueprint table for the game plan page** (since 2026-11-30, T116):
-  `gameplan/data/ref/blueprints.json`, git-ignored. Its shape, field by field, is in `.claude/scbot/notes/T116/SCHEMA.md` (draft 4 since T121, with every requirement kind's fields), copied beside the table as `gameplan/data/ref/SCHEMA.md` (git-ignored; copy it next to the page's design when the page is built); the script's docstring says what it reads.
+- **`guide_catalog.py` writes the dashboard's crafting and blueprint tables, and holds the blueprint catalog's builder** (since 2026-11-30, T116; under this name since the cutover of 2026-12-15, plan T854 stage X1).
+  Four commands: `dashboard` and `blueprints` write the dashboard's two tracked tables; `scmdb --from DIR` makes the SCMDB extract, `guide/data/ref/scmdb.json` (git-ignored; `--out-extract` names another file); `build` writes the whole catalog, with the extract's awards, to the file its required `--out` names (a research command: no default file, and nothing reads its output). SC Guide's own blueprint table is not this tool's output: `python tools/guide.py kb build --only blueprints` writes `guide/data/game/live/blueprints.json` with the same `Builder` and no extract. The catalog's shape, field by field, is in `.claude/scbot/notes/T116/SCHEMA.md` (draft 4 since T121, with every requirement kind's fields); the script's docstring says what it reads.
   - **Reads** `Data\Game2.dcb` and `global.ini` through the DataCore reader of
     `dashboard/reference/build_reference.py` (imported, never changed), `dashboard/reference/ores.json`
-    (only to name each resource's ore the way the ore cards do), and `gameplan/data/ref/scmdb.json` when
-    it exists (the extract `scmdb --from <folder>` makes from an SCMDB snapshot; its awards are used only
-    for pools the game data names no award for, marked `src: "ref"` with the source and date). The two
-    files' text is hashed into `_meta.inputs`, the script into `_meta.generator`.
+    (only to name each resource's ore the way the ore cards do), and, for `build`, the SCMDB extract when
+    it exists (`--scmdb`, default `guide/data/ref/scmdb.json`, the file `scmdb --from <folder>` makes from an
+    SCMDB snapshot; its awards are used only for pools the game data names no award for, marked
+    `src: "ref"` with the source and date). The two files' text is hashed into `_meta.inputs`, the script
+    into `_meta.generator`.
   - **Writes** deterministically: `_meta` indented, then one line per entry of every map, sorted; a run
     that changes nothing keeps the old `generated` date, so two runs give identical bytes. Written through a
     temporary file and a rename, retried for two seconds while a reader holds the old file. `--check` exits
@@ -693,25 +465,25 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `Data.p4k` and `dashboard/reference/ores.json` (ores are named as it names them), so it needs the game
     installed (or `--fixture FILE`, an invented record set, which the tests use). `--check` builds in memory
     and writes nothing: exit 0 when the table is current, 1 when it would change. `_meta.generator` is the
-    hash of the whole tool, so **any edit to `tools/gameplan_catalog.py` makes `dashboard --check` answer 1
+    hash of the whole tool, so **any edit to `tools/guide_catalog.py` makes `dashboard --check` answer 1
     until the table is written again with the game closed**. A run that changes nothing keeps the file and
     its `generated` date. After a game patch, with the game closed: `python dashboard/reference/build_reference.py`
-    first, then `python tools/gameplan_catalog.py dashboard` and `blueprints` (each with `--check`), then
+    first, then `python tools/guide_catalog.py dashboard` and `blueprints` (each with `--check`), then
     `python dashboard/reference/build_reference.py --fetch-pay`, online, for the pay estimates
     (git-ignored `dashboard/data/reference/pay.json`; nothing until SCMDB has the new build's dataset).
-    `tools/gameplan.py refresh` runs none of them. The table's caveats and size are in `../dashboard/CLAUDE.md`, "Reference data: what
+    `python tools/guide.py patch` runs them in order (`scguide/patch.py`; the online fetch only with
+    `--online`). The table's caveats and size are in `../dashboard/CLAUDE.md`, "Reference data: what
     a reader must know".
   - **`blueprints`** (since 2026-12-10, stage AC1, for the dashboard's Crafting view and blueprint table):
-    `gameplan_catalog.py` has four commands: `build` (the game plan page's whole catalog,
-    `gameplan/data/ref/blueprints.json`, git-ignored), `scmdb`, `dashboard` (`dashboard/reference/crafting.json`)
-    and `blueprints` (`dashboard/reference/blueprints.json`, tracked: one row per player blueprint, game data
+    writes `dashboard/reference/blueprints.json` (tracked: one row per player blueprint, game data
     alone, built with `Builder(src, ores, {})`; about 20 s, game closed or not: 42 s seen on Dec 10 with the
-    game running, as the run lowers its own priority). Two files are named
-    `blueprints.json`: the tracked one is the dashboard's. Every table's `_meta.generator` is the hash of the
+    game running, as the run lowers its own priority). More than one file is named
+    `blueprints.json`: the tracked one is the dashboard's, `guide/data/game/live/blueprints.json` is SC
+    Guide's (`guide.py kb build`), and `build` writes the one its `--out` names. Every table's `_meta.generator` is the hash of the
     whole tool file, so any edit to it makes `dashboard --check` and `blueprints --check` answer 1 until both
     are rebuilt (seen in AC1: crafting.json's `generated` and `generator` moved, nothing else). The row's
     fields are in the table's own `_meta.lookup` and in `../dashboard/STATE.md`, "The blueprint catalog".
-    The `blueprints` tests read `tools/gameplan_catalog_fixture/blueprints_records.json`, five invented player
+    The `blueprints` tests read `tools/guide_catalog_fixture/blueprints_records.json`, five invented player
     blueprints added to `records.json`'s records in memory, so `records.json`, `build`'s pinned bytes
     (`BUILD_PIN`) and the crafting figures stay as they were.
   - **Facts it rests on [game, 4.10.3]:** a slot is a `CraftingCost_Select` under
@@ -725,90 +497,44 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     default blueprints are `CraftingGlobalParams.defaultBlueprintSelection` (9). A star system is the tag
     just below the tag named "System" in the location tag tree.
   - **A record shape it does not know** is listed in `_meta.unhandled` and printed as a warning, never
-    dropped silently. A missing ores table or Data.p4k stops the run with one line. After a patch, run `build` and read that list first.
+    dropped silently. A missing ores table or Data.p4k stops the run with one line. After a patch, run `build --out <a file outside the repo>` and read that list first.
   - **`source`** (default / contract / event / temporary / gated / pool-only / none) is worked out: a
     scenario with `schedule.enabled` false counts as a closed gate, which says nothing about what CIG runs
     on the live servers (`ContentUnBlocker_Scenario` is off in the files and may be on in the game). Two more readings, not game facts: an award whose contract template is marked not for release or work in progress, or whose contract has `maxInstances` 0, counts as not released (review T120, 2026-11-30: 10 awards and the Siege of Orison contract `SOO2`); the reward flags `on` are named by the file's `EMissionResult` enum on the assumption that index order is that enum's.
-  - **Tests:** `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` (100 tests, about a
-    second; counted on 2026-12-10) on the invented `gameplan_catalog_fixture/` (no real item, place, contract or player: keep it
+  - **Tests:** `python -m unittest discover -s tools -p "test_guide_catalog.py"` (100 tests, about a
+    second; counted on 2026-12-10) on the invented `guide_catalog_fixture/` (no real item, place, contract or player: keep it
     that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent; T121's 20 (the location requirement, the `scmdb` comparison's unreleased set, the sweep): 20 of 20 caught (2026-11-30).
-- **`gameplan_window.py` opens the game plan page in an Edge app window of its own** (plan T627,
-  stage B2, 2026-12-11; the plan is `.claude/scbot/notes/T627/PLAN.md`, sections 4.1 and 4.4, and
-  its requirements G-R1 to G-R9). Commands `open`, `shortcut [--desktop] [--folder]`, `status`,
-  `icon-link [--check]`; `--page` and `--profile` on each, for tests and proofs.
-  - **What it rests on.** It imports `scdash.window` and `scdash.winutil` from `../dashboard/` (as
-    `gameplan.py` imports `scdash.plan`) and nothing else of the dashboard's: no service, no server,
-    no socket. From `headless.py` it uses only `seed_profile`, `seed_ok` and `NotSeeded`: the window
-    is a visible one, started by `window.launch(window.command(...))`, never through the helper's
-    headless launches (the source must not name them: a test reads it, and `test_headless_scan.py`
-    still holds for it, so the file never spells out the profile or headless switches).
-  - **`open`**, under `window.OpenerLock(profile)` (held until the started browser's lock file
-    appears, `window.LOCKFILE_WAIT` at most; a second opener waits `OPENER_WAIT` and decides
-    afresh): the page missing, exit 1; the profile in use, never a second window (the lead's ruling
-    on review T635, F5; the plan was silent): `find_window` takes the one window `window.app_identity`
-    finds, or with two kinds of window or more (or none with an id) the first visible window of the
-    profile's browser as `winutil.window_app_ids` lists them, whatever its kind, and
-    `winutil.show_window` brings it forward, nothing started; in use and no window found (a browser
-    running with its window closed, or Windows unreadable), it says so and exits 1, nothing started
-    (until T644 it launched into the running browser); not in use, `headless.seed_profile` then
-    `headless.seed_ok`, and nothing starts when either fails (a Chromium browser on an unseeded
-    profile tries a Windows sign-in: T345). Under
-    `pythonw` what the user must see goes to `winutil.message_box`, and an unexpected error is
-    caught and shown by its kind (`cmd_open`).
-  - **The place** (`saved_place`, `choose_place`, `default_place`): Edge saves an app window's
-    place at its close (`Default\Preferences`, `browser.app_window_placement`, the app name `_` +
-    the address's path split at its dots) but does not bring it back [seen, T627 stage P, P5], so
-    every launch passes `--window-position` and `--window-size` (and `--start-maximized`) from what
-    Edge saved, when it is whole (JSON integers, `maximized` a boolean, at least 300 by 200) and fits
-    one display's work area (`on_display`, review T635 F3): no larger than it and its top-left 200 by
-    100 inside it, both with 16 pixels of slack (`FRAME_SLACK`) for a window snapped to an edge, whose
-    invisible border Windows keeps outside the work area [verify: not seen in Edge's saved place].
-    So a damaged Preferences (2,000,000 pixels, 20-digit numbers) gives the default place; else
-    centered on the primary
-    display, at most 1600 by 1600 and 80 pixels inside the work area. Anything of another shape
-    gives the default place and no error. Nothing of the script writes in the profile but the seed
-    (a test compares the profile's files before and after every command).
-  - **The profile** is `%LOCALAPPDATA%\scdash\gameplan`; with LOCALAPPDATA unset it refuses. A
-    `--profile` that is not a full path, or is one of the dashboard's (`window.profile_dir()`, and
-    the `window.profile` setting of `dashboard/data/config.json` when one is set) is refused: the
-    dashboard's service closes every window of its own profile when the RSI Launcher exits. Refused
-    too, with `window.profile_dir`'s own tests (review T635, F4): a browser's everyday profile
-    (Edge's or Chrome's `User Data`, any channel, and the others `window._everyday_profile` knows;
-    seeding it would write into the user's own `Local State`), a folder inside a git repo (this one,
-    or any with a `.git` in it or above it), and one inside the game's LIVE folder.
-  - **The taskbar id is read, never set or computed** (plan 4.1): `shortcut` writes on the link the
-    id `window.app_identity` reads from the open window (exit 0, `Taskbar identity: <id>`), and
-    without one writes the link with no id and exits 3; `status` prints `window.taskbar_state`'s
-    line over the Desktop's link, the one beside the page (`gameplan/SC Game Plan.lnk`) and every
-    pinned link that runs this script's `open` or opens the page itself; a fault while reading
-    prints `Taskbar   could not be read (<kind>)` and `status` still exits 0. Nothing here pins,
-    unpins or writes among the pinned links. Seen on Dec 11, 3:39 PM (plan T627 stage R): with the
-    user's pin, `status` read `one button` for the id `MSEdge._/C:/Progrindex.html.gameplan.Default`,
-    and the taskbar showed one SC Game Plan button with the compass icon; the user confirmed the
-    view coming back after a close (T646).
-  - **`icon-link`** prints `window.icon_link` of `gameplan/icon/gameplan.ico` (beside the page);
-    `--check` exits 0 only when the page has exactly one icon line and it is that one. The page's
-    line goes after `<title>`, pasted by hand; after the icon is drawn again, paste it again.
-  - **Tests:** `python tools/test_gameplan_window.py` (49 tests, under a second; 2026-12-11; the
-    two of `WithB1` run stage B1's own `icon_link` and `taskbar_state`). The seams the other tests replace: `window.launch`, `profile_in_use`, `app_identity`, `find_browser`,
-    `icon_link`, `taskbar_state`, `winutil.show_window`, `message_box`, `monitors`, `boot_time`,
-    `taskbar_pins`, `write_shortcut`, and in the `test_f5_*` tests `profile_browser` and
-    `window_app_ids`; the seed runs for real on temporary folders, and the
-    opener lock is the real one, held by a second holder in the test. Each rule was taken out once
-    by hand: 18 of 18 caught (the script is `.claude/scbot/notes/T632/mutate.py`, git-ignored); the
-    fix round of review T635 (T644) added the `test_f3_*`, `test_f4_*` and `test_f5_*` tests, which
-    fail on 99dc71e's script (31 failures), and 10 of 10 hand mutations of F3 to F5 were caught.
 - **`guide_window.py` opens SC Guide (`guide/app/index.html`) in an Edge app window of its own**
-  (plan T854, stage S5, 2026-12-15; made from `gameplan_window.py`, which the cutover removes, and
-  importing nothing of it). What the `gameplan_window.py` entry says about what it rests on, `open`
-  (the opener lock, never a second window, the seed before every launch, `pythonw` and the message
-  box), the place, the profile's refusals and the taskbar id holds for it unchanged. The differences:
+  (plan T854, stage S5, 2026-12-15; made from the retired window tool (plan T627, stage B2, 2026-12-11;
+  its plan is `.claude/scbot/notes/T627/PLAN.md`, sections 4.1 and 4.4, requirements G-R1 to G-R9),
+  importing nothing of it). Commands `open [--side] [--route "#/..."]`, `shortcut [--side] [--desktop]
+  [--folder DIR]`, `status [--side]`, `icon-link [--check]`; `--page` and `--profile` on each, and
+  `--manifest` on `open` and `status`, for tests and proofs. Its docstring says each command in full.
+  - **What it rests on.** It imports `scdash.window`, `scdash.winutil` and `scdash.config` from
+    `../dashboard/` and nothing else of the dashboard's: no service, no server, no socket. The window
+    shows the page's own file (`Path.as_uri()`), so nothing else needs to run. From `headless.py` it
+    uses only `seed_profile`, `seed_ok` and `NotSeeded`: the window is a visible one, started by
+    `window.launch(window.command(...))`, never through the helper's headless launches (the source
+    must not name them: a test reads it, and `test_headless_scan.py` still holds for it, so the file
+    never spells out the profile or headless switches).
   - **Two windows** (the user's answer U2): the main screen's from `%LOCALAPPDATA%\scdash\guide`,
     shortcut `SC Guide.lnk`; with `--side` the side screen's from `%LOCALAPPDATA%\scdash\guide-side`,
-    shortcut `SC Guide (side screen).lnk`. Each keeps its own saved place and has its own taskbar id.
-    The side window's default place is the window the dashboard opens on the side display before
-    full screen (`window._pick_side`, `window.side_rect`), maximized; with one display, the main
-    default place, and the console says so.
+    shortcut `SC Guide (side screen).lnk`. A profile folder is where Edge saves a window's place, and it
+    decides the window's taskbar id, so each window keeps its own saved place and has its own taskbar
+    button. Both shortcuts go on the Desktop (the user's answer, Dec 15: `shortcut --desktop` and
+    `shortcut --side --desktop`, run by X1-E of the cutover).
+  - **`open`**, under `window.OpenerLock(profile)` (held until the started browser's lock file
+    appears, `window.LOCKFILE_WAIT` at most; a second opener waits `OPENER_WAIT` and decides
+    afresh): the page missing, exit 1, nothing written; then `status.js` is written (below); the
+    profile in use, never a second window (the lead's ruling on review T635, F5): `find_window` takes
+    the one window `window.app_identity` finds, or with two kinds of window or more (or none with an
+    id) the first visible window of the profile's browser as `winutil.window_app_ids` lists them,
+    whatever its kind, and `winutil.show_window` brings it forward, nothing started; in use and no
+    window found (a browser running with its window closed, or Windows unreadable), it says so and
+    exits 1, nothing started; not in use, `headless.seed_profile` then `headless.seed_ok`, and nothing
+    starts when either fails (a Chromium browser on an unseeded profile tries a Windows sign-in:
+    T345). The shortcuts run `open` with `pythonw`: what the user must see then goes to
+    `winutil.message_box`, and an unexpected error is caught and shown by its kind (`cmd_open`).
   - **`open --route "#/..."`**: the view to open, as the address's fragment. Refused (exit 1, nothing
     started or written) unless it starts with `#/`, has no control character and is at most 1,000
     characters; the rest is percent-encoded (`check_route`). The saved place is looked up by the
@@ -819,15 +545,57 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `route`, `manifest` (`read`, `missing`, `unreadable`) and `build` (`version`, `change`, `branch`,
     `date` from the game's `build_manifest.id`; `--manifest`, default the one in
     `config.live_folder()`). ASCII only, `<` escaped. A write fault is said and never stops the open.
-  - **Shortcuts** go into `guide/data/` by default (git-ignored), not beside the tracked page; `status`
-    counts only the screen's own links (`screen_of`). The icon is `guide/app/icon/guide.ico`; until it
-    exists the shortcut is written without one.
+  - **The place** (`saved_place`, `choose_place`, `default_place`): Edge saves an app window's
+    place at its close (`Default\Preferences`, `browser.app_window_placement`, the app name `_` +
+    the address's path split at its dots) but does not bring it back [seen, T627 stage P, P5], so
+    every launch passes `--window-position` and `--window-size` (and `--start-maximized`) from what
+    Edge saved, when it is whole (JSON integers, `maximized` a boolean, at least 300 by 200) and fits
+    one display's work area (`on_display`, review T635 F3): no larger than it and its top-left 200 by
+    100 inside it, both with 16 pixels of slack (`FRAME_SLACK`) for a window snapped to an edge, whose
+    invisible border Windows keeps outside the work area [verify: not seen in Edge's saved place].
+    So a damaged Preferences (2,000,000 pixels, 20-digit numbers) gives the default place. The main
+    window's default is centered on the primary display, at most 1600 by 1600 and 80 pixels inside the
+    work area; the side window's is the window the dashboard opens on the side display before full
+    screen (`window._pick_side`, `window.side_rect`), maximized; with one display, the main default
+    place, and the console says so. Anything of another shape gives the default place and no error.
+    Nothing of the script writes in the profile but the seed (a test compares the profile's files
+    before and after every command).
+  - **The profile** is `%LOCALAPPDATA%\scdash\guide` (or `guide-side`); with LOCALAPPDATA unset it
+    refuses. A `--profile` that is not a full path, or is one of the dashboard's (`window.profile_dir()`,
+    and the `window.profile` setting of `dashboard/data/config.json` when one is set) is refused: the
+    dashboard's service closes every window of its own profile when the RSI Launcher exits. Refused
+    too, with `window.profile_dir`'s own tests (review T635, F4): a browser's everyday profile
+    (Edge's or Chrome's `User Data`, any channel, and the others `window._everyday_profile` knows;
+    seeding it would write into the user's own `Local State`), a folder inside a git repo (this one,
+    or any with a `.git` in it or above it, a worktree's included), and one inside the game's LIVE
+    folder.
+  - **The taskbar id is read, never set or computed** (plan T627 4.1): `shortcut` writes on the link
+    the id `window.app_identity` reads from the open window (exit 0, `Taskbar identity: <id>`), and
+    without one writes the link with no id and exits 3; `status` prints `window.taskbar_state`'s line
+    over the screen's own links (`screen_of`): the Desktop's, the one in the shortcut folder and every
+    pinned link that is the screen's; a fault while reading prints `Taskbar   could not be read
+    (<kind>)` and `status` still exits 0. Nothing here pins, unpins or writes among the pinned links.
+    Seen with the retired window tool on Dec 11, 3:39 PM (plan T627 stage R), the same mechanism: with
+    the user's pin, `status` read `one button` for the id Windows held for the open window, and the
+    taskbar showed one button for it with its icon; the user confirmed the view coming back after a
+    close (T646).
+  - **Shortcuts** go into `guide/data/` by default (git-ignored), not beside the tracked page. The
+    icon is `guide/app/icon/guide.ico`, the compass the retired page used (the user's answer, Dec 15;
+    copied in by X1-E of the cutover); until it exists the shortcut is written without one.
+  - **`icon-link`** prints `window.icon_link` of `guide/app/icon/guide.ico`; `--check` exits 0 only
+    when the page holds exactly that icon line, and 1 when it does not. The line goes into the page by
+    hand, where `--check`'s own message says; after the icon is drawn again, paste it again.
   - **Tests:** `python tools/test_guide_window.py` (79 tests, about 1.2 s; `Status.test_the_installed_build`
-    skips unless `build_manifest.id` is found, so in a worktree set `SCDASH_LIVE`). The 49 tests of
-    `test_gameplan_window.py` are carried over; `Route`, `Status` and `Side` are S5's. 30 of 30 hand
-    mutations of S5's rules caught (the script is `.claude/scbot/notes/T858/mutate.py`, git-ignored).
-    Seen once (2026-12-15, T858): a headless Edge through `headless.py` given the page's address with
-    `#/ores` hands the page that `location.hash`.
+    skips unless `build_manifest.id` is found, so in a worktree set `SCDASH_LIVE`). The 49 tests of the
+    retired window tool were carried over (on that tool 18 of 18 hand mutations were caught, and 10 of
+    10 of review T635's fix round, T644); `Route`, `Status` and `Side` are S5's. The seams the tests replace:
+    `window.launch`, `profile_in_use`, `app_identity`, `find_browser`, `icon_link`, `taskbar_state`,
+    `winutil.show_window`, `message_box`, `monitors`, `boot_time`, `taskbar_pins`, `write_shortcut`,
+    and `profile_browser` and `window_app_ids`; the seed runs for real on temporary folders, and the
+    opener lock is the real one, held by a second holder in the test. 30 of 30 hand mutations of S5's
+    rules caught (the script is `.claude/scbot/notes/T858/mutate.py`, git-ignored). Seen once
+    (2026-12-15, T858): a headless Edge through `headless.py` given the page's address with `#/ores`
+    hands the page that `location.hash`.
 - **`guide/app/`, SC Guide's app, and its tests: `guide_app_support.py`, `test_guide_app.py`** (plan T854 stage S1,
   T887 and T890, 2026-12-15; the brief is `.claude/scbot/queue/T887.brief.md`, the contract the other stages build on
   is the head comment of `guide/app/js/core/scg.js`). The app is a static page on `file:`; its data are
@@ -862,6 +630,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     ancestor); without one they stack and are cut (T890, `list.js`'s head comment).
   - **Figures** (2026-12-15, game closed, headless, without the window's creation): first usable view 39 to 52 ms;
     search over 40,000 synthetic names at most 36.8 ms; a keystroke's Event Timing at most 32 ms (two runs).
+  - **Since T921:** `.tbl td` wraps with `overflow-wrap: break-word` (a column's least width is its longest word; `anywhere`
+    broke "Frame" into "Fram e"), `.tbl th` wraps at spaces, a table wider than its block scrolls sideways in `.tbl-wrap`
+    with a thin scrollbar (`scrollbar-width: thin`; the test browser hides scrollbars, so the scrollbar itself is not
+    seen in a capture), `.rtext` keeps the data's line breaks (`white-space: pre-line`), a tab's count stands apart
+    (`.cattabs a .n`). `list.js` chooses its columns again when the list pane's width changed (`refit`, a record opened
+    or closed beside it: the Name column had shrunk to nothing beside a record opened by its route) and words a cell by
+    `display.facet_labels`; `search.js` words a result's kind by `display.kind_nouns`. Tests: `test_guide_app_kb.py`
+    class `T921` (4; six hand mutations, one per app fix, all caught: `.claude/scbot/notes/T921/HANDOFF.md`).
   - `guide_app_support` gives S2 to S4 `fixture_tree`, `Browser` (`open(route, page=)`, `on_new_document`,
     `forget`, `screenshot`, `eval`, `wait`, `key`, `click`, `set_size`, `requests`, `errors`), `SIZES`, `measure`
     (a form control counts in the 18 px floor), `mutate`, `put_file`, `read_file`, `write_status`. A `wait` on an
@@ -877,10 +653,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   lock. Extractors are the modules of `scguide/kb/` (each exposes `TABLES` and `DECL`; a new stage adds
   a file and edits none); `scguide/kb/common.py` holds the table writer, the census (a table whose
   record counts do not add up to kept + left out by a named reason is not written), ids, text cleaning,
-  the game check and the lock, built on `gameplan_catalog`'s helpers (imported, not copied). The first
-  table, `blueprints`, runs `gameplan_catalog.Builder`: on 4.10.201.48085 its maps equal the catalog's
+  the game check and the lock, built on the catalog tool `guide_catalog`'s helpers (imported, not copied). The
+  first table, `blueprints`, runs `guide_catalog.Builder`: on 4.10.201.48085 its maps equal those of the catalog tool's `build`
   (1,635 blueprint records, 176 pools). `clean_text` also strips markup tags (`<EM4>`), which
-  `gameplan.game_text` does not, adding no space before closing punctuation where a tag sat (T879). Tests:
+  the retired page tool's text cleaner did not, adding no space before closing punctuation where a tag sat
+  (T879); its expected texts are literals in `test_guide_kb.py` since the cutover. Tests:
   `python -m unittest discover -s tools -p "test_guide_kb.py"` (31; fixture `tools/scguide_fixture/`, invented records). The docstrings of `guide.py` and `common.py`
   are the reference.
 - **SC Guide's game tables, one extractor each in `scguide/kb/`** (plan T854 stages K3 to K10, 2026-12-15;
@@ -921,13 +698,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `ship_specs.Makers`, imported (T886). Tests `test_guide_kb_ship_specs.py` (31).
   - `armor.py` (K6, T865): every Char_Armor_* item (2,534 = 2,495 kept + 37 `no_name` + 2 `placeholder`), one
     record per item plus the map `entries` (the fold of DESIGN-CATALOG section 5 rule 3, ported from
-    `gameplan.py`; 203 entries); about 50 s (the first table to ask builds the run's item index). Tests
+    the retired page tool; 203 entries; `PageFold` pins it to the frozen
+    `tools/scguide_fixture/armor_page_fold.json`, read through `guide_test_support.frozen`); about 50 s (the first table to ask builds the run's item index). Tests
     `test_guide_kb_armor.py` (22).
   - `clothing.py` (K6b, T869): every Char_Clothing_* item (2,074 = 1,989 kept + 75 `no_name` + 10
     `internal_part`, the Medical subtype's body models [inferred]), one record per item and one entry per
     record (no fold), armor.py's helpers imported; about 4 s once the run's item index is built. Since T879 it also
     reads Char_Accessory_Eyes (class Eyewear, 16 kept) and Char_Head_Piercings (class Piercing, 75 kept, 5
-    `no_name`; many share a name, "Ball" several times): SC Guide holds everything a player can wear. Tests `test_guide_kb_clothing.py` (23).
+    `no_name`; many share a name, "Ball" several times): SC Guide holds everything a player can wear. `PageItems` pins the clothing items the retired page tool filed
+    under armor to the frozen `tools/scguide_fixture/clothing_page_items.json` (through `guide_test_support.frozen`).
+    Tests `test_guide_kb_clothing.py` (23).
   - `reputation.py` (K8, T861): ladders (`ladder`), organizations (`org`) and AI factions (`faction`) in
     `records`, with `loose_ranks` (named rank records no kept ladder lists, kept), `contexts` and
     `reward_sizes`; 30 of 46 ladders, 208 of 377 rank slots, 37 of 39 organizations, 42 of 60 factions kept;
@@ -970,7 +750,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     attachments) are `links.stock_parts` (relation `gear -stock_parts-> gear`, hard). Tests
     `test_guide_kb_fps_weapons.py` (26).
   - **Each stage's tests read only that stage's own fixture file** (T871): `tools/guide_test_support.py` gives
-    `stage_fixture(stage, folder, also=(), edit=None)`, `stage_doc`, `stage_source`, `source_of`, `REFERENCE`.
+    `stage_fixture(stage, folder, also=(), edit=None)`, `stage_doc`, `stage_source`, `source_of`, `REFERENCE`,
+    and since the cutover `frozen(name)`: a frozen expected value kept at the fixture folder's top level (the
+    `.json` files under `scguide_fixture/game/` are all read as stages).
     `guide.py kb build --fixture` merges every `scguide_fixture/game/*.json`, so a total asserted on the whole
     folder moved each time a stage added its file (seen three times on 2026-12-15). Only K1's `test_guide_kb.py`
     runs on the whole folder, and it asserts no stage's totals; `test_guide_kb_support.py` (7) fails when a
@@ -985,9 +767,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   table's own keys to the id rule (one adapter per table). A declared link to no record fails the build
   (exit 2) naming the record; a join on a name that finds nothing is counted (`UNJOINED`, the manifest's
   `unjoined`). Back-links are made from every link of every table. Chunks: 2^k per table by sha256 of
-  `kind:id`, under 1,900,000 written bytes. JSON only, no archive (about 1 s on 4.10.3). **No
-  `dashboard/data/plan.json` unless `--plan-out` names one** (1c22034): until the cutover `gameplan.py` is its
-  only writer. Exit 0, 1 (check problem or store fault), 2, 4. A build is all
+  `kind:id`, under 1,900,000 written bytes. JSON only, no archive (about 1 s on 4.10.3). **`build`
+  writes `dashboard/data/plan.json` by default from the default data folder (`guide/data`); from another
+  `--data` it writes none unless `--plan-out` names one; `--no-plan` writes none** (X1-R3, since the cutover
+  of 2026-12-15). `check` then checks it too: missing, written by another tool, or out of date. Exit 0, 1 (check problem or store fault), 2, 4. A build is all
   or nothing: any fault after its first write puts every app file, the status and the store's files back (exit 1).
   An unreadable or non-object table, NaN or an infinity in any input, or a new table's key outside the id rule fails
   it (exit 2). Strings with game markup are made plain (line breaks kept). `check` names any `.js` no manifest
@@ -1014,6 +797,19 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   adds fails the build until it is listed. A loadout tree node is `[depth, port, item, size, type]` with a head
   (size from the linked record); the source block carries a `mark` (game, ref, seen or user). `test_guide_display_core.py`
   24 (10 in `FixRoundT899`); `test_guide_compile.py`'s small chunk limit is 2,600.
+- **Since T921 (V1's display defects, Dec 15):** a pool's Awards table has six columns (Contract, Giver, Standing,
+  Systems, Chance, Terms): the board title shows after the contract link only when it differs from the contract's
+  name (`award_contract`), and kind, pays on, illegal, offered once, needs and released are one "Terms" cell
+  (`award_terms`, unknown parts left out, "?" when none is known). A weapon's "Rounds in a magazine" comes from its
+  own `capacity`, else its stock magazine's record ("Rounds in the stock magazine"), else its card ("... (the game's
+  card)"), else the row is left out (`display_items.magazine_rounds`, registered in `display.ADJUST`, a
+  (table, kind) hook on a page's blocks). `display.Ctx` carries `records` (the table's records by id,
+  `display.records_of`), passed by `compile.py`'s one `display.Ctx(...)` call. `display.kind_nouns` (manifest
+  `display.kind_nouns`) names each kind whose tables all name it alike (search shows "Blueprint", not "Bp");
+  `facet_labels` also words each table's category column (the list's cells and facet menus read "Ship component,
+  size 3", not VehicleComponentS3); `cat_words` capitalizes a value no list words ("power suit" is in ships' words).
+  Tests: `test_guide_display_core.py` 25, `test_guide_display_items.py` 18 (`MagazineRounds` 5),
+  `test_guide_display.py` 22 (`T921Words` 2).
 - **`scguide/changes_app.py`: the Changes files** (stage C3 part B, T889, 2026-12-15; R-C9). The compile calls
   `files(data_dir, channel, index) -> ({file: bytes}, manifest entry or None)`: the newest diff that ends in the
   channel (live: `diff.latest_live`; ptu: the newest live-to-ptu folder) made into `changes.js` (from, to,
@@ -1037,27 +833,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   for byte, and exits 1 with a `WRITE` line. `user.check` changes nothing. A time is only
   `2027-01-10T10:20:00-08:00` (an offset, no `Z`, no fraction). Texts: `**bold**`, `{kind: detail}`,
   `[[kind:id|words]]`, backslash escapes, typed blocks; no HTML; the dashboard-bound fields are plain text.
-  `ids` is a mapping `kind:id` -> name (C1's ids index, matched exactly). `dashplan` ports `gameplan.py`'s plan
-  writer; R-D1 is `DashPlanEqualsGameplan` in `test_guide_user.py`, which imports `gameplan.py` and goes at the
-  cutover. An entry may carry `time_note` (plain, at most 60 characters) and a standing an `org` link; two
+  `ids` is a mapping `kind:id` -> name (C1's ids index, matched exactly). `dashplan` is the plan writer (a port
+  of the retired page tool's, proven equal value for value before the cutover: R-D1). Its behavior is pinned
+  by `DashPlanGolden` in `test_guide_user.py` against `scguide_fixture/user_plan.json` (and the cuts list,
+  `user_plan_cuts.json`). An entry may carry `time_note` (plain, at most 60 characters) and a standing an `org` link; two
   standings may share a ladder with different orgs (T878). A rejected entry's `giver` links to a giver or an org, and a
   blueprint's `from` to a contract, giver, event or org (T881). Tests: `python -m unittest discover -s tools -p
   "test_guide_user.py"` (59, about 3 s) on the invented `scguide_fixture/user/`, `user_ids.json`,
-  `user_schema1/`; the fixture generator is in the T857 notes.
-- **`scguide/migrate.py`: moving the game plan into the store** (stage J2, T875; plan section 5.1). `python -m
-  scguide.migrate --state S --page P --out EMPTY [--ref] [--game] [--blueprints] [--moves] [--img-root]`, run from
-  `tools/` (`guide.py user migrate` once wired), moves the schema-1 `gameplan/data/state.json` and the page's
-  journal into a schema-2 store in an empty folder (it refuses one that has files), with `migrate-report.json`
-  beside it. A name is linked only when exactly one record matches; R-M3 stops the run when a value is neither
-  carried nor reported; R-M1 exits 1 on any journal entry whose words differ before and after. Run it only on
-  copies until the cutover. `--names FILE` (`{kind: {name as written: kind:id}}`, every address checked: one
-  that is missing or of the wrong kind stops the run, exit 2) is used before the exactly-one-match rule;
-  `--game` reads K8 `reputation` and K9 `mission_extras`; a standing gets its `org` (exactly one org of that
-  name) and its ladder through the org's reputation context (the one ladder with a rank of the target's name);
-  a blueprint's `from` also resolves "<giver>, <title>" (one giver, one contract of that title and giver), else, and for a rejected name no giver has, the one org of that
-  name, the map's org section read first (T881);
-  `<time>` words go to an entry's `time_note` (T878). Tests: `python -B -m unittest discover -s tools -p
-  "test_guide_migrate.py"` (32) on the invented `scguide_fixture/migrate/`.
+  `user_plan.json` and `user_plan_cuts.json`; the fixture generator is in the T857 notes.
 - **`scguide/diff.py`, `patch.py`, `ref.py`, `relink.py`: patch day** (stage C2, T874; plan 4.7 to 4.9). `guide.py kb
   diff [--from live|prev|ptu] [--to live|ptu] [--only t] [--report]` matches records by guid, then by key: added,
   removed, renamed (by guid only, never by name), changed per field at any depth (`stats.damage.physical`,
@@ -1070,14 +853,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `report.md` under `guide/data/changes/<from>__<to>/`. `kb build` copies a live table of another build to
   `game/prev/` before writing it. `--channel ptu` writes only `game/ptu/` and `app/ptu/` and builds with no store
   (R-T1, R-T2). `guide.py patch [--from N] [--online]` runs root `CLAUDE.md` section 7's commands as child processes
-  in order, one line each, stops at the first failure with its output (step 1, `gamedata.py check`, only
+  in order (steps 4 and 5 are `tools/guide_catalog.py dashboard` and `blueprints`), one line each, stops at the first failure with its output (step 1, `gamedata.py check`, only
   reported), exits 3 while the game runs, and lists the files git reports changed. `ref fetch uex-items` saves
   UEX's `items_prices_all` (no token needed on 2026-12-15 [ref]; their API page allows use in any project; kept
   git-ignored) as `guide/data/ref/uex_items.<kind>.json` layers. `user relink` rewrites only the store links a
   live diff's rename map names, imports user.py and text.py, and refuses a diff that ends in ptu. Everything `guide.py`
   prints is UTF-8, errors replaced (`printable_stdout`, T909: a redirected stdout on Windows is cp1252). Tests:
   `python -B -m unittest discover -s tools -p "test_guide_patch.py"` (33, with fakes for every child command) on
-  `scguide_fixture/patch/`. `guide.py user migrate ...` hands its line to `scguide/migrate.py` (J2).
+  `scguide_fixture/patch/`.
 
 - **`scguide/display.py`: what the app shows of each record** (plan T854 stage C3 part A, T888, 2026-12-15; shapes in
   `.claude/scbot/notes/T885/briefs/DATA.md` section 6). `guide.py build` calls it from `compile.compile_game`: the
@@ -1091,6 +874,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   stage is done when it is empty. `compile.changes_module()` is part B's hook (`scguide/changes_app.py`; absent,
   `changes` is null). Tests: `python -m unittest discover -s tools -p "test_guide_display.py"` (18) on the compile
   fixture; `test_guide_compile.py`'s small chunk limit is 2,400 since C3 (pages make details larger).
+- **Retired at the cutover (2026-12-15), plan T854 stage X1.** SC Guide replaced the SC Game Plan page
+  (the user's go, Dec 15). Removed: `gameplan.py`, `test_gameplan.py`, `gameplan_fixture/` (the page's
+  writer: its plan writer lives on as `scguide/dashplan.py`, its catalog fold in `scguide/kb/armor.py`);
+  `gameplan_window.py`, `test_gameplan_window.py` (now `guide_window.py`); `scguide/migrate.py`, its
+  test and fixture (the one-time move of the page's state and journal into the store, done and proven
+  that day). Renamed: `gameplan_catalog.py`, its test and fixture, to `guide_catalog`. Git keeps them:
+  `git log --diff-filter=D --oneline -- tools/gameplan.py` names the commit that removed them. The page
+  itself and its folder are in `guide/data/archive/` (git-ignored), and nothing reads them. Where another
+  entry here says "the retired page tool" it means `gameplan.py`, "the retired window tool"
+  `gameplan_window.py`.
 
 ## Where the detail lives
 

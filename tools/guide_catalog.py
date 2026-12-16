@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""gameplan_catalog.py - every crafting blueprint in the installed game, as one data table.
+"""guide_catalog.py - every crafting blueprint in the installed game, as one data table (the catalog tool).
 
-Writes gameplan/data/ref/blueprints.json (git-ignored, like the rest of gameplan/) for the game plan
-page: one entry per CraftingBlueprintRecord in the game's record database, with the item it makes,
+Its `build` command writes the whole catalog to the file its --out names, a research command since the
+cutover of 2026-12-15 (no file by default, and no reader of one; SC Guide's own blueprint table is
+`python tools/guide.py kb build --only blueprints`, which runs the same Builder with no SCMDB extract):
+one entry per CraftingBlueprintRecord in the game's record database, with the item it makes,
 each slot of its recipe (what it takes, how much, and what the input's quality changes), the pools
 that hold it and everything in the data that hands those pools out (contracts, event tiers), plus an
 index per resource (what each ore is for) and one per display name (what a "Received Blueprint:
@@ -11,38 +13,37 @@ index per resource (what each ore is for) and one per display name (what a "Rece
 Its `dashboard` command writes dashboard/reference/crafting.json (tracked) for the side-screen dashboard:
 per ore, how many of the game's player blueprints take it, of which kinds, the stats its quality moves and
 the items that take the most of it, a slim extract of the same catalog built in memory. It never reads the
-SCMDB extract, so the tracked table is game data alone and the same on a clone with no gameplan/ folder.
+SCMDB extract, so the tracked table is game data alone and the same on a clone that holds no extract.
 The table's fields are described in its own _meta.lookup (CRAFTING_LOOKUP below).
 
 Its `blueprints` command writes dashboard/reference/blueprints.json (tracked) for the dashboard's Crafting
 view and blueprint table: one row per player blueprint, with what it makes,
 the first tier's time and needs, the stats the needs' quality moves and the pools that hold it. Built the
-same way, from the game alone (never the SCMDB extract, nothing under gameplan/). Not to be confused with
-gameplan/data/ref/blueprints.json, the whole catalog `build` writes for the game plan page. Its fields are
-in its own _meta.lookup (BLUEPRINTS_LOOKUP below).
+same way, from the game alone (never the SCMDB extract, no git-ignored file). Not to be confused with
+the whole catalog `build` writes. Its fields are in its own _meta.lookup (BLUEPRINTS_LOOKUP below).
 
 Read-only sources: Data\\Game2.dcb and the English global.ini inside Data.p4k (through the DataCore
 reader of dashboard/reference/build_reference.py), dashboard/reference/ores.json (only to name ores
-the way the dashboard does), and optionally gameplan/data/ref/scmdb.json, an extract this script's
+the way the dashboard does), and optionally guide/data/ref/scmdb.json, an extract this script's
 `scmdb` command makes from an SCMDB snapshot on disk. Nothing goes online.
 
 Usage (from the project root):
-    python tools/gameplan_catalog.py build            write gameplan/data/ref/blueprints.json
-    python tools/gameplan_catalog.py build --check    build in memory; exit 0 when the file is current,
+    python tools/guide_catalog.py build --out FILE    write the whole catalog to FILE (--out is required)
+    python tools/guide_catalog.py build --out FILE --check   build in memory; exit 0 when FILE is current,
                                                        1 when it would change (writes nothing)
-    python tools/gameplan_catalog.py scmdb --from DIR compare the game's data with an SCMDB snapshot
+    python tools/guide_catalog.py scmdb --from DIR    compare the game's data with an SCMDB snapshot
                                                        (merged-*.json and crafting_blueprints-*.json
                                                        saved in DIR), write the extract that `build`
                                                        reads, and print the differences
-    python tools/gameplan_catalog.py dashboard        write dashboard/reference/crafting.json
-    python tools/gameplan_catalog.py dashboard --check   build in memory; exit 0 when the table is current,
+    python tools/guide_catalog.py dashboard        write dashboard/reference/crafting.json
+    python tools/guide_catalog.py dashboard --check   build in memory; exit 0 when the table is current,
                                                        1 when it would change (writes nothing)
-    python tools/gameplan_catalog.py blueprints       write dashboard/reference/blueprints.json
-    python tools/gameplan_catalog.py blueprints --check  the same check for that table
+    python tools/guide_catalog.py blueprints       write dashboard/reference/blueprints.json
+    python tools/guide_catalog.py blueprints --check  the same check for that table
 Options: --p4k PATH (Data.p4k elsewhere), --out FILE, --ores FILE, --scmdb FILE (an extract; not for
 `dashboard` or `blueprints`), --fixture FILE (an invented record set instead of the game; the tests use it).
 After a game patch: python dashboard/reference/build_reference.py first (ores are named from its ores.json),
-then `build`, `dashboard` and `blueprints`.
+then `dashboard` and `blueprints` (and `build --out FILE` when the whole catalog is wanted).
 
 A run that changes nothing keeps the old `generated` date, so two runs on one build give identical
 bytes. Every file is written through a temporary file beside it and a rename; a run sweeps only the
@@ -65,9 +66,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent                  # ...\mappings\tools
 ROOT = HERE.parent                                      # ...\mappings
-REF_DIR = ROOT / 'gameplan' / 'data' / 'ref'
-OUT_FILE = REF_DIR / 'blueprints.json'
-SCMDB_FILE = REF_DIR / 'scmdb.json'
+SCMDB_FILE = ROOT / 'guide' / 'data' / 'ref' / 'scmdb.json'    # git-ignored; the one private path left
 ORES_FILE = ROOT / 'dashboard' / 'reference' / 'ores.json'
 TODAY = datetime.date.today().isoformat()
 
@@ -101,7 +100,7 @@ SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records and '
             'Data\\Localization\\english\\global.ini in Data.p4k.',
     'ref': 'A community source, named and dated on the entry (SCMDB, scmdb.net, through the extract in '
-           'gameplan/data/ref/scmdb.json).',
+           'guide/data/ref/scmdb.json).',
 }
 NOTES = [
     'Amounts are as the game stores them (32-bit floats, rounded to 6 decimals by the reader). Only '
@@ -937,7 +936,7 @@ class Builder:
         }
         meta = {'build': self.src.build.get('version'), 'change': self.src.build.get('change'),
                 'generated': TODAY, 'generator': GENERATOR_HASH, 'inputs': None,
-                'generated_by': 'tools/gameplan_catalog.py build (do not edit by hand)',
+                'generated_by': 'tools/guide_catalog.py build (do not edit by hand)',
                 'sources': dict(SOURCES), 'counts': counts, 'classes': dict(CLASSES), 'units': dict(UNITS),
                 'notes': list(NOTES),
                 'enums': {k: list(v) for k, v in sorted(self.src.enums.items())},
@@ -1366,7 +1365,7 @@ def crafting_table(catalog, ores):
                               for u in top]}
     meta = {'build': catalog['_meta']['build'], 'change': catalog['_meta']['change'], 'generated': TODAY,
             'generator': GENERATOR_HASH, 'inputs': ore_names_hash(ores),
-            'generated_by': 'tools/gameplan_catalog.py dashboard (do not edit by hand)',
+            'generated_by': 'tools/guide_catalog.py dashboard (do not edit by hand)',
             'lookup': CRAFTING_LOOKUP,
             'counts': {'ores': len(table), 'uses': n_uses},
             'unmapped_kinds': sorted(unmapped), 'not_ores': sorted(not_ores)}
@@ -1416,7 +1415,7 @@ def cmd_dashboard(args):
 # =========================================================================== the dashboard's blueprint table
 # `blueprints` writes dashboard/reference/blueprints.json (tracked): one row per player blueprint, for the
 # dashboard's Crafting view and its blueprint table (stage AC1; rulings U119, U120).
-# Built as `dashboard` builds, with Builder(src, ores, {}): no SCMDB extract, nothing of gameplan/.
+# Built as `dashboard` builds, with Builder(src, ores, {}): no SCMDB extract, no git-ignored file.
 BLUEPRINTS_FILE = ROOT / 'dashboard' / 'reference' / 'blueprints.json'
 BLUEPRINTS_LOOKUP = (
     "One row per blueprint of class player in the game's records, sorted by key (lower case first, then exact). "
@@ -1501,7 +1500,7 @@ def blueprints_table(catalog, ores):
               'named_by_record': sum(1 for r in rows if r['name_src'] == 'record')}
     meta = {'build': catalog['_meta']['build'], 'change': catalog['_meta']['change'], 'generated': TODAY,
             'generator': GENERATOR_HASH, 'inputs': ore_names_hash(ores),
-            'generated_by': 'tools/gameplan_catalog.py blueprints (do not edit by hand)',
+            'generated_by': 'tools/guide_catalog.py blueprints (do not edit by hand)',
             'lookup': BLUEPRINTS_LOOKUP, 'counts': counts, 'unmapped_kinds': sorted(unmapped)}
     return {'_meta': meta, 'rows': rows}
 
@@ -1714,7 +1713,7 @@ def parse_args(argv=None):
         p.add_argument('--fixture', help='an invented record set instead of the game (for the tests)')
         p.add_argument('--check', action='store_true', help='write nothing')
         if name == 'build':
-            p.add_argument('--out', default=str(OUT_FILE))
+            p.add_argument('--out', required=True, help='the file to write (required: no default file)')
         else:
             p.add_argument('--from', required=True, help='folder holding merged-*.json and crafting_blueprints-*.json')
             p.add_argument('--fetched', help='the date the snapshot was fetched (default: its file date)')

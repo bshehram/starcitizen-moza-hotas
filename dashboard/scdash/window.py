@@ -33,7 +33,7 @@ can never disagree about whether a window is open:
 3. The seed (T647, the user's yes to plan T627's question U1): just before a launch, a profile
    folder not in use is given the answer that keeps Chromium from trying a Windows sign-in with an
    empty password (`seed_for_launch`: tools/headless.py's `seed_profile`, read back with
-   `seed_ok`, as the test browsers and the game plan's window get it). When it does not hold,
+   `seed_ok`, as the test browsers and SC Guide's window get it). When it does not hold,
    nothing is started ("refused", with the reason). A profile in use is not seeded (its browser
    keeps `Local State` itself, and the launch is handed to it). Under the tests' fence
    (`FENCE_ENV`) the user's real default profile folder, however spelled, is refused before
@@ -758,7 +758,7 @@ def _plural(n, word="page"):
 # profile held only the answer Edge wrote when the folder was made, so a Windows password change, or
 # a new folder, would cost one such sign-in at the next start (plan T627 §3.4). The user's yes to
 # plan T627's question U1 (Dec 11, about 2:06 PM): seed it before every launch from a profile not
-# in use, with the same helper as the test browsers and the game plan's window (T632, T644).
+# in use, with the same helper as the test browsers and SC Guide's window (T632, T644).
 HEADLESS = config.REPO_ROOT / "tools" / "headless.py"
 _HEADLESS_LOCK = threading.Lock()
 SEED_REFUSED = ("Nothing was started: the window's browser profile %s could not be prepared for the browser's "
@@ -777,7 +777,7 @@ def _same_module_file(a, b):
 
 def headless_module():
     """This repo's tools/headless.py as a module: the `headless` already imported when it is that file
-    (tools/gameplan_window.py imports it, and so do the tests' browser gate and tools), else loaded
+    (tools/guide_window.py imports it, and so do the tests' browser gate and tools), else loaded
     from that file under that name, so that every importer in a process shares one module. The
     dashboard's package does not put tools/ on the import path for it. Raises ImportError when
     another file is loaded as `headless`, and whatever loading the file raises."""
@@ -817,7 +817,7 @@ def _seed_words(e):
 
 def seed_for_launch(profile):
     """Seed the profile folder `profile` (made when missing) against the Windows sign-in check and
-    read the seed back, as tools/gameplan_window.py does before its launch: `headless.seed_profile`
+    read the seed back, as tools/guide_window.py does before its launch: `headless.seed_profile`
     sets two keys in `Local State`, `password_manager.os_password_blank` false and
     `password_manager.os_password_last_changed` a date in 2100, keeping every other key, and makes
     an empty `First Run` when there is none; `headless.seed_ok` reads the two keys back. Nothing

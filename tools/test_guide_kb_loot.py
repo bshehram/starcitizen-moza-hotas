@@ -277,7 +277,7 @@ class Writer(Base):
 
 
 def _source(fix):
-    import gameplan_catalog as gc
+    import guide_catalog as gc
     tmp = Path(tempfile.mkdtemp(prefix='guide_loot_src_'))
     p = tmp / 'f.json'
     p.write_text(json.dumps(fix), encoding='utf-8')

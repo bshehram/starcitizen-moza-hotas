@@ -13,9 +13,9 @@ the Salvage view, to find its spot), salvage for the two views' scan readings li
 missing or unreadable file gives an empty table and the answers say so ("no table"); nothing
 here raises.
 
-crafting.json (what an ore crafts; tools/gameplan_catalog.py dashboard) is read at the first `crafts()`.
+crafting.json (what an ore crafts; tools/guide_catalog.py dashboard) is read at the first `crafts()`.
 
-blueprints.json (one row per player blueprint; tools/gameplan_catalog.py blueprints, stage AC1) is read at
+blueprints.json (one row per player blueprint; tools/guide_catalog.py blueprints, stage AC1) is read at
 the first blueprint lookup (`has_blueprints`, `blueprint`, `blueprint_keys`, `families_awarding`), every row
 checked by `_blueprints_hook`; the pools index `families_awarding` reads is made at its first call.
 
@@ -263,7 +263,7 @@ def _craft_count(x):
 
 
 def _crafting_hook(d):
-    # crafting.json, written by tools/gameplan_catalog.py dashboard: keep each ore's count, kinds,
+    # crafting.json, written by tools/guide_catalog.py dashboard: keep each ore's count, kinds,
     # stats and items; drop the slot names (no view shows them). _meta passes through (small).
     # A row of the wrong shape becomes ("X",). Then (plan T277 §4.10, round 4): a count out of range
     # or a malformed kinds row makes the ore ("X",), which reads as absent (null); a malformed top row
@@ -340,7 +340,7 @@ def _bp_texts(v, most):
 
 
 def _blueprints_hook(d):
-    # blueprints.json, written by tools/gameplan_catalog.py blueprints: `_meta` cut to build and change;
+    # blueprints.json, written by tools/guide_catalog.py blueprints: `_meta` cut to build and change;
     # a need to ("N", resource, ore, amount, unit, min_quality, slot, alt), each field of a wrong type
     # None (`alt` a bool or None); a row to ("B", key, name, name_src, kind, slot, size, time_s, needs,
     # stats, pools), a field of a wrong type None or (), at most BP_NEEDS needs, BP_STATS stats and
@@ -1708,7 +1708,7 @@ class RefData:
 
     def crafts(self, ore, card=False):
         """What an ore crafts, worded for the page (plan T277 §4.10), from crafting.json (game data,
-        written by tools/gameplan_catalog.py dashboard). For the catalog's rows {"count", "kinds",
+        written by tools/guide_catalog.py dashboard). For the catalog's rows {"count", "kinds",
         "value"}; for a Mining card (card=True) {"count", "kinds", "stats", "top"}. `kinds` names the
         first three kinds with their counts, cut at 80 characters; `stats` is "Quality moves ..." (null
         when the ore's quality moves no stat in any of them); `top` names the item that takes the most

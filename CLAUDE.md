@@ -14,8 +14,9 @@ This document explains, in detail, **what every bound control does**, **how the 
 - **Cockpit preset:** [`cockpit/`](cockpit/CLAUDE.md) - the AB6 base's "Star Citizen" force-feedback preset from MOZA Cockpit, byte for byte as Cockpit saved it (since 2026-12-13), with [`tools/cockpit_preset.py`](tools/cockpit_preset.py): `check` compares it with Cockpit's preset, Cockpit's device file and (`--base`) the base itself and writes nothing, `pull` brings Cockpit's preset into the repo, and `install` puts the repo's back (a trial, not yet run). See [§1.1](#11-device-side-settings-moza-cockpit).
 - **Force feedback:** [`ffb/`](ffb/CLAUDE.md) - `scffb`, a Python service of its own (since 2026-12-13) that reads the game's telemetry stream and the rig, and adds short-lived effects to the AB6 through MOZA's Flight SDK (`ffb/sdk/MOZA_SDK.dll` 1.0.0.6, committed and pinned by checksum): 33 effects at 30 % of the base's full torque under a 40 % ceiling since the evening of 2026-12-14 (the user's "soft" and "hard" ceilings; 46.67 % under 50 % that afternoon, after their first full flight, which felt great but shook the desk), the base's own Spring still the centering and never written (the user wants its strong pull to center kept); they play from a pilot or crew seat. On and off is the dashboard's settings, or `python ffb/scffb.py set enabled ...`; no rig control mutes it. The logon task `scffb` starts it at sign-in. Benched hands off on the base, flown once in an early form, flown at today's sizes on the evening of 2026-12-14 (7:36 to 8:09 PM, 914 plays; the user: it feels "right now" [told]), its force check (the bench's `scale` step) passed at 40 % at 6:32 PM on 2026-12-14 (`reference/ISSUES.md` item 37); the bench's units and results are [`ffb/BENCH.md`](ffb/BENCH.md), and the base's settings it needs are in [§1.1](#11-device-side-settings-moza-cockpit).
 - **All tooling is Python 3** and runs on Windows, macOS or Linux; one-time setup is `python -m pip install -r tools/requirements.txt`. The tools were PowerShell until 2026-11-23. Only the game-data tools (`gamedata.py`, `validate_actionmaps.py`) need the game installed (§10); the cards and the XML can be worked on from any machine.
-- **Session brief:** [`SCBOT.md`](SCBOT.md) - the user's standing brief for starting a new Claude session here (they type `@SCBOT.md`). It covers how to ramp up, their working preferences, what needs approval, and the recurring asks, including the gameplay work (logs, screenshots, mining and crafting plans, the game plan page) that this document doesn't cover. It holds standing preferences and routines only; current state lives in memory and on the game plan page, `gameplan/index.html` (git-ignored, edited in place, and opened in an Edge window of its own with its own taskbar button by `python tools/gameplan_window.py open`, which the Desktop shortcut `SC Game Plan.lnk` runs; a claude.ai artifact until 2026-11-28).
+- **Session brief:** [`SCBOT.md`](SCBOT.md) - the user's standing brief for starting a new Claude session here (they type `@SCBOT.md`). It covers how to ramp up, their working preferences, what needs approval, and the recurring asks, including the gameplay work (logs, screenshots, mining and crafting plans, SC Guide) that this document doesn't cover. It holds standing preferences and routines only; current state lives in memory and in SC Guide's store (`guide/data/user/`, git-ignored), which `python tools/guide.py build` compiles for the app in `guide/app/`; `python tools/guide_window.py open`, which the Desktop shortcut `SC Guide.lnk` runs, opens it in an Edge window of its own (the retired plan page until 2026-12-15; a claude.ai artifact until 2026-11-28). Its icon is the old page's compass, and a second Desktop shortcut, `SC Guide (side screen).lnk`, opens it on the side monitor (`open --side`).
 - **Dashboard:** [`dashboard/`](dashboard/CLAUDE.md) - the side-screen dashboard: a local service that follows `Game.log` (and the game's telemetry stream, when on) and a page for the side monitor, with the rig reference and a Claude terminal. Where the build stands, and what is still open, is at the top of [`dashboard/CLAUDE.md`](dashboard/CLAUDE.md); what was decided and why is in [`dashboard/DECISIONS.md`](dashboard/DECISIONS.md); the setup for a fresh Windows install is in [`dashboard/README.md`](dashboard/README.md).
+- **SC Guide:** `guide/` - the knowledge base of the whole game built from the installed build's files, with the user's own record (journal, plans, holdings), as an app of sections: the app's frame in `guide/app/` (tracked), every piece of data in `guide/data/` (git-ignored). One command line, `tools/guide.py` (`build` after a session, `patch` after a game patch); the working notes are in [`tools/CLAUDE.md`](tools/CLAUDE.md).
 - **Crew prompts:** [`prompts/`](prompts/CLAUDE.md) - the four role prompts a session's sub-agents run on ([`SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md) on Fable 5.2, and [`SCBOT-DESIGNER.md`](prompts/SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md) and [`SCBOT-REVIEWER.md`](prompts/SCBOT-REVIEWER.md) on Opus 5.5, all at xhigh since 2026-12-04, with another model for a role only when the user asks for it for a task; and [`SCBOT-DASHBOARD.md`](prompts/SCBOT-DASHBOARD.md), the brief the dashboard's terminal session starts with), the sources of their sub-agent definitions and of the Claude Code settings behind the context limits, and the user's own guide to the setup. [`tools/scbot.py`](tools/scbot.py) is the guard the hooks run, the work queue and the installer; nothing is live until it is installed.
 
 > Every action name, actionmap and in-game label below was re-checked against the game's own `defaultProfile.xml` / `global.ini` for build `4.10.201.48085` (2026-11-20); the "what it does" text is from earlier starbinder-era descriptions plus community references. Where the inline comments in `MOZA.xml` are imprecise or wrong, this file says so in a **⚠ Note**.
@@ -34,6 +35,8 @@ mappings/
 ├─ .gitignore
 ├─ dashboard/                ← side-screen dashboard: every feature built (where the build stands is at the top of CLAUDE.md; setup in README.md)
 │   └─ CLAUDE.md (starts with where the build stands) · README.md · DECISIONS.md · STATE.md · RIG.md · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`, `record`, `last`) · scdash/ · web/ · reference/ · screenshots/ (the READMEs' images and `capture.py`) · tests/
+├─ guide/                    ← SC Guide: the game's knowledge base and the user's own record, as an app
+│   └─ app/ the frame (tracked) · data/ game tables, the user's store, compiled app data (git-ignored)
 ├─ prompts/                  ← the crew's role prompts, and the sources of what `tools/scbot.py install` puts under .claude/
 │   └─ SCBOT-ARCHITECT.md · SCBOT-DESIGNER.md · SCBOT-WORKER.md · SCBOT-REVIEWER.md · SCBOT-DASHBOARD.md · SCBOT-README.md · agents/ · settings/ · README.md · CLAUDE.md
 ├─ cockpit/                  ← MOZA Cockpit's side of the rig: the AB6's "Star Citizen" preset, tracked byte for byte
@@ -47,7 +50,7 @@ mappings/
 ├─ reference/                ← bulk reference material
 │   └─ SC_KEYBINDS_DATABASE_v4.10.md · MOZA_BINDINGS.html · ISSUES.md (the dated issue log) · PERFORMANCE.md (frame-rate tools) · README.md · CLAUDE.md
 └─ tools/                    ← regeneration + validation scripts (run from the project root)
-    └─ gamedata.py · validate_actionmaps.py · test_validate_actionmaps.py · cockpit_preset.py · test_cockpit_preset.py · cockpit_preset_fixture/ · regen_cards.py · headless.py · test_headless.py · test_headless_scan.py · scbot.py · test_scbot.py · gameplan.py · test_gameplan.py · gameplan_fixture/ · gameplan_catalog.py · test_gameplan_catalog.py · gameplan_catalog_fixture/ · gameplan_window.py · test_gameplan_window.py · requirements.txt · README.md · CLAUDE.md
+    └─ gamedata.py · validate_actionmaps.py · test_validate_actionmaps.py · cockpit_preset.py · test_cockpit_preset.py · cockpit_preset_fixture/ · regen_cards.py · headless.py · test_headless.py · test_headless_scan.py · scbot.py · test_scbot.py · guide.py · scguide/ · scguide_fixture/ · guide_catalog.py · test_guide_catalog.py · guide_catalog_fixture/ · guide_window.py · test_guide_window.py · test_guide_*.py · requirements.txt · README.md · CLAUDE.md
 ```
 
 > **Docs convention.** Every folder has a `README.md` (human-facing) and a `CLAUDE.md` (working
@@ -740,6 +743,8 @@ internet.
 
 ### Easy way (two commands)
 
+`python tools/guide.py patch` runs both, and everything below, in order; the two commands are its first steps.
+
 From the project root:
 
 ```sh
@@ -764,19 +769,19 @@ Requires Python 3 and a zstd decoder - built into Python 3.14+, otherwise `pytho
 
 **The dashboard's game tables follow the same patch**, with the game closed:
 `python dashboard/reference/build_reference.py` first (its `--check` says whether a table is stale),
-then `python tools/gameplan_catalog.py dashboard`, which writes the dashboard's crafting table
+then `python tools/guide_catalog.py dashboard`, which writes the dashboard's crafting table
 (`dashboard/reference/crafting.json`) from the new build and names each ore as the new `ores.json`
-does, and `python tools/gameplan_catalog.py blueprints`, which writes its blueprint table
+does, and `python tools/guide_catalog.py blueprints`, which writes its blueprint table
 (`dashboard/reference/blueprints.json`, one row per player blueprint; about 20 s). Each has `--check`.
-An edit to `tools/gameplan_catalog.py` moves both tables' `_meta.generator` (the tool's own hash), so
+An edit to `tools/guide_catalog.py` moves both tables' `_meta.generator` (the tool's own hash), so
 after one, run both commands and commit both tables. Then, online,
 `python dashboard/reference/build_reference.py --fetch-pay` fetches SCMDB's pay estimates for the new
 build into `dashboard/data/reference/pay.json`, which git ignores (nothing of SCMDB's goes into the
 repo). It needs `build_reference.py`'s `contracts.json` and `briefs.json` rebuilt first, reads no
 archive, and writes nothing while SCMDB
 has no dataset for the new build: run it again later. Until then no pay estimate shows, since one
-for another build is never used. `python tools/gameplan.py refresh` runs none of
-them ([`dashboard/CLAUDE.md`](dashboard/CLAUDE.md), "Reference data: what a reader must know").
+for another build is never used. `python tools/guide.py patch` runs all of the offline steps in this
+order, and `patch --online` the fetches ([`tools/CLAUDE.md`](tools/CLAUDE.md), `tools/scguide/patch.py`).
 
 ### How it works (for future Claude)
 

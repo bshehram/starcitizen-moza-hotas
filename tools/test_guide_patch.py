@@ -425,7 +425,7 @@ class Patch(unittest.TestCase):
     def test_the_steps_are_section_7s_in_order(self):
         self.assertEqual([a for a, _s in gpatch.steps()], [
             ['tools/gamedata.py', 'check'], ['tools/gamedata.py', 'catalog'], ['dashboard/reference/build_reference.py'],
-            ['tools/gameplan_catalog.py', 'dashboard'], ['tools/gameplan_catalog.py', 'blueprints'],
+            ['tools/guide_catalog.py', 'dashboard'], ['tools/guide_catalog.py', 'blueprints'],
             ['dashboard/reference/site_places.py', '--check'], ['tools/guide.py', 'kb', 'build'],
             ['tools/guide.py', 'kb', 'diff'], ['tools/guide.py', 'build'], ['tools/guide.py', 'check']])
         code, out, calls = self.go(['--online'])
@@ -491,25 +491,6 @@ class Ref(unittest.TestCase):
             code, out = run(['ref', 'fetch', 'uex-items', '--data', td], get=lambda url: {'status': 'requests_limit_reached'})
             self.assertEqual(code, 2)
             self.assertFalse((Path(td) / 'ref').exists())
-
-
-
-class UserMigrateDispatch(unittest.TestCase):
-    """`guide.py user migrate` runs scguide.migrate.main with the rest of the line (stage J2's wiring)."""
-
-    def test_user_migrate_runs_the_migration(self):
-        import guide
-        fx = Path(__file__).resolve().parent / 'scguide_fixture' / 'migrate'
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / 'out'
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                rc = guide.main(['user', 'migrate', '--state', str(fx / 'state.json'), '--page', str(fx / 'page' / 'index.html'),
-                                 '--out', str(out), '--ref', str(fx / 'ref'), '--game', str(fx / 'game'),
-                                 '--blueprints', str(fx / 'blueprints.json'), '--moves', str(fx / 'moves.json')])
-            self.assertEqual(rc, 0, buf.getvalue())
-            self.assertTrue((out / 'user' / 'state.json').is_file())
-            self.assertTrue((out / 'migrate-report.json').is_file())
 
 
 if __name__ == '__main__':

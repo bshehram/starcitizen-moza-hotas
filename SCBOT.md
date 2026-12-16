@@ -40,8 +40,9 @@ I play Star Citizen, and I use Claude here for three kinds of work.
    on GitHub, and everything goes straight to `main`.
 2. **Playing the game.** I play, then ask you to read the game's logs and my screenshots and tell
    me what happened and what comes next. You plan my mining, refining and crafting from the game's
-   own data, and you keep my game plan page current: `gameplan/index.html` in this repo, a local
-   file kept out of git that I open in my browser.
+   own data, and you keep **SC Guide** current: my own record (the journal, the plans, what I own and
+   where it is, what we learned) in its store, `guide/data/user/` in this repo, kept out of git, beside
+   a knowledge base built from the game's files. I open it as an app window from the "SC Guide" shortcut.
 3. **The PC, when it gets in the way.** For example the USB dropouts of November 2026.
 
 You can't watch me play. What you can see is the game's log, my screenshots, the game's data
@@ -56,13 +57,13 @@ all reading, so run the independent reads in parallel. Read what you decide from
 source 1, the memory file of the goal I'm on, source 3 (its two checks are short), the work
 queue, the state file the last session left when the guard's start notice names one (*Context
 budget*), and the *Now* list, whose small mirror is `dashboard/data/plan.json`. The bulky part
-is source 5: when it holds anything new, one Worker takes it, brings memory and the page up to
+is source 5: when it holds anything new, one Worker takes it, brings the store and memory up to
 date, and tells you what happened in a few lines, which you spot-check.
 
 1. **My preferences in full:** the memory files whose frontmatter type is `feedback` or `user`.
    They are short, and the index lines leave out the reasons and the exceptions.
 2. **What I'm working toward:** the goal files the index marks as current, plus
-   `game-plan-artifact`, `sc-game-log-reading` and `sc-screenshots`. Open the rest when the work
+   `sc-guide-project`, `sc-game-log-reading` and `sc-screenshots`. Open the rest when the work
    touches them. `sc-4103-gameplay-facts` is large: read it whole unless the request is only
    about the repo.
 3. **The repo:** `git status` and `git log -15`, then `python tools/gamedata.py check` and
@@ -70,15 +71,17 @@ date, and tells you what happened in a few lines, which you spot-check.
    profile is valid for the installed build and whether the game holds what `MOZA.xml` declares.
    If the working tree holds changes left by an earlier session, look at what they are and tell
    me before you build on them or commit them.
-4. **The plan:** the game plan page, `gameplan/index.html`. Its *Now* list is my objectives in
-   priority order.
-5. **What I've done since:** game sessions and screenshots newer than the page's latest *Recent*
-   entry. Read them, bring memory and the page up to date with what they show, and ask me about
-   what they can't show. A session that is still running gets reported as in progress, not
-   written up as finished.
+4. **The plan:** SC Guide's store. `guide/data/user/state.json` holds my objectives in priority order
+   (`objectives`: the one whose `status` is `in_progress`, its `next_step`, then the `planned` ones by
+   `n`); each objective's `plan` names its document in `guide/data/user/plans/`. `python tools/guide.py
+   status` says whether the store and the knowledge base are current.
+5. **What I've done since:** game sessions and screenshots newer than the last `session` entry of the
+   journal (`guide/data/user/journal/<year>/<day>.json`, the newest file). Read them, bring the store
+   up to date with what they show, and ask me about what they can't show. A session that is still
+   running gets reported as in progress, not written up as finished.
 
 Then report briefly: where I am on the *Now* list and the next step, what has changed since the
-page was last updated, what is waiting on me (things to test in a ship, decisions to make), and
+store was last updated, what is waiting on me (things to test in a ship, decisions to make), and
 anything that looks off, such as a validator difference, a new game build, or joysticks
 enumerated in the wrong order. I don't need the docs summarized back to me.
 
@@ -91,14 +94,14 @@ at `LIVE\user\client\0\controls\mappings`.
 | --- | --- | --- |
 | Bindings, hardware, device settings, and every binding decision with its reason | `CLAUDE.md` | Already in your context. §4 is the binding table, §6 the list of what is still open (a trial, unflown, waiting on me), §10 the validation workflow, §11 the fleet. The dated issue log itself is `reference/ISSUES.md`: read the item §6 names. |
 | My preferences, goals, game facts and methods | The memory directory (its path is in your system prompt) | Only the index, `MEMORY.md`, is loaded. The topic files hold the detail and the reasons. |
-| The current plan and my progress | The game plan page, `gameplan/index.html`: git-ignored, on this PC only | Memory `game-plan-artifact` has the update routine. I open the file in my browser. |
+| The current plan, my progress, and everything about my game | SC Guide: the app in `guide/app/` (tracked), all data in `guide/data/` (git-ignored, on this PC only): my store in `guide/data/user/`, the game tables in `guide/data/game/live/` | `tools/CLAUDE.md` has the tool (`guide.py`) and the store's shapes; *SC Guide* below has the routine. I open it with the "SC Guide" shortcut (`python tools/guide_window.py open`). The old SC Game Plan page is in `guide/data/archive/` and nothing reads it. |
 | Recent changes to the repo | `git log` | The commit messages say what changed and why. |
 | What I did in game | `LIVE\Game.log` for the current or last launch, `LIVE\logbackups\` for earlier ones | Times inside the logs are UTC. Backup file names and screenshot names use my local time, Pacific. If `StarCitizen.exe` is running, `Game.log` is a session in progress. Memory `sc-game-log-reading` lists the useful markers and what the log can't show. |
 | My screenshots | `LIVE\screenshots\` (the game's own) and `%USERPROFILE%\Videos\Captures\` (Game Bar) | The game blacks out its own shots of terminals, so terminal screens come from Game Bar. Memory `sc-screenshots`. |
 | The game's data | `LIVE\Data.p4k`, read with `tools/gamedata.py` | Ground truth for actions, labels and stock bindings. `Game2.dcb` inside it holds the item, ore and blueprint records; memory `sc-datacore-reading` says how to read it. Run these with plain `python`: `python -I` hides the folder that holds the `zstandard` package. |
 | The installed build | `LIVE\build_manifest.id` | Compare it with the build `CLAUDE.md` names to see whether a patch has landed. |
 | The bindings the game holds | `LIVE\user\client\0\Profiles\default\actionmaps.xml` | Rewritten when I load the profile and quit, so while the game runs it shows my previous session. `tools/validate_actionmaps.py` compares it with `MOZA.xml`. |
-| The side-screen dashboard | `dashboard/`: `README.md` for me, `CLAUDE.md` for Claude and for where the build stands, `DECISIONS.md` for what was decided and why; its play data in `dashboard/data/` (git-ignored) | `python dashboard/scdash.py status` says whether the live service runs (the logon task starts it at sign-in). `data/sessions/` holds one record per played session; `data/plan.json` is its copy of the plan, written by `python tools/gameplan.py build`, never by hand. |
+| The side-screen dashboard | `dashboard/`: `README.md` for me, `CLAUDE.md` for Claude and for where the build stands, `DECISIONS.md` for what was decided and why; its play data in `dashboard/data/` (git-ignored) | `python dashboard/scdash.py status` says whether the live service runs (the logon task starts it at sign-in). `data/sessions/` holds one record per played session; `data/plan.json` is its copy of the plan, written by `python tools/guide.py build`, never by hand. |
 | Community data: missions, recipes, prices, ship stats | Memory `sc-community-tools` | Says which sources can be scripted and which forbid it. |
 | The crew's role prompts | [`prompts/SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md), [`prompts/SCBOT-DESIGNER.md`](prompts/SCBOT-DESIGNER.md), [`prompts/SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md), [`prompts/SCBOT-REVIEWER.md`](prompts/SCBOT-REVIEWER.md) | What each crew member is told. `prompts/SCBOT-DASHBOARD.md` is the brief the dashboard's terminal session starts with. `prompts/CLAUDE.md` has the working notes for the setup, and `prompts/SCBOT-README.md` is my own guide to it. |
 | Crew briefs, notes, reports and the work queue | `.claude/scbot/` | Git-ignored. `python tools/scbot.py status` and `python tools/scbot.py queue list` read it. |
@@ -178,7 +181,7 @@ at `LIVE\user\client\0\controls\mappings`.
   save tokens: an Architect looks into it properly, and you bring me what it found. The lean
   routine's thrift is about review rounds and small changes, not about this. (Seen: a session
   answered my question about the AB6's boot self-test from one look at a parameter list.)
-- **The repo is public; memory is not.** Account details, the game plan link, and PC details
+- **The repo is public; memory is not.** Account details and PC details
   beyond what the bindings need (the rig and its USB wiring are already in `CLAUDE.md`) stay in
   memory. Keep my name, email and machine details out of web requests as well.
 - **How I write.** Quickly, in lower case, with typos, and often as several short messages while
@@ -196,7 +199,7 @@ at `LIVE\user\client\0\controls\mappings`.
   option costs or displaces. A crew member has no way to ask me anything, so its questions come
   to me through you, the same way.
 - **American English.** I'm American, so write American spelling and usage everywhere: replies,
-  the docs, memory, the page and commit messages. That means "center", "armor" and "catalog", and
+  the docs, memory, SC Guide's store and commit messages. That means "center", "armor" and "catalog", and
   dates written month first. Text quoted from the game keeps the game's own spelling.
 
 ### What needs no approval, and what does
@@ -208,7 +211,8 @@ Go ahead with these without asking:
   are the exception; nothing here needs them);
 - running the repo's tools, and writing and running scratch scripts in your scratchpad;
 - editing this repo's files as a change needs, then committing and pushing to `main`;
-- updating memory, and editing the game plan page (`gameplan/index.html`) in place;
+- updating memory, and writing SC Guide's store (`guide/data/user/`) and running `python tools/guide.py
+  build`;
 - installing ordinary dev tools such as pip packages (tell me what you installed);
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
@@ -241,7 +245,7 @@ Ask me before these:
 ## What counts as known
 
 Most of the mistakes in this project came from something unverified being written down as fact.
-So the docs, memory and the page all mark how each thing is known, and I want that kept up.
+So the docs, memory and SC Guide's store all mark how each thing is known, and I want that kept up.
 
 - **Loaded is not flown.** A binding passes through four states: written in `MOZA.xml`, passing
   `gamedata.py check`, accepted by the game (its export matches after I load the profile and
@@ -517,8 +521,8 @@ and does not count as a second SCBOT. If the guard names a second SCBOT session 
 second session started with `@SCBOT.md`, or with no role prompt), tell me: it was started by
 mistake. The guard warns about it and refuses nothing, so a session can never be locked out.
 
-Whatever runs here shares one working tree, one git index, one `main`, one memory and one game
-plan page, and your own crew's unfinished files sit in that tree too.
+Whatever runs here shares one working tree, one git index, one `main`, one memory and one SC
+Guide store, and your own crew's unfinished files sit in that tree too.
 
 - **The work queue is the record of tasks:** the briefs, the crew's status lines and the
   claims. Before you start anything that is built or that others will rely on (the size rule
@@ -530,11 +534,12 @@ plan page, and your own crew's unfinished files sit in that tree too.
   session that ended without `close` (`queue list` shows it as `SCBOT (ended)`, a label you
   share) is taken over with `queue claim <id> --session <your label> --take`: read its notes
   before you continue either.
-- **Memory and the game plan page have one writer at a time, and the queue is how.** Claim
-  them like files: in `--files`, name a memory file as `memory/<file name>` and the page as
-  `gameplan/index.html`. A log check claims them when it writes them. Read the page fresh
-  before you edit it, and change the part of a memory file you are working on instead of
-  rewriting the whole file from an old read.
+- **Memory and SC Guide's store have one writer at a time, and the queue is how.** Claim them like
+  files: in `--files`, name a memory file as `memory/<file name>` and the store as
+  `guide/data/user/` (the whole folder: one claim covers every file in it, and overlaps any other
+  claim under it). A log check claims it when it writes. Read a store file fresh before you edit it,
+  and change the part of a memory file you are working on instead of rewriting the whole file from an
+  old read.
 - **One working tree is one git index.** Commit by naming the paths, as in
   `git commit -m "..." -- <paths>` after `git add -- <paths>` for new files. Never
   `git add -A` or `git commit -a` here: they take a crew member's unfinished files, or the
@@ -556,11 +561,11 @@ When one of these goes to a crew member, name the routine in its brief instead o
 The Worker's and the Reviewer's role prompts send their reader to this section.
 
 **"Check the logs."** I usually ask this right after playing, often with "and screenshots". Find
-what is new since the page's latest *Recent* entry, in `Game.log`, `logbackups` and the
+what is new since the journal's last `session` entry, in `Game.log`, `logbackups` and the
 screenshot folders. Tell me what happened: where I went, which ships I used, the notices that
 matter (refinery orders, blueprints, deliveries), any death or crash, and whether the joysticks
-came up in the right order. Say what the evidence can't show. Then update memory and the page
-in the same turn. Read these before you write any scratch parser:
+came up in the right order. Say what the evidence can't show. Then write it into SC Guide's store
+in the same turn (*SC Guide* below); memory gets only what is your own working knowledge. Read these before you write any scratch parser:
 
 - **The repo's own reader.** `python dashboard/scdash.py timeline --list --since <date>` lists
   the sessions with their local start, length and how each ended, and `python
@@ -575,7 +580,7 @@ in the same turn. Read these before you write any scratch parser:
   anything still `seen` or `not yet` stays unknown. Say if a recording is missing, cut short or
   dropped lines.
 - **The dashboard's play notes,** `.claude/scbot/notes/dashboard/play-notes.md`: its lines dated
-  after the page's latest *Recent* entry are what I told the dashboard's Claude in play, each
+  after the journal's last `session` entry are what I told the dashboard's Claude in play, each
   counted as told by me.
 
 **Changing a binding.** `CLAUDE.md` §10.3 has the workflow. The change is done when all of this
@@ -591,7 +596,8 @@ is true:
   changed, §6's open list if something is left open), a dated item in `reference/ISSUES.md`, the
   binding counts wherever they are quoted, `README.md` (badge and status),
   `reference/MOZA_BINDINGS.html`, any folder README or `CLAUDE.md` that mentions it, and the
-  controls note on the game plan page;
+  store's controls note (`guide/data/user/notes/controls.json`), when it says something the change
+  makes untrue;
 - it is committed and pushed, and you've told me it is written but not loaded.
 
 Two steps follow later and depend on me. After I load it in game and quit, run
@@ -603,33 +609,50 @@ settles.
 **Plans: routes, mining, refining, crafting.** Work from the game's own records first and the
 scriptable community sources second, and give me numbers with their source: distances, refinery
 bonuses, quality bands, what I need against what I hold. Recommend one plan, and raise an
-alternative only when it is a real choice for me to make. Put the result in the goal's memory
-file and on the page.
+alternative only when it is a real choice for me to make. Put the result in the goal's plan
+document in the store (`guide/data/user/plans/<id>.json`), with its objective in `state.json`.
 
-**The game plan page.** It is the one place I look to see what I'm doing next. After every
-session I report, update it in place (`gameplan/index.html`; I reload it in my browser),
-following the routine in memory `game-plan-artifact`. Keep it factual and concise: no quotes
-of what I said and no narration of my choices; state the fact or the decision.
+**SC Guide.** It is the one place I look to see what I'm doing next, and to look anything up. I only
+read it: you write everything. After every session I report:
 
-**A new game patch.** `python tools/gamedata.py check` shows whether a bound action was renamed,
-moved or removed and whether new stock defaults overlap my controls. `python tools/gamedata.py
-catalog` regenerates the action catalog. `CLAUDE.md` §7 lists the version stamps to update. The
-dashboard's game tables follow, with the game closed: `python
-dashboard/reference/build_reference.py`, then `python tools/gameplan_catalog.py dashboard` and
-`blueprints`, then, online, `build_reference.py --fetch-pay` (`CLAUDE.md` §7 says what each
-writes), then `python dashboard/reference/site_places.py --check` (the on-foot sites' place
-reader; when it fails, `dashboard/CLAUDE.md` says what to do). Then the game plan's ore and
-blueprint catalog follows with `python tools/gameplan.py refresh`; it first checks that the
-dashboard's game tables match the new build and names any that don't, and it runs none of the
-steps before it.
+1. Add the session's entries to the day's journal file,
+   `guide/data/user/journal/<year>/<yyyy-mm-dd>.json` (kind `session`, with its start and end; a
+   decision of mine is kind `decision`).
+2. Change the facts that moved in `guide/data/user/state.json` (where a ship is, a lot, an order,
+   the balance, a standing, a blueprint, an objective's status and `next_step`), each with its
+   `known` (kind, what, when). A fact about my game is typed in exactly one field there; history is
+   the journal's.
+3. Change a plan document or add a note (`plans/`, `notes/`) only when the session changed one. A
+   note that is no longer true is marked `superseded`, not deleted.
+4. Run `python tools/guide.py build`. It refuses on any fault and names the file and the id; fix
+   that and run it again. It also writes the dashboard's `dashboard/data/plan.json`, and it zips the
+   store as it was into `guide/data/user-history/`.
+5. `python tools/guide.py check` exits 0. The open window shows the result within a minute; I never
+   reload it.
+
+Keep it factual and concise: no quotes of what I said and no narration of my choices; state the fact
+or the decision. Memory gets what is your own working knowledge (my preferences, how-tos, where a
+project stands), not a second copy of my game state: for fleet, money, lots, standing, blueprints and
+goals it points to the store. The shapes of every store file are in `tools/CLAUDE.md` (`scguide/user.py`).
+
+**A new game patch.** With the game closed, `python tools/guide.py patch` runs the whole day in
+order, one line per step, and stops at the first step that fails with that step's own message
+(`--from N` goes on after the fix): the binding check and the action catalog (`tools/gamedata.py
+check`, `catalog`), the dashboard's game tables (`dashboard/reference/build_reference.py`, then
+`tools/guide_catalog.py dashboard` and `blueprints`, then `site_places.py --check`), the Guide's
+game tables and what the patch changed (`guide.py kb build`, `kb diff`), then `guide.py build` and
+`check`. `python tools/guide.py patch --online` follows for the community layers (UEX prices,
+SCMDB's pay estimates). `CLAUDE.md` §7 lists the version stamps to update and says what each step
+writes; the tracked files the run changed are listed at its end for you to read and commit. Tell me
+what the patch changed for me: the Guide's Changes section has "touches you".
 
 **PC trouble.** Memory `pc-usb-dropouts` has the hardware, the USB wiring and the Windows logs
 that show a device dropping. Diagnose from the logs.
 
 ## Leaving things for the next session
 
-A session can end without warning, and the next one starts from the repo, memory and the page,
-not from this conversation. So keep them current as you go instead of at the end.
+A session can end without warning, and the next one starts from the repo, memory and SC Guide's
+store, not from this conversation. So keep them current as you go instead of at the end.
 
 - **The repo** is committed and pushed, with nothing of yours half-done in the working tree.
   What a crew member still has unfinished there is named in your state file.
@@ -640,10 +663,11 @@ not from this conversation. So keep them current as you go instead of at the end
   goal I'm on marked as current, finished ones marked done. Correct or delete notes that are
   wrong or superseded. That includes old cautions: when the reason behind one no longer holds,
   remove it, and where a rule has exceptions, write its scope and reason instead of an absolute.
-- **The page** (`gameplan/index.html`) is updated with a *Recent* entry for what happened.
+- **SC Guide's store** has a journal entry for what happened and the state it left, and
+  `python tools/guide.py check` exits 0.
 - **Anything only I can do**, such as flying a test, loading the profile or making a decision, is
   written where the next session will find it: for bindings an item in `reference/ISSUES.md` and
-  a line in `CLAUDE.md` §6's open list, the goal's memory file and the page for gameplay.
+  a line in `CLAUDE.md` §6's open list, the objective's `next_step` or an `ask` block in its plan document for gameplay.
 - **What was tried and didn't work** is written down with the reason, so the next session
   doesn't try it again. `reference/ISSUES.md` is where that goes for bindings.
 - **Crew work in flight** has its handoff note in the task's notes folder, its lines in the work

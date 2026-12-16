@@ -2467,9 +2467,9 @@ off) and `prices_from(days)` ("UEX, newest Dec 3" over the days that are "YYYY-M
 ### The blueprint catalog (`GET /api/catalog/blueprints`)
 
 Stage AC1 (rulings U119 to U121). **The table** is `reference/blueprints.json`
-(tracked), written by `python tools/gameplan_catalog.py blueprints` from the game's records alone (never
-the SCMDB extract, nothing under `gameplan/`; `--check` answers 1 when it would change). Not the git-ignored
-`gameplan/data/ref/blueprints.json` (`build`, the game plan page's whole catalog). One row per blueprint of
+(tracked), written by `python tools/guide_catalog.py blueprints` from the game's records alone (never
+the SCMDB extract, nothing private; `--check` answers 1 when it would change). Not SC Guide's git-ignored
+`guide/data/game/live/blueprints.json` (`python tools/guide.py kb build`, the whole catalog). One row per blueprint of
 class player, sorted by key (lower case first), each `{"key", "name", "name_src", "kind", "slot", "size",
 "time_s", "needs", "stats", "pools"}`; a need is `{"resource", "ore", "amount", "unit", "min_quality",
 "slot", "alt"}`, `alt` true where the recipe lets the crafter choose (never worded as needed whole). Its

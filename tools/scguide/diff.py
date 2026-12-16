@@ -260,7 +260,7 @@ DIRECTIONS = [
     # the dashboard's tables (build_reference.py's own fields)
     ('dashboard/ships', 'ships', 'cargo_scu', +1, 'cargo capacity, SCU'),
     ('dashboard/briefs', 'contracts', 'pay', +1, "a contract's pay, aUEC"),
-    # blueprints (gameplan_catalog.Builder: a tier's craft_s, an option's amount)
+    # blueprints (guide_catalog.Builder: a tier's craft_s, an option's amount)
     ('blueprints', 'blueprints', 'tiers*craft_s', -1, 'craft time, s: shorter is better'),
     ('blueprints', 'blueprints', 'tiers*amount', -1, 'material needed: less is better'),
 ]

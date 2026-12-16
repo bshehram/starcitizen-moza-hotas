@@ -30,7 +30,7 @@ For `open` and `shortcut` (stage 4, `window.py`):
   ShellLink object, with its taskbar identity (plan T627: `app_id`).
 - `window_app_ids()`: the taskbar identity Windows holds for each visible window of some processes,
   read from the window's property store, never written. `taskbar_pins()`: the pinned shortcuts,
-  listed only. `show_window()`: the game plan's launcher's (tools/gameplan_window.py); nothing in
+  listed only. `show_window()`: SC Guide's launcher's (tools/guide_window.py); nothing in
   scdash calls it.
 
 One kind of handle is opened to another program's process, never to the game's (plan T452, DECISIONS
@@ -1119,7 +1119,7 @@ def read_shortcut(path):
 # on its shortcut (`write_shortcut(app_id=)`). The window's store is read, never written: no
 # `SetValue`, no `Commit` on it, and no id is ever built from an address or a folder (dashboard/
 # DECISIONS.md WN-9). `taskbar_pins()` only lists the pinned shortcuts; nothing here pins, unpins or
-# writes under that folder. `show_window()` is the game plan's launcher's (tools/gameplan_window.py):
+# writes under that folder. `show_window()` is SC Guide's launcher's (tools/guide_window.py):
 # nothing in scdash calls it (tests/test_service.py, NothingEndsAProcess).
 
 PINS_ENV = "SCDASH_TEST_PINS"           # a test's folder of pinned shortcuts, read instead of the real one
@@ -1266,8 +1266,8 @@ def taskbar_pins():
 def show_window(hwnd):
     """Bring one window forward: restore it when it is minimized (`IsIconic`, then
     `ShowWindow(SW_RESTORE)`), then `SetForegroundWindow`. Returns whether Windows took the
-    foreground change. False off Windows or for a handle that is not a number. For the game plan's
-    launcher (tools/gameplan_window.py), when its window is already open and the user starts it
+    foreground change. False off Windows or for a handle that is not a number. For SC Guide's
+    launcher (tools/guide_window.py), when its window is already open and the user starts it
     again; nothing in scdash calls it: the dashboard never takes the focus."""
     if not IS_WINDOWS or isinstance(hwnd, bool) or not isinstance(hwnd, int) or not hwnd:
         return False

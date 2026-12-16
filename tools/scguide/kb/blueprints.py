@@ -1,6 +1,6 @@
 """scguide.kb.blueprints - the `blueprints` table: every crafting blueprint and pool (plan T854, K1).
 
-A reuse, not a new extractor (plan 4.3): gameplan_catalog.Builder runs on the run's shared source and
+A reuse, not a new extractor (plan 4.3): guide_catalog.Builder runs on the run's shared source and
 its catalog is written as it builds it (`blueprints`, `pools`, `properties`, `categories`,
 `resources`, `names`; field by field in the catalog tool's SCHEMA), with the Guide's `_meta` head
 (common.finish) in place of the catalog's `build`, `change`, `generated`, `generator` and
@@ -13,7 +13,7 @@ catalog leaves none out), so a catalog that ever dropped one would fail the run 
 the table.
 """
 from . import common
-import gameplan_catalog as gc            # noqa: E402  (common put tools/ on the path)
+import guide_catalog as gc            # noqa: E402  (common put tools/ on the path)
 
 TABLE = 'blueprints'
 GENERATOR_EXTRA = [gc.__file__]          # the catalog's code decides this table

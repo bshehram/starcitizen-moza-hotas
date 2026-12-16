@@ -25,7 +25,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
-import gameplan_catalog as gc                  # noqa: E402
+import guide_catalog as gc                  # noqa: E402
 from scguide.kb import common, blueprints      # noqa: E402
 from guide_test_support import stage_fixture, stage_source, REFERENCE   # noqa: E402  (K1's own records alone)
 
@@ -324,10 +324,10 @@ class Rules(unittest.TestCase):
 
     def test_ids_and_text(self):
         self.assertEqual(common.make_id('EntityClassDefinition.POWR_Exmp_S01-Sample.2'), 'powr_exmp_s01_sample_2')
-        sys.path.insert(0, str(HERE))
-        import gameplan
-        for s in ('Flight Suit Mirai\\n', '  Two  spaces\\nand a break ', 'Plain', '', None, 5):
-            self.assertEqual(common.clean_text(s), gameplan.game_text(s), repr(s))
+        # frozen at the cutover (2026-12-15) from the retired page tool's own text cleaner on the same samples
+        for s, want in (('Flight Suit Mirai\\n', 'Flight Suit Mirai'), ('  Two  spaces\\nand a break ', 'Two spaces and a break'),
+                        ('Plain', 'Plain'), ('', ''), (None, None), (5, 5)):
+            self.assertEqual(common.clean_text(s), want, repr(s))
         self.assertEqual(common.clean_text('<EM4>Note:</EM4> keep <= this =>'), 'Note: keep <= this =>')
         # a removed tag adds no space before closing punctuation (T879), and still keeps words apart
         for s, want in (('for <EM4>testing</EM4>.', 'for testing.'),

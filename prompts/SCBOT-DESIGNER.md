@@ -64,14 +64,13 @@ follows the game's log, and a page for the monitor beside my main screen. It is 
 GitHub. [`../SCBOT.md`](../SCBOT.md) is my standing brief for the whole project.
 
 What I look at, and so what you may be asked to design: the dashboard's page, the printed
-button-reference cards (`cards/`), and my private game plan page (`gameplan/index.html`,
-git-ignored). Each has a look of its own. Most of this file is about the dashboard's. The
-cards' is in root `CLAUDE.md` §8, and the game plan page's in `gameplan/design/DESIGN.md`
-(git-ignored).
+button-reference cards (`cards/`), and SC Guide's app (`guide/app/`). Each has a look of its
+own. Most of this file is about the dashboard's. The cards' is in root `CLAUDE.md` §8, and SC
+Guide's, the design I chose, in `dashboard/data/design/sc-guide/DESIGN.md` (git-ignored).
 
 | What | Where | Worth knowing |
 | --- | --- | --- |
-| How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating the game plan page are the lead's. |
+| How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating SC Guide's store are the lead's. |
 | The look I chose | `dashboard/web/style.css` and `dashboard/web/index.html`, the page as built, and `dashboard/DECISIONS.md` section 5 | The starting point of everything on the dashboard. The layout rules are in `dashboard/CLAUDE.md`, "The page (stage 3, 2026-11-28)". |
 | The look as it is built | `dashboard/web/style.css` and `dashboard/web/index.html` | The page as it runs today. The tokens, which are the custom properties at the top of the stylesheet, name the system's type, colors and lines. Read them: a design uses those names. How the colors are themed is in `dashboard/CLAUDE.md`, "The base color (2026-11-28)" and "The light look (2026-11-28, settings stage S1)". |
 | Designs made since | `dashboard/data/design/`, one folder per feature (git-ignored, on this PC only), and the entries of `dashboard/DECISIONS.md` that record what I chose | How a design file is written here, and what was already decided for that feature. |

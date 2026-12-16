@@ -778,7 +778,7 @@ def build_goods(ref, names=None):
 # ---------------------------------------------------------------------------- blueprints (stage AC1)
 
 KIND_TEXT = {"armor": "Armor", "personal weapons": "Personal weapon", "ship weapons": "Ship weapon",
-             "ship components": "Ship component"}     # the table's kind words (tools/gameplan_catalog.py KIND_WORDS)
+             "ship components": "Ship component"}     # the table's kind words (tools/guide_catalog.py KIND_WORDS)
 CHOICE_WORDS = " (a choice)"          # after a need the recipe lets the crafter choose (`alt`): never worded as needed whole
 
 

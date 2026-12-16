@@ -3,8 +3,8 @@ tools/scguide_fixture/game/armor.json. Run from the project root:
     python -m unittest discover -s tools -p "test_guide_kb_armor.py"
 Nothing here reads Data.p4k or the real guide/data/: the runs use the stage's fixture file alone, through
 tools/guide_test_support.py (its docstring has the rule).
-PageFold imports tools/gameplan.py, the page's own fold, to prove the table folds as the page does; it goes at the
-cutover with gameplan.py.
+PageFold proves the table folds as the retired page tool did, against that tool's fold of the same records, frozen
+on 2026-12-15 at the cutover (guide_test_support.frozen('armor_page_fold')).
 """
 import contextlib
 import copy
@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guide                                   # noqa: E402
 from scguide.kb import common, armor           # noqa: E402
-from guide_test_support import stage_fixture, stage_source, REFERENCE   # noqa: E402  (the stage's own records alone)
+from guide_test_support import stage_fixture, stage_source, REFERENCE, frozen   # noqa: E402  (the stage's own records alone)
 
 NO_GAME = ['System', 'explorer.exe', 'python.exe']
 
@@ -253,30 +253,20 @@ class Fold(unittest.TestCase):
 
 
 class PageFold(unittest.TestCase):
-    """The page's fold (gameplan.make_catalog) on the same items gives entries of this table with the same pieces."""
+    """The retired page tool's fold of these records, frozen at the cutover (frozen('armor_page_fold')): each of its
+    entries is an entry of this table with the same name, subgroup and records, and for a set the same piece names;
+    the table has no other entry."""
 
-    def test_page_entries_are_table_entries(self):
-        import gameplan
+    def test_table_entries_are_the_frozen_fold(self):
+        want = frozen('armor_page_fold')['entries']
         doc = table()
-        bps = {}
-        for rid, r in doc['records'].items():
-            short = common.short(r['src']['record'])
-            t, s = r['item_type'].rsplit('.', 1)
-            bps['BP_CRAFT_' + short] = {'class': 'player', 'category': 'FPSArmours', 'tiers': [], 'source': 'default',
-                                        'item': {'entity': short, 'name': r['name'], 'type': t, 'subtype': s,
-                                                 'manufacturer': {'code': 'ZETA', 'name': 'Zeta Works'}}}
-        cat = gameplan.make_catalog({'blueprints': bps})
-        page = [e for _sub, es in cat['groups']['armor'] for e in es]
-        self.assertEqual(len(page), len(doc['entries']))
-        for e in page:
-            ids = {common.make_id(bps[m]['item']['entity']) for m in e['members']}
-            entry = {doc['records'][i]['entry'] for i in ids}
-            self.assertEqual(len(entry), 1, e['id'])
-            mine = doc['entries'][entry.pop()]
-            self.assertEqual(ids, {i for p in mine['pieces'] for i in p['records']})
-            self.assertEqual((e['name'], e['sub']), (mine['name'], mine['sub']))
-            if e['kind'] == 'set':
-                self.assertEqual(sorted(set(e['pieces'].values())), sorted(p['shown'] for p in mine['pieces']))
+        self.assertEqual(sorted(doc['entries']), sorted(want))
+        for key, mine in doc['entries'].items():
+            w = want[key]
+            self.assertEqual((mine['name'], mine['sub']), (w['name'], w['sub']), key)
+            self.assertEqual(sorted(i for p in mine['pieces'] for i in p['records']), w['records'], key)
+            if 'shown' in w:
+                self.assertEqual(sorted(p['shown'] for p in mine['pieces']), w['shown'], key)
 
 
 class Command(unittest.TestCase):

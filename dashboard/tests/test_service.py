@@ -1314,7 +1314,7 @@ class NothingEndsAProcess(unittest.TestCase):
 
     # The calls that take the focus or raise a window (T176; the last four since review T635 F2:
     # ShowWindow with SW_RESTORE or SW_SHOW activates the window). They stand only inside
-    # `winutil.show_window`, the game plan's launcher's, which nothing in scdash names. `\bShowWindow`
+    # `winutil.show_window`, SC Guide's launcher's, which nothing in scdash names. `\bShowWindow`
     # also catches ShowWindowAsync, and not STARTUPINFO's `wShowWindow` field (the terminal's).
     FOCUS = re.compile(r"SetForegroundWindow|\bShowWindow|BringWindowToTop|SetActiveWindow|SwitchToThisWindow")
 
@@ -1329,8 +1329,8 @@ class NothingEndsAProcess(unittest.TestCase):
         return sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]
 
     def show_window_lines(self):
-        """Plan T627: the line numbers of `winutil.show_window`'s body, the game plan's launcher's
-        (tools/gameplan_window.py) one way to bring its own window forward. The only place the
+        """Plan T627: the line numbers of `winutil.show_window`'s body, SC Guide's launcher's
+        (tools/guide_window.py) one way to bring its own window forward. The only place the
         `FOCUS` calls may stand; `test_show_window_is_never_called_in_scdash` holds that nothing in
         scdash names it, so the dashboard still never takes the focus."""
         import ast

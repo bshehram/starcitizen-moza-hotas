@@ -16,8 +16,8 @@ of it is derived (R-J1); history is the journal's. Texts follow scguide/text.py.
 A journal entry is {"id", "kind", "title", "body"}, with optional "start" and "end" (clocks, 08:34),
 "time_note" and "refs". `time_note` is the entry's time in words where no clock is given ("Morning",
 "Afternoon, planning", "Before 9 AM"): plain text (text.check_plain: no markup, link, mark or bold), at
-most 60 characters (MAX_TIME_NOTE_CHARS), shown beside the day; scguide/migrate.py carries the old
-page's <time> words there.
+most 60 characters (MAX_TIME_NOTE_CHARS), shown beside the day; the one-time migration at the cutover
+carried the old page's <time> words there.
 
 A standing is one organization's standing on one ladder: `ladder` (kind ladder) and the optional `org`
 (kind org, the reputation table's organization). Several organizations share one ladder in the game

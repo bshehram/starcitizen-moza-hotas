@@ -1,5 +1,5 @@
 {
- "_about": "Invented ore table in the shape of dashboard/reference/ores.json, for stage K1's tests (tools/test_guide_kb.py); a copy of tools/gameplan_catalog_fixture/ores.json. The fixture's reference/ folder stands in for dashboard/reference/ when guide.py runs on --fixture.",
+ "_about": "Invented ore table in the shape of dashboard/reference/ores.json, for stage K1's tests (tools/test_guide_kb.py); a copy of tools/guide_catalog_fixture/ores.json. The fixture's reference/ folder stands in for dashboard/reference/ when guide.py runs on --fixture.",
  "ores": {
   "Testium": {
    "resource": "Ore_Testium",

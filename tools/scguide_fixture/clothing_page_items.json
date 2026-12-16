@@ -1,0 +1,49 @@
+{
+  "_about": "Frozen 2026-12-15 at the cutover: the clothing stage's invented records (game/clothing.json) as the retired page tool filed them in its armor group, one item each, keyed by record: the name it gave and the subgroup it filed the item under. Invented data.",
+  "items": {
+    "quil_armor_coat_01_01_01": {
+      "name": "Quill Armored Coat",
+      "page_sub": "Heavy armor"
+    },
+    "quil_backpack_01_01_01": {
+      "name": "Quill Pack",
+      "page_sub": "Clothing"
+    },
+    "quil_gloves_01_01_01": {
+      "name": "Quill Gloves",
+      "page_sub": "Clothing"
+    },
+    "quil_hat_01_01_01": {
+      "name": "Quill Hat",
+      "page_sub": "Clothing"
+    },
+    "quil_jacket_01_01_01": {
+      "name": "Quill Jacket",
+      "page_sub": "Clothing"
+    },
+    "quil_jacket_01_01_02": {
+      "name": "Quill Jacket Night",
+      "page_sub": "Clothing"
+    },
+    "quil_pants_01_01_01": {
+      "name": "Quill Pants",
+      "page_sub": "Medium armor"
+    },
+    "quil_shades_01_01_01": {
+      "name": "Quill Shades",
+      "page_sub": "Other armor"
+    },
+    "quil_shirt_01_01_01": {
+      "name": "Quill Shirt",
+      "page_sub": "Clothing"
+    },
+    "quil_shoes_01_01_01": {
+      "name": "Quill Shoes",
+      "page_sub": "Clothing"
+    },
+    "quil_stud_ear_01": {
+      "name": "Quill Ear Stud",
+      "page_sub": "Other armor"
+    }
+  }
+}

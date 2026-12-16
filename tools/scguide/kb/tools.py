@@ -160,7 +160,7 @@ def description(src, ad):
     if not common.name_of(src, key):
         return {}, ''
     # The opening blocks of 'Key: value' lines, blank lines between blocks allowed. Looser than
-    # gameplan_catalog.split_description, whose pattern stops at 'Rate of Fire: N / A (Beam)' and left
+    # guide_catalog.split_description, whose pattern stops at 'Rate of Fire: N / A (Beam)' and left
     # the tractor beam's second block in its prose (seen on 4.10.201.48085).
     lines = src.label(key).replace('\\n', '\n').split('\n')
     card, i = {}, 0

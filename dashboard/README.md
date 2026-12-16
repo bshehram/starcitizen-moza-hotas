@@ -1180,7 +1180,7 @@ sign-in is kept; choosing On again changes nothing.
   one the author's own sessions use. `"brief": null` gives none, or name a file of your own inside
   the repo (a path relative to the repo's root). **Unless you are the author, set `"brief": null`
   (or your own file) in the `"terminal"` block of `data/config.json` before you turn the panel
-  on:** the default brief points Claude at the author's own game plan and memory files, which your
+  on:** the default brief points Claude at the author's own SC Guide store and memory files, which your
   copy does not have.
 - **Only in the dashboard's own window** (the one the shortcut opens, or the one that opens with the
   game). A plain browser tab still shows every view, and its terminal region says where the

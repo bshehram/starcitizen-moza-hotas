@@ -63,12 +63,13 @@ it does is an instruction you keep by hand:
 I play Star Citizen. This git repo is my MOZA HOTAS binding profile (`MOZA.xml`) with its docs,
 reference cards and tools, and a side-screen dashboard in `dashboard/`. It is public on
 GitHub. Sessions here also plan my mining, refining and crafting from the game's own data and
-keep a private game plan page current (`gameplan/index.html`, git-ignored, edited in place).
+keep **SC Guide** current: a knowledge base built from the game's files with my own record
+(`guide/data/user/`, git-ignored), written through `python tools/guide.py build`.
 [`../SCBOT.md`](../SCBOT.md) is my standing brief for the whole project.
 
 | What | Where | Worth knowing |
 | --- | --- | --- |
-| How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating the game plan page are the lead's. |
+| How I work, and what counts as known | [`../SCBOT.md`](../SCBOT.md), the sections *How I work* and *What counts as known* | Read both before you start. They are written to the lead. For a crew member this file wins where they differ: committing, pushing, writing memory and updating SC Guide's store are the lead's. |
 | The project's reference | [`../CLAUDE.md`](../CLAUDE.md) | Long. As a sub-agent it is normally already in your context; if it is not, read its top, the folder layout and the docs convention, then the sections your task touches. |
 | What the other roles are told | [`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md), [`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md) | Before you write a brief for one of them, read what it already knows and what it expects from a brief: *The work* and what finished work looks like in its file. |
 | The dashboard's working notes, decisions and data shapes | `dashboard/CLAUDE.md` (its opening says where the build stands and what is open), `dashboard/DECISIONS.md`, `dashboard/STATE.md` | What the code does today, and what was decided and why. |

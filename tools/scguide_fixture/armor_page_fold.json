@@ -1,0 +1,77 @@
+{
+  "_about": "Frozen 2026-12-15 at the cutover: how the retired page tool folded the armor stage's invented records (game/armor.json) into catalog entries, keyed by the armor table's entry holding each: the entry's name and subgroup, its records, and for a set the piece names it showed. Invented data.",
+  "entries": {
+    "kilo_flightsuit_01": {
+      "name": "Kilo Flight",
+      "records": [
+        "kilo_flightsuit_01_01_01",
+        "kilo_flightsuit_helmet_01_01_01"
+      ],
+      "shown": [
+        "Flight suit",
+        "Helmet"
+      ],
+      "sub": "Undersuits and flight suits"
+    },
+    "rho_01": {
+      "name": "Rho Armor",
+      "records": [
+        "rho_jacket_01_01_01",
+        "rho_pants_01_01_01"
+      ],
+      "shown": [
+        "Core",
+        "Legs"
+      ],
+      "sub": "Heavy armor"
+    },
+    "vex_01": {
+      "name": "Vex",
+      "records": [
+        "vex_helmet_01_01_01",
+        "vex_undersuit_01_01_01"
+      ],
+      "shown": [
+        "Helmet",
+        "Undersuit"
+      ],
+      "sub": "Undersuits and flight suits"
+    },
+    "zeta_armor_light_01": {
+      "name": "Zeta",
+      "records": [
+        "zeta_armor_light_arms_01_01_01",
+        "zeta_armor_light_arms_01_03_01",
+        "zeta_armor_light_core_01_01_01",
+        "zeta_armor_light_helmet_01_01_01",
+        "zeta_armor_light_helmet_01_02_01",
+        "zeta_armor_light_legs_01_01_01"
+      ],
+      "shown": [
+        "Arms",
+        "Core",
+        "Helmet",
+        "Legs"
+      ],
+      "sub": "Light armor"
+    },
+    "zeta_backpack_dmg_01": {
+      "name": "Zeta Backpack Worn",
+      "records": [
+        "zeta_backpack_dmg_01"
+      ],
+      "sub": "Backpacks"
+    },
+    "zeta_combat_heavy_02": {
+      "name": "Brute Core",
+      "records": [
+        "zeta_combat_heavy_core_02_03_01",
+        "zeta_combat_heavy_core_02_04_01"
+      ],
+      "shown": [
+        "Core"
+      ],
+      "sub": "Heavy armor"
+    }
+  }
+}

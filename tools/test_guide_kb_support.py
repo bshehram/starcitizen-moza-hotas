@@ -18,7 +18,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 import guide_test_support as gts               # noqa: E402  (puts tools/ on the path)
-import gameplan_catalog as gc                  # noqa: E402
+import guide_catalog as gc                  # noqa: E402
 
 BANNED_NAMES = ('FIXTURE', 'GAME')
 

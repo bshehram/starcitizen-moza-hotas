@@ -10,8 +10,8 @@ starts with `Char_Armor` [game]. Its census counts them per `Type.SubType` pair,
 
 One record per game item (its id by the id rule, so a blueprint's link to the item it makes resolves). The
 fold of finishes is the table's (plan 4.3 and section 9, "Finishes fold in the table, not the view"): the
-rule the game plan page uses today (`gameplan/design/catalog/DESIGN-CATALOG.md` section 5, rule 3, ported
-here from `tools/gameplan.py`, which the cutover retires): an armor piece is `<set>_<piece>_<model>_<finish>`
+rule the retired page used (its catalog design, DESIGN-CATALOG.md section 5, rule 3, ported here from the
+retired page tool, which the cutover removed): an armor piece is `<set>_<piece>_<model>_<finish>`
 (PIECE_RE, matched on the short name as the game spells it); one entry is one set and model; within a
 piece the base is the finish `01_01`, else the shortest name; a flight suit's set keeps the word; any other
 record is an entry of its own. Each record names its entry (`entry`), its piece and its finish word; the
@@ -42,7 +42,7 @@ record's English name, as before. `_meta.makers` counts each case. On 4.10.201.4
 import re
 
 from . import common, places_extra, ship_specs
-import gameplan_catalog as gc            # noqa: E402  (common put tools/ on the path)
+import guide_catalog as gc            # noqa: E402  (common put tools/ on the path)
 
 TABLE = 'armor'
 # split_description decides the header and the prose; the maker rule (ship_specs.Makers) decides links.maker
@@ -53,7 +53,7 @@ DECL = {TABLE: {'section': 'gear', 'kinds': {KIND: 'records'},
 
 TYPE_PREFIX = 'Char_Armor'
 
-# --- the page's fold (DESIGN-CATALOG section 5, rule 3), as tools/gameplan.py has it on 2026-12-15
+# --- the page's fold (DESIGN-CATALOG section 5, rule 3), as the retired page tool had it on 2026-12-15
 PIECE_RE = re.compile(r"(?P<set>.+?)_(?P<piece>helmet|core|arms|legs|backpack|undersuit|suit|flightsuit|jacket|pants)"
                       r"_(?P<model>[0-9]{2})_(?P<fin>.+)\Z")
 ARMOR_ONLY_PIECES = ('jacket', 'pants')

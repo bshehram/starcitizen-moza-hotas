@@ -6,7 +6,7 @@ Every ship item of the two groups plan 4.3 names, one record per EntityClassDefi
 
 What a record holds [game, each read from the record itself]:
   - the item's words: `name` (AttachDef.Localization.Name), `desc` (its Description with the header block
-    cut off), and from that header (gameplan_catalog.split_description) `grade` (the letter) and `use`
+    cut off), and from that header (guide_catalog.split_description) `grade` (the letter) and `use`
     (the header's Class: Military, Civilian, Stealth, Industrial, Competition);
   - `type` (AttachDef Type.SubType as written), `class` (CLASS_WORDS: this table's word for the Type),
     `size` (AttachDef.Size), `maker` (AttachDef.Manufacturer by the id rule, linked as `maker:<id>`);
@@ -38,7 +38,7 @@ exists (the lead's ruling, T909). It is no AmmoParams record of the database, so
 import re
 
 from . import common
-import gameplan_catalog as gc            # noqa: E402  (common put tools/ on the path)
+import guide_catalog as gc            # noqa: E402  (common put tools/ on the path)
 
 
 COMPONENTS, WEAPONS = 'ship_components', 'ship_weapons'

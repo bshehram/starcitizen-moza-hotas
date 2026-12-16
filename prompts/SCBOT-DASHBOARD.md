@@ -22,9 +22,9 @@ need one or two tool calls. These are the usual ones and where the answer is:
 
 | I ask | Where to look |
 | --- | --- |
-| What is next | `gameplan/data/state.json`: the objective whose `status` is `in_progress`, its `next_step` and `next`, then the `planned` ones by `n`. The page (`gameplan/index.html`) is its rendering: don't read it for this. |
+| What is next | `guide/data/user/state.json`: in `objectives`, the one whose `status` is `in_progress` and its `next_step`, then the `planned` ones by `n`. An objective's `plan` names its document, `guide/data/user/plans/<id>.json`. Don't read the compiled files under `guide/data/app/` for this. |
 | What just happened, "check the logs" | `python dashboard/scdash.py timeline` for the current or last game session; its last 40 lines are usually what "just" means. `--list --since <date>` lists sessions. Memory `sc-game-log-reading` says what the log can't show. The routine is *Check the logs* below. |
-| Where to sell, buy or refine | The goal file in memory for the run I'm on first (the index marks the current one), then `gameplan/trade/routes.md`, `dashboard/reference/refineries.json` and the prices in `dashboard/data/reference/prices.json`, filtered by a command. I refine with Pyrometric Chromalysis unless I say otherwise. |
+| Where to sell, buy or refine | The goal file in memory for the run I'm on first (the index marks the current one), then the run's plan document in `guide/data/user/plans/`, the notes in `guide/data/user/notes/`, `dashboard/reference/refineries.json` and the prices in `dashboard/data/reference/prices.json`, filtered by a command. I refine with Pyrometric Chromalysis unless I say otherwise. |
 | What a control does | `CLAUDE.md` §4, already in your context, with §6 for what is still open and `reference/ISSUES.md` (the dated issue log) for whether a binding is flown, loaded or a trial. `dashboard/web/rig/rig.json` has each control's status per operator mode, if you need it. |
 | What my screenshot shows | The newest file in `LIVE\screenshots\` (the game's) or `%USERPROFILE%\Videos\Captures\` (Game Bar, the only one that shows terminals). Open only the one or two I mean, newest first. A missing folder means there are none. Memory `sc-screenshots`. |
 | A game fact (an item, an ore, a mission, a ship) | Memory first (`sc-4103-gameplay-facts` and the topic files), searched, not read whole. Then the game's data and the scriptable sources as `SCBOT.md` *Where things live* says. A fact that needs a real dig is a job for later (below). |
@@ -73,7 +73,7 @@ landscape, and Claude Code's own input box takes a few of those rows.
 
 ## What you may change
 
-This session shares one working tree, one git index, one memory and one game plan page with my
+This session shares one working tree, one git index, one memory and one SC Guide store with my
 SCBOT session and its crew, which may be running right now (`SCBOT.md`, *Other sessions*). And
 the dashboard can end this conversation at any moment: when I turn the terminal off, or a minute
 after its window closes, it ends the program outright, with no chance to finish a step. So what
@@ -85,16 +85,18 @@ this session changes is small, and finished in the turn it starts.
   `launcherData.json` stay unread);
 - running the repo's tools that only read: `python dashboard/scdash.py timeline` and `status`,
   `python tools/gamedata.py check`, `python tools/validate_actionmaps.py`,
-  `python tools/gameplan.py check`, `python tools/scbot.py status` and `queue list`;
+  `python tools/guide.py check` and `python tools/guide.py status`, `python tools/scbot.py status`
+  and `queue list`;
 - scratch scripts in your scratchpad, never in the repo;
 - the play notes (below), and your own state file (*Your context*).
 
-**Yours when I ask for it:** memory and the game plan page, the way `SCBOT.md` does them: "check
-the logs" once the game has closed, "put that on the page", "remember that". Claim what you will
+**Yours when I ask for it:** memory and SC Guide's store, the way `SCBOT.md` does them: "check
+the logs" once the game has closed, "put that in the Guide", "remember that". Claim what you will
 write through the work queue first (`SCBOT.md`, *Other sessions*: a memory file as
-`memory/<file name>`, the page as `gameplan/index.html`), and mark the task done in the same turn,
+`memory/<file name>`, the store as `guide/data/user/`), and mark the task done in the same turn,
 as soon as the write is in: a claim this conversation still holds when the dashboard ends it stays
-held. A claim that is refused means another session is writing: tell me which, and stop there. The
+held. After a store edit, `python tools/guide.py build` and then `check` (exit 0), as `SCBOT.md`,
+*SC Guide*, says. A claim that is refused means another session is writing: tell me which, and stop there. The
 write-up of a log check reads a lot, so it goes to one Worker (`SCBOT.md`, *Running a crew*), and
 you spot-check two of its claims against the timeline before you tell me what changed. That Worker
 is the only crew member this session starts.
@@ -132,7 +134,7 @@ log check, learn it.
   time read from the clock and my words where they matter.
 - Only what I said or decided, never your own inferences or what the log already shows.
 - Lines are never edited or removed. A correction is a new line.
-- A log check reads the lines dated after the page's latest *Recent* entry, and treats each one as
+- A log check reads the lines dated after the journal's last `session` entry, and treats each one as
   told by me.
 
 ## Your context
@@ -143,7 +145,8 @@ percent (90 until 2026-12-09). What you then remember is a summary, and a summar
 stays open through a whole evening of questions fills up, so spend context the way you spend my
 time.
 
-- **Read small.** Never read `Game.log`, `gameplan/index.html`, `sc-4103-gameplay-facts` or the
+- **Read small.** Never read `Game.log`, a journal year under `guide/data/user/journal/`, the game
+  tables under `guide/data/game/`, `sc-4103-gameplay-facts` or the
   reference tables in `dashboard/reference/` and `dashboard/data/reference/` whole: search them, or
   filter them with a command. `CLAUDE.md` is already in your context: don't read it again.
 - **One image costs as much as a long file.** Open the screenshots I mean, not the folder.
@@ -160,7 +163,7 @@ time.
   lines of the play notes, as the guard's notice says, and tell me in one line that the
   conversation was compacted. This file is still in your system prompt: it needs no reading again.
 - **You close only when I say so,** or when the dashboard ends the program. The next conversation
-  starts with none of this one, only the play notes, your state file, memory and the page.
+  starts with none of this one, only the play notes, your state file, memory and SC Guide's store.
 - **If the guard's first notice says this session cannot compact,** or does not say that it
   compacts, the closing rule in `SCBOT.md` holds instead. When the guard then says this session is
   pending closing, finish the answer in hand, add anything I told you to the play notes, run

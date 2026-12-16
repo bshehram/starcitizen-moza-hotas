@@ -10,7 +10,7 @@ An extractor is a module in tools/scguide/kb/ (any but this one and __init__.py)
                    _meta.generator beside the module's own and this file's)
 
 tools/guide.py finds the modules by listing that folder, so a later stage adds a file and edits none.
-build(ctx) gets a Context: `ctx.src` is the run's one record source (gameplan_catalog.GameSource on the
+build(ctx) gets a Context: `ctx.src` is the run's one record source (guide_catalog.GameSource on the
 installed build, FixtureSource on invented records: the members `build`, `records`, `by_name`, `enums`,
 `record(rec, depth)`, `label(key)`), which guide.py opens; nothing in this package opens Data.p4k
 (R-K1). `ctx.reused(name)` reads a table the Guide reuses (dashboard/reference/<name>.json, or the
@@ -19,7 +19,7 @@ fixture's copy). The doc returned is `_meta` (the table's own keys) and one or m
 A NEW table (stages K3 to K10) keeps its records in the map `records`, keyed by id, with
 `_meta.census` (the Census class below) and `_meta.fields`; check_doc() refuses it unless R-K2, R-K4,
 R-K5 and R-K6 hold, and finish() adds `_meta.longest`. A REUSED table (K1's `blueprints`, the
-catalog of gameplan_catalog.Builder) keeps its own maps; when it carries `_meta.census` that census
+catalog of guide_catalog.Builder) keeps its own maps; when it carries `_meta.census` that census
 must add up too.
 
 Everything here is light: no archive, no network. Exit codes of the commands are guide.py's.
@@ -39,7 +39,7 @@ TOOLS = HERE.parent.parent                              # ...\tools
 ROOT = TOOLS.parent                                     # the repo
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
-import gameplan_catalog as gc                           # noqa: E402  (imported, never edited: plan 11, K1)
+import guide_catalog as gc                           # noqa: E402  (imported, never edited: plan 11, K1)
 
 # what this module takes from the catalog tool rather than copying it
 dump = gc.dump                  # deterministic JSON: _meta indented, one line per entry of every other map
@@ -130,7 +130,7 @@ def _tag_gap(m):
 
 
 def clean_text(s):
-    """Text from global.ini as the page cleans names today (gameplan.game_text: the game's literal
+    """Text from global.ini as the retired page cleaned names (its game_text: the game's literal
     backslash-n made a space, the spaces folded), with the game's markup tags taken out too, as plan
     4.3 asks: a run of tags becomes a space, or nothing right before closing punctuation (CLOSING), so
     no space is added there; a space the game wrote itself stays. Anything but a string comes back as

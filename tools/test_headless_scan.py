@@ -12,7 +12,7 @@ tripwire without seeding anything; a method of a file's own class, `self._launch
 not that call). A browser started with a command line of its own skips the helper's seed, which is
 what made the failed Windows sign-ins that locked the account on 2026-12-05.
 Outside a git checkout (an export without .git) the scan walks the folder instead, leaving out the
-git-ignored roots (.claude, dashboard/data, gameplan) and folders whose name starts with a dot.
+git-ignored roots (.claude, dashboard/data, guide/data) and folders whose name starts with a dot.
 
 Also here: tools/regen_cards.py's render_png renders through headless.run with a seeded profile
 (R16), shown with a stand-in for the browser, a fake account read and a state folder of the test's
@@ -39,7 +39,7 @@ SELF = "tools/test_headless_scan.py"         # names the call it looks for, so t
 RULES = (("--headless", {HELPER}),
          ("--user-data-dir", {HELPER, "dashboard/scdash/window.py"}))
 LAUNCH = re.compile(r"(?<!self\.)(?<!def )\b_launch\(")    # the helper's private launch, called
-IGNORED_ROOTS = (".claude", "dashboard/data", "gameplan")
+IGNORED_ROOTS = (".claude", "dashboard/data", "guide/data")
 
 
 def tracked_py(root=REPO):
@@ -134,14 +134,14 @@ class TheScan(unittest.TestCase):
     def test_the_walk_leaves_out_the_ignored_roots(self):
         with tempfile.TemporaryDirectory(prefix="headless-scan-") as d:
             root = Path(d)
-            for rel in ("tools/a.py", ".claude/b.py", "dashboard/data/c.py", "dashboard/d.py", "gameplan/e.py",
-                        "x/.hidden/f.py", "x/__pycache__/g.py"):
+            for rel in ("tools/a.py", ".claude/b.py", "dashboard/data/c.py", "dashboard/d.py", "guide/data/e.py",
+                        "guide/app/h.py", "x/.hidden/f.py", "x/__pycache__/g.py"):
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text("", encoding="utf-8")
             with mock.patch.object(subprocess, "run", side_effect=OSError("no git")):
                 how, paths = tracked_py(root)
         self.assertIn("walk", how)
-        self.assertEqual(paths, ["dashboard/d.py", "tools/a.py"])
+        self.assertEqual(paths, ["dashboard/d.py", "guide/app/h.py", "tools/a.py"])
 
 
 def _has_pillow():

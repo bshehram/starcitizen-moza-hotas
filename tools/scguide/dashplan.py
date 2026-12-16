@@ -1,11 +1,11 @@
 """The dashboard's plan (`dashboard/data/plan.json`) from the SC Guide store (plan 4.10, R-D1).
 
-A port of tools/gameplan.py's plan_from_state, plan_objectives, cut_words, counted and done_day,
+A port of the retired page tool's plan_from_state, plan_objectives, cut_words, counted and done_day,
 unchanged in behavior, with one step in front: the store links where schema 1 held names, and each
 link becomes the name the dashboard expects, the record's name in the ids index (an ore's link
-becomes the ore's name as ores.json names it). Nothing here imports gameplan.py, which is retired at
-the cutover; tools/test_guide_user.py proves the two writers equal on a fixture pair, and that test
-goes at the cutover with gameplan.py.
+becomes the ore's name as ores.json names it). Nothing here ever imported that tool, which the cutover
+(2026-12-15) removed; tools/test_guide_user.py proved the two writers equal on a fixture pair until
+then, and since then holds this writer to the plan and cuts frozen from that proof (DashPlanGolden).
 
 What becomes a name: an objective material's `ore`, an order's `station`, `plan.refine_method`, and
 in `plan.runs` and `plan.sell` every text that is exactly a link (`ore:copper`); every other text
@@ -53,8 +53,8 @@ def dashboard_plan_module(dashboard=DASHBOARD):
 
 
 def cut_words(text, n, cuts=None, where=""):
-    """`text` cut at a word to at most `n` characters, ending in an ellipsis when cut (gameplan.py's
-    rule). A cut is recorded in `cuts`, so the build can say what it shortened."""
+    """`text` cut at a word to at most `n` characters, ending in an ellipsis when cut (the retired
+    page tool's rule). A cut is recorded in `cuts`, so the build can say what it shortened."""
     if len(text) <= n:
         return text
     if cuts is not None:
