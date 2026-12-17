@@ -646,6 +646,109 @@ class ShipNames(unittest.TestCase):
         self.assertEqual(run(['prices', 'The'])[0], 2)
 
 
+# T950: ships the fixture's game table gains in `ShipWholeNames`' temporary copy (invented cargo sizes)
+EXTRA_SHIPS = {
+    'AEGS_Avenger_Titan': {'name': 'Aegis Avenger Titan', 'cargo_scu': 8},      # not in SCTT's list nor the store
+    'ESPR_Blade': {'name': 'Esperia Blade', 'cargo_scu': 2},                  # one model name, two makers
+    'VNCL_Blade': {'name': 'Vanduul Blade', 'cargo_scu': 4},
+}
+
+
+class ShipWholeNames(unittest.TestCase):
+    """T950: `--ship` takes a ship's class key and its maker and model as the game's table writes them
+    (`dashboard/reference/ships.json`, what SC Dashboard's trade desk sends), and the table's model names
+    when R-N5 finds nothing; never a prefix or a part of a name, and two ships are refused with both."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='t950-'))
+        self.game = self.tmp / 'game'
+        shutil.copytree(GAME, self.game)
+        p = self.game / 'ships.json'
+        obj = json.loads(p.read_text(encoding='utf-8'))
+        obj['ships'].update(copy.deepcopy(EXTRA_SHIPS))
+        p.write_text(json.dumps(obj), encoding='utf-8')
+        self.ds = dataset(store=self.game / 'state.json', game_dir=self.game)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def cli(self, argv):
+        buf = io.StringIO()
+        code = trade.main(list(argv) + ['--offline', '--cache', str(CACHE), '--now', NOW, '--game-dir',
+                                        str(self.game), '--store', str(self.game / 'state.json')], tz=TZ, out=buf)
+        return code, buf.getvalue()
+
+    def unresolved(self, text):
+        with self.assertRaises(names.Unresolved) as cm:
+            self.ds.ship(text)
+        return cm.exception.candidates
+
+    def test_model_name_maker_and_model_and_class_key_are_one_ship(self):
+        want = self.ds.ship('golem ox')                       # (a) the model name, R-N5 as before
+        self.assertEqual((want['name'], want['game_key'], want['cargo_scu'], want['max_box']),
+                         ('Drake Golem OX', 'DRAK_Golem_OX', 64, 32))
+        for text in ('Drake Golem OX', 'drake golem-ox', 'The Drake Golem OX',     # (b) maker and model
+                     'DRAK_Golem_OX', 'drak_golem_ox', ' DRAK_Golem_OX '):          # (c) the class key
+            self.assertEqual(self.ds.ship(text), want, text)
+        for text in ('Anvil Liberator', 'ANVL_Liberator'):
+            self.assertEqual(self.ds.ship(text), self.ds.ship('lib'), text)
+        self.assertEqual(self.ds.ship('MISC Hull A')['max_box'], 16)    # SCTT's "Hull A" by the model name
+
+    def test_the_command_takes_each_form(self):
+        seen = set()
+        for text in ('Golem OX', 'Drake Golem OX', 'DRAK_Golem_OX'):
+            code, out = self.cli(['routes', '--ship', text, '--no-cd', '--json'])
+            self.assertIn(code, (0, 4), text)
+            ship = json.loads(out)['ship']
+            seen.add((ship['name'], ship['cargo_scu'], ship['max_box']))
+        self.assertEqual(seen, {('Drake Golem OX', 64, 32)})
+
+    def test_a_class_key_names_its_own_record(self):
+        s = self.ds.ship('DRAK_Golem_OX_PU_AI_CIV')
+        self.assertEqual((s['name'], s['game_key']), ('Drake Golem OX', 'DRAK_Golem_OX_PU_AI_CIV'))
+        self.assertIsNone(s['at'])               # the store holds DRAK_Golem_OX, not this variant
+
+    def test_a_ship_only_the_game_table_has(self):
+        for text in ('Aegis Avenger Titan', 'AEGS_Avenger_Titan', 'Avenger Titan', 'the avenger titan'):
+            s = self.ds.ship(text)
+            self.assertEqual((s['name'], s['game_key'], s['cargo_scu'], s['max_box']),
+                             ('Aegis Avenger Titan', 'AEGS_Avenger_Titan', 8, None), text)
+
+    def test_two_ships_of_one_model_name_are_refused_with_both(self):
+        self.assertEqual(self.unresolved('blade'), ['Esperia Blade', 'Vanduul Blade'])
+        self.assertEqual(self.cli(['routes', '--ship', 'Blade', '--no-cd']),
+                         (2, '"Blade" matches more than one ship: Esperia Blade, Vanduul Blade\n'))
+        self.assertEqual(self.ds.ship('Vanduul Blade')['game_key'], 'VNCL_Blade')     # the whole name is one
+        self.assertEqual(self.ds.ship('esperia blade')['cargo_scu'], 2)
+
+    def test_two_names_or_keys_alike_are_refused_with_both(self):
+        p = self.game / 'ships.json'
+        obj = json.loads(p.read_text(encoding='utf-8'))
+        obj['ships']['DRAK_Golem_OX_B'] = {'name': 'Drake Golem-OX', 'cargo_scu': 32}
+        obj['ships']['drak_golem_ox'] = {'name': 'Drake Golem OX', 'cargo_scu': 64}
+        p.write_text(json.dumps(obj), encoding='utf-8')
+        self.ds = dataset(store=self.game / 'state.json', game_dir=self.game)
+        self.assertEqual(self.unresolved('Drake Golem OX'), ['Drake Golem OX', 'Drake Golem-OX'])
+        self.assertEqual(self.unresolved('Drak_Golem_Ox'), ['DRAK_Golem_OX', 'drak_golem_ox'])
+        self.assertEqual(self.ds.ship('DRAK_Golem_OX')['game_key'], 'DRAK_Golem_OX')    # written exactly so
+        self.assertEqual(self.ds.ship('drak_golem_ox')['game_key'], 'drak_golem_ox')
+
+    def test_a_model_name_two_ships_share_takes_no_box_by_it(self):
+        p = self.game / 'ships.json'
+        obj = json.loads(p.read_text(encoding='utf-8'))
+        obj['ships']['XNAA_Golem_OX'] = {'name': 'Aopoa Golem OX', 'cargo_scu': 10}
+        p.write_text(json.dumps(obj), encoding='utf-8')
+        self.ds = dataset(store=self.game / 'state.json', game_dir=self.game)
+        self.assertIsNone(self.ds.ship('Aopoa Golem OX')['max_box'])     # SCTT's "Golem OX" may be either
+        self.assertIsNone(self.ds.ship('XNAA_Golem_OX')['max_box'])
+
+    def test_never_a_prefix_or_a_part_of_a_name(self):
+        self.assertEqual(self.ds.ship('Drake Golem')['game_key'], 'DRAK_Golem')    # whole, not Golem OX's start
+        for text in ('Drake Gol', 'Drake Golem O', 'DRAK_Golem_O', 'DRAK_Golem_OX_PU', 'Aegis Avenger',
+                     'Avenger', 'Titan', 'Esperia', 'the'):
+            self.assertEqual(self.unresolved(text), [], text)
+
+
 class ShopsAndSystems(unittest.TestCase):
     """R-N1a (a report that names no shop joins its place's shop) and R-N1b (one-segment paths)."""
 

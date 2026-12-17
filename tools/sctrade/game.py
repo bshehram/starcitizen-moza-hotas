@@ -31,6 +31,12 @@ def paths(game_dir=None, store=None):
     return p
 
 
+def model_name(full):
+    """A ship's name without its first word, the maker's (`Drake Golem OX` -> `Golem OX`); a
+    one-word name is its own."""
+    return full.split(' ', 1)[1] if ' ' in full else full
+
+
 def _read(path):
     try:
         return json.loads(Path(path).read_text(encoding='utf-8'))
@@ -80,9 +86,9 @@ class Tables:
     def body_pos(self, system, body):
         return self.bodies.get((norm(system), norm(body))) if body else None
 
-    def ship_records(self, name):
-        """The game's records whose name matches `name`, with or without the maker's first word,
-        AI and template variants last: [(key, record)]."""
+    def ship_records(self, name, whole=False):
+        """The game's records whose name matches `name`, with or without the maker's first word
+        (with `whole`, only the whole name: T950), AI and template variants last: [(key, record)]."""
         want = norm(name)
         out = []
         for key in sorted(self.ships):
@@ -90,10 +96,28 @@ class Tables:
             if not isinstance(r, dict) or not r.get('name'):
                 continue
             full = r['name']
-            short = full.split(' ', 1)[1] if ' ' in full else full
-            if want in (norm(full), norm(short)):
+            if want == norm(full) or (not whole and want == norm(model_name(full))):
                 out.append((key, r))
         return sorted(out, key=lambda kr: (any(t in kr[0] for t in ('_AI_', 'Template', '_PU_')), kr[0]))
+
+    def ship_keys(self, text):
+        """T950: the class keys of named records that are `text` whole, letter case aside
+        (`drak_golem_ox` = `DRAK_Golem_OX`); a key written exactly so wins over the others. Sorted."""
+        t = str(text or '').strip()
+        hits = sorted(k for k, r in self.ships.items()
+                      if k.lower() == t.lower() and isinstance(r, dict) and r.get('name'))
+        return [t] if t in hits else hits
+
+    def ship_names(self, text, model=False):
+        """T950: the game's ship names (maker and model, `Drake Golem OX`) that `text` is, whole after
+        `norm`; with `model`, those whose model name (`model_name`: `Golem OX`) it is. Never a part of a
+        name. Sorted; two or more are two or more ships, which the caller refuses (`Blade`: Esperia's
+        and Vanduul's)."""
+        want = norm(text)
+        if not want:
+            return []
+        return sorted({r['name'] for r in self.ships.values() if isinstance(r, dict) and r.get('name')
+                       and want == norm(model_name(r['name']) if model else r['name'])})
 
     def store_ship(self, game_key):
         want = f'ship:{game_key}'.lower()

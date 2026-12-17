@@ -225,29 +225,55 @@ class Dataset:
     def ship(self, text, scu=None, max_box=None, qt_mm=None):
         """R-N6: {"name", "game_key", "cargo_scu", "cargo_how", "max_box", "max_box_how",
         "qt_speed", "qt_how", "qt_drive", "at", "at_how"}; unknown values are None.
-        `qt_speed` is in m/s; `qt_mm` (an override) in Mm/s. Raises Unresolved."""
-        items = {}
-        for k, s in self.ships.items():
-            items[k] = [s['name']]
-        for s in self.game.store_ships:
-            gkey = str(s.get('ship', '')).split(':', 1)[-1]
-            rec = next((r for kk, r in self.game.ships.items() if kk.lower() == gkey), None)
-            if rec and rec.get('name'):
-                short = rec['name'].split(' ', 1)[1] if ' ' in rec['name'] else rec['name']
-                items.setdefault(norm(short), [short])
-        found = names.resolve(text, items, 'ship', names.SHIP_ALIASES)
-        if len(found) != 1:
-            raise names.Unresolved('ship', text, sorted(items[k][0] for k in found))
-        key = found[0]
-        sname = items[key][0]
-        recs = self.game.ship_records(sname)
-        gkey, rec = recs[0] if recs else (None, None)
+        `qt_speed` is in m/s; `qt_mm` (an override) in Mm/s. Raises Unresolved.
+
+        Which ship `text` is (T950), by the first of four rules that finds one:
+        1. a class key of the game's ship table (`DRAK_Golem_OX`), whole, letter case aside: that record;
+        2. a name of that table, maker and model (`Drake Golem OX`, what the dashboard sends), whole
+           after `norm`: the first record of that name in `game.ship_records`' order;
+        3. R-N5 over the reader's own list, sc-trade.tools' ships and the store's (`ox`, `golem ox`), as
+           before T950;
+        4. when 3 finds nothing: a model name of the table (`Avenger Stalker`, the name without its first
+           word), whole after `norm`.
+        Rules 1, 2 and 4 never take a prefix or a part of a name, and a leading "the" is dropped as in
+        R-N5a; a text that is two ships (two makers' `Blade`) is refused with both names, never a pick.
+        A ship found by 1, 2 or 4 takes sc-trade.tools' largest box by its model name only when no other
+        ship of the table has that model name, else by its whole name."""
+        gkey, rec = self._game_ship(text, model=False)
+        if rec is None:
+            items = {}
+            for k, s in self.ships.items():
+                items[k] = [s['name']]
+            for s in self.game.store_ships:
+                skey = str(s.get('ship', '')).split(':', 1)[-1]
+                srec = next((r for kk, r in self.game.ships.items() if kk.lower() == skey), None)
+                if srec and srec.get('name'):
+                    short = game_mod.model_name(srec['name'])
+                    items.setdefault(norm(short), [short])
+            try:
+                found = names.resolve(text, items, 'ship', names.SHIP_ALIASES)
+            except names.Unresolved:
+                gkey, rec = self._game_ship(text, model=True)
+                if rec is None:
+                    raise
+            else:
+                if len(found) != 1:
+                    raise names.Unresolved('ship', text, sorted(items[k][0] for k in found))
+        if rec is not None:
+            short = game_mod.model_name(rec['name'])
+            key = norm(short) if len(self.game.ship_names(short, model=True)) == 1 else None
+            sname = rec['name']
+        else:
+            key = found[0]
+            sname = items[key][0]
+            recs = self.game.ship_records(sname)
+            gkey, rec = recs[0] if recs else (None, None)
         out = {'name': rec['name'] if rec else sname, 'game_key': gkey,
                'cargo_scu': None, 'cargo_how': None, 'max_box': None, 'max_box_how': None,
                'qt_speed': None, 'qt_how': None, 'qt_drive': None, 'at': None, 'at_how': None}
         if rec and isinstance(rec.get('cargo_scu'), (int, float)) and rec['cargo_scu'] > 0:
             out['cargo_scu'], out['cargo_how'] = rec['cargo_scu'], 'game'
-        sc = self.ships.get(key) or self.ships.get(norm(out['name']))
+        sc = (self.ships.get(key) if key else None) or self.ships.get(norm(out['name']))
         if sc and sc.get('max_box'):
             out['max_box'], out['max_box_how'] = sc['max_box'], 'SCTT'
         st = self.game.store_ship(gkey) if gkey else None
@@ -268,6 +294,22 @@ class Dataset:
         if qt_mm is not None:
             out['qt_speed'], out['qt_how'], out['qt_drive'] = qt_mm * 1e6, '--qt-speed', None
         return out
+
+    def _game_ship(self, text, model):
+        """T950's rules 1 and 2 (`model` False) or 4 (`model` True) of `ship`: (class key, record), or
+        (None, None) when the rule finds no ship. Raises Unresolved when it finds two or more."""
+        if not model:
+            keys = self.game.ship_keys(text)
+            if len(keys) > 1:
+                raise names.Unresolved('ship', text, keys)
+            if keys:
+                return keys[0], self.game.ships[keys[0]]
+        full = self.game.ship_names(names.drop_the(text), model=model)
+        if len(full) > 1:
+            raise names.Unresolved('ship', text, full)
+        if not full:
+            return None, None
+        return self.game.ship_records(full[0], whole=True)[0]
 
     def boxes_for(self, terminal, commodity):
         """Box sizes any source gives for a terminal and commodity, or None (R-R2)."""

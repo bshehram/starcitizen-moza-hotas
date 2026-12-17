@@ -279,7 +279,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE | --no-start] [--scu N]
     [--max-box N] [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both]
     [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed] [--auto-load]
-    [--stations-only] [--no-cd | --cd-file FILE]` (SC CargoDeck's ranking first, checked row by row, below; then the
+    [--stations-only] [--no-cd | --cd-file FILE]` (`--ship`, since T950, in this order: a class key of
+    `dashboard/reference/ships.json` (`DRAK_Golem_OX`, letter case aside), its maker and model as that table writes
+    them (`Drake Golem OX`, what SC Dashboard's trade desk sends), R-N5 over sc-trade.tools' ships and the store's
+    as before (`ox`, `golem ox`), then a model name of that table (`Avenger Titan`); the first, second and fourth only
+    whole, never a prefix or a part, and two ships (two makers' `Blade`) exit 2 with both names; `Dataset.ship`'s
+    docstring has the rule, `test_trade_core.ShipWholeNames` the tests; SC CargoDeck's ranking first, checked row by row, below; then the
     reader's own one-leg routes and two-leg circuits, by profit an hour; `--auto-load` keeps only terminals UEX
     marks auto-loading, at both ends, and `--stations-only` leaves outposts out, plan T938 R-A; the
     ship's cargo from the game's `dashboard/reference/ships.json`, its drive's speed from the store's
