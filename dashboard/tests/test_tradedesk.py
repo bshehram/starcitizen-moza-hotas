@@ -307,6 +307,43 @@ class Run(StandIn):
             self.assertEqual(self.desk_bytes(), good, "a failed run never replaces a good desk.json")
             self.assertIsNotNone(desk.answer)
 
+    def test_exit_2_carries_the_readers_own_reason(self):
+        """T950's note (review T951): tools/trade.py exits 2 for a ship it does not know and for a known ship
+        with no cargo size, and says which as the first line of its STDOUT (`main`'s `say` writes to stdout;
+        its stderr holds the request lines): `names.Unresolved`'s 'no ship matches "<name>"' and '"<name>"
+        matches more than one ship: ...', and `run_routes`' 'The cargo size of <name> is not known [game]:
+        give it with --scu N.'. The failed note carries the last step's line, scrubbed and cut to
+        REASON_MAX; UNKNOWN_SHIP only when stdout has no readable line. Stderr's lines are never the reason."""
+        unknown = 'no ship matches "Test Hauler"'
+        many = '"Test Hauler" matches more than one ship: Test Hauler Alpha, Test Hauler Beta'
+        no_cargo = "The cargo size of Test Hauler is not known [game]: give it with --scu N."
+        noisy = "a\x07b\x1b[31m " + "word " * 40
+        cases = [(unknown + "\n", unknown), (many + "\n", many), (no_cargo + "\n", no_cargo),
+                 ("\n \t \n" + no_cargo + "\nsecond line\n", no_cargo),
+                 (noisy, ("ab[31m" + " word" * 40)[:td.REASON_MAX]),
+                 ("", td.UNKNOWN_SHIP), (" \n\t\n", td.UNKNOWN_SHIP)]
+        desk = self.desk()
+        for raw, want in cases:
+            step = {"exit": 2, "raw": raw, "requests": 2, "err": "trade.py: error: never the reason"}
+            self.control_is(routes_log=step, routes_store=step, routes_none=step)
+            self.mono.t += td.GAP_SECONDS + 1
+            self.assertEqual(self.run_once(desk), "started")
+            self.assertEqual(desk.failed["reason"], want, raw)
+            self.assertLessEqual(len(desk.failed["reason"]), td.REASON_MAX)
+            self.assertIn(want, self.lines[-1], "the service's log line says the same reason")
+        # each step's own line: the run fails on the last step's (--no-start, where only the ship can fail)
+        self.control_is(routes_log={"exit": 2, "raw": 'no place matches "Testport Gamma"\n'},
+                        routes_store={"exit": 2, "raw": "Where Test Hauler is is not known (the store does not say)\n"},
+                        routes_none={"exit": 2, "raw": no_cargo + "\n"})
+        self.mono.t += td.GAP_SECONDS + 1
+        self.run_once(desk)
+        self.assertEqual((desk.failed["reason"], len(self.argvs()) % 3), (no_cargo, 0))
+
+    def test_reader_reason_reads_utf_8_stdout_only(self):
+        self.assertEqual(td.reader_reason("no ship matches".encode("utf-8")), "no ship matches")
+        for out in (b"\xff\xfeno ship", None, "no ship matches", b"x" * (td.MAX_OUT + 1), b"", b"\x00\x07\n"):
+            self.assertIsNone(td.reader_reason(out), out if not isinstance(out, bytes) or len(out) < 99 else "big")
+
     def test_p8_a_market_failure_costs_the_market_block_only(self):
         self.control_is(routes_log={"exit": 0, "out": "routes.json"}, market={"exit": 1, "raw": "boom"})
         desk = self.desk()

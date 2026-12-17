@@ -50,8 +50,8 @@ class TradeCase(Case):
         self.services.append(svc)
         svc.start_reading()
         self.drain(svc)
-        svc._td_ship = lambda: ship              # the log's ship and place, set by hand (R-S3's sources)
-        svc._td_place = lambda: place
+        svc._td_ship = lambda: (ship, "aboard" if ship else None)    # the log's ship and place, set by hand
+        svc._td_place = lambda: place                                # (R-S3's sources)
         return svc
 
     @staticmethod
@@ -100,6 +100,21 @@ class Switch(TradeCase):
         self.assertTrue(json.loads((Path(self.inst.data) / "config.json").read_text(encoding="utf-8"))["trade"]["enabled"])
         self.assertEqual(self.ask(svc)[1]["started"], True)
         self.ended(svc)
+
+    def test_r_s1_the_switch_is_409_in_a_replay_and_a_bad_value_400(self):
+        """R-S1 (review T951 F-f): `trade.enabled` changed in a replay answers 409, as `stats.enabled` does,
+        and config.json is not written; a bad value keeps its 400, in a replay and live."""
+        svc = self.svc(mode="replay")
+        cfg = Path(self.inst.data) / "config.json"
+        before = cfg.read_bytes() if cfg.exists() else None
+        for value in ("on", "off"):
+            st, answer = svc._api_settings(types.SimpleNamespace(json={"key": "trade.enabled", "value": value}))
+            self.assertEqual((st, answer), (409, {"error": "a replay has no trade desk"}), value)
+        self.assertEqual(cfg.read_bytes() if cfg.exists() else None, before, "a replay's 409 writes nothing")
+        for s in (svc, self.svc(on=False)):
+            for value in ("maybe", "", True, None):
+                st, _ = s._api_settings(types.SimpleNamespace(json={"key": "trade.enabled", "value": value}))
+                self.assertEqual(st, 400, (s.mode, value))
 
     def test_r_s9_the_fence_and_a_replay(self):
         self.assertTrue(os.environ.get(service.GAME_FENCE_ENV))
@@ -174,6 +189,61 @@ class Ask(TradeCase):
         self.assertNotIn("--budget", self.argvs()[0])
         self.assertIsNone(svc.board_hints["trade"]["answer"]["for"]["budget"])
 
+    def test_p9_the_budget_is_in_no_log(self):
+        """P9 (review T951 M2b): after an ask with a budget, service.log holds the run's line, and neither
+        that line nor any other line holds the figure, in digits or grouped."""
+        svc = self.svc()
+        svc._ro_model = {"balance": 4321987, "stale": False, "seat": "pilot"}
+        svc._td_turn()
+        self.ask(svc)
+        self.ended(svc)
+        self.assertIn("4321987", self.argvs()[0], "the figure was sent: the run had a budget")
+        log = svc.paths.log.read_text(encoding="utf-8")
+        runs = [x for x in log.splitlines() if "trade desk: a run for" in x]
+        self.assertEqual(len(runs), 1, "the run's one line")
+        for figure in ("4321987", "4,321,987", "4 321 987"):
+            self.assertNotIn(figure, runs[0])
+            self.assertNotIn(figure, log)
+
+
+class ShipAgreement(TradeCase):
+    """Review T951 F-e: the ship the model shows is the ship a press sends. A new session not yet boarded,
+    the closing state's last ship known: the service asks with it, and its hint carries it as "last
+    flown", so the model shows it, can ask, and says what a press does (not `no_ship`)."""
+
+    def last_ship_service(self):
+        svc = self.svc()
+        del svc._td_ship                              # the service's own R-S3 source, not the tests' stand-in
+        svc.reader.state.ship = None                  # a new session: not boarded yet
+        cls = next(c for c in ("DRAK_Golem_OX", "DRAK_Golem") if svc.reader.state.ref.ship(c, None))
+        svc.board_hints["last"] = {"ship": {"v": cls}}
+        svc._td_hint()
+        return svc, svc.reader.state.ref.ship(cls, None)["name"]
+
+    def test_the_hint_carries_the_ship_a_press_sends(self):
+        svc, name = self.last_ship_service()
+        self.assertEqual(svc._td_ship(), (name, "last flown"))
+        t = svc.board_hints["trade"]
+        self.assertEqual((t["ship"], t["ship_how"]), (name, "last flown"))
+        st, answer = self.ask(svc)
+        self.assertEqual((st, answer["started"]), (200, True))
+        self.ended(svc)
+        self.assertEqual(self.argvs()[0][self.argvs()[0].index("--ship") + 1], name, "the press sent that ship")
+        svc.board_hints.pop("last")                   # no ship at all: the hint says so, and a press is refused
+        svc._td_hint()
+        self.assertEqual((svc.board_hints["trade"]["ship"], svc.board_hints["trade"]["ship_how"]), (None, None))
+        self.assertEqual(self.ask(svc), (409, {"error": td.NO_SHIP_ERROR}))
+
+    def test_the_model_reads_the_service_hint(self):
+        import test_views_desk as D
+        from scdash import views
+        svc, name = self.last_ship_service()
+        self.ref = lambda: D.Case.ref(self)           # the views tests' invented session, with no ship boarded
+        ctx = D.Case.ctx(self, dict(svc.board_hints["trade"], answer=None, failed=None), ship=False, seated=False)
+        d = views.cargo_view(ctx)["desk"]
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["can_ask"], d["note_kind"]),
+                         (name, "last flown", True, "never"))
+
 
 class Pin(TradeCase):
     def asked(self, svc):
@@ -224,8 +294,12 @@ class Pin(TradeCase):
 class Shape(TradeCase):
     def test_the_hint_and_the_block_shapes(self):
         svc = self.svc()
+        svc._td_hint()                                # with the stand-in's ship (`svc` sets it after the first read)
         self.assertEqual(sorted(svc.board_hints["trade"]),
-                         ["answer", "budget", "budget_read", "enabled", "failed", "pin", "since", "state"])
+                         ["answer", "budget", "budget_read", "enabled", "failed", "pin", "ship", "ship_how", "since",
+                          "state"])
+        self.assertEqual((svc.board_hints["trade"]["ship"], svc.board_hints["trade"]["ship_how"]),
+                         ("Test Hauler", "aboard"))
         self.assertEqual(self.trade_msg(svc), {"enabled": True, "state": "idle", "since": None, "last": None})
         self.assertEqual(svc._api_status(None)[1]["trade"], self.trade_msg(svc))
 
@@ -246,7 +320,7 @@ class OverHttp(TradeCase):
         self.inst.write_log(h.RUN_A.read_bytes())
         svc = Service(self.inst.data, self.inst.log, settings(port=self.inst.port, trade={"enabled": True}),
                       probe=Probe(False), names=lib.NAMES, clock=Clock(time.time()), trade=(STANDIN, self.dir / "trade"))
-        svc._td_ship = lambda: "Test Hauler"
+        svc._td_ship = lambda: ("Test Hauler", "aboard")
         svc._td_place = lambda: None
         t, _ = run_in_thread(svc)
 

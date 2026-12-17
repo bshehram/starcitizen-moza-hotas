@@ -6765,7 +6765,9 @@ its rules stay in it.
 - **One function builds every argument list**, `tradedesk.commands`; a test holds it so. Nothing a request carries
   is on it: an ask's body is exactly `{}`, a pin's key is only compared with the keys the service made. The ship
   and the place come from the log's state and pass only by `safe_name` (1 to 60 printable characters, no
-  leading `-` or space, no quote or backslash). The budget is the newest balance a fresh reading of the game's
+  leading `-` or space, no quote or backslash). `Service._td_ship` gives the ship a press sends and where it came
+  from (aboard, else the closing state's last ship, `last flown`); `hints["trade"]` carries both (`ship`,
+  `ship_how`), so the model's `for.ship` and `can_ask` match a press (review T951 F-e). The budget is the newest balance a fresh reading of the game's
   stream gave this run (`_td_balance`, set in `_td_turn`), a whole number above 0 or nothing: the user's answer
   to the plan's Q3 (Dec 17) made the balance the route budget, so it goes to CargoDeck's route finder through
   the reader and into `desk.json`'s `for.budget` (the budget the run used, with `for.budget_read`), and nowhere
@@ -6776,7 +6778,8 @@ its rules stay in it.
   process. A run under way at a restart finishes by itself (it only writes the reader's own cache).
 - **The trim keeps keys by name** (`tradedesk`'s specs, the reader's own names); a key it does not know is
   dropped, a string scrubbed and cut to 60, a non-finite number or a bool where a number goes is null. A failed
-  run never replaces a good `desk.json`; it shows as `failed`. The reader prints its one-leg rows before its
+  run never replaces a good `desk.json`; it shows as `failed`; an exit 2's reason is the reader's own first line
+  (`reader_reason`, cut to 120), `UNKNOWN_SHIP` only when it printed none. The reader prints its one-leg rows before its
   circuits, so the trim keeps the 10 own rows of both kinds with the highest `profit_per_hour` (ruling G9: a
   stable sort, a row with no finite figure after every row with one); CargoDeck's and the market's rows keep
   their source's order.
@@ -6787,10 +6790,11 @@ its rules stay in it.
 - **The board's signature** carries `_td_version` (moved when `hints["trade"]` changes), not the hint's JSON:
   the answer is about 10 KB and the signature is taken every turn.
 - **The fence.** Under `SCDASH_TEST_NO_GAME` a live instance has no desk unless `SCDASH_TEST_TRADE` names a
-  stand-in script (`service.log` says so); tests give `Service(trade=(script, folder))`. A replay has none.
+  stand-in script (`service.log` says so); tests give `Service(trade=(script, folder))`. A replay has none, and `POST /api/settings`
+  answers 409 for `trade.enabled` there.
   `tests/tradedesk_standin.py` does what a control file (`SCDASH_TRADE_STANDIN`) says: print a fixture of
-  `tests/tradedesk_fixture/` (invented figures), junk or N bytes, sleep, exit with a code, count request lines.
-- Tests: `python -m unittest test_tradedesk test_tradedesk_service` from `dashboard/tests` (46 tests, about
+  `tests/tradedesk_fixture/` (invented figures), junk or N bytes, sleep, exit with a code, count request lines, or write one stderr line (`err`).
+- Tests: `python -m unittest test_tradedesk test_tradedesk_service` from `dashboard/tests` (52 tests, about
   11 s); none starts the real reader.
 
 **The page (stage TD4, design A "stacked" by T948, the plan's section 5).** `app.js`'s block "the trade desk and

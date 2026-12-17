@@ -2546,7 +2546,7 @@ class Service:
         one of theme.base, theme.appearance, page.orientation and (stage S4)
         terminal.enabled, "on" or "off" on the wire and true
         or false in the file (409 in a replay), and (plan DX §5.7) page.controls, "show" or "hide",
-        (T619 F3, T658 S2) frames.enabled and stats.enabled as terminal.enabled, and (T658 S5)
+        (T619 F3, T658 S2, T943 TD2) frames.enabled, stats.enabled and trade.enabled as terminal.enabled, and (T658 S5)
         stats.limits, "recommended" or one to six pairs merged pair by pair (`_write_limits`),
         written into config.json,
         then read back through the live look, which is the one way a setting takes effect. Not
@@ -2568,6 +2568,8 @@ class Service:
                 return 409, {"error": "a replay captures no frames"}
             if key in ("stats.enabled", "stats.limits") and self.mode != "live":   # T658 S2, S5: a replay never samples
                 return 409, {"error": "a replay samples no stats"}
+            if key == "trade.enabled" and self.mode != "live":        # plan T943 R-S1 (review T951 F-f): a replay
+                return 409, {"error": "a replay has no trade desk"}    # runs no trade reader
             try:
                 changed = self._write_setting(key, value)
                 self._rec_mark("setting", {"key": key, "value": stats_limits_words(value)   # stage R3: a key and a value
@@ -5321,29 +5323,33 @@ class Service:
             return
         bal, at = self._td_balance if self._td_balance else (None, None)
         pin = self.user_data.get("trade_pin") if isinstance(self.user_data, dict) else None
-        hint = self._td.hint(self._td_on, pin if isinstance(pin, dict) else None, bal, tradelib._iso_local(at))
+        ship, how = self._td_ship()                    # what a press now would send (review T951 F-e)
+        hint = self._td.hint(self._td_on, pin if isinstance(pin, dict) else None, bal, tradelib._iso_local(at),
+                             ship, how)
         if hint != self.board_hints.get("trade"):
             self.board_hints["trade"] = hint
             self._td_version += 1
 
     def _td_ship(self):
-        """R-S3: the reference table's name of the ship the user is aboard; else the last ship sat in (the
-        closing state's class, named by the reference table); else None."""
+        """R-S3: (the reference table's name of the ship the user is aboard, "aboard"); else (the last ship
+        sat in, the closing state's class named by the reference table, "last flown"); else (None, None).
+        The one source of the ship for both a press (`_api_trade_ask`) and `hints["trade"]` (`_td_hint`),
+        so that the model shows the ship a press would send (review T951 F-e)."""
         state = self.reader.state
         sh = state.ship
         if isinstance(sh, dict) and sh.get("aboard"):
             info = state.ship_info() or {}
             name = info.get("name") or sh.get("name")
             if isinstance(name, str) and name.strip():
-                return name
+                return name, "aboard"
         last = self.board_hints.get("last")
         part = last.get("ship") if isinstance(last, dict) else None
         cls = part.get("v") if isinstance(part, dict) else None
         if isinstance(cls, str):
             info = state.ref.ship(cls, None) or {}
             if isinstance(info.get("name"), str):
-                return info["name"]
-        return None
+                return info["name"], "last flown"
+        return None, None
 
     def _td_place(self):
         """R-S3 step 1: the name of the log's place while it stands (the location not left), else None."""
@@ -5369,7 +5375,7 @@ class Service:
                 return 503, {"error": tradelib.OFF_ERROR}
             if self._busy_since is not None:
                 return 503, {"error": "still reading the log: ask again in a moment"}
-            ship = self._td_ship()
+            ship = self._td_ship()[0]
             if ship is None:
                 return 409, {"error": tradelib.NO_SHIP_ERROR}
             bal, at = self._td_balance if self._td_balance else (None, None)

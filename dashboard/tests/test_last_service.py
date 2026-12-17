@@ -9,6 +9,7 @@ here. Every figure is invented.
     python -m unittest discover -s dashboard/tests -p "test_last_service.py"
 """
 import json
+import re
 import time
 import unittest
 from pathlib import Path
@@ -24,6 +25,12 @@ from test_service import Probe, settings
 
 LAST_FIGURE = 250000                               # invented: the balance of the last.json made here
 WORDS = (str(LAST_FIGURE), "{:,}".format(LAST_FIGURE))
+
+
+def has_figure(w, text):
+    """The figure as a number of its own: not inside a longer run of digits, letters or a hex id (a temp file's
+    id such as 0x25000000018885 once held 250000 by chance and failed the whole suite)."""
+    return re.search(r"(?<![0-9A-Za-z,.])" + re.escape(w) + r"(?![0-9A-Za-z])", text) is not None
 
 
 def last_obj(balance=LAST_FIGURE, closed=True, name="run-2026-12-08T20-00-00-000Z.jsonl"):
@@ -193,7 +200,7 @@ class Off(Case):
         text = self.log_text(svc)
         self.assertEqual(text.count("the closing state for the page: last.json cannot be read"), 1)
         for w in WORDS:
-            self.assertNotIn(w, text)
+            self.assertFalse(has_figure(w, text), w)
 
     def test_a_missing_file_is_not_said(self):
         svc = self.svc(running=False)
@@ -222,11 +229,11 @@ class NoValueOutsideThePage(Case):
         if state.exists():
             text += state.read_text(encoding="utf-8")
         for w in WORDS:
-            self.assertNotIn(w, text)
+            self.assertFalse(has_figure(w, text), w)
         pages = [x for lines in lines_of(self.folder).values() for x in lines if x["k"] == "page"]
         self.assertTrue(pages)
         for w in WORDS:
-            self.assertNotIn(w, json.dumps(pages))
+            self.assertFalse(has_figure(w, json.dumps(pages)), w)
 
 
 if __name__ == "__main__":

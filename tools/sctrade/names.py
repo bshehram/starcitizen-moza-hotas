@@ -52,6 +52,15 @@ class Unresolved(Exception):
         super().__init__(msg)
 
 
+def drop_the(text):
+    """R-N5a as `resolve` reads it: `text` without a leading "the" (`the OX` -> `OX`); "the" alone
+    gives '', which names nothing. For the whole-name rules of a ship (T950)."""
+    head = str(text).split()
+    if head and head[0].lower() == 'the':
+        return ' '.join(head[1:])
+    return str(text)
+
+
 def resolve(text, items, what, aliases=None, normalize=norm):
     """The keys `text` names among `items` ({key: [names]}), by R-N5's order: exact normalized
     name; alias; unique prefix; unique substring; every word present. A leading "the" is dropped
