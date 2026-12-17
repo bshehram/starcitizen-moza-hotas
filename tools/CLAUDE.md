@@ -270,6 +270,75 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `render_png` goes through `headless.run`). A test that drives the helper with a stand-in patches
   `headless.ACCOUNT_READER` (count 0), points `SCDASH_TESTBROWSER_STATE` at a temp folder and sets
   `headless.CANARY_S` to 0, so the real account and state folder are never touched.
+- **`trade.py` and `sctrade/`: trade prices and routes from open community data** (plan T931,
+  `.claude/scbot/notes/T931/PLAN.md`, the user's ask of 2026-12-16; built as T932 stage A, T933 stage
+  B, T934 stage C). For a session asked "prices at a place", "who buys or sells a commodity best",
+  "a good route for this ship". Standard library only; the package's docstrings are the reference.
+  - **Six commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
+    [--system S] [--near PLACE] [--top N]`; `routes --ship SHIP [--from PLACE] [--scu N] [--max-box N]
+    [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit]
+    [--top N] [--illegal] [--any-stock]` (one-leg routes and two-leg circuits, by profit an hour; the
+    ship's cargo from the game's `dashboard/reference/ships.json`, its drive's speed from the store's
+    fitted drive and `guide/data/game/live/ship_components.json`, its start from the store, each
+    unknown shown as `?` and never a default); `list (places | commodities | ships)`; `status` (each
+    cache file's age, each source's counts and left-out reasons, the names one source gives alone, the
+    time model); `refresh [--full]`. Every command takes `--json` (one object, R-O4), `--offline` (no
+    socket), `--refresh` (the three price files treated as expired), `--max-age-days N` (30),
+    `--show-left-out`, `--cache DIR`, `--now ISO`, `--game-dir DIR`, `--store FILE`.
+  - **Three sources**, each figure labeled with its source and age: `SCTT`, sc-trade.tools' open
+    crowd-sourced listings (raw player reports, all pages) and its open lists of places, shops,
+    commodities and ships (the largest box); `UEX`, UEX's open API (its price table, the commodities
+    with the legality and volatility flags, the terminals with auto-load and the largest box); `CD`,
+    SC CargoDeck's open `/api/reports` (fresh player reports; its players' names, `id`, `by`, `user`,
+    are dropped as the answer is parsed and never cached or printed). A figure is the newest report
+    that passes the misread filter, the other sources' newest beside it. Times are local in the tables,
+    UTC in `--json` and the cache.
+  - **The cache** is `guide/data/ref/trade/` (git-ignored), nine files `{"_meta", "data"}` written
+    through a temporary file and a rename: the listings and UEX's prices expire after 60 minutes,
+    CargoDeck's reports after 15 (kept 30 days, merged), the six lists after 7 days. A command first
+    fetches what has expired (`sctrade/fetch.py`, the only module that imports a network module), unless
+    `--offline`. The listings sync: a full fetch (every page, de-duplicated) with no cache, with
+    `refresh --full`, every 7 days, when the server's total fell or ran ahead of the cache; else a short
+    one (page 0, then every page since the last fetch's start minus 24 hours). About 77 requests and 90
+    seconds for a full refresh, about 6 for a short one.
+  - **Politeness, enforced in `fetch.py`:** only the nine URLs of its allowlist (host and exact path;
+    query keys `page` and `submitedAtOrAfter` on the listings only), refused before any socket; exactly
+    two headers, `User-Agent: Mozilla/5.0 (compatible; sc-trade-reader/1.0)` and `Accept:
+    application/json`; no redirect followed, no cookie kept; one request at a time, 1.1 s at least
+    between starts, 60 s timeout; 429, 5xx and network errors retried twice (15 s, 30 s, or a numeric
+    `Retry-After` up to 120 s); never the same file again within 10 minutes of its last fetch, even with
+    `--refresh` or `--full`; a `fetch.lock` younger than 5 minutes means another run is fetching, and
+    this one answers from the cache. Each request is logged on stderr (local time, URL, status, bytes).
+  - **Never, and why:** sc-trade.tools' route finder, best-buyer tool, itinerary, circuits, transaction
+    lists and reports (`/api/tools/*`, the `transactions` and `reports` endpoints) need a token the site
+    licenses; its free pages make one in the browser from a key in their script. The tool never calls
+    them, never sends, makes or stores a token of any kind, never calls the site's server-time endpoint
+    and never drives a browser at its pages (no headless Edge: that would be reading the licensed part
+    by machine), and nothing under CargoDeck's `/api/` but `/api/reports`. An open endpoint that answers
+    400, 401 or 403 stops its source with `closed (R-P4)`: do not change the tool to get past it. The
+    site's terms forbid republishing or reproducing its material, so no real copy of any source's data
+    goes in a tracked file: `trade_fixture/`, the tests and every example in the docs use invented
+    figures (real names of places, commodities and ships are facts of the game); real copies live only
+    in the git-ignored cache.
+  - **Exit codes:** 0 answered from data within its expiry; 2 bad arguments, or a name that did not
+    resolve (the candidates listed, never a pick), or `routes` without a known cargo size (`--scu`) or
+    start (`--from`); 3 no usable data (a needed source has no cache and could not be fetched: the line
+    names it, the URL and the reason, `network`, `HTTP <n>`, `closed (R-P4)`, `shape changed: <key>` or
+    `another run is fetching`); 4 answered from an expired cache because a refresh failed (or
+    `--offline`), the first line `WARNING: <source> could not be refreshed (<reason>); its data is <age>
+    old`. A failed answer never replaces a cache file (R-F7), and one source failing never stops the
+    others.
+  - **The time model is assumed:** a route's minutes are straight lines between the game's positions
+    (`dashboard/reference/locations.json`), quantum at the drive's top speed, and fixed minutes per stop,
+    jump and load (`TIME_MODEL`, printed by `status` and in `--json`, marked `[assumed]`), never timed in
+    flight. Prices are players' reports, as old as the report: the kiosk has the last word on stock.
+  - **Tests:** `python -B -m unittest discover -s tools -p "test_trade*.py"` (under 30 s): `test_trade_core.py`
+    (stage A, on the invented `trade_fixture/`, whose `expected/` files are the commands' output byte for
+    byte), `test_trade_routes.py` (stage B), `test_trade_fetch.py` (stage C: a fake opener records every
+    request and answers from an invented server, with a fake sleep and clock; `socket.socket` and the real
+    opener fail the test if reached). No test opens a socket, reads `guide/data/` or depends on the PC's
+    clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
+    finds nothing; single test classes at any time.
 - **`scbot.py` is the SCBOT crew guard** ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md)):
   the script Claude Code's hooks run (`hook`), the work queue (`queue`), and `install` /
   `uninstall` / `check` / `status` / `meter` / `crew` / `close`. Standard library only.

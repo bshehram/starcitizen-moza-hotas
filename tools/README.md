@@ -31,6 +31,7 @@ this folder.
 | `test_guide_app.py` | The tests of SC Guide's app frame (`guide/app/`): the page's safety rules read from its files, then the frame in a headless browser at three window sizes: its routes, its states and bands, its lists, its search and its refresh. `python -B -m unittest discover -s tools -p "test_guide_app.py"` runs them (33 tests, about a minute); the browser tests skip while the game runs. |
 | `guide_test_support.py` | The helper the tests of SC Guide's game tables share: each table's tests read only that table's own part of the invented fixture, and expected values frozen at the cutover of December 15, 2026 are read from the fixture folder's top level. |
 | `test_guide_*.py` | The other tests of SC Guide, one file per part: the game tables (`test_guide_kb*.py`), the compile, the display, the change reports, the store, patch day and the app's views. `python -B -m unittest discover -s tools -p "test_guide*.py"` runs them all, on invented data in temporary folders; the browser tests skip while the game runs. |
+| `trade.py`, `sctrade/` | **Trade prices and routes from open community data**: `prices` at a place, `find` the best buyers or sellers of a commodity, `routes` for a ship (one leg and two-leg circuits, by profit an hour), `list`, `status` and `refresh`. It reads sc-trade.tools' open player reports, UEX's open API and SC CargoDeck's open player reports over plain HTTP (no browser, and never the site's licensed route and price tools), keeps them in a git-ignored cache (`guide/data/ref/trade/`), and labels every figure with its source and age; what it cannot know prints as `?`. Prices are players' reports, not live stock. Standard library only. Its tests, `test_trade_core.py`, `test_trade_routes.py` and `test_trade_fetch.py`, run on invented data (`trade_fixture/`) and open no socket: `python -B -m unittest discover -s tools -p "test_trade*.py"`. |
 
 ## Running
 
@@ -56,6 +57,7 @@ python tools/guide_window.py open                 # SC Guide in its own window (
 python tools/guide_window.py shortcut --desktop   # SC Guide.lnk with the open window's taskbar id (exit 3: open it first)
 python tools/guide_window.py status               # the page, the profile, the next window's place, the Taskbar line
 python tools/guide_window.py icon-link --check    # exit 0 when the page holds its icon line, 1 when not
+python tools/trade.py prices "everus harbor"    # trade prices at a place, each with source and age (also find, routes, list, status, refresh)
 python -B -m unittest discover -s tools -p "test_guide_app.py"   # SC Guide's app frame (headless Edge; skips while the game runs)
 ```
 
