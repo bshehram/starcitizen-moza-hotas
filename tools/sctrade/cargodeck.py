@@ -15,8 +15,11 @@ goes through `fetch.ask_cargodeck`, behind `fetch.py`'s allowlist (R-K1) and pol
 - `parse_answer(body, content_type)` checks an answer and keeps only the fields of R-K6, renamed as
   R-K7 writes them; it raises `Shape(key)` or `ToolError(text)`. Every string is cleaned (control
   characters and line breaks removed, cut to 60 characters), rows past the twentieth are dropped,
-  and every other key (the answer's `url` fields among them) is left behind. Nothing from an answer
+  and every other key (the answer's `url` fields among them) is left behind. Every number is an int
+  within `NUMBER_MAX` or a finite float, and within its field's `RANGES` (review T942 F2, F3); one
+  outside is `Shape` like a wrong type, never an exception of another kind. Nothing from an answer
   is used as a path, a URL or a command.
+- `parse_saved(entry)` reads an entry of `fetch.CD_ROUTES` back through the same check (review T942 F5).
 """
 import json
 import math
@@ -43,6 +46,24 @@ ERROR_MAX = 120                 # R-K6: a tool error's text is kept to this
 KEEP_S = 24 * 3600              # R-K7: entries older than a day are dropped at each write
 KEEP_ENTRIES = 20               # R-K7: at most this many entries
 DROP_CATEGORIES = ('Cc', 'Cf', 'Cs', 'Zl', 'Zp')   # control, format, surrogate, line and paragraph separators
+NUMBER_MAX = 10 ** 15           # review T942 F2: no int beyond this either way is a number here
+# Review T942 F3: the bounds of each number of an answer's row (R-K6's key; the saved row's key is
+# `SAVED_KEY`'s), both ends included. A figure outside its bounds is `shape changed: <key>`, as a wrong
+# type is. Chosen wide: a price of 1,000,000 aUEC an SCU is far above any commodity's, 1,000,000 SCU far
+# above any hull, a box of 1,000 SCU far above the largest (32), and a profit of 10,000,000,000 aUEC
+# above what 1,000,000 SCU at 10,000 aUEC of margin could make; the bounds only keep nonsense such as
+# 1e308 (a 600-character table line, review T942) out of the tables. A price and the load must also be
+# above zero (R-K6).
+RANGES = {'buyPriceAuec': (0, 1_000_000), 'sellPriceAuec': (0, 1_000_000), 'scu': (0, 1_000_000),
+          'stockScu': (0, 10_000_000), 'demandScu': (0, 10_000_000), 'maxBoxScu': (0, 1_000),
+          'distanceGm': (0, 1_000_000), 'estMinutes': (0, 100_000), 'feesAuec': (0, 10_000_000_000),
+          'fuelAuec': (0, 10_000_000_000), 'netProfitAuec': (-10_000_000_000, 10_000_000_000),
+          'profitPerHourAuec': (-100_000_000_000, 100_000_000_000)}
+# R-K7: an answer's key -> the key a saved row has in `fetch.CD_ROUTES` (the keys not named are the same).
+SAVED_KEY = {'buyPriceAuec': 'price', 'sellPriceAuec': 'price', 'stockScu': 'stock', 'demandScu': 'demand',
+             'autoLoad': 'auto_load', 'maxBoxScu': 'max_box', 'jumpGateRequired': 'jump',
+             'distanceGm': 'distance_gm', 'estMinutes': 'minutes', 'feesAuec': 'fees', 'fuelAuec': 'fuel',
+             'netProfitAuec': 'net_profit', 'profitPerHourAuec': 'profit_per_hour'}
 
 
 class Shape(ValueError):
@@ -68,7 +89,18 @@ def clean(s, limit=TEXT_MAX):
 
 
 def _number(v):
-    return type(v) in (int, float) and math.isfinite(v)
+    """A JSON number this module can use: an int no larger than `NUMBER_MAX` either way, or a finite
+    float. Never raises: an int of 310 digits or more made `math.isfinite` raise `OverflowError`
+    (review T942 F2)."""
+    if type(v) is int:
+        return -NUMBER_MAX <= v <= NUMBER_MAX
+    return type(v) is float and math.isfinite(v)
+
+
+def _in_range(v, key):
+    """`RANGES[key]`'s bounds hold for the number `v` (review T942 F3)."""
+    lo, hi = RANGES[key]
+    return lo <= v <= hi
 
 
 def _positive(v):
@@ -249,17 +281,36 @@ def _req_text(obj, key, where):
     return clean(v)
 
 
-def _opt(obj, key, where, kind):
-    """An optional field: None when absent or null (never a default); a wrong type is a shape fault."""
-    v = obj.get(key)
+def _name(key, saved):
+    """The key of a field in an answer's row (R-K6), or in a saved row (R-K7) when `saved`."""
+    return SAVED_KEY.get(key, key) if saved else key
+
+
+def _opt(obj, key, where, kind, saved=False):
+    """An optional field: None when absent or null (never a default); a wrong type, or a number outside
+    `RANGES`, is a shape fault."""
+    name = _name(key, saved)
+    v = obj.get(name)
     if v is None:
         return None
-    if not {'bool': type(v) is bool, 'num': _number(v), 'text': type(v) is str}[kind]:
-        raise Shape(f'{where}.{key}')
+    if not {'bool': type(v) is bool, 'num': _number(v), 'text': type(v) is str}[kind] or (
+            kind == 'num' and not _in_range(v, key)):
+        raise Shape(f'{where}.{name}')
     return (clean(v) or None) if kind == 'text' else v
 
 
-def _row(r, i):
+def _req_num(obj, key, where, saved, positive):
+    """A field that must be a number inside `RANGES` (and above zero when `positive`)."""
+    name = _name(key, saved)
+    v = obj.get(name)
+    if not (_positive(v) if positive else _number(v)) or not _in_range(v, key):
+        raise Shape(f'{where}.{name}')
+    return v
+
+
+def _row(r, i, saved=False):
+    """One row of an answer (R-K6's keys), or of a saved entry (R-K7's keys, `saved`), checked and cleaned
+    the same way; R-K7's row, or `Shape` naming the first field that does not hold."""
     at = f'routes[{i}]'
     if type(r) is not dict:
         raise Shape(at)
@@ -269,24 +320,20 @@ def _row(r, i):
         if type(e) is not dict:
             raise Shape(w)
         out = {'station': _req_text(e, 'station', w), 'system': _req_text(e, 'system', w)}
-        if not _positive(e.get(price)):
-            raise Shape(f'{w}.{price}')
-        out['price'] = e[price]
-        out['stock' if side == 'from' else 'demand'] = _opt(e, room, w, 'num')
-        out['auto_load'] = _opt(e, 'autoLoad', w, 'bool')
-        out['source'] = _opt(e, 'source', w, 'text')
+        out['price'] = _req_num(e, price, w, saved, positive=True)
+        out['stock' if side == 'from' else 'demand'] = _opt(e, room, w, 'num', saved)
+        out['auto_load'] = _opt(e, 'autoLoad', w, 'bool', saved)
+        out['source'] = _opt(e, 'source', w, 'text', saved)
         ends[side] = out
     commodity = _req_text(r, 'commodity', at)
-    if not _positive(r.get('scu')):
-        raise Shape(f'{at}.scu')
-    if not _number(r.get('netProfitAuec')):
-        raise Shape(f'{at}.netProfitAuec')
-    return {'commodity': commodity, 'illegal': _opt(r, 'illegal', at, 'bool'),
-            'from': ends['from'], 'to': ends['to'], 'scu': r['scu'],
-            'max_box': _opt(r, 'maxBoxScu', at, 'num'), 'jump': _opt(r, 'jumpGateRequired', at, 'bool'),
-            'distance_gm': _opt(r, 'distanceGm', at, 'num'), 'minutes': _opt(r, 'estMinutes', at, 'num'),
-            'fees': _opt(r, 'feesAuec', at, 'num'), 'fuel': _opt(r, 'fuelAuec', at, 'num'),
-            'net_profit': r['netProfitAuec'], 'profit_per_hour': _opt(r, 'profitPerHourAuec', at, 'num')}
+    scu = _req_num(r, 'scu', at, saved, positive=True)
+    net = _req_num(r, 'netProfitAuec', at, saved, positive=False)
+    return {'commodity': commodity, 'illegal': _opt(r, 'illegal', at, 'bool', saved),
+            'from': ends['from'], 'to': ends['to'], 'scu': scu,
+            'max_box': _opt(r, 'maxBoxScu', at, 'num', saved), 'jump': _opt(r, 'jumpGateRequired', at, 'bool', saved),
+            'distance_gm': _opt(r, 'distanceGm', at, 'num', saved), 'minutes': _opt(r, 'estMinutes', at, 'num', saved),
+            'fees': _opt(r, 'feesAuec', at, 'num', saved), 'fuel': _opt(r, 'fuelAuec', at, 'num', saved),
+            'net_profit': net, 'profit_per_hour': _opt(r, 'profitPerHourAuec', at, 'num', saved)}
 
 
 def parse_inner(inner):
@@ -306,6 +353,33 @@ def parse_answer(body, content_type):
     """R-K6: an answer's bytes and content type -> {"patch", "updated_utc", "routes"}; raises `Shape`
     or `ToolError`."""
     return parse_inner(inner_of(envelope_of(body, content_type)))
+
+
+def parse_saved(entry):
+    """R-K7's entry as read back from `fetch.CD_ROUTES`, through the same check and cleaning as a fresh
+    answer (review T942 F5: the file can be edited by hand, or written by another version): a new entry
+    with `args` (and `asked_as`, when there) passed through `check_args`, `patch` and `updated_utc`
+    cleaned, and each row through `_row` with R-K7's keys; else `Shape` naming the first fault, its key
+    as the entry spells it. `asked_utc` is left to the caller, which reads times."""
+    if type(entry) is not dict:
+        raise Shape('[entry]')
+    out = {}
+    for k in ('args', 'asked_as'):
+        if k == 'asked_as' and k not in entry:
+            continue
+        try:
+            out[k] = check_args(entry.get(k))
+        except ValueError:
+            raise Shape(k)
+    for k in ('patch', 'updated_utc'):
+        if type(entry.get(k)) is not str:
+            raise Shape(k)
+        out[k] = clean(entry[k])
+    if type(entry.get('routes')) is not list:
+        raise Shape('routes')
+    out['routes'] = [_row(r, i, saved=True) for i, r in enumerate(entry['routes'][:MAX_ROWS])]
+    out['asked_utc'] = entry.get('asked_utc')
+    return out
 
 
 def result(state, reason=None, *, asked_utc=None, age_min=None, args=None, parsed=None, note=None):

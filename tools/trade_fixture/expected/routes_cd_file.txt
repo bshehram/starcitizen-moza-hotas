@@ -6,7 +6,7 @@ CargoDeck's ranking [ref CD: patch 4.10.3, its data of 6:50 PM, from the file ro
 4  ArcCorp Mining Area 045 -> Checkmate  Laranite (Raw)    64  2,350  3,600   77,777  31.0  150,536       8  8h/3h    UEX/UEX   ok; auto-load ? (UEX: no)
 5  Port Tressler -> Area18 / TDD         Widow             64  2,800  6,000  199,999  80.0  149,999      10  3h/2h    UEX/UEX   ok; legality ?
 6  Port Olisar (CD) -> Everus Harbor     Gold              64  4,100  6,500  133,333  60.0  133,333       ?  ?/4h     UEX/UEX   unknown: buy end not in our data
-Best confirmed: #2.
+Best confirmed: #2 (buy 2h, sell 2h).
 net, min and aUEC/h are CargoDeck's [ref CD]: one way from the buy terminal to the sell terminal, after its fees and fuel.
 +start is the reader's estimate of the minutes from the ship's place to the buy terminal [assumed]. age and check come from the reader's own data.
 

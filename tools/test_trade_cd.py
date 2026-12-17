@@ -710,7 +710,12 @@ class Rows(unittest.TestCase):
         res = checked([cd_row(buy=2500)] + [cd_row()] * 5, top=3)
         self.assertEqual([r['rank'] for r in res['rows']], [1, 2, 3])
         self.assertEqual(res['best_confirmed'], 2)
-        self.assertIn('Best confirmed: #2.', render_cd.text(res, TZ))
+        # Review T942: the line gives the row's two ages, in the words of its `age b/s` cell, and --json too.
+        self.assertIn('Best confirmed: #2 (buy 2h, sell 2h).', render_cd.text(res, TZ))
+        self.assertEqual(res['best_confirmed_age_h'], {'buy': 2.0, 'sell': 2.0})
+        self.assertEqual(cdcheck.public(res)['best_confirmed_age_h'], {'buy': 2.0, 'sell': 2.0})
+        cell = render_cd.text(res, TZ).splitlines()[3].split()
+        self.assertIn('2h/2h', cell)
         res = checked([cd_row(buy=2500), cd_row('Tin')])
         self.assertIsNone(res['best_confirmed'])
         self.assertIn('Best confirmed: none of these rows passes the check.', render_cd.text(res, TZ))
@@ -851,6 +856,191 @@ class Freshness(tf.Case):
         self.assertEqual(self.server.urls()[n:], [])
         self.run_fetch(now=tf.NOW + dt.timedelta(minutes=5, seconds=10))   # the full fetch ended at 0:09
         self.assertEqual({u.split('?')[0] for u in self.server.urls()[n:]}, {'https://sccargodeck.com/api/reports'})
+
+
+# Review T942's fix round (T944): F1 one clock, F2 and F3 the numbers, F4 two POSTs a command, F5 the
+# saved answers. Each test fails on the build of facf269.
+
+def _place(obj, key, value, row=0):
+    """`obj`'s row `row` with the answer's number `key` set to `value`, at its own end or on the row."""
+    r = obj['routes'][row]
+    where = r['from'] if key in ('buyPriceAuec', 'stockScu') else r['to'] if key in ('sellPriceAuec', 'demandScu') else r
+    where[key] = value
+    return 'routes[%d].%s%s' % (row, '' if where is r else ('from.' if where is r['from'] else 'to.'), key)
+
+
+class FixRoundT942(Case):
+
+    def test_F2_an_int_of_any_size_is_a_shape_fault_never_an_exception(self):
+        for key in ('buyPriceAuec', 'netProfitAuec', 'scu', 'maxBoxScu', 'demandScu', 'profitPerHourAuec'):
+            for value in (10 ** 400, -10 ** 400, 10 ** 16):
+                with self.subTest(key=key, digits=len(str(value))):
+                    obj = inner()
+                    where = _place(obj, key, value)
+                    with self.assertRaises(cargodeck.Shape) as c:
+                        cargodeck.parse_answer(envelope_bytes(obj), 'application/json')
+                    self.assertEqual(c.exception.key, where)
+        obj = inner()
+        _place(obj, 'buyPriceAuec', 10 ** 400)
+        self.mcp.answers = [(200, dict(JSON), envelope_bytes(obj))]
+        r = self.ask()                                       # a fresh answer
+        self.assertEqual((r['state'], r['reason']), ('failed', 'shape changed: routes[0].from.buyPriceAuec'))
+        self.assertIsNone(self.file_bytes())
+        saved = self.tmp / 'saved.json'
+        saved.write_bytes(envelope_bytes(obj))
+        self.assertEqual(cargodeck.load_file(saved)['reason'], 'shape changed: routes[0].from.buyPriceAuec')  # --cd-file
+        huge_code = json.dumps({'jsonrpc': '2.0', 'id': 1, 'error': {'code': 10 ** 400, 'message': 'x'}}).encode()
+        with self.assertRaises(cargodeck.ToolError):
+            cargodeck.parse_answer(huge_code, 'application/json')
+
+    def test_F3_each_number_inside_its_range(self):
+        self.assertEqual(set(cargodeck.RANGES), {'buyPriceAuec', 'sellPriceAuec', 'scu', 'stockScu', 'demandScu',
+                                                 'maxBoxScu', 'distanceGm', 'estMinutes', 'feesAuec', 'fuelAuec',
+                                                 'netProfitAuec', 'profitPerHourAuec'})
+        for key, (lo, hi) in cargodeck.RANGES.items():
+            for value, fine in ((hi, True), (hi + 1, False), (1e308, False), (lo - 1, False)):
+                with self.subTest(key=key, value=value):
+                    obj = inner()
+                    where = _place(obj, key, value)
+                    if fine:
+                        cargodeck.parse_answer(envelope_bytes(obj), 'application/json')
+                        continue
+                    with self.assertRaises(cargodeck.Shape) as c:
+                        cargodeck.parse_answer(envelope_bytes(obj), 'application/json')
+                    self.assertEqual(c.exception.key, where)
+
+    def test_F1_the_post_is_stamped_when_it_was_sent(self):
+        t0 = self.time.t
+        server = Server(self.time)
+        fetch.ensure_fresh(self.dir, NOW, full=True, opener=server, sleep=self.time.sleep, clock=self.time.clock,
+                           log=self.logged.append)
+        gets = len(self.logged)
+        self.assertGreater(self.time.t - t0, 10)            # ensure_fresh took some seconds on the clock
+        r = self.ask()
+        sent = NOW + dt.timedelta(seconds=self.mcp.calls[0]['t'] - t0)
+        self.assertEqual(self.logged[gets]['t_utc'], sent.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z')
+        self.assertGreater(self.logged[gets]['t_utc'], self.logged[gets - 1]['t_utc'])
+        self.assertEqual(r['asked_utc'], cache.utc_iso(sent))
+        self.assertEqual(self.entries()[0]['asked_utc'], cache.utc_iso(sent))
+        self.assertNotEqual(r['asked_utc'], cache.utc_iso(NOW))
+
+    def test_F1_the_five_minutes_are_counted_at_the_ask(self):
+        self.ask(now=NOW - dt.timedelta(minutes=4, seconds=55))        # asked 4:55 before the command
+        server = Server(self.time)
+        fetch.ensure_fresh(self.dir, NOW, full=True, opener=server, sleep=self.time.sleep, clock=self.time.clock,
+                           log=self.logged.append)                    # ... which then took over 5 s
+        r = self.ask()
+        self.assertEqual((r['state'], len(self.mcp.calls)), ('ok', 2))
+
+    def test_F4_two_posts_a_command_in_all(self):
+        nf = (200, dict(JSON), (CD / 'ship_not_found.json').read_bytes())
+        cases = [([OSError('a'), nf, OSError('b'), OSError('c')], 'tool error: ', 'not asked by cargo size'),
+                 ([(503, {}, b''), nf, (503, {}, b''), ok()], 'tool error: ', 'not asked by cargo size'),
+                 ([nf, OSError('a'), ok()], 'network', None),        # the retry by cargo size failed
+                 ([nf, (502, {}, b''), ok()], 'HTTP 502', None)]
+        for answers, reason, note in cases:
+            with self.subTest(answers=answers):
+                self.setUp()
+                self.mcp.answers = list(answers)
+                r = self.ask(scu=64)
+                self.assertEqual(len(self.mcp.calls), fetch.CD_MAX_POSTS)
+                self.assertEqual(r['state'], 'failed')
+                self.assertTrue(r['reason'].startswith(reason), r['reason'])
+                if note:
+                    self.assertIn(note, r['note'])
+                else:
+                    self.assertNotIn('ship', self.mcp.calls[1]['body']['params']['arguments'])
+                self.assertIsNone(self.file_bytes())
+        self.assertEqual(fetch.CD_MAX_POSTS, 2)
+        self.setUp()
+        f = fetch.Fetcher(NOW, self.mcp, self.time.sleep, self.time.clock, self.logged.append)
+        for tries in (0, 3):
+            with self.assertRaises(ValueError):
+                f.post(MCP, PLAN_ARGS, tries=tries)
+        self.assertEqual(len(self.mcp.calls), 0)
+
+    def _saved(self, edit):
+        self.ask()                                                     # one good entry, asked at NOW
+        p = self.dir / fetch.CD_ROUTES
+        obj = json.loads(p.read_text(encoding='utf-8'))
+        edit(obj['data'][0])
+        p.write_text(json.dumps(obj), encoding='utf-8')
+        return NOW + dt.timedelta(minutes=1)
+
+    def test_F5_a_saved_answer_of_another_shape_is_no_saved_answer(self):
+        def other_shape(e):
+            e['routes'] = [{'commodity': 'Gold'}]
+        bad = {'another row shape': (other_shape, 'routes[0].from'),
+               'a price out of range': (lambda e: e['routes'][0]['from'].__setitem__('price', 1e308),
+                                        'routes[0].from.price'),
+               'an int of 400 digits': (lambda e: e['routes'][0].__setitem__('net_profit', 10 ** 400),
+                                        'routes[0].net_profit'),
+               'arguments the request could not have': (lambda e: e['args'].__setitem__('limit', 50), 'args'),
+               'no patch': (lambda e: e.pop('patch'), 'patch')}
+        for name, (edit, key) in bad.items():
+            with self.subTest(name):
+                self.setUp()
+                later = self._saved(edit)
+                faults = []
+                self.assertEqual(fetch.cd_entries(self.dir, faults), [])
+                self.assertEqual(faults[0][2], f'shape changed: {key}')
+                r = self.ask(now=later, offline=True)
+                self.assertEqual(r['state'], 'skipped')
+                if key == 'args':                   # saved for other options: nothing to say about these
+                    self.assertIsNone(r['note'])
+                else:
+                    self.assertIn(f'was not used (shape changed: {key})', r['note'])
+                r = self.ask(now=later)                                 # asked again, as with nothing saved
+                self.assertEqual((r['state'], len(self.mcp.calls)), ('ok', 2))
+                self.assertEqual('was not used' in (r['note'] or ''), key != 'args')
+                self.assertEqual(len(fetch.cd_entries(self.dir)), 1)    # the file holds only the good entry
+
+    def test_F5_a_saved_answer_is_cleaned_like_a_fresh_one(self):
+        def hostile(e):
+            e['routes'][0]['to']['station'] = '\x1b[2JArea18\u2028'
+            e['patch'] = '\x1b[31m' + 'P' * 300
+            e['routes'] = e['routes'] * 15                              # 45 rows: 20 kept
+        later = self._saved(hostile)
+        r = self.ask(now=later, offline=True)
+        self.assertEqual(r['state'], 'cached')
+        self.assertEqual(r['routes'][0]['to']['station'], '[2JArea18')
+        self.assertEqual(r['patch'], '[31m' + 'P' * 56)
+        self.assertEqual(len(r['routes']), 20)
+        self.assertFalse(any(ch in json.dumps(r, ensure_ascii=False) for ch in '\x1b\u2028'))
+
+
+class WiringT942(Case):
+    """F4 and F5 through `trade.main`, as the review's probes ran them (no socket)."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(FIXTURE / 'cache', self.dir)
+        for name, value in (('default_opener', self.mcp), ('default_sleep', self.time.sleep),
+                            ('default_clock', self.time.clock), ('default_log', self.logged.append)):
+            p = mock.patch.object(fetch, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_cd(self, offline=False, now=FIX_NOW):
+        return fix_run(['--auto-load', '--budget', '2000000'], self.dir, offline, now)
+
+    def test_F4_a_command_sends_two_posts_at_most(self):
+        nf = (200, dict(JSON), envelope_bytes({'error': 'Ship not found'}, err=True))
+        self.mcp.answers = [OSError('a'), nf, OSError('b'), OSError('c')]
+        code, out = self.run_cd()
+        self.assertEqual((code, len(self.mcp.calls)), (4, 2))
+        self.assertEqual(out.splitlines()[0], render_cd.warning('tool error: Ship not found'))
+
+    def test_F5_routes_with_a_saved_row_of_another_shape(self):
+        self.mcp.answers = [(200, dict(JSON), CHECK.read_bytes())]
+        self.run_cd()
+        p = self.dir / fetch.CD_ROUTES
+        obj = json.loads(p.read_text(encoding='utf-8'))
+        obj['data'][0]['routes'] = [{'commodity': 'Gold'}]
+        p.write_text(json.dumps(obj), encoding='utf-8')
+        code, out = self.run_cd(offline=True, now='2026-12-16T03:01:00Z')
+        self.assertEqual(out.splitlines()[0], render_cd.not_asked())
+        self.assertEqual(len(self.mcp.calls), 1)
 
 
 if __name__ == '__main__':

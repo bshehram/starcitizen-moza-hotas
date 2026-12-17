@@ -18,6 +18,10 @@
  "note": "from the file routes_check.json",
  "outside_systems": 0,
  "best_confirmed": 2,
+ "best_confirmed_age_h": {
+  "buy": 2.0,
+  "sell": 2.0
+ },
  "rows": [
   {
    "rank": 1,

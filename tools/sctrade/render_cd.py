@@ -5,6 +5,8 @@
 CargoDeck's `net`, `min` and `aUEC/h` are printed as given, labeled `[ref CD]`; `+start` is the
 reader's estimate [assumed]; `age` and `check` come from the reader's own data. A matched end is
 printed under the reader's own terminal name, an unmatched one under CargoDeck's station with ` (CD)`.
+The `Best confirmed: #N (buy 5d, sell 16h).` line gives that row's two ages in the words of its
+`age b/s` cell (review T942's suggestion, adopted by the lead).
 """
 from . import cargodeck
 from .cache import parse_utc
@@ -108,6 +110,11 @@ def text(result, tz=None):
         n = result['outside_systems']
         lines.append(f"{n} of CargoDeck's rows {'is' if n == 1 else 'are'} outside the chosen systems.")
     best = result.get('best_confirmed')
-    lines.append(f'Best confirmed: #{best}.' if best else 'Best confirmed: none of these rows passes the check.')
+    if best:
+        row = next((r for r in result['rows'] if r['rank'] == best), None)
+        ages = f" (buy {_age(row['buy'])}, sell {_age(row['sell'])})" if row else ''
+        lines.append(f'Best confirmed: #{best}{ages}.')
+    else:
+        lines.append('Best confirmed: none of these rows passes the check.')
     lines += FOOTER
     return '\n'.join(lines)

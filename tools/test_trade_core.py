@@ -768,6 +768,15 @@ class LeadingScan(unittest.TestCase):
         self.assertNotIn('one scan', f['flags'])
         self.assertEqual(beside(f), [('SCTT', 26000.0, True), ('CD', 23000.0, True)])
 
+    def test_R_X1_b_a_scan_as_new_as_the_newest_other_report_does_not_lead(self):
+        # Review T942 N1: (b) is "newer than", strictly; a tie does not lead (the mutation `>=` fails this).
+        for rows in ([('UEX', 20000, 21), ('CD', 23000, 0.1), ('SCTT', 26000, 0.1)],    # row 5, tied
+                     [('UEX', 20000, 0.1), ('CD', 23000, 0.1)]):                       # UEX's own, tied
+            with self.subTest(rows=rows):
+                f = lead_case(rows)
+                self.assertEqual((f['src'], f['price']), ('UEX', 20000))
+                self.assertNotIn('one scan', f['flags'])
+
     def test_R_X1_row6_scan_alone_stays_unconfirmed(self):
         f = lead_case([('CD', 23000, 0.1)])
         self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 23000.0, ['unconfirmed']))

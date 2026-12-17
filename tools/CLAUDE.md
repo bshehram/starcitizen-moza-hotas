@@ -317,7 +317,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     through a temporary file and a rename: the listings expire after 60 minutes, UEX's prices after 15 and
     CargoDeck's reports after 5 (plan T938 R-H1, since 2026-12-17; until then 60 and 15; kept 30 days, merged), the
     six lists after 7 days. A tenth file, `cd_routes.json`, holds CargoDeck's route-finder answers: parsed rows
-    only, newest first, at most 20 entries, none older than a day. A command first
+    only, newest first, at most 20 entries, none older than a day, each read back through the same check and
+    cleaning as a fresh answer (`cargodeck.parse_saved`, review T942 F5): an entry that fails it is no saved
+    answer, the result's `note` says so, and the next write leaves it out. A command first
     fetches what has expired (`sctrade/fetch.py`, the only module that imports a network module), unless
     `--offline`. The listings sync: a full fetch (every page, de-duplicated) with no cache, with
     `refresh --full`, every 7 days, when the server's total fell or ran ahead of the cache; else a short
@@ -335,11 +337,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `find_trade_routes` with eight checked arguments (`ship` or `scu`, `budget`, `system`, `auto_load_only`,
     `stations_only`, `include_illegal`, `sort_by`, `limit` 20); no `initialize`, no session, nothing of the user;
     three headers (`User-Agent`, `Accept: application/json, text/event-stream`, `Content-Type:
-    application/json`); 20 s timeout, one retry after 5 s on a network error or a 5xx, none on a 429; one a
-    command (a second only when CargoDeck does not know the ship and is asked by cargo size); the same arguments
-    never asked again within 5 minutes, whatever `--refresh` says; the answer checked before use
-    (`cargodeck.parse_answer`: 1 MB at most, each string cleaned and cut to 60 characters, 20 rows, unknown keys
-    and every `url` dropped; a changed shape is `shape changed: <key>` and is not cached).
+    application/json`); 20 s timeout; at most two POSTs a command in all (`fetch.CD_MAX_POSTS`, review T942 F4,
+    the lead's ruling): the ask and one retry, either 5 s after a network error or a 5xx (none on a 429) or by
+    cargo size when CargoDeck does not know the ship, whichever comes first (a ship not known after the retry was
+    spent fails with a note saying so); the same arguments never asked again within 5 minutes, whatever
+    `--refresh` says; the answer checked before use (`cargodeck.parse_answer`: 1 MB at most, each string cleaned
+    and cut to 60 characters, 20 rows, unknown keys and every `url` dropped, each number an int within
+    `NUMBER_MAX` or a finite float and inside its field's `cargodeck.RANGES` (review T942 F2, F3: an int of 310
+    digits once raised out of `routes`); a changed shape is `shape changed: <key>` and is not cached). The POST is
+    stamped on the command's one clock (`fetch._ANCHOR`, review T942 F1): its log line, `asked_utc` and the
+    5-minute window use the time the request started, not the command's start.
   - **Never, and why:** sc-trade.tools' route finder, best-buyer tool, itinerary, circuits, transaction
     lists and reports (`/api/tools/*`, the `transactions` and `reports` endpoints) need a token the site
     licenses; its free pages make one in the browser from a key in their script. The tool never calls
@@ -360,7 +367,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     passing report within 2 % of CargoDeck's price (its stated source first, `?` when none); a verdict, the
     first of `unknown`, `differs` (with ours), `unconfirmed`, `no stock`, `ok`; then the notes `one scan`,
     `stale`, `sources differ`, `auto-load ? (UEX: no)`, `legality ?`, `load > demand`, in that order.
-    `Best confirmed: #N` is the first `ok` row. No row is hidden or moved for its verdict; a row outside
+    `Best confirmed: #N (buy 5d, sell 16h)` is the first `ok` row, with its two ages in the words of its `age b/s`
+    cell (`--json`: `best_confirmed_age_h`). No row is hidden or moved for its verdict; a row outside
     `--systems` is counted, not shown. CargoDeck's `net`, `min` and `aUEC/h` are printed as given, `[ref CD]`,
     never recomputed; `+start` is the reader's own estimate [assumed]. The reader's own tables follow, byte for
     byte what `--no-cd` prints. When the route finder does not answer, the first line is `WARNING:
@@ -393,7 +401,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     request and answers from an invented server, with a fake sleep and clock; `socket.socket` and the real
     opener fail the test if reached), `test_trade_cd.py` (plan T938: the POST, its fence and answer check, the
     checked table, the wiring, the `status` line and R-H1's times, on the fixture and the invented answers in
-    `trade_fixture/cd_mcp/`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). No test opens a socket, reads `guide/data/` or depends on the PC's
+    `trade_fixture/cd_mcp/`; review T942's fix round in `FixRoundT942` and `WiringT942`, each test failing on
+    `facf269`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). No test opens a socket, reads `guide/data/` or depends on the PC's
     clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
     finds nothing; single test classes at any time.
 - **`scbot.py` is the SCBOT crew guard** ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md)):

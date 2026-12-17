@@ -20,7 +20,9 @@ R-V1 to R-V4, R-V6).
   each only when true.
 - **Rows** (R-V4) keep CargoDeck's order; none is hidden for its verdict. A row with an end outside
   `options["systems"]` is not shown and is counted; `options["top"]` cuts what is left.
-  `best_confirmed` is the rank of the first shown row whose verdict is `ok`, else None.
+  `best_confirmed` is the rank of the first shown row whose verdict is `ok`, else None, and
+  `best_confirmed_age_h` that row's two ages, `{"buy": h, "sell": h}` (each end's matching report's
+  `age_h`, the table's `age b/s`; None for an end with none), else None.
 
 CargoDeck's own figures (`net_profit`, `minutes`, `profit_per_hour`, fees, fuel) are carried as given,
 never recomputed; `start_minutes` is the reader's estimate (`routes.Geo`) [assumed]. Reads only.
@@ -155,7 +157,8 @@ def check(ds, answer, ship, start, options):
     out = {k: answer.get(k) for k in ('state', 'reason', 'asked_utc', 'age_min', 'patch', 'updated_utc')}
     out['args'] = _args(answer, ship, options)
     out['note'] = answer.get('note')
-    out.update({'outside_systems': 0, 'best_confirmed': None, 'rows': [], '_now': ds.now})
+    out.update({'outside_systems': 0, 'best_confirmed': None, 'best_confirmed_age_h': None, 'rows': [],
+                '_now': ds.now})
     if answer.get('state') not in ANSWERED:
         return out
     systems = {norm(s) for s in options.get('systems') or []}
@@ -186,6 +189,7 @@ def check(ds, answer, ship, start, options):
         row['_commodity'] = ds.commodities[commodity]['name'] if commodity else r['commodity']
         if out['best_confirmed'] is None and v == 'ok':
             out['best_confirmed'] = rank
+            out['best_confirmed_age_h'] = {s: (row[s]['match'] or {}).get('age_h') for s in ('buy', 'sell')}
         out['rows'].append(row)
     return out
 

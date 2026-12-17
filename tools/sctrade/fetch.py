@@ -32,9 +32,12 @@ through the same `Fetcher` (one at a time, `GAP_S` after the start of the proces
 on the same clock, logged), with its own limits: `POST_TIMEOUT_S`, one retry after `POST_RETRY_S` on
 a network error or a 5xx, none on a 429, `CLOSED` is `closed (R-P4)`; exactly the three headers of
 `POST_HEADERS`. The same arguments are not asked again within `CD_FRESH_S` (the cached entry is
-answered, whatever `--refresh` says), and at most two POSTs a call: the second only when CargoDeck
-does not know the ship and `scu` (the cargo size) was given (R-K3). Answers are cached in
-`CD_ROUTES` (R-K7). A failure of the site never raises and never rewrites that file. For a POST the
+answered, whatever `--refresh` says), and at most `CD_MAX_POSTS` (two) POSTs a call in all (review
+T942 F4, the lead's ruling): the ask and one retry, either R-K4's after a network error or a 5xx, or
+R-K3's when CargoDeck does not know the ship and `scu` (the cargo size) was given, whichever comes
+first. Every Fetcher given the same `now` on the same clock stamps on one clock (`_ANCHOR`, review
+T942 F1), so the POST's log line and `asked_utc` are the time its request started. Answers are cached
+in `CD_ROUTES` (R-K7) and read back through `cargodeck.parse_saved` (review T942 F5). A failure of the site never raises and never rewrites that file. For a POST the
 opener is called as `opener(url, headers, body=bytes, method='POST', timeout=20, max_bytes=...)`;
 a GET still as `opener(url, headers)`.
 """
@@ -87,6 +90,7 @@ POST_HEADERS = {'User-Agent': USER_AGENT, 'Accept': 'application/json, text/even
 POST_TIMEOUT_S = 20         # R-K4
 POST_RETRY_S = 5            # R-K4: one retry after this, on a network error or a 5xx; none on a 429
 CD_FRESH_S = 5 * 60         # R-K4: the same arguments are not asked again within this
+CD_MAX_POSTS = 2            # review T942 F4, the lead's ruling: POSTs a command, in all (the ask and one retry)
 CD_ROUTES = 'cd_routes.json'   # R-K7: in the cache folder; not one of `cache.FILES`
 ALLOW = {}   # (host, exact path) -> the query keys it may carry (R-P1)
 METHOD = {}  # (host, exact path) -> the one method it may be requested with (R-K1)
@@ -181,21 +185,34 @@ class Failure(Exception):
 
 
 _LAST = {'clock': None, 't': None}   # the process's newest request start, and the clock it was read on
+# Review T942 F1: the clock reading at which a command's `now` held, kept per (clock, now), so that every
+# Fetcher of one command (`ensure_fresh`'s, then `ask_cargodeck`'s, both given the command's `now`)
+# stamps on one clock: `now` plus the time since the first of them began. Before, each Fetcher counted
+# from its own start, so the POST's log line, `asked_utc` and the 5-minute window were early by however
+# long `ensure_fresh` took.
+_ANCHOR = {'clock': None, 'now': None, 't0': None}
 
 
 class Fetcher:
     """One run's requests: the allowlist, the gap, the retries, the log, the request count. A new
     Fetcher on the same clock keeps the gap after the process's previous request (R-F1, R-K4), so a
-    POST after `ensure_fresh`'s last GET waits like any other request."""
+    POST after `ensure_fresh`'s last GET waits like any other request; and given the same `now` on the
+    same clock it keeps the first one's time (`_ANCHOR`), so its stamps are the real times too."""
 
     def __init__(self, now, opener, sleep, clock, log):
         self.opener, self.sleep, self.clock, self.log = opener, sleep, clock, log
-        self.now, self.t0 = now, clock()
+        if _ANCHOR['clock'] == clock and _ANCHOR['now'] == now:   # `==`: a bound method is new at each use
+            self.t0 = _ANCHOR['t0']
+        else:
+            self.t0 = clock()
+            _ANCHOR.update(clock=clock, now=now, t0=self.t0)
+        self.now = now
         self.last = _LAST['t'] if _LAST['clock'] == clock else None
         self.count = 0
+        self.started = None   # the stamp of the newest request's start (after its gap wait)
 
     def stamp(self):
-        """The run's time now: the run's clock plus the time spent since it started."""
+        """The run's time now: the command's `now` plus the time spent on its clock since then."""
         return self.now + dt.timedelta(seconds=max(0.0, self.clock() - self.t0))
 
     def _begin(self):
@@ -207,15 +224,19 @@ class Fetcher:
         self.last = self.clock()
         _LAST['clock'], _LAST['t'] = self.clock, self.last
         self.count += 1
-        return self.stamp().strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+        self.started = self.stamp()
+        return self.started.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 
-    def post(self, url, args):
+    def post(self, url, args, tries=2):
         """R-K1, R-K2, R-K4, R-K5: the one POST, its body built here by `cargodeck.request_body(args)`
-        (no caller hands in a body); (headers, body) of a 2xx answer, else `Failure` with the bare reason
-        (`network`, `HTTP <n>`, `closed (R-P4)`)."""
+        (no caller hands in a body), sent at most `tries` times (a retry only after a network error or a
+        5xx); (headers, body) of a 2xx answer, else `Failure` with the bare reason (`network`,
+        `HTTP <n>`, `closed (R-P4)`). `self.started` is the stamp of the answered attempt's start."""
         check_url(url, 'POST')   # before any socket (R-K1)
         body = cargodeck.request_body(args)   # R-K2: ValueError for anything but the eight arguments
-        for attempt in range(2):
+        if not 1 <= tries <= 2:
+            raise ValueError('a POST is sent once, or twice with its one retry (R-K4)')
+        for attempt in range(tries):
             when = self._begin()
             try:
                 status, headers, answer = self.opener(url, dict(POST_HEADERS), body=body, method='POST',
@@ -229,7 +250,7 @@ class Fetcher:
                 return headers or {}, answer or b''
             if status in CLOSED:
                 raise Failure('closed (R-P4)', url, stop=True)
-            if (status is None or 500 <= status <= 599) and attempt == 0:
+            if (status is None or 500 <= status <= 599) and attempt + 1 < tries:
                 self.sleep(POST_RETRY_S)
                 continue
             raise Failure('network' if status is None else f'HTTP {status}', url, stop=True)
@@ -542,13 +563,35 @@ def _state(s, cache_dir, now, fetched, notes, errors, count):
 
 # --- CargoDeck's route finder (plan T938 R-K4, R-K7, R-K8) -----------------------------------------
 
-def cd_entries(cache_dir):
-    """R-K7: the entries of `CD_ROUTES`, newest first; an entry not of the shape this module writes is
-    passed over."""
+def cd_entries(cache_dir, faults=None):
+    """R-K7: the entries of `CD_ROUTES`, newest first, each read through `cargodeck.parse_saved` (the
+    same check and cleaning as a fresh answer, review T942 F5) and with a readable `asked_utc`. An entry
+    that fails is passed over, as if not saved; when `faults` is a list, (the entry's `args` key or
+    None, its `asked_as` key or None, the reason) is appended to it for each one."""
     obj, _problem = cache.read(cache_dir, CD_ROUTES)
     rows = obj['data'] if obj and isinstance(obj.get('data'), list) else []
-    return [e for e in rows if isinstance(e, dict) and isinstance(e.get('args'), dict)
-            and cache.parse_utc(e.get('asked_utc')) is not None and isinstance(e.get('routes'), list)]
+    out = []
+    for e in rows:
+        try:
+            ok = cargodeck.parse_saved(e)
+            if cache.parse_utc(ok['asked_utc']) is None:
+                raise cargodeck.Shape('asked_utc')
+            out.append(ok)
+        except cargodeck.Shape as s:
+            if faults is not None:
+                keys = [cargodeck.args_key(e[k]) if isinstance(e, dict) and isinstance(e.get(k), dict) else None
+                        for k in ('args', 'asked_as')]
+                faults.append((keys[0], keys[1], f'shape changed: {s.key}'))
+    return out
+
+
+def _cd_fault(faults, args):
+    """The note for a saved answer for `args` that failed its check (review T942 F5), else None."""
+    key = cargodeck.args_key(args)
+    for a, b, why in faults:
+        if key in (a, b):
+            return f'the saved answer for these options in {CD_ROUTES} was not used ({why})'
+    return None
 
 
 def _cd_find(entries, args):
@@ -594,21 +637,27 @@ def ask_cargodeck(cache_dir, now, args, *, offline=False, scu=None, opener=None,
     Bad `args` are a `ValueError` before anything is read or sent; a failure of the site never raises
     and never changes the cache file."""
     args = cargodeck.check_args(args)
-    entries = cd_entries(cache_dir)
+    # One clock with the command's other Fetchers (review T942 F1): `now` is the command's start, and
+    # `t` the time now, after whatever `ensure_fresh` took.
+    f = Fetcher(now, opener or default_opener, sleep or default_sleep, clock or default_clock, log or default_log)
+    t = f.stamp()
+    faults = []
+    entries = cd_entries(cache_dir, faults)
     hit = _cd_find(entries, args)
     if hit is not None:
-        age = _age_s(now, hit['asked_utc'])
+        age = _age_s(t, hit['asked_utc'])
         if offline or (age is not None and 0 <= age < CD_FRESH_S):
-            return _cd_answer('cached', hit, now)
+            return _cd_answer('cached', hit, t)
     if offline:
-        return cargodeck.result('skipped', 'offline, nothing cached', args=args)
-    f = Fetcher(now, opener or default_opener, sleep or default_sleep, clock or default_clock, log or default_log)
-    asked, note = args, None
+        return cargodeck.result('skipped', 'offline, nothing cached', args=args, note=_cd_fault(faults, args))
+    asked, note = args, _cd_fault(faults, args)
     for turn in range(2):
-        start = cache.utc_iso(f.stamp())
         failed = None
         try:
-            headers, answer = f.post(MCP, asked)
+            # Review T942 F4, the lead's ruling: at most CD_MAX_POSTS POSTs a command in all, the first
+            # ask and one retry, whether that retry is R-K4's (a network error or a 5xx) or R-K3's.
+            headers, answer = f.post(MCP, asked, tries=CD_MAX_POSTS - f.count)
+            start = cache.utc_iso(f.started)
             enc = (_header(headers, 'content-encoding') or 'identity').strip().lower()
             if enc != 'identity':
                 raise cargodeck.Shape(f'[content-encoding {cargodeck.clean(enc, 20)}]')
@@ -620,20 +669,25 @@ def ask_cargodeck(cache_dir, now, args, *, offline=False, scu=None, opener=None,
             failed = (f'shape changed: {e.key}', None)
         except cargodeck.ToolError as e:
             if turn == 0 and 'ship' in asked and scu is not None and 'not found' in e.text.lower():
-                note = f"CargoDeck does not know the ship {asked['ship']!r}; asked by cargo size, {scu} SCU"
-                asked = cargodeck.by_cargo(asked, scu)    # R-K3: once more, by the cargo size
-                hit = _cd_find(entries, asked)
-                age = _age_s(now, hit['asked_utc']) if hit else None
+                by_size = cargodeck.by_cargo(asked, scu)    # R-K3: once more, by the cargo size
+                hit = _cd_find(entries, by_size)
+                age = _age_s(f.stamp(), hit['asked_utc']) if hit else None
+                ship_note = f"CargoDeck does not know the ship {asked['ship']!r}; asked by cargo size, {scu} SCU"
                 if age is not None and 0 <= age < CD_FRESH_S:
-                    return _cd_answer('cached', hit, now, note)
-                continue
-            failed = (f'tool error: {e.text}', None)
+                    return _cd_answer('cached', hit, f.stamp(), ship_note)
+                if f.count < CD_MAX_POSTS:
+                    asked, note = by_size, '; '.join(n for n in (note, ship_note) if n)
+                    continue
+                failed = (f'tool error: {e.text}', f"CargoDeck does not know the ship {asked['ship']!r}; not asked by "
+                          f'cargo size: {CD_MAX_POSTS} POSTs a command at most, and the retry was spent')
+            else:
+                failed = (f'tool error: {e.text}', None)
         if failed:
             return cargodeck.result('failed', failed[0], args=asked, note=failed[1] if failed[1] else note)
         entry = {'args': asked, 'asked_utc': start, 'patch': parsed['patch'], 'updated_utc': parsed['updated_utc'],
                  'routes': parsed['routes']}
         if asked is not args:
             entry['asked_as'] = args
-        _cd_write(cache_dir, now, entry)
+        _cd_write(cache_dir, f.stamp(), entry)
         return cargodeck.result('ok', args=asked, asked_utc=start, age_min=0, parsed=parsed, note=note)
     raise AssertionError('unreachable')
