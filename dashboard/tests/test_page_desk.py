@@ -389,7 +389,7 @@ LEVELS = r"""
 (() => {
   const host = document.getElementById("view-host");
   const lv = (n) => (!n ? "missing" : n.dataset.cut === undefined ? null : Number(n.dataset.cut));
-  const blk = host.querySelector('[data-key="desk"]'), run = host.querySelector('[data-key="run"]');
+  const blk = host.querySelector('[data-key="desk"]'), run = host.querySelector('[data-key="run"]'), trades = host.querySelector('[data-key="trades"]');
   // the whole desk's level: the builder's node is the block itself (drawBlocks sets data-key on it), so its data-cut
   const lists = {};
   for (const l of host.querySelectorAll(".tdlist")) {
@@ -402,7 +402,12 @@ LEVELS = r"""
     lists: lists,
     run: lv(run), title: lv(run && run.querySelector(".tdrun__title")), sum: lv(run && run.querySelector(".tdrun__sum")),
     steps: run ? Array.from(run.querySelectorAll(".tdst")).map((s) => [["now", "open", "done"].find((w) => s.classList.contains("tdst--" + w)) || "?", lv(s)]) : [],
-    changed: run && run.querySelector(".cln--warn") ? lv(run.querySelector(".cln--warn")) : "missing"
+    changed: run && run.querySelector(".cln--warn") ? lv(run.querySelector(".cln--warn")) : "missing",
+    // T958's drop order: the run's head line, its "Pinned <when> · <source>" and its Unpin; the session's trades
+    runHead: lv(run && run.querySelector(".tdrun__k")), runWhen: lv(run && run.querySelector(".tdrun__when")),
+    unpin: lv(run && run.querySelector('[data-td="unpin"]')), trades: lv(trades),
+    tradeRows: trades ? Array.from(trades.querySelectorAll(".trows2 > li")).map(lv) : [],
+    tradeOpen: lv(trades && trades.querySelector(".cg-open")), tradeSums: lv(trades && trades.querySelector(".tsum"))
   };
 })()
 """
@@ -851,13 +856,19 @@ class DeskInTheBrowser(Page, unittest.TestCase):
                 self.assertEqual(L["desk"], 4.25 if hauled else None)
                 self.assertEqual(L["best"], 4.3 if hauled else 3.4 if pinned else None)
                 self.assertEqual([L["for"], L["srcSub"], L["how"]], [2.7, 2.8, 2.75])
-                self.assertEqual(L["lists"]["More routes"]["rows"], [None] + [4.75 if hauled else 5.25] * 2 + [7.4])
+                # T958 (the user's drop order, Dec 17): with no haul the first row gives way at 2.5 and the list whole at 2.45
+                self.assertEqual(L["lists"]["More routes"], {"level": None if hauled else 2.45,
+                                                             "rows": [None if hauled else 2.5] + [4.75 if hauled else 5.25] * 2 + [7.4]})
                 self.assertEqual(L["lists"]["Market"], {"level": 4.8 if hauled else 5.2,
                                                         "rows": [None, None] + [4.85 if hauled else 5.3] * 2 + [7.6] * 2})
                 self.assertEqual(L["lists"][own], {"level": 7.8, "rows": [None, None, 7.9]})
                 if pinned:
                     self.assertEqual([L["title"], L["sum"]], [2.6, 2.55] if hauled else [None, 2.2])
                     self.assertEqual(L["steps"], [["now", None], ["open", 2.45 if hauled else 1.8]])
+                    # T958: under a haul the run's when, source and Unpin give way at 2.42, its head line whole at 2.41
+                    self.assertEqual([L["runHead"], L["runWhen"], L["unpin"]], [2.41, 2.42, 2.42] if hauled else [None, None, None])
+                else:
+                    self.assertEqual([L["runHead"], L["runWhen"], L["unpin"]], ["missing"] * 3)
         self.show(self.sc["run-done"])
         self.assertEqual(self.js(LEVELS)["steps"], [["done", 3.9], ["done", 3.9]])
         self.show(self.sc["run-changed"])
@@ -866,6 +877,31 @@ class DeskInTheBrowser(Page, unittest.TestCase):
         self.assertIsNone(L["changed"], "the changed line never gives way")
         self.show(put(CT.trade_screens(self.cargo)["h6-usual"], "run-sell"))
         self.assertEqual(self.js(LEVELS)["steps"], [["done", 4.2], ["now", None]])
+
+    def test_r_g7_the_trades_give_way_only_beside_the_desk_or_a_run(self):
+        """T958's drop order (the user's, Dec 17): with no haul and the desk or a pinned run drawn, the trades' rows 1 to 3
+        and their open-buys line give way at 2.6 and the block whole at 2.4; under a haul the block stays 4.4; with neither
+        the desk nor a run, Cargo's own levels: nothing but the rows past the 3rd (6.0). The sums line never gives way."""
+        tr = CT.trade_screens(self.cargo)
+        g4 = put(tr["g4"], "off")
+        hu = put(tr["h6-usual"], "off")
+        run_alone = dict(put(tr["g4"], "pinned"), desk=None)
+        hauled_desk = dict(self.sc["haul-pinned"], trades=copy.deepcopy(CT.TRADES))     # the haul's own trades have 3 rows
+        hu["trades"] = copy.deepcopy(CT.TRADES)
+        for sid, m, beside, hauled in (("desk", self.sc["tradepane"], True, False), ("desk and run", self.sc["trades-done"], True, False),
+                                       ("run alone", run_alone, True, False), ("neither", g4, False, False),
+                                       ("haul, desk", hauled_desk, False, True), ("haul, neither", hu, False, True)):
+            with self.subTest(sid):
+                n = len(m["trades"]["rows"])
+                self.assertGreater(n, 3, "the model has rows past the 3rd")
+                self.assertEqual(bool(m["desk"] or m["run"]), sid not in ("neither", "haul, neither"))
+                self.show(m)
+                self.no_errors()
+                L = self.js(LEVELS)
+                self.assertEqual(L["trades"], 4.4 if hauled else 2.4 if beside else None)
+                self.assertEqual(L["tradeRows"], [2.6 if beside else None] * 3 + [6.0] * (n - 3))
+                self.assertEqual(L["tradeOpen"], 2.6 if beside else None if m["trades"]["open"] else "missing")
+                self.assertEqual(L["tradeSums"], None, "R-G8: the sums line never gives way")
 
     def test_ruling_g6_the_ends_by_the_list_s_width(self):
         seen = {}

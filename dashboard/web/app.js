@@ -3146,14 +3146,20 @@
     const x = cbObj(tr);
     return x && (cbList(x.rows).length || cbList(x.open).length || (cbObj(x.last_session) && cbStr(x.last_session.text))) ? x : null;
   };
-  // the session's trades: a row is did, what, the quantity, the amount, the place, the time; the sums; the open buys; the last session's
-  function cgTrades(tr, haul) {
+  // the session's trades: a row is did, what, the quantity, the amount, the place, the time; the sums; the open buys; the last session's.
+  // Under a haul the block gives way whole at 4.4. With no haul and the desk or a pinned run drawn (`desk`; T958, the user's
+  // drop order of Dec 17) rows 1 to 3 (counted on the "+N more") and the open-buys and last-session lines give way at
+  // TR_ROWS_AT, leaving the caption, the "+N more" and the sums line, and the block whole at TR_AT; with neither, nothing
+  // gives way here but the rows past the 3rd (R-G7: Cargo's own levels do not move)
+  const TR_ROWS_AT = 2.6, TR_AT = 2.4;
+  function cgTrades(tr, haul, desk) {
+    const beside = !haul && !!desk;
     const rows = cbList(tr.rows).map((r, i) => {
       const q = cbStr(r.scu) ? r.scu + " SCU" : cbStr(r.logged) || "";
       const li = h("li", "trow2", h("span", "trow2__did cap", cbStr(r.did) || ""), t("b", "trow2__what", r.what, 1), h("span", "trow2__q num", q),
                    h("span", "trow2__amt num", cbStr(r.amount) || ""), cbStr(r.at) ? t("span", "trow2__at", r.at, 1) : h("span", "trow2__at"),
                    h("span", "trow2__t num", cbStr(r.text) || ""));
-      return i >= 3 ? countRow(li, 6.0, cbStr(r.what) || "") : li;
+      return i >= 3 ? countRow(li, 6.0, cbStr(r.what) || "") : beside ? countRow(li, TR_ROWS_AT, cbStr(r.what) || "") : li;
     });
     const sums = [["Spent", tr.spent, ""], ["Earned", tr.earned, ""], ["Net", tr.net, " tsum__net"]].filter((x) => cbStr(x[1]));
     const open = cbList(tr.open).map((o) => [cbStr(o.what), cbStr(o.text)].filter(Boolean).join(": ")).filter(Boolean);
@@ -3161,8 +3167,8 @@
     const n = h("div", "", h("h2", "hblk__h", h("span", "cap", "Trades this session"), h("span", "asof", "as logged")),
       rows.length ? [h("ol", "trows2", rows), cgMore("fams__more", tr.more, "")] : null,
       sums.length ? h("p", "tsum", sums.map(([k, v, c]) => h("span", "tsum__i", h("span", "cap", k), h("b", "num" + c, v)))) : null,
-      open.length || ls ? h("ul", "cg-open", open.map((x) => cgLine(x, "coin", 1)), ls ? cgLine(ls, "clock", 2) : null) : null);
-    return haul ? cut(n, 4.4) : n;
+      open.length || ls ? tdCut(h("ul", "cg-open", open.map((x) => cgLine(x, "coin", 1)), ls ? cgLine(ls, "clock", 2) : null), beside ? TR_ROWS_AT : null) : null);
+    return haul ? cut(n, 4.4) : beside ? cut(n, TR_AT) : n;
   }
   // ---- end of Cargo with trade --------------------------------------------------------------------------
 
@@ -3183,14 +3189,19 @@
      with `started` false shows TD_STARTED in the toast. A pin posts `POST /api/trade/pin` with {"key": <the row's
      key>}, a pinned row's pin and Unpin {"key": null}; each through change(), once a press. Nothing runs by itself.
      What gives way is TD_LV (R-G7), no haul / under a haul, and TD_SUB_AT, TD_HOW_AT, TD_FOR_AT in both; each row
-     that gave way is counted on its list's "+N more" with the model's `more`. Never: with no haul the desk's head
+     that gave way is counted on its list's "+N more" with the model's `more`. T958's drop order (the user's, Dec 17)
+     added, with no haul, the first "More routes" row (`rows1`, 2.5) and that list whole (`more`, 2.45), and with the
+     desk or a run drawn the trades' TR_ROWS_AT and TR_AT (cgTrades); under a haul the run's "Pinned <when> · <source>"
+     and its Unpin button (`runWhen`, 2.42) and its head line whole (`runHead`, 2.41). Never: with no haul the desk's head
      and its button, and the best route while nothing is pinned; anywhere the run's "now" step and `changed`. A
      model without `desk` and `run`, or with both null, draws Cargo as before (R-G1). */
   const TD_LV = Object.freeze({
     free: Object.freeze({ own2: 7.9, own: 7.8, mk4: 7.6, rows4: 7.4, mk2: 5.3, rows2: 5.25, market: 5.2, best: null, bestPinned: 3.4,
-                          desk: null, done: 3.9, title: null, sum: 2.2, open: 1.8 }),
+                          desk: null, done: 3.9, title: null, sum: 2.2, open: 1.8,
+                          rows1: 2.5, more: 2.45, runWhen: null, runHead: null }),
     haul: Object.freeze({ own2: 7.9, own: 7.8, mk4: 7.6, rows4: 7.4, mk2: 4.85, rows2: 4.75, market: 4.8, best: 4.3, bestPinned: 4.3,
-                          desk: 4.25, done: 4.2, title: 2.6, sum: 2.55, open: 2.45 }),
+                          desk: 4.25, done: 4.2, title: 2.6, sum: 2.55, open: 2.45,
+                          rows1: null, more: null, runWhen: 2.42, runHead: 2.41 }),
   });
   const TD_SUB_AT = 2.8, TD_HOW_AT = 2.75, TD_FOR_AT = 2.7;     // the source's sub-line, the best's `net_how`, the `for` line
   const TD_STARTED = "Asked a moment ago: this answer stands";   // the toast for an answer with `started` false (R-G2)
@@ -3317,8 +3328,8 @@
     const rows = cbList(d.rows);
     if (!rows.length && !(num(d.more) && d.more > 0)) return null;
     const own = !!cbObj(d.source) && d.source.kind === "own";
-    return tdList(own ? "More by the reader" : "More routes", own ? "the reader's order" : "CargoDeck's order",
-      rows.map((r, i) => tdRow(r, i === 0 ? null : i < 3 ? lv.rows2 : lv.rows4)), d.more);
+    return tdCut(tdList(own ? "More by the reader" : "More routes", own ? "the reader's order" : "CargoDeck's order",
+      rows.map((r, i) => tdRow(r, i === 0 ? lv.rows1 : i < 3 ? lv.rows2 : lv.rows4)), d.more), lv.more);
   }
   function tdMarket(d, lv) {                 // one line a row, up or down by `dir`; null: its caption and "?"
     const m = cbObj(d.market);
@@ -3366,8 +3377,8 @@
     un.addEventListener("click", (e) => change("/api/trade/pin", { key: null }, e.currentTarget, "The pin", null, e));
     const over = r.over_balance === true;
     return h("div", "",
-      h("div", "tdrun__k", tdCap([icon("pin"), "Pinned run"]), h("span", "tdrun__when", tdQ(r.pinned), " · ", tdQ(r.source)),
-        r.finished === true ? tdCap([icon("check"), "Finished"], "tdrun__fin") : null, un),
+      tdCut(h("div", "tdrun__k", tdCap([icon("pin"), "Pinned run"]), tdCut(h("span", "tdrun__when", tdQ(r.pinned), " · ", tdQ(r.source)), lv.runWhen),
+        r.finished === true ? tdCap([icon("check"), "Finished"], "tdrun__fin") : null, tdCut(un, lv.runWhen)), lv.runHead),
       tdCut(tdTitled(h("div", "tdrun__title clamp2", tdQ(r.title)), r.title), lv.title),
       cbStr(r.changed) ? tdLine(r.changed, true) : null,
       steps,
@@ -3484,7 +3495,7 @@
     }
     if (haul) out.push(...tdb, ...tblocks);
     const trades = cgTradesOf(m.trades);
-    if (trades) out.push(B("trades", "act__ref frame cg-trades", { tr: trades, haul: haul }, (d) => cgTrades(d.tr, d.haul)));
+    if (trades) out.push(B("trades", "act__ref frame cg-trades", { tr: trades, haul: haul, desk: tdb.length > 0 }, (d) => cgTrades(d.tr, d.haul, d.desk)));
     if (!m.this_stop && !step && !m.contract && !m.trade && !m.grid && !tblocks.length && !tdb.length) {   // TD4: not beside the desk (G5)
       // its second line the user's words (Dec 9, stage CG2 part A2): no screen says "aboard" or "loaded"
       out.push(emptyBlock("No haul or trade under way", "Stops come from contracts and trades from the log; the log cannot see the cargo grid."));

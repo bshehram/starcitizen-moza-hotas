@@ -6818,7 +6818,7 @@ and Unpin `{"key": null}`. What gives way is `TD_LV` (R-G7: no haul / under a ha
 own section 7.8, market rows past the 4th 7.6, more-route rows past the 3rd 7.4, market rows 3 and 4 5.3 / 4.85,
 more-route rows 2 and 3 5.25 / 4.75, the market 5.2 / 4.8, the best never or 3.4 with a pin / 4.3, the whole desk
 never / 4.25, the run's done steps 3.9 / 4.2, its title never / 2.6, its sum 2.2 / 2.55, its open steps 1.8 / 2.45;
-the source's sub-line 2.8, the best's `net_how` 2.75, the `for` line 2.7 in both), each dropped row counted on its
+the source's sub-line 2.8, the best's `net_how` 2.75, the `for` line 2.7 in both); since T958's drop order (the user's, Dec 17): with no haul the first more-route row 2.5 (`rows1`) and the "More routes" list whole 2.45 (`more`); under a haul the run's when · source with its Unpin 2.42 (`runWhen`) and its head line 2.41 (`runHead`); and in `cgTrades`, with no haul and the desk or a run drawn, the trades' rows 1 to 3 and the open-buys line 2.6, the block 2.4 (otherwise unchanged), each dropped row counted on its
 list's "+N more" with the model's `more`; never the desk's head with no haul, the best while nothing is pinned, the
 run's now step or `changed`. Travel draws `run_there.text` last in "Your stops there", the pin icon before it. The
 settings pop-up's "Trade desk" part (`set-td-h`, radios `tradedesk`, `trade.enabled`), after "System stats", is
