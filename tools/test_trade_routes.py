@@ -1,0 +1,494 @@
+"""Tests of `routes` (plan T931 stage B: R-R1 to R-R8, R-N6 and R-N7 as routes uses them, R-O1 to
+R-O4 and R-O6 for the route tables). Run from the project root:
+
+    python -B -m unittest discover -s tools -p "test_trade_routes.py"
+
+Every test runs offline on the invented fixture `tools/trade_fixture/` (or a temporary copy of it
+with a row added), with the clock fixed by `--now` and local times in a fixed UTC-8 zone: no socket,
+no `guide/data/`, no `dashboard/data/` (R-T3). The two route tables pinned byte for byte are
+`tools/trade_fixture/expected/routes_default.txt` and `routes_legs1_profit_budget_all.txt`
+(written by the tool and read by eye; `.claude/scbot/notes/T933/make_expected.py` rewrites them).
+The hand-computed routes (review item 11) take every figure from the fixture's positions and the
+time model's minutes as literals, so a change to either is a change the test sees.
+"""
+import datetime as dt
+import io
+import json
+import math
+import shutil
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
+
+import trade  # noqa: E402
+from sctrade import cache, game, model, routes  # noqa: E402
+
+FIXTURE = TOOLS / 'trade_fixture'
+CACHE = FIXTURE / 'cache'
+GAME = FIXTURE / 'game'
+EXPECTED = FIXTURE / 'expected'
+NOW = '2026-12-16T03:00:00Z'
+TZ = dt.timezone(dt.timedelta(hours=-8))
+PINNED = {
+    'routes_default.txt': ['routes', '--ship', 'ox'],
+    'routes_legs1_profit_budget_all.txt': ['routes', '--ship', 'ox', '--legs', '1', '--sort', 'profit',
+                                           '--budget', '100000', '--systems', 'all'],
+}
+PLAYER_NAMES = ('Fixture Pilot One', 'fixture_user_one')
+SPEED = 240e6                      # the fixture store's Colossus, m/s (ship_components.json)
+
+
+def run(argv, cache_dir=CACHE, game_dir=GAME, store=GAME / 'state.json', now=NOW):
+    """trade.py in process, offline, on the fixture: (exit code, stdout)."""
+    buf = io.StringIO()
+    code = trade.main(list(argv) + ['--offline', '--cache', str(cache_dir), '--now', now,
+                                    '--game-dir', str(game_dir), '--store', str(store)], tz=TZ, out=buf)
+    return code, buf.getvalue()
+
+
+def run_json(argv, **kw):
+    code, out = run(list(argv) + ['--json'], **kw)
+    return code, json.loads(out)
+
+
+def leg_rows(doc):
+    return [r for r in doc['rows'] if r['kind'] == 'leg']
+
+
+def find_leg(doc, buy, sell, commodity):
+    for r in leg_rows(doc):
+        leg = r['legs'][0]
+        if (leg['buy']['terminal'], leg['sell']['terminal'], leg['commodity']) == (buy, sell, commodity):
+            return r
+    return None
+
+
+def dataset(cache_dir=CACHE, game_dir=GAME, store=GAME / 'state.json'):
+    t = game.load_paths(game.paths(game_dir, store))
+    return model.load(cache_dir, cache.parse_utc(NOW), 30, game=t)
+
+
+class Temp(unittest.TestCase):
+    """A temporary copy of the fixture's cache and game folders."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='trade_routes_'))
+        self.cache = self.tmp / 'cache'
+        self.game = self.tmp / 'game'
+        shutil.copytree(CACHE, self.cache)
+        shutil.copytree(GAME, self.game)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def edit(self, path, fn):
+        doc = json.loads(path.read_text(encoding='utf-8'))
+        fn(doc)
+        path.write_text(json.dumps(doc), encoding='utf-8')
+
+
+class Pinned(unittest.TestCase):
+    def test_R_R8_pinned_tables_byte_for_byte_twice(self):
+        for name, argv in PINNED.items():
+            want = (EXPECTED / name).read_bytes().decode('utf-8')
+            for _ in range(2):
+                code, out = run(argv)
+                self.assertEqual(code, 0, name)
+                self.assertEqual(out, want, name)
+
+    def test_R_R8_json_same_bytes_twice(self):
+        argv = ['routes', '--ship', 'ox', '--systems', 'all', '--illegal', '--any-stock', '--json']
+        self.assertEqual(run(argv)[1], run(argv)[1])
+
+    def test_R_O4_json_shape(self):
+        code, doc = run_json(['routes', '--ship', 'ox', '--systems', 'all'])
+        self.assertEqual(code, 0)
+        for k in ('command', 'args', 'generated_utc', 'sources', 'warnings', 'rows', 'left_out', 'time_model'):
+            self.assertIn(k, doc)
+        self.assertNotIn('data_line', doc)
+        self.assertEqual(doc['command'], 'routes')
+        self.assertEqual(doc['time_model'], model.TIME_MODEL)
+        for r in doc['rows']:
+            for k in ('legs', 'profit', 'minutes', 'profit_per_hour', 'start_minutes', 'flags'):
+                self.assertIn(k, r)
+            for leg in r['legs']:
+                for k in ('buy', 'sell', 'commodity', 'load', 'profit', 'distance_m', 'distance_how', 'minutes'):
+                    self.assertIn(k, leg)
+                for side in ('buy', 'sell'):
+                    for k in ('terminal', 'price', 'qty', 'level', 'level_name', 'boxes', 'ts_utc', 'age_h',
+                              'age_mark', 'src', 'flags', 'others'):
+                        self.assertIn(k, leg[side])
+                self.assertIsInstance(leg['load'], int)
+                self.assertIsInstance(leg['profit'], (int, float))
+        self.assertEqual(sorted(doc['left_out']),
+                         sorted(['misreads', 'illegal', 'unknown_legality', 'no_stock', 'box_too_big', 'budget']))
+
+    def test_R_O1_data_line_and_header(self):
+        lines = run(['routes', '--ship', 'ox'])[1].splitlines()
+        self.assertTrue(lines[0].startswith('Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT]'))
+        self.assertIn('quantum 240 Mm/s (Colossus, base stats [game])', lines[0])
+        self.assertTrue(lines[1].startswith('From: Area18 (where the store has the ship) - systems: Stanton'))
+        self.assertTrue(lines[2].startswith('Data: SCTT 16 reports'))
+        self.assertTrue(lines[-2].startswith('Time is an estimate [assumed]'))
+
+    def test_R_P5_no_player_name_in_any_output(self):
+        for extra in ([], ['--json']):
+            out = run(['routes', '--ship', 'ox', '--systems', 'all', '--illegal', '--any-stock', '--top', '1000']
+                      + extra)[1]
+            for n in PLAYER_NAMES:
+                self.assertNotIn(n, out)
+
+
+class HandComputed(unittest.TestCase):
+    """Review item 11: distance, minutes and profit an hour recomputed by hand (R-R3 to R-R5)."""
+
+    def test_R_R5_one_leg_by_hand(self):
+        code, doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--top', '100'])
+        self.assertEqual(code, 0)
+        r = find_leg(doc, 'Port Tressler', 'Area18 / TDD', 'Laranite (Raw)')
+        self.assertIsNotNone(r)
+        # Port Tressler (22, 36, 0) Gm; Area18 (18, -24, 0.0003) Gm: one system, both positions their own.
+        d = math.sqrt(4e9 ** 2 + 60e9 ** 2 + 3e5 ** 2)
+        fly = d / SPEED / 60 + 1.5                       # QT_JUMP_MIN 1.5
+        trip = 2 + fly + 2                               # STATION_MIN at the station and the landing zone
+        load_min = 4                                     # Port Tressler is_auto_load: AUTOLOAD_MIN 4
+        unload_min = 3 + 0.2 * 4                         # TDD manual: 64 SCU in boxes of 16 (the laranite's
+        #                                                  largest size, ship 32, terminal 32) = 4 boxes
+        start = 2 + fly + 2                              # Area18 (the store) to Port Tressler
+        total = start + load_min + trip + unload_min
+        leg = r['legs'][0]
+        self.assertEqual(leg['load'], 64)
+        self.assertEqual(r['profit'], 64 * (3200 - 2400))
+        self.assertEqual(leg['distance_m'], round(d))
+        self.assertEqual(leg['distance_how'], 'pos')
+        self.assertAlmostEqual(leg['minutes'], load_min + trip + unload_min, places=2)
+        self.assertAlmostEqual(r['start_minutes'], start, places=2)
+        self.assertAlmostEqual(r['minutes'], total, places=2)
+        self.assertAlmostEqual(r['profit_per_hour'], 51200 / total * 60, delta=1)
+
+    def test_R_R3_cross_system_by_hand(self):
+        code, doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--systems', 'all', '--top', '100'])
+        self.assertEqual(code, 0)
+        r = find_leg(doc, 'ArcCorp Mining Area 045', 'Checkmate', 'Laranite (Raw)')
+        self.assertIsNotNone(r)
+        # The outpost has no position: Wala's (18.5, -24, 0) Gm. Stanton's Pyro Gateway (3, -28, 0), Pyro's
+        # Stanton Gateway (34, 40, 0), Checkmate (10, -1, 0).
+        d1 = math.sqrt(15.5e9 ** 2 + 4e9 ** 2)
+        d2 = math.sqrt(24e9 ** 2 + 41e9 ** 2)
+        trip = (4                                         # SURFACE_MIN, leaving the outpost
+                + d1 / SPEED / 60 + 1.5                   # to the Pyro Gateway
+                + 2 + 5 + 2                               # arrive at the gateway, JUMP_MIN, leave Pyro's
+                + d2 / SPEED / 60 + 1.5                   # to Checkmate
+                + 2)                                      # STATION_MIN, arriving
+        load_min = 3 + 0.2 * 4                            # manual: 64 SCU in boxes of 16 (terminal max 16)
+        unload_min = 4                                    # Checkmate is_auto_load
+        d0 = math.sqrt(0.5e9 ** 2 + 3e5 ** 2)             # Area18 to Wala
+        start = 2 + d0 / SPEED / 60 + 1.5 + 4
+        total = start + load_min + trip + unload_min
+        leg = r['legs'][0]
+        self.assertEqual(leg['jumps'], 1)
+        self.assertEqual(leg['distance_how'], 'body')
+        self.assertEqual(leg['distance_m'], round(d1 + d2))
+        self.assertEqual(r['profit'], 64 * (3600 - 2350))
+        self.assertAlmostEqual(r['start_minutes'], start, places=2)
+        self.assertAlmostEqual(r['minutes'], total, places=2)
+        self.assertAlmostEqual(r['profit_per_hour'], 80000 / total * 60, delta=1)
+        text = run(['routes', '--ship', 'ox', '--legs', '1', '--systems', 'all', '--top', '100'])[1]
+        self.assertIn(f'~{(d1 + d2) / 1e9:.1f} Gm 1 jump', text)
+
+    def test_R_R6_circuit_lap_is_its_two_legs(self):
+        code, doc = run_json(['routes', '--ship', 'ox', '--legs', '2', '--top', '1000'])
+        self.assertEqual(code, 0)
+        circ = [r for r in doc['rows'] if r['kind'] == 'circuit']
+        self.assertTrue(circ)
+        two_place = 0
+        for r in circ:
+            l1, l2 = r['legs']
+            self.assertEqual(r['profit'], l1['profit'] + l2['profit'])
+            if l2['via'] is None:
+                two_place += 1
+                self.assertAlmostEqual(r['minutes'], l1['minutes'] + l2['minutes'], places=1)
+            self.assertAlmostEqual(r['profit_per_hour'], r['profit'] / r['minutes'] * 60,
+                                   delta=r['profit_per_hour'] / 1000)   # minutes are rounded to 0.01
+        self.assertGreater(two_place, 0)
+
+    def test_R_R6_two_place_lap_kept_once_from_the_start_end(self):
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '2', '--top', '1000'])[1]
+        seen = set()
+        for r in doc['rows']:
+            l1, l2 = r['legs']
+            if l2['via'] is not None:
+                continue
+            k = (l1['buy']['terminal'], l1['sell']['terminal'], l1['commodity'],
+                 l2['buy']['terminal'], l2['sell']['terminal'], l2['commodity'])
+            mirror = k[3:] + k[:3]
+            self.assertNotIn(mirror, seen)
+            seen.add(k)
+        r1 = doc['rows'][0]
+        self.assertEqual(r1['legs'][0]['buy']['terminal'], 'Area18')   # the end at the start
+        self.assertEqual(r1['start_minutes'], 0.0)
+
+
+class Traps(unittest.TestCase):
+    """R-R1: the planted illegal commodity, the empty buy figure and the full buyer."""
+
+    def test_R_R1_left_out_by_default_and_counted(self):
+        code, doc = run_json(['routes', '--ship', 'ox', '--top', '1000'])
+        self.assertEqual(code, 0)
+        goods = {(leg['buy']['terminal'], leg['sell']['terminal'], leg['commodity'])
+                 for r in doc['rows'] for leg in r['legs']}
+        self.assertNotIn(('Port Tressler', 'Area18 / TDD', 'Widow'), goods)
+        self.assertFalse([g for g in goods if g[0] == 'Lorville' and g[2] == 'Gold'])
+        self.assertFalse([g for g in goods if g[1] == 'Everus Harbor' and g[2] == 'Laranite (Raw)'])
+        self.assertEqual(doc['left_out']['illegal'], 1)
+        self.assertEqual(doc['left_out']['no_stock'], 4)
+        self.assertEqual(doc['left_out']['misreads'], 3)
+        text = run(['routes', '--ship', 'ox'])[1]
+        self.assertIn('Left out: 1 illegal, 0 of unknown legality (--illegal), 4 with no stock or a full buyer '
+                      '(--any-stock), 3 misreads.', text)
+
+    def test_R_R1_illegal_present_and_flagged_with_the_flag(self):
+        doc = run_json(['routes', '--ship', 'ox', '--illegal', '--sort', 'profit', '--legs', '1'])[1]
+        top = doc['rows'][0]
+        self.assertEqual(top['legs'][0]['commodity'], 'Widow')
+        self.assertIn('illegal', top['flags'])
+        self.assertIn('illegal and unknown legality included', run(['routes', '--ship', 'ox', '--illegal'])[1])
+
+    def test_R_R1_no_stock_and_full_buyer_present_and_flagged_with_the_flag(self):
+        doc = run_json(['routes', '--ship', 'ox', '--any-stock', '--sort', 'profit', '--legs', '1', '--top', '100'])[1]
+        top = doc['rows'][0]
+        self.assertEqual((top['legs'][0]['buy']['terminal'], top['legs'][0]['commodity']), ('Lorville', 'Gold'))
+        self.assertEqual(top['flags'][:2], ['stock 0?', 'stock empty'])
+        full = find_leg(doc, 'Port Tressler', 'Everus Harbor', 'Laranite (Raw)')
+        self.assertIn('buyer full', full['flags'])
+        text = run(['routes', '--ship', 'ox', '--any-stock'])[1]
+        self.assertNotIn('--any-stock)', text)
+        self.assertIn(' - any stock - ', text)
+
+
+class Unknowns(Temp):
+    """R-O3 and R-N6: unknown is `?` / null, never a number or a default."""
+
+    def test_R_N6_no_speed_minutes_unknown(self):
+        code, doc = run_json(['routes', '--ship', 'ox', '--from', 'area18'], store=self.tmp / 'no_store.json')
+        self.assertEqual(code, 0)
+        self.assertIsNone(doc['ship']['qt_speed'])
+        for r in doc['rows']:
+            self.assertIsNone(r['minutes'])
+            self.assertIsNone(r['profit_per_hour'])
+            for leg in r['legs']:
+                self.assertIsNone(leg['minutes'])
+        text = run(['routes', '--ship', 'ox', '--from', 'area18', '--legs', '1'], store=self.tmp / 'no_store.json')[1]
+        self.assertIn('quantum ? (no fitted drive known: --qt-speed MM_S)', text)
+        row1 = text.splitlines()[5].split()             # ship, from, data, title, header, row 1
+        self.assertEqual(row1[row1.index('Gm') - 3:row1.index('Gm') - 1], ['?', '?'])
+
+    def test_R_N6_qt_speed_override(self):
+        doc = run_json(['routes', '--ship', 'ox', '--from', 'area18', '--qt-speed', '240'],
+                       store=self.tmp / 'no_store.json')[1]
+        self.assertEqual(doc['ship']['qt_how'], '--qt-speed')
+        self.assertTrue(all(r['minutes'] is not None for r in doc['rows']))
+
+    def test_R_N7_no_store_needs_from(self):
+        code, out = run(['routes', '--ship', 'ox'], store=self.tmp / 'no_store.json')
+        self.assertEqual(code, 2)
+        self.assertIn('--from', out)
+
+    def test_R_N6_no_cargo_size_needs_scu(self):
+        self.edit(self.game / 'ships.json', lambda d: [d['ships'].pop(k) for k in list(d['ships']) if 'OX' in k])
+        code, out = run(['routes', '--ship', 'ox'], game_dir=self.game, store=self.game / 'state.json')
+        self.assertEqual(code, 2)
+        self.assertIn('--scu', out)
+        code, out = run(['routes', '--ship', 'ox', '--scu', '32', '--from', 'area18'], game_dir=self.game,
+                        store=self.game / 'state.json')
+        self.assertEqual(code, 0)
+        self.assertIn('32 SCU (--scu)', out.splitlines()[0])
+
+    def test_R_O3_no_position_distance_and_minutes_unknown(self):
+        def drop(d):
+            d['locations']['RR_MIC_LEO'].pop('pos')
+            d['locations']['Stanton4'].pop('pos')
+        self.edit(self.game / 'locations.json', drop)
+        code, doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--top', '100'], game_dir=self.game,
+                             store=self.game / 'state.json')
+        self.assertEqual(code, 0)
+        r = find_leg(doc, 'Port Tressler', 'Area18 / TDD', 'Laranite (Raw)')
+        leg = r['legs'][0]
+        self.assertIsNone(leg['distance_m'])
+        self.assertIsNone(leg['minutes'])
+        self.assertIsNone(r['profit_per_hour'])
+        self.assertEqual(r['profit'], 51200)
+        rows = [r for r in leg_rows(doc)]
+        self.assertIs(rows[-1], rows[-1])
+        known = [r['profit_per_hour'] is None for r in rows]
+        self.assertEqual(known, sorted(known))           # R-R7: unknown minutes go last
+        text = run(['routes', '--ship', 'ox', '--legs', '1', '--top', '100'], game_dir=self.game,
+                   store=self.game / 'state.json')[1]
+        line = next(x for x in text.splitlines() if 'Port Tressler -> Area18 / TDD' in x)
+        self.assertIn(' ?  ', line)
+        self.assertNotIn('Gm', line)
+
+    def test_R_R1_unknown_legality_left_out_then_flagged(self):
+        row = {'location': 'stanton > microtech > port tressler', 'transaction': 'SELLS',
+               'commodity': 'party favors', 'price': 500, 'quantity': 50, 'saturation': 0.5,
+               'boxSizesInScu': None, 'batchId': 'f0000000-0000-4000-8000-0000000000b1',
+               'timestamp': '2026-12-16T00:00:00.000+00:00'}
+        self.edit(self.cache / 'sctt_listings.json', lambda d: d['data'].append(row))
+        doc = run_json(['routes', '--ship', 'ox', '--top', '1000'], cache_dir=self.cache)[1]
+        self.assertEqual(doc['left_out']['unknown_legality'], 1)
+        self.assertFalse([r for r in doc['rows'] for leg in r['legs'] if leg['commodity'] == 'Party Favors'])
+        doc = run_json(['routes', '--ship', 'ox', '--illegal', '--legs', '1', '--top', '1000'], cache_dir=self.cache)[1]
+        r = find_leg(doc, 'Port Tressler', 'Everus Harbor', 'Party Favors')
+        self.assertIsNotNone(r)
+        self.assertIn('legality ?', r['flags'])
+        self.assertIn('box ?', r['flags'])
+        self.assertIn('unchecked', r['flags'])
+        self.assertEqual(r['legs'][0]['load'], 50)       # R-R2: the stock caps the load
+
+
+class Options(unittest.TestCase):
+    """R-R2 and R-R7."""
+
+    def test_R_R2_budget_caps_each_leg(self):
+        doc = run_json(['routes', '--ship', 'ox', '--budget', '100000', '--legs', '1', '--top', '100'])[1]
+        r = find_leg(doc, 'Port Tressler', 'Area18 / TDD', 'Laranite (Raw)')
+        self.assertEqual(r['legs'][0]['load'], 41)        # floor(100,000 / 2,400)
+        self.assertEqual(r['profit'], 41 * 800)
+        doc = run_json(['routes', '--ship', 'ox', '--budget', '100', '--legs', '1'])[1]
+        self.assertEqual(leg_rows(doc), [])
+        self.assertGreater(doc['left_out']['budget'], 0)
+        text = run(['routes', '--ship', 'ox', '--budget', '100', '--legs', '1'])[1]
+        self.assertIn('One leg: none.', text)
+
+    def test_R_R7_legs_top_and_sort(self):
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--top', '3'])[1]
+        self.assertEqual([r['kind'] for r in doc['rows']], ['leg'] * 3)
+        self.assertIsNone(doc['totals']['circuits'])
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '2'])[1]
+        self.assertTrue(doc['rows'])
+        self.assertEqual({r['kind'] for r in doc['rows']}, {'circuit'})
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--sort', 'profit', '--top', '100'])[1]
+        p = [r['profit'] for r in doc['rows']]
+        self.assertEqual(p, sorted(p, reverse=True))
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--top', '100'])[1]
+        h = [r['profit_per_hour'] for r in doc['rows']]
+        self.assertEqual(h, sorted(h, reverse=True))
+
+    def test_R_R7_systems_bound_every_terminal(self):
+        doc = run_json(['routes', '--ship', 'ox', '--top', '1000'])[1]
+        self.assertEqual({leg[s]['system'] for r in doc['rows'] for leg in r['legs'] for s in ('buy', 'sell')},
+                         {'Stanton'})
+        doc = run_json(['routes', '--ship', 'ox', '--systems', 'all', '--top', '1000'])[1]
+        self.assertIn('Pyro', {leg[s]['system'] for r in doc['rows'] for leg in r['legs'] for s in ('buy', 'sell')})
+
+    def test_R_O6_no_route_says_why(self):
+        code, out = run(['routes', '--ship', 'ox', '--from', 'checkmate'])
+        self.assertEqual(code, 0)
+        self.assertIn('One leg: none.', out)
+        self.assertIn('Two-leg circuits: none.', out)
+        self.assertNotIn('#  buy at', out)
+        doc = run_json(['routes', '--ship', 'ox', '--from', 'checkmate'])[1]
+        self.assertEqual(doc['left_out']['misreads'], 0)     # the fixture's three misreads are in Stanton
+
+    def test_R_O6_expired_cache_warns_first(self):
+        code, out = run(['routes', '--ship', 'ox'], now='2026-12-16T09:00:00Z')
+        self.assertEqual(code, 4)
+        self.assertTrue(out.startswith('WARNING: '))
+
+
+class Pieces(unittest.TestCase):
+    """The parts of R-R3 and R-R4 the fixture does not reach."""
+
+    def place(self, kind, system='Stanton', body=None, pos=None, how=None):
+        return {'kind': kind, 'system': system, 'body': body, 'pos': pos, 'pos_how': how}
+
+    def geo(self, places, game_places=(), speed=SPEED):
+        g = types.SimpleNamespace(places={i: p for i, p in enumerate(game_places)})
+        return routes.Geo(types.SimpleNamespace(places=places, game=g), speed)
+
+    def test_R_R3_two_places_on_one_body_same_body_minutes(self):
+        geo = self.geo({'a': self.place('outpost', body='Wala', pos=[1, 2, 3], how='body'),
+                        'b': self.place('outpost', body='wala', pos=[1, 2, 3], how='body')})
+        t = geo.trip('a', 'b')
+        self.assertEqual((t['distance_m'], t['how']), (None, 'same body'))
+        self.assertEqual(t['minutes'], 4 + 6 + 4)           # SURFACE_MIN, SAME_BODY_MIN, SURFACE_MIN
+
+    def test_R_R3_unknown_kind_or_position_is_unknown(self):
+        geo = self.geo({'a': self.place('station', pos=[0, 0, 0], how='pos'),
+                        'b': self.place('comm array', pos=[1e9, 0, 0], how='pos'),
+                        'c': self.place('station')})
+        self.assertIsNone(geo.trip('a', 'b')['minutes'])
+        self.assertEqual(geo.trip('a', 'b')['distance_m'], 1e9)
+        self.assertEqual(geo.trip('a', 'c'), {'distance_m': None, 'how': None, 'jumps': 0, 'minutes': None})
+
+    def test_R_R3_fewest_jumps_through_gateways(self):
+        gw = [{'name': 'Pyro Gateway', 'kind': 'gateway', 'system': 'Stanton', 'pos': [1, 0, 0]},
+              {'name': 'Stanton Gateway', 'kind': 'gateway', 'system': 'Pyro', 'pos': [2, 0, 0]},
+              {'name': 'Nyx Gateway', 'kind': 'gateway', 'system': 'Pyro', 'pos': [3, 0, 0]},
+              {'name': 'Pyro Gateway', 'kind': 'gateway', 'system': 'Nyx', 'pos': [4, 0, 0]}]
+        self.assertEqual(routes.system_path(routes.gateways(types.SimpleNamespace(places=dict(enumerate(gw)))),
+                                            'stanton', 'nyx'), ['stanton', 'pyro', 'nyx'])
+        geo = self.geo({'a': self.place('station', 'Stanton', pos=[0, 0, 0], how='pos'),
+                        'b': self.place('station', 'Nyx', pos=[10, 0, 0], how='pos')}, gw, speed=1 / 60)
+        t = geo.trip('a', 'b')
+        self.assertEqual(t['jumps'], 2)
+        self.assertEqual(t['distance_m'], 1 + 1 + 6)        # a to (1), (2) to (3), (4) to b
+        # 3 quantum legs of 1, 1 and 6 minutes at 1 m a minute, each + 1.5; 2 jumps of 5 + 2 + 2; 2 + 2
+        self.assertAlmostEqual(t['minutes'], (1 + 1 + 6) + 3 * 1.5 + 2 * 9 + 4)
+        geo = self.geo({'a': self.place('station', 'Stanton', pos=[0, 0, 0], how='pos'),
+                        'b': self.place('station', 'Terra', pos=[10, 0, 0], how='pos')}, gw)
+        self.assertIsNone(geo.trip('a', 'b')['distance_m'])
+
+    def test_R_R4_handling_minutes(self):
+        self.assertEqual(routes.handle_min({'auto_load': True, 'max_box': 8}, 64, [1, 2], 32), 4)
+        self.assertAlmostEqual(routes.handle_min({'auto_load': False, 'max_box': 8}, 64, [1, 2, 4, 8, 16, 32], 32),
+                               3 + 0.2 * 8)               # boxes of 8: the terminal's largest
+        self.assertAlmostEqual(routes.handle_min({'auto_load': None, 'max_box': None}, 64, [1, 2, 4, 8, 16, 32], 16),
+                               3 + 0.2 * 4)               # boxes of 16: the ship's largest
+        self.assertAlmostEqual(routes.handle_min({'auto_load': False, 'max_box': None}, 64, None, None),
+                               3 + 0.2 * 8)               # UNKNOWN_BOXES
+
+    def legs(self, ds, **opts):
+        ship = ds.ship('ox')
+        return routes.build(ds, ship, {'place': ship['at'], 'name': 'Area18', 'how': 'store'},
+                            dict({'systems': ['Stanton'], 'legs': '1', 'top': 100}, **opts))
+
+    def test_R_R1_no_leg_within_one_place(self):
+        ds = dataset()
+        key = ('stanton/area18/tdd', 'laraniteore', 'buy')
+        ds.figures[key] = dict(ds.figures[('stanton/porttressler', 'laraniteore', 'buy')], price=3000.0)
+        rows = self.legs(ds, systems=['Pyro', 'Stanton'])['rows']
+        self.assertTrue([r for r in rows if r['legs'][0]['buy']['terminal'] == 'Area18 / TDD'
+                         and r['legs'][0]['sell']['terminal'] == 'Checkmate'])  # sold elsewhere: a leg
+        self.assertFalse([r for r in rows if r['legs'][0]['buy']['terminal'] == 'Area18 / TDD'
+                          and r['legs'][0]['sell']['terminal'] == 'Area18'])     # same place: none
+
+    def test_R_R2_stale_figure_flags_the_leg(self):
+        ds = dataset()
+        key = ('stanton/porttressler', 'laraniteore', 'buy')
+        ds.figures[key] = dict(ds.figures[key], age_mark='stale')
+        rows = [r for r in self.legs(ds)['rows'] if r['legs'][0]['buy']['terminal'] == 'Port Tressler']
+        self.assertTrue(rows)
+        self.assertTrue(all('stale' in r['flags'] for r in rows))
+        rows = [r for r in self.legs(dataset())['rows'] if r['legs'][0]['buy']['terminal'] == 'Port Tressler']
+        self.assertFalse([r for r in rows if 'stale' in r['flags']])
+
+    def test_R_R2_box_larger_than_the_ship_takes_is_dropped(self):
+        ds = dataset()
+        key = ('stanton/porttressler', 'laraniteore', 'buy')
+        ds.figures[key] = dict(ds.figures[key], boxes=[16, 32])
+        ship = ds.ship('ox', max_box=8)
+        out = routes.build(ds, ship, {'place': ship['at'], 'name': 'Area18', 'how': 'store'},
+                           {'systems': ['Stanton'], 'legs': '1', 'top': 100})
+        self.assertFalse([r for r in out['rows'] if r['legs'][0]['buy']['terminal'] == 'Port Tressler'
+                          and r['legs'][0]['commodity'] == 'Laranite (Raw)'])
+        self.assertEqual(out['left_out']['box_too_big'], 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
