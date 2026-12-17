@@ -221,7 +221,10 @@ class Policy(Case):
     def test_R_P3_cache_is_under_git_ignored_guide_data(self):
         rel = cache.DEFAULT_DIR.relative_to(TOOLS.parent).as_posix()
         self.assertEqual(rel, 'guide/data/ref/trade')
-        lines = (TOOLS.parent / '.gitignore').read_text(encoding='utf-8').splitlines()
+        ignore = TOOLS.parent / '.gitignore'
+        if not ignore.exists():     # R-T5: an export of tools/ alone has no repo .gitignore beside it
+            self.skipTest(f'no {ignore} (not a checkout of the repo): the git-ignore rule cannot be read here')
+        lines = ignore.read_text(encoding='utf-8').splitlines()
         self.assertTrue(any(line.strip() in ('guide/data/', '/guide/data/') for line in lines))
 
     def test_R_P4_closed_endpoint_stops_its_source_without_retry(self):

@@ -2,7 +2,7 @@
  "_meta": {
   "fetched_utc": "2026-12-16T02:30:00Z",
   "last_full_utc": "2026-12-16T02:30:00Z",
-  "server_total": 17,
+  "server_total": 19,
   "pages": 1,
   "user_agent": "Mozilla/5.0 (compatible; sc-trade-reader/1.0)"
  },
@@ -193,6 +193,28 @@
    "boxSizesInScu": null,
    "batchId": "f0000000-0000-4000-8000-000000000001",
    "timestamp": "2026-12-16T01:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > lorville",
+   "transaction": "BUYS",
+   "commodity": "laranite (raw)",
+   "price": 3700,
+   "quantity": 30,
+   "saturation": 0.3,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000101",
+   "timestamp": "2026-12-16T01:30:00.000+00:00"
+  },
+  {
+   "location": "stanton > arccorp > area18",
+   "transaction": "BUYS",
+   "commodity": "gold",
+   "price": 8200,
+   "quantity": 10,
+   "saturation": 0.3,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000102",
+   "timestamp": "2026-12-16T02:30:00.000+00:00"
   }
  ]
 }

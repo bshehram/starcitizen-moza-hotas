@@ -1,12 +1,12 @@
 Places with reports - all systems (9)
-Data: SCTT 16 reports to Dec 15 6:00 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
 place                    kind          body       system   shops          figures  pos   sources
 Checkmate                station       Monox      Pyro     -                    3  own   SCTT,UEX
 Gaslight                 ?             ?          Pyro     -                    1  ?     SCTT
 ArcCorp Mining Area 045  outpost       Wala       Stanton  -                    1  body  SCTT,UEX
-Area18                   landing zone  ArcCorp    Stanton  IO Tower, TDD        7  own   SCTT,UEX
+Area18                   landing zone  ArcCorp    Stanton  IO Tower, TDD        6  own   SCTT,UEX
 Everus Harbor            station       Hurston    Stanton  -                    6  own   SCTT,CD,UEX
-Lorville                 landing zone  Hurston    Stanton  -                    2  own   SCTT,UEX
+Lorville                 landing zone  Hurston    Stanton  -                    3  own   SCTT,UEX
 Port Tressler            station       microTech  Stanton  -                    3  own   SCTT,CD,UEX
 Pyro Gateway             gateway       ?          Stanton  -                    1  own   SCTT,UEX
 Seraphim Station         station       Crusader   Stanton  -                    1  own   CD

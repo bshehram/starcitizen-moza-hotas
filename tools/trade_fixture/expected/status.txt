@@ -10,11 +10,11 @@ uex_commodities.json  UEX     yes    Dec 14 7:00 PM  1d   7d             ok
 uex_terminals.json    UEX     yes    Dec 14 7:00 PM  1d   7d             ok
 cd_reports.json       CD      yes    Dec 15 6:50 PM  10m  15m            ok
 
-source  state   reports  oldest          newest          too old  not traded  box price  band  unchecked  duplicates  not live
-SCTT    cached       16  Nov 5 7:00 PM   Dec 15 6:00 PM        1           1          0     1          2           1         0
-UEX     cached       16  Dec 9 7:00 PM   Dec 15 5:00 PM        0           0          0     0          0           0         1
-CD      cached        4  Dec 15 5:00 PM  Dec 15 6:30 PM        0           0          1     0          1           0         0
-Left out: too old = past 30 days; not traded, box price, band = misreads (R-M1); unchecked = kept with no reference price; duplicates = repeated listing rows; not live = a UEX terminal not available on LIVE.
+source  state   reports  oldest          newest          too old  not traded  digit  box price  band  unchecked  duplicates  not live
+SCTT    cached       18  Nov 5 7:00 PM   Dec 15 6:30 PM        1           1      1          0     0          2           1         0
+UEX     cached       16  Dec 9 7:00 PM   Dec 15 5:00 PM        0           0      0          0     0          0           0         1
+CD      cached        4  Dec 15 5:00 PM  Dec 15 6:30 PM        0           0      1          0     0          1           0         0
+Left out: too old = past 30 days; not traded, digit, box price, band = misreads (R-M1); unchecked = kept with no reference price; duplicates = repeated listing rows; not live = a UEX terminal not available on LIVE.
 
 Places only SCTT names: 1:
   Gaslight (not in the game table) (1)

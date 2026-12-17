@@ -275,9 +275,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   B, T934 stage C). For a session asked "prices at a place", "who buys or sells a commodity best",
   "a good route for this ship". Standard library only; the package's docstrings are the reference.
   - **Six commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
-    [--system S] [--near PLACE] [--top N]`; `routes --ship SHIP [--from PLACE] [--scu N] [--max-box N]
-    [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit]
-    [--top N] [--illegal] [--any-stock]` (one-leg routes and two-leg circuits, by profit an hour; the
+    [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE] [--scu N]
+    [--max-box N] [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both]
+    [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed]` (one-leg routes and two-leg circuits, by profit an hour; the
     ship's cargo from the game's `dashboard/reference/ships.json`, its drive's speed from the store's
     fitted drive and `guide/data/game/live/ship_components.json`, its start from the store, each
     unknown shown as `?` and never a default); `list (places | commodities | ships)`; `status` (each
@@ -290,9 +290,23 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     commodities and ships (the largest box); `UEX`, UEX's open API (its price table, the commodities
     with the legality and volatility flags, the terminals with auto-load and the largest box); `CD`,
     SC CargoDeck's open `/api/reports` (fresh player reports; its players' names, `id`, `by`, `user`,
-    are dropped as the answer is parsed and never cached or printed). A figure is the newest report
-    that passes the misread filter, the other sources' newest beside it. Times are local in the tables,
-    UTC in `--json` and the cache.
+    are dropped as the answer is parsed and never cached or printed). A report that names a place and no
+    shop (SCTT's, CD's) is filed at the place's shop UEX has that commodity and side at (the nearest UEX
+    price when several do), and a one-segment SCTT place takes its system from the site's own place list.
+    **The misread filter** (review T935's amendments): a price outside 0.5 to 1.5 x UEX's average for the
+    commodity and side is left out (`band`), unless another report at the same terminal, from another
+    source or from the same one 24 hours or more apart, agrees within 10 % (then it is kept, flagged
+    `off average`); a price that is another report's price at the terminal with a digit read in front
+    (45,600 beside 5,600), or above the band with the rest inside it, is left out first (`digit`); and as
+    before a commodity UEX marks not traded (`not_traded`) and a whole box's price (`box_price`). **The
+    figure** is the newest passing report that another source backs (UEX's own, or one of another source
+    within 10 %; one source's reports never back each other); when none is backed, the newest, flagged
+    `unconfirmed`, and a newer report passed over shows in "other sources" as `SCTT 9,400? 5h`. **By the
+    user's choice of Dec 16**, `routes` and `find` leave `unconfirmed` figures out by default and count
+    them under the table ("N on unconfirmed prices (--unconfirmed)", "N unconfirmed prices left out
+    (--unconfirmed)"); `--unconfirmed` lists them, flagged; `prices` always lists them with
+    `[unconfirmed]`. Age never hides a figure (`stale` is a flag). A UEX sell row's demand of 0 is
+    unknown (`room ?`). Times are local in the tables, UTC in `--json` and the cache.
   - **The cache** is `guide/data/ref/trade/` (git-ignored), nine files `{"_meta", "data"}` written
     through a temporary file and a rename: the listings and UEX's prices expire after 60 minutes,
     CargoDeck's reports after 15 (kept 30 days, merged), the six lists after 7 days. A command first
@@ -300,7 +314,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `--offline`. The listings sync: a full fetch (every page, de-duplicated) with no cache, with
     `refresh --full`, every 7 days, when the server's total fell or ran ahead of the cache; else a short
     one (page 0, then every page since the last fetch's start minus 24 hours). About 77 requests and 90
-    seconds for a full refresh, about 6 for a short one.
+    seconds for a full refresh, about 4 to 6 for a short one.
   - **Politeness, enforced in `fetch.py`:** only the nine URLs of its allowlist (host and exact path;
     query keys `page` and `submitedAtOrAfter` on the listings only), refused before any socket; exactly
     two headers, `User-Agent: Mozilla/5.0 (compatible; sc-trade-reader/1.0)` and `Accept:

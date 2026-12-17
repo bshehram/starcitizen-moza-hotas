@@ -1,28 +1,15 @@
 Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT] - quantum 240 Mm/s (Colossus, base stats [game])
 From: Area18 (where the store has the ship) - systems: Stanton - legal only - no budget cap - reports up to 30 d
-Data: SCTT 16 reports to Dec 15 6:00 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
-One leg, by profit an hour (8 of 8)
-#  buy at -> sell at                        commodity         load    buy   sell  profit  min   aUEC/h  dist     age b/s  src b/s   flags
-1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)      64  2,350  3,200  54,400   23  143,982  ~0.5 Gm  8h/2h    UEX/UEX
-2  ArcCorp Mining Area 045 -> Area18        Laranite (Raw)      64  2,350  3,150  51,200   23  135,513  ~0.5 Gm  8h/5h    UEX/SCTT  room ?
-3  Port Tressler -> Area18 / TDD            Laranite (Raw)      64  2,400  3,200  51,200   27  113,142  60.1 Gm  2h/2h    UEX/UEX
-4  Port Tressler -> Area18                  Laranite (Raw)      64  2,400  3,150  48,000   27  106,070  60.1 Gm  2h/5h    UEX/SCTT  room ?
-5  Seraphim Station -> Area18 / IO Tower    Medical Supplies    64  1,550  2,200  41,600   25  100,403  42.2 Gm  2h/1d    CD/UEX    box ?, load > demand
-6  Seraphim Station -> Everus Harbor        Medical Supplies    64  1,550  2,000  28,800   23   73,772  30.1 Gm  2h/5h    CD/UEX    box ?
-7  Area18 -> Port Tressler                  Agricium            64  2,450  2,750  19,200   17   67,463  60.1 Gm  4h/1d    SCTT/UEX  box ?
-8  Area18 / TDD -> Lorville                 Stims               64    270    340   4,480   14   18,643  24.7 Gm  3h/1d    UEX/UEX
-Two-leg circuits, by profit an hour per lap (10 of 10)
- #  lap                                                                  goods                        load   profit  lap min   aUEC/h  to start  flags
- 1  Area18 -> Port Tressler -> Area18 / TDD                              Agricium / Laranite (Raw)    64/64  70,400       35  122,251     0 min  box ?
- 2  Area18 -> Port Tressler -> Area18                                    Agricium / Laranite (Raw)    64/64  67,200       35  116,694     0 min  box ?, room ?
- 3  Area18 -> Port Tressler -> ArcCorp Mining Area 045 -> Area18 / TDD   Agricium / Laranite (Raw)    64/64  73,600       44  100,628     0 min  box ?
- 4  Area18 -> Port Tressler -> ArcCorp Mining Area 045 -> Area18         Agricium / Laranite (Raw)    64/64  70,400       44   96,253     0 min  box ?, room ?
- 5  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18 / TDD  Stims / Laranite (Raw)       64/64  58,880       39   91,100     0 min
- 6  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18        Stims / Laranite (Raw)       64/64  55,680       39   86,149     0 min  room ?
- 7  Area18 -> Port Tressler -> Seraphim Station -> Area18 / IO Tower     Agricium / Medical Supplies  64/64  60,800       43   85,160     0 min  box ?, load > demand
- 8  Area18 / TDD -> Lorville -> Port Tressler -> Area18 / TDD            Stims / Laranite (Raw)       64/64  55,680       40   83,544     0 min
- 9  Area18 / TDD -> Lorville -> Port Tressler -> Area18                  Stims / Laranite (Raw)       64/64  52,480       40   78,743     0 min  room ?
-10  Area18 / TDD -> Lorville -> Seraphim Station -> Area18 / IO Tower    Stims / Medical Supplies     64/64  46,080       38   71,933     0 min  box ?, load > demand
-Left out: 1 illegal, 0 of unknown legality (--illegal), 4 with no stock or a full buyer (--any-stock), 3 misreads. Prices are players' reports, not live.
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+One leg, by profit an hour (3 of 3)
+#  buy at -> sell at                        commodity       load    buy   sell  profit  min   aUEC/h  dist     age b/s  src b/s  flags
+1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    64  2,350  3,200  54,400   23  143,982  ~0.5 Gm  8h/2h    UEX/UEX
+2  Port Tressler -> Area18 / TDD            Laranite (Raw)    64  2,400  3,200  51,200   27  113,142  60.1 Gm  2h/2h    UEX/UEX
+3  Area18 / TDD -> Lorville                 Stims             64    270    340   4,480   14   18,643  24.7 Gm  3h/1d    UEX/UEX
+Two-leg circuits, by profit an hour per lap (2 of 2)
+#  lap                                                                  goods                   load   profit  lap min  aUEC/h  to start  flags
+1  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18 / TDD  Stims / Laranite (Raw)  64/64  58,880       39  91,100     0 min
+2  Area18 / TDD -> Lorville -> Port Tressler -> Area18 / TDD            Stims / Laranite (Raw)  64/64  55,680       40  83,544     0 min
+Left out: 1 illegal, 0 of unknown legality (--illegal), 9 on unconfirmed prices (--unconfirmed), 0 with no stock or a full buyer (--any-stock), 3 misreads. Prices are players' reports, not live.
 Time is an estimate [assumed]: straight lines between the game's positions, quantum at the drive's top speed,
 fixed minutes per stop (python tools/trade.py status prints them). Check stock at the kiosk before you buy.

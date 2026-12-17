@@ -1,18 +1,13 @@
 Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT] - quantum 240 Mm/s (Colossus, base stats [game])
 From: Area18 (where the store has the ship) - systems: Pyro, Stanton - legal only - budget 100,000 aUEC a leg - reports up to 30 d
-Data: SCTT 16 reports to Dec 15 6:00 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
-One leg, by profit (10 of 11)
- #  buy at -> sell at                        commodity         load    buy   sell  profit  min   aUEC/h  dist             age b/s  src b/s   flags
- 1  ArcCorp Mining Area 045 -> Checkmate     Laranite (Raw)      42  2,350  3,600  52,500   38   83,898  ~63.5 Gm 1 jump  8h/3h    UEX/UEX
- 2  Port Tressler -> Checkmate               Laranite (Raw)      41  2,400  3,600  49,200   42   70,942  114.3 Gm 1 jump  2h/3h    UEX/UEX
- 3  Seraphim Station -> Area18 / IO Tower    Medical Supplies    64  1,550  2,200  41,600   25  100,403  42.2 Gm          2h/1d    CD/UEX    box ?, load > demand
- 4  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)      42  2,350  3,200  35,700   22   96,186  ~0.5 Gm          8h/2h    UEX/UEX
- 5  ArcCorp Mining Area 045 -> Area18        Laranite (Raw)      42  2,350  3,150  33,600   22   90,528  ~0.5 Gm          8h/5h    UEX/SCTT  room ?
- 6  Port Tressler -> Area18 / TDD            Laranite (Raw)      41  2,400  3,200  32,800   27   73,019  60.1 Gm          2h/2h    UEX/UEX
- 7  Port Tressler -> Area18                  Laranite (Raw)      41  2,400  3,150  30,750   27   68,455  60.1 Gm          2h/5h    UEX/SCTT  room ?
- 8  Seraphim Station -> Everus Harbor        Medical Supplies    64  1,550  2,000  28,800   23   73,772  30.1 Gm          2h/5h    CD/UEX    box ?
- 9  Area18 -> Port Tressler                  Agricium            40  2,450  2,750  12,000   17   42,165  60.1 Gm          4h/1d    SCTT/UEX  box ?
-10  Area18 / TDD -> Checkmate                Stims               64    270    400   8,320   28   17,972  63.0 Gm 1 jump   3h/10h   UEX/SCTT  room ?
-Left out: 1 illegal, 0 of unknown legality (--illegal), 4 with no stock or a full buyer (--any-stock), 3 misreads. Prices are players' reports, not live.
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+One leg, by profit (5 of 5)
+#  buy at -> sell at                        commodity       load    buy   sell  profit  min  aUEC/h  dist             age b/s  src b/s  flags
+1  ArcCorp Mining Area 045 -> Checkmate     Laranite (Raw)    42  2,350  3,600  52,500   38  83,898  ~63.5 Gm 1 jump  8h/3h    UEX/UEX
+2  Port Tressler -> Checkmate               Laranite (Raw)    41  2,400  3,600  49,200   42  70,942  114.3 Gm 1 jump  2h/3h    UEX/UEX
+3  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    42  2,350  3,200  35,700   22  96,186  ~0.5 Gm          8h/2h    UEX/UEX
+4  Port Tressler -> Area18 / TDD            Laranite (Raw)    41  2,400  3,200  32,800   27  73,019  60.1 Gm          2h/2h    UEX/UEX
+5  Area18 / TDD -> Lorville                 Stims             64    270    340   4,480   14  18,643  24.7 Gm          3h/1d    UEX/UEX
+Left out: 1 illegal, 0 of unknown legality (--illegal), 10 on unconfirmed prices (--unconfirmed), 0 with no stock or a full buyer (--any-stock), 3 misreads. Prices are players' reports, not live.
 Time is an estimate [assumed]: straight lines between the game's positions, quantum at the drive's top speed,
 fixed minutes per stop (python tools/trade.py status prints them). Check stock at the kiosk before you buy.

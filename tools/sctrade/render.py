@@ -83,7 +83,7 @@ def others_text(fig, ds):
     for o in fig['others']:
         age_h = (ds.now - cache.parse_utc(o['ts_utc'])).total_seconds() / 3600
         mark = 'stale' if age_h > STALE_H else None
-        out.append(f"{o['src']} {money(o['price'])} {age_text(age_h, mark)}")
+        out.append(f"{o['src']} {money(o['price'])}{'?' if o.get('unconfirmed') else ''} {age_text(age_h, mark)}")
     return ', '.join(out)
 
 
@@ -95,7 +95,8 @@ def figure_json(fig):
     return {'price': fig['price'], 'qty': fig['qty'], 'level': fig['level'], 'level_name': fig['level_name'],
             'boxes': fig['boxes'], 'ts_utc': fig['ts_utc'], 'age_h': fig['age_h'], 'age_mark': fig['age_mark'],
             'src': fig['src'], 'flags': list(fig['flags']),
-            'others': [{'src': o['src'], 'price': o['price'], 'ts_utc': o['ts_utc']} for o in fig['others']]}
+            'others': [{'src': o['src'], 'price': o['price'], 'ts_utc': o['ts_utc'],
+                        'unconfirmed': bool(o.get('unconfirmed'))} for o in fig['others']]}
 
 
 def left_out_lines(ds, items):
@@ -163,16 +164,21 @@ def distance(ds, a_place, b_place):
     return ('~' if how == 'body' else '') + f'{d / 1e9:.1f} Gm', d, how
 
 
-def find(ds, commodity, side, system=None, near=None, top=10, show_left_out=False, tz=None):
+def find(ds, commodity, side, system=None, near=None, top=10, show_left_out=False, tz=None, unconfirmed=False):
+    """(lines, rows, misreads, unconfirmed left out) for `find`. An `unconfirmed` figure is left out and
+    counted unless `unconfirmed` (R-O8, the user's choice of Dec 16)."""
     c = ds.commodities[commodity]
     legal = {True: 'ILLEGAL [ref UEX]', False: 'legal [ref UEX]', None: 'legality unknown'}[c['illegal']]
     where = 'where to BUY (you pay)' if side == 'buy' else 'where to SELL (you get)'
-    cand = []
+    cand, hidden = [], 0
     for (t, cc, s), fig in ds.figures.items():
         if cc != commodity or s != side:
             continue
         pl = ds.places[ds.terminals[t]['place']]
         if system and pl['system'] != system:
+            continue
+        if 'unconfirmed' in fig['flags'] and not unconfirmed:
+            hidden += 1
             continue
         cand.append((t, fig))
     sign = 1 if side == 'buy' else -1
@@ -211,10 +217,12 @@ def find(ds, commodity, side, system=None, near=None, top=10, show_left_out=Fals
         verb = 'sold' if side == 'buy' else 'bought'
         lines.append(f"No reports of {c['name']} being {verb} in {system or 'any system'} in the last "
                      f"{ds.max_age_days} days.")
+    if hidden:
+        lines.append(f"{hidden} unconfirmed {'price' if hidden == 1 else 'prices'} left out (--unconfirmed).")
     mis = [x for x in ds.left_out if x['commodity'] == commodity and x['side'] == side and
            (not system or ds.places[ds.terminals[x['terminal']]['place']]['system'] == system)]
     lines += misread_footer(ds, mis, show_left_out)
-    return lines, jrows, len(mis)
+    return lines, jrows, len(mis), hidden
 
 
 # ---------------------------------------------------------------- list
@@ -295,13 +303,13 @@ def status(ds, cache_dir_label, tz=None):
         v = ds.sources[s]
         c = v['counts']
         rows.append([s, v['state'], f"{v['reports']:,}", local(v['oldest_utc'], tz), local(v['newest_utc'], tz),
-                     str(c['too_old']), str(c['not_traded']), str(c['box_price']), str(c['band']),
+                     str(c['too_old']), str(c['not_traded']), str(c['digit']), str(c['box_price']), str(c['band']),
                      str(c['unchecked']), str(c['duplicates']), str(c['not_live'])])
-    lines += table(['source', 'state', 'reports', 'oldest', 'newest', 'too old', 'not traded', 'box price',
-                    'band', 'unchecked', 'duplicates', 'not live'], rows,
-                   right=('reports', 'too old', 'not traded', 'box price', 'band', 'unchecked', 'duplicates',
+    lines += table(['source', 'state', 'reports', 'oldest', 'newest', 'too old', 'not traded', 'digit',
+                    'box price', 'band', 'unchecked', 'duplicates', 'not live'], rows,
+                   right=('reports', 'too old', 'not traded', 'digit', 'box price', 'band', 'unchecked', 'duplicates',
                           'not live'))
-    lines.append(f'Left out: too old = past {ds.max_age_days} days; not traded, box price, band = misreads (R-M1); '
+    lines.append(f'Left out: too old = past {ds.max_age_days} days; not traded, digit, box price, band = misreads (R-M1); '
                  'unchecked = kept with no reference price; duplicates = repeated listing rows; not live = a UEX '
                  'terminal not available on LIVE.')
     lines.append('')
@@ -320,12 +328,13 @@ def status(ds, cache_dir_label, tz=None):
     return lines
 
 
-def json_doc(command, args, ds, rows, warnings, misreads=0):
+def json_doc(command, args, ds, rows, warnings, misreads=0, unconfirmed=0):
     srcs = {s: {k: ds.sources[s][k] for k in ('fetched_utc', 'reports', 'newest_utc', 'state', 'error')}
             for s in cache.SOURCES}
     return {'command': command, 'args': args, 'generated_utc': cache.utc_iso(ds.now), 'sources': srcs,
             'warnings': warnings, 'rows': rows,
-            'left_out': {'misreads': misreads, 'illegal': 0, 'unknown_legality': 0, 'no_stock': 0},
+            'left_out': {'misreads': misreads, 'illegal': 0, 'unknown_legality': 0, 'no_stock': 0,
+                         'unconfirmed': unconfirmed},
             'time_model': dict(TIME_MODEL)}
 
 

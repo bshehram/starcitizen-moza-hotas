@@ -118,7 +118,8 @@ class Expected(unittest.TestCase):
             for s in doc['sources'].values():
                 self.assertEqual(sorted(s), ['error', 'fetched_utc', 'newest_utc', 'reports', 'state'])
                 self.assertEqual(s['state'], 'cached')
-            self.assertEqual(sorted(doc['left_out']), ['illegal', 'misreads', 'no_stock', 'unknown_legality'])
+            self.assertEqual(sorted(doc['left_out']), ['illegal', 'misreads', 'no_stock', 'unconfirmed',
+                                                       'unknown_legality'])
             self.assertEqual(doc['time_model'], model.TIME_MODEL)
         doc = json.loads(run(['prices', 'everus harbor', '--json'])[1])
         fig_keys = {'price', 'qty', 'level', 'level_name', 'boxes', 'ts_utc', 'age_h', 'age_mark', 'src', 'flags',
@@ -284,13 +285,17 @@ class Figures(unittest.TestCase):
         self.k = lambda place, com, side: (place, names.norm_commodity(com), side)
 
     def test_R_M1_each_misread_with_its_reason(self):
+        # R-T1: the fixture's planted misreads each leave with a reason (R-M1 rewritten: 3,300 beside
+        # 310 is a digit in front, (d)(i); 22,000 is 8 x 2,750 but first a digit in front of 2,000, (d)(ii))
         got = {(x['src'], self.ds.commodities[x['commodity']]['name'], x['reason']) for x in self.ds.left_out}
-        self.assertEqual(got, {('SCTT', 'Aluminum', 'band'), ('SCTT', 'Souvenirs', 'not_traded'),
-                               ('CD', 'Agricium', 'box_price')})
-        box = next(x for x in self.ds.left_out if x['reason'] == 'box_price')
-        self.assertEqual(box['why'], "8 x UEX's 2,750")
+        self.assertEqual(got, {('SCTT', 'Aluminum', 'digit'), ('SCTT', 'Souvenirs', 'not_traded'),
+                               ('CD', 'Agricium', 'digit')})
         code, text = run(['prices', 'port tressler', '--show-left-out'])
-        self.assertIn("CD sell Agricium 22,000 at Port Tressler (1h): a whole box's price, 8 x UEX's 2,750", text)
+        self.assertIn("CD sell Agricium 22,000 at Port Tressler (1h): a digit too many, a digit in front of 2,000", text)
+        with TempCache() as tc:      # (c) still catches a box price whose rest is no price: 11,000 = 4 x 2,750
+            tc.edit('cd_reports.json', lambda o: o['data'][0].update(price=11000))
+            box = [x for x in dataset(tc.cache).left_out if x['reason'] == 'box_price']
+            self.assertEqual([(x['price'], x['why']) for x in box], [(11000.0, "4 x UEX's 2,750")])
 
     def test_R_M1_median_rule_without_UEX(self):
         with TempCache() as tc:
@@ -348,7 +353,7 @@ class Figures(unittest.TestCase):
         text = run(['prices', 'everus harbor'])[1]
         alu = next(line for line in text.splitlines() if 'Aluminum' in line)
         self.assertRegex(alu, r'310\s+\?\s+high')
-        text = run(['find', 'laranite', '--sell'])[1]
+        text = run(['find', 'laranite', '--sell', '--unconfirmed'])[1]      # Everus Harbor's is SCTT's alone
         self.assertRegex(next(line for line in text.splitlines() if 'Everus' in line), r'full\s+\?\s+1h')
 
     def test_prices_all_shows_old_reports(self):
@@ -425,6 +430,285 @@ class Cache(unittest.TestCase):
     def test_R_C1_cache_and_now_flags(self):
         doc = json.loads(run(['status', '--json'])[1])
         self.assertEqual(doc['files']['cd_reports.json']['age_s'], 600.0)
+
+
+# ---------------------------------------------------------------- the fix round (review T935)
+# Every row below is invented (R-T1); real names of places and commodities only.
+PT = 'stanton > microtech > port tressler'
+PT_CD = 'Stanton > microTech > Port Tressler > Port Tressler'
+
+
+def listing(loc, tx, com, price, ts, n):
+    """One sc-trade.tools listing row (`tx` BUYS = the player's sell side)."""
+    return {'location': loc, 'transaction': tx, 'commodity': com, 'price': price, 'quantity': 10,
+            'saturation': 0.5, 'boxSizesInScu': None, 'batchId': f'f0000000-0000-4000-8000-0000000009{n:02d}',
+            'timestamp': ts}
+
+
+def cd_row(shop, action, item, price, ts, n):
+    t = dt.datetime.fromisoformat(ts.replace('Z', '+00:00'))
+    return {'time': int(t.timestamp() * 1000), 'shop': shop, 'item': item, 'action': action, 'price': price,
+            'qty': None, 'status': 'MEDIUM', 'inv': 40, 'crowd': 'normal', 'conf': True, 'id': 9900 + n}
+
+
+def uex_row(terminal, com, buy, sell, ts, scu_sell=100):
+    t = dt.datetime.fromisoformat(ts.replace('Z', '+00:00'))
+    return {'id_commodity': 0, 'id_terminal': terminal, 'price_buy': buy, 'price_sell': sell, 'scu_buy': 100 if buy else 0,
+            'scu_sell_stock': 10, 'scu_sell': scu_sell, 'status_buy': 4 if buy else 0, 'status_sell': 3 if sell else 0,
+            'container_sizes': '1,2,4,8,16,32', 'date_modified': int(t.timestamp()), 'commodity_name': com,
+            'terminal_name': ''}
+
+
+def misread_case(rows, avg=20000):
+    """{(src, price, ts): (reason, off_average)} for invented Dymantium reports at Port Tressler, with
+    UEX's average `avg` on the sell side. `rows`: (src, price, ts) with src SCTT or CD, all sell side."""
+    with TempCache() as tc:
+        tc.edit('uex_commodities.json', lambda o: o['data'].append({
+            'id': 99, 'name': 'Dymantium', 'price_buy': 0, 'price_sell': avg, 'is_buyable': 1, 'is_sellable': 1,
+            'is_illegal': 0, 'is_volatile_qt': 0, 'is_volatile_time': 0}))
+        tc.edit('sctt_listings.json', lambda o: o['data'].extend(
+            listing(PT, 'BUYS', 'dymantium', p, ts, i) for i, (s, p, ts) in enumerate(rows) if s == 'SCTT'))
+        tc.edit('cd_reports.json', lambda o: o['data'].extend(
+            cd_row(PT_CD, 'BUYS', 'Dymantium', p, ts, i) for i, (s, p, ts) in enumerate(rows) if s == 'CD'))
+        ds = dataset(tc.cache)
+        return {(r['src'], r['price'], cache.parse_utc(r['ts'])): (r['reason'], r['off_average']) for r in ds.reports
+                if r['commodity'] == 'dymantium'}
+
+
+def ts_h(hours_ago):
+    """A listing timestamp `hours_ago` before the fixture's clock (NOW)."""
+    t = cache.parse_utc(NOW) - dt.timedelta(hours=hours_ago)
+    return t.strftime('%Y-%m-%dT%H:%M:%S.000+00:00')
+
+
+class MisreadFilter(unittest.TestCase):
+    """R-M1 rewritten (amendments T935): (b), (d) digit, (c) box, (a) band unless (e) agreement."""
+
+    def reasons(self, rows):
+        got = misread_case(rows)
+        return [got[(s, float(p), cache.parse_utc(ts))] for s, p, ts in rows]
+
+    def test_R_M1_constants(self):
+        self.assertEqual((model.PRICE_BAND, model.DIGIT_TOL, model.AGREE, model.INDEPENDENT_H),
+                         ((0.5, 1.5), 0.05, 0.10, 24))
+        self.assertEqual(model.REASONS['band'], "outside 0.5 to 1.5 x the commodity's average")
+        self.assertEqual([model.digit_rest(p) for p in (45600, 10500, 7, 121000, 1782)], [5600, None, None, 21000, 782])
+
+    def test_R_M1_band_edges(self):
+        for price, want in ((9800, ('band', False)), (10200, (None, False)), (29800, (None, False)),
+                            (30200, ('band', False))):
+            with self.subTest(price=price):
+                self.assertEqual(self.reasons([('SCTT', price, ts_h(5))]), [want])
+
+    def test_R_M1_d_i_digit_in_front_beside_the_true_price(self):
+        self.assertEqual(self.reasons([('SCTT', 44300, ts_h(5)), ('SCTT', 4300, ts_h(30))])[0], ('digit', False))
+        got = misread_case([('SCTT', 44300, ts_h(5)), ('CD', 4300, ts_h(30))])
+        self.assertEqual(got[('SCTT', 44300.0, cache.parse_utc(ts_h(5)))], ('digit', False))
+
+    def test_R_M1_d_ii_lone_price_above_the_band_whose_rest_is_in_it(self):
+        self.assertEqual(self.reasons([('SCTT', 121000, ts_h(5))]), [('digit', False)])
+        self.assertEqual(self.reasons([('SCTT', 37500, ts_h(5))]), [('band', False)])   # rest 7,500 under the band
+        self.assertEqual(self.reasons([('SCTT', 27500, ts_h(5))]), [(None, False)])     # 1.4 x passes
+
+    def test_R_M1_d_a_repeated_digit_misread_is_still_a_digit(self):
+        week = [('SCTT', 44300, ts_h(5)), ('SCTT', 44300, ts_h(5 + 7 * 24)), ('SCTT', 4300, ts_h(30))]
+        self.assertEqual([r[0] for r in self.reasons(week)], ['digit', 'digit', 'band'])
+        lone = [('SCTT', 121000, ts_h(5)), ('SCTT', 121000, ts_h(5 + 7 * 24))]
+        self.assertEqual(self.reasons(lone), [('digit', False), ('digit', False)])
+
+    def test_R_M1_e_agreement_at_the_terminal(self):
+        days3 = [('SCTT', 4300, ts_h(5)), ('SCTT', 4400, ts_h(5 + 72))]
+        self.assertEqual(self.reasons(days3), [(None, True), (None, True)])
+        hour = [('SCTT', 4300, ts_h(5)), ('SCTT', 4300.5, ts_h(5.5))]
+        self.assertEqual(self.reasons(hour), [('band', False), ('band', False)])
+        h25 = [('SCTT', 4300, ts_h(5)), ('SCTT', 4400, ts_h(30))]
+        self.assertEqual(self.reasons(h25), [(None, True), (None, True)])
+        h23 = [('SCTT', 4300, ts_h(5)), ('SCTT', 4400, ts_h(28))]
+        self.assertEqual(self.reasons(h23), [('band', False), ('band', False)])
+        two = [('SCTT', 4300, ts_h(5)), ('CD', 4400, ts_h(6))]
+        self.assertEqual(self.reasons(two), [(None, True), (None, True)])
+        apart = [('SCTT', 4300, ts_h(5)), ('SCTT', 4900, ts_h(5 + 72))]   # 12 % apart: no agreement
+        self.assertEqual(self.reasons(apart), [('band', False), ('band', False)])
+
+    def test_R_M1_e_flag_on_the_figure_and_in_prices(self):
+        with TempCache() as tc:
+            tc.edit('uex_commodities.json', lambda o: o['data'].append({
+                'id': 99, 'name': 'Dymantium', 'price_buy': 0, 'price_sell': 20000, 'is_buyable': 1, 'is_sellable': 1,
+                'is_illegal': 0, 'is_volatile_qt': 0, 'is_volatile_time': 0}))
+            tc.edit('sctt_listings.json', lambda o: o['data'].extend([
+                listing(PT, 'BUYS', 'dymantium', 4300, ts_h(5), 1), listing(PT, 'BUYS', 'dymantium', 44300, ts_h(6), 2),
+                listing(PT, 'BUYS', 'dymantium', 4400, ts_h(80), 3)]))
+            f = dataset(tc.cache).figures[('stanton/porttressler', 'dymantium', 'sell')]
+            self.assertEqual(f['price'], 4300.0)
+            self.assertIn('off average', f['flags'])
+            code, text = run(['prices', 'port tressler', '--commodity', 'dymantium', '--show-left-out',
+                              '--cache', str(tc.cache)])
+            self.assertIn('[off average]', text)
+            self.assertIn('SCTT sell Dymantium 44,300 at Port Tressler (6h): a digit too many, a digit in front of '
+                          '4,300', text)
+            st = run(['status', '--cache', str(tc.cache)])[1]
+            self.assertRegex(st, r'not traded\s+digit\s+box price\s+band')
+            self.assertEqual(dataset(tc.cache).sources['SCTT']['counts']['digit'], 2)   # 3,300 Aluminum and 44,300
+
+
+class Backed(unittest.TestCase):
+    """R-M5, R-M3 changed, R-R1 and R-O8: a figure no other source backs is `unconfirmed`, hidden from
+    `routes` and `find` unless `--unconfirmed`, shown flagged by `prices` (the user's choice, Dec 16)."""
+    LOR = ('stanton/lorville', 'laraniteore', 'sell')
+
+    def test_R_M5_uex_alone_is_never_unconfirmed(self):
+        ds = dataset()
+        uex = [k for k, f in ds.figures.items() if f['src'] == 'UEX']
+        self.assertTrue(uex)
+        self.assertFalse([k for k in uex if 'unconfirmed' in ds.figures[k]['flags']])
+        self.assertIn('unconfirmed', ds.figures[self.LOR]['flags'])          # the planted lone SCTT 3,700
+
+    def test_R_M5_another_source_backs_the_same_source_does_not(self):
+        got = misread_case([('SCTT', 20000, ts_h(5)), ('CD', 21000, ts_h(4))])     # 4.8 % apart: back each other
+        with TempCache() as tc:
+            tc.edit('uex_commodities.json', lambda o: o['data'].append({
+                'id': 99, 'name': 'Dymantium', 'price_buy': 0, 'price_sell': 20000, 'is_buyable': 1, 'is_sellable': 1,
+                'is_illegal': 0, 'is_volatile_qt': 0, 'is_volatile_time': 0}))
+            tc.edit('sctt_listings.json', lambda o: o['data'].extend([
+                listing(PT, 'BUYS', 'dymantium', 20000, ts_h(5), 1), listing(PT, 'BUYS', 'dymantium', 20500, ts_h(40), 2)]))
+            f = dataset(tc.cache).figures[('stanton/porttressler', 'dymantium', 'sell')]
+            self.assertEqual((f['price'], f['flags']), (20000.0, ['unconfirmed']))   # two SCTT reports that agree
+            tc.edit('cd_reports.json', lambda o: o['data'].append(
+                cd_row(PT_CD, 'BUYS', 'Dymantium', 21000, ts_h(4), 1)))
+            f = dataset(tc.cache).figures[('stanton/porttressler', 'dymantium', 'sell')]
+            self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 21000.0, []))
+            self.assertEqual([(o['src'], o['price'], o['unconfirmed']) for o in f['others']], [('SCTT', 20000.0, False)])
+        self.assertEqual(len(got), 2)
+
+    def test_R_M3_older_backed_report_is_the_figure_newer_one_beside_it(self):
+        ds = dataset()
+        f = ds.figures[('stanton/area18/tdd', 'gold', 'sell')]
+        self.assertEqual((f['src'], f['price']), ('UEX', 7000))
+        self.assertEqual([(o['src'], o['price'], o['unconfirmed']) for o in f['others']], [('SCTT', 8200.0, True)])
+        self.assertNotIn('unconfirmed', f['flags'])
+        self.assertIn('SCTT 8,200? 30m', run(['prices', 'area18', '--commodity', 'gold'])[1])
+
+    def test_R_O8_find_leaves_it_out_counts_it_and_shows_it_with_the_flag(self):
+        text = run(['find', 'laranite', '--sell'])[1]
+        self.assertNotIn('Lorville', text)
+        self.assertIn('2 unconfirmed prices left out (--unconfirmed).', text)
+        text = run(['find', 'laranite', '--sell', '--unconfirmed'])[1]
+        self.assertRegex(text, r'\n1\s+Lorville\s+3,700 .*\[unconfirmed\]')
+        self.assertNotIn('left out (--unconfirmed)', text)
+        doc = json.loads(run(['find', 'laranite', '--sell', '--json'])[1])
+        self.assertEqual(doc['left_out']['unconfirmed'], 2)
+        doc = json.loads(run(['find', 'laranite', '--sell', '--json', '--unconfirmed'])[1])
+        self.assertIn('unconfirmed', doc['rows'][0]['flags'])
+        for line in ('prices', 'lorville'), ('prices', 'lorville', '--commodity', 'laranite'):
+            self.assertRegex(run(list(line))[1], r'sell\s+Laranite \(Raw\)\s+3,700 .*\[unconfirmed\]')
+        doc = json.loads(run(['prices', 'area18', '--json'])[1])
+        gold = next(r for r in doc['rows'] if r['commodity'] == 'Gold')
+        self.assertEqual(gold['others'], [{'src': 'SCTT', 'price': 8200.0, 'ts_utc': '2026-12-16T02:30:00Z',
+                                           'unconfirmed': True}])
+
+    def test_R_R1_routes_leave_it_out_count_it_and_list_it_flagged(self):
+        argv = ['routes', '--ship', 'ox', '--legs', '1', '--top', '100', '--json']
+        doc = json.loads(run(argv)[1])
+        self.assertFalse([r for r in doc['rows'] if 'unconfirmed' in r['flags']])
+        self.assertFalse([r for r in doc['rows'] if r['legs'][0]['sell']['terminal'] == 'Lorville'
+                          and r['legs'][0]['commodity'] == 'Laranite (Raw)'])
+        n = doc['left_out']['unconfirmed']
+        self.assertGreater(n, 0)
+        self.assertIn(f'{n} on unconfirmed prices (--unconfirmed)', run(argv[:-1])[1])
+        doc = json.loads(run(argv + ['--unconfirmed'])[1])
+        top = doc['rows'][0]
+        self.assertEqual((top['legs'][0]['sell']['terminal'], top['legs'][0]['commodity']), ('Lorville', 'Laranite (Raw)'))
+        self.assertIn('unconfirmed', top['flags'])
+        self.assertIn('unconfirmed', top['legs'][0]['sell']['flags'])
+        self.assertEqual(doc['left_out']['unconfirmed'], 0)
+        self.assertNotIn('(--unconfirmed)', run(argv[:-1] + ['--unconfirmed'])[1])
+
+
+class ShipNames(unittest.TestCase):
+    """R-N5 (review T935 S5: an ambiguous ship name) and R-N5a (a leading "the")."""
+
+    def test_R_N5_ambiguous_ship_is_exit_2_with_both_candidates(self):
+        ds = dataset()
+        with self.assertRaises(names.Unresolved) as cm:
+            ds.ship('gol')                                  # a prefix of Golem and of Golem OX
+        self.assertEqual(cm.exception.candidates, ['Golem', 'Golem OX'])
+        self.assertEqual(run(['routes', '--ship', 'gol']), (2, '"gol" matches more than one ship: Golem, Golem OX\n'))
+
+    def test_R_N5a_a_leading_the_is_dropped(self):
+        ds = dataset()
+        for a, b in (('the OX', 'ox'), ('The Golem OX', 'golem ox')):
+            self.assertEqual(ds.ship(a), ds.ship(b))
+        self.assertEqual(ds.resolve_place('the area18'), ds.resolve_place('area18'))
+        self.assertEqual(ds.resolve_commodity('the laranite'), ds.resolve_commodity('laranite'))
+        self.assertEqual(run(['routes', '--ship', 'the'])[0], 2)
+        self.assertEqual(run(['prices', 'The'])[0], 2)
+
+
+class ShopsAndSystems(unittest.TestCase):
+    """R-N1a (a report that names no shop joins its place's shop) and R-N1b (one-segment paths)."""
+
+    def test_R_N1a_one_shop_has_it(self):
+        ds = dataset()
+        rep = next(r for r in ds.reports if r['src'] == 'SCTT' and r['commodity'] == 'laraniteore'
+                   and r['side'] == 'sell' and r['price'] == 3150)
+        self.assertEqual(rep['terminal'], 'stanton/area18/tdd')
+        f = ds.figures[('stanton/area18/tdd', 'laraniteore', 'sell')]   # UEX newer: UEX's figure, SCTT beside it
+        self.assertEqual((f['src'], f['price'], [(o['src'], o['price']) for o in f['others']]),
+                         ('UEX', 3200, [('SCTT', 3150.0)]))
+        agri = next(r for r in ds.reports if r['commodity'] == 'agricium' and r['src'] == 'SCTT')
+        self.assertEqual(agri['terminal'], 'stanton/area18')      # no Area18 shop has Agricium: stays
+        code, text = run(['find', 'laranite', '--sell'])
+        self.assertNotRegex(text, r'\n\s*\d+\s+Area18\s{2,}')      # no bare city beside `Area18 / TDD`
+        self.assertIn('Area18 / TDD', text)
+
+    def test_R_N1a_several_shops_nearest_UEX_price_then_the_name(self):
+        with TempCache() as tc:
+            tc.edit('uex_prices.json', lambda o: o['data'].append(uex_row(103, 'Gold', 0, 9000, '2026-12-15T20:00:00Z')))
+            tc.edit('sctt_listings.json', lambda o: o['data'].extend([
+                listing('stanton > arccorp > area18', 'BUYS', 'gold', 8800, ts_h(10), 1),
+                listing('stanton > arccorp > area18', 'BUYS', 'gold', 7100, ts_h(11), 2),
+                listing('stanton > arccorp > area18', 'BUYS', 'gold', 8000, ts_h(12), 3)]))
+            ds = dataset(tc.cache)
+            got = {r['price']: r['terminal'] for r in ds.reports if r['commodity'] == 'gold' and r['src'] == 'SCTT'
+                   and r['price'] in (8800, 7100, 8000)}
+            self.assertEqual(got, {8800.0: 'stanton/area18/iotower', 7100.0: 'stanton/area18/tdd',
+                                   8000.0: 'stanton/area18/iotower'})   # 8,000: 1,000 from both, "IO Tower" first
+
+    def test_R_N1a_newer_report_within_10_percent_is_the_figure(self):
+        with TempCache() as tc:
+            tc.edit('sctt_listings.json', lambda o: o['data'].append(
+                listing('stanton > arccorp > area18', 'SELLS', 'stims', 280, ts_h(0.5), 1)))
+            f = dataset(tc.cache).figures[('stanton/area18/tdd', 'stims', 'buy')]
+            self.assertEqual((f['src'], f['price'], [(o['src'], o['price']) for o in f['others']]),
+                             ('SCTT', 280.0, [('UEX', 270)]))
+
+    def test_R_N1a_empty_shopless_terminal_leaves_the_index(self):
+        self.assertIn('stanton/area18', dataset().terminals)       # the Agricium report stays on it
+        with TempCache() as tc:
+            tc.edit('sctt_listings.json', lambda o: o.update(data=[r for r in o['data'] if r['commodity'] != 'agricium']))
+            ds = dataset(tc.cache)
+            self.assertNotIn('stanton/area18', ds.terminals)
+            self.assertEqual(ds.places['stanton/area18']['srcs'], ['SCTT', 'UEX'])
+            text = run(['prices', 'area18', '--cache', str(tc.cache)])[1]
+            self.assertNotRegex(text, r'\n(buy|sell)\s+-\s')
+
+    def test_R_N1b_one_segment_path_takes_the_sites_system(self):
+        with TempCache() as tc:
+            def twin(o):      # a second Pyro Gateway in the game table: the game alone cannot say which
+                o['locations']['RR_JP_FixtureTwin'] = dict(o['locations']['RR_JP_StantonPyro'], system='Pyro',
+                                                            place='pyro-gateway-pyro', pos=[1, 2, 0])
+            p = tc.dir / 'game' / 'locations.json'
+            obj = json.loads(p.read_text(encoding='utf-8'))
+            twin(obj)
+            p.write_text(json.dumps(obj), encoding='utf-8')
+            ds = dataset(tc.cache, game_dir=tc.dir / 'game', store=tc.dir / 'game' / 'state.json')
+            self.assertNotIn('?/pyrogateway', ds.places)
+            f = ds.figures[('stanton/pyrogateway', 'hydrogen', 'buy')]
+            self.assertEqual(sorted([f['src']] + [o['src'] for o in f['others']]), ['SCTT', 'UEX'])
+            tc.edit('sctt_locations.json', lambda o: o['data'].append({'name': 'Pyro > Pyro Gateway',
+                                                                        'type': 'Space station'}))
+            ds = dataset(tc.cache, game_dir=tc.dir / 'game', store=tc.dir / 'game' / 'state.json')
+            self.assertIn('?/pyrogateway', ds.places)                # two entries: the game decides, and cannot
 
 
 if __name__ == '__main__':

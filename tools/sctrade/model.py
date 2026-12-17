@@ -14,16 +14,21 @@ TIME_MODEL = {          # minutes, all [assumed]: T088's estimates, never timed 
     'QT_JUMP_MIN': 1.5, 'STATION_MIN': 2.0, 'SURFACE_MIN': 4.0, 'SAME_BODY_MIN': 6.0, 'JUMP_MIN': 5.0,
     'AUTOLOAD_MIN': 4.0, 'MANUAL_BASE_MIN': 3.0, 'PER_BOX_MIN': 0.2, 'UNKNOWN_BOXES': 8,
 }
-PRICE_BAND = (0.4, 2.5)     # R-M1 (a)
+PRICE_BAND = (0.5, 1.5)     # R-M1 (a), D7: UEX's own terminal prices sit at 0.54 to 1.42 x its average
 BOX_SIZES = (2, 4, 8, 16, 24, 32)
 BOX_TOL = 0.02              # R-M1 (c)
+DIGIT_TOL = 0.05            # R-M1 (d): the rest after the first digit, against another report's price
+AGREE = 0.10                # R-M1 (e) and R-M5: two prices agree within 10 % of the larger
+INDEPENDENT_H = 24          # R-M1 (e): one source's two reports count apart this many hours or more
 MEDIAN_MIN = 5              # R-M1: the median rule needs this many reports
 DIFFER = 0.15               # R-M3: `sources differ`
 FRESH_H, STALE_H = 24, 7 * 24
 SRC_ORDER = {'SCTT': 0, 'CD': 1, 'UEX': 2}
 STATION_KINDS = {'Space station', 'City'}
 REASONS = {'not_traded': 'UEX lists it as not traded on that side',
-           'box_price': "a whole box's price", 'band': "outside 0.4 to 2.5 x the commodity's average"}
+           'digit': 'a digit too many',
+           'box_price': "a whole box's price",
+           'band': f"outside {PRICE_BAND[0]:g} to {PRICE_BAND[1]:g} x the commodity's average"}
 
 
 def median(xs):
@@ -34,6 +39,45 @@ def median(xs):
 
 def age_mark(age_h):
     return 'fresh' if age_h <= FRESH_H else ('stale' if age_h > STALE_H else None)
+
+
+def digit_rest(price):
+    """R-M1 (d): the price as a whole number without its first digit (45,600 -> 5,600), or None
+    when that does not count: fewer than two digits, or a second digit of 0."""
+    s = str(int(round(price)))
+    return None if len(s) < 2 or s[1] == '0' else int(s[1:])
+
+
+def agree(a, b):
+    """R-M1 (e) and R-M5: two prices within `AGREE` of the larger of the two."""
+    return abs(a - b) <= AGREE * max(a, b)
+
+
+def refile(ds, reports):
+    """R-N1a: an SCTT or CD report on a place's shop-less terminal, where the place has shops, is
+    filed at the shop that UEX has a report for of that commodity and side; with several, at the
+    one whose UEX price is nearest (ties: the shop's name); with none, it stays. A shop-less
+    terminal no report is left on is taken out of the index."""
+    shops = {}
+    for k in sorted(ds.terminals):
+        if ds.terminals[k]['shop']:
+            shops.setdefault(ds.terminals[k]['place'], []).append(k)
+    uex = {}
+    for r in reports:
+        if r['src'] == 'UEX':
+            uex.setdefault((r['terminal'], r['commodity'], r['side']), []).append(r['price'])
+    for r in reports:
+        t = ds.terminals[r['terminal']]
+        if r['src'] == 'UEX' or t['shop'] or t['place'] not in shops:
+            continue
+        cands = sorted((min(abs(p - r['price']) for p in uex[(k, r['commodity'], r['side'])]),
+                        ds.terminals[k]['shop'].lower(), k)
+                       for k in shops[t['place']] if (k, r['commodity'], r['side']) in uex)
+        if cands:
+            r['terminal'] = cands[0][2]
+    used = {r['terminal'] for r in reports}
+    for k in [k for k, t in ds.terminals.items() if not t['shop'] and t['place'] in shops and k not in used]:
+        del ds.terminals[k]
 
 
 def shop_name(nickname, place_name):
@@ -61,7 +105,11 @@ class Dataset:
       "uex" (UEX's record or None), "srcs"}}.
     - `figures`: {(terminal key, commodity key, side): figure} (R-M3). A figure: {"price", "qty",
       "level", "level_name", "boxes", "ts_utc", "age_h", "age_mark", "src", "flags", "others":
-      [{"src", "price", "ts_utc", "boxes"}], "demand"}.
+      [{"src", "price", "ts_utc", "boxes", "unconfirmed"}], "demand"}. The figure is the newest report
+      that passed R-M1 and that another source backs (R-M5: UEX's, or one of another source within
+      `AGREE`); with none backed, the newest, flagged `unconfirmed`. `flags` may hold `sources differ`,
+      `stale`, `unchecked`, `unconfirmed` and `off average` (R-M1 (e)), in that order. `others`: each
+      other source's newest, and the newer report passed over as not backed (R-M3).
     - `old`: {(terminal, commodity, side): figure} of the newest report past the age limit, for
       places with no figure in it (`prices --all`).
     - `left_out`: [{"src", "terminal", "commodity", "side", "price", "ts_utc", "reason", "why"}]
@@ -260,7 +308,7 @@ def load(cache_dir, now, max_age_days=30, game=None):
             live_count[k] = live_count.get(k, 0) + 1
     multi = {k for k, n in live_count.items() if n > 1}
 
-    counts = {s: {'reports': 0, 'duplicates': 0, 'too_old': 0, 'not_live': 0, 'not_traded': 0,
+    counts = {s: {'reports': 0, 'duplicates': 0, 'too_old': 0, 'not_live': 0, 'not_traded': 0, 'digit': 0,
                   'box_price': 0, 'band': 0, 'unchecked': 0} for s in cache.SOURCES}
     reports = []
 
@@ -272,15 +320,22 @@ def load(cache_dir, now, max_age_days=30, game=None):
         rep['commodity'] = ds.commodity(rep['commodity_raw'], rep['src'])
         reports.append(rep)
 
-    # SCTT: the deepest prefix typed station or city is the place, the rest the shop (R-N1)
+    # SCTT: the deepest prefix typed station or city is the place, the rest the shop (R-N1); a
+    # one-segment path takes its system from the site's own place list when one entry ends in that
+    # name (R-N1b), else from the game table
+    last_of = {}
+    for _ty, lsegs in types.values():
+        if len(lsegs) > 1:
+            last_of.setdefault(norm(lsegs[-1]), []).append(lsegs)
     srows, dups = sources.sctt_reports(data['sctt_listings.json'])
     counts['SCTT']['duplicates'] = dups
     for rep in srows:
         segs = [s.strip() for s in rep['place_raw'].split('>') if s.strip()]
         if not segs:
             continue
-        system = segs[0] if len(segs) > 1 else ds.game.system_of(segs[0])
-        place, proper, shop = segs[-1], None, None
+        hits = last_of.get(norm(segs[0]), []) if len(segs) == 1 else []
+        system = segs[0] if len(segs) > 1 else (hits[0][0] if len(hits) == 1 else ds.game.system_of(segs[0]))
+        place, proper, shop = segs[-1], (hits[0][-1] if len(hits) == 1 else None), None
         for i in range(len(segs), 1, -1):
             ty = types.get('>'.join(norm(s) for s in segs[:i]))
             if ty and ty[0] in STATION_KINDS:
@@ -288,7 +343,7 @@ def load(cache_dir, now, max_age_days=30, game=None):
                 break
         else:
             ty = types.get('>'.join(norm(s) for s in segs))
-            proper = ty[1][-1] if ty else None
+            proper = ty[1][-1] if ty else proper
         add(rep, system, place, proper, shop)
     # UEX: the terminal's station, outpost or city is the place; its nickname the shop
     for rep in sources.uex_reports(data['uex_prices.json']):
@@ -319,17 +374,26 @@ def load(cache_dir, now, max_age_days=30, game=None):
                 break
         add(rep, system, place, place, shop)
 
-    # ages (R-M2) and the misread filter (R-M1)
+    # a report that names no shop joins its place's shop (R-N1a), before ages and the filter
+    refile(ds, reports)
+
+    # ages (R-M2) and the misread filter (R-M1): (b), (d), (c), then (a) unless (e)
     limit_h = max_age_days * 24
+    lo, hi = PRICE_BAND
     by_key, by_cs = {}, {}
     for rep in reports:
         counts[rep['src']]['reports'] += 1
-        rep['age_h'] = (now - cache.parse_utc(rep['ts'])).total_seconds() / 3600
+        rep['_t'] = cache.parse_utc(rep['ts'])
+        rep['age_h'] = (now - rep['_t']).total_seconds() / 3600
         by_key.setdefault((rep['terminal'], rep['commodity'], rep['side']), []).append(rep)
         by_cs.setdefault((rep['commodity'], rep['side']), []).append(rep.get('price'))
+
+    def siblings(rep):
+        return [o for o in by_key[(rep['terminal'], rep['commodity'], rep['side'])] if o is not rep]
+
     for rep in reports:
         rep['reason'] = rep['why'] = None
-        rep['unchecked'] = False
+        rep['unchecked'] = rep['off_average'] = False
         c = ds.commodities[rep['commodity']]['uex']
         if c and not c.get('is_buyable' if rep['side'] == 'buy' else 'is_sellable', 1):
             rep['reason'] = 'not_traded'
@@ -340,10 +404,18 @@ def load(cache_dir, now, max_age_days=30, game=None):
             ref = c.get('price_buy' if rep['side'] == 'buy' else 'price_sell') or c.get('price_sell') or c.get('price_buy')
         elif len(by_cs[(rep['commodity'], rep['side'])]) >= MEDIAN_MIN:
             ref = median(by_cs[(rep['commodity'], rep['side'])])
-        rep['_band_ok'] = not ref or PRICE_BAND[0] <= rep['price'] / ref <= PRICE_BAND[1]
+        rep['_band_ok'] = not ref or lo <= rep['price'] / ref <= hi
         rep['_ref'] = ref
         rep['unchecked'] = not ref
-    for rep in reports:
+    for rep in reports:          # (d) a digit read in front: beside the true price, or the rest in the band
+        q = None if rep['reason'] else digit_rest(rep['price'])
+        if q is None:
+            continue
+        beside = any(abs(q - o['price']) <= DIGIT_TOL * o['price'] for o in siblings(rep))
+        ref = rep['_ref']
+        if beside or (ref and rep['price'] / ref > hi and lo <= q / ref <= hi):
+            rep['reason'], rep['why'] = 'digit', f'a digit in front of {q:,}'
+    for rep in reports:          # (c) a whole box's price of another source's passing price
         if rep['reason']:
             continue
         for o in by_key[(rep['terminal'], rep['commodity'], rep['side'])]:
@@ -354,9 +426,16 @@ def load(cache_dir, now, max_age_days=30, game=None):
             if b:
                 rep['reason'], rep['why'] = 'box_price', f"{b} x {o['src']}'s {o['price']:,.0f}"
                 break
-        if not rep['reason'] and not rep['_band_ok']:
-            rep['reason'] = 'band'
-            rep['why'] = f"{rep['price'] / rep['_ref']:.1f} x the average of {rep['_ref']:,.0f}"
+    for rep in reports:          # (a) the band, unless (e) an independent report at the terminal agrees
+        if rep['reason'] or rep['_band_ok']:
+            continue
+        if any(o['reason'] not in ('not_traded', 'digit', 'box_price') and agree(rep['price'], o['price']) and
+               (o['src'] != rep['src'] or abs((o['_t'] - rep['_t']).total_seconds()) >= INDEPENDENT_H * 3600)
+               for o in siblings(rep)):
+            rep['off_average'] = True
+            continue
+        rep['reason'] = 'band'
+        rep['why'] = f"{rep['price'] / rep['_ref']:.1f} x the average of {rep['_ref']:,.0f}"
     for rep in reports:
         if rep['reason']:
             counts[rep['src']][rep['reason']] += 1
@@ -369,22 +448,27 @@ def load(cache_dir, now, max_age_days=30, game=None):
             counts[rep['src']]['unchecked'] += 1
     ds.left_out.sort(key=lambda x: (x['terminal'], x['commodity'], x['side'], x['src'], x['ts_utc']))
 
-    # figures (R-M3)
+    # backed (R-M5) and the figures (R-M3): the newest backed report, else the newest, `unconfirmed`
     def order(rep):
         return (rep['ts'], -SRC_ORDER[rep['src']], rep['price'])
 
     for key, reps in by_key.items():
         good = [r for r in reps if not r['reason']]
         young = sorted((r for r in good if r['age_h'] <= limit_h), key=order, reverse=True)
+        for r in good:
+            r['backed'] = r['src'] == 'UEX' or any(o['src'] != r['src'] and agree(r['price'], o['price'])
+                                                   for o in young)
         target, pool = (ds.figures, young) if young else (ds.old, sorted(good, key=order, reverse=True))
         if not pool:
             continue
-        top = pool[0]
-        others = []
-        for s in sorted(cache.SOURCES, key=SRC_ORDER.get):
-            o = next((r for r in pool if r['src'] == s), None)
-            if o is not None and s != top['src']:
-                others.append({'src': s, 'price': o['price'], 'ts_utc': o['ts'], 'boxes': o['boxes']})
+        top = next((r for r in pool if r['backed']), pool[0])
+        beside = [next((r for r in pool if r['src'] == s), None) for s in cache.SOURCES if s != top['src']]
+        if pool[0] is not top:
+            beside.append(pool[0])          # the newer report passed over as not backed
+        beside = sorted(sorted({id(r): r for r in beside if r is not None}.values(), key=order, reverse=True),
+                        key=lambda r: SRC_ORDER[r['src']])
+        others = [{'src': o['src'], 'price': o['price'], 'ts_utc': o['ts'], 'boxes': o['boxes'],
+                   'unconfirmed': not o['backed']} for o in beside]
         flags = []
         if any(abs(o['price'] - top['price']) / top['price'] > DIFFER for o in others):
             flags.append('sources differ')
@@ -392,6 +476,10 @@ def load(cache_dir, now, max_age_days=30, game=None):
             flags.append('stale')
         if top['unchecked']:
             flags.append('unchecked')
+        if not top['backed']:
+            flags.append('unconfirmed')
+        if top['off_average']:
+            flags.append('off average')
         target[key] = {'price': top['price'], 'qty': top['qty'], 'level': top['level'],
                        'level_name': sources.LEVEL_NAMES.get(top['level']), 'boxes': top['boxes'],
                        'ts_utc': top['ts'], 'age_h': round(top['age_h'], 3),

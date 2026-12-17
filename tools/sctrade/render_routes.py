@@ -8,6 +8,7 @@ from . import render
 HOW = {'game': '[game]', 'SCTT': '[ref SCTT]', '--scu': '(--scu)', '--max-box': '(--max-box)',
        '--qt-speed': '(--qt-speed)'}
 LEFT_TEXT = (('illegal', '{} illegal'), ('unknown_legality', '{} of unknown legality (--illegal)'),
+             ('unconfirmed', '{} on unconfirmed prices (--unconfirmed)'),
              ('no_stock', '{} with no stock or a full buyer (--any-stock)'),
              ('box_too_big', '{} in boxes larger than the ship takes'),
              ('budget', '{} the budget cannot buy one SCU of'), ('misreads', '{} misreads'))
@@ -93,6 +94,8 @@ def left_line(left, opts):
         if k in ('illegal', 'unknown_legality') and opts['illegal']:
             continue
         if k == 'no_stock' and opts['any_stock']:
+            continue
+        if k == 'unconfirmed' and opts.get('unconfirmed'):
             continue
         if k in ('box_too_big', 'budget') and not left.get(k):
             continue

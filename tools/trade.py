@@ -28,7 +28,7 @@ Seams with the other stages (R-C3), lazily imported so that a missing module ans
   `game_key`, `cargo_scu` and `cargo_how`, `max_box` and `max_box_how`, `qt_speed` in m/s with
   `qt_how` and `qt_drive`, `at` and `at_how`); `start` is {"place": place key, "name", "how":
   "--from" or "store"}; `options` is {"budget", "systems" (a list of system names), "legs" ("1",
-  "2" or "both"), "sort" ("hour" or "profit"), "top", "illegal", "any_stock"}. trade.py checks the
+  "2" or "both"), "sort" ("hour" or "profit"), "top", "illegal", "any_stock", "unconfirmed"}. trade.py checks the
   cargo size (exit 2 asking for --scu) and the start (exit 2 asking for --from) first, sets the
   result's `command`, `args`, `generated_utc`, `sources` and `warnings`, and `data_line` (the
   `Data:` line, for the text; left out of `--json`).
@@ -90,6 +90,7 @@ def parse_args(argv):
     a.add_argument('--system')
     a.add_argument('--near')
     a.add_argument('--top', type=int, default=10)
+    a.add_argument('--unconfirmed', action='store_true')    # R-O8: also the figures no other source backs
     a = sub.add_parser('routes', parents=[common])
     a.add_argument('--ship', required=True)
     a.add_argument('--from', dest='start')
@@ -103,6 +104,7 @@ def parse_args(argv):
     a.add_argument('--top', type=int, default=10)
     a.add_argument('--illegal', action='store_true')
     a.add_argument('--any-stock', action='store_true')
+    a.add_argument('--unconfirmed', action='store_true')    # R-R1: also legs on figures no other source backs
     a = sub.add_parser('list', parents=[common])
     a.add_argument('what', choices=('places', 'commodities', 'ships'))
     a.add_argument('--system')
@@ -243,9 +245,9 @@ def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
         near = None
         if args.near:
             near = ds.terminals[ds.resolve_place(args.near)[0]]['place']
-        lines, rows, mis = render.find(ds, c, 'buy' if args.buy else 'sell', system, near, args.top,
-                                       args.show_left_out, tz)
-        doc = render.json_doc('find', jargs, ds, rows, warnings, mis)
+        lines, rows, mis, hidden = render.find(ds, c, 'buy' if args.buy else 'sell', system, near, args.top,
+                                               args.show_left_out, tz, args.unconfirmed)
+        doc = render.json_doc('find', jargs, ds, rows, warnings, mis, hidden)
         return finish(args, ds, warnings, lines, doc, say)
     if args.cmd == 'list':
         system = ds.resolve_system(args.system) if args.system else None
@@ -287,7 +289,7 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
     else:
         systems = [ds.resolve_system(s.strip()) for s in args.systems.split(',') if s.strip()]
     options = {'budget': args.budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
-               'illegal': args.illegal, 'any_stock': args.any_stock}
+               'illegal': args.illegal, 'any_stock': args.any_stock, 'unconfirmed': args.unconfirmed}
     routes = importlib.import_module('sctrade.routes')
     render_routes = importlib.import_module('sctrade.render_routes')
     result = routes.build(ds, ship, start, options)

@@ -54,7 +54,13 @@ class Unresolved(Exception):
 
 def resolve(text, items, what, aliases=None, normalize=norm):
     """The keys `text` names among `items` ({key: [names]}), by R-N5's order: exact normalized
-    name; alias; unique prefix; unique substring; every word present. Raises Unresolved."""
+    name; alias; unique prefix; unique substring; every word present. A leading "the" is dropped
+    (R-N5a: `the OX` = `ox`); a name that is only "the" names nothing. Raises Unresolved."""
+    head = str(text).split()
+    if head and head[0].lower() == 'the':
+        if len(head) == 1:
+            raise Unresolved(what, text, [])
+        text = ' '.join(head[1:])
     q = normalize(text)
     words = [normalize(w) for w in str(text).split() if normalize(w)]
     if not q:

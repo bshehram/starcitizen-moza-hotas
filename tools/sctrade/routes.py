@@ -10,7 +10,9 @@ the keys `trade.py` sets (`command`, `args`, `generated_utc`, `sources`, `warnin
 What a leg is (R-R1, R-R2): buy a commodity at terminal A (a `buy` figure), sell it at terminal B
 (a `sell` figure) of another place, both places in the chosen systems, the sell price above the buy
 price. Left out and counted unless asked for: illegal commodities and those of unknown legality
-(`--illegal`); a buy figure with stock 0 or level 1, a sell figure at level 7 (`--any-stock`).
+(`--illegal`); a buy or sell figure that is `unconfirmed`, one report that no other source backs
+(`--unconfirmed`, R-R1 as amended by review T935, the user's choice of Dec 16; with it the leg is
+flagged `unconfirmed`); a buy figure with stock 0 or level 1, a sell figure at level 7 (`--any-stock`).
 Always left out and counted: a leg whose smallest known box is larger than the ship's largest box
 (`box_too_big`), and one the budget cannot buy one SCU of (`budget`).
 
@@ -52,9 +54,9 @@ from .names import norm
 STOP_KINDS = {'station': 'STATION_MIN', 'landing zone': 'STATION_MIN', 'city': 'STATION_MIN',
               'gateway': 'STATION_MIN', 'asteroid base': 'STATION_MIN',
               'outpost': 'SURFACE_MIN', 'point of interest': 'SURFACE_MIN'}
-FLAG_ORDER = ('illegal', 'legality ?', 'stock 0?', 'stock empty', 'buyer full', 'box ?', 'nearly full',
-              'stale', 'sources differ', 'unchecked', 'volatile', 'room ?', 'load > demand')
-LEFT_KEYS = ('misreads', 'illegal', 'unknown_legality', 'no_stock', 'box_too_big', 'budget')
+FLAG_ORDER = ('illegal', 'legality ?', 'unconfirmed', 'stock 0?', 'stock empty', 'buyer full', 'box ?',
+              'nearly full', 'stale', 'sources differ', 'unchecked', 'volatile', 'room ?', 'load > demand')
+LEFT_KEYS = ('misreads', 'illegal', 'unknown_legality', 'unconfirmed', 'no_stock', 'box_too_big', 'budget')
 
 
 def stop_min(place):
@@ -207,6 +209,11 @@ def candidate_legs(ds, ship, systems, opts, geo, left):
                         left['illegal' if com['illegal'] else 'unknown_legality'] += 1
                         continue
                     flags.append('illegal' if com['illegal'] else 'legality ?')
+                if 'unconfirmed' in fb['flags'] or 'unconfirmed' in fs['flags']:
+                    if not opts.get('unconfirmed'):
+                        left['unconfirmed'] += 1
+                        continue
+                    flags.append('unconfirmed')
                 no_stock = fb['qty'] == 0 or fb['level'] == 1 or fs['level'] == 7
                 if no_stock and not opts.get('any_stock'):
                     left['no_stock'] += 1
@@ -238,7 +245,7 @@ def candidate_legs(ds, ship, systems, opts, geo, left):
                         flags.append(f)
                 if com['volatile']:
                     flags.append('volatile')
-                if fs['demand'] is None:
+                if not fs['demand']:        # R-R2a: a demand of 0 is not reported, like a stock of 0
                     flags.append('room ?')
                 elif fs['demand'] < load:
                     flags.append('load > demand')
@@ -343,5 +350,6 @@ def build(ds, ship, start, options):
                                           'system': sp['system'], 'how': start.get('how')},
             'options': {'budget': options.get('budget'), 'systems': sorted(systems), 'legs': legs_opt,
                         'sort': by, 'top': top, 'illegal': bool(options.get('illegal')),
-                        'any_stock': bool(options.get('any_stock'))},
+                        'any_stock': bool(options.get('any_stock')),
+                        'unconfirmed': bool(options.get('unconfirmed'))},
             'max_age_days': ds.max_age_days}

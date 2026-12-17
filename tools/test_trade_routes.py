@@ -126,14 +126,15 @@ class Pinned(unittest.TestCase):
                 self.assertIsInstance(leg['load'], int)
                 self.assertIsInstance(leg['profit'], (int, float))
         self.assertEqual(sorted(doc['left_out']),
-                         sorted(['misreads', 'illegal', 'unknown_legality', 'no_stock', 'box_too_big', 'budget']))
+                         sorted(['misreads', 'illegal', 'unknown_legality', 'unconfirmed', 'no_stock', 'box_too_big',
+                                 'budget']))
 
     def test_R_O1_data_line_and_header(self):
         lines = run(['routes', '--ship', 'ox'])[1].splitlines()
         self.assertTrue(lines[0].startswith('Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT]'))
         self.assertIn('quantum 240 Mm/s (Colossus, base stats [game])', lines[0])
         self.assertTrue(lines[1].startswith('From: Area18 (where the store has the ship) - systems: Stanton'))
-        self.assertTrue(lines[2].startswith('Data: SCTT 16 reports'))
+        self.assertTrue(lines[2].startswith('Data: SCTT 18 reports'))
         self.assertTrue(lines[-2].startswith('Time is an estimate [assumed]'))
 
     def test_R_P5_no_player_name_in_any_output(self):
@@ -202,7 +203,7 @@ class HandComputed(unittest.TestCase):
         self.assertIn(f'~{(d1 + d2) / 1e9:.1f} Gm 1 jump', text)
 
     def test_R_R6_circuit_lap_is_its_two_legs(self):
-        code, doc = run_json(['routes', '--ship', 'ox', '--legs', '2', '--top', '1000'])
+        code, doc = run_json(['routes', '--ship', 'ox', '--legs', '2', '--top', '1000', '--unconfirmed'])  # --unconfirmed: the fixture's lone SCTT figures stay in (R-R1 as amended)
         self.assertEqual(code, 0)
         circ = [r for r in doc['rows'] if r['kind'] == 'circuit']
         self.assertTrue(circ)
@@ -218,7 +219,7 @@ class HandComputed(unittest.TestCase):
         self.assertGreater(two_place, 0)
 
     def test_R_R6_two_place_lap_kept_once_from_the_start_end(self):
-        doc = run_json(['routes', '--ship', 'ox', '--legs', '2', '--top', '1000'])[1]
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '2', '--top', '1000', '--unconfirmed'])[1]
         seen = set()
         for r in doc['rows']:
             l1, l2 = r['legs']
@@ -229,7 +230,8 @@ class HandComputed(unittest.TestCase):
             mirror = k[3:] + k[:3]
             self.assertNotIn(mirror, seen)
             seen.add(k)
-        r1 = doc['rows'][0]
+        r1 = next(r for r in doc['rows'] if r['legs'][1]['via'] is None and
+                  {r['legs'][0]['buy']['terminal'], r['legs'][0]['sell']['terminal']} == {'Area18', 'Port Tressler'})
         self.assertEqual(r1['legs'][0]['buy']['terminal'], 'Area18')   # the end at the start
         self.assertEqual(r1['start_minutes'], 0.0)
 
@@ -238,7 +240,7 @@ class Traps(unittest.TestCase):
     """R-R1: the planted illegal commodity, the empty buy figure and the full buyer."""
 
     def test_R_R1_left_out_by_default_and_counted(self):
-        code, doc = run_json(['routes', '--ship', 'ox', '--top', '1000'])
+        code, doc = run_json(['routes', '--ship', 'ox', '--top', '1000', '--unconfirmed'])  # --unconfirmed: the fixture's lone SCTT figures stay in (R-R1 as amended)
         self.assertEqual(code, 0)
         goods = {(leg['buy']['terminal'], leg['sell']['terminal'], leg['commodity'])
                  for r in doc['rows'] for leg in r['legs']}
@@ -248,7 +250,7 @@ class Traps(unittest.TestCase):
         self.assertEqual(doc['left_out']['illegal'], 1)
         self.assertEqual(doc['left_out']['no_stock'], 4)
         self.assertEqual(doc['left_out']['misreads'], 3)
-        text = run(['routes', '--ship', 'ox'])[1]
+        text = run(['routes', '--ship', 'ox', '--unconfirmed'])[1]
         self.assertIn('Left out: 1 illegal, 0 of unknown legality (--illegal), 4 with no stock or a full buyer '
                       '(--any-stock), 3 misreads.', text)
 
@@ -260,10 +262,11 @@ class Traps(unittest.TestCase):
         self.assertIn('illegal and unknown legality included', run(['routes', '--ship', 'ox', '--illegal'])[1])
 
     def test_R_R1_no_stock_and_full_buyer_present_and_flagged_with_the_flag(self):
-        doc = run_json(['routes', '--ship', 'ox', '--any-stock', '--sort', 'profit', '--legs', '1', '--top', '100'])[1]
+        doc = run_json(['routes', '--ship', 'ox', '--any-stock', '--sort', 'profit', '--legs', '1', '--top', '100',
+                        '--unconfirmed'])[1]
         top = doc['rows'][0]
         self.assertEqual((top['legs'][0]['buy']['terminal'], top['legs'][0]['commodity']), ('Lorville', 'Gold'))
-        self.assertEqual(top['flags'][:2], ['stock 0?', 'stock empty'])
+        self.assertEqual(top['flags'][:3], ['unconfirmed', 'stock 0?', 'stock empty'])   # SCTT's figure alone
         full = find_leg(doc, 'Port Tressler', 'Everus Harbor', 'Laranite (Raw)')
         self.assertIn('buyer full', full['flags'])
         text = run(['routes', '--ship', 'ox', '--any-stock'])[1]
@@ -339,16 +342,38 @@ class Unknowns(Temp):
                'boxSizesInScu': None, 'batchId': 'f0000000-0000-4000-8000-0000000000b1',
                'timestamp': '2026-12-16T00:00:00.000+00:00'}
         self.edit(self.cache / 'sctt_listings.json', lambda d: d['data'].append(row))
-        doc = run_json(['routes', '--ship', 'ox', '--top', '1000'], cache_dir=self.cache)[1]
+        doc = run_json(['routes', '--ship', 'ox', '--top', '1000', '--unconfirmed'], cache_dir=self.cache)[1]
         self.assertEqual(doc['left_out']['unknown_legality'], 1)
         self.assertFalse([r for r in doc['rows'] for leg in r['legs'] if leg['commodity'] == 'Party Favors'])
-        doc = run_json(['routes', '--ship', 'ox', '--illegal', '--legs', '1', '--top', '1000'], cache_dir=self.cache)[1]
+        doc = run_json(['routes', '--ship', 'ox', '--illegal', '--legs', '1', '--top', '1000', '--unconfirmed'],
+                       cache_dir=self.cache)[1]
         r = find_leg(doc, 'Port Tressler', 'Everus Harbor', 'Party Favors')
         self.assertIsNotNone(r)
         self.assertIn('legality ?', r['flags'])
         self.assertIn('box ?', r['flags'])
         self.assertIn('unchecked', r['flags'])
         self.assertEqual(r['legs'][0]['load'], 50)       # R-R2: the stock caps the load
+
+
+class Demand(Temp):
+    """R-R2a (amendments T935): a demand of 0 is unknown, `room ?`; `load > demand` only from 1 to the load."""
+
+    def test_R_R2a_demand_0_is_room_unknown(self):
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--top', '100', '--unconfirmed'])[1]
+        r = find_leg(doc, 'Seraphim Station', 'Area18 / IO Tower', 'Medical Supplies')   # UEX scu_sell 0
+        self.assertIn('room ?', r['flags'])
+        self.assertNotIn('load > demand', r['flags'])
+
+    def test_R_R2a_demand_below_the_load(self):
+        def low(d):
+            for row in d['data']:
+                if row['id_terminal'] == 101 and row['commodity_name'] == 'Medical Supplies':
+                    row['scu_sell'] = 30
+        self.edit(self.cache / 'uex_prices.json', low)
+        doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--top', '100', '--unconfirmed'], cache_dir=self.cache)[1]
+        r = find_leg(doc, 'Seraphim Station', 'Everus Harbor', 'Medical Supplies')
+        self.assertIn('load > demand', r['flags'])
+        self.assertNotIn('room ?', r['flags'])
 
 
 class Options(unittest.TestCase):
@@ -487,7 +512,7 @@ class Pieces(unittest.TestCase):
                            {'systems': ['Stanton'], 'legs': '1', 'top': 100})
         self.assertFalse([r for r in out['rows'] if r['legs'][0]['buy']['terminal'] == 'Port Tressler'
                           and r['legs'][0]['commodity'] == 'Laranite (Raw)'])
-        self.assertEqual(out['left_out']['box_too_big'], 2)
+        self.assertEqual(out['left_out']['box_too_big'], 1)   # Area18 / TDD only: SCTT's Area18 report joined it (R-N1a)
 
 
 if __name__ == '__main__':
