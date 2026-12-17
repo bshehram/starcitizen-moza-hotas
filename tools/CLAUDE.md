@@ -341,9 +341,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     *Trade prices and routes*). This tool does not speak MCP, and `fetch.py`'s allowlist is
     unchanged; whether it should read CargoDeck first is plan T938 (open). On its first
     use it listed a Pyro run (Cobalt, Starlight Service Station to Rod's Fuel 'N Supplies) on a
-    CargoDeck player scan of 23,000 a few minutes old, where `prices` gave UEX's 20,000 of 21 hours
-    (sc-trade.tools agreeing) because the reader's copy of CargoDeck's reports was 40 minutes old
-    [seen, 2026-12-17]: CargoDeck's newest scans can be newer than the reader's cache.
+    CargoDeck player scan of 23,000 a few minutes old, where `prices` gives UEX's 20,000 of 21 hours
+    (sc-trade.tools agreeing). With a fresh cache the reader holds the scan too, listed as
+    `CD 23,000?` among the other sources, and keeps UEX's figure because no other source backs the
+    scan within 10 % (the one-source rule, R-M5) [seen, 2026-12-17, 7:16 AM; plan T938 found it].
   - **Exit codes:** 0 answered from data within its expiry; 2 bad arguments, or a name that did not
     resolve (the candidates listed, never a pick), or `routes` without a known cargo size (`--scu`) or
     start (`--from`); 3 no usable data (a needed source has no cache and could not be fetched: the line
