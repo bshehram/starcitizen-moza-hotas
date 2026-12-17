@@ -1,0 +1,30 @@
+CargoDeck's ranking [ref CD: patch 4.10.3, its data of 6:50 PM, from the file routes_check.json] - Golem OX, no budget cap, all systems
+#  buy at -> sell at                     commodity       load    buy   sell      net   min   aUEC/h  +start  age b/s  src b/s   check
+1  Lorville -> Everus Harbor             Gold              64  4,000  6,500  155,555   9.5  982,452       7  ?/4h     scan/UEX  differs: buy ours 4,800 SCTT 2h; auto-load ? (UEX: no)
+2  Port Tressler -> Area18 / TDD         Laranite (Raw)    64  2,400  3,200   44,444   7.0  380,949      10  2h/2h    UEX/UEX   ok
+3  Area18 -> Port Tressler               Agricium          64  2,450  2,750   16,666   6.5  153,840       0  4h/1d    scan/UEX  unconfirmed
+4  ArcCorp Mining Area 045 -> Checkmate  Laranite (Raw)    64  2,350  3,600   77,777  31.0  150,536       8  8h/3h    UEX/UEX   ok; auto-load ? (UEX: no)
+5  Port Tressler -> Area18 / TDD         Widow             64  2,800  6,000  199,999  80.0  149,999      10  3h/2h    UEX/UEX   ok; legality ?
+6  Port Olisar (CD) -> Everus Harbor     Gold              64  4,100  6,500  133,333  60.0  133,333       ?  ?/4h     UEX/UEX   unknown: buy end not in our data
+Best confirmed: #2.
+net, min and aUEC/h are CargoDeck's [ref CD]: one way from the buy terminal to the sell terminal, after its fees and fuel.
++start is the reader's estimate of the minutes from the ship's place to the buy terminal [assumed]. age and check come from the reader's own data.
+
+Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT] - quantum 240 Mm/s (Colossus, base stats [game])
+From: Area18 (where the store has the ship) - systems: Pyro, Stanton - legal only - no budget cap - reports up to 30 d
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 PM | CD 5, fetched 6:57 PM | times local
+One leg, by profit an hour (5 of 5)
+#  buy at -> sell at                        commodity       load    buy   sell  profit  min   aUEC/h  dist             age b/s  src b/s  flags
+1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    64  2,350  3,200  54,400   23  143,982  ~0.5 Gm          8h/2h    UEX/UEX  manual load
+2  ArcCorp Mining Area 045 -> Checkmate     Laranite (Raw)    64  2,350  3,600  80,000   38  127,167  ~63.5 Gm 1 jump  8h/3h    UEX/UEX  manual load
+3  Port Tressler -> Area18 / TDD            Laranite (Raw)    64  2,400  3,200  51,200   27  113,142  60.1 Gm          2h/2h    UEX/UEX  manual load
+4  Port Tressler -> Checkmate               Laranite (Raw)    64  2,400  3,600  76,800   42  110,739  114.3 Gm 1 jump  2h/3h    UEX/UEX
+5  Area18 / TDD -> Lorville                 Stims             64    270    340   4,480   14   18,643  24.7 Gm          3h/1d    UEX/UEX  manual load
+Two-leg circuits, by profit an hour per lap (2 of 2)
+#  lap                                                                  goods                   load   profit  lap min  aUEC/h  to start  flags
+1  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18 / TDD  Stims / Laranite (Raw)  64/64  58,880       39  91,100     0 min  manual load
+2  Area18 / TDD -> Lorville -> Port Tressler -> Area18 / TDD            Stims / Laranite (Raw)  64/64  55,680       40  83,544     0 min  manual load
+Left out: 1 illegal, 0 of unknown legality (--illegal), 10 on unconfirmed prices (--unconfirmed), 0 with no stock or a full buyer (--any-stock), 3 misreads. Prices are players' reports, not live.
+No auto-load fee and no fuel is counted here (CargoDeck's net counts both).
+Time is an estimate [assumed]: straight lines between the game's positions, quantum at the drive's top speed,
+fixed minutes per stop (python tools/trade.py status prints them). Check stock at the kiosk before you buy.

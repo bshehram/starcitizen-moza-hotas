@@ -272,12 +272,16 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   `headless.CANARY_S` to 0, so the real account and state folder are never touched.
 - **`trade.py` and `sctrade/`: trade prices and routes from open community data** (plan T931,
   `.claude/scbot/notes/T931/PLAN.md`, the user's ask of 2026-12-16; built as T932 stage A, T933 stage
-  B, T934 stage C). For a session asked "prices at a place", "who buys or sells a commodity best",
+  B, T934 stage C; SC CargoDeck's route finder, checked row by row, and the leading scan: plan T938,
+  `.claude/scbot/notes/T938/PLAN.md`, built as T939, T940 and T941 on 2026-12-17). For a session asked "prices at a place", "who buys or sells a commodity best",
   "a good route for this ship". Standard library only; the package's docstrings are the reference.
   - **Six commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
     [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE] [--scu N]
     [--max-box N] [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both]
-    [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed]` (one-leg routes and two-leg circuits, by profit an hour; the
+    [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed] [--auto-load]
+    [--stations-only] [--no-cd | --cd-file FILE]` (SC CargoDeck's ranking first, checked row by row, below; then the
+    reader's own one-leg routes and two-leg circuits, by profit an hour; `--auto-load` keeps only terminals UEX
+    marks auto-loading, at both ends, and `--stations-only` leaves outposts out, plan T938 R-A; the
     ship's cargo from the game's `dashboard/reference/ships.json`, its drive's speed from the store's
     fitted drive and `guide/data/game/live/ship_components.json`, its start from the store, each
     unknown shown as `?` and never a default); `list (places | commodities | ships)`; `status` (each
@@ -300,7 +304,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     (45,600 beside 5,600), or above the band with the rest inside it, is left out first (`digit`); and as
     before a commodity UEX marks not traded (`not_traded`) and a whole box's price (`box_price`). **The
     figure** is the newest passing report that another source backs (UEX's own, or one of another source
-    within 10 %; one source's reports never back each other); when none is backed, the newest, flagged
+    within 10 %; one source's reports never back each other; a CargoDeck scan at most 72 hours old, newer than
+    every other source's report there and within 25 % of the newest of them, leads unbacked, flagged `one scan`:
+    plan T938 R-X, the user's answer of 2026-12-17, and `status` counts them); when none is backed, the newest, flagged
     `unconfirmed`, and a newer report passed over shows in "other sources" as `SCTT 9,400? 5h`. **By the
     user's choice of Dec 16**, `routes` and `find` leave `unconfirmed` figures out by default and count
     them under the table ("N on unconfirmed prices (--unconfirmed)", "N unconfirmed prices left out
@@ -308,49 +314,73 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `[unconfirmed]`. Age never hides a figure (`stale` is a flag). A UEX sell row's demand of 0 is
     unknown (`room ?`). Times are local in the tables, UTC in `--json` and the cache.
   - **The cache** is `guide/data/ref/trade/` (git-ignored), nine files `{"_meta", "data"}` written
-    through a temporary file and a rename: the listings and UEX's prices expire after 60 minutes,
-    CargoDeck's reports after 15 (kept 30 days, merged), the six lists after 7 days. A command first
+    through a temporary file and a rename: the listings expire after 60 minutes, UEX's prices after 15 and
+    CargoDeck's reports after 5 (plan T938 R-H1, since 2026-12-17; until then 60 and 15; kept 30 days, merged), the
+    six lists after 7 days. A tenth file, `cd_routes.json`, holds CargoDeck's route-finder answers: parsed rows
+    only, newest first, at most 20 entries, none older than a day. A command first
     fetches what has expired (`sctrade/fetch.py`, the only module that imports a network module), unless
     `--offline`. The listings sync: a full fetch (every page, de-duplicated) with no cache, with
     `refresh --full`, every 7 days, when the server's total fell or ran ahead of the cache; else a short
     one (page 0, then every page since the last fetch's start minus 24 hours). About 77 requests and 90
     seconds for a full refresh, about 4 to 6 for a short one.
-  - **Politeness, enforced in `fetch.py`:** only the nine URLs of its allowlist (host and exact path;
-    query keys `page` and `submitedAtOrAfter` on the listings only), refused before any socket; exactly
-    two headers, `User-Agent: Mozilla/5.0 (compatible; sc-trade-reader/1.0)` and `Accept:
+  - **Politeness, enforced in `fetch.py`:** only the ten URLs of its allowlist, each with its one method (host and
+    exact path; query keys `page` and `submitedAtOrAfter` on the listings only; the tenth,
+    `https://sccargodeck.com/mcp`, POST only, no query), refused before any socket; on the nine GETs exactly two headers, `User-Agent: Mozilla/5.0 (compatible; sc-trade-reader/1.0)` and `Accept:
     application/json`; no redirect followed, no cookie kept; one request at a time, 1.1 s at least
     between starts, 60 s timeout; 429, 5xx and network errors retried twice (15 s, 30 s, or a numeric
-    `Retry-After` up to 120 s); never the same file again within 10 minutes of its last fetch, even with
+    `Retry-After` up to 120 s); never the same file again within 10 minutes of its last fetch (5 for `cd_reports.json`, R-H1), even with
     `--refresh` or `--full`; a `fetch.lock` younger than 5 minutes means another run is fetching, and
-    this one answers from the cache. Each request is logged on stderr (local time, URL, status, bytes).
+    this one answers from the cache. Each request is logged on stderr (local time, method, URL, status, bytes).
+    **The one POST** (plan T938 R-K): `cargodeck.request_body` is its only builder, a JSON-RPC `tools/call` of
+    `find_trade_routes` with eight checked arguments (`ship` or `scu`, `budget`, `system`, `auto_load_only`,
+    `stations_only`, `include_illegal`, `sort_by`, `limit` 20); no `initialize`, no session, nothing of the user;
+    three headers (`User-Agent`, `Accept: application/json, text/event-stream`, `Content-Type:
+    application/json`); 20 s timeout, one retry after 5 s on a network error or a 5xx, none on a 429; one a
+    command (a second only when CargoDeck does not know the ship and is asked by cargo size); the same arguments
+    never asked again within 5 minutes, whatever `--refresh` says; the answer checked before use
+    (`cargodeck.parse_answer`: 1 MB at most, each string cleaned and cut to 60 characters, 20 rows, unknown keys
+    and every `url` dropped; a changed shape is `shape changed: <key>` and is not cached).
   - **Never, and why:** sc-trade.tools' route finder, best-buyer tool, itinerary, circuits, transaction
     lists and reports (`/api/tools/*`, the `transactions` and `reports` endpoints) need a token the site
     licenses; its free pages make one in the browser from a key in their script. The tool never calls
     them, never sends, makes or stores a token of any kind, never calls the site's server-time endpoint
     and never drives a browser at its pages (no headless Edge: that would be reading the licensed part
-    by machine), and nothing under CargoDeck's `/api/` but `/api/reports`. An open endpoint that answers
+    by machine), and nothing of CargoDeck's but `/api/reports` and that one `tools/call` to `/mcp`. An open endpoint that answers
     400, 401 or 403 stops its source with `closed (R-P4)`: do not change the tool to get past it. The
     site's terms forbid republishing or reproducing its material, so no real copy of any source's data
     goes in a tracked file: `trade_fixture/`, the tests and every example in the docs use invented
     figures (real names of places, commodities and ships are facts of the game); real copies live only
     in the git-ignored cache.
-  - **CargoDeck's MCP server is not this tool's** (since 2026-12-17): Claude's sessions in this
-    folder call `sc-cargodeck` (`https://sccargodeck.com/mcp`, read-only) as tools of their own
-    (`prompts/CLAUDE.md` says how it is registered), and since the user's word of 2026-12-17 it is
-    Claude's primary trade source, with this tool the cross-check and the fallback (`SCBOT.md`,
-    *Trade prices and routes*). This tool does not speak MCP, and `fetch.py`'s allowlist is
-    unchanged; whether it should read CargoDeck first is plan T938 (open). On its first
-    use it listed a Pyro run (Cobalt, Starlight Service Station to Rod's Fuel 'N Supplies) on a
-    CargoDeck player scan of 23,000 a few minutes old, where `prices` gives UEX's 20,000 of 21 hours
-    (sc-trade.tools agreeing). With a fresh cache the reader holds the scan too, listed as
-    `CD 23,000?` among the other sources, and keeps UEX's figure because no other source backs the
-    scan within 10 % (the one-source rule, R-M5) [seen, 2026-12-17, 7:16 AM; plan T938 found it].
+  - **SC CargoDeck's route finder leads `routes`** (plan T938; the user's word of 2026-12-17: CargoDeck's MCP
+    server is their primary trade source, with the reader's own figures the check and the fallback). `routes`
+    asks `find_trade_routes` once (`fetch.ask_cargodeck`) and prints its rows first, in CargoDeck's order
+    (`sctrade/render_cd.py`), each checked against the reader's own data (`sctrade/cdcheck.py`, R-V1 to R-V4):
+    each end matched by its normalized name inside its system and the alias table (never a prefix or the
+    nearest name: no match is `not in our data`; a city's shop by R-N1a); an age per end from the newest
+    passing report within 2 % of CargoDeck's price (its stated source first, `?` when none); a verdict, the
+    first of `unknown`, `differs` (with ours), `unconfirmed`, `no stock`, `ok`; then the notes `one scan`,
+    `stale`, `sources differ`, `auto-load ? (UEX: no)`, `legality ?`, `load > demand`, in that order.
+    `Best confirmed: #N` is the first `ok` row. No row is hidden or moved for its verdict; a row outside
+    `--systems` is counted, not shown. CargoDeck's `net`, `min` and `aUEC/h` are printed as given, `[ref CD]`,
+    never recomputed; `+start` is the reader's own estimate [assumed]. The reader's own tables follow, byte for
+    byte what `--no-cd` prints. When the route finder does not answer, the first line is `WARNING:
+    CargoDeck's route finder did not answer (<reason>); the ranking below is the reader's own` and the exit
+    code is 4; with `--offline` and nothing cached the line is `CargoDeck's ranking: not asked (--offline,
+    nothing cached for these options)` and the exit code is unchanged. `--offline` uses a cached answer of
+    any age (the bracket gives its age), `--no-cd` leaves CargoDeck out, `--cd-file FILE` reads a saved
+    answer: none of the three sends a POST. `--json` gains the key `cargodeck`; `status` prints `CargoDeck's
+    route finder: last asked <time>, fresh` (under 5 minutes: used without asking) or `expired`, the patch and
+    the answers cached, or `never asked`, and its `--json` has `cd_route_finder` and `figures_one_scan`.
+    Claude's sessions also call `sc-cargodeck` directly (`prompts/CLAUDE.md` says how it is registered), for
+    what the command does not cover. Before the leading scan (R-X) the reader kept UEX's older figure beside a
+    fresh CargoDeck scan that no other source backed within 10 % (the one-source rule, R-M5), and so once
+    priced a Pyro run lower than CargoDeck did [seen, 2026-12-17, 7:16 AM; plan T938 found it].
   - **Exit codes:** 0 answered from data within its expiry; 2 bad arguments, or a name that did not
     resolve (the candidates listed, never a pick), or `routes` without a known cargo size (`--scu`) or
     start (`--from`); 3 no usable data (a needed source has no cache and could not be fetched: the line
     names it, the URL and the reason, `network`, `HTTP <n>`, `closed (R-P4)`, `shape changed: <key>` or
-    `another run is fetching`); 4 answered from an expired cache because a refresh failed (or
-    `--offline`), the first line `WARNING: <source> could not be refreshed (<reason>); its data is <age>
+    `another run is fetching`); 4 answered with a source that failed: an expired cache because a refresh
+    failed (or `--offline`), or (`routes`) CargoDeck's route finder not answering; the first line `WARNING: <source> could not be refreshed (<reason>); its data is <age>
     old`. A failed answer never replaces a cache file (R-F7), and one source failing never stops the
     others.
   - **The time model is assumed:** a route's minutes are straight lines between the game's positions
@@ -361,7 +391,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     (stage A, on the invented `trade_fixture/`, whose `expected/` files are the commands' output byte for
     byte), `test_trade_routes.py` (stage B), `test_trade_fetch.py` (stage C: a fake opener records every
     request and answers from an invented server, with a fake sleep and clock; `socket.socket` and the real
-    opener fail the test if reached). No test opens a socket, reads `guide/data/` or depends on the PC's
+    opener fail the test if reached), `test_trade_cd.py` (plan T938: the POST, its fence and answer check, the
+    checked table, the wiring, the `status` line and R-H1's times, on the fixture and the invented answers in
+    `trade_fixture/cd_mcp/`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). No test opens a socket, reads `guide/data/` or depends on the PC's
     clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
     finds nothing; single test classes at any time.
 - **`scbot.py` is the SCBOT crew guard** ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md)):

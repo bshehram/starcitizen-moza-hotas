@@ -287,7 +287,33 @@ def list_ships(ds, tz=None):
 
 
 # ---------------------------------------------------------------- status
-def status(ds, cache_dir_label, tz=None):
+def one_scan_count(ds):
+    """R-X4: how many figures rest on one CargoDeck scan."""
+    return sum(1 for f in ds.figures.values() if 'one scan' in f['flags'])
+
+
+def cd_status(entries, now, fresh_s):
+    """T938 R-V9: the route finder's cache, from `fetch.cd_entries` (newest first): None when it was
+    never asked, else {"last_asked_utc", "state" (`fresh` under `fresh_s` old: used without asking;
+    else `expired`), "patch", "answers"}."""
+    if not entries:
+        return None
+    e = entries[0]
+    t = cache.parse_utc(e['asked_utc'])
+    age = (now - t).total_seconds()
+    return {'last_asked_utc': cache.utc_iso(t), 'state': 'fresh' if 0 <= age < fresh_s else 'expired',
+            'patch': e.get('patch'), 'answers': len(entries)}
+
+
+def cd_status_line(cd, tz=None):
+    if cd is None:
+        return "CargoDeck's route finder: never asked"
+    n = cd['answers']
+    return (f"CargoDeck's route finder: last asked {local(cd['last_asked_utc'], tz)}, {cd['state']}, "
+            f"patch {cd['patch'] or '?'}, {n} answer{'' if n == 1 else 's'} cached")
+
+
+def status(ds, cache_dir_label, tz=None, cd=None):
     lines = [f'Cache: {cache_dir_label}']
     rows = []
     for name, f in ds.files.items():
@@ -312,7 +338,8 @@ def status(ds, cache_dir_label, tz=None):
     lines.append(f'Left out: too old = past {ds.max_age_days} days; not traded, digit, box price, band = misreads (R-M1); '
                  'unchecked = kept with no reference price; duplicates = repeated listing rows; not live = a UEX '
                  'terminal not available on LIVE.')
-    lines.append(f"Figures on one scan: {sum(1 for f in ds.figures.values() if 'one scan' in f['flags'])}")   # R-X4
+    lines.append(f'Figures on one scan: {one_scan_count(ds)}')   # R-X4
+    lines.append(cd_status_line(cd, tz))                         # T938 R-V9
     lines.append('')
     for kind in ('places', 'commodities'):
         for s in cache.SOURCES:

@@ -1,0 +1,358 @@
+{
+ "state": "file",
+ "reason": null,
+ "asked_utc": null,
+ "age_min": null,
+ "patch": "4.10.3",
+ "updated_utc": "2026-12-16T02:50:00.000Z",
+ "args": {
+  "ship": "Golem OX",
+  "budget": 500000000,
+  "system": "All",
+  "auto_load_only": false,
+  "stations_only": false,
+  "include_illegal": false,
+  "sort_by": "profit_per_hour",
+  "limit": 20
+ },
+ "note": "from the file routes_check.json",
+ "outside_systems": 0,
+ "best_confirmed": 2,
+ "rows": [
+  {
+   "rank": 1,
+   "commodity": "Gold",
+   "load": 64,
+   "net_profit": 155555,
+   "fees": 3001,
+   "fuel": 401,
+   "minutes": 9.5,
+   "profit_per_hour": 982452,
+   "distance_gm": 11,
+   "jump": false,
+   "start_minutes": 7,
+   "buy": {
+    "name": "Lorville",
+    "system": "Stanton",
+    "price": 4000,
+    "source": "Player Scan",
+    "stock": 90,
+    "auto_load": true,
+    "terminal": "stanton/lorville",
+    "ours": {
+     "price": 4800.0,
+     "src": "SCTT",
+     "age_h": 2.0,
+     "flags": [
+      "unconfirmed"
+     ]
+    },
+    "match": null
+   },
+   "sell": {
+    "name": "Everus Harbor",
+    "system": "Stanton",
+    "price": 6500,
+    "source": "UEX",
+    "demand": 120,
+    "auto_load": true,
+    "terminal": "stanton/everusharbor",
+    "ours": {
+     "price": 6500.0,
+     "src": "UEX",
+     "age_h": 4.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 4.0
+    }
+   },
+   "check": {
+    "verdict": "differs",
+    "detail": "buy ours 4,800 SCTT 2h",
+    "notes": [
+     "auto-load ? (UEX: no)"
+    ]
+   }
+  },
+  {
+   "rank": 2,
+   "commodity": "Laranite (Ore)",
+   "load": 64,
+   "net_profit": 44444,
+   "fees": 3002,
+   "fuel": 402,
+   "minutes": 7,
+   "profit_per_hour": 380949,
+   "distance_gm": 12,
+   "jump": false,
+   "start_minutes": 10,
+   "buy": {
+    "name": "Port Tressler",
+    "system": "Stanton",
+    "price": 2400,
+    "source": "UEX",
+    "stock": 900,
+    "auto_load": true,
+    "terminal": "stanton/porttressler",
+    "ours": {
+     "price": 2400.0,
+     "src": "UEX",
+     "age_h": 2.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 2.0
+    }
+   },
+   "sell": {
+    "name": "Area18",
+    "system": "Stanton",
+    "price": 3200,
+    "source": "UEX",
+    "demand": 400,
+    "auto_load": false,
+    "terminal": "stanton/area18/tdd",
+    "ours": {
+     "price": 3200.0,
+     "src": "UEX",
+     "age_h": 2.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 2.0
+    }
+   },
+   "check": {
+    "verdict": "ok",
+    "detail": null,
+    "notes": []
+   }
+  },
+  {
+   "rank": 3,
+   "commodity": "Agricium",
+   "load": 64,
+   "net_profit": 16666,
+   "fees": 3003,
+   "fuel": 403,
+   "minutes": 6.5,
+   "profit_per_hour": 153840,
+   "distance_gm": 13,
+   "jump": false,
+   "start_minutes": 0,
+   "buy": {
+    "name": "Area18",
+    "system": "Stanton",
+    "price": 2450,
+    "source": "Player Scan",
+    "stock": 120,
+    "auto_load": false,
+    "terminal": "stanton/area18",
+    "ours": {
+     "price": 2450.0,
+     "src": "SCTT",
+     "age_h": 4.0,
+     "flags": [
+      "unconfirmed"
+     ]
+    },
+    "match": {
+     "src": "SCTT",
+     "age_h": 4.0
+    }
+   },
+   "sell": {
+    "name": "Port Tressler",
+    "system": "Stanton",
+    "price": 2750,
+    "source": "UEX",
+    "demand": 500,
+    "auto_load": true,
+    "terminal": "stanton/porttressler",
+    "ours": {
+     "price": 2750.0,
+     "src": "UEX",
+     "age_h": 26.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 26.0
+    }
+   },
+   "check": {
+    "verdict": "unconfirmed",
+    "detail": null,
+    "notes": []
+   }
+  },
+  {
+   "rank": 4,
+   "commodity": "Laranite (Ore)",
+   "load": 64,
+   "net_profit": 77777,
+   "fees": 3004,
+   "fuel": 404,
+   "minutes": 31,
+   "profit_per_hour": 150536,
+   "distance_gm": 14,
+   "jump": true,
+   "start_minutes": 8,
+   "buy": {
+    "name": "ArcCorp Mining Area 045",
+    "system": "Stanton",
+    "price": 2350,
+    "source": "UEX",
+    "stock": 200,
+    "auto_load": true,
+    "terminal": "stanton/arccorpminingarea045",
+    "ours": {
+     "price": 2350.0,
+     "src": "UEX",
+     "age_h": 8.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 8.0
+    }
+   },
+   "sell": {
+    "name": "Checkmate Station",
+    "system": "Pyro",
+    "price": 3600,
+    "source": "UEX",
+    "demand": 600,
+    "auto_load": true,
+    "terminal": "pyro/checkmate",
+    "ours": {
+     "price": 3600.0,
+     "src": "UEX",
+     "age_h": 3.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 3.0
+    }
+   },
+   "check": {
+    "verdict": "ok",
+    "detail": null,
+    "notes": [
+     "auto-load ? (UEX: no)"
+    ]
+   }
+  },
+  {
+   "rank": 5,
+   "commodity": "Widow",
+   "load": 64,
+   "net_profit": 199999,
+   "fees": 3005,
+   "fuel": 405,
+   "minutes": 80,
+   "profit_per_hour": 149999,
+   "distance_gm": 15,
+   "jump": false,
+   "start_minutes": 10,
+   "buy": {
+    "name": "Port Tressler",
+    "system": "Stanton",
+    "price": 2800,
+    "source": "UEX",
+    "stock": 300,
+    "auto_load": true,
+    "terminal": "stanton/porttressler",
+    "ours": {
+     "price": 2800.0,
+     "src": "UEX",
+     "age_h": 3.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 3.0
+    }
+   },
+   "sell": {
+    "name": "Area18",
+    "system": "Stanton",
+    "price": 6000,
+    "source": "UEX",
+    "demand": 200,
+    "auto_load": false,
+    "terminal": "stanton/area18/tdd",
+    "ours": {
+     "price": 6000.0,
+     "src": "UEX",
+     "age_h": 2.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 2.0
+    }
+   },
+   "check": {
+    "verdict": "ok",
+    "detail": null,
+    "notes": [
+     "legality ?"
+    ]
+   }
+  },
+  {
+   "rank": 6,
+   "commodity": "Gold",
+   "load": 64,
+   "net_profit": 133333,
+   "fees": 3006,
+   "fuel": 406,
+   "minutes": 60,
+   "profit_per_hour": 133333,
+   "distance_gm": 16,
+   "jump": false,
+   "start_minutes": null,
+   "buy": {
+    "name": "Port Olisar",
+    "system": "Stanton",
+    "price": 4100,
+    "source": "UEX",
+    "stock": 50,
+    "auto_load": true,
+    "terminal": null,
+    "ours": null,
+    "match": null
+   },
+   "sell": {
+    "name": "Everus Harbor",
+    "system": "Stanton",
+    "price": 6500,
+    "source": "UEX",
+    "demand": 120,
+    "auto_load": true,
+    "terminal": "stanton/everusharbor",
+    "ours": {
+     "price": 6500.0,
+     "src": "UEX",
+     "age_h": 4.0,
+     "flags": []
+    },
+    "match": {
+     "src": "UEX",
+     "age_h": 4.0
+    }
+   },
+   "check": {
+    "verdict": "unknown",
+    "detail": "buy end not in our data",
+    "notes": []
+   }
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT] - quantum 240 Mm/s (Colossus, base stats [game])
 From: Area18 (where the store has the ship) - systems: Stanton - legal only - no budget cap - reports up to 30 d
-Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 5, fetched 6:50 PM | times local
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 PM | CD 5, fetched 6:57 PM | times local
 One leg, by profit an hour (3 of 3)
 #  buy at -> sell at                        commodity       load    buy   sell  profit  min   aUEC/h  dist     age b/s  src b/s  flags
 1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    64  2,350  3,200  54,400   23  143,982  ~0.5 Gm  8h/2h    UEX/UEX  manual load

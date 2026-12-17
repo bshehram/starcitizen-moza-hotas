@@ -1,5 +1,5 @@
 Everus Harbor - station, Hurston, Stanton
-Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 5, fetched 6:50 PM | times local
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 PM | CD 5, fetched 6:57 PM | times local
 side  commodity         aUEC/SCU  stock  level     age        src   other sources
 buy   Aluminum               310      ?  high      2d         SCTT  -  [unconfirmed]
 buy   Hydrogen               110     0?  empty     1h fresh   CD    SCTT 105 3h, UEX 90 6d  [sources differ]

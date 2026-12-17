@@ -23,10 +23,10 @@ FILES = {
     'sctt_ships.json': ('SCTT', 7 * DAY, False),
     'sctt_shops.json': ('SCTT', 7 * DAY, False),
     'sctt_items.json': ('SCTT', 7 * DAY, False),
-    'uex_prices.json': ('UEX', 60 * MIN, True),
+    'uex_prices.json': ('UEX', 15 * MIN, True),       # plan T938 R-H1 (60 until Dec 17)
     'uex_commodities.json': ('UEX', 7 * DAY, False),
     'uex_terminals.json': ('UEX', 7 * DAY, False),
-    'cd_reports.json': ('CD', 15 * MIN, True),
+    'cd_reports.json': ('CD', 5 * MIN, True),         # plan T938 R-H1 (15 until Dec 17)
 }
 SOURCES = ('SCTT', 'UEX', 'CD')
 PRICE_FILE = {'SCTT': 'sctt_listings.json', 'UEX': 'uex_prices.json', 'CD': 'cd_reports.json'}

@@ -524,5 +524,334 @@ class Seam(Case):
         self.assertEqual(cargodeck.load_file(self.tmp / 'none.json')['reason'], 'file: FileNotFoundError')
 
 
+# ---------------------------------------------------------------- stage 3: the checked table (R-V, R-H1)
+# On the reader's invented fixture (`trade_fixture/cache`, its game folder and store, the clock FIX_NOW) and
+# the invented answer `cd_mcp/routes_check.json` (written by the T941 notes' make_cd_fixture.py).
+
+import io  # noqa: E402
+
+import test_trade_core as core  # noqa: E402
+import test_trade_fetch as tf  # noqa: E402
+import trade  # noqa: E402
+from sctrade import cdcheck, render_cd  # noqa: E402
+
+FIXTURE = TOOLS / 'trade_fixture'
+GAME = FIXTURE / 'game'
+EXPECTED = FIXTURE / 'expected'
+CHECK = CD / 'routes_check.json'
+FIX_NOW = '2026-12-16T03:00:00Z'
+TZ = dt.timezone(dt.timedelta(hours=-8))
+LAST = '2026-12-16T02:50:00Z'
+CD_PINNED = {   # R-V5, R-V6: name -> (routes arguments, the part compared)
+    'routes_cd_file.txt': (['--cd-file', str(CHECK), '--systems', 'all'], 'text'),
+    'routes_cd_file.cargodeck.json': (['--cd-file', str(CHECK), '--systems', 'all', '--json'], 'cargodeck'),
+}
+
+
+def fix_run(argv, cache_dir=FIXTURE / 'cache', offline=True, now=FIX_NOW):
+    """`trade.py routes --ship ox` in process on the fixture: (exit code, stdout)."""
+    buf = io.StringIO()
+    code = trade.main(['routes', '--ship', 'ox'] + list(argv) + (['--offline'] if offline else []) +
+                      ['--cache', str(cache_dir), '--now', now, '--game-dir', str(GAME),
+                       '--store', str(GAME / 'state.json')], tz=TZ, out=buf)
+    return code, buf.getvalue()
+
+
+def pinned_output(argv, part):
+    code, out = fix_run(argv)
+    if part == 'cargodeck':
+        out = json.dumps(json.loads(out)['cargodeck'], ensure_ascii=False, indent=1) + '\n'
+    return code, out
+
+
+def end(station, price, side, system='Stanton', source='UEX', auto_load=None):
+    return {'station': station, 'system': system, 'price': price, 'stock' if side == 'buy' else 'demand': None,
+            'auto_load': auto_load, 'source': source}
+
+
+def cd_row(commodity='Laranite (Ore)', a='Port Tressler', b='Area18', buy=2400, sell=3200, scu=64, **kw):
+    """One parsed CargoDeck row (R-K7's shape); the default is one the fixture confirms (`ok`)."""
+    return {'commodity': commodity, 'illegal': False,
+            'from': end(a, buy, 'buy', kw.get('a_sys', 'Stanton'), kw.get('a_src', 'UEX'), kw.get('a_al')),
+            'to': end(b, sell, 'sell', kw.get('b_sys', 'Stanton'), kw.get('b_src', 'UEX'), kw.get('b_al')),
+            'scu': scu, 'max_box': None, 'jump': None, 'distance_gm': None, 'minutes': 5.0, 'fees': None,
+            'fuel': None, 'net_profit': 1000, 'profit_per_hour': 2000}
+
+
+def answer(*rows, state='file', **kw):
+    return cargodeck.result(state, parsed={'patch': '4.10.3', 'updated_utc': LAST, 'routes': list(rows)}, **kw)
+
+
+def checked(rows, ds=None, **opts):
+    ds = ds or core.dataset()
+    options = {'systems': ['Pyro', 'Stanton'], 'top': 10, 'illegal': False, **opts}
+    start = {'place': 'stanton/area18', 'name': 'Area18', 'how': 'store'}
+    return cdcheck.check(ds, rows if isinstance(rows, dict) else answer(*rows), ds.ship('ox'), start, options)
+
+
+def refig(ds, key, **change):
+    ds.figures[key] = dict(ds.figures[key], **change)
+
+
+LAR_BUY, LAR_SELL = ('stanton/porttressler', 'laraniteore', 'buy'), ('stanton/area18/tdd', 'laraniteore', 'sell')
+
+
+class Matching(unittest.TestCase):
+    """R-V1."""
+
+    def test_R_V1_a_city_with_two_shops_lands_at_the_shop_with_the_commodity(self):
+        r = checked([cd_row()])['rows'][0]
+        self.assertEqual((r['buy']['terminal'], r['sell']['terminal']), ('stanton/porttressler', 'stanton/area18/tdd'))
+        self.assertEqual(r['sell']['_name'], 'Area18 / TDD')
+        r = checked([cd_row('Medical Supplies', 'Seraphim Station', 'Area18', 1550, 2200)])['rows'][0]
+        self.assertEqual(r['sell']['terminal'], 'stanton/area18/iotower')
+
+    def test_R_V1_an_alias_matches(self):
+        r = checked([cd_row(b='Checkmate Station', b_sys='Pyro', sell=3600)])['rows'][0]
+        self.assertEqual(r['sell']['terminal'], 'pyro/checkmate')
+        self.assertEqual(r['check']['verdict'], 'ok')
+
+    def test_R_V1_never_a_prefix_or_the_nearest_name(self):
+        for station in ('Ar', 'Port', 'Port Tressle', 'Port Tressler Station Two'):
+            r = checked([cd_row(a=station)])['rows'][0]
+            self.assertIsNone(r['buy']['terminal'], station)
+            self.assertEqual(r['buy']['_name'], f'{station} (CD)')
+            self.assertEqual((r['check']['verdict'], r['check']['detail']), ('unknown', 'buy end not in our data'))
+        r = checked([cd_row(a_sys='Pyro')])['rows'][0]        # the right name in another system
+        self.assertEqual(r['check']['detail'], 'buy end not in our data')
+        r = checked([cd_row('Laranite')])['rows'][0]          # not the ore: no such commodity in our data
+        self.assertEqual(r['check']['detail'], 'commodity not in our data')
+
+
+class Verdicts(unittest.TestCase):
+    """R-V2, R-V3: one row per verdict, first that applies; each note alone, then all in order."""
+
+    def verdict(self, row=None, ds=None, **opts):
+        c = checked([row or cd_row()], ds, **opts)['rows'][0]['check']
+        return c['verdict'], c['detail'], c['notes']
+
+    def test_R_V3_each_verdict(self):
+        self.assertEqual(self.verdict(), ('ok', None, []))
+        self.assertEqual(self.verdict(cd_row(buy=2448))[0], 'ok')                       # within 2 %
+        self.assertEqual(self.verdict(cd_row(buy=2449))[0], 'differs')                  # 2.0004 %
+        self.assertEqual(self.verdict(cd_row(buy=2500)), ('differs', 'buy ours 2,400 UEX 2h', []))
+        self.assertEqual(self.verdict(cd_row(buy=2500, sell=3000))[1], 'buy ours 2,400 UEX 2h, sell ours 3,200 UEX 2h')
+        self.assertEqual(self.verdict(cd_row('Stims')), ('unknown', 'no figure of ours at the buy end', []))
+        self.assertEqual(self.verdict(cd_row('Tin'))[:2], ('unknown', 'commodity not in our data'))
+        ds = core.dataset()
+        refig(ds, LAR_SELL, flags=['unconfirmed'])
+        self.assertEqual(self.verdict(ds=ds)[0], 'unconfirmed')
+        for key, change in ((LAR_BUY, {'qty': 0}), (LAR_BUY, {'level': 1}), (LAR_SELL, {'level': 7})):
+            ds = core.dataset()
+            refig(ds, key, **change)
+            self.assertEqual(self.verdict(ds=ds)[0], 'no stock', change)
+
+    def test_R_V3_differs_before_unconfirmed_and_no_stock(self):
+        ds = core.dataset()
+        refig(ds, LAR_BUY, qty=0, flags=['unconfirmed'])
+        self.assertEqual(self.verdict(cd_row(buy=2500), ds)[0], 'differs')
+        self.assertEqual(self.verdict(cd_row(buy=2400), ds)[0], 'unconfirmed')
+        self.assertEqual(self.verdict(cd_row('Stims'), ds)[0], 'unknown')
+
+    def test_R_V3_each_note_alone_and_their_order(self):
+        for flag in ('one scan', 'stale', 'sources differ'):
+            ds = core.dataset()
+            refig(ds, LAR_BUY, flags=[flag])
+            self.assertEqual(self.verdict(ds=ds), ('ok', None, [flag]))
+        self.assertEqual(self.verdict(cd_row(b_al=True))[2], ['auto-load ? (UEX: no)'])     # TDD: UEX says no
+        self.assertEqual(self.verdict(cd_row(a_al=True, b_al=False))[2], [])
+        ds = core.dataset()
+        ds.commodities['laraniteore']['illegal'] = None
+        self.assertEqual(self.verdict(ds=ds)[2], ['legality ?'])
+        self.assertEqual(self.verdict(ds=ds, illegal=True)[2], [])
+        self.assertEqual(self.verdict(cd_row('Widow', sell=6000, buy=2800))[2], ['legality ?'])
+        self.assertEqual(self.verdict(cd_row(scu=401))[2], ['load > demand'])                # demand 400
+        self.assertEqual(self.verdict(cd_row(scu=400))[2], [])
+        ds = core.dataset()
+        refig(ds, LAR_BUY, flags=['stale', 'one scan'])
+        refig(ds, LAR_SELL, flags=['sources differ'])
+        ds.commodities['laraniteore']['illegal'] = True
+        self.assertEqual(self.verdict(cd_row(scu=500, b_al=True), ds)[2], list(cdcheck.NOTES))
+
+    def test_R_V2_the_age_comes_from_the_matching_report_stated_source_first(self):
+        ds = core.dataset()
+        key = ('stanton/everusharbor', 'gold', 'sell')
+        uex = next(r for r in ds.reports if (r['terminal'], r['commodity'], r['side'], r['src']) == key + ('UEX',))
+        newer = dict(uex, src='SCTT', price=6550.0, ts='2026-12-16T02:59:00Z', age_h=1 / 60)
+        ds.reports.append(newer)
+        row = cd_row('Gold', 'Lorville', 'Everus Harbor', 4800, 6500, b_src='UEX')
+        self.assertEqual(checked([row], ds)['rows'][0]['sell']['match'], {'src': 'UEX', 'age_h': round(uex['age_h'], 2)})
+        row = cd_row('Gold', 'Lorville', 'Everus Harbor', 4800, 6500, b_src='Player Scan')    # no CD report: any
+        self.assertEqual(checked([row], ds)['rows'][0]['sell']['match'], {'src': 'SCTT', 'age_h': 0.02})
+        row = cd_row('Gold', 'Lorville', 'Everus Harbor', 4800, 9000)
+        r = checked([row], ds)['rows'][0]
+        self.assertIsNone(r['sell']['match'])
+        self.assertEqual(render_cd._age(r['sell']), '?')
+
+
+class Rows(unittest.TestCase):
+    """R-V4."""
+
+    def test_R_V4_order_kept_and_nothing_hidden_for_its_verdict(self):
+        rows = [cd_row('Tin'), cd_row(buy=2500), cd_row(), cd_row('Stims')]
+        res = checked(rows)
+        self.assertEqual([(r['rank'], r['check']['verdict']) for r in res['rows']],
+                         [(1, 'unknown'), (2, 'differs'), (3, 'ok'), (4, 'unknown')])
+        self.assertEqual(res['best_confirmed'], 3)
+
+    def test_R_V4_outside_the_systems_counted_not_shown(self):
+        rows = [cd_row(b='Checkmate', b_sys='Pyro', sell=3600), cd_row(), cd_row(buy=2500)]
+        res = checked(rows, systems=['Stanton'])
+        self.assertEqual(([r['rank'] for r in res['rows']], res['outside_systems']), ([2, 3], 1))
+        self.assertIn("1 of CargoDeck's rows is outside the chosen systems.", render_cd.text(res, TZ))
+        self.assertEqual(checked(rows, systems=['Pyro', 'Stanton'])['outside_systems'], 0)
+
+    def test_R_V4_top_and_best_confirmed(self):
+        res = checked([cd_row(buy=2500)] + [cd_row()] * 5, top=3)
+        self.assertEqual([r['rank'] for r in res['rows']], [1, 2, 3])
+        self.assertEqual(res['best_confirmed'], 2)
+        self.assertIn('Best confirmed: #2.', render_cd.text(res, TZ))
+        res = checked([cd_row(buy=2500), cd_row('Tin')])
+        self.assertIsNone(res['best_confirmed'])
+        self.assertIn('Best confirmed: none of these rows passes the check.', render_cd.text(res, TZ))
+        self.assertIsNone(checked([cd_row(buy=2500), cd_row()], top=1)['best_confirmed'])
+
+
+class Pinned(unittest.TestCase):
+    """R-V5, R-V6, R-V9: the fixture answer's text and `cargodeck` object, byte for byte, twice."""
+
+    def test_R_V5_R_V6_pinned_byte_for_byte(self):
+        for name, (argv, part) in CD_PINNED.items():
+            want = (EXPECTED / name).read_bytes().decode('utf-8')
+            for _ in range(2):
+                code, out = pinned_output(argv, part)
+                self.assertEqual((code, out), (0, want), name)
+
+    def test_R_V5_the_brackets(self):
+        a = answer(cd_row(), state='cached', asked_utc='2026-12-16T02:57:00Z', age_min=3,
+                   args=cargodeck.args_for({'name': 'Drake Golem OX', 'cargo_how': 'game'},
+                                           {'budget': 2000000, 'auto_load': True, 'systems': ['Stanton', 'Pyro']}))
+        first = render_cd.text(checked(a), TZ).splitlines()[0]
+        self.assertEqual(first, "CargoDeck's ranking [ref CD: patch 4.10.3, its data of 6:50 PM, asked 6:57 PM, "
+                                "3 min ago] - Golem OX, budget 2,000,000, auto-load at both ends, all systems")
+        a['updated_utc'] = '2026-12-16T02:26:00Z'                 # 31 minutes before it was asked
+        self.assertTrue(render_cd.text(checked(a), TZ).splitlines()[0].endswith(
+            '3 min ago, its data is 31 min old] - Golem OX, budget 2,000,000, auto-load at both ends, all systems'))
+        a['updated_utc'] = '2026-12-16T02:27:00Z'                 # 30 minutes: not said
+        self.assertNotIn('its data is', render_cd.text(checked(a), TZ))
+        a.update(state='ok', age_min=0)
+        self.assertIn('asked 6:57 PM] -', render_cd.text(checked(a), TZ))
+
+
+class Wiring(Case):
+    """R-V7, R-V8, R-V9 through `trade.main`, with the fake opener of stage 2 (no socket)."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(FIXTURE / 'cache', self.dir)
+        self.mcp.answers = [(200, dict(JSON), CHECK.read_bytes())] * 3
+        for name, value in (('default_opener', self.mcp), ('default_sleep', self.time.sleep),
+                            ('default_clock', self.time.clock), ('default_log', self.logged.append)):
+            p = mock.patch.object(fetch, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.own = fix_run(['--no-cd'])[1]
+
+    def run_cd(self, argv=(), offline=False, now=FIX_NOW):
+        return fix_run(['--auto-load', '--budget', '2000000'] + list(argv), self.dir, offline, now)
+
+    def posts(self):
+        self.assertTrue(all(c['url'] == MCP for c in self.mcp.calls))
+        return len(self.mcp.calls)
+
+    def test_R_V7_no_cd_is_the_reader_as_before(self):
+        self.assertEqual(self.own, (EXPECTED / 'routes_default.txt').read_bytes().decode('utf-8'))
+        code, out = fix_run([])                                   # --offline, nothing cached
+        self.assertEqual((code, out), (0, render_cd.not_asked() + '\n' + self.own))
+        self.assertEqual(json.loads(fix_run(['--no-cd', '--json'])[1]).get('cargodeck', 'none'), 'none')
+
+    def test_R_V7_one_post_then_the_cache_and_none_with_cd_file_or_offline(self):
+        code, out = self.run_cd()
+        self.assertEqual((code, self.posts()), (0, 1))
+        self.assertTrue(out.startswith("CargoDeck's ranking [ref CD: patch 4.10.3, its data of 6:50 PM, asked 7:00 PM] - "
+                                       'Golem OX, budget 2,000,000, auto-load at both ends, Stanton\n'), out[:200])
+        code, out = self.run_cd(now='2026-12-16T03:01:00Z')
+        self.assertEqual((code, self.posts()), (0, 1))
+        self.assertIn('asked 7:00 PM, 1 min ago]', out.splitlines()[0])
+        code, out = self.run_cd(offline=True, now='2026-12-16T09:00:00Z')    # any age with --offline
+        self.assertEqual(self.posts(), 1)
+        self.assertEqual((code, out.splitlines()[0][:12]), (4, 'WARNING: SCT'))      # the expired sources first
+        self.assertIn('asked Dec 15 7:00 PM, 6h ago]', next(x for x in out.splitlines() if x.startswith('CargoDeck')))
+        self.run_cd(['--cd-file', str(CHECK)], offline=True, now='2026-12-16T03:30:00Z')
+        self.assertEqual(self.posts(), 1)
+        self.assertEqual([c['body']['params']['arguments']['system'] for c in self.mcp.calls], ['Stanton'])
+
+    def test_R_V8_each_failure_first_line_tables_exit_4(self):
+        own = fix_run(['--auto-load', '--budget', '2000000', '--no-cd'])[1]
+        fails = {'network': OSError('invented'), 'HTTP 503': (503, {}, b''), 'closed (R-P4)': (401, {}, b''),
+                 'shape changed: routes': (200, dict(JSON), envelope_bytes({'patch': 'x', 'updatedUtc': 'y'})),
+                 'tool error: invented trouble': (200, dict(JSON), envelope_bytes({'error': 'invented trouble'}, err=True))}
+        for reason, a in fails.items():
+            shutil.rmtree(self.dir)
+            shutil.copytree(FIXTURE / 'cache', self.dir)
+            self.mcp.answers = [a] * 4
+            code, out = self.run_cd()
+            self.assertEqual((code, out), (4, render_cd.warning(reason) + '\n' + own), reason)
+            self.assertFalse((self.dir / fetch.CD_ROUTES).exists())
+            doc = json.loads(self.run_cd(['--json'])[1])
+            self.assertEqual((doc['warnings'][0], doc['cargodeck']['rows']), (render_cd.warning(reason), []))
+
+    def test_R_V8_offline_with_nothing_cached(self):
+        code, out = self.run_cd(offline=True)
+        self.assertEqual((code, self.posts()), (0, 0))
+        self.assertEqual(out.splitlines()[0], "CargoDeck's ranking: not asked (--offline, nothing cached for these options)")
+        doc = json.loads(self.run_cd(['--json'], offline=True)[1])
+        self.assertEqual((doc['cargodeck']['state'], doc['cargodeck']['best_confirmed']), ('skipped', None))
+
+    def test_R_V9_same_bytes_and_the_status_line(self):
+        def status():
+            buf = io.StringIO()
+            code = trade.main(['status', '--offline', '--cache', str(self.dir), '--now', '2026-12-16T03:02:00Z',
+                               '--game-dir', str(GAME), '--store', str(GAME / 'state.json')], tz=TZ, out=buf)
+            return code, buf.getvalue()
+        self.assertIn("CargoDeck's route finder: never asked\n", status()[1])
+        self.assertEqual(self.run_cd()[0], 0)                     # asked: `ok`; the next two read the cache
+        second = self.run_cd(now='2026-12-16T03:02:00Z')
+        self.assertEqual(self.run_cd(now='2026-12-16T03:02:00Z'), second)
+        self.assertEqual(self.run_cd(offline=True, now='2026-12-16T03:02:00Z'), second)
+        self.assertEqual(self.posts(), 1)
+        self.assertIn("CargoDeck's route finder: last asked Dec 15 7:00 PM, fresh, patch 4.10.3, 1 answer cached\n",
+                      status()[1])
+        buf = io.StringIO()
+        trade.main(['status', '--json', '--offline', '--cache', str(self.dir), '--now', '2026-12-16T03:06:00Z',
+                    '--game-dir', str(GAME), '--store', str(GAME / 'state.json')], tz=TZ, out=buf)
+        doc = json.loads(buf.getvalue())
+        self.assertEqual(doc['cd_route_finder'], {'last_asked_utc': '2026-12-16T03:00:00Z', 'state': 'expired',
+                                                  'patch': '4.10.3', 'answers': 1})
+        self.assertEqual(doc['figures_one_scan'], 1)
+
+
+class Freshness(tf.Case):
+    """R-H1: CargoDeck's reports expire after 5 minutes and are not fetched again within 5; UEX's prices
+    after 15; sc-trade.tools' listings still after 60."""
+
+    def test_R_H1_expiry(self):
+        now = cache.parse_utc(FIX_NOW)
+        for name, ttl in (('cd_reports.json', 5), ('uex_prices.json', 15), ('sctt_listings.json', 60)):
+            for age_s, expired in ((ttl * 60 - 60, False), (ttl * 60, False), (ttl * 60 + 1, True)):
+                with tempfile.TemporaryDirectory() as d:
+                    t = cache.utc_iso(now - dt.timedelta(seconds=age_s))
+                    cache.write_atomic(Path(d) / name, {'_meta': {'fetched_utc': t}, 'data': []})
+                    self.assertEqual(cache.file_states(d, now)[name]['expired'], expired, (name, age_s))
+
+    def test_R_H1_cd_reports_quiet_for_five_minutes(self):
+        self.run_fetch(full=True)
+        n = len(self.server.requests)
+        self.run_fetch(now=tf.NOW + dt.timedelta(minutes=4), prices=True)
+        self.assertEqual(self.server.urls()[n:], [])
+        self.run_fetch(now=tf.NOW + dt.timedelta(minutes=5, seconds=10))   # the full fetch ended at 0:09
+        self.assertEqual({u.split('?')[0] for u in self.server.urls()[n:]}, {'https://sccargodeck.com/api/reports'})
+
+
 if __name__ == '__main__':
     unittest.main()

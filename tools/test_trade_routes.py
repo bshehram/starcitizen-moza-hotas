@@ -44,8 +44,11 @@ SPEED = 240e6                      # the fixture store's Colossus, m/s (ship_com
 
 
 def run(argv, cache_dir=CACHE, game_dir=GAME, store=GAME / 'state.json', now=NOW):
-    """trade.py in process, offline, on the fixture: (exit code, stdout)."""
+    """trade.py in process, offline, on the fixture: (exit code, stdout). `routes` runs with `--no-cd`
+    (the reader's own tables, as before plan T938 stage 3) unless the test names `--cd-file`."""
     buf = io.StringIO()
+    if argv and argv[0] == 'routes' and '--cd-file' not in argv and '--no-cd' not in argv:
+        argv = list(argv) + ['--no-cd']
     code = trade.main(list(argv) + ['--offline', '--cache', str(cache_dir), '--now', now,
                                     '--game-dir', str(game_dir), '--store', str(store)], tz=TZ, out=buf)
     return code, buf.getvalue()

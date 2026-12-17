@@ -4,7 +4,7 @@
     python tools/trade.py find <commodity> (--buy | --sell) [--system S] [--near PLACE] [--top N]
     python tools/trade.py routes --ship SHIP [--from PLACE] [--scu N] [--max-box N] [--qt-speed MM_S]
             [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
-            [--illegal] [--any-stock] [--unconfirmed] [--auto-load] [--stations-only]
+            [--illegal] [--any-stock] [--unconfirmed] [--auto-load] [--stations-only] [--no-cd | --cd-file FILE]
     python tools/trade.py list (places | commodities | ships) [--system S]
     python tools/trade.py status
     python tools/trade.py refresh [--full]
@@ -16,8 +16,15 @@ reports (CD), cached in `guide/data/ref/trade/` (git-ignored). Never the site's 
 never a browser: those answers are the part sc-trade.tools licenses (plan T931 section 2).
 
 Exit codes (R-O6): 0 answered from data within its expiry; 2 bad arguments or a name that did not
-resolve (the candidates are listed); 3 no usable data, or a command not built yet; 4 answered from
-an expired cache (the first line is `WARNING: ...`).
+resolve (the candidates are listed); 3 no usable data, or a command not built yet; 4 answered, with a
+source that failed: an expired cache, or (`routes`) CargoDeck's route finder not answering (the first
+line is `WARNING: ...`).
+
+`routes` asks SC CargoDeck's route finder once (plan T938 R-K, R-V: `fetch.ask_cargodeck`, at most one
+POST, none within 5 minutes for the same arguments, none with `--offline`), checks each of its rows
+against the reader's own figures (`sctrade.cdcheck`) and prints that table first (`sctrade.render_cd`),
+then the reader's own. `--no-cd` leaves CargoDeck out (the command as before plan T938); `--cd-file FILE`
+reads a saved answer instead of asking. A CargoDeck failure never changes the reader's tables.
 
 Seams with the other stages (R-C3), lazily imported so that a missing module answers "not built yet":
 - stage C: `sctrade.fetch.ensure_fresh(cache_dir, now, prices=..., full=...) -> {source: state}`, the
@@ -108,6 +115,9 @@ def parse_args(argv):
     a.add_argument('--unconfirmed', action='store_true')    # R-R1: also legs on figures no other source backs
     a.add_argument('--auto-load', action='store_true')      # T938 R-A1: only terminals UEX marks auto-load
     a.add_argument('--stations-only', action='store_true')  # T938 R-A2: no outposts
+    g = a.add_mutually_exclusive_group()
+    g.add_argument('--no-cd', action='store_true')          # T938 R-V7: CargoDeck not asked, its table not printed
+    g.add_argument('--cd-file')                             # T938 R-V7: CargoDeck's table from a saved answer
     a = sub.add_parser('list', parents=[common])
     a.add_argument('what', choices=('places', 'commodities', 'ships'))
     a.add_argument('--system')
@@ -217,10 +227,15 @@ def finish(args, ds, warnings, lines, doc, say):
 
 def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
     if args.cmd == 'status':
+        fetch = optional('sctrade.fetch', 'C')
+        cd = (render.cd_status(fetch.cd_entries(cache_dir), ds.now, fetch.CD_FRESH_S)    # T938 R-V9
+              if fetch else None)
         if args.json:
             doc = render.json_doc('status', jargs, ds, [], warnings)
             doc['files'] = ds.files
             doc['alone'] = ds.alone
+            doc['figures_one_scan'] = render.one_scan_count(ds)
+            doc['cd_route_finder'] = cd
             say(json.dumps(doc, ensure_ascii=False, indent=1))
         else:
             for w in warnings:
@@ -229,7 +244,7 @@ def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
                 label = Path(cache_dir).resolve().relative_to(REPO).as_posix()
             except ValueError:
                 label = str(cache_dir)
-            for line in render.status(ds, label, tz):
+            for line in render.status(ds, label, tz, cd):
                 say(line)
         return 4 if warnings else 0
     if args.cmd in ('prices', 'find', 'list'):
@@ -302,14 +317,48 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
         result[k] = base[k]
     for k in ('rows', 'left_out', 'time_model'):
         result.setdefault(k, base[k])
+    cd = None if args.no_cd else ask_cd(args, ds, ship, options, cache_dir)
+    cdcheck = importlib.import_module('sctrade.cdcheck')
+    render_cd = importlib.import_module('sctrade.render_cd')
+    checked = None if cd is None else cdcheck.check(ds, cd, ship, start, options)
+    failed = cd is not None and cd['state'] not in cdcheck.ANSWERED + ('skipped',)     # R-V8
     if args.json:
-        say(json.dumps({k: v for k, v in result.items() if k != 'data_line'}, ensure_ascii=False, indent=1))
+        doc = {k: v for k, v in result.items() if k != 'data_line'}
+        if checked is not None:
+            doc['cargodeck'] = cdcheck.public(checked)     # R-V6
+        if failed:
+            doc['warnings'] = [render_cd.warning(cd['reason'])] + list(doc['warnings'])
+        say(json.dumps(doc, ensure_ascii=False, indent=1))
     else:
         result['data_line'] = render.data_line(ds, tz)
+        if failed:
+            say(render_cd.warning(cd['reason']))
         for w in warnings:
             say(w)
+        if cd is not None and cd['state'] == 'skipped':
+            say(render_cd.not_asked())
+        elif checked is not None and not failed:
+            say(render_cd.text(checked, tz))
+            say()
         say(render_routes.text(result).rstrip('\n'))
-    return 4 if warnings else 0
+    return 4 if warnings or failed else 0
+
+
+def ask_cd(args, ds, ship, options, cache_dir):
+    """R-K8's dict: from `--cd-file`, or `fetch.ask_cargodeck` (one POST at most; the cache with
+    `--offline`). Arguments CargoDeck cannot take are a `failed` answer with the reason."""
+    cargodeck = importlib.import_module('sctrade.cargodeck')
+    if args.cd_file:
+        return cargodeck.load_file(args.cd_file)
+    try:
+        cd_args = cargodeck.args_for(ship, options)
+    except ValueError as e:
+        return cargodeck.result('failed', f'arguments: {cargodeck.clean(str(e), 120)}')
+    fetch = optional('sctrade.fetch', 'C')
+    if fetch is None:
+        return cargodeck.result('skipped', 'fetching not built yet (stage C)', args=cd_args)
+    scu = ship['cargo_scu'] if ship.get('cargo_how') != '--scu' else None
+    return fetch.ask_cargodeck(cache_dir, ds.now, cd_args, offline=args.offline, scu=scu)
 
 
 def report_refresh(states, say):

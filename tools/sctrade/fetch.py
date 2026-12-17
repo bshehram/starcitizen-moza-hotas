@@ -61,6 +61,7 @@ TIMEOUT_S = 60              # R-F1
 RETRY_WAITS = (15, 30)      # R-F2: two retries on 429, 5xx or a network error
 RETRY_AFTER_MAX = 120       # R-F2: a numeric Retry-After wins, up to this
 QUIET_S = 10 * 60           # R-F3: never the same file again within 10 minutes of its last fetch
+QUIET_FILE = {'cd_reports.json': 5 * 60}   # plan T938 R-H1: CargoDeck's reports, 5 minutes (QUIET_S else)
 FULL_EVERY_S = 7 * cache.DAY    # R-F4: a full listings fetch at least this often
 OVERLAP_S = 24 * 3600       # R-F5: a short fetch asks from the last fetch's start minus this
 DRIFT_ROWS, DRIFT_PART = 50, 0.02   # R-F6
@@ -462,7 +463,7 @@ def _due(name, obj, problem, now, prices, full):
     wanted = full or obj is None or age is None or age > ttl or (prices and is_price)
     if not wanted:
         return False, None
-    if age is not None and age < QUIET_S:
+    if age is not None and age < QUIET_FILE.get(name, QUIET_S):
         return False, f'{name[:-5]} fetched {_mins(age)} ago, not asked again'
     return True, None
 

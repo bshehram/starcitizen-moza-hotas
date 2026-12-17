@@ -418,18 +418,18 @@ class ExitCodes(unittest.TestCase):
 class Cache(unittest.TestCase):
     def test_atomic_write_and_states(self):
         with tempfile.TemporaryDirectory() as d:
-            cache.write_atomic(Path(d) / 'cd_reports.json', {'_meta': {'fetched_utc': '2026-12-16T02:50:00Z'},
+            cache.write_atomic(Path(d) / 'cd_reports.json', {'_meta': {'fetched_utc': '2026-12-16T02:56:00Z'},
                                                              'data': []})
             self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ['cd_reports.json'])
             st = cache.file_states(d, cache.parse_utc(NOW))
-            self.assertEqual((st['cd_reports.json']['age_s'], st['cd_reports.json']['expired']), (600.0, False))
+            self.assertEqual((st['cd_reports.json']['age_s'], st['cd_reports.json']['expired']), (240.0, False))
             self.assertEqual((st['uex_prices.json']['found'], st['uex_prices.json']['problem']), (False, 'missing'))
             (Path(d) / 'uex_prices.json').write_text('{not json', encoding='utf-8')
             self.assertTrue(cache.read(d, 'uex_prices.json')[1].startswith('unreadable'))
 
     def test_R_C1_cache_and_now_flags(self):
         doc = json.loads(run(['status', '--json'])[1])
-        self.assertEqual(doc['files']['cd_reports.json']['age_s'], 600.0)
+        self.assertEqual(doc['files']['cd_reports.json']['age_s'], 180.0)
 
 
 # ---------------------------------------------------------------- the fix round (review T935)

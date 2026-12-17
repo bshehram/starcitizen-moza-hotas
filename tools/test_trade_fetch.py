@@ -308,20 +308,22 @@ class Fetching(Case):
         self.assertTrue(states['UEX']['error'].startswith('HTTP 404 at ' + UEX))
 
     def test_R_F3_ten_minutes_even_with_refresh_and_full(self):
+        # T938 R-H1: the quiet time is per file, 5 minutes for cd_reports.json and 10 for the others
         self.run_fetch(full=True)
         n = len(self.server.requests)
-        for later, kw in ((5, {'prices': True}), (9, {'full': True})):
+        for later, kw in ((4, {'prices': True}), (9, {'full': True})):
             states = self.run_fetch(now=NOW + dt.timedelta(minutes=later), **kw)
-            self.assertEqual(len(self.server.requests), n)
+            self.assertEqual({u.split('?')[0] for u in self.server.urls()[n:]},
+                             set() if later < 5 else {'https://sccargodeck.com/api/reports'})
             self.assertIn('not asked again', states['SCTT']['note'])
             self.assertEqual(states['SCTT']['state'], 'cached')
             self.assertIsNone(states['SCTT']['error'])
+        n = len(self.server.requests)
         self.run_fetch(now=NOW + dt.timedelta(minutes=11), prices=True)
         later = self.server.urls()[n:]
         self.assertTrue(later)
         self.assertLessEqual(len(later), 8)
-        self.assertTrue(all(u.split('?')[0] in (LISTINGS, UEX + 'commodities_prices_all',
-                                                'https://sccargodeck.com/api/reports') for u in later))
+        self.assertTrue(all(u.split('?')[0] in (LISTINGS, UEX + 'commodities_prices_all') for u in later))
 
     def test_R_F4_full_fetch_dedupes_and_follows_growth(self):
         self.server.rows = [listing(i) for i in range(7)]
@@ -451,7 +453,7 @@ class CacheRules(Case):
     def test_R_C1_what_is_due(self):
         self.run_fetch(full=True)
         n = len(self.server.requests)
-        self.run_fetch(now=NOW + dt.timedelta(minutes=20))     # CD expired (15 min), the rest not
+        self.run_fetch(now=NOW + dt.timedelta(minutes=10))     # CD expired (5 min, T938 R-H1), the rest not
         self.assertEqual({u.split('?')[0] for u in self.server.urls()[n:]}, {'https://sccargodeck.com/api/reports'})
         n = len(self.server.requests)
         self.run_fetch(now=NOW + dt.timedelta(minutes=40), prices=True)   # the three price files, no list
