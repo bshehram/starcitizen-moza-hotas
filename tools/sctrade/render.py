@@ -312,6 +312,7 @@ def status(ds, cache_dir_label, tz=None):
     lines.append(f'Left out: too old = past {ds.max_age_days} days; not traded, digit, box price, band = misreads (R-M1); '
                  'unchecked = kept with no reference price; duplicates = repeated listing rows; not live = a UEX '
                  'terminal not available on LIVE.')
+    lines.append(f"Figures on one scan: {sum(1 for f in ds.figures.values() if 'one scan' in f['flags'])}")   # R-X4
     lines.append('')
     for kind in ('places', 'commodities'):
         for s in cache.SOURCES:

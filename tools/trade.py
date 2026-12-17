@@ -4,7 +4,7 @@
     python tools/trade.py find <commodity> (--buy | --sell) [--system S] [--near PLACE] [--top N]
     python tools/trade.py routes --ship SHIP [--from PLACE] [--scu N] [--max-box N] [--qt-speed MM_S]
             [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
-            [--illegal] [--any-stock]
+            [--illegal] [--any-stock] [--unconfirmed] [--auto-load] [--stations-only]
     python tools/trade.py list (places | commodities | ships) [--system S]
     python tools/trade.py status
     python tools/trade.py refresh [--full]
@@ -28,7 +28,8 @@ Seams with the other stages (R-C3), lazily imported so that a missing module ans
   `game_key`, `cargo_scu` and `cargo_how`, `max_box` and `max_box_how`, `qt_speed` in m/s with
   `qt_how` and `qt_drive`, `at` and `at_how`); `start` is {"place": place key, "name", "how":
   "--from" or "store"}; `options` is {"budget", "systems" (a list of system names), "legs" ("1",
-  "2" or "both"), "sort" ("hour" or "profit"), "top", "illegal", "any_stock", "unconfirmed"}. trade.py checks the
+  "2" or "both"), "sort" ("hour" or "profit"), "top", "illegal", "any_stock", "unconfirmed", "auto_load",
+  "stations_only"}. trade.py checks the
   cargo size (exit 2 asking for --scu) and the start (exit 2 asking for --from) first, sets the
   result's `command`, `args`, `generated_utc`, `sources` and `warnings`, and `data_line` (the
   `Data:` line, for the text; left out of `--json`).
@@ -105,6 +106,8 @@ def parse_args(argv):
     a.add_argument('--illegal', action='store_true')
     a.add_argument('--any-stock', action='store_true')
     a.add_argument('--unconfirmed', action='store_true')    # R-R1: also legs on figures no other source backs
+    a.add_argument('--auto-load', action='store_true')      # T938 R-A1: only terminals UEX marks auto-load
+    a.add_argument('--stations-only', action='store_true')  # T938 R-A2: no outposts
     a = sub.add_parser('list', parents=[common])
     a.add_argument('what', choices=('places', 'commodities', 'ships'))
     a.add_argument('--system')
@@ -289,7 +292,8 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
     else:
         systems = [ds.resolve_system(s.strip()) for s in args.systems.split(',') if s.strip()]
     options = {'budget': args.budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
-               'illegal': args.illegal, 'any_stock': args.any_stock, 'unconfirmed': args.unconfirmed}
+               'illegal': args.illegal, 'any_stock': args.any_stock, 'unconfirmed': args.unconfirmed,
+               'auto_load': args.auto_load, 'stations_only': args.stations_only}
     routes = importlib.import_module('sctrade.routes')
     render_routes = importlib.import_module('sctrade.render_routes')
     result = routes.build(ds, ship, start, options)

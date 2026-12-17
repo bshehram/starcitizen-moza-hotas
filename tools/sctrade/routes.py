@@ -14,7 +14,16 @@ price. Left out and counted unless asked for: illegal commodities and those of u
 (`--unconfirmed`, R-R1 as amended by review T935, the user's choice of Dec 16; with it the leg is
 flagged `unconfirmed`); a buy figure with stock 0 or level 1, a sell figure at level 7 (`--any-stock`).
 Always left out and counted: a leg whose smallest known box is larger than the ship's largest box
-(`box_too_big`), and one the budget cannot buy one SCU of (`budget`).
+(`box_too_big`), and one the budget cannot buy one SCU of (`budget`). Left out when asked, after
+all of those (plan T938 R-A1, R-A2; each leg counted once, under the first that applies): with
+`auto_load`, a leg whose buy or sell terminal UEX does not mark `is_auto_load` (false or no record,
+`manual_load`); with `stations_only`, one with an end at a place whose kind does not dock like a
+station (`STOP_KINDS` gives it no `STATION_MIN`: an outpost, a point of interest, a place of unknown
+kind; `not_station`). A circuit is made of listed legs only, so it passes both at all its terminals.
+A leg is flagged `manual load` when either terminal is not auto-load, `auto-load ?` when either has
+no record and neither is manual (R-A3), and `one scan` when either figure rests on a leading
+CargoDeck scan (R-X3; such a leg is listed by default). Its `auto_load` is [buy end, sell end],
+each true, false or None (R-A4). No auto-load fee and no fuel is counted (R-A5).
 
 Distance and minutes (R-R3, R-R4), every constant from `model.TIME_MODEL` (all assumed, T088's
 estimates, never timed in flight):
@@ -54,9 +63,16 @@ from .names import norm
 STOP_KINDS = {'station': 'STATION_MIN', 'landing zone': 'STATION_MIN', 'city': 'STATION_MIN',
               'gateway': 'STATION_MIN', 'asteroid base': 'STATION_MIN',
               'outpost': 'SURFACE_MIN', 'point of interest': 'SURFACE_MIN'}
-FLAG_ORDER = ('illegal', 'legality ?', 'unconfirmed', 'stock 0?', 'stock empty', 'buyer full', 'box ?',
-              'nearly full', 'stale', 'sources differ', 'unchecked', 'volatile', 'room ?', 'load > demand')
-LEFT_KEYS = ('misreads', 'illegal', 'unknown_legality', 'unconfirmed', 'no_stock', 'box_too_big', 'budget')
+FLAG_ORDER = ('illegal', 'legality ?', 'unconfirmed', 'one scan', 'stock 0?', 'stock empty', 'buyer full', 'box ?',
+              'manual load', 'auto-load ?', 'nearly full', 'stale', 'sources differ', 'unchecked', 'volatile',
+              'room ?', 'load > demand')
+LEFT_KEYS = ('misreads', 'illegal', 'unknown_legality', 'unconfirmed', 'no_stock', 'box_too_big', 'budget',
+             'manual_load', 'not_station')
+
+
+def is_station(place):
+    """R-A2: a place whose kind docks like a station (`STOP_KINDS` maps it to `STATION_MIN`)."""
+    return STOP_KINDS.get((place or {}).get('kind')) == 'STATION_MIN'
 
 
 def stop_min(place):
@@ -234,8 +250,22 @@ def candidate_legs(ds, ship, systems, opts, geo, left):
                 if load < 1:
                     left['budget'] += 1
                     continue
+                ends = [ta_['auto_load'], tb_['auto_load']]
+                if opts.get('auto_load') and not all(x is True for x in ends):        # R-A1
+                    left['manual_load'] += 1
+                    continue
+                if opts.get('stations_only') and not (is_station(ds.places[ta_['place']]) and
+                                                      is_station(ds.places[tb_['place']])):   # R-A2
+                    left['not_station'] += 1
+                    continue
+                if 'one scan' in fb['flags'] or 'one scan' in fs['flags']:              # R-X3
+                    flags.append('one scan')
                 if not sizes:
                     flags.append('box ?')
+                if False in ends:                                                       # R-A3
+                    flags.append('manual load')
+                elif None in ends:
+                    flags.append('auto-load ?')
                 if fs['level'] == 6:
                     flags.append('nearly full')
                 if 'stale' in (fb['age_mark'], fs['age_mark']):
@@ -251,7 +281,7 @@ def candidate_legs(ds, ship, systems, opts, geo, left):
                     flags.append('load > demand')
                 trip = geo.trip(ta_['place'], tb_['place'])
                 handling = (handle_min(ta_, load, sizes, ship_box) + handle_min(tb_, load, sizes, ship_box))
-                legs.append({'buy_t': tb, 'sell_t': ts, 'c': c, 'fb': fb, 'fs': fs, 'load': load,
+                legs.append({'buy_t': tb, 'sell_t': ts, 'c': c, 'fb': fb, 'fs': fs, 'load': load, 'auto_load': ends,
                              'profit': load * (fs['price'] - fb['price']), 'sizes': sizes,
                              'flags': ordered(flags), 'trip': trip, 'minutes': add(trip['minutes'], handling)})
     return legs
@@ -266,7 +296,8 @@ def leg_json(ds, leg):
     return {'commodity': ds.commodities[leg['c']]['name'], 'buy': side(leg['buy_t'], leg['fb']),
             'sell': side(leg['sell_t'], leg['fs']), 'load': leg['load'], 'profit': leg['profit'],
             'distance_m': None if d is None else round(d), 'distance_how': leg['trip']['how'],
-            'jumps': leg['trip']['jumps'], 'minutes': rnd(leg['minutes']), 'flags': list(leg['flags'])}
+            'jumps': leg['trip']['jumps'], 'minutes': rnd(leg['minutes']), 'flags': list(leg['flags']),
+            'auto_load': list(leg['auto_load'])}
 
 
 def rnd(x, n=2):
@@ -351,5 +382,7 @@ def build(ds, ship, start, options):
             'options': {'budget': options.get('budget'), 'systems': sorted(systems), 'legs': legs_opt,
                         'sort': by, 'top': top, 'illegal': bool(options.get('illegal')),
                         'any_stock': bool(options.get('any_stock')),
-                        'unconfirmed': bool(options.get('unconfirmed'))},
+                        'unconfirmed': bool(options.get('unconfirmed')),
+                        'auto_load': bool(options.get('auto_load')),
+                        'stations_only': bool(options.get('stations_only'))},
             'max_age_days': ds.max_age_days}

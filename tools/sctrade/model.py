@@ -22,6 +22,8 @@ AGREE = 0.10                # R-M1 (e) and R-M5: two prices agree within 10 % of
 INDEPENDENT_H = 24          # R-M1 (e): one source's two reports count apart this many hours or more
 MEDIAN_MIN = 5              # R-M1: the median rule needs this many reports
 DIFFER = 0.15               # R-M3: `sources differ`
+CD_LEAD_H = 72              # R-X1 (a): a CargoDeck scan leads only this many hours old or less (CargoDeck's cap)
+CD_MOVE = 0.25              # R-X1 (c): ... and within 25 % of the newest other source's report
 FRESH_H, STALE_H = 24, 7 * 24
 SRC_ORDER = {'SCTT': 0, 'CD': 1, 'UEX': 2}
 STATION_KINDS = {'Space station', 'City'}
@@ -48,9 +50,24 @@ def digit_rest(price):
     return None if len(s) < 2 or s[1] == '0' else int(s[1:])
 
 
-def agree(a, b):
-    """R-M1 (e) and R-M5: two prices within `AGREE` of the larger of the two."""
-    return abs(a - b) <= AGREE * max(a, b)
+def agree(a, b, tol=AGREE):
+    """R-M1 (e) and R-M5: two prices within `tol` (`AGREE`) of the larger of the two."""
+    return abs(a - b) <= tol * max(a, b)
+
+
+def leading(rep, young):
+    """R-X1: a passing CargoDeck report not backed by R-M5 leads when (a) it is at most `CD_LEAD_H`
+    hours old, (b) another source has a passing report for its terminal, commodity and side inside
+    the age limit (`young`, newest first) and the scan is newer than every one of them, and (c) its
+    price is within `CD_MOVE` of the newest of them (of the larger of the two prices)."""
+    if rep['src'] != 'CD' or rep['age_h'] > CD_LEAD_H or not any(rep is y for y in young):
+        return False
+    others = [o for o in young if o['src'] != 'CD']
+    if not others:
+        return False
+    t_max = max(o['_t'] for o in others)
+    newest = next(o for o in others if o['_t'] == t_max)      # `young` is in a fixed order: ties are stable
+    return rep['_t'] > t_max and agree(rep['price'], newest['price'], CD_MOVE)
 
 
 def refile(ds, reports):
@@ -107,8 +124,11 @@ class Dataset:
       "level", "level_name", "boxes", "ts_utc", "age_h", "age_mark", "src", "flags", "others":
       [{"src", "price", "ts_utc", "boxes", "unconfirmed"}], "demand"}. The figure is the newest report
       that passed R-M1 and that another source backs (R-M5: UEX's, or one of another source within
-      `AGREE`); with none backed, the newest, flagged `unconfirmed`. `flags` may hold `sources differ`,
-      `stale`, `unchecked`, `unconfirmed` and `off average` (R-M1 (e)), in that order. `others`: each
+      `AGREE`); with none backed, the newest, flagged `unconfirmed`. A CargoDeck scan that leads
+      (R-X1, `leading`: at most `CD_LEAD_H` old, newer than every other source's report, within
+      `CD_MOVE` of the newest of them) counts as backed, and a figure taken from it is flagged `one
+      scan`, never `unconfirmed`. `flags` may hold `sources differ`, `stale`, `unchecked`,
+      `unconfirmed`, `one scan` and `off average` (R-M1 (e)), in that order (R-X2). `others`: each
       other source's newest, and the newer report passed over as not backed (R-M3).
     - `old`: {(terminal, commodity, side): figure} of the newest report past the age limit, for
       places with no figure in it (`prices --all`).
@@ -458,6 +478,8 @@ def load(cache_dir, now, max_age_days=30, game=None):
         for r in good:
             r['backed'] = r['src'] == 'UEX' or any(o['src'] != r['src'] and agree(r['price'], o['price'])
                                                    for o in young)
+            r['one_scan'] = not r['backed'] and leading(r, young)       # R-X1, tried after R-M5's 10 %
+            r['backed'] = r['backed'] or r['one_scan']
         target, pool = (ds.figures, young) if young else (ds.old, sorted(good, key=order, reverse=True))
         if not pool:
             continue
@@ -478,6 +500,8 @@ def load(cache_dir, now, max_age_days=30, game=None):
             flags.append('unchecked')
         if not top['backed']:
             flags.append('unconfirmed')
+        if top['one_scan']:
+            flags.append('one scan')
         if top['off_average']:
             flags.append('off average')
         target[key] = {'price': top['price'], 'qty': top['qty'], 'level': top['level'],

@@ -1,15 +1,16 @@
 Ship: Drake Golem OX - 64 SCU [game] - largest box 32 [ref SCTT] - quantum 240 Mm/s (Colossus, base stats [game])
 From: Area18 (where the store has the ship) - systems: Stanton - legal only - no budget cap - reports up to 30 d
-Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 5, fetched 6:50 PM | times local
 One leg, by profit an hour (3 of 3)
 #  buy at -> sell at                        commodity       load    buy   sell  profit  min   aUEC/h  dist     age b/s  src b/s  flags
-1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    64  2,350  3,200  54,400   23  143,982  ~0.5 Gm  8h/2h    UEX/UEX
-2  Port Tressler -> Area18 / TDD            Laranite (Raw)    64  2,400  3,200  51,200   27  113,142  60.1 Gm  2h/2h    UEX/UEX
-3  Area18 / TDD -> Lorville                 Stims             64    270    340   4,480   14   18,643  24.7 Gm  3h/1d    UEX/UEX
+1  ArcCorp Mining Area 045 -> Area18 / TDD  Laranite (Raw)    64  2,350  3,200  54,400   23  143,982  ~0.5 Gm  8h/2h    UEX/UEX  manual load
+2  Port Tressler -> Area18 / TDD            Laranite (Raw)    64  2,400  3,200  51,200   27  113,142  60.1 Gm  2h/2h    UEX/UEX  manual load
+3  Area18 / TDD -> Lorville                 Stims             64    270    340   4,480   14   18,643  24.7 Gm  3h/1d    UEX/UEX  manual load
 Two-leg circuits, by profit an hour per lap (2 of 2)
 #  lap                                                                  goods                   load   profit  lap min  aUEC/h  to start  flags
-1  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18 / TDD  Stims / Laranite (Raw)  64/64  58,880       39  91,100     0 min
-2  Area18 / TDD -> Lorville -> Port Tressler -> Area18 / TDD            Stims / Laranite (Raw)  64/64  55,680       40  83,544     0 min
+1  Area18 / TDD -> Lorville -> ArcCorp Mining Area 045 -> Area18 / TDD  Stims / Laranite (Raw)  64/64  58,880       39  91,100     0 min  manual load
+2  Area18 / TDD -> Lorville -> Port Tressler -> Area18 / TDD            Stims / Laranite (Raw)  64/64  55,680       40  83,544     0 min  manual load
 Left out: 1 illegal, 0 of unknown legality (--illegal), 9 on unconfirmed prices (--unconfirmed), 0 with no stock or a full buyer (--any-stock), 3 misreads. Prices are players' reports, not live.
+No auto-load fee and no fuel is counted here (CargoDeck's net counts both).
 Time is an estimate [assumed]: straight lines between the game's positions, quantum at the drive's top speed,
 fixed minutes per stop (python tools/trade.py status prints them). Check stock at the kiosk before you buy.

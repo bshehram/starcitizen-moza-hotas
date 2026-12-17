@@ -48,6 +48,16 @@
    "qty": null,
    "status": "OUT OF STOCK",
    "inv": 0
+  },
+  {
+   "time": 1797388200000,
+   "shop": "Pyro > Checkmate > Checkmate",
+   "item": "Hydrogen",
+   "action": "SELLS",
+   "price": 106,
+   "qty": null,
+   "status": "MEDIUM",
+   "inv": 30
   }
  ]
 }

@@ -127,7 +127,12 @@ class Pinned(unittest.TestCase):
                 self.assertIsInstance(leg['profit'], (int, float))
         self.assertEqual(sorted(doc['left_out']),
                          sorted(['misreads', 'illegal', 'unknown_legality', 'unconfirmed', 'no_stock', 'box_too_big',
-                                 'budget']))
+                                 'budget', 'manual_load', 'not_station']))
+        self.assertEqual((doc['options']['auto_load'], doc['options']['stations_only']), (False, False))   # R-A4
+        for r in doc['rows']:
+            for leg in r['legs']:
+                self.assertEqual(len(leg['auto_load']), 2)
+                self.assertTrue(all(x in (True, False, None) for x in leg['auto_load']))
 
     def test_R_O1_data_line_and_header(self):
         lines = run(['routes', '--ship', 'ox'])[1].splitlines()
@@ -513,6 +518,125 @@ class Pieces(unittest.TestCase):
         self.assertFalse([r for r in out['rows'] if r['legs'][0]['buy']['terminal'] == 'Port Tressler'
                           and r['legs'][0]['commodity'] == 'Laranite (Raw)'])
         self.assertEqual(out['left_out']['box_too_big'], 1)   # Area18 / TDD only: SCTT's Area18 report joined it (R-N1a)
+
+
+ALL = ['routes', '--ship', 'ox', '--systems', 'all', '--top', '1000', '--unconfirmed', '--any-stock', '--illegal']
+STATION_KINDS = {'station', 'landing zone', 'city', 'gateway', 'asteroid base'}
+
+
+def terminals_of(doc):
+    return [(leg[side]['terminal'], leg['auto_load'][i]) for r in doc['rows'] for leg in r['legs']
+            for i, side in enumerate(('buy', 'sell'))]
+
+
+class Filters(Temp):
+    """Plan T938 R-A1 to R-A5 (the user's no-manual-loading runs) and R-X3 in `routes`."""
+
+    def setUp(self):
+        super().setUp()
+        ds = dataset()
+        self.auto = {t['name']: t['auto_load'] for t in ds.terminals.values()}
+        self.kind = {t['name']: ds.places[t['place']]['kind'] for t in ds.terminals.values()}
+
+    def test_R_A1_auto_load_only_auto_load_terminals_counted_in_the_footer(self):
+        base = run_json(ALL + ['--legs', '1'])[1]
+        got = run_json(ALL + ['--legs', '1', '--auto-load'])[1]
+        n = got['left_out']['manual_load']
+        self.assertGreater(n, 0)
+        self.assertTrue(leg_rows(got))
+        self.assertEqual(base['totals']['one_leg'] - got['totals']['one_leg'], n)
+        self.assertEqual(n, sum(1 for r in leg_rows(base) if r['legs'][0]['auto_load'] != [True, True]))
+        self.assertEqual(base['left_out']['manual_load'], 0)
+        for name, flag in terminals_of(got):
+            self.assertIs(self.auto[name], True, name)
+            self.assertIs(flag, True, name)
+        t = int(dt.datetime(2026, 12, 16, 1, 0, tzinfo=dt.timezone.utc).timestamp())
+        self.edit(self.cache / 'uex_prices.json', lambda o: o['data'].append(   # an all-auto-load lap: Everus <-> Port Tressler
+            {'id_commodity': 0, 'id_terminal': 104, 'price_buy': 0, 'price_sell': 380, 'scu_buy': 0,
+             'scu_sell_stock': 10, 'scu_sell': 100, 'status_buy': 0, 'status_sell': 3,
+             'container_sizes': '1,2,4,8,16,32', 'date_modified': t, 'commodity_name': 'Aluminum', 'terminal_name': ''}))
+        circ = run_json(ALL + ['--auto-load'], cache_dir=self.cache)[1]
+        laps = [r for r in circ['rows'] if r['kind'] == 'circuit']
+        self.assertTrue(laps)
+        for name, flag in terminals_of(circ):
+            self.assertIs(self.auto[name], True, name)
+            self.assertIs(flag, True, name)
+        off = run_json(ALL, cache_dir=self.cache)[1]
+        self.assertTrue([r for r in off['rows'] if r['kind'] == 'circuit' and
+                         any(x is not True for leg in r['legs'] for x in leg['auto_load'])])
+        text = run(ALL + ['--auto-load'])[1]
+        self.assertIn(f'{n} need manual loading or have no auto-load record (--auto-load)', text)
+        self.assertIn(' - auto-load at both ends - ', text.splitlines()[1])
+        self.assertFalse([x for x in text.splitlines() if x[:1].isdigit() and ('manual load' in x or 'auto-load ?' in x)])
+        self.assertNotIn('(--auto-load)', run(ALL)[1])
+
+    def test_R_A2_stations_only_no_outpost_counted_in_the_footer(self):
+        base = run_json(ALL + ['--legs', '1'])[1]
+        got = run_json(ALL + ['--legs', '1', '--stations-only'])[1]
+        n = got['left_out']['not_station']
+        self.assertGreater(n, 0)
+        self.assertEqual(base['totals']['one_leg'] - got['totals']['one_leg'], n)
+        self.assertTrue([t for t, _ in terminals_of(base) if self.kind[t] == 'outpost'])
+        for name, _ in terminals_of(got):
+            self.assertIn(self.kind[name], STATION_KINDS, name)
+        text = run(ALL + ['--stations-only'])[1]
+        self.assertIn(f'{n} at outposts (--stations-only)', text)
+        self.assertIn(' - stations only - ', text.splitlines()[1])
+        self.assertNotIn('(--stations-only)', run(ALL)[1])
+        both = run_json(ALL + ['--legs', '1', '--auto-load', '--stations-only'])[1]   # each leg counted once
+        self.assertEqual(base['totals']['one_leg'] - both['totals']['one_leg'],
+                         both['left_out']['manual_load'] + both['left_out']['not_station'])
+        for name, _ in terminals_of(both):
+            self.assertIs(self.auto[name], True, name)
+            self.assertIn(self.kind[name], STATION_KINDS, name)
+
+    def test_R_A2_unknown_kind_is_not_a_station(self):
+        self.assertFalse(routes.is_station({'kind': None}))
+        self.assertFalse(routes.is_station({'kind': 'outpost'}))
+        self.assertFalse(routes.is_station(None))
+        self.assertTrue(all(routes.is_station({'kind': k}) for k in STATION_KINDS))
+
+    def test_R_A3_flags_when_the_filter_is_off(self):
+        doc = run_json(ALL + ['--legs', '1'])[1]
+        seen = set()
+        for r in leg_rows(doc):
+            ends = r['legs'][0]['auto_load']
+            want = 'manual load' if False in ends else ('auto-load ?' if None in ends else None)
+            for f in ('manual load', 'auto-load ?'):
+                self.assertEqual(f in r['flags'], f == want, (r['legs'][0]['buy']['terminal'], ends))
+            seen.add(want)
+        self.assertEqual(seen, {'manual load', 'auto-load ?', None})
+        fo = routes.FLAG_ORDER
+        self.assertEqual(fo[fo.index('box ?') + 1:fo.index('box ?') + 3], ('manual load', 'auto-load ?'))
+
+    def test_R_A4_json_options_and_leg_ends(self):
+        doc = run_json(ALL + ['--auto-load', '--stations-only'])[1]
+        self.assertEqual((doc['options']['auto_load'], doc['options']['stations_only']), (True, True))
+        self.assertEqual((doc['args']['auto_load'], doc['args']['stations_only']), (True, True))
+        doc = run_json(ALL + ['--legs', '1'])[1]
+        r = find_leg(doc, 'ArcCorp Mining Area 045', 'Checkmate', 'Laranite (Raw)')
+        self.assertEqual(r['legs'][0]['auto_load'], [False, True])
+
+    def test_R_A5_footer_says_no_fee_and_no_fuel(self):
+        for argv in (['routes', '--ship', 'ox'], ALL + ['--auto-load']):
+            self.assertIn("\nNo auto-load fee and no fuel is counted here (CargoDeck's net counts both).\n", run(argv)[1])
+
+    def test_R_X3_a_leg_on_one_scan_is_listed_by_default_flagged(self):
+        t = dt.datetime(2026, 12, 16, 2, 30, tzinfo=dt.timezone.utc)
+        self.edit(self.cache / 'cd_reports.json', lambda o: o['data'].append(
+            {'time': int(t.timestamp() * 1000), 'shop': 'Stanton > microTech > Port Tressler > Port Tressler',
+             'item': 'Laranite (Ore)', 'action': 'SELLS', 'price': 2700, 'qty': None, 'status': 'MEDIUM'}))
+        code, doc = run_json(['routes', '--ship', 'ox', '--legs', '1', '--top', '100'], cache_dir=self.cache)
+        r = find_leg(doc, 'Port Tressler', 'Area18 / TDD', 'Laranite (Raw)')
+        self.assertIsNotNone(r)
+        self.assertEqual((r['legs'][0]['buy']['src'], r['legs'][0]['buy']['price']), ('CD', 2700.0))
+        self.assertIn('one scan', r['flags'])
+        self.assertEqual(r['legs'][0]['buy']['flags'], ['one scan'])
+        self.assertFalse([x for x in leg_rows(doc) if x['legs'][0]['sell']['terminal'] == 'Lorville'
+                          and x['legs'][0]['commodity'] == 'Laranite (Raw)'])     # the lone SCTT figure stays out
+        self.assertGreater(doc['left_out']['unconfirmed'], 0)
+        self.assertRegex(run(['routes', '--ship', 'ox', '--legs', '1'], cache_dir=self.cache)[1],
+                         r'Port Tressler -> Area18 / TDD .*one scan')
 
 
 if __name__ == '__main__':

@@ -11,7 +11,10 @@ LEFT_TEXT = (('illegal', '{} illegal'), ('unknown_legality', '{} of unknown lega
              ('unconfirmed', '{} on unconfirmed prices (--unconfirmed)'),
              ('no_stock', '{} with no stock or a full buyer (--any-stock)'),
              ('box_too_big', '{} in boxes larger than the ship takes'),
-             ('budget', '{} the budget cannot buy one SCU of'), ('misreads', '{} misreads'))
+             ('budget', '{} the budget cannot buy one SCU of'),
+             ('manual_load', '{} need manual loading or have no auto-load record (--auto-load)'),
+             ('not_station', '{} at outposts (--stations-only)'), ('misreads', '{} misreads'))
+FEE_NOTE = "No auto-load fee and no fuel is counted here (CargoDeck's net counts both)."   # R-A5
 
 
 def minutes_text(m):
@@ -48,6 +51,10 @@ def from_line(r):
              f"budget {o['budget']:,} aUEC a leg" if o['budget'] is not None else 'no budget cap']
     if o['any_stock']:
         parts.append('any stock')
+    if o.get('auto_load'):
+        parts.append('auto-load at both ends')          # R-A4
+    if o.get('stations_only'):
+        parts.append('stations only')
     parts.append(f"reports up to {r['max_age_days']:g} d")
     return ' - '.join(parts)
 
@@ -99,6 +106,8 @@ def left_line(left, opts):
             continue
         if k in ('box_too_big', 'budget') and not left.get(k):
             continue
+        if (k == 'manual_load' and not opts.get('auto_load')) or (k == 'not_station' and not opts.get('stations_only')):
+            continue                                    # R-A1, R-A2: said only when the filter is on
         parts.append(t.format(f'{left.get(k, 0):,}'))
     return 'Left out: ' + ', '.join(parts) + '. ' + render.LEFT_NOTE
 
@@ -129,6 +138,7 @@ def text(result):
         else:
             lines.append(f'Two-leg circuits: none. No leg {where} has a leg back to its start place.')
     lines.append(left_line(r['left_out'], o))
+    lines.append(FEE_NOTE)
     lines.append("Time is an estimate [assumed]: straight lines between the game's positions, quantum at the "
                  "drive's top speed,")
     lines.append('fixed minutes per stop (python tools/trade.py status prints them). Check stock at the kiosk '

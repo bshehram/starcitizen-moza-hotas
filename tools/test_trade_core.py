@@ -211,7 +211,7 @@ class Names(unittest.TestCase):
 
     def test_R_N1_aliases_merge_one_place(self):
         cm = self.ds.places['pyro/checkmate']        # UEX "Checkmate Station" + SCTT "pyro > checkmate"
-        self.assertEqual(cm['srcs'], ['SCTT', 'UEX'])
+        self.assertEqual(cm['srcs'], ['SCTT', 'CD', 'UEX'])  # and CD's "Pyro > Checkmate" (the leading scan, T938)
         gw = self.ds.places['stanton/pyrogateway']   # UEX "Pyro Gateway (Stanton)" + SCTT "pyro gateway"
         self.assertEqual(gw['srcs'], ['SCTT', 'UEX'])
         self.assertEqual(names.norm('Pyro Gateway (Stanton)'), 'pyrogateway')
@@ -709,6 +709,125 @@ class ShopsAndSystems(unittest.TestCase):
                                                                         'type': 'Space station'}))
             ds = dataset(tc.cache, game_dir=tc.dir / 'game', store=tc.dir / 'game' / 'state.json')
             self.assertIn('?/pyrogateway', ds.places)                # two entries: the game decides, and cannot
+
+
+DYM = ('stanton/porttressler', 'dymantium', 'sell')
+
+
+def lead_case(rows):
+    """The figure for invented Dymantium sell reports at Port Tressler (UEX's average 20,000):
+    `rows` are (src, price, hours old) with src UEX, SCTT or CD."""
+    with TempCache() as tc:
+        tc.edit('uex_commodities.json', lambda o: o['data'].append({
+            'id': 99, 'name': 'Dymantium', 'price_buy': 0, 'price_sell': 20000, 'is_buyable': 1, 'is_sellable': 1,
+            'is_illegal': 0, 'is_volatile_qt': 0, 'is_volatile_time': 0}))
+        tc.edit('uex_prices.json', lambda o: o['data'].extend(
+            uex_row(104, 'Dymantium', 0, p, ts_h(h)) for s, p, h in rows if s == 'UEX'))
+        tc.edit('sctt_listings.json', lambda o: o['data'].extend(
+            listing(PT, 'BUYS', 'dymantium', p, ts_h(h), i) for i, (s, p, h) in enumerate(rows) if s == 'SCTT'))
+        tc.edit('cd_reports.json', lambda o: o['data'].extend(
+            cd_row(PT_CD, 'BUYS', 'Dymantium', p, ts_h(h), i) for i, (s, p, h) in enumerate(rows) if s == 'CD'))
+        ds = dataset(tc.cache)
+        return ds.figures.get(DYM) or ds.old.get(DYM)
+
+
+def beside(f):
+    return [(o['src'], o['price'], o['unconfirmed']) for o in f['others']]
+
+
+class LeadingScan(unittest.TestCase):
+    """Plan T938 R-X1 to R-X4 (the user's answer (a) to Q1, Dec 17): a fresh CargoDeck scan leads,
+    bounded. The six rows of PLAN 4.3's table, UEX's row 21 h old in each but the fourth."""
+
+    def test_R_X1_constants(self):
+        self.assertEqual((model.CD_LEAD_H, model.CD_MOVE), (72, 0.25))
+
+    def test_R_X1_row1_fresh_scan_within_25_percent_leads(self):
+        f = lead_case([('UEX', 20000, 21), ('CD', 23000, 0.1)])
+        self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 23000.0, ['one scan']))
+        self.assertEqual(beside(f), [('UEX', 20000, False)])
+
+    def test_R_X1_row2_scan_past_25_percent_does_not_lead(self):
+        f = lead_case([('UEX', 20000, 21), ('CD', 27500, 0.1)])          # 27 % of the larger
+        self.assertEqual((f['src'], f['price'], f['flags']), ('UEX', 20000, ['sources differ']))
+        self.assertEqual(beside(f), [('CD', 27500.0, True)])
+
+    def test_R_X1_row3_scan_within_10_percent_is_backed_as_before_no_flag(self):
+        f = lead_case([('UEX', 20000, 21), ('CD', 20500, 0.1)])          # R-M5 first, unchanged
+        self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 20500.0, []))
+        self.assertEqual(beside(f), [('UEX', 20000, False)])
+
+    def test_R_X1_row4_scan_older_than_72_hours_does_not_lead(self):
+        f = lead_case([('UEX', 20000, 6 * 24), ('CD', 23000, 80)])
+        self.assertEqual((f['src'], f['price'], f['flags']), ('UEX', 20000, []))
+        self.assertEqual(beside(f), [('CD', 23000.0, True)])
+
+    def test_R_X1_row5_scan_not_the_newest_does_not_lead(self):
+        f = lead_case([('UEX', 20000, 21), ('CD', 23000, 0.1), ('SCTT', 26000, 2 / 60)])
+        self.assertEqual((f['src'], f['price']), ('UEX', 20000))
+        self.assertNotIn('one scan', f['flags'])
+        self.assertEqual(beside(f), [('SCTT', 26000.0, True), ('CD', 23000.0, True)])
+
+    def test_R_X1_row6_scan_alone_stays_unconfirmed(self):
+        f = lead_case([('CD', 23000, 0.1)])
+        self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 23000.0, ['unconfirmed']))
+
+    def test_R_X1_a_exactly_72_hours_leads_a_minute_older_does_not(self):
+        f = lead_case([('UEX', 20000, 100), ('CD', 23000, 72)])
+        self.assertEqual((f['src'], f['flags']), ('CD', ['one scan']))
+        f = lead_case([('UEX', 20000, 100), ('CD', 23000, 72 + 1 / 60)])
+        self.assertEqual((f['src'], f['flags']), ('UEX', []))
+
+    def test_R_X1_c_exactly_25_percent_leads_just_past_does_not(self):
+        f = lead_case([('UEX', 15000, 21), ('CD', 20000, 0.1)])          # 5,000 = 25 % of 20,000
+        self.assertEqual((f['src'], f['flags']), ('CD', ['sources differ', 'one scan']))
+        f = lead_case([('UEX', 15000, 21), ('CD', 20001, 0.1)])
+        self.assertEqual((f['src'], f['flags']), ('UEX', ['sources differ']))
+
+    def test_R_X1_c_measured_against_the_newest_other_source(self):
+        f = lead_case([('UEX', 15000, 21), ('SCTT', 20000, 5), ('CD', 23000, 0.1)])   # 13 % of SCTT, 35 % of UEX
+        self.assertEqual((f['src'], f['flags']), ('CD', ['sources differ', 'one scan']))
+        f = lead_case([('UEX', 15000, 5), ('SCTT', 20000, 21), ('CD', 23000, 0.1)])   # 35 % of the newest, UEX
+        self.assertEqual(f['src'], 'UEX')
+
+    def test_R_X1_two_scans_of_one_key_both_leading_the_newer_is_the_figure(self):
+        f = lead_case([('UEX', 20000, 21), ('CD', 23000, 3), ('CD', 22500, 0.5)])
+        self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 22500.0, ['one scan']))
+        f = lead_case([('UEX', 20000, 21), ('CD', 22500, 3), ('CD', 23000, 0.5)])
+        self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 23000.0, ['one scan']))
+
+    def test_R_X1_a_sctt_report_never_leads(self):
+        f = lead_case([('UEX', 20000, 21), ('SCTT', 23000, 0.1)])
+        self.assertEqual((f['src'], f['flags']), ('UEX', []))
+        self.assertEqual(beside(f), [('SCTT', 23000.0, True)])
+
+    def test_R_X2_one_scan_and_unconfirmed_never_on_one_figure(self):
+        ds = dataset()
+        both = [k for k, f in ds.figures.items() if {'one scan', 'unconfirmed'} <= set(f['flags'])]
+        self.assertEqual(both, [])
+        f = ds.figures[('pyro/checkmate', 'hydrogen', 'buy')]          # the fixture's planted leading scan
+        self.assertEqual((f['src'], f['price'], f['flags']), ('CD', 106.0, ['one scan']))
+        self.assertEqual(beside(f), [('UEX', 95.0, False)])
+
+    def test_R_X3_find_lists_it_flagged_prices_and_json_carry_it(self):
+        text = run(['find', 'hydrogen', '--buy'])[1]
+        self.assertRegex(text, r'\n\d+\s+Checkmate\s+106\s.*\[one scan\]')
+        self.assertNotIn('left out (--unconfirmed)', text)
+        doc = json.loads(run(['find', 'hydrogen', '--buy', '--json'])[1])
+        cm = next(r for r in doc['rows'] if r['terminal'] == 'Checkmate')
+        self.assertEqual(cm['flags'], ['one scan'])
+        self.assertRegex(run(['prices', 'checkmate', '--commodity', 'hydrogen'])[1],
+                         r'buy\s+Hydrogen\s+106 .*UEX 95 5h  \[one scan\]')
+        text = run(['find', 'laranite', '--sell'])[1]                 # the lone SCTT figures stay out
+        self.assertNotIn('Lorville', text)
+        self.assertIn('2 unconfirmed prices left out (--unconfirmed).', text)
+
+    def test_R_X4_status_counts_figures_on_one_scan(self):
+        text = run(['status'])[1]
+        self.assertIn('\nFigures on one scan: 1\n', text)
+        with TempCache() as tc:
+            tc.edit('cd_reports.json', lambda o: o['data'].pop())    # the planted scan out: none left
+            self.assertIn('\nFigures on one scan: 0\n', run(['status', '--cache', str(tc.cache)])[1])
 
 
 if __name__ == '__main__':

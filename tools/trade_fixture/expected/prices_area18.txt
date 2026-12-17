@@ -1,5 +1,5 @@
 Area18 - landing zone, ArcCorp, Stanton
-Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 5, fetched 6:50 PM | times local
 side  shop      commodity         aUEC/SCU  stock  level      age       src   other sources
 buy   -         Agricium             2,450    120  high       4h fresh  SCTT  -  [unconfirmed]
 buy   TDD       Stims                  270  2,000  very high  3h fresh  UEX   -
