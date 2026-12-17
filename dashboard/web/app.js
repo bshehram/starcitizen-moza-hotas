@@ -2175,9 +2175,15 @@
     // side, each dated), its lines on up to two lines; it gives way at 7.4, before "Your stops there"
     const there = cbList(m.stops_there).map((x) => cbStr(x.text)).filter(Boolean);
     const prices = cbList(m.goods_there).map((x) => cbStr(x.text)).filter(Boolean);
-    if (there.length || prices.length) {
-      out.push(B("there", "cg-there", { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: there, prices: prices }, (d) => h("div", "",
-        d.lines.length ? cut(hBlock("Your stops there", pkStr(d.at), h("ul", "hlist", d.lines.map((x) => h("li", "", icon("box"), t("span", "", x, 1))))), 7.3) : null,
+    // plan T943 stage TD4 (R-G10): the pinned run's one line (`run_there.text`), the pin icon before it, last in "Your
+    // stops there"; with no other line the block is drawn for it. A model without the key draws as before.
+    const runThere = cbObj(m.run_there) ? cbStr(m.run_there.text) : null;
+    if (there.length || prices.length || runThere) {
+      const data = { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: there, prices: prices };
+      if (runThere) data.run = runThere;
+      out.push(B("there", "cg-there", data, (d) => h("div", "",
+        d.lines.length || d.run ? cut(hBlock("Your stops there", pkStr(d.at), h("ul", "hlist", d.lines.map((x) => h("li", "", icon("box"), t("span", "", x, 1))),
+          d.run ? h("li", "td-there", icon("pin"), t("span", "", d.run, 1)) : null)), 7.3) : null,
         d.prices.length ? cut(hBlock("What terminals there buy and sell", "each dated",
           h("ul", "hlist", d.prices.map((x) => h("li", "", icon("sell"), t("span", "", x, 2))))), 7.4) : null)));
     }
@@ -3160,6 +3166,234 @@
   }
   // ---- end of Cargo with trade --------------------------------------------------------------------------
 
+  // ---- the trade desk and the pinned run (plan T943 stage TD4) ----------------------------------------
+  /* What Cargo draws of the trade desk's keys (plan T943 R-M1 to R-M5, design A "stacked" by T948, rulings G1 to
+     G10; the page's requirements R-G1 to R-G12): the pinned run (`run`, block key "run") and the desk (`desk`, key
+     "desk"), in that order. With no haul they stand after the head, the lead or hero and the "At a stop" keys line,
+     before the goods cards, buy-here, the trade pane, the trades and the controls; under a haul (`contract` or
+     `manifest`, as vCargo has it: G8; a trade pane alone is no haul) after the contract row (`main`), before the
+     trade blocks. Cargo's empty block is left out while either is drawn (G5). Every text is a key's value, set as
+     text and as a text node of its own; the page's only words are R-G4's captions, and an unknown value is "?". No
+     sentence is ever read: a note's look is `note_tone` (amber with the warning icon exactly when "warn") and
+     `note_kind` (the find icon for "never", else the dot), a row's its `check.tone`, a step's its `state` word;
+     `mismatch`, `best_note` and a run's `changed` are always warning lines; the asked line is in its old look with
+     "old answer" exactly when `asked.stale` is true. With `state` other than "ok" the desk draws its head (the asked
+     line, the button, the `for` line and the note) and nothing else (R-G6). The button posts `POST /api/trade/ask`
+     with {} and is disabled exactly when `can_ask` is false or `busy` is set (then it reads "Asking"); an answer
+     with `started` false shows TD_STARTED in the toast. A pin posts `POST /api/trade/pin` with {"key": <the row's
+     key>}, a pinned row's pin and Unpin {"key": null}; each through change(), once a press. Nothing runs by itself.
+     What gives way is TD_LV (R-G7), no haul / under a haul, and TD_SUB_AT, TD_HOW_AT, TD_FOR_AT in both; each row
+     that gave way is counted on its list's "+N more" with the model's `more`. Never: with no haul the desk's head
+     and its button, and the best route while nothing is pinned; anywhere the run's "now" step and `changed`. A
+     model without `desk` and `run`, or with both null, draws Cargo as before (R-G1). */
+  const TD_LV = Object.freeze({
+    free: Object.freeze({ own2: 7.9, own: 7.8, mk4: 7.6, rows4: 7.4, mk2: 5.3, rows2: 5.25, market: 5.2, best: null, bestPinned: 3.4,
+                          desk: null, done: 3.9, title: null, sum: 2.2, open: 1.8 }),
+    haul: Object.freeze({ own2: 7.9, own: 7.8, mk4: 7.6, rows4: 7.4, mk2: 4.85, rows2: 4.75, market: 4.8, best: 4.3, bestPinned: 4.3,
+                          desk: 4.25, done: 4.2, title: 2.6, sum: 2.55, open: 2.45 }),
+  });
+  const TD_SUB_AT = 2.8, TD_HOW_AT = 2.75, TD_FOR_AT = 2.7;     // the source's sub-line, the best's `net_how`, the `for` line
+  const TD_STARTED = "Asked a moment ago: this answer stands";   // the toast for an answer with `started` false (R-G2)
+  const TD_STEP = new Map([["now", "now"], ["open", "later"], ["done", "check"]]);   // a step's `state` -> its icon (another word: "open")
+  const tdQ = (x) => (typeof x === "string" && x ? x : "?");     // a model's text, or "?" in its place
+  const tdCap = (text, cls) => h("span", "cap" + (cls ? " " + cls : ""), text);
+  function tdCut(node, n) { return node && n !== null && n !== undefined ? cut(node, n) : node; }
+  function tdTitled(node, text) { if (typeof text === "string" && text) node.title = text; return node; }
+  // a note or a warning line in the built .cln look, on two lines at most, the whole in its title
+  function tdLine(text, warn, ic) {
+    return h("p", "cln" + (warn ? " cln--warn" : ""), icon(warn ? "warn" : ic || "dot"), t("span", "cln__t", text, 2));
+  }
+  // the check: the boxed warning tag (the verdict word and `detail`) exactly when `tone` is "warn"; "ok" the check mark
+  function tdCheck(c) {
+    const k = cbObj(c);
+    if (!k) return null;
+    if (k.tone === "warn") return h("span", "tdck tdck--warn", icon("warn"), tdQ(k.verdict), cbStr(k.detail) ? h("span", "tdck__d", k.detail) : null);
+    if (k.verdict === "ok") return h("span", "tdck", icon("check"), "ok");
+    return h("span", "tdck", tdQ(k.verdict));
+  }
+  // one end of a route: the place and system may end in an ellipsis (whole in the title); price, age and source never shrink
+  function tdEnd(word, e) {
+    const x = cbObj(e);
+    if (!x) return h("div", "tde", h("span", "tde__w", word), h("span", "tde__at", "?"), h("span", "tde__keep", h("b", "tde__p num", "?")));
+    return h("div", "tde", h("span", "tde__w", word), tdTitled(h("span", "tde__at", tdQ(x.place)), x.place),
+      h("span", "tde__sys", "· ", tdQ(x.system)), x.here === true ? h("span", "gc__here", "here") : null,
+      h("span", "tde__keep", h("b", "tde__p num", tdQ(x.price)), h("span", "tde__age num", tdQ(x.age)), h("span", "tde__src", tdQ(x.src))));
+  }
+  // a row's pin: "Pinned" on a pinned row, whose press unpins ({"key": null}); a row with no key cannot be pinned
+  function tdPin(r, big) {
+    const on = r.pinned === true;
+    const key = cbStr(r.key);
+    const b = h("button", "pbtn" + (big ? "" : " pbtn--sm pbtn--quiet tdpin"), icon("pin"), on ? "Pinned" : big ? "Pin this run" : "Pin");
+    b.type = "button";
+    b.dataset.td = "pin";
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (!on && !key) b.disabled = true;
+    b.addEventListener("click", (e) => change("/api/trade/pin", { key: on ? null : key }, e.currentTarget, "The pin", null, e));
+    return b;
+  }
+  // a row's meta line: cost (and "over balance" exactly where `over_balance` is true), an hour, minutes, start, jump,
+  // the check's notes (an own row's `flags`)
+  function tdMeta(r, cls) {
+    const ck = cbObj(r.check);
+    const notes = (ck ? (Array.isArray(ck.notes) ? ck.notes : []) : Array.isArray(r.flags) ? r.flags : []).filter((x) => cbStr(x));
+    const over = r.over_balance === true;
+    return h("div", cls,
+      cbStr(r.cost) || over ? h("span", over ? "tdr__over" : "", "cost ", h("span", "num", tdQ(r.cost)), over ? [" ", icon("warn"), " over balance"] : null) : null,
+      cbStr(r.per_hour) ? h("span", "", h("b", "num", r.per_hour), " an hour") : null,
+      h("span", "", tdQ(r.minutes)),
+      h("span", "", "start ", h("b", "num", tdQ(r.start))),
+      r.jump === true ? h("span", "", icon("jump"), " jump") : null,
+      notes.length ? h("span", "tdr__notes", notes.map((x) => h("span", "", x))) : null);
+  }
+  function tdEnds(r, cls) {                  // the two ends, or a circuit's legs, each with its two ends (R-G6)
+    const legs = cbList(r.legs);
+    if (!legs.length) return [tdEnd("Buy", r.buy), cls ? icon("later", cls) : null, tdEnd("Sell", r.sell)];
+    return legs.map((g) => [h("div", "tdr__leg", h("b", "", tdQ(g.commodity)), h("span", "", tdQ(g.load))),
+                            cls ? h("div", "tdr__ends", tdEnd("Buy", g.buy), icon("later", cls), tdEnd("Sell", g.sell)) : [tdEnd("Buy", g.buy), tdEnd("Sell", g.sell)]]);
+  }
+  // a route row (more routes, the reader's own): rank, commodity and load, net, the check and a small pin, the ends,
+  // the meta line; `at` its level (null: it never gives way), counted on its list's "+N more"
+  function tdRow(r, at) {
+    const ck = cbObj(r.check);
+    const legs = cbList(r.legs);
+    const n = h("div", "tdr" + (ck && ck.tone === "warn" ? " tdr--warn" : "") + (r.pinned === true ? " tdr--pinned" : ""),
+      h("span", "tdr__n num", "#", num(r.rank) ? String(r.rank) : "?"),
+      h("div", "tdr__what", tdTitled(h("span", "tdr__c", tdQ(r.commodity)), r.commodity), h("span", "tdr__load", tdQ(r.load))),
+      h("div", "tdr__money", h("b", "tdr__net num", tdQ(r.net)), h("span", "tdr__u", "net")),
+      h("div", "tdr__act", tdCheck(ck), tdPin(r, false)),
+      legs.length ? tdEnds(r, "tdr__arrow") : h("div", "tdr__ends", tdEnds(r, "tdr__arrow")),
+      tdMeta(r, "tdr__meta"));
+    return at === null || at === undefined ? n : countRow(n, at);
+  }
+  // the best route: its caption and check, the commodity large, the net the largest figure with "Pin this run" under it
+  function tdBest(r, note, at, own) {
+    const ck = cbObj(r.check);
+    const over = r.over_balance === true;
+    return tdCut(h("div", "tdb" + (ck && ck.tone === "warn" ? " tdb--warn" : ""),
+      h("div", "tdb__k", tdCap(own ? "Best by the reader" : "Best route"), tdCheck(ck) || h("span", "tdck tdck--none", "no check")),
+      cbStr(note) ? h("div", "tdb__k", tdLine(note, true)) : null,
+      h("div", "tdb__what", tdTitled(h("div", "tdb__c", tdQ(r.commodity)), r.commodity),
+        h("div", "tdb__load", tdQ(r.load), cbStr(r.cost) || over ? [" · cost ", h("span", "num", tdQ(r.cost))] : null,
+          over ? h("span", "tdr__over", " ", icon("warn"), " over balance") : null)),
+      h("div", "tdb__money", h("div", "tdb__net", h("b", "num", tdQ(r.net)), tdCap("net")),
+        cbStr(r.net_how) ? cut(h("div", "tdb__how", r.net_how), TD_HOW_AT) : null, tdPin(r, true)),
+      h("div", "tdb__ends", tdEnds(r, null)),
+      tdMeta(r, "tdb__meta")), at);
+  }
+  // the head: the coin, "Trade desk", when it was asked (or "Asking since"), the button; the `for` line; with an answer
+  // the source line and `mismatch`; the note
+  function tdHead(d, ok) {
+    const f = cbObj(d.for) || {};
+    const busy = d.busy !== null && d.busy !== undefined;
+    const bz = cbObj(d.busy) || {}, asked = cbObj(d.asked);
+    const old = !!asked && asked.stale === true;
+    const when = busy ? h("span", "tdh__asked tdh__asked--busy", icon("clock"), tdQ(bz.text), "since", tdQ(bz.when))
+      : asked ? h("span", "tdh__asked" + (old ? " tdh__asked--old" : ""), icon("clock"), tdQ(asked.text), "·", tdQ(asked.age),
+                  old ? ["·", tdCap("old answer")] : null)
+      : null;
+    const btn = h("button", "pbtn tdh__btn", icon("find"), busy ? "Asking" : tdQ(d.ask_word));
+    btn.type = "button";
+    btn.dataset.td = "ask";
+    btn.disabled = d.can_ask === false || busy;
+    btn.addEventListener("click", (e) => change("/api/trade/ask", {}, e.currentTarget, "The trade desk",
+      (a) => { if (a && a.started === false) toast(TD_STARTED); }, e));
+    const from = cbStr(f.from) ? [h("b", "", f.from), cbStr(f.from_how) ? [" (", f.from_how, ")"] : null] : h("b", "q", "?");
+    const forLine = cut(h("p", "tdh__for clamp2", "For ", h("b", "", tdQ(f.ship)), cbStr(f.ship_how) ? [" (", f.ship_how, ")"] : null,
+      " · ", h("b", "", tdQ(f.hold)), " · from ", from, " · budget ", h("b", "num", tdQ(f.budget)),
+      cbStr(f.budget_read) ? [" (", f.budget_read, ")"] : null, cbStr(f.rule) ? [" · ", f.rule] : null), TD_FOR_AT);
+    const src = ok ? cbObj(d.source) : null;
+    const lines = h("div", "tdh__lines",
+      ok && cbStr(d.mismatch) ? tdLine(d.mismatch, true) : null,
+      cbStr(d.note) ? tdLine(d.note, d.note_tone === "warn", d.note_kind === "never" ? "find" : "dot") : null);
+    return h("div", "tdh", h("div", "tdh__k", icon("coin"), tdCap("Trade desk"), when), btn, forLine,
+      src ? h("p", "tdh__src", h("b", "", tdQ(src.text)), cbStr(src.sub) ? cut(h("span", "", src.sub), TD_SUB_AT) : null) : null, lines);
+  }
+  function tdList(head, sub, rows, more) {   // a list under a hairline: its caption, its sub-line, the rows, "+N more"
+    const list = h("div", "tdl", rows, cgMore("td-more", num(more) ? more : 0, ""));
+    list.dataset.moreScope = "";
+    return h("div", "tdlist", h("div", "tdlist__h", tdCap(head), cbStr(sub) ? tdTitled(h("span", "tdlist__sub", sub), sub) : null), list);
+  }
+  function tdMore(d, lv) {                   // the routes after the best, in the answer's order, the rank shown
+    const rows = cbList(d.rows);
+    if (!rows.length && !(num(d.more) && d.more > 0)) return null;
+    const own = !!cbObj(d.source) && d.source.kind === "own";
+    return tdList(own ? "More by the reader" : "More routes", own ? "the reader's order" : "CargoDeck's order",
+      rows.map((r, i) => tdRow(r, i === 0 ? null : i < 3 ? lv.rows2 : lv.rows4)), d.more);
+  }
+  function tdMarket(d, lv) {                 // one line a row, up or down by `dir`; null: its caption and "?"
+    const m = cbObj(d.market);
+    if (!m) return h("div", "tdlist", h("div", "tdlist__h", tdCap("Market")), h("p", "tdm__q", "?"));
+    const rows = cbList(m.rows);
+    if (!rows.length) return h("div", "tdlist", h("div", "tdlist__h", tdCap("Market"), cbStr(m.sub) ? h("span", "tdlist__sub", m.sub) : null),
+                               h("p", "tdm__empty", tdQ(m.empty)));
+    return tdList("Market", m.sub, rows.map((x, i) => {
+      const dir = x.dir === "up" || x.dir === "down" ? x.dir : null;
+      const flags = (Array.isArray(x.flags) ? x.flags : []).filter((y) => cbStr(y));
+      const n = h("div", "tdm",
+        tdTitled(h("span", "tdm__c", tdQ(x.commodity)), x.commodity), h("span", "tdm__p num", tdQ(x.price)),
+        h("span", "tdm__ch" + (dir ? " tdm__ch--" + dir : ""), dir ? h("span", "tdm__dir") : null, h("span", "num", tdQ(x.change))),
+        h("span", "tdm__at", tdTitled(h("span", "", tdQ(x.place), " · ", tdQ(x.system)), x.place),
+          flags.length ? h("span", "tdr__notes", flags.map((y) => h("span", "", y))) : null),
+        h("span", "tdm__keep", h("span", "num", tdQ(x.age)), h("span", "", tdQ(x.src))));
+      return i < 2 ? n : countRow(n, i < 4 ? lv.mk2 : lv.mk4);
+    }), m.more);
+  }
+  function tdOwn(d, lv) {                    // the reader's own: null nothing; no row `own.empty`
+    const o = cbObj(d.own);
+    if (!o) return null;
+    const rows = cbList(o.rows);
+    if (!rows.length) return h("div", "tdlist", h("div", "tdlist__h", tdCap(tdQ(o.title)), cbStr(o.sub) ? h("span", "tdlist__sub", o.sub) : null),
+                               h("p", "tdm__empty", tdQ(o.empty)));
+    return tdList(tdQ(o.title), o.sub, rows.map((r, i) => tdRow(r, i < 2 ? null : lv.own2)), o.more);
+  }
+  // the pinned run: its head (when, its source, "Finished" exactly when `finished` is true, Unpin), the title, `changed`,
+  // the steps in the stop row's look (the "now" step the largest, never given way), the sum line
+  function tdRun(r, lv) {
+    const steps = h("div", "tdrun__steps");
+    for (const s of cbList(r.steps)) {
+      const st = TD_STEP.has(s.state) ? s.state : "open";
+      const what = s.what === "buy" ? "Buy" : s.what === "sell" ? "Sell" : tdQ(s.what);
+      const n = h("div", "tdst tdst--" + st, icon(TD_STEP.get(st), "tdst__i"), h("span", "tdst__w", st === "now" ? "Now" : what),
+        h("div", "tdst__what", tdTitled(h("span", "tdst__do", tdQ(s.text)), s.text),
+          h("span", "tdst__at", tdTitled(h("span", "", tdQ(s.place), " · ", tdQ(s.system)), s.place), s.here === true ? h("span", "gc__here", "here") : null,
+            cbStr(s.done) ? h("span", "tdst__done", "· ", s.done) : null)),
+        h("span", "tdst__p", h("b", "num", tdQ(s.price)), h("span", "num", tdQ(s.age)), h("span", "", tdQ(s.src))));
+      steps.appendChild(st === "now" ? n : tdCut(n, st === "done" ? lv.done : lv.open));
+    }
+    const un = h("button", "pbtn pbtn--sm pbtn--quiet", icon("x"), "Unpin");
+    un.type = "button";
+    un.dataset.td = "unpin";
+    un.addEventListener("click", (e) => change("/api/trade/pin", { key: null }, e.currentTarget, "The pin", null, e));
+    const over = r.over_balance === true;
+    return h("div", "",
+      h("div", "tdrun__k", tdCap([icon("pin"), "Pinned run"]), h("span", "tdrun__when", tdQ(r.pinned), " · ", tdQ(r.source)),
+        r.finished === true ? tdCap([icon("check"), "Finished"], "tdrun__fin") : null, un),
+      tdCut(tdTitled(h("div", "tdrun__title clamp2", tdQ(r.title)), r.title), lv.title),
+      cbStr(r.changed) ? tdLine(r.changed, true) : null,
+      steps,
+      tdCut(h("div", "tdrun__sum",
+        h("span", over ? "tdr__over" : "", "cost ", h("b", "num", tdQ(r.cost)), over ? [" ", icon("warn"), " over balance"] : null),
+        h("span", "", "net ", h("b", "num", tdQ(r.net)), cbStr(r.net_how) ? [" ", h("span", "tdb__how", "(", r.net_how, ")")] : null),
+        tdCheck(r.check)), lv.sum));
+  }
+  function tdBlocks(m, haul) {               // the pinned run, then the desk; none without the keys (R-G1, R-G3)
+    const out = [];
+    const run = cbObj(m.run), desk = cbObj(m.desk);
+    if (run) out.push(B("run", "frame td-run", { run: run, haul: haul }, (x) => tdRun(x.run, x.haul ? TD_LV.haul : TD_LV.free)));
+    if (desk) out.push(B("desk", "frame td", { desk: desk, haul: haul, pinned: !!run }, (x) => {
+      const d = x.desk, lv = x.haul ? TD_LV.haul : TD_LV.free;
+      const ok = d.state === "ok";
+      const best = ok ? cbObj(d.best) : null;
+      const own = !!cbObj(d.source) && d.source.kind === "own";
+      return tdCut(h("div", "", tdHead(d, ok),
+        best ? tdBest(best, d.best_note, x.pinned ? lv.bestPinned : lv.best, own) : null,
+        best ? tdMore(d, lv) : null,
+        ok ? tdCut(tdMarket(d, lv), lv.market) : null,
+        ok ? tdCut(tdOwn(d, lv), lv.own) : null), lv.desk);
+    }));
+    return out;
+  }
+
   function vCargo(m, b) {
     const man = cbObj(m.manifest);
     // stage CG2 part B2: the quiet way to the goods table in the head, only with nothing on the view to start from (no
@@ -3216,7 +3450,10 @@
     // no haul, after the contract row under one (D4); the trades after them
     const haul = !!(m.contract || man);
     const tblocks = cgTradeBlocks(m, b, haul);
-    if (!haul) out.push(...tblocks);
+    // plan T943 stage TD4 (R-G3): the pinned run and the desk before the trade blocks with no haul, after the contract
+    // row under one
+    const tdb = tdBlocks(m, haul);
+    if (!haul) out.push(...tdb, ...tblocks);
     if (m.contract || m.trade || m.earned || man) {
       const data = { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: step, best: bestInLead ? [] : best };
       if (man) Object.assign(data, { stops: [], man: man, brief: cbObj(m.brief), pickup: cbObj(m.pickup) });
@@ -3245,10 +3482,10 @@
         return d.man ? row : cut(row, 2);       // with a manifest the row has no level: it holds the current objective
       }));
     }
-    if (haul) out.push(...tblocks);
+    if (haul) out.push(...tdb, ...tblocks);
     const trades = cgTradesOf(m.trades);
     if (trades) out.push(B("trades", "act__ref frame cg-trades", { tr: trades, haul: haul }, (d) => cgTrades(d.tr, d.haul)));
-    if (!m.this_stop && !step && !m.contract && !m.trade && !m.grid && !tblocks.length) {
+    if (!m.this_stop && !step && !m.contract && !m.trade && !m.grid && !tblocks.length && !tdb.length) {   // TD4: not beside the desk (G5)
       // its second line the user's words (Dec 9, stage CG2 part A2): no screen says "aboard" or "loaded"
       out.push(emptyBlock("No haul or trade under way", "Stops come from contracts and trades from the log; the log cannot see the cargo grid."));
     }
@@ -8353,7 +8590,7 @@
   // rule for each N, and the static tests hold the two together. fitSettings picks the step.
   const SET_STEPS = "17 16 15 14 13 12";
   const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", controls: "page.controls", terminal: "terminal.enabled",
-                       frames: "frames.enabled", stats: "stats.enabled" };   // radio name -> key (frames: T619 stage F3; stats: T658 stage S3)
+                       frames: "frames.enabled", stats: "stats.enabled", tradedesk: "trade.enabled" };   // radio name -> key (frames: T619 stage F3; stats: T658 stage S3; tradedesk: plan T943 stage TD4)
   // The Claude terminal's help line (stage S4, "What the user sees"): the user's to change. Both "on"
   // wordings say that Off ends Claude's conversation at once, and where it is kept: there is no other
   // warning (no confirmation, the user's answer).
@@ -8379,6 +8616,10 @@
     what: "Live frame rate, load, temperature and power beside the Events feed. Samples once a second while a dashboard window is open.",
     replay: "No system stats in a replay.",
   };
+  // The trade desk's help line (plan T943 R-G9: the sentence the user kept, Dec 17), the same in a replay, where the
+  // switch is disabled as System stats' is.
+  const SET_TD_HELP = "On: Cargo has a trade desk. Only a press of its button goes online, to UEX, sc-trade.tools and SC CargoDeck; " +
+    "it sends your ship, its hold and your balance as the budget, nothing else about you.";
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
   // typed, and the service decides (theme.parse_base).
@@ -8396,6 +8637,7 @@
     termErr: $("set-term-err"), termHelp: $("set-term-help"),
     frErr: $("set-fr-err"), frHelp: $("set-fr-help"),
     stErr: $("set-st-err"), stHelp: $("set-st-help"),
+    tdErr: $("set-td-err"), tdHelp: $("set-td-help"), tdPart: $("set-td-h").closest(".set__part"),   // plan T943 stage TD4
     box: $("settings").querySelector(".set__box"),
     lim: $("set-lim"), limReset: $("set-lim-reset"), limHelp: $("set-lim-help"), limErr: $("set-lim-err"),
   };
@@ -8411,7 +8653,8 @@
   let setGoing = null;                // {key, value}: the choice on its way, from the click until its control is free
   const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout",
                       "page.controls": "Rig controls", "terminal.enabled": "Claude terminal",
-                      "frames.enabled": "Frame rate capture", "stats.enabled": "System stats", "stats.limits": "Stats colors" };   // in the toast
+                      "frames.enabled": "Frame rate capture", "stats.enabled": "System stats", "stats.limits": "Stats colors",
+                      "trade.enabled": "Trade desk" };   // in the toast
 
   /* The six settings (frames.enabled since T619 stage F3) and what the service made of the base, from a message; its mode (a replay has
      no terminal). The terminal's switch is `service.terminal`, a boolean (stage S4): a message without
@@ -8419,7 +8662,7 @@
      message without it reads as Hide, the service's default since Dec 12 (ST-11; plan DX §5.8; the
      page's own copy is ctlWord, set in applyPage). */
   function settingsOf(svc) {
-    const th = svc && svc.theme, pg = svc && svc.page, fr = svc && svc.frames, ss = svc && svc.stats;
+    const th = svc && svc.theme, pg = svc && svc.page, fr = svc && svc.frames, ss = svc && svc.stats, td = svc && svc.trade;
     if (!th || typeof th !== "object" || !pg || typeof pg !== "object") return null;
     if (typeof th.base !== "string" || !SET_BASE.test(th.base)) return null;
     if (!["dark", "light", "system"].includes(th.appearance) || !ORIENTS.has(pg.orientation)) return null;
@@ -8432,7 +8675,9 @@
              frames: fr && typeof fr.on === "boolean" ? (fr.on ? "on" : "off") : null,
              framesText: fr && typeof fr.text === "string" ? fr.text : null,
              // T658 stage S3: `service.stats.on`; a message without it leaves the row disabled
-             stats: ss && typeof ss === "object" && typeof ss.on === "boolean" ? (ss.on ? "on" : "off") : null };
+             stats: ss && typeof ss === "object" && typeof ss.on === "boolean" ? (ss.on ? "on" : "off") : null,
+             // plan T943 stage TD4 (R-G9): `service.trade.enabled`; a message without it draws no Trade desk part
+             trade: td && typeof td === "object" && typeof td.enabled === "boolean" ? (td.enabled ? "on" : "off") : null };
   }
   function typedColor(text) {         // [r, g, b] the field's text reads as, or null
     let m = SET_TRIPLE.exec(text) || SET_RGB.exec(text);
@@ -8453,12 +8698,14 @@
   }
   function lineOf(key) {
     return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : key === "terminal.enabled" ? sp.termErr
-      : key === "page.controls" ? sp.ctlErr : key === "frames.enabled" ? sp.frErr : key === "stats.enabled" ? sp.stErr : sp.layErr;
+      : key === "page.controls" ? sp.ctlErr : key === "frames.enabled" ? sp.frErr : key === "stats.enabled" ? sp.stErr
+      : key === "trade.enabled" ? sp.tdErr : sp.layErr;
   }
   function settingNow(key) {
     return !setNow ? null : key === "theme.base" ? setNow.base : key === "theme.appearance" ? setNow.appearance
       : key === "terminal.enabled" ? setNow.terminal : key === "page.controls" ? setNow.controls
-      : key === "frames.enabled" ? setNow.frames : key === "stats.enabled" ? setNow.stats : setNow.orientation;
+      : key === "frames.enabled" ? setNow.frames : key === "stats.enabled" ? setNow.stats
+      : key === "trade.enabled" ? setNow.trade : setNow.orientation;
   }
   function radios(name) {
     return Array.from(sp.dlg.querySelectorAll('input[type="radio"][name="' + name + '"]'));
@@ -8495,8 +8742,9 @@
     const waiting = setWait ? setWait.key : setGoing ? setGoing.key : null;
     for (const name of Object.keys(SET_GROUPS)) {
       const key = SET_GROUPS[name];
-      const replay = (key === "terminal.enabled" || key === "frames.enabled" || key === "stats.enabled") && !!setNow && !setNow.live;
-      const none = !!setNow && ((key === "frames.enabled" && setNow.frames === null) || (key === "stats.enabled" && setNow.stats === null));   // an older service: no switch to show
+      const replay = (key === "terminal.enabled" || key === "frames.enabled" || key === "stats.enabled" || key === "trade.enabled") && !!setNow && !setNow.live;
+      const none = !!setNow && ((key === "frames.enabled" && setNow.frames === null) || (key === "stats.enabled" && setNow.stats === null)
+                                || (key === "trade.enabled" && setNow.trade === null));   // an older service: no switch to show
       for (const r of radios(name)) {
         if (waiting !== key && setNow) r.checked = r.value === settingNow(key);
         r.disabled = lost || waiting === key || replay || none;
@@ -8546,6 +8794,7 @@
     writeSetTerm();
     writeSetFrames();
     writeSetStats();
+    writeSetTrade();
     fitSettings();
   }
   /* The frame capture's help line (T619 stage F3): what it does, and while it is on, the state the
@@ -8560,6 +8809,12 @@
   function writeSetStats() {
     if (!setNow) return;
     setText(sp.stHelp, setNow.live ? SET_ST_HELP.what : SET_ST_HELP.replay);
+  }
+  /* The trade desk's part (plan T943 stage TD4, R-G9): drawn only while the message carries `service.trade`; its help
+     line the user's sentence. */
+  function writeSetTrade() {
+    show(sp.tdPart, !!setNow && setNow.trade !== null);
+    setText(sp.tdHelp, SET_TD_HELP);
   }
 
   /* The stats panel's amber and red numbers, "Stats colors" (T658 stage S6: plan section 9, R29 and R30; the
@@ -8822,7 +9077,7 @@
     setOpener = e && e.currentTarget ? e.currentTarget : sp.gear;
     setTyped = false;
     sp.field.removeAttribute("aria-invalid");
-    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr, sp.stErr, fw.err]) if (!setSaved || el !== setSaved.line) say(el, null);
+    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.ctlErr, sp.termErr, sp.frErr, sp.stErr, sp.tdErr, fw.err]) if (!setSaved || el !== setSaved.line) say(el, null);
     for (const [key, ed] of limEls) {              // the limits' rows start from the numbers in force
       if (!limWait || limWait.key !== key) ed.typed = false;
       ed.invalid = [];

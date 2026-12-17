@@ -1005,7 +1005,8 @@ def frame_problems(css):
                 out += ["fit block %s: %s" % (cond, s) for s in sels if not s.startswith(':root[data-orient="%s"]' % want)]
         else:
             name = re.match(r"([a-z][\w-]*)\s*\(", cond)
-            if not name or name.group(1) not in ("page", "view", "actlist", "rd-key"):   # rd-key: the band's key (T135)
+            # rd-key: the band's key (T135); tdl: a list of the trade desk, its ends by the list's own width (plan T943 TD4, G6)
+            if not name or name.group(1) not in ("page", "view", "actlist", "rd-key", "tdl"):
                 out.append("@container %s" % cond)
             elif name.group(1) == "page":
                 for sels, _ in rules(body):
@@ -1808,7 +1809,8 @@ class TerminalSwitch(unittest.TestCase):
         self.assertEqual(heads, [("set-ffb-h", "Force feedback"), ("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
                                  ("set-ctl-h", "Rig controls"), ("set-term-h", "Claude terminal"),
                                  ("set-fr-h", "Frame rate capture"), ("set-st-h", "System stats"),
-                                 ("set-lim-h", "Stats colors")])
+                                 ("set-td-h", "Trade desk"), ("set-lim-h", "Stats colors")])
+        # Trade desk: plan T943 stage TD4, right after System stats (hidden while service.trade is absent)
         # Rig controls: plan DX, stage DX-P1; System stats: T658 stage S3, after Frame rate capture
         part = dlg[dlg.index('aria-labelledby="set-term-h"'):dlg.index('<footer class="set__foot">')]
         self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-term-h">', part)

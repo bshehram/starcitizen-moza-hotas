@@ -289,6 +289,17 @@
       <p class="set__msg" id="set-st-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-st-err-t"></span></p>
       <p class="set__help" id="set-st-help"></p>
     </section>
+    <!-- plan T943 stage TD4 (R-G9): the trade desk on or off, applied on the click as System stats is; drawn only while
+         the message carries service.trade, disabled in a replay. -->
+    <section class="set__part" aria-labelledby="set-td-h" hidden>
+      <h3 class="cap" id="set-td-h">Trade desk</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-td-h">
+        <label class="seg__b"><input type="radio" name="tradedesk" value="off"><span>Off</span></label>
+        <label class="seg__b"><input type="radio" name="tradedesk" value="on"><span>On</span></label>
+      </div>
+      <p class="set__msg" id="set-td-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-td-err-t"></span></p>
+      <p class="set__help" id="set-td-help"></p>
+    </section>
     <!-- T658 stage S6: the stats panel's amber and red numbers (plan section 9; design STATS.md, "Settings pop-up").
          The page builds one row per entry of service.stats.limits, in the message's order, after the heads; a row is
          sent on Enter or when the focus leaves it, and changes when a message carries it. The reset sends "recommended". -->

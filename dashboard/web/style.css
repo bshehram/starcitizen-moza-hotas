@@ -3526,3 +3526,186 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 /* ---- Selling: whose row a goods row is ------------------------------------------------------------------- */
 .sr__why { justify-self: start; color: var(--c-text-3); }
 .sr__why--bought { color: var(--c-accent); }
+
+/* ================================================================== the trade desk (plan T943 stage TD4)
+   Design A, stacked (T948's desk.css, its arrangement B left out): the desk (`.td`), the pinned run (`.td-run`),
+   Travel's one line (`.td-there`). Built tokens only: no color and no type size of their own, so the light look
+   and the red base follow (R-G12); no text under --t-s (18 px). */
+/* ---- the desk's head: what it was asked for, when, the button ------------------------------------------- */
+.td { display: grid; gap: var(--s-3); padding: var(--s-4) var(--s-5) var(--s-4); --fill: var(--c-pane); min-width: 0; }
+.tdh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-4); align-items: start; }
+.tdh__k { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; flex-wrap: wrap; }
+.tdh__k > .cap { color: var(--c-accent); }
+.tdh__asked { display: inline-flex; align-items: baseline; gap: var(--s-2); color: var(--c-text-2); font-size: var(--t-m);
+              font-stretch: var(--w-semi); white-space: nowrap; }
+.tdh__asked .i { align-self: center; color: var(--c-text-3); font-size: 20px; }
+.tdh__asked--old { color: var(--c-warn); font-weight: 500; }
+.tdh__asked--old .i { color: var(--c-warn); stroke-width: 2.2; }
+.tdh__asked--busy { color: var(--c-text); }
+.tdh__btn { align-self: start; min-width: 11em; justify-content: center; }
+.tdh__for { grid-column: 1 / -1; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; }
+.tdh__for b { color: var(--c-text); font-weight: 500; }
+.tdh__for .q { color: var(--c-text); font-weight: 600; }
+.tdh__src { grid-column: 1 / -1; display: flex; gap: var(--s-2) var(--s-3); flex-wrap: wrap; align-items: baseline;
+            color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.tdh__src b { color: var(--c-text); font-weight: 500; }
+.tdh__lines { grid-column: 1 / -1; display: grid; gap: 2px; }
+.tdh__lines:empty { display: none; }
+.tdh__lines > .cln { margin: 0; }
+.td .cln { font-size: var(--t-m); }
+
+/* ---- the check: a shape and a word, never a color alone (PG-1) ------------------------------------------ */
+.tdck { display: inline-flex; align-items: baseline; gap: var(--s-1); white-space: nowrap; font: 600 var(--t-s)/1.1 var(--f-ui);
+        font-stretch: var(--w-cond); letter-spacing: .1em; text-transform: uppercase; color: var(--c-ok); }
+.tdck .i { align-self: center; font-size: 20px; stroke-width: 2.2; }
+.tdck--warn { color: var(--c-warn); border: 1px solid var(--c-warn); padding: 3px 6px 2px; }
+.tdck--none { color: var(--c-text-3); }
+.tdck__d { color: var(--c-text-2); font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: var(--w-semi); }
+
+/* ---- a price at one end: the figure, its age and source never shrink; the place and system do ------------ */
+.tde { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; white-space: nowrap; font-stretch: var(--w-semi); }
+.tde__w { flex: none; width: 3.1em; font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em;
+          text-transform: uppercase; color: var(--c-text-3); }
+.tde__at { flex: 0 1 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; color: var(--c-text); }
+.tde__sys { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--c-text-3); font-size: var(--t-s); }
+.tde__keep { flex: none; display: inline-flex; align-items: baseline; gap: var(--s-2); margin-left: auto; padding-left: var(--s-2); }
+.tde__p { color: var(--c-text); font-weight: 500; }
+.tde__age, .tde__src { color: var(--c-text-3); font-size: var(--t-s); }
+.tde__age { min-width: 2.2em; text-align: right; }
+.tde__src { min-width: 2.6em; }
+.tde .gc__here { flex: none; }
+
+/* ---- a route row (more routes, the reader's own): rank, what, money, check and pin; the ends under it ----- */
+.tdr { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto auto; column-gap: var(--s-4); row-gap: 2px;
+       align-items: baseline; padding: var(--s-2) 0; border-top: var(--hair); font-size: var(--t-m); min-width: 0; }
+.tdr:first-child { border-top: 0; }
+.tdr__n { color: var(--c-text-3); font-size: var(--t-s); text-align: right; }
+.tdr__what { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.tdr__c { font: 500 var(--t-l)/1.1 var(--f-ui); font-stretch: var(--w-semi); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tdr__load { flex: none; color: var(--c-text-3); font-size: var(--t-s); white-space: nowrap; }
+.tdr__money { display: flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; justify-self: end; }
+.tdr__net { font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); }
+.tdr__u, .tdr__h { color: var(--c-text-3); font-size: var(--t-s); }
+.tdr__act { display: flex; align-items: center; gap: var(--s-3); justify-self: end; }
+.tdr__ends { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--s-3); min-width: 0; }
+.tdr__arrow { color: var(--c-text-3); align-self: center; font-size: 20px; }
+.tdr__meta { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-4); color: var(--c-text-2);
+             font-size: var(--t-s); font-stretch: var(--w-semi); }
+.tdr__meta .i { align-self: center; font-size: 18px; color: var(--c-text-3); }
+.tdr__notes { display: inline-flex; flex-wrap: wrap; gap: 0 var(--s-3); color: var(--c-warn); }
+.tdr__notes > span::before { content: "! "; font-weight: 600; }
+.tdr__over { color: var(--c-warn); font-weight: 500; }
+.tdr__over .i { color: var(--c-warn); }
+.tdr__leg { grid-column: 2 / -1; display: flex; gap: var(--s-3); align-items: baseline; color: var(--c-text-2); font-size: var(--t-s); }
+.tdr__leg b { color: var(--c-text); font-weight: 500; font-size: var(--t-m); }
+.tdr--warn { box-shadow: inset 3px 0 0 var(--c-warn); }
+.tdr--warn > .tdr__n { padding-left: var(--s-2); }
+.tdr--pinned .tdr__n { color: var(--c-accent); }
+.tdpin { min-height: 40px; padding: 0 10px; }
+.tdpin[aria-pressed="true"] { color: var(--c-accent); border-color: var(--c-accent); }
+/* a list under 1,300 px wide (ruling G6, the list's own width): the ends one under the other */
+.tdl { container: tdl / inline-size; display: grid; min-width: 0; }
+@container tdl (width < 1300px) {
+  .tdr__ends { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .tdr__arrow { display: none; }
+}
+@container tdl (width < 660px) {
+  .tdr { grid-template-columns: 1.6em minmax(0, 1fr) auto; }
+  .tdr__money { grid-column: 2 / 3; grid-row: 2; justify-self: start; }
+  .tdr__act { grid-column: 3; grid-row: 1 / 3; align-self: start; flex-direction: column; align-items: end; gap: var(--s-2); }
+}
+
+/* ---- the best route: the one large row ------------------------------------------------------------------ */
+.tdb { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-5); padding: var(--s-3) 0 var(--s-2);
+       border-top: var(--hair-2); min-width: 0; }
+.tdb__k { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s-3); }
+.tdb__k .tdck { margin-left: auto; }
+.tdb__what { display: grid; gap: var(--s-1); min-width: 0; align-content: start; }
+.tdb__c { font: 500 var(--t-2xl)/1.02 var(--f-ui); font-stretch: var(--w-semi); overflow-wrap: anywhere; }
+.tdb__load { color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.tdb__money { display: grid; justify-items: end; align-content: start; gap: var(--s-1); text-align: right; }
+.tdb__money .pbtn { margin-top: var(--s-1); justify-self: end; }
+.tdb__net { display: flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; }
+.tdb__net b { font: 300 var(--t-3xl)/.95 var(--f-ui); font-stretch: var(--w-semi); }
+.tdb__how { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); max-width: 22em; }
+.tdb__ends { grid-column: 1 / -1; display: grid; gap: var(--s-1); font-size: var(--t-l); min-width: 0; }
+.tdb__ends .tde__w { font-size: var(--t-cap); }
+.tdb__ends .tde__age, .tdb__ends .tde__src, .tdb__ends .tde__sys { font-size: var(--t-m); }
+.tdb__meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-5);
+             font-size: var(--t-m); color: var(--c-text-2); font-stretch: var(--w-semi); }
+.tdb__meta b { color: var(--c-text); font-weight: 500; }
+.tdb__meta .i { align-self: center; font-size: 20px; color: var(--c-text-3); }
+.tdb__ends .tdr__leg { grid-column: auto; }
+.tdb--warn { box-shadow: inset 3px 0 0 var(--c-warn); padding-left: var(--s-4); }
+
+/* ---- a list's head inside the desk (More routes, Market, From here) ------------------------------------- */
+.tdlist { display: grid; gap: var(--s-1); min-width: 0; }
+.tdlist__h { display: flex; align-items: baseline; gap: var(--s-3); padding-top: var(--s-2); border-top: var(--hair-2); min-width: 0; }
+.tdlist__sub { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); min-width: 0; overflow: hidden;
+               text-overflow: ellipsis; white-space: nowrap; }
+.td-more { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); padding-top: 2px; }
+
+/* ---- the market: commodity, price, change with its direction, place, age, source ----------------------- */
+.tdm { display: grid; grid-template-columns: minmax(0, 1.1fr) auto 6.2em minmax(0, 1.6fr) auto; column-gap: var(--s-4);
+       align-items: baseline; padding: 3px 0; border-top: var(--hair); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.tdm:first-child { border-top: 0; }
+.tdm__c { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tdm__p { text-align: right; white-space: nowrap; font-weight: 500; }
+.tdm__ch { display: inline-flex; align-items: baseline; gap: var(--s-2); justify-content: flex-end; white-space: nowrap; }
+.tdm__ch--up { color: var(--c-accent); }
+.tdm__ch--down { color: var(--c-text-3); }
+.tdm__dir { align-self: center; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; }
+.tdm__ch--up .tdm__dir { border-bottom: 9px solid currentColor; }
+.tdm__ch--down .tdm__dir { border-top: 9px solid currentColor; }
+.tdm__at { display: flex; gap: var(--s-2); align-items: baseline; min-width: 0; white-space: nowrap; color: var(--c-text-2); }
+.tdm__at > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tdm__keep { flex: none; display: inline-flex; gap: var(--s-2); color: var(--c-text-3); font-size: var(--t-s); text-align: right; white-space: nowrap; }
+.tdm__flags { grid-column: 1 / -1; color: var(--c-warn); font-size: var(--t-s); }
+.tdm__empty { color: var(--c-text-2); font-size: var(--t-m); }
+.tdm__q { font: 300 var(--t-2xl)/1 var(--f-ui); color: var(--c-text-2); }
+@container tdl (width < 760px) {
+  .tdm { grid-template-columns: minmax(0, 1fr) auto 5.6em; }
+  .tdm__at { grid-column: 1 / -1; font-size: var(--t-s); }
+}
+
+/* ---- the pinned run: leads Cargo once pinned; its steps in the built stop row's look ------------------- */
+.td-run { display: grid; gap: var(--s-3); padding: var(--s-4) var(--s-5); --fill: var(--c-pane); min-width: 0; box-shadow: inset 4px 0 0 var(--c-accent); }
+.tdrun__k { display: flex; align-items: center; gap: var(--s-3); min-width: 0; flex-wrap: wrap; }
+.tdrun__k > .cap { color: var(--c-accent); display: inline-flex; gap: var(--s-2); align-items: center; }
+.tdrun__k > .cap .i { font-size: 22px; }
+.tdrun__when { color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.tdrun__k .pbtn { margin-left: auto; }
+.tdrun__title { font: 500 var(--t-2xl)/1.05 var(--f-ui); font-stretch: var(--w-semi); }
+.tdrun__k > .tdrun__fin { color: var(--c-ok); }
+.tdrun__steps { display: grid; min-width: 0; }
+.tdst { display: grid; grid-template-columns: 40px 4.2em minmax(0, 1fr) auto; column-gap: var(--s-3); align-items: center;
+        padding: 6px 0; min-width: 0; font-size: var(--t-m); }
+.tdst + .tdst { border-top: var(--hair); }
+.tdst__i { justify-self: center; font-size: 24px; color: var(--c-text-3); }
+.tdst__w { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .12em; text-transform: uppercase; color: var(--c-text-3); }
+.tdst__what { display: grid; min-width: 0; }
+.tdst__do { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tdst__at { display: flex; gap: var(--s-2); align-items: baseline; min-width: 0; white-space: nowrap; color: var(--c-text-2); font-size: var(--t-s); }
+.tdst__at > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tdst__done { color: var(--c-text-3); font-size: var(--t-s); }
+.tdst__p { display: inline-flex; gap: var(--s-2); align-items: baseline; white-space: nowrap; justify-self: end; }
+.tdst__p b { font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); }
+.tdst__p span { color: var(--c-text-3); font-size: var(--t-s); }
+.tdst--now { box-shadow: inset 3px 0 0 var(--c-accent); }
+.tdst--now .tdst__i, .tdst--now .tdst__w { color: var(--c-accent); }
+.tdst--now .tdst__do { font-size: var(--t-xl); }
+.tdst--now .tdst__at { font-size: var(--t-m); color: var(--c-text); }
+.tdst--now .tdst__p b { font-size: var(--t-xl); color: var(--c-accent); }
+.tdst--done { color: var(--c-text-3); }
+.tdst--done .tdst__i { color: var(--c-ok); }
+.tdst--done .tdst__do, .tdst--done .tdst__p b { color: var(--c-text-3); font-weight: 400; }
+.tdrun__sum { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); align-items: baseline; font-size: var(--t-m); color: var(--c-text-2); font-stretch: var(--w-semi); }
+.tdrun__sum b { color: var(--c-text); font-weight: 500; }
+.tdrun__sum .tdck { margin-left: auto; }
+
+/* ---- Travel's one line, the settings row ---------------------------------------------------------------- */
+.hlist .td-there .i { color: var(--c-accent); }
+.hlist .td-there { color: var(--c-text); font-weight: 500; }
+
+/* the reader's own and the market inside the one desk frame: each a section under a hairline */
+.td > .tdlist + .tdlist, .td > .tdb + .tdlist { margin-top: var(--s-1); }

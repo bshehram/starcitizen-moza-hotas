@@ -6793,6 +6793,39 @@ its rules stay in it.
 - Tests: `python -m unittest test_tradedesk test_tradedesk_service` from `dashboard/tests` (46 tests, about
   11 s); none starts the real reader.
 
+**The page (stage TD4, design A "stacked" by T948, the plan's section 5).** `app.js`'s block "the trade desk and
+the pinned run" (`tdBlocks` and its `td*` helpers, before `vCargo`) draws Cargo's `run` (block key "run", `.td-run`)
+and `desk` (key "desk", `.td`), in that order: with no haul after the head, the lead or hero and the keys line,
+before the goods cards, buy-here, the trade pane, the trades and the controls; under a haul (`contract` or
+`manifest`, as `vCargo` has it: ruling G8) after the contract row (`main`), before the trade blocks. Cargo's empty
+block is left out while either is drawn (G5). The desk: the head (coin, "Trade desk", `asked` with "old answer"
+exactly when `asked.stale`, or `busy.text` "since" `busy.when`; the button, `data-td="ask"`, `ask_word` or
+"Asking", disabled exactly when `can_ask` is false or `busy` is set), the `for` line (`for.budget` and
+`for.budget_read` in brackets: G1), the source line, `mismatch` and the note (amber with the warning icon exactly
+when `note_tone` is "warn", the find icon for `note_kind` "never", else the dot: G2; no sentence is read), then
+"Best route" (or "Best by the reader" with `source.kind` "own"; `best_note` a warning line; the net the largest
+figure, "Pin this run"), "More routes" with the rank (CargoDeck's order), "Market" (null: "?"; no row:
+`market.empty`) and the reader's own (null: nothing; no row: `own.empty`). With `state` other than "ok" only the
+head is drawn (R-G6). A row is in the warning look exactly when `check.tone` is "warn"; "here" and "over balance"
+exactly where `here` and `over_balance` are true; a circuit draws each leg with its two ends; a route's ends stand
+one per line in a list under 1,300 px wide (`@container tdl`, G6; `test_page_static` knows the name). The run: its
+head ("Pinned run", `pinned` · `source`, "Finished" exactly when `finished`, Unpin `data-td="unpin"`), the title,
+`changed` (a warning line), the steps by their `state` word ("now" the largest), the sum line. Every text is a
+key's value set as a text node of its own (`tdQ`: "?" for an unknown), the captions of R-G4 aside. Presses go
+through `change()` once each: the button `POST /api/trade/ask` with `{}` (an answer with `started` false toasts
+`TD_STARTED`), a pin (`data-td="pin"`) `POST /api/trade/pin` with `{"key": <the row's key>}`, a pinned row's pin
+and Unpin `{"key": null}`. What gives way is `TD_LV` (R-G7: no haul / under a haul: own rows past the 2nd 7.9, the
+own section 7.8, market rows past the 4th 7.6, more-route rows past the 3rd 7.4, market rows 3 and 4 5.3 / 4.85,
+more-route rows 2 and 3 5.25 / 4.75, the market 5.2 / 4.8, the best never or 3.4 with a pin / 4.3, the whole desk
+never / 4.25, the run's done steps 3.9 / 4.2, its title never / 2.6, its sum 2.2 / 2.55, its open steps 1.8 / 2.45;
+the source's sub-line 2.8, the best's `net_how` 2.75, the `for` line 2.7 in both), each dropped row counted on its
+list's "+N more" with the model's `more`; never the desk's head with no haul, the best while nothing is pinned, the
+run's now step or `changed`. Travel draws `run_there.text` last in "Your stops there", the pin icon before it. The
+settings pop-up's "Trade desk" part (`set-td-h`, radios `tradedesk`, `trade.enabled`), after "System stats", is
+drawn only while the message carries `service.trade` and disabled in a replay; its help is `SET_TD_HELP`, the
+sentence the user kept. The rules are `style.css`'s block "the trade desk", the mockup's `desk.css` without
+arrangement B, built tokens only. Tests: `test_page_desk.py` (stage TD4's part B).
+
 ## The base color (2026-11-28)
 
 Built in stage A (its stage B, the setting on
