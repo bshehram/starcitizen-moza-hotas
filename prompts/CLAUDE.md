@@ -182,7 +182,8 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   here after that has it (crew members and the dashboard's terminal session too, which runs in
   the repo root); a session already running does not. After a reinstall, run the command again;
   `claude mcp get sc-cargodeck` says whether it connects. The guard has no rule about MCP tools.
-  `tools/sctrade/fetch.py` does not use it: its allowlist stays as it is.
+  `tools/trade.py routes` asks it too, through the one POST `tools/sctrade/fetch.py` may send
+  (`find_trade_routes`, plan T938 R-K, since `014d288`).
 
 ## How a crew build is run
 

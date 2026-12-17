@@ -619,23 +619,28 @@ included (`prompts/CLAUDE.md` says how it is registered). Its `find_trade_routes
 `budget`, `auto_load_only` and `stations_only` and counts fees and fuel; `get_commodity_prices`
 gives each terminal's price with its source (UEX or a player scan) and time; its other tools answer
 stations, ships, where items are sold, blueprints and mining. Label its figures [ref CargoDeck] with
-that source and age. **No manual loading, my standing rule since 2026-12-17:** every run you bring
+that source and age, and check the figures an answer turns on against `trade.py prices`, both shown
+when they differ. **No manual loading, my standing rule since 2026-12-17:** every run you bring
 me buys and sells at auto-loading station or city kiosks, with the ship stored in a hangar at both
 ends, so no outpost and no boxes moved by hand (CargoDeck's `auto_load_only` and `stations_only`; in
 `trade.py`, the auto-load flag UEX gives each terminal); show an outpost run only when I ask.
-`python tools/trade.py` is the cross-check, and the fallback when CargoDeck does not answer:
-`routes --ship ox` (a ship's one-leg runs and two-leg circuits from where the store
-has it; `--from`, `--budget`, `--systems`, `--sort profit`), `prices <place>`, and `find <commodity>
---sell` (or `--buy`, `--near <place>`). It reads sc-trade.tools' open player reports, UEX's open API
-and CargoDeck's player reports into a git-ignored cache, with every figure's source and age; a price
-only one source vouches for is unconfirmed there, left out of `routes` and `find` unless
-`--unconfirmed`. Check the figures a recommendation turns on against `trade.py prices`, show both
-when they differ, and say when a route rests on a price only one source reports (one player scan is
-one source). Give me the top rows with their ages and flags, say that the travel times are an
-estimate (CargoDeck's run much shorter than `trade.py`'s) and that the kiosk has the last word on
-stock. Never sc-trade.tools' token endpoints, its MCP or a browser on its pages: its route finder is
-what it sells (`tools/CLAUDE.md` has the rules and why). Whether our own tools should read CargoDeck
-first too is task T938's plan.
+**For a route, run `python tools/trade.py routes --ship ox --auto-load --budget N`** (add `--from
+<place>` when I say where I am, `--systems`, `--stations-only`): it asks CargoDeck's route finder
+once and prints its ranking first, each row checked against the reader's own figures (`ok`,
+`differs`, `unconfirmed`, `no stock`, `unknown`, notes such as `one scan`) with both prices' ages and
+`Best confirmed: #N`, then the reader's own ranking, which is the fallback when CargoDeck does not
+answer. Give me CargoDeck's top rows with their check, `Best confirmed` first, and say what its age
+column shows. Ask the MCP itself for what the command does not cover (a commodity's terminals, a
+station, an item). `prices <place>` and `find <commodity> --sell` (or `--buy`, `--near <place>`) give
+the reader's own figures. The reader reads sc-trade.tools' open player reports, UEX's open API and
+CargoDeck's player reports into a git-ignored cache, each figure with its source and age; a price only
+one source vouches for is unconfirmed and left out of `routes` and `find` unless `--unconfirmed`,
+except that a CargoDeck scan at most 72 h old, newer than the other sources and within 25 % of their
+newest price leads, flagged `one scan` (my answer of 2026-12-17). Say when a route rests on one scan.
+Say that the travel times are estimates, CargoDeck's much shorter than the reader's and neither
+timed in flight, and that the kiosk has the last word on stock. Never sc-trade.tools' token
+endpoints, its MCP or a browser on its pages: its route finder is what it sells (`tools/CLAUDE.md` has
+the rules and why).
 
 **SC Guide.** It is the one place I look to see what I'm doing next, and to look anything up. I only
 read it: you write everything. After every session I report:
