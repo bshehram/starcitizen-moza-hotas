@@ -336,7 +336,7 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
         for w in warnings:
             say(w)
         if cd is not None and cd['state'] == 'skipped':
-            say(render_cd.not_asked())
+            say(render_cd.not_asked(cd.get('note')))
         elif checked is not None and not failed:
             say(render_cd.text(checked, tz))
             say()

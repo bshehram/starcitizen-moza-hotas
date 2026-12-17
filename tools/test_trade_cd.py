@@ -1040,6 +1040,8 @@ class WiringT942(Case):
         p.write_text(json.dumps(obj), encoding='utf-8')
         code, out = self.run_cd(offline=True, now='2026-12-16T03:01:00Z')
         self.assertEqual(out.splitlines()[0], render_cd.not_asked())
+        # The text output says why the saved answer was not used, as --json's note does.
+        self.assertIn('was not used (shape changed:', out.splitlines()[1])
         self.assertEqual(len(self.mcp.calls), 1)
 
 

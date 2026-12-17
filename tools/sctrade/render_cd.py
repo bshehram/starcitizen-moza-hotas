@@ -28,9 +28,11 @@ def warning(reason):
     return f"WARNING: CargoDeck's route finder did not answer ({reason}); the ranking below is the reader's own"
 
 
-def not_asked():
-    """R-V8: the line for `--offline` with nothing cached."""
-    return "CargoDeck's ranking: not asked (--offline, nothing cached for these options)"
+def not_asked(note=None):
+    """R-V8: the line for `--offline` with nothing cached; with `note` (a saved answer that failed its check,
+    T942 F5), a second line saying why the saved answer was not used."""
+    line = "CargoDeck's ranking: not asked (--offline, nothing cached for these options)"
+    return f'{line}\n  {note}' if note else line
 
 
 def _ago(minutes):
