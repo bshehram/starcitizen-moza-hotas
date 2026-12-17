@@ -6815,7 +6815,7 @@ exactly where `here` and `over_balance` are true; a circuit draws each leg with 
 one per line in a list under 1,300 px wide (`@container tdl`, G6; `test_page_static` knows the name). The run: its
 head ("Pinned run", `pinned` · `source`, "Finished" exactly when `finished`, Unpin `data-td="unpin"`), the title,
 `changed` (a warning line), the steps by their `state` word ("now" the largest), the sum line. Every text is a
-key's value set as a text node of its own (`tdQ`: "?" for an unknown), the captions of R-G4 aside. Presses go
+key's value set as a text node of its own (`tdQ`: "?" for an unknown); a null end draws "?" for its place, price, age and source, the captions of R-G4 aside. Presses go
 through `change()` once each: the button `POST /api/trade/ask` with `{}` (an answer with `started` false toasts
 `TD_STARTED`), a pin (`data-td="pin"`) `POST /api/trade/pin` with `{"key": <the row's key>}`, a pinned row's pin
 and Unpin `{"key": null}`. What gives way is `TD_LV` (R-G7: no haul / under a haul: own rows past the 2nd 7.9, the

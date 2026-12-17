@@ -3225,7 +3225,8 @@
   // one end of a route: the place and system may end in an ellipsis (whole in the title); price, age and source never shrink
   function tdEnd(word, e) {
     const x = cbObj(e);
-    if (!x) return h("div", "tde", h("span", "tde__w", word), h("span", "tde__at", "?"), h("span", "tde__keep", h("b", "tde__p num", "?")));
+    if (!x) return h("div", "tde", h("span", "tde__w", word), h("span", "tde__at", "?"),
+      h("span", "tde__keep", h("b", "tde__p num", "?"), h("span", "tde__age num", "?"), h("span", "tde__src", "?")));
     return h("div", "tde", h("span", "tde__w", word), tdTitled(h("span", "tde__at", tdQ(x.place)), x.place),
       h("span", "tde__sys", "· ", tdQ(x.system)), x.here === true ? h("span", "gc__here", "here") : null,
       h("span", "tde__keep", h("b", "tde__p num", tdQ(x.price)), h("span", "tde__age num", tdQ(x.age)), h("span", "tde__src", tdQ(x.src))));

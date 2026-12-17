@@ -7,7 +7,8 @@ test_page_cargo_trade.base_models, with the plan's keys `desk`, `run` (Cargo, R-
 every figure invented:
 
 - R-G1, R-G4: every text drawn in the two blocks is a value of the model or one of R-G4's captions; the `for`
-  line draws `for.budget` and `for.budget_read` in brackets (ruling G1);
+  line draws `for.budget` and `for.budget_read` in brackets (ruling G1); an unknown value is "?" in its place, key
+  by key (a route's price, age, source, place and start, a market row's figures, a step's figures, a null end);
 - R-G2: the button, every pin and Unpin send exactly their body, once, through change() (a spy on fetch answers
   for the service); nothing else is sent; the button is disabled exactly when `can_ask` is false or `busy` is
   set and reads "Asking" while busy; an answer with "started": false shows R-G2's toast; a model string holding
@@ -22,11 +23,14 @@ every figure invented:
 - R-G9: the settings part after "System stats", its post (the scene's service writes `trade.enabled`), its help
   sentence, none for a service that sends no such setting, disabled in a replay;
 - R-G10: Travel's line in "Your stops there", alone too;
-- R-G12: no color literal in the desk's rules of style.css;
+- R-G12: no color literal in the desk's rules of style.css; text sizes from the page's tokens only, an icon's
+  glyph size in px exempt (the lead's ruling on review T962 F4), and the classes it exempts are icons on the page;
 - R-G11 and the design's counts: every screen in the four frames, the hand-pick bar off and on, at the regions
   with no seat (BARE) and in a seat (REGION): nothing scrolls or stands past the view, no text under 18 px, no
-  price, age, source, net, change, verdict or cost cut, the "never" parts in sight, "+N more" counting what gave
-  way, and under a haul the hero, the stop under way and the contract as on the same screen without the desk;
+  price, age, source, net, change, verdict or cost cut (the figures themselves measured, not only their boxes), the
+  "never" parts in sight, "+N more" counting what gave way, and under a haul the hero, the stop under way and the
+  contract as on the same screen without the desk; in a seat under a haul, where the pinned run's head line gives
+  way, the step under way keeps its price, age and source;
 - old and new meet: Cargo and Travel without the three keys, and with them null, draw as the page at BASE.
 
 With `DESK_CAPTURES` naming a folder the frames tests write `<screen>_<frame>[_bar].png` there (in a seat
@@ -445,9 +449,11 @@ MEASURE = r"""
     if (b.width && (b.right > inner.right + 0.5 || b.left < inner.left - 0.5 || b.bottom > vr.bottom + 0.5))
       past.push((el.className && el.className.baseVal === undefined ? el.className : el.tagName) + ": " + el.textContent.trim().slice(0, 30));
   }
-  // R-G8: a price, an age, a source, a net, a change, a verdict tag, a cost never shrinks or is cut
+  // R-G8: a price, an age, a source, a net, a change, a verdict tag, a cost never shrinks or is cut; the figures
+  // themselves are measured too, not only the boxes that hold them (review T962 F3: an age clipped in its own box)
   const cut = [];
-  for (const el of host.querySelectorAll(".tde__keep, .tdr__net, .tdb__net, .tdm__p, .tdm__ch, .tdm__keep, .tdck, .tdst__p")) {
+  for (const el of host.querySelectorAll(".tde__keep, .tdr__net, .tdb__net, .tdm__p, .tdm__ch, .tdm__keep, .tdck, .tdst__p, "
+                                         + ".tde__p, .tde__age, .tde__src, .tdm__keep > *, .tdst__p > *")) {
     if (!drawn(el)) continue;
     let at = el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1;
     const b = el.getBoundingClientRect();
@@ -573,6 +579,52 @@ class DeskInTheBrowser(Page, unittest.TestCase):
         line = self.line(".tdh__for")
         self.assertIn("budget none, balance not known", line)
         self.assertNotIn("(", line.split("budget none, balance not known", 1)[1].split("·")[0], "no brackets with no budget_read")
+
+    def test_r_g4_an_unknown_is_a_question_mark_in_its_place(self):
+        # R-G4: "An unknown value is "?" in its place". Each key that can be unknown is set to null in turn and its
+        # element read: the model's value first (so the probe reads the key's own element), then "?". Review T962 F2:
+        # with tdQ giving "" for an unknown, every other test of this class passed.
+        start = ("(m) => Array.from(m.children).find((s) => s.firstChild && s.firstChild.nodeType === 3 "
+                 "&& s.firstChild.textContent === 'start ').querySelector('b')")
+        best = "document.querySelector('#view-host .tdb')"
+        row = "window.__td.list('More routes').querySelector('.tdl > .tdr')"
+        mk = "window.__td.list('Market').querySelector('.tdl > .tdm')"
+        now = "document.querySelector('#view-host [data-key=run] .tdst--now .tdst__p')"
+        ends = []
+        for name, el in (("best", best), ("rows/0", row)):
+            ends += [(name + "/buy/price", el + ".querySelectorAll('.tde')[0].querySelector('.tde__p')"),
+                     (name + "/sell/age", el + ".querySelectorAll('.tde')[1].querySelector('.tde__age')"),
+                     (name + "/sell/src", el + ".querySelectorAll('.tde')[1].querySelector('.tde__src')"),
+                     (name + "/buy/place", el + ".querySelectorAll('.tde')[0].querySelector('.tde__at')"),
+                     (name + "/start", "(%s)(%s.querySelector('.tdr__meta, .tdb__meta'))" % (start, el))]
+        market = [("market/rows/0/price", mk + ".querySelector('.tdm__p')"),
+                  ("market/rows/0/age", mk + ".querySelector('.tdm__keep').children[0]"),
+                  ("market/rows/0/src", mk + ".querySelector('.tdm__keep').children[1]")]
+        steps = [("steps/0/" + k, "%s.children[%d]" % (now, i)) for i, k in enumerate(("price", "age", "src"))]
+        for sid, part, cases in (("main", "desk", ends + market), ("pinned", "run", steps)):
+            for path, el in cases:
+                with self.subTest(sid=sid, key=path):
+                    m = copy.deepcopy(self.sc[sid])
+                    at, keys = m[part], [int(k) if k.isdigit() else k for k in path.split("/")]
+                    for k in keys[:-1]:
+                        at = at[k]
+                    self.show(m)
+                    self.no_errors()
+                    self.assertEqual(self.js(el + ".textContent"), at[keys[-1]], "the probe reads the key's own element")
+                    at[keys[-1]] = None
+                    self.show(m)
+                    self.no_errors()
+                    self.assertEqual(self.js(el + ".textContent"), "?", path)
+
+    def test_r_g4_a_null_end_is_a_question_mark_in_each_place(self):
+        # a route's end null: "?" for its place, price, age and source, each in its place (T962's suggestion)
+        m = copy.deepcopy(self.sc["main"])
+        m["desk"]["rows"][0]["buy"] = None
+        self.show(m)
+        self.no_errors()
+        end = "window.__td.list('More routes').querySelector('.tdl > .tdr .tde')"
+        self.assertEqual(self.js("Array.from(%s.querySelectorAll('.tde__at, .tde__keep > *')).map((n) => [n.className, n.textContent])" % end),
+                         [["tde__at", "?"], ["tde__p num", "?"], ["tde__age num", "?"], ["tde__src", "?"]])
 
     def test_r_g1_the_asked_line_reads_as_words(self):
         # `.tdh__asked` is an inline flex box: its gap stands between its items only, and text nodes side by side
@@ -842,6 +894,23 @@ class DeskInTheBrowser(Page, unittest.TestCase):
                 self.assertIn(g[s]["price"], row)
         self.assertEqual(self.js(own + ".querySelectorAll('.tde').length"), 4)
 
+    # --- R-G12 (the browser half of DeskStyleAsText's size test)
+    def test_r_g12_the_classes_sized_in_px_are_icons(self):
+        # DeskStyleAsText exempts a px font-size on an icon (the lead's ruling on review T962 F4) by its classes,
+        # ICON: each of them, drawn on the desk or the run, is an icon's svg, and each is drawn somewhere
+        found = set()
+        for sid in ("main", "pinned", "stale"):
+            with self.subTest(sid):
+                self.show(self.sc[sid])
+                self.no_errors()
+                got = self.js("Array.from(document.querySelectorAll('#view-host [data-key=desk] *, #view-host [data-key=run] *'))"
+                              ".filter((n) => %s.some((c) => n.classList.contains(c)))"
+                              ".map((n) => [n.namespaceURI === 'http://www.w3.org/2000/svg' && n.tagName === 'svg' && n.classList.contains('i'), "
+                              "Array.from(n.classList).join(' ')])" % json.dumps(list(DeskStyleAsText.ICON)))
+                self.assertEqual([c for ok, c in got if not ok], [], "an exempt class on something other than an icon")
+                found |= {c for _, cls in got for c in cls.split() if c in DeskStyleAsText.ICON}
+        self.assertEqual(sorted(found), sorted(DeskStyleAsText.ICON), "every exempt class is drawn on these screens")
+
     # --- R-G7
     def test_r_g7_the_levels_to_the_figure(self):
         own = DESK["own"]["title"]
@@ -1013,6 +1082,36 @@ class DeskStyleAsText(unittest.TestCase):
                if ":" in decl and self.COLOR.search(decl.split(":", 1)[1])]
         self.assertEqual(bad, [])
 
+    # lead's ruling on review T962 F4 (Dec 17): text sizes take the page's tokens only; an icon's glyph size in px
+    # is exempt (the sizes come from the mockup's desk.css). An icon rule is one whose every selector's subject
+    # carries one of these classes, the classes the page puts on an icon's svg (DeskInTheBrowser checks that).
+    ICON = ("i", "tdr__arrow", "tdst__i")
+    SIZE = re.compile(r"\d(px|pt|pc|cm|mm|in|q|rem|em|ex|ch|vw|vh|vmin|vmax|%)(?![\w-])"
+                      r"|\b(xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)\b", re.I)
+
+    def icon_rule(self, sel):
+        return all(any(re.search(r"\.%s(?![\w-])" % re.escape(c), re.split(r"\s*[>+~]\s*|\s+", s.strip())[-1]) for c in self.ICON)
+                   for s in sel.split(","))
+
+    def test_r_g12_text_sizes_take_the_page_s_tokens(self):
+        rules = [(s.strip(), b) for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", self.css()) if self.DESK_SEL.search(s)]
+        bad, icons = [], []
+        for sel, body in rules:
+            for decl in body.split(";"):
+                if ":" not in decl:
+                    continue
+                prop, val = (x.strip() for x in decl.split(":", 1))
+                if prop.lower() not in ("font-size", "font"):
+                    continue
+                if prop.lower() == "font-size" and re.fullmatch(r"\d+(\.\d+)?px", val) and self.icon_rule(sel):
+                    icons.append(sel)
+                elif self.SIZE.search(val) or "var(--t-" not in val:
+                    bad.append("%s { %s: %s }" % (sel, prop, val))
+        self.assertEqual(bad, [], "a text size not from the page's tokens")
+        self.assertGreaterEqual(len(icons), 5, "the icons' px sizes are read as icons")
+        self.assertFalse(self.icon_rule(".tdb__load") or self.icon_rule(".tdr__meta .i, .tdr__meta") or self.icon_rule(".tdi"),
+                         "a text rule is not an icon rule")
+
     def test_ruling_g6_the_ends_by_a_container_query(self):
         css = self.css()
         self.assertRegex(css, r"@container[^{]*\(\s*(max-)?width\s*(<|:)\s*1300px\s*\)", "a container query at 1,300 px")
@@ -1169,6 +1268,39 @@ class DeskFramesSeatCrowded(Frames, unittest.TestCase):
 
     def test_frames(self):
         self.frames(CROWDED + TRAVEL)
+
+    STEPS = r"""
+(() => {
+  const v = document.getElementById("view").getBoundingClientRect(), run = document.querySelector('#view-host [data-key="run"]');
+  const drawn = (n) => !!n && n.getClientRects().length > 0 && !n.closest(".is-cut");
+  const sight = (n) => { if (!drawn(n)) return false; const b = n.getBoundingClientRect(); return b.top >= v.top - 0.5 && b.bottom <= v.bottom + 0.5; };
+  return { head: drawn(run && run.querySelector(".tdrun__k")),
+           steps: run ? Array.from(run.querySelectorAll(".tdst")).filter(drawn).map((s) => {
+             const p = s.querySelector(".tdst__p");
+             return { now: s.classList.contains("tdst--now"), sight: sight(p), figs: p ? Array.from(p.children).map((x) => x.textContent) : [] };
+           }) : [] };
+})()
+"""
+
+    def test_r_g8_a_step_keeps_its_source_where_the_run_s_head_gives_way(self):
+        # review T962 F1: under a haul, in a seat, in landscape with the bar on, the pinned run's head line gives way
+        # (T958's drop order, runHead 2.41); the step under way still draws its price, age and source ("2d UEX"),
+        # and so does every other step drawn (R-G8)
+        m = self.sc["haul-pinned"]
+        want = [[s["price"], s["age"], s["src"]] for s in m["run"]["steps"]]
+        for frame in ("L-on", "L-off"):
+            with self.subTest(frame):
+                height = self.REGIONS[frame][1] - C.BAR
+                self.show(m, bar=True)
+                self.assertEqual(C.region(self.page, frame, height), [self.REGIONS[frame][0], height])
+                self.show(m, bar=True)
+                time.sleep(0.2)
+                self.no_errors()
+                f = self.js(self.STEPS)
+                self.assertFalse(f["head"], "the frame where the run's head line gives way")
+                self.assertTrue(f["steps"] and f["steps"][0]["now"], "the step under way drawn first")
+                self.assertTrue(f["steps"][0]["sight"], "the step under way's figures in sight")
+                self.assertEqual([s["figs"] for s in f["steps"]], want[:len(f["steps"])], "each drawn step's price, age and source")
 
 
 # ---------------------------------------------------------------------------------- old and new meet
