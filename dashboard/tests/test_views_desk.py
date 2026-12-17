@@ -497,9 +497,24 @@ class NoteTableTest(Case):
         self.assertEqual(self.note(hint(answer(cd=[], best=None))), want)
         self.assertEqual(self.note(hint(answer(cd=[], own=[own_row(0)], best=None, exit_=4,
                                                 warnings=["2 prices left out"]))), want)     # above `warning`
+        self.assertEqual(self.note(hint(answer(cd=[], own=[own_row(0)], best=None)))[1], "no_cd")   # one own row
+
+    def test_no_row_from_cargodeck_the_readers_rows_lead(self):
+        """The lead's ruling after T954: CargoDeck answered with no row while the reader has rows: the
+        reader's rows lead exactly as when CargoDeck does not answer (`source` "own", `best` its first row,
+        `rows` the rest, `own` null). With no row on either side: as before (`no_route`, `own.empty`)."""
         d = self.desk(hint(answer(cd=[], best=None)))
-        self.assertEqual((d["best"], d["rows"], len(d["own"]["rows"]), d["own"]["more"]), (None, [], 3, 7))
-        self.assertEqual(self.note(hint(answer(cd=[], own=[], best=None)))[1], "no_route")
+        same = self.desk(hint(answer(cd_state="failed")))           # CargoDeck not answering: the shape to match
+        self.assertEqual(d["source"], {"kind": "own", "text": "The reader's own ranking",
+                                       "sub": "minutes assumed, no fee or fuel counted"})
+        self.assertEqual((d["best"]["rank"], [r["rank"] for r in d["rows"]], d["more"], d["own"], d["best_note"]),
+                         (1, [2, 3, 4, 5], 5, None, None))
+        self.assertEqual({k: d[k] for k in ("source", "best", "rows", "more", "own", "best_note")},
+                         {k: same[k] for k in ("source", "best", "rows", "more", "own", "best_note")})
+        self.assertEqual(self.desk(hint(answer(cd=[], own=[own_row(0)], best=None)))["best"]["rank"], 1)
+        n = self.desk(hint(answer(cd=[], own=[], best=None)))
+        self.assertEqual((n["source"]["kind"], n["best"], n["rows"], n["own"]["empty"], n["note_kind"]),
+                         ("cd", None, [], "The reader found no route of its own.", "no_route"))
 
     def test_warning(self):
         a = answer(exit_=4, warnings=["2 prices left out: older than 7 days", "a second line"])

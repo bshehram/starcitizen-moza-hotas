@@ -3153,7 +3153,7 @@ def _desk_market(ctx, ans, asked_t):
             "empty": None if rows else DESK_MARKET_EMPTY}
 
 
-def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0):
+def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0, cd_n=0):
     """R-M1's `note`, `note_kind` and `note_tone` (rulings G2, G3): the one sentence that matters most, which
     row of R-M1's note table it is, and that row's tone, the first row that applies; three Nones with none."""
     failed = _obj(t.get("failed"))
@@ -3176,8 +3176,8 @@ def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0):
             return ("CargoDeck's route finder did not answer (%s); this is the reader's own ranking."
                     % (reason or "?"), "no_cd", "warn")
         return "CargoDeck was not asked; this is the reader's own ranking.", "no_cd", "warn"
-    if best is None and not others:          # CargoDeck answered with no row: the reader's rows, if any, lead
-        return (DESK_CD_NO_ROW, "no_cd", "warn") if own_n else (DESK_NO_ROUTE, "no_route", None)
+    if not cd_n:                             # CargoDeck answered with no row (decided from its rows: the
+        return (DESK_CD_NO_ROW, "no_cd", "warn") if own_n else (DESK_NO_ROUTE, "no_route", None)   # reader's lead)
     w = _obj(ans.get("routes")).get("exit") == 4 and next(iter(_words(robj.get("warnings"), 1)), None)
     return (_cut(w, MAX_LINE), "warning", "warn") if w else (None, None, None)
 
@@ -3198,12 +3198,14 @@ def _desk(ctx):
     ship_known = _desk_ship(ctx, t)[0] is not None      # the ship a press would send (review T951 F-e)
     pin_key, balance = _pin_key(t), _desk_balance(ctx)
     best = best_note = own = source = None
-    others, own_rows = [], []
+    others, own_rows, cd_n = [], [], 0
     if ans is not None:
         own_rows = _rows(lambda r, i: _own_row(ctx, r, i + 1, asked_t, balance, pin_key), _items(robj.get("rows")))
         if _cd_answered(robj):
             cd = robj["cargodeck"]
             rows = _rows(lambda r, i: _desk_row(ctx, r, asked_t, balance, pin_key), _items(cd.get("rows")))
+            cd_n = len(rows)
+        if _cd_answered(robj) and (rows or not own_rows):
             bc = _whole(cd.get("best_confirmed"))
             at = next((i for i, r in enumerate(rows) if bc is not None and r["rank"] == bc), None)
             if at is not None:
@@ -3218,10 +3220,10 @@ def _desk(ctx):
             source = {"kind": "cd", "text": DESK_CD_TEXT,
                       "sub": _cut("patch %s · its data of %s" % (_text(cd.get("patch"), 20) or "?",
                                                                  ctx.when(data_t) if data_t else "?"), MAX_LINE)}
-        else:
-            best, others = (own_rows[0], own_rows[1:]) if own_rows else (None, [])
-            source = {"kind": "own", "text": DESK_OWN_TEXT, "sub": DESK_OWN_SUB}
-    note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others, len(own_rows))
+        else:                                # CargoDeck did not answer, or (the lead's ruling after T954) it
+            best, others = (own_rows[0], own_rows[1:]) if own_rows else (None, [])     # answered with no row
+            source = {"kind": "own", "text": DESK_OWN_TEXT, "sub": DESK_OWN_SUB}       # while the reader has rows
+    note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others, len(own_rows), cd_n)
     return {"state": state, "can_ask": busy is None and ship_known,
             "ask_word": DESK_ASK_FIRST if state == "never" else DESK_ASK_AGAIN,
             "asked": {"text": "Asked %s" % (ctx.when(asked_t) or "?") if asked_t else "Asked ?",
