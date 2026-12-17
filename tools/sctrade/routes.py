@@ -49,6 +49,12 @@ leg 2 buys at B (any shop there) or at a third place C and sells at A (any shop 
 A, B, (C,) A with no start trip, and the row gives the start's minutes to A once. For circuits,
 each (buy terminal, sell terminal) pair keeps its best commodity by profit (ties: the name). A lap
 of two places is the same lap from either end: it is kept once, from the end nearer the start.
+With no start (`start` None, `routes --no-start`, plan T943 R-T4) a leg's minutes are A to B with
+its loading alone, `start_minutes` is None on every row, such a lap is kept from the end whose
+names sort first, and the result's `start` is None.
+
+The filters' rules are functions `market` uses too: `legality`, `confirmed_ok`, `auto_load_end`,
+`station_end` (plan T943 R-T1: one rule, not a copy).
 
 Order (R-R7, R-R8): `--sort hour` by profit an hour (rows whose minutes are `?` last, by profit),
 `--sort profit` by profit; every tie breaks on the names, so the same inputs give the same bytes.
@@ -73,6 +79,33 @@ LEFT_KEYS = ('misreads', 'illegal', 'unknown_legality', 'unconfirmed', 'no_stock
 def is_station(place):
     """R-A2: a place whose kind docks like a station (`STOP_KINDS` maps it to `STATION_MIN`)."""
     return STOP_KINDS.get((place or {}).get('kind')) == 'STATION_MIN'
+
+
+def legality(commodity, opts):
+    """R-R1's legality rule for one commodity (a `Dataset.commodities` entry): (left-out key, flag).
+    Legal: (None, None). Illegal or of unknown legality: left out as `illegal` or `unknown_legality`
+    unless `opts['illegal']`, then kept with the flag `illegal` or `legality ?`. `market` uses it too."""
+    if commodity['illegal'] is False:
+        return None, None
+    if not opts.get('illegal'):
+        return ('illegal' if commodity['illegal'] else 'unknown_legality'), None
+    return None, ('illegal' if commodity['illegal'] else 'legality ?')
+
+
+def confirmed_ok(fig, opts):
+    """R-R1 (the user's choice of Dec 16): a figure flagged `unconfirmed` counts only with
+    `opts['unconfirmed']`. `market` uses it too."""
+    return 'unconfirmed' not in fig['flags'] or bool(opts.get('unconfirmed'))
+
+
+def auto_load_end(terminal):
+    """R-A1 at one end: UEX marks the terminal auto-loading (true; false or unknown is not)."""
+    return terminal['auto_load'] is True
+
+
+def station_end(ds, terminal):
+    """R-A2 at one end: the terminal's place docks like a station (`is_station`)."""
+    return is_station(ds.places[terminal['place']])
 
 
 def stop_min(place):
@@ -220,15 +253,16 @@ def candidate_legs(ds, ship, systems, opts, geo, left):
                 if ta_['place'] == tb_['place'] or not fs['price'] > fb['price']:
                     continue
                 flags = []
-                if com['illegal'] is not False:
-                    if not opts.get('illegal'):
-                        left['illegal' if com['illegal'] else 'unknown_legality'] += 1
-                        continue
-                    flags.append('illegal' if com['illegal'] else 'legality ?')
+                out, flag = legality(com, opts)
+                if out:
+                    left[out] += 1
+                    continue
+                if flag:
+                    flags.append(flag)
+                if not (confirmed_ok(fb, opts) and confirmed_ok(fs, opts)):
+                    left['unconfirmed'] += 1
+                    continue
                 if 'unconfirmed' in fb['flags'] or 'unconfirmed' in fs['flags']:
-                    if not opts.get('unconfirmed'):
-                        left['unconfirmed'] += 1
-                        continue
                     flags.append('unconfirmed')
                 no_stock = fb['qty'] == 0 or fb['level'] == 1 or fs['level'] == 7
                 if no_stock and not opts.get('any_stock'):
@@ -251,11 +285,10 @@ def candidate_legs(ds, ship, systems, opts, geo, left):
                     left['budget'] += 1
                     continue
                 ends = [ta_['auto_load'], tb_['auto_load']]
-                if opts.get('auto_load') and not all(x is True for x in ends):        # R-A1
+                if opts.get('auto_load') and not (auto_load_end(ta_) and auto_load_end(tb_)):    # R-A1
                     left['manual_load'] += 1
                     continue
-                if opts.get('stations_only') and not (is_station(ds.places[ta_['place']]) and
-                                                      is_station(ds.places[tb_['place']])):   # R-A2
+                if opts.get('stations_only') and not (station_end(ds, ta_) and station_end(ds, tb_)):  # R-A2
                     left['not_station'] += 1
                     continue
                 if 'one scan' in fb['flags'] or 'one scan' in fs['flags']:              # R-X3
@@ -318,16 +351,17 @@ def build(ds, ship, start, options):
     legs = candidate_legs(ds, ship, systems, options, geo, left)
     left['misreads'] = sum(1 for x in ds.left_out
                            if ds.places[ds.terminals[x['terminal']]['place']]['system'] in systems)
-    s_key, by, top = start['place'], options.get('sort') or 'hour', options.get('top') or 10
+    s_key, by, top = (start or {}).get('place'), options.get('sort') or 'hour', options.get('top') or 10
     legs_opt = options.get('legs') or 'both'
     tname = lambda t: ds.terminals[t]['name']             # noqa: E731
     cname = lambda c: ds.commodities[c]['name']           # noqa: E731
     place_of = lambda t: ds.terminals[t]['place']         # noqa: E731
+    to_start = lambda p: geo.trip(s_key, p)['minutes'] if s_key else None     # noqa: E731  (T943 R-T4)
 
     one = []
     for leg in legs:
-        st = geo.trip(s_key, place_of(leg['buy_t']))['minutes']
-        minutes = add(st, leg['minutes'])
+        st = to_start(place_of(leg['buy_t']))
+        minutes = add(st, leg['minutes']) if s_key else leg['minutes']      # --no-start: no trip to A
         names = (tname(leg['buy_t']), tname(leg['sell_t']), cname(leg['c']))
         one.append((sort_key(per_hour(leg['profit'], minutes), leg['profit'], by, names), leg, st, minutes))
     one.sort(key=lambda x: x[0])
@@ -345,7 +379,7 @@ def build(ds, ship, start, options):
         for k in sorted(best):
             l1 = best[k]
             a, b = place_of(l1['buy_t']), place_of(l1['sell_t'])
-            st = geo.trip(s_key, a)['minutes']
+            st = to_start(a)
             for l2 in selling_at.get(a, []):
                 x = place_of(l2['buy_t'])
                 lap = add(l1['minutes'], 0.0 if x == b else geo.trip(b, x)['minutes'], l2['minutes'])
@@ -372,13 +406,14 @@ def build(ds, ship, start, options):
                    'start_minutes': rnd(st), 'flags': ordered(l1['flags'] + l2['flags'])}
             row['legs'][1]['via'] = None if x == place_of(l1['sell_t']) else ds.places[x]['name']
             shown.append(row)
-    sp = ds.places[s_key]
+    sp = ds.places[s_key] if s_key else None
     return {'rows': shown,
             'totals': {'one_leg': len(one) if legs_opt in ('1', 'both') else None,
                        'circuits': len(circ) if legs_opt in ('2', 'both') else None},
             'left_out': left, 'time_model': dict(TIME_MODEL),
-            'ship': dict(ship), 'start': {'place': s_key, 'name': start.get('name') or sp['name'],
-                                          'system': sp['system'], 'how': start.get('how')},
+            'ship': dict(ship), 'start': None if sp is None else {
+                'place': s_key, 'name': start.get('name') or sp['name'], 'system': sp['system'],
+                'how': start.get('how')},
             'options': {'budget': options.get('budget'), 'systems': sorted(systems), 'legs': legs_opt,
                         'sort': by, 'top': top, 'illegal': bool(options.get('illegal')),
                         'any_stock': bool(options.get('any_stock')),

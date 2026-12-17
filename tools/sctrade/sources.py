@@ -102,8 +102,17 @@ def sctt_reports(rows):
     return out, dups
 
 
+def average(v):
+    """UEX's average price of a row (`price_sell_avg`, `price_buy_avg`; plan T943 R-T3): a number above
+    0, else None (absent, not a number, 0 or below). Its window is not stated [ref UEX]."""
+    v = number(v)
+    return v if v is not None and v > 0 and v == v and v != float('inf') else None
+
+
 def uex_reports(rows):
-    """Reports from UEX's `commodities_prices_all` rows: one per side with a price above 0."""
+    """Reports from UEX's `commodities_prices_all` rows: one per side with a price above 0. Each also
+    carries the row's two averages, `price_sell_avg` and `price_buy_avg` (`average`, None when absent),
+    for `market` (plan T943 R-T3); nothing else reads them."""
     out = []
     for r in rows or []:
         if not isinstance(r, dict):
@@ -113,6 +122,7 @@ def uex_reports(rows):
         if not ts:
             continue
         boxes = sorted({int(x) for x in str(r.get('container_sizes') or '').split(',') if x.strip().isdigit()}) or None
+        avgs = {'price_sell_avg': average(r.get('price_sell_avg')), 'price_buy_avg': average(r.get('price_buy_avg'))}
         for side, pk, qk, lk in (('buy', 'price_buy', 'scu_buy', 'status_buy'),
                                  ('sell', 'price_sell', 'scu_sell_stock', 'status_sell')):
             price = number(r.get(pk))
@@ -123,7 +133,7 @@ def uex_reports(rows):
                         'commodity_raw': r.get('commodity_name') or '', 'side': side, 'price': price,
                         'qty': qty_ok(r.get(qk)), 'level': lv if isinstance(lv, int) and 1 <= lv <= 7 else None,
                         'boxes': boxes, 'ts': ts_iso(ts),
-                        'demand': qty_ok(r.get('scu_sell')) if side == 'sell' else None})
+                        'demand': qty_ok(r.get('scu_sell')) if side == 'sell' else None, **avgs})
     return out
 
 

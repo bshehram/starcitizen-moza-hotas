@@ -1,0 +1,9 @@
+Market: the best sell price against UEX's average, the largest change first - systems: Pyro, Stanton - legal only - a change of 2 % or more - reports up to 30 d
+Data: SCTT 18 reports to Dec 15 6:30 PM, fetched 6:30 PM | UEX 16, fetched 6:50 PM | CD 5, fetched 6:57 PM | times local
+#  commodity       aUEC/SCU  change  place          age       src  flags
+1  Gold               7,000  +7.7 %  Area18 / TDD   3h fresh  UEX  sources differ
+2  Laranite (Raw)     3,600  +5.9 %  Checkmate      3h fresh  UEX
+3  Stims                340  -2.9 %  Lorville       1d        UEX
+4  Agricium           2,750  +2.0 %  Port Tressler  1d        UEX
+Left out: 0 changed less than 2 % (--min-change), 1 with no average at their best terminal, 3 unconfirmed prices (--unconfirmed), 1 illegal and 1 of unknown legality (--illegal). Prices are players' reports, not live.
+The average is UEX's own for that terminal [ref UEX]; its window is not stated.

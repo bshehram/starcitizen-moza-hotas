@@ -15,6 +15,7 @@ import datetime as dt
 import io
 import json
 import math
+import re
 import shutil
 import sys
 import tempfile
@@ -640,6 +641,76 @@ class Filters(Temp):
         self.assertGreater(doc['left_out']['unconfirmed'], 0)
         self.assertRegex(run(['routes', '--ship', 'ox', '--legs', '1'], cache_dir=self.cache)[1],
                          r'Port Tressler -> Area18 / TDD .*one scan')
+
+
+class NoStart(Temp):
+    """Plan T943 R-T4: `routes --no-start` ranks with no known start. Without the flag nothing moves:
+    the pinned tables (`Pinned`) and every other test here run without it."""
+    CHECK = FIXTURE / 'cd_mcp' / 'routes_check.json'
+
+    def test_R_T4_not_with_from(self):
+        code, out = run(['routes', '--ship', 'ox', '--no-start', '--from', 'area18'],
+                        cache_dir=self.tmp / 'no_cache')     # refused before the cache is read
+        self.assertEqual(code, 2)
+        self.assertIn('--no-start cannot be given with --from', out)
+
+    def test_R_T4_start_null_and_the_store_place_not_read(self):
+        code, with_store = run_json(['routes', '--ship', 'ox'])
+        self.assertEqual((code, with_store['start']['how'], with_store['ship']['at_how']), (0, 'store', 'store'))
+        code, doc = run_json(['routes', '--ship', 'ox', '--no-start'])          # the same store, which has a place
+        self.assertEqual(code, 0)
+        self.assertIsNone(doc['start'])
+        self.assertEqual((doc['ship']['at'], doc['ship']['at_how']), (None, None))
+        self.assertEqual(doc['options']['systems'], ['Pyro', 'Stanton'])         # no start: every system
+        self.assertTrue(doc['rows'])
+        self.assertTrue(all(r['start_minutes'] is None for r in doc['rows']))
+        self.assertEqual(run(['routes', '--ship', 'ox'], store=self.tmp / 'no_store.json')[0], 2)
+        self.assertEqual(run(['routes', '--ship', 'ox', '--no-start'], store=self.tmp / 'no_store.json')[0], 0)
+
+    def test_R_T4_minutes_count_no_trip_to_the_first_terminal(self):
+        argv = ['routes', '--ship', 'ox', '--systems', 'all', '--top', '50']
+        with_start = run_json(argv)[1]
+        no_start = run_json(argv + ['--no-start'])[1]
+        legs = {}
+        for r in leg_rows(with_start):
+            leg = r['legs'][0]
+            legs[(leg['buy']['terminal'], leg['sell']['terminal'], leg['commodity'])] = r
+        self.assertTrue(leg_rows(no_start))
+        for r in leg_rows(no_start):
+            leg = r['legs'][0]
+            w = legs[(leg['buy']['terminal'], leg['sell']['terminal'], leg['commodity'])]
+            self.assertAlmostEqual(r['minutes'], w['minutes'] - w['start_minutes'], delta=0.011)
+            self.assertGreater(w['start_minutes'] + 0.011, 0)
+            pph = r['profit'] / r['minutes'] * 60          # `minutes` is rounded to 0.01: a 0.2 % slack
+            self.assertAlmostEqual(r['profit_per_hour'], pph, delta=pph * 0.002)
+        laps = {tuple(l['buy']['terminal'] for l in r['legs']): r['minutes']
+                for r in with_start['rows'] if r['kind'] == 'circuit'}
+        circs = [r for r in no_start['rows'] if r['kind'] == 'circuit']
+        self.assertTrue(circs)
+        for r in circs:                    # a lap never counted the start trip: the same minutes
+            key = tuple(l['buy']['terminal'] for l in r['legs'])
+            if key in laps:
+                self.assertEqual(r['minutes'], laps[key])
+
+    def test_R_T4_text_says_no_start_and_prints_question_marks(self):
+        code, out = run(['routes', '--ship', 'ox', '--no-start'])
+        self.assertEqual(code, 0)
+        self.assertIn('\nFrom: ? (--no-start) - systems: Pyro, Stanton - ', out)
+        head = next(l for l in out.splitlines() if l.startswith('#  lap'))
+        rows = [l for l in out.splitlines()[out.splitlines().index(head) + 1:] if re.match(r'\d+ ', l)]
+        col = head.index('to start')
+        self.assertTrue(rows)
+        self.assertTrue(all(l[col:col + len('to start')].strip() == '?' for l in rows))
+        code, out = run(['routes', '--ship', 'ox', '--no-start', '--cd-file', str(self.CHECK), '--systems', 'all'])
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        head = lines[1]
+        col = head.index('+start')
+        rows = [l for l in lines[2:] if re.match(r'\d+ ', l)][:6]
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(all(l[col:col + len('+start')].strip() == '?' for l in rows))
+        code, doc = run_json(['routes', '--ship', 'ox', '--no-start', '--cd-file', str(self.CHECK), '--systems', 'all'])
+        self.assertTrue(all(r['start_minutes'] is None for r in doc['cargodeck']['rows']))
 
 
 if __name__ == '__main__':

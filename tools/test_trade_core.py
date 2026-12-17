@@ -10,6 +10,7 @@ requirement it proves (R-T2). `expected/*.txt` were written by the tool and read
 """
 import copy
 import datetime as dt
+import importlib
 import io
 import json
 import re
@@ -17,6 +18,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -837,6 +839,187 @@ class LeadingScan(unittest.TestCase):
         with TempCache() as tc:
             tc.edit('cd_reports.json', lambda o: o['data'].pop())    # the planted scan out: none left
             self.assertIn('\nFigures on one scan: 0\n', run(['status', '--cache', str(tc.cache)])[1])
+
+
+def market_doc(argv=(), **kw):
+    code, text = run(['market', '--json'] + list(argv), **kw)
+    return code, json.loads(text)
+
+
+def row_ends(doc):
+    return [(r['commodity'], r['terminal'], r['change_pct']) for r in doc['rows']]
+
+
+def set_avg(averages):
+    """A TempCache edit: `price_sell_avg` of the UEX rows named by (terminal id, commodity name)."""
+    def fn(o):
+        for r in o['data']:
+            k = (r['id_terminal'], r['commodity_name'])
+            if k in averages:
+                r['price_sell_avg'] = averages[k]
+    return fn
+
+
+class Market(unittest.TestCase):
+    """Plan T943 R-T1 to R-T3: `market` on the fixture, whose UEX rows carry invented averages
+    (`price_sell_avg`, `price_buy_avg`, added by `.claude/scbot/notes/T945/add_avg.py`). By default:
+    Gold +7.7 % at Area18 / TDD, Laranite +5.9 % at Checkmate, Stims -2.9 % at Lorville, Agricium
+    +2.0 % at Port Tressler; Medical Supplies' best terminal (IO North Tower) has no average."""
+    DEFAULT = [('Gold', 'Area18 / TDD', 7.7), ('Laranite (Raw)', 'Checkmate', 5.9), ('Stims', 'Lorville', -2.9),
+               ('Agricium', 'Port Tressler', 2.0)]
+
+    def test_R_T2_expected_files_byte_for_byte_twice(self):
+        for name, argv in (('market.json', ['market', '--json']), ('market.txt', ['market'])):
+            with self.subTest(name=name):
+                first = run(argv)
+                self.assertEqual(first[0], 0)
+                self.assertEqual(first[1].encode('utf-8'), (EXPECTED / name).read_bytes())
+                self.assertEqual(run(argv), first)                  # same cache, same --now: the same bytes
+        (EXPECTED / 'market.txt').read_bytes().decode('ascii')
+
+    def test_R_T2_json_shape(self):
+        code, doc = market_doc()
+        self.assertEqual(list(doc), ['command', 'generated_utc', 'options', 'rows', 'totals', 'left_out',
+                                     'sources', 'warnings'])
+        self.assertEqual((doc['command'], doc['generated_utc']), ('market', NOW))
+        self.assertEqual(doc['options'], {'systems': ['Pyro', 'Stanton'], 'auto_load': False, 'stations_only': False,
+                                          'illegal': False, 'unconfirmed': False, 'min_change': 2.0, 'top': 10})
+        self.assertEqual(list(doc['rows'][0]), ['rank', 'commodity', 'terminal', 'place', 'system', 'price', 'src',
+                                                'ts_utc', 'age_h', 'age_mark', 'flags', 'average', 'average_src',
+                                                'change_pct', 'auto_load'])
+        self.assertEqual(doc['totals'], {'commodities': 7, 'listed': 4})
+        self.assertEqual(doc['left_out'], {'flat': 0, 'no_average': 1, 'unconfirmed': 3, 'manual_load': 0,
+                                           'not_station': 0, 'illegal': 1, 'unknown_legality': 1})
+        gold = doc['rows'][0]
+        self.assertEqual((gold['price'], gold['average'], gold['average_src'], gold['auto_load']),
+                         (7000.0, 6500.0, 'UEX', False))
+        self.assertEqual(sorted(doc['sources']), ['CD', 'SCTT', 'UEX'])
+        text = run(['market'])[1]
+        self.assertTrue(text.rstrip('\n').endswith("The average is UEX's own for that terminal [ref UEX]; "
+                                                   "its window is not stated."))
+
+    def test_R_T1_order_largest_change_first_ties_by_name(self):
+        code, doc = market_doc()
+        self.assertEqual(row_ends(doc), self.DEFAULT)                # -2.9 ranks above +2.0: the size counts
+        self.assertEqual([r['rank'] for r in doc['rows']], [1, 2, 3, 4])
+        with TempCache() as tc:           # four changes of one size, two signs: the commodities' names decide
+            tc.edit('uex_prices.json', set_avg({(102, 'Gold'): 6610, (105, 'Stims'): 361.3, (104, 'Agricium'): 2597}))
+            code, doc = market_doc(['--cache', str(tc.cache)])
+        self.assertEqual(row_ends(doc), [('Agricium', 'Port Tressler', 5.9), ('Gold', 'Area18 / TDD', 5.9),
+                                         ('Laranite (Raw)', 'Checkmate', 5.9), ('Stims', 'Lorville', -5.9)])
+
+    def test_R_T1_min_change_exactly_2_is_kept(self):
+        code, doc = market_doc(['--min-change', '2.0'])
+        self.assertIn(('Agricium', 'Port Tressler', 2.0), row_ends(doc))
+        self.assertEqual(doc['left_out']['flat'], 0)
+        code, doc = market_doc(['--min-change', '2.01'])
+        self.assertNotIn('Agricium', [r['commodity'] for r in doc['rows']])
+        self.assertEqual(doc['left_out']['flat'], 1)
+        with TempCache() as tc:           # a raw 1.96 % prints as 2.0 and is kept: the rule reads the rounded value
+            tc.edit('uex_prices.json', set_avg({(104, 'Agricium'): 2697.13}))
+            code, doc = market_doc(['--cache', str(tc.cache)])
+        self.assertIn(('Agricium', 'Port Tressler', 2.0), row_ends(doc))
+        with TempCache() as tc:           # a raw 1.94 % is 1.9: left out as flat
+            tc.edit('uex_prices.json', set_avg({(104, 'Agricium'): 2697.7}))
+            code, doc = market_doc(['--cache', str(tc.cache)])
+        self.assertNotIn('Agricium', [r['commodity'] for r in doc['rows']])
+        self.assertEqual(doc['left_out']['flat'], 1)
+
+    def test_R_T1_best_terminal_without_an_average_is_left_out_and_counted(self):
+        code, doc = market_doc()
+        self.assertNotIn('Medical Supplies', [r['commodity'] for r in doc['rows']])
+        self.assertEqual(doc['left_out']['no_average'], 1)
+        market = importlib.import_module('sctrade.market')
+        avg = market.averages(dataset())
+        self.assertIsNone(avg[('stanton/area18/iotower', 'medicalsupplies')])    # its 0 is no average
+        self.assertEqual(avg[('stanton/everusharbor', 'medicalsupplies')], 1900.0)  # never taken instead
+        with TempCache() as tc:           # the key absent, or text: no average either, never a default
+            tc.edit('uex_prices.json', set_avg({(103, 'Medical Supplies'): 'n/a'}))
+            self.assertEqual(market_doc(['--cache', str(tc.cache)])[1]['left_out']['no_average'], 1)
+
+    def test_R_T1_auto_load_changes_the_best_terminal(self):
+        code, doc = market_doc(['--auto-load'])
+        self.assertEqual(row_ends(doc), [('Laranite (Raw)', 'Checkmate', 5.9),
+                                         ('Medical Supplies', 'Everus Harbor', 5.3),   # IO North Tower: no auto-load
+                                         ('Agricium', 'Port Tressler', 2.0)])
+        self.assertEqual((doc['left_out']['manual_load'], doc['left_out']['flat']), (4, 1))  # Gold at Everus: -1.5
+        self.assertTrue(all(r['auto_load'] is True for r in doc['rows']))
+        self.assertIn('4 prices at terminals with no auto-load (--auto-load)', run(['market', '--auto-load'])[1])
+
+    def test_R_T1_stations_only_changes_the_best_terminal(self):
+        market = importlib.import_module('sctrade.market')
+        ds = dataset()
+        ds.places['stanton/area18']['kind'] = 'outpost'      # Area18's two shops become an outpost's
+        opts = {'systems': ['Pyro', 'Stanton'], 'min_change': 0.0, 'top': 10}
+        before = {r['commodity']: r['terminal'] for r in market.build(ds, opts)['rows']}
+        after = market.build(ds, dict(opts, stations_only=True))
+        self.assertEqual((before['Gold'], before['Laranite (Raw)']), ('Area18 / TDD', 'Checkmate'))
+        got = {r['commodity']: r['terminal'] for r in after['rows']}
+        self.assertEqual((got['Gold'], got['Medical Supplies']), ('Everus Harbor', 'Everus Harbor'))
+        self.assertEqual(after['left_out']['not_station'], 3)
+        code, doc = market_doc(['--stations-only', '--illegal', '--unconfirmed'])   # Gaslight: kind unknown
+        self.assertEqual(doc['left_out']['not_station'], 1)
+
+    def test_R_T1_unconfirmed_changes_the_best_terminal(self):
+        code, doc = market_doc(['--unconfirmed'])
+        self.assertEqual(row_ends(doc), [('Gold', 'Area18 / TDD', 7.7), ('Agricium', 'Port Tressler', 2.0)])
+        self.assertEqual((doc['left_out']['no_average'], doc['left_out']['unconfirmed']), (3, 0))
+        market = importlib.import_module('sctrade.market')    # Laranite's best is now Lorville's lone 3,700
+        res = market.build(dataset(), {'systems': ['Stanton'], 'unconfirmed': True, 'min_change': 0.0, 'top': 10})
+        self.assertNotIn('Laranite (Raw)', [r['commodity'] for r in res['rows']])
+        res = market.build(dataset(), {'systems': ['Stanton'], 'unconfirmed': False, 'min_change': 0.0, 'top': 10})
+        self.assertIn(('Laranite (Raw)', 'Area18 / TDD', 6.7), row_ends(res))
+
+    def test_R_T1_illegal_lists_the_commodity_flagged(self):
+        code, doc = market_doc(['--illegal'])
+        widow = doc['rows'][0]
+        self.assertEqual((widow['commodity'], widow['terminal'], widow['change_pct'], widow['flags']),
+                         ('Widow', 'Area18 / TDD', 20.0, ['illegal']))
+        self.assertEqual((doc['left_out']['illegal'], doc['left_out']['unknown_legality']), (0, 0))
+        self.assertEqual(market_doc()[1]['left_out']['illegal'], 1)
+
+    def test_R_T1_filters_are_routes_own_functions(self):
+        routes = importlib.import_module('sctrade.routes')
+        with unittest.mock.patch.object(routes, 'auto_load_end', lambda t: True):
+            self.assertEqual(row_ends(market_doc(['--auto-load'])[1]), self.DEFAULT)
+        with unittest.mock.patch.object(routes, 'confirmed_ok', lambda f, o: True):
+            self.assertEqual(market_doc()[1]['left_out']['unconfirmed'], 0)
+        with unittest.mock.patch.object(routes, 'legality', lambda c, o: (None, None)):
+            self.assertIn('Widow', [r['commodity'] for r in market_doc()[1]['rows']])
+        with unittest.mock.patch.object(routes, 'station_end', lambda ds, t: False):
+            self.assertEqual(market_doc(['--stations-only'])[1]['rows'], [])
+
+    def test_R_T1_top_cuts_and_counts(self):
+        code, doc = market_doc(['--top', '2'])
+        self.assertEqual(row_ends(doc), self.DEFAULT[:2])
+        self.assertEqual(doc['totals'], {'commodities': 7, 'listed': 4})
+        self.assertIn('\n2 of 4 commodities (--top).\n', run(['market', '--top', '2'])[1])
+
+    def test_R_T1_systems(self):
+        code, doc = market_doc(['--systems', 'stanton'])
+        self.assertEqual(doc['options']['systems'], ['Stanton'])
+        self.assertIn(('Laranite (Raw)', 'Area18 / TDD', 6.7), row_ends(doc))   # Checkmate is in Pyro
+
+    def test_R_T1_bad_options_exit_2(self):
+        for argv in (['--min-change', '-1'], ['--min-change', 'nan'], ['--min-change', 'inf'], ['--top', '0']):
+            with self.subTest(argv=argv):
+                self.assertEqual(run(['market'] + argv)[0], 2)
+
+    def test_R_T1_nothing_listed_says_so(self):
+        code, text = run(['market', '--min-change', '50'])
+        self.assertEqual(code, 0)
+        self.assertIn('No sell price is 50 % or more off its average, after what is left out below.', text)
+
+    def test_R_T3_uex_reports_keep_the_averages(self):
+        row = {'id_terminal': 1, 'commodity_name': 'x', 'price_buy': 10, 'price_sell': 12, 'date_modified': 1.8e9}
+        reps = sources.uex_reports([dict(row, price_sell_avg=12.5, price_buy_avg=9)])
+        self.assertEqual([(r['price_sell_avg'], r['price_buy_avg']) for r in reps], [(12.5, 9.0)] * 2)
+        for bad in (None, 0, -3, 'x', True, float('inf'), float('nan')):
+            with self.subTest(bad=bad):
+                r = sources.uex_reports([dict(row, price_sell_avg=bad, price_buy_avg=bad)])[0]
+                self.assertEqual((r['price_sell_avg'], r['price_buy_avg']), (None, None))
+        r = sources.uex_reports([row])[0]
+        self.assertEqual((r['price_sell_avg'], r['price_buy_avg']), (None, None))   # absent
 
 
 if __name__ == '__main__':

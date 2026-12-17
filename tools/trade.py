@@ -5,6 +5,9 @@
     python tools/trade.py routes --ship SHIP [--from PLACE] [--scu N] [--max-box N] [--qt-speed MM_S]
             [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
             [--illegal] [--any-stock] [--unconfirmed] [--auto-load] [--stations-only] [--no-cd | --cd-file FILE]
+            [--no-start]
+    python tools/trade.py market [--systems a,b|all] [--auto-load] [--stations-only] [--illegal]
+            [--unconfirmed] [--min-change PCT] [--top N]
     python tools/trade.py list (places | commodities | ships) [--system S]
     python tools/trade.py status
     python tools/trade.py refresh [--full]
@@ -25,6 +28,12 @@ POST, none within 5 minutes for the same arguments, none with `--offline`), chec
 against the reader's own figures (`sctrade.cdcheck`) and prints that table first (`sctrade.render_cd`),
 then the reader's own. `--no-cd` leaves CargoDeck out (the command as before plan T938); `--cd-file FILE`
 reads a saved answer instead of asking. A CargoDeck failure never changes the reader's tables.
+`routes --no-start` (plan T943 R-T4) ranks with no known start: not with `--from` (exit 2), the store's
+place is not read, `start` is null, no row counts a trip to its first terminal, and `--systems` defaults
+to all systems (with a start, to the start's).
+
+`market` (plan T943 R-T1, R-T2; `sctrade.market`) lists the commodities whose best sell price is
+furthest from UEX's own average at that terminal, largest change first; exit codes as `find`'s.
 
 Seams with the other stages (R-C3), lazily imported so that a missing module answers "not built yet":
 - stage C: `sctrade.fetch.ensure_fresh(cache_dir, now, prices=..., full=...) -> {source: state}`, the
@@ -34,7 +43,7 @@ Seams with the other stages (R-C3), lazily imported so that a missing module ans
   `sctrade.render_routes.text(result) -> str`. `ship` is `Dataset.ship(...)`'s dict (`name`,
   `game_key`, `cargo_scu` and `cargo_how`, `max_box` and `max_box_how`, `qt_speed` in m/s with
   `qt_how` and `qt_drive`, `at` and `at_how`); `start` is {"place": place key, "name", "how":
-  "--from" or "store"}; `options` is {"budget", "systems" (a list of system names), "legs" ("1",
+  "--from" or "store"}, or None with `--no-start`; `options` is {"budget", "systems" (a list of system names), "legs" ("1",
   "2" or "both"), "sort" ("hour" or "profit"), "top", "illegal", "any_stock", "unconfirmed", "auto_load",
   "stations_only"}. trade.py checks the
   cargo size (exit 2 asking for --scu) and the start (exit 2 asking for --from) first, sets the
@@ -45,6 +54,7 @@ import argparse
 import datetime as dt
 import importlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -115,9 +125,16 @@ def parse_args(argv):
     a.add_argument('--unconfirmed', action='store_true')    # R-R1: also legs on figures no other source backs
     a.add_argument('--auto-load', action='store_true')      # T938 R-A1: only terminals UEX marks auto-load
     a.add_argument('--stations-only', action='store_true')  # T938 R-A2: no outposts
+    a.add_argument('--no-start', action='store_true')       # T943 R-T4: rank with no known start
     g = a.add_mutually_exclusive_group()
     g.add_argument('--no-cd', action='store_true')          # T938 R-V7: CargoDeck not asked, its table not printed
     g.add_argument('--cd-file')                             # T938 R-V7: CargoDeck's table from a saved answer
+    a = sub.add_parser('market', parents=[common])          # T943 R-T1
+    a.add_argument('--systems')
+    for flag in ('--auto-load', '--stations-only', '--illegal', '--unconfirmed'):
+        a.add_argument(flag, action='store_true')
+    a.add_argument('--min-change', type=float, default=2.0)
+    a.add_argument('--top', type=int, default=10)
     a = sub.add_parser('list', parents=[common])
     a.add_argument('what', choices=('places', 'commodities', 'ships'))
     a.add_argument('--system')
@@ -138,6 +155,26 @@ def now_of(args):
     if t is None:
         raise Usage(f'--now is not an ISO time: {args.now}')
     return t
+
+
+def check_options(args):
+    """Options that conflict or are out of range: exit 2 before anything is fetched or read."""
+    if args.cmd == 'routes' and args.no_start and args.start:
+        raise Usage('--no-start cannot be given with --from: give one or the other.')   # T943 R-T4
+    if args.cmd == 'market':
+        if not math.isfinite(args.min_change) or args.min_change < 0:
+            raise Usage(f'--min-change must be a percent of 0 or more: {args.min_change:g}')
+        if args.top < 1:
+            raise Usage(f'--top must be 1 or more: {args.top}')
+
+
+def systems_for(ds, text, default):
+    """The system names of `--systems a,b|all`; `default` when it is not given."""
+    if text in (None, ''):
+        return default
+    if text.strip().lower() == 'all':
+        return sorted({p['system'] for p in ds.places.values() if p['system']})
+    return [ds.resolve_system(s.strip()) for s in text.split(',') if s.strip()]
 
 
 def warnings_for(ds, reason):
@@ -168,6 +205,7 @@ def main(argv=None, tz=None, out=None):
         return 2 if e.code else 0
     try:
         now = now_of(args)
+        check_options(args)
     except Usage as e:
         say(str(e))
         return 2
@@ -247,10 +285,12 @@ def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
             for line in render.status(ds, label, tz, cd):
                 say(line)
         return 4 if warnings else 0
-    if args.cmd in ('prices', 'find', 'list'):
+    if args.cmd in ('prices', 'find', 'list', 'market'):
         code = no_data(ds, cache_dir, cache.SOURCES, say)
         if code:
             return code
+    if args.cmd == 'market':
+        return run_market(args, ds, warnings, tz, say)
     if args.cmd == 'prices':
         terms = ds.resolve_place(args.place)
         c = ds.resolve_commodity(args.commodity) if args.commodity else None
@@ -291,7 +331,10 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
     if not ship['cargo_scu']:
         say(f"The cargo size of {ship['name']} is not known [game]: give it with --scu N.")
         return 2
-    if args.start:
+    if args.no_start:               # T943 R-T4: no start, and the store's place is not read
+        ship = dict(ship, at=None, at_how=None)
+        start = None
+    elif args.start:
         place = ds.terminals[ds.resolve_place(args.start)[0]]['place']
         start = {'place': place, 'name': ds.places[place]['name'], 'how': '--from'}
     elif ship['at']:
@@ -299,13 +342,9 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
     else:
         say(f"Where {ship['name']} is is not known (the store does not say): give it with --from PLACE.")
         return 2
-    sp = ds.places[start['place']]
-    if args.systems in (None, ''):
-        systems = [sp['system']] if sp['system'] else []
-    elif args.systems.strip().lower() == 'all':
-        systems = sorted({p['system'] for p in ds.places.values() if p['system']})
-    else:
-        systems = [ds.resolve_system(s.strip()) for s in args.systems.split(',') if s.strip()]
+    sp = ds.places[start['place']] if start else None
+    every = systems_for(ds, 'all', None)
+    systems = systems_for(ds, args.systems, every if sp is None else ([sp['system']] if sp['system'] else []))
     options = {'budget': args.budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
                'illegal': args.illegal, 'any_stock': args.any_stock, 'unconfirmed': args.unconfirmed,
                'auto_load': args.auto_load, 'stations_only': args.stations_only}
@@ -342,6 +381,19 @@ def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
             say()
         say(render_routes.text(result).rstrip('\n'))
     return 4 if warnings or failed else 0
+
+
+def run_market(args, ds, warnings, tz, say):
+    """T943 R-T1, R-T2: `market`, through `sctrade.market`; exit codes as `find`'s."""
+    market = importlib.import_module('sctrade.market')
+    options = {'systems': systems_for(ds, args.systems, systems_for(ds, 'all', None)),
+               'auto_load': args.auto_load, 'stations_only': args.stations_only, 'illegal': args.illegal,
+               'unconfirmed': args.unconfirmed, 'min_change': args.min_change, 'top': args.top}
+    result = market.build(ds, options)
+    base = render.json_doc('market', {}, ds, [], warnings)
+    for k in ('generated_utc', 'sources', 'warnings'):
+        result[k] = base[k]
+    return finish(args, ds, warnings, market.text(result, ds, tz), result, say)
 
 
 def ask_cd(args, ds, ship, options, cache_dir):

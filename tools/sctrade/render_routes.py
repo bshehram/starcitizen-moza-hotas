@@ -45,8 +45,12 @@ def ship_line(s):
 
 def from_line(r):
     st, o = r['start'], r['options']
-    how = '(where the store has the ship)' if st['how'] == 'store' else '(--from)'
-    parts = [f"From: {st['name']} {how}", 'systems: ' + (', '.join(o['systems']) or '?'),
+    if st is None:
+        first = 'From: ? (--no-start)'                  # plan T943 R-T4
+    else:
+        how = '(where the store has the ship)' if st['how'] == 'store' else '(--from)'
+        first = f"From: {st['name']} {how}"
+    parts = [first, 'systems: ' + (', '.join(o['systems']) or '?'),
              'illegal and unknown legality included' if o['illegal'] else 'legal only',
              f"budget {o['budget']:,} aUEC a leg" if o['budget'] is not None else 'no budget cap']
     if o['any_stock']:

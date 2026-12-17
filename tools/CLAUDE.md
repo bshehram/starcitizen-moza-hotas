@@ -275,8 +275,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   B, T934 stage C; SC CargoDeck's route finder, checked row by row, and the leading scan: plan T938,
   `.claude/scbot/notes/T938/PLAN.md`, built as T939, T940 and T941 on 2026-12-17). For a session asked "prices at a place", "who buys or sells a commodity best",
   "a good route for this ship". Standard library only; the package's docstrings are the reference.
-  - **Six commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
-    [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE] [--scu N]
+  - **Seven commands:** `prices <place> [--commodity C] [--all]`; `find <commodity> (--buy | --sell)
+    [--system S] [--near PLACE] [--top N] [--unconfirmed]`; `routes --ship SHIP [--from PLACE | --no-start] [--scu N]
     [--max-box N] [--qt-speed MM_S] [--budget AUEC] [--systems a,b|all] [--legs 1|2|both]
     [--sort hour|profit] [--top N] [--illegal] [--any-stock] [--unconfirmed] [--auto-load]
     [--stations-only] [--no-cd | --cd-file FILE]` (SC CargoDeck's ranking first, checked row by row, below; then the
@@ -284,7 +284,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     marks auto-loading, at both ends, and `--stations-only` leaves outposts out, plan T938 R-A; the
     ship's cargo from the game's `dashboard/reference/ships.json`, its drive's speed from the store's
     fitted drive and `guide/data/game/live/ship_components.json`, its start from the store, each
-    unknown shown as `?` and never a default); `list (places | commodities | ships)`; `status` (each
+    unknown shown as `?` and never a default; `--no-start`, plan T943 R-T4, ranks with no known start: exit 2 with
+    `--from`, the store's place not read, `start` null, no row counting a trip to its first terminal, `+start`
+    and `to start` printed `?`, `From: ? (--no-start)`, and `--systems` all systems unless given);
+    `market [--systems a,b|all] [--auto-load] [--stations-only] [--illegal] [--unconfirmed] [--min-change PCT]
+    [--top N]` (below); `list (places | commodities | ships)`; `status` (each
     cache file's age, each source's counts and left-out reasons, the names one source gives alone, the
     time model); `refresh [--full]`. Every command takes `--json` (one object, R-O4), `--offline` (no
     socket), `--refresh` (the three price files treated as expired), `--max-age-days N` (30),
@@ -383,6 +387,22 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     what the command does not cover. Before the leading scan (R-X) the reader kept UEX's older figure beside a
     fresh CargoDeck scan that no other source backed within 10 % (the one-source rule, R-M5), and so once
     priced a Pyro run lower than CargoDeck did [seen, 2026-12-17, 7:16 AM; plan T938 found it].
+  - **`market`** (plan T943 R-T1 to R-T3, `.claude/scbot/notes/T943/PLAN.md` 4.2, built as T945 on 2026-12-17;
+    `sctrade/market.py`, whose docstring has the rule): per commodity, among its sell figures (what a terminal
+    pays) in `--systems` (default all) that pass the filters, through the very functions `routes` uses
+    (`routes.legality`, `confirmed_ok`, `auto_load_end`, `station_end`: one rule, not a copy), the terminal with
+    the highest figure; its average is `price_sell_avg` of UEX's newest sell row for that terminal and commodity
+    (kept on every UEX report by `sources.uex_reports`, R-T3; nothing new is fetched); `change_pct` = (price -
+    average) / average x 100 to one decimal. No average at the best terminal (absent, not a number, 0): the
+    commodity is left out and counted (`no_average`), never another terminal's average; a rounded change smaller
+    than `--min-change` (default 2; 2.0 is kept) is left out as `flat`. Order: the size of the change, then the
+    name; `--top` (10) cuts, `totals.listed` counts before the cut. `--json`: `command`, `generated_utc`,
+    `options`, `rows` (the place keys of a `find --json` row, `terminal` its name, plus `average`, `average_src`,
+    `change_pct`, `auto_load`), `totals`, `left_out` (`flat`, `no_average`, and per figure `unconfirmed`,
+    `manual_load`, `not_station`, per commodity `illegal`, `unknown_legality`), `sources`, `warnings`; no `args`.
+    The text's footer: "The average is UEX's own for that terminal [ref UEX]; its window is not stated." The
+    fixture's UEX rows carry invented averages (`.claude/scbot/notes/T945/add_avg.py`). Exit codes as `find`'s;
+    `--min-change` below 0 or not finite and `--top` below 1 exit 2. SC Dashboard's trade desk runs it (plan T943).
   - **Exit codes:** 0 answered from data within its expiry; 2 bad arguments, or a name that did not
     resolve (the candidates listed, never a pick), or `routes` without a known cargo size (`--scu`) or
     start (`--from`); 3 no usable data (a needed source has no cache and could not be fetched: the line
@@ -402,7 +422,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     opener fail the test if reached), `test_trade_cd.py` (plan T938: the POST, its fence and answer check, the
     checked table, the wiring, the `status` line and R-H1's times, on the fixture and the invented answers in
     `trade_fixture/cd_mcp/`; review T942's fix round in `FixRoundT942` and `WiringT942`, each test failing on
-    `facf269`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). No test opens a socket, reads `guide/data/` or depends on the PC's
+    `facf269`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). Plan T943's
+    `market` is `test_trade_core.Market` (its `expected/market.json` and `market.txt` byte for byte) and
+    `--no-start` `test_trade_routes.NoStart`; 19 of 19 hand mutations of their rules caught
+    (`.claude/scbot/notes/T945/mutate.py`). No test opens a socket, reads `guide/data/` or depends on the PC's
     clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
     finds nothing; single test classes at any time.
 - **`scbot.py` is the SCBOT crew guard** ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md)):

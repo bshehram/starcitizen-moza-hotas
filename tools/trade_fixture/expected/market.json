@@ -1,0 +1,125 @@
+{
+ "command": "market",
+ "generated_utc": "2026-12-16T03:00:00Z",
+ "options": {
+  "systems": [
+   "Pyro",
+   "Stanton"
+  ],
+  "auto_load": false,
+  "stations_only": false,
+  "illegal": false,
+  "unconfirmed": false,
+  "min_change": 2.0,
+  "top": 10
+ },
+ "rows": [
+  {
+   "rank": 1,
+   "commodity": "Gold",
+   "terminal": "Area18 / TDD",
+   "place": "Area18",
+   "system": "Stanton",
+   "price": 7000.0,
+   "src": "UEX",
+   "ts_utc": "2026-12-16T00:00:00Z",
+   "age_h": 3.0,
+   "age_mark": "fresh",
+   "flags": [
+    "sources differ"
+   ],
+   "average": 6500.0,
+   "average_src": "UEX",
+   "change_pct": 7.7,
+   "auto_load": false
+  },
+  {
+   "rank": 2,
+   "commodity": "Laranite (Raw)",
+   "terminal": "Checkmate",
+   "place": "Checkmate",
+   "system": "Pyro",
+   "price": 3600.0,
+   "src": "UEX",
+   "ts_utc": "2026-12-16T00:00:00Z",
+   "age_h": 3.0,
+   "age_mark": "fresh",
+   "flags": [],
+   "average": 3400.0,
+   "average_src": "UEX",
+   "change_pct": 5.9,
+   "auto_load": true
+  },
+  {
+   "rank": 3,
+   "commodity": "Stims",
+   "terminal": "Lorville",
+   "place": "Lorville",
+   "system": "Stanton",
+   "price": 340.0,
+   "src": "UEX",
+   "ts_utc": "2026-12-15T02:00:00Z",
+   "age_h": 25.0,
+   "age_mark": null,
+   "flags": [],
+   "average": 350.0,
+   "average_src": "UEX",
+   "change_pct": -2.9,
+   "auto_load": false
+  },
+  {
+   "rank": 4,
+   "commodity": "Agricium",
+   "terminal": "Port Tressler",
+   "place": "Port Tressler",
+   "system": "Stanton",
+   "price": 2750.0,
+   "src": "UEX",
+   "ts_utc": "2026-12-15T01:00:00Z",
+   "age_h": 26.0,
+   "age_mark": null,
+   "flags": [],
+   "average": 2696.0,
+   "average_src": "UEX",
+   "change_pct": 2.0,
+   "auto_load": true
+  }
+ ],
+ "totals": {
+  "commodities": 7,
+  "listed": 4
+ },
+ "left_out": {
+  "flat": 0,
+  "no_average": 1,
+  "unconfirmed": 3,
+  "manual_load": 0,
+  "not_station": 0,
+  "illegal": 1,
+  "unknown_legality": 1
+ },
+ "sources": {
+  "SCTT": {
+   "fetched_utc": "2026-12-16T02:30:00Z",
+   "reports": 18,
+   "newest_utc": "2026-12-16T02:30:00Z",
+   "state": "cached",
+   "error": null
+  },
+  "UEX": {
+   "fetched_utc": "2026-12-16T02:50:00Z",
+   "reports": 16,
+   "newest_utc": "2026-12-16T01:00:00Z",
+   "state": "cached",
+   "error": null
+  },
+  "CD": {
+   "fetched_utc": "2026-12-16T02:57:00Z",
+   "reports": 5,
+   "newest_utc": "2026-12-16T02:30:00Z",
+   "state": "cached",
+   "error": null
+  }
+ },
+ "warnings": []
+}
