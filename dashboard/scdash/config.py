@@ -176,6 +176,13 @@ DEFAULTS["record"] = {"enabled": False}
 # failing closed, as `record`.
 DEFAULTS["frames"] = {"enabled": False}
 
+# The trade desk (plan T943 stage TD2; scdash/tradedesk.py): on the user's press on Cargo the service starts
+# the trade reader, tools/trade.py, which goes online for its prices and CargoDeck's route finder. Off in the
+# code, so a clone of the public repo, a replay and every test instance start nothing; on in the user's own
+# config.json, their choice (Dec 17, the plan's Q2). Judged alone by `trade_setting`, failing closed as
+# `frames`; read live (the settings pop-up's `trade.enabled`).
+DEFAULTS["trade"] = {"enabled": False}
+
 # The stats panel (T658 stage S1; scdash/sysstats.py): the PC's load, temperatures, power and memory and
 # the game's frame rate, sampled once a second while a dashboard page is open, beside the Events feed.
 # Off in the code and in config.example.json, so a clone of the public repo, a replay and every test
@@ -606,6 +613,29 @@ def stats_limits(block):
     return limits, problems
 
 
+def trade_setting(kind, raw):
+    """The `trade` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and "refused"
+    (a few fixed words on why it is off) when the file's value could not be used, by `frames_setting`'s
+    rules: a file that could not be read or is damaged, a `trade` that is not an object, a key in it other
+    than `enabled` (keys starting with "_" are comments), an `enabled` that is not true or false. No
+    `trade`, or one with no `enabled` key, is the default (off)."""
+    if kind in ("unreadable", "damaged"):
+        return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
+                                             "the trade desk is off" % (CONFIG_NAME, raw)}
+    if kind != "object" or not isinstance(raw, dict) or "trade" not in raw:
+        return dict(DEFAULTS["trade"])
+    block = raw["trade"]
+    if not isinstance(block, dict):
+        why = "trade in %s is not an object" % CONFIG_NAME
+    elif any(not (isinstance(k, str) and (k == "enabled" or k.startswith("_"))) for k in block):
+        why = "trade in %s has a key other than enabled" % CONFIG_NAME
+    elif "enabled" in block and not isinstance(block["enabled"], bool):
+        why = "trade.enabled in %s is not true or false" % CONFIG_NAME
+    else:
+        return {"enabled": block.get("enabled", DEFAULTS["trade"]["enabled"])}
+    return {"enabled": False, "refused": why + "; a wrong value means off"}
+
+
 # The stats panel (T658 stage S1): judged alone and failing closed as `frames_setting`, with its limits.
 def stats_setting(kind, raw):
     """The `stats` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool, "limits":
@@ -782,6 +812,7 @@ def load_settings(data_dir, overrides=None):
     record = record_setting(kind, raw)                # the session recorder: the same
     frames = frames_setting(kind, raw)                # the frame capture (T619 stage F3): the same
     stats = stats_setting(kind, raw)                  # the stats panel (T658 stage S1): the same
+    trade = trade_setting(kind, raw)                  # the trade desk (plan T943 stage TD2): the same
     if kind != "object":
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
@@ -789,7 +820,8 @@ def load_settings(data_dir, overrides=None):
     joysticks, joy_notes = joysticks_setting(raw)     # T207: judged alone, a refused list noted once
     notes.extend(joy_notes)
     for k, v in (raw or {}).items():
-        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record", "frames", "stats"):    # each judged alone
+        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record", "frames", "stats",
+                                      "trade"):    # each judged alone
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -804,6 +836,7 @@ def load_settings(data_dir, overrides=None):
     s["record"] = record
     s["frames"] = frames
     s["stats"] = stats
+    s["trade"] = trade
     s["joysticks"] = joysticks
     for k, v in (overrides or {}).items():
         if v is None:

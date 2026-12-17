@@ -1,0 +1,329 @@
+{
+ "command": "routes",
+ "generated_utc": "2026-12-17T12:00:00Z",
+ "rows": [
+  {
+   "kind": "leg",
+   "legs": [
+    {
+     "commodity": "Tin",
+     "buy": {
+      "terminal": "Teststation Alpha / L1",
+      "system": "Stanton",
+      "price": 1000.0,
+      "qty": 40,
+      "level": 3,
+      "level_name": "low",
+      "boxes": null,
+      "ts_utc": "2026-12-17T10:00:00Z",
+      "age_h": 2.5,
+      "age_mark": null,
+      "src": "UEX",
+      "flags": [],
+      "others": []
+     },
+     "sell": {
+      "terminal": "Testport Beta",
+      "system": "Stanton",
+      "price": 1250.0,
+      "qty": 40,
+      "level": 3,
+      "level_name": "low",
+      "boxes": null,
+      "ts_utc": "2026-12-17T11:00:00Z",
+      "age_h": 2.5,
+      "age_mark": null,
+      "src": "CD",
+      "flags": [],
+      "others": []
+     },
+     "load": 60,
+     "profit": 15000.0,
+     "distance_m": 1000,
+     "distance_how": "pos",
+     "jumps": 0,
+     "minutes": 12.0,
+     "flags": [
+      "nearly full"
+     ],
+     "auto_load": [
+      true,
+      true
+     ]
+    }
+   ],
+   "profit": 15000.0,
+   "minutes": 20.0,
+   "profit_per_hour": 45000.0,
+   "start_minutes": 8.0,
+   "flags": [
+    "nearly full"
+   ]
+  },
+  {
+   "kind": "circuit",
+   "legs": [
+    {
+     "commodity": "Tin",
+     "buy": {
+      "terminal": "Teststation Alpha / L1",
+      "system": "Stanton",
+      "price": 1000.0,
+      "qty": 40,
+      "level": 3,
+      "level_name": "low",
+      "boxes": null,
+      "ts_utc": "2026-12-17T10:00:00Z",
+      "age_h": 2.5,
+      "age_mark": null,
+      "src": "UEX",
+      "flags": [],
+      "others": []
+     },
+     "sell": {
+      "terminal": "Testport Beta",
+      "system": "Stanton",
+      "price": 1250.0,
+      "qty": 40,
+      "level": 3,
+      "level_name": "low",
+      "boxes": null,
+      "ts_utc": "2026-12-17T11:00:00Z",
+      "age_h": 2.5,
+      "age_mark": null,
+      "src": "CD",
+      "flags": [],
+      "others": []
+     },
+     "load": 60,
+     "profit": 15000.0,
+     "distance_m": 1000,
+     "distance_how": "pos",
+     "jumps": 0,
+     "minutes": 12.0,
+     "flags": [
+      "nearly full"
+     ],
+     "auto_load": [
+      true,
+      true
+     ]
+    },
+    {
+     "commodity": "Copper",
+     "buy": {
+      "terminal": "Testport Beta",
+      "system": "Stanton",
+      "price": 300.0,
+      "qty": 40,
+      "level": 3,
+      "level_name": "low",
+      "boxes": null,
+      "ts_utc": "2026-12-17T09:00:00Z",
+      "age_h": 2.5,
+      "age_mark": null,
+      "src": "SCTT",
+      "flags": [],
+      "others": []
+     },
+     "sell": {
+      "terminal": "Teststation Alpha / L1",
+      "system": "Stanton",
+      "price": 420.0,
+      "qty": 40,
+      "level": 3,
+      "level_name": "low",
+      "boxes": null,
+      "ts_utc": "2026-12-17T10:00:00Z",
+      "age_h": 2.5,
+      "age_mark": null,
+      "src": "UEX",
+      "flags": [],
+      "others": []
+     },
+     "load": 60,
+     "profit": 7200.0,
+     "distance_m": 1000,
+     "distance_how": "pos",
+     "jumps": 0,
+     "minutes": 12.0,
+     "flags": [
+      "nearly full"
+     ],
+     "auto_load": [
+      true,
+      true
+     ]
+    }
+   ],
+   "profit": 22200.0,
+   "minutes": 40.0,
+   "profit_per_hour": 33300.0,
+   "start_minutes": 8.0,
+   "flags": []
+  }
+ ],
+ "totals": {
+  "one_leg": 3,
+  "circuits": 2
+ },
+ "left_out": {
+  "manual_load": 4
+ },
+ "ship": {
+  "name": "Test Hauler",
+  "game_key": "TEST_Hauler",
+  "cargo_scu": 64,
+  "cargo_how": "game",
+  "max_box": 32,
+  "max_box_how": "SCTT",
+  "at": "stanton/testgamma",
+  "at_how": "store"
+ },
+ "start": {
+  "place": "stanton/testgamma",
+  "name": "Testport Gamma",
+  "system": "Stanton",
+  "how": "store"
+ },
+ "options": {
+  "budget": null
+ },
+ "sources": {},
+ "warnings": [],
+ "cargodeck": {
+  "state": "ok",
+  "reason": null,
+  "asked_utc": "2026-12-17T12:00:00Z",
+  "age_min": 0,
+  "patch": "4.10.3",
+  "updated_utc": "2026-12-17T11:58:00Z",
+  "args": {
+   "budget": 1
+  },
+  "note": null,
+  "outside_systems": 0,
+  "best_confirmed": 2,
+  "best_confirmed_age_h": {
+   "buy": 1.0
+  },
+  "rows": [
+   {
+    "rank": 1,
+    "commodity": "Tin",
+    "load": 64,
+    "net_profit": 20001,
+    "fees": 300,
+    "fuel": 40,
+    "minutes": 9.5,
+    "profit_per_hour": 120000,
+    "distance_gm": 11,
+    "jump": false,
+    "start_minutes": 7,
+    "buy": {
+     "name": "Testport Gamma",
+     "system": "Stanton",
+     "price": 2000,
+     "source": "Player Scan",
+     "stock": 90,
+     "auto_load": true,
+     "terminal": "stanton/testgamma",
+     "ours": {
+      "price": 2000.0,
+      "src": "UEX",
+      "age_h": 1.0,
+      "flags": []
+     },
+     "match": {
+      "src": "UEX",
+      "age_h": 1.0
+     }
+    },
+    "sell": {
+     "name": "Teststation Delta",
+     "system": "Stanton",
+     "price": 2400,
+     "source": "UEX",
+     "stock": 90,
+     "auto_load": true,
+     "terminal": "stanton/testdelta",
+     "ours": {
+      "price": 2400.0,
+      "src": "UEX",
+      "age_h": 1.0,
+      "flags": []
+     },
+     "match": {
+      "src": "UEX",
+      "age_h": 1.0
+     }
+    },
+    "check": {
+     "verdict": "differs",
+     "detail": "sell ours 2,350 UEX 1h",
+     "notes": [
+      "one scan"
+     ]
+    }
+   },
+   {
+    "rank": 2,
+    "commodity": "Copper",
+    "load": 64,
+    "net_profit": 20002,
+    "fees": 300,
+    "fuel": 40,
+    "minutes": 9.5,
+    "profit_per_hour": 120000,
+    "distance_gm": 11,
+    "jump": false,
+    "start_minutes": 7,
+    "buy": {
+     "name": "Testport Gamma",
+     "system": "Stanton",
+     "price": 2000,
+     "source": "Player Scan",
+     "stock": 90,
+     "auto_load": true,
+     "terminal": "stanton/testgamma",
+     "ours": {
+      "price": 2000.0,
+      "src": "UEX",
+      "age_h": 1.0,
+      "flags": []
+     },
+     "match": {
+      "src": "UEX",
+      "age_h": 1.0
+     }
+    },
+    "sell": {
+     "name": "Teststation Delta",
+     "system": "Stanton",
+     "price": 2400,
+     "source": "UEX",
+     "stock": 90,
+     "auto_load": true,
+     "terminal": "stanton/testdelta",
+     "ours": {
+      "price": 2400.0,
+      "src": "UEX",
+      "age_h": 1.0,
+      "flags": []
+     },
+     "match": {
+      "src": "UEX",
+      "age_h": 1.0
+     }
+    },
+    "check": {
+     "verdict": "ok",
+     "detail": null,
+     "notes": [
+      "one scan"
+     ]
+    }
+   }
+  ]
+ }
+}

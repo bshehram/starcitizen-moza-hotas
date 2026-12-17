@@ -86,6 +86,11 @@ What exists, each with its section below:
   and the page draws an FFB row under LAMP in the ship band, a Force feedback part first in the settings pop-up
   and a window of its own for the strengths and the effects (stage B3b-2) ("Force feedback" below). Built and
   tested; not yet seen on the side monitor.
+- **The trade desk** (plan T943, Dec 17; `.claude/scbot/notes/T943/PLAN.md`, git-ignored): on a press on Cargo
+  the service runs the trade reader, `tools/trade.py`, as a child, keeps its trimmed answer in
+  `data/trade/desk.json` and a pinned row in the user block (stage TD2, the service's half: "The trade desk"
+  below); the views (TD3) and the page (TD4, after the design) are their own stages. `trade.enabled`, off by
+  default. TD2 built and tested with a stand-in for the reader.
 
 A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the terminal ("A
 browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the
@@ -6745,6 +6750,48 @@ the window in the light look. Beside the Designer's (`data/design/ffb/captures/`
 (LAMP's cell as wide, the view as tall); Settings has the part first, where the mockup had it after Rig controls
 (ST-18); the window has no knob line, its cap line words the status's `cap`, and its foot names
 `ffb/data/settings.json` (the brief's changes).
+
+## The trade desk (plan T943)
+
+Stage TD2, the service's half (the plan is `.claude/scbot/notes/T943/PLAN.md`, git-ignored; shapes and answers:
+`STATE.md`, "The trade desk"). Module: `scdash/tradedesk.py`; wiring in `service.py` (`_setup_trade`, `_td_*`,
+`_api_trade_ask`, `_api_trade_pin`). It follows "Force feedback"'s pattern: the other tool runs as a child and
+its rules stay in it.
+
+- **The dashboard's process connects nowhere.** `tradedesk.py` imports no network module and nothing of
+  `tools/sctrade/`; the reader, a child (`sys.executable -B <repo>/tools/trade.py ...`, no shell, stdin closed,
+  no window, below normal priority), goes online under its own allowlist and cache rules. Only on a press:
+  nothing runs at the start, on a schedule or when a view comes up (the plan's D2).
+- **One function builds every argument list**, `tradedesk.commands`; a test holds it so. Nothing a request carries
+  is on it: an ask's body is exactly `{}`, a pin's key is only compared with the keys the service made. The ship
+  and the place come from the log's state and pass only by `safe_name` (1 to 60 printable characters, no
+  leading `-` or space, no quote or backslash). The budget is the newest balance a fresh reading of the game's
+  stream gave this run (`_td_balance`, set in `_td_turn`), a whole number above 0 or nothing: the user's answer
+  to the plan's Q3 (Dec 17) made the balance the route budget, so it goes to CargoDeck's route finder through
+  the reader and into `desk.json`'s `for.budget` (the budget the run used, with `for.budget_read`), and nowhere
+  else (`service.trade` and `status.trade` never carry it).
+- **The run is on a thread of its own** (`Desk._run`), never under the main loop's lock; the handler answers at
+  once and the thread wakes the loop at its end. One at a time (409), none within 30 s of the last one's end
+  (`"started": false`), each child ended at its limit (180 s routes, 30 s market). The service ends no other
+  process. A run under way at a restart finishes by itself (it only writes the reader's own cache).
+- **The trim keeps keys by name** (`tradedesk`'s specs, the reader's own names); a key it does not know is
+  dropped, a string scrubbed and cut to 60, a non-finite number or a bool where a number goes is null. A failed
+  run never replaces a good `desk.json`; it shows as `failed`. The reader prints its one-leg rows before its
+  circuits, so the trim keeps the 10 own rows of both kinds with the highest `profit_per_hour` (ruling G9: a
+  stable sort, a row with no finite figure after every row with one); CargoDeck's and the market's rows keep
+  their source's order.
+- **The pin's steps come from the log** (`tradedesk.mark_done`, pure, run in `_td_turn` and saved when it
+  moved): a counted `commodity_buy` of the leg's commodity after the pin's time, then a counted
+  `commodity_sell` after that buy; names compared without case, spaces or punctuation. A trade row whose
+  resource id the reference table does not name (`commodity` null) marks nothing.
+- **The board's signature** carries `_td_version` (moved when `hints["trade"]` changes), not the hint's JSON:
+  the answer is about 10 KB and the signature is taken every turn.
+- **The fence.** Under `SCDASH_TEST_NO_GAME` a live instance has no desk unless `SCDASH_TEST_TRADE` names a
+  stand-in script (`service.log` says so); tests give `Service(trade=(script, folder))`. A replay has none.
+  `tests/tradedesk_standin.py` does what a control file (`SCDASH_TRADE_STANDIN`) says: print a fixture of
+  `tests/tradedesk_fixture/` (invented figures), junk or N bytes, sleep, exit with a code, count request lines.
+- Tests: `python -m unittest test_tradedesk test_tradedesk_service` from `dashboard/tests` (46 tests, about
+  11 s); none starts the real reader.
 
 ## The base color (2026-11-28)
 

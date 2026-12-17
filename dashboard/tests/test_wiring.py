@@ -1983,8 +1983,8 @@ class ThemeSettings(unittest.TestCase):
             # Every default but the telemetry stream's, which a damaged file turns off (the user's
             # decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch), and the rig's buttons',
             # off by default and off with the reason then (stage M2: tests/test_riginput_service.py).
-            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats")},
-                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats")}, why)
+            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")}, why)
             self.assertIs(s["telemetry"]["enabled"], False, why)
             self.assertIn(why, s["telemetry"]["refused"])
             self.assertIs(s["rig_input"]["enabled"], False, why)
@@ -2032,8 +2032,8 @@ class ThemeSettings(unittest.TestCase):
             self.assertEqual(s["telemetry"]["enabled"], False)
             self.assertEqual(s["rig_input"]["enabled"], False)
             self.assertIn("could not be read", s["rig_input"]["refused"])
-            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats")},
-                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats")})
+            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record", "frames", "stats", "trade")})
             self.assertEqual(len(notes), 1)
             self.assertIn("could not be read", notes[0])
 
@@ -2945,7 +2945,8 @@ class SettingsEndpoint(WiringCase):
                               "frames.enabled": "on" if msg["frames"]["on"] else "off",   # T619 stage F3: the sixth
                               "stats.enabled": "on" if msg["stats"]["on"] else "off",     # T658 stage S2: the seventh
                               "stats.limits": {row["key"]: {"warn": row["warn"], "bad": row["bad"]}   # T658 S5: the eighth
-                                               for row in msg["stats"]["limits"]}},
+                                               for row in msg["stats"]["limits"]},
+                              "trade.enabled": "on" if msg["trade"]["enabled"] else "off"},   # plan T943 TD2
                              answer["settings"], "the next message")
             self.assertIn("view", answer, "the view, as every change's answer carries it")
         self.assertFalse(json.loads(svc.hub.latest)["service"]["theme"]["fixed"])
@@ -3210,7 +3211,7 @@ class SettingsEndpoint(WiringCase):
         write_config(self.inst.data, {"theme": {"base": BLUE}})
         before = config_bytes(self.inst.data)
         keys = ("key must be one of: theme.base, theme.appearance, page.orientation, terminal.enabled, "   # S4: the fourth
-                "page.controls, frames.enabled, stats.enabled, stats.limits")       # plan DX §5.7; T619 stage F3; T658 S2, S5
+                "page.controls, frames.enabled, stats.enabled, stats.limits, trade.enabled")   # plan T943 TD2       # plan DX §5.7; T619 stage F3; T658 S2, S5
         base = "three whole numbers from 0 to 255, like 0,0,255"
         cases = [({"key": k, "value": "light"}, keys) for k in ("theme", "theme.colour", "THEME.BASE", 5, None, ["theme.base"])]
         cases += [({"key": "theme.base", "value": v}, base)

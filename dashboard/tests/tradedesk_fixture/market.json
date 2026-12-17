@@ -1,0 +1,41 @@
+{
+ "command": "market",
+ "generated_utc": "2026-12-17T12:00:01Z",
+ "options": {
+  "top": 12
+ },
+ "rows": [
+  {
+   "rank": 1,
+   "commodity": "Tin",
+   "terminal": "stanton/testdelta",
+   "place": "Teststation Delta",
+   "system": "Stanton",
+   "price": 2400.0,
+   "src": "UEX",
+   "ts_utc": "2026-12-17T11:00:00Z",
+   "age_h": 1.0,
+   "age_mark": "fresh",
+   "flags": [],
+   "average": 2200.0,
+   "average_src": "UEX",
+   "change_pct": 9.1,
+   "auto_load": true
+  }
+ ],
+ "totals": {
+  "commodities": 20,
+  "listed": 1
+ },
+ "left_out": {
+  "flat": 18,
+  "no_average": 1,
+  "unconfirmed": 0,
+  "manual_load": 0,
+  "not_station": 0,
+  "illegal": 0,
+  "unknown_legality": 0
+ },
+ "sources": {},
+ "warnings": []
+}

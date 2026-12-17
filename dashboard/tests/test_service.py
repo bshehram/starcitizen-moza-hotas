@@ -1368,6 +1368,8 @@ class NothingEndsAProcess(unittest.TestCase):
                 code = line.split("#", 1)[0]
                 if f.name == "winutil.py" and i in allowed:
                     code = self.FOCUS.sub("", code)     # show_window's calls, and their signature lines
+                if f.name == "tradedesk.py" and code.strip() == "proc.kill()":
+                    continue                            # plan T943 R-S2: the trade reader's child it started, at its limit
                 if self.FORBIDDEN.search(code):
                     hits.append("%s:%d" % (f.name, i))
         self.assertEqual(hits, [])

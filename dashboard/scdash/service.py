@@ -104,6 +104,7 @@ from . import recorder as recorderlib                       # stage R3: the sess
 from . import gamepad as gamepadlib                         # T630: the Xbox controller on the Preflight view
 from . import closing as closinglib                         # plan T539 §5.8: the closing state's glance
 from . import ffb as ffblib                                 # plan T693 stage B3b-1: force feedback
+from . import tradedesk as tradelib                         # plan T943 stage TD2: the trade desk
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -188,6 +189,7 @@ FRAMES_WORDS_MAX = 200                           # characters of a failure's wor
 # stream; the stats state word for each of the frame capture's states while the game runs (`_st_snapshot`).
 STATS_OFF_WORDS = "stats.enabled is false in %s" % config.CONFIG_NAME
 STATS_EVENT = "stats"
+TRADE_OFF_WORDS = "trade.enabled is false in %s" % config.CONFIG_NAME     # plan T943 stage TD2
 STATS_GAME_STATES = {"waiting": "starting", "starting": "starting", "capturing": "capturing",
                      "unavailable": "unavailable", "failed": "failed"}
 RIG_LEAK_WORDS = "stopped reading: a read could not be cancelled, restart the service to read the devices again"
@@ -803,6 +805,8 @@ class ReplayFeeder(threading.Thread):
 #                                                 moved to the end of dismissed.keys, the oldest past 200 gone
 #   ("dismiss_notes", note key or None)           the note keys forgotten (plan DX §5.5): every alert key
 #                                                 kept, and of the note keys only this one (None: none)
+#   ("trade_pin", record or None)                 the pinned trade run (plan T943 R-N2), replaced whole;
+#                                                 None unpins (the key then absent)
 
 def _picks_of(out):
     p = out.get("picks")
@@ -866,6 +870,11 @@ def apply_user_op(user, op):
         out["dismissed"] = {"keys": dismisslib.added(_dismissed_keys_of(out), value)}
     elif kind == "dismiss_notes":
         out["dismissed"] = {"keys": dismisslib.notes_kept(_dismissed_keys_of(out), value)}
+    elif kind == "trade_pin":
+        if value is None:
+            out.pop("trade_pin", None)
+        else:
+            out["trade_pin"] = value
     return out
 
 
@@ -973,9 +982,15 @@ def user_block_from_file(raw):
         left_out.extend(why)
         if dismissed is not None:
             out["dismissed"] = dismissed
+    if "trade_pin" in raw:                         # plan T943 R-N2: the pinned trade run, in its shape or none
+        pin = tradelib.clean_pin(raw.get("trade_pin"))
+        if pin is not None:
+            out["trade_pin"] = pin
+        elif raw.get("trade_pin") is not None:
+            left_out.append("a trade pin it could not read")
     size, extra = 0, 0
     for k, v in raw.items():
-        if k in ("timers", "view", "picks", "tracker", "dismissed"):
+        if k in ("timers", "view", "picks", "tracker", "dismissed", "trade_pin"):
             continue
         why = None
         if not isinstance(k, str) or len(k) > 64:
@@ -1236,9 +1251,10 @@ SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation", "terminal.
                 "page.controls",                                                          # plan DX §5.7
                 "frames.enabled",                                                         # T619 stage F3
                 "stats.enabled",                                                          # T658 stage S2
-                "stats.limits")                                                           # T658 stage S5
+                "stats.limits",                                                           # T658 stage S5
+                "trade.enabled")                                                          # plan T943 stage TD2
 SWITCH_WORDS = ("on", "off")            # the switches' words on the wire; the file holds true or false
-SWITCH_KEYS = ("terminal.enabled", "frames.enabled", "stats.enabled")
+SWITCH_KEYS = ("terminal.enabled", "frames.enabled", "stats.enabled", "trade.enabled")
 SETTING_VALUE_MAX = 32                  # characters of a value the endpoint takes
 CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
 CONFIG_SHOWN = "data/config.json"       # how the answers name the file: never by its path
@@ -1613,7 +1629,7 @@ class Service:
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
                  exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None,
                  readouts=None, riginput=None, frame_source=None, gamepad=None, stats_sources=None,
-                 ffb=None):
+                 ffb=None, trade=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color and the appearance.
@@ -1780,6 +1796,7 @@ class Service:
         self._ffb_next = 0.0                      # the next look (mono)
         self._ffb_gen = 0                         # one higher at each change from the page: an older look is dropped
         self._ffb_wall = time.time                # the clock `written` is judged by (tests replace it)
+        self._setup_trade(trade)                  # plan T943 stage TD2: the trade desk
         self._ledger_session = _NOT_LOOKED        # stage FW5: the session the ledger's walk was last started for
         self._ledger_for = False                  # the session of the walk whose digests are kept
         self._ledger_walked = None                # that walk's (digests, reached_back, skipped)
@@ -1934,6 +1951,10 @@ class Service:
             lg.warning("%s is set: the RSI Launcher's process is never looked for (the tests' fence)", GAME_FENCE_ENV)
         if self._ffb_fenced:                           # plan T693 stage B3b-1
             lg.warning("%s is set: the force feedback service's files are never read (the tests' fence)", GAME_FENCE_ENV)
+        if self._td_fenced:                            # plan T943 stage TD2
+            lg.warning("%s is set: the trade desk starts no trade reader (the tests' fence)", GAME_FENCE_ENV)
+        if self._td is not None:                       # plan T943 stage TD2: the switch at the start
+            lg.info("trade desk: %s", "on" if self._td_on else "off (%s)" % self._td_why_off)
         if self.background and self.paths.stopped.exists():
             lg.info("not starting: stopped on purpose (the marker %s; `start` removes it)", self.paths.stopped.name)
             self.refusal = ("stopped",)
@@ -2133,6 +2154,8 @@ class Service:
         srv.route("POST", "/api/contracts/dismiss", self._api_contracts_dismiss, CHANGE)    # stage FW5
         srv.route("POST", "/api/dismiss", self._api_dismiss, CHANGE)          # plan DX §5.4: a box's x
         srv.route("POST", "/api/ffb", self._api_ffb, CHANGE)                  # plan T693 stage B3b-1: one setting
+        srv.route("POST", "/api/trade/ask", self._api_trade_ask, CHANGE)      # plan T943 stage TD2: a desk run
+        srv.route("POST", "/api/trade/pin", self._api_trade_pin, CHANGE)      # a row pinned, or none
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # stage FW3
@@ -2727,7 +2750,8 @@ class Service:
                 "page.controls": self.page_controls,                    # plan DX §5.7
                 "frames.enabled": "on" if self._fr_on else "off",       # T619 stage F3: only in a live instance
                 "stats.enabled": "on" if self._st_on else "off",        # T658 stage S2: the same
-                "stats.limits": self._st_in_force()}                    # T658 stage S5: the pairs in force
+                "stats.limits": self._st_in_force(),                    # T658 stage S5: the pairs in force
+                "trade.enabled": "on" if self._td_on else "off"}        # plan T943 stage TD2
 
     def _theme_block(self):
         """`service.theme`: the theme's own block and `fixed`, true when --base fixes the base."""
@@ -2821,6 +2845,7 @@ class Service:
             "frames": self._fr_status(),               # T619 stage F3: the switch and the capture's state
             "stats": self._st_status(),                # T658 stage S2: the switch and the sampler's figures
             "ffb": dict(self._ffb_look),              # plan T693 stage B3b-1: what was read, in words
+            "trade": self._td_block(),                # plan T943 stage TD2: R-S8, never the balance
         }))
 
     # ------------------------------------------------------------------ the actions list
@@ -5216,6 +5241,173 @@ class Service:
         return (True, ffblib.look_words(True, status, status_word, word),
                 ffblib.block(True, status, word, named), status)
 
+    # ------------------------------------------------------------------ the trade desk (plan T943 stage TD2)
+
+    def _setup_trade(self, trade):
+        """The desk (`tradelib.Desk`): its script and folder fixed here, never from a request. `trade` is a
+        test's (script, folder). Live with none given: tools/trade.py and data/trade/; under the tests'
+        fence the script named by SCDASH_TEST_TRADE (folder data/trade/ of the instance), else no desk, so
+        no test instance starts the real reader. A replay: none. The switch, `trade.enabled`, as
+        `config.trade_setting` judged it, then as the live look reads it (`_td_take_switch`)."""
+        self._td, self._td_fenced, self._td_on, self._td_why_off = None, False, False, None
+        self._td_version = 0                      # one higher at each change of hints["trade"]
+        self._td_balance = None                   # (balance, wall seconds) of the newest fresh reading this run
+        block = self.settings.get("trade") if isinstance(self.settings.get("trade"), dict) else {}
+        if self.mode != "live":
+            self._td_why_off = "a replay"
+            return
+        script, folder = config.REPO_ROOT / tradelib.SCRIPT, self.paths.data / tradelib.FOLDER
+        if trade is not None:
+            script, folder = Path(trade[0]), Path(trade[1])
+        elif os.environ.get(GAME_FENCE_ENV):
+            named = os.environ.get(tradelib.TEST_ENV)
+            if not named:
+                self._td_fenced = True
+                return
+            script = Path(named)
+        self._td = tradelib.Desk(script, folder, write_json, on_done=self._wake.set,
+                                 log=lambda words: self.log.info("%s", words))
+        if isinstance(block.get("refused"), str):
+            self._td_why_off = block["refused"]
+        elif block.get("enabled") is True:
+            self._td_on = True
+        else:
+            self._td_why_off = TRADE_OFF_WORDS
+
+    def _td_take_switch(self, value):
+        """From the live look, with the judged file's object (None for a missing file, which changes
+        nothing): the switch in force. A run under way finishes; off hides the desk, and asks and pins
+        answer 503."""
+        if self._td is None or value is None:
+            return
+        block = config.trade_setting("object", value)
+        on = block.get("enabled") is True
+        self._td_why_off = None if on else (block.get("refused") or TRADE_OFF_WORDS)
+        if on != self._td_on:
+            self._td_on = on
+            self.log.info("trade desk: %s", "on" if on else "off (%s)" % self._td_why_off)
+            self._td_hint()
+
+    def _td_block(self):
+        """R-S8: `service.trade` and `/api/status`'s `trade`: {"enabled": false} with the switch off or no
+        desk; else the state, since and the last run's end. Never the balance or the answer."""
+        if self._td is None:
+            return {"enabled": False}
+        return self._td.service_block(self._td_on)
+
+    def _td_turn(self):
+        """Each turn of the loop, under its lock: the newest fresh balance from the stream's model (kept for
+        this run with the time it was read), the pin's steps from the log's trades (R-N4, saved when they
+        moved), and `hints["trade"]`. Nothing here waits; a fault costs the desk's hint for the turn only."""
+        if self._td is None:
+            return
+        try:
+            m = self._ro_model
+            if isinstance(m, dict) and m.get("stale") is not True and tradelib.budget_arg(m.get("balance")):
+                self._td_balance = (m["balance"], self.clock.now())    # read this turn
+            pin = self.user_data.get("trade_pin") if isinstance(self.user_data, dict) else None
+            if isinstance(pin, dict):
+                marked = tradelib.mark_done(pin, self.reader.state.trade)
+                if marked is not pin:
+                    self._change_user(("trade_pin", marked))
+                    self.log.info("trade desk: a step of the pinned run marked done from the log")
+            self._td_hint()
+        except Exception:                              # noqa: BLE001 - the desk's hint waits for the next turn
+            self._error("the trade desk's turn")
+
+    def _td_hint(self):
+        """`board_hints["trade"]` (plan T943 section 6) made again, its count moved when it changed."""
+        if self._td is None:
+            return
+        bal, at = self._td_balance if self._td_balance else (None, None)
+        pin = self.user_data.get("trade_pin") if isinstance(self.user_data, dict) else None
+        hint = self._td.hint(self._td_on, pin if isinstance(pin, dict) else None, bal, tradelib._iso_local(at))
+        if hint != self.board_hints.get("trade"):
+            self.board_hints["trade"] = hint
+            self._td_version += 1
+
+    def _td_ship(self):
+        """R-S3: the reference table's name of the ship the user is aboard; else the last ship sat in (the
+        closing state's class, named by the reference table); else None."""
+        state = self.reader.state
+        sh = state.ship
+        if isinstance(sh, dict) and sh.get("aboard"):
+            info = state.ship_info() or {}
+            name = info.get("name") or sh.get("name")
+            if isinstance(name, str) and name.strip():
+                return name
+        last = self.board_hints.get("last")
+        part = last.get("ship") if isinstance(last, dict) else None
+        cls = part.get("v") if isinstance(part, dict) else None
+        if isinstance(cls, str):
+            info = state.ref.ship(cls, None) or {}
+            if isinstance(info.get("name"), str):
+                return info["name"]
+        return None
+
+    def _td_place(self):
+        """R-S3 step 1: the name of the log's place while it stands (the location not left), else None."""
+        state = self.reader.state
+        loc = state.location
+        if isinstance(loc, dict) and loc.get("left") is None and loc.get("code"):
+            return state.place_word(loc["code"])
+        return None
+
+    def _api_trade_ask(self, req):
+        """POST /api/trade/ask, exactly {} (plan T943 R-S1 to R-S4): a desk run for the ship and place the
+        log's state gives, its budget the newest balance this run read from the game's stream (none when
+        none was read). Answers before the reader finishes: 200 {"ok", "started": true, "trade"}; 200 with
+        "started": false within 30 s of the last run's end; 409 while a run is under way or with no ship;
+        503 with the switch off (or no desk: a replay, the tests' fence) and while the log is caught up."""
+        try:
+            body_fields(req.json, ())
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+        def do(now):
+            if self._td is None or not self._td_on:
+                return 503, {"error": tradelib.OFF_ERROR}
+            if self._busy_since is not None:
+                return 503, {"error": "still reading the log: ask again in a moment"}
+            ship = self._td_ship()
+            if ship is None:
+                return 409, {"error": tradelib.NO_SHIP_ERROR}
+            bal, at = self._td_balance if self._td_balance else (None, None)
+            got = self._td.ask(ship, self._td_place(), bal, tradelib._iso_local(at))
+            if got == "busy":
+                return 409, {"error": tradelib.BUSY_ERROR}
+            if got == "no_ship":
+                return 409, {"error": tradelib.NO_SHIP_ERROR}
+            self._td_hint()
+            return 200, {"ok": True, "started": got == "started", "trade": self._td_block()}
+        return self._locked_change(do)
+
+    def _api_trade_pin(self, req):
+        """POST /api/trade/pin, {"key": "<a row key>"} or {"key": null} (plan T943 R-N2): the row of the
+        answer in hand copied into the user block as `trade_pin`, replacing any pin; null unpins. A key that
+        is no row of the answer in hand: 409, nothing changed. 503 with the switch off or no desk."""
+        try:
+            key = body_fields(req.json, ("key",))["key"]
+            if key is not None and (not isinstance(key, str) or tradelib.KEY_RE.fullmatch(key) is None):
+                raise BadRequest("key must be a row's key or null")
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+        def do(now):
+            if self._td is None or not self._td_on:
+                return 503, {"error": tradelib.OFF_ERROR}
+            if key is None:
+                self._change_user(("trade_pin", None))
+            else:
+                rec = tradelib.pin_record(self._td.answer, key, now)
+                if rec is None:
+                    return 409, {"error": tradelib.STALE_KEY_ERROR}
+                self._change_user(("trade_pin", tradelib.mark_done(rec, ())))
+            self._rec_mark("trade pin set" if key is not None else "trade pin cleared")
+            self._td_hint()
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
     def _ffb_set(self, look, block, status):
         """Under the lock: a look's results kept; True (and the turn dirty) when the block changed."""
         self._ffb_look, self._ffb_last = look, status
@@ -5374,6 +5566,7 @@ class Service:
         self._rec_turn()                               # stage R3: the recorder's emits and its tail (enqueues only; before the rig's turn, so a recording is asked for before the reader starts)
         self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
         self._last_turn()                              # plan T539 §5.8: the closing state's hint, before the board is judged
+        self._td_turn()                                # plan T943 stage TD2: the balance, the pin's steps, the hint
         if busy:
             # Catching up on a large log (a restart mid-session): a half-read state is not sent,
             # or an alert that ended an hour ago (a downing) would flash up again for a moment.
@@ -5827,6 +6020,7 @@ class Service:
         self._rec_take_switch(None if kind == "missing" else value)   # stage R3: record.enabled, read live
         self._fr_take_switch(None if kind == "missing" else value)    # T619 stage F3: frames.enabled, read live
         self._st_take_switch(None if kind == "missing" else value)    # T658 stage S2: stats.enabled and the limits
+        self._td_take_switch(None if kind == "missing" else value)    # plan T943 stage TD2: trade.enabled, read live
 
     def _take_terminal(self, on, given, refused=None):
         """Stage S4: terminal.enabled from a
@@ -5908,7 +6102,7 @@ class Service:
         an object is digested whole, as before."""
         out = {}
         for k in config.DEFAULTS:
-            if k in ("theme", "page", "record", "frames", "stats") or k not in obj:  # read live: no restart
+            if k in ("theme", "page", "record", "frames", "stats", "trade") or k not in obj:  # read live: no restart
                 continue
             val = obj[k]
             if k == "terminal" and isinstance(val, dict):
@@ -5932,7 +6126,8 @@ class Service:
                 bool(self.game_running), self._ro_version,
                 self._rig_version,                     # stage M2: moved by every change of the operator mode
                 self._keys_version,                    # stage K4: a new list or keys word
-                json_text(self._hints()))              # PLAN T277 §4.4: a changed hint reaches the next message (kept last)
+                self._td_version,                      # plan T943 stage TD2: the trade hint, by its count of changes
+                json_text({k: v for k, v in self._hints().items() if k != "trade"}))   # PLAN T277 §4.4 (kept last)
 
     # ------------------------------------------------------------------ the keys (stage K4)
 
@@ -6137,6 +6332,7 @@ class Service:
                "frames": self._fr_block(),              # T619 stage F3: the switch and the pop-up's state words
                "stats": self._st_block(),               # T658 stage S2: the switch; S5: the limits' rows
                "ffb": self._ffb_block,                  # plan T693 stage B3b-1: None when not installed
+               "trade": self._td_block(),               # plan T943 stage TD2: R-S8
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation,    # with `controls` (plan DX §5.7)
                         "controls": self.page_controls}}
