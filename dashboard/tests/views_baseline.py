@@ -137,6 +137,12 @@ STRIP_TABLE["now"] += list(AC2A_NOW_PATHS)
 K4_CONTROLS_PATHS = ("controls.keys", "controls.extra", "controls.items.*.parts")
 for _v in ("travel", "mining", "salvage", "combat", "cargo"):
     STRIP_TABLE.setdefault(_v, []).extend(K4_CONTROLS_PATHS)
+# Plan T943 TD3 (R-M1, R-M5, R-M6): the trade desk's keys, Cargo's `desk` and `run` and Travel's `run_there`;
+# null in every sample (the samples hand no `hints["trade"]`), never hashed.
+TD3_CARGO_PATHS = ("desk", "run")
+TD3_TRAVEL_PATHS = ("run_there",)
+STRIP_TABLE["cargo"] += list(TD3_CARGO_PATHS)
+STRIP_TABLE["travel"] += list(TD3_TRAVEL_PATHS)
 
 
 def sample_names():

@@ -29,7 +29,7 @@ from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, prefligh
 from .catalogs import LAW_WORDS, SETTING_WORDS
 from .names import is_marker, norm
 from .refdata import _amount_text, _day_ok, _figure_ok, rarest_key
-from .rules import SHIP_SEATS, leading, leg_places, same_ship
+from .rules import SHIP_SEATS, leading, leg_places, pin_steps, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
 from . import gamepad as gamepadlib                 # T630: the Xbox controller's row on Preflight
@@ -84,6 +84,7 @@ class Ctx:
         self.gamepad = None           # T630: the Xbox controller's reading (`gamepad.Reader`), set by board.build
         self.keys = None              # stage K4: {"snap": keys.Snapshot or None, "word": KY-M6's}, set by board.build
         self.hands = None             # stage K4: the payload's `hands` block, set by board.build before the model
+        self.trade = None             # plan T943 TD3: the service's `hints["trade"]` (a dict), set by board.build
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -815,7 +816,9 @@ def travel_view(ctx):
             # stage CG1a (ruling U104): the held cargo stops at the destination, its own guard
             "stops_there": _guard(lambda: _stops_there(ctx, q), []),
             # stage CG1b (ruling U109): what the destination pays and charges for the bought and picked goods
-            "goods_there": _guard(lambda: _goods_there(ctx, q), [])}
+            "goods_there": _guard(lambda: _goods_there(ctx, q), []),
+            # plan T943 TD3 (R-M6): the pinned run's step at the destination, its own guard
+            "run_there": _guard(lambda: _run_there(ctx, q))}
 
 
 def _targets(ctx):
@@ -2155,7 +2158,10 @@ def cargo_view(ctx):
             "pickup": _guard(lambda: _pickup(ctx, c)),
             # stage CG1b (rulings U98, U106 to U108; the addendum's DK1, DK4): new keys only, each in
             # a guard of its own
-            **_cargo_trade(ctx)}
+            **_cargo_trade(ctx),
+            # plan T943 TD3 (R-M1, R-M5): the trade desk and the pinned run, each in a guard of its own
+            "desk": _guard(lambda: _desk(ctx)),
+            "run": _guard(lambda: _run(ctx))}
 
 
 def _cargo_grid(ctx, need):
@@ -2817,6 +2823,504 @@ def _cargo_trade(ctx):
             "goods_line": _guard(lambda: _goods_line(ctx, goods)),
             "buy_here": _guard(lambda: _buy_here(ctx, goods)),
             "trades": _guard(lambda: _trades(ctx))}
+
+
+# ---------------------------------------------------------------------------- the trade desk (plan T943 TD3)
+#
+# Cargo's `desk` and `run` and Travel's `run_there` (plan T943 R-M1 to R-M7, R-N3), from the service's
+# `hints["trade"]` as `board.build` puts it on the context (`ctx.trade`): `{"enabled", "state", "since",
+# "answer", "failed", "pin", "budget", "budget_read"}`. `answer` is the trimmed object of R-S6 (the reader's
+# `routes` and `market` JSON under their own key names, every row with its `key`), `pin` the `trade_pin` of
+# R-N2 with its `done` times set by the service. Nothing in either is trusted: a key that is missing or of
+# the wrong type reads as unknown ("?" or null), never as a default. Every age is worded at this build from
+# the report's own time and the context's clock (R-M4). With no hint, or the desk off, all three keys are
+# null and Cargo and Travel are as before (R-M7).
+
+DESK_STALE_S = 15 * 60          # R-M1: `asked.stale` from 15 minutes after the answer (plan T943 D8)
+MAX_DESK_ROWS = 4               # `desk.rows`: CargoDeck's rows after `best`; `more` counts the rest
+MAX_OWN_ROWS = 3                # `desk.own.rows`
+MAX_MARKET_ROWS = 6             # `desk.market.rows`
+MAX_ROW_NOTES = 3               # a row's `check.notes` (the service keeps 3)
+MAX_ROW_FLAGS = 4               # an own or market row's `flags` (the service keeps 4)
+PRICE_MOVED = 0.02              # R-M5: a pinned price that moved by more than this is `changed`
+DESK_RULE = "auto-load at both ends"
+DESK_ASK_FIRST, DESK_ASK_AGAIN = "Find routes", "Ask again"
+DESK_NEVER = ("A press asks UEX, sc-trade.tools and SC CargoDeck for this ship's routes; "   # ruling G3
+              "it goes online.")
+DESK_NO_SHIP = "Sit in a ship once: the desk needs to know the hold."
+DESK_NO_ROUTE = "No route for this ship and budget."
+DESK_NO_PASS = "None of these rows passes the check."
+DESK_OWN_EMPTY = "The reader found no route of its own."          # ruling G4: `own.empty`
+DESK_NO_BALANCE = "none, balance not known"       # the lead's words for a press with no balance (Q3)
+DESK_CD_TEXT, DESK_OWN_TEXT = "CargoDeck's ranking, checked", "The reader's own ranking"
+DESK_OWN_SUB = "minutes assumed, no fee or fuel counted"
+DESK_CD_NET, DESK_OWN_NET = "CargoDeck's, after its fees and fuel", "the reader's, minutes assumed"
+DESK_MARKET_SUB = "Sell price against UEX's average"
+DESK_MARKET_EMPTY = "No sell price is 2 % or more off its average."
+DESK_FROM_STORE = "the Guide's record"            # R-S3 step 2: the reader took the store's place
+RUN_SOURCE = {"cd": "CargoDeck's row, checked", "own": "The reader's own row"}
+CD_ANSWERED = ("ok", "cached", "file")            # CargoDeck answered (plan T938 R-K8, `cdcheck.ANSWERED`)
+VERDICTS = ("ok", "differs", "unconfirmed", "no stock", "unknown")      # plan T938 R-V3
+WARN_VERDICTS = ("differs", "no stock", "unconfirmed", "unknown")       # R-M2: `check.tone` "warn"
+SRC_WORDS = {"UEX": "UEX", "SCTT": "SCTT", "CD": "scan", "Player Scan": "scan"}   # R-M2's `src`
+ROW_KEY = re.compile(r"r[0-9a-f]{24}")            # R-N1: a desk row's key
+
+
+def _desk_hint(ctx):
+    """The service's `hints["trade"]` while the desk is on, else None (R-M7)."""
+    t = getattr(ctx, "trade", None)
+    return t if isinstance(t, dict) and t.get("enabled") is True else None
+
+
+def _obj(x):
+    return x if isinstance(x, dict) else {}
+
+
+def _items(x, n=None):
+    out = [v for v in x if isinstance(v, dict)] if isinstance(x, list) else []
+    return out if n is None else out[:n]
+
+
+def _text(x, n=MAX_NAME_TEXT):
+    """A non-empty string, cut to `n`, else None."""
+    return _cut(x.strip(), n) if isinstance(x, str) and x.strip() else None
+
+
+def _words(x, n=MAX_ROW_FLAGS):
+    return [_cut(v.strip(), MAX_NAME_TEXT) for v in x if isinstance(v, str) and v.strip()][:n] \
+        if isinstance(x, list) else []
+
+
+def _row_key(r):
+    k = r.get("key")
+    return k if isinstance(k, str) and ROW_KEY.fullmatch(k) else None
+
+
+def _answer(t):
+    """The answer in hand: the R-S6 object when it holds a `routes` object, else None."""
+    a = t.get("answer")
+    return a if isinstance(a, dict) and isinstance(_obj(a.get("routes")).get("obj"), dict) else None
+
+
+def _desk_age(ctx, ts=None, age_h=None, asked_t=None):
+    """R-M4: a report's age at this build in the reader's short form ('40m', '5h', '2d'): from its own
+    time `ts` when it has one, else its age when asked plus the time since; '?' when neither is known."""
+    t = parse_time(ts)
+    if t is None:
+        a = _num(age_h)
+        if a is None or a < 0 or asked_t is None:
+            return "?"
+        t = asked_t - a * 3600
+    h = max(0.0, ctx.now - t) / 3600
+    return "%dm" % int(h * 60) if h < 1 else "%dh" % int(h) if h < 24 else "%dd" % int(h // 24)
+
+
+def _ago(ctx, t):
+    """'3 min ago', '2h ago', '1d ago' (the reader's own words for a cached answer)."""
+    m = int(max(0.0, ctx.now - t) // 60)
+    return "%d min ago" % m if m < 60 else "%dh ago" % (m // 60) if m < 24 * 60 else "%dd ago" % (m // 1440)
+
+
+def _desk_money(x):
+    v = _num(x)
+    return money(v) if v is not None else "?"
+
+
+def _load_text(x):
+    v = _num(x)
+    return "%s SCU" % scu(v) if v is not None and v > 0 else "?"
+
+
+def _minutes_text(x):
+    v = _num(x)
+    return "%s min" % scu(round(v, 1)) if v is not None and v >= 0 else "?"
+
+
+def _start_text(x):
+    v = _num(x)
+    return "+%d min" % round(v) if v is not None and v >= 0 else "?"
+
+
+def _src_word(s):
+    return SRC_WORDS.get(s, "?") if isinstance(s, str) else "?"
+
+
+def _desk_here(ctx, name):
+    here = ctx.f.here
+    at = ctx.names.find_place(name) if name and here else None
+    return bool(at and at == here)
+
+
+def _here_word(ctx):
+    """The name of the user's place (the log's, as `ctx.f.here` judges it), cut, or None."""
+    loc = ctx.state.location
+    return _text(alone(ctx.state, loc["code"])) if ctx.f.here and loc and loc["left"] is None else None
+
+
+def _desk_balance(ctx):
+    """The balance the stream gives (as `readouts.balance` reads it), or None."""
+    m = ctx.f.readouts
+    b = m.get("balance") if isinstance(m, dict) else None
+    return b if isinstance(b, int) and not isinstance(b, bool) and 0 <= b <= MAX_BALANCE else None
+
+
+def _over(cost, balance):
+    return None if cost is None or balance is None else cost > balance
+
+
+def _cost(legs):
+    """Load times buy price over the legs; None when any is unknown."""
+    total = 0
+    for leg in legs:
+        load, price = _num(leg.get("load")), _num(_obj(leg.get("buy")).get("price"))
+        if load is None or price is None or load < 0 or price < 0:
+            return None
+        total += load * price
+    return total if legs else None
+
+
+def _desk_check(c):
+    """R-M2's `check`: CargoDeck's row's verdict (plan T938 R-V3), "unknown" for anything else."""
+    c = _obj(c)
+    v = c.get("verdict") if c.get("verdict") in VERDICTS else "unknown"
+    return {"verdict": v, "tone": "warn" if v in WARN_VERDICTS else None,
+            "detail": _text(c.get("detail"), MAX_LINE) if v == "differs" else None,
+            "notes": _words(c.get("notes"), MAX_ROW_NOTES)}
+
+
+def _end(ctx, place, system, price, age, src):
+    place = _text(place)
+    return {"place": place or "?", "system": _text(system) or "?", "price": _desk_money(price), "age": age,
+            "src": _src_word(src), "here": _desk_here(ctx, place)}
+
+
+def _cd_end(ctx, e, asked_t):
+    """An end of CargoDeck's row: its station and price, the matching report's age and source (plan T938
+    R-V2), CargoDeck's own stated source when no report of ours matches."""
+    m = e.get("match") if isinstance(e.get("match"), dict) else None
+    age = _desk_age(ctx, None, m.get("age_h"), asked_t) if m else "?"
+    return _end(ctx, e.get("name"), e.get("system"), e.get("price"), age, m.get("src") if m else e.get("source"))
+
+
+def _own_end(ctx, e, asked_t):
+    """An end of the reader's own leg: its terminal (the reader's display name) and figure."""
+    return _end(ctx, e.get("terminal"), e.get("system"), e.get("price"),
+                _desk_age(ctx, e.get("ts_utc"), e.get("age_h"), asked_t), e.get("src"))
+
+
+def _desk_row(ctx, r, asked_t, balance, pin_key):
+    """R-M2: one of CargoDeck's rows, checked by the reader."""
+    buy, sell = _obj(r.get("buy")), _obj(r.get("sell"))
+    rank, key = _whole(r.get("rank")), _row_key(r)
+    cost = _cost([{"load": r.get("load"), "buy": buy}])
+    return {"key": key, "rank": rank, "commodity": _text(r.get("commodity")) or "?", "load": _load_text(r.get("load")),
+            "buy": _cd_end(ctx, buy, asked_t), "sell": _cd_end(ctx, sell, asked_t),
+            "cost": _desk_money(cost), "over_balance": _over(cost, balance),
+            "net": _desk_money(r.get("net_profit")), "net_how": DESK_CD_NET, "minutes": _minutes_text(r.get("minutes")),
+            "per_hour": _desk_money(r.get("profit_per_hour")), "start": _start_text(r.get("start_minutes")),
+            "jump": r.get("jump") if isinstance(r.get("jump"), bool) else None,
+            "check": _desk_check(r.get("check")), "pinned": key is not None and key == pin_key}
+
+
+def _own_leg(ctx, leg, asked_t):
+    return {"commodity": _text(leg.get("commodity")) or "?", "load": _load_text(leg.get("load")),
+            "buy": _own_end(ctx, _obj(leg.get("buy")), asked_t), "sell": _own_end(ctx, _obj(leg.get("sell")), asked_t)}
+
+
+def _own_row(ctx, r, rank, asked_t, balance, pin_key):
+    """R-M2's own row: one of the reader's own (a leg, or a circuit with its two `legs`), `rank` its place
+    in the reader's table; no `check`, the reader's `flags`."""
+    legs = _items(r.get("legs"), 2)
+    circuit = r.get("kind") == "circuit" and len(legs) == 2
+    shown = [_own_leg(ctx, x, asked_t) for x in (legs if circuit else legs[:1])]
+    first = shown[0] if shown else {"commodity": "?", "load": "?", "buy": _own_end(ctx, {}, asked_t),
+                                     "sell": _own_end(ctx, {}, asked_t)}
+    jumps = [_num(x.get("jumps")) for x in (legs if circuit else legs[:1])]
+    key = _row_key(r)
+    cost = _cost(legs if circuit else legs[:1])
+    return {"key": key, "rank": rank,
+            "commodity": ", then ".join(x["commodity"] for x in shown) if circuit else first["commodity"],
+            "load": first["load"], "buy": first["buy"], "sell": first["sell"],
+            "cost": _desk_money(cost), "over_balance": _over(cost, balance),
+            "net": _desk_money(r.get("profit")), "net_how": DESK_OWN_NET, "minutes": _minutes_text(r.get("minutes")),
+            "per_hour": _desk_money(r.get("profit_per_hour")), "start": _start_text(r.get("start_minutes")),
+            "jump": None if not jumps or None in jumps else any(j > 0 for j in jumps),
+            "check": None, "flags": _words(r.get("flags")), "legs": shown if circuit else None,
+            "pinned": key is not None and key == pin_key}
+
+
+def _market_row(ctx, r, asked_t):
+    """R-M3: one commodity at its best-paying terminal against UEX's average there."""
+    c = _num(r.get("change_pct"))
+    return {"commodity": _text(r.get("commodity")) or "?", "price": _desk_money(r.get("price")),
+            "change": "%+.1f %%" % c if c is not None else "?",
+            "dir": None if c is None or c == 0 else "up" if c > 0 else "down",
+            "place": _text(r.get("place")) or "?", "system": _text(r.get("system")) or "?",
+            "age": _desk_age(ctx, r.get("ts_utc"), r.get("age_h"), asked_t), "src": _src_word(r.get("src")),
+            "flags": _words(r.get("flags"))}
+
+
+def _rows(make, items):
+    """Each row in a guard of its own: a row that cannot be worded is left out, the others stay in order."""
+    return [x for x in (_guard(lambda r=r, i=i: make(r, i)) for i, r in enumerate(items)) if x is not None]
+
+
+def _pin_key(t):
+    pin = t.get("pin")
+    return _row_key(pin) if isinstance(pin, dict) else None
+
+
+def _cd_answered(robj):
+    cd = robj.get("cargodeck")
+    return isinstance(cd, dict) and cd.get("state") in CD_ANSWERED
+
+
+def _desk_for(ctx, t, ans, robj):
+    """R-M1's `for`: what the answer in hand was asked for, or with none what a press would ask for now."""
+    seated = bool(ctx.f.seated)
+    if ans is not None:
+        fa = _obj(ans.get("for"))
+        ship = _text(fa.get("ship")) or "?"
+        hold = _load_text(_obj(robj.get("ship")).get("cargo_scu"))
+        how = fa.get("start_how")
+        start = robj.get("start") if isinstance(robj.get("start"), dict) else {}
+        place = (_text(start.get("name")) or _text(fa.get("place")) or "?") if how in ("log", "store") else None
+        from_how = None if how == "log" else DESK_FROM_STORE if how == "store" else "?"
+        budget, read = fa.get("budget"), fa.get("budget_read")
+    else:
+        ship = _ship_name(ctx) or "?"
+        hold = _load_text(_grid_scu(ctx))
+        word = _here_word(ctx)
+        place, from_how = (word, None) if word else (None, "?")
+        budget, read = t.get("budget"), t.get("budget_read")
+    budget = _whole(budget)
+    read_t = parse_time(read) if budget is not None else None
+    return {"ship": ship, "ship_how": None if seated else "last flown", "hold": hold,
+            "from": place, "from_how": from_how,
+            "budget": money(budget) if budget is not None and budget > 0 else DESK_NO_BALANCE,
+            "budget_read": "balance read %s" % ctx.when(read_t) if read_t is not None and budget else None,
+            "rule": DESK_RULE}
+
+
+def _mismatch(ctx, ans):
+    """R-M1's `mismatch`: one sentence naming only what differs between the answer's ship and place and
+    the state's now; None when nothing known differs."""
+    fa = _obj(ans.get("for"))
+    a_ship, n_ship = _text(fa.get("ship")), _ship_name(ctx)
+    ship = bool(a_ship and n_ship and norm(a_ship) != norm(n_ship))
+    a_place, here = _text(fa.get("place")), ctx.f.here
+    place = bool(a_place and here and ctx.names.find_place(a_place) != here)
+    now_place = (_here_word(ctx) or "?") if place else None
+    if ship and place:
+        text = "Asked for %s at %s; you are now in the %s at %s." % (a_ship, a_place, n_ship, now_place)
+    elif ship:
+        text = "Asked for %s; you are now in the %s." % (a_ship, n_ship)
+    elif place:
+        text = "Asked at %s; you are now at %s." % (a_place, now_place)
+    else:
+        return None
+    return _cut(text, MAX_LINE)
+
+
+def _desk_market(ctx, ans, asked_t):
+    """R-M3: null when the market command failed (an exit other than 0 or 4, or no object)."""
+    m = _obj(ans.get("market"))
+    obj = m.get("obj")
+    if m.get("exit") not in (0, 4) or isinstance(m.get("exit"), bool) or not isinstance(obj, dict):
+        return None
+    rows = _rows(lambda r, i: _market_row(ctx, r, asked_t), _items(obj.get("rows")))
+    return {"sub": DESK_MARKET_SUB, "rows": rows[:MAX_MARKET_ROWS], "more": max(0, len(rows) - MAX_MARKET_ROWS),
+            "empty": None if rows else DESK_MARKET_EMPTY}
+
+
+def _desk_note(ctx, t, ans, robj, ship_known, best, others):
+    """R-M1's `note`, `note_kind` and `note_tone` (rulings G2, G3): the one sentence that matters most, which
+    row of R-M1's note table it is, and that row's tone, the first row that applies; three Nones with none."""
+    failed = _obj(t.get("failed"))
+    fail_t = parse_time(failed.get("when"))
+    asked_t = parse_time(ans.get("asked")) if ans else None
+    if failed and (ans is None or fail_t is None or asked_t is None or fail_t > asked_t):
+        return (_cut("Could not ask at %s: %s" % (ctx.when(fail_t) or "?", _text(failed.get("reason"), MAX_LINE)
+                                                   or "the reason is not known"), MAX_LINE), "failed", "warn")
+    if not ship_known:
+        return DESK_NO_SHIP, "no_ship", None
+    if ans is None:
+        return DESK_NEVER, "never", None
+    if not _cd_answered(robj):
+        cd = robj.get("cargodeck")
+        reason = _text(cd.get("reason"), 40) if isinstance(cd, dict) else None
+        if isinstance(cd, dict) and cd.get("state") != "skipped":
+            if best is None and not others:          # the reader has no row either
+                return ("CargoDeck's route finder did not answer (%s), and the reader found no route."
+                        % (reason or "?"), "no_cd", "warn")
+            return ("CargoDeck's route finder did not answer (%s); this is the reader's own ranking."
+                    % (reason or "?"), "no_cd", "warn")
+        return "CargoDeck was not asked; this is the reader's own ranking.", "no_cd", "warn"
+    if best is None and not others:
+        return DESK_NO_ROUTE, "no_route", None
+    w = _obj(ans.get("routes")).get("exit") == 4 and next(iter(_words(robj.get("warnings"), 1)), None)
+    return (_cut(w, MAX_LINE), "warning", "warn") if w else (None, None, None)
+
+
+def _desk(ctx):
+    """Cargo's `desk` (plan T943 R-M1, section 4.6), or None while the desk is off."""
+    t = _desk_hint(ctx)
+    if t is None:
+        return None
+    ans = _answer(t)
+    robj = _obj(_obj(ans.get("routes")).get("obj")) if ans else {}
+    asked_t = parse_time(ans.get("asked")) if ans else None
+    since_t = parse_time(t.get("since"))
+    since = t.get("since") if since_t is not None else None
+    busy = {"since": since, "text": "Asking", "when": (ctx.when(since_t) or "?") if since_t is not None else "?"} \
+        if t.get("state") == "asking" else None
+    state = "ok" if ans else "failed" if isinstance(t.get("failed"), dict) else "never"
+    ship_known = _ship_name(ctx) is not None
+    pin_key, balance = _pin_key(t), _desk_balance(ctx)
+    best = best_note = own = source = None
+    others = []
+    if ans is not None:
+        own_rows = _rows(lambda r, i: _own_row(ctx, r, i + 1, asked_t, balance, pin_key), _items(robj.get("rows")))
+        if _cd_answered(robj):
+            cd = robj["cargodeck"]
+            rows = _rows(lambda r, i: _desk_row(ctx, r, asked_t, balance, pin_key), _items(cd.get("rows")))
+            bc = _whole(cd.get("best_confirmed"))
+            at = next((i for i, r in enumerate(rows) if bc is not None and r["rank"] == bc), None)
+            if at is not None:
+                best, others = rows[at], rows[:at] + rows[at + 1:]
+            elif rows:
+                best, best_note, others = rows[0], DESK_NO_PASS, rows[1:]
+            start = _text(_obj(robj.get("start")).get("name"))
+            own = {"title": _cut("From %s, by the reader" % (start or "?"), MAX_LINE), "sub": DESK_OWN_SUB,
+                   "rows": own_rows[:MAX_OWN_ROWS], "more": max(0, len(own_rows) - MAX_OWN_ROWS),
+                   "empty": None if own_rows else DESK_OWN_EMPTY}
+            data_t = parse_time(cd.get("updated_utc"))
+            source = {"kind": "cd", "text": DESK_CD_TEXT,
+                      "sub": _cut("patch %s · its data of %s" % (_text(cd.get("patch"), 20) or "?",
+                                                                 ctx.when(data_t) if data_t else "?"), MAX_LINE)}
+        else:
+            best, others = (own_rows[0], own_rows[1:]) if own_rows else (None, [])
+            source = {"kind": "own", "text": DESK_OWN_TEXT, "sub": DESK_OWN_SUB}
+    note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others)
+    return {"state": state, "can_ask": busy is None and ship_known,
+            "ask_word": DESK_ASK_FIRST if state == "never" else DESK_ASK_AGAIN,
+            "asked": {"text": "Asked %s" % (ctx.when(asked_t) or "?") if asked_t else "Asked ?",
+                      "age": _ago(ctx, asked_t) if asked_t is not None else "?",
+                      "stale": asked_t is None or ctx.now - asked_t >= DESK_STALE_S} if ans else None,
+            "busy": busy,
+            "for": _desk_for(ctx, t, ans, robj),
+            "mismatch": _mismatch(ctx, ans) if ans else None,
+            "note": note, "note_kind": note_kind, "note_tone": note_tone,
+            "source": source,
+            "best": best, "best_note": best_note,
+            "rows": others[:MAX_DESK_ROWS], "more": max(0, len(others) - MAX_DESK_ROWS),
+            "own": own,
+            "market": _guard(lambda: _desk_market(ctx, ans, asked_t)) if ans else None}
+
+
+# -- the pinned run (R-M5, R-N3)
+
+def _row_in_answer(ctx, ans, key, asked_t, balance):
+    """The answer's row with the pin's key, as (its model, its raw dict, "cd" or "own"), or None."""
+    robj = _obj(_obj(ans.get("routes")).get("obj"))
+    if _cd_answered(robj):
+        for r in _items(robj["cargodeck"].get("rows")):
+            if _row_key(r) == key:
+                return _desk_row(ctx, r, asked_t, balance, key), r, "cd"
+    for i, r in enumerate(_items(robj.get("rows"))):
+        if _row_key(r) == key:
+            return _own_row(ctx, r, i + 1, asked_t, balance, key), r, "own"
+    return None
+
+
+def _raw_legs(raw, kind):
+    """A row's legs as {"commodity", "load", "buy", "sell"} dicts, as the pin keeps them."""
+    if kind == "cd":
+        return [{"commodity": raw.get("commodity"), "load": raw.get("load"), "buy": _obj(raw.get("buy")),
+                 "sell": _obj(raw.get("sell"))}]
+    return _items(raw.get("legs"), 2)
+
+
+def _changed(pin_legs, raw_legs, check):
+    """R-M5's sentence when the row is in the answer: a price that moved by more than 2 %, else a verdict
+    that is no longer `ok`; None when neither."""
+    for pl, rl in zip(pin_legs, raw_legs):
+        for side, word in (("buy", "Buy"), ("sell", "Sell")):
+            was, now = _num(_obj(pl.get(side)).get("price")), _num(_obj(rl.get(side)).get("price"))
+            if was is not None and now is not None and abs(now - was) > PRICE_MOVED * abs(was):
+                return "%s price now %s (was %s)." % (word, money(now), money(was))
+    if check is not None and check["verdict"] != "ok":
+        return "The check now says %s." % check["verdict"]
+    return None
+
+
+def _run(ctx):
+    """Cargo's `run` (plan T943 R-M5): the pinned run, its steps from the pin's `done` (the service marks
+    them from logged trades, R-N4); its prices, ages, net and check from the answer's row with its key
+    while the answer holds one (R-N3), else from the pinned copy. Null with no pin or the desk off."""
+    t = _desk_hint(ctx)
+    pin = t.get("pin") if t else None
+    steps_done = pin_steps(pin)
+    if not steps_done:
+        return None
+    legs = _items(pin.get("legs"), 2)
+    ans, balance, key = _answer(t), _desk_balance(ctx), _row_key(pin)
+    asked_t = parse_time(ans.get("asked")) if ans else None
+    found = _row_in_answer(ctx, ans, key, asked_t, balance) if ans and key else None
+    source = pin.get("source") if pin.get("source") in RUN_SOURCE else None
+    if found:
+        model, raw, kind = found
+        shown = model.get("legs") or [model]
+        changed = _changed(legs, _raw_legs(raw, kind), model["check"])
+        cost, over, net = model["cost"], model["over_balance"], model["net"]
+        net_how, check = model["net_how"], model["check"]
+    else:
+        shown = [{"buy": _end(ctx, e["buy"].get("place"), e["buy"].get("system"), e["buy"].get("price"),
+                              _desk_age(ctx, e["buy"].get("ts")), e["buy"].get("src")),
+                  "sell": _end(ctx, e["sell"].get("place"), e["sell"].get("system"), e["sell"].get("price"),
+                               _desk_age(ctx, e["sell"].get("ts")), e["sell"].get("src"))}
+                 for e in ({"buy": _obj(x.get("buy")), "sell": _obj(x.get("sell"))} for x in legs)]
+        changed = None if ans is None else _cut("Not in the latest answer (asked %s)." % (ctx.when(asked_t) or "?"),
+                                                MAX_LINE)
+        c = _num(pin.get("cost"))
+        cost, over, net = _desk_money(c), _over(c, balance), _desk_money(pin.get("net"))
+        net_how = DESK_CD_NET if source == "cd" else DESK_OWN_NET if source == "own" else None
+        check = _desk_check(pin.get("check")) if source == "cd" and isinstance(pin.get("check"), dict) else None
+    steps, now_given, titles = [], False, []
+    for i, leg in enumerate(legs):
+        what = _text(leg.get("commodity")) or "?"
+        load = _load_text(leg.get("load"))
+        ends = shown[i] if i < len(shown) else shown[-1]
+        titles.append("%s, %s to %s" % (what, ends["buy"]["place"], ends["sell"]["place"]))
+        for side, verb, did in (("buy", "Buy", "Bought"), ("sell", "Sell", "Sold")):
+            done_t = steps_done[len(steps)][1]
+            if done_t is not None:
+                state = "done"
+            else:
+                state, now_given = ("open" if now_given else "now"), True
+            e = ends[side]
+            steps.append({"what": side, "state": state,
+                          "text": _cut("%s %s%s" % (verb, "" if load == "?" else load + " ", what), MAX_LINE),
+                          "place": e["place"], "system": e["system"], "price": e["price"], "age": e["age"],
+                          "src": e["src"], "here": e["here"],
+                          "done": "%s %s, as logged" % (did, ctx.when(done_t)) if done_t is not None else None})
+    at = parse_time(pin.get("at"))
+    return {"title": _cut("; then ".join(titles), MAX_LINE),
+            "pinned": "Pinned %s" % ctx.when(at) if at is not None else "Pinned ?",
+            "source": RUN_SOURCE.get(source, "?"),
+            "steps": steps, "cost": cost, "over_balance": over, "net": net, "net_how": net_how, "check": check,
+            "changed": changed, "finished": all(s["state"] == "done" for s in steps)}
+
+
+def _run_there(ctx, q):
+    """Travel's `run_there` (R-M6): while the destination is the place of the pinned run's step to do
+    now, one line; else None."""
+    dest = ctx.names.place(q["target"]) if q and q.get("target") else None
+    run = _run(ctx) if dest else None
+    step = next((s for s in run["steps"] if s["state"] == "now"), None) if run else None
+    if not step or step["place"] == "?" or ctx.names.find_place(step["place"]) != dest:
+        return None
+    return {"text": _cut("Pinned run: %s there" % (step["text"][:1].lower() + step["text"][1:]), MAX_LINE)}
 
 
 def _there_line(kind, what, why, text):

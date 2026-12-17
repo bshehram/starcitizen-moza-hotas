@@ -139,8 +139,12 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
            judged=True, keys=None):
     u = clean_user(user)
     gone = frozenset(u["dismissed"])               # plan DX §5.3: the keys the user dismissed
+    # Plan T943 TD3: the trade desk's hint (TD2's `hints["trade"]`), for rule `trade_pin` and the views.
+    trade = hints.get("trade") if isinstance(hints, dict) else None
+    trade = trade if isinstance(trade, dict) else None
     view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts, tz,   # PLAN T277 NP-R50: `why` in the build's zone
-                               rig=rig, pin=rules.pinned(u["picks"]))   # stage FW6: as pick() gives them
+                               rig=rig, pin=rules.pinned(u["picks"]),   # stage FW6: as pick() gives them
+                               trade=trade)          # plan T943 R-N6; pick() needs none (Now's key)
     # One part that fails must not blank the page: it is left empty and named in `problems`
     # (the service logs them). The view rules above have no such guard: they are the page.
     timers, t_next = _guarded(problems, "timers", lambda: alertlib.build_timers(state, plan_obj, u, now, tz), ([], None))
@@ -150,6 +154,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
         + (alertlib.dismissed_now(state, now, game_running, tz, dismissed=gone),), ([], None, []))
     ctx = views.Ctx(state, plan_obj, facts, now, tz, timers)
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
+    ctx.trade = trade                              # plan T943 TD3: Cargo's `desk` and `run`, Travel's `run_there`
     # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
     ctx.picks = _guarded(problems, "picks", lambda: pickslib.block(ctx, u["picks"], hints), pickslib.empty_block())
     # Stage TR1 (ruling U72): the ledger hint and whether the log is caught up, for the

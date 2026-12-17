@@ -132,6 +132,8 @@ class SamplesKeepTheirModels(unittest.TestCase):
         want["idle"] = ["last_known", "fleet"]          # plan T539 stage K2's closing state's block; AC2b's fleet
         for v in ("travel", "mining", "salvage", "combat", "cargo"):
             want[v] += ["controls.keys", "controls.extra", "controls.items.*.parts"]   # stage K4
+        want["cargo"] += ["desk", "run"]                # plan T943 TD3: the trade desk and the pinned run
+        want["travel"] += ["run_there"]                 # plan T943 TD3: the pinned run's step there
         self.assertEqual(views_baseline.STRIP_TABLE, want)
         # The eleven views of fb13df4's plan.VIEWS (less "reference"), written out, so that a view a later
         # stage adds (TR2, AC3) changes nothing here (review T429 F3).

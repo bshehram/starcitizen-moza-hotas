@@ -40,7 +40,7 @@ import hashlib
 import re
 
 from .plan import REFERENCE, VIEWS, current_run
-from .words import clock, compatible, day_clock, local
+from .words import clock, compatible, day_clock, local, parse_time
 
 # An open quantum target older than this, in event time, is an intention that was dropped:
 # targets outnumber arrivals about 1.4 to 1 [ref]. 20 minutes covers a long jump with a
@@ -68,8 +68,11 @@ class Facts:
     """What the rules look at, read once from the state, the plan, the stream's model, the rig's
     model and the pin."""
 
-    def __init__(self, state, plan, game_running, readouts=None, tz=None, rig=None, pin=None):
+    def __init__(self, state, plan, game_running, readouts=None, tz=None, rig=None, pin=None, trade=None):
         self.state = state
+        # Plan T943 R-N6: the trade desk's pinned run while the desk is on and a step of it is open, else
+        # None (`trade_pin` of the service's `hints["trade"]`, as given). Read by rule `trade_pin` only.
+        self.trade_pin = trade_pin(trade)
         self.tz = tz                # the build's zone, for the times in a `why` (NP-R50); None: this computer's
         # Stage FW6: the rig's model (operatormode's {"operator", "laser"}, or None) and the pinned
         # mission id (or None), as given. Read by rules `operator`, `contracts` and `contract`; never
@@ -439,6 +442,30 @@ def _operator(f):
     return op if isinstance(op, str) and op in OPERATOR_VIEWS else None
 
 
+PIN_DONE_KEYS = (("buy", "sell"), ("buy2", "sell2"))   # plan T943 R-N2, R-N4: a pin's `done`, leg by leg
+
+
+def pin_steps(pin):
+    """Plan T943 R-N4: a trade pin's steps in order, as (`done` key, the time it was logged done or None):
+    two a leg (buy, sell; then buy2, sell2 for a circuit's second leg), over its first two legs that are
+    objects; [] for anything that is not such a pin. A step is done only by a time that reads as one."""
+    if not isinstance(pin, dict):
+        return []
+    legs = pin.get("legs")
+    n = min(2, sum(1 for x in legs if isinstance(x, dict))) if isinstance(legs, list) else 0
+    done = pin.get("done") if isinstance(pin.get("done"), dict) else {}
+    return [(k, parse_time(done.get(k))) for pair in PIN_DONE_KEYS[:n] for k in pair]
+
+
+def trade_pin(trade):
+    """Plan T943 R-N6: the pin of `trade` (the service's `hints["trade"]`) while the desk is on
+    (`enabled` True) and a step of it is still open, else None. A finished pin chooses nothing."""
+    if not isinstance(trade, dict) or trade.get("enabled") is not True:
+        return None
+    steps = pin_steps(trade.get("pin"))
+    return trade["pin"] if any(t is None for _, t in steps) else None
+
+
 def _ship_name(f):
     return (f.ship_info or {}).get("name") or f.ship["name"] or "your ship"
 
@@ -494,6 +521,9 @@ RULES = [
     # Stage FW6: last of Now's variants (a sale or a refinery stop here is the newer evidence), with
     # Now's key (`_context`'s last line), so a view picked by hand outlives it.
     ("bought", lambda f: _bought(f) is not None, "cargo", _bought_why),
+    # Plan T943 R-N6: directly after `bought`, the trade desk's pinned run while a step of it is open
+    # (the desk on), with Now's key (`_context`'s last line), so a view picked by hand outlives it.
+    ("trade_pin", lambda f: f.trade_pin is not None, "cargo", lambda f: "A pinned trade run"),
     ("else", lambda f: True, "now",
      lambda f: "Nothing more specific in the log"),
 ]
@@ -526,7 +556,8 @@ def _context(rule, f):
     # the location's time but is no change of context (stage 3 review). `sold_here` and
     # `refinery_here` come here too, on purpose (PLAN T277 §4.9): they are Now's variants at one
     # place, so a pick made under Now survives a sale logged here, and one made while they show
-    # survives their time running out. Stage FW6's `bought` too, for the same reason.
+    # survives their time running out. Stage FW6's `bought` too, for the same reason, and plan T943's
+    # `trade_pin`: so `pick()` makes the same key with or without the trade hint, and needs none.
     return "now:%s" % f.here
 
 
@@ -541,13 +572,13 @@ def _short(ctx):
     return "%s#%s" % (ctx[:80], hashlib.sha1(ctx.encode("utf-8", "replace")).hexdigest()[:16])
 
 
-def auto(state, plan, game_running, readouts=None, tz=None, rig=None, pin=None):
+def auto(state, plan, game_running, readouts=None, tz=None, rig=None, pin=None, trade=None):
     """(rule, view, why, context, facts): the first row of RULES that fits. `readouts` is the
     stream's model (`readouts.clean`) or None; `tz` the zone a `why` words its times in (None: this
     computer's); `rig` the rig's model (operatormode's) or None; `pin` the pinned mission id or None
     (stage FW6). A view that is not in plan.VIEWS becomes Now, the rule keeping its name (so did
     rule `contracts` before stage TR2 put its view in plan.VIEWS, when a test turned it on)."""
-    f = Facts(state, plan, game_running, readouts, tz, rig, pin)
+    f = Facts(state, plan, game_running, readouts, tz, rig, pin, trade)
     for rule, test, view, why in RULES:
         if test(f):
             v = view(f) if callable(view) else view
@@ -567,17 +598,18 @@ def suggested_mode(view, f):
     return "flight"
 
 
-def choose(state, plan, pick=None, game_running=True, readouts=None, tz=None, rig=None, pin=None):
+def choose(state, plan, pick=None, game_running=True, readouts=None, tz=None, rig=None, pin=None, trade=None):
     """The view to show: {"name", "rule", "why", "context", "auto", "mode", "picked",
     "pick_dropped"}. `pick` is the user's hand pick as `pick()` made it, or None; `readouts`
     the stream's model, the same one `pick()` was given; `tz` the build's zone, for the times in
     `why` (`_why_time`, NP-R50); `rig` and `pin` (stage FW6) the rig's model and the pinned
-    mission id, the same ones `pick()` was given.
+    mission id, the same ones `pick()` was given; `trade` (plan T943 R-N6) the service's `hints["trade"]`,
+    which `pick()` need not be given: rule `trade_pin` keeps Now's key.
 
     The reference cards are the one pick a change of context does not drop: they stay until
     the user picks Live again (the service then removes the pick). `auto` still says what the
     rules would show, so the page can go back to it."""
-    rule, view, why, ctx, f = auto(state, plan, game_running, readouts, tz, rig, pin)
+    rule, view, why, ctx, f = auto(state, plan, game_running, readouts, tz, rig, pin, trade)
     out = {"name": view, "rule": rule, "why": why, "context": ctx, "auto": view,
            "mode": suggested_mode(view, f), "picked": False, "pick_dropped": False}
     if pick and pick.get("view") == REFERENCE:
