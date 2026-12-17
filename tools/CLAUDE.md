@@ -344,7 +344,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     this one answers from the cache. Each request is logged on stderr (local time, method, URL, status, bytes).
     **The one POST** (plan T938 R-K): `cargodeck.request_body` is its only builder, a JSON-RPC `tools/call` of
     `find_trade_routes` with eight checked arguments (`ship` or `scu`, `budget`, `system`, `auto_load_only`,
-    `stations_only`, `include_illegal`, `sort_by`, `limit` 20); no `initialize`, no session, nothing of the user;
+    `stations_only`, `include_illegal`, `sort_by`, `limit` 20); no `initialize`, no session, nothing of the user but one figure: the dashboard's trade desk passes the user's live in-game balance as `--budget` (their choice of Dec 17, plan T943 Q3), so `budget` carries it;
     three headers (`User-Agent`, `Accept: application/json, text/event-stream`, `Content-Type:
     application/json`); 20 s timeout; at most two POSTs a command in all (`fetch.CD_MAX_POSTS`, review T942 F4,
     the lead's ruling): the ask and one retry, either 5 s after a network error or a 5xx (none on a 429) or by
