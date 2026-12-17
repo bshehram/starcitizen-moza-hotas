@@ -490,6 +490,17 @@ class NoteTableTest(Case):
         a = answer(cd=[], own=[], best=None, exit_=4, warnings=["2 prices left out"])     # above `warning`
         self.assertEqual(self.note(hint(a))[1], "no_route")
 
+    def test_no_row_from_cargodeck_with_own_rows_is_no_cd(self):
+        """The lead's ruling on review T951 F-g: CargoDeck answered with no row while the reader's own
+        ranking has rows: `no_cd` (warn) in these exact words; `no_route` only when neither has a row."""
+        want = ("CargoDeck found no route for this ship and budget; this is the reader's own ranking.", "no_cd", "warn")
+        self.assertEqual(self.note(hint(answer(cd=[], best=None))), want)
+        self.assertEqual(self.note(hint(answer(cd=[], own=[own_row(0)], best=None, exit_=4,
+                                                warnings=["2 prices left out"]))), want)     # above `warning`
+        d = self.desk(hint(answer(cd=[], best=None)))
+        self.assertEqual((d["best"], d["rows"], len(d["own"]["rows"]), d["own"]["more"]), (None, [], 3, 7))
+        self.assertEqual(self.note(hint(answer(cd=[], own=[], best=None)))[1], "no_route")
+
     def test_warning(self):
         a = answer(exit_=4, warnings=["2 prices left out: older than 7 days", "a second line"])
         self.assertEqual(self.note(hint(a)), ("2 prices left out: older than 7 days", "warning", "warn"))
@@ -499,6 +510,41 @@ class NoteTableTest(Case):
 
     def test_none(self):
         self.assertEqual(self.note(hint()), (None, None, None))
+
+
+class ShipOfThePressTest(Case):
+    """Review T951 F-e: the hint's `ship` and `ship_how` are the ship a press sends (the service's
+    `_td_ship`); `for.ship` with no answer in hand, `can_ask` and the `no_ship` note read them. Only a hint
+    with no `ship` key falls back to the seated ship."""
+
+    def test_the_last_ship_flown_not_yet_boarded(self):
+        t = dict(hint(ans=None), ship="Drake Golem OX", ship_how="last flown")
+        d = self.desk(t, ship=False, seated=False)
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["can_ask"], d["note_kind"]),
+                         ("Drake Golem OX", "last flown", True, "never"))
+
+    def test_aboard(self):
+        d = self.desk(dict(hint(ans=None), ship="Drake Golem OX", ship_how="aboard"))
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["can_ask"], d["note_kind"]),
+                         ("Drake Golem OX", None, True, "never"))
+
+    def test_no_ship_in_the_hint_is_no_ship_even_with_one_in_the_state(self):
+        for ans in (None, "default"):
+            d = self.desk(dict(hint(ans=ans), ship=None, ship_how=None))
+            self.assertEqual((d["can_ask"], d["note_kind"]), (False, "no_ship"), ans)
+        d = self.desk(dict(hint(ans=None), ship=None, ship_how="last flown"))
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"]), ("?", None))
+
+    def test_a_hint_without_the_key_reads_the_state_as_before(self):
+        d = self.desk(hint(ans=None), ship=False, seated=False)
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"], d["can_ask"], d["note_kind"]),
+                         ("?", "last flown", False, "no_ship"))
+        d = self.desk(hint(ans=None))
+        self.assertEqual((d["for"]["ship"], d["can_ask"]), ("Drake Golem OX", True))
+
+    def test_the_mismatch_still_compares_with_the_seated_ship(self):
+        t = dict(hint(answer(ship="Anvil C8R Pisces Rescue")), ship="Anvil C8R Pisces Rescue", ship_how="last flown")
+        self.assertEqual(self.desk(t)["mismatch"], "Asked for Anvil C8R Pisces Rescue; you are now in the Drake Golem OX.")
 
 
 class FollowUpTest(Case):

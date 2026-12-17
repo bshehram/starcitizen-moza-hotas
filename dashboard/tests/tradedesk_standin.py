@@ -3,7 +3,8 @@
 It does what the control file named by SCDASH_TRADE_STANDIN says, for the command it is run as:
 `routes` with --from (key "routes:log"), with no start ("routes:store"), with --no-start ("routes:none"),
 or `market` ("market"). A key's value: {"exit": int, "out": "<a file name in tradedesk_fixture/>" or
-"raw": "<text>" or "bytes": n (that many "x"), "sleep": seconds, "requests": n (stderr lines with " GET ")}.
+"raw": "<text>" or "bytes": n (that many "x"), "sleep": seconds, "requests": n (stderr lines with " GET "),
+"err": "<text>" (written to stderr after the request lines)}.
 A key not given: exit 2 with nothing printed. Every run appends its argument list as one JSON line to the
 file named by SCDASH_TRADE_STANDIN_LOG, when set. Standard library only; invented data only."""
 import json
@@ -30,6 +31,8 @@ def main(argv):
         return 2
     for _ in range(int(step.get("requests", 0))):
         sys.stderr.write("fetch: GET https://example.invalid/x 200\n")
+    if "err" in step:
+        sys.stderr.write(step["err"] + "\n")
     sys.stderr.flush()
     if step.get("sleep"):
         time.sleep(float(step["sleep"]))

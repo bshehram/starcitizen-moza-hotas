@@ -2849,6 +2849,9 @@ DESK_NEVER = ("A press asks UEX, sc-trade.tools and SC CargoDeck for this ship's
               "it goes online.")
 DESK_NO_SHIP = "Sit in a ship once: the desk needs to know the hold."
 DESK_NO_ROUTE = "No route for this ship and budget."
+DESK_CD_NO_ROW = ("CargoDeck found no route for this ship and budget; "      # the lead's ruling on review T951 F-g
+                  "this is the reader's own ranking.")
+DESK_SHIP_HOWS = ("aboard", "last flown")         # the hint's `ship_how` (tradedesk.SHIP_HOWS)
 DESK_NO_PASS = "None of these rows passes the check."
 DESK_OWN_EMPTY = "The reader found no route of its own."          # ruling G4: `own.empty`
 DESK_NO_BALANCE = "none, balance not known"       # the lead's words for a press with no balance (Q3)
@@ -3075,9 +3078,23 @@ def _cd_answered(robj):
     return isinstance(cd, dict) and cd.get("state") in CD_ANSWERED
 
 
+def _desk_ship(ctx, t):
+    """The ship a press now would send, and where it came from: the hint's `ship` and `ship_how` (the
+    service's own pick, `Service._td_ship`, so that the model and the service agree: review T951 F-e), as
+    (name or None, "aboard" | "last flown" | None). Only a hint with no `ship` key (one made before the
+    hint carried it) falls back to the seated ship, (`_ship_name(ctx)`, None)."""
+    if "ship" not in t:
+        return _ship_name(ctx), None
+    name = _text(t.get("ship"))
+    how = t.get("ship_how")
+    return name, (how if name is not None and how in DESK_SHIP_HOWS else None)
+
+
 def _desk_for(ctx, t, ans, robj):
-    """R-M1's `for`: what the answer in hand was asked for, or with none what a press would ask for now."""
+    """R-M1's `for`: what the answer in hand was asked for, or with none what a press would ask for now
+    (the ship as the service would send it, `_desk_ship`)."""
     seated = bool(ctx.f.seated)
+    ship_how = None if seated else "last flown"
     if ans is not None:
         fa = _obj(ans.get("for"))
         ship = _text(fa.get("ship")) or "?"
@@ -3088,14 +3105,17 @@ def _desk_for(ctx, t, ans, robj):
         from_how = None if how == "log" else DESK_FROM_STORE if how == "store" else "?"
         budget, read = fa.get("budget"), fa.get("budget_read")
     else:
-        ship = _ship_name(ctx) or "?"
+        name, how = _desk_ship(ctx, t)
+        ship = name or "?"
+        if "ship" in t:                     # the hint says where the ship came from
+            ship_how = "last flown" if how == "last flown" else None
         hold = _load_text(_grid_scu(ctx))
         word = _here_word(ctx)
         place, from_how = (word, None) if word else (None, "?")
         budget, read = t.get("budget"), t.get("budget_read")
     budget = _whole(budget)
     read_t = parse_time(read) if budget is not None else None
-    return {"ship": ship, "ship_how": None if seated else "last flown", "hold": hold,
+    return {"ship": ship, "ship_how": ship_how, "hold": hold,
             "from": place, "from_how": from_how,
             "budget": money(budget) if budget is not None and budget > 0 else DESK_NO_BALANCE,
             "budget_read": "balance read %s" % ctx.when(read_t) if read_t is not None and budget else None,
@@ -3133,7 +3153,7 @@ def _desk_market(ctx, ans, asked_t):
             "empty": None if rows else DESK_MARKET_EMPTY}
 
 
-def _desk_note(ctx, t, ans, robj, ship_known, best, others):
+def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0):
     """R-M1's `note`, `note_kind` and `note_tone` (rulings G2, G3): the one sentence that matters most, which
     row of R-M1's note table it is, and that row's tone, the first row that applies; three Nones with none."""
     failed = _obj(t.get("failed"))
@@ -3156,8 +3176,8 @@ def _desk_note(ctx, t, ans, robj, ship_known, best, others):
             return ("CargoDeck's route finder did not answer (%s); this is the reader's own ranking."
                     % (reason or "?"), "no_cd", "warn")
         return "CargoDeck was not asked; this is the reader's own ranking.", "no_cd", "warn"
-    if best is None and not others:
-        return DESK_NO_ROUTE, "no_route", None
+    if best is None and not others:          # CargoDeck answered with no row: the reader's rows, if any, lead
+        return (DESK_CD_NO_ROW, "no_cd", "warn") if own_n else (DESK_NO_ROUTE, "no_route", None)
     w = _obj(ans.get("routes")).get("exit") == 4 and next(iter(_words(robj.get("warnings"), 1)), None)
     return (_cut(w, MAX_LINE), "warning", "warn") if w else (None, None, None)
 
@@ -3175,10 +3195,10 @@ def _desk(ctx):
     busy = {"since": since, "text": "Asking", "when": (ctx.when(since_t) or "?") if since_t is not None else "?"} \
         if t.get("state") == "asking" else None
     state = "ok" if ans else "failed" if isinstance(t.get("failed"), dict) else "never"
-    ship_known = _ship_name(ctx) is not None
+    ship_known = _desk_ship(ctx, t)[0] is not None      # the ship a press would send (review T951 F-e)
     pin_key, balance = _pin_key(t), _desk_balance(ctx)
     best = best_note = own = source = None
-    others = []
+    others, own_rows = [], []
     if ans is not None:
         own_rows = _rows(lambda r, i: _own_row(ctx, r, i + 1, asked_t, balance, pin_key), _items(robj.get("rows")))
         if _cd_answered(robj):
@@ -3201,7 +3221,7 @@ def _desk(ctx):
         else:
             best, others = (own_rows[0], own_rows[1:]) if own_rows else (None, [])
             source = {"kind": "own", "text": DESK_OWN_TEXT, "sub": DESK_OWN_SUB}
-    note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others)
+    note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others, len(own_rows))
     return {"state": state, "can_ask": busy is None and ship_known,
             "ask_word": DESK_ASK_FIRST if state == "never" else DESK_ASK_AGAIN,
             "asked": {"text": "Asked %s" % (ctx.when(asked_t) or "?") if asked_t else "Asked ?",

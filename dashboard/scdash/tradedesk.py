@@ -48,6 +48,7 @@ GAP_SECONDS = 30.0                     # R-S4: an ask within this of the last ru
 MAX_OUT = 2 * 1024 * 1024              # stdout read to at most this; past it the answer is not read
 MAX_FILE = 4 * 1024 * 1024             # desk.json larger than this is not read at the start
 MAX_TEXT = 60                          # R-S5: every string cut to this
+REASON_MAX = 120                       # the reader's own reason for an exit 2, a sentence (`reader_reason`)
 MAX_CD_ROWS, MAX_OWN_ROWS, MAX_MARKET_ROWS = 10, 10, 12
 MAX_OWN_SCAN = 100                     # own rows looked at for the 10 best (the reader prints 20 with --top 10)
 MAX_LEGS, MAX_NOTES, MAX_FLAGS, MAX_WARNINGS = 2, 3, 4, 2
@@ -58,7 +59,7 @@ REQUEST_RE = re.compile(r" (GET|POST) ")
 # R-S7: the reasons a run fails, as the page words them.
 NO_DATA = "no price data could be read (is the PC online?)"
 TIMED_OUT = "the trade reader did not finish in 3 minutes"
-UNKNOWN_SHIP = "the trade reader does not know this ship"
+UNKNOWN_SHIP = "the trade reader does not know this ship"    # an exit 2 with no reason readable (`reader_reason`)
 FAILED = "the trade reader failed (exit %s)"
 NOT_STARTED = "the trade reader could not be started"
 UNREADABLE = "the trade reader's answer could not be read"
@@ -69,6 +70,7 @@ BUSY_ERROR = "a desk run is under way"
 NO_SHIP_ERROR = "no ship known yet"
 STALE_KEY_ERROR = "that row is not in the desk's answer: ask again"
 KEY_RE = re.compile(r"r[0-9a-f]{24}")
+SHIP_HOWS = ("aboard", "last flown")    # where the ship a press sends came from (R-S3; review T951 F-e)
 
 _CREATION = (getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
 
@@ -167,13 +169,28 @@ def run_child(argv, cwd, timeout, popen=subprocess.Popen):
 
 # --------------------------------------------------------------------------- the trim (R-S5)
 
-def text(v):
+def text(v, n=MAX_TEXT):
     """A string scrubbed (control, format and other non-printing characters out, runs of space as one)
-    and cut to MAX_TEXT; anything else None."""
+    and cut to `n` (MAX_TEXT); anything else None."""
     if not isinstance(v, str):
         return None
     s = "".join(" " if c.isspace() else c for c in v if c.isspace() or unicodedata.category(c)[0] != "C")
-    return " ".join(s.split())[:MAX_TEXT]
+    return " ".join(s.split())[:n]
+
+
+def reader_reason(out):
+    """The reader's own reason for a `routes` exit 2 (review T951, T950's note): tools/trade.py prints it
+    as the first line of its stdout (`say`, which writes to stdout; its stderr holds the request lines),
+    "no ship matches ..." for a ship it does not know, "The cargo size of ... is not known [game]: ..." for
+    a ship with no cargo size. That line scrubbed as `text` does and cut to REASON_MAX, or None: no line
+    with a printable character, not UTF-8, or more than MAX_OUT bytes."""
+    if not isinstance(out, bytes) or len(out) > MAX_OUT:
+        return None
+    try:
+        lines = out.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        return None
+    return next((t for t in (text(x, REASON_MAX) for x in lines) if t), None)
 
 
 def number(v):
@@ -548,8 +565,8 @@ class Desk:
                 reason = NOT_STARTED
             elif got["timed_out"]:
                 reason = TIMED_OUT
-            elif got["exit"] == 2:
-                reason = UNKNOWN_SHIP
+            elif got["exit"] == 2:             # the reader's own words; UNKNOWN_SHIP only with none readable
+                reason = reader_reason(got["out"]) or UNKNOWN_SHIP
             elif got["exit"] == 3:
                 reason = NO_DATA
             elif got["exit"] not in (0, 4):
@@ -608,11 +625,16 @@ class Desk:
             return {"enabled": True, "state": self.state, "since": self.since,
                     "last": dict(self.last) if self.last else None}
 
-    def hint(self, enabled, pin, budget, budget_read):
-        """`hints["trade"]`, the one shape TD2 fills and the views read (plan T943 section 6), with the
-        balance a press now would send (`budget`, `budget_read`)."""
+    def hint(self, enabled, pin, budget, budget_read, ship=None, ship_how=None):
+        """`hints["trade"]`, the one shape TD2 fills and the views read (plan T943 section 6), with what a
+        press now would send: the balance (`budget`, `budget_read`) and the ship (`ship`, `ship_how`:
+        "aboard", or "last flown" when it came from the closing state; review T951 F-e, so that the model
+        and the service agree on the ship). A ship that cannot go on a command line (`safe_name`) is None,
+        as `ask` refuses it."""
+        ship = ship if safe_name(ship) else None
         with self._lock:
             return {"enabled": bool(enabled), "state": self.state, "since": self.since, "answer": self.answer,
                     "failed": dict(self.failed) if self.failed else None, "pin": pin,
                     "budget": budget if budget_arg(budget) is not None else None,
-                    "budget_read": budget_read if budget_arg(budget) is not None else None}
+                    "budget_read": budget_read if budget_arg(budget) is not None else None,
+                    "ship": ship, "ship_how": ship_how if ship is not None and ship_how in SHIP_HOWS else None}
