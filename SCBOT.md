@@ -619,8 +619,12 @@ included (`prompts/CLAUDE.md` says how it is registered). Its `find_trade_routes
 `budget`, `auto_load_only` and `stations_only` and counts fees and fuel; `get_commodity_prices`
 gives each terminal's price with its source (UEX or a player scan) and time; its other tools answer
 stations, ships, where items are sold, blueprints and mining. Label its figures [ref CargoDeck] with
-that source and age. `python tools/trade.py` is the cross-check, and the fallback when CargoDeck
-does not answer: `routes --ship ox` (a ship's one-leg runs and two-leg circuits from where the store
+that source and age. **No manual loading, my standing rule since 2026-12-17:** every run you bring
+me buys and sells at auto-loading station or city kiosks, with the ship stored in a hangar at both
+ends, so no outpost and no boxes moved by hand (CargoDeck's `auto_load_only` and `stations_only`; in
+`trade.py`, the auto-load flag UEX gives each terminal); show an outpost run only when I ask.
+`python tools/trade.py` is the cross-check, and the fallback when CargoDeck does not answer:
+`routes --ship ox` (a ship's one-leg runs and two-leg circuits from where the store
 has it; `--from`, `--budget`, `--systems`, `--sort profit`), `prices <place>`, and `find <commodity>
 --sell` (or `--buy`, `--near <place>`). It reads sc-trade.tools' open player reports, UEX's open API
 and CargoDeck's player reports into a git-ignored cache, with every figure's source and age; a price
