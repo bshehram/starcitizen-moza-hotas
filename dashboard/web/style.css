@@ -697,6 +697,13 @@ body.is-offline .band { display: none; }
 .ffbset__ro dd b { font-weight: 600; color: var(--c-text); }
 .ffbset__ro dd .ffbset__q { color: var(--c-text-3); font-weight: 600; }
 .ffbset--invalid .ffbset__grid { opacity: .6; }
+/* each part with a switch (T957, the user's choice of Dec 17, "name beside switch, all"): its name and its switch
+   on one row, the name in a column of five rows' width, the switch in the rest; everything else in the part (the
+   sentence, a line about what came back, force feedback's state and button) under them at full width. One row
+   less per part, so the pop-up with its eight switch parts fits at 15 px in portrait (1080 x 1920). The settings
+   pop-up only: force feedback's window (#ffbw) keeps its stacked part. */
+#settings .set__part:has(> .seg) { grid-template-columns: calc(var(--set-row) * 5) minmax(0, 1fr); align-items: center; }
+#settings .set__part:has(> .seg) > :not(.cap):not(.seg) { grid-column: 1 / -1; }
 /* the steps (fitSettings, SET_STEPS): N px for the small text, the rest in proportion to N / 18, rounded */
 .set[data-step="17"] { --t-cap: 17px; --t-s: 17px; --t-m: 20px; --t-l: 25px; --set-row: 45px; --s-1: 4px; --s-2: 8px; --s-3: 11px; --s-4: 15px; --s-5: 23px; }
 .set[data-step="16"] { --t-cap: 16px; --t-s: 16px; --t-m: 19px; --t-l: 23px; --set-row: 43px; --s-1: 4px; --s-2: 7px; --s-3: 11px; --s-4: 14px; --s-5: 21px; }

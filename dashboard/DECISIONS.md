@@ -1713,6 +1713,20 @@ after Rig controls), because the dashboard's switch is the one on and off for fo
 opens **over** Settings, not in its place, so Escape returns to Settings. Built in T737 and T739. *Source:*
 `design/ffb/DESIGN.md`, Part 2; the plan's §7.
 
+**ST-19. A part's name beside its switch, in every switch part of Settings (Dec 17, about 11:20 AM; plan T943,
+stage TD4).** The trade desk's part ("Trade desk", the `trade.enabled` switch and its help sentence) made the
+pop-up step its type down to 14 px in portrait (1080x1920, the terminal band on and off), under the 15 px floor
+`test_page_ffb` test_v5 holds: at step 15 the box was 134 px over, and the part alone was 161.5 px, so no
+tightening of it could fit. Now every part of the settings pop-up that has a switch (`.seg`: Force feedback,
+Appearance, Layout, Rig controls, Claude terminal, Frame rate capture, System stats, Trade desk) puts its name and
+a narrower switch on one row, everything else of the part under them at full width (two rules on `#settings
+.set__part:has(> .seg)`, outside the pinned `@media (max-height: 1200px)` block; the force feedback window keeps
+its stacked part). Portrait fits at step 15 with about 90 px spare; landscape stays at step 12 and scrolls, as
+before. *Who:* the user (AskUserQuestion, the recommendation), over the same row in the five two-button parts only
+(6 px spare) and over keeping the stacked parts at 14 px. The help sentence's words unchanged (the user kept them
+on Dec 17, about 8:36 AM). Measured and built in T957. *Source:* `.claude/scbot/notes/T957/HANDOFF.md`
+(git-ignored).
+
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
 window; "already open" from the shortcut is a message box and does not bring the window forward; the
