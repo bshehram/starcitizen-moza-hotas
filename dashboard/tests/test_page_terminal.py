@@ -2027,7 +2027,7 @@ class SwitchInThePopUp(SwitchCase):
         s = self.popup(page)
         self.assertEqual(s["focus"], "set-h")
         once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "controls:hide", "terminal:on",   # Hide: the default (ST-11)
-                "frames:off", "stats:off"] + ["INPUT"] * 12 + ["set-done"]   # frames: T619 stage F3, the sixth part; stats: T658 S3;
+                "frames:off", "stats:off", "tradedesk:off"] + ["INPUT"] * 12 + ["set-done"]   # frames: T619 stage F3, the sixth part; stats: T658 S3; tradedesk: plan T943 TD4;
         # the twelve: Stats colors' amber and red fields, six rows (T658 S6, T674); its reset is disabled (nothing changed)
         seen = []
         for _ in range(2 * len(once)):                    # 14 since plan DX's fifth part (Rig controls, stage DX-P1)
@@ -2040,7 +2040,9 @@ class SwitchInThePopUp(SwitchCase):
             press(page, "Tab", shift=True)
             self.assertEqual(page.js(POPUP)["focus"], "INPUT")
         press(page, "Tab", shift=True)
-        self.assertEqual(page.js(POPUP)["focus"], "stats:off", "one stop going back from the fields")
+        self.assertEqual(page.js(POPUP)["focus"], "tradedesk:off", "one stop going back from the fields")
+        press(page, "Tab", shift=True)
+        self.assertEqual(page.js(POPUP)["focus"], "stats:off")
         press(page, "Tab", shift=True)
         self.assertEqual(page.js(POPUP)["focus"], "frames:off")
         press(page, "Tab", shift=True)

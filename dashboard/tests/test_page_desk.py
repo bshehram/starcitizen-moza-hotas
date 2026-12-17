@@ -390,21 +390,33 @@ LEVELS = r"""
   const host = document.getElementById("view-host");
   const lv = (n) => (!n ? "missing" : n.dataset.cut === undefined ? null : Number(n.dataset.cut));
   const blk = host.querySelector('[data-key="desk"]'), run = host.querySelector('[data-key="run"]');
-  // the whole desk's level: on the block, or on the one wrapper its builder returns
-  const dk = !blk ? null : blk.dataset.cut !== undefined ? blk : (blk.querySelector(":scope > [data-cut]") || blk.firstElementChild || blk);
+  // the whole desk's level: the builder's node is the block itself (drawBlocks sets data-key on it), so its data-cut
   const lists = {};
   for (const l of host.querySelectorAll(".tdlist")) {
     const c = l.querySelector(".tdlist__h .cap");
     lists[c ? c.textContent.trim() : "?"] = { level: lv(l), rows: Array.from(l.querySelectorAll(".tdl > .tdr, .tdl > .tdm")).map(lv) };
   }
   return {
-    desk: lv(dk), head: lv(host.querySelector(".tdh")), btn: lv(host.querySelector('[data-td="ask"]')), for: lv(host.querySelector(".tdh__for")),
-    srcSub: lv(host.querySelector(".tdh__src [data-cut]")), best: lv(host.querySelector(".tdb")), how: lv(host.querySelector(".tdb__how")),
+    desk: lv(blk), head: lv(host.querySelector(".tdh")), btn: lv(host.querySelector('[data-td="ask"]')), for: lv(host.querySelector(".tdh__for")),
+    srcSub: lv(host.querySelector(".tdh__src [data-cut]")), best: lv(host.querySelector(".tdb")), how: lv(host.querySelector(".tdb .tdb__how")),
     lists: lists,
     run: lv(run), title: lv(run && run.querySelector(".tdrun__title")), sum: lv(run && run.querySelector(".tdrun__sum")),
     steps: run ? Array.from(run.querySelectorAll(".tdst")).map((s) => [["now", "open", "done"].find((w) => s.classList.contains("tdst--" + w)) || "?", lv(s)]) : [],
     changed: run && run.querySelector(".cln--warn") ? lv(run.querySelector(".cln--warn")) : "missing"
   };
+})()
+"""
+FLEX_LINE = r"""
+(() => {
+  const n = document.querySelector(%s), items = [];
+  let run = null;
+  for (const c of n.childNodes) {
+    if (c.nodeType === 3) { run = (run === null ? "" : run) + c.textContent; continue; }
+    if (run !== null) { items.push(run); run = null; }
+    if (c.nodeType === 1) items.push(c.textContent);
+  }
+  if (run !== null) items.push(run);
+  return items.map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean).join(" ");
 })()
 """
 ENDS = r"""
@@ -520,6 +532,9 @@ class Page:
     def words(self, sel):
         return self.js(C.WORDS % json.dumps("#view-host " + sel))
 
+    def line(self, sel):        # a line's text as it reads: its text nodes in a row, the spaces between them as drawn
+        return self.js("document.querySelector(%s).textContent.replace(/\\s+/g, ' ').trim()" % json.dumps("#view-host " + sel))
+
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
@@ -547,12 +562,23 @@ class DeskInTheBrowser(Page, unittest.TestCase):
                 self.assertTrue(drawn, "the desk is drawn")
                 self.assertEqual([x for x in drawn if leftover(x, words)], [], "words the model did not send")
         self.show(self.sc["main"])
-        line = " ".join(self.words(".tdh__for"))
+        line = self.line(".tdh__for")
         self.assertIn("budget 3,104,220 (balance read 7:00 AM)", line, "ruling G1")
         self.show(self.sc["nobalance"])
-        line = " ".join(self.words(".tdh__for"))
+        line = self.line(".tdh__for")
         self.assertIn("budget none, balance not known", line)
         self.assertNotIn("(", line.split("budget none, balance not known", 1)[1].split("·")[0], "no brackets with no budget_read")
+
+    def test_r_g1_the_asked_line_reads_as_words(self):
+        # `.tdh__asked` is an inline flex box: its gap stands between its items only, and text nodes side by side
+        # are one item, drawn with no space between them ("Asked 7:01 AM·3 min ago"). FLEX_LINE reads a flex box as
+        # it is drawn: each element child an item, each run of text nodes one item as written, the items a gap apart.
+        for sid, want in (("main", "Asked 7:01 AM · 3 min ago"), ("stale", "Asked 7:01 AM · 34 min ago · old answer"),
+                          ("asking", "Asking since 7:20 AM"), ("asking0", "Asking since 7:20 AM")):
+            with self.subTest(sid):
+                self.show(self.sc[sid])
+                self.no_errors()
+                self.assertEqual(self.js(FLEX_LINE % json.dumps("#view-host .tdh__asked")), want)
 
     def test_r_g1_off_draws_no_desk(self):
         m = copy.deepcopy(self.sc["off"])
@@ -723,7 +749,9 @@ class DeskInTheBrowser(Page, unittest.TestCase):
                 self.assertEqual(self.js(looks), [r["check"]["tone"] == "warn" for r in rows])
                 self.assertEqual(self.js(tags), [r["check"]["tone"] == "warn" for r in rows])
         self.show(self.sc["verdicts"])
-        words = self.js("Array.from(window.__td.list('More routes').querySelectorAll('.tdl > .tdr .tdck')).map((t) => t.textContent.replace(/\\s+/g, ' ').trim())")
+        # the tag is an inline flex box: its items stand apart by the gap, so each child's text is one word group
+        words = self.js("Array.from(window.__td.list('More routes').querySelectorAll('.tdl > .tdr .tdck')).map((t) => "
+                        "Array.from(t.childNodes).map((n) => n.textContent.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' '))")
         self.assertEqual(words, ["differs sell ours 2,880 UEX 1d", "unconfirmed", "no stock", "unknown"], "the verdict word and its detail")
         self.assertEqual(self.words(".tdb .tdck"), ["ok"])
         self.assertEqual(self.js("window.__td.icon(document.querySelector('#view-host .tdb .tdck'))"), "#i-check")

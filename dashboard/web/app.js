@@ -3287,9 +3287,9 @@
     const busy = d.busy !== null && d.busy !== undefined;
     const bz = cbObj(d.busy) || {}, asked = cbObj(d.asked);
     const old = !!asked && asked.stale === true;
-    const when = busy ? h("span", "tdh__asked tdh__asked--busy", icon("clock"), tdQ(bz.text), "since", tdQ(bz.when))
-      : asked ? h("span", "tdh__asked" + (old ? " tdh__asked--old" : ""), icon("clock"), tdQ(asked.text), "·", tdQ(asked.age),
-                  old ? ["·", tdCap("old answer")] : null)
+    const when = busy ? h("span", "tdh__asked tdh__asked--busy", icon("clock"), tdQ(bz.text), " since ", tdQ(bz.when))
+      : asked ? h("span", "tdh__asked" + (old ? " tdh__asked--old" : ""), icon("clock"), tdQ(asked.text), " · ", tdQ(asked.age),
+                  old ? [" · ", tdCap("old answer")] : null)
       : null;
     const btn = h("button", "pbtn tdh__btn", icon("find"), busy ? "Asking" : tdQ(d.ask_word));
     btn.type = "button";

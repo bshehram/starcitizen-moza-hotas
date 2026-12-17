@@ -91,7 +91,7 @@ class StatsAsText(unittest.TestCase):
         self.assertEqual(re.findall(r"setProperty\(\s*\"([^\"]+)\"", self.sec), ["--v"])
 
     def test_r22_the_row_is_a_setting_like_the_frame_capture(self):
-        self.assertIn('frames: "frames.enabled", stats: "stats.enabled" };', self.js)
+        self.assertIn('frames: "frames.enabled", stats: "stats.enabled", tradedesk: "trade.enabled" };', self.js)
         dlg = self.html[self.html.index('<dialog class="set"'):self.html.index("</dialog>")]
         fr, st = dlg.index('id="set-fr-h"'), dlg.index('id="set-st-h"')
         self.assertLess(fr, st, "after Frame rate capture")
