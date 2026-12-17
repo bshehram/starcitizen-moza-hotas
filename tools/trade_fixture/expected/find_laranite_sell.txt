@@ -1,0 +1,9 @@
+Laranite (Raw) - where to SELL (you get) - all systems - legal [ref UEX]
+Data: SCTT 16 reports to Dec 15 6:00 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+#  place          aUEC/SCU  level     demand  age       src   from Port Tressler
+1  Checkmate         3,600  very low     600  3h fresh  UEX   ?
+2  Area18 / TDD      3,200  low          400  2h fresh  UEX   60.1 Gm
+3  Area18            3,150  low            ?  5h fresh  SCTT  60.1 Gm
+4  Everus Harbor     3,100  full           ?  1h fresh  SCTT  36.4 Gm
+Distances are straight lines between the game's positions; ~ = a body's position, ? = no position or another system.
+0 reports left out as misreads. Prices are players' reports, not live.

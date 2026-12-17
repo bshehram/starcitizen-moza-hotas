@@ -1,0 +1,16 @@
+{
+ "_meta": {
+  "note": "invented"
+ },
+ "records": {
+  "qdrv_just_s01_colossus_scitem": {
+   "id": "qdrv_just_s01_colossus_scitem",
+   "name": "Colossus",
+   "stats": {
+    "qt_speed": 240000000,
+    "qt_spool": 5,
+    "qt_cooldown": 12
+   }
+  }
+ }
+}

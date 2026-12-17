@@ -1,0 +1,2 @@
+# Keep the fixture's bytes as written (LF): the tests compare tool output with expected/ byte for byte.
+* -text

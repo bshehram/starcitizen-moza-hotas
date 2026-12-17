@@ -1,0 +1,25 @@
+{
+ "_meta": {
+  "url": "https://sc-trade.tools/api/ships",
+  "fetched_utc": "2026-12-15T03:00:00Z",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "data": [
+  {
+   "name": "Golem",
+   "maxBoxSizeInScu": 1
+  },
+  {
+   "name": "Golem OX",
+   "maxBoxSizeInScu": 32
+  },
+  {
+   "name": "Hull A",
+   "maxBoxSizeInScu": 16
+  },
+  {
+   "name": "Liberator",
+   "maxBoxSizeInScu": 32
+  }
+ ]
+}

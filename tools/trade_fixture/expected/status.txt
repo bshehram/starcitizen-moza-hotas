@@ -1,0 +1,29 @@
+Cache: tools/trade_fixture/cache
+file                  source  found  fetched         age  expires after  state
+sctt_listings.json    SCTT    yes    Dec 15 6:30 PM  30m  1h             ok
+sctt_locations.json   SCTT    yes    Dec 14 7:00 PM  1d   7d             ok
+sctt_ships.json       SCTT    yes    Dec 14 7:00 PM  1d   7d             ok
+sctt_shops.json       SCTT    yes    Dec 14 7:00 PM  1d   7d             ok
+sctt_items.json       SCTT    yes    Dec 14 7:00 PM  1d   7d             ok
+uex_prices.json       UEX     yes    Dec 15 6:40 PM  20m  1h             ok
+uex_commodities.json  UEX     yes    Dec 14 7:00 PM  1d   7d             ok
+uex_terminals.json    UEX     yes    Dec 14 7:00 PM  1d   7d             ok
+cd_reports.json       CD      yes    Dec 15 6:50 PM  10m  15m            ok
+
+source  state   reports  oldest          newest          too old  not traded  box price  band  unchecked  duplicates  not live
+SCTT    cached       16  Nov 5 7:00 PM   Dec 15 6:00 PM        1           1          0     1          2           1         0
+UEX     cached       16  Dec 9 7:00 PM   Dec 15 5:00 PM        0           0          0     0          0           0         1
+CD      cached        4  Dec 15 5:00 PM  Dec 15 6:30 PM        0           0          1     0          1           0         0
+Left out: too old = past 30 days; not traded, box price, band = misreads (R-M1); unchecked = kept with no reference price; duplicates = repeated listing rows; not live = a UEX terminal not available on LIVE.
+
+Places only SCTT names: 1:
+  Gaslight (not in the game table) (1)
+Places only UEX names: 0
+Places only CD names: 1:
+  Seraphim Station (1)
+Commodities only SCTT names: 0
+Commodities only UEX names: 0
+Commodities only CD names: 0
+Places: 9, positions own 7, a body's 1, none 1.
+Game tables: ships found, locations found, components found; the store found.
+Time model [assumed]: QT_JUMP_MIN 1.5, STATION_MIN 2.0, SURFACE_MIN 4.0, SAME_BODY_MIN 6.0, JUMP_MIN 5.0, AUTOLOAD_MIN 4.0, MANUAL_BASE_MIN 3.0, PER_BOX_MIN 0.2, UNKNOWN_BOXES 8

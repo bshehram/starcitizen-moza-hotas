@@ -1,0 +1,11 @@
+Area18 - landing zone, ArcCorp, Stanton
+Data: SCTT 16 reports to Dec 15 6:00 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+side  shop      commodity         aUEC/SCU  stock  level      age       src   other sources
+buy   -         Agricium             2,450    120  high       4h fresh  SCTT  -
+buy   TDD       Stims                  270  2,000  very high  3h fresh  UEX   -
+sell  TDD       Gold                 7,000     20  very low   3h fresh  UEX   -
+sell  -         Laranite (Raw)       3,150     0?  low        5h fresh  SCTT  -
+sell  TDD       Laranite (Raw)       3,200     60  low        2h fresh  UEX   -
+sell  IO Tower  Medical Supplies     2,200     40  medium     1d        UEX   -
+sell  TDD       Widow                6,000      5  very low   2h fresh  UEX   -
+0 reports left out as misreads. Prices are players' reports, not live.

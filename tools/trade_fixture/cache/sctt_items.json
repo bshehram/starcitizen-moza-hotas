@@ -1,0 +1,39 @@
+{
+ "_meta": {
+  "url": "https://sc-trade.tools/api/commodity/items",
+  "fetched_utc": "2026-12-15T03:00:00Z",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "data": [
+  {
+   "name": "Agricium"
+  },
+  {
+   "name": "Aluminum"
+  },
+  {
+   "name": "Gold"
+  },
+  {
+   "name": "Hydrogen"
+  },
+  {
+   "name": "Laranite (Raw)"
+  },
+  {
+   "name": "Medical Supplies"
+  },
+  {
+   "name": "Party Favors"
+  },
+  {
+   "name": "Souvenirs"
+  },
+  {
+   "name": "Stims"
+  },
+  {
+   "name": "Widow"
+  }
+ ]
+}

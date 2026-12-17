@@ -1,0 +1,53 @@
+{
+ "_meta": {
+  "url": "https://sccargodeck.com/api/reports",
+  "fetched_utc": "2026-12-16T02:50:00Z",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "data": [
+  {
+   "time": 1797386400000,
+   "shop": "Stanton > microTech > Port Tressler > Port Tressler",
+   "item": "Agricium",
+   "action": "BUYS",
+   "price": 22000,
+   "qty": null,
+   "status": "MEDIUM",
+   "inv": 40,
+   "crowd": "normal",
+   "conf": true,
+   "id": 9001,
+   "by": "Fixture Pilot One",
+   "user": "fixture_user_one"
+  },
+  {
+   "time": 1797382800000,
+   "shop": "Stanton > Crusader > Seraphim Station > Seraphim Station",
+   "item": "Medical Supplies",
+   "action": "SELLS",
+   "price": 1550,
+   "qty": 80,
+   "status": "MEDIUM"
+  },
+  {
+   "time": 1797388200000,
+   "shop": "Stanton > Hurston > Everus Harbor > Everus Harbor",
+   "item": "Party Favors",
+   "action": "BUYS",
+   "price": 1000,
+   "qty": 0,
+   "status": "LOW",
+   "inv": 12
+  },
+  {
+   "time": 1797386400000,
+   "shop": "Stanton > Hurston > Everus Harbor > Everus Harbor",
+   "item": "Hydrogen",
+   "action": "SELLS",
+   "price": 110,
+   "qty": null,
+   "status": "OUT OF STOCK",
+   "inv": 0
+  }
+ ]
+}

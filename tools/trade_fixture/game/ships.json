@@ -1,0 +1,27 @@
+{
+ "_meta": {
+  "note": "invented"
+ },
+ "ships": {
+  "ANVL_Liberator": {
+   "name": "Anvil Liberator",
+   "cargo_scu": 400
+  },
+  "DRAK_Golem": {
+   "name": "Drake Golem",
+   "cargo_scu": 0
+  },
+  "DRAK_Golem_OX": {
+   "name": "Drake Golem OX",
+   "cargo_scu": 64
+  },
+  "DRAK_Golem_OX_PU_AI_CIV": {
+   "name": "Drake Golem OX",
+   "cargo_scu": 64
+  },
+  "MISC_Hull_A": {
+   "name": "MISC Hull A",
+   "cargo_scu": 64
+  }
+ }
+}

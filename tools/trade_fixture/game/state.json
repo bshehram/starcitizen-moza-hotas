@@ -1,0 +1,19 @@
+{
+ "schema": 2,
+ "ships": [
+  {
+   "ship": "ship:drak_golem_ox",
+   "at": "place:area18",
+   "fitted": [
+    {
+     "item": "ship_item:qdrv_just_s01_colossus_scitem"
+    }
+   ]
+  },
+  {
+   "ship": "ship:anvl_liberator",
+   "at": "place:port_tressler",
+   "fitted": []
+  }
+ ]
+}

@@ -1,0 +1,324 @@
+"""trade.py: prices, best buyers and sellers, and trade routes from open community data (plan T931).
+
+    python tools/trade.py prices <place> [--commodity C] [--all]
+    python tools/trade.py find <commodity> (--buy | --sell) [--system S] [--near PLACE] [--top N]
+    python tools/trade.py routes --ship SHIP [--from PLACE] [--scu N] [--max-box N] [--qt-speed MM_S]
+            [--budget AUEC] [--systems a,b|all] [--legs 1|2|both] [--sort hour|profit] [--top N]
+            [--illegal] [--any-stock]
+    python tools/trade.py list (places | commodities | ships) [--system S]
+    python tools/trade.py status
+    python tools/trade.py refresh [--full]
+    every command: [--json] [--offline] [--refresh] [--max-age-days N] [--show-left-out] [--cache DIR]
+                   [--now ISO] [--game-dir DIR] [--store FILE]
+
+Sources: sc-trade.tools' open player reports (SCTT), UEX's open API (UEX), SC CargoDeck's open player
+reports (CD), cached in `guide/data/ref/trade/` (git-ignored). Never the site's token endpoints and
+never a browser: those answers are the part sc-trade.tools licenses (plan T931 section 2).
+
+Exit codes (R-O6): 0 answered from data within its expiry; 2 bad arguments or a name that did not
+resolve (the candidates are listed); 3 no usable data, or a command not built yet; 4 answered from
+an expired cache (the first line is `WARNING: ...`).
+
+Seams with the other stages (R-C3), lazily imported so that a missing module answers "not built yet":
+- stage C: `sctrade.fetch.ensure_fresh(cache_dir, now, prices=..., full=...) -> {source: state}`, the
+  states of R-O4 (`fetched_utc`, `reports`, `newest_utc`, `state`, `error`; a state may also carry
+  `note`, printed by `refresh`). Called before every command but with `--offline`.
+- stage B: `sctrade.routes.build(dataset, ship, start, options) -> dict` and
+  `sctrade.render_routes.text(result) -> str`. `ship` is `Dataset.ship(...)`'s dict (`name`,
+  `game_key`, `cargo_scu` and `cargo_how`, `max_box` and `max_box_how`, `qt_speed` in m/s with
+  `qt_how` and `qt_drive`, `at` and `at_how`); `start` is {"place": place key, "name", "how":
+  "--from" or "store"}; `options` is {"budget", "systems" (a list of system names), "legs" ("1",
+  "2" or "both"), "sort" ("hour" or "profit"), "top", "illegal", "any_stock"}. trade.py checks the
+  cargo size (exit 2 asking for --scu) and the start (exit 2 asking for --from) first, sets the
+  result's `command`, `args`, `generated_utc`, `sources` and `warnings`, and `data_line` (the
+  `Data:` line, for the text; left out of `--json`).
+"""
+import argparse
+import datetime as dt
+import importlib
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from sctrade import cache, game, model, names, render  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def printable_stdout(stream=None):
+    """UTF-8, errors replaced (R-O7: a redirected stdout on Windows is cp1252), and `\\n` line ends
+    on every system, so the output is the same bytes everywhere (the fixture's expected files)."""
+    s = sys.stdout if stream is None else stream
+    try:
+        s.reconfigure(encoding='utf-8', errors='replace', newline='\n')
+    except (AttributeError, ValueError, OSError):
+        pass
+
+
+def optional(module, stage):
+    """The module, or None while it is not built yet (only that module missing counts)."""
+    try:
+        return importlib.import_module(module)
+    except ModuleNotFoundError as e:
+        if e.name == module:
+            return None
+        raise
+
+
+def parse_args(argv):
+    common = argparse.ArgumentParser(add_help=False)
+    for flag in ('--json', '--offline', '--refresh', '--show-left-out'):
+        common.add_argument(flag, action='store_true')
+    common.add_argument('--max-age-days', type=float, default=30)
+    common.add_argument('--cache', default=None)
+    common.add_argument('--now', default=None)
+    common.add_argument('--game-dir', default=None)
+    common.add_argument('--store', default=None)
+    p = argparse.ArgumentParser(prog='trade.py', description='Prices and routes from open trade data.')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    a = sub.add_parser('prices', parents=[common])
+    a.add_argument('place')
+    a.add_argument('--commodity')
+    a.add_argument('--all', action='store_true')
+    a = sub.add_parser('find', parents=[common])
+    a.add_argument('commodity')
+    g = a.add_mutually_exclusive_group(required=True)
+    g.add_argument('--buy', action='store_true')
+    g.add_argument('--sell', action='store_true')
+    a.add_argument('--system')
+    a.add_argument('--near')
+    a.add_argument('--top', type=int, default=10)
+    a = sub.add_parser('routes', parents=[common])
+    a.add_argument('--ship', required=True)
+    a.add_argument('--from', dest='start')
+    a.add_argument('--scu', type=int)
+    a.add_argument('--max-box', type=int)
+    a.add_argument('--qt-speed', type=float)
+    a.add_argument('--budget', type=int)
+    a.add_argument('--systems')
+    a.add_argument('--legs', choices=('1', '2', 'both'), default='both')
+    a.add_argument('--sort', choices=('hour', 'profit'), default='hour')
+    a.add_argument('--top', type=int, default=10)
+    a.add_argument('--illegal', action='store_true')
+    a.add_argument('--any-stock', action='store_true')
+    a = sub.add_parser('list', parents=[common])
+    a.add_argument('what', choices=('places', 'commodities', 'ships'))
+    a.add_argument('--system')
+    sub.add_parser('status', parents=[common])
+    a = sub.add_parser('refresh', parents=[common])
+    a.add_argument('--full', action='store_true')
+    return p.parse_args(argv)
+
+
+class Usage(Exception):
+    pass
+
+
+def now_of(args):
+    if args.now is None:
+        return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    t = cache.parse_utc(args.now)
+    if t is None:
+        raise Usage(f'--now is not an ISO time: {args.now}')
+    return t
+
+
+def warnings_for(ds, reason):
+    """R-O6: one `WARNING:` line per source whose price data is past its expiry."""
+    out = []
+    for s in cache.SOURCES:
+        v = ds.sources[s]
+        if v['state'] == 'expired':
+            f = ds.files[cache.PRICE_FILE[s]]
+            age = render.age_text(f['age_s'] / 3600, None)
+            why = v.get('error') or reason
+            out.append(f'WARNING: {s} could not be refreshed ({why}); its data is {age} old')
+    return out
+
+
+def main(argv=None, tz=None, out=None):
+    """Run one command; returns the exit code. `tz` fixes the zone of local times (the tests)."""
+    out = out or sys.stdout
+    if out is sys.stdout:
+        printable_stdout()
+
+    def say(text=''):
+        out.write(text + '\n')
+
+    try:
+        args = parse_args(sys.argv[1:] if argv is None else list(argv))
+    except SystemExit as e:
+        return 2 if e.code else 0
+    try:
+        now = now_of(args)
+    except Usage as e:
+        say(str(e))
+        return 2
+    cache_dir = Path(args.cache) if args.cache else cache.DEFAULT_DIR
+    fetch = optional('sctrade.fetch', 'C')
+    if args.cmd == 'refresh' and fetch is None:
+        say('refresh: not built yet (stage C)')
+        return 3
+    if args.cmd == 'routes' and (optional('sctrade.routes', 'B') is None or
+                                 optional('sctrade.render_routes', 'B') is None):
+        say('routes: not built yet (stage B)')
+        return 3
+    states = None
+    if fetch is not None and not args.offline:
+        states = fetch.ensure_fresh(cache_dir, now, prices=args.refresh or args.cmd == 'refresh',
+                                    full=getattr(args, 'full', False))
+    if args.cmd == 'refresh':
+        return report_refresh(states or {}, say)
+    tables = game.load_paths(game.paths(args.game_dir, args.store))
+    ds = model.load(cache_dir, now, args.max_age_days, game=tables)
+    if states:
+        for s, st in states.items():
+            if s in ds.sources and isinstance(st, dict):
+                ds.sources[s]['state'] = st.get('state', ds.sources[s]['state'])
+                ds.sources[s]['error'] = st.get('error')
+    reason = '--offline' if args.offline else 'fetching not built yet (stage C)'
+    warnings = warnings_for(ds, reason)
+    jargs = {k: v for k, v in vars(args).items() if k not in ('cmd',)}
+    try:
+        return run(args, ds, now, warnings, jargs, tz, say, cache_dir)
+    except names.Unresolved as e:
+        say(str(e))
+        return 2
+
+
+def no_data(ds, cache_dir, needed, say):
+    missing = [s for s in needed if ds.sources[s]['state'] == 'missing']
+    if len(missing) < len(needed):
+        return None
+    for s in missing:
+        err = ds.sources[s].get('error')
+        say(f"No usable data: {s} has no cache in {cache_dir} ({err or 'never fetched'}).")
+    say('Run `python tools/trade.py refresh` first.')
+    return 3
+
+
+def finish(args, ds, warnings, lines, doc, say):
+    if args.json:
+        say(json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=False))
+    else:
+        for w in warnings:
+            say(w)
+        for line in lines:
+            say(line)
+    return 4 if warnings else 0
+
+
+def run(args, ds, now, warnings, jargs, tz, say, cache_dir):
+    if args.cmd == 'status':
+        if args.json:
+            doc = render.json_doc('status', jargs, ds, [], warnings)
+            doc['files'] = ds.files
+            doc['alone'] = ds.alone
+            say(json.dumps(doc, ensure_ascii=False, indent=1))
+        else:
+            for w in warnings:
+                say(w)
+            try:
+                label = Path(cache_dir).resolve().relative_to(REPO).as_posix()
+            except ValueError:
+                label = str(cache_dir)
+            for line in render.status(ds, label, tz):
+                say(line)
+        return 4 if warnings else 0
+    if args.cmd in ('prices', 'find', 'list'):
+        code = no_data(ds, cache_dir, cache.SOURCES, say)
+        if code:
+            return code
+    if args.cmd == 'prices':
+        terms = ds.resolve_place(args.place)
+        c = ds.resolve_commodity(args.commodity) if args.commodity else None
+        lines, rows, mis = render.prices(ds, terms, c, args.all, args.show_left_out, tz)
+        doc = render.json_doc('prices', jargs, ds, rows, warnings, mis)
+        return finish(args, ds, warnings, lines, doc, say)
+    if args.cmd == 'find':
+        c = ds.resolve_commodity(args.commodity)
+        system = ds.resolve_system(args.system) if args.system else None
+        near = None
+        if args.near:
+            near = ds.terminals[ds.resolve_place(args.near)[0]]['place']
+        lines, rows, mis = render.find(ds, c, 'buy' if args.buy else 'sell', system, near, args.top,
+                                       args.show_left_out, tz)
+        doc = render.json_doc('find', jargs, ds, rows, warnings, mis)
+        return finish(args, ds, warnings, lines, doc, say)
+    if args.cmd == 'list':
+        system = ds.resolve_system(args.system) if args.system else None
+        if args.what == 'places':
+            lines, rows = render.list_places(ds, system, tz)
+        elif args.what == 'commodities':
+            lines, rows = render.list_commodities(ds, system, tz)
+        else:
+            lines, rows = render.list_ships(ds, tz)
+        return finish(args, ds, warnings, lines, render.json_doc('list', jargs, ds, rows, warnings), say)
+    if args.cmd == 'routes':
+        return run_routes(args, ds, warnings, jargs, tz, say, cache_dir)
+    raise AssertionError(args.cmd)
+
+
+def run_routes(args, ds, warnings, jargs, tz, say, cache_dir):
+    for s in ('SCTT', 'UEX'):
+        if ds.sources[s]['state'] == 'missing':
+            say(f"No usable data: {s} has no cache in {cache_dir} ({ds.sources[s].get('error') or 'never fetched'});"
+                ' routes need it (UEX for legality, SCTT for the reports).')
+            return 3
+    ship = ds.ship(args.ship, args.scu, args.max_box, args.qt_speed)
+    if not ship['cargo_scu']:
+        say(f"The cargo size of {ship['name']} is not known [game]: give it with --scu N.")
+        return 2
+    if args.start:
+        place = ds.terminals[ds.resolve_place(args.start)[0]]['place']
+        start = {'place': place, 'name': ds.places[place]['name'], 'how': '--from'}
+    elif ship['at']:
+        start = {'place': ship['at'], 'name': ds.places[ship['at']]['name'], 'how': 'store'}
+    else:
+        say(f"Where {ship['name']} is is not known (the store does not say): give it with --from PLACE.")
+        return 2
+    sp = ds.places[start['place']]
+    if args.systems in (None, ''):
+        systems = [sp['system']] if sp['system'] else []
+    elif args.systems.strip().lower() == 'all':
+        systems = sorted({p['system'] for p in ds.places.values() if p['system']})
+    else:
+        systems = [ds.resolve_system(s.strip()) for s in args.systems.split(',') if s.strip()]
+    options = {'budget': args.budget, 'systems': systems, 'legs': args.legs, 'sort': args.sort, 'top': args.top,
+               'illegal': args.illegal, 'any_stock': args.any_stock}
+    routes = importlib.import_module('sctrade.routes')
+    render_routes = importlib.import_module('sctrade.render_routes')
+    result = routes.build(ds, ship, start, options)
+    base = render.json_doc('routes', jargs, ds, [], warnings)
+    for k in ('command', 'args', 'generated_utc', 'sources', 'warnings'):
+        result[k] = base[k]
+    for k in ('rows', 'left_out', 'time_model'):
+        result.setdefault(k, base[k])
+    if args.json:
+        say(json.dumps({k: v for k, v in result.items() if k != 'data_line'}, ensure_ascii=False, indent=1))
+    else:
+        result['data_line'] = render.data_line(ds, tz)
+        for w in warnings:
+            say(w)
+        say(render_routes.text(result).rstrip('\n'))
+    return 4 if warnings else 0
+
+
+def report_refresh(states, say):
+    code = 0
+    for s in cache.SOURCES:
+        st = states.get(s) or {}
+        line = f"{s}: {st.get('state', '?')}"
+        if st.get('note'):
+            line += f" - {st['note']}"
+        if st.get('error'):
+            line += f" - error: {st['error']}"
+            code = max(code, 3 if st.get('state') == 'missing' else 4)
+        say(line)
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

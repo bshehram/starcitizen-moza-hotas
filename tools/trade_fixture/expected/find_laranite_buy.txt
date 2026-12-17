@@ -1,0 +1,7 @@
+Laranite (Raw) - where to BUY (you pay) - Stanton - legal [ref UEX]
+Data: SCTT 16 reports to Dec 15 6:00 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+#  place                    aUEC/SCU  stock  level   age       src  from Area18
+1  ArcCorp Mining Area 045     2,350    200  medium  8h fresh  UEX  ~0.5 Gm
+2  Port Tressler               2,400    900  high    2h fresh  UEX  60.1 Gm
+Distances are straight lines between the game's positions; ~ = a body's position, ? = no position or another system.
+0 reports left out as misreads. Prices are players' reports, not live.

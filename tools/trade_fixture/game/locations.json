@@ -1,0 +1,212 @@
+{
+ "_meta": {
+  "note": "invented positions"
+ },
+ "locations": {
+  "Stanton1": {
+   "name": "Hurston",
+   "short": "Hurston",
+   "kind": "planet",
+   "body": "Hurston",
+   "system": "Stanton",
+   "place": "hurston",
+   "src": "game",
+   "pos": [
+    12000000000,
+    0,
+    0
+   ]
+  },
+  "RR_HUR_LEO": {
+   "name": "Everus Harbor",
+   "short": "Everus Harbor",
+   "kind": "station",
+   "body": "Hurston",
+   "system": "Stanton",
+   "place": "everus-harbor",
+   "src": "game",
+   "pos": [
+    12000000000,
+    1000000000,
+    0
+   ]
+  },
+  "Stanton1_Lorville": {
+   "name": "Lorville",
+   "short": "Lorville",
+   "kind": "landing zone",
+   "body": "Hurston",
+   "system": "Stanton",
+   "place": "lorville",
+   "src": "game",
+   "pos": [
+    12000000000,
+    0,
+    600000
+   ]
+  },
+  "Stanton3": {
+   "name": "ArcCorp",
+   "short": "ArcCorp",
+   "kind": "planet",
+   "body": "ArcCorp",
+   "system": "Stanton",
+   "place": "arccorp",
+   "src": "game",
+   "pos": [
+    18000000000,
+    -24000000000,
+    0
+   ]
+  },
+  "Stanton3_Area18": {
+   "name": "Area18",
+   "short": "Area18",
+   "kind": "landing zone",
+   "body": "ArcCorp",
+   "system": "Stanton",
+   "place": "area18",
+   "src": "game",
+   "pos": [
+    18000000000,
+    -24000000000,
+    300000
+   ]
+  },
+  "Stanton3b": {
+   "name": "Wala",
+   "short": "Wala",
+   "kind": "moon",
+   "body": "Wala",
+   "system": "Stanton",
+   "place": "wala",
+   "src": "game",
+   "pos": [
+    18500000000,
+    -24000000000,
+    0
+   ]
+  },
+  "Wala_Outpost_045": {
+   "name": "ArcCorp Mining Area 045",
+   "short": "ArcCorp Mining Area 045",
+   "kind": "outpost",
+   "body": "Wala",
+   "system": "Stanton",
+   "place": "arccorp-mining-area-045",
+   "src": "game"
+  },
+  "Stanton4": {
+   "name": "microTech",
+   "short": "microTech",
+   "kind": "planet",
+   "body": "microTech",
+   "system": "Stanton",
+   "place": "microtech",
+   "src": "game",
+   "pos": [
+    22000000000,
+    37000000000,
+    0
+   ]
+  },
+  "RR_MIC_LEO": {
+   "name": "Port Tressler",
+   "short": "Port Tressler",
+   "kind": "station",
+   "body": "microTech",
+   "system": "Stanton",
+   "place": "port-tressler",
+   "src": "game",
+   "pos": [
+    22000000000,
+    36000000000,
+    0
+   ]
+  },
+  "Stanton2": {
+   "name": "Crusader",
+   "short": "Crusader",
+   "kind": "planet",
+   "body": "Crusader",
+   "system": "Stanton",
+   "place": "crusader",
+   "src": "game",
+   "pos": [
+    -18000000000,
+    -3000000000,
+    0
+   ]
+  },
+  "RR_CRU_LEO": {
+   "name": "Seraphim Station",
+   "short": "Seraphim Station",
+   "kind": "station",
+   "body": "Crusader",
+   "system": "Stanton",
+   "place": "seraphim-station",
+   "src": "game",
+   "pos": [
+    -18000000000,
+    -2000000000,
+    0
+   ]
+  },
+  "RR_JP_StantonPyro": {
+   "name": "Pyro Gateway",
+   "short": "Pyro Gateway",
+   "kind": "gateway",
+   "body": null,
+   "system": "Stanton",
+   "place": "pyro-gateway-stanton",
+   "src": "game",
+   "pos": [
+    3000000000,
+    -28000000000,
+    0
+   ]
+  },
+  "RR_JP_PyroStanton": {
+   "name": "Stanton Gateway",
+   "short": "Stanton Gateway",
+   "kind": "gateway",
+   "body": null,
+   "system": "Pyro",
+   "place": "stanton-gateway-pyro",
+   "src": "game",
+   "pos": [
+    34000000000,
+    40000000000,
+    0
+   ]
+  },
+  "Pyro4": {
+   "name": "Monox",
+   "short": "Monox",
+   "kind": "planet",
+   "body": "Monox",
+   "system": "Pyro",
+   "place": "monox",
+   "src": "game",
+   "pos": [
+    10000000000,
+    0,
+    0
+   ]
+  },
+  "RR_P4_LEO": {
+   "name": "Checkmate",
+   "short": "Checkmate",
+   "kind": "station",
+   "body": "Monox",
+   "system": "Pyro",
+   "place": "checkmate",
+   "src": "game",
+   "pos": [
+    10000000000,
+    -1000000000,
+    0
+   ]
+  }
+ }
+}

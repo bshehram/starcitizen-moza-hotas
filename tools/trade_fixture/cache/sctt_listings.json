@@ -1,0 +1,198 @@
+{
+ "_meta": {
+  "fetched_utc": "2026-12-16T02:30:00Z",
+  "last_full_utc": "2026-12-16T02:30:00Z",
+  "server_total": 17,
+  "pages": 1,
+  "user_agent": "Mozilla/5.0 (compatible; sc-trade-reader/1.0)"
+ },
+ "data": [
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "SELLS",
+   "commodity": "souvenirs",
+   "price": 15000,
+   "quantity": 0,
+   "saturation": 0.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-16T01:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "SELLS",
+   "commodity": "hydrogen",
+   "price": 105,
+   "quantity": 0,
+   "saturation": 0.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-16T00:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "SELLS",
+   "commodity": "aluminum",
+   "price": 3300,
+   "quantity": 50,
+   "saturation": 0.5,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-14T02:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "SELLS",
+   "commodity": "aluminum",
+   "price": 310,
+   "quantity": 250000,
+   "saturation": 0.6667,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000002",
+   "timestamp": "2026-12-14T01:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "SELLS",
+   "commodity": "aluminum",
+   "price": 310,
+   "quantity": 250000,
+   "saturation": 0.6667,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000002",
+   "timestamp": "2026-12-14T01:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "BUYS",
+   "commodity": "laranite (raw)",
+   "price": 3100,
+   "quantity": 0,
+   "saturation": 1.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-16T02:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "BUYS",
+   "commodity": "medical supplies",
+   "price": 1950,
+   "quantity": 40,
+   "saturation": 0.5,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-04T01:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "BUYS",
+   "commodity": "gold",
+   "price": 6600,
+   "quantity": 0,
+   "saturation": 0.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-11-06T03:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > everus harbor",
+   "transaction": "BUYS",
+   "commodity": "party favors",
+   "price": 980,
+   "quantity": 0,
+   "saturation": 0.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-15T21:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > arccorp > area18",
+   "transaction": "BUYS",
+   "commodity": "laranite (raw)",
+   "price": 3150,
+   "quantity": 0,
+   "saturation": 0.3333,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-15T22:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > arccorp > area18",
+   "transaction": "SELLS",
+   "commodity": "agricium",
+   "price": 2450,
+   "quantity": 120,
+   "saturation": 0.6667,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-15T23:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > microtech > port tressler",
+   "transaction": "SELLS",
+   "commodity": "laranite (raw)",
+   "price": 2420,
+   "quantity": 300,
+   "saturation": 0.6667,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-15T20:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > hurston > lorville",
+   "transaction": "SELLS",
+   "commodity": "gold",
+   "price": 4800,
+   "quantity": 0,
+   "saturation": 0.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-16T01:00:00.000+00:00"
+  },
+  {
+   "location": "stanton > arccorp > wala > arccorp mining area 045",
+   "transaction": "SELLS",
+   "commodity": "laranite (raw)",
+   "price": 2380,
+   "quantity": 150,
+   "saturation": 0.5,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-15T07:00:00.000+00:00"
+  },
+  {
+   "location": "pyro > checkmate",
+   "transaction": "BUYS",
+   "commodity": "stims",
+   "price": 400,
+   "quantity": 30,
+   "saturation": 0.1667,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-15T17:00:00.000+00:00"
+  },
+  {
+   "location": "pyro > gaslight",
+   "transaction": "BUYS",
+   "commodity": "party favors",
+   "price": 1200,
+   "quantity": 0,
+   "saturation": 0.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-15T03:00:00.000+00:00"
+  },
+  {
+   "location": "pyro gateway",
+   "transaction": "SELLS",
+   "commodity": "hydrogen",
+   "price": 99,
+   "quantity": 0,
+   "saturation": 0.0,
+   "boxSizesInScu": null,
+   "batchId": "f0000000-0000-4000-8000-000000000001",
+   "timestamp": "2026-12-16T01:00:00.000+00:00"
+  }
+ ]
+}

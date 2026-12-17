@@ -1,0 +1,12 @@
+Everus Harbor - station, Hurston, Stanton
+Data: SCTT 16 reports to Dec 15 6:00 PM, fetched 6:30 PM | UEX 16, fetched 6:40 PM | CD 4, fetched 6:50 PM | times local
+side  commodity         aUEC/SCU  stock  level     age        src   other sources
+buy   Aluminum               310      ?  high      2d         SCTT  -
+buy   Hydrogen               110     0?  empty     1h fresh   CD    SCTT 105 3h, UEX 90 6d  [sources differ]
+sell  Gold                 6,500     30  low       4h fresh   UEX   -
+sell  Laranite (Raw)       3,100     0?  full      1h fresh   SCTT  -
+sell  Medical Supplies     2,000     10  very low  5h fresh   UEX   SCTT 1,950 12d stale
+sell  Party Favors         1,000     0?  low       30m fresh  CD    SCTT 980 6h  [unchecked]
+2 reports left out as misreads. Prices are players' reports, not live.
+  SCTT buy Aluminum 3,300 at Everus Harbor (2d): outside 0.4 to 2.5 x the commodity's average, 11.0 x the average of 300
+  SCTT buy Souvenirs 15,000 at Everus Harbor (2h): UEX lists it as not traded on that side, is_buyable 0

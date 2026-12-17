@@ -1,0 +1,36 @@
+{
+ "_meta": {
+  "url": "https://sc-trade.tools/api/commodity/shops",
+  "fetched_utc": "2026-12-15T03:00:00Z",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "data": [
+  {
+   "name": "Stanton > Hurston > Everus Harbor"
+  },
+  {
+   "name": "Stanton > Hurston > Lorville"
+  },
+  {
+   "name": "Stanton > ArcCorp > Area18"
+  },
+  {
+   "name": "Stanton > ArcCorp > Wala > ArcCorp Mining Area 045"
+  },
+  {
+   "name": "Stanton > microTech > Port Tressler"
+  },
+  {
+   "name": "Stanton > Pyro Gateway"
+  },
+  {
+   "name": "Pyro > Checkmate"
+  },
+  {
+   "name": "Pyro > Gaslight"
+  },
+  {
+   "name": "Pyro > Stanton Gateway"
+  }
+ ]
+}

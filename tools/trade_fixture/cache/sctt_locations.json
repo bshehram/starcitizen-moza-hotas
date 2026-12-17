@@ -1,0 +1,65 @@
+{
+ "_meta": {
+  "url": "https://sc-trade.tools/api/locations",
+  "fetched_utc": "2026-12-15T03:00:00Z",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "data": [
+  {
+   "name": "Stanton",
+   "type": "System"
+  },
+  {
+   "name": "Pyro",
+   "type": "System"
+  },
+  {
+   "name": "Stanton > Hurston",
+   "type": "Planet surface"
+  },
+  {
+   "name": "Stanton > Hurston > Everus Harbor",
+   "type": "Space station"
+  },
+  {
+   "name": "Stanton > Hurston > Lorville",
+   "type": "City"
+  },
+  {
+   "name": "Stanton > ArcCorp",
+   "type": "Planet surface"
+  },
+  {
+   "name": "Stanton > ArcCorp > Area18",
+   "type": "City"
+  },
+  {
+   "name": "Stanton > ArcCorp > Wala",
+   "type": "Moon surface"
+  },
+  {
+   "name": "Stanton > ArcCorp > Wala > ArcCorp Mining Area 045",
+   "type": "Shop"
+  },
+  {
+   "name": "Stanton > microTech > Port Tressler",
+   "type": "Space station"
+  },
+  {
+   "name": "Stanton > Pyro Gateway",
+   "type": "Space station"
+  },
+  {
+   "name": "Pyro > Checkmate",
+   "type": "Space station"
+  },
+  {
+   "name": "Pyro > Gaslight",
+   "type": "Space station"
+  },
+  {
+   "name": "Pyro > Stanton Gateway",
+   "type": "Space station"
+  }
+ ]
+}

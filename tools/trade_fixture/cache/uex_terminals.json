@@ -1,0 +1,126 @@
+{
+ "_meta": {
+  "url": "https://api.uexcorp.space/2.0/terminals",
+  "fetched_utc": "2026-12-15T03:00:00Z",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "data": [
+  {
+   "id": 101,
+   "name": "Admin - Everus Harbor",
+   "nickname": "Everus Harbor",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": "Everus Harbor",
+   "outpost_name": null,
+   "city_name": null,
+   "is_auto_load": 1,
+   "max_container_size": 32,
+   "is_available_live": 1
+  },
+  {
+   "id": 102,
+   "name": "TDD - Trade and Development Division - Area 18",
+   "nickname": "TDD Area 18",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": null,
+   "outpost_name": null,
+   "city_name": "Area 18",
+   "is_auto_load": 0,
+   "max_container_size": 32,
+   "is_available_live": 1
+  },
+  {
+   "id": 103,
+   "name": "IO North Tower - Area 18",
+   "nickname": "Area 18 IO Tower",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": null,
+   "outpost_name": null,
+   "city_name": "Area 18",
+   "is_auto_load": 0,
+   "max_container_size": 8,
+   "is_available_live": 1
+  },
+  {
+   "id": 104,
+   "name": "Admin - Port Tressler",
+   "nickname": "Port Tressler",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": "Port Tressler",
+   "outpost_name": null,
+   "city_name": null,
+   "is_auto_load": 1,
+   "max_container_size": 32,
+   "is_available_live": 1
+  },
+  {
+   "id": 105,
+   "name": "Central Business District - Lorville",
+   "nickname": "CBD Lorville",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": null,
+   "outpost_name": null,
+   "city_name": "Lorville",
+   "is_auto_load": 0,
+   "max_container_size": 24,
+   "is_available_live": 1
+  },
+  {
+   "id": 106,
+   "name": "ArcCorp Mining Area 045",
+   "nickname": "ArcCorp Mining Area 045",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": null,
+   "outpost_name": "ArcCorp Mining Area 045",
+   "city_name": null,
+   "is_auto_load": 0,
+   "max_container_size": 16,
+   "is_available_live": 1
+  },
+  {
+   "id": 107,
+   "name": "Admin - Checkmate",
+   "nickname": "Checkmate",
+   "type": "commodity",
+   "star_system_name": "Pyro",
+   "space_station_name": "Checkmate Station",
+   "outpost_name": null,
+   "city_name": null,
+   "is_auto_load": 1,
+   "max_container_size": 32,
+   "is_available_live": 1
+  },
+  {
+   "id": 108,
+   "name": "Admin - Old Depot",
+   "nickname": "Old Depot",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": "Everus Harbor",
+   "outpost_name": null,
+   "city_name": null,
+   "is_auto_load": 1,
+   "max_container_size": 32,
+   "is_available_live": 0
+  },
+  {
+   "id": 109,
+   "name": "Admin - Pyro Gateway (Stanton)",
+   "nickname": "Pyro Gateway",
+   "type": "commodity",
+   "star_system_name": "Stanton",
+   "space_station_name": "Pyro Gateway (Stanton)",
+   "outpost_name": null,
+   "city_name": null,
+   "is_auto_load": 1,
+   "max_container_size": 32,
+   "is_available_live": 1
+  }
+ ]
+}

@@ -1,0 +1,119 @@
+{
+ "_meta": {
+  "url": "https://api.uexcorp.space/2.0/commodities",
+  "fetched_utc": "2026-12-15T03:00:00Z",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "data": [
+  {
+   "id": 1,
+   "name": "Agricium",
+   "price_buy": 2400,
+   "price_sell": 2800,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 2,
+   "name": "Aluminum",
+   "price_buy": 300,
+   "price_sell": 380,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 3,
+   "name": "Gold",
+   "price_buy": 5500,
+   "price_sell": 6400,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 4,
+   "name": "Hydrogen",
+   "price_buy": 100,
+   "price_sell": 130,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 5,
+   "name": "Laranite (Ore)",
+   "price_buy": 2500,
+   "price_sell": 3000,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 6,
+   "name": "Medical Supplies",
+   "price_buy": 1600,
+   "price_sell": 2000,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 7,
+   "name": "Souvenirs",
+   "price_buy": 0,
+   "price_sell": 18000,
+   "is_buyable": 0,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 8,
+   "name": "Stims",
+   "price_buy": 280,
+   "price_sell": 360,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 9,
+   "name": "Widow",
+   "price_buy": 2900,
+   "price_sell": 5600,
+   "is_buyable": 1,
+   "is_sellable": 1,
+   "is_illegal": 1,
+   "is_volatile_qt": 0,
+   "is_volatile_time": 0
+  },
+  {
+   "id": 10,
+   "name": "Quantainium",
+   "price_buy": 0,
+   "price_sell": 88000,
+   "is_buyable": 0,
+   "is_sellable": 1,
+   "is_illegal": 0,
+   "is_volatile_qt": 1,
+   "is_volatile_time": 0
+  }
+ ]
+}
