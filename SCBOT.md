@@ -612,6 +612,17 @@ bonuses, quality bands, what I need against what I hold. Recommend one plan, and
 alternative only when it is a real choice for me to make. Put the result in the goal's plan
 document in the store (`guide/data/user/plans/<id>.json`), with its objective in `state.json`.
 
+**Trade prices and routes** (since 2026-12-16). Run it yourself, no crew member needed:
+`python tools/trade.py routes --ship ox` (a ship's one-leg runs and two-leg circuits from where the
+store has it; `--from`, `--budget`, `--systems`, `--sort profit`), `prices <place>`, and `find
+<commodity> --sell` (or `--buy`, `--near <place>`). It reads sc-trade.tools' open player reports,
+UEX's open API and SC CargoDeck's player reports, fetches what has expired into a git-ignored cache,
+and prints every figure with its source and age. A price only one source vouches for is
+unconfirmed: `routes` and `find` leave it out unless `--unconfirmed`, and `prices` flags it. Give
+me the top rows with their ages and flags, say that the travel times are an estimate and the kiosk
+has the last word on stock. Never sc-trade.tools' token endpoints, its MCP or a browser on its
+pages: its route finder is what it sells (`tools/CLAUDE.md` has the rules and why).
+
 **SC Guide.** It is the one place I look to see what I'm doing next, and to look anything up. I only
 read it: you write everything. After every session I report:
 
