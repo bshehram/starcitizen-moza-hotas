@@ -170,8 +170,9 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   and memory first, and into a role prompt only if a crew member has to act on it.
 - **These files are public.** Nothing personal: no name, handle, e-mail, PC name, account
   detail or path under the user's profile. `~/.claude/` is fine as a generic path.
-- **One MCP server is registered for this folder: `sc-cargodeck`** (2026-12-17, the user's ask),
-  SC CargoDeck's own, at `https://sccargodeck.com/mcp`: streamable HTTP, stateless, read-only, no
+- **One MCP server is registered for this folder: `sc-cargodeck`** (2026-12-17, the user's ask;
+  the primary trade source by the user's word the same morning, `SCBOT.md` *Trade prices and
+  routes*), SC CargoDeck's own, at `https://sccargodeck.com/mcp`: streamable HTTP, stateless, read-only, no
   login, ten tools (`find_trade_routes`, `get_commodity_prices`, `search_stations`,
   `search_ships`, `search_blueprints`, `search_items`, `get_mining_info`,
   `get_cargodeck_status`, `search`, `fetch`) [seen, its server card and `tools/list`]. Registered

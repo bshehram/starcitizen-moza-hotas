@@ -612,23 +612,26 @@ bonuses, quality bands, what I need against what I hold. Recommend one plan, and
 alternative only when it is a real choice for me to make. Put the result in the goal's plan
 document in the store (`guide/data/user/plans/<id>.json`), with its objective in `state.json`.
 
-**Trade prices and routes** (since 2026-12-16). Run it yourself, no crew member needed:
-`python tools/trade.py routes --ship ox` (a ship's one-leg runs and two-leg circuits from where the
-store has it; `--from`, `--budget`, `--systems`, `--sort profit`), `prices <place>`, and `find
-<commodity> --sell` (or `--buy`, `--near <place>`). It reads sc-trade.tools' open player reports,
-UEX's open API and SC CargoDeck's player reports, fetches what has expired into a git-ignored cache,
-and prints every figure with its source and age. A price only one source vouches for is
-unconfirmed: `routes` and `find` leave it out unless `--unconfirmed`, and `prices` flags it. Give
-me the top rows with their ages and flags, say that the travel times are an estimate and the kiosk
-has the last word on stock. Never sc-trade.tools' token endpoints, its MCP or a browser on its
-pages: its route finder is what it sells (`tools/CLAUDE.md` has the rules and why). Since
-2026-12-17 every session in this folder, the dashboard's included, also has SC CargoDeck's own
-MCP server, `sc-cargodeck` (read-only, no login; `prompts/CLAUDE.md` says how it is registered).
-Its `find_trade_routes` takes `auto_load_only` and `stations_only` and counts fees and fuel; its
-other tools answer prices, stations, ships, item shops, blueprints and mining. Run it beside
-`trade.py` as the cross-check, label its figures [ref CargoDeck], and say when a route rests on a
-price only one source reports (a CargoDeck player scan is one source). Its travel minutes run
-shorter than `trade.py`'s.
+**Trade prices and routes** (since 2026-12-16; SC CargoDeck first since 2026-12-17, my word). Run it
+yourself, no crew member needed. **SC CargoDeck's own MCP server is the primary source**:
+`sc-cargodeck`, read-only, no login, in every session started in this folder, the dashboard's
+included (`prompts/CLAUDE.md` says how it is registered). Its `find_trade_routes` takes the ship,
+`budget`, `auto_load_only` and `stations_only` and counts fees and fuel; `get_commodity_prices`
+gives each terminal's price with its source (UEX or a player scan) and time; its other tools answer
+stations, ships, where items are sold, blueprints and mining. Label its figures [ref CargoDeck] with
+that source and age. `python tools/trade.py` is the cross-check, and the fallback when CargoDeck
+does not answer: `routes --ship ox` (a ship's one-leg runs and two-leg circuits from where the store
+has it; `--from`, `--budget`, `--systems`, `--sort profit`), `prices <place>`, and `find <commodity>
+--sell` (or `--buy`, `--near <place>`). It reads sc-trade.tools' open player reports, UEX's open API
+and CargoDeck's player reports into a git-ignored cache, with every figure's source and age; a price
+only one source vouches for is unconfirmed there, left out of `routes` and `find` unless
+`--unconfirmed`. Check the figures a recommendation turns on against `trade.py prices`, show both
+when they differ, and say when a route rests on a price only one source reports (one player scan is
+one source). Give me the top rows with their ages and flags, say that the travel times are an
+estimate (CargoDeck's run much shorter than `trade.py`'s) and that the kiosk has the last word on
+stock. Never sc-trade.tools' token endpoints, its MCP or a browser on its pages: its route finder is
+what it sells (`tools/CLAUDE.md` has the rules and why). Whether our own tools should read CargoDeck
+first too is task T938's plan.
 
 **SC Guide.** It is the one place I look to see what I'm doing next, and to look anything up. I only
 read it: you write everything. After every session I report:

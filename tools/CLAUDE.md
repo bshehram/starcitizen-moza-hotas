@@ -336,8 +336,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     in the git-ignored cache.
   - **CargoDeck's MCP server is not this tool's** (since 2026-12-17): Claude's sessions in this
     folder call `sc-cargodeck` (`https://sccargodeck.com/mcp`, read-only) as tools of their own
-    (`prompts/CLAUDE.md` says how it is registered). This tool does not speak MCP, and `fetch.py`'s
-    allowlist is unchanged. Its `find_trade_routes` is the cross-check for `routes`: on its first
+    (`prompts/CLAUDE.md` says how it is registered), and since the user's word of 2026-12-17 it is
+    Claude's primary trade source, with this tool the cross-check and the fallback (`SCBOT.md`,
+    *Trade prices and routes*). This tool does not speak MCP, and `fetch.py`'s allowlist is
+    unchanged; whether it should read CargoDeck first is plan T938 (open). On its first
     use it listed a Pyro run (Cobalt, Starlight Service Station to Rod's Fuel 'N Supplies) on a
     CargoDeck player scan of 23,000 a few minutes old, where `prices` gave UEX's 20,000 of 21 hours
     (sc-trade.tools agreeing) because the reader's copy of CargoDeck's reports was 40 minutes old
