@@ -170,6 +170,18 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   and memory first, and into a role prompt only if a crew member has to act on it.
 - **These files are public.** Nothing personal: no name, handle, e-mail, PC name, account
   detail or path under the user's profile. `~/.claude/` is fine as a generic path.
+- **One MCP server is registered for this folder: `sc-cargodeck`** (2026-12-17, the user's ask),
+  SC CargoDeck's own, at `https://sccargodeck.com/mcp`: streamable HTTP, stateless, read-only, no
+  login, ten tools (`find_trade_routes`, `get_commodity_prices`, `search_stations`,
+  `search_ships`, `search_blueprints`, `search_items`, `get_mining_info`,
+  `get_cargodeck_status`, `search`, `fetch`) [seen, its server card and `tools/list`]. Registered
+  with `claude mcp add --transport http --scope local sc-cargodeck https://sccargodeck.com/mcp`,
+  which writes `~/.claude.json` under this folder's path, not a tracked file: a project
+  `.mcp.json` would ask every client, the panel's included, to approve it. Every session started
+  here after that has it (crew members and the dashboard's terminal session too, which runs in
+  the repo root); a session already running does not. After a reinstall, run the command again;
+  `claude mcp get sc-cargodeck` says whether it connects. The guard has no rule about MCP tools.
+  `tools/sctrade/fetch.py` does not use it: its allowlist stays as it is.
 
 ## How a crew build is run
 

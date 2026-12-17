@@ -334,6 +334,14 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     goes in a tracked file: `trade_fixture/`, the tests and every example in the docs use invented
     figures (real names of places, commodities and ships are facts of the game); real copies live only
     in the git-ignored cache.
+  - **CargoDeck's MCP server is not this tool's** (since 2026-12-17): Claude's sessions in this
+    folder call `sc-cargodeck` (`https://sccargodeck.com/mcp`, read-only) as tools of their own
+    (`prompts/CLAUDE.md` says how it is registered). This tool does not speak MCP, and `fetch.py`'s
+    allowlist is unchanged. Its `find_trade_routes` is the cross-check for `routes`: on its first
+    use it listed a Pyro run (Cobalt, Starlight Service Station to Rod's Fuel 'N Supplies) on a
+    CargoDeck player scan of 23,000 a few minutes old, where `prices` gave UEX's 20,000 of 21 hours
+    (sc-trade.tools agreeing) because the reader's copy of CargoDeck's reports was 40 minutes old
+    [seen, 2026-12-17]: CargoDeck's newest scans can be newer than the reader's cache.
   - **Exit codes:** 0 answered from data within its expiry; 2 bad arguments, or a name that did not
     resolve (the candidates listed, never a pick), or `routes` without a known cargo size (`--scu`) or
     start (`--from`); 3 no usable data (a needed source has no cache and could not be fetched: the line

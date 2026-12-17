@@ -621,7 +621,14 @@ and prints every figure with its source and age. A price only one source vouches
 unconfirmed: `routes` and `find` leave it out unless `--unconfirmed`, and `prices` flags it. Give
 me the top rows with their ages and flags, say that the travel times are an estimate and the kiosk
 has the last word on stock. Never sc-trade.tools' token endpoints, its MCP or a browser on its
-pages: its route finder is what it sells (`tools/CLAUDE.md` has the rules and why).
+pages: its route finder is what it sells (`tools/CLAUDE.md` has the rules and why). Since
+2026-12-17 every session in this folder, the dashboard's included, also has SC CargoDeck's own
+MCP server, `sc-cargodeck` (read-only, no login; `prompts/CLAUDE.md` says how it is registered).
+Its `find_trade_routes` takes `auto_load_only` and `stations_only` and counts fees and fuel; its
+other tools answer prices, stations, ships, item shops, blueprints and mining. Run it beside
+`trade.py` as the cross-check, label its figures [ref CargoDeck], and say when a route rests on a
+price only one source reports (a CargoDeck player scan is one source). Its travel minutes run
+shorter than `trade.py`'s.
 
 **SC Guide.** It is the one place I look to see what I'm doing next, and to look anything up. I only
 read it: you write everything. After every session I report:
