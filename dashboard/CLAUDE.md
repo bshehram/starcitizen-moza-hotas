@@ -89,8 +89,8 @@ What exists, each with its section below:
 - **The trade desk** (plan T943, Dec 17; `.claude/scbot/notes/T943/PLAN.md`, git-ignored): on a press on Cargo
   the service runs the trade reader, `tools/trade.py`, as a child, keeps its trimmed answer in
   `data/trade/desk.json` and a pinned row in the user block (stage TD2, the service's half: "The trade desk"
-  below); the views (TD3) and the page (TD4, after the design) are their own stages. `trade.enabled`, off by
-  default. TD2 built and tested with a stand-in for the reader.
+  below); the views (TD3) and the page (TD4, after the design) are their own stages. `trade.enabled`, on by
+  default since Dec 17 (the user's choice; a bad value means off). TD2 built and tested with a stand-in for the reader.
 
 A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the terminal ("A
 browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the

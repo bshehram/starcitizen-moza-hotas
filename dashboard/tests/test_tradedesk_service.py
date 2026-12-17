@@ -88,10 +88,11 @@ class Switch(TradeCase):
             svc.close()
         self.assertFalse((self.dir / "trade" / td.DESK_NAME).exists())
 
-    def test_p1_the_default_is_off(self):
-        self.assertEqual(service.config.DEFAULTS["trade"], {"enabled": False})
+    def test_p1_the_default_is_on(self):
+        # on by default since Dec 17 (the user's choice); a bad value or an unreadable file still means off
+        self.assertEqual(service.config.DEFAULTS["trade"], {"enabled": True})
         example = json.loads((HERE.parent / "config.example.json").read_text(encoding="utf-8"))
-        self.assertEqual(example["trade"], {"enabled": False})
+        self.assertEqual(example["trade"], {"enabled": True})
 
     def test_the_settings_endpoint_turns_it_on(self):
         svc = self.svc(on=False)

@@ -181,7 +181,7 @@ DEFAULTS["frames"] = {"enabled": False}
 # code, so a clone of the public repo, a replay and every test instance start nothing; on in the user's own
 # config.json, their choice (Dec 17, the plan's Q2). Judged alone by `trade_setting`, failing closed as
 # `frames`; read live (the settings pop-up's `trade.enabled`).
-DEFAULTS["trade"] = {"enabled": False}
+DEFAULTS["trade"] = {"enabled": True}            # on by default (the user, Dec 17)
 
 # The stats panel (T658 stage S1; scdash/sysstats.py): the PC's load, temperatures, power and memory and
 # the game's frame rate, sampled once a second while a dashboard page is open, beside the Events feed.
@@ -618,7 +618,7 @@ def trade_setting(kind, raw):
     (a few fixed words on why it is off) when the file's value could not be used, by `frames_setting`'s
     rules: a file that could not be read or is damaged, a `trade` that is not an object, a key in it other
     than `enabled` (keys starting with "_" are comments), an `enabled` that is not true or false. No
-    `trade`, or one with no `enabled` key, is the default (off)."""
+    `trade`, or one with no `enabled` key, is the default (on, the user's choice of Dec 17)."""
     if kind in ("unreadable", "damaged"):
         return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
                                              "the trade desk is off" % (CONFIG_NAME, raw)}
