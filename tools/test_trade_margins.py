@@ -237,6 +237,84 @@ class Legs(unittest.TestCase):
         self.assertEqual((len(w['rows']), w['totals']['trades']), (1, 3))
 
 
+class FixRoundT1016(unittest.TestCase):
+    """Review T1016, finding 2: five rules of M-T2, M-T3 and M-T6 the code kept and no test pinned (its
+    mutations M2, M10, M12, M14 and M22). Each case is patched in memory; the fixture files do not move."""
+
+    def test_m10_stock_0_alone_is_no_stock(self):
+        """M-T2: a buy figure with `qty` 0 and nothing else wrong (a level of stock, confirmed) is `no_stock`."""
+        ds = dataset()
+        base = div(built(ds), 'within')['left_out']
+        pt = fig(ds, 'Port Tressler', 'laraniteore', 'buy')
+        self.assertTrue(pt['level'] not in (1, 7) and 'unconfirmed' not in pt['flags'] and pt['qty'] > 0)
+        pt['qty'] = 0
+        w = div(built(ds), 'within')
+        self.assertEqual(w['left_out'], {**base, 'no_stock': base['no_stock'] + 1})
+        self.assertNotIn('Port Tressler', [b for _c, b, _s in trades(w)])
+        rows = div(built(ds, any_stock=True), 'within')['rows']
+        row = next(x for x in rows if x['buy']['terminal'] == 'Port Tressler')
+        self.assertIn('stock 0?', row['flags'])
+
+    def test_m12_stations_only_at_the_sell_end(self):
+        """M-T2: `--stations-only` drops a leg whose sell end is an outpost, the buy end a station."""
+        ds = dataset()
+        outpost = t_of(ds, 'ArcCorp Mining Area 045')
+        tdd = fig(ds, 'Area18 / TDD', 'laraniteore', 'sell')
+        ds.figures[(outpost, 'laraniteore', 'sell')] = dict(tdd, price=tdd['price'] + 100)   # pays more than TDD
+        row = next(x for x in div(built(ds), 'within')['rows'] if x['buy']['terminal'] == 'Port Tressler')
+        self.assertEqual(row['sell']['terminal'], 'ArcCorp Mining Area 045')     # kept without the option
+        base = div(built(dataset(), stations_only=True), 'within')['left_out']
+        w = div(built(ds, stations_only=True), 'within')
+        self.assertEqual(w['left_out'], {**base, 'not_station': base['not_station'] + 1})
+        row = next(x for x in w['rows'] if x['buy']['terminal'] == 'Port Tressler')
+        self.assertEqual((row['sell']['terminal'], row['more_buyers']), ('Area18 / TDD', 0))
+
+    def test_m2_the_tie_is_broken_by_name_not_key(self):
+        """M-T3: equal figures, the best leg is the sell terminal whose name comes first, A to Z, though its key
+        comes second."""
+        ds = dataset()
+        e = t_of(ds, 'Everus Harbor')
+        fig(ds, 'Everus Harbor', 'laraniteore', 'sell').update(
+            {'flags': [], 'level': 3, 'price': fig(ds, 'Area18 / TDD', 'laraniteore', 'sell')['price']})
+        ds.terminals[e]['name'] = 'AAA Invented Buyer'
+        self.assertLess(t_of(ds, 'Area18 / TDD'), e)                             # by key TDD would come first
+        first = div(built(ds), 'within')['rows'][0]
+        self.assertEqual((first['buy']['terminal'], first['sell']['terminal'], first['more_buyers']),
+                         ('ArcCorp Mining Area 045', 'AAA Invented Buyer', 1))
+
+    def test_m14_illegal_comes_before_unconfirmed(self):
+        """M-T2: a leg both illegal (or of unknown legality) and unconfirmed is counted once, under the legality."""
+        ds = dataset()
+        base = div(built(ds), 'within')['left_out']
+        self.assertGreater(base['illegal'], 0)
+        fig(ds, 'Area18 / TDD', 'widow', 'sell')['flags'] = ['unconfirmed']     # the illegal leg, now unconfirmed
+        self.assertEqual(div(built(ds), 'within')['left_out'], base)
+        ds = dataset()
+        ds.commodities['stims']['illegal'] = None
+        base = div(built(ds), 'within')['left_out']
+        self.assertEqual(base['unknown_legality'], 1)
+        fig(ds, 'Lorville', 'stims', 'sell')['flags'] = ['unconfirmed']
+        self.assertEqual(div(built(ds), 'within')['left_out'], base)
+
+    def test_m22_above_under_pct_compares_the_percent(self):
+        """M-T6 under `--sort pct`: a CargoDeck row is above the last shown row by its percent margin, not by
+        its aUEC margin."""
+        ds = dataset()
+        shown = div(built(ds, sort='pct'), 'within')['rows']
+        last = shown[-1]
+        self.assertEqual(len(shown), 3)
+        low_pct = cd_row('Agricium', 'Baijini Point', 1900, 'Port Tressler', 2000)     # 100 a SCU, 5.3 %
+        high_pct = cd_row('Agricium', 'Nowhere 1', 1900, 'Port Tressler', 2750)        # 850 a SCU, 44.7 %
+        self.assertTrue(100 > last['margin_pct'] > 100 / 1900 * 100)
+        self.assertGreater(850 / 1900 * 100, last['margin_pct'])
+        above = div(built(ds, within=[low_pct, high_pct], sort='pct'), 'within')['cargodeck']['above']
+        self.assertEqual([(a['buy'], a['why']) for a in above], [('Nowhere 1', 'unknown')])
+        tiny = cd_row('Agricium', 'Nowhere 2', 20, 'Port Tressler', 40)                # 20 a SCU, 100 %
+        self.assertLess(20, last['margin_pct'])
+        above = div(built(ds, within=[tiny], sort='pct'), 'within')['cargodeck']['above']
+        self.assertEqual([a['buy'] for a in above], ['Nowhere 2'])
+
+
 class Divisions(unittest.TestCase):
     """M-T7: the two divisions and anywhere mode; `via` and `jumps`."""
 

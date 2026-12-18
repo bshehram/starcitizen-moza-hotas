@@ -7023,11 +7023,10 @@ its rules stay in it.
     `per_scu`; `mark_done` unchanged.
   - **The log line and `last`** (M-V7) add ", margins exit <code>, system <S>" (a retry "2>0", "Pyro>-") and
     `last.margins_exit`, `last.system`; never a commodity, an amount or a price.
-  - **The tests' fence** (M-V8): the stand-in answers `margins` from the invented
-    `tests/tradedesk_fixture/margins.json` (M-T8's example made whole, three rows a division), by the keys
-    `margins:system`, `margins:any`, else `margins`. Replace it with a copy of MG1's
-    `tools/trade_fixture/expected/margins.json` once that exists (the trim's tests read the fixture's figures).
-    Tests: `test_tradedesk.py` (`MarginCommands`, `MarginTrim`, `MarginPin`, `MarginRun`) and
+  - **The tests' fence** (M-V8): the stand-in answers `margins` from `tests/tradedesk_fixture/margins.json`, a copy
+    of MG1's `tools/trade_fixture/expected/margins.json` (since T1019; `FenceMV8` checks the copy, line endings aside),
+    by the keys `margins:system`, `margins:any`, else `margins`; the tests take their expected figures from the file.
+    Tests: `test_tradedesk.py` (`FenceMV8`, `MarginCommands`, `MarginTrim`, `MarginPin`, `MarginRun`) and
     `test_tradedesk_service.py` (`MarginsService`, and `Ask.test_mv2_no_ship_and_no_hold_starts_margins_and_market`).
   - **`POST /api/trade/gone`** (H-V6, `CHANGE`, exactly `{"lot", "gone"}`): "Not carrying" on one lot takes
     off the whole group of its resource (ids into `trade_gone`, at most 30), and `false` puts it back; 409 for

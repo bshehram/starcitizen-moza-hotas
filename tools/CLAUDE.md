@@ -515,8 +515,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `facf269`; `test_trade_routes.py` runs `routes` with `--no-cd`, the reader's own tables). Plan T943's
     `market` is `test_trade_core.Market` (its `expected/market.json` and `market.txt` byte for byte) and
     `--no-start` `test_trade_routes.NoStart`; plan T964's `sell` is `test_trade_sell.py` (15 of 15 hand mutations caught,
-    `.claude/scbot/notes/T966/mutate.py`); plan T998's `margins` is `test_trade_margins.py` (33 tests; 39 of 40 hand
-    mutations caught, the one left equivalent: `.claude/scbot/notes/T1013/mutate.py`); 19 of 19 hand mutations of their rules caught
+    `.claude/scbot/notes/T966/mutate.py`); plan T998's `margins` is `test_trade_margins.py` (38 tests; 39 of 40 hand
+    mutations caught, the one left equivalent: `.claude/scbot/notes/T1013/mutate.py`, and review T1016's five survivors, M2,
+    M10, M12, M14 and M22, caught by `FixRoundT1016`, T1019); 19 of 19 hand mutations of their rules caught
     (`.claude/scbot/notes/T945/mutate.py`). No test opens a socket, reads `guide/data/` or depends on the PC's
     clock or zone. Run the whole set and a live `refresh --full` only while `Get-Process StarCitizen`
     finds nothing; single test classes at any time.

@@ -18,6 +18,7 @@ import test_service_helpers as h
 from scdash import server, service, tradedesk as td
 from scdash.service import Service
 from test_service import Case, Clock, Probe, run_in_thread, settings
+from test_tradedesk import MARGINS, margin_secrets
 
 HERE = Path(__file__).resolve().parent
 STANDIN = HERE / "tradedesk_standin.py"
@@ -453,7 +454,9 @@ class MarginsService(TradeCase):
         self.assertEqual(svc.board_hints["trade"]["answer"]["margins"]["exit"], 0)
         log = svc.paths.log.read_text(encoding="utf-8")
         self.assertIn("margins exit 0, system Pyro", log)
-        for secret in ("Testium", "Fixtonite", "4100", "13000", "Teststation"):
+        secrets = margin_secrets(MARGINS)             # M-V7, read from the stand-in's answer file (M-V8)
+        self.assertGreater(len(secrets), 8)
+        for secret in secrets:
             self.assertNotIn(secret, log + json.dumps(self.trade_msg(svc)))
 
     def test_mv2_every_other_refusal_stays(self):

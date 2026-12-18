@@ -24,7 +24,19 @@ STANDIN = HERE / "tradedesk_standin.py"
 FIXTURE = HERE / "tradedesk_fixture"
 ROUTES = json.loads((FIXTURE / "routes.json").read_text(encoding="utf-8"))
 MARKET = json.loads((FIXTURE / "market.json").read_text(encoding="utf-8"))
-MARGINS = json.loads((FIXTURE / "margins.json").read_text(encoding="utf-8"))
+MARGINS = json.loads((FIXTURE / "margins.json").read_text(encoding="utf-8"))   # M-V8: MG1's expected/margins.json
+
+
+def margin_secrets(doc):
+    """M-V7: what a log line and `service.trade.last` never carry, read from a margins answer: each row's
+    commodity, the terminal and place at its two ends, and its margin and prices of four digits or more."""
+    out = set()
+    for d in doc["divisions"]:
+        for r in d["rows"]:
+            out |= {r["commodity"], str(int(r["margin"]))}
+            for e in (r["buy"], r["sell"]):
+                out |= {e["terminal"], e["place"], str(int(e["price"]))}
+    return sorted(x for x in out if not x.isdigit() or len(x) >= 4)
 MARGINS_TAIL = ["--sort", "scu", "--auto-load", "--stations-only", "--top", "3", "--json"]   # plan T998 M-V3
 T0 = 1797523200.0                        # 2026-12-17 16:00 UTC, invented
 
@@ -826,21 +838,45 @@ class MarginTrim(unittest.TestCase):
     def test_mv5_the_keys_are_kept_by_name(self):
         t = td.trim_margins(MARGINS)
         self.assertEqual(sorted(t), ["command", "divisions", "generated_utc", "options", "system", "warnings"])
-        self.assertEqual((t["system"], t["options"]), ("Pyro", {"sort": "scu", "top": 3}))
+        self.assertGreater(len(MARGINS["options"]), 2, "the file has options the trim drops")
+        self.assertEqual((t["system"], t["options"]),
+                         (MARGINS["system"], {"sort": MARGINS["options"]["sort"], "top": MARGINS["options"]["top"]}))
         self.assertEqual([d["key"] for d in t["divisions"]], ["within", "out"])
         w, out = t["divisions"]
         self.assertEqual(sorted(w), ["cargodeck", "from", "key", "left_out", "rows", "to", "totals"])
-        row = w["rows"][0]
+        row, src = w["rows"][0], MARGINS["divisions"][0]["rows"][0]
         self.assertEqual(sorted(row), sorted(list(td._MARGIN_ROW) + ["key"]))
+        self.assertTrue(src["buy"]["others"], "the file's end has `others`")
         self.assertNotIn("others", row["buy"])
-        self.assertEqual((row["buy"]["stock"]["level"], row["sell"]["stock"], row["cd"]),
-                         (4, None, {"rank": 2, "agrees": True, "fee_per_scu": 64}))
-        self.assertEqual((out["rows"][0]["via"], out["rows"][2]["via"], out["rows"][2]["jumps"]),
-                         (["Stanton Gateway"], None, None), "no path stays null")
+        self.assertEqual((row["buy"]["stock"], row["sell"]["stock"], row["cd"]),
+                         (src["buy"]["stock"], src["sell"]["stock"], src["cd"]))
+        self.assertTrue(row["buy"]["stock"] and row["cd"])
+        out_src = MARGINS["divisions"][1]["rows"][0]
+        self.assertEqual((out["rows"][0]["via"], out["rows"][0]["jumps"]), (out_src["via"], out_src["jumps"]))
+        self.assertTrue(out_src["via"])
+        nulls = json.loads(json.dumps(MARGINS))                        # the file has no null path nor stock
+        nulls["divisions"][1]["rows"][-1].update(via=None, jumps=None)
+        nulls["divisions"][0]["rows"][0]["sell"]["stock"] = None
+        tn = td.trim_margins(nulls)
+        last = tn["divisions"][1]["rows"][-1]
+        self.assertEqual((last["via"], last["jumps"], tn["divisions"][0]["rows"][0]["sell"]["stock"]), (None, None, None),
+                         "no path and no stock stay null")
         self.assertEqual(sorted(w["left_out"]), sorted(["illegal", "unknown_legality", "unconfirmed", "no_stock",
                                                         "manual_load", "not_station"]))
         self.assertEqual(sorted(w["cargodeck"]), ["above", "above_more", "asks", "state"])
         self.assertEqual(td.trim_margins(json.loads(json.dumps(t))), t, "trimmed again: the same")
+
+    def test_mv5_at_most_four_asks(self):
+        """M-V5: a division's `cargodeck.asks`, at most 4, the first ones in the reader's order (review T1016,
+        its mutation D17: a cap of 5 passed every test)."""
+        many = json.loads(json.dumps(MARGINS))
+        cd = many["divisions"][1]["cargodeck"]
+        cd["asks"] = [dict(cd["asks"][0], to=f"System {i}") for i in range(6)]
+        got = td.trim_margins(many)["divisions"][1]["cargodeck"]["asks"]
+        self.assertEqual([a["to"] for a in got], [f"System {i}" for i in range(4)])
+        cd["asks"] = cd["asks"][:4]
+        self.assertEqual(len(td.trim_margins(many)["divisions"][1]["cargodeck"]["asks"]), 4, "four are all kept")
+        self.assertEqual(td.MAX_ASKS, 4)
 
     def test_p10_a_hostile_answer(self):
         bad = json.loads(json.dumps(MARGINS))
@@ -879,11 +915,13 @@ class MarginPin(unittest.TestCase):
         rows = [r for d in a["margins"]["obj"]["divisions"] for r in d["rows"]]
         keys = [r["key"] for r in rows]
         self.assertTrue(all(td.KEY_RE.fullmatch(k) for k in keys))
-        self.assertEqual(len(set(keys)), 6)
+        self.assertEqual(len(set(keys)), sum(len(d["rows"]) for d in MARGINS["divisions"]))
         self.assertEqual(td.trim_margins(MARGINS)["divisions"][0]["rows"][0]["key"], keys[0], "stable")
         r = rows[0]
-        self.assertEqual(td.margin_key(dict(r, commodity="TESTIUM")), r["key"], "letter case aside")
-        self.assertNotEqual(td.margin_key(dict(r, sell=rows[1]["sell"])), r["key"])
+        self.assertNotEqual(r["commodity"], r["commodity"].upper())
+        self.assertEqual(td.margin_key(dict(r, commodity=r["commodity"].upper())), r["key"], "letter case aside")
+        other = next(x for x in rows if x["sell"]["terminal"] != r["sell"]["terminal"])
+        self.assertNotEqual(td.margin_key(dict(r, sell=other["sell"])), r["key"])
         self.assertNotEqual(td.row_key("cd", [r], False), r["key"])
         self.assertNotEqual(td.sell_key(r["commodity"], r["sell"]), r["key"])
         bare = {"commodity": "Testium", "buy": {"place": "Teststation Alpha", "system": "Pyro"},
@@ -891,23 +929,47 @@ class MarginPin(unittest.TestCase):
         self.assertEqual(td.margin_key(bare), td.margin_key(dict(bare, buy={"place": "teststation alpha",
                                                                              "system": "pyro"})))
 
+    def test_mn1_the_digest_is_r_n1s_with_the_kind_margin(self):
+        """M-N1: R-N1's digest with the kind "margin" over the commodity and the two terminals, never a route's
+        or a CargoDeck row's over the same ends (review T1016, its mutation D15: the kind "route" passed)."""
+        rows = [r for d in MARGINS["divisions"] for r in d["rows"]]
+        for r in rows:
+            self.assertTrue(r["buy"]["terminal"] and r["sell"]["terminal"])
+            self.assertEqual(td.margin_key(r), td.row_key("margin", [r], False))
+            for kind in ("route", "cd"):
+                self.assertNotEqual(td.margin_key(r), td.row_key(kind, [r], False), kind)
+
     def test_mn2_the_pin_record_and_mark_done(self):
         a = self.answer()
         row = a["margins"]["obj"]["divisions"][1]["rows"][0]
+        src = MARGINS["divisions"][1]["rows"][0]                      # an out row: its two ends in two systems
+        self.assertNotEqual(src["buy"]["system"], src["sell"]["system"])
         rec = td.pin_record(a, row["key"], T0)
         self.assertEqual((rec["source"], rec["per_scu"], rec["net"], rec["minutes"], rec["per_hour"], rec["cost"]),
-                         ("margins", 5200, None, None, None, None))
+                         ("margins", src["margin"], None, None, None, None))
         leg = rec["legs"][0]
         self.assertEqual((leg["commodity"], leg["load"], leg["buy"]["place"], leg["buy"]["terminal"],
-                          leg["sell"]["system"], leg["sell"]["price"], leg["sell"]["src"]),
-                         ("Fixtonite", None, "Teststation Beta", "pyro/testbeta", "Stanton", 25200, "UEX"))
+                          leg["sell"]["system"], leg["sell"]["price"], leg["sell"]["src"], leg["sell"]["ts"]),
+                         (src["commodity"], None, src["buy"]["place"], src["buy"]["terminal"], src["sell"]["system"],
+                          src["sell"]["price"], src["sell"]["src"], src["sell"]["ts_utc"]))
         self.assertEqual(rec["done"], {"buy": None, "sell": None})
         self.assertEqual(td.clean_pin(json.loads(json.dumps(rec))), json.loads(json.dumps(rec)), "kept as saved")
-        buy = {"kind": "commodity_buy", "commodity": "Fixtonite", "result": None}
+        buy = {"kind": "commodity_buy", "commodity": src["commodity"], "result": None}
         sale = dict(buy, kind="commodity_sell")
         done = td.mark_done(rec, [dict(sale, t=T0 + 30), dict(buy, t=T0 + 60), dict(sale, t=T0 + 120)])["done"]
         self.assertEqual((td._epoch(done["buy"]), td._epoch(done["sell"])), (T0 + 60, T0 + 120))
         self.assertIsNone(td.pin_record(a, "r" + "0" * 24, T0))
+
+
+class FenceMV8(unittest.TestCase):
+    def test_the_standins_margins_answer_is_mg1s_output(self):
+        """M-V8: the stand-in answers `margins` from a copy of MG1's `tools/trade_fixture/expected/margins.json`
+        (the reader's own output on its invented fixture), the same bytes but line endings (review T1016, finding
+        1: MG2's own invented file was still in its place)."""
+        mg1 = HERE.parent.parent / "tools" / "trade_fixture" / "expected" / "margins.json"
+        ours = FIXTURE / "margins.json"
+        self.assertEqual(ours.read_bytes().replace(b"\r\n", b"\n"), mg1.read_bytes().replace(b"\r\n", b"\n"))
+        self.assertEqual(MARGINS["command"], "margins")
 
 
 class MarginRun(StandIn):
@@ -1021,7 +1083,9 @@ class MarginRun(StandIn):
         line = next(x for x in self.lines if "a run for" in x)
         self.assertIn("children routes+sell+margins+market, sell exit 0, margins exit 0, system Pyro", line)
         self.assertEqual((desk.last["margins_exit"], desk.last["system"]), (0, "Pyro"))
-        for secret in ("Testium", "Fixtonite", "Mockite", "13000", "4100", "5200", "Teststation"):
+        secrets = margin_secrets(MARGINS)
+        self.assertGreater(len(secrets), 8)
+        for secret in secrets:
             self.assertNotIn(secret, line + json.dumps(desk.service_block(True)))
 
     def test_p1_the_hint_carries_the_system_and_nothing_runs_without_an_ask(self):
