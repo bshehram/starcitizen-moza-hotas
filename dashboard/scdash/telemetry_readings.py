@@ -362,8 +362,8 @@ class Readings:
             (withheld if hold else readings)[e.name] = value
         events = events_of(decoded)
         other = _without(decoded, used | {EVENTS_PATH}, ())
-        for path in _PRIVATE:
-            other = _drop(other, path)
+        for private in _PRIVATE:
+            other = _drop(other, private)
         return {"source": SOURCE, "readings": readings, "withheld": withheld,
                 "other": other or {}, "events": events}
 
@@ -399,24 +399,24 @@ def _without(node, used, prefix):
     return out
 
 
-def _drop(node, path):
-    """A copy of `node` without the leaf at `path` (a tuple of names), looked for in every
+def _drop(node, steps):
+    """A copy of `node` without the leaf at `steps` (a tuple of names), looked for in every
     message of a repeated field on the way. A message the drop leaves empty is dropped, as
     `_without` drops one, except an item of a list, which keeps its place. `node` is never
     changed (the lists `_without` keeps are the decoded tree's own)."""
     if isinstance(node, list):
-        return [_drop(x, path) if isinstance(x, dict) else x for x in node]
-    if not isinstance(node, dict) or path[0] not in node:
+        return [_drop(x, steps) if isinstance(x, dict) else x for x in node]
+    if not isinstance(node, dict) or steps[0] not in node:
         return node
     out = dict(node)
-    if len(path) == 1:
-        del out[path[0]]
+    if len(steps) == 1:
+        del out[steps[0]]
         return out
-    child = _drop(out[path[0]], path[1:])
+    child = _drop(out[steps[0]], steps[1:])
     if isinstance(child, dict) and not child:
-        del out[path[0]]
+        del out[steps[0]]
     else:
-        out[path[0]] = child
+        out[steps[0]] = child
     return out
 
 
