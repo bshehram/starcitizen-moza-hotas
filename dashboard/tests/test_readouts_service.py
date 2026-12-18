@@ -1262,6 +1262,238 @@ class NoLayoutOrOff(Instance):
         self.assertRegex(r.stdout, r"Telemetry +off in config.json")
 
 
+
+# ---------------------------------------------------------------------------- 5.0: the game's side (plan T981 A4)
+
+OLD_KEYS = {"enabled", "why_off", "announced", "port", "condition", "detail", "stale_turns", "lost", "reader"}
+SIDE_KEYS = {"enabled", "port", "external", "triggers", "debug", "profile"}
+
+
+def side(found=1, enabled=None, port=None, external=None, triggers=None):
+    """What `Readouts.game_side()` gives: the reader's six words and `found`."""
+    return {"enabled": enabled, "port": port, "external": external, "triggers": triggers, "debug": None,
+            "profile": "read", "found": found}
+
+
+class Sided(Scripted):
+    """`Scripted` with the game's side (`game_side()`), counting its reads."""
+
+    def __init__(self, sd=None, **kw):
+        super().__init__(**kw)
+        self.side = sd
+        self.side_reads = 0
+
+    def game_side(self):
+        self.side_reads += 1
+        return dict(self.side) if self.side is not None else None
+
+
+def no_side_environment():
+    """The process environment without the game's own telemetry variables, so a real read of the
+    game's side in a test folder finds nothing whatever this PC sets."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("SERVER_GAME_TELEMETRY", "GRPC_CLIENT_SERVER"))}
+    return mock.patch.dict(os.environ, env, clear=True)
+
+
+class GameSideGate(RoCase):
+    def sided(self, sd, running=True, program=True, data=RUN_A[:20000], readouts=None):
+        """A service of its own (its own log folder, data folder and service.log), its first turn taken."""
+        st = readouts or Sided(sd, gated=True)
+        self._n = getattr(self, "_n", 0) + 1
+        folder = self.inst.dir / ("sided%d" % self._n)
+        folder.mkdir()
+        self.log_path = folder / "Game.log"
+        self.log_path.write_bytes(data)
+        svc = self.make(st, running=running, program=program, log=self.log_path, data=folder / "data")
+        svc.mono = Mono(1000.0)
+        svc.start_reading()
+        self.drain(svc)
+        self.turn(svc)
+        return svc, st
+
+    def test_the_game_s_side_opens_the_gate_without_a_log_line(self):
+        svc, st = self.sided(side(found=1))
+        self.assertEqual(st.opened()[-1:], [2942], "no port of its own: 2942")
+        t = svc.status()["telemetry"]
+        self.assertEqual((t["condition"], t["port"], t["announced"], t["found"]), ("waiting", 2942, False, 1))
+        self.assertEqual(set(t), OLD_KEYS | {"game_side", "found"})
+        self.assertEqual(set(t["game_side"]), SIDE_KEYS)
+        self.assertIn("telemetry: waiting (port 2942)", self.log_lines(svc)[-1])
+        sd = side(found=2, port=3001)
+        sd.update(extra="canary-walnut-harbor", profile="canary-walnut-harbor", debug="canary-walnut-harbor")
+        svc2, st2 = self.sided(sd)
+        self.assertEqual(st2.opened()[-1:], [3001], "the game's side's own port")
+        t = svc2.status()["telemetry"]
+        self.assertEqual(set(t["game_side"]), SIDE_KEYS, "only the six words are kept")
+        self.assertEqual((t["game_side"]["profile"], t["game_side"]["debug"]), (None, None), "each value checked again")
+        self.assertNotIn("canary", json.dumps(svc2.status()) + svc2.paths.log.read_text(encoding="utf-8"))
+        # The log's announcement still comes first.
+        svc3, st3 = self.sided(side(found=1, port=3001), data=announced(PORT_A, RUN_A[:20000]))
+        self.assertEqual(set(st3.opened()), {PORT_A})
+
+    def test_each_input_shut_alone_keeps_it_shut(self):
+        svc, st = self.sided(side(found=1), running=False)
+        self.assertEqual((st.opened(), st.side_reads, svc.status()["telemetry"]["condition"]), ([], 0, "idle"))
+        svc, st = self.sided(side(found=1), program=False)
+        t = svc.status()["telemetry"]
+        self.assertEqual((st.opened(), t["condition"], t["detail"]),
+                         ([], "no layout", "no program file beside the game's log"))
+        svc, st = self.sided(side(found=1, enabled=False))
+        t = svc.status()["telemetry"]
+        self.assertEqual((st.opened(), t["condition"]), ([], "off in game"))
+        self.assertEqual(cli_words()(t), "Telemetry off in the game's options")
+        self.assertIn("telemetry: off in game (the game's side says Game Telemetry is off)", self.log_lines(svc)[-1])
+        svc, st = self.sided(side(found=0))
+        self.assertEqual((st.opened(), svc.status()["telemetry"]["condition"]), ([], "not announced"))
+        svc, st = self.sided(None)                               # a reader made without the game's folder
+        t = svc.status()["telemetry"]
+        self.assertEqual((st.opened(), t["condition"]), ([], "not announced"))
+        self.assertEqual(set(t), OLD_KEYS, "today's block")
+
+    def test_a_4_10_folder_never_opens_the_gate_without_the_log(self):
+        """The real `Readouts`, made with this test's folder as the game's: no profile, no user.cfg,
+        no passphrase file, so nothing found; the gate is today's, and so are its log lines."""
+        lines = {}
+        for name, live in (("today", None), ("4.10 folder", self.inst.dir)):
+            with no_side_environment():
+                real = ro.Readouts(None, None, reader=rd.StandIn(), clock=rd.Clock(), live_dir=live,
+                                   data_dir=self.inst.data if live else None)
+                svc, _ = self.sided(None, readouts=real, data=FIRST + b"\n")
+                svc.mono.t += 30
+                self.turn(svc, 3)
+                self.assertEqual(svc.status()["telemetry"]["condition"], "not announced", name)
+                self.assertFalse(real.allowed(), name)
+                lines[name] = [x.split(" INFO ", 1)[1] for x in self.log_lines(svc)]
+                with open(self.log_path, "ab") as f:
+                    f.write(announcement(PORT_A))
+                self.turn(svc)
+                self.assertTrue(real.allowed(), name + ": the log's line opens it as today")
+                lines[name] += [x.split(" INFO ", 1)[1] for x in self.log_lines(svc)][len(lines[name]):]
+            svc.request_stop()
+        self.assertEqual(lines["4.10 folder"], lines["today"])
+        self.assertEqual(lines["today"][0], "telemetry: not announced")
+
+    def test_read_at_most_every_5_s_only_while_the_game_runs_and_the_gate_is_shut(self):
+        svc, st = self.sided(side(found=0))
+        self.turn(svc, 3)
+        self.assertEqual(st.side_reads, 1)
+        svc.mono.t += 4.9
+        self.turn(svc)
+        self.assertEqual(st.side_reads, 1)
+        svc.mono.t += 0.2
+        st.side = side(found=1)
+        self.turn(svc)
+        self.assertEqual((st.side_reads, st.opened()[-1:]), (2, [2942]), "read again, and the gate opened")
+        for _ in range(4):
+            svc.mono.t += 10
+            self.turn(svc)
+        self.assertEqual(st.side_reads, 2, "not read while the gate is open")
+        svc.probe.on = False
+        for _ in range(3):
+            svc.mono.t += 10
+            self.turn(svc)
+        self.assertEqual(st.side_reads, 2, "not read without the game")
+        self.assertIsNone(svc._ro_side, "what was read goes with the game")
+        self.assertNotIn("game_side", svc.status()["telemetry"])
+
+    def test_the_reader_s_refused_and_off_in_game(self):
+        svc, st = self.sided(side(found=1))
+        st.state, st.reason = "refused", "the game refused the passphrase from profile"
+        self.turn(svc)
+        t = svc.status()["telemetry"]
+        self.assertEqual(t["condition"], "refused")
+        self.assertEqual(cli_words()(t), "Telemetry refused on port 2942: the game refused the passphrase from profile")
+        self.assertIn("telemetry: refused (port 2942; the game refused the passphrase from profile)",
+                      self.log_lines(svc)[-1])
+        st.state, st.reason = "off in game", "the game's server answers and its telemetry service is off"
+        self.turn(svc)
+        t = svc.status()["telemetry"]
+        self.assertEqual(t["condition"], "off in game")
+        self.assertEqual(cli_words()(t), "Telemetry off in the game's options")
+        self.assertIn("telemetry: off in game (port 2942; the game's server answers and its telemetry service is off)",
+                      self.log_lines(svc)[-1])
+        st.model = rd.model("pilot")
+        self.turn(svc)
+        self.assertEqual(svc.status()["telemetry"]["condition"], "streaming", "a model wins")
+
+    def test_each_caution_once_per_run_of_the_game(self):
+        pattern = r" WARNING telemetry: caution: "
+        svc, st = self.sided(side(found=0, triggers=True, external=True))
+        for _ in range(3):
+            svc.mono.t += 10
+            self.turn(svc)
+        got = self.log_lines(svc, pattern)
+        self.assertEqual([x.split("caution: ", 1)[1] for x in got],
+                         ["the game's Trigger Actions option is on", "the game's local services accept other computers"])
+        words = cli_words()(svc.status()["telemetry"])
+        self.assertEqual(words.splitlines()[1:], ["  Caution   the game's Trigger Actions option is on",
+                                                  "  Caution   the game's local services accept other computers"])
+        st.side = side(found=1, triggers=True, external=True)    # the gate opens: still once
+        svc.mono.t += 10
+        self.turn(svc, 3)
+        self.assertEqual(len(self.log_lines(svc, pattern)), 2)
+        svc.probe.on = False
+        self.turn(svc)
+        svc.probe.on = True
+        self.turn(svc)
+        self.assertEqual(len(self.log_lines(svc, pattern)), 4, "the next run of the game says them again")
+        svc, st = self.sided(side(found=1, triggers=False, external=None))
+        self.turn(svc, 2)
+        self.assertEqual(self.log_lines(svc, pattern), [])
+        self.assertEqual(len(cli_words()(svc.status()["telemetry"]).splitlines()), 1)
+
+
+class CanaryRun(Instance):
+    """A whole run of a background instance against a played stream that wants a passphrase, the
+    invented `canary-walnut-harbor` in an invented profile beside the instance's log, the port in
+    an invented user.cfg, and no announcement in the log: the gate opens by the game's side, the
+    passphrase reaches the request, and it is in no file the run wrote, no `/api/status` or
+    `/api/state` body, no `service.log` line and no `scdash.py status` output (plan T981 R3)."""
+
+    def test_the_passphrase_reaches_the_request_and_nothing_else(self):
+        s = self.stream()
+        s._server.set_passphrase(fake.CANARY)
+        s.seat(speed=float(SPEED), fuel=0.5, gear="RETRACTED", power=("powerplants", "engines"))
+        profile = self.inst.dir / "user" / "client" / "0" / "Profiles" / "default" / "attributes.xml"
+        profile.parent.mkdir(parents=True)
+        profile.write_text('<Attributes Version="35">\n <Attr name="GameTelemetryEnabled" value="1"/>\n'
+                           ' <Attr name="GameTelemetryPassphrase" value="%s"/>\n</Attributes>\n' % fake.CANARY,
+                           encoding="utf-8")
+        cfg = self.inst.dir / "user.cfg"
+        cfg.write_text("grpc.client.server.port = %d\n" % s.port, encoding="utf-8")
+        ours = {profile.resolve(), cfg.resolve()}
+        self.inst.write_log(h.without_quit(h.log_bytes(0.6)))   # no announcement
+        self.inst.spawn(process=self.game.name)
+        port = self.inst.port
+        ok, took = self.wait(lambda: (ro_block(port) or {}).get("ship"), 30)
+        self.assertTrue(ok, "the ship part never reached the page; status: %s" % (status_of(port) or {}).get("telemetry"))
+        self.note("canary: first ship part", took)
+        t = status_of(port)["telemetry"]
+        self.assertEqual((t["condition"], t["port"], t["announced"]), ("streaming", s.port, False))
+        self.assertEqual((t["reader"]["auth"], t["reader"]["auth_source"]), ("sent", "profile"))
+        self.assertEqual(t["game_side"]["enabled"], True)
+        self.assertIn(fake.CANARY, s._server.bearers, "the passphrase reached the request")
+        canary = fake.CANARY.encode("ascii")
+        bodies = [service.http_call(port, "GET", path)[1] for path in ("/api/status", "/api/state")]
+        r = h.cli("status", "--data", self.inst.data)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"Telemetry +streaming on port %d" % s.port)
+        h.end_instance(self.inst.data, self.inst.procs)
+        for body in bodies:
+            self.assertNotIn(canary, body if isinstance(body, bytes) else str(body).encode("utf-8"))
+        self.assertNotIn(fake.CANARY, r.stdout + r.stderr)
+        log = (self.inst.data / "service.log").read_text(encoding="utf-8")
+        self.assertIn("telemetry: streaming", log)
+        self.assertNotIn(fake.CANARY, log)
+        scanned = 0
+        for path in self.inst.dir.rglob("*"):
+            if path.is_file() and path.resolve() not in ours:
+                scanned += 1
+                self.assertNotIn(canary, path.read_bytes(), path)
+        self.assertGreater(scanned, 3)
+
+
 def tearDownModule():
     if Instance.TIMINGS:
         sys.stderr.write("\n[test_readouts_service timings, s: %s]\n" % json.dumps(Instance.TIMINGS))

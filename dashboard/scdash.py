@@ -644,7 +644,22 @@ def cmd_status(args):
 def _telemetry_words(t):
     """`status`'s one line about the game's telemetry stream (the `telemetry` block, stage 6b-B):
     the condition in words, the port the game's log announced, the reader's own reason when it
-    waits. No reading value is in the block, so none can be here."""
+    waits. No reading value is in the block, so none can be here.
+
+    5.0 (plan T981 stage A4): "refused" and "off in game" have words of their own, and the two
+    cautions of the game's side (its Trigger Actions option on, its local services open to other
+    computers) each add a line of their own under it, so the one string may hold three lines."""
+    text = _telemetry_condition_words(t)
+    side = t.get("game_side") if isinstance(t.get("game_side"), dict) else {}
+    for key, words in (("triggers", "the game's Trigger Actions option is on"),
+                       ("external", "the game's local services accept other computers")):
+        if side.get(key) is True:
+            text += "\n  Caution   %s" % words
+    return text
+
+
+def _telemetry_condition_words(t):
+    """`_telemetry_words`' first line: the condition."""
     cond = t.get("condition")
     reader = t.get("reader") if isinstance(t.get("reader"), dict) else {}
     reason = reader.get("reason") if isinstance(reader.get("reason"), str) else ""
@@ -659,6 +674,10 @@ def _telemetry_words(t):
                 "no log": "off: no log is followed"}.get(t.get("why_off"), "off")
     if cond == "idle":
         return "idle: the game is not running"
+    if cond == "refused":
+        return "Telemetry refused on port %s%s" % (port, ": %s" % reason if reason else "")
+    if cond == "off in game":
+        return "Telemetry off in the game's options"
     if cond == "not announced":
         return "not announced by the game this session%s" % (": %s" % detail if detail else "")
     if cond == "no layout":

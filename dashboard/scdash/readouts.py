@@ -5,7 +5,8 @@ This project's own. It is the one module outside `telemetry*.py` that imports a 
 module, so that the service, which has its own reasons to call `getattr`, can import this one
 instead (`tests/test_telemetry_path.py` decides what a file that imports telemetry may do).
 
-    ro = Readouts(exe_path, cache_path, cache_write)   # holds one TelemetryReader; connects to nothing
+    ro = Readouts(exe_path, cache_path, cache_write, live_dir=..., data_dir=...)   # one TelemetryReader; connects to nothing
+    ro.game_side()                # 5.0: the game's switches and how many passphrases were found (no text)
     ro.start()                    # the reader's thread, idle until the gate opens
     ro.allow(on, port)            # every turn: the gate (the game runs and its log announced the stream)
     ro.nudge()                    # the log says the character spawned: try now
@@ -36,6 +37,7 @@ import time
 
 from . import operatormode
 from . import telemetry
+from . import telemetry_auth
 from . import telemetry_readings
 
 # The first second of a vehicle part is not read: its first message is partial (countermeasures
@@ -537,9 +539,17 @@ class Readouts:
 
     `sample()`, `allow()` and `nudge()` are called from the service's loop; `allowed()` from the
     reader's thread; `status()` from any thread. `model` is never changed in place, so a caller
-    can hold it."""
+    can hold it.
 
-    def __init__(self, exe_path, cache_path, cache_write=None, reader=None, clock=time.monotonic):
+    `live_dir` (plan T981 stage A4) is the folder of the log the service follows (LIVE for the real
+    service; never `config.default_live()`), `data_dir` the dashboard's data folder. With
+    `live_dir`, the reader made here asks `telemetry_auth.read_game_side(live_dir, data_dir)` before
+    each attempt (5.0's passphrase: telemetry.py) and `game_side()` reads the same files for the
+    service's gate; without it (None) nothing of the game's side is read, the reader sends no
+    passphrase, and `game_side()` gives None: today's reader."""
+
+    def __init__(self, exe_path, cache_path, cache_write=None, reader=None, clock=time.monotonic,
+                 live_dir=None, data_dir=None):
         self._on = False
         self._port = None
         self._clock = clock
@@ -554,10 +564,13 @@ class Readouts:
         self._jumps = JumpMark()      # the drive's mark over the fresh snapshots (JUMP_MARK, T761)
         self._events = 0              # stream events taken (counted, not used)
         self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
+        self._auth = None
+        if live_dir is not None:
+            self._auth = lambda: telemetry_auth.read_game_side(live_dir, data_dir)   # noqa: E731
         if reader is None:
             reader = telemetry.TelemetryReader(exe_path=exe_path, cache_path=cache_path,
                                                game_running=self.allowed, cache_write=cache_write,
-                                               default_port=None)
+                                               default_port=None, auth=self._auth)
         self._reader = reader
 
     # -- the reader's life -------------------------------------------------
@@ -701,6 +714,25 @@ class Readouts:
         the classes remembered stay (MAX_VTOL_CLASSES above)."""
         self._since, self._vehicle, self._vtol_moved, self._vtol_word = None, None, False, None
         self._jumps.new_stay()
+
+    # -- the game's side (5.0) ----------------------------------------------
+
+    def game_side(self):
+        """The game's side of 5.0's telemetry for the service's gate (plan T981 5.6 b), read now
+        from the game's files: None when this object was made without `live_dir`, else a dict of
+        fixed words and numbers only, the reader's own `game_side` keys (`enabled`, `port`,
+        `external`, `triggers`, `debug`, `profile`) and `found`, how many passphrases were found
+        (a count: no text, no source, never a `Secret`). A read that fails is "nothing found":
+        `found` 0 and every switch None. It reads a few small files: the service calls it at most
+        every 5 s, only while the game runs and the gate is shut."""
+        if self._auth is None:
+            return None
+        side = telemetry._ask(self._auth)
+        words = telemetry._game_side_words(side) or {
+            "enabled": None, "port": None, "external": None, "triggers": None, "debug": None, "profile": None}
+        out = dict(words)
+        out["found"] = len(telemetry._candidates(side)) if side is not None else 0
+        return out
 
     # -- status --------------------------------------------------------------
 

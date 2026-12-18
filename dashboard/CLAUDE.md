@@ -4964,6 +4964,33 @@ None):
    appears. Shut, `allow(False, None)`: `Readouts.allow` keeps an earlier port, so
    `allow(True, ...)` is never called without this session's port. Shut for want of the program
    file, the condition is `no layout`, with the detail "no program file beside the game's log".
+   **5.0's second way in** (plan T981 stage A4, every 5.0 fact here [PTU build 13461600,
+   provisional] until seen on LIVE): with no announcement this run, the gate also opens when the
+   game's side as last read (`_ro_side`, from `Readouts.game_side()`, below) says Game Telemetry is
+   not off (`enabled` not False) and found a passphrase (`found` 1 or more: the game makes one when
+   telemetry is switched on; a 4.10 install has none, so 4.10 never takes this way), and the
+   program file exists (`_ro_side_port`); the port is the game's side's own (`user.cfg`'s
+   `grpc.client.server.port` or the environment's `GRPC_CLIENT_SERVER_PORT`), else 2942
+   (`READOUTS_DEFAULT_PORT`). With no announcement and `enabled` False the gate is shut with the
+   condition `off in game` (detail "the game's side says Game Telemetry is off"). The game's side
+   is read by `_ro_side_turn` before the gate, only while the game runs and the gate was shut on
+   the last turn, at most every `READOUTS_SIDE_SECONDS` (5 s); with no game it is dropped. Each
+   value is checked again (`_side_words`: flags True, False or None, the port 1024 to 65535, the
+   profile one of three words, `found` a count), so nothing else can reach `status` or the log.
+   The reader is made with the log's folder as the game's folder (`Readouts(live_dir=...,
+   data_dir=...)`), never `config.default_live()`, and asks the same files before each attempt
+   (`telemetry.py`'s `auth`); a stand-in reader without `game_side()` gives today's gate.
+   **5.0's log lines** [PTU build 13461600, provisional]: `events.py` reads "Local services server
+   is running on <address>" and "... listens on <address>: other computers ..." wherever a timed
+   line holds the phrase (their tag and prefix are not known: `LocalLinesReader` hands such a line
+   to the record layer as a level-less line that starts with `LOCAL_PREFIX`; one bytes search over
+   each batch of lines); the address is 127.0.0.1, localhost, 0.0.0.0, `[::]` or `[::1]` and a
+   port, or a bare port, 1024 to 65535, then nothing, a colon and words, or bracketed words. It
+   makes `stream_announced` with `late_ok` true, which `state.py` takes after the start-up block
+   too (the newest wins); "Local services server stopped" makes `stream_stopped`, which clears
+   `state.stream`. 4.10's line keeps its start-up-only rule. The `timeline` over the largest log
+   backup (8.8 MB) took 0.277 s against 0.272 s before (median of 10 runs each, A4, Dec 18); the
+   line reader alone about 6 ms more on that file.
 2. `nudge()` on the turn the log first says `in_game` (the stream is said to be silent until the
    spawn [ref], and the reader may be on its once-a-minute step).
 3. `sample()`, every turn. The model is kept in `_ro_model`, replaced, never changed in place;
@@ -4975,7 +5002,13 @@ None):
    the gate stayed open (`lost`).
 5. The condition (`_ro_condition_of`, from the gate and the model, never from the socket's own
    state): `off`, `idle`, `not announced`, `no layout` (no program file, or the reader's state
-   `no-schema`), `streaming` (a model, stale included), `waiting`. A change is one INFO line in
+   `no-schema`), `streaming` (a model, stale included), `refused` (the gate open and the reader's
+   state `refused`: the game refused the passphrase, wants one and none was found, or asked to slow
+   down; plan T981 A3), `off in game` (the reader's state `off in game`, or the gate's own, above),
+   `waiting`. The cautions (plan T981 5.6, `_ro_caution_turn`): one WARNING line each per run of
+   the game, `telemetry: caution: the game's Trigger Actions option is on` (`triggers` True) and
+   `telemetry: caution: the game's local services accept other computers` (`external` True), from
+   the reader's `game_side` while the gate is open, else the gate's own read. A change is one INFO line in
    `service.log` (`telemetry: <word> (port N; <the service's detail or the reader's own reason>)`),
    at most `READOUTS_LOG_LINES` (20) for one run of the game (counted afresh in `_game_appeared`),
    then one line saying no more are logged. Never a reading value; the reason is the reader's own
@@ -4993,8 +5026,9 @@ no longer makes `state.json` be written every `state_save_seconds`. A change of 
 asks for its save itself (`_change_user`).
 
 **`status`'s `telemetry` block** (`{enabled, why_off, announced, port, condition, detail,
-stale_turns, lost, reader}`; [`STATE.md`](STATE.md), the `GET /api/status` row): `port` is the one
-this session's log announced, `reader` the reader's own status nested whole (its own `port` is
+stale_turns, lost, reader}`, and since plan T981 A4 `game_side` and `found` once the game's side
+is known; [`STATE.md`](STATE.md), the `GET /api/status` row): `port` is the one
+this session's log announced (or, opened by the game's side, the gate's), `reader` the reader's own status nested whole (its own `port` is
 None until set, so merged flat it would hide the log's). `detail` is the service's own fixed words
 on why, else null (`_ro_detail`): a refused setting; "the log's announcement is from before this
 run of the game" (`not announced` also covers that case, which otherwise read as if the launcher
@@ -5003,7 +5037,15 @@ it as one line (`_telemetry_words`): `Telemetry streaming on port 2942`, `waitin
 port 2942 (refused or timed out)`, `waiting on port 2942: connected, nothing received yet` (only
 with no message received; with some, how many: T077, F3), `not announced by the game this
 session[: <detail>]`, `off in config.json (telemetry.enabled is false)`, `off: <detail>`, `not in
-a replay`, `no layout to read the stream with: <detail or reason>`.
+a replay`, `no layout to read the stream with: <detail or reason>`, and since plan T981 A4
+`Telemetry refused on port N: <the reader's reason>`, `Telemetry off in the game's options`, and
+under the line one `  Caution   <words>` line for each caution the block's `game_side` holds.
+`game_side` is the reader's own (`{enabled, port, external, triggers, debug, profile}`, fixed
+words) while the gate is open, else the gate's last read of the same six; `found`, how many
+passphrases the gate's last read found (a count, never a text; null before one). Both are absent
+until the game's side is known (a stand-in reader, a replay, no game yet). The passphrase itself
+is in no part of it, nor in `service.log` or any data file: `CanaryRun` in
+`tests/test_readouts_service.py` runs a whole instance with an invented one and looks.
 
 **The gate's residuals**, as they are: a service started in the moment between the game
 process's creation and its emptying the log reads the old log from the top and takes its

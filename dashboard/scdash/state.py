@@ -1066,8 +1066,20 @@ class State:
         # before the front-end request in every backup [seen 2026-11-28]. The first one wins: a
         # line of that shape later in the log is not the game's announcement. (`session["game"]`
         # cannot say it: the session's first line already sets it to "menu".)
-        if self._startup and self.stream is None:
+        #
+        # 5.0's "Local services server is running on ..." lines (`late_ok`) are taken whenever they
+        # come, and the newest wins: 5.0 can start the server from its options mid-session, and a
+        # stop and a start can move the port [PTU build 13461600, provisional; events.py LOCAL_RE].
+        if getattr(ev, "late_ok", False) is True:
             self.stream = {"port": ev.port, "t": ev.t}
+        elif self._startup and self.stream is None:
+            self.stream = {"port": ev.port, "t": ev.t}
+        return None                                # no feed line
+
+    def _on_stream_stopped(self, ev):
+        # 5.0's "Local services server stopped": the stream's announcement is forgotten, whichever
+        # line made it, so the service's gate shuts until another one comes (plan T981 5.6).
+        self.stream = None
         return None                                # no feed line
 
     def _on_connecting(self, ev):
