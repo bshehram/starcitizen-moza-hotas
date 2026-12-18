@@ -33,7 +33,9 @@ is still read). A sell row has a key (`sell_key`), and a pin of one is the pinne
 already done (`sell_pin`). Every "paid" here is the log's price, before the kiosk's loading fee.
 
 "The best margins" (plan T998 stage MG2, M-V1 to M-V8, M-N1, M-N2): a run needs no ship. Its children, by what
-the press knows: `routes` (with a ship), `sell` (with a hold group), then always the reader's `margins` for the
+the press knows: `routes` (with a ship), `sell` (with a hold group; without `--ship`, walking its starts, `--from`
+then `--no-start`, on the reader's exit 2, when there is no ship or `routes` ended on exit 2: M-V9, so a ship or a
+place the reader does not know costs the routes, not where the load sells), then always the reader's `margins` for the
 star system the log places the user in (`--system`, a name only by `safe_name`, from the service; on the reader's
 exit 2 once more without it, anywhere mode), then `market`. The run fails, and leaves the good desk.json alone,
 only when none of `routes`, `sell` and `margins` gave an answer; a child that failed is kept as its exit and
@@ -171,15 +173,19 @@ def asked_holds(holds):
 
 
 def commands(ship, place, balance, script, python=None, holds=None, system=None):
-    """Every list of arguments a desk run may start (R-S2, R-S3; plan T964 H-V3, H-V9; plan T998 M-V1 to M-V3).
-    {"routes": [(start_how, argv), ...] in the order they are tried ([] with no ship), "sell": {start_how: argv}
-    ({} with no group), "margins": [(system, argv), ...] in the order they are tried (with a `system` that
-    passes `safe_name` first `--system <it>`, then the same without it, anywhere mode, for the reader's exit 2;
-    else the one without), "market": argv, "holds": `asked_holds(holds)`}. Never None: a run needs no ship
-    (M-V2), so `margins` and `market` are always there. `start_how` is "log" (`--from <place>`, only with a safe
+    """Every list of arguments a desk run may start (R-S2, R-S3; plan T964 H-V3, H-V9; plan T998 M-V1 to M-V3,
+    M-V9). {"routes": [(start_how, argv), ...] in the order they are tried ([] with no ship), "sell":
+    {start_how: argv} ({} with no group), "sell_no_ship": [(start_how, argv), ...] in the order they are tried
+    ("log" then None, or None alone with no safe place; [] with no group; never `--ship`: the sell a run sends
+    after a `routes` that ended on exit 2, and with no ship), "margins": [(system, argv), ...] in the order they
+    are tried (with a `system` that passes `safe_name` first `--system <it>`, then the same without it,
+    anywhere mode, for the reader's exit 2; else the one without), "market": argv, "holds":
+    `asked_holds(holds)`}. Never None: a run needs no ship (M-V2), so `margins` and `market` are always there.
+    `start_how` is "log" (`--from <place>`, only with a safe
     place), "store" (no start: the reader takes the ship's place from the Guide's store), None
     (`--no-start`); `sell` has one list for each start `routes` may end up with, so that the run sends the
-    same start (with no ship only one: "log" with a safe place, else None, since the store needs a ship).
+    same start (with no ship only one: "log" with a safe place, else None, since the store needs a ship; it
+    equals `sell_no_ship[0][1]` then).
     The one place a list of arguments is made; nothing of a request is in it."""
     asked = asked_holds(holds)
     has_ship = safe_name(ship)
@@ -195,20 +201,22 @@ def commands(ship, place, balance, script, python=None, holds=None, system=None)
     mtail = ["--sort", MARGIN_SORT, "--auto-load", "--stations-only", "--top", "%d" % MARGIN_TOP] + \
         ([] if MARGIN_CD else ["--no-cd"]) + ["--json"]
     tries = ([system] if safe_name(system) else []) + [None]
-    out = {"routes": [], "sell": {}, "holds": asked,
+    free = [s for s in starts if s[0] != "store"]     # M-V9 b: the starts a ship-less `sell` walks, in order
+    out = {"routes": [], "sell": {}, "sell_no_ship": [], "holds": asked,
            "margins": [(s, base + ["margins"] + (["--system", s] if s else []) + mtail) for s in tries],
            "market": base + ["market", "--auto-load", "--stations-only", "--systems", "all", "--top", "12",
                              "--json", "--offline"]}
     if has_ship:
         out["routes"] = [(how, base + ["routes", "--ship", ship] + start + tail) for how, start in starts]
     else:
-        starts = [s for s in starts if s[0] != "store"][:1]
+        starts = free[:1]
     if asked:
         pairs = [x for g in asked for x in ("--hold", "%s=%s" % (g["commodity"], g["scu"]))]
         own = ["--ship", ship] if has_ship else []
-        out["sell"] = {how: base + ["sell"] + own + start + pairs + ["--auto-load", "--stations-only", "--systems",
-                                                                     "all", "--top", "6", "--json"]
-                       for how, start in starts}
+        stail = ["--auto-load", "--stations-only", "--systems", "all", "--top", "6", "--json"]
+        out["sell"] = {how: base + ["sell"] + own + start + pairs + stail for how, start in starts}
+        # M-V9: never `--ship`; the run sends these after a `routes` that ended on exit 2, and with no ship
+        out["sell_no_ship"] = [(how, base + ["sell"] + start + pairs + stail) for how, start in free]
     return out
 
 
@@ -579,8 +587,10 @@ DIVISIONS = ("within", "out")
 
 def margin_key(row):
     """M-N1: a margin row's key, "r" and 24 hex digits: R-N1's digest with the kind "margin" over the commodity
-    and the two ends (each the reader's terminal key where it has one, else its cleaned place and system). The
-    same trade to the same buyer has the same key in a later answer, and never a route's or a sell row's."""
+    and the two ends (each its `terminal` where it has one, else its cleaned place and system). In the reader's
+    `margins --json` an end's `terminal` is the terminal's name ("Area18 / TDD", `sctrade.margins`), not a key
+    as on a CargoDeck route row's leg; nothing downstream needs a key there. The same trade to the same buyer
+    has the same key in a later answer, and never a route's or a sell row's."""
     row = row if isinstance(row, dict) else {}
 
     def end(e):
@@ -856,8 +866,9 @@ def find_margin_row(answer, key):
 def margin_pin(answer, key, now):
     """M-N2: a margin row pinned: R-N2's record with `source` "margins" and one leg (`load` null: the user picks
     the amount, and the hold lists it once bought), `buy` and `sell` the row's two ends (the place, its system,
-    the reader's terminal key, the price, its time, its source), `net`, `minutes`, `per_hour` and `cost` null,
-    and `per_scu` the margin. None when no margin row has the key. `mark_done` marks its two steps as any pin's."""
+    the terminal as the reader names it, the price, its time, its source), `net`, `minutes`, `per_hour` and
+    `cost` null, and `per_scu` the margin. None when no margin row has the key. `mark_done` marks its two steps
+    as any pin's."""
     row = find_margin_row(answer, key)
     if row is None:
         return None
@@ -1073,10 +1084,12 @@ class Desk:
         return {"exit": m["exit"], "reason": reason}
 
     def _run(self, cmds, info):
-        """One desk run (plan T998 M-V2 to M-V4): `routes` (with a ship), `sell` (with a group), `margins`, each
-        ending as an answer or a reason; then, when one of the three answered, `market` and the answer written.
-        When none answered the run fails and the answer in hand (and desk.json) stays; its reason is the first
-        failed child's, in that order. The table of cases is in dashboard/CLAUDE.md, "The trade desk"."""
+        """One desk run (plan T998 M-V2 to M-V4, M-V9): `routes` (with a ship), `sell` (with a group), `margins`,
+        each ending as an answer or a reason; then, when one of the three answered, `market` and the answer
+        written. When none answered the run fails and the answer in hand (and desk.json) stays; its reason is the
+        first failed child's, in that order. A `sell` with no ship, or after a `routes` that ended on exit 2, is
+        the ship-less one and walks its starts as `routes` does (M-V9); `for.start_how` and `for.place` are then
+        the start of its last try. The table of cases is in dashboard/CLAUDE.md, "The trade desk"."""
         t0, asked = self._mono(), _iso_local(self._wall())
         requests, exits, step_how, reason, answer = 0, [], None, None, None
         ran, sell, margins, m_sent, m_exits = [], None, None, [], []
@@ -1108,15 +1121,25 @@ class Desk:
                         why = UNREADABLE
                 if why is not None:
                     routes_failed = {"exit": got["exit"], "reason": why}
-            elif cmds["sell"]:                 # H-V9: no ship, no `routes`; the sell's one start
-                step_how = next(iter(cmds["sell"]))
-            if cmds["sell"]:
-                s = self._child(cmds["sell"][step_how],
-                                self._timeouts[2] if len(self._timeouts) > 2 else SELL_TIMEOUT)
+            # M-V9: with no ship, and after a `routes` whose last try (`--no-start`, where only the ship can fail)
+            # ended on exit 2, the ship-less `sell` walks its starts; else, as plan T964 H-V3 has it, the one
+            # `sell` with `--ship` and the start `routes` ended on (also after a timeout or another failure).
+            refused = bool(cmds["routes"]) and got["exit"] == 2 and not got["timed_out"] and not got["error"]
+            if not cmds["routes"] or refused:
+                tries = cmds["sell_no_ship"]
+            else:
+                tries = [(step_how, cmds["sell"][step_how])] if cmds["sell"] else []
+            for how, argv in tries:            # the next start only after an exit 2, never after a timeout or a
+                # child that did not start; SELL_TIMEOUT is each try's own limit
+                s = self._child(argv, self._timeouts[2] if len(self._timeouts) > 2 else SELL_TIMEOUT)
                 requests += s["requests"]
                 exits.append(s["exit"])
+                step_how = how
+                if s["exit"] != 2 or s["timed_out"] or s["error"]:
+                    break
+            if tries:
                 ran.append("sell")
-                sell = self._sell_end(s)
+                sell = self._sell_end(s)       # the last try's end
             for sent, argv in cmds["margins"]:  # M-V3: with the system first; on exit 2 once more without it
                 mg = self._child(argv, self._timeouts[3] if len(self._timeouts) > 3 else MARGINS_TIMEOUT)
                 requests += mg["requests"]

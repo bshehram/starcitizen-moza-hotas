@@ -7,6 +7,7 @@ file. All data is invented."""
 import ast
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -597,6 +598,38 @@ class SellCommands(unittest.TestCase):
         self.assertEqual((got["routes"], got["sell"], [a for _s, a in got["margins"]]),
                          ([], {}, [["PY", "-B", "S", "margins"] + MARGINS_TAIL]), "no ship and no group: margins")
 
+    def test_mv9_the_ship_less_sell_lists(self):
+        """Plan T998 M-V9: `sell_no_ship` is the list of (start_how, argv) a ship-less sell walks, `--from <place>`
+        first with a safe place, then `--no-start`; never `--ship`, a budget or a system; [] with no group. `sell`
+        is what it was: with a ship one list a start, with none one list, `sell_no_ship`'s first."""
+        base, pairs = ["PY", "-B", "S", "sell"], ["--hold", "Beryl=62"]
+        lists = []
+        for ship in ("Test Hauler", None, "-bad"):
+            got = td.commands(ship, "Testport Gamma", 2000000, "S", python="PY", holds=[group()], system="Stanton")
+            self.assertEqual(got["sell_no_ship"], [("log", base + ["--from", "Testport Gamma"] + pairs + SELL_TAIL),
+                                                   (None, base + ["--no-start"] + pairs + SELL_TAIL)], ship)
+            lists += [a for _h, a in got["sell_no_ship"]]
+            for place in (None, "-x", 'Area"18', "a" * 61):        # no safe place: `--no-start` alone
+                got = td.commands(ship, place, 2000000, "S", python="PY", holds=[group()], system="Stanton")
+                self.assertEqual(got["sell_no_ship"], [(None, base + ["--no-start"] + pairs + SELL_TAIL)], (ship, place))
+                lists += [a for _h, a in got["sell_no_ship"]]
+            for holds in (None, [], [group(scu=0)], [group("Be=ryl")]):   # no group asked: no sell of either kind
+                got = td.commands(ship, "Testport Gamma", 2000000, "S", python="PY", holds=holds)
+                self.assertEqual((got["sell"], got["sell_no_ship"]), ({}, []), (ship, holds))
+        self.assertEqual(len(lists), 18)
+        for a in lists:     # no option of a ship, a budget or a system as a whole argument; `--systems` is another
+            self.assertFalse({"--ship", "--budget", "--local-budget", "--system"} & set(a), a)
+            self.assertIn("--systems", a)
+            self.assertFalse({"Test Hauler", "2000000", "Stanton"} & set(a), a)
+        own = base + ["--ship", "Test Hauler"]
+        got = td.commands("Test Hauler", "Testport Gamma", 2000000, "S", python="PY", holds=[group()], system="Stanton")
+        self.assertEqual(got["sell"], {"log": own + ["--from", "Testport Gamma"] + pairs + SELL_TAIL,
+                                       "store": own + pairs + SELL_TAIL,
+                                       None: own + ["--no-start"] + pairs + SELL_TAIL}, "with a ship as it was")
+        for place in ("Testport Gamma", None):
+            got = td.commands(None, place, 5000, "S", python="PY", holds=[group()])
+            self.assertEqual(list(got["sell"].items()), [got["sell_no_ship"][0]], "with no ship as it was: %s" % place)
+
     def test_hv2_hold_groups(self):
         hold = {"lots": [lot("h1", 300.0, left=10.0, per=100.0), lot("h2", 200.0, res="res-tin", name="Tin", left=50.0,
                                                                      per=100.0),
@@ -1018,6 +1051,10 @@ class MarginRun(StandIn):
             (ship, r_unknown, s_fail, m_ok, True, {"routes": {"exit": 2, "reason": td.UNKNOWN_SHIP}}),
             (ship, r_fail, s_fail, m_fail, False, td.NO_DATA),
             (ship, r_unknown, None, m_bad, False, td.UNKNOWN_SHIP),
+            # plan T998 M-V9: after a refused ship the sell goes out without it, and its answer keeps the run
+            (ship, r_unknown, s_ok, m_fail, True, {"routes": {"exit": 2, "reason": td.UNKNOWN_SHIP}, "sell": {"exit": 0},
+                                                   "for": {"ship": "Test Hauler", "start_how": "log"}}),
+            (ship, r_unknown, s_fail, m_fail, False, td.UNKNOWN_SHIP),
             (ship, r_ok, None, m_four, True, {"margins": {"exit": 4}}),
             (none, None, s_ok, m_fail, True, {"routes": None}),
             (none, None, None, m_ok, True, {"routes": None, "sell": None}),
@@ -1096,6 +1133,156 @@ class MarginRun(StandIn):
         self.assertIsNone(desk.hint(True, None, None, None, system='Py"ro')["system"])
         self.assertIsNone(desk.hint(True, None, None, None)["system"])
         self.assertEqual((desk.runs, self.argvs()), (0, []))
+
+
+REFUSED = {"exit": 2, "raw": 'no ship matches "Test Hauler"\n', "requests": 1}
+WALK_TAIL = ["--hold", "Beryl=62"] + SELL_TAIL
+
+
+class SellWalkMV9(StandIn):
+    """Plan T998 M-V9 (ruling 5): the `sell` child never fails for the ship or the start alone. After a `routes`
+    that ended on exit 2 (the ship refused) the sell has no `--ship`; a ship-less sell walks its starts, `--from`
+    then `--no-start`, only on exit 2."""
+
+    def sells(self):
+        return [a for a in self.argvs() if a[0] == "sell"]
+
+    def test_a_a_refused_ship_sends_the_sell_without_it(self):
+        self.control_is(routes_log=REFUSED, routes_store=REFUSED, routes_none=REFUSED,
+                        sell_log={"exit": 0, "out": "sell.json", "requests": 2}, sell_none={"exit": 1},
+                        margins={"exit": 3}, market={"exit": 0, "out": "market.json"})
+        desk = self.desk()
+        self.assertEqual(self.run_once(desk, holds=[group()], how="aboard"), "started")
+        self.assertEqual([a[0] for a in self.argvs()], ["routes"] * 3 + ["sell", "margins", "market"])
+        self.assertEqual(self.sells(), [["sell", "--from", "Testport Gamma"] + WALK_TAIL], "no --ship, the log's place")
+        a = desk.answer
+        self.assertEqual(a["routes"], {"exit": 2, "reason": 'no ship matches "Test Hauler"'})
+        self.assertEqual(json.loads(json.dumps(a["sell"])), {"exit": 0, "obj": json.loads(json.dumps(td.trim_sell(SELL)))})
+        self.assertEqual({k: a["for"][k] for k in ("ship", "ship_how", "start_how", "place")},
+                         {"ship": "Test Hauler", "ship_how": "aboard", "start_how": "log", "place": "Testport Gamma"})
+        self.assertEqual(json.loads(self.desk_bytes()), json.loads(json.dumps(a)), "kept, and written")
+        self.assertEqual((desk.last["ok"], desk.last["sell_exit"], desk.last["children"], desk.last["requests"]),
+                         (True, 0, ["routes", "sell", "margins", "market"], 5))
+        line = next(x for x in self.lines if "a run for" in x)
+        self.assertIn("a run for Test Hauler, start log, exits 2,2,2,0,3,0,", line)
+
+    def test_b_no_ship_walks_from_the_place_to_no_start(self):
+        self.control_is(sell_log={"exit": 2, "raw": 'no place matches "Testport Gamma"\n', "requests": 1},
+                        sell_none={"exit": 0, "out": "sell.json", "requests": 2},
+                        margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
+        desk = self.desk()
+        self.assertEqual(self.run_once(desk, ship=None, holds=[group()]), "started")
+        self.assertEqual(self.sells(), [["sell", "--from", "Testport Gamma"] + WALK_TAIL,
+                                        ["sell", "--no-start"] + WALK_TAIL], "the two starts, in that order")
+        a = desk.answer
+        self.assertEqual(json.loads(json.dumps(a["sell"])), {"exit": 0, "obj": json.loads(json.dumps(td.trim_sell(SELL)))})
+        self.assertEqual({k: a["for"][k] for k in ("ship", "ship_how", "start_how", "place")},
+                         {"ship": None, "ship_how": None, "start_how": None, "place": None})
+        self.assertEqual((desk.last["children"], desk.last["sell_exit"], desk.last["requests"]),
+                         (["sell", "margins", "market"], 0, 3), "sell named once; each try's requests counted")
+        line = next(x for x in self.lines if "a run for" in x)
+        self.assertIn("a run for no ship, start none, exits 2,0,0,0,", line)
+        self.assertIn("children sell+margins+market, sell exit 0,", line)
+
+    def test_b_after_a_refused_ship_the_walk_too(self):
+        self.control_is(routes_log=REFUSED, routes_store=REFUSED, routes_none=REFUSED,
+                        sell_log={"exit": 2}, sell_none={"exit": 4, "out": "sell.json"},
+                        margins={"exit": 3}, market={"exit": 0, "out": "market.json"})
+        desk = self.desk()
+        self.run_once(desk, holds=[group()], how="last flown")
+        self.assertEqual(self.sells(), [["sell", "--from", "Testport Gamma"] + WALK_TAIL,
+                                        ["sell", "--no-start"] + WALK_TAIL])
+        a = desk.answer
+        self.assertEqual((a["sell"]["exit"], a["for"]["ship"], a["for"]["ship_how"], a["for"]["start_how"],
+                          a["for"]["place"]), (4, "Test Hauler", "last flown", None, None))
+        self.assertIn("exits 2,2,2,2,4,3,0,", next(x for x in self.lines if "a run for" in x))
+
+    def test_b_the_last_try_is_the_one_worded(self):
+        self.control_is(sell_log={"exit": 2, "raw": 'no place matches "Testport Gamma"\n'},
+                        sell_none={"exit": 2, "raw": "--hold Beryl: no commodity matches\n"},
+                        margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
+        desk = self.desk()
+        self.run_once(desk, ship=None, holds=[group()])
+        self.assertEqual(len(self.sells()), 2)
+        self.assertEqual(desk.answer["sell"], {"exit": 2, "obj": None, "reason": "--hold Beryl: no commodity matches"})
+        self.assertEqual((desk.answer["for"]["start_how"], desk.last["ok"]), (None, True), "kept: margins answered")
+
+    def test_a_timed_out_sell_is_not_tried_again(self):
+        slow = {"exit": 0, "out": "sell.json", "sleep": 4}
+        for ship, routes in ((None, {}), ("Test Hauler", dict(routes_log=REFUSED, routes_store=REFUSED,
+                                                               routes_none=REFUSED))):
+            self.mono.t += 100
+            self.argv_log.unlink(missing_ok=True)
+            self.control_is(sell_log=slow, sell_none={"exit": 0, "out": "sell.json"}, margins={"exit": 3},
+                            market={"exit": 0, "out": "market.json"}, **routes)
+            desk = self.desk(timeouts=(20.0, 20.0, 1.5))
+            self.run_once(desk, ship=ship, holds=[group()])
+            self.assertEqual(self.sells(), [["sell", "--from", "Testport Gamma"] + WALK_TAIL], ship)
+            want = 'no ship matches "Test Hauler"' if ship else td.SELL_TIMED_OUT   # M-V4: the first failed child's
+            self.assertEqual((desk.last["ok"], desk.failed["reason"], desk.last["sell_exit"]), (False, want, None), ship)
+            self.assertIn("children %ssell+margins," % ("routes+" if ship else ""), self.lines[-1])
+        self.mono.t += 100
+        self.argv_log.unlink()
+        self.control_is(sell_log=slow, sell_none={"exit": 0, "out": "sell.json"}, margins={"exit": 0, "out": "margins.json"},
+                        market={"exit": 0, "out": "market.json"})
+        desk = self.desk(timeouts=(20.0, 20.0, 1.5))
+        self.run_once(desk, ship=None, holds=[group()])
+        self.assertEqual(len(self.sells()), 1)
+        self.assertEqual(desk.answer["sell"], {"exit": None, "obj": None, "reason": td.SELL_TIMED_OUT}, "kept by margins")
+
+    def test_a_sell_that_did_not_start_is_not_tried_again(self):
+        def popen(argv, **kw):
+            if "sell" in argv:
+                raise OSError("no such file")
+            return subprocess.Popen(argv, **kw)
+        self.control_is(margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
+        desk = td.Desk(STANDIN, self.dir / "trade", write_json, root=HERE, on_done=self.done.set, log=self.lines.append,
+                       mono=self.mono, wall=lambda: T0, timeouts=(20.0, 20.0), popen=popen)
+        self.run_once(desk, ship=None, holds=[group()])
+        self.assertEqual(desk.runs, 3, "one sell try, then margins and market")
+        self.assertEqual(desk.answer["sell"], {"exit": None, "obj": None, "reason": td.NOT_STARTED})
+
+    def test_a_otherwise_the_sell_keeps_the_ship_and_the_start_routes_ended_on(self):
+        """`routes` answering, or failing by exit 3, another exit code, an unreadable answer, a timeout or a child
+        that did not start: the one sell, with `--ship`, as before (plan T964 H-V3); its exit 2 is not walked."""
+        own = ["sell", "--ship", "Test Hauler"]
+        cases = [({"exit": 0, "out": "routes.json"}, own + ["--from", "Testport Gamma"]),
+                 ({"exit": 3}, own + ["--from", "Testport Gamma"]),
+                 ({"exit": 1}, own + ["--from", "Testport Gamma"]),
+                 ({"exit": 0, "raw": "not json"}, own + ["--from", "Testport Gamma"]),
+                 ({"exit": 0, "out": "routes.json", "sleep": 4}, own + ["--from", "Testport Gamma"])]
+        for routes, want in cases:
+            self.mono.t += 100
+            self.argv_log.unlink(missing_ok=True)
+            self.control_is(routes_log=routes, routes_store={"exit": 0, "out": "routes.json"},
+                            sell_log={"exit": 2}, sell_none={"exit": 0, "out": "sell.json"}, sell={"exit": 0, "out": "sell.json"},
+                            margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
+            desk = self.desk(timeouts=(1.5, 20.0, 20.0))
+            self.run_once(desk, holds=[group()])
+            self.assertEqual(self.sells(), [want + WALK_TAIL], routes)
+            self.assertEqual((desk.answer["sell"]["exit"], desk.answer["for"]["start_how"]), (2, "log"), routes)
+        # the store's start: `routes` refused at --from, answered with no start; the sell keeps both
+        self.mono.t += 100
+        self.argv_log.unlink()
+        self.control_is(routes_log=REFUSED, routes_store={"exit": 0, "out": "routes.json"}, sell={"exit": 0, "out": "sell.json"},
+                        margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
+        desk = self.desk()
+        self.run_once(desk, holds=[group()])
+        self.assertEqual(self.sells(), [own + WALK_TAIL])
+        # a routes child that did not start
+        def popen(argv, **kw):
+            if "routes" in argv:
+                raise OSError("no such file")
+            return subprocess.Popen(argv, **kw)
+        self.mono.t += 100
+        self.argv_log.unlink()
+        self.control_is(sell_log={"exit": 2}, sell_none={"exit": 0, "out": "sell.json"},
+                        margins={"exit": 0, "out": "margins.json"}, market={"exit": 0, "out": "market.json"})
+        desk = td.Desk(STANDIN, self.dir / "trade", write_json, root=HERE, on_done=self.done.set, log=self.lines.append,
+                       mono=self.mono, wall=lambda: T0, timeouts=(20.0, 20.0), popen=popen)
+        self.run_once(desk, holds=[group()])
+        self.assertEqual(self.sells(), [own + ["--from", "Testport Gamma"] + WALK_TAIL])
+        self.assertEqual(desk.answer["routes"], {"exit": None, "reason": td.NOT_STARTED})
 
 
 if __name__ == "__main__":

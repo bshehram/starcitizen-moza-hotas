@@ -617,5 +617,29 @@ class GuardTest(Case):
             self.assertNotIn(w, text)
 
 
+class RefusedShipMV9Test(Case):
+    """Plan T998 M-V9 (ruling 5): the answer of a press whose `routes` refused the ship. The ship stays in `for`,
+    `routes` is the failed child with its reason (M-V4), and `sell` is the ship-less answer (no `ship` in it, no
+    trip minutes, its start the log's place): "To sell" is drawn from it, and the desk's note is that reason."""
+
+    def test_to_sell_is_drawn_and_the_note_is_routes_reason(self):
+        reason = 'no ship matches "Drake Golem OX"'
+        rows = [dict(r, minutes=None) for r in cd_rows()]
+        a = answer([part(rows)], ship_how="aboard")
+        a.update(schema=3, routes={"exit": 2, "reason": reason}, margins=TD.margins_part())
+        a["for"].update(system="Stanton", start_how="log", place="Area18")
+        a["sell"]["obj"].update(ship=None, start={"place": "stanton/area18", "key": "area18", "how": "--from"})
+        d = self.cargo(hint(hold(lot()), a))["desk"]
+        self.assertEqual({k: d[k] for k in ("state", "note", "note_kind", "note_tone", "best", "rows", "own")},
+                         {"state": "ok", "note": reason, "note_kind": "failed", "note_tone": "warn", "best": None,
+                          "rows": [], "own": None})
+        self.assertEqual((d["for"]["ship"], d["for"]["ship_how"]), ("Drake Golem OX", None))   # "aboard": no words
+        g = d["hold"]["lots"][0]
+        self.assertEqual((g["state"], g["source"], g["note"], g["best"]["rank"], g["best"]["trip"]), ("ok", SRC_CD, None, 2, "?"))
+        self.assertEqual([r["rank"] for r in g["rows"]], [1, 3, 4])
+        self.assertEqual({k: g["best"][k] for k in ("place", "price", "gain")},
+                         {"place": "Everus Harbor", "price": "18,900", "gain": "+551,800"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,8 @@
 
 It does what the control file named by SCDASH_TRADE_STANDIN says, for the command it is run as:
 `routes` with --from (key "routes:log"), with no start ("routes:store"), with --no-start ("routes:none"),
-`sell` ("sell"), `margins` with --system ("margins:system", else "margins") or without it ("margins:any", else
+`sell` with --from ("sell:log", else "sell"), with --no-start ("sell:none", else "sell") or with neither ("sell";
+plan T998 M-V9), `margins` with --system ("margins:system", else "margins") or without it ("margins:any", else
 "margins"; plan T998 M-V8), or `market` ("market"). A key's value: {"exit": int, "out": "<a file name in tradedesk_fixture/>" or
 "raw": "<text>" or "bytes": n (that many "x"), "sleep": seconds, "requests": n (stderr lines with " GET "),
 "err": "<text>" (written to stderr after the request lines)}.
@@ -29,6 +30,10 @@ def main(argv):
         key = "margins:system" if "--system" in argv else "margins:any"
         if key not in control:
             key = "margins"
+    elif argv and argv[0] == "sell":           # plan T998 M-V9: a sell's start, each key falling back to "sell"
+        key = "sell:log" if "--from" in argv else "sell:none" if "--no-start" in argv else "sell"
+        if key not in control:
+            key = "sell"
     else:
         key = argv[0] if argv else ""
     step = control.get(key)

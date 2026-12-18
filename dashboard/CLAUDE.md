@@ -6967,9 +6967,11 @@ its rules stay in it.
   - **The third child** (H-V2, H-V3): `hold_groups` groups the open lots with a named commodity by resource, the
     largest paid first; `commands(..., holds)` asks about the first 3 by `asked_holds` (a name by `safe_name`
     and no "=", an amount only as `scu_arg`'s text) and builds `sell` for each start `routes` may end up with,
-    so the sell sends the same `--ship` and start. It runs after `routes` and before `market`, 60 s limit, and
+    so the sell sends the same `--ship` and start (after a `routes` that ended on exit 2, the ship-less sell
+    instead: plan T998 M-V9, below). It runs after `routes` and before `market`, 60 s limit a try, and
     never fails the run (`Desk._sell_end`: the answer, or `sell` with a reason). With no ship and a group the
-    run is `sell` (no `--ship`; `--from` the log's place, else `--no-start`) and `market`; that run fails when
+    run is `sell` (no `--ship`; `--from` the log's place, else `--no-start`; since M-V9 the one, then the other
+    on exit 2) and `market`; that run fails when
     `sell` gives nothing, since it has nothing else to show (a choice: it keeps a good `desk.json`). No ship
     and no group: 409, until plan T998 stage MG2 (below), which removed it.
   - **`desk.json` schema 2** (`for.holds`, `for.ship_how`, `sell`; `routes` null with no ship), a schema 1
@@ -7009,7 +7011,29 @@ its rules stay in it.
     | not run | failed | answered | kept | new |
     | not run | failed | failed | failed, `sell`'s reason | unchanged |
     | not run | not run | failed | failed, `margins`' reason | unchanged |
+    | failed by exit 2, the ship refused (M-V9) | the ship-less `sell` answered | any | kept | new; `routes` `{"exit": 2, "reason"}`, `for.ship` the ship |
+    | failed by exit 2, the ship refused (M-V9) | the ship-less `sell` failed | failed | failed, `routes`' reason | unchanged |
     | a fault in the run | | | failed ("exit ?") | unchanged |
+
+  - **The `sell` child never fails for the ship or the start alone** (M-V9, ruling 5 of plan T998, Dec 18).
+    `commands` also returns `sell_no_ship`: `[(start_how, argv), ...]` in the order tried, `"log"` (`--from`
+    the log's place, when it passes `safe_name`) then `None` (`--no-start`), `[]` with no group, never
+    `--ship`, a budget or `--system`; `sell` keeps its shape (with no ship its one list is
+    `sell_no_ship[0][1]`). `Desk._run` sends `sell_no_ship` with no ship, and after a `routes` whose last try
+    (`--no-start`, where only the ship can fail) ended on exit 2; in every other case with a ship (`routes`
+    answered, timed out, did not start, exit 3 or another code, an unreadable answer) the one `sell` with
+    `--ship` and the start `routes` ended on, as before. The walk moves to the next start only after an exit 2
+    with no timeout and no start error (60 s a try); each try's exit is in the log line's `exits` and its
+    request lines counted, `sell` is named once in `children`, and `_sell_end` words the last try.
+    `for.ship` and `for.ship_how` stay what the desk knew at the press; `for.start_how` and `for.place` (and the
+    log line's `start`) are the last sell try's start. That the reader answers `sell --from <a place it does
+    not know>` with exit 2 was read in `tools/trade.py` (`ds.resolve_place` raises `names.Unresolved`, which
+    `main` turns into 2) and seen on Dec 18 with `--offline` on the reader's fixture ('no place matches ...');
+    an unknown ship given to `sell` exits 2 the same way ('no ship matches ...'). Tests:
+    `test_tradedesk.SellCommands.test_mv9_the_ship_less_sell_lists`, the class `SellWalkMV9`, two rows of
+    `MarginRun.test_p9_the_mv4_table`, and `test_views_hold.RefusedShipMV9Test` (the model draws "To sell"
+    from such an answer, the desk's note `routes`' reason, tone "warn"). The stand-in answers a `sell` with
+    `--from` from `sell:log` and one with `--no-start` from `sell:none`, each falling back to `sell`.
 
   - **`desk.json` schema 3** (M-V6): `for.system` (the `--system` of the margins child that ran last, null
     after the retry or with none) and `margins`; `routes` may be a failed child's `{"exit", "reason"}`;
@@ -7018,7 +7042,7 @@ its rules stay in it.
     exactly two divisions, `within` then `out`, else "unreadable"; 3 rows a division, 4 asks, 3 `above` with
     `above_more` counting the cut; `STATE.md`, "The trade desk", has every key).
   - **A margin row's key and pin** (M-N1, M-N2): `margin_key` (kind "margin", the commodity, the two ends'
-    terminal keys); `pin_record` falls to `margin_pin` for one: `source` "margins", one leg with `load` null,
+    `terminal`, which in the reader's `margins --json` is the terminal's name, not a key); `pin_record` falls to `margin_pin` for one: `source` "margins", one leg with `load` null,
     `net`, `minutes`, `per_hour`, `cost` null, `per_scu` the margin; `clean_pin` takes `source` "margins" and
     `per_scu`; `mark_done` unchanged.
   - **The log line and `last`** (M-V7) add ", margins exit <code>, system <S>" (a retry "2>0", "Pyro>-") and

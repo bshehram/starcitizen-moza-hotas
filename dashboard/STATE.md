@@ -2956,14 +2956,25 @@ largest first), and `tradedesk.asked_holds` takes the first 3, each only with a 
 "=") and an amount `scu_arg` writes as text matching `^[0-9]{1,6}(\.[0-9]{1,2})?$` above 0. With one, a third
 child runs after `routes` and before `market`: `<python> -B <repo>/tools/trade.py sell [--ship <ship>] <start>
 --hold <name>=<scu> [...] --auto-load --stations-only --systems all --top 6 --json`, `<ship>` and `<start>`
-exactly what `routes` ended up with, 60 s limit. Its end never fails the run: exit 0 or 4 with a readable object
+exactly what `routes` ended up with (since plan T998 M-V9, after a `routes` that ended on exit 2 the ship-less
+sell, below), 60 s limit a try. Its end never fails the run: exit 0 or 4 with a readable object
 is the answer, else `sell` holds the reason ("the trade reader did not finish in 1 minute", exit 2 the reader's
 own first line or "the trade reader failed (exit 2)", and R-S7's others). **With no ship** and a group the run
 is `sell` without `--ship` (start `--from <the log's place>`, else `--no-start`) and `market`, no `routes`; such
 a run fails when `sell` gives no answer. **Since plan T998 stage MG2 (M-V1 to M-V4)** a run needs no ship, and
-its children are, by what the press knows: a ship: `routes`, `sell` when the hold has a group, `margins`,
-`market`; no ship and a group: `sell` (no `--ship`), `margins`, `market`; no ship and no group: `margins`,
-`market` (the 409 "no ship known yet" is gone). The margins child, after `sell` and before `market`:
+its children are, by what the press knows: a ship: `routes`, `sell` when the hold has a group (without
+`--ship` after `routes` ended on exit 2: M-V9), `margins`, `market`; no ship and a group: `sell` (no `--ship`;
+it walks its starts, M-V9), `margins`, `market`; no ship and no group: `margins`, `market` (the 409 "no ship
+known yet" is gone). **The ship-less sell (M-V9, ruling 5):** `tradedesk.commands` returns `sell_no_ship`, the
+`(start_how, argv)` lists in the order tried, `"log"` (`--from <the log's place>`, by `safe_name`) then `None`
+(`--no-start`), `[]` with no group, never `--ship`, a budget or `--system` (`sell` keeps its shape; with no
+ship its one list is `sell_no_ship[0][1]`). `Desk._run` sends it with no ship and after a `routes` whose last
+try (`--no-start`) ended on exit 2, the ship refused; in every other case with a ship the one `sell` with
+`--ship` and `routes`' start, as before. It moves to the next start only after an exit 2 with no timeout and
+no start error; each try's exit is among the log line's exits and its request lines counted, `sell` is named
+once in the children, and the last try is the answer's `sell`. `for.ship` and `for.ship_how` stay what the
+desk knew at the press; `for.start_how` and `for.place`, and the log line's start, are the last sell try's
+start. The margins child, after `sell` and before `market`:
 `<python> -B <repo>/tools/trade.py margins [--system <S>] --sort scu --auto-load --stations-only --top 3
 [--no-cd] --json`, from `tradedesk.MARGIN_SORT`, `MARGIN_TOP` and `MARGIN_CD` (the user's answers of Dec 18:
 "scu" and a CargoDeck cross-check, so no `--no-cd`), 90 s limit (`MARGINS_TIMEOUT`); `<S>` the system of the
@@ -2996,7 +3007,7 @@ child that ran last: null after the retry or with none known) and `"margins": {"
 `qty`, `demand`, `ts_utc`, `age_h`, `age_mark`, `src`, 4 `flags`, 3 `origins`, `stock` as a sell row's;
 `others` dropped), `jumps`, `via` (3 gateway names, null kept null), 4 `flags`, `more_buyers`, `cd` (`rank`,
 `agrees`, `fee_per_scu`) and `key` ("r" and 24 hex digits of the kind "margin", the commodity and the two
-ends' terminal keys, else place and system: `tradedesk.margin_key`, M-N1). A pin of a margin row
+ends' `terminal` (the terminal's name in the reader's answer), else place and system: `tradedesk.margin_key`, M-N1). A pin of a margin row
 (`tradedesk.margin_pin`, M-N2) is the user block's `trade_pin` with `source` "margins", one leg whose `load`
 is null, `net`, `minutes`, `per_hour`, `cost` and `check` null, and `per_scu` the margin; `mark_done` marks its
 buy and sell steps as any pin's. Schema 2:
