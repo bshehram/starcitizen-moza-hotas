@@ -19,6 +19,7 @@ from . import bestspots
 from . import catalog
 from . import catalogs
 from . import config
+from . import hold as holdlib
 from . import ledger as ledgerlib
 from . import modules
 from . import operatormode
@@ -2134,14 +2135,16 @@ def cargo_view(ctx):
         com = next((x["item"] for x in stops if x["scu"] is not None and x["item"]), None)
         head = "%s%s · %d stop%s" % (kind, " %s" % com if com else "", len(stops), "s" if len(stops) != 1 else "") \
             if stops else kind
-    trade = _trade_block(ctx)
+    desk = _guard(lambda: _desk(ctx))       # first: plan T964 H-M8 leaves out Cargo's older sell lines for a
+    omit = _guard(lambda: _omit(ctx, desk), frozenset())     # commodity whose hold group has sell rows
+    trade = _trade_block(ctx, omit)
     if head is None and trade:
         head = "Trade run"
     unverified = []
     if any(x["kind"] == "dropoff" and not x["verified"] for x in stops):
         unverified.append(UNVERIFIED["hauling"])
     e = earned(st)
-    return {"view": "cargo",
+    model = {"view": "cargo",
             "head": head,
             "this_stop": this_stop, "contract_total": total, "grid": grid,
             "next": (_current_leg(ctx) or {}).get("do"),   # the leg's `do`, as Salvage sends it
@@ -2158,10 +2161,13 @@ def cargo_view(ctx):
             "pickup": _guard(lambda: _pickup(ctx, c)),
             # stage CG1b (rulings U98, U106 to U108; the addendum's DK1, DK4): new keys only, each in
             # a guard of its own
-            **_cargo_trade(ctx),
+            **_cargo_trade(ctx, omit),
             # plan T943 TD3 (R-M1, R-M5): the trade desk and the pinned run, each in a guard of its own
-            "desk": _guard(lambda: _desk(ctx)),
+            "desk": desk,
             "run": _guard(lambda: _run(ctx))}
+    if desk and desk.get("hold"):           # H-M8's last sentence, once the older lines are known
+        _guard(lambda: _hold_snapshot_notes(ctx, model))
+    return model
 
 
 def _cargo_grid(ctx, need):
@@ -2531,8 +2537,9 @@ def _line_of(kind, text):
     return {"kind": kind, "text": _cut(text, MAX_LINE)}
 
 
-def _trade_block(ctx):
-    """What was bought this session, and what the plan says about selling it."""
+def _trade_block(ctx, omit=frozenset()):
+    """What was bought this session, and what the plan says about selling it. `omit`: commodities whose
+    hold group has sell rows (plan T964 H-M8): no UEX price and no `best` lines for them."""
     st = ctx.state
     buy = next((r for r in reversed(st.trade) if r["kind"] == "commodity_buy" and r["result"] in (None, "Success")), None)
     tr = ((ctx.run or {}).get("trade") or {}) if ctx.run else {}
@@ -2558,11 +2565,11 @@ def _trade_block(ctx):
             cost = (buy or {}).get("per_scu") or tr.get("buy_price")
             if amount and cost is not None:
                 parts.append("about %s" % _signed_money(amount * (price - cost)))
-        if p and p.get("sell") is not None:
+        if p and p.get("sell") is not None and not (omit and _ckey(ctx, tr.get("commodity") or (buy or {}).get("commodity")) in omit):
             parts.append("UEX %s/SCU on %s" % (money(p["sell"]), _date_words(p["date"])))
         out["sell"] = ": ".join([parts[0], ", ".join(parts[1:])]) + "." if len(parts) > 1 else parts[0] + "."
     if buy is not None and buy.get("commodity"):
-        out["best"] = _guard(lambda: _trade_best(ctx, buy))
+        out["best"] = [] if omit and _ckey(ctx, buy["commodity"]) in omit else _guard(lambda: _trade_best(ctx, buy))
     return out
 
 
@@ -2652,7 +2659,7 @@ def _place_prices(ctx, what, place):
     return out if out["buy"] or out["sell"] else None
 
 
-def _at_here(ctx, key, days):
+def _at_here(ctx, key, days, sell=True):
     """A card's `at_here`: what a terminal where the user stands charges and pays, {"buy", "sell"},
     each {"price", "date"} or None; None with no place or no counted row there. Adds the raw days
     shown to `days`."""
@@ -2660,15 +2667,16 @@ def _at_here(ctx, key, days):
     if pp is None:
         return None
     out = {}
-    for side in ("buy", "sell"):
+    for side in ("buy", "sell") if sell else ("buy",):     # H-M8: `sell` False leaves it None
         f = pp[side]
         out[side] = {"price": money(f[0]), "date": _day(f[1])} if f else None
         if f:
             days.append(f[1])
+    out.setdefault("sell", None)
     return out
 
 
-def _goods_card(ctx, key, days):
+def _goods_card(ctx, key, days, omit=frozenset()):
     """One picked good's card (ruling U106): `catalogs.goods_card`'s key, buy, sell and margin (its
     `days` taken off and added to `days`), `for_ship` and `at_here`; a good with no counted price is
     the empty card."""
@@ -2678,20 +2686,25 @@ def _goods_card(ctx, key, days):
         card = {"key": key, "buy": None, "sell": None, "margin": None}
     else:
         mine += card.pop("days", None) or []
+    gone = bool(omit) and _ckey(ctx, key) in omit       # H-M8: its sell side is the hold's sell rows
+    if gone:
+        if card.get("sell"):
+            mine = mine[:-1]                 # the days are the buy's, then the sell's
+        card.update(sell=None, margin=None)
     margin = card["margin"]["value"] if isinstance(card.get("margin"), dict) else None
     card["for_ship"] = _for_ship(ctx, margin) if card["margin"] else None
-    card["at_here"] = _at_here(ctx, key, mine)
+    card["at_here"] = _at_here(ctx, key, mine, sell=not gone)
     days += mine
     return card
 
 
-def _goods(ctx):
+def _goods(ctx, omit=frozenset()):
     """Cargo's `goods` and `goods_from` (ruling U106): a card per picked good showing, in the picked
     order; a card that raises costs that card only. `goods_from` names the source and the newest day
     shown (`catalogs.prices_from`), None with none."""
     cards, days = [], []
     for key in _goods_showing(ctx):
-        card = _guard(lambda: _goods_card(ctx, key, days))
+        card = _guard(lambda: _goods_card(ctx, key, days, omit))
         if card is not None:
             cards.append(card)
     return cards, catalogs.prices_from(days)
@@ -2706,7 +2719,7 @@ def _goods_line(ctx, goods):
     return "Your picks · %s" % t if t else "Your picks"
 
 
-def _buy_here(ctx, goods):
+def _buy_here(ctx, goods, omit=frozenset()):
     """`buy_here` (ruling U107): what the terminal where the user stands sells that pays more at
     another place, while no goods card shows and the plan does not speak; None otherwise or with no
     row. A row: the good's lowest dated buy here (`RefData.sells`), the best dated sell at another
@@ -2718,6 +2731,8 @@ def _buy_here(ctx, goods):
     found = []
     for e in ctx.ref.sells(here):
         what = e["commodity"]
+        if omit and _ckey(ctx, what) in omit:      # plan T964 H-M8
+            continue
         s = next((x for x in ctx.ref.best_prices(what) if x["place"] != here and _day_ok(x.get("date"))), None)
         if s is None or not s["sell"] - e["buy"] > 0:
             continue
@@ -2816,12 +2831,12 @@ def _trades(ctx):
             "open": opens[:MAX_OPEN], "last_session": last}
 
 
-def _cargo_trade(ctx):
+def _cargo_trade(ctx, omit=frozenset()):
     """Cargo's keys of stage CG1b, each in a guard of its own."""
-    goods, goods_from = _guard(lambda: _goods(ctx), ([], None))
+    goods, goods_from = _guard(lambda: _goods(ctx, omit), ([], None))
     return {"goods": goods, "goods_from": goods_from,
             "goods_line": _guard(lambda: _goods_line(ctx, goods)),
-            "buy_here": _guard(lambda: _buy_here(ctx, goods)),
+            "buy_here": _guard(lambda: _buy_here(ctx, goods, omit)),
             "trades": _guard(lambda: _trades(ctx))}
 
 
@@ -2851,7 +2866,8 @@ DESK_NO_SHIP = "Sit in a ship once: the desk needs to know the hold."
 DESK_NO_ROUTE = "No route for this ship and budget."
 DESK_CD_NO_ROW = ("CargoDeck found no route for this ship and budget; "      # the lead's ruling on review T951 F-g
                   "this is the reader's own ranking.")
-DESK_SHIP_HOWS = ("aboard", "last flown")         # the hint's `ship_how` (tradedesk.SHIP_HOWS)
+DESK_SHIP_HOWS = ("aboard", "on the kiosk", "last aboard", "last flown")    # the hint's `ship_how`
+                                                  # (tradedesk.SHIP_HOWS; plan T964 H-V9, H-M11)
 DESK_NO_PASS = "None of these rows passes the check."
 DESK_OWN_EMPTY = "The reader found no route of its own."          # ruling G4: `own.empty`
 DESK_NO_BALANCE = "none, balance not known"       # the lead's words for a press with no balance (Q3)
@@ -2865,7 +2881,8 @@ RUN_SOURCE = {"cd": "CargoDeck's row, checked", "own": "The reader's own row"}
 CD_ANSWERED = ("ok", "cached", "file")            # CargoDeck answered (plan T938 R-K8, `cdcheck.ANSWERED`)
 VERDICTS = ("ok", "differs", "unconfirmed", "no stock", "unknown")      # plan T938 R-V3
 WARN_VERDICTS = ("differs", "no stock", "unconfirmed", "unknown")       # R-M2: `check.tone` "warn"
-SRC_WORDS = {"UEX": "UEX", "SCTT": "SCTT", "CD": "scan", "Player Scan": "scan"}   # R-M2's `src`
+SRC_WORDS = {"UEX": "UEX", "SCTT": "SCTT", "CD": "scan", "Player Scan": "scan",   # R-M2's `src`
+             "log": "log"}                     # plan T964 H-M5: a sell pin's buy step is the log's
 ROW_KEY = re.compile(r"r[0-9a-f]{24}")            # R-N1: a desk row's key
 
 
@@ -3104,12 +3121,14 @@ def _desk_for(ctx, t, ans, robj):
         place = (_text(start.get("name")) or _text(fa.get("place")) or "?") if how in ("log", "store") else None
         from_how = None if how == "log" else DESK_FROM_STORE if how == "store" else "?"
         budget, read = fa.get("budget"), fa.get("budget_read")
+        if fa.get("ship_how") in DESK_SHIP_HOWS[1:]:      # plan T964 H-V5, H-M11: how the answer's ship was found
+            ship_how = fa["ship_how"]
     else:
         name, how = _desk_ship(ctx, t)
         ship = name or "?"
         if "ship" in t:                     # the hint says where the ship came from
-            ship_how = "last flown" if how == "last flown" else None
-        hold = _load_text(_grid_scu(ctx))
+            ship_how = how if how in DESK_SHIP_HOWS[1:] else None     # H-M11: "on the kiosk", "last aboard"
+        hold = _load_text(_grid_scu(ctx)) if name is not None or not _hold_askable(t) else "?"
         word = _here_word(ctx)
         place, from_how = (word, None) if word else (None, "?")
         budget, read = t.get("budget"), t.get("budget_read")
@@ -3163,6 +3182,10 @@ def _desk_note(ctx, t, ans, robj, ship_known, best, others, own_n=0, cd_n=0):
         return (_cut("Could not ask at %s: %s" % (ctx.when(fail_t) or "?", _text(failed.get("reason"), MAX_LINE)
                                                    or "the reason is not known"), MAX_LINE), "failed", "warn")
     if not ship_known:
+        if _hold_askable(t):                 # plan T964 H-M11: a press still asks where the load sells
+            a = t.get("answer")
+            sold = isinstance(a, dict) and a.get("routes") is None and isinstance(a.get("sell"), dict)
+            return (DESK_NO_SHIP_SELL if sold else DESK_NO_SHIP_HOLD), "no_ship", None
         return DESK_NO_SHIP, "no_ship", None
     if ans is None:
         return DESK_NEVER, "never", None
@@ -3224,7 +3247,7 @@ def _desk(ctx):
             best, others = (own_rows[0], own_rows[1:]) if own_rows else (None, [])     # answered with no row
             source = {"kind": "own", "text": DESK_OWN_TEXT, "sub": DESK_OWN_SUB}       # while the reader has rows
     note, note_kind, note_tone = _desk_note(ctx, t, ans, robj, ship_known, best, others, len(own_rows), cd_n)
-    return {"state": state, "can_ask": busy is None and ship_known,
+    out = {"state": state, "can_ask": busy is None and (ship_known or _hold_askable(t)),     # H-M11
             "ask_word": DESK_ASK_FIRST if state == "never" else DESK_ASK_AGAIN,
             "asked": {"text": "Asked %s" % (ctx.when(asked_t) or "?") if asked_t else "Asked ?",
                       "age": _ago(ctx, asked_t) if asked_t is not None else "?",
@@ -3238,6 +3261,474 @@ def _desk(ctx):
             "rows": others[:MAX_DESK_ROWS], "more": max(0, len(others) - MAX_DESK_ROWS),
             "own": own,
             "market": _guard(lambda: _desk_market(ctx, ans, asked_t)) if ans else None}
+    if "hold" in t:                          # plan T964 H-M1, H-M6: only with the hint's `hold`
+        out["hold"] = _guard(lambda: _desk_hold(ctx, t))
+    return out
+
+
+# -- what the log says was bought and not sold, and where it sells (plan T964 H-M1 to H-M11)
+#
+# `desk.hold` from the hint's `hold` (`hold.build`'s answer, plan T964 H-H7: open lots, newest buy first) and
+# the answer's sell part (`answer["sell"]`, the reader's `sell --json` as the service trims it, H-V4, H-V5;
+# `answer["for"]["holds"]` names what it asked about, by resource id). Built in a guard of its own: a fault costs
+# `desk.hold` only, and with no `hold` key in the hint the desk is `main`'s (H-M6). Every total is worked out
+# here from the hold as it is now and the row's price (H-M3, D3); every figure about money is the log's or a
+# listed price, before the kiosk's loading fees (H-H8, D17): no fee is worked out. The model never says
+# "aboard": it says bought, sold, listed (plan 1).
+
+HOLD_SUB = "From the log's kiosk buys and sales; the log cannot see the cargo grid."
+SELL_OLD_H = 6                  # D7: a sell price older than this many hours is in the warning look
+MAX_HOLD_ASKED = 3              # H-V2: a press asks where the three largest loads sell
+MAX_HOLD_GROUPS = 6             # H-M1: the three a press asks about, then three more as lines; `more` the rest
+MAX_HOLD_NOTES = 3              # H-M1's `notes`
+MAX_SELL_ROWS = 3               # a group's `rows` after `best`; `more` counts the rest
+MAX_SELL_NOTES = 4              # a sell row's `check.notes`, an own row's `flags`
+MAX_HOLD_SCU = 999999.99        # H-V2: an amount the service puts on a command line ("^[0-9]{1,6}(\.[0-9]{1,2})?$")
+HOLD_SRC = {"cd": "CargoDeck's prices, checked, before fees", "own": "The reader's own prices, before fees"}
+HOLD_SRC_SUB = "minutes assumed, no fuel counted"
+HOLD_NOTE = {"unnamed": "The reference table does not name this commodity.",
+             "not_asked": "Not asked about: a press asks for the three largest loads.",
+             "ask": "A press of the desk's button asks where this sells.",
+             "none": "No auto-loading station or city is known to buy this."}
+HOLD_OWN = "CargoDeck did not answer (%s); these are the reader's own prices."
+HOLD_CD_NO_ROW = "CargoDeck listed no auto-loading station or city for this; these are the reader's own prices."
+HOLD_MANUAL = "bought with manual loading: the log does not say where the boxes are"
+HOLD_TWO = "this is the highest price two sources agree on."
+ORIGINS = ("UEX", "SCTT", "scan")                  # H-T8's origins, in the reader's order
+ONE_ORIGIN = ("one source", "one scan")            # D13: said by the tag's "<origin> alone"
+STOCK_FULL = {6: "nearly full then", 7: "full then"}       # H-M10 as the lead's ruling D20 leaves it
+HOLD_OLD_LEAD = "Read %s ago: the kiosk may pay less now, and less as your load goes in."     # D20
+SELL_RUN_SOURCE = {"cd": "The log's buy; CargoDeck's price, checked", "own": "The log's buy; the reader's price"}
+SELL_NET_HOW = "by the listed price, less the log's buy, before fees"     # H-M5, P19
+DESK_NO_SHIP_HOLD = "No ship known yet: a press asks where your load sells."          # H-M11
+DESK_NO_SHIP_SELL = "No ship known yet: routes need one; this answer is where your load sells."
+
+
+def _hold_hint(t):
+    h = t.get("hold") if isinstance(t, dict) else None
+    return h if isinstance(h, dict) else None
+
+
+def _short_age(h):
+    """Hours in the reader's short form ('40m', '11h', '2d')."""
+    return "%dm" % int(h * 60) if h < 1 else "%dh" % int(h) if h < 24 else "%dd" % int(h // 24)
+
+
+def _hold_groups(lots):
+    """The open lots by resource (a lot whose commodity is "?" alone), each group newest lot first; the groups
+    ordered by what was paid for what is left, largest first (H-V2; an unknown price counts 0), ties in the
+    hold's order (newest buy first)."""
+    groups, by = [], {}
+    for lot in lots:
+        res = lot.get("resource")
+        named = isinstance(res, str) and res and lot.get("commodity") not in (None, "?")
+        if named and res in by:
+            by[res].append(lot)
+            continue
+        groups.append([lot])
+        if named:
+            by[res] = groups[-1]
+
+    def worth(g):
+        return sum((_num(x.get("per_scu")) or 0) * (_num(x.get("left")) or 0) for x in g)
+    return sorted(groups, key=lambda g: -worth(g))
+
+
+def _askable(g):
+    """Would a press ask about this group (H-V2): a named commodity, and an amount above 0 that fits the command
+    line's form. The service also passes the name through `tradedesk.safe_name`; the reference table's names
+    pass it."""
+    if g[0].get("commodity") in (None, "?") or not isinstance(g[0].get("commodity"), str):
+        return False
+    left = sum(_num(x.get("left")) or 0 for x in g)
+    return 0 < round(left, 2) <= MAX_HOLD_SCU
+
+
+def _hold_askable(t):
+    h = _hold_hint(t)
+    return bool(h) and any(_askable(g) for g in _hold_groups(_items(h.get("lots"))))
+
+
+def _figures(g):
+    """A group's amounts and money: `left` (None when an amount is not sure), `of` (what was bought), `paid` for
+    what is left and `per` a SCU (None when not known or not sure), `per_shown` (the logged price a SCU,
+    weighted by what is left, or by what was bought when an amount is not sure)."""
+    left = [_num(x.get("left")) for x in g]
+    bought = [_num(x.get("scu")) for x in g]
+    per = [_num(x.get("per_scu")) for x in g]
+    sure = all(x.get("left_sure") is True for x in g) and None not in left
+    amount = round(sum(v for v in left if v is not None), 2)
+    paid = sum(p * v for p, v in zip(per, left)) if sure and None not in per else None
+    w = left if sure else bought
+    tw = sum(v for v in w if v is not None)
+    shown = sum(p * v for p, v in zip(per, w)) / tw if None not in per and None not in w and tw > 0 else None
+    return {"left": amount if sure else None, "of": round(sum(v for v in bought if v is not None), 2),
+            "paid": paid, "per": paid / amount if paid is not None and amount > 0 else None, "per_shown": shown}
+
+
+def _lot_time(ctx, lot):
+    t = _num(lot.get("t"))
+    if t is None:
+        return "?"
+    if lot.get("session") == "earlier":                 # D14: its day, and the page's caption says "earlier"
+        return _guard(lambda: short_day(t, ctx.tz)) or "?"
+    return ctx.when(t) or "?"
+
+
+def _lot_place(ctx, lot):
+    if lot.get("session") == "earlier":
+        return _text(lot.get("place")) or "?"
+    info = _guard(lambda: ctx.state.shop_info({"shop": lot.get("shop"), "at": lot.get("at")})) or {}
+    return _text(info.get("place_name")) or "?"
+
+
+def _class_name(ctx, ship):
+    cls = ship.get("class") if isinstance(ship, dict) else None
+    info = _guard(lambda: ctx.ref.ship(cls)) if isinstance(cls, str) and cls else None
+    return _text(info.get("name")) if isinstance(info, dict) else None
+
+
+def _sold(ctx, g, fig):
+    """H-M2's `sold`: "30 sold 7:02 PM, as logged" (the sales' sum and the newest one's time), or with a sale
+    that is not sure "a sale of 30 as logged" (that sale's amount); None with no sale."""
+    sales = [s for x in g for s in _items(x.get("sales")) if _num(s.get("t")) is not None]
+    if not sales:
+        return None
+    if fig["left"] is None:
+        s = max((s for s in sales if s.get("sure") is not True), key=lambda s: s["t"], default=sales[-1])
+        n = _num(s.get("scu"))
+        return "a sale of %s as logged" % (scu(n) if n is not None else "?")
+    n = sum(_num(s.get("scu")) or 0 for s in sales)
+    return _cut("%s sold %s, as logged" % (scu(round(n, 2)), ctx.when(max(s["t"] for s in sales)) or "?"), MAX_LINE)
+
+
+def _ship_note(ctx, lot, name):
+    """State 11's sentence for a manual buy; state 10's when the user sits in another ship; else None."""
+    if lot.get("auto") is False:
+        return HOLD_MANUAL
+    now = _ship_name(ctx) if ctx.f.seated else None
+    if name and now and norm(name) != norm(now):
+        return _cut("in the %s; you are in the %s" % (name, now), MAX_LINE)
+    return None
+
+
+def _origins(r):
+    o = r.get("origins")
+    return list(dict.fromkeys(x for x in o if x in ORIGINS)) if isinstance(o, list) else []
+
+
+def _stock_note(r, verdict=None):
+    """H-M10 under the lead's ruling D20: the stock at the report, worded only for a terminal nearly full or
+    full (levels 6, 7; none beside the verdict `no stock`, which says it). Level 1 ("empty") gets no note: UEX
+    gives it on 91 % of its sell rows, so it does not tell an empty terminal from a default [seen, T973]."""
+    s = r.get("stock")
+    lv = _whole(s.get("level")) if isinstance(s, dict) else None
+    return STOCK_FULL.get(lv) if verdict != "no stock" else None
+
+
+def _yours(ctx, res, place):
+    """H-M9: what the kiosk paid the user a SCU at this place, from this session's newest sure sale there of
+    the same resource; None with none."""
+    at = ctx.names.find_place(place) if place and place != "?" else None
+    if not at or res is None:
+        return None
+    for r in reversed(ctx.state.trade):
+        if r.get("kind") != "commodity_sell" or r.get("result") not in COUNTED or holdlib.resource(r.get("item")) != res:
+            continue
+        n, price, box = _num(r.get("scu")), _num(r.get("price")), _num(r.get("boxes_scu"))
+        sure = n is not None and n > 0 and (r.get("scu_verified") is True or (box is not None and abs(box - n) <= 0.01))
+        if sure and price is not None and ctx.state.shop_info(r).get("place") == at:
+            return _cut("The kiosk paid you %s a SCU here at %s, as logged." % (money(price / n), ctx.when(r["t"]) or "?"),
+                        MAX_LINE)
+    return None
+
+
+def _hold_sell_row(ctx, r, kind, fig, res, asked_t, pin_key):
+    """H-M3: one sell row, its money from the hold as it is now (`fig`)."""
+    origins = _origins(r)
+    a = _num(r.get("age_h"))
+    h = a + max(0.0, ctx.now - asked_t) / 3600 if a is not None and a >= 0 and asked_t is not None else None
+    old = h is not None and h > SELL_OLD_H
+    price = _num(r.get("price"))
+    if fig["left"] is None:
+        fetch = takes = gain = "?"
+        gv = None
+    else:
+        d = _num(r.get("demand"))
+        take = d if d is not None and 0 < d < fig["left"] else fig["left"]
+        takes = "takes %s of %s SCU" % (scu(take), scu(fig["left"])) if take < fig["left"] else None
+        fv = take * price if price is not None else None
+        gv = fv - take * fig["per"] if fv is not None and fig["per"] is not None else None
+        fetch, gain = _desk_money(fv), (_signed_money(gv) if gv is not None else "?")
+    src = " + ".join(origins) or _src_word(r.get("source") if kind == "cd" else r.get("src"))
+    jumps = _num(r.get("jumps"))
+    place = _text(r.get("place")) or "?"
+    key = _row_key(r)
+    row = {"key": key, "rank": _whole(r.get("rank")), "place": place, "system": _text(r.get("system")) or "?",
+           "here": _desk_here(ctx, None if place == "?" else place),
+           "price": _desk_money(price), "age": _short_age(h) if h is not None else "?", "age_tone": "warn" if old else None,
+           "src": src, "fetch": fetch, "takes": takes, "gain": gain, "gain_tone": "warn" if gv is not None and gv < 0 else None,
+           "trip": _minutes_text(r.get("minutes")), "jump": None if jumps is None else jumps > 0}
+    if kind == "cd":
+        v = r.get("verdict") if r.get("verdict") in VERDICTS else "unknown"
+        one = v == "ok" and len(origins) == 1
+        notes = [n for n in _words(r.get("notes"), MAX_SELL_NOTES + 2) if not (one and n in ONE_ORIGIN)]
+        stock = _stock_note(r, v)
+        row["check"] = {"verdict": v, "tone": "warn" if v != "ok" or one else None,
+                        "detail": _text(r.get("detail"), MAX_LINE) if v != "ok" else "%s alone" % origins[0] if one else None,
+                        "notes": (notes + ([stock] if stock and stock not in notes else []))[:MAX_SELL_NOTES]}
+    else:
+        flags = _words(r.get("flags"), MAX_SELL_NOTES + 2) + _words(r.get("notes"), MAX_SELL_NOTES + 2) + \
+            [x for x in (_stock_note(r),) if x]
+        row["check"], row["flags"] = None, list(dict.fromkeys(flags))[:MAX_SELL_NOTES]
+    row["yours"] = _yours(ctx, res, place)
+    row["pinned"] = key is not None and key == pin_key
+    return row
+
+
+def _passed(row, n_origins):
+    """H-M7's sentence for the first row a confirmed lead passed over."""
+    c = row["check"]
+    if c is not None and c["verdict"] != "ok":
+        why = "does not pass the check (%s)" % c["verdict"]
+    else:
+        why = "rests on %s alone, %s old" % (row["src"] if n_origins == 1 else "?", row["age"])
+    return _cut("Rank %s, %s at %s, %s; %s" % (row["rank"] if row["rank"] is not None else "?", row["place"],
+                                               row["price"], why, HOLD_TWO), MAX_LINE)
+
+
+def _single(row):
+    return _cut("No price is backed by a second source: this one is %s's alone, %s old." % (row["src"], row["age"]),
+                MAX_LINE)
+
+
+def _hold_lead(made, kind, part):
+    """H-M7: (best, best_note, the rows that do not lead). `made`: [(row model, origins)] in the source's
+    order; `part`: the reader's hold (its `best_confirmed` and `best_single`)."""
+    if not made:
+        return None, None, []
+    if kind == "cd":
+        cd = _obj(part.get("cargodeck"))
+        bc, bs = _whole(cd.get("best_confirmed")), _whole(cd.get("best_single"))
+        at = next((i for i, (r, o) in enumerate(made) if bc is not None and r["rank"] == bc), None)
+        single = next((i for i, (r, o) in enumerate(made) if bs is not None and r["rank"] == bs), None)
+        if at is None and single is not None:
+            note, at = _single(made[single][0]), single
+        elif at is None:
+            note, at = DESK_NO_PASS, 0
+        else:
+            note = _passed(made[0][0], len(made[0][1])) if at > 0 else None
+    else:
+        at = next((i for i, (r, o) in enumerate(made) if len(o) >= 2), None)
+        if at is None:
+            note, at = _single(made[0][0]), 0
+        else:
+            note = _passed(made[0][0], len(made[0][1])) if at > 0 else None
+    best = made[at][0]
+    if note is None and best["age_tone"] == "warn":          # D20: an old lead, when H-M7 gave no sentence
+        note = _cut(HOLD_OLD_LEAD % best["age"], MAX_LINE)
+    return best, note, [r for i, (r, o) in enumerate(made) if i != at]
+
+
+def _sell_parts(t):
+    """What the answer in hand asked where it sells: (its asked time, {resource: the reader's hold object, or
+    None when the answer has no part for it}, the sell part's failure reason or None)."""
+    a = t.get("answer") if isinstance(t, dict) else None
+    if not isinstance(a, dict):
+        return None, {}, None
+    holds = _items(_obj(a.get("for")).get("holds"), MAX_HOLD_ASKED)
+    sell = a.get("sell")
+    obj = sell.get("obj") if isinstance(sell, dict) else None
+    ok = isinstance(sell, dict) and sell.get("exit") in (0, 4) and not isinstance(sell.get("exit"), bool) \
+        and isinstance(obj, dict)
+    reason = None if ok else (_text(sell.get("reason"), MAX_LINE) if isinstance(sell, dict) else None) or \
+        "the reason is not known"
+    parts = _items(obj.get("holds")) if ok else []
+    out = {}
+    for i, fh in enumerate(holds):
+        res = holdlib.resource(fh.get("resource"))
+        name = _text(fh.get("commodity"))
+        if res is None:
+            continue
+        cands = ([parts[i]] if i < len(parts) else []) + parts
+        out[res] = next((p for p in cands if name and norm(_text(p.get("commodity")) or "") == norm(name)), None)
+    return parse_time(a.get("asked")), out, reason
+
+
+def _hold_group(ctx, g, index, t, sell, pin_key):
+    """H-M2: one group (`index` its place among the groups a press would ask about, None for one it would not)."""
+    lot, fig = g[0], _figures(g)
+    name = _text(lot.get("commodity")) or "?"
+    res = holdlib.resource(lot.get("resource"))
+    ship = _class_name(ctx, lot.get("ship"))
+    more = len(g) - 1
+    seen = [x["seen"] for x in g if isinstance(x.get("seen"), dict) and _num(x["seen"].get("t")) is not None]
+    check = None
+    if seen:
+        s = max(seen, key=lambda s: s["t"])
+        stacks = [v for v in (_num(x) for x in s.get("stacks") or [] if isinstance(s.get("stacks"), list)) if v]
+        if s.get("ok") is True:
+            check = {"tone": None, "text": _cut("The kiosk listed %s in this ship at %s" % (
+                _load_text(fig["left"]), ctx.when(s["t"]) or "?"), MAX_LINE)}
+        elif s.get("ok") is False:
+            check = {"tone": "warn", "text": _cut("A kiosk at %s listed other cargo in this ship (%s SCU); the log says %s." % (
+                ctx.when(s["t"]) or "?", scu(round(sum(stacks), 2)), scu(fig["left"]) if fig["left"] is not None else "?"),
+                MAX_LINE)}
+    out = {"id": lot.get("id") if isinstance(lot.get("id"), str) and holdlib.ID_RE.fullmatch(lot["id"]) else None,
+           "commodity": name, "amount": _load_text(fig["left"]), "amount_sure": fig["left"] is not None,
+           "of": None, "sold": _sold(ctx, g, fig),
+           "bought": _cut("Bought %s at %s%s" % (_lot_time(ctx, lot), _lot_place(ctx, lot),
+                                                  " and %d more buy%s" % (more, "s" if more > 1 else "") if more else ""),
+                          MAX_LINE),
+           "earlier": lot.get("session") == "earlier",
+           "paid": _desk_money(fig["paid"]), "per_scu": _desk_money(fig["per_shown"]),
+           "ship": ship or "?", "ship_note": _ship_note(ctx, lot, ship), "check": check,
+           "can_dismiss": t.get("replay") is not True,
+           "state": None, "note": None, "note_kind": None, "note_tone": None, "source": None, "asked": None,
+           "best": None, "best_note": None, "rows": [], "more": 0}
+    out["of"] = "of %s" % scu(fig["of"]) if out["sold"] else None
+    asked_t, parts, reason = sell
+    if name == "?":
+        state = "unnamed"
+    elif res in parts and parts[res] is not None and reason is None:
+        state = "ok"
+    elif res in parts and reason is not None:
+        state = "failed"
+    elif index is None or index >= MAX_HOLD_ASKED:
+        state = "not_asked"
+    else:
+        state = "ask"
+    if state == "failed":
+        out["note"], out["note_tone"] = _cut("Could not ask where this sells at %s: %s" % (
+            (ctx.when(asked_t) if asked_t is not None else None) or "?", reason), MAX_LINE), "warn"
+    if state == "ok":
+        part = parts[res]
+        cd = _obj(part.get("cargodeck"))
+        cd_rows = _items(cd.get("rows")) if cd.get("state") in CD_ANSWERED else []
+        own_rows = _items(part.get("rows"))
+        kind, raw = ("cd", cd_rows) if cd_rows else ("own", own_rows)
+        made = [(r, _origins(x)) for r, x in ((_guard(lambda x=x: _hold_sell_row(ctx, x, kind, fig, res, asked_t, pin_key)), x)
+                                               for x in raw) if r is not None]
+        if not made:
+            state = "none"
+        else:
+            best, note, others = _hold_lead(made, kind, part)
+            if kind == "own":
+                why = _text(cd.get("reason"), 40) if cd.get("state") not in CD_ANSWERED else None
+                out["note"], out["note_tone"] = (HOLD_CD_NO_ROW if cd.get("state") in CD_ANSWERED
+                                                 else _cut(HOLD_OWN % (why or "?"), MAX_LINE)), "warn"
+            out.update(source={"kind": kind, "text": HOLD_SRC[kind], "sub": HOLD_SRC_SUB},
+                       asked={"text": "Asked %s" % (ctx.when(asked_t) or "?") if asked_t else "Asked ?",
+                              "age": _ago(ctx, asked_t) if asked_t is not None else "?",
+                              "stale": asked_t is None or ctx.now - asked_t >= DESK_STALE_S},
+                       best=best, best_note=note, rows=others[:MAX_SELL_ROWS], more=max(0, len(others) - MAX_SELL_ROWS))
+    out["state"] = state
+    if state in HOLD_NOTE:
+        out["note"] = HOLD_NOTE[state]
+    out["note_kind"] = state if out["note"] else None
+    return out
+
+
+def _hold_notes(ctx, h):
+    """H-M1's notes: a load lost with its ship (state 12), a kiosk list the log cannot name (13), the trade
+    list at its cap (17); at most 3."""
+    notes = []
+    for lot in _items(h.get("lost")):
+        e = _obj(lot.get("ended"))
+        name = _text(lot.get("commodity")) or "?"
+        notes.append({"kind": "lost", "tone": "warn", "text": _cut("%s %s was in the %s, destroyed %s (as logged)" % (
+            _load_text(lot.get("left")), name, _class_name(ctx, lot.get("ship")) or "?",
+            (ctx.when(e["t"]) if _num(e.get("t")) is not None else None) or "?"), MAX_LINE)})
+    for n in _items(h.get("notes")):
+        if n.get("kind") != "unnamed":
+            continue
+        stacks = [v for v in (_num(x) for x in (n.get("stacks") if isinstance(n.get("stacks"), list) else [])) if v]
+        k = len(stacks)
+        notes.append({"kind": "unnamed", "tone": "warn", "text": _cut(
+            "A kiosk at %s listed %d load%s in the %s (%s SCU%s) the log cannot name." % (
+                (ctx.when(n["t"]) if _num(n.get("t")) is not None else None) or "?", k, "s" if k != 1 else "",
+                _class_name(ctx, n.get("ship")) or "?", scu(round(sum(stacks), 2)), " in all" if k > 1 else ""),
+            MAX_LINE)})
+    if h.get("whole") is False:
+        first = next((r for r in ctx.state.trade if _num(r.get("t")) is not None), None)
+        notes.append({"kind": "cap", "tone": None, "text": _cut("Trades before %s are no longer in the list." % (
+            (ctx.when(first["t"]) if first else None) or "?"), MAX_LINE)})
+    return notes[:MAX_HOLD_NOTES]
+
+
+def _hold_gone(ctx, h):
+    """H-M1's `gone`: the newest load the user took off, for the undo; None with none."""
+    lot = next(iter(_items(h.get("gone"))), None)
+    if lot is None or not isinstance(lot.get("id"), str) or not holdlib.ID_RE.fullmatch(lot["id"]):
+        return None
+    return {"id": lot["id"], "text": _cut("Taken off the desk: %s %s, bought %s" % (
+        _load_text(lot.get("left")), _text(lot.get("commodity")) or "?", _lot_time(ctx, lot)), MAX_LINE)}
+
+
+def _desk_hold(ctx, t):
+    """H-M1: `desk.hold`, or None with no group, no note and nothing to undo (state 1)."""
+    h = _hold_hint(t)
+    if h is None:
+        return None
+    groups = _hold_groups(_items(h.get("lots")))
+    sell, pin_key = _sell_parts(t), _pin_key(t)
+    shown, n = [], 0
+    for g in groups:
+        index = None
+        if _askable(g):
+            index, n = n, n + 1
+        if len(shown) < MAX_HOLD_GROUPS:
+            m = _guard(lambda: _hold_group(ctx, g, index, t, sell, pin_key))
+            if m is not None:
+                shown.append(m)
+    notes, gone = _hold_notes(ctx, h), _hold_gone(ctx, h)
+    if not shown and not notes and gone is None:
+        return None
+    more = _whole(h.get("more"))
+    return {"lots": shown, "more": max(0, len(groups) - len(shown)) + (more if more and more > 0 else 0),
+            "notes": notes, "gone": gone, "sub": HOLD_SUB}
+
+
+# -- H-M8: one sell place for a carried commodity on Cargo
+
+def _ckey(ctx, name):
+    """A commodity's name as Cargo compares it: the reference table's name, normalized; None for none."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    c = _guard(lambda: ctx.ref.commodity_name(name))
+    return norm(c if isinstance(c, str) and c.strip() else name)
+
+
+def _omit(ctx, desk):
+    """The commodities whose group in `desk.hold` has sell rows (`state` "ok"), as `_ckey` gives them."""
+    return frozenset(_ckey(ctx, g.get("commodity")) for g in _items(_obj(_obj(desk).get("hold")).get("lots"))
+                     if g.get("state") == "ok" and g.get("commodity") != "?")
+
+
+def _snapshot_day(ctx, name):
+    """The newest day of the reference table's dated prices for a commodity, worded ('Dec 9'), or None."""
+    days = [e.get("date") for e in islice(catalog.dated_prices(ctx.ref, name), 50)]
+    return _day(max(days)) if days else None
+
+
+def _hold_snapshot_notes(ctx, model):
+    """H-M8's last sentence: a group with no rows (`ask`, `failed`, `none`) whose commodity Cargo still prices
+    from the reference table gets "Cargo's other prices are the UEX snapshot of <its day>." on its note."""
+    shown = set()
+    tr = _obj(model.get("trade"))
+    if tr.get("best") or (isinstance(tr.get("sell"), str) and " UEX " in tr["sell"]):
+        buy = next((r for r in reversed(ctx.state.trade) if r["kind"] == "commodity_buy" and r["result"] in COUNTED), None)
+        shown.add(_ckey(ctx, (buy or {}).get("commodity")))
+    for c in _items(model.get("goods")):
+        if c.get("sell") or _obj(c.get("at_here")).get("sell"):
+            shown.add(_ckey(ctx, c.get("key")))
+    for r in _items(_obj(model.get("buy_here")).get("rows")):
+        shown.add(_ckey(ctx, r.get("what")))
+    for g in _items(_obj(_obj(model.get("desk")).get("hold")).get("lots")):
+        if g.get("state") in ("ask", "failed", "none") and g.get("note") and _ckey(ctx, g.get("commodity")) in shown:
+            day = _snapshot_day(ctx, g["commodity"])
+            if day:
+                g["note"] = _cut("%s Cargo's other prices are the UEX snapshot of %s." % (g["note"], day), MAX_LINE)
 
 
 # -- the pinned run (R-M5, R-N3)
@@ -3285,6 +3776,8 @@ def _run(ctx):
     steps_done = pin_steps(pin)
     if not steps_done:
         return None
+    if pin.get("source") == "sell":         # plan T964 H-M5
+        return _sell_run(ctx, t, pin, steps_done)
     legs = _items(pin.get("legs"), 2)
     ans, balance, key = _answer(t), _desk_balance(ctx), _row_key(pin)
     asked_t = parse_time(ans.get("asked")) if ans else None
@@ -3331,6 +3824,70 @@ def _run(ctx):
             "pinned": "Pinned %s" % ctx.when(at) if at is not None else "Pinned ?",
             "source": RUN_SOURCE.get(source, "?"),
             "steps": steps, "cost": cost, "over_balance": over, "net": net, "net_how": net_how, "check": check,
+            "changed": changed, "finished": all(s["state"] == "done" for s in steps)}
+
+
+# -- H-M5: the pinned run of a sell pin
+
+def _sell_run(ctx, t, pin, steps_done):
+    """Cargo's `run` for a sell pin (`source` "sell", H-N2): R-M5's shape, its buy step done by the log's buy
+    and worded with the log's figures (D15), its sell step from the answer's sell row with the pin's key while
+    the answer holds one (H-N3), else from the pinned copy; `net` the row's total less what was paid for that
+    amount, from the hold as it is now (H-M3, H-M5)."""
+    leg = next(iter(_items(pin.get("legs"), 1)), {})
+    pb, ps = _obj(leg.get("buy")), _obj(leg.get("sell"))
+    what, key = _text(leg.get("commodity")) or "?", _row_key(pin)
+    hm = _guard(lambda: _desk_hold(ctx, t)) or {}
+    grp = row = None
+    for g in _items(hm.get("lots")):
+        for r in ([g["best"]] if isinstance(g.get("best"), dict) else []) + _items(g.get("rows")):
+            if key is not None and r.get("key") == key:
+                grp, row = g, r
+    if grp is None:
+        grp = next((g for g in _items(hm.get("lots")) if norm(g.get("commodity") or "") == norm(what)), None)
+    kind = (grp["source"]["kind"] if row is not None and isinstance(grp.get("source"), dict) else
+            "cd" if isinstance(pin.get("check"), dict) else "own")
+    load = grp["amount"] if grp is not None else _load_text(leg.get("load"))
+    buy = _end(ctx, pb.get("place"), pb.get("system"), pb.get("price"), _desk_age(ctx, pb.get("ts")), "log")
+    buy["src"] = "log"
+    if grp is not None:
+        buy["price"] = grp["per_scu"]
+    if row is not None:
+        sell = {k: row[k] for k in ("place", "system", "price", "age", "src", "here")}
+        was = _num(ps.get("price"))
+        now = float(row["price"].replace(",", "")) if re.fullmatch(r"[0-9,]+(\.[0-9]+)?", row["price"]) else None
+        changed = "Sell price now %s (was %s)." % (money(now), money(was)) if (
+            was is not None and now is not None and abs(now - was) > PRICE_MOVED * abs(was)) else \
+            "The check now says %s." % row["check"]["verdict"] if row["check"] and row["check"]["verdict"] != "ok" else None
+        net, check = row["gain"], row["check"]
+    else:
+        sell = _end(ctx, ps.get("place"), ps.get("system"), ps.get("price"), _desk_age(ctx, ps.get("ts")), ps.get("src"))
+        asked_t = parse_time(_obj(t.get("answer")).get("asked"))
+        changed = _cut("Not in the latest answer (asked %s)." % (ctx.when(asked_t) or "?"), MAX_LINE) \
+            if isinstance(t.get("answer"), dict) else None
+        n = _num(pin.get("net"))
+        net = _signed_money(n) if n is not None else "?"
+        check = _desk_check(pin.get("check")) if kind == "cd" and isinstance(pin.get("check"), dict) else None
+    steps, now_given = [], False
+    for (side, verb, did), e in zip((("buy", "Buy", "Bought"), ("sell", "Sell", "Sold")), (buy, sell)):
+        done_t = steps_done[len(steps)][1] if len(steps) < len(steps_done) else None
+        if done_t is not None:
+            state = "done"
+        else:
+            state, now_given = ("open" if now_given else "now"), True
+        steps.append({"what": side, "state": state,
+                      "text": _cut("%s %s%s" % (verb, "" if load == "?" else load + " ", what), MAX_LINE),
+                      "place": e["place"], "system": e["system"], "price": e["price"], "age": e["age"],
+                      "src": e["src"], "here": e["here"],
+                      "done": "%s %s, as logged" % (did, ctx.when(done_t)) if done_t is not None else None})
+    at = parse_time(pin.get("at"))
+    c = _num(pin.get("cost"))
+    return {"title": _cut("Sell %s%s at %s" % ("" if load == "?" else load + " ", what, sell["place"]), MAX_LINE),
+            "pinned": "Pinned %s" % ctx.when(at) if at is not None else "Pinned ?",
+            "source": SELL_RUN_SOURCE[kind], "steps": steps,
+            "cost": grp["paid"] if grp is not None else _desk_money(c),
+            "over_balance": False,               # what was paid is spent: no balance is asked of a sale
+            "net": net, "net_how": SELL_NET_HOW, "check": check,
             "changed": changed, "finished": all(s["state"] == "done" for s in steps)}
 
 
