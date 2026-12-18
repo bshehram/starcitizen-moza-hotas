@@ -434,7 +434,7 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   - The landing-gear lever both ways, headlights on, LAMP night vision both ways (on its stock
     tap: on the press since December 18, below), the VTOL switch, and boost.
   - The MTQ's toggle A: up unlocks and opens all doors and unlocks the ports, down closes and locks
-    them.
+    them (in Star Citizen 4.10; moved for 5.0, below).
   - Shield faces on the MTQ's WPN hat: the four raises and the reset, in a Corsair.
   - Mining: laser power on FLAPS, the fracture and extraction switch on the rocker's center, and
     module slots 1 and 2 on the stick's right hat, in a Golem.
@@ -457,6 +457,9 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
     (each press toggles), the speed limiter and G-safe presses of the two encoders, all five
     inputs of the COM hat, and the camera-view press of the left module's mini-stick. The cargo
     jettison on A1 stays a hold.
+  - The MTQ's toggle A for Star Citizen 5.0 (December 18): the same switch with the same jobs, its
+    six door and port actions moved to the actionmap where 5.0 files them (`seat_general`), so that
+    the game does not drop them. It goes into the profile on the day 5.0 reaches the live servers.
 
   **Loaded and accepted by the game, not yet confirmed in a ship:**
 

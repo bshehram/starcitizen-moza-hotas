@@ -55,28 +55,10 @@
   <!-- ================================================================ -->
   <!-- SHIP SYSTEMS & UTILITIES                                         -->
   <!-- ================================================================ -->
-  <!-- MTQ lower-strip toggle A (metal 2-pos): UP (25) "opens up the ship", DOWN (26) "seals the ship"; each throw fires THREE actions at once (by design): the doors' unlock+open / lock+close, and since 2026-12-01 the ports' unlock / lock (the user's request: they expect to need the ports unlocked to swap the Golem's ore pods, and wanted it on the same switch; worked in flight, doors and ports, by the user's report of 2026-12-02). -->
+  <!-- MTQ toggle A's six door and port actions sat here until 2026-12-18; for Star Citizen 5.0 they are in seat_general (MODE SWITCHING & LAMP, below; reference/ISSUES.md item 41). -->
   <actionmap name="spaceship_general">
     <action name="v_flightready">
       <rebind input="js2_button24"/>  <!-- MTQ 3-pos rocker RIGHT - Flight Ready / power ON: one-press startup (power+avionics+engines+shields). Toggle - press again to spin down. Pairs with master-OFF on rocker LEFT (23). -->
-    </action>
-    <action name="v_unlock_all_doors">
-      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - unlock all doors (shares this throw with v_open_all_doors and v_unlock_all_ports) -->
-    </action>
-    <action name="v_open_all_doors">
-      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - open all doors/ramps (shares this throw with v_unlock_all_doors and v_unlock_all_ports) -->
-    </action>
-    <action name="v_unlock_all_ports">
-      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - "Port Unlock All" (shares this throw with the two door actions). Added 2026-12-01 at the user's request: they expect to need the ports unlocked to swap the Golem's ore pods. Stock mode press, no stock binding. Loaded, and worked in flight by the user's report of 2026-12-02. -->
-    </action>
-    <action name="v_lock_all_doors">
-      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - lock all doors (shares this throw with v_close_all_doors and v_lock_all_ports) -->
-    </action>
-    <action name="v_close_all_doors">
-      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - close all doors/ramps (shares this throw with v_lock_all_doors and v_lock_all_ports) -->
-    </action>
-    <action name="v_lock_all_ports">
-      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - "Port Lock All" (shares this throw with the two door actions). Added 2026-12-01 with its unlock twin on toggle A UP. Stock mode press, no stock binding; the stock "Port Lock Toggle All" (v_toggle_all_portlocks, Right Alt + K) stays on the keyboard only. Loaded, and worked in flight by the user's report of 2026-12-02. -->
     </action>
   </actionmap>
 
@@ -252,6 +234,25 @@
     </action>
     <action name="v_view_look_behind">
       <rebind input="js1_button3"/>  <!-- MHG lower side button (pinky) - HOLD for rear-view camera. MUST live in seat_general, NOT spaceship_view: despite the v_view_ prefix, CIG files look-behind under "seats & operator modes" (catalog confirms), and the first attempt in spaceship_view silently did nothing. REPLACED v_view_freelook_mode (which genuinely IS a spaceship_view action - hence the map swap): freelook detached the view from ship facing, and an unconscious pinky-hold felt like losing control. Look-behind keeps FULL stick/flight control (camera swings rear, snaps back on release). Bare binding - hold is the action's native behavior; add activationMode="hold" only if it doesn't behave as hold. The stock tractor-beam distance-increase default on this button is cleared (tractor_beam map, 2026-12-05, reference/ISSUES.md item 33). -->
+    </action>
+    <!-- MTQ lower-strip toggle A (metal 2-pos): UP (25) "opens up the ship", DOWN (26) "seals the ship"; each throw fires THREE actions at once (by design): the doors' unlock+open / lock+close, and since 2026-12-01 the ports' unlock / lock (the user's request: they expect to need the ports unlocked to swap the Golem's ore pods, and wanted it on the same switch; worked in flight, doors and ports, by the user's report of 2026-12-02, when the six sat in spaceship_general). Moved to seat_general on 2026-12-18, the user's choice ("Yes, move the entries": same switch, same jobs, only the map changes): the 5.0 PTU builds 13441759, 13459838 and 13461600 define all six in seat_general, not spaceship_general [PTU, provisional], and the game drops an action filed in the wrong map. On 4.10 the reverse holds (gamedata.py check: 6 WRONG-MAP), so this waits for 5.0's LIVE day. seat_general is live in every operator mode, as spaceship_general is; toggle A carries nothing else in any map, so each throw still fires its three on purpose. Written, not yet loaded (reference/ISSUES.md item 41). -->
+    <action name="v_unlock_all_doors">
+      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - unlock all doors (shares this throw with v_open_all_doors and v_unlock_all_ports). In seat_general since 2026-12-18 (5.0; item 41). -->
+    </action>
+    <action name="v_open_all_doors">
+      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - open all doors/ramps (shares this throw with v_unlock_all_doors and v_unlock_all_ports). In seat_general since 2026-12-18 (5.0; item 41). -->
+    </action>
+    <action name="v_unlock_all_ports">
+      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - "Port Unlock All" (shares this throw with the two door actions). Added 2026-12-01 at the user's request: they expect to need the ports unlocked to swap the Golem's ore pods. Stock mode press, no stock binding. Loaded, and worked in flight by the user's report of 2026-12-02, in spaceship_general. In seat_general since 2026-12-18 (5.0; item 41). -->
+    </action>
+    <action name="v_lock_all_doors">
+      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - lock all doors (shares this throw with v_close_all_doors and v_lock_all_ports). In seat_general since 2026-12-18 (5.0; item 41). -->
+    </action>
+    <action name="v_close_all_doors">
+      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - close all doors/ramps (shares this throw with v_lock_all_doors and v_lock_all_ports). In seat_general since 2026-12-18 (5.0; item 41). -->
+    </action>
+    <action name="v_lock_all_ports">
+      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - "Port Lock All" (shares this throw with the two door actions). Added 2026-12-01 with its unlock twin on toggle A UP. Stock mode press, no stock binding; the stock "Port Lock Toggle All" (v_toggle_all_portlocks, Right Alt + K, in seat_general too in the 5.0 PTU builds) stays on the keyboard only. Loaded, and worked in flight by the user's report of 2026-12-02, in spaceship_general. In seat_general since 2026-12-18 (5.0; item 41). -->
     </action>
   </actionmap>
 

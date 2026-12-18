@@ -334,13 +334,15 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 > **Master power rocker (`js2_button22/23/24`, bottom-center 3-position):** **left (23)** = master power **OFF** (`v_power_set_off`); **right (24)** = Flight Ready / power **ON** (`v_flightready`, in `spaceship_general`); **center (22)** = resting position, intentionally unbound. Keypad A1 is the mining **jettison** (hold), A2 / A3 fire the salvage beams left / right, and A4 toggles LAMP night-vision (see Mining, Salvage and Mode switching & LAMP).
 
-### Ship systems & utilities - `spaceship_general`
+### Ship systems & utilities - `spaceship_general`, `seat_general`
+
+Flight Ready is in `spaceship_general`. MTQ toggle A's six door and port actions are in `seat_general` since 2026-12-18, for Star Citizen 5.0, whose PTU builds define them there and no longer in `spaceship_general` **[PTU, provisional]**; until then they sat in `spaceship_general`, where 4.10 defines them (`reference/ISSUES.md` item 41).
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
 | `js2_button24` | MTQ 3-pos rocker (right) | `v_flightready` → *Flight / Systems Ready* | One-press full startup: power + avionics + engines + shields to flight-ready. Toggle - press again to spin down. **The startup is seen in the dashboard's recordings of 2026-12-09 and 12-10, the spin-down is not:** of 20 presses from the pilot's seat with the engines off, 18 brought the power up (the engines 2.6 to 5.0 s after the press), and the one press with everything on turned nothing off. Not confirmed, by the both-ways rule for a toggle (`reference/ISSUES.md` item 36). |
-| `js2_button25` | MTQ **toggle A** up | `v_unlock_all_doors` + `v_open_all_doors` + `v_unlock_all_ports` → *Port Unlock All* | **All three** share this throw: unlocks **and** opens all doors/ramps, and unlocks all ports - "open up the ship". The ports were added on 2026-12-01 at the user's request (`reference/ISSUES.md` item 32). **Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.** |
-| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` + `v_lock_all_ports` → *Port Lock All* | **All three** share this throw: closes **and** locks every door, and locks all ports - "seal the ship". Ports added with the unlock (item 32), and confirmed with it (2026-12-02, above); the stock *Port Lock Toggle All* (Right Alt + K) stays on the keyboard. |
+| `js2_button25` | MTQ **toggle A** up | `v_unlock_all_doors` + `v_open_all_doors` + `v_unlock_all_ports` → *Port Unlock All* | **All three** share this throw: unlocks **and** opens all doors/ramps, and unlocks all ports - "open up the ship". The ports were added on 2026-12-01 at the user's request (`reference/ISSUES.md` item 32). **Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.** That was with the three in `spaceship_general`, on 4.10. **In `seat_general` since 2026-12-18**, the user's choice for 5.0 (`reference/ISSUES.md` item 41): same switch, same jobs, only the map changes. Toggle A's move to seat_general for 5.0 is written, not yet loaded in the game. |
+| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` + `v_lock_all_ports` → *Port Lock All* | **All three** share this throw: closes **and** locks every door, and locks all ports - "seal the ship". Ports added with the unlock (item 32), and confirmed with it (2026-12-02, above); the stock *Port Lock Toggle All* (Right Alt + K, in `seat_general` too in the 5.0 PTU builds) stays on the keyboard. In `seat_general` since 2026-12-18 with the unlock, for 5.0, and like it written, not yet loaded (item 41). |
 
 ### Lights - `lights_controller`
 
@@ -629,7 +631,7 @@ The MHG trigger and hats are deliberately **shared** across flight, mining, and 
 | `js2_button57` (MTQ COM hat press) | Pin selected target | - | Tractor beam reset rotation (trial) |
 | `js2_button1–3` (MTQ A1–A3) | - | Jettison (A1, hold) | Fire left / right (A2 / A3) |
 
-This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). The tractor-beam trial's map is the game's on-foot `tractor_beam`, not an operator mode's map; in the OX's seat its beam works only in Salvage mode, so its three buttons are ones whose other actions are dead there (§4 *Tractor beam*). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (`reference/ISSUES.md` item 18). The knob's detents 4 and 5 also carry the Golem OX's tractor view since 2026-12-14 (out on 4, in on 5): each shares its detent on purpose with the mode it sets, like the door pairs, and the exit sits in `turret_movement`, the turret's own map (§4 *Mode switching & LAMP*).
+This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). The tractor-beam trial's map is the game's on-foot `tractor_beam`, not an operator mode's map; in the OX's seat its beam works only in Salvage mode, so its three buttons are ones whose other actions are dead there (§4 *Tractor beam*). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (`reference/ISSUES.md` item 18). The knob's detents 4 and 5 also carry the Golem OX's tractor view since 2026-12-14 (out on 4, in on 5): each shares its detent on purpose with the mode it sets, like the door pairs, and the exit sits in `turret_movement`, the turret's own map (§4 *Mode switching & LAMP*). Since 2026-12-18 `seat_general` also holds MTQ toggle A's six door and port actions, which Star Citizen 5.0 files there **[PTU, provisional]**: they share their two throws with each other on purpose, as in `spaceship_general` before, and with nothing in any other map (§4 *Ship systems & utilities*, `reference/ISSUES.md` item 41).
 
 ---
 
@@ -685,8 +687,8 @@ Open or waiting on the user (the item has the detail):
   turn from 5 to 4 and back in the view, not reported on, and the recording cannot show it). The
   trials of items 15 and 33 can now be tried in the view; none of their buttons was pressed there
   that day.
-- **Item 32:** MTQ toggle A's doors and ports worked in flight (the user, 2026-12-02). Left open: on
-  the 5.0 PTU build the door and port actions sit in `seat_general`, a LIVE-day check.
+- **Item 32:** MTQ toggle A's doors and ports worked in flight (the user, 2026-12-02). Its LIVE-day
+  check for 5.0 is answered by item 41: the six actions move to `seat_general`.
 - **Item 35:** the "FD", "ALT" and "AP" keys (`js2_button9` *Jump Drive - Request Jump*,
   `js2_button8` *Request Landing*, `js2_button10` *Autoland*) fire on the press
   (`activationMode="press"`, 2026-12-08), one action each: *Request Cargo Loading* (the ALT hold)
@@ -752,6 +754,13 @@ Open or waiting on the user (the item has the detail):
   checked (`gamedata.py check` 144 OK), not yet loaded or flown. After the load, `validate_actionmaps.py`
   should list all twelve `OK`; whether the game writes back a mode equal to the stock one (the
   missile toggle's `press` in 4.10) is not known **[verify]**.
+- **Item 41:** MTQ toggle A's six door and port actions (js2 25 / 26) move from `spaceship_general`
+  to `seat_general` for 5.0 (2026-12-18, the user's choice: same switch, same jobs, only the map
+  changes). Written on the branch `prep-5.0-toggle-a`, to go onto `main` on 5.0's LIVE day once
+  `gamedata.py check` against LIVE's own files shows the six in `seat_general`; on 4.10 the branch
+  gives 6 `WRONG-MAP`. Open: the load on 5.0 (`validate_actionmaps.py` should list the six `OK` in
+  `seat_general`; whether the saved profile's old `spaceship_general` lines then show as `LEFTOVER`
+  is not known **[verify]**), and a flight with toggle A both ways.
 
 ---
 
@@ -950,7 +959,9 @@ so the page can be built from fields alone. Every field is described in
   of sight at 1920x1080 with the terminal and the band on; the user kept them undated on 2026-12-02
   (`dashboard/DECISIONS.md` RG-3). That reason is history: since T221 (2026-12-03, `dashboard/DECISIONS.md`
   VW-10) the page draws no Flown mark and no date beside one, so the exception changes nothing on
-  screen, and the data keeps it. The test checks that every quote occurs exactly once in this file and
+  screen, and the data keeps it. Since 2026-12-18 the two rows are `unverified`: their six actions
+  moved to `seat_general` for 5.0 and are not yet loaded there (`reference/ISSUES.md` item 41), so
+  the exception waits until they are flown again. The test checks that every quote occurs exactly once in this file and
   `reference/ISSUES.md` together, in the place named, as whole sentences: it starts where a sentence starts (not after a colon
   or a mid-line dash) and ends where one ends. Whether a quote uses a word of its status
   (`STATUS_WORDS`, and `MODE_WORDS` for `MAPS`) is advisory: the generator prints a warning, and
@@ -1016,6 +1027,8 @@ they belong to `view_director_mode`, not `spaceship_view`.)
 > **The same action name can exist in more than one actionmap.** `v_pitch`, `v_yaw`, `v_view_yaw`,
 > `v_view_pitch`, `v_flightready`, the door actions and `v_starmap` each have a ship copy and a
 > ground-vehicle copy. They are separate bindings - a rebind or clear under one map does not touch the other.
+> The door and port actions have one copy in the 5.0 PTU builds, in `seat_general` **[PTU, provisional]**,
+> where toggle A's six go on 5.0's LIVE day (`reference/ISSUES.md` item 41).
 
 ### 10.2 Why the game export doubles as a validator
 
@@ -1423,6 +1436,20 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > usual 11 `NOT-IN-EXPORT`, exit 1 **[seen]**. After the next load every action should be `OK`; whether
 > the game writes back `press` on *Toggle Missile Operator Mode*, where it equals the stock mode in
 > 4.10, is not known, and if it does not the validator lists that action `INPUT-DIFF` **[verify]**.
+>
+> **State on the branch `prep-5.0-toggle-a`, 2026-12-18, for 5.0's LIVE day:** MTQ toggle A's six
+> door and port actions move from `spaceship_general` to `seat_general` (`reference/ISSUES.md` item
+> 41); counts unchanged, 124 bindings + 16 clears across 23 actionmaps (`spaceship_general` keeps
+> *Flight / Systems Ready*). Step 1, game closed (about 6:40 AM): against LIVE's 4.10 files 138 OK,
+> 0 unknown, 6 wrong-map (the six: 4.10 defines them in `spaceship_general` and `vehicle_general`),
+> 0 multi-bind, exit 1, as expected on the branch; against the PTU build 13461600 (`--p4k` the PTU's
+> `Data.p4k`) 144 OK, 0 unknown, 0 wrong-map, 0 multi-bind, exit 0; the two ghost lists the same in
+> both **[seen]**. Step 2 against the saved profile of the 6:38 PM quit on 2026-12-17 (written by
+> 4.10): 115 OK, 6 mismatch (the six, held in `spaceship_general`), 12 input-diff (item 40's press
+> modes, not yet loaded), 6 leftover (the same six, held in `spaceship_general` and not declared
+> there any more), the usual 11 `NOT-IN-EXPORT`, exit 1 **[seen]**. After the load on 5.0 the six
+> should be `OK` in `seat_general`; whether 5.0 drops the saved profile's `spaceship_general` lines,
+> whose actions it no longer defines there, or keeps them as `LEFTOVER` is not known **[verify]**.
 ---
 
 ## 11. Fleet - what each ship uses
